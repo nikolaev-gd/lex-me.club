@@ -68,10 +68,11 @@
 //                       to the client with a dashed edge inside; no line under the text
 //   editField({ value, label, onInput, onKey })   the words of a bubble as a field in the same bubble
 //                       (В7.20, Edit → Save of a draft): body for bubble(), the field, grow(), focus()
-//   sendHold({ channel, words, label, onSend, items, fit })   the button that sends a text to a
+//   sendHold({ channel, words, label, onSend, items, fit, main })   the button that sends a text to a
 //                       person (В7.23): a second button with the mark of the place and «Hold to send
 //                       to Dmitry»; a tap sends nothing, a hold of 480 ms sends; «⋯» by it opens
-//                       items() → { send, more }
+//                       items() → { send, more }; main — the main look of the card of the page («Да»,
+//                       В7.51): no mark of the place, the fill of the hold
 //   notice({ channel, body | text, at })   a notice of a service as a plate in the middle
 //   fold({ text, action, onClick, icon })   one line in the middle for what is kept off the screen;
 //                       icon 'check' — a tick in place of the eye (tasks without remarks, В7.30)
@@ -841,11 +842,14 @@
   // items() — the menu of «⋯» by it (the icon button В7.11, zone 44): the common menu of a held button
   // without the dim (lex-send-later.js, `plain`), nothing leaves by opening it; the right button of a
   // mouse on the send opens the same menu. A long touch is the hold, never the menu.
-  //   sendHold({ channel, words, label, onSend, items, fit }) → { send, more }
+  //   sendHold({ channel, words, label, onSend, items, fit, main }) → { send, more }
   //     words — what the button says; label — what is read from the screen («Send to Dmitry on
   //     Профи.ру. Hold to send»); fit — its own width (one's own text at the end of the chat), else it
   //     takes what the row leaves; more — null without items. The caller disables send (0.5) while the
-  //     text is on its way.
+  //     text is on its way. main — the main button (В7.6) of the card of a message on the page (В7.51,
+  //     28.11.2026: «Да»): its own width, no mark of the place (the head of the card names the
+  //     messenger), and while it is held a fill runs across it for the 480 ms of the hold (CSS only:
+  //     the hold itself is the same LexLongPress, a tap sends nothing).
   const DOTS = [5, 12, 19];
   // «⋯» — the icon button В7.11 (a round zone 44, three dots 20) that opens the common menu of a held
   // button without the dim (`plain`): the menu of a draft's send (В7.23) and of a message that was
@@ -886,10 +890,11 @@
 
   function sendHold(o) {
     const id = CHANNELS[o && o.channel] ? o.channel : 'profi';
-    const send = make('button', `lex-send-hold${o.fit ? ' is-fit' : ''}`);
+    const send = make('button', `lex-send-hold${o.fit || o.main ? ' is-fit' : ''}${o.main ? ' is-main' : ''}`);
     send.type = 'button';
     send.setAttribute('aria-label', o.label || o.words || 'Hold to send');
-    send.append(channel(id), make('span', 'lex-send-hold-words', o.words || 'Hold to send'));
+    if (!o.main) send.append(channel(id));
+    send.append(make('span', 'lex-send-hold-words', o.words || 'Hold to send'));
     const m = typeof o.items === 'function' ? moreMenu(o.items) : null;
     const more = m ? m.more : null;
     // Ctrl and the button of a Mac's mouse is its right button: the menu opens at once, and the hold

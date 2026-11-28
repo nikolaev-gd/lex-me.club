@@ -647,6 +647,8 @@
     cancel: (m) => brainDoor.cancel(m),
     apply: applyBrainMarks,
     copy: (text) => copyText(text),
+    // The card of the page (В7.51): «Да» to hold, «Править», «Нет».
+    card: true,
   }) : null;
   let draftChat = null;
   WcThread.setBrainHooks({
@@ -5628,6 +5630,13 @@
       onEdit: editTurn,
       // ‹ 1 / 2 › under one's own message: another version of it (select_turn).
       onSwitchVersion: (uid) => { switchVersion(uid); },
+      // The thinking and the steps of the answers on the screen (lex_turn_steps_of): null when the chat changed meanwhile.
+      onReadSteps: async (uids) => {
+        const key = state.conversationId;
+        if (!key || !uids || !uids.length) return null;
+        const got = await WcHistory.turnStepsOf(key, uids);
+        return state.conversationId === key ? got : null;
+      },
       // An edit in place that brought not a word: the old message is back on the screen; why — in a line.
       onEditBack: (why) => { if (why) toast(why, { error: true }); },
       // «Send to … now» in the menu of a word to Lex: the answer still being written to it stops.

@@ -52,7 +52,8 @@
   // The step a read or a fate names, as the stream's frame of work names it (lex_proxy_tool).
   function stepOf(s) {
     if (!s || typeof s !== 'object' || s.seq == null) return null;
-    return { seq: s.seq, name: s.name || '', label: s.label || '', line: s.line || '', cc: s.cc === true };
+    // `id` — when the server names it (lex_turn_live): the list of steps over the answer knows the step by it.
+    return { seq: s.seq, ...(s.id != null && s.id !== '' ? { id: String(s.id) } : {}), name: s.name || '', label: s.label || '', line: s.line || '', cc: s.cc === true };
   }
 
   // seen — what the window shows of the answer: { text, stepSeq }. It is not changed here: the

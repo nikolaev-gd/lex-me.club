@@ -1566,6 +1566,55 @@ a.lex-order-title:hover { text-decoration: underline; }
 .lex-draft-box > .lex-draft-box-note { width: 86%; margin-top: 6px; color: var(--fg-muted); font-size: 13px; text-align: right; overflow-wrap: anywhere; }
 .lex-draft-box > .lex-draft-box-note.is-error { color: var(--danger); }
 .lex-draft-box > .lex-draft-box-note:empty { display: none; }
+/* The card of the page (lex-draft-box.js create({ card: true }), В7.51 since 28.11.2026): a card --bg-surface with a
+   frame --line, radius 14, 12 14 inside, its parts 10 apart, on the whole width of the answer. While it waits for the
+   person (черновик) the frame is the colour «посмотри сюда» at 45 %. The head 13 --fg-muted: the mark of a message 16,
+   «Сообщение», whom (--fg 600), the messenger, and at the right «Ждёт тебя» (12/600 --attention on --attention-wash,
+   a pill). The words 15 --fg (cancelled, sent — --fg-muted). The buttons in a row through 8: «Да» — the main button
+   (the hold, its fill), «Править» and «Нет» — second buttons. The last line 14: a tick --go «Сообщение ушло · …», a
+   cross --fg-muted «Отменено — …»; any other line as the line of the window, at the left. */
+.lex-draft-box.is-card {
+  align-items: stretch; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px;
+  background: var(--bg-surface, var(--lex-bubble-bot));
+}
+.lex-draft-box.is-card.is-ask { border-color: color-mix(in srgb, var(--attention) 45%, transparent); }
+.lex-draft-card-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; color: var(--fg-muted); font-size: 13px; line-height: 18px; }
+.lex-draft-card-head > svg { flex: none; }
+.lex-draft-card-who { color: var(--fg); font-weight: 600; }
+.lex-draft-card-wait {
+  margin-left: auto; padding: 2px 8px; border-radius: 10px;
+  background: var(--attention-wash); color: var(--attention); font-size: 12px; font-weight: 600; line-height: 16px;
+}
+.lex-draft-card-text { color: var(--fg); font-size: 15px; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; }
+.lex-draft-box.is-card:not(.is-ask) .lex-draft-card-text { color: var(--fg-muted); }
+.lex-draft-box.is-card > .lex-draft-box-info, .lex-draft-box.is-card > .lex-draft-box-foot,
+.lex-draft-box.is-card > .lex-draft-box-note { width: auto; margin-top: 0; text-align: left; }
+.lex-draft-box.is-card > .lex-draft-box-info + .lex-draft-box-info { margin-top: -8px; }
+.lex-draft-box.is-card > .lex-draft-box-foot { justify-content: flex-start; flex-wrap: wrap; gap: 8px; }
+.lex-draft-box.is-card > .lex-bubble { max-width: 100%; align-self: stretch; }
+.lex-draft-card-result { display: flex; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; }
+.lex-draft-card-result > svg { flex: none; }
+.lex-draft-card-result.is-ok { color: var(--go); }
+.lex-draft-card-result.is-no { color: var(--fg-muted); }
+
+/* «Да» of the card (sendHold({ main: true })): the main button (В7.6) at its own width, 0 18 inside; while it is
+   held a fill of --accent-fg at 18 % runs from the left for the 480 ms of the hold (lex-long-press.js) and goes when
+   it is let go — the hold itself is LexLongPress, the fill only shows it. */
+.lex-send-hold.is-main {
+  position: relative; overflow: hidden; padding: 0 18px;
+  background: var(--accent); color: var(--accent-fg);
+}
+.lex-send-hold.is-main:hover, .lex-send-hold.is-main:focus-visible { background: var(--accent-hover, var(--accent)); }
+.lex-send-hold.is-main:disabled { background: var(--accent); }
+.lex-send-hold.is-main::before {
+  content: ""; position: absolute; inset: 0; background: var(--accent-fg); opacity: .18;
+  transform: scaleX(0); transform-origin: left center; pointer-events: none;
+}
+.lex-send-hold.is-main:active:not(:disabled)::before { transform: scaleX(1); transition: transform 480ms linear; }
+.lex-send-hold.is-main > .lex-send-hold-words { position: relative; }
+@media (prefers-reduced-motion: reduce) {
+  .lex-send-hold.is-main:active:not(:disabled)::before { transition: none; }
+}
 
 /* ── The window of the price of a step (В7.55, 2026-11-21) ────────────────────────────────────────
  * lex-step-popup.js: opens on the number on top of a chat and on the price under a step, for a

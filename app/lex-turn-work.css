@@ -1,0 +1,66 @@
+/* lex-turn-work.css — the parts around an answer of the model (lex-turn-work.js; ios/Lex/STANDARD.md В7.98–В7.100):
+   the row of the thinking, the block of the steps, the box of a failure. Colours are the page's tokens only. */
+
+.lex-turn-work { display: flex; flex-direction: column; gap: 2px; margin: 0 0 6px; }
+.lex-turn-work[hidden] { display: none; }
+
+/* В7.98 The row of the thinking: a spark 16 and through 6 the words 14 --fg-muted; while it thinks they shimmer. It is
+   a label, not a button: there is no text of the thinking to open. */
+.lex-think { display: flex; align-items: center; gap: 6px; min-height: 32px; color: var(--fg-muted); font-size: 14px; line-height: 20px; }
+.lex-think > svg { flex: none; }
+.lex-think-words.is-shimmer {
+  background: linear-gradient(90deg, var(--fg-muted) 0%, var(--fg-muted) 40%, var(--fg) 50%, var(--fg-muted) 60%, var(--fg-muted) 100%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: lex-think-shimmer 1.4s linear infinite;
+}
+@keyframes lex-think-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+
+/* В7.99 The block of the steps: its head is one quiet button of 44 — a list mark 16, the words 14 --fg-muted, « · N
+   failed» --danger, a chevron 14 that turns when it is open; the list under it: a row 36 per step — the mark 18 (Done
+   --go, Error --danger, Running — the ring, Stopped and Pending --fg-faint), the label 14 --fg-soft, the status and
+   the time 12 --fg-faint. */
+.lex-steps { display: flex; flex-direction: column; }
+.lex-steps-head {
+  -webkit-appearance: none; appearance: none;
+  align-self: flex-start; display: inline-flex; align-items: center; gap: 6px;
+  min-height: 44px; margin: -6px 0 -6px -4px; padding: 0 8px 0 4px; border: 0; border-radius: 10px;
+  background: transparent; color: var(--fg-muted); font: inherit; font-size: 14px; line-height: 20px; text-align: left;
+  cursor: pointer;
+}
+.lex-steps-head:hover, .lex-steps-head:focus-visible { background: var(--bg-hover); color: var(--fg); outline: none; }
+.lex-steps-head:active { background: var(--bg-active); }
+.lex-steps-head > svg { flex: none; }
+.lex-steps-bad { color: var(--danger); }
+.lex-steps-chev { transition: transform .2s; }
+.lex-steps-head[aria-expanded="true"] .lex-steps-chev { transform: rotate(180deg); }
+.lex-steps-list { list-style: none; margin: 4px 0 2px; padding: 0; display: flex; flex-direction: column; }
+.lex-step { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 2px; font-size: 14px; line-height: 20px; }
+.lex-step-mark { flex: none; width: 18px; height: 18px; display: grid; place-items: center; color: var(--fg-faint); }
+.lex-step.is-done .lex-step-mark { color: var(--go); }
+.lex-step.is-error .lex-step-mark { color: var(--danger); }
+.lex-step.is-running .lex-step-mark { color: var(--fg); }
+.lex-step-mark .is-dashed path { stroke-dasharray: 3 3; }
+.lex-step-label { flex: 1; min-width: 0; color: var(--fg-soft); overflow-wrap: anywhere; }
+.lex-step.is-running .lex-step-label { color: var(--fg); }
+.lex-step.is-pending .lex-step-label, .lex-step.is-stopped .lex-step-label { color: var(--fg-faint); }
+.lex-step-status, .lex-step-ms { flex: none; font-size: 12px; line-height: 16px; color: var(--fg-faint); font-variant-numeric: tabular-nums; }
+.lex-step.is-error .lex-step-status { color: var(--danger); }
+.lex-step.is-running .lex-step-status { color: var(--fg-soft); }
+
+/* В7.100 The box of a failure: a frame 1 --danger, radius 10, 10 12 inside; a warning mark 18 --danger, the title 14/600
+   --danger, the words 14 --fg-soft under it, Retry — the second button (В7.7) at the right. */
+.lex-turn-fail {
+  display: flex; align-items: flex-start; gap: 10px; margin-top: 6px; padding: 10px 12px;
+  border: 1px solid var(--danger); border-radius: 10px; font-size: 14px; line-height: 20px;
+}
+.lex-turn-fail > svg { flex: none; color: var(--danger); margin-top: 1px; }
+.lex-turn-fail-words { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.lex-turn-fail-title { color: var(--danger); font-weight: 600; }
+.lex-turn-fail-text { color: var(--fg-soft); overflow-wrap: anywhere; }
+.lex-turn-fail > .lex-btn { flex: none; align-self: center; }
+
+@media (prefers-reduced-motion: reduce) {
+  .lex-think-words.is-shimmer { animation: none; background: none; color: var(--fg-muted); }
+  .lex-steps-chev { transition: none; }
+}

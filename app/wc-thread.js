@@ -994,6 +994,9 @@
 
   function restorePrevious(entry) {
     const prev = entry.retry;
+    const fresh = works.get(entry.turn);
+    if (fresh) { fresh.node.remove(); works.delete(entry.turn); }
+    if (prev.work) { works.set(entry.turn, prev.work); entry.turn.insertBefore(prev.work.node, entry.turn.firstChild); }
     entry.turn.classList.remove('is-streaming', 'wc-turn-error', 'wc-turn-gate');
     entry.turn.dataset.raw = prev.raw;
     entry.turn.dataset.model = prev.model || '';
@@ -1023,6 +1026,91 @@
   function clearBrainWork(entry) {
     const line = entry && entry.turn && entry.turn.querySelector(':scope > .wc-brain-work');
     if (line) line.remove();
+  }
+
+  // The thinking and the steps of the work over an answer (lex-turn-work.js; ios/Lex/STANDARD.md В7.98, В7.99): one
+  // block per answer, first in its turn (over the grey line and the words). Live from the stream (think, tool), for an
+  // answer read from the chat — the server's steps of the visible answers in one call (paintSteps,
+  // lex_turn_steps_of). A chat of a person, an order or a feed has none.
+  const works = new WeakMap();
+  // uid of an answer → its rows as lex_turn_steps_of gives them ([] — none): an answer read once is not asked again.
+  const stepsCache = new Map();
+  const worksHere = () => !!global.LexTurnWork && !profiChat && !qFeed && !rFeed && emLane == null;
+  function workOf(turn, make) {
+    if (!turn) return null;
+    let w = works.get(turn) || null;
+    if (!w && make !== false && worksHere()) {
+      w = global.LexTurnWork.create();
+      works.set(turn, w);
+      turn.insertBefore(w.node, turn.firstChild);
+    }
+    return w;
+  }
+  function keepSteps(turn) {
+    const w = works.get(turn);
+    const uid = turn && turn.dataset.uid;
+    if (!w || !uid || turn.classList.contains('is-streaming')) return;
+    if (stepsCache.size > 2000) stepsCache.clear();
+    stepsCache.set(uid, w.rows());
+  }
+  let stepsAsked = 0;
+  function paintSteps() {
+    if (!worksHere() || !hooks.onReadSteps) return;
+    const want = [];
+    const running = new Set();
+    for (const t of elTurns.querySelectorAll(':scope > .wc-turn-assistant[data-uid]')) {
+      if (t.classList.contains('wc-turn-voice') || t.classList.contains('wc-turn-news')) continue;
+      const uid = t.dataset.uid;
+      const run = t.classList.contains('is-streaming');
+      const w = works.get(t);
+      // The stream of this device draws its own answer; its steps are kept when it ends (keepSteps).
+      if (run && w && !w.empty()) continue;
+      if (!run && stepsCache.has(uid)) {
+        const rows = stepsCache.get(uid);
+        if (rows.length) workOf(t).set(rows, { running: false });
+        continue;
+      }
+      if (run) running.add(uid);
+      want.push(uid);
+    }
+    if (!want.length) return;
+    const ask = ++stepsAsked;
+    Promise.resolve(hooks.onReadSteps(want.slice(0, 200))).then((got) => {
+      if (!got || typeof got !== 'object') return;
+      for (const uid of want.slice(0, 200)) {
+        const rows = Array.isArray(got[uid]) ? got[uid] : [];
+        if (!running.has(uid)) stepsCache.set(uid, rows);
+        if (!rows.length) continue;
+        const t = elTurns.querySelector(`:scope > .wc-turn-assistant[data-uid="${CSS.escape(uid)}"]`);
+        if (!t) continue;
+        const run = t.classList.contains('is-streaming');
+        const w = works.get(t);
+        if (run && w && !w.empty() && !running.has(uid)) continue;
+        workOf(t).set(rows, { running: run });
+      }
+      if (ask === stepsAsked) maybeStick();
+    }).catch(() => { /* the steps are a picture of the work: without them the answer stands as it is */ });
+  }
+
+  // The switcher of the versions of an answer (‹ 1 / 3 ›; Retry makes a version beside the old one): in the row under
+  // it, next to Retry, always seen (wc-app.css, .has-flip). A press selects that version on the server (select_turn,
+  // hooks.onSwitchVersion) and the chat is read again; while an answer is written it waits.
+  function paintAnswerVersions(turn, t) {
+    const v = t && t.versions;
+    if (!v || v.total < 2 || profiChat || !global.LexAnswerRow || !global.LexAnswerRow.setVersions) return;
+    const row = turn.querySelector(':scope > .wc-turn-foot > .lex-answer-row');
+    if (!row) return;
+    const go = (step) => {
+      const uid = v.uids[v.idx - 1 + step];
+      if (!uid || busyNow() || !hooks.onSwitchVersion) return;
+      hooks.onSwitchVersion(uid, String(t.uid || ''));
+    };
+    global.LexAnswerRow.setVersions(row, {
+      idx: v.idx, total: v.total,
+      onPrev: () => go(-1), onNext: () => go(+1),
+      prevTitle: 'Previous version', nextTitle: 'Next version',
+    });
+    turn.classList.add('has-versions');
   }
 
   // ── The drawers of the one cell of a message (LexMessage.cells; docs/spec/21-chat-canvas.md, «Одна ячейка сообщения») ──
@@ -1089,6 +1177,7 @@
         const step = t.live.step && typeof t.live.step === 'object' ? t.live.step : null;
         // The line of the database's work leaves when the words start (chunk); Claude Code's stays.
         if (step && (step.cc === true || !entry.text)) paintWork(entry, { cc: step.cc === true, line: step.line, label: step.label, name: step.name });
+        workOf(turn);
         const requestId = 'follow:' + t.opId;
         live.set(requestId, entry);
         followedNow = { requestId, opId: String(t.opId), uid: t.uid ? String(t.uid) : null, text: entry.text, stepSeq: step ? step.seq : null };
@@ -1102,6 +1191,7 @@
       if (t.uid) turn.dataset.uid = String(t.uid);
       if (t.authoredAt) turn.dataset.at = t.authoredAt;
       if (t.threadKey) markApart(turn, t.threadKey);
+      if (!running && t.origin !== 'news' && t.origin !== 'voice') paintAnswerVersions(turn, t);
       if (profiChat) profiChat.paintAnswer(turn, turn.querySelector('.wc-bubble'), t.text, WcMarkdown, false);
       // A development task of Lex still running (a «mac:N» row, streaming — Claude Code in the cloud or on the
       // Mac): Stop under it, from the server's answer only (docs/spec/20-chat.md, «Стоп задания»).
@@ -1237,6 +1327,7 @@
         else if (msg.type === 'STREAM_DONE') WcThread.done(msg);
         else if (msg.type === 'STREAM_ERROR') WcThread.error(msg);
         else if (msg.type === 'STREAM_TOOL') WcThread.tool(msg);
+        else if (msg.type === 'STREAM_THINK') WcThread.think(msg);
         else if (msg.type === 'STREAM_COST') WcThread.stepCost(msg);
         else if (msg.type === 'WC_TURN_MODEL') WcThread.setTurnModel(msg);
         else if (msg.type === 'WC_TURN_UIDS') WcThread.setTurnUids(msg);
@@ -1458,6 +1549,7 @@
       if (profiChat) profiChat.paintHidden(elTurns);
       setEmpty(!elTurns.childElementCount);
       syncFeet();
+      paintSteps();
       // A chat that is only the news starts at its first line. A card that was on
       // screen before its chat came stays where the person is reading.
       const newsOnly = !!(turns && turns.length === 1 && turns[0].origin === 'news');
@@ -1701,7 +1793,9 @@
       if (!last || (turn && turn !== last) || last.classList.contains('wc-turn-voice')) return false;
       const bubble = last.querySelector('.wc-bubble');
       if (!bubble) return false;
-      const retry = { raw: last.dataset.raw || '', model: last.dataset.model || '' };
+      const retry = { raw: last.dataset.raw || '', model: last.dataset.model || '', work: works.get(last) || null };
+      // The new version has its own thinking and steps; the old ones come back if it brings no word (restorePrevious).
+      if (retry.work) { retry.work.node.remove(); works.delete(last); }
       // Пузырь переписывается — его слова в наборе указывали бы на текст,
       // которого больше нет.
       if (global.WcWordPick) WcWordPick.forgetBubble(bubble);
@@ -1781,10 +1875,22 @@
       const away = !entry && left.get(msg.requestId);
       if (away) { if (msg.phase === 'start') { away.step = msg; if (msg.cc) away.cc = true; } return; }
       if (!entry) return;
+      const w = workOf(entry.turn);
+      if (w) w.step(msg);
       if (msg.phase === 'start') {
         paintWork(entry, msg);
         maybeStick();
       }
+    },
+
+    // The model thinks (the frame lex_proxy_think): «Thinking…» over the answer, then «Thought for Ns».
+    think(msg) {
+      const entry = live.get(msg.requestId);
+      if (!entry) return;
+      const w = workOf(entry.turn);
+      if (!w) return;
+      w.think(msg.phase, msg.ms);
+      maybeStick();
     },
 
     chunk(msg) {
@@ -1893,6 +1999,8 @@
     done(msg) {
       const entry = live.get(msg.requestId);
       if (!entry) return;
+      const w = works.get(entry.turn);
+      if (w) { if (msg.stopped || msg.lost) w.stop(); else w.finish(); }
       endLiveStep(msg.requestId, entry);
       live.delete(msg.requestId);
       clearBrainWork(entry);
@@ -1911,6 +2019,7 @@
         return;
       }
       entry.turn.classList.remove('is-streaming');
+      keepSteps(entry.turn);
       // The finished text, drawn once more without the caret and the mending of the stream (lex-markdown.js): what
       // stands now is what a reload will show.
       if (entry.text) {
@@ -1949,6 +2058,7 @@
     error(msg) {
       const entry = live.get(msg.requestId);
       if (entry) clearBrainWork(entry);
+      if (entry && works.get(entry.turn)) works.get(entry.turn).stop();
       const text = msg.error || 'Something went wrong.';
 
       // Кончились деньги — это не сбой, а следующий шаг, и человеку он должен
@@ -2022,13 +2132,21 @@
         }
         return;
       }
-      const paint = (turn, bubble) => {
+      // The box of a failure (lex-turn-work.js, В7.100): «Connection lost» when the network broke, else «Something went
+      // wrong», the words of lex-error-text.js, Retry when the answer can be asked again (the regen of hooks.onRetry).
+      const net = !gate && global.LexTurnWork && global.LexTurnWork.isNetError(text);
+      const paint = (turn, bubble, again) => {
         turn.classList.add(gate ? 'wc-turn-gate' : 'wc-turn-error');
         if (gate) {
           bubble.textContent = '';
           // Сырая строка едет в блок: если сервер прислал числа (на ЭТОТ запрос
           // не хватает), человек увидит сколько нужно и сколько есть.
           bubble.append(LexBillingGate.createElement({ raw: text }));
+        } else if (global.LexTurnWork) {
+          bubble.textContent = '';
+          turn.classList.add('has-fail');
+          const onRetry = again && hooks.onRetry && !profiChat ? () => hooks.onRetry(again) : null;
+          bubble.append(global.LexTurnWork.errorBox({ net, text: shown, onRetry }));
         } else {
           bubble.textContent = shown;
         }
@@ -2045,7 +2163,7 @@
           // переспрашивают его же.
           restorePrevious(entry);
           const note = el('.wc-turn.wc-turn-notice', {}, [el('.wc-bubble')]);
-          paint(note, note.firstChild);
+          paint(note, note.firstChild, entry.turn);
           entry.turn.after(note);
           syncFeet();
           maybeStick();
@@ -2084,7 +2202,8 @@
       }
       setEmpty(false);
       const turn = el('.wc-turn', {}, [el('.wc-bubble')]);
-      paint(turn, turn.firstChild);
+      // A partial answer stands over the box: Retry asks that answer again.
+      paint(turn, turn.firstChild, entry && entry.text ? entry.turn : null);
       elTurns.append(turn);
       maybeStick();
     },

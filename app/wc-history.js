@@ -410,6 +410,12 @@
   const selectTurn = (chatKey, uid) =>
     post('/rest/v1/rpc/select_turn', { p_op_id: newUid(), p_chat_key: chatKey, p_turn_uid: uid });
 
+  // The steps of the work of the answers on the screen, in one call (lex_turn_steps_of, chat_turn_steps_of.sql):
+  // { turn_uid: [{ seq, id, name, label, line, cc, started_at, done_at, ok, ms }] }; an answer with no steps has no
+  // key. The step 'think' is the thinking (lex-turn-work.js draws it as «Thought for Ns»).
+  const turnStepsOf = (chatKey, uids) =>
+    post('/rest/v1/rpc/lex_turn_steps_of', { p_chat_key: chatKey, p_turn_uids: uids });
+
   // Скрытие, а не удаление: строки в public.video_chat_turns не трогаются
   // никогда. И оно теперь ОБЩЕЕ для всех устройств, а не своё у каждого, —
   // беседа, убранная здесь, исчезает и в расширении, и на телефоне.
@@ -891,6 +897,7 @@
     personCard,
     reportStopped,
     opState,
+    turnStepsOf,
     attach,
     newUid,
     TAG,

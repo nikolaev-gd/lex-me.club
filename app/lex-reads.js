@@ -105,6 +105,8 @@
     'lex_claude_route',
     // Stop under a running development task of Lex (dev_tasks.sql): a press, never kept
     'lex_dev_stop',
+    // the steps of the answers on the screen (chat_turn_steps_of.sql, В7.99): asked live, the chat keeps them till a reload
+    'lex_turn_steps_of',
     // the moment a chat was last open: taken and written, never shown from a copy
     'lex_chat_seen',
     // what became of a message after a broken connection (chat_turn_fate.sql): asked live, never kept

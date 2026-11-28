@@ -173,6 +173,13 @@
             if (typeof cb === 'function') { try { cb(JSON.parse(dataStr)); } catch (e) {} }
             continue;
           }
+          // Own frame of the server: the model's thinking began ({ phase: 'start' }) or ended
+          // ({ phase: 'done', ms }) — _shared/think-span.ts. Not words of the answer: the adapters never see it.
+          if (eventName === 'lex_proxy_think') {
+            const cb = response && response.__lexOnServerThink;
+            if (typeof cb === 'function') { try { cb(JSON.parse(dataStr)); } catch (e) {} }
+            continue;
+          }
           // Свой кадр сервера: цена шага Claude Code по ценам API, пока он идёт
           // ({ usd, calls }, растёт). Адаптерам не отдаётся: это не слова ответа.
           if (eventName === 'lex_proxy_cost') {
@@ -249,6 +256,7 @@
         if (proxy && typeof proxy.onServerRequest === 'function') resp.__lexOnServerRequest = proxy.onServerRequest;
         if (proxy && typeof proxy.onServerTool === 'function') resp.__lexOnServerTool = proxy.onServerTool;
         if (proxy && typeof proxy.onServerCost === 'function') resp.__lexOnServerCost = proxy.onServerCost;
+        if (proxy && typeof proxy.onServerThink === 'function') resp.__lexOnServerThink = proxy.onServerThink;
         if (proxy && typeof proxy.onServerDone === 'function') resp.__lexOnServerDone = proxy.onServerDone;
         return resp;
       });
@@ -2460,10 +2468,18 @@
             type: 'STREAM_TOOL', requestId, phase: d.phase,
             id: typeof d.id === 'string' ? d.id : '', name: typeof d.name === 'string' ? d.name : '',
             label: typeof d.label === 'string' ? d.label : '', ok: d.ok !== false,
+            ...(d.phase === 'done' && Number.isFinite(Number(d.ms)) ? { ms: Math.max(0, Math.round(Number(d.ms))) } : {}),
             // Claude Code by the subscription (_shared/claude-code.ts): the whole line to show, and
             // the line stays under the growing answer until the turn ends.
             line: typeof d.line === 'string' ? d.line : '', cc: d.cc === true,
           });
+        };
+        // The model thinks (frame lex_proxy_think): up as STREAM_THINK — the row «Thinking…», then «Thought for Ns»
+        // over the answer (lex-turn-work.js). It is a sign of life too: the watch of the first word stops.
+        proxy.onServerThink = (d) => {
+          if (streamTimer != null) { clearTimeout(streamTimer); streamTimer = null; }
+          if (!d || (d.phase !== 'start' && d.phase !== 'done')) return;
+          emit(tabId, { type: 'STREAM_THINK', requestId, phase: d.phase, ...(d.phase === 'done' && Number.isFinite(Number(d.ms)) ? { ms: Math.max(0, Math.round(Number(d.ms))) } : {}) });
         };
         // Цена шага по ценам API, пока Claude Code работает (кадр lex_proxy_cost), и
         // итог шага из завершающего кадра (apiUsd) — наверх одним событием

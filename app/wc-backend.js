@@ -1756,7 +1756,7 @@
       onText: (text) => { fate.text += text; WcBus.broadcast({ type: 'STREAM_CHUNK', requestId, text }); },
       onStep: (step) => {
         fate.stepSeq = step.seq;
-        WcBus.broadcast({ type: 'STREAM_TOOL', requestId, phase: 'start', name: step.name, label: step.label, line: step.line, cc: step.cc });
+        WcBus.broadcast({ type: 'STREAM_TOOL', requestId, phase: 'start', id: step.id || '', name: step.name, label: step.label, line: step.line, cc: step.cc });
       },
     });
     // The handler of WC_FOLLOW reaches the follow through these: a frame of the same answer drawn
