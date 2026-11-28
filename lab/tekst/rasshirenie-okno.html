@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Витрина текста — окно расширения</title>
+<!-- One window of the extension with the 43 cases of the canvas «Лента Lex», page «Текст»: the real markup of a chat of
+     the extension (the window chat-surface.js builds: .ytvocab-explain-panel … .ytvocab-chat-history, an answer of a
+     model .ytvocab-chat-msg-assistant), its real sheets in the order the extension loads them (the manifest's css,
+     then standalone-chat.css), and the real path of its text: VocabShared.setBubbleMarkdown of shared.js → lex-markdown.js.
+     ?frame=window — the small window (401), ?frame=panel — the side panel; ?g=A…E one group; ?freeze=1 stops group Е
+     at the place of the canvas. No server, no account, no chrome.*: shared.js guards every call of them. -->
+<link rel="stylesheet" href="lex-palette.css">
+<link rel="stylesheet" href="lex-answer-row.css">
+<link rel="stylesheet" href="lex-links.css">
+<link rel="stylesheet" href="lex-message.css">
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="lex-markdown.css">
+<link rel="stylesheet" href="standalone-chat.css">
+<link rel="stylesheet" href="vitrina-rasshirenie.css">
+</head>
+<body class="vt-ext-frame">
+<div class="ytvocab-popup ytvocab-explain-panel ytvocab-chat-surface ytvocab-chat-surface-wordchat ytvocab-chat-surface-standalone" id="vt-surface" data-surface-id="vitrina">
+  <div class="ytvocab-popup-main">
+    <div class="ytvocab-chat-history" id="vt-history"></div>
+  </div>
+</div>
+<script src="lex-debug.js"></script>
+<script src="lex-links.js"></script>
+<script src="lex-tags.js"></script>
+<script src="lex-markdown.js"></script>
+<script src="lex-dialog.js"></script>
+<script src="lex-message.js"></script>
+<!-- shared.js takes the functions of a few modules of the chat at load (the model, the knobs, the prompts, the
+     microphone); the text needs none of them, so they stand here empty. The list of models is the real one. -->
+<script src="model-registry.js"></script>
+<script src="vitrina-rasshirenie-stub.js"></script>
+<script src="shared.js"></script>
+<script src="cases.js"></script>
+<script src="rasshirenie.js"></script>
+</body>
+</html>

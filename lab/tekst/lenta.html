@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Витрина текста — лента страницы</title>
+<!-- The feed of the page lex-me.club/app with the 43 cases of the canvas «Лента Lex», page «Текст»: the real parts —
+     the list of the chat (wc-thread.js) draws the answers of a model through its own path of a stream (beginAssistant,
+     chunk, done), the common bubble (lex-message.js) draws the same text as a chat with people. No server, no account,
+     no storage: the page touches nothing of the app. ?g=A…E shows one group; ?freeze=1 stops the texts of group Е at
+     the place of the canvas (for the shots). -->
+<link rel="stylesheet" href="lex-palette.css">
+<link rel="stylesheet" href="lex-answer-row.css">
+<link rel="stylesheet" href="lex-links.css">
+<link rel="stylesheet" href="lex-markdown.css">
+<link rel="stylesheet" href="lex-message.css">
+<link rel="stylesheet" href="wc-app.css">
+<link rel="stylesheet" href="vitrina.css">
+</head>
+<body class="vt-frame">
+<div class="wc-thread" id="wc-thread" tabindex="-1">
+  <div class="wc-empty" id="wc-empty" hidden><div id="wc-empty-logo"></div></div>
+  <div class="wc-turns" id="wc-turns"></div>
+</div>
+<button class="wc-jump" id="wc-jump" hidden></button>
+<div class="wc-modal" id="wc-modal" hidden></div>
+<script src="lex-links.js"></script>
+<script src="lex-tags.js"></script>
+<script src="lex-markdown.js"></script>
+<script src="wc-bus.js"></script>
+<script src="wc-ui.js"></script>
+<script src="lex-answer-row.js"></script>
+<script src="lex-message.js"></script>
+<script src="wc-thread.js"></script>
+<script src="cases.js"></script>
+<script src="lenta.js"></script>
+</body>
+</html>

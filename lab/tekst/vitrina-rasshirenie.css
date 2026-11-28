@@ -1,0 +1,25 @@
+/* dev-tools/vitrina-teksta/vitrina-rasshirenie.css — only the frame of the showcase of the extension: the window stands
+ * in the flow of the page instead of floating over it, at the width of its frame, and the titles of groups and cases.
+ * Everything inside an answer is the extension's own look (styles.css, lex-markdown.css). The colours are the palette
+ * of the extension (lex-palette.css, the dark one): it has no tokens of the page. */
+html, body.vt-ext-frame { margin: 0; height: auto; min-height: 0; overflow: visible; background: var(--lex-dark-bg); color-scheme: dark; }
+.vt-ext-frame .ytvocab-chat-surface-standalone,
+.vt-ext-frame .ytvocab-chat-surface-standalone.ytvocab-chat-surface--fixed-height {
+  position: relative !important;
+  inset: auto !important;
+  width: 100% !important;
+  max-width: none !important;
+  height: auto !important;
+  max-height: none !important;
+  box-sizing: border-box;
+}
+.vt-ext-panel .ytvocab-chat-surface-standalone { border-radius: 0; border-width: 0; }
+.vt-ext-frame .ytvocab-chat-history { height: auto; max-height: none; overflow: visible; }
+.vt-group { margin: 16px 0 0; color: var(--lex-dark-fg); }
+.vt-group:first-child { margin-top: 0; }
+.vt-group-name { font-size: 20px; line-height: 26px; font-weight: 600; }
+.vt-group-note { color: var(--lex-dark-fg-muted); font-size: 13px; line-height: 18px; }
+.vt-case { margin-top: 8px; padding-top: 14px; border-top: 1px solid var(--lex-dark-line); color: var(--lex-dark-fg); }
+.vt-case-title { font-size: 15px; line-height: 20px; font-weight: 600; }
+.vt-case-note { margin-top: 2px; color: var(--lex-dark-fg-muted); font-size: 12px; line-height: 16px; }
+.vt-freeze .lex-md-caret { animation: none; }

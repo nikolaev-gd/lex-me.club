@@ -1,0 +1,160 @@
+/* standalone-chat.css — overlay chrome for the on-any-page teacher chat.
+   background.js injects this together with styles.css (the latter only when
+   not already present, e.g. on non-youtube tabs). The window itself is a
+   LexChatSurface (layout:'lab', movable + resizable like the word popup),
+   fully styled by styles.css; here we only make it a floating fixed panel,
+   give it a sane default size, and cap the settings popover. */
+
+/* A full-screen invisible click-catcher (.lex-standalone-backdrop) used to sit
+   under the window and close the chat on any outside click, like a native
+   toolbar popup. It is gone: the chat closes only via its × (or Escape / the
+   toolbar icon), and the host page stays clickable while the chat is open. */
+
+/* Float the window above the page. Base .ytvocab-explain-panel is
+   position:static; the factory's show() sets inline left/top (and drag/resize
+   set inline width/height — those win over the defaults below). */
+/* Ширина/высота = минимумы из конфигурации окна (minWidth/minHeight в
+   standalone-chat.js). Совпадение обязательно: с тех пор как окно открывается
+   по сохранённому размеру (openAtDefault снят), первое открытие идёт на этих
+   CSS-значениях, а раньше — на minWidth/minHeight, которые подставлял
+   ignorePersisted. Разойдутся — первое открытие приедет уже другого размера. */
+.ytvocab-chat-surface-standalone {
+  position: fixed !important;
+  z-index: 2147483001 !important;
+  width: 401px;
+  max-width: calc(100vw - 32px);
+}
+
+/* features.fixedHeight adds .ytvocab-chat-surface--fixed-height { height:75vh }.
+   Off-YouTube that's a tall empty window on first open; give a sane default
+   (user resize / persisted size override it via inline height). */
+.ytvocab-chat-surface-standalone.ytvocab-chat-surface--fixed-height {
+  height: min(518px, calc(100vh - 32px));
+}
+
+/* Settings popover can be taller than the viewport — cap it and let it scroll.
+   Applies to BOTH shapes the popover has here: the full-panel sheet a regular
+   user sees, and the floating window the dev drags around (2026-09-04). The
+   floating one is placed by LexSettingsPopover.placeBesidePanel, handed to the
+   factory as config.onGearOpen in standalone-chat.js — the surface's own
+   positionGearPopover this comment used to name was removed on 2026-08-24. */
+.ytvocab-chat-surface-standalone .ytvocab-settings-popover {
+  max-height: 88vh;
+  overflow-y: auto;
+}
+
+/* No video here — hide the "subtitles / no video" transcript-status badge
+   (a video-bound indicator that has no meaning in the standalone chat). The
+   model-bar hide is inherited from the .ytvocab-chat-surface-wordchat class. */
+.ytvocab-chat-surface-standalone .ytvocab-chat-surface-transcript-meta {
+  display: none !important;
+}
+
+/* The running-total cost pill is created [hidden] and only unhidden by
+   recomputeTotalCost when total > 0. A base rule forces display:flex on it,
+   which overrides [hidden] and leaves an empty grey circle when the chat is
+   fresh ($0). Respect [hidden] so the counter simply isn't shown until there's
+   a cost (then it renders "$X" as usual). */
+.ytvocab-chat-surface-standalone .ytvocab-input-total-cost[hidden] {
+  display: none !important;
+}
+
+/* Same [hidden]-override issue for the per-section knob grids: they're created
+   [hidden] (collapsed) and the ⚙ in each block header flips `hidden` to expand,
+   but a base `display: grid` rule overrides [hidden] so they show expanded by
+   default (huge popover). Respect [hidden] → blocks are collapsed until the ⚙
+   is clicked, like the word popup. */
+.ytvocab-chat-surface-standalone .ytvocab-settings-knobs-grid[hidden] {
+  display: none !important;
+}
+
+/* The inline voice status strip ("Voice on, go ahead", "Connecting…") was
+   deprecated in v1.5.256 in favour of the in-button connecting animation
+   (.ytvocab-chat-voice-connecting). Its element + CSS were dropped from the
+   main chat, but a leftover <div class="ytvocab-chat-mic-status"> survives in
+   the lab template (chat-surface.js), so lab surfaces still print the text.
+   Hide it here so the standalone matches the main chat: no status strip, the
+   button itself shows the loading state. */
+.ytvocab-chat-surface-standalone .ytvocab-chat-mic-status {
+  display: none !important;
+}
+
+/* ── Host-page CSS immunity ─────────────────────────────────────────────────
+   The superchat is injected as plain <div>s into an ARBITRARY host page, so it
+   inherits that page's element rules. The current example.com literally ships
+   `div { opacity: 0.8 }`, which fades every panel div — and, because opacity
+   composites the whole subtree, drags the login iframe down with it (the form
+   looked greyed/"disabled"). Pin the structural chrome (and the gate overlay,
+   whose opacity would otherwise fade the bright form inside it) to opacity:1.
+   Class specificity (0,2,0) beats a bare `div` (0,0,1) with no !important, so
+   this wins over hostile host rules WITHOUT clobbering our own intentional
+   opacities elsewhere (disabled knobs, connecting pulse, gate notice…). Scoped
+   to the standalone surface only. */
+.ytvocab-standalone-host,
+.ytvocab-chat-surface-standalone,
+.ytvocab-chat-surface-standalone .ytvocab-popup-main,
+.ytvocab-chat-surface-standalone .ytvocab-chat-surface-header,
+.ytvocab-chat-surface-standalone .ytvocab-chat-history,
+.ytvocab-chat-surface-standalone .ytvocab-chat-msg:not(.ytvocab-chat-msg-gate),
+.ytvocab-chat-surface-standalone .ytvocab-chat-input-row,
+/* Шторка бесед — сюда же и по той же причине: она накрывает окно целиком, и
+   выцветшая на 0.8 шторка показывает сквозь себя ленту под ней. */
+.ytvocab-chat-surface-standalone .ytvocab-chat-drawer-clip,
+.ytvocab-chat-surface-standalone .ytvocab-chat-drawer,
+/* Окно настроек и его несущие контейнеры — по той же причине: оно рисуется
+   рядом с панелью, и выцветшее на 0.8 показывает сквозь себя страницу под ним.
+   Перечислены именно НЕСУЩИЕ узлы, а не `*`: у отдельных органов внутри
+   прозрачность своя и намеренная (погашенная ручка, кнопка без действия). */
+.ytvocab-chat-surface-standalone .ytvocab-settings-popover,
+.ytvocab-chat-surface-standalone .ytvocab-settings-sections,
+.ytvocab-chat-surface-standalone .ytvocab-settings-group,
+.ytvocab-chat-surface-standalone .lex-field,
+.ytvocab-chat-surface-standalone .lex-field-row,
+.ytvocab-chat-surface-standalone .lex-field-label,
+.ytvocab-chat-surface-standalone .lex-gate-overlay {
+  opacity: 1;
+}
+
+/* ── Login gate ─────────────────────────────────────────────────────────────
+   NO dim at all. The window stays the ordinary black Lex superchat; we just put
+   the login form on top. The overlay is a fully transparent container — it
+   positions the form card and swallows clicks over the chat behind it (so the
+   composer can't be used before sign-in). standalone-chat.js sizes it to start
+   below the header (never covers the "Lex" title / × close) and reserves the
+   input-row height at the bottom so the centred card never overlaps "Ask…". */
+.lex-gate-overlay {
+  position: absolute;
+  top: 44px;                     /* fallback — JS sets it to the header's height */
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px 16px 118px;      /* bottom pad = input-row reserve (JS refines) */
+  background: transparent;
+}
+
+/* The isolated login frame. Its <body> IS the card (login-frame.html paints it
+   in the composer's style: #1f1f1f fill, hairline border, 16px radius). The
+   width is set from JS to match the composer block ("Ask…"); the values here
+   are fallbacks. The iframe element is transparent — the card fills it. */
+.lex-gate-frame {
+  width: 100%;
+  max-width: 340px;
+  height: 360px;                 /* provisional until the frame posts its height */
+  border: 0;
+  border-radius: 16px;
+  background: transparent;
+  box-shadow: none;
+  color-scheme: dark;
+}
+
+/* Chat behind the form is NOT dimmed — just inert (can't type / scroll into it
+   before sign-in). The overlay already swallows clicks; this is belt-and-
+   suspenders. No opacity change: the chat looks exactly like the normal Lex. */
+.ytvocab-chat-surface-standalone.is-login-gated .ytvocab-chat-history,
+.ytvocab-chat-surface-standalone.is-login-gated .ytvocab-chat-input-row {
+  pointer-events: none;
+}

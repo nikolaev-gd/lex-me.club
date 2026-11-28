@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ru" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Витрина текста — расширение</title>
+<!-- The 43 cases in the two windows of the extension, side by side: the small window over a page (401) and the side
+     panel of Chrome (400). Each is a frame of its own (rasshirenie-okno.html), so the sheets of the extension stand
+     there alone, as in a tab. ?g=A…E one group (no g — all); ?freeze=1 stops group Е at the place of the canvas. -->
+<link rel="stylesheet" href="lex-palette.css">
+<link rel="stylesheet" href="wc-app.css">
+<link rel="stylesheet" href="vitrina.css">
+</head>
+<body class="vt-index">
+<h1>Витрина текста · расширение</h1>
+<p class="vt-sub">Те же 43 случая страницы «Текст» в окнах расширения Chrome: настоящая разметка ленты чата и его стили, текст рисует тот же общий модуль, что на странице (lex-markdown.js). Чатов с людьми в расширении нет — только ответ модели. <a href="index.html" id="vt-back">Страница и айфон</a></p>
+<nav class="vt-tabs" id="tabs"></nav>
+<div class="vt-cols">
+  <div class="vt-col"><div class="vt-col-name">Маленькое окно · 401</div><iframe name="window" width="401" height="800" title="Маленькое окно"></iframe></div>
+  <div class="vt-col"><div class="vt-col-name">Боковая панель · 400</div><iframe name="panel" width="400" height="800" title="Боковая панель"></iframe></div>
+</div>
+<script>
+(function () {
+  var groups = [['A', 'А. В строке'], ['B', 'Б. Абзацы, заголовки, списки'], ['V', 'В. Цитаты и код'], ['G', 'Г. Таблицы и формулы'], ['D', 'Д. Длинное и особое'], ['E', 'Е. Текст на ходу'], ['', 'Все']];
+  var q = new URLSearchParams(location.search);
+  var g = q.has('g') ? q.get('g') : 'A';
+  var freeze = q.get('freeze') === '1';
+  var tabs = document.getElementById('tabs');
+  groups.forEach(function (x) {
+    var a = document.createElement('a');
+    a.href = '?g=' + x[0] + (freeze ? '&freeze=1' : '');
+    a.textContent = x[1];
+    if (x[0] === g) a.className = 'is-on';
+    tabs.appendChild(a);
+  });
+  document.getElementById('vt-back').href = 'index.html?g=' + g;
+  var frames = document.querySelectorAll('iframe');
+  frames.forEach(function (f) {
+    var p = new URLSearchParams();
+    p.set('frame', f.name);
+    if (g) p.set('g', g);
+    if (freeze) p.set('freeze', '1');
+    f.src = 'rasshirenie-okno.html?' + p.toString();
+  });
+  addEventListener('message', function (e) {
+    var d = e.data || {};
+    if (!d.vitrinaHeight) return;
+    frames.forEach(function (f) { if (f.contentWindow === e.source) f.height = String(d.vitrinaHeight + 2); });
+  });
+})();
+</script>
+</body>
+</html>

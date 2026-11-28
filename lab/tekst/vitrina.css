@@ -1,0 +1,31 @@
+/* dev-tools/vitrina-teksta/vitrina.css — only the frame of the showcase: titles of groups and cases, the two captions.
+ * Everything inside a case is the app's own look (lex-markdown.css, lex-message.css, wc-app.css). */
+html, body.vt-frame { height: auto; min-height: 0; overflow: visible; }
+body.vt-frame { margin: 0; background: var(--bg); color: var(--fg); }
+.vt-frame .wc-thread { height: auto; overflow: visible; padding: 0 0 24px; scrollbar-gutter: auto; }
+.vt-frame .wc-turns { padding-top: 16px; }
+.vt-frame .wc-turn { margin: 0; }
+.vt-group { margin: 32px 0 8px; }
+.vt-group:first-child { margin-top: 8px; }
+.vt-group-name { font-size: 22px; line-height: 28px; font-weight: 600; }
+.vt-group-note { color: var(--fg-muted); font-size: 13px; line-height: 18px; }
+.vt-case { margin: 28px 0 4px; padding-top: 16px; border-top: 1px solid var(--line); }
+.vt-case-title { font-size: 16px; line-height: 22px; font-weight: 600; }
+.vt-case-note { margin-top: 2px; color: var(--fg-muted); font-size: 13px; line-height: 18px; }
+.vt-label { margin: 12px 0 8px; color: var(--fg-faint); font-size: 12px; line-height: 16px; }
+.vt-bubbles { display: flex; flex-direction: column; }
+.vt-stopped { margin-top: 2px; color: var(--fg-muted); font-size: 12px; line-height: 16px; }
+.vt-freeze .lex-md-caret { animation: none; }
+
+/* The page around the frames (index.html). */
+body.vt-index { margin: 0; padding: 20px 24px 48px; background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 15px; line-height: 1.5; height: auto; overflow: auto; }
+.vt-index h1 { margin: 0 0 4px; font-size: 22px; line-height: 28px; font-weight: 600; }
+.vt-index .vt-sub { margin: 0 0 16px; color: var(--fg-muted); font-size: 13px; line-height: 18px; max-width: 880px; }
+.vt-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.vt-tabs a { display: inline-flex; align-items: center; height: 36px; padding: 0 12px; border-radius: 18px; background: var(--bg-hover); color: var(--fg); text-decoration: none; font-size: 14px; }
+.vt-tabs a.is-on { background: var(--fg); color: var(--bg); }
+.vt-cols { display: flex; gap: 24px; align-items: flex-start; overflow-x: auto; }
+.vt-col { flex: none; }
+.vt-col-name { margin: 0 0 8px; color: var(--fg-muted); font-size: 13px; line-height: 18px; }
+.vt-col iframe { display: block; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
+@media (max-width: 700px) { body.vt-index { padding: 16px 12px; } .vt-col-wide { display: none; } }

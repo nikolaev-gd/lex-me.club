@@ -1,0 +1,448 @@
+// webchat/wc-ui.js — the small pieces every other file needs: DOM building,
+// the toast, the confirm/prompt modal and the popup menu.
+//
+// They live together because they are the ones that would otherwise be written
+// three times — once in the sidebar, once in the settings sheet, once in the
+// composer — and drift apart in exactly the details that matter (which key
+// closes the thing, whether focus comes back).
+//
+// EVERYTHING BUILDS NODES, NOTHING BUILDS HTML STRINGS. A conversation title
+// and an assistant's answer are both attacker-adjacent text — the first is
+// typed by the user, the second comes off the network — and el()/text keep
+// them out of the parser entirely.
+(function (global) {
+  'use strict';
+
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+
+  // el('div.wc-conv', {title: 'x'}, [child, 'text'])
+  function el(spec, props, kids) {
+    const m = /^([a-z0-9-]+)?((?:[.#][^.#]+)*)$/i.exec(spec) || [];
+    const node = document.createElement(m[1] || 'div');
+    (m[2] || '').split(/(?=[.#])/).forEach((tok) => {
+      if (tok[0] === '.') node.classList.add(tok.slice(1));
+      else if (tok[0] === '#') node.id = tok.slice(1);
+    });
+    if (props) {
+      Object.keys(props).forEach((k) => {
+        const v = props[k];
+        if (v === null || v === undefined || v === false) return;
+        if (k === 'text') node.textContent = v;
+        else if (k === 'html') throw new Error('wc-ui el(): html is not a property. Build nodes.');
+        else if (k.slice(0, 2) === 'on' && typeof v === 'function') node.addEventListener(k.slice(2), v);
+        else if (k === 'style' && typeof v === 'object') Object.assign(node.style, v);
+        else if (k === 'dataset') Object.assign(node.dataset, v);
+        else node.setAttribute(k, v === true ? '' : v);
+      });
+    }
+    (kids || []).forEach((c) => {
+      if (c === null || c === undefined || c === false) return;
+      node.append(typeof c === 'string' ? document.createTextNode(c) : c);
+    });
+    return node;
+  }
+
+  // Icons are inline SVG path data so the page stays one HTTP request and works
+  // from a file:// URL inside a native shell.
+  const ICONS = {
+    pencil: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z',
+    trash: 'M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6',
+    dots: 'M12 5h.01M12 12h.01M12 19h.01',
+    copy: 'M9 9h10v10H9zM5 15V5h10',
+    retry: 'M3 12a9 9 0 1 0 3-6.7M3 4v5h5',
+    check: 'M4 12l5 5L20 6',
+    // The check of the chosen item of a menu with notes (В7.60).
+    tick: 'M5 12l5 5L20 7',
+    x: 'M6 6l12 12M18 6L6 18',
+    logout: 'M15 17l5-5-5-5M20 12H9M12 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h6',
+    plus: 'M12 5v14M5 12h14',
+    image: 'M3 5h18v14H3zM3 15l5-5 4 4 3-3 6 6',
+    // «File» of «+» (2026-11-17): the sheet of a document, the same drawing as its card (В7.21).
+    file: 'M6 2.5h8l4.5 4.5v14.5H6zM14 2.5V7h4.5',
+    wave: 'M4 10v4M8 6v12M12 3v18M16 6v12M20 10v4',
+    mic: 'M9 4a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v3',
+    edit: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z',
+    link: 'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1',
+    wallet: 'M3 7h15a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 7l1-3h12M17 13h.01',
+    // Заготовка действия в меню долгого нажатия на чипе. Выбранная носит
+    // 'check' вместо неё — колонки под состояние в этом меню нет, а ряд с
+    // пропущенным знаком разъезжается: .wc-menu-item — flex с gap.
+    spark: 'M12 3l1.8 4.9L19 9.7l-4.4 3 .6 5.3L12 15.6 8.8 18l.6-5.3-4.4-3 5.2-1.8z',
+    // The bar of News (2026-11-15): Refresh, the gear, «Open in the browser».
+    refresh: 'M21 12a9 9 0 1 1-2.64-6.36M21 4v5h-5',
+    gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z',
+    open: 'M7 17L17 7M8 7h9v9',
+    // The pin of a pinned chat in a list (В7.34).
+    pin: 'M12 17v5M8 3h8M9 3v7l-3 4h12l-3-4V3',
+    // The archive of the panel (chat_archive.sql): the box of the row «Archived», the arrow back at the head of it.
+    archive: 'M3 4h18v4H3zM5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4',
+    back: 'M15 18l-6-6 6-6',
+    // The four positions of a kind of notification (the menu of the screen Notifications, 2026-11-22), the drawings of
+    // the board NotifMenu: the bell with waves (Alarm), the bell (Banner, the bell of lex-send-later.js), the circled 1
+    // (Count only), the bell struck through (Off, the bellOff of lex-person.js).
+    bellRing: 'M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0M4 2C2.8 3.7 2 5.7 2 8M22 8c0-2.3-.8-4.3-2-6',
+    bell: 'M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0',
+    countOne: 'M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0M10.5 9.5L12.5 8v8',
+    bellOff: 'M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7M10.3 21a1.94 1.94 0 0 0 3.4 0M2 2l20 20',
+  };
+
+  function icon(name) {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    const p = document.createElementNS(SVG_NS, 'path');
+    p.setAttribute('d', ICONS[name] || ICONS.dots);
+    svg.append(p);
+    return svg;
+  }
+
+  function iconBtn(name, title, onclick, extraClass) {
+    const b = el('button.wc-icon-btn' + (extraClass ? '.' + extraClass : ''), {
+      type: 'button', title, 'aria-label': title, onclick,
+    }, [icon(name)]);
+    return b;
+  }
+
+  // ── Toast ────────────────────────────────────────────────────────────────
+  let toastTimer = null;
+  function toast(message, opts) {
+    const node = document.getElementById('wc-toast');
+    node.textContent = message;
+    node.classList.toggle('is-error', !!(opts && opts.error));
+    node.hidden = false;
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { node.hidden = true; toastTimer = null; },
+      (opts && opts.ms) || (opts && opts.error ? 5200 : 2600));
+  }
+
+  // ── Modal: confirm and prompt ────────────────────────────────────────────
+  // One implementation for both, because the parts that are easy to get wrong
+  // are the same in each: Escape closes, Enter accepts, the overlay click
+  // cancels, and focus returns to whatever opened it. Resolves to the string
+  // (prompt), true (confirm) or null (cancelled). opts.signal (AbortSignal)
+  // closes it from the caller's side, resolving null.
+  function modal(opts) {
+    const host = document.getElementById('wc-modal');
+    const returnFocus = document.activeElement;
+
+    return new Promise((resolve) => {
+      let done = false;
+      function close(value) {
+        if (done) return;
+        done = true;
+        document.removeEventListener('keydown', onKey, true);
+        host.hidden = true;
+        host.replaceChildren();
+        try { if (returnFocus && returnFocus.focus) returnFocus.focus(); } catch (_) {}
+        resolve(value);
+      }
+
+      const input = opts.prompt
+        ? el('input', { type: 'text', value: opts.value || '', maxlength: opts.maxlength || 200 })
+        : null;
+
+      const okBtn = el('button.wc-btn' + (opts.danger ? '' : '.wc-btn-primary'), {
+        type: 'button',
+        text: opts.okText || 'OK',
+        style: opts.danger ? { borderColor: 'var(--danger)', color: 'var(--danger)' } : null,
+        onclick: () => close(input ? input.value.trim() : true),
+      });
+
+      const card = el('.wc-modal-card', { role: 'document' }, [
+        el('h3', { text: opts.title || '' }),
+        opts.body ? el('p', { text: opts.body }) : null,
+        input,
+        el('.wc-modal-actions', {}, [
+          el('button.wc-btn.wc-btn-ghost', {
+            type: 'button', text: opts.cancelText || 'Cancel', onclick: () => close(null),
+          }),
+          okBtn,
+        ]),
+      ]);
+
+      function onKey(e) {
+        if (e.key === 'Escape') { e.stopPropagation(); close(null); }
+        else if (e.key === 'Enter' && (input || !opts.prompt)) {
+          if (e.target && e.target.tagName === 'BUTTON') return;
+          e.preventDefault(); e.stopPropagation();
+          close(input ? input.value.trim() : true);
+        }
+      }
+
+      host.replaceChildren(card);
+      host.hidden = false;
+      // signal — the caller closes the question itself (as a cancel): the thing it
+      // asked about is gone (the dictation bar: the recording ended by itself).
+      if (opts.signal) {
+        if (opts.signal.aborted) { close(null); return; }
+        opts.signal.addEventListener('abort', () => close(null), { once: true });
+      }
+      // Click on the backdrop only — a click that started inside the card and
+      // ended outside (a drag-select of the input) must not cancel.
+      host.onpointerdown = (e) => { if (e.target === host) close(null); };
+      document.addEventListener('keydown', onKey, true);
+
+      if (input) { input.focus(); input.select(); } else okBtn.focus();
+    });
+  }
+
+  const confirm = (title, body, opts) => modal(Object.assign({ title, body }, opts));
+  const prompt = (title, value, opts) => modal(Object.assign({ title, value, prompt: true }, opts));
+
+  // ── Popup menu ───────────────────────────────────────────────────────────
+  // Anchored to an element's box. Items: {label, icon, danger, onSelect} or
+  // {separator: true} or {head: 'text'}.
+  let menuCleanup = null;
+  function closeMenu() {
+    const host = document.getElementById('wc-menu');
+    host.hidden = true;
+    host.replaceChildren();
+    if (menuCleanup) { menuCleanup(); menuCleanup = null; }
+  }
+
+  // Значок пункта меню. Обычно это наш встроенный контур (`icon`), но пункту
+  // можно дать `iconUrl` — тогда рисуется картинка по адресу: так привязанная
+  // страница носит значок СВОЕГО сайта, а не общий значок звена.
+  //
+  // Адрес пишет чужой сайт, поэтому узел собирается руками, а не подстановкой в
+  // разметку. Не доехало (сайт держит значок не по /favicon.ico, сеть, CSP) —
+  // на его место встаёт обычный контур: сломанная картинка в ряду читается как
+  // поломка окна.
+  function menuIcon(it) {
+    if (!it.iconUrl) return it.icon ? icon(it.icon) : null;
+    const img = el('img.wc-menu-fav', { alt: '' });
+    img.addEventListener('error', () => {
+      const fallback = icon(it.icon || 'link');
+      if (img.parentElement) img.parentElement.replaceChild(fallback, img);
+    });
+    img.src = it.iconUrl;
+    return img;
+  }
+
+  // A mark drawn by the caller (an svg node or the marks of lex-section.js) in place of a named icon.
+  function itemIcon(it) {
+    if (it.svg && typeof it.svg === 'object') return it.svg.cloneNode(true);
+    return menuIcon(it);
+  }
+
+  // items: [{ label, icon | iconUrl | svg, danger, onSelect }, { separator }, { head }]. The menu with notes (В7.60,
+  // 2026-11-21): an item with `note` has a second line 13 under its title 14/600 and the icon 18; an item with
+  // `checked` (true or false) is a choice, the chosen one has the check 16 at the right and the ground of the chosen.
+  function menu(anchor, items) {
+    closeMenu();
+    const host = document.getElementById('wc-menu');
+    const list = items.filter(Boolean);
+    host.classList.toggle('is-notes', list.some((it) => it.note));
+
+    host.replaceChildren(...list.map((it) => {
+      if (it.separator) return el('.wc-menu-sep');
+      if (it.head) return el('.wc-menu-head', { text: it.head });
+      const choice = it.checked === true || it.checked === false;
+      const words = it.note
+        ? el('span.wc-menu-words', {}, [el('span.wc-menu-label', { text: it.label }), el('span.wc-menu-note', { text: it.note })])
+        : el('span.wc-menu-label', { text: it.label });
+      return el('button.wc-menu-item' + (it.danger ? '.is-danger' : '') + (it.checked ? '.is-checked' : ''), {
+        type: 'button', role: choice ? 'menuitemradio' : 'menuitem', 'aria-checked': choice ? String(!!it.checked) : null,
+        onclick: () => { closeMenu(); it.onSelect(); },
+      }, [itemIcon(it), words, it.checked ? el('span.wc-menu-check', {}, [icon('tick')]) : null]);
+    }));
+
+    host.hidden = false;
+
+    // Place it after it is measurable, and flip it when it would fall off.
+    const r = anchor.getBoundingClientRect();
+    const m = host.getBoundingClientRect();
+    const pad = 8;
+    let left = Math.min(r.left, window.innerWidth - m.width - pad);
+    let top = r.bottom + 4;
+    if (top + m.height > window.innerHeight - pad) top = Math.max(pad, r.top - m.height - 4);
+    host.style.left = Math.max(pad, left) + 'px';
+    host.style.top = top + 'px';
+
+    const onDown = (e) => { if (!host.contains(e.target)) closeMenu(); };
+    const onKey = (e) => { if (e.key === 'Escape') closeMenu(); };
+    // Deferred: the very pointerdown that opened the menu would otherwise
+    // close it again on the way back up the document.
+    setTimeout(() => {
+      document.addEventListener('pointerdown', onDown, true);
+      document.addEventListener('keydown', onKey, true);
+      window.addEventListener('resize', closeMenu);
+      window.addEventListener('scroll', closeMenu, true);
+    }, 0);
+    menuCleanup = () => {
+      document.removeEventListener('pointerdown', onDown, true);
+      document.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('resize', closeMenu);
+      window.removeEventListener('scroll', closeMenu, true);
+    };
+    const first = host.querySelector('.wc-menu-item');
+    if (first) first.focus();
+  }
+
+  // ── The head of a sheet (В7.15, 2026-11-21) ──────────────────────────────
+  // One for the whole of Lex: the title 16/650 at the left, the cross — an icon button of 44 — at the right, 60 high,
+  // a line under it. Every sheet of the page takes it through sheet(); a window drawing a sheet of its own takes it
+  // here. The iPhone: LexSheetHead (Parts/SheetHead.swift).
+  function sheetHead(title, onClose) {
+    return el('.wc-sheet-head', {}, [el('h2', { text: title }), iconBtn('x', 'Close', onClose)]);
+  }
+
+  // ── Sheet (settings and friends) ─────────────────────────────────────────
+  function sheet(hostId, title, bodyNodes, onClose) {
+    const host = document.getElementById(hostId);
+    const returnFocus = document.activeElement;
+    function close() {
+      host.hidden = true;
+      host.replaceChildren();
+      document.removeEventListener('keydown', onKey, true);
+      try { if (returnFocus && returnFocus.focus) returnFocus.focus(); } catch (_) {}
+      if (onClose) onClose();
+    }
+    function onKey(e) { if (e.key === 'Escape') { e.stopPropagation(); close(); } }
+
+    // `lex-fields` — контейнер строк настроек из общего с расширением
+    // lex-settings-fields.css: на нём объявлены переменные вида, и страница
+    // переопределяет их своими токенами (wc-app.css), чтобы светлая тема
+    // продолжала работать.
+    const body = el('.wc-sheet-body.lex-fields', {}, bodyNodes);
+    // Полоска-ухватка сверху. Она не украшение: это единственное, что говорит
+    // «лист можно тянуть» до того, как человек попробует.
+    const grip = el('.wc-sheet-grip', { 'aria-hidden': 'true' });
+    const head = sheetHead(title, close);
+    const card = el('.wc-sheet-card', {}, [grip, head, body]);
+    host.replaceChildren(card);
+    host.hidden = false;
+    host.onpointerdown = (e) => { if (e.target === host) close(); };
+    document.addEventListener('keydown', onKey, true);
+
+    // ── Смахнуть вниз ──────────────────────────────────────────────────────
+    // Системный лист iOS закрывается протяжкой вниз, и палец пробует это
+    // первым делом. Тянем только за ШАПКУ и ухватку: если тянуть за тело,
+    // жест отберёт прокрутку у длинного списка настроек.
+    let dragging = false, y0 = 0, lastY = 0, lastT = 0, v = 0;
+    const onDown = (e) => {
+      if (e.pointerType === 'mouse') return;
+      dragging = true; y0 = lastY = e.clientY; lastT = e.timeStamp; v = 0;
+      card.style.transition = 'none';
+    };
+    const onMove = (e) => {
+      if (!dragging) return;
+      const dy = Math.max(0, e.clientY - y0);      // вверх лист не тянется
+      const dt = Math.max(1, e.timeStamp - lastT);
+      v = (e.clientY - lastY) / dt;
+      lastY = e.clientY; lastT = e.timeStamp;
+      card.style.transform = 'translateY(' + dy + 'px)';
+    };
+    const onUp = () => {
+      if (!dragging) return;
+      dragging = false;
+      card.style.transition = '';
+      const dy = Math.max(0, lastY - y0);
+      // Далеко ИЛИ быстро — те же два условия, что у шторки, и по той же
+      // причине: короткий быстрый флик и медленная длинная протяжка обязаны
+      // работать оба.
+      if (dy > card.getBoundingClientRect().height * 0.3 || v > 0.5) {
+        card.style.transform = 'translateY(100%)';
+        setTimeout(close, 180);
+      } else {
+        card.style.transform = '';
+      }
+    };
+    [grip, head].forEach((n) => n.addEventListener('pointerdown', onDown, { passive: true }));
+    card.addEventListener('pointermove', onMove, { passive: true });
+    card.addEventListener('pointerup', onUp, { passive: true });
+    card.addEventListener('pointercancel', onUp, { passive: true });
+
+    return { close, body };
+  }
+
+  // What a conversation is called on screen, in ONE place.
+  //
+  // It was in two: the sidebar fell back to the first message, and the header
+  // fell back to «Новый чат». So opening an existing but unnamed conversation
+  // put «Новый чат» in the header over a thread with ten turns in it, and the
+  // browser tab said just «Lex». The reader was looking at a real conversation
+  // that the interface was calling a new one.
+  //
+  // `untitled` is deliberately reported separately: the fallback is a display
+  // convenience, NOT a name. Renaming an unnamed conversation must open an
+  // EMPTY field, not one pre-filled with a sentence the person never chose.
+  //
+  // ЗАПАСНОЙ ТЕКСТ БОЛЬШЕ НЕ ПЕРВАЯ ФРАЗА БЕСЕДЫ, и не по недосмотру: строка
+  // списка приходит с сервера БЕЗ содержимого переписки (docs/PLAN-CHAT-LIST.md,
+  // решение 5), то есть подставлять сюда нечего и незачем — фразу пришлось бы
+  // выпрашивать отдельным запросом на каждую строку, ровно тем, от чего
+  // уходили. Заглушка временная: имя считается на сервере и доезжает следом
+  // (WC_FILL_TITLES), после чего строка перерисовывается.
+  function conversationTitle(item) {
+    const t = ((item && item.title) || '').trim();
+    if (t) return { text: t, untitled: false };
+    return { text: 'Untitled', untitled: true };
+  }
+
+  // The balance of the account: one rule on the page, the Mac and the iPhone (LexChatMoney.formatBalance — cut down to
+  // the cent, four digits under a cent). The fallback below is the same rule, for a page that lost lex-chat-money.js.
+  function fmtMoney(usd) {
+    const M = global.LexChatMoney;
+    if (M && typeof M.formatBalance === 'function') return M.formatBalance(usd);
+    if (usd === null || usd === undefined || usd === '' || !Number.isFinite(Number(usd))) return '—';
+    const n = Number(usd);
+    const digits = n !== 0 && Math.abs(n) < 0.01 ? 4 : 2;
+    const f = Math.pow(10, digits);
+    const cut = Math.floor(Math.abs(n) * f + 1e-6) / f;
+    return (n < 0 && cut > 0 ? '-$' : '$') + cut.toFixed(digits);
+  }
+
+  // Tabs (ios/Lex/STANDARD.md В7.27, 2026-11-14): a row of pills under the bar of a chat, one of
+  // them chosen — «Люди · 52», «Работа · 104», «Всё» over the feed «Разбор». 44 high, radius 22,
+  // 15/650, 6 apart; the chosen one is the main button (--accent, --accent-fg), the others second
+  // buttons (--bg-hover). tabs({ label, items: [{ id, label }], selected, onSelect(id) }) → the row;
+  // row.update(items, selected) puts new words (the numbers) without a new press.
+  function tabs(o) {
+    const root = el('div.wc-tabs', { role: 'tablist', 'aria-label': o.label || '' });
+    let selected = o.selected;
+    let items = o.items || [];
+    const paint = () => {
+      const kept = new Map([...root.children].map((b) => [b.dataset.id, b]));
+      root.replaceChildren(...items.map((it) => {
+        const b = kept.get(it.id) || el('button.wc-tab', { type: 'button', role: 'tab', dataset: { id: it.id } });
+        b.textContent = it.label;
+        b.setAttribute('aria-selected', String(it.id === selected));
+        b.tabIndex = it.id === selected ? 0 : -1;
+        if (!b.dataset.wired) {
+          b.dataset.wired = '1';
+          b.addEventListener('click', () => {
+            if (b.dataset.id === selected) return;
+            selected = b.dataset.id;
+            paint();
+            if (o.onSelect) o.onSelect(selected);
+          });
+        }
+        return b;
+      }));
+    };
+    // The arrows move along the row, as in any row of tabs.
+    root.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      const list = [...root.children];
+      const at = list.indexOf(document.activeElement);
+      if (at < 0) return;
+      e.preventDefault();
+      const next = list[(at + (e.key === 'ArrowRight' ? 1 : list.length - 1)) % list.length];
+      next.focus();
+      next.click();
+    });
+    paint();
+    root.update = (next, sel) => {
+      if (next) items = next;
+      if (sel != null) selected = sel;
+      paint();
+    };
+    return root;
+  }
+
+  global.WcUI = {
+    el, icon, iconBtn, toast, modal, confirm, prompt, menu, closeMenu, sheet, sheetHead, fmtMoney,
+    conversationTitle, tabs,
+  };
+})(typeof self !== 'undefined' ? self : globalThis);

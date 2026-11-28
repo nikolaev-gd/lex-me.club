@@ -1,0 +1,1660 @@
+/* lex-message.css — the look of lex-message.js: a message of a person or a program, the
+ * day line, the «Новые» line, a record of a request to the database. One file for the
+ * extension and the page lex-me.club/app; the iPhone draws the same in ios/Lex/Lex/Parts/.
+ * The text takes the size and the face of the chat it stands in. Selectors start with a
+ * class of this module so the styles of a host page do not reach in. */
+
+.lex-msg {
+  display: block;
+  max-width: 100%;
+  text-align: left;
+  color: var(--fg, var(--lex-section-fg, inherit));
+}
+.lex-msg .lex-msg-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  margin: 0 0 3px;
+  line-height: 1.3;
+}
+.lex-msg .lex-msg-name { font-weight: 650; }
+.lex-msg .lex-msg-body { margin-top: 0; }
+.lex-msg .lex-msg-time {
+  color: var(--fg-muted, var(--lex-section-muted, rgba(127, 127, 127, .95)));
+  font-size: .8em;
+  font-variant-numeric: tabular-nums;
+}
+.lex-msg .lex-msg-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.lex-msg .lex-msg-body { -webkit-user-select: text; user-select: text; }
+
+/* A record of the database (lex_em_entry_view): small grey lines under the name (the cards),
+ * every fact a paragraph with its kind as a small mark and «Куда:» under it, one plain note,
+ * one grey line of numbers. A number over its limit is yellow, failures are red. */
+.lex-msg .lex-msg-line {
+  margin-top: 1px;
+  color: var(--fg-muted, var(--lex-section-muted, rgba(127, 127, 127, .95)));
+  font-size: .87em;
+  line-height: 1.35;
+}
+.lex-msg .lex-msg-fact { margin-top: 8px; }
+.lex-msg .lex-msg-entry > :first-child { margin-top: 0; }
+.lex-msg .lex-msg-tag {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--bg-hover, rgba(127, 127, 127, .16));
+  color: var(--fg-muted, var(--lex-section-muted, rgba(127, 127, 127, .95)));
+  font-size: .8em;
+  font-weight: 600;
+  line-height: 1.55;
+  vertical-align: 1px;
+}
+.lex-msg .lex-msg-note { margin-top: 8px; }
+.lex-msg .lex-msg-stats {
+  margin-top: 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--fg-muted, var(--lex-section-muted, rgba(127, 127, 127, .95)));
+  font-size: .87em;
+  font-variant-numeric: tabular-nums;
+}
+.lex-msg .lex-msg-stats .is-heavy { color: var(--attention, #f2c14b); font-weight: 600; }
+.lex-msg .lex-msg-stats .is-failed { color: var(--danger, #ff6b6b); }
+
+/* Between two days: the date in the middle. */
+.lex-msg-day {
+  margin: 4px 0 18px;
+  color: var(--fg-muted, var(--lex-section-muted, rgba(127, 127, 127, .95)));
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+}
+/* Over the first unread message: one line, the yellow of the unread dot («look here» of the palette;
+ * a window that does not name it keeps the same yellow). */
+.lex-msg-new {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0 16px;
+  color: var(--attention, #f2c14b);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.lex-msg-new::before, .lex-msg-new::after {
+  content: '';
+  flex: 1 1 auto;
+  height: 1px;
+  background: currentColor;
+  opacity: .45;
+}
+
+/* ── A chat drawn as in Telegram (2026-11-13) ─────────────────────────────────
+ * The list of turns carries `lex-bubbles`: the other person on the left, what went to them on
+ * the right, a notice of a service and the day line as plates in the middle. The colours are
+ * the page's palette (lex-palette.css) in the dark and their light pairs here. */
+.lex-bubbles, .lex-bubble, .lex-notice, .lex-fold, .lex-stamp, .lex-q, .lex-reply, .lex-ncard, .lex-call-card {
+  --lex-bubble-in: #F0F0F1;
+  --lex-bubble-out: #DCE8FB;
+  --lex-bubble-out-meta: rgba(0, 0, 0, .55);
+  --lex-bubble-self: #E6E9EB;
+  --lex-bubble-bot: #FFFFFF;
+  --lex-bubble-bot-line: rgba(0, 0, 0, .24);
+  --lex-bubble-draft-line: rgba(0, 0, 0, .28);
+  --lex-plate: rgba(0, 0, 0, .06);
+  --lex-track: rgba(0, 0, 0, .14);
+  --lex-call-quiet: rgba(0, 0, 0, .06);
+  --lex-plate-fg: rgba(0, 0, 0, .62);
+  --lex-plain-fg: #1d1d1f;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .lex-bubbles, :root:not([data-theme="light"]) .lex-bubble,
+  :root:not([data-theme="light"]) .lex-notice, :root:not([data-theme="light"]) .lex-fold,
+  :root:not([data-theme="light"]) .lex-stamp, :root:not([data-theme="light"]) .lex-q,
+  :root:not([data-theme="light"]) .lex-reply, :root:not([data-theme="light"]) .lex-ncard,
+  :root:not([data-theme="light"]) .lex-call-card {
+    --lex-bubble-in: var(--lex-dark-bubble);
+    --lex-bubble-out: var(--lex-dark-bubble-out);
+    --lex-bubble-out-meta: var(--lex-dark-bubble-out-meta);
+    --lex-bubble-self: var(--lex-dark-raised);
+    --lex-bubble-bot: var(--lex-dark-surface);
+    --lex-bubble-bot-line: var(--lex-dark-line-strong);
+    --lex-bubble-draft-line: var(--lex-dark-line-focus);
+    --lex-plate: var(--lex-dark-hover);
+    --lex-track: var(--lex-dark-track);
+    --lex-call-quiet: var(--lex-dark-raised);
+    --lex-plate-fg: var(--lex-dark-fg-soft);
+    --lex-plain-fg: var(--lex-dark-fg);
+  }
+}
+:root[data-theme="dark"] .lex-bubbles, :root[data-theme="dark"] .lex-bubble, :root[data-theme="dark"] .lex-notice,
+:root[data-theme="dark"] .lex-fold, :root[data-theme="dark"] .lex-stamp, :root[data-theme="dark"] .lex-q,
+:root[data-theme="dark"] .lex-reply, :root[data-theme="dark"] .lex-ncard, :root[data-theme="dark"] .lex-call-card {
+  --lex-bubble-in: var(--lex-dark-bubble);
+  --lex-bubble-out: var(--lex-dark-bubble-out);
+  --lex-bubble-out-meta: var(--lex-dark-bubble-out-meta);
+  --lex-bubble-self: var(--lex-dark-raised);
+  --lex-bubble-bot: var(--lex-dark-surface);
+  --lex-bubble-bot-line: var(--lex-dark-line-strong);
+    --lex-bubble-draft-line: var(--lex-dark-line-focus);
+  --lex-plate: var(--lex-dark-hover);
+  --lex-track: var(--lex-dark-track);
+  --lex-call-quiet: var(--lex-dark-raised);
+  --lex-plate-fg: var(--lex-dark-fg-soft);
+  --lex-plain-fg: var(--lex-dark-fg);
+}
+
+/* A bubble as in Telegram (the canvas «Лента Lex», «Текст», 28.11.2026; В7.1): 16/21, inside 4 at the top, 8 at the
+ * sides, 5 at the bottom, radius 15, the corner at the side of the speaker 5 — the tail; no wider than 480 and than 86 %
+ * of the lane. The slider «Text size» of the page grows its text with the rest. */
+.lex-bubble {
+  position: relative;
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: min(480px, 86%);
+  padding: 4px 8px 5px;
+  border-radius: 15px;
+  color: var(--fg, var(--lex-plain-fg));
+  font-size: calc(16px * var(--wc-font-scale, 1));
+  line-height: 1.3125;
+  text-align: left;
+}
+.lex-bubble.is-in { margin-right: auto; border-bottom-left-radius: 5px; background: var(--lex-bubble-in); }
+.lex-bubble.is-out { margin-left: auto; border-bottom-right-radius: 5px; background: var(--lex-bubble-out); }
+/* The time stands in the last line of the words, at its right, as in Telegram: an unseen copy of the stamp at the end of
+ * the words keeps its room (bubble(), stampRoom), the stamp itself is in the bottom right corner. A last line with no
+ * room for it pushes the copy, and so the time, to a line of its own. */
+.lex-bubble.has-inline-stamp > .lex-stamp { position: absolute; right: 8px; bottom: 5px; margin: 0; }
+.lex-bubble .lex-stamp-room { display: inline-flex; gap: 4px; margin-left: 8px; visibility: hidden; font-size: 12px; line-height: 16px; white-space: nowrap; pointer-events: none; -webkit-user-select: none; user-select: none; }
+/* Emoji alone: no bubble and larger, the time under them at the right (В7.40). */
+.lex-bubble.is-bare { padding: 0; background: none; outline: 0; border: 0; }
+.lex-bubble.is-bare > .lex-stamp { margin-top: 2px; }
+.lex-bubble.is-self { background: var(--lex-bubble-self); }
+.lex-bubble.is-bot { background: var(--lex-bubble-bot); border: 1px dashed var(--lex-bubble-bot-line); }
+/* A draft for the client (В7.20): what went to the client, not yet — a dashed edge inside. No line
+   under the text (Gennady, 2026-11-14: «Draft, not sent» nowhere), so 8 at the bottom too. */
+.lex-bubble.is-draft { padding-bottom: 4px; outline: 1px dashed var(--lex-bubble-draft-line); outline-offset: -1px; }
+/* Copy of a message (В7.22): inside, top right, a mark 16 in the colour of the bubble's line; the text
+   flows round it. The box is 20, the zone of the press 44 and unseen (it may go past the bubble). */
+.lex-bubble .lex-bubble-copy {
+  -webkit-appearance: none; appearance: none;
+  position: relative; float: right; display: grid; place-items: center;
+  width: 20px; height: 20px; margin: 0 -4px 2px 8px; padding: 0; border: 0;
+  background: transparent; color: var(--fg-muted); cursor: pointer;
+}
+.lex-bubble.is-out .lex-bubble-copy { color: var(--lex-bubble-out-meta); }
+.lex-bubble .lex-bubble-copy::before { content: ''; position: absolute; inset: -12px; }
+.lex-bubble .lex-bubble-copy:hover, .lex-bubble .lex-bubble-copy:focus-visible { color: var(--fg, var(--lex-plain-fg)); outline: none; }
+.lex-bubble .lex-bubble-copy svg { display: block; width: 16px; height: 16px; stroke-width: 2; }
+
+/* A draft being changed in place (В7.20, Edit → Save): the bubble keeps its dashed edge — the only frame —
+   and its words become a field with the bubble's letters and colour; it takes the whole lane the bubble may
+   have (86 %) so that there is room to type, and grows with the words. */
+.lex-bubble.is-editing { width: 100%; }
+.lex-bubble .lex-bubble-edit {
+  -webkit-appearance: none; appearance: none;
+  display: block; box-sizing: border-box; width: 100%; margin: 0; padding: 0;
+  border: 0; border-radius: 0; outline: none; resize: none; overflow: hidden;
+  background: transparent; color: inherit; font: inherit; letter-spacing: inherit;
+  white-space: pre-wrap; overflow-wrap: anywhere; caret-color: currentColor;
+}
+
+/* The button that sends a text to a person (В7.23): the second button (В7.7) — 44, radius 12,
+   --bg-hover, the words --fg 15/650, 0 12 inside; in the middle through 8 the mark of the place 18 and
+   the words in one line with an ellipsis. Under the cursor and pressed — --bg-active; while the text is
+   on its way — 0.5. It takes what the row leaves (by «⋯», or by «Cancel» of a scheduled box); `is-fit` —
+   its own width. No hint, no countdown, no fill: a tap only shows the press, a hold sends. */
+.lex-send-hold {
+  -webkit-appearance: none; appearance: none;
+  flex: 1 1 0; min-width: 0; height: 44px; box-sizing: border-box;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 0 12px; border: 0; border-radius: 12px;
+  background: var(--bg-hover); color: var(--fg, var(--lex-plain-fg));
+  font: inherit; font-size: 15px; font-weight: 650; line-height: 20px;
+  cursor: pointer; transition: background-color 120ms ease;
+  -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: manipulation;
+}
+.lex-send-hold:hover, .lex-send-hold:active, .lex-send-hold:focus-visible { background: var(--bg-active); outline: none; }
+.lex-send-hold:disabled { opacity: .5; cursor: default; background: var(--bg-hover); }
+.lex-send-hold.is-fit { flex: 0 0 auto; }
+.lex-send-hold .lex-channel-icon { flex: none; display: block; width: 18px; height: 18px; }
+.lex-send-hold-words { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* «⋯» by it (the icon button В7.11): a round zone 44, three dots 20 --fg-muted; under the cursor
+   --bg-hover, with its menu open --bg-active. */
+.lex-send-more {
+  -webkit-appearance: none; appearance: none;
+  flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0;
+  border-radius: 50%; background: transparent; color: var(--fg-muted); cursor: pointer;
+  transition: background-color 120ms ease;
+}
+.lex-send-more:hover, .lex-send-more:focus-visible { background: var(--bg-hover); outline: none; }
+.lex-send-more:active, .lex-send-more.is-open { background: var(--bg-active); }
+.lex-send-more:disabled { opacity: .5; cursor: default; background: transparent; }
+.lex-send-more svg { display: block; width: 20px; height: 20px; }
+/* Photos of a message (В7.19): over the text, as in Telegram; the radius of a card (В4). One photo —
+   as wide as it is, up to the bubble; several — a row of squares, two in a line. */
+.lex-bubble.has-media { padding-top: 6px; }
+.lex-bubble .lex-photos { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 -2px 6px; }
+.lex-bubble .lex-photo { display: block; max-width: 100%; overflow: hidden; border-radius: 10px; background: var(--lex-plate); line-height: 0; }
+.lex-bubble .lex-photo img { display: block; width: auto; height: auto; max-width: min(280px, 100%); max-height: 320px; object-fit: cover; }
+.lex-bubble .lex-photos.is-many .lex-photo { width: calc(50% - 2px); }
+.lex-bubble .lex-photos.is-many .lex-photo img { width: 100%; height: 140px; max-width: none; max-height: none; }
+/* The stored files of a message (В7.21): photos as above; a voice message, a video and a document
+   one under another, over the text. */
+.lex-bubble .lex-files, .lex-files.lex-files-free { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
+.lex-bubble .lex-files > .lex-photos { margin-bottom: 0; }
+.lex-bubble .lex-photo img:not([src]) { width: 220px; height: 160px; }
+/* One photo whose size is known (fitPhoto in lex-message.js): the frame has the width of the picture,
+   the picture fills it in its own proportions — no plate beside it. After the rule above on purpose. */
+.lex-bubble .lex-photo.is-sized img { width: 100%; height: auto; max-width: none; max-height: none; }
+/* A voice message: the round play button (44, В5), the line of the sound, its length. */
+.lex-bubble .lex-voice { display: flex; align-items: center; gap: 10px; min-width: 220px; }
+.lex-bubble .lex-voice-play {
+  flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0;
+  border: 0; border-radius: 50%; cursor: pointer;
+  background: var(--lex-plain-fg); color: var(--lex-bubble-in);
+}
+.lex-bubble.is-out .lex-voice-play { color: var(--lex-bubble-out); }
+.lex-bubble .lex-voice-play svg { stroke: none; }
+.lex-bubble .lex-voice.is-loading .lex-voice-play { opacity: .6; }
+.lex-bubble .lex-voice.is-failed .lex-voice-play { opacity: .35; cursor: default; }
+/* The line is 4 high; the zone a press moves the sound in is 44 (В5). */
+.lex-bubble .lex-voice-track { position: relative; flex: 1; height: 44px; cursor: pointer; }
+.lex-bubble .lex-voice-track::before {
+  content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 4px; margin-top: -2px;
+  border-radius: 2px; background: var(--lex-plate);
+}
+.lex-bubble .lex-voice-fill {
+  position: absolute; left: 0; top: 50%; height: 4px; margin-top: -2px; width: 0;
+  border-radius: 2px; background: var(--lex-plain-fg);
+}
+.lex-bubble .lex-voice-time { flex: none; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; color: var(--lex-plate-fg); }
+/* The speed of the sound, right of the time: a zone of 44 (В5) that stands 4 past its neighbours on each
+   side, a pill 24 high inside — radius 12, 0 8 inside, 12/650 in figures of one width. The same tokens in
+   a bubble that went to the client. Under the cursor, pressed or with its menu open — --bg-active. */
+.lex-bubble .lex-voice-speed, .lex-call-card .lex-voice-speed {
+  -webkit-appearance: none; appearance: none;
+  flex: none; display: grid; place-items: center; min-width: 44px; height: 44px; margin: 0 -4px; padding: 0;
+  border: 0; background: transparent; color: var(--fg, var(--lex-plain-fg)); font: inherit; cursor: pointer;
+  -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: manipulation;
+}
+.lex-bubble .lex-voice-speed-pill, .lex-call-card .lex-voice-speed-pill {
+  display: block; box-sizing: border-box; height: 24px; padding: 0 8px; border-radius: 12px;
+  background: var(--lex-plate);
+  font-size: 12px; font-weight: 650; line-height: 24px; font-variant-numeric: tabular-nums; white-space: nowrap;
+  transition: background-color 120ms ease;
+}
+.lex-bubble .lex-voice-speed:hover .lex-voice-speed-pill, .lex-bubble .lex-voice-speed:active .lex-voice-speed-pill,
+.lex-bubble .lex-voice-speed:focus-visible .lex-voice-speed-pill, .lex-bubble .lex-voice-speed.is-open .lex-voice-speed-pill,
+.lex-call-card .lex-voice-speed:hover .lex-voice-speed-pill, .lex-call-card .lex-voice-speed.is-open .lex-voice-speed-pill {
+  background: var(--bg-active, var(--lex-plate));
+}
+.lex-bubble .lex-voice-speed:focus-visible, .lex-call-card .lex-voice-speed:focus-visible { outline: none; }
+/* A video: a dark tile with the play button and its length; pressed — the player in its place. */
+.lex-bubble .lex-video {
+  position: relative; display: grid; place-items: center; overflow: hidden;
+  width: 280px; max-width: calc(100% + 12px); aspect-ratio: 16 / 9; max-height: 320px;
+  margin: 0 -6px; border-radius: 10px; background: var(--lex-plate);
+}
+.lex-bubble .lex-video.is-on { display: block; aspect-ratio: auto; max-height: none; background: none; }
+.lex-bubble .lex-video-play { position: relative; z-index: 1; }
+.lex-bubble .lex-video video { display: block; width: 100%; max-height: 420px; border-radius: 10px; }
+.lex-bubble .lex-video-play {
+  display: grid; place-items: center; width: 52px; height: 52px; padding: 0 0 0 3px;
+  border: 0; border-radius: 50%; cursor: pointer;
+  background: var(--lex-plain-fg); color: var(--lex-bubble-in);
+}
+.lex-bubble .lex-video-play svg { stroke: none; }
+.lex-bubble .lex-video.is-failed .lex-video-play { opacity: .35; cursor: default; }
+.lex-bubble .lex-video-meta {
+  position: absolute; left: 8px; bottom: 8px; padding: 2px 6px; border-radius: 6px;
+  font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums;
+  background: var(--lex-plate); color: var(--lex-plain-fg);
+}
+/* A document: its mark with the extension, the name, the type and size; the whole card opens it. */
+:is(.lex-bubble, .lex-files-free, .lex-file-chip) .lex-file {
+  display: flex; align-items: center; gap: 10px; min-width: 220px; min-height: 44px;
+  color: inherit; text-decoration: none; cursor: pointer;
+}
+:is(.lex-bubble, .lex-files-free, .lex-file-chip) .lex-file.is-missing { cursor: default; }
+:is(.lex-bubble, .lex-files-free, .lex-file-chip) .lex-file-icon {
+  position: relative; flex: none; display: grid; place-items: center; width: 44px; height: 44px;
+  border-radius: 10px; background: var(--lex-plate); color: var(--lex-plain-fg);
+}
+:is(.lex-bubble, .lex-files-free, .lex-file-chip) .lex-file-icon svg { stroke: none; }
+:is(.lex-bubble, .lex-files-free, .lex-file-chip) .lex-file-ext {
+  position: absolute; bottom: 7px; font-size: 8px; font-weight: 750; letter-spacing: .02em; line-height: 10px;
+}
+:is(.lex-bubble, .lex-files-free, .lex-file-chip) .lex-file-body { display: flex; flex-direction: column; min-width: 0; }
+:is(.lex-bubble, .lex-files-free, .lex-file-chip) .lex-file-name {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px;
+  font-weight: 600; line-height: 20px;
+}
+:is(.lex-bubble, .lex-files-free, .lex-file-chip) a.lex-file:hover .lex-file-name { text-decoration: underline; }
+:is(.lex-bubble, .lex-files-free, .lex-file-chip) .lex-file-meta { font-size: 12px; line-height: 16px; color: var(--lex-plate-fg); }
+:is(.lex-bubble, .lex-files-free, .lex-file-chip) .lex-file.is-missing .lex-file-name { opacity: .7; }
+/* Files outside a bubble (В7.21): the person's own message in the chat of Lex — the files stand over
+   his bubble at the right edge, the same cards. */
+.lex-files.lex-files-free { margin-bottom: 6px; align-items: flex-end; }
+/* A file over the composer (В7.49, 2026-11-17): the card of В7.21 on the plate of the field, with a
+   cross 44 at its right; while it uploads — the card paler and, after 500 ms, the common ring 14 on its mark (В7.74:
+   the ring of lex-busy.css, its late show and its turn). */
+.lex-file-chip {
+  display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-height: 52px;
+  padding: 4px 0 4px 4px; border-radius: 14px; background: var(--lex-plate); color: var(--fg);
+}
+.lex-file-chip .lex-file { min-width: 0; cursor: default; }
+.lex-file-chip .lex-file-icon { background: var(--bg-active); }
+.lex-file-chip .lex-file-name { max-width: 200px; }
+.lex-file-chip.is-busy .lex-file, .lex-file.is-busy { opacity: .6; }
+.lex-file-chip-x {
+  flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0;
+  border: 0; border-radius: 22px; background: transparent; color: var(--fg-muted); cursor: pointer;
+}
+.lex-file-chip-x:hover { color: var(--fg); background: var(--bg-active); }
+.lex-file-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.lex-bubble .lex-bubble-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
+}
+/* The digest of the file of a message (В7.21, 21.11.2026): the person's own words as any text, a hairline across the
+ * bubble as under an earlier text (В7.39), then the digest the database wrote in Markdown — paragraphs and lists 8
+ * apart, a table 14 with cells 4 8 and a hairline grid; a table wider than the bubble scrolls sideways inside it and
+ * never widens the bubble past its 86 %. Without words of the person there is no line. */
+.lex-bubble .lex-bubble-text.has-digest { white-space: normal; overflow-wrap: break-word; }
+.lex-bubble .lex-digest-words { white-space: pre-wrap; overflow-wrap: anywhere; }
+.lex-bubble .lex-digest { min-width: 0; }
+.lex-bubble .lex-digest.is-after::before {
+  content: ''; display: block; height: 1px; margin: 6px -8px 6px; background: var(--line, var(--lex-plate));
+}
+.lex-bubble .lex-digest > :first-child { margin-top: 0; }
+.lex-bubble .lex-digest > :last-child { margin-bottom: 0; }
+.lex-bubble .lex-digest p { margin: 0 0 8px; }
+.lex-bubble .lex-digest ul, .lex-bubble .lex-digest ol { margin: 0 0 8px; padding-left: 20px; }
+.lex-bubble .lex-digest li { margin: 2px 0; }
+.lex-bubble .lex-digest h1, .lex-bubble .lex-digest h2, .lex-bubble .lex-digest h3 { margin: 0 0 8px; font-size: inherit; font-weight: 650; }
+.lex-bubble .lex-digest code { padding: 0 4px; border-radius: 6px; background: var(--lex-plate); font-size: 14px; overflow-wrap: anywhere; }
+.lex-bubble .lex-digest pre { margin: 0 0 8px; padding: 8px 12px; border-radius: 10px; background: var(--lex-plate); white-space: pre-wrap; overflow-wrap: anywhere; }
+.lex-bubble .lex-digest pre code { white-space: inherit; }
+.lex-bubble .lex-digest pre code { padding: 0; background: none; }
+.lex-bubble .lex-digest blockquote { margin: 0 0 8px; padding-left: 12px; border-left: 2px solid var(--line, var(--lex-plate)); color: var(--fg-muted); }
+.lex-bubble .lex-digest-table { max-width: 100%; overflow-x: auto; margin: 0 0 8px; }
+.lex-bubble .lex-digest table { margin: 0; border-collapse: collapse; font-size: 14px; line-height: 18px; }
+.lex-bubble .lex-digest th, .lex-bubble .lex-digest td {
+  padding: 4px 8px; border: 1px solid var(--line, var(--lex-plate)); text-align: left; vertical-align: top;
+  overflow-wrap: normal;
+}
+/* A narrow screen (a phone, a narrow window): a cell may break a word of 10 letters and more at a syllable, so the table
+ * fits the bubble; shorter words stay whole (WebKit, without hyphenate-limit-chars, breaks by its own limits). A wide
+ * screen keeps every word whole: the columns share the room by their words, none is squeezed into syllables. */
+@media (max-width: 600px) {
+  .lex-bubble .lex-digest th, .lex-bubble .lex-digest td { hyphens: auto; hyphenate-limit-chars: 10 4 4; }
+}
+.lex-bubble .lex-digest th { font-weight: 600; }
+.lex-bubble .lex-digest del { color: var(--fg-muted); }
+.lex-bubble.is-out .lex-digest del { color: var(--lex-bubble-out-meta); }
+.lex-bubble .lex-bubble-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 2px;
+  color: var(--fg-soft, var(--lex-plate-fg));
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 16px;
+}
+
+/* The line under the text: the channel, «·», the time, then the ticks. No taller than a line of
+ * small text. */
+.lex-stamp {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  color: var(--fg-muted, rgba(127, 127, 127, .95));
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.lex-bubble.is-out .lex-stamp { color: var(--lex-bubble-out-meta); }
+/* An icon of a channel is filled shapes only. The page lex-me.club/app strokes every svg
+ * (`svg { stroke: currentColor; stroke-width: 1.9 }` in wc-app.css), and that outline turned the
+ * marks into white contours (2026-11-13): here the stroke is off, the faint rim of a dark square
+ * keeps its own. */
+.lex-channel-icon { flex: 0 0 auto; display: block; width: 14px; height: 14px; fill: none; stroke: none; }
+.lex-channel-name { font-weight: 600; }
+.lex-channel-name.is-plain { color: var(--lex-plain-fg); }
+.lex-channel-name.is-max {
+  background: linear-gradient(90deg, #4FC3FF, #A08BFF);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* A notice of a service: a plate in the middle, its channel first. */
+.lex-notice {
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: 90%;
+  margin: 2px auto;
+  padding: 6px 12px;
+  border-radius: 14px;
+  background: var(--lex-plate);
+  color: var(--lex-plate-fg);
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: center;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.lex-notice .lex-notice-from { display: inline-flex; align-items: center; gap: 5px; vertical-align: -2px; }
+.lex-notice .lex-channel-name { font-weight: 650; }
+.lex-notice a { color: inherit; text-decoration: underline; }
+
+/* A call in a chat (В7.42; its own card since 27.11.2026): not a bubble — a card over the whole lane of the chat, on
+ * --bg-surface, radius 18, a rim 1 of --line inside, 16 inside; no line of the time. The head in one row through 12:
+ * the play button 44 (a circle of --fg, the triangle of --bg), «Call with <name>» 15/650 cut by an ellipsis, under it
+ * 13 --fg-muted: the place in its colour, « · today 18:00»; at the right 13 --fg-muted in figures of one width — the
+ * length, playing «8:12 / 32:14» — and the speed of the voice messages. The line of the sound 16 under it over the
+ * whole width: 6 high, radius 3, --lex-track, the played part --fg, a knob 14 while it plays; its zone is 44 high. The
+ * short summary 14 under it 15/20, «Read more» on a line of its own 2 under it; open — a line from edge to edge, the
+ * sections, «Read less» 8 under them. No recording — a quiet circle with a receiver, no line, «32 min». */
+.lex-call-card {
+  box-sizing: border-box; width: 100%; margin: 8px 0; padding: 16px; border-radius: 18px;
+  background: var(--bg-surface, var(--lex-bubble-in)); box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--fg, var(--lex-plain-fg)); font-size: 15px; line-height: 20px; white-space: normal;
+}
+.lex-call-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.lex-call-play, .lex-call-quiet {
+  -webkit-appearance: none; appearance: none;
+  flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%;
+}
+.lex-call-play { background: var(--fg, var(--lex-plain-fg)); color: var(--bg, var(--lex-bubble-in)); cursor: pointer; }
+.lex-call-play svg { stroke: none; }
+.lex-call-play:focus-visible { outline: 2px solid var(--line-strong); outline-offset: 2px; }
+.lex-call-card.is-failed .lex-call-play { opacity: .35; }
+.lex-call-quiet { background: var(--lex-call-quiet); color: var(--fg-soft, var(--lex-plate-fg)); }
+.lex-call-quiet svg { stroke: currentColor; }
+.lex-call-who { flex: 1 1 auto; min-width: 0; }
+.lex-call-name { font-size: 15px; line-height: 20px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lex-call-sub { font-size: 13px; line-height: 18px; color: var(--fg-muted); font-variant-numeric: tabular-nums;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lex-call-sub .lex-channel-name { font-weight: 650; }
+.lex-call-len { flex: none; font-size: 13px; line-height: 18px; color: var(--fg-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lex-call-head .lex-voice-speed[hidden] { display: none; }
+.lex-call-track { position: relative; height: 44px; margin: -3px 0 -19px; cursor: pointer; touch-action: none; }
+.lex-call-track:focus-visible { outline: 2px solid var(--line-strong); outline-offset: -12px; border-radius: 8px; }
+.lex-call-line { position: absolute; left: 0; right: 0; top: 19px; height: 6px; border-radius: 3px; background: var(--lex-track); }
+.lex-call-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 3px; background: var(--fg, var(--lex-plain-fg)); }
+.lex-call-knob { position: absolute; top: 50%; left: 0; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: var(--fg, var(--lex-plain-fg)); }
+.lex-call-knob[hidden] { display: none; }
+.lex-call-short { margin-top: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.lex-call-short.is-failed { color: var(--fg-muted); }
+.lex-call-wait { display: flex; align-items: center; gap: 8px; margin-top: 14px; color: var(--fg-muted); font-size: 15px; line-height: 20px; }
+.lex-call-details[hidden] { display: none; }
+.lex-call-more { margin-top: 2px; }
+.lex-call-more.is-open { margin-top: 8px; }
+.lex-call-rule { height: 1px; margin: 12px -16px 0; background: var(--line); }
+.lex-call-sec { margin-top: 14px; font-size: 15px; font-weight: 650; line-height: 20px; }
+.lex-call-item { display: flex; gap: 8px; margin-top: 4px; }
+.lex-call-dot { flex: 0 0 auto; color: var(--fg-muted); }
+.lex-call-text { margin-top: 4px; white-space: pre-wrap; }
+
+/* What is kept off the screen: one line in the middle, its action brighter. */
+.lex-fold {
+  -webkit-appearance: none;
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  height: 44px;
+  margin: 2px auto;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 22px;
+  background: var(--lex-plate);
+  color: var(--fg-muted, var(--lex-plate-fg));
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.lex-fold .lex-fold-action { color: var(--lex-plain-fg); font-weight: 650; }
+.lex-fold:hover .lex-fold-action { text-decoration: underline; }
+
+/* The photo or the letter of a person (В7.12): the letter on its colour, the photo over it once it came.
+   40 by default (the bar over a chat), 36 in a line of the message of «Кто это» (В7.54), 48 in the line of a chat,
+   96 in the card of a person. */
+.lex-avatar {
+  position: relative;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  overflow: hidden;
+  border-radius: 50%;
+  color: #FFFFFF;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1;
+}
+.lex-avatar.is-36 { width: 36px; height: 36px; font-size: 15px; }
+.lex-avatar.is-48 { width: 48px; height: 48px; font-size: 18px; }
+.lex-avatar.is-96 { width: 96px; height: 96px; font-size: 40px; }
+.lex-avatar > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.lex-avatar.has-photo > img { opacity: 1; }
+/* A channel in place of a person (the line of New orders): its mark 28 on the ground of a hover. */
+.lex-avatar.is-mark { background: var(--bg-hover, rgba(127, 127, 127, .16)); }
+.lex-avatar.is-mark > .lex-channel-icon { width: 28px; height: 28px; }
+/* The Lex mark in place of a person (the bot's service chat): the same ground, the mark's own colour. */
+.lex-avatar.is-brand > svg { flex: none; }
+
+/* In a chat of bubbles the day is a plate in the middle, as the notices are. */
+.lex-bubbles > .lex-msg-day {
+  width: fit-content;
+  margin: 8px auto 6px;
+  padding: 4px 12px;
+  border-radius: 12px;
+  background: var(--lex-plate);
+  color: var(--lex-plate-fg);
+  font-size: 13px;
+}
+.lex-bubbles > .lex-msg-new { margin: 6px 0 8px; }
+
+/* ── A record of «Разбор» (В7.28, 2026-11-14) ─────────────────────────────────
+ * One record — one message: the bubble of the other side across the whole lane (the feed has one
+ * sender, the database), the corner 6 bottom left, 10 12 10 inside (0 at the bottom when it ends
+ * with a button). The mark of the channel 14 and who it is about 15/650, the time 12 at the right;
+ * 2 under them the line of sense in the text of the chat; 8 under it the facts, 6 apart, 14 in the
+ * soft colour; a yellow line 12 only for a number over its limit; the numbers of an unfolded record
+ * in one grey line 12; the quiet buttons 13/600 with a chevron 16 in a zone 44. A record without
+ * facts is one thin line 44: a frame, no ground. It stands in a lane `lex-bubbles` (its colours). */
+.lex-intake {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 18px 18px 18px 6px;
+  background: var(--lex-bubble-in);
+  color: var(--fg, var(--lex-plain-fg));
+  line-height: 1.35;
+  text-align: left;
+}
+.lex-intake.ends-with-act { padding-bottom: 0; }
+.lex-intake svg, .lex-intake-thin svg { display: block; flex: none; }
+.lex-intake-head { display: flex; align-items: center; gap: 6px; min-width: 0; line-height: 20px; }
+.lex-intake-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 15px; font-weight: 650; }
+.lex-intake-time {
+  flex: none;
+  margin-left: auto;
+  padding-left: 6px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.lex-intake-mark { width: 14px; height: 14px; color: var(--lex-plate-fg); }
+.lex-intake-summary {
+  margin-top: 2px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.lex-intake-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+  color: var(--lex-plate-fg);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.lex-intake-aside { margin-top: 8px; color: var(--fg-muted); font-size: 13px; }
+.lex-intake-alert { margin-top: 8px; color: var(--attention); font-size: 12px; font-variant-numeric: tabular-nums; }
+.lex-intake-alert + .lex-intake-alert { margin-top: 2px; }
+.lex-intake-numbers { margin-top: 8px; color: var(--fg-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.lex-intake-act {
+  -webkit-appearance: none;
+  appearance: none;
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  text-align: left;
+  cursor: pointer;
+  transition: color 120ms ease, opacity 120ms ease;
+}
+.lex-intake-act + .lex-intake-act { margin-top: -8px; }
+.lex-intake-act svg { width: 16px; height: 16px; }
+.lex-intake-ask { color: var(--fg, var(--lex-plain-fg)); }
+.lex-intake-more { color: var(--fg-muted); }
+.lex-intake-more:hover, .lex-intake-more:focus-visible { color: var(--fg, var(--lex-plain-fg)); outline: none; }
+.lex-intake-act:active { opacity: .6; }
+.lex-intake-thin {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 18px 18px 18px 6px;
+  background: transparent;
+  color: var(--fg-faint);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+.lex-intake-thin:hover, .lex-intake-thin:focus-visible { background: var(--bg-hover); outline: none; }
+.lex-intake-thin-text { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.lex-intake-thin .lex-intake-time { color: inherit; }
+
+/* ── A task of «Обращения к базе» (В7.30, 2026-11-15) ─────────────────────────
+ * One task — one message: the bubble of the other side across the whole lane, the corner 6 bottom left,
+ * 10 12 10 inside (0 at the bottom when it ends with a button). The head 13 muted — the mark 14 in the
+ * soft colour and who asked, the time 12 at the right in figures of one width; 2 under it the task in the
+ * text of the chat; 6 under it what was not right, 14, a line each, 2 apart: yellow, the soft colour, red;
+ * 2 under them how many requests, 12 muted. The face is one button; the requests open 8 under it, 6
+ * apart, 14 in the soft colour, the time 12 muted at the right, 10 from the words. It stands in a lane
+ * `lex-bubbles` (its colours). */
+.lex-task {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 18px 18px 18px 6px;
+  background: var(--lex-bubble-in);
+  color: var(--fg, var(--lex-plain-fg));
+  line-height: 1.35;
+  text-align: left;
+}
+.lex-task.ends-with-act { padding-bottom: 0; }
+.lex-task svg { display: block; flex: none; }
+.lex-task-face {
+  -webkit-appearance: none;
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  transition: opacity 120ms ease;
+}
+.lex-task-face:active { opacity: .6; }
+.lex-task-head { display: flex; align-items: center; gap: 6px; min-width: 0; line-height: 20px; color: var(--fg-muted); font-size: 13px; }
+.lex-task-mark { width: 14px; height: 14px; color: var(--lex-plate-fg); }
+.lex-task-who { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.lex-task-time { flex: none; margin-left: auto; padding-left: 6px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.lex-task-why { margin-top: 2px; overflow-wrap: anywhere; }
+.lex-task-note { margin-top: 2px; font-size: 14px; overflow-wrap: anywhere; }
+.lex-task-why + .lex-task-note { margin-top: 6px; }
+.lex-task-note.is-attention { color: var(--attention); }
+.lex-task-note.is-soft { color: var(--lex-plate-fg); }
+.lex-task-note.is-danger { color: var(--danger); }
+.lex-task-count { margin-top: 2px; color: var(--fg-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.lex-task-calls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+  color: var(--lex-plate-fg);
+  font-size: 14px;
+}
+.lex-task-call { display: flex; align-items: baseline; gap: 10px; }
+.lex-task-call-words { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+.lex-task-call-time { flex: none; color: var(--fg-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.lex-task-call-more { color: var(--fg-muted); font-size: 13px; }
+/* The line of the tasks without remarks of a day (В7.4 with a tick). */
+.lex-fold .lex-fold-check { flex: none; }
+
+/* ── «Who is this» under the bar of a chat (В7.52) ─────────────────────────────
+ * The words of the database about the person, as they came: 13 in the second colour, three lines at most and an
+ * ellipsis after them. A line of its own under the bar, as wide as the thread (the window gives the place:
+ * .wc-chat-who). In an order chat the line is a button that opens the card of the person: no ground of its own,
+ * brighter under the cursor, its zone 44 (the look stays the line: 18 a line and 4 over and under it). */
+.lex-brief {
+  -webkit-appearance: none; appearance: none;
+  position: relative;
+  display: block; box-sizing: border-box; width: 100%; min-width: 0; margin: 0; padding: 4px 0;
+  border: 0; background: none; color: var(--fg-muted);
+  font: inherit; font-size: 13px; font-weight: 400; line-height: 18px; text-align: left;
+}
+.lex-brief-words { overflow-wrap: anywhere; }
+/* Three lines, then «… Read more» (В7.82): the word opens the words in the bar, the rest of the line the card. */
+.lex-brief.lex-press { cursor: pointer; transition: color 120ms ease; }
+.lex-brief.lex-press::after { content: ''; position: absolute; inset: -10px 0; }
+.lex-brief.lex-press .lex-more { position: relative; z-index: 1; }
+.lex-brief.lex-press:hover, .lex-brief.lex-press:active { color: var(--fg-soft); }
+.lex-brief.lex-press:focus-visible { outline: 2px solid var(--line-strong); outline-offset: 2px; }
+
+/* ── Buttons (В7.6, В7.7) ──────────────────────────────────────────────────────
+ * The main button — the colour of the main action, one in a row; the second — the ground of a
+ * hover. 44 high, radius 12, 15/650. `is-left` — a variant of a question: the words at the left,
+ * the height grows with them; a second line 12/400 under the words (`lex-btn-note`). */
+.lex-btn {
+  -webkit-appearance: none; appearance: none;
+  display: inline-flex; flex-direction: column; align-items: center; justify-content: center;
+  box-sizing: border-box; min-width: 0; min-height: 44px; padding: 0 12px;
+  border: 0; border-radius: 12px; background: var(--bg-hover); color: var(--fg, var(--lex-plain-fg));
+  font: inherit; font-size: 15px; font-weight: 650; line-height: 20px; text-align: center;
+  cursor: pointer; transition: background-color 120ms ease;
+}
+.lex-btn:hover { background: var(--bg-active); }
+.lex-btn.is-main { background: var(--accent); color: var(--accent-fg); }
+.lex-btn.is-main:hover { background: var(--accent-hover, var(--accent)); }
+.lex-btn:disabled { opacity: .5; cursor: default; }
+.lex-btn.is-busy { opacity: 1; }
+.lex-btn.is-left { align-items: flex-start; padding: 10px 12px; text-align: left; }
+.lex-btn.is-left:has(> .lex-btn-note) { padding: 6px 12px; }
+.lex-btn .lex-btn-words { overflow-wrap: anywhere; }
+.lex-btn .lex-btn-note { font-size: 12px; font-weight: 400; line-height: 16px; }
+/* Stop of a development task under its row mac:<N> while it runs (В7.77): the second button of its own width, 8 under
+ * the words; the square 16 of Stop before «Stop». */
+.lex-task-stop { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 8px; }
+.lex-task-stop[hidden], .lex-task-stop-why[hidden] { display: none; }
+.lex-task-stop .lex-btn { padding: 0 16px; }
+.lex-task-stop-why { font-size: 13px; line-height: 18px; color: var(--danger, #ff6b6b); }
+
+/* A press on its way (.is-busy): the common ring of a waiting button, after 500 ms — lex-busy.css, В7.74. */
+
+/* ── A message that was not sent (В7.47, 2026-11-16) ──────────────────────────
+ * Under the person's bubble, at its right edge, 6 below it: a line 13 — the alert mark 14 and «Not
+ * sent» 600 in --danger, «· the reason» in --fg-muted, as wide as a bubble at most; 6 under it the
+ * buttons of their own width (0 16 inside), 6 apart. The person's row carries `lex-unsent` (the caller
+ * puts it): it wraps, so the note takes a line of its own under the bubble — in the flex row of a
+ * chat with the model and under the bubble of an order chat alike. The bubble keeps its look. */
+.lex-unsent { flex-wrap: wrap; }
+.lex-unsent > .lex-unsent-note { flex: 0 0 100%; }
+.lex-unsent-note {
+  display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
+  box-sizing: border-box; width: 100%; margin-top: 6px;
+}
+.lex-unsent-line {
+  max-width: 86%;
+  color: var(--fg-muted); font-size: 13px; font-weight: 400; line-height: 18px; text-align: right;
+  overflow-wrap: break-word;
+}
+.lex-unsent-line .lex-unsent-mark { display: inline-block; width: 14px; height: 14px; margin-right: 4px; vertical-align: -2px; color: var(--danger); }
+.lex-unsent-line .lex-unsent-word { color: var(--danger); font-weight: 600; }
+.lex-unsent-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.lex-unsent-acts > .lex-btn { flex: none; padding: 0 16px; }
+
+/* ── A question of the database (В7.24) ─────────────────────────────────────────
+ * The bubble of the other side across the lane: radius 18 18 18 6, inside 10 12 8. The words 15,
+ * the variants under them at 10 in a column through 6, the quiet «Пропустить» at the left of the
+ * bottom line (a zone of 44), the time at its right. */
+.lex-q {
+  box-sizing: border-box; display: block; width: 100%; margin: 0;
+  padding: 10px 12px 8px; border: 0; border-radius: 18px 18px 18px 6px;
+  background: var(--lex-bubble-in); color: var(--fg, var(--lex-plain-fg));
+  font: inherit; font-size: 15px; line-height: 1.35; text-align: left;
+}
+.lex-q.has-quiet { padding-bottom: 0; }
+.lex-q .lex-q-text { white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+.lex-q .lex-q-choices { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.lex-q .lex-q-choices > .lex-btn { width: 100%; }
+.lex-q .lex-q-note { margin-top: 6px; color: var(--fg-muted); font-size: 13px; line-height: 18px; }
+.lex-q .lex-q-note.is-error { color: var(--danger); }
+.lex-q .lex-q-foot {
+  display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 6px; line-height: 16px;
+}
+.lex-q .lex-q-foot.has-quiet { justify-content: space-between; margin-top: 0; }
+.lex-q .lex-q-time { flex: 0 0 auto; color: var(--fg-muted); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
+.lex-q .lex-q-caption {
+  flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--fg-muted); font-size: 12px; line-height: 16px;
+}
+.lex-q .lex-q-dot { flex: 0 0 auto; color: var(--fg-muted); font-size: 12px; line-height: 16px; }
+.lex-q .lex-q-foot:has(.lex-q-caption) { gap: 4px; }
+.lex-q .lex-q-quiet {
+  -webkit-appearance: none; appearance: none; height: 44px; padding: 0; border: 0; background: transparent;
+  color: var(--fg-muted); font: inherit; font-size: 13px; font-weight: 600; text-align: left; cursor: pointer;
+}
+.lex-q .lex-q-quiet:hover { color: var(--fg, var(--lex-plain-fg)); }
+.lex-q .lex-q-quiet:disabled { opacity: .5; cursor: default; }
+/* ── A word of an agent in its task chat (В7.50) ─────────────────────────────────────────────────────────
+ * The bubble of a question of the database with the mark of Lex over its words: the sparkle 14 and «Lex»
+ * 12/600 `--fg-muted` through 6, 4 above the words. The words are Markdown (paragraphs through .75em, a link as every
+ * link of Lex). */
+.lex-q.lex-whois .lex-whois-head {
+  display: flex; align-items: center; gap: 6px; margin-bottom: 4px;
+  color: var(--fg-muted); font-size: 12px; font-weight: 600; line-height: 16px;
+}
+.lex-q.lex-whois .lex-whois-head .lex-sparkle { flex: 0 0 auto; width: 14px; height: 14px; }
+.lex-q.lex-whois .lex-q-text > :first-child,
+.lex-whois-msg .lex-q-text > :first-child, .lex-whois-agent .lex-q-text > :first-child { margin-top: 0; }
+.lex-q.lex-whois .lex-q-text > :last-child,
+.lex-whois-msg .lex-q-text > :last-child, .lex-whois-agent .lex-q-text > :last-child { margin-bottom: 0; }
+.lex-q.lex-whois .lex-q-text p, .lex-whois-msg .lex-q-text p, .lex-whois-agent .lex-q-text p { margin: 0 0 .75em; }
+.lex-q.lex-whois .lex-q-text ul, .lex-q.lex-whois .lex-q-text ol,
+.lex-whois-msg .lex-q-text ul, .lex-whois-msg .lex-q-text ol,
+.lex-whois-agent .lex-q-text ul, .lex-whois-agent .lex-q-text ol { margin: 0 0 .75em; padding-left: 1.4em; }
+.lex-q.lex-whois .lex-q-text li, .lex-whois-msg .lex-q-text li, .lex-whois-agent .lex-q-text li { margin: .2em 0; }
+/* The same word under the agent's name (`whois({ task: true, author })`, boards AgChat, AgChatWaiting, 22.11.2026): no
+ * bubble and no ground, across the lane, as an answer of the model. The mark 12/600 `--fg-muted` — the sparkle 14 and
+ * the name through 6, in one line; 4 below the words 15 (Markdown); 4 below them the time 12 `--fg-muted` on the left. */
+.lex-whois-agent {
+  box-sizing: border-box; display: block; width: 100%; margin: 0;
+  color: var(--fg, var(--lex-plain-fg)); font-size: 15px; line-height: 20px; text-align: left; overflow-wrap: anywhere;
+}
+.lex-whois-agent .lex-whois-agent-head {
+  display: flex; align-items: center; gap: 6px; min-width: 0;
+  color: var(--fg-muted); font-size: 12px; font-weight: 600; line-height: 16px;
+}
+/* 14 set here: the page's `svg {}` of wc-app.css makes every icon 20 over its own width. */
+.lex-whois-agent .lex-whois-agent-head .lex-sparkle { flex: 0 0 auto; width: 14px; height: 14px; stroke-width: 2; }
+.lex-whois-agent .lex-whois-agent-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.lex-whois-agent .lex-q-text { margin-top: 4px; white-space: pre-wrap; -webkit-user-select: text; user-select: text; }
+.lex-whois-agent .lex-whois-agent-time {
+  margin-top: 4px; color: var(--fg-muted); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums;
+}
+/* ── The message of the agent «Кто это» (В7.54, 21.11.2026, boards WhoisW1, WhoisW2) ───────────────────────────
+ * An ordinary message of the other side, as in Telegram: the bubble `--lex-bubble-in`, 18 18 18 6, inside 8 12 6,
+ * 86 % of the lane, no buttons. The mark 12/600 (`--attention` while it waits for a word of Gennady or while an attach
+ * of the agent stands — then the bubble too is on `--attention-wash` with a rim 2 `--attention`), the conclusion
+ * 16/650, the lines of who is who on `--bg-raised` (radius 12, at least 52, the face 36), the words 15 `--fg-soft`,
+ * over a line `--line` what the agent waits for 15, the time 12 at the right foot. */
+.lex-whois-msg {
+  box-sizing: border-box; display: block; width: 86%; max-width: 86%; margin: 0 auto 0 0;
+  padding: 8px 12px 6px; border-radius: 18px 18px 18px 6px;
+  background: var(--lex-bubble-in); color: var(--fg, var(--lex-plain-fg));
+  font-size: 15px; line-height: 20px; text-align: left; overflow-wrap: anywhere;
+}
+.lex-whois-msg .lex-whois-mark {
+  display: flex; align-items: center; gap: 6px; margin-bottom: 4px;
+  color: var(--fg, var(--lex-plain-fg)); font-size: 12px; font-weight: 600; line-height: 16px;
+}
+.lex-whois-msg.is-wait .lex-whois-mark { color: var(--attention); }
+/* An attach of the agent that still stands (25.11.2026): «look here» — the yellow ground over the bubble, a rim 2 and the
+ * mark in the yellow; undone or old — the plain bubble. */
+.lex-whois-msg.is-attention {
+  background: linear-gradient(var(--attention-wash, rgba(242, 193, 75, .12)), var(--attention-wash, rgba(242, 193, 75, .12))),
+    var(--lex-bubble-in);
+  box-shadow: inset 0 0 0 2px var(--attention, #f2c14b);
+}
+.lex-whois-msg.is-attention .lex-whois-mark { color: var(--attention, #f2c14b); }
+.lex-whois-msg.is-plain .lex-whois-mark { color: var(--fg-muted); }
+.lex-whois-msg .lex-whois-mark .lex-sparkle { flex: 0 0 auto; width: 14px; height: 14px; }
+.lex-whois-msg .lex-whois-headline { font-size: 16px; font-weight: 650; line-height: 22px; }
+.lex-whois-msg .lex-whois-rows { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.lex-whois-msg .lex-whois-row {
+  box-sizing: border-box; display: flex; align-items: center; gap: 10px; min-height: 52px;
+  padding: 6px 8px 6px 10px; border-radius: 12px; background: var(--bg-raised);
+  color: inherit; text-decoration: none;
+}
+.lex-whois-msg .lex-whois-row.is-link { cursor: pointer; }
+.lex-whois-msg .lex-whois-row.is-link:hover { background: var(--bg-hover); }
+.lex-whois-msg .lex-whois-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.lex-whois-msg .lex-whois-row .lex-avatar.is-square { border-radius: 10px; }
+/* A deal is no person: its letter on the ground of the window, a square 10 (people are circles). */
+.lex-whois-msg .lex-whois-row .lex-avatar.is-deal {
+  background: var(--bg) !important; color: var(--fg, var(--lex-plain-fg)); box-shadow: inset 0 0 0 1px var(--line);
+}
+.lex-whois-msg .lex-whois-row-words { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.lex-whois-msg .lex-whois-row-caption { color: var(--fg-muted); font-size: 12px; line-height: 16px; }
+.lex-whois-msg .lex-whois-row-name,
+.lex-whois-msg .lex-whois-row-sub { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.lex-whois-msg .lex-whois-row-name { font-size: 15px; font-weight: 600; line-height: 20px; }
+.lex-whois-msg .lex-whois-row-sub { color: var(--fg-muted); font-size: 13px; line-height: 18px; }
+.lex-whois-msg .lex-whois-row-go { flex: 0 0 auto; width: 16px; height: 16px; color: var(--fg-muted); }
+.lex-whois-msg .lex-q-text { margin-top: 0; white-space: pre-wrap; -webkit-user-select: text; user-select: text; }
+.lex-whois-msg .lex-whois-headline + .lex-q-text,
+.lex-whois-msg .lex-whois-rows + .lex-q-text { margin-top: 8px; }
+.lex-whois-msg .lex-q-text.is-why { color: var(--fg-soft); }
+.lex-whois-msg .lex-whois-ask {
+  margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); white-space: pre-wrap;
+}
+.lex-whois-msg .lex-whois-note { margin-top: 6px; color: var(--danger); font-size: 13px; line-height: 18px; }
+.lex-whois-msg .lex-whois-foot {
+  display: flex; justify-content: flex-end; margin-top: 2px;
+  color: var(--fg-muted); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums;
+}
+/* Answered or withdrawn: one line of the question and the time, under it at 4 a tick 14 and what
+ * was answered, 13, the chevron 16 at the right. The press unfolds it: the whole question. */
+.lex-q.is-done { padding: 10px 12px; color: var(--lex-plate-fg); cursor: pointer; }
+.lex-q.is-done.is-unfolded { cursor: default; }
+.lex-q .lex-q-head { display: flex; align-items: baseline; gap: 10px; }
+.lex-q .lex-q-line { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.lex-q.is-done .lex-q-text { flex: 1 1 auto; min-width: 0; color: var(--fg, var(--lex-plain-fg)); }
+.lex-q .lex-q-state {
+  -webkit-appearance: none; appearance: none; display: flex; align-items: center; gap: 6px;
+  box-sizing: border-box; width: 100%; margin-top: 4px; padding: 0; border: 0; background: none;
+  color: var(--fg-muted); font: inherit; font-size: 13px; line-height: 18px; text-align: left;
+}
+.lex-q button.lex-q-state { min-height: 44px; margin-top: 0; cursor: pointer; }
+.lex-q .lex-q-state svg { flex: 0 0 auto; }
+.lex-q .lex-q-state-words { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+/* The message a tapped notification led to: a light ring for a moment. */
+.lex-q.is-focus { box-shadow: 0 0 0 2px var(--line-strong); }
+
+/* ── A pack of questions (В7.25) ───────────────────────────────────────────────
+ * The same bubble: the title 15/650, under it at 6 the rows — 44 high at least, a line over each,
+ * 14 in the soft colour; the words of a row without a space (a folder) in one line with the variant
+ * of the database as a pill 12/600 at the right, a longer text in two lines. «N more» 13/600 with a
+ * chevron. Two buttons of equal width through 6, the time at the bottom right. */
+.lex-q.is-pack .lex-q-title { font-weight: 650; overflow-wrap: anywhere; }
+.lex-q .lex-q-rows { display: flex; flex-direction: column; margin-top: 6px; }
+.lex-q .lex-q-row, .lex-q .lex-q-more {
+  -webkit-appearance: none; appearance: none; display: flex; align-items: center; gap: 10px;
+  box-sizing: border-box; width: 100%; min-height: 44px; padding: 8px 0; border: 0;
+  border-top: 1px solid var(--line); background: transparent; color: var(--lex-plate-fg);
+  font: inherit; font-size: 14px; line-height: 1.35; text-align: left; cursor: pointer;
+}
+.lex-q .lex-q-row:disabled { cursor: default; }
+.lex-q .lex-q-row-text {
+  flex: 1 1 auto; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  overflow: hidden; overflow-wrap: anywhere;
+}
+.lex-q .lex-q-row.is-one .lex-q-row-text { display: block; white-space: nowrap; text-overflow: ellipsis; }
+.lex-q .lex-q-pill {
+  flex: 0 0 auto; padding: 2px 8px; border-radius: 10px; background: var(--bg-hover);
+  color: var(--fg, var(--lex-plain-fg)); font-size: 12px; font-weight: 600; line-height: 16px;
+}
+.lex-q .lex-q-more { gap: 6px; padding: 0; color: var(--fg-muted); font-size: 13px; font-weight: 600; }
+.lex-q .lex-q-row-open { padding: 0 0 8px; }
+.lex-q .lex-q-row-open > .lex-q-text { color: var(--fg, var(--lex-plain-fg)); }
+.lex-q .lex-q-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 4px; }
+
+/* ── The line over the message box (В7.26) ────────────────────────────────────
+ * Reply on a message: a pill 44 (radius 22) on the ground of the field, the arrow of a reply 16,
+ * «Reply to …» 12/600 and one line of the message 13, the cross in a zone of 44. */
+.lex-reply {
+  display: flex; align-items: center; gap: 10px; box-sizing: border-box; height: 44px; padding: 0 0 0 14px;
+  border: 1px solid var(--line); border-radius: 22px; background: var(--lex-bubble-in);
+  color: var(--fg, var(--lex-plain-fg));
+}
+.lex-reply .lex-reply-icon { flex: 0 0 auto; color: var(--fg-muted); }
+.lex-reply .lex-reply-words { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.lex-reply .lex-reply-head { color: var(--fg-muted); font-size: 12px; font-weight: 600; line-height: 16px; }
+.lex-reply .lex-reply-text {
+  overflow: hidden; color: var(--lex-plate-fg); font-size: 13px; line-height: 18px; white-space: nowrap; text-overflow: ellipsis;
+}
+.lex-reply .lex-reply-close {
+  -webkit-appearance: none; appearance: none; flex: 0 0 auto; display: grid; place-items: center;
+  width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: transparent;
+  color: var(--fg-muted); cursor: pointer;
+}
+.lex-reply .lex-reply-close:hover { background: var(--bg-hover); color: var(--fg, var(--lex-plain-fg)); }
+
+/* ── The look of a message as in Telegram (В7.35–В7.40, 2026-11-16) ─────────────
+ * A quote (В7.35) over the text of a reply: a bar 2 (radius 1) --fg-soft, through 8 the name 13/600
+ * --fg-soft and one line 13 --fg-muted with an ellipsis (lines 18), 4 over the text; in a bubble that
+ * went and in a draft all three take the colour of the bubble's line. A voice message — the microphone
+ * 16 before the words; a photo — 36 square, radius 6, before the words. The quote is one button: its
+ * zone of 44 goes 4 past it up and down, unseen; under the cursor --bg-hover. */
+.lex-quote {
+  -webkit-appearance: none; appearance: none;
+  position: relative; display: flex; align-items: stretch; gap: 8px;
+  box-sizing: border-box; width: 100%; min-width: 0; margin: 0 0 4px; padding: 0;
+  border: 0; border-radius: 6px; background: transparent; color: inherit;
+  font: inherit; text-align: left; cursor: pointer; transition: background-color 120ms ease;
+}
+.lex-quote::before { content: ''; position: absolute; inset: -4px 0; }
+.lex-quote:hover, .lex-quote:focus-visible { background: var(--bg-hover, var(--lex-plate)); outline: none; }
+.lex-quote:active { background: var(--bg-active, var(--lex-plate)); }
+.lex-quote:disabled { cursor: default; background: transparent; }
+.lex-quote-bar { flex: 0 0 auto; width: 2px; border-radius: 1px; background: var(--fg-soft, var(--lex-plate-fg)); }
+.lex-quote-photo { flex: 0 0 auto; width: 36px; height: 36px; border-radius: 6px; object-fit: cover; background: var(--lex-plate); }
+.lex-quote-words { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.lex-quote-name {
+  overflow: hidden; color: var(--fg-soft, var(--lex-plate-fg));
+  font-size: 13px; font-weight: 600; line-height: 18px; white-space: nowrap; text-overflow: ellipsis;
+}
+.lex-quote-line { display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--fg-muted); font-size: 13px; line-height: 18px; }
+.lex-quote-mark { flex: 0 0 auto; width: 16px; height: 16px; }
+.lex-quote-text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* Copy (В7.22) over a quote: the same box 20 in the same corner (8 from the top, 4 into the padding of
+ * 12), the quote beside it 24 narrower — 20 of the box and 8 to its left, less the 4. */
+.lex-bubble.has-quote-copy > .lex-bubble-copy { position: absolute; top: 8px; right: 8px; float: none; margin: 0; }
+.lex-bubble.has-quote-copy > .lex-quote { width: calc(100% - 24px); }
+.lex-bubble.is-out .lex-quote-bar { background: var(--lex-bubble-out-meta); }
+.lex-bubble.is-out .lex-quote-name, .lex-bubble.is-out .lex-quote-line { color: var(--lex-bubble-out-meta); }
+
+/* Reactions (В7.38): pills 24 (radius 12) on --bg-hover, the emoji 15, at the bottom left of the bubble;
+ * the stamp at the right of the same row, which stands 4 under the text. */
+.lex-bubble-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; margin-top: 4px; }
+.lex-bubble-foot > .lex-stamp { margin-top: 0; margin-left: auto; }
+.lex-reacts { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.lex-react {
+  flex: 0 0 auto; box-sizing: border-box; height: 24px; padding: 0 8px; border-radius: 12px;
+  background: var(--bg-hover, var(--lex-plate)); font-size: 15px; line-height: 24px;
+}
+/* My reaction (В7.38): ground --bg-active and a ring 1 --line-strong. Pressed, it takes the reaction off: a zone of 44
+ * (В5) that stands 10 over and under the pill and 4 past it, so the row keeps its 24 and its gaps. */
+.lex-react.is-mine { background: var(--bg-active, var(--lex-plate)); box-shadow: inset 0 0 0 1px var(--line-strong, var(--lex-plate)); }
+.lex-react-mine {
+  -webkit-appearance: none; appearance: none;
+  flex: 0 0 auto; display: grid; place-items: center; min-width: 44px; height: 44px; margin: -10px -4px; padding: 0;
+  border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer;
+  -webkit-touch-callout: none; touch-action: manipulation;
+}
+.lex-react-mine:hover .lex-react, .lex-react-mine:focus-visible .lex-react { box-shadow: inset 0 0 0 1px var(--fg-muted, var(--lex-plate)); }
+.lex-react-mine:focus-visible { outline: none; }
+
+/* The bar of reactions in the menu of a message (В7.38): a row of buttons 44 over the items, the emoji 22 on a radius 8, the
+ * one I put stands on --bg-active with a ring; a line --line under the row, 4 each side of it. «+» turns into a cross and
+ * the grid of emoji (8 across, buttons 44, one scroll) takes the place of the items. */
+.lex-reactbar { margin: 0 0 4px; padding: 0 0 4px; border-bottom: 1px solid var(--line); }
+.lex-reactbar-row { display: flex; overflow-x: auto; scrollbar-width: none; }
+.lex-reactbar-row::-webkit-scrollbar { display: none; }
+.lex-reactbar-grid { display: grid; grid-template-columns: repeat(8, 44px); justify-content: center; align-content: start; overflow-y: auto; overflow-x: hidden; margin-top: 4px; }
+.lex-reactbar-grid[hidden] { display: none; }
+.lex-reactbar-btn {
+  -webkit-appearance: none; appearance: none;
+  flex: 0 0 44px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0;
+  border: 0; border-radius: 8px; background: transparent; color: var(--fg-muted);
+  font: inherit; font-size: 22px; line-height: 1; cursor: pointer; touch-action: manipulation;
+  transition: background-color 120ms ease;
+}
+.lex-reactbar-btn:hover, .lex-reactbar-btn:focus-visible { background: var(--bg-hover); outline: none; }
+.lex-reactbar-btn:active { background: var(--bg-active); }
+.lex-reactbar-btn.is-mine { background: var(--bg-active); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.lex-reactbar-more svg { width: 16px; height: 16px; transition: transform 120ms ease; }
+.lex-reactbar-more.is-open svg { transform: rotate(45deg); }
+
+/* Forwarded, edited, deleted (В7.39): «Forwarded from <name>» over the text — the mark 16 --fg-muted
+ * and the words 600 --fg-soft, through 6, 2 over what follows; «edited», or a bin 12 and «deleted»,
+ * in the stamp before the time; a deleted message paler. The earlier text of an edited one opens under
+ * a line --line across the bubble: «Before the edit · 10:24» 12/600 and the text 13, both --fg-muted. */
+.lex-forward {
+  display: flex; align-items: center; gap: 6px; min-width: 0; margin-bottom: 2px;
+  color: var(--fg-soft, var(--lex-plate-fg)); font-size: 13px; font-weight: 600; line-height: 18px;
+}
+.lex-forward-mark { flex: 0 0 auto; width: 16px; height: 16px; color: var(--fg-muted); }
+.lex-forward-words { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.lex-bubble.is-out .lex-forward, .lex-bubble.is-out .lex-forward-mark { color: var(--lex-bubble-out-meta); }
+.lex-stamp-deleted { display: inline-flex; align-items: center; gap: 4px; }
+.lex-stamp-deleted svg { flex: 0 0 auto; width: 12px; height: 12px; }
+.lex-bubble.is-deleted { opacity: .5; }
+.lex-earlier-line { height: 1px; margin: 6px -12px 0; background: var(--line, var(--lex-plate)); }
+.lex-earlier-head {
+  margin-top: 6px; color: var(--fg-muted); font-size: 12px; font-weight: 600; line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.lex-earlier-text {
+  margin-top: 2px; color: var(--fg-muted); font-size: 13px; line-height: 18px;
+  white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text;
+}
+.lex-bubble.is-out .lex-earlier-head, .lex-bubble.is-out .lex-earlier-text { color: var(--lex-bubble-out-meta); }
+
+/* Emoji and a sticker (В7.40): a message of emoji alone — 22 in its usual bubble; a sticker — the picture
+ * 120, radius 10, without a bubble, and under it through 4 the pill «Sticker · 10:31» 12 on --bg-hover. */
+.lex-bubble .lex-bubble-text.is-emoji { font-size: 22px; line-height: 28px; }
+.lex-sticker { display: flex; flex-direction: column; align-items: flex-start; margin-right: auto; }
+.lex-sticker.is-out { align-items: flex-end; margin-right: 0; margin-left: auto; }
+.lex-reacts.is-under { margin-top: 4px; }
+.lex-sticker-pic {
+  display: grid; place-items: center; width: 120px; height: 120px; overflow: hidden;
+  border-radius: 10px; background: var(--bg-hover, var(--lex-plate));
+}
+.lex-sticker-pic img, .lex-sticker-pic video { display: block; width: 100%; height: 100%; object-fit: contain; }
+.lex-sticker-pic svg { display: block; width: 120px; height: 120px; }
+.lex-sticker-stamp {
+  display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; padding: 0 8px; border-radius: 10px;
+  background: var(--bg-hover, var(--lex-plate)); color: var(--fg-muted);
+  font-size: 12px; line-height: 20px; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+
+/* The ticks under what went (В7.2), in every channel; a message lit by «Show in chat» for 1,5 s and the
+ * message itself in its sheet (В7.37) — a frame 2 --line-strong. */
+.lex-ticks { flex: 0 0 auto; width: 16px; height: 16px; }
+.lex-bubble.is-focus, .lex-sticker-pic.is-focus { box-shadow: 0 0 0 2px var(--line-strong, var(--lex-bubble-draft-line)); }
+
+/* The sheet of a message (В7.37): the common sheet В7.15 holds the message with its neighbours as
+ * bubbles, and under them two buttons of equal width through 6 — «Show in chat» and «Reply». */
+.lex-msgsheet { display: flex; flex-direction: column; }
+.lex-msgsheet-lane { display: flex; flex-direction: column; padding: 10px 0 0; }
+.lex-msgsheet-foot { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding-top: 16px; }
+/* The menu of a message (В7.36): a finger held on a message with a menu opens it — no callout of the
+ * system and no selection under the finger; Copy is in the menu. A mouse selects the text as before. */
+@media (pointer: coarse) {
+  .lex-bubble.has-hold, .lex-sticker.has-hold { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+}
+.lex-btn.has-icon { flex-direction: row; gap: 8px; }
+.lex-btn.has-icon > svg { flex: 0 0 auto; width: 16px; height: 16px; }
+
+/* ── The message of an order (В7.29, 2026-11-14) ───────────────────────────────
+ * One order — one message, as the Profi agent writes it in Telegram: the bubble of the other
+ * person across the whole lane (the lane has one sender, as a channel), the corner 6 bottom left,
+ * all inside cut by its edge. On top, when the order waits for a decision it is not sure of — a band
+ * in the yellow of «look here»; then the grey part, what the client sent: the title (a link to the
+ * order on Profi), its time, the client, the budget and what the reply costs, the text; then the blue part, what the bot
+ * answers: the price or how it ended on the right (no word «Reply», 18.11.2026), the text, the buttons (the main and the second
+ * button, В7.6–В7.7). No frames inside: the text of both parts takes the whole width. Done orders
+ * stand folded in three lines and open in place. It stands in a lane `lex-bubbles` (its colours). */
+.lex-order {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 18px 18px 18px 6px;
+  background: var(--lex-bubble-in);
+  color: var(--fg, var(--lex-plain-fg));
+  font-size: 15px;
+  line-height: 1.35;
+  text-align: left;
+}
+.lex-order svg { display: block; flex: none; fill: none; stroke: currentColor; }
+.lex-order-ask {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--attention-wash);
+}
+.lex-order-ask > svg { width: 18px; height: 18px; margin-top: 1px; color: var(--attention); }
+.lex-order-ask-title { color: var(--attention); font-weight: 650; }
+.lex-order-ask-text { color: var(--lex-plate-fg); font-size: 13px; }
+.lex-order-in, .lex-order-out { padding: 10px 12px 12px; }
+.lex-order-out { background: var(--lex-bubble-out); }
+.lex-order-head { display: flex; align-items: baseline; gap: 10px; }
+.lex-order-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--fg, var(--lex-plain-fg));
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.3;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+a.lex-order-title:hover { text-decoration: underline; }
+.lex-order-title > svg {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-left: 4px;
+  vertical-align: -1px;
+  color: var(--fg-soft, var(--lex-plate-fg));
+}
+.lex-order-time, .lex-order-meta-state { font-variant-numeric: tabular-nums; }
+.lex-order-time { flex: none; color: var(--fg-muted); font-size: 12px; }
+/* A done order shown whole: the chevron up beside the time folds it again. The mark is 16, the zone
+   of the press 44 and unseen, as Copy of a message. */
+.lex-order-fold {
+  -webkit-appearance: none; appearance: none;
+  position: relative; flex: none; align-self: center; display: grid; place-items: center;
+  width: 20px; height: 20px; margin: 0 -2px 0 0; padding: 0; border: 0;
+  background: transparent; color: var(--fg-muted); cursor: pointer;
+}
+.lex-order-fold::before { content: ''; position: absolute; inset: -12px; }
+.lex-order-fold:hover, .lex-order-fold:focus-visible { color: var(--fg, var(--lex-plain-fg)); outline: none; }
+.lex-order-fold > svg { width: 16px; height: 16px; }
+.lex-order-who { margin-top: 2px; color: var(--fg-muted); font-size: 13px; }
+.lex-order-text, .lex-order-reply { white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+.lex-order-text { margin-top: 6px; }
+/* The order as the first message of the client in an order chat (25.11.2026): as wide as a bubble of the other person;
+ * «Chat on Profi» after the budget, a line of what the order is, its blocks (a title 13/600 `--fg-muted` 8 over, the
+ * text 2 under it, long text folded — Read more, В7.82), the files as links, the line when it was left 12. */
+.lex-order.is-in { width: fit-content; max-width: 86%; min-width: min(280px, 86%); margin-right: auto; }
+.lex-order-link { color: inherit; text-decoration: underline; }
+.lex-order-link:hover { color: var(--fg, var(--lex-plain-fg)); }
+.lex-order-facts { margin-top: 2px; font-size: 13px; }
+.lex-order-sec { margin-top: 8px; color: var(--fg-muted); font-size: 13px; font-weight: 600; }
+.lex-order-in > .lex-more { margin-top: 6px; }
+.lex-order-in > .lex-more .lex-order-text { margin-top: 0; }
+.lex-order-text.is-sec, .lex-order-sec + .lex-more, .lex-order-sec + .lex-order-files { margin-top: 2px; }
+.lex-order-files { display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.lex-order-note { margin-top: 8px; color: var(--fg-muted); font-size: 12px; }
+.lex-order-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 10px;
+  color: var(--lex-bubble-out-meta);
+  font-size: 12px;
+}
+/* The words stand on the right above the reply; the mark beside them is centred on them. */
+.lex-order-meta-state { display: flex; align-items: baseline; gap: 4px; min-width: 0; text-align: right; }
+.lex-order-meta-state.is-danger { color: var(--danger); }
+.lex-order-meta-state > svg { align-self: center; width: 14px; height: 14px; }
+.lex-order-reply { margin-top: 2px; }
+/* The countdown stands on Cancel itself (В7.29): the seconds on the right in digits of one width, under
+   the words a ground of --danger at 20 % from the left, as wide as the share of the time left. The same part
+   stands on Cancel of «While you're busy» (the card of the bot's short message to a client, lex-profi.js busyNode). */
+.lex-order .lex-order-out .lex-order-countdown,
+.lex-profi-busy .lex-profi-box-foot .lex-profi-btn.lex-order-countdown { position: relative; justify-content: space-between; padding: 0 12px; }
+.lex-order-countdown > span { position: relative; }
+.lex-order-countdown > .lex-order-countdown-fill {
+  position: absolute; top: 0; bottom: 0; left: 0;
+  background: color-mix(in srgb, var(--danger) 20%, transparent);
+  pointer-events: none;
+}
+.lex-order-countdown-left { font-variant-numeric: tabular-nums; }
+/* Folded: the title in one line with the time, «client · budget», how it ended with a chevron down.
+   The whole message is the button that opens it. */
+.lex-order.is-folded {
+  -webkit-appearance: none; appearance: none;
+  margin: 0; padding: 10px 12px; border: 0;
+  font: inherit; font-size: 15px; line-height: 1.35; text-align: left; cursor: pointer;
+}
+.lex-order.is-folded > span { display: block; }
+.lex-order.is-folded > .lex-order-head, .lex-order.is-folded > .lex-order-end { display: flex; }
+.lex-order.is-folded .lex-order-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.lex-order-end {
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+.lex-order-end > svg { width: 14px; height: 14px; }
+.lex-order-end > svg:last-child { width: 16px; height: 16px; }
+.lex-order-end > span { flex: 1 1 auto; min-width: 0; }
+
+/* ── News (2026-11-15, ios/Lex/STANDARD.md В7.31–В7.32) ──────────────────────
+ * A card of the feed: the bubble of the other side across the lane, the corner 6 bottom left,
+ * 10 12 10 inside; the whole card is one button. Under the cursor and pressed the hover and the
+ * pressed wash lie over the bubble (В5). The top line 12 in grey: the yellow dot 7 of a news not
+ * read, the mark of the kind 14, the name of the source 600, the author, the time on the right in
+ * figures of one width; the title 16 (650 not read, 400 read) 4 under it; the subtitle 14 in the soft
+ * colour 2 under it, two lines; the line 12 of a long read 6 under it. */
+.lex-ncard {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 18px 18px 18px 6px;
+  background: var(--lex-bubble-in);
+  color: var(--fg, var(--lex-plain-fg));
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .lex-ncard:hover { background-image: linear-gradient(var(--bg-hover, var(--lex-plate)), var(--bg-hover, var(--lex-plate))); }
+}
+.lex-ncard:active { background-image: linear-gradient(var(--bg-active, var(--lex-plate)), var(--bg-active, var(--lex-plate))); }
+.lex-ncard:focus-visible { outline: 2px solid var(--line-strong, var(--lex-plate-fg)); outline-offset: 2px; }
+.lex-ncard > span { display: block; }
+.lex-ncard > .lex-ncard-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--fg-muted, var(--lex-section-muted));
+  font-size: 12px;
+  line-height: 16px;
+}
+.lex-ncard svg { display: block; flex: none; }
+.lex-ncard .lex-nkind { width: 14px; height: 14px; }
+.lex-ncard .lex-ncard-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--attention, var(--lex-dark-attention));
+}
+.lex-ncard .lex-ncard-source,
+.lex-ncard .lex-ncard-author { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.lex-ncard .lex-ncard-source { font-weight: 600; }
+.lex-ncard .lex-ncard-time { flex: none; margin-left: auto; padding-left: 6px; font-variant-numeric: tabular-nums; }
+.lex-ncard > .lex-ncard-title {
+  margin-top: 4px;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.lex-ncard.is-unread > .lex-ncard-title { font-weight: 650; }
+.lex-ncard > .lex-ncard-sub {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin-top: 2px;
+  color: var(--lex-plate-fg);
+  font-size: 14px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.lex-ncard > .lex-ncard-foot {
+  margin-top: 6px;
+  color: var(--fg-muted, var(--lex-section-muted));
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* The source of a news in the head of its screen: the mark of the kind 16 in the soft colour and the
+ * name 16/650 in one line, the date and the time 13 in grey under them. */
+.lex-nsrc { display: flex; flex-direction: column; gap: 2px; min-width: 0; text-align: left; }
+.lex-nsrc .lex-nsrc-main { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.lex-nsrc .lex-nkind { display: block; flex: none; width: 16px; height: 16px; color: var(--lex-plate-fg, var(--lex-section-muted)); }
+.lex-nsrc .lex-nsrc-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--fg, var(--lex-section-fg));
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 20px;
+}
+.lex-nsrc .lex-nsrc-time {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--fg-muted, var(--lex-section-muted));
+  font-size: 13px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A line with words in the middle: lines --line on both sides, the words 12 in grey, 10 apart. */
+.lex-talk-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--fg-muted, var(--lex-section-muted));
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.lex-talk-line::before, .lex-talk-line::after {
+  content: '';
+  flex: 1 1 auto;
+  height: 1px;
+  background: var(--line, var(--lex-section-line));
+}
+
+/* ── The one menu of a message, copy and selection (block 2, 2026-11-18; docs/spec/20-chat.md, «Меню сообщения»)
+   Every word of a message selects and copies, as in a messenger; what is not the words (the line of the channel
+   and the time, Copy, reactions, «⋯») is never part of a selection. */
+.lex-stamp, .lex-bubble-foot, .lex-reactions, .lex-bubble-copy, .lex-msg-head .lex-msg-time, .lex-msg-more,
+.lex-intake-time, .lex-profi-lex-head { -webkit-user-select: none; user-select: none; }
+[data-lex-menu] { position: relative; }
+/* «⋯» — for a mouse only, over the message it belongs to: a zone 44 (the standard's button), in it a round plate 28
+   and three dots 18 in the muted colour. The zone stands 8 out of the plate on every side. */
+.lex-msg-more { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  [data-lex-menu] > .lex-msg-more {
+    -webkit-appearance: none; appearance: none;
+    display: grid; place-items: center; position: absolute; z-index: 2; top: -8px;
+    width: 44px; height: 44px; padding: 0; border: 0; border-radius: 22px; background: transparent;
+    color: var(--fg-muted, var(--lex-section-muted));
+    cursor: pointer; opacity: 0; pointer-events: none; transition: opacity 120ms ease;
+  }
+  [data-lex-menu] > .lex-msg-more::before {
+    content: ''; position: absolute; z-index: -1; inset: 8px; box-sizing: border-box; border-radius: 50%;
+    background: var(--bg-raised, var(--lex-plate)); border: 1px solid var(--line, transparent);
+  }
+  /* A bubble on the left: «⋯» right of it; on the right: left of it; a message across the lane: in its corner. */
+  [data-lex-menu][data-lex-side="in"] > .lex-msg-more { left: calc(100% - 2px); }
+  [data-lex-menu][data-lex-side="out"] > .lex-msg-more { right: calc(100% - 2px); }
+  /* A message across the lane without a row of its own (a record of a feed, a letter of News): at its right, level with
+     its first line — the line of its name and time. Never over the edge of the message above it: it read as that
+     message's «⋯» (Gennady, 23.11.2026). The messages of a talk with Lex carry «⋯» in their row (В7.78). The zone
+     stays inside the lane (a lane scrolls sideways when something stands out of it). */
+  [data-lex-menu]:not([data-lex-side]) > .lex-msg-more { right: 0; top: -12px; }
+  [data-lex-menu]:hover > .lex-msg-more, [data-lex-menu] > .lex-msg-more:focus-visible, [data-lex-menu] > .lex-msg-more.is-open {
+    opacity: 1; pointer-events: auto;
+  }
+  [data-lex-menu] > .lex-msg-more:hover, [data-lex-menu] > .lex-msg-more.is-open { color: var(--fg, var(--lex-plain-fg)); }
+  [data-lex-menu] > .lex-msg-more:hover::before, [data-lex-menu] > .lex-msg-more.is-open::before { background: var(--bg-active, var(--lex-plate)); }
+  [data-lex-menu] > .lex-msg-more:focus-visible { outline: none; }
+  [data-lex-menu] > .lex-msg-more:focus-visible::before { outline: 2px solid var(--line-focus, var(--line-strong)); outline-offset: 1px; }
+  .lex-selecting [data-lex-menu] > .lex-msg-more { display: none; }
+}
+/* The row of actions under a message (23.11.2026, as in claude.ai; ios/Lex/STANDARD.md В7.78). Retry — a button-mark
+ * like Copy. The time of one's own message — 12 in the muted colour, digits of one width, 4 before the first button;
+ * it is not copied and not selected. «⋯» of the message menu (LexMessage.attachMenu({ row })) — the last button of the
+ * row, the dots in the row's colour. */
+
+.lex-answer-row .lex-answer-row-time {
+  flex: 0 0 auto;
+  margin-right: 4px;
+  color: var(--lex-answer-row-fg, rgba(127, 127, 127, 0.9));
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.lex-answer-row > .lex-msg-more {
+  display: inline-flex;
+}
+.lex-answer-row > .lex-msg-more svg {
+  width: var(--lex-answer-row-icon, 15px);
+  height: var(--lex-answer-row-icon, 15px);
+  flex: 0 0 auto;
+}
+.lex-answer-row > .lex-msg-more.is-open {
+  background: var(--lex-answer-row-bg-hover, rgba(127, 127, 127, 0.14));
+  color: var(--lex-answer-row-fg-hover, currentColor);
+}
+/* A finger: the hold is the menu, so the words select only after «Select text». */
+@media (pointer: coarse) {
+  [data-lex-menu]:not(.is-text-select), [data-lex-menu]:not(.is-text-select) * { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+  [data-lex-menu].is-text-select, [data-lex-menu].is-text-select * { -webkit-touch-callout: default; -webkit-user-select: text; user-select: text; }
+}
+/* The copy that measures the words of a selection: off the screen. */
+.lex-copy-box { position: fixed; left: -100000px; top: 0; width: 600px; white-space: normal; pointer-events: none; opacity: 0; }
+
+/* Select: a ring left of every message, filled with a tick on the chosen ones; the bar at the bottom. A message that
+   starts at the left edge of the lane moves right by the ring's column, so the ring never covers a word. */
+.lex-selecting [data-lex-menu] { cursor: pointer; -webkit-user-select: none; user-select: none; }
+.lex-selecting [data-lex-menu]:not([data-lex-side="out"]) { margin-left: 30px; }
+.lex-selecting [data-lex-menu]:not([data-lex-side]) { box-sizing: border-box; max-width: calc(100% - 30px); }
+.lex-selecting [data-lex-menu]::before {
+  content: ''; position: absolute; z-index: 3; top: 2px; left: -30px; width: 20px; height: 20px; box-sizing: border-box;
+  border-radius: 50%; border: 2px solid var(--fg-muted, var(--lex-section-muted)); background: var(--bg, var(--lex-plain-bg, #fff));
+}
+.lex-selecting [data-lex-menu].is-picked::before { border-color: var(--accent, var(--fg)); background: var(--accent, var(--fg)); }
+.lex-selecting [data-lex-menu].is-picked::after {
+  content: ''; position: absolute; z-index: 4; left: -23px; top: 6px; width: 5px; height: 9px; box-sizing: border-box;
+  border: solid var(--accent-fg, #fff); border-width: 0 2px 2px 0; transform: rotate(45deg); animation: none;
+}
+.lex-selecting [data-lex-menu].is-picked { outline: 2px solid var(--line-strong, var(--lex-plate)); outline-offset: 4px; border-radius: 12px; }
+.lex-select-bar {
+  position: fixed; z-index: 95; left: 50%; bottom: 16px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 8px; box-sizing: border-box; max-width: calc(100vw - 32px);
+  padding: 4px 4px 4px 16px; border-radius: 26px; border: 1px solid var(--line, transparent);
+  background: var(--bg-raised, var(--lex-plate)); color: var(--fg, var(--lex-plain-fg)); box-shadow: var(--shadow-lg, 0 6px 24px rgba(0,0,0,.25));
+  font: 14px/20px var(--font, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif);
+}
+.lex-select-count { margin-right: 4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.lex-select-btn {
+  -webkit-appearance: none; appearance: none; display: inline-flex; align-items: center; gap: 6px;
+  height: 44px; padding: 0 16px; border: 0; border-radius: 22px; background: var(--bg-hover, transparent);
+  color: inherit; font: inherit; font-weight: 650; cursor: pointer;
+}
+.lex-select-btn:hover, .lex-select-btn:focus-visible { background: var(--bg-active, var(--bg-hover)); outline: none; }
+.lex-select-btn:disabled { opacity: .5; cursor: default; }
+.lex-select-icon { display: inline-grid; place-items: center; width: 16px; height: 16px; }
+/* A face that opens on a press (pressFace): its words select with a mouse, like a <button> it presses. */
+.lex-press { -webkit-user-select: text; user-select: text; }
+@media (pointer: fine) { .lex-press { cursor: pointer; } }
+
+/* ── The window of a message to a person in an ordinary chat (В7.51, 2026-11-20) ──────────────────
+ * lex-draft-box.js: the box of an order chat of Profi.ru (lex-profi.css, В7.20 and В7.23) under an answer
+ * of the model — the draft bubble on the right, up to 86 % of the lane, a dashed edge, Copy in its
+ * corner; 6 under it the row of the send, 86 % of the lane, its right edge the bubble's: «Hold to send
+ * to …» (the rest) and «⋯» through 6; the line of the state under the row, 13, right. Over the row of a
+ * draft the small lines (when it goes, a new person, files). Edit: «Cancel» at its own width and «Save»
+ * the main button, the rest, where the row stood. Windows of one answer stand 12 apart. The layout lives
+ * here and not in lex-answer-row.css: the standalone chat of the extension does not load that file. */
+.lex-brain-marks.has-boxes { align-self: stretch; align-items: stretch; gap: 12px; width: 100%; }
+.lex-brain-marks.has-boxes > .lex-brain-send, .lex-brain-marks.has-boxes > .lex-choice { align-self: flex-start; }
+.lex-draft-box { display: flex; flex-direction: column; align-items: flex-end; box-sizing: border-box; width: 100%; text-align: left; }
+.lex-draft-box > .lex-bubble { max-width: 86%; }
+.lex-draft-box.is-cancelled > .lex-bubble { opacity: .6; }
+/* No window yet (the answer is being written, lex-profi.js boxNode): paler, no Copy, no row. */
+.lex-draft-box.is-writing > .lex-bubble { opacity: .75; }
+.lex-draft-box > .lex-draft-box-info { width: 86%; margin-top: 6px; color: var(--fg-muted); font-size: 13px; text-align: right; }
+.lex-draft-box > .lex-draft-box-info + .lex-draft-box-info { margin-top: 2px; }
+.lex-draft-box > .lex-draft-box-foot { display: flex; justify-content: flex-end; gap: 6px; width: 86%; margin-top: 6px; }
+.lex-draft-box-foot > .lex-btn { flex: 0 0 auto; padding: 0 16px; }
+.lex-draft-box-foot > .lex-btn.is-main { flex: 1 1 0; }
+.lex-draft-box > .lex-draft-box-note { width: 86%; margin-top: 6px; color: var(--fg-muted); font-size: 13px; text-align: right; overflow-wrap: anywhere; }
+.lex-draft-box > .lex-draft-box-note.is-error { color: var(--danger); }
+.lex-draft-box > .lex-draft-box-note:empty { display: none; }
+
+/* ── The window of the price of a step (В7.55, 2026-11-21) ────────────────────────────────────────
+ * lex-step-popup.js: opens on the number on top of a chat and on the price under a step, for a
+ * mouse. A floating card like a menu (В7.8): radius 12, 1 px --line, --bg-raised, --shadow-lg; inside
+ * 10 on top and bottom, 12 on the sides. On top the price 15/600 (a live step: «идёт шаг…» by it,
+ * 13 --fg-muted), the model and the way of paying 13, the tokens and requests 12 --fg-muted; the
+ * parts — rows 13: the name on the left, tokens 12 --fg-muted and dollars on the right, digits of
+ * one width; the parts of the tools under the heading 12/600 --fg-muted; at the bottom over a line
+ * the whole chat 13 and the week 12 --fg-muted. The page takes the tokens of its theme; the
+ * extension's windows are dark only (.is-dark: the palette straight). */
+.lex-step-popup-host {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 2147483647;
+}
+.lex-step-popup-host[hidden] { display: none; }
+.lex-step-popup {
+  box-sizing: border-box;
+  min-width: 264px;
+  max-width: min(360px, calc(100vw - 16px));
+  padding: 10px 12px;
+  border: 1px solid var(--line, var(--lex-dark-line));
+  border-radius: 12px;
+  background: var(--bg-raised, var(--lex-dark-raised));
+  color: var(--fg, var(--lex-dark-fg));
+  box-shadow: var(--shadow-lg, 0 10px 40px var(--lex-dark-shadow-strong));
+  font-family: var(--font, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 400;
+  text-align: left;
+  letter-spacing: normal;
+  white-space: normal;
+  font-variant-numeric: tabular-nums;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.lex-step-popup.is-dark {
+  border-color: var(--lex-dark-line);
+  background: var(--lex-dark-raised);
+  color: var(--lex-dark-fg);
+  box-shadow: 0 10px 40px var(--lex-dark-shadow-strong), 0 2px 8px var(--lex-dark-shadow);
+}
+.lex-step-popup-top { display: flex; align-items: baseline; gap: 8px; }
+.lex-step-popup-price { font-size: 15px; line-height: 20px; font-weight: 600; }
+.lex-step-popup-live,
+.lex-step-popup-stats,
+.lex-step-popup-tokens,
+.lex-step-popup-note,
+.lex-step-popup-group,
+.lex-step-popup-week,
+.lex-step-popup-empty { color: var(--fg-muted, var(--lex-dark-fg-muted)); }
+.lex-step-popup.is-dark :is(.lex-step-popup-live, .lex-step-popup-stats, .lex-step-popup-tokens,
+  .lex-step-popup-note, .lex-step-popup-group, .lex-step-popup-week, .lex-step-popup-empty) { color: var(--lex-dark-fg-muted); }
+.lex-step-popup-model { margin-top: 2px; overflow-wrap: anywhere; }
+.lex-step-popup-pay { margin-top: 2px; }
+.lex-step-popup-stats { margin-top: 4px; font-size: 12px; line-height: 16px; }
+.lex-step-popup-parts { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; }
+.lex-step-popup-row { display: flex; align-items: baseline; gap: 8px; }
+.lex-step-popup-label { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.lex-step-popup-name { overflow-wrap: anywhere; }
+.lex-step-popup-note { font-size: 12px; line-height: 16px; }
+.lex-step-popup-tokens { flex: 0 0 auto; font-size: 12px; white-space: nowrap; }
+.lex-step-popup-usd { flex: 0 0 auto; min-width: 48px; text-align: right; white-space: nowrap; }
+.lex-step-popup-group { margin-top: 6px; font-size: 12px; line-height: 16px; font-weight: 600; }
+.lex-step-popup-row.is-tool { padding-left: 8px; }
+.lex-step-popup-empty { margin-top: 8px; }
+.lex-step-popup-foot { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line, var(--lex-dark-line)); }
+.lex-step-popup.is-dark .lex-step-popup-foot { border-top-color: var(--lex-dark-line); }
+.lex-step-popup-week { margin-top: 2px; font-size: 12px; line-height: 16px; }
+
+/* Дело ответа (lex-answer-row.js, branchLabelNode): строка над ответом, нажатие — перенести в другое дело. */
+.lex-branch-label { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 0 0 4px; max-width: 100%; }
+.lex-branch-label-head { appearance: none; border: 0; background: none; padding: 0; min-height: 24px; color: var(--fg-muted); font: inherit; font-size: 13px; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.lex-branch-label-head:disabled { cursor: default; }
+.lex-branch-label-head::before { content: '▸ '; }
+.lex-branch-label[data-label="unclear"]:not(.is-corrected) > .lex-branch-label-head { color: var(--fg); }
+.lex-branch-label-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.lex-branch-label-choices.is-busy { opacity: .6; pointer-events: none; }
+.lex-branch-label-new { display: flex; gap: 6px; flex: 1 1 100%; }
+.lex-branch-label-input { flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--lex-bubble-in); color: var(--fg); font: inherit; }
+.lex-branch-label-note { flex: 1 1 100%; color: var(--danger); font-size: 13px; }
+
+/* ── Read more (В7.82; the look of 27.11.2026) ───────────────────────────────────
+ * A long text folded as in WhatsApp, by characters (FOLD_CHARS of lex-message.js): the first 800 cut at the end of a
+ * word and «…» in the colour of the text; the line «who is this» — three lines and «…». The word «Read more», open —
+ * «Read less» in the same place: 650 in --attention, the size of its text, no ground, no frame; its zone 44 round it is
+ * unseen. In a bubble it stands on the line of the time at the left, on one line of letters with the stamp, 2 under the
+ * text, the reactions after it through 8 (.lex-bubble-foot.has-more); elsewhere on a line of its own 2 under the text.
+ * It is never selected with the words, nor copied with them. */
+.lex-more { min-width: 0; }
+.lex-more-text { min-width: 0; }
+.lex-more-row { margin-top: 2px; }
+.lex-more-btn {
+  -webkit-appearance: none; appearance: none;
+  position: relative; display: inline-block; margin: 0; padding: 0; border: 0; background: none;
+  font: inherit; font-weight: 650; color: var(--attention, #f2c14b); cursor: pointer; text-align: left;
+  -webkit-user-select: none; user-select: none;
+}
+.lex-more-btn[hidden] { display: none; }
+/* The hit area 44; a word that waits (`.is-lex-late-busy`, disabled) gives its ::after to the common ring (lex-busy.css). */
+.lex-more-btn:not(.is-lex-late-busy)::after { content: ''; position: absolute; inset: -12px -6px; }
+.lex-more-btn:hover { text-decoration: underline; }
+.lex-more-btn:focus-visible { outline: 2px solid var(--line-strong); outline-offset: 2px; border-radius: 4px; }
+.lex-more-dots { font-weight: 400; color: var(--fg, var(--lex-plain-fg)); -webkit-user-select: none; user-select: none; }
+.lex-more.is-bar.is-folded > .lex-more-text > * {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+}
+.lex-brief .lex-more-dots { color: inherit; }
+.lex-bubble-foot.has-more { align-items: flex-end; align-items: last baseline; margin-top: 2px; }
+.lex-bubble-foot-start { display: flex; flex-wrap: wrap; align-items: center; align-items: last baseline; gap: 8px; min-width: 0; }
+.lex-bubble-foot.has-more .lex-more-btn { font-size: 15px; line-height: 20px; }

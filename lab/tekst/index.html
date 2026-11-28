@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ru" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Витрина текста Lex</title>
+<link rel="stylesheet" href="lex-palette.css">
+<link rel="stylesheet" href="wc-app.css">
+<link rel="stylesheet" href="vitrina.css">
+</head>
+<body class="vt-index">
+<h1>Витрина текста</h1>
+<p class="vt-sub">43 случая страницы «Текст» холста «Лента Lex» на настоящих частях ленты: ответ модели во всю ширину и пузырь переписки с людьми. Слева — телефон 390, справа — широкое окно страницы и программы для Мака. Группа Е печатается по-настоящему и начинается заново. На телефоне открывается одна колонка.</p>
+<nav class="vt-tabs" id="tabs"></nav>
+<div class="vt-cols">
+  <div class="vt-col"><div class="vt-col-name">Телефон · 390</div><iframe name="phone" width="390" height="800" title="Телефон"></iframe></div>
+  <div class="vt-col vt-col-wide"><div class="vt-col-name">Широкое окно · 1100</div><iframe name="wide" width="1100" height="800" title="Широкое окно"></iframe></div>
+</div>
+<script>
+(function () {
+  var groups = [['A', 'А. В строке'], ['B', 'Б. Абзацы, заголовки, списки'], ['V', 'В. Цитаты и код'], ['G', 'Г. Таблицы и формулы'], ['D', 'Д. Длинное и особое'], ['E', 'Е. Текст на ходу'], ['', 'Все']];
+  var q = new URLSearchParams(location.search);
+  var g = q.has('g') ? q.get('g') : 'A';
+  var tabs = document.getElementById('tabs');
+  groups.forEach(function (x) {
+    var a = document.createElement('a');
+    a.href = '?g=' + x[0];
+    a.textContent = x[1];
+    if (x[0] === g) a.className = 'is-on';
+    tabs.appendChild(a);
+  });
+  // The same cases in the windows of the extension (rasshirenie.html): the small window and the side panel.
+  var ext = document.createElement('a');
+  ext.href = 'rasshirenie.html?g=' + g;
+  ext.textContent = 'Расширение';
+  tabs.appendChild(ext);
+  var frames = document.querySelectorAll('iframe');
+  var narrow = matchMedia('(max-width: 700px)').matches;
+  frames.forEach(function (f) {
+    if (narrow && f.name === 'phone') f.width = String(Math.min(390, document.documentElement.clientWidth - 24));
+    f.src = 'lenta.html' + (g ? '?g=' + g : '');
+  });
+  addEventListener('message', function (e) {
+    var d = e.data || {};
+    if (!d.vitrinaHeight) return;
+    frames.forEach(function (f) { if (f.contentWindow === e.source) f.height = String(d.vitrinaHeight + 2); });
+  });
+})();
+</script>
+</body>
+</html>

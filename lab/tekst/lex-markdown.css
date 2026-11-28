@@ -1,0 +1,253 @@
+/* lex-markdown.css — the look of a text built by lex-markdown.js. ONE stylesheet for the page lex-me.club/app (the
+ * program for the Mac shows it) and the extension. Two views of the same nodes, the canvas «Лента Lex», page «Текст»
+ * (approved 28.11.2026; ios/Lex/STANDARD.md В7.92, В7.93):
+ *
+ *   .lex-md                  the answer of a model across the whole width, as ChatGPT and Claude: 16/24 (the iPhone
+ *                            page 17), paragraphs 16 apart, headings 30 / 24 / 20, code and tables in a frame;
+ *   .lex-bubble .lex-md      the same text in a bubble of a chat with people, as Telegram: the size of the bubble
+ *                            (16/21), a paragraph is an empty line, no headings — a bold line.
+ *
+ * Colours are the page's tokens with the dark palette under them (lex-palette.css): the extension has no tokens of
+ * the page, and its windows are dark. */
+
+.lex-md {
+  --md-fg: var(--fg, var(--lex-dark-fg));
+  --md-soft: var(--fg-soft, var(--lex-dark-fg-soft));
+  --md-muted: var(--fg-muted, var(--lex-dark-fg-muted));
+  --md-faint: var(--fg-faint, var(--lex-dark-fg-faint));
+  --md-line: var(--line, var(--lex-dark-line));
+  --md-base: var(--bg, var(--lex-dark-bg));
+  --md-surface: var(--bg-surface, var(--lex-dark-surface));
+  --md-plate: var(--bg-bubble, var(--lex-dark-bubble));
+  --md-raised: var(--bg-raised, var(--lex-dark-raised));
+  --md-mono: var(--font-mono, ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace);
+  min-width: 0;
+  color: var(--md-fg);
+  font-size: var(--lex-md-size, 16px);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.lex-md > * { margin: 0; }
+.lex-md > * + * { margin-top: 16px; }
+.lex-md strong { font-weight: 600; }
+.lex-md a { color: inherit; font-weight: 500; text-decoration: underline; text-underline-offset: 2px; }
+/* Е. A link whose address has not come yet looks like a link and presses nothing. */
+.lex-md .lex-link.is-pending { color: inherit; font-weight: 500; text-decoration: underline; text-underline-offset: 2px; cursor: default; }
+
+/* Б. Headings: 30/36, 24/32, 20/28; 24 over them, 8 under them. */
+.lex-md h1, .lex-md h2, .lex-md h3 { font-weight: 600; }
+.lex-md h1 { font-size: 30px; line-height: 36px; }
+.lex-md h2 { font-size: 24px; line-height: 32px; }
+.lex-md h3 { font-size: 20px; line-height: 28px; }
+.lex-md > h1:not(:first-child), .lex-md > h2:not(:first-child), .lex-md > h3:not(:first-child) { margin-top: 24px; }
+.lex-md > h1 + *, .lex-md > h2 + *, .lex-md > h3 + * { margin-top: 8px; }
+.lex-md hr { height: 0; border: 0; border-top: 1px solid var(--md-line); }
+.lex-md > hr, .lex-md > hr + * { margin-top: 24px; }
+
+/* Б. Lists: the mark inside the line (Streamdown), 4 over and under each item, a list inside an item 24 in. */
+.lex-md ul, .lex-md ol { padding: 0; list-style-position: inside; }
+.lex-md ul { list-style-type: disc; }
+.lex-md ol { list-style-type: decimal; }
+.lex-md li { padding: 4px 0; }
+.lex-md li > ul, .lex-md li > ol { margin: 0; padding-inline-start: 24px; }
+.lex-md li > ul { list-style-type: circle; }
+.lex-md ul.lex-md-tasks { list-style: none; }
+.lex-md .lex-md-task input { margin: 0 4px 0 0; vertical-align: -2px; accent-color: var(--md-soft); }
+
+/* А. In a line. */
+.lex-md code {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--md-plate);
+  font-family: var(--md-mono);
+  font-size: .875em;
+}
+.lex-md .lex-md-tag { color: var(--md-soft); font-weight: 500; }
+.lex-md .lex-md-spoiler {
+  border-radius: 4px;
+  color: transparent;
+  background-color: var(--md-raised);
+  background-image: radial-gradient(color-mix(in srgb, var(--md-fg) 55%, transparent) 1px, transparent 1.2px);
+  background-size: 4px 4px;
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.lex-md .lex-md-spoiler * { color: transparent; }
+.lex-md .lex-md-spoiler.is-open { color: inherit; background: none; cursor: auto; -webkit-user-select: text; user-select: text; }
+.lex-md .lex-md-spoiler.is-open * { color: inherit; }
+
+/* В. A quote: a band 4 at the left, 16 in, muted italic. */
+.lex-md blockquote {
+  padding-left: 16px;
+  border-left: 4px solid color-mix(in srgb, var(--md-muted) 30%, transparent);
+  color: var(--md-muted);
+  font-style: italic;
+}
+.lex-md blockquote > * { margin: 0; }
+.lex-md blockquote > * + * { margin-top: 16px; }
+
+/* В. A block of code: a frame 12 on the surface, its head 32 with the language, the code in a box 6 on the base,
+ * 16 in, 14/20, numbered lines; a long line scrolls sideways, a block over 400 scrolls down. */
+.lex-md .lex-md-code {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--md-line);
+  border-radius: 12px;
+  background: var(--md-surface);
+  font-style: normal;
+}
+.lex-md .lex-md-code-head { display: flex; align-items: center; justify-content: space-between; height: 32px; }
+.lex-md .lex-md-code-lang { margin-left: 4px; color: var(--md-muted); font-family: var(--md-mono); font-size: 12px; line-height: 16px; }
+.lex-md .lex-md-code pre {
+  margin: 0;
+  max-height: 400px;
+  overflow: auto;
+  padding: 16px;
+  border: 1px solid var(--md-line);
+  border-radius: 6px;
+  background: var(--md-base);
+  white-space: pre;
+  overflow-wrap: normal;
+}
+.lex-md .lex-md-code code {
+  display: block;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--md-fg);
+  font-size: 14px;
+  line-height: 20px;
+  counter-reset: lex-md-line;
+}
+.lex-md .lex-md-line::before {
+  counter-increment: lex-md-line;
+  content: counter(lex-md-line);
+  display: inline-block;
+  width: 24px;
+  margin-right: 16px;
+  color: var(--md-faint);
+  font-size: 13px;
+  text-align: right;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* The Copy of a block and of a table (В7.81): a mark 14 in a plate 22, the zone of the press 44 round it. */
+.lex-md .lex-code-copy {
+  -webkit-appearance: none; appearance: none;
+  position: relative;
+  display: flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; padding: 4px; box-sizing: border-box;
+  border: 0; background: transparent;
+  color: var(--md-muted);
+  cursor: pointer;
+}
+.lex-md .lex-code-copy::before { content: ''; position: absolute; inset: -11px; }
+.lex-md .lex-code-copy svg { display: block; width: 14px; height: 14px; }
+.lex-md .lex-code-copy:hover, .lex-md .lex-code-copy:focus-visible, .lex-md .lex-code-copy.is-copied { color: var(--md-fg); outline: none; }
+.lex-md .lex-code-copy:disabled { opacity: .5; cursor: default; }
+
+/* Г. A table: the same frame, 8 round; the cells 8 16, 14/20; four columns and more keep their lines and scroll
+ * sideways; a table over 300 scrolls down. */
+.lex-md .lex-md-table {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--md-line);
+  border-radius: 8px;
+  background: var(--md-surface);
+  font-style: normal;
+}
+.lex-md .lex-md-table-bar { display: flex; justify-content: flex-end; }
+.lex-md .lex-md-table-box {
+  max-height: 300px;
+  overflow: auto;
+  border: 1px solid var(--md-line);
+  border-radius: 6px;
+  background: var(--md-base);
+}
+.lex-md .lex-md-table table { width: 100%; border-collapse: collapse; }
+.lex-md .lex-md-table thead { background: color-mix(in srgb, var(--md-plate) 80%, transparent); }
+.lex-md .lex-md-table th, .lex-md .lex-md-table td {
+  padding: 8px 16px;
+  font-size: 14px;
+  line-height: 20px;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: normal;
+}
+.lex-md .lex-md-table th { font-weight: 600; white-space: nowrap; }
+.lex-md .lex-md-table td { border-top: 1px solid var(--md-line); }
+.lex-md .lex-md-table table.is-wide td { white-space: nowrap; }
+
+/* Г. A formula: a serif, letters italic; a block of it 18/28 in the middle, scrolling sideways when wider. */
+.lex-md .lex-md-math { font-family: "Times New Roman", Times, serif; font-size: 1em; }
+.lex-md .lex-md-math i { font-style: italic; }
+.lex-md .lex-md-math.is-block {
+  display: block;
+  overflow-x: auto;
+  font-size: 18px;
+  line-height: 28px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* Е. A text coming: the caret ▋ at the end of its last line; what came in the last 150 ms shows from 0,4. */
+.lex-md .lex-md-caret { margin-left: 2px; color: var(--md-fg); animation: lex-md-caret 1s steps(2) infinite; }
+.lex-md .lex-md-new { animation: lex-md-new 150ms linear both; }
+.lex-md .lex-md-img.is-loading { display: block; width: 192px; height: 96px; border-radius: 8px; background: var(--md-plate); }
+@keyframes lex-md-caret { 0%, 50% { opacity: 1; } 50.01%, 100% { opacity: 0; } }
+@keyframes lex-md-new { from { opacity: .4; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .lex-md .lex-md-new, .lex-md .lex-md-caret { animation: none; }
+}
+
+/* ── The same text in a bubble (Telegram) ──────────────────────────────────────────────────────────────────────────
+ * The size of the bubble, the paragraph an empty line apart, headings a bold line, a list a line per item with its
+ * mark hanging out, a quote of Telegram: a band 3 on a pale plate 4 round, 9 and 18 in. */
+.lex-bubble .lex-md { font-size: inherit; line-height: inherit; }
+.lex-bubble .lex-md > * + * { margin-top: 1lh; }
+.lex-bubble .lex-md > h1, .lex-bubble .lex-md > h2, .lex-bubble .lex-md > h3 {
+  margin-top: 0; font-size: inherit; line-height: inherit; font-weight: 600;
+}
+.lex-bubble .lex-md > :is(h1, h2, h3) + * { margin-top: 0; }
+.lex-bubble .lex-md ul, .lex-bubble .lex-md ol { list-style-position: outside; padding-left: 16px; }
+.lex-bubble .lex-md li { padding: 0; }
+.lex-bubble .lex-md li > ul, .lex-bubble .lex-md li > ol { padding-inline-start: 24px; }
+.lex-bubble .lex-md ul.lex-md-tasks { padding-left: 0; }
+.lex-bubble .lex-md code { padding: 0; background: none; font-size: 1em; }
+.lex-bubble .lex-md .lex-md-code code { font-size: 14px; }
+.lex-bubble .lex-md > .lex-md-code, .lex-bubble .lex-md > .lex-md-table { margin: 4px 0; }
+/* A table in a bubble has no copy bar (canvas, Г): the frame is the table alone. */
+.lex-bubble .lex-md .lex-md-table-bar { display: none; }
+.lex-bubble .lex-md > .lex-md-math.is-block { margin: 8px 0; }
+.lex-bubble .lex-md blockquote {
+  position: relative;
+  margin: 2px 0;
+  padding: 1px 18px 1px 9px;
+  border-left: 0;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--md-fg) 10%, transparent);
+  color: inherit;
+  font-style: normal;
+}
+.lex-bubble .lex-md blockquote::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--md-soft); }
+.lex-bubble .lex-md blockquote > * + * { margin-top: 0; }
+/* В. A long quote in a bubble folds to three lines; the arrow at its bottom right unfolds it (Telegram). Across the
+ * whole width a quote is never folded. */
+.lex-md .lex-md-quote-more { display: none; }
+.lex-bubble .lex-md blockquote.is-long:not(.is-open) { max-height: calc(3lh + 2px); overflow: hidden; }
+.lex-bubble .lex-md blockquote.is-long .lex-md-quote-more {
+  -webkit-appearance: none; appearance: none;
+  position: absolute; right: 2px; bottom: 2px; display: block;
+  width: 16px; height: 16px; padding: 0; border: 0; background: transparent; color: var(--md-soft); cursor: pointer;
+}
+.lex-bubble .lex-md blockquote.is-long .lex-md-quote-more::before { content: ''; position: absolute; inset: -14px; }
+.lex-bubble .lex-md blockquote.is-long .lex-md-quote-more svg { display: block; width: 16px; height: 16px; }
+.lex-bubble .lex-md blockquote.is-long.is-open .lex-md-quote-more svg { transform: rotate(180deg); }

@@ -1,0 +1,2499 @@
+/* webchat/wc-app.css — the whole look of the new chat.
+ *
+ * One stylesheet, no build step: the site this ships to is static GitHub Pages
+ * and the native shells load the same files off disk.
+ *
+ * ── Where these colours come from ───────────────────────────────────────────
+ * They are the EXTENSION's, read off styles.css rather than invented, because
+ * the web page and the iPhone app have to read as the same product as the
+ * panel on YouTube — not as a second one. The extension has NO coloured accent
+ * at all: it is a dark ground with white laid over it at different strengths,
+ * and the only "bright" thing on screen is the send button, which is plain
+ * white with a black arrow.
+ *
+ * The values, with their source:
+ *   screen ground         #000000                  styles.css .ytvocab-chat-surface--frame-tutor
+ *   inset ply             #1f1f1f                  composer wrapper + user bubble
+ *   pill                  #2c2c2c on #3a3a3a       .ytvocab-chat-modesplit
+ *   hairline              rgba(255,255,255,.10)    panel + composer border
+ *   hairline, focused     rgba(255,255,255,.30)    composer :focus-within
+ *   text                  #f1f1f1 / #fff
+ *   muted / placeholder   rgba(255,255,255,.55/.40)
+ *   icon idle → hover     rgba(255,255,255,.50) → .70 on a .08 wash
+ *   send                  #fff on #000, hover .90
+ *   radii                 composer 16, bubble 14, panel 12, pill 999
+ *   transitions           120ms ease
+ *
+ * The light theme mirrors the same structure with black laid over white, so
+ * the two are one design rather than two.
+ *
+ * The dark theme no longer holds values of its own: both dark blocks below
+ * point every token at the shared dark palette of Lex, lex-palette.css (linked
+ * first by index.html, copied next to the page by the build). The values above
+ * are history of how the page started; today's dark shades live only there.
+ * Light values stay here, in :root.
+ *
+ * Nothing below names a raw colour outside the theme blocks, except colours
+ * that are the same in both themes: the word highlight blue, the danger red,
+ * the dark veil over an attached picture and two shadows.
+ */
+
+:root {
+  color-scheme: light dark;
+
+  --bg:            #ffffff;
+  --bg-sunken:     #f4f4f5;
+  --bg-raised:     #ffffff;
+  /* A card on the background: the block of the entries of the sections (В7.62). */
+  --bg-surface:    #ffffff;
+  --bg-hover:      rgba(0, 0, 0, .06);
+  --bg-active:     rgba(0, 0, 0, .10);
+  --bg-bubble:     #f0f0f1;
+  /* The ground of the face of an agent (В7.56): raised in the dark, the bubble grey in the light — raised is white
+     there, the colour of the page, and the face would be only its mark. */
+  --bg-face:       #f0f0f1;
+
+  --fg:            #1d1d1f;
+  /* Secondary text that still reads at a glance: «Agent:» in a line of a chat (В7.34). */
+  --fg-soft:       rgba(0, 0, 0, .62);
+  --fg-muted:      rgba(0, 0, 0, .56);
+  --fg-faint:      rgba(0, 0, 0, .40);
+
+  --line:          rgba(0, 0, 0, .10);
+  --line-strong:   rgba(0, 0, 0, .28);
+
+  /* Not a hue — the "acts on press" tone. White on dark, near-black on light:
+     the extension's send button, generalised. */
+  --accent:        #1d1d1f;
+  --accent-fg:     #ffffff;
+  --accent-hover:  rgba(29, 29, 31, .86);
+  --danger:        #d93a3a;
+  --go:            #1a7f45;
+  /* «Look here» (lex-palette.css, attention): a question to the person, the unread dot, «Новые».
+     On white the yellow of the dark theme does not read, so the light pair is its dark amber
+     (#8a5f00 since 27.11.2026: 5.7:1 on white, 4.6:1 on the blue bubble of what went out) on a stronger wash. */
+  --attention:      #8a5f00;
+  --attention-wash: rgba(242, 193, 75, .18);
+
+  /* Account circle — a wash inside a ring, never a filled disc. */
+  --avatar-bg:         rgba(0, 0, 0, .05);
+  --avatar-bg-hover:   rgba(0, 0, 0, .10);
+  --avatar-line:       rgba(0, 0, 0, .16);
+  --avatar-line-hover: rgba(0, 0, 0, .26);
+  --avatar-fg:         rgba(0, 0, 0, .80);
+
+  /* The mode pill (Native) — its own three tones, as in the extension. */
+  --pill-bg:       rgba(0, 0, 0, .05);
+  --pill-line:     rgba(0, 0, 0, .14);
+  --pill-fg:       rgba(0, 0, 0, .60);
+  /* The message box's icons and its hint (lex-composer-box.css). */
+  --composer-icon: rgba(0, 0, 0, .56);
+  --composer-hint: rgba(0, 0, 0, .45);
+  --pill-hover:    rgba(0, 0, 0, .10);
+
+  /* Glass: the header and the composer let the thread show through, the way
+     iOS system bars do. Two tokens so the blur radius is stated once. */
+  --glass:         rgba(255, 255, 255, .72);
+  --glass-blur:    saturate(180%) blur(20px);
+
+  /* Dims the page behind the drawer, a sheet or a dialog. */
+  --scrim:         rgba(0, 0, 0, .38);
+
+  /* The voice orb. Neutral on purpose — a blue ball would be the one coloured
+     thing left in a product that otherwise has no accent colour. */
+  --orb:           #1d1d1f;
+  --orb-speak:     rgba(29, 29, 31, .74);
+
+  --radius:        16px;
+  --radius-sm:     10px;
+  --radius-bubble: 14px;
+  --sidebar-w:     300px;
+
+  --shadow-sm:     0 1px 2px rgba(0, 0, 0, .06), 0 1px 3px rgba(0, 0, 0, .05);
+  --shadow-lg:     0 10px 40px rgba(0, 0, 0, .16), 0 2px 8px rgba(0, 0, 0, .08);
+
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+
+  /* ── Кегль переписки ──────────────────────────────────────────────────────
+   * Два числа, и они про разное. `--wc-font-base` — сколько текст весит на
+   * ЭТОЙ поверхности; `--wc-font-scale` — во сколько раз его увеличил сам
+   * человек ползунком «Text size» (пишет wc-settings.js, applyTextScale).
+   * Порознь их держать обязательно: пока база стояла числом в `html, body`, а
+   * ползунок писал готовый размер в `style.fontSize` корня, одно затирало
+   * другое — и побеждала база. */
+  --wc-font-base:  15px;
+  --wc-font-scale: 1;
+  /* The answer of a model is 16 here and 17 on the iPhone, as ChatGPT and Claude (the canvas «Лента Lex», «Текст»,
+     28.11.2026; lex-markdown.css). The slider grows it with the rest. */
+  --lex-md-size: calc(16px * var(--wc-font-scale));
+
+  /* Меню моделей (общее с расширением, model-picker-dropdown.css) — в палитре
+   * страницы. Ссылки на токены, а не значения: тёмная тема ниже переопределяет
+   * токены, и меню идёт за ней само. */
+  --lex-menu-bg:        var(--bg-raised);
+  --lex-menu-line:      var(--line);
+  --lex-menu-shadow:    var(--shadow-lg);
+  --lex-menu-fg:        var(--fg);
+  --lex-menu-fg-strong: var(--fg);
+  --lex-menu-muted:     var(--fg-muted);
+  --lex-menu-hover:     var(--bg-hover);
+  --lex-menu-accent:    var(--fg);
+  --lex-menu-font-size: 14px;
+}
+
+/* ── Айфон: свой кегль ───────────────────────────────────────────────────────
+ *
+ * 15px — кегль расширения, снятый со `styles.css` панели на YouTube. Он взят
+ * для окна на столе, где читают с полуметра курсором. На телефоне читают с
+ * тридцати сантиметров, и системный размер основного текста в iOS — 17. База
+ * телефона поднимается до неё; ползунок продолжает считать от новой базы, а не
+ * вместо неё.
+ *
+ * Только айфон. У Мака `data-lex-platform="macos"` и он остаётся на 15px: там
+ * то же окно, что в браузере, и разъезжаться им незачем. */
+:root[data-lex-platform="ios"] {
+  --wc-font-base: 17px;
+  --lex-md-size: calc(17px * var(--wc-font-scale));
+}
+
+/* Dark is written once and applied from two places, because the theme has
+ * THREE states, not two: an explicit choice stamps data-theme on the root, and
+ * "as in the system" stamps nothing and leaves prefers-color-scheme to decide.
+ * The media rule therefore has to step aside when the choice was light —
+ * without :not([data-theme="light"]) a person on a dark Mac could pick the
+ * light theme and watch nothing happen. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg:          var(--lex-dark-bg);
+    --bg-sunken:   var(--lex-dark-bg);
+    --bg-raised:   var(--lex-dark-raised);
+    --bg-surface:  var(--lex-dark-surface);
+    --bg-hover:    var(--lex-dark-hover);
+    --bg-active:   var(--lex-dark-active);
+    --bg-bubble:   var(--lex-dark-bubble);
+    --bg-face:     var(--lex-dark-raised);
+
+    --fg:          var(--lex-dark-fg);
+    --fg-soft:     var(--lex-dark-fg-soft);
+    --fg-muted:    var(--lex-dark-fg-muted);
+    --fg-faint:    var(--lex-dark-fg-faint);
+
+    --line:        var(--lex-dark-line);
+    --line-strong: var(--lex-dark-line-focus);
+
+    --accent:      var(--lex-dark-accent);
+    --accent-fg:   var(--lex-dark-accent-fg);
+    --accent-hover: var(--lex-dark-accent-hover);
+    --danger:      #ff6b6b;
+    --go:          var(--lex-dark-go);
+    --attention:      var(--lex-dark-attention);
+    --attention-wash: var(--lex-dark-attention-wash);
+
+    --pill-bg:     var(--lex-dark-raised);
+    --pill-line:   var(--lex-dark-raised-strong);
+    --pill-fg:     var(--lex-dark-fg-muted);
+    --composer-icon: var(--lex-dark-fg-soft);
+    --composer-hint: var(--lex-dark-fg-muted);
+    --pill-hover:  var(--lex-dark-raised-hover);
+
+    --glass:       var(--lex-dark-glass);
+    --scrim:       var(--lex-dark-scrim);
+
+    --shadow-sm:   0 1px 2px var(--lex-dark-shadow);
+    --shadow-lg:   0 10px 40px var(--lex-dark-shadow-strong), 0 2px 8px var(--lex-dark-shadow);
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg:          var(--lex-dark-bg);
+  --bg-sunken:   var(--lex-dark-bg);
+  --bg-raised:   var(--lex-dark-raised);
+  --bg-surface:  var(--lex-dark-surface);
+  --bg-hover:    var(--lex-dark-hover);
+  --bg-active:   var(--lex-dark-active);
+  --bg-bubble:   var(--lex-dark-bubble);
+  --bg-face:     var(--lex-dark-raised);
+
+  --fg:          var(--lex-dark-fg);
+  --fg-soft:     var(--lex-dark-fg-soft);
+  --fg-muted:    var(--lex-dark-fg-muted);
+  --fg-faint:    var(--lex-dark-fg-faint);
+
+  --line:        var(--lex-dark-line);
+  --line-strong: var(--lex-dark-line-focus);
+
+  --accent:      var(--lex-dark-accent);
+  --accent-fg:   var(--lex-dark-accent-fg);
+  --accent-hover: var(--lex-dark-accent-hover);
+  --danger:      #ff6b6b;
+  --go:          var(--lex-dark-go);
+  --attention:      var(--lex-dark-attention);
+  --attention-wash: var(--lex-dark-attention-wash);
+
+  --pill-bg:     var(--lex-dark-raised);
+  --pill-line:   var(--lex-dark-raised-strong);
+  --pill-fg:     var(--lex-dark-fg-muted);
+  --composer-icon: var(--lex-dark-fg-soft);
+  --composer-hint: var(--lex-dark-fg-muted);
+  --pill-hover:  var(--lex-dark-raised-hover);
+
+  --glass:       var(--lex-dark-glass);
+  --scrim:       var(--lex-dark-scrim);
+
+  --shadow-sm:   0 1px 2px var(--lex-dark-shadow);
+  --shadow-lg:   0 10px 40px var(--lex-dark-shadow-strong), 0 2px 8px var(--lex-dark-shadow);
+}
+
+* { box-sizing: border-box; }
+
+/* `hidden` has to actually hide. The attribute works through a UA rule of
+ * display:none, which ANY author rule with a display of its own outranks — and
+ * most controls here set display:inline-flex or grid. The new-chat handle was
+ * hidden="" and on screen at the same time because of exactly that. Stated
+ * once, loudly, rather than repeated as .thing[hidden] under every component
+ * (which is how the existing overlays each had to solve it separately). */
+[hidden] { display: none !important; }
+
+/* ── iOS hygiene ───────────────────────────────────────────────────────────
+ *
+ * Four things a page has to say out loud before it stops feeling like a web
+ * page inside an app. Each is here because of a specific tell:
+ *
+ * 1. TAP HIGHLIGHT. WebKit paints a grey rectangle over whatever you touch.
+ *    On a real button that flash is the browser announcing itself, and it
+ *    lands a frame before our own :active state — so the control looks like
+ *    it belongs to Safari, not to us. Killed globally; our own :active
+ *    backgrounds are the press feedback.
+ *
+ * 2. TOUCH CALLOUT. Press and hold on a control and iOS opens its own sheet
+ *    ("Copy", "Share…"). We are about to put our OWN long-press menus on
+ *    messages and on the voice button, and the two fight: the system sheet
+ *    wins and ours never appears. Off on controls only.
+ *
+ * 3. SELECTION. A long press that starts a text selection is the same
+ *    gesture as a long press that opens a menu, so selection has to be off
+ *    wherever we own the gesture — controls; a finger's hold on a message is
+ *    its menu, whose «Select text» selects. For a mouse every message
+ *    selects: hold, drag, copy, exactly as anywhere else. Stated positively
+ *    there rather than merely left alone, because -webkit-user-select
+ *    INHERITS: a `none` on an ancestor silently kills selection in every
+ *    descendant, and this file has ancestors that need `none`.
+ *
+ * 4. MOMENTUM. A scroller without -webkit-overflow-scrolling: touch stops
+ *    dead when the finger lifts instead of gliding. On the history drawer,
+ *    which is the longest list here, that is the difference between a native
+ *    list and a web one.
+ */
+html { -webkit-tap-highlight-color: transparent; }
+
+/* Controls: ours to press, never the system's to interpret. */
+button,
+.wc-conv,
+.wc-account,
+.wc-menu-item,
+.wc-chip,
+.wc-composer-btn,
+.wc-send,
+.wc-icon-btn {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* The reader's own message selects as any text for a mouse (block 2, 2026-11-18: Gennady could copy nothing
+   from a chat). For a finger the hold is the common menu of a message and «Select text» selects
+   (lex-message.css, [data-lex-menu]). */
+
+/* Вопрос «translate» из выбранного материала (2026-09-25): сам материал —
+   тем же красным, что текущее слово субтитров в расширении (styles.css
+   .lex-bubble-pick). Класс ставит LexWordPick.paintPickBubble. */
+.wc-bubble .lex-bubble-pick { color: #ff6b6b; }
+
+/* The teacher's answer and one's own message: ordinary selectable text for a mouse, said out loud so no
+   inherited `none` can take it away. Owner's direct requirement. */
+@media (pointer: fine) {
+  .wc-turn-assistant .wc-bubble,
+  .wc-turn-assistant .wc-bubble *,
+  .wc-turn-user .wc-bubble,
+  .wc-turn-user .wc-bubble * {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  /* 100% of what, exactly? On a phone the answer changes as the browser's own
+   * bars slide away, and a percentage height keeps referring to the tallest
+   * version — so the composer sits below the fold until you scroll, which the
+   * page does not let you do. --wc-vh is the visual viewport, written by
+   * wc-app.js on every resize; the dvh fallback covers the first paint and any
+   * browser without visualViewport. */
+  height: var(--wc-vh, 100dvh);
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font);
+  /* 15/1.5 antialiased — the extension's chat metrics (styles.css
+     .ytvocab-chat-msg). Pure white on a dark ground blooms without grayscale
+     smoothing: weight-400 text reads as bold.
+
+     Кегль СЧИТАЕТСЯ, а не стоит числом: база зависит от поверхности, множитель
+     — от ползунка. Правило обязано стоять и на `html`, и на `body`: почти всё
+     на странице наследует размер от `body`, и правило только для `html`
+     осталось бы без последствий. */
+  font-size: calc(var(--wc-font-base) * var(--wc-font-scale));
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  /* The page itself never scrolls — the thread does. Without this, the iOS
+     rubber band drags the whole chrome around. */
+  overscroll-behavior: none;
+}
+
+body { overflow: hidden; }
+
+svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+
+button { font: inherit; color: inherit; }
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* ── Buttons ─────────────────────────────────────────────────────────────── */
+
+.wc-btn {
+  display: block;
+  width: 100%;
+  padding: 11px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  cursor: pointer;
+  font-weight: 500;
+  transition: background .12s;
+}
+.wc-btn:hover { background: var(--bg-hover); }
+.wc-btn:active { background: var(--bg-active); }
+
+.wc-btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+}
+.wc-btn-primary:hover { background: var(--accent); filter: brightness(1.07); }
+
+.wc-btn-ghost { border-color: var(--line); }
+
+.wc-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--fg-muted);
+  cursor: pointer;
+  transition: background .12s, color .12s;
+}
+.wc-icon-btn:hover { background-color: var(--bg-hover); color: var(--fg); }
+.wc-icon-btn:active { background-color: var(--bg-active); }
+.wc-icon-btn[disabled] { opacity: .4; cursor: default; }
+/* The zone of the standard (ios/Lex/STANDARD.md В5, В7.11): 44 round. The page's own 36 above is a
+   debt; a new button of the bar takes 44 (the bar of News, 2026-11-15). A link can be one too. */
+.wc-icon-btn.is-44 { width: 44px; height: 44px; border-radius: 22px; text-decoration: none; }
+
+/* ── Gate ────────────────────────────────────────────────────────────────── */
+
+.wc-gate {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--bg-sunken);
+  z-index: 60;
+}
+.wc-gate[hidden] { display: none; }
+
+.wc-gate-card {
+  width: min(360px, 100%);
+  padding: 28px 24px 22px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-lg);
+  text-align: center;
+}
+.wc-gate-brand { font-size: 30px; font-weight: 650; letter-spacing: -.02em; }
+.wc-gate-sub { margin: 4px 0 22px; color: var(--fg-muted); font-size: 14px; }
+
+.wc-gate-card form { display: grid; gap: 9px; margin-bottom: 9px; }
+.wc-gate-card input {
+  width: 100%;
+  padding: 11px 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--fg);
+  /* 16px is not a taste call: below it, iOS Safari zooms the page on focus and
+     never zooms back out. */
+  font-size: 16px;
+}
+.wc-gate-card input::placeholder { color: var(--fg-faint); }
+
+.wc-gate-or {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0 9px;
+  color: var(--fg-faint);
+  font-size: 12px;
+}
+.wc-gate-or::before, .wc-gate-or::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+.wc-gate-status { min-height: 20px; margin-top: 12px; font-size: 13px; color: var(--fg-muted); }
+.wc-gate-status.is-error { color: var(--danger); }
+
+/* Dim text link under the buttons — "Forgot password?" / "← Back to sign in".
+   No box, just text; matches the extension gate's .linklike. */
+.wc-gate-link {
+  display: block;
+  width: 100%;
+  margin-top: 9px;
+  padding: 2px;
+  border: 0;
+  background: none;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.wc-gate-link:hover { color: var(--fg); text-decoration: underline; }
+
+/* Hint line above the code/email field on the confirm and recovery views. */
+.wc-gate-hint { margin: 0 0 9px; color: var(--fg-muted); font-size: 13px; line-height: 1.4; }
+
+/* Recovery step 2 (code + new password) stacks like the form it lives in. */
+#wc-recover-step2 { display: grid; gap: 9px; }
+#wc-recover-step2[hidden] { display: none; }
+
+/* ── Shell ───────────────────────────────────────────────────────────────── */
+
+.wc-root { display: flex; height: 100%; }
+.wc-root[hidden] { display: none; }
+
+.wc-scrim {
+  position: fixed;
+  inset: 0;
+  background: var(--scrim);
+  z-index: 25;
+  border: 0;
+  /* Набирается вместе со шторкой. Во время протяжки прозрачность пишет
+     wc-sidebar.js попиксельно и переход не мешает — он короче кадра. */
+  transition: opacity .22s cubic-bezier(.32, .72, 0, 1);
+}
+.wc-scrim[hidden] { display: none; }
+
+/* A window of one chat (?window=chat, lex-chat-window.js, ios/Lex/STANDARD.md В7.79): the head of the chat, the feed
+   and the field, nothing else — no panel, no main page with its tabs, no pencil of a new chat. The three lines and
+   the arrow back go by the one rule of the solo view (data-lex-solo="1", lex-section.css, В7.76). Both marks are put
+   by the head of index.html from the address, so the first frame is already so. */
+html[data-lex-window="chat"] .wc-rail,
+html[data-lex-window="chat"] .wc-sidebar,
+html[data-lex-window="chat"] .wc-scrim,
+html[data-lex-window="chat"] .wc-flow,
+html[data-lex-window="chat"] .wc-flow-blank,
+html[data-lex-window="chat"] .wc-today,
+html[data-lex-window="chat"] .wc-new-chat { display: none !important; }
+
+/* ── Sidebar ─────────────────────────────────────────────────────────────── */
+
+/* The history is a DRAWER at every width, not a column that turns into one
+ * below 720px. Two reasons, both the owner's: the phone app and the web page
+ * have to be the same thing, and the chat itself should own the whole window
+ * — the list is somewhere you go, not something you look at while you read.
+ *
+ * It slides from the LEFT, from under the hamburger that opens it.
+ *
+ * NB it is never display:none — that would drop it out of the layout and kill
+ * the slide. Closed means translated off the left edge. */
+.wc-sidebar {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  width: min(84vw, var(--sidebar-w));
+  border-right: 1px solid var(--line);
+  background: var(--bg-sunken);
+  box-shadow: var(--shadow-lg);
+  transform: translateX(0);
+  /* The iOS sheet curve: quick to leave, slow to settle. */
+  transition: transform .22s cubic-bezier(.32, .72, 0, 1);
+  /* The drawer runs under the notch and the home indicator, so its own
+     padding has to keep the content out of them. */
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.wc-root.is-sidebar-collapsed .wc-sidebar { transform: translateX(-101%); }
+
+.wc-sidebar-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 10px 6px;
+}
+
+/* The entries of the sections (В7.62, LexSection.entries) stand at the bottom, over Settings: one block of the
+   ground of a card, its look is lex-section.css; here only its place in the panel. */
+.wc-sections {
+  flex: none;
+  margin: 8px 12px 0;
+}
+/* A card is on screen before its chat is ready: the field comes when it can be used. */
+.wc-main.is-news-opening .wc-composer-wrap { visibility: hidden; }
+.wc-sections, .wc-rail, .wc-section-head, .wc-today, .wc-flow, .wc-flow-drawer, .wc-flow-blank, .wc-sidebar-new, .wc-section-host, .lex-agents-log, .wc-turn-news, .wc-sheet {
+  --lex-section-menu:   var(--bg-raised);
+  --lex-section-surface: var(--bg-surface);
+  --lex-section-bubble: var(--bg-bubble);
+  --lex-section-raised: var(--bg-face);
+  --lex-section-active: var(--bg-active);
+  --lex-section-faint:  var(--fg-faint);
+  --lex-section-accent: var(--accent);
+  --lex-section-accent-fg: var(--accent-fg);
+  --lex-section-bg-on-fg: var(--bg);
+  --lex-section-fg:     var(--fg);
+  --lex-section-muted:  var(--fg-muted);
+  --lex-section-soft:   var(--fg-soft);
+  --lex-section-line:   var(--line);
+  --lex-section-hover:  var(--bg-hover);
+  --lex-section-danger: var(--danger);
+  --lex-section-attention: var(--attention);
+  /* The parts of «Today» (В7.85): the plate of a line of the day, the nearest one in the wash of «look here». */
+  --lex-section-plate: var(--bg-hover);
+  --lex-section-attention-wash: var(--attention-wash);
+  --lex-section-line-strong: var(--line-strong);
+  /* The ground of the rail (В7.88): the window's own. */
+  --lex-section-ground: var(--bg);
+}
+
+.wc-sidebar-title {
+  flex: 1;
+  min-width: 0;
+  padding-left: 2px;
+  color: var(--fg);
+  font-size: 18px;
+  font-weight: 600;
+}
+
+/* «New chat» under the name, the conversations with the model under it (2026-11-18, 2026-11-19). */
+.wc-sidebar-new { flex: none; padding: 4px 12px 6px; }
+.wc-sidebar-new[hidden] { display: none; }
+
+/* Новый чат — иконка в шапке справа, а не строка в шторке. На телефоне шторка
+ * закрыта, и кнопка внутри неё была за жестом, которого не видно. */
+/* Толщина линии — 2, как у расширения (styles.css рисует значок при
+   stroke-width="2"); базовое правило svg{} на этой странице ставит 1.9
+   и, будучи CSS, побеждает одноимённый атрибут в разметке. */
+.wc-new-chat svg { width: 21px; height: 21px; stroke-width: 2; }
+.wc-voice-gear svg { width: 21px; height: 21px; }
+
+.wc-convs {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  /* Momentum. Without it the list stops dead the instant the finger lifts,
+     which is the single loudest "this is a web page" tell in the app. */
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding: 6px 8px 10px;
+}
+
+/* «Flow» (lex-flow.js, STANDARD.md В7.90; docs/PLAN-HOME-TODAY-FLOW.md, iteration 3): the one list of every chat. A
+ * wide window shows it as the column right of the rail (.wc-flow, 300), a narrow one in the drawer in the place of the
+ * chats of Lex (.wc-flow-drawer; the drawer's own «New chat» and list give way to it: the tiles of Flow are there). */
+.wc-flow { flex: 0 0 300px; min-width: 0; height: 100%; box-sizing: border-box; display: flex; flex-direction: column;
+  border-right: 1px solid var(--line); background: var(--bg); padding-top: env(safe-area-inset-top); }
+.wc-flow[hidden] { display: none; }
+.wc-flow > .lex-flow { flex: 1 1 auto; min-height: 0; }
+.wc-flow-drawer { display: none; }
+.wc-sidebar.has-flow .wc-flow-drawer { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.wc-sidebar.has-flow .wc-flow-drawer > .lex-flow { flex: 1 1 auto; min-height: 0; }
+.wc-sidebar.has-flow .wc-sidebar-new,
+.wc-sidebar.has-flow .wc-convs { display: none; }
+/* Flow with no chat beside it: the empty state (В7.61) in the place of the chat, under the bar. */
+.wc-flow-blank { flex: 1 1 auto; min-height: 0; display: flex; align-items: center; justify-content: center;
+  padding: var(--wc-topbar-h, 52px) 16px var(--wc-composer-h, 88px); }
+.wc-flow-blank[hidden] { display: none; }
+.wc-main.is-flow-blank .wc-today { display: none !important; }
+/* The blocks «Today» (lex-today.js, В7.84–В7.86) stand first in the column, under the bar, and the list of the people
+ * under them: the blocks take at most half of the column and scroll in it, so «Show all N» never eats the list; the
+ * list keeps its own scroll and its place. */
+.wc-today {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  height: auto;
+  max-height: 50%;
+  min-height: 0;
+  padding: calc(var(--wc-topbar-h, 52px) + 8px) 16px 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.wc-today[hidden] { display: none; }
+.wc-today > * { flex: 0 0 auto; width: 100%; max-width: 720px; margin-left: auto; margin-right: auto; }
+.wc-main.is-home .wc-thread { display: none; }
+/* The main page of a narrow window: the blocks «Today» take the whole column (Flow is in the drawer), the capsule
+ * floats over their bottom. */
+.wc-main.is-home .wc-today:not(.is-board) { flex: 1 1 auto; max-height: none; padding-bottom: calc(var(--wc-composer-h, 88px) + 12px); }
+
+/* ── The wide window (iteration 2 of docs/PLAN-HOME-TODAY-FLOW.md; ios/Lex/STANDARD.md В7.88, В7.89) ──────────────
+ * From 900 (wc-app.js, RAIL_WIDE; never in the window of one chat, and only for an account with chats of people) the
+ * rail stands on the left, 74, the whole height, and everything else right of it: the panel of the chats of Lex comes out
+ * right of the rail and slides out under it, its dimming leaves the rail free, and the entries of the sections are not
+ * in the panel (they are on the rail). Narrower — as without the rail: the blocks over the list, the panel by ≡. */
+.wc-rail { flex: 0 0 74px; position: relative; z-index: 31; box-sizing: border-box; height: 100%; padding-top: env(safe-area-inset-top); }
+.wc-rail[hidden] { display: none; }
+.wc-root.has-rail .wc-sidebar { left: 74px; width: min(calc(84vw - 74px), var(--sidebar-w)); }
+.wc-root.has-rail.is-sidebar-collapsed .wc-sidebar { transform: translateX(calc(-100% - 96px)); }
+.wc-root.has-rail .wc-scrim { left: 74px; }
+.wc-root.has-rail .wc-sections { display: none !important; }
+/* The board «Today» (lex-today.js, layout 'board') takes the column under the bar whole: its head stands in the bar by
+ * the three lines (#wc-section-head), its three columns scroll each inside itself. No list of the people, no tabs, no
+ * capsule and no gear of Profi.ru under it. */
+.wc-today.is-board { flex: 1 1 auto; max-height: none; padding: var(--wc-topbar-h, 52px) 0 0; overflow: hidden; scrollbar-gutter: auto; }
+.wc-today.is-board > * { flex: 1 1 auto; max-width: none; margin: 0; }
+
+.wc-convs-group {
+  padding: 12px 8px 4px;
+  color: var(--fg-faint);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+.wc-conv {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 4px 8px 10px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background .12s;
+}
+.wc-conv:hover { background: var(--bg-hover); }
+.wc-conv.is-active { background: var(--bg-active); }
+
+.wc-conv-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 14px;
+}
+.wc-conv-title.is-untitled { color: var(--fg-muted); }
+/* The title and the draft of the chat under it (LexSection.draft): the draft is a second line 13 in grey,
+   «Draft:» red (lex-section.css), only while the chat has one. */
+.wc-conv-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.wc-conv-text > .wc-conv-title { flex: none; }
+.wc-conv-text > .lex-draft {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--fg-muted);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.wc-conv-text > .lex-draft[hidden] { display: none; }
+/* A chat marked unread (В7.34): the dot 7 of «look here» on the margin, the title 600; a pinned
+   chat: the pin 14 before the three dots. */
+.wc-conv.is-unread::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--attention);
+  transform: translateY(-50%);
+}
+.wc-conv.is-unread .wc-conv-title { font-weight: 600; }
+/* A number of the unread (В7.48, lex-section.css) says it alone: no dot, the title bold. */
+.wc-conv.has-count::before { display: none; }
+.wc-conv.has-count .wc-conv-title { font-weight: 600; }
+/* The unread of a chat of Lex is the yellow dot (lex-section.js count without a number): the same dot as a chat marked unread. */
+.wc-conv.has-dot::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--attention);
+  transform: translateY(-50%);
+}
+.wc-conv.has-dot .wc-conv-title { font-weight: 600; }
+.wc-conv-pin { flex: none; display: flex; width: 14px; height: 14px; color: var(--fg-muted); }
+.wc-conv-pin svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* The archive of the panel (chat_archive.sql): the quiet row «Archived» at the end of the list and the row back at the
+   head of the archive — a line of the list in grey, the mark 16 before the words, the number of the archived at the right. */
+.wc-conv.is-quiet .wc-conv-title { color: var(--fg-muted); }
+.wc-conv-mark { flex: none; display: flex; width: 16px; height: 16px; color: var(--fg-muted); }
+.wc-conv-mark svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.wc-conv-count { flex: none; padding: 0 10px 0 4px; color: var(--fg-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+/* Kept in the DOM rather than added on hover: an element that only exists
+   while the pointer is over it is unreachable by keyboard and by touch. It is
+   revealed by hover on a pointer device, and always visible otherwise —
+   see the coarse-pointer block at the end of this file. */
+.wc-conv-more {
+  width: 28px;
+  height: 28px;
+  opacity: 0;
+  transition: opacity .12s;
+}
+.wc-conv:hover .wc-conv-more,
+.wc-conv.is-active .wc-conv-more,
+.wc-conv-more:focus-visible { opacity: 1; }
+.wc-conv-more svg { width: 16px; height: 16px; }
+
+.wc-conv-rename {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 6px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  font-size: 14px;
+}
+
+.wc-convs-empty { padding: 18px 10px; color: var(--fg-faint); font-size: 13px; }
+
+/* Список не прочитался. Намеренно НЕ похоже на «бесед нет»: пустой список —
+   правда об аккаунте, а это — «мы не знаем», и у человека должна быть кнопка. */
+.wc-convs-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 14px 10px;
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+.wc-convs-retry {
+  padding: 5px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.wc-convs-retry:hover { background: var(--bg-hover); }
+
+/* ── Строка аккаунта: низ шторки, единственный вход ─────────────────────────
+ * Пополнение и сумма на виду, за ними — настройки и выход (внутри листа).
+ * До этого те же три вещи открывались из шапки, из меню кружка и из настроек
+ * одновременно.
+ *
+ * Почты здесь больше НЕТ — решение владельца. Свой собственный адрес человеку
+ * никто не показывает по десять раз в день; место, которое он занимал, стоит
+ * дороже, чем сведение, которое он нёс. Адрес остался внутри листа настроек.
+ *
+ * Кружок с буквой стоит отдельно от остального — своя заливка и разделитель
+ * за ним, — но ведёт туда же, куда и полоска: в лист настроек. */
+/* Подвал шторки — две кнопки, 1:2. Обе с заливкой, обе скруглённые: это
+   плитки того же вида, что кнопки в листе настроек (.wc-btn) и чип режима в
+   композере — ничего постороннего не приносилось.
+   Левая уже правой ровно вдвое: пополнение здесь главное действие, настройки
+   открываются изредка. Пропорция задана flex-долями от одной базы (flex-basis
+   0), поэтому она держится на любой ширине шторки. */
+.wc-account {
+  display: flex;
+  gap: 6px;
+  flex: none;
+  padding: 8px 12px calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+}
+.wc-sections:not([hidden]) + .wc-account { border-top: 0; }
+
+/* The two buttons are the second button of the standard (.lex-btn, В7.7): 44 high, 15/650. Settings takes its own
+   width, Top up balance the rest: with the sum in it the row only fits 276 so (board MenuPhone, 21.11.2026). */
+.wc-account .lex-btn { flex-direction: row; white-space: nowrap; }
+.wc-account-settings { flex: 0 0 auto; gap: 4px; padding: 0 8px; }
+.wc-account-settings svg { width: 20px; height: 20px; }
+.wc-account-topup { flex: 1 1 auto; justify-content: space-between; gap: 6px; padding: 0 10px; }
+/* The words are not cut: with the sum they take the button to its edge, as on the board. */
+
+.wc-account-balance {
+  flex: none;
+  color: var(--fg-soft);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+/* Ноль — это не «не смогли прочитать», см. paintAccount в wc-header.js. */
+.wc-account-balance.is-empty { color: var(--danger); }
+
+/* ── Main ────────────────────────────────────────────────────────────────── */
+
+/* Positioned, because the bar and the composer are laid OVER the thread rather
+ * than stacked around it — see the glass note below. */
+.wc-main {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+}
+
+/* ── Glass ────────────────────────────────────────────────────────────────
+ *
+ * The composer is translucent and blurred, and the conversation slides
+ * underneath it — that is what an iOS system bar does, and it is the one
+ * effect that cannot be faked with a solid colour. The top bar has the color
+ * of the screen behind it, so it reads as part of the chat and the words end
+ * at its lower edge, but it is positioned the same way, over the thread rather
+ * than stacked beside it, for the same reason: a hairline of safe-area padding
+ * either way and its two controls must not shift when the thread moves.
+ *
+ * The composer's blur only works if there is something BEHIND it to blur. As
+ * a flex sibling of the thread there was not: it sat next to it, backdrop-
+ * filter had an empty backdrop, and the blur was a no-op. So it is taken out
+ * of the column and pinned over it, and the thread carries both bars'
+ * heights as padding so nothing starts life hidden under either one.
+ *
+ * The heights are measured, not assumed: the composer grows with the text and
+ * with attachments. wc-app.js writes --wc-topbar-h / --wc-composer-h from a
+ * ResizeObserver; the fallbacks here are only for the first paint. */
+.wc-topbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  /* The notch inset lives on the base rule, not in the phone media query: the
+     app also runs on an iPad, which is wide AND has a safe area. env() is 0
+     where there is nothing to avoid, so this costs nothing elsewhere. */
+  padding: calc(9px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+           9px max(12px, env(safe-area-inset-left));
+  /* The words of the thread end at this band: they never stand under the icons. */
+  background: linear-gradient(to bottom, var(--bg) calc(100% - 10px), transparent);
+}
+
+/* Подложка — под самими кнопками. У полосы своей видимой плашки нет: её фон —
+   цвет экрана, поэтому лента кончается у нижнего края без шва, а до значков не
+   доходит. Каждая кнопка стоит на своей круглой матовой подложке (образец —
+   экран разговора в приложении Claude).
+   Цвета не новые: `--glass` и `--glass-blur` — та же пара, которой уже сделана
+   полоса под композером. */
+.wc-topbar .wc-icon-btn {
+  border-radius: 999px;
+  background-color: var(--glass);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+/* Наведение и нажатие кладутся ПОВЕРХ подложки, а не вместо неё: заменить
+   background целиком значило бы на время наведения снова пустить текст
+   сквозь кнопку. */
+.wc-topbar .wc-icon-btn:hover {
+  background: linear-gradient(var(--bg-hover), var(--bg-hover)), var(--glass);
+}
+.wc-topbar .wc-icon-btn:active {
+  background: linear-gradient(var(--bg-active), var(--bg-active)), var(--glass);
+}
+
+.wc-topbar-right { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+
+/* Цена последнего шага по ценам API — разработчику (с 21.11.2026; прежде — списанное по беседе).
+   Та же пилюля, что в окне расширения; наведение открывает окно разбивки шага (lex-step-popup.js,
+   его вид — lex-message.css, В7.54). */
+.wc-money {
+  position: relative;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--fg-muted);
+  font: 12px/26px ui-monospace, SFMono-Regular, Menlo, monospace;
+  cursor: pointer;
+}
+.wc-money:hover { color: var(--fg); background: var(--bg-hover); }
+
+/* During a call the gear takes the new-chat spot rather than sitting next to
+ * it — starting a second chat mid-call makes no sense, and the top bar stays
+ * at exactly two controls either way (owner's count, 2026-08-17). Visibility
+ * is NOT done here: `[hidden]` carries `!important` (top of this file, on
+ * purpose — see its own comment), so a bare display:… override never wins,
+ * and both buttons are toggled straight on their `hidden` property instead
+ * (wc-header.js paintTopbarRight, driven by WcHeader.setHasContent +
+ * setVoiceActive). */
+
+/* Three lines, the middle one full width and the last one short — the shape
+ * Anthropic's app uses, and the reason it reads as "history" rather than as a
+ * generic menu. Drawn with a stroke rather than an icon font so it inherits
+ * the same 1.9 stroke weight as every other glyph on the page. */
+.wc-burger svg { width: 21px; height: 21px; }
+/* The corner of the bar (В7.76, 23.11.2026): the three lines on every screen, the arrow back right of them
+ * when the screen was opened from a section (lex-back.js LexBack.corner; the zone 44 and the solo window —
+ * lex-section.css). The lines are never hidden for the arrow: one press opens the panel from any screen. */
+
+
+/* ── Thread ──────────────────────────────────────────────────────────────── */
+
+.wc-section-host {
+  flex: 1;
+  min-height: 0;
+  padding-top: var(--wc-topbar-h, 52px);
+}
+.wc-main.is-section .wc-thread,
+.wc-main.is-section .wc-composer-wrap { display: none; }
+.wc-news-back svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.wc-turn-news .wc-bubble { max-width: 100%; }
+
+.wc-thread {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  /* Room for the two glass bars this scrolls underneath. Padding rather than
+     margin on purpose: padding belongs to the scrollable box, so the content
+     travels up UNDER the bar instead of stopping short of it. */
+  padding-top: var(--wc-topbar-h, 52px);
+  padding-bottom: var(--wc-composer-h, 88px);
+}
+
+.wc-turns {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 22px 20px 8px;
+}
+
+.wc-thread-tail { height: 12px; }
+
+.wc-empty {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
+  min-height: 60%;
+  padding: 40px 20px;
+  text-align: center;
+  color: var(--fg-muted);
+}
+.wc-empty[hidden] { display: none; }
+
+/* Один знак по центру — и всё. Подписи под ним больше нет (2026-08-23):
+   приветствие, которое человек читает при каждом открытии нового чата, к
+   третьему разу перестаёт читаться и остаётся просто занятым местом. Никаких
+   подсказок-чипов под знаком тоже нет: что предлагать, владелец не решал, а
+   пустой экран лучше догадки. */
+.wc-empty-logo {
+  /* Размер задаёт сама разметка буквы (lex-brand-mark.js svgMarkup) — здесь
+     только строчный бокс, чтобы вокруг не оставалось лишней высоты. */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wc-turn { margin-bottom: 20px; }
+
+/* Spoken during a call, not typed — same treatment as the extension's voice
+ * bubbles (styles.css .ytvocab-chat-msg-voice), applied to both sides of the
+ * exchange since both carry the class (wc-thread.js beginVoiceUser /
+ * voiceAssistantText). */
+.wc-turn-voice .wc-bubble { font-style: italic; }
+
+/* The bubble on the right, the row of its actions on the next line under it (wrap; В7.78). */
+.wc-turn-user { display: flex; flex-wrap: wrap; justify-content: flex-end; }
+/* ‹ 1 / 2 › under one's own message that has versions (an edit in place, wc-thread.js paintVersions): the common
+ * switcher of the extension (lex-answer-row.css), in the row of actions under the bubble — or, for a message with no
+ * row, a line of its own at its right edge. */
+.wc-turn-user > .wc-user-versions { flex: 0 0 100%; justify-content: flex-end; margin-top: 2px; }
+
+/* The width cap goes on the flex ITEM, not on the bubble inside it.
+ *
+ * It used to sit on the bubble as `max-width: 76%`, and that quietly collapsed
+ * short messages into a vertical column of single letters — "hi" rendered as
+ * "h" over "i". The percentage resolves against the wrapper, but the wrapper
+ * is a shrink-to-fit flex item whose width comes FROM its content, so each
+ * pass made the bubble narrower, which made the wrapper narrower, and so on
+ * until it hit one character. Anchoring the cap to the turn — which has a
+ * real width — breaks the loop. (Pre-existing; found by looking at a
+ * two-letter message.) */
+.wc-turn-user > div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  min-width: 0;
+  max-width: 80%;
+}
+
+/* The extension's user bubble, value for value: 10/14 padding, 14px corners
+ * on all four (not a tail — the panel has never had one), same #1f1f1f fill
+ * as the composer. */
+.wc-turn-user .wc-bubble {
+  position: relative;
+  max-width: 100%;
+  padding: 10px 14px;
+  border-radius: var(--radius-bubble);
+  background: var(--bg-bubble);
+  white-space: pre-wrap;
+  /* break-word, НЕ anywhere. Разница между ними — только в расчёте
+   * min-content, а не в том, рвут ли они влезающее слово (замерено: 96
+   * подобранных случаев, разрывов ноль в обоих). break-word — обычное
+   * значение, и оно не влияет на то, как считается минимальная ширина. */
+  overflow-wrap: break-word;
+}
+
+/* Ответ учителя — БЕЗ пузыря, обычным текстом во всю ширину. Так у ChatGPT, у
+ * Claude и у Gemini, и это самое заметное отличие помощника от мессенджера:
+ * два пузыря навстречу друг другу мгновенно читаются как переписка с
+ * человеком. Пузырь только у реплики человека. */
+.wc-turn-assistant .wc-bubble { overflow-wrap: break-word; }
+
+.wc-turn-assistant.is-streaming .wc-bubble:not(.lex-md)::after,
+.lex-whois-thinking .wc-bubble:empty::after {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 15px;
+  margin-left: 3px;
+  vertical-align: -2px;
+  background: var(--fg);
+  border-radius: 1px;
+  animation: wc-caret 1s steps(2) infinite;
+}
+@keyframes wc-caret { 0%, 50% { opacity: 1; } 50.01%, 100% { opacity: 0; } }
+
+/* Ожидание ПЕРВОГО слова — отдельное состояние, и оно ощущается дольше всех
+ * остальных: до него на экране не было вообще ничего, только мигающая палочка
+ * там, где ещё нет текста. Три точки честно говорят «думает», палочка — «пишет
+ * прямо сейчас», и путать их не надо. */
+.wc-turn-assistant.is-streaming .wc-bubble:empty::after,
+.lex-whois-thinking .wc-bubble:empty::after {
+  content: "";
+  width: 42px;
+  height: 9px;
+  margin: 4px 0 0;
+  vertical-align: 0;
+  border-radius: 999px;
+  background: radial-gradient(circle 4px at 5px 50%, var(--fg-faint) 96%, transparent) 0 0/16px 100% repeat-x;
+  animation: wc-thinking 1.1s ease-in-out infinite;
+}
+@keyframes wc-thinking {
+  0%, 100% { opacity: .35; }
+  50%      { opacity: 1; }
+}
+
+/* The model works with the database (Extended Mind): what it asked, one grey line above
+ * the answer, with the same pulse as the dots of "thinks". It leaves when the words come. */
+.wc-brain-work {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  color: var(--fg-muted);
+  font-size: 13px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+.wc-brain-work::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--fg-faint);
+  animation: wc-thinking 1.1s ease-in-out infinite;
+}
+
+/* ── The first loading ─────────────────────────────────────────────────────
+ * The ground of the page until it is known what to show (the form of signing in or the app): never a white screen.
+ * The bars are the common skeleton (lex-skeleton.css, В7.87): they come only from 500 ms (the ladder of loading) and
+ * breathe in one phase; no bar of a field under them (27.11.2026). */
+.wc-boot {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 22px 20px calc(22px + env(safe-area-inset-bottom));
+  padding-top: calc(22px + env(safe-area-inset-top));
+  background: var(--bg);
+  z-index: 65;
+}
+.wc-boot[hidden] { display: none; }
+.wc-boot-brand {
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -.02em;
+  color: var(--fg);
+  opacity: .9;
+}
+.wc-boot-rows { display: flex; flex-direction: column; gap: 12px; flex: 1; }
+.wc-boot-rows.lex-skel { animation-delay: .5s; }
+.wc-boot-row:nth-child(2) { width: 82%; }
+.wc-boot-row:nth-child(3) { width: 64%; }
+.wc-boot-row:nth-child(4) { width: 74%; }
+.wc-boot-row:nth-child(5) { width: 48%; }
+
+@media (prefers-reduced-motion: reduce) {
+  .wc-turn-assistant.is-streaming .wc-bubble:empty::after { animation: none; }
+}
+
+.wc-turn-error .wc-bubble {
+  padding: 10px 13px;
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-sm);
+  color: var(--danger);
+  font-size: 14px;
+}
+
+/* «Кончились деньги» — не ошибка, а следующий шаг: спокойный тон вместо
+   красного и кнопка пополнения рядом с текстом. Разметку строит общий модуль
+   `lex-billing-gate.js`, он же строит её в расширении, поэтому имена классов
+   здесь чужие (`ytvocab-*`) — это цена того, что надпись и кнопка описаны
+   ровно один раз. Цвета свои: у страницы своя палитра и две темы. */
+.wc-turn-gate .wc-bubble {
+  padding: 10px 13px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-bubble);
+  color: var(--fg);
+  font-size: 14px;
+}
+.ytvocab-billing-gate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.ytvocab-billing-gate-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.ytvocab-billing-gate-btn {
+  flex: 0 0 auto;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ytvocab-billing-gate-btn:hover { background: var(--accent-hover); }
+
+/* An answer the person stopped with words on the screen: «Stopped» 12 under them (canvas «Лента Lex», «Текст», Е). */
+.wc-turn-stopped { margin-top: 8px; color: var(--fg-muted); font-size: 12px; line-height: 16px; }
+
+/* Markdown inside an answer: the common look of the text (lex-markdown.css, `.lex-md`). Only what is the page's own
+ * stays here: a turn of the teacher holds nothing over or under its words. */
+.wc-bubble > :first-child { margin-top: 0; }
+.wc-bubble > :last-child { margin-bottom: 0; }
+
+.wc-turn-images { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; justify-content: flex-end; }
+.wc-turn-images img { max-width: 220px; max-height: 220px; border-radius: 12px; border: 1px solid var(--line); }
+/* With its size known (wc-thread.js turnImage) the place is the picture's own from the first frame; a narrow lane makes
+   it smaller, the ratio kept. */
+.wc-turn-images img[width] { height: auto; object-fit: cover; }
+
+.wc-turn-foot {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  /* Строка под сообщением — общий модуль (lex-answer-row.css), цвета и размер
+     — здесь. Где она видна — правила ниже (В7.78). */
+  --lex-answer-row-fg:       var(--fg-muted);
+  --lex-answer-row-fg-hover: var(--fg);
+  --lex-answer-row-bg-hover: var(--bg-hover);
+  /* Copy of the model's word (В7.22): under the text, on the left — a button-mark, zone 44, mark 18,
+     on every surface (14.11.2026; it was 28 and 15 under the cursor). The mark stands level with the
+     text: the zone goes 13 to the left of it. */
+  --lex-answer-row-size:     44px;
+  --lex-answer-row-icon:     18px;
+  /* The row of actions under a message (23.11.2026, as in claude.ai; ios/Lex/STANDARD.md В7.78): its own place under
+     every message of a talk with Lex, kept always — the words 4 over the zone 44, the next message 12 under it (the
+     turn's 20 less 8). So the row never stands over another message, and nothing moves when it shows. */
+  min-height: 44px;
+  margin-top: 4px;
+  margin-bottom: -8px;
+  margin-left: -13px;
+}
+.wc-turn-foot .lex-answer-row-btn { font-size: 13px; }
+/* Under one's own message: the next line of the turn, at the bubble's right edge; the copy mark level with it. */
+.wc-turn-user > .wc-turn-foot {
+  flex: 0 0 100%;
+  /* not the column of the bubble (.wc-turn-user > div): a line of its own across the turn */
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+  max-width: none;
+  margin: 0 -13px -8px 0;
+}
+/* A message Lex did not take has its own buttons under it (LexMessage.unsent): its foot is hidden (wc-thread.js). */
+.wc-turn-foot[hidden] { display: none; }
+/* The place of an answer whose message still waits for its files (wc-thread.js beginAssistant, queued). */
+.wc-turn[hidden] { display: none; }
+/* A foot without a row (a voice answer: only the developer's price, or nothing) keeps no room for one. */
+.wc-turn-foot:not(:has(> .lex-answer-row)) { min-height: 0; }
+/* Where the row shows. The last answer of the lane — always (Copy and Retry at hand, as in claude.ai). Every other
+   message — while the mouse is over it or its row, while a button of the row has the focus, while its menu is open;
+   with a finger — after a touch of the message (wc-thread.js, .is-touched). One's own message with versions (an edit
+   in place) — always: ‹ 1 / 2 › in its row says there is another one. Hidden, it keeps its place and takes no
+   press. The developer's price stays seen. */
+.wc-turn > .wc-turn-foot > .lex-answer-row {
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 0.12s ease, visibility 0s linear 0.12s;
+}
+.wc-turn > .wc-turn-foot.is-last > .lex-answer-row,
+.wc-turn-user > .wc-turn-foot > .lex-answer-row.has-flip,
+.wc-turn.is-touched > .wc-turn-foot > .lex-answer-row,
+.wc-turn > .wc-turn-foot > .lex-answer-row:focus-within,
+.wc-turn > .wc-turn-foot > .lex-answer-row:has(> .lex-msg-more.is-open),
+.wc-turn > .wc-turn-foot > .lex-answer-row:has(> .is-copied),
+/* A message that waits for its files (wc-thread.js markQueued): the clock «In the queue» where the time is — seen without
+   the mouse. */
+.wc-turn-user.is-queued > .wc-turn-foot > .lex-answer-row {
+  visibility: visible;
+  opacity: 1;
+  transition: opacity 0.12s ease, visibility 0s;
+}
+@media (hover: hover) and (pointer: fine) {
+  .wc-turn:hover > .wc-turn-foot > .lex-answer-row {
+    visibility: visible;
+    opacity: 1;
+    transition: opacity 0.12s ease, visibility 0s;
+  }
+}
+
+/* Цена хода — только разработчику (сервер отдаёт её лишь ему): одно число
+   правее строки под ответом, тем же видом, что в окне расширения. Прячется и
+   показывается нажатием на итог в шапке (wc-header.js). */
+.wc-price {
+  align-self: center;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--fg-muted);
+  font: 11px/18px ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: nowrap;
+}
+.wc-prices-hidden .wc-price { display: none; }
+/* Цена пустого ответа — под вопросом, у правого края, как сам вопрос. */
+.wc-turn-foot-question { justify-content: flex-end; }
+.wc-turn-foot-question .wc-price { margin-left: 0; }
+
+/* Заметка под ответом, который переспросить не удалось (отказ сервера,
+   «пополните»): не ответ и не конец беседы — кнопка модели остаётся у ответа
+   над ней. Вид — как у ошибки и у плашки оплаты. */
+.wc-turn-notice.wc-turn-error .wc-bubble,
+.wc-turn-notice.wc-turn-gate .wc-bubble { margin-top: 2px; }
+
+/* ── Айфон: под ответом жмут пальцем ─────────────────────────────────────────
+ *
+ * 28 pt — размер для курсора, и промахнуться по нему пальцем легко: Apple
+ * называет 44 pt наименьшей целью, в которую попадают надёжно.
+ *
+ * Правило про касание в этом файле уже было (`@media (hover: none)`, ниже) и
+ * ставило `.wc-icon-btn` в 44 — но до подвала ответа не доходило: селектор
+ * `.wc-turn-foot .wc-icon-btn` длиннее на класс, то есть в каскаде сильнее, а
+ * медиа-запрос веса не добавляет. Поэтому здесь селектор ещё длиннее.
+ *
+ * Значок растёт умереннее коробки — 15 → 18: он и был читаемым, увеличивать
+ * надо было ЦЕЛЬ, а не рисунок.
+ *
+ * Поля выбраны замером, а не на глаз. Отрицательное ПОЛЕ СВЕРХУ вернуло бы
+ * значок ровно туда, где он стоял, но заводит цель на 4 px внутрь пузыря
+ * ответа (замерено: `overlapWithAnswerPx: [4,4]`), а текст ответа —
+ * единственное место в чате, где выделение оставлено человеку: цель поверх
+ * последней строки отняла бы у него удержание. Поэтому сверху ноль, и ряд
+ * встаёт на 4 px ниже прежнего — этого на экране не видно.
+ *
+ * Отрицательное поле СНИЗУ, наоборот, нужно: без него следующая реплика
+ * отъехала бы на все 16 px прироста коробки. С ним от нижнего края цели до
+ * следующего хода остаётся 12 px (20 собственных минус 8), то есть цель ни на
+ * что не налезает и снизу. */
+/* (Since 14.11.2026 the 44 and 18 are every surface's, .wc-turn-foot above.) */
+
+/* ── Composer ────────────────────────────────────────────────────────────── */
+
+.wc-composer-wrap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 12;
+  flex: none;
+  /* Отступы полосы (окошко в 12 px от краёв и в 14 от низа, плюс вырез и
+     полоска «домой» айфона) — ../lex-composer-box.css, общий с расширением и
+     айфоном. На широком экране сбоку 20 px — правило ниже. */
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+/* ── The capsule of a new chat and the field over a dimmed screen (STANDARD.md В7.64) ──────────────────────
+ * Gennady, 22.11.2026 (boards Comp2*). Out of a chat — the main page, a screen of a section — there is no field: at the
+ * bottom right stands the capsule (the microphone, the live voice, «New chat»). Its press dims the whole window and lifts
+ * the one field of the page (.wc-composer-wrap, class is-quick on .wc-main) over the dimming, with «New chat · Lex» over
+ * it and the keys under it on a wide window. Look — wc-quick.js; what a press does — wc-app.js (openQuick). */
+.wc-main.is-home:not(.is-quick) .wc-composer-wrap { display: none; }
+/* A chat of the kind `service` (the bot's service chat): no field — its profile has none (lex-chat-profile.js). */
+.wc-main[data-chat-kind="service"]:not(.is-quick) .wc-composer-wrap { display: none; }
+.wc-main.is-section.is-quick .wc-composer-wrap { display: block; }
+.wc-main.is-quick .wc-composer-wrap {
+  z-index: 14;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.wc-main.is-quick .wc-jump { display: none; }
+/* What the profile of the open chat does not give is not drawn (lex-chat-profile.js; docs/spec/21-chat-canvas.md,
+ * «Поле ввода и отправка»): the row of presets, the voice button, «new chat» carry data-profile-off (lex-composer.js
+ * paint, its rule in lex-composer-box.css); «+» offers what the profile gives (LexComposer.plusItems). With the voice
+ * button gone the slot folds while the field is empty (wc-composer.js syncButton, LexComposer.folded). */
+/* The list under the capsule ends above it: 16 + 52 + 16. */
+.wc-main.is-section .lex-section-body { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+.wc-quick-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 13;
+  padding: 0;
+  border: 0;
+  background: var(--scrim);
+  cursor: default;
+}
+.wc-quick-scrim[hidden] { display: none; }
+.wc-quick-capsule {
+  position: absolute;
+  right: max(16px, calc((100% - 720px) / 2 + 16px));
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 26px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-lg);
+}
+.wc-quick-capsule[hidden] { display: none; }
+.wc-quick-btn {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 22px;
+  background: transparent;
+  color: var(--fg);
+  cursor: pointer;
+}
+.wc-quick-btn[hidden] { display: none; }
+.wc-quick-btn:hover { background: var(--bg-hover); }
+.wc-quick-btn:active { background: var(--bg-active); }
+.wc-quick-voice:hover, .wc-quick-voice:active { background: transparent; }
+.wc-quick-dot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 18px;
+  background: var(--bg-hover);
+  color: var(--fg-soft);
+}
+.wc-quick-voice:hover .wc-quick-dot { background: var(--bg-active); }
+.wc-quick-new {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 22px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 20px;
+  cursor: pointer;
+}
+.wc-quick-new:hover { background: var(--accent-hover, var(--accent)); }
+.wc-quick-capsule svg, .wc-quick-to svg {
+  flex: none;
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* Whose chat it will be: a plate over the field, at the field's left edge. */
+.wc-quick-to { max-width: 760px; margin: 0 auto 8px; padding-left: 4px; }
+.wc-quick-to[hidden] { display: none; }
+.wc-quick-to-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 6px 12px;
+  border-radius: 14px;
+  background: var(--bg-raised);
+  color: var(--fg-soft);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 16px;
+}
+.wc-quick-to-pill > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* The keys under the field: a window with a keyboard on the desk only. */
+.wc-quick-keys {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+.wc-quick-keys[hidden] { display: none; }
+.wc-quick-keys > span + span::before { content: '·'; margin: 0 6px; }
+@media (max-width: 720px), (pointer: coarse) {
+  .wc-quick-keys { display: none; }
+}
+
+/* Wider than a phone: 20px at the sides instead of the module's 12. */
+@media (min-width: 721px) {
+  .wc-composer-wrap { --lex-composer-out-x: 20px; }
+}
+
+/* One rounded box with everything living inside it: #21272A fill (the
+ * palette's "message box"), a 10% white hairline that goes stronger on focus.
+ * No shadow and no ring: the border doing the work is the whole idea. Its two
+ * layouts — one line, and the text above a row of buttons — its sizes, border,
+ * corners, the field's type size and the offsets around it come from
+ * ../lex-composer-box.css, shared with the extension and the iPhone; which
+ * layout is on is LexComposerBox.fit's call (wc-composer.js autoGrow). */
+.wc-composer {
+  max-width: 760px;
+  margin: 0 auto;
+  border-color: var(--line);
+  background: var(--bg-bubble);
+  transition: border-color 120ms ease;
+}
+.wc-composer:focus-within { border-color: var(--line-strong); }
+.wc-composer.is-dropping { border-color: var(--line-strong); background: var(--bg-hover); }
+
+#wc-input {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  /* Size and line: ../lex-composer-box.css (16px — the gate's rule too:
+     anything smaller and iOS zooms on focus). Height and scrolling:
+     LexComposerBox.fit — up to 15 lines, then the text scrolls inside. */
+  resize: none;
+  overflow-y: hidden;
+}
+#wc-input:focus { outline: none; }
+#wc-input::placeholder { color: var(--composer-hint); }
+
+/* «+» and the microphone: 44px under a finger or a cursor alike, and the
+   round hover and the lit microphone are a 36px circle inside — the same
+   circle as send (padding + background-clip draw it, the button keeps 44). */
+.wc-composer-btn {
+  width: var(--lex-composer-btn);
+  height: var(--lex-composer-btn);
+  padding: calc((var(--lex-composer-btn) - var(--lex-composer-dot)) / 2);
+  border-radius: 999px;
+  background-clip: content-box;
+  color: var(--composer-icon);
+  flex: none;
+}
+.wc-composer-btn svg { width: 22px; height: 22px; }
+
+/* Dictating. The microphone has to look unmistakably ON, because everything
+ * else on screen is unchanged and the only other evidence is a system dot in
+ * the status bar. Breathing rather than blinking: a blink reads as an error. */
+#wc-mic.is-recording {
+  background-color: var(--accent);
+  color: var(--accent-fg);
+  animation: wc-rec 1.6s ease-in-out infinite;
+}
+@keyframes wc-rec {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 38%, transparent); }
+  50%      { box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 0%, transparent); }
+}
+/* Sending the audio off. Not the same state as recording — the microphone is
+ * already closed and there is nothing to stop. */
+#wc-mic.is-busy { opacity: .5; pointer-events: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  #wc-mic.is-recording { animation: none; }
+}
+
+/* ── The mode-preset pills ────────────────────────────────────────────────
+ * Up to three separate pills (lex-action-presets.js), tap any of them to
+ * send with THAT preset immediately — no dropdown, no "active" one to pick
+ * first (2026-09-01, mirrors chat-surface.js's .ytvocab-chat-modesplit after
+ * the same change there). Each pill carries its own full shell now — 22px
+ * tall, 999 radius, --pill-bg inside a --pill-line ring — where before ONE
+ * shell held a ▾ zone and a send zone side by side. */
+.wc-mode-split {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  /* Свой скролл, а не общий с композером: длинное имя заготовки свайпается
+     само, микрофон и запись справа с места не сходят. Требует min-width:0 у
+     .wc-composer-left выше. */
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.wc-mode-split::-webkit-scrollbar { height: 3px; }
+.wc-mode-split::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 3px;
+}
+.wc-mode-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border: 1px solid var(--pill-line);
+  border-radius: 999px;
+  background: var(--pill-bg);
+  color: var(--pill-fg);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease, transform 80ms ease;
+}
+.wc-mode-pill:active { transform: scale(.96); }
+.wc-mode-pill:hover { background: var(--pill-hover); color: var(--fg); }
+.wc-mode-pill[disabled] { opacity: .4; cursor: default; }
+/* Взведена правкой вопроса заготовки: обычная отправка уйдёт через неё. */
+.wc-mode-pill.is-armed { border-color: var(--accent); color: var(--fg); background: var(--pill-hover); }
+
+/* ── Live ⇄ send ──────────────────────────────────────────────────────────
+ * One slot, two occupants, stacked. The extension hides one and shows the
+ * other (display:none), which is right for a mouse and wrong for a thumb: the
+ * control under the finger changes identity between one frame and the next.
+ * Here they cross-fade and turn, so the change is something you can watch
+ * happen — the owner's rule that every change on screen needs a duration and
+ * a curve. */
+.wc-send-slot {
+  position: relative;
+  width: var(--lex-composer-btn);
+  height: var(--lex-composer-btn);
+  flex: none;
+  transition: width .18s cubic-bezier(.32, .72, 0, 1);
+}
+/* A chat with no voice conversation (an order chat of Profi.ru, the feeds of
+   Extended Mind) has nothing in the slot while the field is empty, so the slot
+   folds and the microphone is the last thing in the box; send unfolds it the
+   moment there is text (wc-composer.js syncButton). */
+.wc-send-slot.is-folded { width: 0; }
+.wc-round {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  width: var(--lex-composer-btn);
+  height: var(--lex-composer-btn);
+  padding: calc((var(--lex-composer-btn) - var(--lex-composer-dot)) / 2);
+  border: 0;
+  border-radius: 999px;
+  background-clip: content-box;
+  cursor: pointer;
+  transition: opacity .18s ease, transform .18s cubic-bezier(.32, .72, 0, 1), background .12s;
+}
+.wc-round svg { width: 18px; height: 18px; }
+
+.wc-voice-btn {
+  background-color: var(--bg-hover);
+  color: var(--fg-muted);
+}
+.wc-voice-btn:hover { background-color: var(--bg-active); color: var(--fg); }
+/* A live conversation is running: the button is the way back to it. */
+.wc-voice-btn.is-active { background-color: var(--accent); color: var(--accent-fg); }
+
+.wc-send {
+  background-color: var(--accent);
+  color: var(--accent-fg);
+}
+.wc-send:hover { background-color: var(--accent-hover); }
+.wc-send.is-stop { background-color: var(--accent); color: var(--accent-fg); }
+
+/* Which one is showing. The hidden one is scaled down and turned slightly, so
+ * the swap reads as one control changing rather than two trading places.
+ * pointer-events, not display: a display swap would cancel the transition. */
+.wc-send-slot .wc-round[data-off="1"] {
+  opacity: 0;
+  transform: scale(.6) rotate(-30deg);
+  pointer-events: none;
+}
+.wc-send-slot .wc-round[data-off="0"] {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+
+.wc-composer-note {
+  max-width: 760px;
+  margin: 6px auto 0;
+  color: var(--fg-faint);
+  font-size: 11.5px;
+  text-align: center;
+}
+/* Пустая подпись не должна занимать место: min-height держал 16 px пустоты под
+ * полем ввода всегда, и это и был «лишний отступ снизу». */
+.wc-composer-note:empty { display: none; }
+
+/* Значок сайта в ряду меню «+» — на месте обычного контура, тем же размером.
+ * Носит его пункт привязанной страницы (wc-ui.js menuIcon). */
+.wc-menu-fav {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  object-fit: cover;
+}
+
+.wc-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 760px;
+  margin: 0 auto 8px;
+}
+.wc-attachments[hidden] { display: none; }
+
+.wc-chip {
+  position: relative;
+  width: 62px;
+  height: 62px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg-bubble) center/cover no-repeat;
+  overflow: hidden;
+}
+.wc-chip-x {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, .62);
+  color: #fff;
+  cursor: pointer;
+}
+.wc-chip-x svg { width: 12px; height: 12px; stroke-width: 2.6; }
+
+.wc-jump {
+  position: absolute;
+  top: -44px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--bg-raised);
+  color: var(--fg-muted);
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  z-index: 5;
+}
+.wc-jump[hidden] { display: none; }
+
+/* ── Overlays: sheet, menu, modal, toast ─────────────────────────────────── */
+
+.wc-sheet {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--scrim);
+  z-index: 50;
+}
+.wc-sheet[hidden] { display: none; }
+
+.wc-sheet-card {
+  display: flex;
+  flex-direction: column;
+  width: min(520px, 100%);
+  max-height: min(660px, 88vh);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+/* Ухватка. На широком экране лист — карточка по центру, тянуть её некуда и
+   незачем, поэтому полоска показывается только там, где лист прижат к низу. */
+.wc-sheet-grip { display: none; }
+
+.wc-sheet-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  height: 60px;
+  padding: 0 6px 0 16px;
+  border-bottom: 1px solid var(--line);
+  /* За шапку тянут — значит выделять в ней текст нельзя, иначе жест
+     превращается в выделение заголовка. */
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: none;
+}
+.wc-sheet-head h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 16px; font-weight: 650; line-height: 20px; }
+.wc-sheet-body { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 18px 18px; }
+
+/* Строку настроек рисует общий с расширением lex-settings-fields.css. Здесь
+   остаётся ровно одно — сказать ему, какими цветами рисовать: его переменные
+   получают токены этой страницы, и светлая тема продолжает работать. Своей
+   вёрстки `.wc-field*` больше нет. */
+.wc-sheet-body.lex-fields {
+  --lex-field-fg:          var(--fg);
+  --lex-field-muted:       var(--fg-muted);
+  --lex-field-line:        var(--line);
+  --lex-field-line-strong: var(--line-strong);
+  --lex-field-bg:          var(--bg);
+  --lex-field-accent:      var(--accent);
+  --lex-field-danger:      var(--danger);
+}
+
+.wc-menu {
+  position: fixed;
+  min-width: 200px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-lg);
+  z-index: 55;
+}
+.wc-menu[hidden] { display: none; }
+.wc-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+  font-size: 14px;
+  text-align: left;
+}
+.wc-menu-item:hover { background: var(--bg-active); }
+/* В фокусе пункт меню ПОДСВЕЧИВАЕТСЯ, а не обводится.
+ * Общая рамка фокуса — 2px сплошного акцента, то есть на тёмном белая; вокруг
+ * пункта во всю ширину меню она читается как жирная белая коробка, и WebKit
+ * ставил её после обычного касания. Родные меню показывают выбранный пункт
+ * заливкой — так и здесь. Для клавиатуры видимость сохраняется. */
+.wc-menu-item:focus-visible { outline: none; background: var(--bg-active); }
+.wc-menu-item svg { width: 16px; height: 16px; color: var(--fg-muted); }
+.wc-menu-item.is-danger { color: var(--danger); }
+.wc-menu-item.is-danger svg { color: var(--danger); }
+/* The menu with notes (В7.60): 6 inside, items with a second line, the icon 18, the check of the chosen. */
+.wc-menu.is-notes { width: 300px; max-width: calc(100vw - 16px); box-sizing: border-box; padding: 6px; }
+.wc-menu.is-notes .wc-menu-item { align-items: flex-start; min-height: 44px; }
+.wc-menu.is-notes .wc-menu-item > svg { width: 18px; height: 18px; margin-top: 0; }
+.wc-menu-words { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
+.wc-menu.is-notes .wc-menu-label { font-weight: 600; line-height: 18px; }
+.wc-menu-note { color: var(--fg-muted); font-size: 13px; line-height: 16px; }
+.wc-menu-item.is-checked { background: var(--bg-active); }
+.wc-menu-check { flex: 0 0 auto; display: flex; margin-top: 2px; color: var(--fg); }
+.wc-menu-item .wc-menu-check svg { color: var(--fg); }
+.wc-menu-head { padding: 8px 10px 6px; color: var(--fg-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+.wc-menu-sep { height: 1px; margin: 4px 6px; background: var(--line); }
+
+.wc-modal {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--scrim);
+  z-index: 58;
+}
+.wc-modal[hidden] { display: none; }
+.wc-modal-card {
+  width: min(400px, 100%);
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-lg);
+}
+.wc-modal-card h3 { margin: 0 0 6px; font-size: 16px; font-weight: 600; }
+.wc-modal-card p { margin: 0 0 14px; color: var(--fg-muted); font-size: 14px; }
+.wc-modal-card input {
+  width: 100%;
+  margin-bottom: 14px;
+  padding: 9px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  font-size: 16px;
+}
+/* ── Пополнение ─────────────────────────────────────────────────────────── */
+.wc-topup-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+.wc-topup-cur { color: var(--fg-muted); font-size: 18px; }
+.wc-topup-row input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  /* 16 px — иначе iOS зумит страницу при фокусе и обратно не возвращает. */
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.wc-topup-row input:focus { outline: none; }
+.wc-topup-status { min-height: 18px; margin-bottom: 12px; color: var(--fg-muted); font-size: 13px; }
+.wc-topup-status.is-error { color: var(--danger); }
+
+.wc-modal-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.wc-modal-actions .wc-btn { width: auto; padding: 8px 16px; }
+
+.wc-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 26px;
+  transform: translateX(-50%);
+  max-width: min(440px, calc(100% - 32px));
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: var(--fg);
+  color: var(--bg);
+  font-size: 13.5px;
+  box-shadow: var(--shadow-lg);
+  z-index: 70;
+}
+.wc-toast[hidden] { display: none; }
+.wc-toast.is-error { background: var(--danger); color: #fff; }
+
+/* ── Звонок ──────────────────────────────────────────────────────────────
+ *
+ * Было — полноэкранный лист со своим шаром, статусом и кнопкой «свернуть»
+ * (решение владельца тогда же). Стало (владелец, 2026-08-19) — тот же самый
+ * экран чата: лента во время звонка остаётся на месте и живой, спетые
+ * реплики уже падают в неё пузырями (WcThread.beginVoiceUser / voiceUserText
+ * / voiceAssistantText, wc-app.js), а меняется только низ — на месте формы
+ * композера встают микрофон и трубка. Это буквально ТОТ ЖЕ .wc-composer-wrap,
+ * что и у формы (index.html), поэтому то же измерение высоты
+ * (--wc-composer-h, wc-app.js watchBarHeights) без единой лишней строки, и
+ * ничего не прыгает при переключении. «Свернуть» больше нет — сворачивать
+ * стало некуда, лента и так на виду. */
+.wc-voice[hidden] { display: none; }
+
+.wc-vs {
+  max-width: 760px;
+  margin: 0 auto;
+}
+
+/* Единственная строка текста на экране звонка: «Connecting…», затем
+   «Listening», затем гаснет (wc-voice-screen.js, stage()). Кегль, вес и цвет
+   не подбирались — это те же 14px / 400 / --fg-muted, которыми набрана
+   была набрана подпись на пустом экране (снята 2026-08-23), то есть уже
+   существующая в этом продукте спокойная подпись.
+   Гаснет прозрачностью, а не hidden: min-height держит место, и ряд кнопок
+   не подпрыгивает ровно в тот момент, когда человек начинает говорить. */
+.wc-vs-status {
+  min-height: 19px;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--fg-muted);
+  transition: opacity .45s ease;
+}
+.wc-vs-status.is-gone { opacity: 0; }
+.wc-vs-status > .lex-busy-ring.is-inline { margin-right: 8px; vertical-align: -2px; }
+
+/* Три колонки, микрофон ровно посередине ряда, завершение — у правого края.
+   Колонки заданы явно (grid-column ниже), поэтому пустая левая клетка не
+   требует подставного элемента в разметке. */
+.wc-vs-controls {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding: 6px 0;
+}
+/* Размеры — из принятой в этом продукте азбуки, не выдуманные: 32px со
+   значком 18 — это ровно круглая кнопка композера (.wc-round, .wc-composer-btn
+   выше), 44px — тот же орган на касании (.wc-icon-btn в media-запросе внизу).
+   Было 68px со значком 27 — таких кнопок в Lex нет нигде, и на экране они
+   читались как чужие. Микрофон крупнее боковых, потому что он здесь главный;
+   разница ровно как у образца — приложение Claude, экран разговора. */
+.wc-vs-btn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background .12s, transform .08s, opacity .12s;
+}
+.wc-vs-btn:active { transform: scale(.94); }
+.wc-vs-btn svg { width: 18px; height: 18px; stroke-width: 1.9; }
+
+.wc-vs-mic {
+  grid-column: 2;
+  width: 44px;
+  height: 44px;
+  background: var(--bg-bubble);
+  color: var(--fg);
+}
+.wc-vs-mic svg { width: 20px; height: 20px; }
+.wc-vs-mic.is-muted { background: var(--fg); color: var(--bg); }
+/* Соединяемся (стадии mic/connecting/negotiating, ещё не ready) — кнопка
+   притушена. Раньше это же говорил ждущий шар и подпись под ним; теперь
+   единственный экран — сама кнопка, ей и сигналить. */
+.wc-vs-mic.is-connecting { opacity: .5; }
+/* Микрофон придержан на первую реплику — не «выключен», а именно придержан:
+ * свой, более лёгкий приглушённый вид, отличимый от обычного мьюта. Молча
+ * придержанный микрофон неотличим от сломанного, но словами это объяснять
+ * больше негде — тусклая кнопка и есть весь сигнал. */
+.wc-vs-mic.is-held { opacity: .45; }
+/* «Держи и говори»: кольцо вокруг кнопки говорит, что она удерживается, а не
+   переключается. Нажатая — заливка как у отправки. */
+.wc-vs-mic.is-ptt { box-shadow: 0 0 0 3px var(--line-strong); }
+.wc-vs-mic.is-ptt:active { background: var(--accent); color: var(--accent-fg); }
+
+/* Завершение разговора — крестик, не красная трубка (решение владельца,
+   2026-08-20; образец — экран разговора в приложении Claude: тёмное
+   начертание в светлом круглом поле). Цвета не новые: это `--accent` /
+   `--accent-fg`, та самая пара «действует по нажатию», которой уже покрашена
+   кнопка отправки, — белое на тёмной теме, почти чёрное на светлой. Красный
+   `--danger` остался ровно там, где он про опасность (выход из аккаунта):
+   положить трубку — не опасное действие, разговор просто заканчивается. */
+.wc-vs-end {
+  grid-column: 3;
+  justify-self: end;
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+/* Единственное отличие от обычного экрана чата: снизу говорят микрофон и
+ * трубка, а не поле ввода — печатать посреди разговора нечего. Лента над
+ * этим остаётся ровно той же лентой, что и всегда: видна, прокручивается,
+ * принимает клики. */
+.wc-root.is-voice .wc-composer { display: none; }
+
+/* Пузырь человека, который ещё расшифровывается: три точки вместо пустоты. */
+.wc-bubble.is-awaiting::after {
+  content: "···";
+  letter-spacing: .12em;
+  color: var(--fg-faint);
+}
+
+/* ── The way back to the history ──────────────────────────────────────────
+ *
+ * The hamburger is the ONLY control that opens the drawer, and the drawer is
+ * now the only way the history is ever shown — so the hamburger is visible
+ * unconditionally, at every width. It used to be width-gated, which made a
+ * one-way door: collapse the list on a desktop and nothing could reopen it,
+ * because the button that reopens it was display:none (a scenario found it;
+ * a person would have found it by losing their conversations). Deriving the
+ * rule from state fixed that; deleting the rule outright is the version that
+ * cannot come back, now that there is no width at which the list is on screen
+ * by itself. */
+
+/* ── Touch, as opposed to narrow ──────────────────────────────────────────
+ *
+ * These two are NOT the same question and must not share a media query. A
+ * narrow window on a laptop still has a mouse; an iPad in landscape is wide and
+ * has no hover at all. Everything below keys off the POINTER, so a control that
+ * only appears on hover — which is unreachable by touch and by keyboard — is
+ * simply always visible where hovering does not exist.
+ *
+ * The per-conversation menu is hover-revealed. The row of actions under a
+ * message is not here: with a finger it shows after a touch of the message, and
+ * under the last answer always (.wc-turn-foot above, В7.78).
+ */
+@media (hover: none), (pointer: coarse) {
+  .wc-conv-more { opacity: 1; }
+
+  /* 44px is the smallest target a finger hits reliably; the desktop sizes are
+   * built for a cursor, which is precise. */
+  .wc-icon-btn { width: 44px; height: 44px; }
+  /* The message box's buttons are 44px for a cursor too (lex-composer-box.css). */
+  .wc-mode-pill { height: 30px; font-size: 13px; padding: 0 12px; }
+  .wc-conv { padding-top: 11px; padding-bottom: 11px; }
+  /* 40 and not 36: a 36px target inside a list you scroll with the same thumb
+     is the one people miss. Measured by dev-tools/webchat-phone-check.mjs,
+     which refuses anything under 40. */
+  .wc-conv-more { width: 40px; height: 40px; }
+  .wc-menu-item { padding: 12px 12px; }
+  .wc-chip-x { width: 24px; height: 24px; }
+  .wc-chip-x svg { width: 14px; height: 14px; }
+}
+
+/* ── Narrow screen ────────────────────────────────────────────────────────
+ *
+ * The sidebar stops being a column and becomes a drawer over the thread. It is
+ * the same element with the same markup — a second, phone-only list would be a
+ * second thing to keep in step.
+ */
+@media (max-width: 720px) {
+  /* Safe-area insets now live on the base rules — only the tighter horizontal
+     gutters are a phone question. */
+  .wc-turns { padding: 16px 14px 8px; }
+  .wc-turn-user > div { max-width: 88%; }
+  .wc-turn-images img { max-width: 60vw; }
+
+  /* A full-height sheet is the phone idiom, and a centred card with 24px of
+   * scrim around it wastes a third of a small screen. */
+  .wc-sheet { padding: 0; align-items: flex-end; }
+  .wc-sheet-card {
+    width: 100%;
+    max-height: 88%;
+    border-radius: 18px 18px 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    transition: transform .24s cubic-bezier(.32, .72, 0, 1);
+  }
+  /* Ухватка — только у прижатого к низу листа. */
+  .wc-sheet-grip {
+    display: block;
+    flex: none;
+    width: 36px;
+    height: 4px;
+    margin: 8px auto 0;
+    border-radius: 2px;
+    background: var(--fg-faint);
+    touch-action: none;
+  }
+  .wc-modal { padding: 16px; }
+  .wc-menu { min-width: 220px; }
+  .wc-toast { bottom: calc(26px + env(safe-area-inset-bottom)); }
+  .wc-gate { padding: 16px; }
+}
+
+/* The keyboard is open: the thread gets out of the way of the composer rather
+ * than the composer sliding under the keyboard. */
+.wc-root.is-keyboard .wc-thread { scroll-padding-bottom: 12px; }
+
+/* Клавиатура поднята — запаса под домашнюю полоску больше не нужно.
+   `env(safe-area-inset-bottom)` на iPhone остаётся равным 34 pt и тогда, когда
+   низ экрана занимает клавиатура: полоски там уже нет, а отступ под неё есть.
+   Вместе с 14 pt собственного отступа это давало 48 pt чёрной пустоты между
+   окошком ввода и клавиатурой (замерено на iPhone 17 Pro, 2026-08-21).
+   Оставляем 10 pt — столько же, сколько сверху, чтобы окошко не липло к
+   клавише вплотную. */
+.wc-root.is-keyboard .wc-composer-wrap { padding-bottom: 10px; }
+
+/* ── Клик по словам в ленте ──────────────────────────────────────────────────
+ *
+ * Слова нарезает общий с расширением модуль (`lex-word-pick.js`), и класс у
+ * них общий — `.vocab-word`. Оформление здесь своё: у расширения это тёмная
+ * панель поверх YouTube, здесь — страница с двумя темами.
+ *
+ * Курсор и наведение включаются ТОЛЬКО при включённом режиме
+ * (`body.wc-wordpick-on`). Выключенный режим обязан выглядеть в точности как
+ * до появления этой правки: слово ничем не отличается от соседнего знака
+ * препинания, потому что оно и не нажимается. Одного гашения обработчика для
+ * этого мало — палец видит курсор, а не обработчик.
+ *
+ * НИ ОДНОГО СВОЙСТВА, МЕНЯЮЩЕГО РАСКЛАДКУ. Нарезка проходит по готовому
+ * сообщению, и высота строк, переносы и ширина пузыря обязаны остаться теми
+ * же: единственное, что рисуется, — фон, скругление и цвет курсора. */
+.wc-wordpick-on .wc-turns .vocab-word {
+  /* A word that can be pressed has a dotted line under it (the canvas «Лента Lex», «Текст», А. «Слова-кнопки»). */
+  text-decoration: underline dotted var(--fg-muted);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  border-radius: 4px;
+  transition: background-color 100ms cubic-bezier(.4, 0, 1, 1);
+}
+/* A mouse picks a word with ⌥ held (block 2, 2026-11-18): only then the word shows it can be pressed; without ⌥ the
+   words are text, the cursor of text, a drag selects. A finger taps a word. */
+.lex-pick-key .wc-wordpick-on .wc-turns .vocab-word { cursor: pointer; }
+@media (pointer: coarse) { .wc-wordpick-on .wc-turns .vocab-word { cursor: pointer; } }
+/* :not(--selected) обязателен, а не украшение. Правило наведения длиннее
+   правила выбора на один класс, то есть в каскаде сильнее, — и выбранное
+   слово под курсором теряло синий, возвращая его при уводе мыши. Проверено
+   на живой странице: снимок показывал серую подсветку вместо синей. */
+.lex-pick-key .wc-wordpick-on .wc-turns .vocab-word:not(.vocab-word--selected):hover {
+  background-color: var(--bg-active);
+}
+/* Выбранное слово — тот же синий, что в расширении. Он здесь единственное
+   цветное пятно, и это намеренно: набор должен быть виден с одного взгляда,
+   а больше ничего на экране за внимание не борется. Подсветка держится и при
+   выключенном режиме — но её там не бывает: выключение чистит набор. */
+.wc-turns .vocab-word.vocab-word--selected {
+  background-color: var(--bg-active);
+  border-radius: 4px;
+}
+
+/* Ряд фишек над полем ввода. Те же пропорции, что у плашек набора в
+   расширении (styles.css .ytvocab-chat-chip) — это одна и та же вещь на двух
+   поверхностях, и выглядеть она должна одинаково. */
+.wc-wordchips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-width: 760px;
+  margin: 0 auto 8px;
+  min-width: 0;
+}
+.wc-wordchips[hidden] { display: none; }
+/* Без крестика: нажатие на фишку снимает слово. Числа — те же, что у фишки
+   расширения (styles.css .ytvocab-chat-chip). */
+.wc-wordchip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-height: 18px;
+  padding: 3px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(62, 166, 255, .22);
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.3;
+  cursor: pointer;
+}
+.wc-wordchip:hover { background: rgba(62, 166, 255, .34); }
+.wc-wordchip-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The line on top of the screen of notifications (wc-settings.js, openNotifications; the board NotifSettings). */
+.wc-notify-intro { padding: 14px 0 16px; color: var(--fg-muted); font-size: 13px; line-height: 17px; }
+/* The line of a choice that did not reach the server, under the intro (the list itself climbs the ladder). */
+.wc-notify-say { color: var(--fg-muted); font-size: 13px; line-height: 17px; }
+.wc-notify-say.is-error { color: var(--danger); }
+.wc-notify-say:empty { display: none; }
+
+/* «Меньше движения» — системная настройка, и она сильнее любой нашей
+ * красоты. Гасим ВСЁ, что мы завели: выезд шторки, перетекание кнопки
+ * разговора в стрелку, нажатия. Состояния при этом остаются различимыми —
+ * пропадает только путь между ними. */
+@media (prefers-reduced-motion: reduce) {
+  .wc-sidebar { transition: none; }
+  .wc-turn-assistant.is-streaming .wc-bubble::after { animation: none; }
+  .wc-round { transition: opacity .01s linear; }
+  .wc-send-slot .wc-round[data-off="1"] { transform: none; }
+  .wc-mode-pill { transition: none; }
+  .wc-mode-pill:active { transform: none; }
+  .wc-scrim { transition: none; }
+  .wc-sheet-card { transition: none; }
+  .vocab-word { transition: none; }
+}
+
+/* Отдельный разговор заготовки: над вопросом — строка «The teacher doesn't see
+   this» с перечёркнутым глазом (wc-thread.js markApart). Тот же вид, что в
+   расширении: мелко, серым, прижато к стороне человека, вплотную к пузырю. */
+.wc-apart-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 4px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--fg-muted);
+  white-space: nowrap;
+}
+.wc-apart-note svg { flex: 0 0 auto; }
+
+/* ── A feed of Extended Mind ─────────────────────────────────────────────────
+ * An entry is what the database wrote, whole, as an incoming message: the time and the feed
+ * over it, «Answered» on a question the database took the answer of. A feed has no presets,
+ * no voice conversation and no second version of an answer: the server refuses them there. */
+.wc-em-text { white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+.wc-turn-em-status { align-self: center; max-width: 90%; margin: 0 auto; text-align: center; }
+.wc-em-status { color: var(--fg-muted); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.wc-em-choices { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 10px; }
+.wc-em-choice, .lex-choice {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  max-width: 100%; padding: 9px 14px; border-radius: 14px; text-align: left;
+  border: 1px solid var(--line); background: var(--bg); color: var(--fg);
+  font: inherit; font-size: 15px; cursor: pointer; overflow-wrap: anywhere;
+}
+.wc-em-choice:hover:not(:disabled), .lex-choice:hover:not(:disabled) { background: var(--bg-hover); }
+.wc-em-choice:disabled, .lex-choice:disabled { cursor: default; opacity: 0.55; }
+.wc-em-choice.is-busy, .lex-choice.is-busy { opacity: 1; border-color: var(--fg-muted); }
+.wc-em-choice.is-suggested { border-color: var(--fg-muted); }
+.wc-em-choice-why { font-size: 12px; color: var(--fg-muted); }
+.wc-em-choice-note { font-size: 13px; color: var(--fg-muted); }
+.wc-em-choice-note.is-error { color: var(--danger, #c0392b); }
+/* The place of the earlier history over the first message (wc-thread.js earlierPlace): a line of 1 the reader reaches,
+ * the skeletons of three bubbles in it while the history comes (lex-skeleton.css). */
+.wc-earlier { min-height: 1px; }
+.wc-earlier > .lex-skel { padding-bottom: 8px; }
+/* A feed of Extended Mind: the whole message box, voice included (2026-11-13); no row of
+ * presets and no new chat (its profile, data-profile-off of lex-composer.js), no second version of an answer. */
+.wc-main.is-em-feed .lex-answer-row { display: none !important; }
+.lex-em .lex-section-empty { padding: 16px 0; color: var(--fg-muted); font-size: 14px; }
+
+/* Tabs (ios/Lex/STANDARD.md В7.27, 2026-11-14): pills 44 high, radius 22, 15/650, 6 apart; the
+ * chosen one — the main button, the others — the second. They stand in the bar of the chat, on a
+ * line of their own under its buttons (the bar grows, and the thread under it moves down with it:
+ * --wc-topbar-h is measured). Over the feed «Разбор»: «Люди · N», «Работа · N», «Всё». */
+.wc-topbar.has-tabs { flex-wrap: wrap; }
+/* «Who is this» (В7.52, lex-message.css .lex-brief): the same place as the tabs — a line of its own under the
+ * buttons of the bar, the thread starts under it (--wc-topbar-h is measured). As wide as the words of the thread:
+ * its column (.wc-turns: 760 with 20 at the sides, 14 on a narrow screen), the bar's own 12 taken off. */
+.wc-topbar:has(#wc-chat-who:not([hidden])) { flex-wrap: wrap; }
+.wc-chat-who { flex: 0 0 100%; min-width: 0; box-sizing: border-box; padding: 0 max(8px, calc((100% - 720px) / 2)); }
+@media (max-width: 720px) { .wc-chat-who { padding: 0 2px; } }
+.wc-chat-who[hidden] { display: none; }
+.wc-em-tabs { flex: 0 0 100%; min-width: 0; padding: 0 2px; }
+.wc-em-tabs[hidden] { display: none; }
+.wc-tabs { display: flex; gap: 6px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.wc-tabs::-webkit-scrollbar { display: none; }
+.wc-tab {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: none;
+  height: 44px;
+  margin: 0;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 22px;
+  background: var(--bg-hover);
+  color: var(--fg);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+.wc-tab:hover:not([aria-selected="true"]) { background: var(--bg-active); }
+.wc-tab[aria-selected="true"] { background: var(--accent); color: var(--accent-fg); cursor: default; }
+.wc-tab:focus-visible { outline: 2px solid var(--line-strong); outline-offset: 2px; }
+/* The feed «Разбор» is drawn as a chat of bubbles: the day on a plate, the records 12 apart. A
+ * record of the other tab is off the screen. */
+.wc-turns.lex-bubbles.is-intake > .wc-turn { margin-bottom: 12px; }
+.wc-turns.is-intake > .wc-turn[hidden] { display: none; }
+/* The feed of questions (2026-11-14): every question one message, 16 between them; «One by one»
+ * lays a pack out as single questions in its place. The bar: the title by the arrow back or the three
+ * lines, the arrow right of them (the corner, В7.76). */
+.lex-bubbles > .wc-turn-q { margin-bottom: 16px; }
+.lex-bubbles > .wc-turn-pack.is-each { display: flex; flex-direction: column; gap: 16px; }
+.wc-chat-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+/* The line of waiting of the head (lex-busy.js, LexBusy.wordPlace; STANDARD.md В7.74): the second line of the bar of
+ * the window, in the middle under it — the ring 14 and the word 13; it takes no press. */
+.wc-wait {
+  position: absolute;
+  top: calc(100% - 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 32px);
+  padding: 2px 10px;
+  border-radius: 10px;
+  background: var(--bg);
+  pointer-events: none;
+}
+.wc-chat-title[hidden] { display: none !important; }
+.wc-chat-title-main { overflow: hidden; color: var(--fg); font-size: 16px; font-weight: 650; line-height: 20px; white-space: nowrap; text-overflow: ellipsis; }
+.wc-chat-title-sub { overflow: hidden; color: var(--fg-muted); font-size: 13px; line-height: 16px; white-space: nowrap; text-overflow: ellipsis; }
+/* The head of the feed of News in the bar (2026-11-15, lex-news.js deps.head): «News» 18/650 by the
+ * three stripes, Refresh and the gear on the right as buttons with an icon of 44. A news shows its
+ * source in the title of the chat (LexMessage.newsSource) and its two buttons in .wc-news-tools. */
+.wc-section-head { display: flex; flex: 1 1 auto; align-items: center; gap: 4px; min-width: 0; }
+.wc-section-head[hidden] { display: none !important; }
+.wc-section-head-title { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--fg); font-size: 18px; font-weight: 650; line-height: 24px; white-space: nowrap; text-overflow: ellipsis; }
+.wc-news-tools { display: contents; }
+.wc-reply { margin: 0 0 6px; }
+.wc-reply[hidden] { display: none !important; }
+.wc-turn-assistant > .lex-brain-marks { margin-top: 10px; --lex-brain-line: var(--line); --lex-brain-hover: var(--bg-hover); --lex-brain-danger: var(--danger); }
+/* The windows of messages to people (В7.51) stand under the row of the answer as the box of an order chat does (it has
+ * 2 of its own, and the foot of the turn pulls 8 up): 2 here, not the 10 of the old marks. */
+.wc-turn-assistant > .lex-brain-marks.has-boxes { margin-top: 2px; }
+
+
+/* ── The section «Agents» (wc-agents.js; boards AgList, AgF2HeadA, AgF2Log, AgF2Wide, AgPassport, AgInstruction,
+ * AgMemory, 22.11.2026). The parts are lex-section.js's; here only where they stand. ── */
+/* A line of the journal: the time 13 in grey on the left, what was done (two lines at most), under it the duration and the
+ * model, or «Failed:» / «Skipped:»; the bubble at the right (a zone of 44) begins a chat about the line. */
+.lex-agents .lex-agent-run { align-items: center; padding-right: 0; }
+.lex-agents .lex-agent-run.has-lead > .lex-section-row-main { align-items: flex-start; }
+.lex-agents .lex-agent-run-time { flex: 0 0 40px; padding-top: 2px; color: var(--fg-muted); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; }
+.lex-agents .lex-agent-run-failed { color: var(--danger); }
+.lex-agents .lex-agent-run-skipped { color: var(--fg-muted); }
+.lex-agents .lex-agent-run-ask { flex: 0 0 auto; color: var(--fg-muted); }
+.lex-agents .lex-agents-runs > .lex-msg-day { margin: 12px auto 4px; }
+.lex-agents .lex-agents-runs-end { height: 1px; }
+/* The line of the chat open beside the folder (a wide window). */
+.lex-agents .lex-agent-chat.is-picked { background: var(--bg-active); }
+/* The passport: the face 96 in the middle, the name 22/650, the state 15 in grey (yellow while it waits, red failed). */
+.lex-agents .lex-agent-passport { display: flex; flex-direction: column; gap: 16px; padding: 8px 0 24px; }
+.lex-agents .lex-agent-top { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0 0 4px; text-align: center; }
+.lex-agents .lex-agent-name { margin-top: 10px; }
+.lex-agents .lex-agent-name { color: var(--fg); font-size: 22px; font-weight: 650; line-height: 28px; }
+.lex-agents .lex-agent-state { color: var(--fg-muted); font-size: 15px; line-height: 20px; }
+.lex-agents .lex-agent-state.is-failed { color: var(--danger); }
+/* The instruction: text to read, the way the words of the model stand in a chat. */
+.lex-agents .lex-agent-doc { padding: 8px 0 24px; color: var(--fg); font-size: 15px; line-height: 1.45; }
+.lex-agents .lex-agent-doc :is(h1, h2, h3, h4) { margin: 16px 0 6px; font-size: 17px; font-weight: 650; line-height: 1.3; }
+.lex-agents .lex-agent-doc > :first-child { margin-top: 0; }
+.lex-agents .lex-agent-doc :is(p, ul, ol) { margin: 0 0 10px; }
+.lex-agents .lex-agent-doc :is(ul, ol) { padding-left: 22px; }
+
+/* ── One row on a screen of an agent (В7.18, boards AgF2HeadA, AgF2Log, AgF2Wide, 22.11.2026) ──
+ * The centred head of the screen stands where the bar of the window is: the arrow of the window stays in its corner and
+ * falls in the empty left slot 108 of the head; the bar of the window lets the presses through to the head. The pencil of
+ * a new chat is not on the screens of the agents (the folder begins a chat from its field). */
+.wc-main.is-agents-head .wc-section-host { padding-top: 0; }
+.wc-main.is-agents-head .lex-agents > .lex-section-bar.is-center { box-sizing: border-box; min-height: var(--wc-topbar-h, 60px); padding-top: env(safe-area-inset-top); }
+.wc-main.is-agents-head .wc-topbar { box-sizing: border-box; min-height: calc(60px + env(safe-area-inset-top)); pointer-events: none; background: none; }
+.wc-main.is-agents-head .wc-topbar > * { pointer-events: auto; }
+.wc-main.is-agents-head:not(.is-agents-split) .wc-topbar-right { display: none; }
+.wc-main.is-agents-on #wc-new-chat { display: none !important; }
+/* The corner of the window (the lines 44, 8, the arrow 44, from 12) lies over the left slot of the head: the button of
+ * the order of the list stands right of it, as on the iPhone (SectionCenterBar: the corner, then the lead). Both slots
+ * take the width alike, so the name stays in the middle. */
+.wc-main.is-agents-head .lex-section-slot.has-lead { box-sizing: border-box; padding-left: 114px; }
+.wc-main.is-agents-head .lex-section-center:has(.has-lead) > .lex-section-slot { min-width: 164px; }
+/* Wide: the bar of the window keeps its ground over the chat on the right only. */
+.wc-main.is-agents-split.is-agents-head .wc-topbar {
+  background: linear-gradient(to bottom, var(--bg) calc(100% - 10px), transparent) right top / calc(100% - 440px) 100% no-repeat;
+}
+
+/* ── A wide window: the folder on the left, 440, the chat on the right (board AgF2Wide) ── */
+.wc-main.is-agents-split .wc-section-host {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 440px;
+  z-index: 11;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  border-right: 1px solid var(--line);
+  background: var(--bg);
+}
+.wc-main.is-agents-split .wc-section-host > .lex-agents { flex: 1 1 auto; min-height: 0; }
+.wc-main.is-agents-split .wc-thread { margin-left: 440px; }
+.wc-main.is-agents-split .wc-composer-wrap { left: 440px; }
+/* The head of the chat stands over the chat, right of the folder; the arrow of the window stays over the folder. */
+.wc-main.is-agents-split .wc-profi-person { position: absolute; left: 456px; top: 50%; transform: translateY(-50%); }
+/* The journal in the place of the chat, under its head and over the field. */
+.wc-main > .lex-agents-log {
+  position: absolute;
+  top: 0;
+  bottom: var(--wc-composer-h, 88px);
+  height: auto;
+  left: 440px;
+  right: 0;
+  z-index: 13;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+.wc-main > .lex-agents-log[hidden], .wc-main:not(.is-agents-split) > .lex-agents-log { display: none; }
+/* No chat picked (22.11.2026, boards Comp2Agent, Comp2Wide): the screens of the agent on the left, on the right an empty
+ * place — the mark of Lex in its middle, no field; the capsule «New chat» stands at the bottom right of the column of the
+ * right side (720 in its middle), over the journal when that stands there, and the journal goes under the dimming. */
+.wc-agents-blank { display: none; }
+.wc-main.is-agents-blank .wc-agents-blank {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 440px;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--fg-muted);
+  pointer-events: none;
+}
+.wc-main.is-agents-blank .wc-topbar-right { display: none; }
+.wc-main.is-agents-blank > .lex-agents-log { bottom: 0; }
+.wc-main.is-agents-blank .wc-quick-capsule { right: max(16px, calc((100% - 440px - 720px) / 2 + 16px)); z-index: 14; }
+.wc-main.is-quick > .lex-agents-log { z-index: 12; }

@@ -1,0 +1,146 @@
+/* lex-answer-row.css — вид строки под ответом учителя (lex-answer-row.js).
+ * Один файл на расширение и на страницу lex-me.club/app. Цвета и размер окно
+ * задаёт своими переменными на контейнере строки — тёмная панель расширения и
+ * светлая/тёмная тема страницы разные, а раскладка и поведение одни:
+ *   --lex-answer-row-fg        цвет значков и подписи;
+ *   --lex-answer-row-fg-hover  цвет под курсором;
+ *   --lex-answer-row-bg-hover  подложка под курсором;
+ *   --lex-answer-row-size      высота кнопки (и ширина кнопки-значка);
+ *   --lex-answer-row-icon      размер значка.
+ * Селекторы с классом строки впереди — чтобы стили хозяйской страницы
+ * (YouTube, любой сайт под маленьким окном) не перебивали кнопку. */
+
+.lex-answer-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.lex-answer-row .lex-answer-row-btn {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  height: var(--lex-answer-row-size, 26px);
+  min-width: var(--lex-answer-row-size, 26px);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--lex-answer-row-fg, rgba(127, 127, 127, 0.9));
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.lex-answer-row .lex-answer-row-btn:hover,
+.lex-answer-row .lex-answer-row-btn:focus-visible {
+  background: var(--lex-answer-row-bg-hover, rgba(127, 127, 127, 0.14));
+  color: var(--lex-answer-row-fg-hover, currentColor);
+  outline: none;
+}
+
+.lex-answer-row .lex-answer-row-icon {
+  width: var(--lex-answer-row-icon, 15px);
+  height: var(--lex-answer-row-icon, 15px);
+  flex: 0 0 auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Кнопка модели — подпись и стрелка меню. Длинное имя с уровнем обрезается
+ * многоточием, а не растягивает строку. */
+.lex-answer-row .lex-answer-row-model {
+  padding: 0 4px 0 8px;
+  max-width: 220px;
+}
+.lex-answer-row .lex-answer-row-model-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lex-answer-row .lex-answer-row-model .lex-answer-row-icon {
+  width: 13px;
+  height: 13px;
+}
+
+/* Кнопка правки своего сообщения. Рисованный значок, один размер с остальными:
+ * раньше на её месте стоял цветной эмодзи, который не брал цвет строки. */
+.lex-answer-row .lex-answer-row-edit {
+  padding: 0;
+}
+
+/* Переключатель версий: «‹ 1 / 2 ›». Стоит в строке между копированием и
+ * кнопкой модели: вся строка — одна группа, идущая слева направо. Прижать группу к
+ * правому краю (так стоит строка под своим сообщением в расширении) — работа
+ * контейнера строки, а не самой строки: распорка внутри неё разносила бы
+ * органы по разным краям и под ответом учителя (замечание владельца
+ * 2026-09-21). */
+.lex-answer-row .lex-answer-row-flip {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  margin-left: 2px;
+}
+.lex-answer-row .lex-answer-row-flip-btn {
+  min-width: calc(var(--lex-answer-row-size, 26px) - 6px);
+  padding: 0;
+}
+.lex-answer-row .lex-answer-row-flip-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+  background: transparent;
+}
+.lex-answer-row .lex-answer-row-count {
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  padding: 0 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Под ответом модели в чатах с базой Extended Mind (lex-answer-row.js, brainMarksNode):
+ * «Да», и сообщение в очереди базы — кому и когда, с «Отменить». Кнопки того же вида,
+ * что варианты ответа на вопрос базы. Цвета наследуются от ленты окна. */
+.lex-brain-marks {
+  align-self: flex-start;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 100%;
+}
+.lex-brain-marks .lex-brain-send { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.lex-brain-marks .lex-brain-send-who { font-size: 14px; overflow-wrap: anywhere; }
+.lex-brain-marks .lex-brain-send-line { font-size: 13px; opacity: 0.7; }
+.lex-brain-marks .lex-brain-send-line.is-error { opacity: 1; color: var(--lex-brain-danger, #d93a3a); }
+.lex-brain-marks .lex-brain-send-line:empty { display: none; }
+.lex-brain-marks .lex-choice {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 8px 16px;
+  border-radius: 14px;
+  border: 1px solid var(--lex-brain-line, rgba(127, 127, 127, 0.45));
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.3;
+  cursor: pointer;
+}
+.lex-brain-marks .lex-choice:hover:not(:disabled) { background: var(--lex-brain-hover, rgba(127, 127, 127, 0.12)); }
+.lex-brain-marks .lex-choice:disabled { cursor: default; opacity: 0.55; }
+
+/* The time and «⋯» of the row of actions under a message (В7.78) — lex-message.css: it is loaded on every
+ * surface, this file is not (the standalone chat of the extension). */
