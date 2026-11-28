@@ -571,6 +571,44 @@
     if (list && typeof list === 'object') copies.keep('shopping', {}, list);
     return out;
   }
+  // «Docs» (28.11.2026, supabase/functions/docs, docs/spec/22-documents.md): GET `docs<sub>?<query>` — the tree, a page,
+  // its Markdown, Trash, the versions; POST { op, command, client, … } — a change.
+  async function docs(sub, query, body) {
+    const q = query ? new URLSearchParams(Object.entries(query).filter(([, v]) => v != null)).toString() : '';
+    return edge(`docs${sub || ''}${q ? `?${q}` : ''}`, body || null, body ? 'POST' : 'GET');
+  }
+  // The same POST from a tab that closes (pagehide): it starts at once, with the pass as it is now, and outlives the tab
+  // (keepalive). A pass gone stale meanwhile is refused; the page's copy in localStorage goes at the next opening.
+  function docsBeacon(body) {
+    const s = A().session();
+    const token = s && s.access_token;
+    if (!token) return false;
+    try {
+      fetch(A().supabaseUrl() + '/functions/v1/docs', {
+        method: 'POST',
+        keepalive: true,
+        headers: { 'Content-Type': 'application/json', apikey: A().anonKey(), Authorization: 'Bearer ' + token },
+        body: JSON.stringify(body || {}),
+      }).catch(() => {});
+      return true;
+    } catch (_) { return false; }
+  }
+  // A picture of a document (its cover) to the files of the account, as a picture of a chat goes (attach-upload) → its path.
+  async function docsUpload(file) {
+    const token = await A().validToken();
+    if (!token) throw new Error('Sign in again.');
+    const fd = new FormData();
+    fd.append('file', file, (file && file.name) || 'cover');
+    fd.append('meta', JSON.stringify({ kind: 'image', chat_key: null }));
+    const resp = await fetch(A().supabaseUrl() + '/functions/v1/attach-upload', {
+      method: 'POST',
+      headers: { apikey: A().anonKey(), Authorization: 'Bearer ' + token },
+      body: fd,
+    });
+    const out = await resp.json().catch(() => null);
+    if (!resp.ok || !(out && out.path)) throw new Error((out && out.error) || ('The server of Lex answered ' + resp.status + '.'));
+    return out.path;
+  }
   // The agent «Диктовка» (25.11.2026, supabase/functions/dictation-agent): {op: put | list | settings | settings_put, …}
   // — the log of dictations and the agent's own settings in the base. No sound goes there.
   const dictationAgent = (body) => edge('dictation-agent', body, 'POST');
@@ -826,6 +864,9 @@
     today,
     calendar,
     shopping,
+    docs,
+    docsBeacon,
+    docsUpload,
     dictationAgent,
     messageEdit,
     messageReact,

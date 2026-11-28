@@ -1971,6 +1971,39 @@ html[data-lex-window="chat"] .wc-new-chat { display: none !important; }
 .wc-menu-item .wc-menu-check svg { color: var(--fg); }
 .wc-menu-head { padding: 8px 10px 6px; color: var(--fg-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
 .wc-menu-sep { height: 1px; margin: 4px 6px; background: var(--line); }
+/* The menu of a document (В7.8, 2026-11-28): the key of an item at its right, the mark of a submenu, a field at the
+   top, a grid of emoji; the submenu is a second card at the side; a menu driven from the keyboard of the text (the «/»
+   menu) shows its item with the ground of the chosen, not the cursor's. */
+/* A menu never runs past the window: a long one scrolls inside (a scroll inside does not close it). */
+.wc-menu { overflow-y: auto; overscroll-behavior: contain; max-height: calc(100vh - 16px); }
+.wc-menu-item[hidden], .wc-menu-grid[hidden] { display: none; }
+.wc-menu-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wc-menu.is-notes .wc-menu-label { white-space: normal; }
+.wc-menu-kbd { flex: 0 0 auto; color: var(--fg-faint); font-size: 12px; }
+.wc-menu-more { flex: 0 0 auto; display: flex; }
+.wc-menu-item .wc-menu-more svg { width: 16px; height: 16px; color: var(--fg-faint); fill: none; stroke: currentColor; stroke-width: 2; }
+.wc-menu-item.is-open, .wc-menu-item.is-active { background: var(--bg-active); }
+.wc-menu.is-driven .wc-menu-item:hover:not(.is-active) { background: transparent; }
+.wc-menu-fieldrow { padding: 4px 4px 6px; }
+.wc-menu-field {
+  width: 100%; box-sizing: border-box; height: 32px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 8px;
+  background: var(--bg-hover); color: var(--fg); font: inherit; font-size: 14px; outline: none;
+}
+.wc-menu-field:focus { border-color: var(--line-strong); background: var(--bg); }
+.wc-menu-grid { display: grid; grid-template-columns: repeat(10, auto); justify-content: start; gap: 0; padding: 2px; }
+.wc-menu-item.is-cell { width: auto; justify-content: center; padding: 6px; font-size: 22px; line-height: 24px; border-radius: 8px; }
+/* The bar over a selection (В7.91): the items of the menu in a row. */
+.wc-menu.is-bar { display: flex; align-items: center; gap: 2px; min-width: 0; padding: 4px; overflow: visible; }
+.wc-menu.is-bar[hidden] { display: none; }
+.wc-menu.is-bar .wc-menu-sep { width: 1px; height: 20px; margin: 0 4px; }
+.wc-menu-item.is-tool { width: auto; gap: 4px; padding: 6px 8px; color: var(--fg); }
+.wc-menu-item.is-tool svg { color: var(--fg); }
+.wc-menu-item.is-tool.is-on { color: var(--fg); background: var(--bg-active); }
+.wc-menu-glyph { display: inline-block; min-width: 16px; font-size: 15px; line-height: 20px; text-align: center; }
+.wc-menu-glyph[data-g="b"] { font-weight: 700; }
+.wc-menu-glyph[data-g="i"] { font-style: italic; font-family: Georgia, "Times New Roman", serif; }
+.wc-menu-glyph[data-g="u"] { text-decoration: underline; text-underline-offset: 2px; }
+.wc-menu-glyph[data-g="s"] { text-decoration: line-through; }
 
 .wc-modal {
   position: fixed;

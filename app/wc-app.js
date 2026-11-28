@@ -726,6 +726,8 @@
     calendar: { title: 'Calendar', build: buildCalendar },
     // Shopping list (22.11.2026): one list of the base, a checklist (wc-shopping.js).
     shopping: { title: 'Shopping list', build: buildShopping },
+    // Docs (28.11.2026): the pages of the base, the tree and the editor (wc-docs.js, docs/spec/22-documents.md).
+    docs: { title: 'Docs', build: buildDocs },
   };
   // A folder of chats (Kolya, Other; lex-folders.js) is a section the server names 'folder:<id>' with
   // its title (lex_home_sections): its entry here is made when the server names it. It has no screen of its own: its
@@ -960,7 +962,7 @@
     if (!s || s.folder || !s.live || !s.live.el || splitOn) return null;
     const main = document.querySelector('.wc-main');
     if (s.live.el.classList.contains('is-inner') || (main && main.classList.contains('is-agents-head'))) return null;
-    return s.title;
+    return s.live.barName ? s.live.barName() : s.title;
   }
   function paintThinBar() {
     const main = document.querySelector('.wc-main');
@@ -996,6 +998,9 @@
     }
     const fresh = document.getElementById('wc-new-chat');
     if (fresh && !fresh.hidden) items.push({ label: 'New chat', icon: 'pencil', onSelect: () => fresh.click() });
+    // A section with items of its own for ⋯ (Docs: New page, Version history, Trash…).
+    const live = sectionOn && SECTIONS[sectionOn] && SECTIONS[sectionOn].live;
+    if (live && live.menu) items.push(...live.menu());
     return items;
   }
   function openScreenMenu(anchor, items) {
@@ -1465,7 +1470,7 @@
     // The sections this page knows: the server names no other. The copy this device kept in the
     // first frame, the server's answer after it (lex-reads.js).
     try {
-      sections = await read('lex_home_sections', { p_surface: 'web', p_known: ['em', 'profi', 'news', 'folders', 'questions', 'agents', 'calendar', 'shopping'] }, (list, fresh, same) => {
+      sections = await read('lex_home_sections', { p_surface: 'web', p_known: ['em', 'profi', 'news', 'folders', 'questions', 'agents', 'calendar', 'shopping', 'docs'] }, (list, fresh, same) => {
         if (!Array.isArray(list) || same) return;
         drawn = list;
         draw(list);
@@ -3388,6 +3393,19 @@
       // The copy of the list this device kept (lex-reads.js, `shopping`): the first frame of the section.
       kept: () => kept('shopping', {}),
       confirm: (title, text, o) => WcUI.confirm(title, text, o),
+    });
+  }
+  // The section «Docs» (wc-docs.js): the function docs of the server, its signal «docs».
+  function buildDocs() {
+    return global.WcDocs.createSection({
+      back: sectionBack,
+      signals,
+      call: (sub, query, body) => WcBus.call('WC_DOCS', { sub, query, body }),
+      beacon: (body) => { WcBus.call('WC_DOCS_BEACON', { body }).catch(() => {}); return true; },
+      upload: (file) => WcBus.call('WC_DOCS_UPLOAD', { file }),
+      picture: (path) => global.WcAttach.url(null, path),
+      account: () => { try { const x = WcAuth.session(); return (x && x.user && x.user.id) || ''; } catch (_) { return ''; } },
+      paintBar: () => paintThinBar(),
     });
   }
   const agentTarget = (agent) => ({ title: agent.name || 'Agents', go: () => showSection('agents', { back: true }) });

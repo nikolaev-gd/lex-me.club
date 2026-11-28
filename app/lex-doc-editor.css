@@ -1,0 +1,317 @@
+/* lex-doc-editor.css — the look of the block editor of «Документы» (lex-doc-editor.js).
+ *
+ * Colours only by name, from the theme tokens of the page (ios/Lex/STANDARD.md, В1): the drop line
+ * is the «acts on press» tone (--accent), chosen blocks are --bg-active, a callout is --bg-bubble.
+ * The ten colours of Notion a person gives a block or a piece of text are tokens of their own,
+ * --doc-<name> (letters) and --doc-<name>-bg (ground): light values here, dark ones from the
+ * palette (lex-palette.css, --lex-dark-doc-…), the way lex-message.css pairs its bubbles.
+ * Spacing on the step of 2 (В3), radii from В4, sizes of the document from В2 (В7.95).
+ * Sizes of the text live in the variables below so a page can set them in one place. */
+
+/* ── The ten colours (Notion's light values, matthiasfrank.de/en/notion-colors 2026; the dark ones are the palette's) ─────────────── */
+:root {
+  --doc-gray: #787774;    --doc-gray-bg: #F1F1EF;
+  --doc-brown: #976D57;   --doc-brown-bg: #F3EEEE;
+  --doc-orange: #CC782F;  --doc-orange-bg: #F8ECDF;
+  --doc-yellow: #C29343;  --doc-yellow-bg: #FAF3DD;
+  --doc-green: #548164;   --doc-green-bg: #EEF3ED;
+  --doc-blue: #487CA5;    --doc-blue-bg: #E9F3F7;
+  --doc-purple: #8A67AB;  --doc-purple-bg: #F6F3F8;
+  --doc-pink: #B35488;    --doc-pink-bg: #F9F2F5;
+  --doc-red: #C4554D;     --doc-red-bg: #FAECEC;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --doc-gray: var(--lex-dark-doc-gray);       --doc-gray-bg: var(--lex-dark-doc-gray-bg);
+    --doc-brown: var(--lex-dark-doc-brown);     --doc-brown-bg: var(--lex-dark-doc-brown-bg);
+    --doc-orange: var(--lex-dark-doc-orange);   --doc-orange-bg: var(--lex-dark-doc-orange-bg);
+    --doc-yellow: var(--lex-dark-doc-yellow);   --doc-yellow-bg: var(--lex-dark-doc-yellow-bg);
+    --doc-green: var(--lex-dark-doc-green);     --doc-green-bg: var(--lex-dark-doc-green-bg);
+    --doc-blue: var(--lex-dark-doc-blue);       --doc-blue-bg: var(--lex-dark-doc-blue-bg);
+    --doc-purple: var(--lex-dark-doc-purple);   --doc-purple-bg: var(--lex-dark-doc-purple-bg);
+    --doc-pink: var(--lex-dark-doc-pink);       --doc-pink-bg: var(--lex-dark-doc-pink-bg);
+    --doc-red: var(--lex-dark-doc-red);         --doc-red-bg: var(--lex-dark-doc-red-bg);
+  }
+}
+:root[data-theme="dark"] {
+  --doc-gray: var(--lex-dark-doc-gray);       --doc-gray-bg: var(--lex-dark-doc-gray-bg);
+  --doc-brown: var(--lex-dark-doc-brown);     --doc-brown-bg: var(--lex-dark-doc-brown-bg);
+  --doc-orange: var(--lex-dark-doc-orange);   --doc-orange-bg: var(--lex-dark-doc-orange-bg);
+  --doc-yellow: var(--lex-dark-doc-yellow);   --doc-yellow-bg: var(--lex-dark-doc-yellow-bg);
+  --doc-green: var(--lex-dark-doc-green);     --doc-green-bg: var(--lex-dark-doc-green-bg);
+  --doc-blue: var(--lex-dark-doc-blue);       --doc-blue-bg: var(--lex-dark-doc-blue-bg);
+  --doc-purple: var(--lex-dark-doc-purple);   --doc-purple-bg: var(--lex-dark-doc-purple-bg);
+  --doc-pink: var(--lex-dark-doc-pink);       --doc-pink-bg: var(--lex-dark-doc-pink-bg);
+  --doc-red: var(--lex-dark-doc-red);         --doc-red-bg: var(--lex-dark-doc-red-bg);
+}
+
+.lx-doc, .lx-ghost {
+  --lx-font-size: 16px;
+  --lx-line: 24px;
+  --lx-indent: 24px;          /* children of a list item or a toggle start under its text */
+  /* The sizes of a document (В2, «only in a document», В7.95): Notion's 30 / 24 / 20, and 18 for the fourth. */
+  --lx-h1: 30px; --lx-h1-line: 38px;
+  --lx-h2: 24px; --lx-h2-line: 32px;
+  --lx-h3: 20px; --lx-h3-line: 28px;
+  --lx-h4: 18px; --lx-h4-line: 26px;
+  --lx-title: 40px; --lx-title-line: 48px;
+  color: var(--fg);
+  font-size: var(--lx-font-size);
+  line-height: var(--lx-line);
+}
+.lx-doc { position: relative; }
+
+/* ProseMirror's own needs (its stylesheet is not injected: it carries raw colours). */
+.lx-doc .ProseMirror {
+  position: relative;
+  outline: none;
+  word-wrap: break-word;
+  white-space: pre-wrap;
+  white-space: break-spaces;
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0;
+  padding: 4px 56px 120px;
+}
+.lx-doc .ProseMirror-hideselection *::selection { background: transparent; }
+.lx-doc .ProseMirror-hideselection { caret-color: transparent; }
+.lx-doc .ProseMirror [contenteditable="false"] { user-select: none; -webkit-user-select: none; }
+html.lx-banding .lx-doc .ProseMirror, html.lx-grabbing .lx-doc .ProseMirror { user-select: none; -webkit-user-select: none; }
+
+/* ── Blocks ─────────────────────────────────────────────────────────────────────────────── */
+.lx-block { position: relative; border-radius: 6px; }
+.lx-c { display: flex; align-items: flex-start; padding: 4px 0; min-height: var(--lx-line); }
+.lx-text { flex: 1 1 auto; min-width: 0; position: relative; }
+.lx-text p { margin: 0; }
+.lx-children { padding-left: var(--lx-indent); }
+
+.lx-c[data-type="heading"] { font-weight: 650; }
+.lx-c[data-type="heading"][data-level="1"] { font-size: var(--lx-h1); line-height: var(--lx-h1-line); margin-top: 24px; font-weight: 700; }
+.lx-c[data-type="heading"][data-level="2"] { font-size: var(--lx-h2); line-height: var(--lx-h2-line); margin-top: 20px; }
+.lx-c[data-type="heading"][data-level="3"] { font-size: var(--lx-h3); line-height: var(--lx-h3-line); margin-top: 12px; }
+.lx-c[data-type="heading"][data-level="4"] { font-size: var(--lx-h4); line-height: var(--lx-h4-line); margin-top: 8px; font-weight: 600; }
+/* The triangle of a toggle heading sits on the middle of its larger line. */
+.lx-c[data-type="heading"] > .lx-arrow { height: var(--lx-h1-line); }
+.lx-c[data-type="heading"][data-level="2"] > .lx-arrow { height: var(--lx-h2-line); }
+.lx-c[data-type="heading"][data-level="3"] > .lx-arrow { height: var(--lx-h3-line); }
+.lx-c[data-type="heading"][data-level="4"] > .lx-arrow { height: var(--lx-h4-line); }
+.lx-c[data-type="heading"] > .lx-mark { margin-right: 2px; }
+.lx-root > .lx-block:first-child > .lx-c[data-type="heading"] { margin-top: 0; }
+
+/* Bullets: a disc, then a ring, then a square, as Notion nests them. */
+.lx-c[data-type="bullet"]::before {
+  content: ''; flex: none; box-sizing: border-box;
+  width: 6px; height: 6px; margin: 9px 9px 0; border-radius: 50%; background: currentColor;
+}
+.lx-children .lx-c[data-type="bullet"]::before { background: transparent; border: 1.5px solid currentColor; }
+.lx-children .lx-children .lx-c[data-type="bullet"]::before { background: currentColor; border: 0; border-radius: 0; }
+.lx-children .lx-children .lx-children .lx-c[data-type="bullet"]::before { background: currentColor; border-radius: 50%; }
+
+/* Numbers come from consecutive numbered siblings; the editor writes each one as data-n. */
+.lx-c[data-type="numbered"]::before {
+  content: attr(data-n) "."; flex: none; min-width: 24px; padding-right: 2px; box-sizing: border-box;
+  text-align: center; font-variant-numeric: tabular-nums;
+}
+
+/* Markers that are pressed: the box of a to-do, the triangle of a toggle, the icon of a callout. */
+.lx-mark {
+  flex: none; width: 24px; height: var(--lx-line); display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 6px; cursor: pointer; transition: background-color 120ms ease;
+}
+.lx-mark:hover { background: var(--bg-hover); }
+.lx-check::before, .lx-check::after { content: ''; position: absolute; width: 16px; height: 16px; }
+.lx-check { position: relative; }
+.lx-check::before {
+  background: var(--fg-muted);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1' y='1' width='14' height='14' rx='3' fill='none' stroke='currentColor' stroke-width='1.6'/%3E%3C/svg%3E") center / 16px 16px no-repeat;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1' y='1' width='14' height='14' rx='3' fill='none' stroke='currentColor' stroke-width='1.6'/%3E%3C/svg%3E") center / 16px 16px no-repeat;
+}
+.lx-c[data-checked="true"] .lx-check::before {
+  background: var(--accent);
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='0.5' y='0.5' width='15' height='15' rx='3.5' fill='currentColor'/%3E%3C/svg%3E");
+          mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='0.5' y='0.5' width='15' height='15' rx='3.5' fill='currentColor'/%3E%3C/svg%3E");
+}
+.lx-c[data-checked="true"] .lx-check::after {
+  background: var(--accent-fg);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.2l2.6 2.6L12 5.4' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 16px 16px no-repeat;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.2l2.6 2.6L12 5.4' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 16px 16px no-repeat;
+}
+.lx-c[data-type="todo"] > .lx-check { margin-right: 4px; }
+.lx-c[data-checked="true"] > .lx-text { color: var(--fg-muted); text-decoration: line-through; text-decoration-color: var(--fg-faint); }
+
+.lx-arrow::before {
+  content: ''; width: 12px; height: 12px; background: var(--fg);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M4 2.2v7.6L9.4 6z' fill='currentColor'/%3E%3C/svg%3E") center / 12px 12px no-repeat;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M4 2.2v7.6L9.4 6z' fill='currentColor'/%3E%3C/svg%3E") center / 12px 12px no-repeat;
+  transition: transform 120ms ease;
+}
+.lx-c[data-open="true"] > .lx-arrow::before { transform: rotate(90deg); }
+.lx-block:has(> .lx-c[data-open="false"]) > .lx-children { display: none; }
+.lx-block:has(> .lx-c[data-open="true"]):not(:has(> .lx-children))::after {
+  content: 'Empty toggle. Click or drop blocks inside.';
+  display: block; padding: 4px 0 4px var(--lx-indent); color: var(--fg-faint); cursor: text;
+}
+
+/* Callout: a card around its line and its blocks; its ground is the colour given to it, else the bubble's. */
+.lx-block:has(> .lx-c[data-type="callout"]) {
+  background: var(--lx-bg, var(--bg-bubble)); border-radius: 10px; padding: 12px 16px 12px 12px; margin: 4px 0;
+}
+.lx-c[data-type="callout"] { padding: 0; }
+.lx-c[data-type="callout"] > .lx-icon { font-size: 18px; margin-right: 8px; }
+.lx-c[data-type="callout"][data-icon=""] > .lx-text { padding-left: 4px; }
+/* An empty line of a callout over its blocks (not under the caret): no height, the icon stands by the first block. */
+.lx-c[data-type="callout"].lx-hollow { min-height: 0; height: 0; }
+.lx-c[data-type="callout"].lx-hollow > .lx-text { visibility: hidden; }
+.lx-c.lx-hollow + .lx-children > .lx-block:first-child > .lx-c { margin-top: 0; }
+
+/* ── Colours of a block (Notion's: letters and ground, children take them too) ──────────── */
+.lx-block { --lx-bg: initial; }
+.lx-block[data-color="gray"] { color: var(--doc-gray); }     .lx-block[data-bg="gray"] { --lx-bg: var(--doc-gray-bg); }
+.lx-block[data-color="brown"] { color: var(--doc-brown); }   .lx-block[data-bg="brown"] { --lx-bg: var(--doc-brown-bg); }
+.lx-block[data-color="orange"] { color: var(--doc-orange); } .lx-block[data-bg="orange"] { --lx-bg: var(--doc-orange-bg); }
+.lx-block[data-color="yellow"] { color: var(--doc-yellow); } .lx-block[data-bg="yellow"] { --lx-bg: var(--doc-yellow-bg); }
+.lx-block[data-color="green"] { color: var(--doc-green); }   .lx-block[data-bg="green"] { --lx-bg: var(--doc-green-bg); }
+.lx-block[data-color="blue"] { color: var(--doc-blue); }     .lx-block[data-bg="blue"] { --lx-bg: var(--doc-blue-bg); }
+.lx-block[data-color="purple"] { color: var(--doc-purple); } .lx-block[data-bg="purple"] { --lx-bg: var(--doc-purple-bg); }
+.lx-block[data-color="pink"] { color: var(--doc-pink); }     .lx-block[data-bg="pink"] { --lx-bg: var(--doc-pink-bg); }
+.lx-block[data-color="red"] { color: var(--doc-red); }       .lx-block[data-bg="red"] { --lx-bg: var(--doc-red-bg); }
+.lx-block[data-bg] { background: var(--lx-bg); }
+.lx-block[data-bg]:not(:has(> .lx-c[data-type="callout"])) { padding: 0 4px; margin: 0 -4px; }
+/* The marks of a coloured block take its colour too (Notion: a red to-do has a red box). */
+.lx-block[data-color] > .lx-c > .lx-arrow::before, .lx-block[data-color] > .lx-c > .lx-check::before { background: currentColor; }
+
+/* ── Colours of a piece of text ─────────────────────────────────────────────────────────── */
+.lx-ink[data-ink="gray"] { color: var(--doc-gray); }     .lx-wash[data-wash="gray"] { background: var(--doc-gray-bg); }
+.lx-ink[data-ink="brown"] { color: var(--doc-brown); }   .lx-wash[data-wash="brown"] { background: var(--doc-brown-bg); }
+.lx-ink[data-ink="orange"] { color: var(--doc-orange); } .lx-wash[data-wash="orange"] { background: var(--doc-orange-bg); }
+.lx-ink[data-ink="yellow"] { color: var(--doc-yellow); } .lx-wash[data-wash="yellow"] { background: var(--doc-yellow-bg); }
+.lx-ink[data-ink="green"] { color: var(--doc-green); }   .lx-wash[data-wash="green"] { background: var(--doc-green-bg); }
+.lx-ink[data-ink="blue"] { color: var(--doc-blue); }     .lx-wash[data-wash="blue"] { background: var(--doc-blue-bg); }
+.lx-ink[data-ink="purple"] { color: var(--doc-purple); } .lx-wash[data-wash="purple"] { background: var(--doc-purple-bg); }
+.lx-ink[data-ink="pink"] { color: var(--doc-pink); }     .lx-wash[data-wash="pink"] { background: var(--doc-pink-bg); }
+.lx-ink[data-ink="red"] { color: var(--doc-red); }       .lx-wash[data-wash="red"] { background: var(--doc-red-bg); }
+.lx-wash { border-radius: 4px; padding: 0 2px; margin: 0 -2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+
+/* ── A divider and a page ───────────────────────────────────────────────────────────────── */
+.lx-c[data-type="divider"] { align-items: center; height: var(--lx-line); cursor: default; }
+.lx-hr { flex: 1 1 auto; height: 1px; background: var(--line-strong); }
+.lx-c[data-type="page"] { align-items: center; gap: 6px; cursor: pointer; border-radius: 6px; transition: background-color 120ms ease; }
+.lx-c[data-type="page"]:hover { background: var(--bg-hover); }
+.lx-page-icon { flex: none; width: 24px; text-align: center; font-size: 18px; line-height: var(--lx-line); }
+.lx-page-icon:empty::before {
+  content: ''; display: inline-block; width: 18px; height: 18px; vertical-align: -3px; background: var(--fg-muted);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round'%3E%3Cpath d='M6 2.5h8l4.5 4.5v14.5H6zM14 2.5V7h4.5M9 12h6M9 16h6'/%3E%3C/svg%3E") center / 18px 18px no-repeat;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round'%3E%3Cpath d='M6 2.5h8l4.5 4.5v14.5H6zM14 2.5V7h4.5M9 12h6M9 16h6'/%3E%3C/svg%3E") center / 18px 18px no-repeat;
+}
+.lx-page-title { font-weight: 600; border-bottom: 1px solid var(--line-strong); line-height: 20px; }
+.lx-page-title.is-untitled { color: var(--fg-muted); }
+.lx-block:has(> .lx-c[data-type="callout"]) > .lx-children { padding-left: 32px; }
+
+.lx-c[data-type="quote"] > .lx-text { border-left: 4px solid currentColor; padding-left: 14px; }
+
+/* Placeholders (set by the editor on empty lines as --lx-ph). */
+.lx-empty > .lx-text::before {
+  content: var(--lx-ph); position: absolute; left: 0; top: 0; pointer-events: none;
+  color: var(--fg-faint); white-space: nowrap; overflow: hidden; max-width: 100%;
+}
+.lx-c[data-type="quote"].lx-empty > .lx-text::before { left: 18px; }
+.lx-doc .ProseMirror:not(.ProseMirror-focused) .lx-c[data-type="paragraph"].lx-empty > .lx-text::before { content: none; }
+
+/* Inline marks. */
+.lx-text code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .875em; padding: 2px 4px; border-radius: 6px; background: var(--bg-hover); color: var(--danger); }
+.lx-text a { color: inherit; text-decoration: underline; text-decoration-color: var(--fg-faint); text-underline-offset: 2px; }
+
+/* ── Columns ────────────────────────────────────────────────────────────────────────────── */
+.lx-columns { display: flex; gap: 48px; border-radius: 6px; }
+.lx-column { flex: 1 1 0; min-width: 0; }
+.lx-col-resizer {
+  position: absolute; left: 0; top: 0; width: 16px; display: none; cursor: col-resize; z-index: 6;
+}
+.lx-col-resizer.is-on { display: block; }
+.lx-col-resizer::after {
+  content: ''; position: absolute; left: 7px; top: 0; bottom: 0; width: 2px; border-radius: 2px;
+  background: var(--line-strong); opacity: 0; transition: opacity 120ms ease;
+}
+.lx-col-resizer:hover::after, .lx-col-resizer.is-active::after { opacity: 1; }
+html.lx-col-resizing, html.lx-col-resizing * { cursor: col-resize !important; }
+
+/* ── Gutter: «+» and the handle ─────────────────────────────────────────────────────────── */
+.lx-gutter {
+  position: absolute; left: 0; top: 0; display: flex; gap: 0; z-index: 4;
+  opacity: 0; pointer-events: none; transition: opacity 120ms ease;
+}
+.lx-gutter.is-on { opacity: 1; pointer-events: auto; }
+/* Zones of 44 in height around faces of 24 (В5; В7.95): «+» 44 wide, its face at the right of the zone; the handle
+ * 26 wide, its face at the left, right at the text. */
+.lx-gutter-btn {
+  height: 44px; padding: 0; border: 0; background: none; color: var(--fg-faint);
+  display: inline-flex; align-items: center; cursor: pointer;
+}
+.lx-plus { width: 44px; justify-content: flex-end; }
+.lx-grip { width: 26px; justify-content: flex-start; cursor: grab; }
+.lx-gutter-face {
+  width: 24px; height: 24px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center;
+  transition: background-color 120ms ease;
+}
+.lx-gutter-btn:hover > .lx-gutter-face { background: var(--bg-hover); color: var(--fg-muted); }
+html.lx-grabbing, html.lx-grabbing * { cursor: grabbing !important; }
+
+/* ── Chosen blocks, the band, drag and drop ─────────────────────────────────────────────── */
+.lx-block.lx-selected, .lx-columns.lx-selected { background: var(--bg-active); }
+.lx-block.lx-selected:has(> .lx-c[data-type="callout"]) { box-shadow: inset 0 0 0 9999px var(--bg-active); }
+.lx-band {
+  position: absolute; left: 0; top: 0; display: none; pointer-events: none; z-index: 2;
+  background: var(--bg-hover); border-radius: 2px;
+}
+.lx-band.is-on { display: block; }
+.lx-dragging { opacity: .4; }
+.lx-drop-line {
+  position: absolute; left: 0; top: 0; height: 4px; border-radius: 2px; display: none; pointer-events: none; z-index: 5;
+  background: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.lx-drop-line.is-on { display: block; }
+.lx-ghost { position: fixed; left: 0; top: 0; z-index: 1000; pointer-events: none; opacity: .5; }
+.lx-ghost .lx-block.lx-dragging { opacity: 1; }
+
+/* ── The head of a page: cover, icon, title (Notion's, В7.94) ──────────────────────────── */
+.lx-head { position: relative; }
+.lx-cover { position: relative; height: 240px; margin-bottom: 0; overflow: hidden; }
+.lx-cover[hidden] { display: none; }
+.lx-cover > img { display: block; width: 100%; height: 100%; object-fit: cover; user-select: none; -webkit-user-drag: none; }
+.lx-cover-bar {
+  position: absolute; right: 16px; bottom: 8px; display: flex; gap: 6px; opacity: 0; transition: opacity 120ms ease;
+}
+.lx-cover:hover > .lx-cover-bar, .lx-cover:focus-within > .lx-cover-bar { opacity: 1; }
+.lx-cover-bar .lx-head-btn-face { background: var(--bg-raised); color: var(--fg); box-shadow: var(--shadow-sm); }
+.lx-head-inner { padding: 0 56px; }
+.lx-head:not(.has-cover) .lx-head-inner { padding-top: 48px; }
+.lx-head-icon {
+  display: block; padding: 0; margin: 0 0 4px; border: 0; background: none; cursor: pointer;
+  font-size: 78px; line-height: 88px; height: 88px; min-width: 88px; text-align: left;
+}
+.lx-head-icon[hidden] { display: none; }
+.lx-head.has-cover .lx-head-icon { margin-top: -44px; position: relative; }
+.lx-head-actions { display: flex; gap: 2px; margin-left: -8px; opacity: 0; transition: opacity 120ms ease; }
+.lx-head:hover .lx-head-actions, .lx-head-actions:focus-within { opacity: 1; }
+.lx-head-btn { height: 44px; padding: 0; border: 0; background: none; color: var(--fg-muted); cursor: pointer; display: inline-flex; align-items: center; }
+.lx-head-btn[hidden] { display: none; }
+.lx-head-btn-face {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 6px; font-size: 14px; line-height: 20px;
+  transition: background-color 120ms ease;
+}
+.lx-head-btn-face svg { width: 16px; height: 16px; }
+.lx-head-btn:hover > .lx-head-btn-face { background: var(--bg-hover); }
+.lx-title {
+  font-size: var(--lx-title); line-height: var(--lx-title-line); font-weight: 700; color: var(--fg);
+  padding: 4px 0 8px; outline: none; word-wrap: break-word; white-space: pre-wrap; cursor: text;
+}
+.lx-title:empty::before { content: attr(data-placeholder); color: var(--fg-faint); pointer-events: none; }
+.lx-head.is-readonly .lx-head-actions, .lx-head.is-readonly .lx-cover-bar { display: none; }
+.lx-doc.is-readonly .lx-gutter { display: none; }
+
+/* The sample of a colour in its menu (drawn by lex-doc-editor.js). */
+.wc-menu-item svg.lx-swatch { width: 20px; height: 20px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .lx-gutter, .lx-mark, .lx-arrow::before, .lx-gutter-face, .lx-col-resizer::after, .lx-cover-bar, .lx-head-actions,
+  .lx-head-btn-face, .lx-c[data-type="page"] { transition: none; }
+}

@@ -1,0 +1,190 @@
+/* wc-docs.css — the section «Docs» (wc-docs.js, docs/spec/22-documents.md): the tree of pages on the left (В7.96), the
+   page on the right — the editor of lex-doc-editor.css. Tokens of the page only (lex-palette.css, wc-app.css). */
+
+/* The first screen holds the split itself: no padding, no width of a list, no scroll of its own. */
+.lex-section.lex-docs > .lex-docs-body {
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+}
+.lex-section.lex-docs > .lex-docs-body[hidden] { display: none; }
+.lex-section.lex-docs > .lex-docs-body > .lex-docs-split { max-width: none; margin: 0; }
+
+.lex-docs-split {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  container-type: inline-size;
+  container-name: lex-docs;
+}
+
+/* ── the tree (В7.96): Notion's sidebar — rows of 30, the chosen one on --bg-active ─────────────────────────────── */
+.lex-docs-tree {
+  flex: 0 0 248px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px 6px 16px;
+  box-sizing: border-box;
+  background: var(--bg-sunken);
+  border-right: 1px solid var(--line);
+}
+.lex-docs-tree-head {
+  padding: 8px 8px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--fg-faint);
+}
+.lex-docs-list { position: relative; display: flex; flex-direction: column; gap: 1px; }
+.lex-docs-kids { display: flex; flex-direction: column; gap: 1px; }
+
+.lex-docs-row {
+  --depth: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 4px 4px 4px calc(4px + var(--depth) * 16px);
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg-soft);
+  font: inherit;
+  font-size: 14px;
+  line-height: 22px;
+  text-align: left;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.lex-docs-row:hover { background: var(--bg-hover); }
+.lex-docs-row.is-active { background: var(--bg-active); color: var(--fg); font-weight: 500; }
+.lex-docs-row:focus-visible { outline: none; background: var(--bg-active); }
+.lex-docs-row.is-dragged { opacity: .4; }
+.lex-docs-row.is-drop { background: var(--bg-active); box-shadow: inset 0 0 0 2px var(--line-strong); }
+.lex-docs-row.is-action { color: var(--fg-muted); margin-top: 2px; }
+.lex-docs-new { margin-top: 6px; }
+
+.lex-docs-fold,
+.lex-docs-act {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fg-faint);
+  cursor: pointer;
+}
+.lex-docs-fold:hover,
+.lex-docs-act:hover { background: var(--bg-active); color: var(--fg-soft); }
+.lex-docs-fold svg { transition: transform .12s ease; }
+.lex-docs-fold.is-open svg { transform: rotate(90deg); }
+/* An empty fold keeps the column of the marks; a row without children has nothing to press there. */
+.lex-docs-fold.is-empty { visibility: hidden; padding: 3px 0 3px 3px; width: 17px; }
+.lex-docs-ico {
+  flex: 0 0 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  line-height: 22px;
+  color: var(--fg-muted);
+}
+.lex-docs-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* ⋯ and + of a row come with the cursor over it, as in Notion (the name gives them its end then); a finger has them
+   always. */
+.lex-docs-row > .lex-docs-act { display: none; }
+.lex-docs-row:hover > .lex-docs-act,
+.lex-docs-row:focus-within > .lex-docs-act { display: inline-flex; }
+.lex-docs-drop {
+  position: absolute;
+  left: calc(8px + var(--depth, 0) * 16px);
+  right: 4px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--fg-faint);
+  pointer-events: none;
+}
+body.lex-docs-dragging, body.lex-docs-dragging * { cursor: grabbing; }
+
+@media (pointer: coarse) {
+  .lex-docs-row { min-height: 44px; }
+  .lex-docs-fold, .lex-docs-act { min-width: 44px; min-height: 44px; }
+  .lex-docs-row > .lex-docs-act { display: inline-flex; }
+}
+
+/* ── the page ───────────────────────────────────────────────────────────────────────────────────────────────── */
+.lex-docs-page {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--bg);
+}
+.lex-docs-sheet[hidden], .lex-docs-blank[hidden], .lex-docs-state[hidden] { display: none; }
+.lex-docs-editor { min-height: 100%; }
+/* Saving… / Saved: a word of 12 in the corner, nothing more (no toast: Gennady, 28.11.2026). */
+.lex-docs-state {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  height: 0;
+  overflow: visible;
+  text-align: right;
+  pointer-events: none;
+  padding: 0 16px;
+  font-size: 12px;
+  line-height: 32px;
+  color: var(--fg-faint);
+}
+.lex-docs-state.is-error { color: var(--danger); }
+.lex-docs-blank { padding: 0 16px; }
+.lex-docs-blank > * { max-width: 520px; margin: 48px auto 0; }
+.lex-docs-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 8px 16px;
+  font-size: 14px;
+  color: var(--fg-soft);
+  background: var(--bg-sunken);
+  border-bottom: 1px solid var(--line);
+}
+
+/* A version opened from Version history: the page as it was, read only. */
+.lex-section .lex-section-body.lex-docs-inner > .lex-docs-editor { max-width: none; }
+
+/* ── a narrow window: the tree or the page, one at a time ───────────────────────────────────────────────────── */
+@container lex-docs (max-width: 719px) {
+  .lex-docs-tree { flex: 1 1 auto; border-right: 0; background: var(--bg); }
+  .lex-docs-page { display: none; }
+  .lex-docs-split.is-page .lex-docs-tree { display: none; }
+  .lex-docs-split.is-page .lex-docs-page { display: block; }
+}
+
+/* Notion's width of a page: the text 708 in the middle (56 on each side for the handles), the cover the whole width. */
+.lex-docs-editor .lx-head-inner,
+.lex-docs-editor .ProseMirror {
+  max-width: 820px;
+  margin-left: auto;
+  margin-right: auto;
+  box-sizing: border-box;
+}

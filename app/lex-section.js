@@ -780,7 +780,7 @@
     }
     return n;
   }
-  const sectionMark = (id, size) => markSvg(MARKS.section[id] || MARKS.section.agents, size || 20, 2);
+  const sectionMark = (id, size) => markSvg(MARKS.section[id] || RAIL_MARKS[id] || MARKS.section.agents, size || 20, 2);
 
   // ── В7.56 the face of an agent ──────────────────────────────────────────────
   // A square with rounded corners, the mark of the agent by a line in the middle, half of the side. Sizes 40, 48, 96
@@ -1365,6 +1365,8 @@
     topup: ['M4 7.5A2.5 2.5 0 0 1 6.5 5H18v3', 'M4 7.5V17a2 2 0 0 0 2 2h14v-11H6.5A2.5 2.5 0 0 1 4 7.5z', 'M16.5 13.5h.01'],
     // The pencil of a new chat (the head of «Flow», the tile of its drawer): the same paths as the pencil of the bar.
     pencil: ['M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7', 'M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4Z'],
+    // Docs (28.11.2026): a page with its folded corner. Here and not in MARKS until the iPhone has the section.
+    docs: ['M6 3h8l4 4v14H6z', 'M14 3v4h4', 'M9 12h6', 'M9 16h6'],
     settings: ['M10.08 4.34 L11.01 2.45 L12.99 2.45 L13.92 4.34 L16.06 5.22 L18.05 4.55 L19.45 5.95 L18.78 7.94 L19.66 10.08 L21.55 11.01 L21.55 12.99 L19.66 13.92 L18.78 16.06 L19.45 18.05 L18.05 19.45 L16.06 18.78 L13.92 19.66 L12.99 21.55 L11.01 21.55 L10.08 19.66 L7.94 18.78 L5.95 19.45 L4.55 18.05 L5.22 16.06 L4.34 13.92 L2.45 12.99 L2.45 11.01 L4.34 10.08 L5.22 7.94 L4.55 5.95 L5.95 4.55 L7.94 5.22 Z', 'M8.9 12a3.1 3.1 0 1 0 6.2 0a3.1 3.1 0 1 0 -6.2 0'],
   };
 
@@ -1424,7 +1426,7 @@
         const place = (s) => { const i = ENTRY_ORDER.indexOf(s.id); return i < 0 ? ENTRY_ORDER.length : i; };
         list.map((s, i) => ({ s, i })).sort((a, b) => place(a.s) - place(b.s) || a.i - b.i).forEach(({ s }) => {
           const title = ENTRY_TITLES[s.id] || s.title || s.id;
-          const b = item('is-entry', MARKS.section[s.id] || MARKS.section.agents, title, title, () => o.onPick && o.onPick(s.id));
+          const b = item('is-entry', MARKS.section[s.id] || RAIL_MARKS[s.id] || MARKS.section.agents, title, title, () => o.onPick && o.onPick(s.id));
           b.dataset.section = s.id;
           b.dataset.unreadHost = '';
           const num = count({ section: s.id });

@@ -77,6 +77,8 @@
     // The archive of the panel (chat_archive.sql): the box of the row «Archived», the arrow back at the head of it.
     archive: 'M3 4h18v4H3zM5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4',
     back: 'M15 18l-6-6 6-6',
+    // The mark of an item of a menu that opens a submenu at its side (В7.8).
+    chevron: 'M9 6l6 6-6 6',
     // The four positions of a kind of notification (the menu of the screen Notifications, 2026-11-22), the drawings of
     // the board NotifMenu: the bell with waves (Alarm), the bell (Banner, the bell of lex-send-later.js), the circled 1
     // (Count only), the bell struck through (Off, the bellOff of lex-person.js).
@@ -189,15 +191,54 @@
   const confirm = (title, body, opts) => modal(Object.assign({ title, body }, opts));
   const prompt = (title, value, opts) => modal(Object.assign({ title, value, prompt: true }, opts));
 
-  // ── Popup menu ───────────────────────────────────────────────────────────
-  // Anchored to an element's box. Items: {label, icon, danger, onSelect} or
-  // {separator: true} or {head: 'text'}.
+  // ── Popup menu (В7.8) ────────────────────────────────────────────────────
+  // Anchored to an element's box or to a rectangle ({ left, top, right, bottom }, a caret or a selection).
+  //
+  // items:
+  //   { label, icon | iconUrl | svg, danger, onSelect }      an item; `note` — the second line (В7.60), `checked` (true or
+  //                                                          false) — a choice; `kbd` — its key at the right («⌘D», «---»);
+  //                                                          `keys` — more words a filter field finds it by;
+  //   { label, icon | svg, items: [...] | () => [...] }      an item that opens a submenu at its side: on hover, a click
+  //                                                          or →; ← and Escape go back to it;
+  //   { separator }  { head: 'text' }
+  //   { field: { value, placeholder, filter, onEnter(v), onInput(v) } }   a field at the top: Enter gives its words; with
+  //                                                          `filter` the typing hides the items and cells that do not
+  //                                                          have the words in their label or `keys`;
+  //   { grid: [{ label, title, keys, onSelect }] }           a grid of cells (emoji), 10 in a row.
+  //
+  // opts: { focus: false } — the menu leaves the focus where it is (the «/» menu: the typing stays in the text) and the
+  // caller drives it with the returned move(±1) and pick(); { width, maxHeight, onClose, label }.
+  // Returns { el, move(d), pick(), update(items), close(), open }.
   let menuCleanup = null;
+  let menuCtl = null;
+  function menuHost(id) {
+    let host = document.getElementById(id);
+    if (!host) {
+      host = el('div.wc-menu#' + id, { role: 'menu', hidden: true });
+      document.body.append(host);
+    }
+    return host;
+  }
+  function closeSub() {
+    const sub = document.getElementById('wc-menu-sub');
+    if (sub) { sub.hidden = true; sub.replaceChildren(); }
+    if (menuCtl) menuCtl.subOf = null;
+    const main = document.getElementById('wc-menu');
+    if (main) main.querySelectorAll('.wc-menu-item.is-open').forEach((n) => n.classList.remove('is-open'));
+  }
   function closeMenu() {
     const host = document.getElementById('wc-menu');
-    host.hidden = true;
-    host.replaceChildren();
+    closeSub();
+    if (host) {
+      host.hidden = true;
+      host.replaceChildren();
+      host.className = 'wc-menu';
+      host.style.width = ''; host.style.maxHeight = '';
+    }
     if (menuCleanup) { menuCleanup(); menuCleanup = null; }
+    const ctl = menuCtl;
+    menuCtl = null;
+    if (ctl) { ctl.open = false; if (ctl.onClose) ctl.onClose(); }
   }
 
   // Значок пункта меню. Обычно это наш встроенный контур (`icon`), но пункту
@@ -225,32 +266,136 @@
     return menuIcon(it);
   }
 
-  // items: [{ label, icon | iconUrl | svg, danger, onSelect }, { separator }, { head }]. The menu with notes (В7.60,
-  // 2026-11-21): an item with `note` has a second line 13 under its title 14/600 and the icon 18; an item with
-  // `checked` (true or false) is a choice, the chosen one has the check 16 at the right and the ground of the chosen.
-  function menu(anchor, items) {
-    closeMenu();
-    const host = document.getElementById('wc-menu');
-    const list = items.filter(Boolean);
-    host.classList.toggle('is-notes', list.some((it) => it.note));
+  const wordsOf = (it) => `${it.label || ''} ${it.keys || ''}`.toLowerCase();
 
-    host.replaceChildren(...list.map((it) => {
+  // The cards of one menu: the main one (#wc-menu) and the submenu at its side (#wc-menu-sub).
+  function fillCard(host, list, ctl, level) {
+    host.classList.toggle('is-notes', list.some((it) => it && it.note));
+    host.replaceChildren(...list.filter(Boolean).map((it) => {
       if (it.separator) return el('.wc-menu-sep');
       if (it.head) return el('.wc-menu-head', { text: it.head });
+      if (it.field) {
+        const f = it.field;
+        const input = el('input.wc-menu-field', { type: 'text', placeholder: f.placeholder || '', 'aria-label': f.placeholder || 'Search', autocomplete: 'off', spellcheck: 'false' });
+        input.value = f.value || '';
+        input.addEventListener('input', () => {
+          if (f.filter) filterCard(host, input.value);
+          if (f.onInput) f.onInput(input.value);
+        });
+        input.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' && !e.isComposing) {
+            e.preventDefault();
+            const first = f.filter && host.querySelector('.wc-menu-item:not([hidden])');
+            if (f.onEnter) { if (f.onEnter(input.value) !== false) closeMenu(); }
+            else if (first) first.click();
+          } else if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            const first = host.querySelector('.wc-menu-item:not([hidden])');
+            if (first) first.focus();
+          }
+        });
+        return el('.wc-menu-fieldrow', {}, [input]);
+      }
+      if (it.grid) {
+        return el('.wc-menu-grid', { role: 'group' }, it.grid.map((c) => {
+          const b = el('button.wc-menu-item.is-cell', { type: 'button', role: 'menuitem', title: c.title || null, 'aria-label': c.title || c.label, dataset: { words: wordsOf(c) + ' ' + (c.title || '').toLowerCase() } });
+          b.textContent = c.label;
+          b.addEventListener('click', () => { closeMenu(); c.onSelect(); });
+          return b;
+        }));
+      }
       const choice = it.checked === true || it.checked === false;
       const words = it.note
         ? el('span.wc-menu-words', {}, [el('span.wc-menu-label', { text: it.label }), el('span.wc-menu-note', { text: it.note })])
         : el('span.wc-menu-label', { text: it.label });
-      return el('button.wc-menu-item' + (it.danger ? '.is-danger' : '') + (it.checked ? '.is-checked' : ''), {
+      const sub = !!it.items;
+      const b = el('button.wc-menu-item' + (it.danger ? '.is-danger' : '') + (it.checked ? '.is-checked' : ''), {
         type: 'button', role: choice ? 'menuitemradio' : 'menuitem', 'aria-checked': choice ? String(!!it.checked) : null,
-        onclick: () => { closeMenu(); it.onSelect(); },
-      }, [itemIcon(it), words, it.checked ? el('span.wc-menu-check', {}, [icon('tick')]) : null]);
+        'aria-haspopup': sub ? 'menu' : null, dataset: { words: wordsOf(it) },
+        onclick: () => {
+          if (sub) { openSub(b, it, ctl, true); return; }
+          closeMenu(); it.onSelect();
+        },
+      }, [itemIcon(it), words,
+        it.kbd ? el('span.wc-menu-kbd', { text: it.kbd }) : null,
+        sub ? el('span.wc-menu-more', {}, [icon('chevron')]) : null,
+        it.checked ? el('span.wc-menu-check', {}, [icon('tick')]) : null]);
+      b.addEventListener('mouseenter', () => {
+        // One lit item, as in Notion: the cursor takes the keyboard's place (unless one types into the field).
+        if (!ctl.focus) ctl.setActive(b);
+        else if (!(document.activeElement && document.activeElement.classList.contains('wc-menu-field'))) b.focus({ preventScroll: true });
+        if (level === 0) {
+          clearTimeout(ctl.subTimer);
+          if (sub) ctl.subTimer = setTimeout(() => openSub(b, it, ctl, false), 60);
+          else if (ctl.subOf) ctl.subTimer = setTimeout(closeSub, 120);
+        }
+      });
+      return b;
     }));
+  }
+  function filterCard(host, words) {
+    const w = words.trim().toLowerCase();
+    host.querySelectorAll('.wc-menu-item').forEach((b) => { b.hidden = !!w && !(b.dataset.words || '').includes(w); });
+    host.querySelectorAll('.wc-menu-grid').forEach((g) => { g.hidden = ![...g.children].some((c) => !c.hidden); });
+  }
+  function openSub(item, it, ctl, focusFirst) {
+    if (ctl.subOf === item) { if (focusFirst) focusIn(document.getElementById('wc-menu-sub')); return; }
+    closeSub();
+    const sub = menuHost('wc-menu-sub');
+    sub.className = 'wc-menu is-sub';
+    fillCard(sub, (typeof it.items === 'function' ? it.items() : it.items) || [], ctl, 1);
+    sub.hidden = false;
+    item.classList.add('is-open');
+    ctl.subOf = item;
+    const r = item.getBoundingClientRect();
+    const m = sub.getBoundingClientRect();
+    const pad = 8;
+    let left = r.right + 6;
+    if (left + m.width > window.innerWidth - pad) left = Math.max(pad, r.left - m.width - 6);
+    let top = r.top - 6;
+    if (top + m.height > window.innerHeight - pad) top = Math.max(pad, window.innerHeight - pad - m.height);
+    sub.style.left = left + 'px';
+    sub.style.top = top + 'px';
+    if (focusFirst) focusIn(sub);
+  }
+  function focusIn(host) {
+    const f = host && (host.querySelector('.wc-menu-field') || host.querySelector('.wc-menu-item:not([hidden])'));
+    if (f) f.focus({ preventScroll: true });
+  }
+
+  function menu(anchor, items, opts) {
+    closeMenu();
+    opts = opts || {};
+    const host = menuHost('wc-menu');
+    const focus = opts.focus !== false;
+    const ctl = {
+      el: host, open: true, focus, onClose: opts.onClose || null, subOf: null, subTimer: 0, active: null,
+      setActive(b) {
+        if (ctl.active) ctl.active.classList.remove('is-active');
+        ctl.active = b || null;
+        if (b) { b.classList.add('is-active'); b.scrollIntoView({ block: 'nearest' }); }
+      },
+      move(d) {
+        const list = [...host.querySelectorAll('.wc-menu-item:not([hidden])')];
+        if (!list.length) return;
+        const at = list.indexOf(ctl.active);
+        ctl.setActive(list[at < 0 ? (d > 0 ? 0 : list.length - 1) : (at + d + list.length) % list.length]);
+      },
+      pick() { if (ctl.active) { ctl.active.click(); return true; } return false; },
+      update(next) { fillCard(host, next.filter(Boolean), ctl, 0); ctl.active = null; if (!focus) ctl.move(1); },
+      close: closeMenu,
+    };
+    menuCtl = ctl;
+    if (opts.label) host.setAttribute('aria-label', opts.label);
+    host.classList.toggle('is-driven', !focus);
+    if (opts.width) host.style.width = opts.width + 'px';
+    if (opts.maxHeight) host.style.maxHeight = opts.maxHeight + 'px';
+    fillCard(host, items.filter(Boolean), ctl, 0);
 
     host.hidden = false;
 
     // Place it after it is measurable, and flip it when it would fall off.
-    const r = anchor.getBoundingClientRect();
+    const r = anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : anchor;
     const m = host.getBoundingClientRect();
     const pad = 8;
     let left = Math.min(r.left, window.innerWidth - m.width - pad);
@@ -259,24 +404,91 @@
     host.style.left = Math.max(pad, left) + 'px';
     host.style.top = top + 'px';
 
-    const onDown = (e) => { if (!host.contains(e.target)) closeMenu(); };
-    const onKey = (e) => { if (e.key === 'Escape') closeMenu(); };
+    const inside = (t) => host.contains(t) || (document.getElementById('wc-menu-sub') || host).contains(t);
+    const onDown = (e) => { if (!inside(e.target)) closeMenu(); };
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault(); e.stopPropagation();
+        if (ctl.subOf) { const back = ctl.subOf; closeSub(); back.focus(); } else closeMenu();
+        return;
+      }
+      if (!focus) return;
+      const sub = document.getElementById('wc-menu-sub');
+      const inSub = sub && !sub.hidden && sub.contains(document.activeElement);
+      const card = inSub ? sub : host;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        if (document.activeElement && document.activeElement.classList.contains('wc-menu-field') && e.key === 'ArrowDown') return;
+        const list = [...card.querySelectorAll('.wc-menu-item:not([hidden])')];
+        if (!list.length) return;
+        e.preventDefault();
+        const at = list.indexOf(document.activeElement);
+        list[at < 0 ? 0 : (at + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length].focus({ preventScroll: false });
+      } else if (e.key === 'ArrowRight' && !inSub && document.activeElement && document.activeElement.getAttribute('aria-haspopup')) {
+        e.preventDefault(); document.activeElement.click();
+      } else if (e.key === 'ArrowLeft' && inSub) {
+        e.preventDefault(); const back = ctl.subOf; closeSub(); if (back) back.focus();
+      }
+    };
+    // A scroll inside the menu (a long list) is not a scroll of the page under it.
+    const onScroll = (e) => { if (!inside(e.target)) closeMenu(); };
     // Deferred: the very pointerdown that opened the menu would otherwise
     // close it again on the way back up the document.
     setTimeout(() => {
+      if (menuCtl !== ctl) return;
       document.addEventListener('pointerdown', onDown, true);
       document.addEventListener('keydown', onKey, true);
       window.addEventListener('resize', closeMenu);
-      window.addEventListener('scroll', closeMenu, true);
+      window.addEventListener('scroll', onScroll, true);
     }, 0);
     menuCleanup = () => {
+      clearTimeout(ctl.subTimer);
       document.removeEventListener('pointerdown', onDown, true);
       document.removeEventListener('keydown', onKey, true);
       window.removeEventListener('resize', closeMenu);
-      window.removeEventListener('scroll', closeMenu, true);
+      window.removeEventListener('scroll', onScroll, true);
     };
-    const first = host.querySelector('.wc-menu-item');
-    if (first) first.focus();
+    if (focus) focusIn(host);
+    else ctl.move(1);
+    return ctl;
+  }
+
+  // ── The bar over a selection (В7.91) ─────────────────────────────────────
+  // A row of the items of the menu over chosen text: the look of the menu card (В7.8), items in a row, 32 for a
+  // cursor, 44 for a finger. It never takes the focus (a press keeps the selection of the text) and is not closed by
+  // a press elsewhere: the one who shows it hides it.
+  // items: [{ glyph | icon | svg, title, kbd, on, onSelect }, { separator }]. Returns { el, update(items), place(rect), close() }.
+  function toolbar(rect, items) {
+    const host = menuHost('wc-toolbar');
+    host.className = 'wc-menu is-bar';
+    host.setAttribute('role', 'toolbar');
+    const paint = (list) => host.replaceChildren(...list.filter(Boolean).map((it) => {
+      if (it.separator) return el('.wc-menu-sep');
+      const b = el('button.wc-menu-item.is-tool' + (it.on ? '.is-on' : ''), {
+        type: 'button', title: it.kbd ? `${it.title}  ${it.kbd}` : it.title, 'aria-label': it.title, 'aria-pressed': it.on == null ? null : String(!!it.on),
+      }, [it.glyph ? el('span.wc-menu-glyph', { text: it.glyph, dataset: { g: it.glyphStyle || '' } }) : itemIcon(it),
+        it.label ? el('span.wc-menu-label', { text: it.label }) : null]);
+      b.addEventListener('mousedown', (e) => e.preventDefault());
+      b.addEventListener('click', (e) => it.onSelect(b, e));
+      return b;
+    }));
+    const place = (r) => {
+      host.hidden = false;
+      const m = host.getBoundingClientRect();
+      const pad = 8;
+      let top = r.top - m.height - 8;
+      if (top < pad) top = r.bottom + 8;
+      const left = Math.max(pad, Math.min(r.left, window.innerWidth - m.width - pad));
+      host.style.left = left + 'px';
+      host.style.top = top + 'px';
+    };
+    paint(items);
+    place(rect);
+    return {
+      el: host,
+      update(list) { paint(list); },
+      place,
+      close() { host.hidden = true; host.replaceChildren(); },
+    };
   }
 
   // ── The head of a sheet (В7.15, 2026-11-21) ──────────────────────────────
@@ -442,7 +654,7 @@
   }
 
   global.WcUI = {
-    el, icon, iconBtn, toast, modal, confirm, prompt, menu, closeMenu, sheet, sheetHead, fmtMoney,
+    el, icon, iconBtn, toast, modal, confirm, prompt, menu, closeMenu, toolbar, sheet, sheetHead, fmtMoney,
     conversationTitle, tabs,
   };
 })(typeof self !== 'undefined' ? self : globalThis);
