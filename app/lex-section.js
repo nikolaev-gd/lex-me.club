@@ -1367,6 +1367,11 @@
     topup: ['M4 7.5A2.5 2.5 0 0 1 6.5 5H18v3', 'M4 7.5V17a2 2 0 0 0 2 2h14v-11H6.5A2.5 2.5 0 0 1 4 7.5z', 'M16.5 13.5h.01'],
     // The pencil of a new chat (the head of «Flow», the tile of its drawer): the same paths as the pencil of the bar.
     pencil: ['M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7', 'M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4Z'],
+    // The spaces of the main page (zahod 4 of docs/PLAN-HOME-BLOCKS.md): Messengers — the bubble, an own space — four
+    // tiles, «New space» — the plus. Agents has the mark of its section.
+    messengers: ['M21 12a8 8 0 0 1-11.8 7L4 20l1.1-4.6A8 8 0 1 1 21 12z'],
+    space: ['M4 4h7v7H4z', 'M13 4h7v7h-7z', 'M4 13h7v7H4z', 'M13 13h7v7h-7z'],
+    plus: ['M12 5v14', 'M5 12h14'],
     settings: ['M10.08 4.34 L11.01 2.45 L12.99 2.45 L13.92 4.34 L16.06 5.22 L18.05 4.55 L19.45 5.95 L18.78 7.94 L19.66 10.08 L21.55 11.01 L21.55 12.99 L19.66 13.92 L18.78 16.06 L19.45 18.05 L18.05 19.45 L16.06 18.78 L13.92 19.66 L12.99 21.55 L11.01 21.55 L10.08 19.66 L7.94 18.78 L5.95 19.45 L4.55 18.05 L5.22 16.06 L4.34 13.92 L2.45 12.99 L2.45 11.01 L4.34 10.08 L5.22 7.94 L4.55 5.95 L5.95 4.55 L7.94 5.22 Z', 'M8.9 12a3.1 3.1 0 1 0 6.2 0a3.1 3.1 0 1 0 -6.2 0'],
   };
 
@@ -1379,8 +1384,12 @@
   // under it, 3 between, the word in two lines at most, by the middle («Shopping list», «Extended Mind» — the titles of
   // В7.62 are not shortened); at rest --fg-muted, under the cursor --bg-hover, the chosen one --bg-active and --fg.
   // rail(host, o) — o: { mark (the node of the mark of Lex), onLex(), onMode('today' | 'flow'), onPick(id), onSettings(),
-  // onTopup() — «Top up» under Settings, when given }
-  // → { setSections([{ id, title }]), setActive({ mode, section }), setFlowDot(on), lex (the button of the mark) }.
+  // onTopup() — «Top up» under Settings, when given; the spaces (zahod 4 of docs/PLAN-HOME-BLOCKS.md, В7.102):
+  // onSpace(id), onNewSpace(), onSpaceMenu(id, item) — the entry's own menu (a right click) }
+  // → { setSections([{ id, title }]), setSpaces([{ id, name, own }]), setActive({ mode, section, space }), setFlowDot(on),
+  //     lex (the button of the mark) }.
+  // The spaces stand under the mark of Lex: Today (the mode Today on the space Today), the other spaces, «New space»; then
+  // Flow. An entry of a space is a place to drop a block on (`data-space`, lit `is-drop` while a block is over it).
   function rail(host, o) {
     o = o || {};
     host.replaceChildren();
@@ -1400,8 +1409,18 @@
     lex.setAttribute('aria-label', 'Chats');
     lex.title = 'Chats';
     if (o.mark) lex.appendChild(o.mark);
-    const today = item('is-mode', RAIL_MARKS.today, 'Today', 'Today', () => o.onMode && o.onMode('today'));
+    const today = item('is-mode', RAIL_MARKS.today, 'Today', 'Today', () => (o.onSpace ? o.onSpace('today') : o.onMode && o.onMode('today')));
     today.dataset.mode = 'today';
+    // The other spaces and «New space» (zahod 4): only when the page gives the spaces (setSpaces).
+    const spacesBox = make('div', 'lex-rail-entries lex-rail-spaces');
+    const newSpace = item('is-space is-new-space', RAIL_MARKS.plus, 'New space', 'New space', () => o.onNewSpace && o.onNewSpace());
+    newSpace.hidden = true;
+    const spaceMenu = (b, id) => b.addEventListener('contextmenu', (e) => {
+      if (!o.onSpaceMenu) return;
+      e.preventDefault();
+      o.onSpaceMenu(id, b);
+    });
+    spaceMenu(today, 'today');
     const flow = item('is-mode', RAIL_MARKS.flow, 'Flow', 'Flow', () => o.onMode && o.onMode('flow'));
     flow.dataset.mode = 'flow';
     // The dot of Flow: something unread in the chats of the people (В7.48: a waiting chat that is read gives none).
@@ -1414,15 +1433,49 @@
     const box = make('div', 'lex-rail-entries');
     const gap = make('span', 'lex-rail-gap');
     const settings = item('is-settings', RAIL_MARKS.settings, 'Settings', 'Settings', () => o.onSettings && o.onSettings());
-    host.append(lex, today, flow, sep, box, gap, settings);
+    host.append(lex, today, spacesBox, newSpace, flow, sep, box, gap, settings);
     // Top up balance under Settings (28.11.2026, zahod 3: the panel with its footer is gone on a wide window).
     if (o.onTopup) host.appendChild(item('is-settings is-topup', RAIL_MARKS.topup, 'Top up', 'Top up balance', () => o.onTopup()));
-    let now = { mode: null, section: null };
+    let now = { mode: null, section: null, space: null };
+    let spaced = false;
+    let sectionsNow = [];
+    // The space «Agents» stands for the section «Agents» on the rail (zahod 4, the coordinator's word 28.11.2026: one
+    // entry, not two): the section has no entry of its own there, its unread dot moves onto the space's entry, and the
+    // section open lights that entry. The section stays reachable from its block («Agents ›»), from agent links and from
+    // the panel of a narrow window.
+    const agentsSpace = () => (spaced ? spacesBox.querySelector('.lex-rail-item[data-space="agents"]') : null);
     const api = {
       lex,
+      setSpaces(list) {
+        spaced = true;
+        spacesBox.replaceChildren();
+        today.dataset.space = 'today';
+        for (const s of (Array.isArray(list) ? list : []).filter((x) => x && x.id && x.id !== 'today')) {
+          const paths = s.id === 'messengers' ? RAIL_MARKS.messengers : s.id === 'agents' ? MARKS.section.agents : RAIL_MARKS.space;
+          const b = item(`is-space${s.own ? ' is-own' : ''}`, paths, s.name || 'Space', s.name || 'Space', () => o.onSpace && o.onSpace(s.id));
+          b.dataset.space = s.id;
+          spaceMenu(b, s.id);
+          spacesBox.appendChild(b);
+        }
+        newSpace.hidden = !o.onNewSpace;
+        api.setSections(sectionsNow);
+      },
       setSections(sections) {
         box.replaceChildren();
-        const list = (Array.isArray(sections) ? sections : []).filter((s) => s && s.id);
+        sectionsNow = Array.isArray(sections) ? sections : [];
+        const ag = agentsSpace();
+        if (ag) {
+          ag.querySelectorAll(':scope > .lex-section-count[data-unread-section]').forEach((n) => n.remove());
+          ag.classList.remove('has-dot');
+          delete ag.dataset.unreadHost;
+          if (sectionsNow.some((s) => s && s.id === 'agents')) {
+            ag.dataset.unreadHost = '';
+            const num = count({ section: 'agents' });
+            ag.appendChild(num);
+            ag.classList.toggle('has-dot', !num.hidden);
+          }
+        }
+        const list = sectionsNow.filter((s) => s && s.id && !(ag && s.id === 'agents'));
         const place = (s) => { const i = ENTRY_ORDER.indexOf(s.id); return i < 0 ? ENTRY_ORDER.length : i; };
         list.map((s, i) => ({ s, i })).sort((a, b) => place(a.s) - place(b.s) || a.i - b.i).forEach(({ s }) => {
           const title = ENTRY_TITLES[s.id] || s.title || s.id;
@@ -1440,14 +1493,19 @@
       // The open section's entry is chosen; no section — the mode of what stands (the board, the list, a chat opened
       // from one of them).
       setActive(x) {
-        now = { mode: (x && x.mode) || null, section: (x && x.section) || null };
+        now = { mode: (x && x.mode) || null, section: (x && x.section) || null, space: (x && x.space) || null };
         const mark = (b, on) => {
           b.classList.toggle('is-active', on);
           if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
         };
         host.querySelectorAll('.lex-rail-item.is-entry').forEach((b) => mark(b, !!now.section && b.dataset.section === String(now.section)));
-        const entry = !!now.section && !!box.querySelector(`[data-section="${String(now.section).replace(/"/g, '')}"]`);
-        mark(today, !entry && now.mode === 'today');
+        const ag = agentsSpace();
+        const agentsOpen = !!ag && now.section === 'agents';
+        const entry = agentsOpen || (!!now.section && !!box.querySelector(`[data-section="${String(now.section).replace(/"/g, '')}"]`));
+        // The mode Today: the entry of the space on the screen (Today's own when the page gives no spaces).
+        const sp = spaced ? (now.space || 'today') : 'today';
+        mark(today, !entry && now.mode === 'today' && sp === 'today');
+        spacesBox.querySelectorAll('.lex-rail-item[data-space]').forEach((b) => mark(b, (agentsOpen && b === ag) || (!entry && now.mode === 'today' && b.dataset.space === sp)));
         mark(flow, !entry && now.mode === 'flow');
       },
       setFlowDot(on) {

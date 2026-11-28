@@ -768,6 +768,8 @@ html[data-lex-window="chat"] .wc-new-chat { display: none !important; }
   text-overflow: ellipsis;
 }
 .wc-bar-name[hidden] { display: none !important; }
+/* The name of a space typed over in its place (zahod 4: «New space», Rename): a field in the bar, no dialog. */
+.wc-bar-name.is-editing { flex: 0 1 auto; min-width: 160px; padding: 0 8px; border-radius: 8px; background: var(--bg-hover); color: var(--fg); text-overflow: clip; outline: none; cursor: text; }
 .wc-main:not(.is-thin) .wc-more { display: none !important; }
 .wc-main.is-thin .wc-more { margin-left: auto; }
 .wc-main.is-thin #wc-profi-person,

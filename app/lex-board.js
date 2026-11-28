@@ -36,21 +36,32 @@
 // A message or a file of a chat is carried onto another chat block by `carry` (no layout change: the owner fills the
 // target's field — nothing is sent).
 //
+// Spaces (zahod 4): every space of the main page is a board of its own — its own layout (a key of homeLayout), its own
+// store. A block carried onto the entry of another space in the rail (create's `outside`) leaves this board (take) and
+// stands at the end of the first column of that one (append). A space may hold any block its owner knows (`known`, not
+// only its default), and a block of its default carried away is written in the layout's `away` so that normalize does
+// not put it back.
+//
 //   LexBoard.PX(r), ROW, GAP, UNITS, MAX_COLS, MIN_W, MIN_R, MAX_R
 //   LexBoard.sizeOf(w, r)          → 'strip' | 'S' | 'M' | 'L'
-//   LexBoard.normalize(raw, def)   → a valid layout: unknown and repeated blocks out, the missing ones into the last
-//                                    column, at most 4 columns, widths 2…12 adding up to 12, heights 1…16
+//   LexBoard.normalize(raw, def, known)
+//                                  → a valid layout: unknown and repeated blocks out (known — { id: rows } of the blocks
+//                                    that may stand here besides the default's), the missing ones of the default into the
+//                                    last column unless `away`, at most 4 columns, widths 2…12 adding up to 12, heights 1…16
 //   LexBoard.tidy(l), move(l, id, ci, idx), split(l, id, at), setWidth(l, i, w), resize(l, id, w, r), same(a, b),
 //            insert(l, block, ci, idx), insertSplit(l, block, at), merge(l, fromId, toId), mergeRef(l, ref, toId),
-//            unmerge(l, id), remove(l, id)
+//            unmerge(l, id), remove(l, id), append(l, block)
 //                                  — pure: a new layout, or null when the change cannot be made
+//   LexBoard.take(l, id, def)      → { layout, block } — any block off the board (one of the default goes `away`), or null
 //   LexBoard.chatRef(c), refKey(ref), chatBlock(refs, r), blockOf(l, id), isChat(block)
-//   LexBoard.create({ render(id, dims, block), onChange(layout, label), handle, rowSel })
+//   LexBoard.create({ render(id, dims, block), onChange(layout, label), handle, rowSel, outside })
 //        render(id, { w, r, size, height, full }, block) → the node of the block, or null — not drawn
 //        rowSel — a row of a list that can be pulled out (default [data-board-row]); its ref is el.__boardRef
+//        outside — a place off the board a block or a row can be dropped on (the entry of another space in the rail):
+//          { over(x, y, el, kind) → a key or null (it lights its place), clear(), drop({ kind, id, block }, key) }
 //        → { el, layout, setLayout(l), refresh(), still(render) → a static copy, focus(id), unfocus(), focused, busy,
 //            carry(pointerEvent, { ghost, accepts(id), drop(id) }) → true when the gesture is taken }
-//   LexBoard.store({ space, def, read(show), put(body), signals, onLayout(layout) })
+//   LexBoard.store({ space, def, known, read(show), put(body), signals, onLayout(layout) })
 //        → { layout, watch(), unwatch(), load(), change(l, label), undo(), canUndo, versions(), pick(i), reset(),
 //            isDefault }
 (function (global) {
@@ -158,9 +169,12 @@
   }
   const chatCount = (l) => l.cols.reduce((n, c) => n + c.blocks.filter(isChat).length, 0);
 
-  function normalize(raw, def) {
+  // A block that may stand on a board without being one of its default: the rows it gets when it comes (known[id]).
+  const DEF_R = 6;
+  function normalize(raw, def, known) {
     const ids = idsOf(def);
     const rOf = Object.fromEntries(def.cols.flatMap((c) => c.blocks.map((b) => [b.id, b.r])));
+    const extra = known && typeof known === 'object' ? known : {};
     if (!raw || typeof raw !== 'object' || !Array.isArray(raw.cols)) return clone(def);
     const seen = new Set();
     const cols = [];
@@ -179,9 +193,10 @@
           blocks.push({ id, r: int(b.r, MIN_R, MAX_R, CHAT_R), chats });
           continue;
         }
-        if (!ids.includes(id)) continue;
+        const mine = ids.includes(id);
+        if (!mine && !Object.prototype.hasOwnProperty.call(extra, id)) continue;
         seen.add(id);
-        blocks.push({ id, r: int(b.r, MIN_R, MAX_R, rOf[id]) });
+        blocks.push({ id, r: int(b.r, MIN_R, MAX_R, mine ? rOf[id] : int(extra[id], MIN_R, MAX_R, DEF_R)) });
       }
       cols.push({ w: int(c.w, MIN_W, UNITS, MIN_W), blocks });
     }
@@ -190,11 +205,14 @@
       cols[cols.length - 1].blocks.push(...x.blocks);
     }
     const out = { cols };
+    // The blocks of the default carried away to another space: not put back.
+    const away = new Set((Array.isArray(raw.away) ? raw.away : []).map(String).filter((id) => ids.includes(id) && !seen.has(id)));
     for (const id of ids) {
-      if (seen.has(id)) continue;
+      if (seen.has(id) || away.has(id)) continue;
       if (!out.cols.length) out.cols.push({ w: UNITS, blocks: [] });
       out.cols[out.cols.length - 1].blocks.push({ id, r: rOf[id] });
     }
+    if (away.size) out.away = ids.filter((id) => away.has(id));
     return tidy(out);
   }
   function locate(l, id) {
@@ -321,6 +339,31 @@
     const at = locate(out, id);
     if (!at || !isChat(at.b)) return null;
     at.col.blocks.splice(at.bi, 1);
+    return tidy(out);
+  }
+
+  // Any block off the board (it goes to another space): the layout without it and the block. A block of the default
+  // is written `away`, so that normalize does not put it back. null — no such block.
+  function take(l, id, def) {
+    const out = clone(l);
+    const at = locate(out, id);
+    if (!at) return null;
+    at.col.blocks.splice(at.bi, 1);
+    if (def && Array.isArray(def.cols) && idsOf(def).includes(id)) out.away = [...new Set([...(Array.isArray(out.away) ? out.away : []), id])];
+    return { layout: tidy(out), block: clone(at.b) };
+  }
+  // A block that came from another space: at the end of the first column (an empty board gets its one column of 12).
+  // null — it stands here already, or the board has its 12 chat blocks.
+  function append(l, block) {
+    if (!block || typeof block !== 'object' || !block.id || locate(l, block.id)) return null;
+    if (isChat(block) && chatCount(l) >= MAX_CHAT_BLOCKS) return null;
+    const out = clone(l);
+    if (!out.cols.length) out.cols.push({ w: UNITS, blocks: [] });
+    out.cols[0].blocks.push(clone(block));
+    if (Array.isArray(out.away)) {
+      out.away = out.away.filter((x) => x !== block.id);
+      if (!out.away.length) delete out.away;
+    }
     return tidy(out);
   }
 
@@ -485,6 +528,7 @@
     // ── drag a block by its head ──
     let drag = null;
     function clearMarks() {
+      if (o.outside && o.outside.clear) o.outside.clear();
       cols.querySelectorAll('.lex-board-gutter.is-new').forEach((g) => g.classList.remove('is-new'));
       cols.querySelectorAll('.lex-board-block.is-merge, .lex-board-block.is-drop').forEach((b) => b.classList.remove('is-merge', 'is-drop'));
       ins.remove();
@@ -514,7 +558,12 @@
       clearMarks();
       drag.drop = null;
       const t = document.elementFromPoint(x, y);
-      if (!t || !cols.contains(t)) return;
+      if (!t || !cols.contains(t)) {
+        // Off the board: the entry of another space in the rail takes the block (or the row) there.
+        const key = o.outside ? o.outside.over(x, y, t, drag.kind) : null;
+        if (key) drag.drop = { kind: 'out', key };
+        return;
+      }
       const into = mergeAt(t, x, y);
       if (into) { into.classList.add('is-merge'); drag.drop = { kind: 'merge', target: into.dataset.id }; return; }
       // A row over the list it comes from: nothing yet (a press that moved a little is not a new block).
@@ -618,6 +667,12 @@
         // The click that ends a drag is not a press: a link of the head the drag began on stays where it is.
         swallowClick();
         const drop = d.drop;
+        // Dropped on another space: the owner carries it there; this board changes through its store.
+        if (drop && drop.kind === 'out' && o.outside) {
+          done(null, '');
+          o.outside.drop({ kind: d.kind, id: d.id, block: d.block }, drop.key);
+          return;
+        }
         let next = null;
         let label = 'Moved a block';
         if (d.kind === 'row') {
@@ -805,6 +860,7 @@
   // ── The layout in the account ────────────────────────────────────────────────────────────────────────────────────
   function store(o) {
     const space = o.space || 'today';
+    const known = o.known || null;
     const def = normalize(o.def, o.def);
     const by = `w${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
     let cur = clone(def);
@@ -827,7 +883,7 @@
       if (fresh && stored && n < rev) return;
       stored = v;
       rev = n;
-      show(normalize(v.layout, def));
+      show(normalize(v.layout, def, known));
     }
     function load() {
       if (reading) return reading;
@@ -856,7 +912,7 @@
       return putting;
     }
     function change(next, label) {
-      next = normalize(next, def);
+      next = normalize(next, def, known);
       if (same(next, cur)) return false;
       undoList.push(clone(cur));
       if (undoList.length > UNDO_MAX) undoList.shift();
@@ -881,7 +937,7 @@
       const list = stored && Array.isArray(stored.versions) ? stored.versions : [];
       const v = list[i];
       if (!v) return false;
-      return change(normalize(v.layout, def), 'Version');
+      return change(normalize(v.layout, def, known), 'Version');
     }
     const reset = () => change(clone(def), 'Reset layout');
 
@@ -916,6 +972,6 @@
   }
 
   global.LexBoard = { PX, ROW, GAP, UNITS, MAX_COLS, MIN_W, MIN_R, MAX_R, MAX_CHAT_BLOCKS, MAX_MEMBERS, sizeOf, normalize, tidy,
-    move, split, setWidth, resize, same, insert, insertSplit, merge, mergeRef, unmerge, remove, chatRef, refKey, chatBlock,
-    blockOf, isChat, create, store };
+    move, split, setWidth, resize, same, insert, insertSplit, merge, mergeRef, unmerge, remove, take, append, chatRef, refKey,
+    chatBlock, blockOf, isChat, create, store };
 })(typeof window !== 'undefined' ? window : globalThis);

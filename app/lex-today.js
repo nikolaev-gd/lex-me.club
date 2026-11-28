@@ -46,9 +46,24 @@
 //   onLayout()           the layout changed (the window redraws its ⋯)
 //   live(id, dims, block)  the node of the chat open inside that block (the window's one thread and field), or null
 //   chatBlock(block, dims) the node of a chat block pulled out onto the board (a chat that is not open), or null
+// and for the spaces (zahod 4 of docs/PLAN-HOME-BLOCKS.md; webchat/wc-spaces.js):
+//   layout.read(show, space)  the layout of that space (the key of homeLayout)
+//   nameOf(space)          the name of a space ('' — no such space)
+//   lists                  the blocks of lists of chats (webchat/wc-messenger.js): Messengers, Pinned, Agent chats
+//   openKey()              the chat open now (its line stands picked in a list), or null
+//   outside                the entries of the spaces in the rail as a place to drop a block on (LexBoard.create outside:
+//                          { over(x, y, el, kind) → space, clear() }); a drop carries the block there (carryTo)
 // create(deps) gives: setActive(on), setLayout('blocks' | 'board'), warm(), lookNow(), shown, answer, layout, and for the
 // board: boardOn(), undo(), canUndo, versions(), pickVersion(i), resetLayout(), isDefaultLayout, unfocus(), focused, busy,
-// and for its chats (zahod 3): refresh(), block(id), chatBlocks(), unmerge(id), removeBlock(id), carry(event, spec).
+// for its chats (zahod 3): refresh(), block(id), chatBlocks(), unmerge(id), removeBlock(id), carry(event, spec), and for
+// the spaces (zahod 4): space, spaceName, setSpace(id), carryTo(spec, space), remember(spaces, undo, label), paneOf(id,
+// dims, block).
+//
+// Spaces (zahod 4): every space is a board of its own — Today, Messengers, Agents and Gennady's own — with its own layout
+// (homeLayout.<id>), engine and store, made at its first showing; one space stands at a time in the same place (`host`).
+// Every space may hold every block (KNOWN): the four of Today, «Messengers», «Pinned», «Agent chats» and chat blocks. Undo
+// is this window's journal: each entry names the spaces it touched (a block carried to another space — both; the list of
+// the spaces — every space); ⌘Z and «Undo» in ⋯ take back the newest one of the space on the screen.
 //
 // The board (docs/spec/20-chat.md, «Главная на компьютере») is the same read, the same answer and the same signals drawn
 // on the whole window of 900 and wider, as columns of blocks Gennady lays out himself (zahod 2 of
@@ -361,13 +376,29 @@
       { w: 4, blocks: [{ id: 'day', r: 13 }] },
       { w: 4, blocks: [{ id: 'agents', r: 7 }, { id: 'news', r: 6 }] },
     ] };
+    // The default boards of the spaces (zahod 4, decisions 5 and 7): Messengers — a wide «Messengers» and the pinned chats
+    // in a column on the right; Agents — the agents at work and the chats of the agents beside them. An own space starts
+    // empty.
+    const SPACE_DEFS = {
+      today: DEFAULT_LAYOUT,
+      messengers: { cols: [{ w: 8, blocks: [{ id: 'messenger', r: 13 }] }, { w: 4, blocks: [{ id: 'pinned', r: 13 }] }] },
+      agents: { cols: [{ w: 5, blocks: [{ id: 'agents', r: 13 }] }, { w: 7, blocks: [{ id: 'agentchats', r: 13 }] }] },
+    };
+    const EMPTY_LAYOUT = { cols: [] };
+    const defOf = (sp) => SPACE_DEFS[sp] || EMPTY_LAYOUT;
+    // Every block a space may hold, with the rows it comes with onto a board whose default it is not in.
+    const KNOWN = { waiting: 13, day: 13, agents: 7, news: 6, messenger: 13, pinned: 13, agentchats: 13 };
+    const LISTS = new Set(['messenger', 'pinned', 'agentchats']);
     const LB = global.LexBoard;
     const HEAD = 44;
     const LINE = 68;      // a line of a list (В7.34, В7.57) with its rule
     const DAYLINE = 44;   // a line of the scale of a day (В7.85)
     const fitOf = (dims, h) => Math.max(1, Math.floor((dims.height - HEAD - 2) / h));
     const titleOf = { waiting: 'Waiting for you', day: 'Day', agents: 'Agents', news: 'News' };
-    let board = null;     // { engine, store } — made with the first board
+    const boards = new Map();   // space → { engine, store }, each made with its first showing
+    let space = 'today';        // the space on the screen
+    const journal = [];         // this window's undo: { spaces: [space | '*'], undo(), label }, the newest last
+    const JOURNAL_MAX = 100;
     // The big number of a small block and the faces after it (the faces of the common parts: В7.12, В7.56).
     function big(n, faces, line) {
       const box = S.make('div', 'lex-board-big');
@@ -495,6 +526,8 @@
       return newsCard(dims.size === 'M' ? Object.assign({}, n, { rows: list.slice(0, fitOf(dims, LINE)), count }) : n);
     }
     function blockOf(id, dims) {
+      // The lists of chats read on their own (wc-messenger.js), not from the answer of «Today».
+      if (LISTS.has(id)) return deps.lists ? deps.lists.block(id, id, dims, { picked: deps.openKey ? deps.openKey() : null }) : null;
       if (!settled || !held) return S.todayPlace(dims.height);
       const now = new Date();
       if (id === 'waiting') return waitingBlock(dims);
@@ -503,35 +536,115 @@
       if (id === 'news') return newsBlock(dims);
       return null;
     }
-    function boardNow() {
-      if (board || !LB) return board;
+    function boardOf(sp) {
+      if (boards.has(sp)) return boards.get(sp);
+      if (!LB) return null;
       const engine = LB.create({
         render: (id, dims, block) => {
           try {
             // The chat open inside a block stands there (the same node each time: the engine keeps it in its place);
-            // a chat pulled out — its block; the four of the board — theirs.
+            // a chat pulled out — its block; the others — theirs.
             const live = deps.live ? deps.live(id, dims, block) : null;
             if (live) return live;
             if (LB.isChat(block)) return deps.chatBlock ? deps.chatBlock(block, dims) : null;
             return blockOf(id, dims);
           } catch (e) { console.warn('[today] block:', id, e && e.message); return null; }
         },
-        onChange: (l, label) => { if (board) board.store.change(l, label); },
+        onChange: (l, label) => { record(sp, l, label); },
+        // A block or a row dropped on the entry of another space in the rail goes there (zahod 4).
+        outside: deps.outside ? {
+          over: (x, y, el, kind) => deps.outside.over(x, y, el, kind),
+          clear: () => deps.outside.clear(),
+          drop: (spec, key) => { carryTo(spec, key).catch((e) => console.warn('[today] carry:', e && e.message)); },
+        } : null,
       });
       const store = LB.store({
-        space: 'today', def: DEFAULT_LAYOUT, signals: deps.signals,
-        read: (show) => (deps.layout ? deps.layout.read(show) : Promise.resolve()),
+        space: sp, def: defOf(sp), known: KNOWN, signals: deps.signals,
+        read: (show) => (deps.layout ? deps.layout.read(show, sp) : Promise.resolve()),
         put: (body) => (deps.layout ? deps.layout.put(body) : Promise.resolve(null)),
-        onLayout: (l) => { engine.setLayout(l); if (deps.onLayout) deps.onLayout(); },
+        onLayout: (l) => { engine.setLayout(l); if (sp === space) { paintEmpty(); if (deps.onLayout) deps.onLayout(); } },
       });
       engine.setLayout(store.layout);
-      board = { engine, store };
-      return board;
+      const b = { engine, store };
+      boards.set(sp, b);
+      return b;
+    }
+    const boardNow = () => boardOf(space);
+    // ── the journal of undo (zahod 4) ──
+    function remember(spaces, undo, label) {
+      journal.push({ spaces: spaces.slice(), undo, label: label || '' });
+      if (journal.length > JOURNAL_MAX) journal.shift();
+    }
+    const touches = (e) => e.spaces.includes(space) || e.spaces.includes('*');
+    // A change of the layout of a space: written, and the layout before it is what undo brings back.
+    function record(sp, next, label) {
+      const b = boards.get(sp);
+      if (!b) return false;
+      const prev = b.store.layout;
+      if (!b.store.change(next, label)) return false;
+      remember([sp], () => b.store.change(prev, 'Undo'), label);
+      return true;
+    }
+    function undoNow() {
+      for (let i = journal.length - 1; i >= 0; i--) {
+        if (!touches(journal[i])) continue;
+        const [e] = journal.splice(i, 1);
+        try { e.undo(); } catch (er) { console.warn('[today] undo:', er && er.message); }
+        return true;
+      }
+      return false;
+    }
+    // A block (or a row pulled out of a list: a new chat block) dropped on the entry of another space: it leaves this
+    // board and stands at the end of the first column of that one; one entry of undo takes back both. The layout of the
+    // other space is read first, so that the block is added to what it holds, not to its default.
+    async function carryTo(spec, target) {
+      const from = space;
+      if (!spec || !target || target === from || (deps.nameOf && !deps.nameOf(target))) return false;
+      const src = boardOf(from);
+      const tgt = boardOf(target);
+      if (!src || !tgt) return false;
+      await tgt.store.load().catch(() => null);
+      const srcPrev = src.store.layout;
+      let block = null;
+      let srcNext = null;
+      if (spec.kind === 'block') {
+        const t = LB.take(srcPrev, spec.id, defOf(from));
+        if (!t) return false;
+        block = t.block;
+        srcNext = t.layout;
+      } else block = spec.block || null;
+      const tgtNext = block ? LB.append(tgt.store.layout, block) : null;
+      if (!tgtNext) return false;
+      const to = deps.nameOf ? deps.nameOf(target) : target;
+      if (srcNext) src.store.change(srcNext, `Moved a block to ${to}`);
+      tgt.store.change(tgtNext, `A block from ${deps.nameOf ? deps.nameOf(from) : from}`);
+      remember([from, target], () => {
+        if (srcNext) src.store.change(srcPrev, 'Undo');
+        const t = LB.take(tgt.store.layout, block.id, defOf(target));
+        if (t) tgt.store.change(t.layout, 'Undo');
+      }, 'Moved a block');
+      return true;
+    }
+    // An empty space says so, in the place of its blocks, over its board (no blocks — the way in is the rail).
+    let emptyEl = null;
+    function paintEmpty() {
+      const b = boards.get(space);
+      const on = !!(b && layout === 'board' && active && !b.store.layout.cols.length);
+      if (!on) { if (emptyEl) emptyEl.remove(); return; }
+      if (!emptyEl) {
+        emptyEl = S.make('div', 'lex-board-empty');
+      }
+      emptyEl.replaceChildren(S.emptyState({
+        section: 'flow', title: (deps.nameOf && deps.nameOf(space)) || 'Space',
+        line: 'This space is empty. Drag a block onto its name in the sidebar.',
+      }));
+      if (emptyEl.parentNode !== b.engine.el) b.engine.el.appendChild(emptyEl);
     }
 
     function paint() {
       host.classList.toggle('is-board', layout === 'board');
       if (layout === 'board') { paintBoard(); return; }
+      if (deps.lists) deps.lists.setActive(false);
       const cards = [];
       // What comes into the empty place keeps its height: measured as it stands, before it is taken.
       if (active && settled && !hold && host.querySelector('.lex-today-place, .lex-skel-today')) hold = host.offsetHeight;
@@ -561,19 +674,26 @@
       if (!active) {
         host.replaceChildren();
         host.hidden = true;
+        if (deps.lists) deps.lists.setActive(false);
         if (deps.head) deps.head(null);
         if (shown) { shown = false; if (deps.onShown) deps.onShown(false); }
         return;
       }
       const now = new Date();
-      if (deps.head) deps.head(S.boardHead({ date: dayWords(now), title: 'Today' }));
+      if (deps.head) deps.head(S.boardHead({ date: dayWords(now), title: (deps.nameOf && deps.nameOf(space)) || 'Today' }));
       const b = boardNow();
       if (b) {
-        // The skeleton of the ladder stands until something is known; then the board takes its place.
-        if (settled || !wait || !host.querySelector('.lex-skel-today')) {
+        // The skeleton of the ladder stands until something is known; then the board takes its place. A space that holds
+        // none of the blocks of the answer of «Today» does not wait for it.
+        const ids = b.store.layout.cols.flatMap((c) => c.blocks.map((x) => x.id));
+        const waits = ids.some((id) => !LISTS.has(id) && !/^c[a-z0-9]{4,24}$/.test(id));
+        if (settled || !waits || !wait || !host.querySelector('.lex-skel-today')) {
           b.engine.refresh();
           if (b.engine.el.parentNode !== host) host.replaceChildren(b.engine.el);
         }
+        // The lists of chats are read and followed while one of them stands on the screen.
+        if (deps.lists) deps.lists.setActive(ids.some((id) => LISTS.has(id)));
+        paintEmpty();
       }
       host.hidden = false;
       if (!shown) { shown = true; if (deps.onShown) deps.onShown(true); }
@@ -645,7 +765,7 @@
     let layoutWatched = false;
     const boardOn = () => active && layout === 'board';
     function watchLayout(on) {
-      const b = on ? boardNow() : board;
+      const b = on ? boardNow() : boards.get(space);
       if (!b || layoutWatched === on) return;
       layoutWatched = on;
       if (on) { b.store.watch(); b.store.load().catch(() => {}); } else b.store.unwatch();
@@ -689,23 +809,52 @@
       },
       // The layout of the board (lex-board.js): undo of this window, the versions of the account, the default, the block
       // on the whole board. Only while the board stands; otherwise each does nothing.
-      undo() { return !!(board && boardOn() && board.store.undo()); },
-      get canUndo() { return !!(board && boardOn() && board.store.canUndo); },
-      versions() { return board && boardOn() ? board.store.versions() : []; },
-      pickVersion(i) { return !!(board && boardOn() && board.store.pick(i)); },
-      resetLayout() { return !!(board && boardOn() && board.store.reset()); },
-      get isDefaultLayout() { return !board || board.store.isDefault; },
-      unfocus() { return !!(board && board.engine.unfocus()); },
+      undo() { return !!(boardOn() && undoNow()); },
+      get canUndo() { return boardOn() && journal.some(touches); },
+      versions() { const b = boards.get(space); return b && boardOn() ? b.store.versions() : []; },
+      pickVersion(i) {
+        const b = boards.get(space);
+        if (!b || !boardOn()) return false;
+        const prev = b.store.layout;
+        if (!b.store.pick(i)) return false;
+        remember([space], () => b.store.change(prev, 'Undo'), 'Version');
+        return true;
+      },
+      resetLayout() { const b = boards.get(space); return !!(b && boardOn() && record(space, LB.normalize(null, defOf(space)), 'Reset layout')); },
+      get isDefaultLayout() { const b = boards.get(space); return !b || b.store.isDefault; },
+      unfocus() { const b = boards.get(space); return !!(b && b.engine.unfocus()); },
       // The chats of the board (zahod 3): drawn again (the open chat came or went), a block of the layout, the chat
       // blocks, a merged block taken apart, a chat block off the board, a message carried onto a block (forwarding).
-      refresh() { if (board && boardOn()) board.engine.refresh(); },
-      block(id) { return board ? LB.blockOf(board.store.layout, id) : null; },
-      chatBlocks() { return board ? board.store.layout.cols.flatMap((c) => c.blocks).filter(LB.isChat).map((b) => JSON.parse(JSON.stringify(b))) : []; },
-      unmerge(id) { const n = board && boardOn() ? LB.unmerge(board.store.layout, id) : null; return !!(n && board.store.change(n, 'Unmerged chats') !== false); },
-      removeBlock(id) { const n = board && boardOn() ? LB.remove(board.store.layout, id) : null; return !!(n && board.store.change(n, 'Removed a chat') !== false); },
-      carry(e, spec) { return !!(board && boardOn() && board.engine.carry(e, spec)); },
-      get focused() { return board ? board.engine.focused : null; },
-      get busy() { return !!(board && board.engine.busy); },
+      refresh() { const b = boards.get(space); if (b && boardOn()) b.engine.refresh(); },
+      block(id) { const b = boards.get(space); return b ? LB.blockOf(b.store.layout, id) : null; },
+      chatBlocks() { const b = boards.get(space); return b ? b.store.layout.cols.flatMap((c) => c.blocks).filter(LB.isChat).map((x) => JSON.parse(JSON.stringify(x))) : []; },
+      unmerge(id) { const b = boards.get(space); const n = b && boardOn() ? LB.unmerge(b.store.layout, id) : null; return !!(n && record(space, n, 'Unmerged chats')); },
+      removeBlock(id) { const b = boards.get(space); const n = b && boardOn() ? LB.remove(b.store.layout, id) : null; return !!(n && record(space, n, 'Removed a chat')); },
+      carry(e, spec) { const b = boards.get(space); return !!(b && boardOn() && b.engine.carry(e, spec)); },
+      get focused() { const b = boards.get(space); return b ? b.engine.focused : null; },
+      get busy() { const b = boards.get(space); return !!(b && b.engine.busy); },
+      // ── the spaces (zahod 4) ──
+      get space() { return space; },
+      get spaceName() { return (deps.nameOf && deps.nameOf(space)) || 'Today'; },
+      // Another space on the screen: the layout of the one left stops being watched, the new one's is read.
+      setSpace(id) {
+        const next = id && (!deps.nameOf || deps.nameOf(id)) ? String(id) : 'today';
+        if (next === space) return false;
+        const was = boards.get(space);
+        if (was) { was.engine.unfocus(); if (layoutWatched) was.store.unwatch(); }
+        layoutWatched = false;
+        space = next;
+        if (active && layout === 'board') watchLayout(true);
+        paint();
+        return true;
+      },
+      carryTo,
+      remember,
+      // The list pane of a wide list block whose chat is open (wc-board-chat.js draws the chat beside it), or null.
+      paneOf(id, dims) {
+        if (!LISTS.has(id) || !deps.lists || !deps.lists.wide(id, dims)) return null;
+        return deps.lists.pane(id, id, dims, { picked: deps.openKey ? deps.openKey() : null });
+      },
       get layout() { return layout; },
       // Read at the start, so that the first showing of the main page has the blocks.
       warm() { return reload().catch((e) => console.warn('[today] warm:', e && e.message)); },

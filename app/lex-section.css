@@ -830,6 +830,10 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
   padding: 0;
 }
 .lex-rail-sep { flex: 0 0 auto; width: 34px; margin: 5px 0; border-top: 1px solid var(--lex-section-line, rgba(127, 127, 127, .25)); }
+/* The spaces on the rail (zahod 4 of docs/PLAN-HOME-BLOCKS.md, В7.102): their entries are items as any other; the one a
+ * dragged block is over is lit with the yellow frame of a place to drop (is-drop), as a chat block is (В7.101). */
+.lex-rail-item[hidden] { display: none; }
+.lex-rail-item.is-drop { box-shadow: inset 0 0 0 2px var(--lex-section-attention, var(--attention, #f2c14b)); color: var(--lex-section-fg, inherit); }
 .lex-rail-sep[hidden] { display: none; }
 .lex-rail-entries { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .lex-rail-gap { flex: 1 1 auto; min-height: 8px; }
@@ -1000,7 +1004,8 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
 .lex-board-chat-btn svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .lex-board-more { margin-left: auto; }
 .lex-board-tabs { display: flex; flex: 1 1 auto; gap: 6px; min-width: 0; padding: 4px 0; overflow-x: auto; scrollbar-width: none; }
-.lex-board-tab { flex: 0 1 auto; min-width: 0; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A tab keeps its short name whole and never shrinks (zahod 4: a second tab was cut to «Мар»); the row scrolls sideways. */
+.lex-board-tab { flex: none; white-space: nowrap; }
 .lex-board-chat-body { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden; }
 .lex-board-chat-peek { flex: 1 1 auto; min-height: 0; overflow: hidden; padding: 0 12px 8px; cursor: pointer; }
 .lex-board-msgs { display: flex; flex-direction: column; gap: 6px; padding: 8px 0 0; }
@@ -1032,3 +1037,23 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ── В7.102 the blocks of lists of chats and the spaces (zahod 4 of docs/PLAN-HOME-BLOCKS.md; wc-messenger.js) ──────
+ * «Messengers», «Pinned», «Agent chats»: the head, the common tabs (В7.27, «Messengers» only) and the lines of the
+ * chats (В7.21), the lines scrolling under the head and the tabs. Wide (six twelfths and large, or on the whole board):
+ * the list on the left — a third of the block, 260 to 380 — and the chat on the right, a line between them; the chat open
+ * is the window's one thread and one field (wc-board-chat.js), with no chat — one grey line in the middle. The line of
+ * the chat open stands picked. An empty space says so in the middle of its board (В7.61). */
+.lex-board-block > .lex-today.lex-board-list { display: flex; flex-direction: column; overflow: hidden; }
+.lex-board-block > .lex-today.lex-board-list.is-split { flex-direction: row; }
+.lex-board-list-tabs { flex: 0 0 auto; min-width: 0; padding: 0 12px 8px; }
+/* Every tab of a list stands whole and seen: the row wraps rather than hiding a messenger behind its edge. */
+.lex-board-list-tabs > .wc-tabs { flex-wrap: wrap; row-gap: 6px; overflow: visible; }
+.lex-board-list-rows { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 12px 2px; scrollbar-width: thin; }
+.lex-board-list-rows .lex-section-row.is-picked { background: var(--lex-section-active, rgba(127, 127, 127, .2)); }
+.lex-board-pane-list { display: flex; flex-direction: column; flex: 0 0 clamp(260px, 36%, 380px); min-width: 0; min-height: 0; border-right: 1px solid var(--lex-section-line, rgba(127, 127, 127, .25)); }
+.lex-board-pane-chat { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; }
+.lex-board-pane-empty { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; padding: 0 24px; color: var(--lex-section-faint, rgba(127, 127, 127, .8)); font-size: 14px; line-height: 20px; text-align: center; }
+.lex-board.is-blocks:not(.is-still) .lex-board-pane-list > .lex-today-head,
+.lex-board.is-blocks:not(.is-still) .lex-board-pane-chat > .lex-today-head { cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none; }
+.lex-board-empty { position: absolute; inset: 0; z-index: 1; display: flex; pointer-events: none; }

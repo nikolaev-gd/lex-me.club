@@ -25,6 +25,8 @@
 //   back()                the open chat left for what the block showed (goMode('today'))
 //   paint()               the window paints what it shows again (paintHome)
 //   menu(anchor, items)   a menu (WcUI.menu)
+//   paneOf(id, dims, block)  the list pane of a WIDE list block (wc-messenger.js: «Messengers», «Agent chats»), or null:
+//                         the chat open in it stands on the right of its list, as Telegram on a computer (zahod 4)
 // gives: noteClick(e), took(id), on(), live(id, dims, block), chatBlock(block, dims), sync(), leave(), full(),
 // forwardMenu(payload, anchor), inside.
 (function (global) {
@@ -47,6 +49,8 @@
   const BACK_D = 'M15 5l-7 7 7 7';
   const MORE_D = 'M5 12h.01M12 12h.01M19 12h.01';
   const oneLine = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  // The short name of a chat for its tab: the client of an order, else the title before « | ».
+  const shortOf = (c) => oneLine(c && c.client) || oneLine(String((c && c.title) || '').split(' | ')[0]) || 'Chat';
   const PRESS_MS = 8000;      // a press opens its chat inside its block when the chat stands within this time
   const FULL_MS = 1500;       // a second click this soon after the chat came inside — a double click: full screen
   const PREVIEW_MS = 60000;   // the last messages of a chat block are read again after this, when it is drawn
@@ -99,6 +103,8 @@
     let liveEl = null;
     let liveHead = null;
     let liveBody = null;
+    let liveSplit = null;     // a wide list block with its chat open: [the list pane | liveChat]
+    let liveChat = null;
     function headOf(block, ref, live) {
       const head = make('div', 'lex-today-head lex-board-chat-head');
       if (live) {
@@ -116,7 +122,9 @@
         bar.setAttribute('role', 'tablist');
         const picked = pickedOf(block, live);
         chats.forEach((c, i) => {
-          const tab = make('button', `wc-tab lex-board-tab${i === picked ? ' is-on' : ''}`, oneLine(c.title) || 'Chat');
+          // The short name, whole (zahod 4: «Мар» of a tab cut by the row is gone — the row scrolls, a tab never shrinks).
+          const tab = make('button', `wc-tab lex-board-tab${i === picked ? ' is-on' : ''}`, shortOf(c));
+          tab.title = oneLine(c.title) || 'Chat';
           tab.type = 'button';
           tab.setAttribute('role', 'tab');
           tab.setAttribute('aria-selected', String(i === picked));
@@ -162,21 +170,38 @@
     }
     function live(id, dims, block) {
       if (!on() || inside.blockId !== id) return null;
-      if (!liveEl) {
-        liveEl = make('section', 'lex-today lex-board-chat is-live');
-        liveBody = make('div', 'lex-board-chat-body');
-        liveEl.append(make('div'), liveBody);
-      }
+      if (!liveBody) liveBody = make('div', 'lex-board-chat-body');
       const head = headOf(block, inside.ref, true);
-      liveEl.replaceChild(head, liveEl.firstChild);
       liveHead = head;
+      // A wide list block (zahod 4): its list on the left, the chat on the right — the same outer node every time, so the
+      // engine keeps it in its place and the thread is never taken out of the page.
+      const pane = d.paneOf ? d.paneOf(id, dims, block) : null;
+      if (pane) {
+        if (!liveSplit) {
+          liveSplit = make('section', 'lex-today lex-board-list is-split is-live');
+          liveChat = make('div', 'lex-board-pane-chat lex-board-chat is-live');
+          liveSplit.append(make('div'), liveChat);
+        }
+        liveSplit.replaceChild(pane, liveSplit.firstChild);
+        if (liveBody.parentNode !== liveChat) liveChat.replaceChildren(head, liveBody);
+        else liveChat.replaceChild(head, liveChat.firstChild);
+        liveSplit.setAttribute('aria-label', oneLine(inside.ref && inside.ref.title) || 'Chat');
+        mountThread();
+        return liveSplit;
+      }
+      if (!liveEl) liveEl = make('section', 'lex-today lex-board-chat is-live');
+      if (liveBody.parentNode !== liveEl) liveEl.replaceChildren(head, liveBody);
+      else liveEl.replaceChild(head, liveEl.firstChild);
       liveEl.setAttribute('aria-label', oneLine(inside.ref && inside.ref.title) || 'Chat');
+      mountThread();
+      return liveEl;
+    }
+    function mountThread() {
       if (thread.parentNode !== liveBody) {
         liveBody.append(thread, field);
         thread.dataset.boardScroll = '1';
         thread.scrollTop = thread.scrollHeight;
       }
-      return liveEl;
     }
     // The thread and the field back in their place of the window (before and after the place of the agents' folder).
     function unmount() {

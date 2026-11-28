@@ -49,7 +49,7 @@
 //   fillTitles(items)        the conversations with no name yet: the server is asked to name them
 //   notify(text)             a failure the person has to see
 // create(deps) gives: el, mount(host, place), setSections(list), select(id), toAll(), setActive(on), repaintChips(),
-// warm(), reload(), pick(key), titles(map), line(c), hasPeople, selected, archiveOpen, closeArchive(), isPeople.
+// warm(), reload(), pick(key), titles(map), line(c), agentLine(r), hasPeople, selected, archiveOpen, closeArchive(), isPeople.
 (function (global) {
   'use strict';
 
@@ -646,6 +646,9 @@
       // The line of one chat of a person (an element of people_home), drawn and opened by its section: the blocks
       // «Today» draw the chats that wait for Gennady with it (lex-today.js). null — no section.
       line: (c) => (c && typeof c === 'object' ? personLine(c, 'people') : null),
+      // The line of a task chat of an agent (a row `agent` of lex_flow), as Flow draws it: the block «Agent chats» of the
+      // boards (wc-messenger.js, zahod 4 of docs/PLAN-HOME-BLOCKS.md).
+      agentLine: (r) => (r && typeof r === 'object' && r.kind === 'agent' ? agentRow(r) : null),
       isPeople: isPeopleSection,
     };
   }

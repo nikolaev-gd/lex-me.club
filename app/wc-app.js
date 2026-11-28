@@ -760,7 +760,9 @@
     // A chat line pressed in a block of the board opens inside that block (wc-board-chat.js, zahod 3).
     if (boardChat) boardChat.noteClick(e);
   }, true);
-  const todayTarget = () => ({ title: 'Today', go: () => goMode('today') });
+  // Back to the board the chat was opened from: the space on the screen (zahod 4), Today by default.
+  const boardTitle = () => { try { return today.spaceName; } catch (_) { return 'Today'; } };
+  const todayTarget = () => ({ title: boardTitle(), go: () => goMode('today') });
   // «Flow» with no chat open beside it (the arrow after a notification that came while the person stood there).
   const flowTarget = () => ({ title: 'Flow', go: () => { mode = 'flow'; keepMode(); railRoom = null; return newConversation(); } });
   const mainTarget = () => (pressFrom === 'flow' ? null : todayTarget());
@@ -793,6 +795,8 @@
   let modeHeld = false;   // goMode('today') is leaving a chat: applyHome does not take the mode back to Flow meanwhile
   let rail = null;
   let railSections = [];
+  // The spaces of the main page (zahod 4 of docs/PLAN-HOME-BLOCKS.md, wc-spaces.js): made with the board, below.
+  let spacesReg = null;
   const railOn = () => !!railMq.matches && !soloChat && flow.hasPeople;
   // The section the rail opened (or the folder of an agent with its chat): it holds the whole place, no column of Flow.
   let railRoom = null;
@@ -862,8 +866,17 @@
       onPick: (id) => pickSection(id),
       onSettings: () => { WcSidebar.close(); openSettings(); },
       onTopup: () => { if (topUpAction) topUpAction(); },
+      // The spaces (zahod 4): an entry shows its board, «New space» makes one, a right click — Rename and Delete.
+      onSpace: spacesReg ? (id) => goSpace(id) : null,
+      onNewSpace: spacesReg ? () => newSpace() : null,
+      onSpaceMenu: spacesReg ? (id, anchor) => spaceMenu(id, anchor) : null,
     });
     rail.setSections(railSections);
+    if (spacesReg) {
+      rail.setSpaces(spacesReg.list);
+      spacesReg.watch();
+      spacesReg.load();
+    }
     paintFlowDot();
     return rail;
   }
@@ -886,7 +899,7 @@
     host.hidden = !on;
     paintRailPin();
     if (!on) return;
-    ensureRail().setActive({ mode, section: (sectionOn && sectionOn !== 'profi' ? sectionOn : null) || railRoom || (splitOn ? 'agents' : null) });
+    ensureRail().setActive({ mode, space: today.space, section: (sectionOn && sectionOn !== 'profi' ? sectionOn : null) || railRoom || (splitOn ? 'agents' : null) });
   }
   // ── The rail that hides (28.11.2026, zahod 1 of docs/PLAN-HOME-BLOCKS.md; STANDARD.md В7.88) ──────────────────────
   // On a wide window the rail is hidden at first: the cursor on the lines of the bar, on the rail itself or at the left
@@ -966,7 +979,7 @@
   // head (lex-flow.js, deps.more), the lines stand over its left end.
   function thinName() {
     if (!railOn()) return null;
-    if (boardOn()) return 'Today';
+    if (boardOn()) return today.spaceName;
     if (flowColOn() && homeOn()) return '';
     const s = sectionOn && sectionOn !== 'profi' ? SECTIONS[sectionOn] : null;
     if (!s || s.folder || !s.live || !s.live.el || splitOn) return null;
@@ -981,7 +994,8 @@
     if (!main || !name || !more) return;
     const n = thinName();
     main.classList.toggle('is-thin', n !== null);
-    name.textContent = n || '';
+    // The name of a space being renamed in its place is the person's until Enter, Escape or a press elsewhere.
+    if (!name.classList.contains('is-editing')) name.textContent = n || '';
     name.hidden = !n;
     more.hidden = !n;
   }
@@ -1015,6 +1029,8 @@
       const versions = today.versions();
       if (versions.length) items.push({ label: 'Layout versions', icon: 'archive', onSelect: () => openLayoutVersions(versions) });
       if (!today.isDefaultLayout) items.push({ label: 'Reset layout', icon: 'refresh', onSelect: () => today.resetLayout() });
+      // A space of his own (zahod 4): the same as «New space» in the rail.
+      if (spacesReg) items.push({ label: 'New space', icon: 'plus', onSelect: () => newSpace() });
     }
     // A section with items of its own for ⋯ (Docs: New page, Version history, Trash…).
     const live = sectionOn && SECTIONS[sectionOn] && SECTIONS[sectionOn].live;
@@ -1215,6 +1231,47 @@
   // A line opens what it opens at its own place; the arrow back leads to the main page, as after a notification.
   let todayPress = 0;
   const todayWanted = () => { const mine = ++todayPress; return () => mine === todayPress; };
+  // ── The spaces of the main page (zahod 4 of docs/PLAN-HOME-BLOCKS.md; wc-spaces.js, wc-messenger.js) ────────────────
+  // Today, Messengers, Agents and Gennady's own, each a board of its own in the same place (#wc-today), listed on the rail
+  // over Flow. The list of the own spaces lives in the account by the door of the layouts (homeLayout.spaces); a change
+  // of it from another window comes by the signal «home_layout». The blocks of lists of chats — «Messengers», «Pinned»,
+  // «Agent chats» — read the list of Flow on their own while one of them stands on the screen.
+  spacesReg = global.WcSpaces ? global.WcSpaces.store({
+    read: (show) => global.LexReads.twice(() => kept('lex_home_layout', { p_space: 'spaces' }),
+      () => WcBus.call('WC_HOME_LAYOUT', { space: 'spaces' }), show),
+    put: (body) => WcBus.call('WC_HOME_LAYOUT_PUT', { body }),
+    signals,
+    onList: () => {
+      if (rail) rail.setSpaces(spacesReg.list);
+      // The space on the screen is gone (deleted here or in another window, or its making undone): Today.
+      if (!spacesReg.has(today.space)) goSpace('today');
+      else paintHome();
+    },
+  }) : null;
+  const lists = global.WcMessenger ? global.WcMessenger.create({
+    read,
+    signals,
+    line: (c) => flow.line(c),
+    agentLine: (r) => (flow.agentLine ? flow.agentLine(r) : null),
+    tabs: (o) => WcUI.tabs(o),
+    onChange: () => today.refresh(),
+  }) : null;
+  // A block dragged off the board onto the entry of a space in the rail (the rail slides out at the left edge): that entry
+  // is lit, a drop carries the block there (lex-today.js carryTo).
+  let dropOn = null;
+  const spaceDrop = {
+    over: (x, y, el) => {
+      const host = document.getElementById('wc-rail');
+      if (railHides() && (x <= 4 || (host && el && host.contains(el)))) peekRail();
+      const item = el && el.closest ? el.closest('#wc-rail .lex-rail-item[data-space]') : null;
+      const id = item && item.dataset.space !== today.space && spacesReg && spacesReg.has(item.dataset.space) ? item.dataset.space : null;
+      if (dropOn && dropOn !== item) dropOn.classList.remove('is-drop');
+      dropOn = id ? item : null;
+      if (dropOn) dropOn.classList.add('is-drop');
+      return id;
+    },
+    clear: () => { if (dropOn) { dropOn.classList.remove('is-drop'); dropOn = null; } },
+  };
   const today = global.LexToday.create({
     host: document.getElementById('wc-today'),
     read: (show) => global.LexReads.twice(() => kept('today', {}), () => WcBus.call('WC_TODAY'), show),
@@ -1261,11 +1318,91 @@
     // The layout of the board in the account (lex-board.js store, home_layout.sql): the copy first, the server after; a
     // change written at once. The signal «home_layout» of another window reads it again.
     layout: {
-      read: (show) => global.LexReads.twice(() => kept('lex_home_layout', { p_space: 'today' }),
-        () => WcBus.call('WC_HOME_LAYOUT', { space: 'today' }), show),
+      read: (show, space) => global.LexReads.twice(() => kept('lex_home_layout', { p_space: space || 'today' }),
+        () => WcBus.call('WC_HOME_LAYOUT', { space: space || 'today' }), show),
       put: (body) => WcBus.call('WC_HOME_LAYOUT_PUT', { body }),
     },
+    // The spaces (zahod 4): their names, the lists of chats, the chat open (its line picked), the rail as a place to drop.
+    nameOf: (id) => (spacesReg ? spacesReg.nameOf(id) : (id === 'today' ? 'Today' : '')),
+    lists,
+    openKey: () => (sectionOn ? null : state.conversationId || null),
+    outside: spacesReg ? spaceDrop : null,
   });
+  // A space on the screen: its board in the mode Today (a chat open inside a block of another space is left).
+  function goSpace(id) {
+    if (!spacesReg || !spacesReg.has(id)) id = 'today';
+    today.setSpace(id);
+    goMode('today');
+  }
+  // «New space»: a space named «New space» at the end of the list, on the screen, its name ready to be typed over in the
+  // thin bar. Undo takes it back.
+  function newSpace() {
+    const id = spacesReg ? spacesReg.add('New space') : null;
+    if (!id) return;
+    today.remember(['*'], () => spacesReg.remove(id), 'New space');
+    goSpace(id);
+    editSpaceName(id);
+  }
+  function deleteSpace(id) {
+    const r = spacesReg.remove(id);
+    if (!r) return;
+    // No question and no message (decision 14): undo brings it back with its layout, which stays in the account.
+    today.remember(['*'], () => spacesReg.restore(r.entry, r.index), 'Deleted a space');
+    if (today.space === id) goSpace('today');
+  }
+  function renameSpace(id) {
+    goSpace(id);
+    editSpaceName(id);
+  }
+  // The entry's own menu: an own space — Rename and Delete; a built-in space has none.
+  function spaceMenu(id, anchor) {
+    if (!spacesReg || !spacesReg.isOwn(id)) return;
+    WcUI.menu(anchor, [
+      { label: 'Rename', icon: 'pencil', onSelect: () => renameSpace(id) },
+      { label: 'Delete', icon: 'trash', onSelect: () => deleteSpace(id) },
+    ]);
+  }
+  // The name of the space in the thin bar becomes the field of its name, as a page's title in Notion: Enter or a press
+  // elsewhere keeps it, Escape leaves the old one. No dialog.
+  function editSpaceName(id) {
+    setTimeout(() => {
+      const name = document.getElementById('wc-bar-name');
+      if (!name || name.hidden || today.space !== id || name.classList.contains('is-editing')) return;
+      const old = spacesReg.nameOf(id);
+      name.classList.add('is-editing');
+      name.contentEditable = 'true';
+      name.setAttribute('role', 'textbox');
+      name.setAttribute('aria-label', 'Name of the space');
+      name.spellcheck = false;
+      name.textContent = old;
+      name.focus();
+      try { const r = document.createRange(); r.selectNodeContents(name); const sel = global.getSelection(); sel.removeAllRanges(); sel.addRange(r); } catch (_) { /* no selection */ }
+      let over = false;
+      const finish = (keep) => {
+        if (over) return;
+        over = true;
+        name.removeEventListener('keydown', onKey, true);
+        name.removeEventListener('blur', onBlur);
+        name.classList.remove('is-editing');
+        name.removeAttribute('contenteditable');
+        name.removeAttribute('role');
+        name.removeAttribute('aria-label');
+        const text = name.textContent;
+        if (keep) {
+          const was = spacesReg.rename(id, text);
+          if (was != null) today.remember(['*'], () => spacesReg.rename(id, was), 'Renamed a space');
+        }
+        paintThinBar();
+      };
+      const onKey = (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); finish(true); name.blur(); }
+        else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); name.blur(); }
+      };
+      const onBlur = () => finish(true);
+      name.addEventListener('keydown', onKey, true);
+      name.addEventListener('blur', onBlur);
+    }, 0);
+  }
   // The chats of the board (zahod 3 of docs/PLAN-HOME-BLOCKS.md): a chat pressed in a block opens inside it with the one
   // thread and the one field; a chat block not open shows its line and its last messages (read only); a message carried
   // onto a chat block, or «Forward to…», goes into the draft of that chat — nothing is sent (wc-board-chat.js).
@@ -1283,6 +1420,8 @@
     back: () => goMode('today'),
     paint: () => paintHome(),
     menu: (anchor, items) => WcUI.menu(anchor, items),
+    // A wide «Messengers» or «Agent chats» (zahod 4): the chat open stands right of its list.
+    paneOf: (id, dims, block) => today.paneOf(id, dims, block),
   }) : null;
   // A letter of News from the board: its first unread card opens its chat, as a press on the card in the feed does
   // (open_news_item marks it read); the arrow leads back to the main page. A row without a card — the section News.
