@@ -620,7 +620,8 @@
           title: `${p.icon ? `${p.icon} ` : ''}${p.title || 'Untitled'}`,
           sub: `${when(p.deleted_at)} · ${left(p.days_left)}${p.pages_inside ? ` · ${p.pages_inside} inside` : ''}`,
           onClick: () => UI().menu(row, [{ label: 'Restore', icon: 'retry', onSelect: async () => {
-            if (await restorePage(p.id)) frame.reset();
+            // Back to the page that came back, not Trash (a narrow window gets its arrow «Pages» there).
+            if (await restorePage(p.id)) { frame.reset(); narrowPage(true); }
           } }]),
         });
         return row;
@@ -633,8 +634,9 @@
             try {
               await post({ op: 'block_restore', page_id: b.page_id, block_ids: [b.id] });
             } catch (e) { frame.say(`Not restored. ${(e && e.message) || ''}`.trim(), true); return; }
-            if (now() && now().id === b.page_id) await session.readAgain(true);
-            await paintTrash(body);
+            // Back to its page, where the block stands again — not Trash.
+            frame.reset();
+            if (now() && now().id === b.page_id) { await session.readAgain(true); narrowPage(true); } else await openPage(b.page_id);
           } }]),
         });
         return row;

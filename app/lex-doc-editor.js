@@ -78,6 +78,7 @@
   const MAX_COLUMNS = 5;
   const SCROLL_EDGE = 48;     // auto-scroll while dragging near the top or bottom edge
   const COLUMN_GAP = 48;      // = .lx-columns gap in lex-doc-editor.css
+  const NARROW_W = 560;       // a page narrower than this (a phone) stacks its columns one under another (.is-narrow)
 
   const CONTENT_TYPES = ['paragraph', 'heading', 'bullet', 'numbered', 'todo', 'toggle', 'callout', 'quote', 'divider', 'page'];
   const CONTINUES = new Set(['bullet', 'numbered', 'todo', 'toggle']); // Enter keeps the type
@@ -2056,10 +2057,13 @@
         if (item.classList.contains('lx-columns')) {
           if (banned(item)) return null;
           const cols = Array.from(item.children).filter((c) => c.classList.contains('lx-column'));
+          // Side by side the column is chosen by x; stacked on a narrow page (one under another) — by y.
+          const stacked = this.narrow();
           let best = cols[0], dist = Infinity;
           for (const c of cols) {
             const r = c.getBoundingClientRect();
-            const dd = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+            const dd = stacked ? (y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0)
+              : (x < r.left ? r.left - x : x > r.right ? x - r.right : 0);
             if (dd < dist) { dist = dd; best = c; }
           }
           if (!items(best).length) return null;
@@ -2094,9 +2098,11 @@
       void y;
       return this.finish(item, kind, container, banned);
     }
+    // A narrow page stacks columns: no side zones there (a finger at the right edge would make columns by chance).
+    narrow() { return this.wrap.classList.contains('is-narrow'); }
     sideOk(item, container) {
       const d = this.drag;
-      if (!d || d.sources.some((s) => s.node.type.name === 'columnList')) return false;
+      if (!d || this.narrow() || d.sources.some((s) => s.node.type.name === 'columnList')) return false;
       if (container.classList.contains('lx-column')) {
         const list = container.parentElement;
         const cols = Array.from(list.children).filter((c) => c.classList.contains('lx-column'));
@@ -2333,7 +2339,9 @@
 
     // ── Column widths: drag the gap between two columns ──
     hoverResize(x, y) {
-      for (const list of this.view.dom.querySelectorAll('.lx-columns')) {
+      // Stacked columns (a narrow page) have no gap between them to drag.
+      const lists = this.narrow() ? [] : this.view.dom.querySelectorAll('.lx-columns');
+      for (const list of lists) {
         const lr = list.getBoundingClientRect();
         if (y < lr.top || y > lr.bottom) continue;
         const cols = Array.from(list.children).filter((c) => c.classList.contains('lx-column'));
@@ -2412,6 +2420,12 @@
     const wrap = document.createElement('div');
     wrap.className = opts.touch ? 'lx-doc is-touch' : 'lx-doc';
     element.appendChild(wrap);
+    // A narrow page (a phone, a narrow window): its columns stand one under another, as Notion's app has them on a
+    // phone; a wide one keeps them side by side. By the width of the page itself, whatever holds it.
+    const fitWidth = () => { const w = wrap.clientWidth; wrap.classList.toggle('is-narrow', w > 0 && w < NARROW_W); };
+    fitWidth();
+    const widthWatch = typeof ResizeObserver === 'function' ? new ResizeObserver(fitWidth) : null;
+    if (widthWatch) widthWatch.observe(wrap);
     const mount = document.createElement('div');
     wrap.appendChild(mount);
     const content = opts.blocks ? fromBlocks(opts.blocks) : (opts.json || fromBlocks([]));
@@ -2567,7 +2581,7 @@
         wrap.classList.toggle('is-readonly', !on);
         if (api._head) api._head.setEditable(!!on);
       },
-      destroy() { ui.destroy(); layer.destroy(); editor.destroy(); wrap.remove(); },
+      destroy() { if (widthWatch) widthWatch.disconnect(); ui.destroy(); layer.destroy(); editor.destroy(); wrap.remove(); },
       _makePage(p) {
         const done = (v) => {
           if (!v) return;

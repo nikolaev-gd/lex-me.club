@@ -27,6 +27,7 @@
  *   s.mount(j)                  put a read page in (the answer of `/page`)
  *   await s.leave()             send what waits, take the editor away
  *   s.flush(), s.sendNow(closing), s.onSignal(payload), s.readAgain(force), s.current(), s.focusTitle(), s.state()
+ *   s.undo(), s.redo()          one step back or forward: the editor's history, then the server's (see below)
  *
  * SAVING. Every change of the editor marks the page dirty; ~1 s after the last one (5 s at most while the typing goes
  * on) the blocks that differ from what the server confirmed go as one `save` — in the order of a walk of the tree,
@@ -530,9 +531,28 @@
       const nowhere = !t || t === document.body || (t.closest && sheet.contains(t) && !t.closest('input, textarea, [contenteditable]'));
       if (!inEditor && !nowhere) return;
       const ed = c.ed.editor;
-      if (!e.shiftKey && !ed.can().undo()) { e.preventDefault(); e.stopPropagation(); serverUndo(c); }
-      else if (e.shiftKey && !ed.can().redo() && c.redo.length) { e.preventDefault(); e.stopPropagation(); serverRedo(c); }
+      if (!e.shiftKey && !ed.can().undo()) { e.preventDefault(); e.stopPropagation(); undo(c); }
+      else if (e.shiftKey && !ed.can().redo() && c.redo.length) { e.preventDefault(); e.stopPropagation(); redo(c); }
     }, true);
+    // One step back: the editor's own history first, then the server (the phone's bar over the keyboard calls these,
+    // ⌘Z and ⌘⇧Z reach them when the editor has nothing left). 'editor' | 'server' | false — nothing to do.
+    function undo(c) {
+      c = c || cur;
+      if (!c || !c.ed || c.trashed) return false;
+      const ed = c.ed.editor;
+      if (ed.can().undo()) { ed.commands.undo(); return 'editor'; }
+      serverUndo(c);
+      return 'server';
+    }
+    function redo(c) {
+      c = c || cur;
+      if (!c || !c.ed || c.trashed) return false;
+      const ed = c.ed.editor;
+      if (ed.can().redo()) { ed.commands.redo(); return 'editor'; }
+      if (!c.redo.length) return false;
+      serverRedo(c);
+      return 'server';
+    }
     async function serverUndo(c) {
       await flush(c);
       try {
@@ -617,6 +637,8 @@
       sendNow,
       onSignal,
       readAgain: (force) => readAgain(cur, force),
+      undo: () => undo(cur),
+      redo: () => redo(cur),
       current: () => cur,
       focusTitle: () => { if (cur && cur.ed && cur.ed._head) cur.ed._head.focusTitle(true); },
       state: () => ({ page: cur && cur.id, dirty: !!(cur && (cur.dirty || cur.metaDirty || cur.inflight)), rev: cur && cur.rev, client: CLIENT }),

@@ -223,6 +223,10 @@ html.lx-banding .lx-doc .ProseMirror, html.lx-grabbing .lx-doc .ProseMirror { us
 /* ── Columns ────────────────────────────────────────────────────────────────────────────── */
 .lx-columns { display: flex; gap: 48px; border-radius: 6px; }
 .lx-column { flex: 1 1 0; min-width: 0; }
+/* A narrow page (a phone, under 560: .is-narrow, lex-doc-editor.js): the columns stand one under another, each the
+   whole width, as in Notion's app on a phone; their widths stay stored for a wide screen. */
+.lx-doc.is-narrow .lx-columns { flex-direction: column; gap: 0; }
+.lx-doc.is-narrow .lx-column { flex: none !important; width: 100%; }
 .lx-col-resizer {
   position: absolute; left: 0; top: 0; width: 16px; display: none; cursor: col-resize; z-index: 6;
 }
