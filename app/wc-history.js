@@ -553,6 +553,15 @@
     if (out && typeof out === 'object') copies.keep('today', {}, out);
     return out;
   }
+  // The layout of the board of a wide window (zahod 2 of docs/PLAN-HOME-BLOCKS.md, home_layout.sql): the read is kept for
+  // the first frame (LexReads.KEPT, `lex_home_layout`, by its space); a write's answer is what the account keeps now, so
+  // it becomes that copy too — the next start draws the layout just made.
+  const homeLayout = (space) => post('/rest/v1/rpc/lex_home_layout', { p_space: space || 'today' });
+  async function homeLayoutPut(body) {
+    const out = await post('/rest/v1/rpc/lex_home_layout_put', body);
+    if (out && typeof out === 'object') copies.keep('lex_home_layout', { p_space: body.p_space }, out);
+    return out;
+  }
   // The section «Calendar» (22.11.2026, supabase/functions/calendar): sub '' | '/item' | '/people' | '/settings', the query of
   // a read; a body — a POST {op, lex: {command}, …} to the calendar itself. A refusal comes as the error with its words.
   // The read of the days (no sub, no body) is kept for the first frame (LexReads.KEPT, `calendar`, by its from and to).
@@ -862,6 +871,8 @@
     folderWhois,
     folderAgents,
     today,
+    homeLayout,
+    homeLayoutPut,
     calendar,
     shopping,
     docs,

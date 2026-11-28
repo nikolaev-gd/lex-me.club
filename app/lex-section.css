@@ -863,6 +863,90 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
 .lex-board-col > .lex-today { flex: 0 0 auto; }
 .lex-board-col > .lex-today + .lex-today { margin-top: 0; }
 
+/* ── В7.97 the columns of blocks (lex-board.js; zahod 2 of docs/PLAN-HOME-BLOCKS.md, 28.11.2026) ──────────────────────
+ * The board of a wide window laid out by the person: columns of blocks, their widths in twelfths (flex by `w`), 12
+ * between them — the line between two columns is the handle of their widths; the blocks of a column one under another, 12
+ * apart, each at the height of its rows (52 a row, 12 between rows); the whole board scrolls when it is taller than the
+ * window. A block is the card of «Today» (В7.84) at the full height of its place: its head stays on top and is the
+ * handle that drags it, the rest scrolls inside the card. The corner at the bottom right is the handle of its size; the
+ * label «N of 12 × R» stands by it while it is dragged. The place a dragged block will take is a yellow line 3; the
+ * block it left is pale; a copy of it follows the mouse with the shadow of what floats. A block on the whole board
+ * stands over the board in its place. */
+.lex-board.is-blocks { position: relative; display: flex; flex-direction: column; padding: 0; overflow: hidden; grid-template-columns: none; }
+.lex-board.is-blocks > .lex-board-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px; box-sizing: border-box; }
+.lex-board.is-blocks .lex-board-cols { position: relative; display: flex; align-items: stretch; min-height: 100%; }
+.lex-board.is-blocks .lex-board-col { flex-direction: column; gap: 12px; min-width: 0; min-height: 0; overflow: visible; padding-bottom: 24px; }
+.lex-board.is-blocks .lex-board-gutter { position: relative; flex: 0 0 12px; cursor: col-resize; touch-action: none; }
+.lex-board.is-blocks .lex-board-gutter::after { content: ""; position: absolute; top: 0; bottom: 24px; left: 5px; width: 2px; border-radius: 1px; }
+.lex-board.is-blocks .lex-board-gutter:hover::after,
+.lex-board.is-widths .lex-board-gutter::after { background: var(--lex-section-line-strong, rgba(127, 127, 127, .5)); }
+.lex-board.is-blocks .lex-board-gutter.is-new::after { left: 4px; width: 3px; background: var(--lex-section-attention, var(--attention, #f2c14b)); }
+.lex-board.is-still .lex-board-gutter { cursor: default; }
+.lex-board-block { position: relative; flex: 0 0 auto; min-width: 0; box-sizing: border-box; }
+.lex-board-block > .lex-today { height: 100%; box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.lex-board-block > .lex-today + .lex-today { margin-top: 0; }
+.lex-board-block > .lex-today > .lex-today-head:first-child { position: sticky; top: 0; z-index: 1; background: inherit; }
+.lex-board.is-blocks:not(.is-still) .lex-board-block > .lex-today > .lex-today-head:first-child { cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none; }
+.lex-board.is-dragging, .lex-board.is-dragging * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
+.lex-board.is-widths, .lex-board.is-widths * { cursor: col-resize !important; user-select: none; -webkit-user-select: none; }
+.lex-board.is-corner, .lex-board.is-corner * { cursor: nwse-resize !important; user-select: none; -webkit-user-select: none; }
+.lex-board-block > .lex-skel { height: 100%; }
+.lex-board-block > .lex-skel > .lex-skel-today { height: 100% !important; }
+.lex-board-block.is-dragging { opacity: .25; }
+.lex-board-block.is-resizing > .lex-today { box-shadow: inset 0 0 0 1px var(--lex-section-line-strong, rgba(127, 127, 127, .5)); }
+.lex-board-grip { position: absolute; right: 0; bottom: 0; z-index: 2; width: 22px; height: 22px; cursor: nwse-resize; touch-action: none; opacity: 0; transition: opacity 150ms ease; }
+.lex-board-grip::before {
+  content: "";
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 9px;
+  height: 9px;
+  box-sizing: border-box;
+  border-right: 2px solid var(--lex-section-faint, rgba(127, 127, 127, .8));
+  border-bottom: 2px solid var(--lex-section-faint, rgba(127, 127, 127, .8));
+  border-bottom-right-radius: 3px;
+}
+.lex-board-block:hover > .lex-board-grip, .lex-board-block.is-resizing > .lex-board-grip { opacity: 1; }
+@media (hover: none) { .lex-board-grip { opacity: 1; } }
+.lex-board-size {
+  position: absolute;
+  right: 26px;
+  bottom: 6px;
+  z-index: 2;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: var(--lex-section-menu, rgba(127, 127, 127, .2));
+  color: var(--lex-section-muted, rgba(127, 127, 127, .95));
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.lex-board-ins { position: absolute; z-index: 3; border-radius: 2px; background: var(--lex-section-attention, var(--attention, #f2c14b)); pointer-events: none; }
+.lex-board-ghost { position: fixed; z-index: 90; margin: 0; pointer-events: none; opacity: .92; border-radius: 10px; box-shadow: var(--shadow-lg); }
+.lex-board-ghost > .lex-board-grip { display: none; }
+.lex-board.has-focus > .lex-board-scroll { visibility: hidden; }
+.lex-board-focus { position: absolute; inset: 12px; z-index: 5; display: flex; }
+.lex-board-focus > .lex-board-block { flex: 1 1 auto; height: auto; border-radius: 10px; box-shadow: var(--shadow-lg); }
+/* A small block: a big number, the faces after it, or one line (В7.97). */
+.lex-board-big { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; padding: 0 12px 12px; }
+.lex-board-num { flex: 0 0 auto; color: var(--lex-section-fg, inherit); font-size: 22px; font-weight: 650; line-height: 28px; font-variant-numeric: tabular-nums; }
+.lex-board-faces { display: flex; flex: 0 0 auto; }
+.lex-board-faces > * { flex: 0 0 auto; margin-left: -8px; box-shadow: 0 0 0 2px var(--lex-section-surface, rgba(127, 127, 127, .08)); }
+.lex-board-faces > :first-child { margin-left: 0; }
+.lex-board-line {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  color: var(--lex-section-muted, rgba(127, 127, 127, .95));
+  font-size: 14px;
+  line-height: 20px;
+}
+
 /* ── В7.90 «Flow»: the one list of every chat (lex-flow.js) ──────────────────────────────────────────────────────
    The head 46 («Flow», the gear of Profi.ru on its chip, the pencil of a new chat; «Archived» with the arrow in the
    archive), the tiles Today and New chat in the drawer of a narrow window, the chips, the list. Every line is the line of

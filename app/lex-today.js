@@ -42,14 +42,19 @@
 //   openAgents()         the section Agents, on its list
 //   openNews(row)        a letter of News (a row of `news.rows`: its first unread card `card` opens its chat)
 //   checkShopping(id, done)  the purchase marked bought (or not) — the same change as the section Shopping list makes
-// create(deps) gives: setActive(on), setLayout('blocks' | 'board'), warm(), lookNow(), shown, answer, layout.
+//   layout               { read(show), put(body) } — the layout of the board the account keeps (home_layout.sql)
+//   onLayout()           the layout changed (the window redraws its ⋯)
+// create(deps) gives: setActive(on), setLayout('blocks' | 'board'), warm(), lookNow(), shown, answer, layout, and for the
+// board: boardOn(), undo(), canUndo, versions(), pickVersion(i), resetLayout(), isDefaultLayout, unfocus(), focused, busy.
 //
-// The board (iteration 2 of docs/PLAN-HOME-TODAY-FLOW.md; docs/spec/20-chat.md, «Главная на компьютере») is the same
-// read, the same answer and the same signals drawn on the whole window of 900 and wider: three columns of cards with
-// nothing folded — «Waiting for you», all of it; «Day», the whole day by the hours (what is over in the colours of what
-// is not looked at now) and under it «Shopping list · N» with every purchase to buy and its circle; «Agents» (the agents
-// at work with their stage, then what they did without Gennady since the start of the day) and «News» (the unread
-// letters, only when there are some). Its head — the date of Moscow and «Today» — stands in the bar of the window.
+// The board (docs/spec/20-chat.md, «Главная на компьютере») is the same read, the same answer and the same signals drawn
+// on the whole window of 900 and wider, as columns of blocks Gennady lays out himself (zahod 2 of
+// docs/PLAN-HOME-BLOCKS.md; the engine — lex-board.js): «Waiting for you», «Day» with «Shopping list · N» under it,
+// «Agents», «News». A block says as much as its size holds: large — the whole card as before (all of «Waiting for you»,
+// the whole day by the hours, the agents at work and what they did, the unread letters); medium — the lines that fit;
+// small — a big number with faces or one line; one row — the head alone with its number. The default layout is the
+// board as it was: three columns of 4, «Agents» over «News». The layout lives in the account and comes to every window
+// by the signal «home_layout». Its head — «Today» — stands in the thin bar of the window.
 (function (global) {
   'use strict';
 
@@ -342,18 +347,157 @@
       }));
       return S.todayCard({ title: 'News', countText: `${count} new`, rows, fold: Infinity });
     }
-    function boardCards(now) {
+    // ── the board of blocks (zahod 2 of docs/PLAN-HOME-BLOCKS.md; lex-board.js) ───────────────────────────────────
+    // The four blocks of the board — «Waiting for you», «Day» (with the shopping list under it), «Agents», «News» —
+    // stand in the columns of the layout of the account (LexBoard.store); the default is the board as it was: three
+    // columns of 4, «Agents» over «News» in the third. What a block says follows its size (LexBoard.sizeOf): a strip —
+    // its head alone, the number or the next thing in it; small — a big number with faces, or one line; medium — the
+    // lines that fit its height; large — everything, as the board drew it before, scrolling inside the block.
+    const DEFAULT_LAYOUT = { cols: [
+      { w: 4, blocks: [{ id: 'waiting', r: 13 }] },
+      { w: 4, blocks: [{ id: 'day', r: 13 }] },
+      { w: 4, blocks: [{ id: 'agents', r: 7 }, { id: 'news', r: 6 }] },
+    ] };
+    const LB = global.LexBoard;
+    const HEAD = 44;
+    const LINE = 68;      // a line of a list (В7.34, В7.57) with its rule
+    const DAYLINE = 44;   // a line of the scale of a day (В7.85)
+    const fitOf = (dims, h) => Math.max(1, Math.floor((dims.height - HEAD - 2) / h));
+    const titleOf = { waiting: 'Waiting for you', day: 'Day', agents: 'Agents', news: 'News' };
+    let board = null;     // { engine, store } — made with the first board
+    // The big number of a small block and the faces after it (the faces of the common parts: В7.12, В7.56).
+    function big(n, faces, line) {
+      const box = S.make('div', 'lex-board-big');
+      if (n != null) box.appendChild(S.make('span', 'lex-board-num', String(n)));
+      if (faces && faces.length) {
+        const f = S.make('span', 'lex-board-faces');
+        faces.slice(0, 4).forEach((x) => { if (x) f.appendChild(x); });
+        box.appendChild(f);
+      }
+      if (line) box.appendChild(S.make('span', 'lex-board-line', line));
+      return box;
+    }
+    function faceOf(r) {
+      const M = global.LexMessage;
+      const f = (r && r.face) || {};
+      try {
+        if (r.kind === 'agent') return S.agentFace((f.agent) || r.key, { size: 40 });
+        if (r.kind === 'questions') return S.sectionFace('questions', { size: 40 });
+        if (r.kind === 'orders') return M ? M.avatarMark('profi', 40) : null;
+        return M ? M.avatar(f.letter || r.title || '', { size: 40 }) : null;
+      } catch (_) { return null; }
+    }
+    function waitingBlock(dims) {
+      const w = held.waiting;
+      if (!w) return S.todayCard({ title: titleOf.waiting });
+      const list = Array.isArray(w.rows) ? w.rows : [];
+      const count = Number.isFinite(Number(w.count)) ? Number(w.count) : list.length;
+      if (dims.size === 'strip') return S.todayCard({ title: titleOf.waiting, count });
+      if (dims.size === 'S') {
+        const card = S.todayCard({ title: titleOf.waiting, count: 0, rows: [], empty: count ? null : 'Nothing is waiting for you.' });
+        if (count) card.appendChild(big(count, list.slice(0, 4).map(faceOf)));
+        return card;
+      }
+      const rows = (dims.size === 'M' ? list.slice(0, fitOf(dims, LINE)) : list).map(waitLine).filter(Boolean);
+      return S.todayCard({ title: titleOf.waiting, count, rows, empty: 'Nothing is waiting for you.', fold: Infinity });
+    }
+    function dayBlock(dims, now) {
       const sections = held.sections && typeof held.sections === 'object' ? held.sections : {};
-      const one = held.waiting ? S.todayCard({
-        title: 'Waiting for you', count: Number.isFinite(Number(held.waiting.count)) ? Number(held.waiting.count) : undefined,
-        rows: (Array.isArray(held.waiting.rows) ? held.waiting.rows : []).map(waitLine).filter(Boolean),
-        empty: 'Nothing is waiting for you.', fold: Infinity,
-      }) : null;
-      const two = (held.day || held.shopping) ? boardDay(held.day, held.shopping, sections, now) : null;
-      const three = [];
-      if (sections.agents !== false && held.agents && typeof held.agents === 'object') three.push(agentsCard(held.agents));
-      if (sections.news !== false && held.news && typeof held.news === 'object') three.push(newsCard(held.news));
-      return S.board([[one], [two], three]);
+      if (!held.day && !held.shopping) return S.todayCard({ title: titleOf.day });
+      if (dims.size === 'L') return boardDay(held.day, held.shopping, sections, now) || S.todayCard({ title: titleOf.day });
+      const link = { label: 'Calendar', onClick: () => deps.openCalendar(null) };
+      const list = sections.calendar !== false ? dayAll(held.day, now).filter((e) => !e.past) : [];
+      const timed = list.findIndex((e) => e.all_day !== true);
+      const nearest = timed >= 0 ? timed : 0;
+      const lineOf = (e, i) => {
+        const time = e.all_day === true ? 'all day' : hm(ms(e.at));
+        return S.dayLine({ time, title: oneLine(e.title), now: i === nearest,
+          label: `${time}, ${oneLine(e.title)}${i === nearest ? ', next' : ''}`, onClick: () => deps.openCalendar(ms(e.at)) });
+      };
+      const shop = sections.shopping !== false && held.shopping && Number(held.shopping.count) > 0 ? held.shopping : null;
+      if (dims.size === 'strip') {
+        const e = list[nearest];
+        const t = e ? `${titleOf.day} · ${e.all_day === true ? 'all day' : hm(ms(e.at))} ${oneLine(e.title)}` : titleOf.day;
+        return S.todayCard({ title: t, link });
+      }
+      const rows = [];
+      if (dims.size === 'S') {
+        if (list.length) rows.push(lineOf(list[nearest], nearest));
+      } else {
+        const fit = Math.floor((dims.height - HEAD - 2) / DAYLINE);
+        const room = shop ? Math.max(1, Math.floor((dims.height - HEAD - 2 - LINE) / DAYLINE)) : fit;
+        list.slice(0, Math.min(list.length, room)).forEach((e, i) => rows.push(lineOf(e, i)));
+        if (shop) rows.push(S.shoppingLine({ count: shop.count, first: shop.first, onClick: () => deps.openShopping() }));
+      }
+      const card = S.todayCard({ title: titleOf.day, link, rows, fold: Infinity });
+      if (!list.length && isToday(held.day, now)) {
+        card.insertBefore(S.make('div', 'lex-today-empty', 'Nothing else today.'), card.querySelector('.lex-today-rows'));
+      }
+      return card;
+    }
+    function agentsBlock(dims) {
+      const a = held.agents;
+      const sections = held.sections && typeof held.sections === 'object' ? held.sections : {};
+      if (sections.agents === false) return null;
+      if (!a || typeof a !== 'object') return S.todayCard({ title: titleOf.agents });
+      if (dims.size === 'L') return agentsCard(a);
+      const working = (Array.isArray(a.working) ? a.working : []).filter((r) => r && r.key);
+      const doneList = (Array.isArray(a.done) ? a.done : []).filter((r) => r && r.key);
+      const link = { label: 'Agents', onClick: () => deps.openAgents && deps.openAgents() };
+      if (dims.size === 'strip') return S.todayCard({ title: titleOf.agents, countText: working.length ? `${working.length} working` : null });
+      if (dims.size === 'S') {
+        const all = working.concat(doneList);
+        const card = S.todayCard({ title: titleOf.agents, link, rows: [], empty: all.length ? null : 'No agents at work today.' });
+        // The number of those at work; none at work — of what they did today.
+        if (all.length) card.appendChild(big(working.length || doneList.length, all.slice(0, 4).map((r) => S.agentFace(r.key, { size: 40 })),
+          working.length ? 'working' : 'done today'));
+        return card;
+      }
+      const card = agentsCard({ working: working.slice(0, fitOf(dims, LINE)), done: doneList.slice(0, Math.max(0, fitOf(dims, LINE) - working.length)) });
+      return card;
+    }
+    function newsBlock(dims) {
+      const n = held.news;
+      const sections = held.sections && typeof held.sections === 'object' ? held.sections : {};
+      if (sections.news === false) return null;
+      const list = n && Array.isArray(n.rows) ? n.rows.filter((r) => r && r.id != null) : [];
+      const count = n && Number(n.count) > 0 ? Math.floor(Number(n.count)) : list.length;
+      // No unread letter: the block stays in its place with one grey line (it is a place of the layout).
+      if (!list.length) return S.todayCard({ title: titleOf.news, empty: dims.size === 'strip' ? null : 'No unread letters.' });
+      if (dims.size === 'strip') return S.todayCard({ title: titleOf.news, countText: `${count} new` });
+      if (dims.size === 'S') {
+        const card = S.todayCard({ title: titleOf.news, countText: `${count} new` });
+        card.appendChild(big(null, null, oneLine(list[0].title) + (list[0].sub ? ` · ${oneLine(list[0].sub)}` : '')));
+        return card;
+      }
+      return newsCard(dims.size === 'M' ? Object.assign({}, n, { rows: list.slice(0, fitOf(dims, LINE)), count }) : n);
+    }
+    function blockOf(id, dims) {
+      if (!settled || !held) return S.todayPlace(dims.height);
+      const now = new Date();
+      if (id === 'waiting') return waitingBlock(dims);
+      if (id === 'day') return dayBlock(dims, now);
+      if (id === 'agents') return agentsBlock(dims);
+      if (id === 'news') return newsBlock(dims);
+      return null;
+    }
+    function boardNow() {
+      if (board || !LB) return board;
+      const engine = LB.create({
+        render: (id, dims) => {
+          try { return blockOf(id, dims); } catch (e) { console.warn('[today] block:', id, e && e.message); return null; }
+        },
+        onChange: (l, label) => { if (board) board.store.change(l, label); },
+      });
+      const store = LB.store({
+        space: 'today', def: DEFAULT_LAYOUT, signals: deps.signals,
+        read: (show) => (deps.layout ? deps.layout.read(show) : Promise.resolve()),
+        put: (body) => (deps.layout ? deps.layout.put(body) : Promise.resolve(null)),
+        onLayout: (l) => { engine.setLayout(l); if (deps.onLayout) deps.onLayout(); },
+      });
+      engine.setLayout(store.layout);
+      board = { engine, store };
+      return board;
     }
 
     function paint() {
@@ -381,8 +525,8 @@
         if (deps.onShown) deps.onShown(on);
       }
     }
-    // The board stands whole while the main page is on the screen: nothing known yet — the three columns with empty
-    // places (no word, no motion), as the blocks hold theirs.
+    // The board stands whole while the main page is on the screen: nothing known yet — the blocks of the layout with
+    // empty places at their heights (no word, no motion), as the blocks hold theirs.
     function paintBoard() {
       host.style.minHeight = '';
       if (!active) {
@@ -394,10 +538,14 @@
       }
       const now = new Date();
       if (deps.head) deps.head(S.boardHead({ date: dayWords(now), title: 'Today' }));
-      if (!settled || !held) {
-        const P = S.TODAY_PLACE;
-        host.replaceChildren(settled ? S.board([[], [], []]) : S.board([[S.todayPlace(P.waiting)], [S.todayPlace(P.day)], [S.todayPlace(P.day)]]));
-      } else host.replaceChildren(boardCards(now));
+      const b = boardNow();
+      if (b) {
+        // The skeleton of the ladder stands until something is known; then the board takes its place.
+        if (settled || !wait || !host.querySelector('.lex-skel-today')) {
+          b.engine.refresh();
+          if (b.engine.el.parentNode !== host) host.replaceChildren(b.engine.el);
+        }
+      }
       host.hidden = false;
       if (!shown) { shown = true; if (deps.onShown) deps.onShown(true); }
     }
@@ -416,7 +564,8 @@
         // The board keeps its three columns: a skeleton card stands where each empty card stood (paintBoard).
         skeleton: () => {
           // Each in a list of one, as the blocks' cards stand: the list is what breathes them (lex-skeleton.css).
-          if (layout === 'board') return S.board([P.waiting, P.day, P.day].map((h) => [K.list(() => K.todayCard(h), 1)]));
+          // The board: a skeleton card at the place and the height of each block of the layout (lex-board.js still).
+          if (layout === 'board') { const b = boardNow(); if (b) return b.engine.still((id, dims) => K.list(() => K.todayCard(dims.height), 1)); }
           let i = 0;
           return K.list(() => K.todayCard(heights[i++]), heights.length);
         },
@@ -463,6 +612,16 @@
       return reading;
     }
 
+    // The layout of the board is watched while the board is on the screen: its signal, and one read when it shows.
+    let layoutWatched = false;
+    const boardOn = () => active && layout === 'board';
+    function watchLayout(on) {
+      const b = on ? boardNow() : board;
+      if (!b || layoutWatched === on) return;
+      layoutWatched = on;
+      if (on) { b.store.watch(); b.store.load().catch(() => {}); } else b.store.unwatch();
+    }
+
     // The frame of a section is the watch: a signal of a source — a look; the channel back after a break — a look; a
     // look that failed is tried again after the pauses of the ladder, silently. Its element is never shown.
     const frame = S.createFrame({ title: 'Today', signals: deps.signals, events: EVENTS, check: () => reload() });
@@ -475,12 +634,15 @@
         active = on;
         if (on) {
           frame.watch();
+          // The layout of the board follows its own signal (home_layout) and is read when the board shows.
+          if (layout === 'board') watchLayout(true);
           // What the screen held is drawn again first: an event over since the last drawing goes.
           paint();
           climb();
           reload().catch((e) => { console.warn('[today] read:', e && e.message); frame.lookNow(); });
         } else {
           frame.unwatch();
+          watchLayout(false);
           if (wait) { wait.stop(); wait = null; }
           // The held height is of one showing: the next one hugs the cards.
           hold = 0;
@@ -493,8 +655,20 @@
         if (layout === l) return;
         layout = l;
         hold = 0;
+        if (active) watchLayout(l === 'board');
         paint();
       },
+      // The layout of the board (lex-board.js): undo of this window, the versions of the account, the default, the block
+      // on the whole board. Only while the board stands; otherwise each does nothing.
+      undo() { return !!(board && boardOn() && board.store.undo()); },
+      get canUndo() { return !!(board && boardOn() && board.store.canUndo); },
+      versions() { return board && boardOn() ? board.store.versions() : []; },
+      pickVersion(i) { return !!(board && boardOn() && board.store.pick(i)); },
+      resetLayout() { return !!(board && boardOn() && board.store.reset()); },
+      get isDefaultLayout() { return !board || board.store.isDefault; },
+      unfocus() { return !!(board && board.engine.unfocus()); },
+      get focused() { return board ? board.engine.focused : null; },
+      get busy() { return !!(board && board.engine.busy); },
       get layout() { return layout; },
       // Read at the start, so that the first showing of the main page has the blocks.
       warm() { return reload().catch((e) => console.warn('[today] warm:', e && e.message)); },

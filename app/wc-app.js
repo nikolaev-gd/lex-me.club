@@ -998,11 +998,43 @@
     }
     const fresh = document.getElementById('wc-new-chat');
     if (fresh && !fresh.hidden) items.push({ label: 'New chat', icon: 'pencil', onSelect: () => fresh.click() });
+    // The board of blocks (zahod 2 of docs/PLAN-HOME-BLOCKS.md): undo of this window, the versions of the layout the
+    // account keeps, the default layout — each only when it has something to do.
+    if (boardOn()) {
+      if (today.canUndo) items.push({ label: 'Undo', note: '⌘Z', icon: 'back', onSelect: () => today.undo() });
+      const versions = today.versions();
+      if (versions.length) items.push({ label: 'Layout versions', icon: 'archive', onSelect: () => openLayoutVersions(versions) });
+      if (!today.isDefaultLayout) items.push({ label: 'Reset layout', icon: 'refresh', onSelect: () => today.resetLayout() });
+    }
     // A section with items of its own for ⋯ (Docs: New page, Version history, Trash…).
     const live = sectionOn && SECTIONS[sectionOn] && SECTIONS[sectionOn].live;
     if (live && live.menu) items.push(...live.menu());
     return items;
   }
+  // The versions of the layout (up to 8, the newest first): what made each and when; a pick brings it back.
+  function openLayoutVersions(versions) {
+    const more = document.getElementById('wc-more');
+    if (!more) return;
+    WcUI.menu(more, [{ head: 'Layout versions' }].concat(versions.map((v, i) => ({
+      label: v.label || 'Layout', note: v.at ? global.LexSection.listTime(v.at) : '', icon: 'archive',
+      onSelect: () => today.pickVersion(i),
+    }))));
+  }
+  // ⌘Z — undo of the board's layout, while the board stands and the keys are not in a field. Escape — a block on the
+  // whole board goes back (after a menu, which Escape closes first).
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      const menu = document.getElementById('wc-menu');
+      if (today.focused && (!menu || menu.hidden) && !quick) { e.preventDefault(); today.unfocus(); }
+      return;
+    }
+    if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || String(e.key).toLowerCase() !== 'z') return;
+    const t = e.target;
+    if (t && t.closest && t.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
+    if (!boardOn() || today.busy) return;
+    e.preventDefault();
+    today.undo();
+  }, true);
   function openScreenMenu(anchor, items) {
     const list = (items || []).slice();
     if (list.length) list.push({ separator: true });
@@ -1213,6 +1245,13 @@
       openNewsLetter(row, wanted).catch((e) => toast('The news did not open. ' + ((e && e.message) || ''), { error: true }));
     },
     checkShopping: (id, done) => ensureSection('shopping').check(id, done),
+    // The layout of the board in the account (lex-board.js store, home_layout.sql): the copy first, the server after; a
+    // change written at once. The signal «home_layout» of another window reads it again.
+    layout: {
+      read: (show) => global.LexReads.twice(() => kept('lex_home_layout', { p_space: 'today' }),
+        () => WcBus.call('WC_HOME_LAYOUT', { space: 'today' }), show),
+      put: (body) => WcBus.call('WC_HOME_LAYOUT_PUT', { body }),
+    },
   });
   // A letter of News from the board: its first unread card opens its chat, as a press on the card in the feed does
   // (open_news_item marks it read); the arrow leads back to the main page. A row without a card — the section News.

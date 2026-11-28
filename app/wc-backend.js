@@ -2013,6 +2013,9 @@
   WcBus.on('WC_FOLDER_AGENTS', (m) => WcHistory.folderAgents((m && m.body) || null));
   // The blocks «Today» of the main page (lex-today.js): one read of the edge function today, the copy kept by it.
   WcBus.on('WC_TODAY', () => WcHistory.today());
+  // The layout of the board (lex-board.js): its read and its write, in the account (home_layout.sql).
+  WcBus.on('WC_HOME_LAYOUT', (m) => WcHistory.homeLayout((m && m.space) || 'today'));
+  WcBus.on('WC_HOME_LAYOUT_PUT', (m) => WcHistory.homeLayoutPut(m && m.body));
   // The section «Calendar»: a read of the calendar (sub, query) or a write (body) through the edge function calendar. The
   // section reads again on the signal «calendar» of the base (its frame follows the channel of signals), never on a timer.
   WcBus.on('WC_CALENDAR', (m) => WcHistory.calendar((m && m.sub) || '', (m && m.query) || null, (m && m.body) || null));

@@ -83,6 +83,7 @@
     news_feed: {},                                        // News: its first letters and the place in them
     news_settings: {},                                    //   its settings
     news_chat_head: { by: ['p_chat_key'], limit: 40 },    //   what stands over a news chat
+    lex_home_layout: { by: ['p_space'] },  // the layout of the board of a wide window, by its space (home_layout.sql)
     last_chat: {},  // the iPhone: the chat it was left on, ready for its first frame (LastChat.swift)
     page_chat: { by: ['url'], limit: 60 },  // the extension: which chat a page (or a video) opens on
   };
@@ -113,6 +114,8 @@
     'people_archived', 'list_archived_chats',
     // the archive of «Flow» (flow_feed.sql): its three archives in one list, asked live when its row is pressed
     'lex_flow_archived',
+    // the layout of the board written (home_layout.sql): a press, never kept; its answer becomes the copy of lex_home_layout
+    'lex_home_layout_put',
     // the draft of every chat: lex-drafts.js keeps its own copy on the device, with its own rule
     'lex_draft_put', 'lex_drafts',
     // stamps and changes: is there something new, what changed since
