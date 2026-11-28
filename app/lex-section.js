@@ -757,6 +757,8 @@
       news: ['M5 5h11v14H6a2 2 0 0 1-2-2V6a1 1 0 0 1 1-1z', 'M16 9h3a1 1 0 0 1 1 1v7a2 2 0 0 1-4 0', 'M8 9h4', 'M8 13h4'],
       // The archive of a list (2026-11-23, chat_archive.sql): a box with its lid — the face of the row «Archived».
       archive: ['M3 4h18v4H3z', 'M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8', 'M10 12h4'],
+      // Docs (28.11.2026): a page with its folded corner — the page and the iPhone both have the section.
+      docs: ['M6 3h8l4 4v14H6z', 'M14 3v4h4', 'M9 12h6', 'M9 16h6'],
     },
   };
   const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -1199,10 +1201,10 @@
   // ── В7.62 the entries of the sections in the menu of chats ──────────────────
   // Lines of one block (the ground of a card, radius 10, a line between), 44 high: the mark 20, the title 15/600, the
   // yellow dot of the unread (В7.48) when the section waits. No chevrons: the whole line is the entry. The order and
-  // the titles are the part's, whatever order and words the server sends: Agents, Calendar, Shopping list, Questions,
-  // Extended Mind, News; a section the part does not know stands after them in the server's order, with its title.
-  const ENTRY_ORDER = ['agents', 'calendar', 'shopping', 'questions', 'em', 'news'];
-  const ENTRY_TITLES = { agents: 'Agents', calendar: 'Calendar', shopping: 'Shopping list', questions: 'Questions', em: 'Extended Mind', news: 'News' };
+  // the titles are the part's, whatever order and words the server sends: Agents, Calendar, Shopping list, Docs,
+  // Questions, Extended Mind, News; a section the part does not know stands after them in the server's order, with its title.
+  const ENTRY_ORDER = ['agents', 'calendar', 'shopping', 'docs', 'questions', 'em', 'news'];
+  const ENTRY_TITLES = { agents: 'Agents', calendar: 'Calendar', shopping: 'Shopping list', docs: 'Docs', questions: 'Questions', em: 'Extended Mind', news: 'News' };
   // entries(host, sections, onPick) → { setActive(id) }: sections — [{ id, title }] as the server named them; the line of
   // the open section stands chosen (--lex-section-active).
   function entries(host, sections, onPick) {
@@ -1365,8 +1367,6 @@
     topup: ['M4 7.5A2.5 2.5 0 0 1 6.5 5H18v3', 'M4 7.5V17a2 2 0 0 0 2 2h14v-11H6.5A2.5 2.5 0 0 1 4 7.5z', 'M16.5 13.5h.01'],
     // The pencil of a new chat (the head of «Flow», the tile of its drawer): the same paths as the pencil of the bar.
     pencil: ['M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7', 'M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4Z'],
-    // Docs (28.11.2026): a page with its folded corner. Here and not in MARKS until the iPhone has the section.
-    docs: ['M6 3h8l4 4v14H6z', 'M14 3v4h4', 'M9 12h6', 'M9 16h6'],
     settings: ['M10.08 4.34 L11.01 2.45 L12.99 2.45 L13.92 4.34 L16.06 5.22 L18.05 4.55 L19.45 5.95 L18.78 7.94 L19.66 10.08 L21.55 11.01 L21.55 12.99 L19.66 13.92 L18.78 16.06 L19.45 18.05 L18.05 19.45 L16.06 18.78 L13.92 19.66 L12.99 21.55 L11.01 21.55 L10.08 19.66 L7.94 18.78 L5.95 19.45 L4.55 18.05 L5.22 16.06 L4.34 13.92 L2.45 12.99 L2.45 11.01 L4.34 10.08 L5.22 7.94 L4.55 5.95 L5.95 4.55 L7.94 5.22 Z', 'M8.9 12a3.1 3.1 0 1 0 6.2 0a3.1 3.1 0 1 0 -6.2 0'],
   };
 

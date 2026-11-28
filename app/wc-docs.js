@@ -8,21 +8,10 @@
 // Today «Docs» is a section opened from the rail (docs/PLAN-HOME-BLOCKS.md, decision 11: «Документы — своё
 // пространство»): the whole of it is this one module, so the space of iteration 4 of that plan takes it as it is.
 //
-// SAVING. Every change of the editor marks the page dirty; ~1 s after the last one (5 s at most while the typing goes
-// on) the blocks that differ from what the server confirmed go as one `save` — in the order of a walk of the tree,
-// a parent before its children, each with its parent and the brother before it — with the ids that are gone in
-// `deleted`. Every request has its own `command` (the base answers a repeat with the same answer) and `client`, the id
-// of this tab: the signal of our own change is known by it. A request that got no answer goes again with the same
-// command. A tab that is closed or hidden sends what waits at once (keepalive), and the page as it is stays in
-// localStorage until the server took it: the next opening sends it if the server has nothing newer.
-//
-// ANOTHER DEVICE. The signal «docs» of another client for the open page reads it again and puts it into the editor
-// quietly — no step of the undo, no save back, the cursor where it was. While the person types, the read waits for a
-// pause and goes after this tab's own edits went: the base merges by block.
-//
-// UNDO AFTER A RELOAD. ⌘Z with nothing left in the editor's own history asks the server (`undo`): the page as in its
-// previous version, every next ⌘Z one older. ⌘⇧Z with nothing to redo in the editor brings back the version the server
-// took before that undo (`version_restore` of `before`).
+// THE PAGE ITSELF — the editor, saving about a second after an edit, another device's edits coming in quietly, undo
+// after a reload — is lex-doc-session.js (LexDocSession): one module with the iPhone, whose editor screen hosts the
+// same session and editor in a web view (ios/Lex/DocsEditor). This file is the section around it: the tree of pages,
+// the menus, Trash, Version history, the narrow window.
 //
 // createSection(deps) — deps:
 //   back                  the arrow of the window (lex-back.js)
@@ -36,20 +25,16 @@
 (function (global) {
   'use strict';
 
-  const SAVE_MS = 1000;        // the pause after the last edit
-  const SAVE_MAX_MS = 5000;    // the longest a dirty page waits while the typing goes on
-  const IDLE_MS = 1500;        // no key this long — the person is not typing: a change of another device may come in
-  const AGAIN_MS = [1000, 3000, 10000];
-  const SAVED_MS = 2000;       // «Saved» stays this long
-  const KEEP_MS = 2000;        // the copy of a dirty page in localStorage at most this often
   const LAST_KEY = 'lexDocsLast';
   const OPEN_KEY = 'lexDocsOpen';
-  const PENDING_KEY = 'lexDocsPending';
 
-  const uuid = () => (global.crypto && global.crypto.randomUUID ? global.crypto.randomUUID()
-    : 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16)));
+  // The page's own rows and copies: lex-doc-session.js (loaded before this file).
+  const DS = () => global.LexDocSession;
+  const uuid = () => DS().uuid();
+  const readStore = (k) => DS().readStore(k);
+  const writeStore = (k, v) => DS().writeStore(k, v);
   // One id for this tab: two tabs of one browser are two clients (the signal of one is news for the other).
-  const CLIENT = `web-${uuid()}`;
+  const CLIENT = `web-${(global.crypto && global.crypto.randomUUID) ? global.crypto.randomUUID() : String(Math.random()).slice(2)}`;
 
   const SVG_NS = 'http://www.w3.org/2000/svg';
   function mark(paths, size) {
@@ -84,66 +69,6 @@
     if (text != null) n.textContent = text;
     return n;
   };
-
-  // JSON with the keys in one order: the base keeps jsonb, which orders keys its own way.
-  function canon(v) {
-    if (Array.isArray(v)) return `[${v.map(canon).join(',')}]`;
-    if (v && typeof v === 'object') {
-      return `{${Object.keys(v).filter((k) => v[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${canon(v[k])}`).join(',')}}`;
-    }
-    return JSON.stringify(v === undefined ? null : v);
-  }
-
-  // ── The blocks of the editor ↔ the rows of the base ────────────────────────────────────────────────────────────
-  // The editor's page block holds { pageId, title, icon }; the base keys the block on props.page_id (the subpage, its
-  // line in Markdown, its trash with the block). The title and icon of a subpage are the page's own (child_pages).
-  function propsOut(b) {
-    const p = Object.assign({}, b.props || {});
-    if (b.type === 'page') {
-      const out = { page_id: p.pageId || null };
-      if (p.textColor) out.textColor = p.textColor;
-      if (p.bgColor) out.bgColor = p.bgColor;
-      return out;
-    }
-    for (const k of Object.keys(p)) if (p[k] === null || p[k] === undefined) delete p[k];
-    return p;
-  }
-  function propsIn(r, kids) {
-    const p = Object.assign({}, r.props || {});
-    if (r.type !== 'page') return p;
-    const id = p.page_id || null;
-    delete p.page_id;
-    const c = (id && kids && kids[id]) || {};
-    return Object.assign(p, { pageId: id, title: c.title || '', icon: c.icon || '' });
-  }
-  const blocksOf = (j) => global.LexDocEditor.fromRows((j && Array.isArray(j.blocks) ? j.blocks : [])
-    .map((r) => Object.assign({}, r, { props: propsIn(r, j.child_pages) })));
-  // A page block with no page yet (the subpage is being made) is not saved: a new one is left out (the brothers do
-  // not name it), one that stood before as another kind keeps its row as it was until its page is there.
-  const unborn = (b) => b.type === 'page' && !(b.props && b.props.pageId);
-  // The rows of the base in the order of a walk: { id, parent_id, after, type, props, content }.
-  function flatten(blocks, held) {
-    const out = [];
-    const walk = (list, parent) => {
-      let prev = null;
-      for (const b of list || []) {
-        if (unborn(b) && !(held && held.has(b.id))) continue;
-        out.push({ id: b.id, parent_id: parent, after: prev, type: b.type, props: propsOut(b), content: b.content || [], frozen: unborn(b) });
-        prev = b.id;
-        walk(b.children, b.id);
-      }
-    };
-    walk(blocks, null);
-    return out;
-  }
-  const sigOf = (r) => canon([r.parent_id, r.after, r.type, r.props, r.content]);
-  // Fresh ids for blocks that go to another page (a block turned into a page takes its children there).
-  function freshIds(blocks) {
-    return (blocks || []).map((b) => Object.assign({}, b, { id: uuid(), children: freshIds(b.children) }));
-  }
-
-  const readStore = (k) => { try { return JSON.parse(global.localStorage.getItem(k) || 'null'); } catch (_) { return null; } };
-  const writeStore = (k, v) => { try { if (v == null) global.localStorage.removeItem(k); else global.localStorage.setItem(k, JSON.stringify(v)); } catch (_) { /* no storage */ } };
 
   function when(at) {
     const d = new Date(at);
@@ -238,7 +163,8 @@
       treeRead = true;
       paintTree();
       // The open page went away (another device put it into the trash): its place is taken.
-      if (cur && !pages.has(cur.id) && !cur.trashed) await openPage(fallbackPage(cur.id), { quiet: true });
+      const c = now();
+      if (c && !pages.has(c.id) && !c.trashed) await openPage(fallbackPage(c.id), { quiet: true });
     }
 
     function paintTree() {
@@ -265,13 +191,14 @@
 
     function rowOf(p, depth) {
       const kids = kidsOf(p.id).length > 0;
-      const row = make('div', `lex-docs-row${cur && cur.id === p.id ? ' is-active' : ''}`);
+      const on = !!now() && now().id === p.id;
+      const row = make('div', `lex-docs-row${on ? ' is-active' : ''}`);
       row.setAttribute('role', 'treeitem');
       row.tabIndex = 0;
       row.dataset.id = p.id;
       row.style.setProperty('--depth', String(depth));
       if (kids) row.setAttribute('aria-expanded', opened.has(p.id) ? 'true' : 'false');
-      if (cur && cur.id === p.id) row.setAttribute('aria-current', 'page');
+      if (on) row.setAttribute('aria-current', 'page');
       const fold = make('button', `lex-docs-fold${kids ? '' : ' is-empty'}${opened.has(p.id) ? ' is-open' : ''}`);
       fold.type = 'button';
       fold.tabIndex = -1;
@@ -401,13 +328,31 @@
       readTree().catch(() => {});
     }
 
-    // ── the page ────────────────────────────────────────────────────────────────────────────────────────────────────
-    // cur: the open page — { id, ed, base (id → sig of the confirmed row), held (ids of the confirmed rows),
-    // rev, meta, coverUrl, coverPath, dirty, metaDirty, timer, firstAt, inflight, retry, lastLocalAt, remoteWanted,
-    // redo: [version ids], updatedAt }.
-    let cur = null;
+    // ── the page: lex-doc-session.js ────────────────────────────────────────────────────────────────────────────────
     let opening = 0;
-    const coverPaths = new Map();   // object URL → path of the file
+    const session = DS().create({
+      sheet,
+      scope: frame.el,
+      call: deps.call,
+      beacon: deps.beacon,
+      upload: deps.upload,
+      picture: deps.picture,
+      account: deps.account,
+      client: CLIENT,
+      say: (text, isError) => say(text, isError),
+      page: (p) => notePage(p),
+      subpage: (page, parentId) => {
+        pages.set(page.id, Object.assign({ position: Number.MAX_SAFE_INTEGER }, page));
+        opened.add(parentId);
+        paintTree();
+      },
+      openPage: (id) => { openPage(id); },
+      restore: (id) => { restorePage(id); },
+      treeStale: () => { readTree().catch(() => {}); },
+      gone: () => { readTree().catch(() => {}); },
+      isShown: () => frame.isShown(),
+    });
+    const now = () => session.current();
 
     function post(body) {
       return deps.call('', null, Object.assign({ command: uuid(), client: CLIENT }, body));
@@ -422,9 +367,10 @@
 
     async function openPage(id, o) {
       o = o || {};
-      if (cur && cur.id === id && !o.again) { narrowPage(true); return; }
+      const c = now();
+      if (c && c.id === id && !o.again) { narrowPage(true); return; }
       const mine = ++opening;
-      await leavePage();
+      await session.leave();
       if (mine !== opening) return;
       if (!id) { paintBlank(); paintTree(); return; }
       let j;
@@ -440,80 +386,21 @@
       for (const a of (j.path || [])) if (a && a.id) opened.add(a.id);
       writeStore(keyOf(OPEN_KEY), [...opened]);
       writeStore(keyOf(LAST_KEY), id);
-      mount(j);
-      if (!o.quiet) narrowPage(true);
-    }
-
-    function mount(j) {
-      const page = j.page || {};
-      sheet.replaceChildren();
       blank.replaceChildren();
       blank.hidden = true;
       sheet.hidden = false;
-      const c = {
-        id: page.id, rev: page.rev || 0, updatedAt: page.updated_at, base: new Map(), held: new Set(),
-        meta: { title: page.title || '', icon: page.icon || '', cover: '' }, coverUrl: '', coverPath: null,
-        dirty: false, metaDirty: false, timer: null, firstAt: 0, inflight: null, retry: null, lastLocalAt: 0,
-        remoteWanted: false, redo: [], quiet: 0, trashed: !!page.deleted_at, keptAt: 0, ed: null,
-      };
-      cur = c;
-      if (pages.has(c.id)) Object.assign(pages.get(c.id), { title: page.title, icon: page.icon, rev: page.rev });
-      const host = make('div', 'lex-docs-editor');
-      sheet.appendChild(host);
-      c.ed = E().create(host, {
-        blocks: blocksOf(j),
-        meta: c.meta,
-        onChange: () => onLocal(c),
-        onMetaChange: (m) => onMeta(c, m),
-        onCreatePage: (blockId, p) => makeSubpage(c, blockId, p),
-        onOpenPage: (pageId) => { if (pageId) openPage(pageId); },
-        onUploadCover: (file) => uploadCover(file),
-      });
-      if (c.trashed) {
-        c.ed.setEditable(false);
-        const note = make('div', 'lex-docs-note');
-        note.append(make('span', null, 'This page is in Trash.'));
-        const back = global.LexMessage.button({ label: 'Restore' });
-        back.addEventListener('click', () => restorePage(c.id));
-        note.appendChild(back);
-        sheet.prepend(note);
-      }
-      takeBase(c);
-      // The cover is a file of the account: shown through an object URL, saved as its path.
-      const cover = page.cover;
-      if (cover && cover.path) {
-        Promise.resolve(deps.picture(cover.path)).then((url) => {
-          if (!url || cur !== c) return;
-          coverPaths.set(url, cover.path);
-          c.coverUrl = url;
-          c.coverPath = cover.path;
-          c.meta.cover = url;
-          c.ed.setMeta({ cover: url });
-        }).catch(() => {});
-      }
-      replayKept(c);
+      session.mount(j);
       paintTree();
       paintMeta();
-      say('');
-      // A new page, as in Notion: the caret stands in its title.
-      if (!c.trashed && !c.meta.title && !(j.blocks || []).length && c.ed._head) c.ed._head.focusTitle(true);
+      if (!o.quiet) narrowPage(true);
     }
 
-    // What the server confirmed: the rows the editor holds now (they came from the server, or the server took them).
-    function takeBase(c) {
-      c.base.clear();
-      c.held.clear();
-      for (const r of flatten(c.ed.getBlocks())) { c.base.set(r.id, sigOf(r)); c.held.add(r.id); }
-    }
-
-    async function leavePage() {
-      const c = cur;
-      if (!c) return;
-      await flush(c);
-      if (cur !== c) return;
-      try { c.ed.destroy(); } catch (_) { /* gone */ }
-      cur = null;
-      sheet.replaceChildren();
+    // The head of the open page as the session knows it: the row of the tree and the name of the bar follow.
+    function notePage(p) {
+      const row = p && pages.get(p.id);
+      if (!row) return;
+      for (const k of ['title', 'icon', 'rev']) if (p[k] !== undefined) row[k] = p[k];
+      paintTree();
     }
 
     function paintBlank() {
@@ -529,424 +416,56 @@
 
     // The name in the thin bar of the window and the chosen row: the path of the open page.
     function paintMeta() {
+      const c = now();
       for (const r of list.querySelectorAll('.lex-docs-row[data-id]')) {
-        const on = !!cur && r.dataset.id === cur.id;
+        const on = !!c && r.dataset.id === c.id;
         r.classList.toggle('is-active', on);
         if (on) r.setAttribute('aria-current', 'page'); else r.removeAttribute('aria-current');
       }
       if (deps.paintBar) deps.paintBar();
     }
 
-    // ── saving ──────────────────────────────────────────────────────────────────────────────────────────────────────
-    let savedTimer = null;
+    // The word in the corner (Saving…, Saved, a refusal): the session's, and the section's own refusals.
     function say(text, isError) {
-      clearTimeout(savedTimer);
       state.textContent = text || '';
       state.classList.toggle('is-error', !!isError);
       state.hidden = !text;
-    }
-    function paintSaving() {
-      if (!cur) return;
-      if (cur.dirty || cur.metaDirty || cur.inflight) { say(cur.retry ? 'Offline · will save' : 'Saving…'); return; }
-      say('Saved');
-      savedTimer = setTimeout(() => { if (state.textContent === 'Saved') say(''); }, SAVED_MS);
-    }
-
-    function onLocal(c) {
-      if (c.quiet || cur !== c || c.trashed) return;
-      c.lastLocalAt = Date.now();
-      c.redo = [];
-      schedule(c);
-    }
-    function onMeta(c, m) {
-      if (c.quiet || cur !== c) return;
-      const was = c.meta;
-      c.meta = Object.assign({}, m);
-      c.metaDirty = true;
-      c.lastLocalAt = Date.now();
-      // The row of the tree and the name of the bar follow the title at once.
-      const p = pages.get(c.id);
-      if (p && (was.title !== m.title || was.icon !== m.icon)) {
-        p.title = m.title;
-        p.icon = m.icon;
-        const row = list.querySelector(`.lex-docs-row[data-id="${CSS.escape(c.id)}"]`);
-        if (row) {
-          row.querySelector('.lex-docs-name').textContent = titleOf(p);
-          const ico = row.querySelector('.lex-docs-ico');
-          ico.replaceChildren();
-          if (p.icon) ico.textContent = p.icon; else ico.appendChild(mark(P.page, 16));
-        }
-        if (deps.paintBar) deps.paintBar();
-      }
-      schedule(c);
-    }
-    function schedule(c) {
-      if (!c.dirty && !c.metaDirty) c.firstAt = Date.now();
-      c.dirty = true;
-      clearTimeout(c.timer);
-      const wait = Date.now() - c.firstAt >= SAVE_MAX_MS ? 0 : SAVE_MS;
-      c.timer = setTimeout(() => { flush(c).catch(() => {}); }, wait);
-      if (Date.now() - c.keptAt > KEEP_MS) keepLocal(c);
-      paintSaving();
-    }
-
-    // The blocks to send and the ids gone, against what the server confirmed.
-    function diff(c) {
-      const rows = flatten(c.ed.getBlocks(), c.held);
-      const seen = new Set();
-      const blocks = [];
-      for (const r of rows) {
-        seen.add(r.id);
-        if (r.frozen) continue;
-        const s = sigOf(r);
-        if (c.base.get(r.id) !== s) blocks.push({ row: r, sig: s });
-      }
-      const deleted = [...c.base.keys()].filter((id) => !seen.has(id));
-      return { blocks, deleted };
-    }
-    const wire = (r) => ({ id: r.id, parent_id: r.parent_id, after: r.after, type: r.type, props: r.props, content: r.content });
-
-    async function metaBody(c) {
-      const m = c.meta;
-      const body = { op: 'page_update', page_id: c.id, title: m.title || '', icon: m.icon || null };
-      if ((m.cover || '') !== (c.coverUrl || '')) {
-        if (!m.cover) body.cover = null;
-        else if (coverPaths.has(m.cover)) body.cover = { path: coverPaths.get(m.cover) };
-        else {
-          // A link pasted as the cover: the picture becomes a file of the account (the base keeps only its own files).
-          const path = await coverFromLink(m.cover);
-          if (path) { coverPaths.set(m.cover, path); body.cover = { path }; } else {
-            if (cur === c) { c.quiet++; try { c.ed.setMeta({ cover: c.coverUrl || '' }); } finally { c.quiet--; } c.meta.cover = c.coverUrl || ''; }
-            say('This link can’t be a cover: upload the picture instead.', true);
-          }
-        }
-      }
-      return body;
-    }
-
-    // Send what waits. One request at a time; what comes meanwhile goes in the next one.
-    function flush(c) {
-      c = c || cur;
-      if (!c) return Promise.resolve();
-      clearTimeout(c.timer);
-      c.timer = null;
-      if (c.inflight) { c.again = true; return c.inflight; }
-      if (!c.dirty && !c.metaDirty && !c.retry) return Promise.resolve();
-      // The run starts after this tick: a run with nothing to send must not end before it is c.inflight (it would stay
-      // there, a done promise, and every next flush would wait on it).
-      const run = (async () => {
-        await null;
-        try {
-          for (;;) {
-            c.again = false;
-            if (c.retry) {
-              await sendWithRetry(c, c.retry);
-              continue;
-            }
-            const wantMeta = c.metaDirty;
-            c.dirty = false;
-            c.metaDirty = false;
-            const d = diff(c);
-            const sent = [];
-            if (d.blocks.length || d.deleted.length) {
-              const body = { op: 'save', command: uuid(), client: CLIENT, page_id: c.id, blocks: d.blocks.map((x) => wire(x.row)), deleted: d.deleted };
-              sent.push({ body, apply: (j) => {
-                for (const x of d.blocks) { c.base.set(x.row.id, x.sig); c.held.add(x.row.id); }
-                for (const id of d.deleted) { c.base.delete(id); c.held.delete(id); }
-                if (j && j.rev) c.rev = j.rev;
-              } });
-            }
-            if (wantMeta) {
-              const body = Object.assign({ command: uuid(), client: CLIENT }, await metaBody(c));
-              const cover = body.cover;
-              sent.push({ body, apply: (j) => {
-                if (cover !== undefined) { c.coverPath = cover && cover.path; c.coverUrl = cover ? c.meta.cover : ''; }
-                if (j && j.page) { c.rev = j.page.rev || c.rev; const p = pages.get(c.id); if (p) p.rev = c.rev; }
-              } });
-            }
-            for (const s of sent) await sendWithRetry(c, s);
-            // What came meanwhile waits for its own pause (the timer of schedule); a flush asked meanwhile goes now.
-            if (!c.again) break;
-          }
-          if (cur === c && !c.dirty && !c.metaDirty) writeStore(keyOf(PENDING_KEY), null);
-        } finally {
-          if (c.inflight === run) c.inflight = null;
-          if (cur === c) paintSaving();
-          if (cur === c && c.remoteWanted) armIdle(c);
-        }
-      })();
-      c.inflight = run;
-      return run;
-    }
-
-    // A request that got no answer goes again, with the same command; a refusal of the base is said and dropped.
-    async function sendWithRetry(c, s) {
-      for (let i = 0; ; i++) {
-        try {
-          const j = await deps.call('', null, s.body);
-          c.retry = null;
-          s.apply(j);
-          return;
-        } catch (e) {
-          const status = e && e.status;
-          if (status && status >= 400 && status < 500) {
-            c.retry = null;
-            if (cur === c) say(`Not saved: ${(e && e.message) || status}`, true);
-            console.warn('[docs] refused:', status, e && e.message);
-            return;
-          }
-          c.retry = s;
-          if (cur === c) paintSaving();
-          await new Promise((r) => setTimeout(r, AGAIN_MS[Math.min(i, AGAIN_MS.length - 1)]));
-          if (cur !== c && i > 2) return;
-        }
-      }
-    }
-
-    // ── never lose an edit ──────────────────────────────────────────────────────────────────────────────────────────
-    function keepLocal(c) {
-      if (!c || !c.ed) return;
-      c.keptAt = Date.now();
-      writeStore(keyOf(PENDING_KEY), { page_id: c.id, at: new Date().toISOString(), blocks: c.ed.getBlocks(), meta: c.meta });
-    }
-    // The page was left dirty in a tab that closed: what it held goes, unless the server has something newer.
-    function replayKept(c) {
-      const k = readStore(keyOf(PENDING_KEY));
-      if (!k || k.page_id !== c.id || !Array.isArray(k.blocks)) return;
-      writeStore(keyOf(PENDING_KEY), null);
-      if (c.updatedAt && Date.parse(k.at) <= Date.parse(c.updatedAt)) return;
-      const now = canon(normal(c, c.ed.getBlocks()));
-      if (canon(normal(c, k.blocks)) !== now) quietSet(c, k.blocks);
-      c.lastLocalAt = Date.now();
-      schedule(c);
-      if (k.meta && (k.meta.title !== c.meta.title || k.meta.icon !== c.meta.icon)) {
-        c.quiet++;
-        try { c.ed.setMeta({ title: k.meta.title, icon: k.meta.icon }); } finally { c.quiet--; }
-        c.meta = Object.assign({}, c.meta, { title: k.meta.title, icon: k.meta.icon });
-        c.metaDirty = true;
-      }
-    }
-    // A tab that hides or closes: what waits goes at once; a closing one sends it with keepalive.
-    function sendNow(closing) {
-      const c = cur;
-      if (!c || (!c.dirty && !c.metaDirty && !c.retry)) return;
-      keepLocal(c);
-      if (!closing) { flush(c).catch(() => {}); return; }
-      clearTimeout(c.timer);
-      const d = diff(c);
-      if (d.blocks.length || d.deleted.length) {
-        deps.beacon({ op: 'save', command: uuid(), client: CLIENT, page_id: c.id, blocks: d.blocks.map((x) => wire(x.row)), deleted: d.deleted });
-      }
-      if (c.metaDirty) {
-        const m = c.meta;
-        const body = { op: 'page_update', command: uuid(), client: CLIENT, page_id: c.id, title: m.title || '', icon: m.icon || null };
-        if (!m.cover) { if (c.coverUrl) body.cover = null; } else if (coverPaths.has(m.cover) && m.cover !== c.coverUrl) body.cover = { path: coverPaths.get(m.cover) };
-        deps.beacon(body);
-      }
-    }
-    global.addEventListener('pagehide', () => sendNow(true));
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') sendNow(false); });
-
-    // ── another device ──────────────────────────────────────────────────────────────────────────────────────────────
-    // The blocks as the editor would hold them (its defaults filled in): two copies of a page compare by these.
-    function normal(c, blocks) {
-      try {
-        const ed = c.ed.editor;
-        return E().toBlocks(ed.schema.nodeFromJSON(E().fromBlocks(blocks)).toJSON());
-      } catch (_) { return blocks; }
-    }
-    // The blocks into the editor with no step of the undo and no save back; the cursor stays in its block.
-    function quietSet(c, blocks) {
-      const ed = c.ed.editor;
-      const T = global.LexTiptap;
-      const view = ed.view;
-      const st = view.state;
-      let keep = null;
-      const sel = st.selection;
-      if (sel && sel.$from && view.hasFocus()) {
-        for (let d = sel.$from.depth; d > 0; d--) {
-          const n = sel.$from.node(d);
-          if (n.type.name === 'block' && n.attrs.id) {
-            const text = sel.$from.node(d + 1);
-            keep = { id: n.attrs.id, offset: text && text.isTextblock ? sel.$from.pos - sel.$from.start(d + 1) : 0 };
-            break;
-          }
-        }
-      }
-      const doc = ed.schema.nodeFromJSON(E().fromBlocks(blocks));
-      const tr = st.tr.replaceWith(0, st.doc.content.size, doc.content).setMeta('addToHistory', false);
-      if (keep) {
-        let at = null;
-        tr.doc.descendants((n, pos) => {
-          if (at !== null) return false;
-          if (n.type.name === 'block' && n.attrs.id === keep.id) {
-            const text = n.child(0);
-            at = text.isTextblock ? pos + 2 + Math.min(keep.offset, text.content.size) : null;
-            return false;
-          }
-          return true;
-        });
-        if (at !== null) { try { tr.setSelection(T.state.TextSelection.create(tr.doc, at)); } catch (_) { /* stays */ } }
-      }
-      c.quiet++;
-      try { view.dispatch(tr); } finally { c.quiet--; }
-    }
-
-    const typing = (c) => c.dirty || c.metaDirty || !!c.inflight || Date.now() - c.lastLocalAt < IDLE_MS;
-    function armIdle(c) {
-      clearTimeout(c.idleTimer);
-      c.idleTimer = setTimeout(() => { if (cur === c && c.remoteWanted) readAgain(c); }, IDLE_MS);
-    }
-    // Read the open page again and put it in quietly. force — after the server's undo: the content is the server's.
-    async function readAgain(c, force) {
-      if (cur !== c) return;
-      if (!force && typing(c)) { c.remoteWanted = true; armIdle(c); return; }
-      c.remoteWanted = false;
-      await flush(c);
-      const started = Date.now();
-      let j;
-      try { j = await deps.call('/page', { id: c.id }, null); } catch (e) {
-        if (e && e.status === 404) { readTree().catch(() => {}); return; }
-        c.remoteWanted = true; armIdle(c); return;
-      }
-      if (cur !== c) return;
-      if (!force && (c.dirty || c.lastLocalAt > started)) { c.remoteWanted = true; armIdle(c); return; }
-      const page = j.page || {};
-      if (!!page.deleted_at !== c.trashed) { openPage(c.id, { again: true, quiet: true }); return; }
-      c.rev = page.rev || c.rev;
-      c.updatedAt = page.updated_at;
-      const blocks = blocksOf(j);
-      if (canon(normal(c, blocks)) !== canon(normal(c, c.ed.getBlocks()))) quietSet(c, blocks);
-      takeBase(c);
-      const m = { title: page.title || '', icon: page.icon || '' };
-      if (m.title !== c.meta.title || m.icon !== c.meta.icon) {
-        c.quiet++;
-        try { c.ed.setMeta(m); } finally { c.quiet--; }
-        Object.assign(c.meta, m);
-      }
-      const path = page.cover && page.cover.path;
-      if ((path || null) !== (c.coverPath || null)) {
-        const url = path ? await deps.picture(path) : '';
-        if (cur !== c) return;
-        if (url) coverPaths.set(url, path);
-        c.coverPath = path || null;
-        c.coverUrl = url || '';
-        c.meta.cover = c.coverUrl;
-        c.quiet++;
-        try { c.ed.setMeta({ cover: c.coverUrl }); } finally { c.quiet--; }
-      }
-      const p = pages.get(c.id);
-      if (p) Object.assign(p, { title: page.title, icon: page.icon, rev: page.rev });
-      paintTree();
     }
 
     // A signal «docs»: { page_id, rev, op, client }; null — the channel is back, read what is open.
     let treeTimer = null;
     async function onSignal(signal) {
       const p = signal && signal.payload;
-      if (p && p.client === CLIENT) return;
+      if (!session.onSignal(p)) return;
       clearTimeout(treeTimer);
       treeTimer = setTimeout(() => { readTree().catch((e) => console.warn('[docs] tree:', e && e.message)); }, 150);
-      if (cur && (!p || !p.page_id || p.page_id === cur.id)) await readAgain(cur);
-    }
-
-    // ── undo after a reload ─────────────────────────────────────────────────────────────────────────────────────────
-    document.addEventListener('keydown', (e) => {
-      const c = cur;
-      if (!c || !c.ed || c.trashed || !frame.isShown() || !(e.metaKey || e.ctrlKey) || e.altKey || (e.key || '').toLowerCase() !== 'z') return;
-      const dom = c.ed.editor.view.dom;
-      const t = e.target;
-      // In the editor, or nowhere (the page just opened): the title and other fields keep their own undo.
-      const inEditor = t && dom.contains(t);
-      const nowhere = !t || t === document.body || (t.closest && t.closest('.lex-docs') && !t.closest('input, textarea, [contenteditable]'));
-      if (!inEditor && !nowhere) return;
-      const ed = c.ed.editor;
-      if (!e.shiftKey && !ed.can().undo()) { e.preventDefault(); e.stopPropagation(); serverUndo(c); }
-      else if (e.shiftKey && !ed.can().redo() && c.redo.length) { e.preventDefault(); e.stopPropagation(); serverRedo(c); }
-    }, true);
-    async function serverUndo(c) {
-      await flush(c);
-      try {
-        const j = await post({ op: 'undo', page_id: c.id });
-        if (j && j.before != null) c.redo.push(j.before);
-        await readAgain(c, true);
-        say('');
-      } catch (e) {
-        say(`Nothing to undo. ${(e && e.message) || ''}`.trim());
-      }
-    }
-    async function serverRedo(c) {
-      const v = c.redo.pop();
-      if (v == null) return;
-      await flush(c);
-      try {
-        await post({ op: 'version_restore', page_id: c.id, version_id: v });
-        await readAgain(c, true);
-      } catch (e) {
-        say(`Not redone. ${(e && e.message) || ''}`.trim(), true);
-      }
     }
 
     // ── pages: new, subpage, delete, restore ─────────────────────────────────────────────────────────────────────────
     async function createPage(parent) {
       const id = uuid();
       try {
-        await flush();
+        await session.flush();
         const j = await post({ op: 'page_create', id, parent_id: parent || null, title: '' });
         const page = (j && j.page) || { id, parent_id: parent || null, title: '' };
         pages.set(id, Object.assign({ position: Number.MAX_SAFE_INTEGER, has_children: false }, page));
         if (parent) opened.add(parent);
         await openPage(id);
-        if (cur && cur.ed && cur.ed._head) cur.ed._head.focusTitle(true);
+        session.focusTitle();
         readTree().catch(() => {});
       } catch (e) {
         say(`The page was not made. ${(e && e.message) || ''}`.trim(), true);
       }
     }
 
-    // The editor made a page block (/page, «Turn into» Page): its page, under the open one, linked to that block.
-    async function makeSubpage(c, blockId, p) {
-      await flush(c);
-      const id = uuid();
-      const where = locate(c.ed.getBlocks(), blockId, c);
-      const title = (p && p.title) || '';
-      const body = { op: 'page_create', id, parent_id: c.id, title, icon: (p && p.icon) || null,
-        link: { block_id: blockId, parent_id: where.parent, after: where.after } };
-      const j = await post(body);
-      const kids = freshIds(p && p.blocks);
-      if (kids.length) {
-        await post({ op: 'save', page_id: id, blocks: flatten(kids).map(wire), deleted: [] });
-      }
-      const page = (j && j.page) || { id, parent_id: c.id, title };
-      pages.set(id, Object.assign({ position: Number.MAX_SAFE_INTEGER }, page));
-      opened.add(c.id);
-      paintTree();
-      readTree().catch(() => {});
-      return { pageId: id, title, icon: (p && p.icon) || '' };
-    }
-    // The parent block and the brother before a block, among the blocks the server holds.
-    function locate(blocks, id, c) {
-      let out = { parent: null, after: null };
-      const walk = (list, parent) => {
-        let prev = null;
-        for (const b of list || []) {
-          if (b.id === id) { out = { parent, after: prev }; return true; }
-          if (c.held.has(b.id)) prev = b.id;
-          if (walk(b.children, b.id)) return true;
-        }
-        return false;
-      };
-      walk(blocks, null);
-      return out;
-    }
-
     async function deletePage(id) {
       const p = pages.get(id);
       if (!p) return;
-      const openGone = cur && inside(cur.id, id);
+      const c = now();
+      const openGone = !!c && inside(c.id, id);
       const next = openGone ? fallbackPage(id) : null;
       try {
-        if (cur && openGone) await flush();
+        if (openGone) await session.flush();
         await post({ op: 'page_delete', page_id: id });
       } catch (e) {
         say(`Not moved to Trash. ${(e && e.message) || ''}`.trim(), true);
@@ -957,7 +476,7 @@
       else paintTree();
       readTree().catch(() => {});
       // The open page held a block of that page: it reads again.
-      if (cur && !openGone) readAgain(cur);
+      if (now() && !openGone) session.readAgain();
     }
 
     async function restorePage(id) {
@@ -987,7 +506,8 @@
     function menuItems() {
       if (noRight || frame.screen !== 'home') return [];
       const items = [{ label: 'New page', icon: 'pencil', onSelect: () => createPage(null) }];
-      if (cur && !cur.trashed) items.push(...pageItems(cur.id).filter((x) => x.label !== 'Add a page inside'));
+      const c = now();
+      if (c && !c.trashed) items.push(...pageItems(c.id).filter((x) => x.label !== 'Add a page inside'));
       items.push({ label: 'Trash', icon: 'archive', onSelect: () => showTrash() });
       return items;
     }
@@ -995,7 +515,7 @@
 
     async function copyMarkdown(id) {
       try {
-        if (cur && cur.id === id) await flush();
+        if (now() && now().id === id) await session.flush();
         const j = await deps.call('/markdown', { id }, null);
         await navigator.clipboard.writeText((j && j.markdown) || '');
       } catch (e) {
@@ -1009,7 +529,7 @@
     function closeInner() { closePreview(); }
 
     async function showVersions(id) {
-      if (cur && cur.id === id) await flush();
+      if (now() && now().id === id) await session.flush();
       const body = frame.push({ id: 'versions', title: 'Version history' });
       body.classList.add('lex-docs-inner');
       const box = make('div', 'lex-section-list');
@@ -1051,12 +571,12 @@
       const ver = (j && j.version) || {};
       const meta = { title: ver.title || (pages.get(pageId) || {}).title || '', icon: ver.icon || '', cover: '' };
       closePreview();
-      preview = E().create(host, { blocks: blocksOf({ blocks: j.blocks, child_pages: {} }), meta });
+      preview = E().create(host, { blocks: DS().blocksOf({ blocks: j.blocks, child_pages: {} }), meta });
       preview.setEditable(false);
     }
     async function restoreVersion(pageId, v) {
       try {
-        if (cur && cur.id === pageId) await flush();
+        if (now() && now().id === pageId) await session.flush();
         await post({ op: 'version_restore', page_id: pageId, version_id: v.id });
       } catch (e) {
         frame.say(`Not restored. ${(e && e.message) || ''}`.trim(), true);
@@ -1064,12 +584,12 @@
       }
       closePreview();
       frame.reset();
-      if (cur && cur.id === pageId) await readAgain(cur, true); else await openPage(pageId);
+      if (now() && now().id === pageId) await session.readAgain(true); else await openPage(pageId);
       readTree().catch(() => {});
     }
 
     async function showTrash() {
-      await flush();
+      await session.flush();
       const body = frame.push({ id: 'trash', title: 'Trash' });
       body.classList.add('lex-docs-inner');
       await paintTrash(body);
@@ -1113,30 +633,12 @@
             try {
               await post({ op: 'block_restore', page_id: b.page_id, block_ids: [b.id] });
             } catch (e) { frame.say(`Not restored. ${(e && e.message) || ''}`.trim(), true); return; }
-            if (cur && cur.id === b.page_id) await readAgain(cur, true);
+            if (now() && now().id === b.page_id) await session.readAgain(true);
             await paintTrash(body);
           } }]),
         });
         return row;
       }));
-    }
-
-    // ── the cover ───────────────────────────────────────────────────────────────────────────────────────────────────
-    async function uploadCover(file) {
-      const path = await deps.upload(file);
-      if (!path) throw new Error('The picture did not go up.');
-      const url = URL.createObjectURL(file);
-      coverPaths.set(url, path);
-      return url;
-    }
-    async function coverFromLink(url) {
-      try {
-        const r = await fetch(url, { mode: 'cors' });
-        if (!r.ok) return null;
-        const blob = await r.blob();
-        if (!/^image\//.test(blob.type)) return null;
-        return await deps.upload(new File([blob], 'cover', { type: blob.type }));
-      } catch (_) { return null; }
     }
 
     // ── a narrow window: the tree or the page ───────────────────────────────────────────────────────────────────────
@@ -1173,38 +675,40 @@
           console.warn('[docs] tree:', e && e.message);
           frame.lookNow();
         }
-        if (!cur && !noRight) {
+        const c = now();
+        if (!c && !noRight) {
           const last = readStore(keyOf(LAST_KEY));
           const id = last && pages.has(last) ? last : (kidsOf(null)[0] || {}).id;
           if (id) await openPage(id, { quiet: true }); else paintBlank();
-        } else if (cur) {
-          const p = pages.get(cur.id);
-          if (p && p.rev && p.rev !== cur.rev) readAgain(cur);
+        } else if (c) {
+          const p = pages.get(c.id);
+          if (p && p.rev && p.rev !== c.rev) session.readAgain();
           narrowPage(split.classList.contains('is-page'));
         } else paintBlank();
       },
       hide() {
-        if (cur) flush().catch(() => {});
+        if (now()) session.flush().catch(() => {});
         frame.unwatch();
       },
       stopOpening() { frame.stopOpening(); },
       // The thin bar of the window: «Docs / a page / its page».
       barName() {
-        if (!cur || frame.screen !== 'home') return 'Docs';
-        return ['Docs', ...pathOf(cur.id).map(titleOf)].join(' / ');
+        const c = now();
+        if (!c || frame.screen !== 'home') return 'Docs';
+        return ['Docs', ...pathOf(c.id).map(titleOf)].join(' / ');
       },
       menu: menuItems,
       // For the live checks: the open page and what waits.
-      _state: () => ({ page: cur && cur.id, dirty: !!(cur && (cur.dirty || cur.metaDirty || cur.inflight)), rev: cur && cur.rev, client: CLIENT, pages: pages.size }),
-      _editor: () => cur && cur.ed,
+      _state: () => Object.assign(session.state(), { pages: pages.size }),
+      _editor: () => now() && now().ed,
       _open: (id) => openPage(id),
-      _flush: () => flush(),
-      _cur: () => cur,
+      _flush: () => session.flush(),
+      _cur: () => now(),
     };
     // The live checks reach the section through here (dev-tools: the stand drives the page by CDP).
     global.WcDocs._live = live;
     return live;
   }
 
-  global.WcDocs = { createSection, _flatten: flatten, _canon: canon };
+  global.WcDocs = { createSection, _flatten: (b, h) => DS().flatten(b, h), _canon: (v) => DS().canon(v) };
 })(typeof self !== 'undefined' ? self : globalThis);

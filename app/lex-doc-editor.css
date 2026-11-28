@@ -315,3 +315,16 @@ html.lx-grabbing, html.lx-grabbing * { cursor: grabbing !important; }
   .lx-gutter, .lx-mark, .lx-arrow::before, .lx-gutter-face, .lx-col-resizer::after, .lx-cover-bar, .lx-head-actions,
   .lx-head-btn-face, .lx-c[data-type="page"] { transition: none; }
 }
+
+/* ── A phone (opts.touch; the iPhone's editor screen, ios/Lex/DocsEditor) ────────────────────────────────────────
+ * No hover: the handle stands at the block of the caret (its «+» is the toolbar's over the keyboard), the head's
+ * «Add icon» and «Add cover» stand while the title has the caret, the cover's buttons always. The text takes the width of the
+ * phone as Notion's app gives it: 16 on the right, 32 on the left for the handle. A finger on the handle drags at
+ * once (no scroll there); elsewhere it scrolls. */
+.lx-doc.is-touch .ProseMirror { padding: 4px 16px 160px 32px; }
+.lx-doc.is-touch .lx-head-inner { padding: 0 16px 0 32px; }
+.lx-doc.is-touch .lx-head:not(.has-cover) .lx-head-inner { padding-top: 24px; }
+.lx-doc.is-touch .lx-head:focus-within .lx-head-actions, .lx-doc.is-touch .lx-cover-bar { opacity: 1; }
+.lx-gutter.is-touch > .lx-plus { display: none; }
+.lx-gutter.is-touch > .lx-grip { touch-action: none; }
+.lx-doc.is-touch .lx-gutter { transition: none; }

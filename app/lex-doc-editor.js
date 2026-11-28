@@ -73,6 +73,7 @@
   const GUTTER_ZONE_W = 44;   // the zone of «+» in width; the handle's zone is 26 (lex-doc-editor.css)
   const SIDE_LEFT = 32;       // pointer this far left of a block's start → column on the left
   const SIDE_RIGHT_MAX = 64;  // pointer this close to a block's right edge → column on the right
+  const GRIP_ZONE_W = 26;     // the zone of the handle in width (lex-doc-editor.css)
   const DRAG_START = 4;       // movement before a press on the handle becomes a drag
   const MAX_COLUMNS = 5;
   const SCROLL_EDGE = 48;     // auto-scroll while dragging near the top or bottom edge
@@ -630,13 +631,14 @@
     renderHTML() { return ['div', { class: 'lx-c', 'data-type': 'divider', contenteditable: 'false' }, ['div', { class: 'lx-hr' }]]; },
     addInputRules() {
       return [new InputRule({
-        find: /^---$/,
+        // iOS turns «--» into «—» as it is typed (smart dashes): «—-» is the same three dashes.
+        find: /^(?:---|—-)$/,
         handler: ({ state, range }) => {
           const tr = state.tr;
           const $from = tr.doc.resolve(range.from);
           const b = blockAround($from);
           // Tiptap puts the typed «-» in before the rule runs: the line holds «---» (or «--» in older Tiptap).
-          if (!b || !/^---?$/.test($from.parent.textContent)) return null;
+          if (!b || !/^(?:---?|—-?)$/.test($from.parent.textContent)) return null;
           const cPos = b.pos + 1;
           tr.replaceWith(cPos, cPos + b.node.child(0).nodeSize, this.type.create());
           const after = b.pos + tr.doc.nodeAt(b.pos).nodeSize;
@@ -1802,6 +1804,8 @@
   class PointerLayer {
     constructor(editor, wrap, opts, hooks) {
       this.editor = editor; this.view = editor.view; this.wrap = wrap; this.opts = opts; this.hooks = hooks || {};
+      // A phone (opts.touch): no hover — the handle follows the caret; the toolbar of the host does the rest.
+      this.touch = !!opts.touch;
       // Where a press starts a selection band: the editor, or a larger area the page names
       // (in Notion the whole page around the text).
       this.area = opts.selectionArea || wrap;
@@ -1835,8 +1839,28 @@
       this.plus.addEventListener('click', (e) => this.addBlock(e.altKey));
       this.grip.addEventListener('pointerdown', (e) => this.gripDown(e));
       this.resizer.addEventListener('pointerdown', (e) => this.resizeDown(e));
+      if (this.touch) {
+        this.followCaret = this.followCaret.bind(this);
+        editor.on('selectionUpdate', this.followCaret);
+        editor.on('focus', this.followCaret);
+        editor.on('update', this.followCaret);
+      }
+    }
+    // Touch: the handle at the block that holds the caret; none while blocks are chosen or nothing is focused.
+    followCaret() {
+      if (this.drag) return;
+      const st = this.view.state;
+      if (!this.view.hasFocus() || st.selection instanceof BlockSelection) { this.hideGutter(); return; }
+      const b = blockAround(st.selection.$from);
+      const dom = b && this.view.nodeDOM(b.pos);
+      if (dom && dom.classList && dom.classList.contains('lx-block')) this.showGutter(dom); else this.hideGutter();
     }
     destroy() {
+      if (this.touch) {
+        this.editor.off('selectionUpdate', this.followCaret);
+        this.editor.off('focus', this.followCaret);
+        this.editor.off('update', this.followCaret);
+      }
       this.wrap.removeEventListener('pointermove', this.onMove);
       this.wrap.removeEventListener('pointerleave', this.onLeave);
       this.area.removeEventListener('pointerdown', this.onDown, true);
@@ -1863,6 +1887,8 @@
 
     onMove(e) {
       if (this.drag || this.band || this.resize) return;
+      // A finger has no hover: on a phone the gutter stands at the block of the caret (followCaret).
+      if (this.touch && e.pointerType !== 'mouse') return;
       // The gap between columns belongs to the resize handle, even under a block's gutter.
       if (this.hoverResize(e.clientX, e.clientY)) { this.hideGutter(); return; }
       if (e.target.closest && e.target.closest('.lx-gutter')) return;
@@ -1871,6 +1897,7 @@
     }
     showGutter(b) {
       this.hoverEl = b;
+      this.gutter.classList.toggle('is-touch', !!this.touch);
       const row = rowOf(b);
       const text = row.querySelector('.lx-text') || row;
       const cs = getComputedStyle(text);
@@ -1878,7 +1905,9 @@
       const r = this.local(row.getBoundingClientRect());
       const tr = this.local(text.getBoundingClientRect());
       const top = tr.top + (lh - 24) / 2 - (GUTTER_ZONE_H - 24) / 2;
-      this.gutter.style.transform = `translate(${Math.round(r.left - GUTTER - (GUTTER_ZONE_W - 24))}px, ${Math.round(top)}px)`;
+      // Touch: only the handle stands, right at the text («+» is the toolbar's over the keyboard).
+      const x = this.touch ? r.left - GRIP_ZONE_W : r.left - GUTTER - (GUTTER_ZONE_W - 24);
+      this.gutter.style.transform = `translate(${Math.round(x)}px, ${Math.round(top)}px)`;
       this.gutter.classList.add('is-on');
     }
     hideGutter() { this.gutter.classList.remove('is-on'); this.hoverEl = null; }
@@ -2228,6 +2257,8 @@
         }
       }
       if (inText) return;
+      // A finger in the margin scrolls the page: no band (blocks are chosen with the handle's menu).
+      if (e.pointerType && e.pointerType !== 'mouse') return;
       // Press in the margin or on the frame of a block: a selection band.
       e.preventDefault(); this.eatMouse = true;
       document.documentElement.classList.add('lx-banding');
@@ -2379,7 +2410,7 @@
   // ── Public ────────────────────────────────────────────────────────────────────────────────
   function create(element, opts = {}) {
     const wrap = document.createElement('div');
-    wrap.className = 'lx-doc';
+    wrap.className = opts.touch ? 'lx-doc is-touch' : 'lx-doc';
     element.appendChild(wrap);
     const mount = document.createElement('div');
     wrap.appendChild(mount);
@@ -2498,6 +2529,30 @@
         view.dispatch(st.tr.setNodeMarkup(hit.pos + 1, null, { ...a, ...link }).setMeta('addToHistory', false));
         return true;
       },
+      // The block of the caret (or the first chosen one): its id, or null. For the toolbar of a phone.
+      caretId() {
+        const st = editor.state;
+        if (st.selection instanceof BlockSelection) return st.selection.nodes.length ? st.selection.nodes[0].node.attrs.id : null;
+        const b = blockAround(st.selection.$from);
+        return b ? b.node.attrs.id : null;
+      },
+      // «+» of a phone's toolbar: a new line under the block of the caret with the «/» menu open in it (as «+» of the
+      // gutter does on a computer).
+      addBelow(id) {
+        const el = id || api.caretId();
+        const dom = el && view.dom.querySelector(`.lx-block[data-id="${CSS.escape(el)}"]`);
+        if (!dom) return false;
+        layer.hoverEl = dom;
+        layer.addBlock(false);
+        return true;
+      },
+      // Tab and Shift+Tab of a phone's toolbar: into the block above (a toggle, a list), or out of its parent.
+      indent(out) {
+        const ok = cmdIndent(editor.state, view.dispatch, !!out);
+        focus();
+        return ok;
+      },
+      blur() { view.dom.blur(); },
       openBlockMenu(id) {
         const st = editor.state;
         const hit = id ? findById(st.doc, id) : null;
