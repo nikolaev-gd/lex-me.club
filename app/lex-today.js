@@ -1,8 +1,8 @@
 // lex-today.js — the blocks «Today» over the tabs of the main page of the people, on the page and in the Mac app
-// (iteration 1 of docs/PLAN-HOME-TODAY-FLOW.md; docs/spec/20-chat.md, «Главная страница: чаты людей», «Блоки
-// «Сегодня»»). Two cards, the same on every tab: «Waiting for you» — what waits for Gennady, the freshest first, three
+// (iteration 1 of docs/PLAN-HOME-TODAY-FLOW.md; docs/spec/20-chat.md, «Главная на компьютере: «Today» и
+// «Поток»»). Two cards, the same on every tab: «Waiting for you» — what waits for Gennady, the freshest first, three
 // lines and «Show all N»; «Day» — what is left of today in the calendar, the nearest one in the colour of «look here»,
-// and the line of the shopping list. The iPhone draws the same over its tabs (PeopleHome.swift, Parts/TodayCard.swift).
+// and the line of the shopping list. The iPhone draws the same on its «Today» (TodayHome.swift, Parts/TodayCard.swift).
 //
 // The data is one answer of the edge function today (GET /functions/v1/today; its contract —
 // dev-tools/fixtures/today-answer.json): the copy kept on the device draws the first frame, the server's answer takes
@@ -197,8 +197,12 @@
         if (r.kind === 'person') return r.line && deps.line ? deps.line(r.line) : null;
         if (r.kind === 'agent') {
           const key = (r.face && r.face.agent) || r.key;
+          // One row per agent with the number of its waiting chats (28.11.2026): «Агент Профи · 29», as many as its rows
+          // in the filter Waiting of Flow, where a row is a chat.
+          const n = Math.floor(Number(r.waitingChats) || 0);
+          const name = r.title || key;
           return S.agentRow({
-            key, name: r.title || key, time: at(r), state: 'waiting', text: oneLine(r.sub),
+            key, name: n > 0 ? `${name} · ${n}` : name, time: at(r), state: 'waiting', text: oneLine(r.sub),
             unread: Number(r.unread) || 0, id: `today:${r.chatKey || key}`,
             onClick: () => deps.openAgent(key, r.chatKey || null),
           });
