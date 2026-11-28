@@ -44,6 +44,8 @@
 //   onNew()                  the pencil of the head, the tile «New chat»
 //   onToday()                the tile «Today» (the drawer)
 //   gear()                   the gear of Profi.ru in the head, on the chip of Profi.ru
+//   more(anchor, items)      the column's head is the thin bar (zahod 1 of docs/PLAN-HOME-BLOCKS.md): ⋯ in place of the
+//                            pencil and the gear, its menu is these items and what the page adds (the sidebar's pin)
 //   fillTitles(items)        the conversations with no name yet: the server is asked to name them
 //   notify(text)             a failure the person has to see
 // create(deps) gives: el, mount(host, place), setSections(list), select(id), toAll(), setActive(on), repaintChips(),
@@ -144,7 +146,18 @@
     const gap = make('span', 'lex-flow-gap');
     const gearBtn = iconBtn(GEAR, 'Profi.ru settings', () => deps.gear && deps.gear());
     const newBtn = iconBtn(S.RAIL_MARKS.pencil, 'New chat', () => deps.onNew && deps.onNew());
-    head.append(backBtn, title, gap, gearBtn, newBtn);
+    // ⋯ of the thin bar (the column of a wide window, deps.more): «New chat» and, on the chip of Profi.ru, its settings.
+    const moreBtn = S.button('lex-section-icon lex-flow-btn lex-flow-more', null, () => {
+      const items = [];
+      if (!archiveOpen && deps.onNew) items.push({ label: 'New chat', icon: 'pencil', onSelect: () => deps.onNew() });
+      if (!archiveOpen && selected === 'profi' && deps.gear) items.push({ label: 'Profi.ru settings', icon: 'gear', onSelect: () => deps.gear() });
+      deps.more(moreBtn, items);
+    });
+    moreBtn.appendChild(S.markSvg(['M5 12h.01M12 12h.01M19 12h.01'], 20, 3.6));
+    moreBtn.title = 'More';
+    moreBtn.setAttribute('aria-label', 'More');
+    moreBtn.setAttribute('aria-haspopup', 'menu');
+    head.append(backBtn, title, gap, gearBtn, newBtn, moreBtn);
     const tiles = make('div', 'lex-flow-tiles');
     S.entries(tiles, [
       { id: 'today', title: 'Today', mark: S.RAIL_MARKS.today },
@@ -211,10 +224,14 @@
     }
     function paintHead() {
       const gear = !archiveOpen && selected === 'profi' && !!deps.gear;
+      // The column with deps.more is the thin bar: the name, ⋯ at the right; the pencil and the gear are in ⋯.
+      const thin = place === 'column' && !!deps.more;
+      head.classList.toggle('is-thin', thin);
       title.textContent = archiveOpen ? 'Archived' : 'Flow';
       backBtn.hidden = !archiveOpen;
-      gearBtn.hidden = !gear;
-      newBtn.hidden = place !== 'column' || archiveOpen;
+      gearBtn.hidden = !gear || thin;
+      newBtn.hidden = place !== 'column' || archiveOpen || thin;
+      moreBtn.hidden = !thin;
       // The drawer has the tiles in place of the head: the head stands there only for the archive and the gear.
       head.hidden = place === 'drawer' && !archiveOpen && !gear;
       tiles.hidden = place !== 'drawer';

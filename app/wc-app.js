@@ -772,8 +772,8 @@
   // back leads to the main page in that mode. The page in a browser starts on Today; the Mac app — on the mode it was
   // left on (MODE_KEY, the account's). Narrower than 900 — no rail: the blocks over the list, as before.
   // Since 28.11.2026 (iteration 3) the mode Flow is the column «Flow» right of the rail (lex-flow.js, 300) and the open chat
-  // right of it, or the empty state of a section (В7.61) while none is open; the mark of Lex and ≡ show Flow (the panel
-  // of the chats of Lex is gone on a wide window: its chats are in Flow); Top up stands under Settings on the rail. A chat
+  // right of it, or the empty state of a section (В7.61) while none is open; the mark of Lex shows Flow (the panel of the
+  // chats of Lex is gone on a wide window: its chats are in Flow; ≡ pins the rail since zahod 1 of PLAN-HOME-BLOCKS); Top up stands under Settings on the rail. A chat
   // pressed on the board switches to Flow with that chat picked in the list, its arrow back leads to Today. A section from
   // the rail takes the whole place of the content (`railRoom`), and so does the folder of an agent beside its chat.
   const RAIL_WIDE = '(min-width: 900px)';
@@ -826,7 +826,8 @@
     newConversation().catch((e) => console.warn('[wc] mode:', e && e.message))
       .finally(() => { modeHeld = false; paintHome(); });
   }
-  // The mark of Lex on the rail and ≡ of a wide window: the list of the chats — Flow.
+  // The mark of Lex on the rail: the list of the chats — Flow (the lines of a wide window pin the rail since zahod 1 of
+  // docs/PLAN-HOME-BLOCKS.md).
   function showFlow() {
     if (!flowColOn()) goMode('flow');
     else WcSidebar.close();
@@ -871,8 +872,141 @@
     const on = railOn();
     root.classList.toggle('has-rail', on);
     host.hidden = !on;
+    paintRailPin();
     if (!on) return;
     ensureRail().setActive({ mode, section: (sectionOn && sectionOn !== 'profi' ? sectionOn : null) || railRoom || (splitOn ? 'agents' : null) });
+  }
+  // ── The rail that hides (28.11.2026, zahod 1 of docs/PLAN-HOME-BLOCKS.md; STANDARD.md В7.88) ──────────────────────
+  // On a wide window the rail is hidden at first: the cursor on the lines of the bar, on the rail itself or at the left
+  // edge of the window slides it out over the content under the bar (`is-rail-peek`); the cursor gone from the lines and
+  // the rail hides it after RAIL_HIDE_MS — by their mouseleave, and by the cursor far right of the rail (the rail that came
+  // out under a cursor standing still never got its mouseenter). A press on the lines pins it (`is-rail-pinned`: it stands
+  // on the left as before, the content moves, the lines lit), a press again unpins. Pinned or not is this device's, as the
+  // other choices of the look (RAIL_PIN_KEY in localStorage; the Mac app keeps it between launches). The drawer of the
+  // chats of Lex is not the lines' on a wide window any more: the mark of Lex on the rail shows Flow, as before.
+  const RAIL_PIN_KEY = 'lexRailPinned';
+  const RAIL_HIDE_MS = 350;
+  let railPinned = (() => { try { return global.localStorage.getItem(RAIL_PIN_KEY) === '1'; } catch (_) { return false; } })();
+  let railPeek = false;
+  let railHideTimer = null;
+  const railHides = () => railOn() && !railPinned;
+  function paintRailPin() {
+    const root = document.getElementById('wc-root');
+    const lines = document.getElementById('wc-sidebar-open');
+    if (!root) return;
+    const on = railOn();
+    if (!on || railPinned) { railPeek = false; clearTimeout(railHideTimer); railHideTimer = null; }
+    root.classList.toggle('is-rail-pinned', on && railPinned);
+    root.classList.toggle('is-rail-peek', on && !railPinned && railPeek);
+    if (!lines) return;
+    lines.classList.toggle('is-pinned', on && railPinned);
+    if (on) {
+      lines.setAttribute('aria-pressed', String(railPinned));
+      lines.title = railPinned ? 'Hide the sidebar' : 'Show the sidebar · press to pin';
+    } else {
+      lines.removeAttribute('aria-pressed');
+      lines.title = 'Chats';
+    }
+  }
+  function peekRail() {
+    clearTimeout(railHideTimer);
+    railHideTimer = null;
+    if (!railHides() || railPeek) return;
+    railPeek = true;
+    paintRailPin();
+  }
+  function hideRailSoon() {
+    if (!railPeek || railHideTimer) return;
+    railHideTimer = setTimeout(() => { railHideTimer = null; railPeek = false; paintRailPin(); }, RAIL_HIDE_MS);
+  }
+  function setRailPinned(on) {
+    railPinned = !!on;
+    try { global.localStorage.setItem(RAIL_PIN_KEY, railPinned ? '1' : '0'); } catch (_) { /* this time only */ }
+    railPeek = false;
+    paintRailPin();
+  }
+  {
+    const lines = document.getElementById('wc-sidebar-open');
+    const host = document.getElementById('wc-rail');
+    if (lines) {
+      lines.addEventListener('mouseenter', () => { if (railHides()) peekRail(); });
+      lines.addEventListener('mouseleave', () => { if (railHides()) hideRailSoon(); });
+      // The press pins and unpins (WcSidebar's own listener asks hooks.lines, which keeps the drawer closed here).
+      lines.addEventListener('click', () => { if (railOn()) setRailPinned(!railPinned); });
+    }
+    if (host) {
+      host.addEventListener('mouseenter', () => { if (railHides()) peekRail(); });
+      host.addEventListener('mouseleave', () => { if (railHides()) hideRailSoon(); });
+    }
+    document.addEventListener('mousemove', (e) => {
+      if (!railHides()) return;
+      // The left edge of the window under the bar.
+      if (e.clientX <= 4 && e.clientY > 40) { peekRail(); return; }
+      if (railPeek && !railHideTimer && host && e.clientX > host.offsetWidth + 40 && !(lines && lines.contains(e.target))) hideRailSoon();
+    }, { passive: true });
+    document.documentElement.addEventListener('mouseleave', () => { if (railHides()) hideRailSoon(); });
+  }
+  // ── The thin bar (zahod 1 of docs/PLAN-HOME-BLOCKS.md) ────────────────────────────────────────────────────────────
+  // On a wide window the board, the empty place right of Flow and the first screen of a section opened from the rail have
+  // a bar 40 in place of their heads: the lines, the name 14/600 and ⋯ (#wc-bar-name, #wc-more; wc-app.css `.is-thin`).
+  // The date and the big title are gone; what else the head had is in ⋯ (screenMenu), the views and the arrows of the
+  // calendar stand on a line of their own under the bar. A chat keeps its head; the column «Flow» has the bar in its own
+  // head (lex-flow.js, deps.more), the lines stand over its left end.
+  function thinName() {
+    if (!railOn()) return null;
+    if (boardOn()) return 'Today';
+    if (flowColOn() && homeOn()) return '';
+    const s = sectionOn && sectionOn !== 'profi' ? SECTIONS[sectionOn] : null;
+    if (!s || s.folder || !s.live || !s.live.el || splitOn) return null;
+    const main = document.querySelector('.wc-main');
+    if (s.live.el.classList.contains('is-inner') || (main && main.classList.contains('is-agents-head'))) return null;
+    return s.title;
+  }
+  function paintThinBar() {
+    const main = document.querySelector('.wc-main');
+    const name = document.getElementById('wc-bar-name');
+    const more = document.getElementById('wc-more');
+    if (!main || !name || !more) return;
+    const n = thinName();
+    main.classList.toggle('is-thin', n !== null);
+    name.textContent = n || '';
+    name.hidden = !n;
+    more.hidden = !n;
+  }
+  // A screen pushed or popped inside a section (`is-inner` of its frame) changes the bar.
+  if (global.MutationObserver) {
+    const host = document.getElementById('wc-section-host');
+    if (host) {
+      new MutationObserver((list) => {
+        if (list.some((m) => m.type === 'childList' ? m.target === host : m.target.parentElement === host)) paintThinBar();
+      }).observe(host, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+    }
+  }
+  const pinItem = () => ({ label: railPinned ? 'Hide the sidebar' : 'Pin the sidebar', icon: 'pin', onSelect: () => setRailPinned(!railPinned) });
+  // ⋯ of a screen: what its head had besides the date and the title — Refresh and the settings of News, «New chat» when
+  // the bar had it — and the pin of the sidebar. The board, Agents, Shopping list and Extended Mind had only the title;
+  // the calendar keeps its line of views and arrows. No item stands for nothing.
+  function screenMenu() {
+    const main = document.querySelector('.wc-main');
+    const items = [];
+    if (newsHeadNow && main && main.classList.contains('is-news-feed')) {
+      const spec = newsHeadNow;
+      if (!spec.busy) items.push({ label: 'Refresh', icon: 'refresh', onSelect: () => spec.refresh() });
+      items.push({ label: 'News settings', icon: 'gear', onSelect: () => spec.settings() });
+    }
+    const fresh = document.getElementById('wc-new-chat');
+    if (fresh && !fresh.hidden) items.push({ label: 'New chat', icon: 'pencil', onSelect: () => fresh.click() });
+    return items;
+  }
+  function openScreenMenu(anchor, items) {
+    const list = (items || []).slice();
+    if (list.length) list.push({ separator: true });
+    list.push(pinItem());
+    WcUI.menu(anchor, list);
+  }
+  {
+    const more = document.getElementById('wc-more');
+    if (more) more.addEventListener('click', () => openScreenMenu(more, screenMenu()));
   }
   // ⌘1 — Today, ⌘2 — Flow: only in the Mac app and only with the rail (in Chrome these keys switch the tabs).
   document.addEventListener('keydown', (e) => {
@@ -990,6 +1124,10 @@
     onNew: () => { WcSidebar.close(); newConversation({ typing: true }).catch((e) => console.warn('[wc] new:', e && e.message)); },
     onToday: () => goMode('today'),
     gear: () => { showProfi('settings').catch((e) => console.warn('[wc] flow gear:', e && e.message)); },
+    // The column's head is the thin bar: ⋯ with «New chat», the settings of Profi.ru and the pin of the sidebar.
+    // An item of this menu is a press in Flow (the menu itself stands outside .lex-flow): what it opens has no arrow.
+    more: (anchor, items) => openScreenMenu(anchor, items.map((it) => (it.onSelect
+      ? { ...it, onSelect: () => { pressFrom = 'flow'; railRoom = null; it.onSelect(); } } : it))),
     fillTitles: (items) => { WcBus.call('WC_FILL_TITLES', { items }).catch(() => {}); },
     notify: (text) => toast(text, { error: true }),
   });
@@ -1171,6 +1309,7 @@
       paintBotHead(bot);
     }
     paintRail();
+    paintThinBar();
     paintCapsule();
   }
 
@@ -1711,6 +1850,7 @@
   }
   // The head of the feed of News in the bar (ios/Lex/STANDARD.md В7.18, 2026-11-15): «News» 18/650,
   // Refresh and the gear as buttons with an icon of 44; null — the bar as it was.
+  let newsHeadNow = null;   // the head of the feed now: its Refresh and its gear are also items of ⋯ of the thin bar
   function paintNewsHead(spec) {
     const main = document.querySelector('.wc-main');
     const slot = document.getElementById('wc-section-head');
@@ -1718,6 +1858,7 @@
     // The slot is shared with the head of the calendar: a «no head» of News leaves a slot it does not hold as it is.
     if (!spec && !main.classList.contains('is-news-feed')) return;
     main.classList.toggle('is-news-feed', !!spec);
+    newsHeadNow = spec || null;
     if (!spec) { slot.replaceChildren(); slot.hidden = true; return; }
     const refresh = WcUI.iconBtn('refresh', 'Refresh', () => spec.refresh(), 'is-44');
     refresh.disabled = !!spec.busy;
@@ -5471,8 +5612,8 @@
       onToggle: onSidebarToggle,
       onLoadMore: loadMoreConversations,
       onRetry: refreshConversations,
-      // ≡ of a wide window with «Flow»: Flow, not the drawer of the chats of Lex (they are in its list).
-      lines: () => { if (!railOn()) return false; showFlow(); return true; },
+      // The lines of a wide window pin the rail (their own listener, setRailPinned): the drawer stays closed there.
+      lines: () => railOn(),
     });
     await WcComposer.init({
       onSend: send,

@@ -679,10 +679,106 @@ html[data-lex-window="chat"] .wc-new-chat { display: none !important; }
  * in the panel (they are on the rail). Narrower — as without the rail: the blocks over the list, the panel by ≡. */
 .wc-rail { flex: 0 0 74px; position: relative; z-index: 31; box-sizing: border-box; height: 100%; padding-top: env(safe-area-inset-top); }
 .wc-rail[hidden] { display: none; }
-.wc-root.has-rail .wc-sidebar { left: 74px; width: min(calc(84vw - 74px), var(--sidebar-w)); }
-.wc-root.has-rail.is-sidebar-collapsed .wc-sidebar { transform: translateX(calc(-100% - 96px)); }
-.wc-root.has-rail .wc-scrim { left: 74px; }
+.wc-root.has-rail.is-rail-pinned .wc-sidebar { left: 74px; width: min(calc(84vw - 74px), var(--sidebar-w)); }
+.wc-root.has-rail.is-rail-pinned.is-sidebar-collapsed .wc-sidebar { transform: translateX(calc(-100% - 96px)); }
+.wc-root.has-rail.is-rail-pinned .wc-scrim { left: 74px; }
 .wc-root.has-rail .wc-sections { display: none !important; }
+/* The rail that hides (28.11.2026, zahod 1 of docs/PLAN-HOME-BLOCKS.md; STANDARD.md В7.88). Pinned (.is-rail-pinned:
+ * the lines pressed, kept on the device) it stands on the left as above. Not pinned it is out of the row: over the
+ * content under the bar 40, slid out while the cursor is on the lines, on it or at the left edge (.is-rail-peek,
+ * wc-app.js), on the ground of a card with a line round it, the radius 12 on the right and the large shadow. */
+.wc-root.has-rail:not(.is-rail-pinned) .wc-rail {
+  --lex-section-ground: var(--bg-surface);
+  position: fixed;
+  top: 40px;
+  bottom: 8px;
+  left: 0;
+  height: auto;
+  border: 1px solid var(--line);
+  border-left: 0;
+  border-radius: 0 12px 12px 0;
+  transform: translateX(calc(-100% - 2px));
+  visibility: hidden;
+  transition: transform .18s ease-out, visibility 0s linear .18s;
+}
+.wc-root.has-rail.is-rail-peek:not(.is-rail-pinned) .wc-rail {
+  transform: none;
+  visibility: visible;
+  box-shadow: var(--shadow-lg);
+  transition: transform .18s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wc-root.has-rail .wc-rail { transition: none; }
+}
+/* The thin bar (zahod 1): the board, the empty place right of Flow and the first screen of a section opened from the
+ * rail (.wc-main.is-thin, wc-app.js paintThinBar) — a bar 40: the lines, the name 14/600 in --fg-soft, ⋯ at the right.
+ * The date, the big title and the buttons of the head are not in it (⋯ has them); the views and the arrows of the
+ * calendar stand on a line of their own under it. The lines, the arrow and ⋯ show a plate 32 with the radius 8 in a zone
+ * of 44 (the zone overlaps the bar by 2 above and below), no glass. Over the column «Flow» the lines stand at the left end
+ * of its head (.wc-root.has-flow; the head is the bar there, lex-section.css). Pinned — the lines lit. */
+.wc-main.is-thin .wc-topbar {
+  flex-wrap: wrap;
+  gap: 0 8px;
+  min-height: calc(40px + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) 8px 0;
+}
+.wc-main.is-thin .wc-topbar .wc-icon-btn#wc-sidebar-open,
+.wc-main.is-thin .wc-topbar .wc-icon-btn#wc-news-back,
+.wc-main.is-thin .wc-topbar .wc-icon-btn#wc-more,
+.wc-root.has-flow .wc-topbar .wc-icon-btn#wc-sidebar-open {
+  width: 44px;
+  height: 44px;
+  margin: -2px -6px;
+  padding: 6px;
+  border-radius: 14px;
+  background: transparent;
+  background-clip: content-box;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  transition: background-color 120ms ease;
+}
+.wc-main.is-thin .wc-topbar .wc-icon-btn#wc-sidebar-open:hover,
+.wc-main.is-thin .wc-topbar .wc-icon-btn#wc-news-back:hover,
+.wc-main.is-thin .wc-topbar .wc-icon-btn#wc-more:hover,
+.wc-root.has-flow .wc-topbar .wc-icon-btn#wc-sidebar-open:hover,
+.wc-root.has-rail .wc-topbar .wc-icon-btn#wc-sidebar-open.is-pinned {
+  background: var(--bg-hover);
+  background-clip: content-box;
+  color: var(--fg);
+}
+.wc-main.is-thin .wc-topbar .wc-icon-btn svg { width: 18px; height: 18px; }
+.wc-more svg { fill: currentColor; stroke: none; }
+/* Fixed: the margins of the zone still apply, the plate stands at 8 from the left (82 with the rail pinned) and 4 from
+ * the top. */
+.wc-root.has-flow .wc-topbar .wc-icon-btn#wc-sidebar-open {
+  position: fixed;
+  top: env(safe-area-inset-top);
+  left: 8px;
+}
+.wc-root.has-flow.is-rail-pinned .wc-topbar .wc-icon-btn#wc-sidebar-open { left: 82px; }
+.wc-bar-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fg-soft);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 40px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.wc-bar-name[hidden] { display: none !important; }
+.wc-main:not(.is-thin) .wc-more { display: none !important; }
+.wc-main.is-thin .wc-more { margin-left: auto; }
+.wc-main.is-thin #wc-profi-person,
+.wc-main.is-thin #wc-chat-title,
+.wc-main.is-thin .wc-section-head:not(.is-cal),
+.wc-main.is-thin .wc-topbar-right,
+.wc-main.is-thin #wc-em-tabs,
+.wc-main.is-thin #wc-chat-who { display: none !important; }
+.wc-main.is-thin .wc-section-head.is-cal { order: 2; flex: 1 0 100%; padding: 0 8px 8px; }
+.wc-main.is-thin .wc-section-head.is-cal > .wc-section-head-title { display: none; }
+.wc-main.is-thin .wc-section-host > .lex-section:not(.is-inner) > .lex-section-bar { display: none; }
 /* The board «Today» (lex-today.js, layout 'board') takes the column under the bar whole: its head stands in the bar by
  * the three lines (#wc-section-head), its three columns scroll each inside itself. No list of the people, no tabs, no
  * capsule and no gear of Profi.ru under it. */

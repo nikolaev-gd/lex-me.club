@@ -873,6 +873,18 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
 .lex-flow .lex-flow-head > .lex-section-icon:first-child { margin-left: -10px; }
 .lex-flow .lex-flow-title { margin: 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 18px; font-weight: 650; }
 .lex-flow .lex-flow-gap { flex: 1 1 auto; }
+/* The column's head is the thin bar of a wide window (28.11.2026, zahod 1 of docs/PLAN-HOME-BLOCKS.md; В7.88, В7.90):
+   40 high, room on the left for the lines of the window that stand over it, «Flow» 14/600 in the soft grey, ⋯ at the
+   right — a plate 32 with the radius 8 in a zone of 44, as the lines and ⋯ of the window's bar. */
+.lex-flow .lex-flow-head.is-thin { min-height: 40px; gap: 8px; padding: 0 8px 0 48px; }
+.lex-flow .lex-flow-head.is-thin .lex-flow-title { font-size: 14px; font-weight: 600; color: var(--lex-section-soft, inherit); }
+.lex-flow .lex-flow-head.is-thin > .lex-section-icon,
+.lex-flow .lex-flow-head.is-thin > .lex-section-icon:first-child {
+  margin: -2px -6px; padding: 6px; border-radius: 14px; background-clip: content-box;
+}
+.lex-flow .lex-flow-head.is-thin > .lex-section-icon svg { width: 18px; height: 18px; }
+/* The dots are round ends of a line: its width is their size (a page's own rule for svg would make them specks). */
+.lex-flow .lex-flow-head > .lex-flow-more svg { stroke-width: 3.6; }
 .lex-flow .lex-flow-btn[hidden] { display: none; }
 .lex-flow .lex-flow-tiles { flex: 0 0 auto; margin: 8px 12px; }
 .lex-flow .lex-flow-tiles[hidden] { display: none; }
