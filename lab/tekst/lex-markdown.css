@@ -63,6 +63,8 @@
   font-size: .875em;
 }
 .lex-md .lex-md-tag { color: var(--md-soft); font-weight: 500; }
+/* A time with its day (А. «Дата и время»): a dashed line under it, as Telegram marks a date it can put in a calendar. */
+.lex-md .lex-md-date { text-decoration: underline dashed var(--md-muted); text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .lex-md .lex-md-spoiler {
   border-radius: 4px;
   color: transparent;
@@ -219,6 +221,7 @@
 .lex-bubble .lex-md > :is(h1, h2, h3) + * { margin-top: 0; }
 .lex-bubble .lex-md ul, .lex-bubble .lex-md ol { list-style-position: outside; padding-left: 16px; }
 .lex-bubble .lex-md li { padding: 0; }
+.lex-bubble .lex-md .is-loose > li + li { margin-top: 1lh; }
 .lex-bubble .lex-md li > ul, .lex-bubble .lex-md li > ol { padding-inline-start: 24px; }
 .lex-bubble .lex-md ul.lex-md-tasks { padding-left: 0; }
 .lex-bubble .lex-md code { padding: 0; background: none; font-size: 1em; }

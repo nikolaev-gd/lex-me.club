@@ -12,8 +12,9 @@
 // and mid-list on every frame. No rule of the finished text depends on seeing a closing token — an unterminated ```
 // renders as a code block in progress, an unterminated ** as literal asterisks. While the text is still coming
 // (`{ streaming: true }`) its LAST line is mended first, as Vercel's Streamdown does: a marker that already has a word
-// after it is closed («**Предлагаю нач» is bold at once), a marker with nothing after it stays as written («- **»), a
-// link without its address is underlined words that press nowhere. The finished text is never mended.
+// after it is closed («**Предлагаю нач» is bold at once), a marker with nothing after it is not shown («- **» is an
+// empty item with the caret): raw marks are never seen in any frame. A link without its address is underlined words
+// that press nowhere. The finished text is never mended.
 //
 // The global is `LexMarkdown`; `WcMarkdown` is the same object under its earlier name (the page calls it so).
 (function (global) {
@@ -199,6 +200,10 @@
     { re: /\\\((.+?)\\\)|(?<![\\$\w])\$(?![\s$])([^$\n]*?[^\s$\\])\$(?![\w$])/, make: (m) => formula(m[1] || m[2], 'lex-md-math') },
     // The names of Telegram in a text (А. «Упоминание», «Теги и номера»): @name, #tag, $TICKER, /command@bot and a
     // phone in the world's form. They are marked, not linked: Lex has no place they would open.
+    // A time with its day, «16:00 по Москве, 3 декабря» (Telegram's date): a dashed line under it (А. «Дата и время»).
+    // The same rule as the iPhone's (LexMarkdownInline.swift).
+    { re: /(?<![\d:])\d{1,2}:\d{2}(?: по [А-ЯЁ][а-яё]+)?(?:,? \d{1,2} (?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря))?(?![\d:])/,
+      make: (m) => el('span', m[0], 'lex-md-date') },
     { re: /(?<![\p{L}\p{N}_@.\/-])(?:@[A-Za-z][A-Za-z0-9_]{3,31}|#[\p{L}_][\p{L}\p{N}_]{1,63}|\$[A-Z]{3,8}(?![A-Za-z0-9])|\/[a-z][a-z0-9_]{1,31}(?:@[A-Za-z][A-Za-z0-9_]{3,31})?(?=$|[\s,.!?;:)])|\+\d[\d\s()-]{8,16}\d)(?![\p{L}\p{N}_])/u,
       make: (m) => el('span', m[0], 'lex-md-tag') },
   ];
@@ -232,24 +237,30 @@
 
   // ── Mending the last line of a stream ─────────────────────────────────────
   // Only the last line: every rule of emphasis here stops at the end of a line, so an unclosed marker on an earlier
-  // line stays as written in the finished text too. A marker is closed only when a word already stands after it.
+  // line stays as written in the finished text too. A marker is closed only when a word already stands after it, and
+  // cut while none does.
   function mendLine(line) {
+    // A line that is only the start of a fence («`», «``») shows nothing until it is one.
+    if (/^\s*`{1,2}$/.test(line)) return '';
     // The spans of code first: their insides are not looked into.
     const ticks = (line.match(/`/g) || []).length;
     let s = line;
     if (ticks % 2 === 1) {
       const at = s.lastIndexOf('`');
       if (/\S/.test(s.slice(at + 1))) return s + '`';
-      return s;
+      return s.slice(0, at) + s.slice(at + 1);
     }
     const bare = s.replace(/`[^`]*`/g, (m) => ' '.repeat(m.length));
     const pairs = [['**', /\*\*/g], ['~~', /~~/g], ['||', /\|\|/g], ['__', /__/g]];
     let tail = '';
+    const cuts = []; // [index, length] of a marker with no word after it: it is not shown at all
     for (const [mk, re] of pairs) {
       const hits = [...bare.matchAll(re)];
       if (hits.length % 2 === 1) {
         const at = hits[hits.length - 1].index;
-        if (/\S/.test(bare.slice(at + mk.length))) tail = mk + tail;
+        // A word, not just more marks («***» is still nothing to show).
+        if (/[^\s*_~|]/.test(bare.slice(at + mk.length))) tail = mk + tail;
+        else cuts.push([at, mk.length]);
       }
     }
     // A single star of italic: not a part of «**», not the mark of a list item at the start of the line.
@@ -257,9 +268,12 @@
     if (singles.length % 2 === 1) {
       const at = singles[singles.length - 1].index;
       if (/\S/.test(bare.slice(at + 1).replace(/\*/g, ''))) tail = '*' + tail;
+      else cuts.push([at, 1]);
     }
-    // Close the inner one first: «**bold *it» → «**bold *it***» would read wrong, «*it» inside bold → «*» then «**».
-    return s + tail;
+    for (const [at, len] of cuts.sort((x, y) => y[0] - x[0])) s = s.slice(0, at) + s.slice(at + len);
+    // Close the inner one first: «**bold *it» → «**bold *it***». The closing goes before a trailing space, so that
+    // «**Предлагаю » is bold already and not «**Предлагаю **», which no rule would read as closed.
+    return tail ? s.replace(/\s*$/, (sp) => tail + sp) : s;
   }
 
   // ── Block ────────────────────────────────────────────────────────────────
@@ -471,12 +485,15 @@
     if (start !== 1) node.setAttribute('start', String(start));
     let tasks = 0;
     let last = null;
+    let loose = false;
     while (i < lines.length) {
       // An empty line BETWEEN items does not end the list when the very next line is an item of the same kind
       // (models part long items with one); before an ordinary paragraph it does.
       if (!lines[i].trim()) {
         const next = i + 1 < lines.length ? ITEM.exec(lines[i + 1]) : null;
         if (!next || (/\d/.test(next[2]) !== ordered && next[1].replace(/\t/g, '    ').length <= depth)) break;
+        // A loose list: in a bubble its items keep the empty line between them (Б. «Плотный и редкий»).
+        loose = true;
         i++;
         continue;
       }
@@ -517,7 +534,8 @@
         node.append(last);
       }
     }
-    if (tasks) node.className = 'lex-md-tasks';
+    const cls = [tasks && 'lex-md-tasks', loose && 'is-loose'].filter(Boolean).join(' ');
+    if (cls) node.className = cls;
     done(i);
     return node;
   }
