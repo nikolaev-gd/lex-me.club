@@ -1,6 +1,6 @@
 // lex-tags.js — HTML tags in the words a model writes. ONE rule for every surface that draws an answer of a
-// model: the page and the program for the Mac (webchat/wc-markdown.js, which the chats of a person, a group and
-// an order paint with too) and the extension (chat-surface.js, shared.js). The iPhone has the same rule in
+// model: the page, the program for the Mac and the extension, all through lex-markdown.js (the chats of a person, a
+// group and an order paint with it too). The iPhone has the same rule in
 // `LexTags.swift`; the examples of dev-tools/test-lex-tags.mjs hold for both.
 //
 // A model now and then writes HTML into Markdown: «1) …<br>2) …» inside a cell of a table, where Markdown has no
@@ -19,8 +19,6 @@
   // The tags of text a model writes. Latin names only, a whole name, then a space, «/» or «>».
   const TAGS = 'br|b|strong|i|em|u|s|strike|del|ins|mark|small|big|sub|sup|span|font|p|div|center|tt|kbd|nobr|wbr|hr|ul|ol|li';
   const RAW = new RegExp(`<\\/?(${TAGS})(?=[\\s/>])[^<>\\n]*>`, 'i');
-  // The same tag in a line that was escaped already (chat-surface.js and shared.js escape first): «&lt;br /&gt;».
-  const ESCAPED = new RegExp(`&lt;\\/?(${TAGS})(?=\\s|/|&gt;)(?:(?!&lt;|&gt;)[^<>\\n])*&gt;`, 'gi');
 
   // The first tag at `from` or after it: { index, length, br } or null.
   function find(text, from) {
@@ -45,10 +43,5 @@
     return out;
   }
 
-  // An escaped line of HTML with the tags turned: a break becomes «<br>», the others go.
-  function escaped(line) {
-    return String(line == null ? '' : line).replace(ESCAPED, (_m, name) => (name.toLowerCase() === 'br' ? '<br>' : ''));
-  }
-
-  global.LexTags = { find, pieces, escaped };
+  global.LexTags = { find, pieces };
 })(typeof self !== 'undefined' ? self : globalThis);

@@ -1624,7 +1624,7 @@
         if (!entry.cc) clearBrainWork(entry);
         entry.turn.dataset.raw = entry.text;
         if (profiChat) profiChat.paintAnswer(entry.turn, entry.bubble, entry.text, WcMarkdown, true);
-        else WcMarkdown.into(entry.bubble, entry.text);
+        else WcMarkdown.into(entry.bubble, entry.text, { streaming: true });
       }
       if (kept.step && (entry.cc || !entry.text)) paintWork(entry, kept.step);
       live.set(requestId, entry);
@@ -1782,7 +1782,7 @@
       entry.text += msg.text;
       entry.turn.dataset.raw = entry.text;
       if (profiChat) profiChat.paintAnswer(entry.turn, entry.bubble, entry.text, WcMarkdown, true);
-      else WcMarkdown.into(entry.bubble, entry.text);
+      else WcMarkdown.into(entry.bubble, entry.text, { streaming: true });
       maybeStick();
     },
 
@@ -1892,6 +1892,16 @@
         return;
       }
       entry.turn.classList.remove('is-streaming');
+      // The finished text, drawn once more without the caret and the mending of the stream (lex-markdown.js): what
+      // stands now is what a reload will show.
+      if (entry.text) {
+        if (profiChat) profiChat.paintAnswer(entry.turn, entry.bubble, entry.text, WcMarkdown, false);
+        else WcMarkdown.into(entry.bubble, entry.text);
+      }
+      // Stopped by the person with words already on the screen: a quiet «Stopped» under them (Е. «Остановлен»).
+      if (entry.text && msg.stopped && !entry.turn.querySelector(':scope > .wc-turn-stopped')) {
+        entry.bubble.after(el('.wc-turn-stopped', { text: 'Stopped' }));
+      }
       syncFeet();
       // Ответ дописан — вот теперь его можно резать на слова. Раньше нельзя:
       // каждый кадр потока перерисовывает пузырь целиком.

@@ -124,6 +124,9 @@
    * другое — и побеждала база. */
   --wc-font-base:  15px;
   --wc-font-scale: 1;
+  /* The answer of a model is 16 here and 17 on the iPhone, as ChatGPT and Claude (the canvas «Лента Lex», «Текст»,
+     28.11.2026; lex-markdown.css). The slider grows it with the rest. */
+  --lex-md-size: calc(16px * var(--wc-font-scale));
 
   /* Меню моделей (общее с расширением, model-picker-dropdown.css) — в палитре
    * страницы. Ссылки на токены, а не значения: тёмная тема ниже переопределяет
@@ -151,6 +154,7 @@
  * то же окно, что в браузере, и разъезжаться им незачем. */
 :root[data-lex-platform="ios"] {
   --wc-font-base: 17px;
+  --lex-md-size: calc(17px * var(--wc-font-scale));
 }
 
 /* Dark is written once and applied from two places, because the theme has
@@ -1089,7 +1093,7 @@ html[data-lex-window="chat"] .wc-new-chat { display: none !important; }
  * человеком. Пузырь только у реплики человека. */
 .wc-turn-assistant .wc-bubble { overflow-wrap: break-word; }
 
-.wc-turn-assistant.is-streaming .wc-bubble::after,
+.wc-turn-assistant.is-streaming .wc-bubble:not(.lex-md)::after,
 .lex-whois-thinking .wc-bubble:empty::after {
   content: "";
   display: inline-block;
@@ -1225,67 +1229,13 @@ html[data-lex-window="chat"] .wc-new-chat { display: none !important; }
 }
 .ytvocab-billing-gate-btn:hover { background: var(--accent-hover); }
 
-/* Markdown inside an answer */
+/* An answer the person stopped with words on the screen: «Stopped» 12 under them (canvas «Лента Lex», «Текст», Е). */
+.wc-turn-stopped { margin-top: 8px; color: var(--fg-muted); font-size: 12px; line-height: 16px; }
+
+/* Markdown inside an answer: the common look of the text (lex-markdown.css, `.lex-md`). Only what is the page's own
+ * stays here: a turn of the teacher holds nothing over or under its words. */
 .wc-bubble > :first-child { margin-top: 0; }
 .wc-bubble > :last-child { margin-bottom: 0; }
-.wc-bubble p { margin: 0 0 .75em; }
-.wc-bubble ul, .wc-bubble ol { margin: 0 0 .75em; padding-left: 1.4em; }
-.wc-bubble li { margin: .2em 0; }
-.wc-bubble h1, .wc-bubble h2, .wc-bubble h3 { margin: 1.1em 0 .5em; font-size: 1.06em; font-weight: 650; }
-.wc-bubble code {
-  padding: .12em .38em;
-  border-radius: 5px;
-  background: var(--bg-bubble);
-  font-family: var(--font-mono);
-  font-size: .89em;
-}
-.wc-bubble pre {
-  margin: 0 0 .75em;
-  padding: 12px 14px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-bubble);
-  /* A long line wraps at the edge of its box (Gennady, 23.11.2026: a text for a person in a code block ran off to the
-   * side); the spaces and line breaks stay as written, the page never scrolls sideways. */
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.wc-bubble pre code { white-space: inherit; }
-.wc-bubble pre code { padding: 0; background: none; font-size: .87em; }
-/* Copy of a block of code (В7.81): over the block it shows in the top right corner; in a long block it stays in view
- * under the bar of the window while the block is scrolled (the thread sets where that is, --lex-code-copy-top). */
-.wc-thread { --lex-code-copy-top: calc(var(--wc-topbar-h, 52px) + 8px); }
-pre .lex-code-bar {
-  position: sticky; top: var(--lex-code-copy-top, 8px); z-index: 1;
-  display: flex; justify-content: flex-end; align-items: flex-start;
-  height: 0; margin: -4px -6px 0 0;
-  -webkit-user-select: none; user-select: none;
-}
-/* The button is bare, as the Copy of a message (В7.22): the zone of the press 44 is its ::before, the plate under the mark
-   (the glass of the page) is its ::after. */
-pre .lex-code-copy {
-  -webkit-appearance: none; appearance: none; position: relative; isolation: isolate; flex: none;
-  width: 28px; height: 28px; padding: 0; border: 0; background: transparent; cursor: pointer;
-  display: flex; align-items: center; justify-content: center;
-  color: var(--fg-muted);
-  opacity: 0; pointer-events: none; transition: opacity .12s;
-}
-pre .lex-code-copy::before { content: ''; position: absolute; inset: -8px; }
-pre .lex-code-copy::after {
-  content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 8px;
-  background-color: var(--glass); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
-}
-pre .lex-code-copy svg { display: block; width: 16px; height: 16px; }
-pre:hover .lex-code-copy, pre:focus-within .lex-code-copy, pre .lex-code-copy.is-copied { opacity: 1; pointer-events: auto; }
-pre .lex-code-copy:hover, pre .lex-code-copy:focus-visible { color: var(--fg); outline: none; }
-@media (hover: none) { pre .lex-code-copy { opacity: .85; pointer-events: auto; } }
-.wc-bubble blockquote {
-  margin: 0 0 .75em;
-  padding-left: 12px;
-  border-left: 3px solid var(--line-strong);
-  color: var(--fg-muted);
-}
-.wc-bubble table { border-collapse: collapse; margin-bottom: .75em; }
-.wc-bubble th, .wc-bubble td { padding: 5px 10px; border: 1px solid var(--line); }
 
 .wc-turn-images { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; justify-content: flex-end; }
 .wc-turn-images img { max-width: 220px; max-height: 220px; border-radius: 12px; border: 1px solid var(--line); }
@@ -2234,7 +2184,11 @@ pre .lex-code-copy:hover, pre .lex-code-copy:focus-visible { color: var(--fg); o
  * сообщению, и высота строк, переносы и ширина пузыря обязаны остаться теми
  * же: единственное, что рисуется, — фон, скругление и цвет курсора. */
 .wc-wordpick-on .wc-turns .vocab-word {
-  border-radius: 3px;
+  /* A word that can be pressed has a dotted line under it (the canvas «Лента Lex», «Текст», А. «Слова-кнопки»). */
+  text-decoration: underline dotted var(--fg-muted);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  border-radius: 4px;
   transition: background-color 100ms cubic-bezier(.4, 0, 1, 1);
 }
 /* A mouse picks a word with ⌥ held (block 2, 2026-11-18): only then the word shows it can be pressed; without ⌥ the
@@ -2253,9 +2207,8 @@ pre .lex-code-copy:hover, pre .lex-code-copy:focus-visible { color: var(--fg); o
    а больше ничего на экране за внимание не борется. Подсветка держится и при
    выключенном режиме — но её там не бывает: выключение чистит набор. */
 .wc-turns .vocab-word.vocab-word--selected {
-  background-color: rgba(62, 166, 255, .38);
-  border-radius: 3px;
-  color: #fff;
+  background-color: var(--bg-active);
+  border-radius: 4px;
 }
 
 /* Ряд фишек над полем ввода. Те же пропорции, что у плашек набора в

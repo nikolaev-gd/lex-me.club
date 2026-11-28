@@ -1557,7 +1557,7 @@
         const boxes = parts.filter((p) => p.kind === 'box');
         if (!boxes.length) {
           bubble.classList.remove('lex-profi-boxes');
-          md.into(bubble, parts.map((p) => p.text.trim()).join('\n\n'));
+          md.into(bubble, parts.map((p) => p.text.trim()).join('\n\n'), { streaming: !!streaming });
           bubble.hidden = !parts.length;
           return;
         }

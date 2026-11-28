@@ -153,24 +153,36 @@
   --lex-plain-fg: var(--lex-dark-fg);
 }
 
-/* A bubble: the corner at the side of the speaker is the tail. */
+/* A bubble as in Telegram (the canvas «Лента Lex», «Текст», 28.11.2026; В7.1): 16/21, inside 4 at the top, 8 at the
+ * sides, 5 at the bottom, radius 15, the corner at the side of the speaker 5 — the tail; no wider than 480 and than 86 %
+ * of the lane. The slider «Text size» of the page grows its text with the rest. */
 .lex-bubble {
   position: relative;
   box-sizing: border-box;
   width: fit-content;
-  max-width: 86%;
-  padding: 8px 12px 6px;
-  border-radius: 18px;
+  max-width: min(480px, 86%);
+  padding: 4px 8px 5px;
+  border-radius: 15px;
   color: var(--fg, var(--lex-plain-fg));
+  font-size: calc(16px * var(--wc-font-scale, 1));
+  line-height: 1.3125;
   text-align: left;
 }
-.lex-bubble.is-in { margin-right: auto; border-bottom-left-radius: 6px; background: var(--lex-bubble-in); }
-.lex-bubble.is-out { margin-left: auto; border-bottom-right-radius: 6px; background: var(--lex-bubble-out); }
+.lex-bubble.is-in { margin-right: auto; border-bottom-left-radius: 5px; background: var(--lex-bubble-in); }
+.lex-bubble.is-out { margin-left: auto; border-bottom-right-radius: 5px; background: var(--lex-bubble-out); }
+/* The time stands in the last line of the words, at its right, as in Telegram: an unseen copy of the stamp at the end of
+ * the words keeps its room (bubble(), stampRoom), the stamp itself is in the bottom right corner. A last line with no
+ * room for it pushes the copy, and so the time, to a line of its own. */
+.lex-bubble.has-inline-stamp > .lex-stamp { position: absolute; right: 8px; bottom: 5px; margin: 0; }
+.lex-bubble .lex-stamp-room { display: inline-flex; gap: 4px; margin-left: 8px; visibility: hidden; font-size: 12px; line-height: 16px; white-space: nowrap; pointer-events: none; -webkit-user-select: none; user-select: none; }
+/* Emoji alone: no bubble and larger, the time under them at the right (В7.40). */
+.lex-bubble.is-bare { padding: 0; background: none; outline: 0; border: 0; }
+.lex-bubble.is-bare > .lex-stamp { margin-top: 2px; }
 .lex-bubble.is-self { background: var(--lex-bubble-self); }
 .lex-bubble.is-bot { background: var(--lex-bubble-bot); border: 1px dashed var(--lex-bubble-bot-line); }
 /* A draft for the client (В7.20): what went to the client, not yet — a dashed edge inside. No line
    under the text (Gennady, 2026-11-14: «Draft, not sent» nowhere), so 8 at the bottom too. */
-.lex-bubble.is-draft { padding-bottom: 8px; outline: 1px dashed var(--lex-bubble-draft-line); outline-offset: -1px; }
+.lex-bubble.is-draft { padding-bottom: 4px; outline: 1px dashed var(--lex-bubble-draft-line); outline-offset: -1px; }
 /* Copy of a message (В7.22): inside, top right, a mark 16 in the colour of the bubble's line; the text
    flows round it. The box is 20, the zone of the press 44 and unseen (it may go past the bubble). */
 .lex-bubble .lex-bubble-copy {
@@ -231,7 +243,7 @@
 /* Photos of a message (В7.19): over the text, as in Telegram; the radius of a card (В4). One photo —
    as wide as it is, up to the bubble; several — a row of squares, two in a line. */
 .lex-bubble.has-media { padding-top: 6px; }
-.lex-bubble .lex-photos { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 -6px 6px; }
+.lex-bubble .lex-photos { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 -2px 6px; }
 .lex-bubble .lex-photo { display: block; max-width: 100%; overflow: hidden; border-radius: 10px; background: var(--lex-plate); line-height: 0; }
 .lex-bubble .lex-photo img { display: block; width: auto; height: auto; max-width: min(280px, 100%); max-height: 320px; object-fit: cover; }
 .lex-bubble .lex-photos.is-many .lex-photo { width: calc(50% - 2px); }
@@ -364,7 +376,7 @@
 .lex-bubble .lex-digest-words { white-space: pre-wrap; overflow-wrap: anywhere; }
 .lex-bubble .lex-digest { min-width: 0; }
 .lex-bubble .lex-digest.is-after::before {
-  content: ''; display: block; height: 1px; margin: 6px -12px 6px; background: var(--line, var(--lex-plate));
+  content: ''; display: block; height: 1px; margin: 6px -8px 6px; background: var(--line, var(--lex-plate));
 }
 .lex-bubble .lex-digest > :first-child { margin-top: 0; }
 .lex-bubble .lex-digest > :last-child { margin-bottom: 0; }

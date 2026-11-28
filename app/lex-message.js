@@ -696,6 +696,8 @@
       body = global.LexLinks.into(make('div', 'lex-bubble-text'), o.text || '');
     } else body.classList.add('lex-bubble-text');
     if (o.big) body.classList.add('is-emoji');
+    // Emoji alone, nothing over them: no bubble, larger (В7.40, the canvas «Лента Lex», «Текст», Д).
+    if (o.big && !o.media && !o.quote && !o.forwarded && !o.label && !o.tone) root.classList.add('is-bare');
     // Copy of a message (В7.22): inside, top right; the text flows round it.
     if (corner && !o.quote) body.prepend(corner);
     if (!o.media || (body.textContent || '').trim()) root.appendChild(body);
@@ -716,9 +718,36 @@
       foot.appendChild(o.reactions);
       if (o.stamp) foot.appendChild(o.stamp);
       root.appendChild(foot);
-    } else if (o.stamp) root.appendChild(o.stamp);
+    } else if (o.stamp) {
+      root.appendChild(o.stamp);
+      if (!root.classList.contains('is-bare') && stampRoom(body, o.stamp)) root.classList.add('has-inline-stamp');
+    }
     if (o.after) root.appendChild(o.after);
     return root;
+  }
+
+  // The time in the last line of the words (В7.1, as in Telegram): an unseen copy of the stamp at the end of the last
+  // line keeps the room the stamp takes in the corner. The last line is the end of the words, or of the last paragraph,
+  // item or quote of a Markdown text; after a block of code, a table or a formula the stamp keeps a line of its own.
+  function stampRoom(body, stampNode) {
+    if (!body || !stampNode || !(body.textContent || '').trim()) return false;
+    let at = body;
+    if (body.classList.contains('lex-md')) {
+      for (;;) {
+        const last = at.lastElementChild;
+        if (!last) break;
+        if (last.matches('.lex-md-code, .lex-md-table, .lex-md-math.is-block, hr, .lex-md-img')) return false;
+        if (last.matches('ul, ol, li, blockquote')) { at = last; continue; }
+        if (last.matches('p, h1, h2, h3')) at = last;
+        break;
+      }
+      if (at.matches('ul, ol, blockquote')) return false;
+    }
+    const room = stampNode.cloneNode(true);
+    room.className = 'lex-stamp-room';
+    room.setAttribute('aria-hidden', 'true');
+    at.appendChild(room);
+    return true;
   }
 
   // Copy inside a message (В7.22): a mark 16 in the colour of the bubble's line, in the top right
@@ -2664,7 +2693,7 @@
   const EMOJI_ANY = /\p{Emoji}/u;
   let graphemes = null;
   // The text of a bubble with the digest of its file (В7.21): the person's words over a hairline, the digest under it.
-  // The digest is Markdown the database wrote; it is built into nodes, never into HTML (wc-markdown.js). Without the
+  // The digest is Markdown the database wrote; it is built into nodes, never into HTML (lex-markdown.js). Without the
   // Markdown module (the extension has no chats of people) the digest stands as plain text.
   function digest(words, markdown) {
     const body = make('div', 'lex-bubble-text has-digest');

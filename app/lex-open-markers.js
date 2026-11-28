@@ -21,7 +21,7 @@
     const lead = /^\s*(?:[-*]|\d+\.)\s+/.exec(s.slice(cut));
     const from = cut + (lead ? lead[0].length : 0);
     let line = s.slice(from);
-    // Finished code spans are renderMarkdown's own: the stars and backticks in
+    // Finished code spans are the text's own (lex-markdown.js): the stars and backticks in
     // them are no markers, so they are counted blanked out (same length —
     // indices stay the same in both strings).
     let seen = line.replace(/`[^`\n]+`/g, (m) => ' '.repeat(m.length));

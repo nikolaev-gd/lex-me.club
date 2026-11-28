@@ -1,7 +1,7 @@
 // lex-links.js — the addresses in a text of Lex become links. ONE module for every surface that
 // draws words: a bubble of a message and a notice (lex-message.js), a chat of an order and of a
-// person (lex-profi.js), a news (lex-news.js), an answer of the teacher on the page
-// (webchat/wc-markdown.js) and in the extension (chat-surface.js). The look of a link is
+// person (lex-profi.js), a news (lex-news.js), an answer of the teacher on the page and in the
+// extension (lex-markdown.js). The look of a link is
 // lex-links.css; the iPhone has the same rules in `LexLinks.swift`.
 //
 // Two things are a link:

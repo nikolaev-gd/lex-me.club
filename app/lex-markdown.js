@@ -1,0 +1,670 @@
+// lex-markdown.js — the text of a message built from Markdown into DOM nodes. ONE module for every surface that
+// draws such text (the page lex-me.club/app with the program for the Mac, and the extension): the answer of a model in
+// every chat, the digest of a file and the words of Lex in a bubble. The iPhone has the same rules in
+// `LexMarkdown.swift`. The look is lex-markdown.css: `.lex-md` is the answer of a model across the whole width,
+// `.lex-bubble .lex-md` the same text inside a bubble (the canvas «Лента Lex», page «Текст», 28.11.2026).
+//
+// It builds nodes, never an HTML string, so there is no path from model output to the HTML parser at all. That is
+// the whole security argument, and it is why this is a file of its own instead of a dependency: a sanitiser has to be
+// right about every attribute in the language, while a builder only has to be right about the tags it creates.
+//
+// It also has to survive being called on a half-written document: during a stream the text ends mid-word, mid-fence
+// and mid-list on every frame. No rule of the finished text depends on seeing a closing token — an unterminated ```
+// renders as a code block in progress, an unterminated ** as literal asterisks. While the text is still coming
+// (`{ streaming: true }`) its LAST line is mended first, as Vercel's Streamdown does: a marker that already has a word
+// after it is closed («**Предлагаю нач» is bold at once), a marker with nothing after it is not shown («- **» is an
+// empty item with the caret): raw marks are never seen in any frame. A link without its address is underlined words
+// that press nowhere. The finished text is never mended.
+//
+// The global is `LexMarkdown`; `WcMarkdown` is the same object under its earlier name (the page calls it so).
+(function (global) {
+  'use strict';
+  if (global.LexMarkdown) { global.WcMarkdown = global.LexMarkdown; return; }
+
+  const el = (tag, text, cls) => {
+    const n = document.createElement(tag);
+    if (text !== undefined && text !== null) n.textContent = text;
+    if (cls) n.className = cls;
+    return n;
+  };
+
+  // ── Marks ────────────────────────────────────────────────────────────────
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const COPY_MARK = ['M9 9h10v10H9z', 'M5 15V5h10'];
+  const TICK_MARK = ['M4 12l5 5L20 6'];
+  function mark(paths) {
+    if (typeof document.createElementNS !== 'function') return document.createTextNode('');
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('width', '14');
+    svg.setAttribute('height', '14');
+    svg.setAttribute('aria-hidden', 'true');
+    for (const d of paths) {
+      const p = document.createElementNS(SVG_NS, 'path');
+      p.setAttribute('d', d);
+      p.setAttribute('fill', 'none');
+      p.setAttribute('stroke', 'currentColor');
+      p.setAttribute('stroke-width', '2');
+      p.setAttribute('stroke-linecap', 'round');
+      p.setAttribute('stroke-linejoin', 'round');
+      svg.append(p);
+    }
+    return svg;
+  }
+  async function toClipboard(words) {
+    const M = global.LexMessage;
+    if (M && typeof M.copyText === 'function') return !!(await M.copyText(words));
+    try { await global.navigator.clipboard.writeText(words); return true; } catch (_) { return false; }
+  }
+  // Copy of a block of code or of a table (В7.81): a bare mark 14 in the top right corner of the block, a tick for 1,5 s
+  // once it copied. The words are taken at the press (a stream redraws the block on every frame). While the block is
+  // still being written the button is off (0,5) — a half block is no code to copy.
+  function copyButton(label, words, off) {
+    const b = el('button', null, 'lex-code-copy');
+    b.type = 'button';
+    b.title = 'Copy';
+    b.setAttribute('aria-label', label);
+    b.append(mark(COPY_MARK));
+    if (off) { b.disabled = true; return b; }
+    if (typeof b.addEventListener !== 'function') return b;
+    let timer = null;
+    b.addEventListener('click', async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!(await toClipboard(words()))) return;
+      b.replaceChildren(mark(TICK_MARK));
+      b.classList.add('is-copied');
+      clearTimeout(timer);
+      timer = setTimeout(() => { b.replaceChildren(mark(COPY_MARK)); b.classList.remove('is-copied'); }, 1500);
+    });
+    return b;
+  }
+
+  // ── Inline ───────────────────────────────────────────────────────────────
+  // A link inside Lex (19.11.2026, the question «who is this»): lex://chat/<ref of a person> and lex://order/<number>.
+  // It is drawn only where the caller asks for it (render(src, { lex: true })): the words of the agent «Кто это»
+  // are the one place that writes such links. The anchor carries the place in data-lex-go and leads nowhere by
+  // itself — the part that holds the words opens the place (LexMessage.whois, onGo).
+  const LEX_GO = /^lex:\/\/((?:chat\/(?:p:[0-9a-f-]{36}|[gn]:(?:telegram|max|whatsapp):[^\s)]{1,80}))|(?:order\/[0-9]{1,18}))$/;
+  let lexLinks = false;
+  let streaming = false;
+
+  // A formula (Г. «Формула в строке»): the words of the formula in a serif italic, the commands a model writes most
+  // turned into their signs. No engine of TeX: Lex's formulas are sums of numbers.
+  const TEX = { le: '≤', leq: '≤', ge: '≥', geq: '≥', ne: '≠', neq: '≠', cdot: '·', times: '×', div: '÷', pm: '±',
+    approx: '≈', ldots: '…', dots: '…', cdots: '⋯', infty: '∞', to: '→', rightarrow: '→', leftarrow: '←', sum: '∑',
+    sqrt: '√', alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', pi: 'π', sigma: 'σ', mu: 'μ', lambda: 'λ', Delta: 'Δ',
+    quad: ' ', qquad: '  ', ',': ' ', ';': ' ', '!': '', '%': '%', '$': '$' };
+  function texWords(src) {
+    return String(src)
+      .replace(/\\text\{([^}]*)\}/g, '$1')
+      .replace(/\\frac\{([^}]*)\}\{([^}]*)\}/g, '($1)/($2)')
+      .replace(/\\([A-Za-z]+|[,;!%$])/g, (m, c) => (Object.prototype.hasOwnProperty.call(TEX, c) ? TEX[c] : m))
+      .replace(/[{}]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  function formula(src, cls) {
+    const n = el('span', null, cls);
+    // Letters stand in italic, numbers and signs upright — the way a formula is set by hand.
+    for (const part of texWords(src).split(/([A-Za-zα-ωΔ]+)/)) {
+      if (!part) continue;
+      n.append(/^[A-Za-zα-ωΔ]+$/.test(part) ? el('i', part) : document.createTextNode(part));
+    }
+    return n;
+  }
+
+  // Order matters: code first, so that `**` inside a span of code stays literal; links before emphasis, so a title
+  // with an asterisk survives.
+  const INLINE = [
+    { re: /`([^`\n]+)`/, make: (m) => el('code', m[1]) },
+    // <u>…</u> a model writes stays underlined (А. «Подчёркнутый»); right before the general rule of tags below.
+    { re: /<u>([^<\n]+)<\/u>/i, make: (m) => nest('u', m[1]) },
+    // An HTML tag a model wrote (lex-tags.js, one rule for every surface): «<br>» is a line break — in a cell of a
+    // table too, where Markdown has none — any other tag of its list goes and leaves its words. Right after the
+    // code, so «`<br>`» stays literal; nothing here is parsed as HTML.
+    {
+      re: { exec: (rest) => {
+        const hit = global.LexTags ? global.LexTags.find(rest, 0) : null;
+        return hit ? Object.assign([rest.slice(hit.index, hit.index + hit.length)], { index: hit.index, br: hit.br }) : null;
+      } },
+      make: (m) => (m.br ? el('br') : document.createTextNode('')),
+    },
+    // A tag of the model's own (<client_text reply_to="…">, </draft_reply>): a name with an underscore is never HTML.
+    // It goes, its words stay (А. «Метки HTML»).
+    { re: /<\/?[a-z][a-z0-9]*(?:_[a-z0-9]+)+(?:\s[^<>\n]*)?>/, make: () => document.createTextNode('') },
+    {
+      re: /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+|lex:\/\/[^\s)]+|mailto:[^\s)]+)\)/,
+      make: (m) => {
+        const a = el('a');
+        inline(m[1], a);
+        a.className = 'lex-link';
+        const go = m[2].startsWith('lex://') ? LEX_GO.exec(m[2]) : null;
+        if (m[2].startsWith('lex://')) {
+          // A place of Lex: only where asked and only a place that exists; anything else stays as the words say.
+          if (!lexLinks || !go) return document.createTextNode(m[1]);
+          a.href = m[2];
+          a.dataset.lexGo = go[1];
+          return a;
+        }
+        a.href = m[2];
+        if (!m[2].startsWith('mailto:')) {
+          a.target = '_blank';
+          // noopener is the one that matters (the opened page must not get a handle on ours); noreferrer follows it.
+          a.rel = 'noopener noreferrer';
+        }
+        // Words that are not the address itself: the address is asked before it opens (А. «Вопрос у ссылки»).
+        if (m[1].trim() !== m[2] && !m[2].startsWith('mailto:')) a.dataset.lexAsk = '1';
+        return a;
+      },
+    },
+    // A link still coming in a stream: its words underlined, no address yet, nothing to press (Е. «Ссылка на ходу»).
+    {
+      re: { exec: (rest) => {
+        if (!streaming) return null;
+        const m = /(!?)\[([^\]\n]+)(?:\]|\]\([^\s)]*)?$/.exec(rest);
+        return m && !/\]\([^\s)]*\)/.test(m[0]) ? m : null;
+      } },
+      make: (m) => (m[1] ? el('span', null, 'lex-md-img is-loading') : el('span', m[2], 'lex-link is-pending')),
+    },
+    // A bare address («https://…», «www.site.tld»): a link shown as it is written. The rule of where it starts
+    // and ends is lex-links.js, one for every text of Lex; it stands after the code and «[caption](address)»
+    // and before the emphasis, so an underscore inside an address is no italic.
+    {
+      re: { exec: (rest) => {
+        const hit = global.LexLinks ? global.LexLinks.bare(rest) : null;
+        return hit ? Object.assign([hit.text], { index: hit.index, href: hit.href }) : null;
+      } },
+      make: (m) => global.LexLinks.anchor(m[0], m.href),
+    },
+    // An address of mail opens the letter (А. «Теги и номера»).
+    { re: /(?<![\p{L}\p{N}_.+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![\p{L}\p{N}_@-])/u,
+      make: (m) => { const a = el('a', m[0], 'lex-link'); a.href = 'mailto:' + m[0]; return a; } },
+    // A spoiler of Telegram (||words||): hidden under a grain until it is pressed (А. «Скрытый текст»).
+    { re: /\|\|([^|\n]+)\|\|/, make: (m) => {
+      const s = nest('span', m[1]);
+      s.className = 'lex-md-spoiler';
+      s.setAttribute('role', 'button');
+      s.setAttribute('tabindex', '0');
+      s.setAttribute('aria-label', 'Hidden text, press to show');
+      return s;
+    } },
+    // Bold and italic may hold each other — the teacher writes `*I **made** dinner*` — so each takes the other's pair
+    // inside and renders its content through inline() again.
+    { re: /\*\*((?:[^*\n]|\*[^*\n]+\*)+)\*\*/, make: (m) => nest('strong', m[1]) },
+    { re: /__([^_\n]+)__/, make: (m) => nest('strong', m[1]) },
+    { re: /(?<![\w*])\*((?:[^*\n]|\*\*[^*\n]+\*\*)+)\*(?![\w*])/, make: (m) => nest('em', m[1]) },
+    { re: /(?<![\w_])_([^_\n]+)_(?![\w_])/, make: (m) => nest('em', m[1]) },
+    { re: /~~([^~\n]+)~~/, make: (m) => nest('del', m[1]) },
+    // A formula in a line: $…$ (no space inside its edges, no digit right after: «$5 and $10» is money) or \( … \).
+    { re: /\\\((.+?)\\\)|(?<![\\$\w])\$(?![\s$])([^$\n]*?[^\s$\\])\$(?![\w$])/, make: (m) => formula(m[1] || m[2], 'lex-md-math') },
+    // The names of Telegram in a text (А. «Упоминание», «Теги и номера»): @name, #tag, $TICKER, /command@bot and a
+    // phone in the world's form. They are marked, not linked: Lex has no place they would open.
+    // A time with its day, «16:00 по Москве, 3 декабря» (Telegram's date): a dashed line under it (А. «Дата и время»).
+    // The same rule as the iPhone's (LexMarkdownInline.swift).
+    { re: /(?<![\d:])\d{1,2}:\d{2}(?: по [А-ЯЁ][а-яё]+)?(?:,? \d{1,2} (?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря))?(?![\d:])/,
+      make: (m) => el('span', m[0], 'lex-md-date') },
+    { re: /(?<![\p{L}\p{N}_@.\/-])(?:@[A-Za-z][A-Za-z0-9_]{3,31}|#[\p{L}_][\p{L}\p{N}_]{1,63}|\$[A-Z]{3,8}(?![A-Za-z0-9])|\/[a-z][a-z0-9_]{1,31}(?:@[A-Za-z][A-Za-z0-9_]{3,31})?(?=$|[\s,.!?;:)])|\+\d[\d\s()-]{8,16}\d)(?![\p{L}\p{N}_])/u,
+      make: (m) => el('span', m[0], 'lex-md-tag') },
+  ];
+
+  function inline(text, into) {
+    let rest = String(text);
+    while (rest) {
+      let best = null;
+      for (const rule of INLINE) {
+        const m = rule.re.exec(rest);
+        if (m && (!best || m.index < best.m.index)) best = { m, rule };
+      }
+      if (!best) { into.append(document.createTextNode(rest)); return; }
+      if (best.m.index > 0) into.append(document.createTextNode(rest.slice(0, best.m.index)));
+      into.append(best.rule.make(best.m));
+      rest = rest.slice(best.m.index + best.m[0].length);
+    }
+  }
+
+  function nest(tag, text) {
+    const n = el(tag);
+    inline(text, n);
+    return n;
+  }
+
+  function para(tag, text) {
+    const n = el(tag);
+    inline(text, n);
+    return n;
+  }
+
+  // ── Mending the last line of a stream ─────────────────────────────────────
+  // Only the last line: every rule of emphasis here stops at the end of a line, so an unclosed marker on an earlier
+  // line stays as written in the finished text too. A marker is closed only when a word already stands after it, and
+  // cut while none does.
+  function mendLine(line) {
+    // A line that is only the start of a fence («`», «``») shows nothing until it is one.
+    if (/^\s*`{1,2}$/.test(line)) return '';
+    // The spans of code first: their insides are not looked into.
+    const ticks = (line.match(/`/g) || []).length;
+    let s = line;
+    if (ticks % 2 === 1) {
+      const at = s.lastIndexOf('`');
+      if (/\S/.test(s.slice(at + 1))) return s + '`';
+      return s.slice(0, at) + s.slice(at + 1);
+    }
+    const bare = s.replace(/`[^`]*`/g, (m) => ' '.repeat(m.length));
+    const pairs = [['**', /\*\*/g], ['~~', /~~/g], ['||', /\|\|/g], ['__', /__/g]];
+    let tail = '';
+    const cuts = []; // [index, length] of a marker with no word after it: it is not shown at all
+    for (const [mk, re] of pairs) {
+      const hits = [...bare.matchAll(re)];
+      if (hits.length % 2 === 1) {
+        const at = hits[hits.length - 1].index;
+        // A word, not just more marks («***» is still nothing to show).
+        if (/[^\s*_~|]/.test(bare.slice(at + mk.length))) tail = mk + tail;
+        else cuts.push([at, mk.length]);
+      }
+    }
+    // A single star of italic: not a part of «**», not the mark of a list item at the start of the line.
+    const singles = [...bare.replace(/\*\*/g, '  ').matchAll(/\*/g)].filter((h) => !(h.index === bare.search(/\S/) && /^\s*\*\s/.test(bare)));
+    if (singles.length % 2 === 1) {
+      const at = singles[singles.length - 1].index;
+      if (/\S/.test(bare.slice(at + 1).replace(/\*/g, ''))) tail = '*' + tail;
+      else cuts.push([at, 1]);
+    }
+    for (const [at, len] of cuts.sort((x, y) => y[0] - x[0])) s = s.slice(0, at) + s.slice(at + len);
+    // Close the inner one first: «**bold *it» → «**bold *it***». The closing goes before a trailing space, so that
+    // «**Предлагаю » is bold already and not «**Предлагаю **», which no rule would read as closed.
+    return tail ? s.replace(/\s*$/, (sp) => tail + sp) : s;
+  }
+
+  // ── Block ────────────────────────────────────────────────────────────────
+  const FENCE = /^\s*```+\s*([\w+-]*)\s*$/;
+  const HEADING = /^(#{1,6})\s+(.*)$/;
+  const QUOTE = /^\s*>\s?/;
+  const ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+  const TASK = /^\[([ xX])\]\s+(.*)$/;
+  const MATH_LINE = /^\s*\$\$(.+)\$\$\s*$/;
+  const MATH_OPEN = /^\s*(\$\$|\\\[)\s*$/;
+  const isRule = (line) => /^\s*([-*_])\s*\1\s*\1[\s\1]*$/.test(line) && line.trim().length >= 3;
+  // Pipe table: needs its separator row to be a table at all, so a lone pipe line stays a paragraph.
+  const isTable = (lines, i) => lines[i].indexOf('|') >= 0 && i + 1 < lines.length
+    && /^\s*\|?[\s:|-]+\|[\s:|-]*$/.test(lines[i + 1]) && lines[i + 1].indexOf('-') >= 0;
+  // A line that opens a block of its own: it never continues a list item. The table counts twice — by the rule of
+  // this file (a pipe line over a separator row) and, as on the iPhone, by a leading pipe, so that a table still
+  // coming in a stream (its separator row not yet there) does not first glue onto the item above it.
+  const opensBlock = (lines, i) => FENCE.test(lines[i]) || HEADING.test(lines[i]) || isRule(lines[i])
+    || QUOTE.test(lines[i]) || ITEM.test(lines[i]) || isTable(lines, i) || /^\s*\|/.test(lines[i])
+    || MATH_LINE.test(lines[i]) || MATH_OPEN.test(lines[i]);
+
+  function render(src, opts) {
+    // The nested renderings (a quote) keep what the first call asked: the flags are set for the whole call.
+    const before = [lexLinks, streaming];
+    if (opts && typeof opts.lex === 'boolean') lexLinks = opts.lex;
+    if (opts && typeof opts.streaming === 'boolean') streaming = opts.streaming;
+    try {
+      let text = String(src == null ? '' : src);
+      if (streaming && !(opts && opts.nested)) {
+        const lines = text.split('\n');
+        // Inside a fence that is still open nothing is mended: it is code.
+        const fences = lines.filter((l) => FENCE.test(l) || /^\s*```+\s*$/.test(l)).length;
+        if (fences % 2 === 0) lines[lines.length - 1] = mendLine(lines[lines.length - 1]);
+        text = lines.join('\n');
+      }
+      return renderBlocks(text);
+    } finally { [lexLinks, streaming] = before; }
+  }
+
+  function codeBlock(lang, body, closed) {
+    const box = el('div', null, 'lex-md-code');
+    const head = el('div', null, 'lex-md-code-head');
+    head.append(el('span', lang || 'text', 'lex-md-code-lang'));
+    const pre = el('pre');
+    const code = el('code');
+    if (lang) code.className = 'language-' + lang;
+    // Each line is its own span, numbered by the stylesheet: the numbers are no words of the block, so selecting or
+    // copying it by hand takes nothing extra.
+    body.forEach((line, k) => {
+      if (k) code.append(document.createTextNode('\n'));
+      code.append(el('span', line, 'lex-md-line'));
+    });
+    pre.append(code);
+    head.append(copyButton('Copy the code', () => body.join('\n'), streaming && !closed));
+    box.append(head, pre);
+    return box;
+  }
+
+  function tableBlock(head, rows) {
+    const box = el('div', null, 'lex-md-table');
+    const bar = el('div', null, 'lex-md-table-bar');
+    // A table copies as rows of cells parted by a tab: pasted into a sheet it is a table again.
+    bar.append(copyButton('Copy the table', () => [head, ...rows].map((r) => r.join('\t')).join('\n'), false));
+    const scroll = el('div', null, 'lex-md-table-box');
+    const table = el('table');
+    // Four columns and more do not squeeze their words into syllables: the table keeps its lines and scrolls sideways.
+    if (head.length >= 4) table.className = 'is-wide';
+    const thead = el('thead');
+    const hr = el('tr');
+    head.forEach((c) => hr.append(para('th', c)));
+    thead.append(hr);
+    const tbody = el('tbody');
+    for (const r of rows) {
+      const tr = el('tr');
+      r.forEach((c) => tr.append(para('td', c)));
+      tbody.append(tr);
+    }
+    table.append(thead, tbody);
+    scroll.append(table);
+    box.append(bar, scroll);
+    return box;
+  }
+
+  function renderBlocks(src) {
+    const frag = document.createDocumentFragment();
+    const lines = String(src == null ? '' : src).split('\n');
+    let i = 0;
+
+    const flushParagraph = (buf) => {
+      if (!buf.length) return;
+      frag.append(para('p', buf.join('\n')));
+      buf.length = 0;
+    };
+
+    const buf = [];
+
+    while (i < lines.length) {
+      const line = lines[i];
+
+      // Fenced code. An unclosed fence swallows the rest — correct, because that is exactly what the finished
+      // document will look like.
+      const fence = FENCE.exec(line);
+      if (fence) {
+        flushParagraph(buf);
+        const body = [];
+        i++;
+        while (i < lines.length && !/^\s*```+\s*$/.test(lines[i])) { body.push(lines[i]); i++; }
+        const closed = i < lines.length;
+        i++; // the closing fence, or past the end
+        frag.append(codeBlock(fence[1], body, closed));
+        continue;
+      }
+
+      // A formula as a block of its own: $$…$$ on one line, or $$ / \[ on a line, the formula, $$ / \] (Г.).
+      const one = MATH_LINE.exec(line);
+      if (one) {
+        flushParagraph(buf);
+        frag.append(formula(one[1], 'lex-md-math is-block'));
+        i++;
+        continue;
+      }
+      const open = MATH_OPEN.exec(line);
+      if (open) {
+        flushParagraph(buf);
+        const end = open[1] === '$$' ? /^\s*\$\$\s*$/ : /^\s*\\\]\s*$/;
+        const body = [];
+        i++;
+        while (i < lines.length && !end.test(lines[i])) { body.push(lines[i]); i++; }
+        i++;
+        frag.append(formula(body.join(' '), 'lex-md-math is-block'));
+        continue;
+      }
+
+      const heading = HEADING.exec(line);
+      if (heading) {
+        flushParagraph(buf);
+        frag.append(para('h' + Math.min(3, heading[1].length), heading[2]));
+        i++;
+        continue;
+      }
+
+      if (isRule(line)) {
+        flushParagraph(buf);
+        frag.append(el('hr'));
+        i++;
+        continue;
+      }
+
+      if (QUOTE.test(line)) {
+        flushParagraph(buf);
+        const body = [];
+        while (i < lines.length && QUOTE.test(lines[i])) { body.push(lines[i].replace(QUOTE, '')); i++; }
+        const q = el('blockquote');
+        const inner = render(body.join('\n'), { nested: true });
+        q.append(...Array.from(inner.childNodes || inner.kids || []));
+        // A long quote carries the arrow that unfolds it; only a bubble folds it (lex-markdown.css).
+        if (body.join(' ').length > 160) {
+          q.className = 'is-long';
+          const more = el('button', null, 'lex-md-quote-more');
+          more.type = 'button';
+          more.setAttribute('aria-label', 'Show the whole quote');
+          more.append(mark(['M6 9l6 6 6-6']));
+          q.append(more);
+        }
+        frag.append(q);
+        continue;
+      }
+
+      // A list. The same two rules as the iPhone (ios/Lex/Lex/LexMarkdown.swift) and CommonMark, ported here on
+      // 22.11.2026: without them every item that had a line under it closed its own list, and each new <ol>
+      // counted from one again — «1. … 1. … 1. …» in a reply of Lex, while the iPhone showed 1, 2, 3.
+      const bullet = ITEM.exec(line);
+      if (bullet) {
+        flushParagraph(buf);
+        frag.append(list(lines, i, (next) => { i = next; }));
+        continue;
+      }
+
+      if (isTable(lines, i)) {
+        flushParagraph(buf);
+        const cells = (row) => row.replace(/^\s*\|/, '').replace(/\|\s*$/, '').split('|').map((c) => c.trim());
+        const head = cells(line);
+        i += 2;
+        const rows = [];
+        while (i < lines.length && lines[i].indexOf('|') >= 0 && lines[i].trim()) { rows.push(cells(lines[i])); i++; }
+        frag.append(tableBlock(head, rows));
+        continue;
+      }
+
+      if (!line.trim()) { flushParagraph(buf); i++; continue; }
+
+      buf.push(line);
+      i++;
+    }
+
+    flushParagraph(buf);
+    return frag;
+  }
+
+  // A list from line `at`; an item indented deeper than the one above opens a list inside it (Б. «Вложенный список»).
+  function list(lines, at, done) {
+    let i = at;
+    const first = ITEM.exec(lines[i]);
+    const ordered = /\d/.test(first[2]);
+    const depth = first[1].replace(/\t/g, '    ').length;
+    const node = el(ordered ? 'ol' : 'ul');
+    // An ordered list counts from the number of its first item: «5. …» shows 5, 6, 7 (Б. «Нумерация с 5»).
+    const start = ordered ? parseInt(first[2], 10) : 1;
+    if (start !== 1) node.setAttribute('start', String(start));
+    let tasks = 0;
+    let last = null;
+    let loose = false;
+    while (i < lines.length) {
+      // An empty line BETWEEN items does not end the list when the very next line is an item of the same kind
+      // (models part long items with one); before an ordinary paragraph it does.
+      if (!lines[i].trim()) {
+        const next = i + 1 < lines.length ? ITEM.exec(lines[i + 1]) : null;
+        if (!next || (/\d/.test(next[2]) !== ordered && next[1].replace(/\t/g, '    ').length <= depth)) break;
+        // A loose list: in a bubble its items keep the empty line between them (Б. «Плотный и редкий»).
+        loose = true;
+        i++;
+        continue;
+      }
+      const m = ITEM.exec(lines[i]);
+      if (!m) break;
+      const d = m[1].replace(/\t/g, '    ').length;
+      if (d > depth && last) {
+        // A list inside the item above.
+        last.append(list(lines, i, (next) => { i = next; }));
+        continue;
+      }
+      if (d < depth || /\d/.test(m[2]) !== ordered) break;
+      const item = [m[3]];
+      i++;
+      // Continuation lines: ANY non-empty line right under the item that opens no block of its own — indented or not
+      // (the «lazy» line of CommonMark). The lines join by a newline: where a paragraph breaks its lines, so does the item.
+      while (i < lines.length && lines[i].trim() && !opensBlock(lines, i)) {
+        item.push(lines[i].trim());
+        i++;
+      }
+      const words = item.join('\n');
+      const task = TASK.exec(words);
+      if (task) {
+        // A task of GFM (Б. «Задачи»): a box that is ticked or not; it is read, not pressed.
+        tasks++;
+        const li = el('li', null, 'lex-md-task');
+        const box = el('input');
+        box.type = 'checkbox';
+        box.disabled = true;
+        box.checked = task[1] !== ' ';
+        box.setAttribute('aria-label', box.checked ? 'done' : 'not done');
+        li.append(box, document.createTextNode(' '));
+        inline(task[2], li);
+        node.append(li);
+        last = li;
+      } else {
+        last = para('li', words);
+        node.append(last);
+      }
+    }
+    const cls = [tasks && 'lex-md-tasks', loose && 'is-loose'].filter(Boolean).join(' ');
+    if (cls) node.className = cls;
+    done(i);
+    return node;
+  }
+
+  // ── On a page ─────────────────────────────────────────────────────────────
+  // Replace a node's children with the rendering of `src`. Used on every stream frame, so it is deliberately a full
+  // re-render: patching a partially written document in place is where a diffing renderer goes wrong (a fence that
+  // opens on frame 40 changes the meaning of frames 1–39).
+  //
+  // While a text is coming ({ streaming: true }) two things more (Е. «Печать»): the caret ▋ stands at the end of its
+  // last line of words (not in a block of code or a table: there the words themselves move), and what came in the
+  // last 150 ms shows from 0,4 to full — each piece with its own age, so the fade does not start over on every frame.
+  const FADE_MS = 150;
+  function into(node, src, opts) {
+    node.replaceChildren(render(src, opts));
+    if (node.classList && !node.classList.contains('lex-md')) node.classList.add('lex-md');
+    const live = !!(opts && opts.streaming);
+    const state = node.__lexMd || (node.__lexMd = { shown: 0, marks: [] });
+    if (!live) { state.shown = 0; state.marks = []; return; }
+    const now = (global.performance && performance.now) ? performance.now() : Date.now();
+    const total = (node.textContent || '').length;
+    if (total < state.shown) state.marks = [];
+    else if (total > state.shown) state.marks.push({ from: state.shown, t: now });
+    state.shown = total;
+    state.marks = state.marks.filter((m) => now - m.t < FADE_MS);
+    if (state.marks.length) fade(node, state.marks, now);
+    caret(node);
+  }
+
+  function fade(node, marks, now) {
+    const walker = document.createTreeWalker(node, 4 /* NodeFilter.SHOW_TEXT */);
+    const texts = [];
+    for (let t = walker.nextNode(); t; t = walker.nextNode()) texts.push(t);
+    let pos = 0;
+    for (const t of texts) {
+      const len = t.data.length;
+      const start = pos;
+      pos += len;
+      if (t.parentNode && t.parentNode.closest && t.parentNode.closest('.lex-code-copy')) continue;
+      // The pieces of this text node that came in a mark still fading.
+      let cut = [];
+      marks.forEach((m, k) => {
+        const end = k + 1 < marks.length ? marks[k + 1].from : Infinity;
+        const a = Math.max(m.from, start) - start;
+        const b = Math.min(end, pos) - start;
+        if (b > a) cut.push({ a, b, age: now - m.t });
+      });
+      if (!cut.length) continue;
+      const parts = [];
+      let at = 0;
+      for (const c of cut) {
+        if (c.a > at) parts.push(document.createTextNode(t.data.slice(at, c.a)));
+        const s = el('span', t.data.slice(c.a, c.b), 'lex-md-new');
+        s.style.animationDelay = `-${Math.round(c.age)}ms`;
+        parts.push(s);
+        at = c.b;
+      }
+      if (at < len) parts.push(document.createTextNode(t.data.slice(at)));
+      t.replaceWith(...parts);
+    }
+  }
+
+  function caret(node) {
+    let block = node.lastElementChild;
+    if (!block) return;
+    if (block.matches('.lex-md-code, .lex-md-table, .lex-md-math.is-block, hr')) return;
+    // Down to the last line of words: the last item of the last list, the last paragraph of a quote.
+    for (;;) {
+      const inner = block.lastElementChild;
+      if (block.matches('ul, ol, blockquote') && inner) { block = inner; continue; }
+      if (block.matches('li') && inner && inner.matches('ul, ol')) { block = inner; continue; }
+      break;
+    }
+    block.append(el('span', '▋', 'lex-md-caret'));
+  }
+
+  // A press on a hidden text shows it; a press on a link whose words are not its address asks first (А. «Вопрос у
+  // ссылки»: the dialog of Lex, В7.16, with the whole address). One listener for the document, so a text drawn
+  // anywhere — a stream frame, a copy in a sheet — needs nothing of its own.
+  function onPress(e) {
+    const t = e.target && e.target.closest ? e.target : null;
+    if (!t) return;
+    // The press is answered once. On the page lex-me.club/app this file runs twice — in the page and in the extension's
+    // own world (its content scripts are on every site) — and both listen on the one document: the first that answers
+    // prevents the default, the second sees it and leaves the press alone (a quote would fold and unfold again, a link
+    // would ask twice).
+    if (e.defaultPrevented) return;
+    const fold = t.closest('.lex-md-quote-more');
+    if (fold) {
+      e.preventDefault();
+      e.stopPropagation();
+      const q = fold.closest('blockquote');
+      if (q) q.classList.toggle('is-open');
+      return;
+    }
+    const sp = t.closest('.lex-md-spoiler');
+    if (sp && !sp.classList.contains('is-open')) {
+      e.preventDefault();
+      e.stopPropagation();
+      sp.classList.add('is-open');
+      sp.removeAttribute('role');
+      sp.removeAttribute('aria-label');
+      return;
+    }
+    const a = t.closest('a.lex-link[data-lex-ask]');
+    if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.button > 0) return;
+    // The dialog of the place: the page's (WcUI.confirm, В7.16) or the extension's (LexDialog). Neither — the link opens.
+    const href = a.href;
+    const W = global.WcUI;
+    const D = global.LexDialog;
+    let asked = null;
+    if (W && typeof W.confirm === 'function' && document.getElementById('wc-modal')) {
+      asked = W.confirm('Open link?', href, { okText: 'Open', cancelText: 'Cancel' });
+    } else if (D && typeof D.ask === 'function') {
+      asked = D.ask({ title: 'Open link?', text: href, options: [{ id: 'open', label: 'Open', primary: true }], cancelLabel: 'Cancel' })
+        .then((id) => id === 'open');
+    }
+    if (!asked) return;
+    e.preventDefault();
+    e.stopPropagation();
+    asked.then((yes) => { if (yes) global.open(href, '_blank', 'noopener,noreferrer'); });
+  }
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('click', onPress, true);
+    document.addEventListener('keydown', (e) => {
+      if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.classList && e.target.classList.contains('lex-md-spoiler')) onPress(e);
+    }, true);
+  }
+
+  global.LexMarkdown = { render, into, mendLine };
+  global.WcMarkdown = global.LexMarkdown;
+})(typeof self !== 'undefined' ? self : globalThis);
