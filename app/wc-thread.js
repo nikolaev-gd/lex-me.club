@@ -964,7 +964,18 @@
     if (!row) return;
     const at = u.dataset.at || (u._lexDrawnAt ? new Date(u._lexDrawnAt).toISOString() : null);
     const time = rowTime(at);
-    global.LexAnswerRow.setTime(row, time.text, time.title);
+    const node = global.LexAnswerRow.setTime(row, time.text, time.title);
+    // A word to Lex in a chat of a person is seen by Gennady alone: the crossed eye 12 right before its time, where the
+    // ticks stand on what went to the person (lex-profi.js wordMark). Beside the time, not in it: setTime rewrites it.
+    let eye = row.querySelector(':scope > .lex-answer-row-eye');
+    const mark = node && profiChat && profiChat.wordMark ? profiChat.wordMark() : false;
+    if (mark) {
+      if (!eye) {
+        eye = el('span.lex-answer-row-eye', { 'aria-label': 'Only you see this', title: 'Only you see this', 'data-lex-skip': true });
+        eye.appendChild(global.LexMessage.eyeOff(12));
+      }
+      if (eye.nextSibling !== node) row.insertBefore(eye, node);
+    } else if (eye) eye.remove();
     global.LexMessage.placeMore(u.querySelector('[data-lex-menu]'));
   }
 
@@ -1128,6 +1139,13 @@
       elTurns = document.getElementById('wc-turns');
       elEmpty = document.getElementById('wc-empty');
       elJump = document.getElementById('wc-jump');
+      // The runs of messages in a chat of a person (as in Telegram; lex-profi.js series): reckoned again whenever the
+      // lane changes — drawn, a message drawn again, older history over it, a day line or a fold put — after the change
+      // and before the frame is painted. Other chats have no profiChat and are not touched.
+      if (elTurns && typeof MutationObserver === 'function') {
+        new MutationObserver(() => { if (profiChat && profiChat.series) profiChat.series(elTurns); })
+          .observe(elTurns, { childList: true });
+      }
       // Знак Lex на пустом экране. Приходит из общего с расширением
       // lex-brand-mark.js — одна копия буквы на обе поверхности; в разметке
       // остаётся пустой контейнер.
@@ -1247,6 +1265,7 @@
     setProfiChat(chat) {
       profiChat = chat;
       elTurns.classList.toggle('lex-bubbles', bubblesOn());
+      if (profiChat && profiChat.series) profiChat.series(elTurns);
     },
 
     // The feed «Разбор»: which tab is on the screen — 'people', 'work', 'all'; null — not this

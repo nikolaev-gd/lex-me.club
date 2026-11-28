@@ -2025,13 +2025,32 @@
     const s = Number(size) || 40;
     if (s !== 40 && AVATAR_SIZES.includes(s)) n.classList.add(`is-${s}`);
   }
+  // Which of the seven a name gets: one hash for the letter and for the name of a group (nameTint).
+  function avatarIndex(name) {
+    let h = 0;
+    for (const ch of String(name || '').trim()) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+    return h % AVATAR_COLORS.length;
+  }
+  // The colour of the name of who wrote in a group (В7.1): the letter's colour in the light theme, a light tint of it
+  // in the dark (--lex-dark-name-<index>, lex-palette.css), so it reads on a dark bubble. Put on a node as two custom
+  // properties: { base, dark } — the rule chooses (.lex-bubble-author, lex-message.css).
+  function nameTint(name) {
+    const i = avatarIndex(name);
+    return { index: i, base: AVATAR_COLORS[i], dark: `var(--lex-dark-name-${i})` };
+  }
+  // The name of who wrote over his message in a group (В7.1): 15/600 in the colour of his letter (nameTint).
+  function authorName(name) {
+    const n = make('div', 'lex-bubble-label lex-bubble-author', String(name || '').trim());
+    const t = nameTint(name);
+    n.style.setProperty('--lex-author', t.base);
+    n.style.setProperty('--lex-author-dark', t.dark);
+    return n;
+  }
   function avatar(name, o) {
     const opt = o || {};
     const s = String(name || '').trim();
-    let h = 0;
-    for (const ch of s) h = (h * 31 + ch.codePointAt(0)) >>> 0;
     const n = make('span', 'lex-avatar', s ? [...s][0].toUpperCase() : '?');
-    n.style.background = AVATAR_COLORS[h % AVATAR_COLORS.length];
+    n.style.background = AVATAR_COLORS[avatarIndex(s)];
     n.setAttribute('aria-hidden', 'true');
     avatarSize(n, opt.size);
     const path = typeof opt.photo === 'string' && opt.photo.indexOf('chat-files/') === 0 ? opt.photo : '';
@@ -3579,7 +3598,7 @@
   global.LexMessage = { cells, cell: drawCell, message, entry, intake, task, taskWords, dayLine, newLine, mark, timeOf, dayOf, call, callLength,
     NEWS_KINDS, newsKind, newsKindName, newsCard, newsCardRead, newsWhen, newsSource, talkLine,
     CHANNELS, channel, channelName, stamp, bubble, digest, photos, files, fileChip, sizeText, durationText, notice, fold, discussionFold, eyeOff, sparkle,
-    sendHold, editField, avatar, avatarMark, avatarBrand, button, brief, readMore, FOLD_CHARS, unsent, taskStop, devTaskOf, devTaskRunning, question, whois, questionPack, packTitle, packRows, replyBar, replyIcon, order, orderWords, countdown,
+    sendHold, editField, avatar, nameTint, authorName, avatarMark, avatarBrand, button, brief, readMore, FOLD_CHARS, unsent, taskStop, devTaskOf, devTaskRunning, question, whois, questionPack, packTitle, packRows, replyBar, replyIcon, order, orderWords, countdown,
     quote, quoteName, quoteWords, emojiOnly, reactions, reactBar, forwarded, earlier, sticker, ticks, setTicks, tickStatus, messageSheet, messageIcon,
     attachMenu, placeMore, openMenu, copyText, plainOf, htmlOf, selectMode, isBusy, setSelfName, selectedIn };
 })(typeof window !== 'undefined' ? window : globalThis);

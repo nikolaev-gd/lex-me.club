@@ -1033,6 +1033,9 @@
         const look = lookOf(uid);
         const still = !!(o && o.still);
         if (!still) remember(t);
+        // A group of a folder: who wrote it (the server puts his name into the look of a group's message only).
+        const author = folder && !out && !notice && typeof look.author === 'string' && look.author.trim() ? look.author.trim() : '';
+        const groupIn = folder && !out && !notice && (!!author || !!(data && data.kind === 'group'));
         let node;
         if (notice) {
           node = M.notice({ channel: ch, at: t.authoredAt, body: linkedText(make('span', 'lex-notice-text', ''), t.text) });
@@ -1073,8 +1076,9 @@
               ? M.quote(look.quote, { io: fileIo, onPress: still ? null : (q) => self.openQuote(q) }) : null;
             const edited = Array.isArray(look.edits) && look.edits.length > 0;
             node = M.bubble({ side: out ? 'out' : 'in', media,
-              // A group of a folder: the name of who wrote over his message, as Telegram has it.
-              label: folder && !out && typeof look.author === 'string' && look.author.trim() ? look.author.trim() : null,
+              // A group of a folder: the name of who wrote over his message, as Telegram has it — in the colour of his
+              // letter, over the first message of his run only (series, lex-profi.css .is-joined-prev).
+              label: author ? M.authorName(author) : null,
               // A long text — the person's words or the digest of a file — folds at its lines (Read more, В7.82); the
               // state is the message's while the page lives. A copy in the sheet of a message stands whole.
               body: (() => {
@@ -1101,6 +1105,15 @@
         }
         const root = make('div', `wc-turn lex-profi-msg ${notice ? 'is-notice' : out ? 'is-sent' : 'is-client'}`);
         root.appendChild(node);
+        // A message of someone in a group (В7.1, 28.11.2026): his photo or letter 36 at the left of the last message of
+        // his run, the others of the run under the same column (lex-profi.css .is-group-in); the run is series().
+        if (groupIn) {
+          root.classList.add('is-group-in');
+          root.dataset.author = author;
+          const face = M.avatar(author || '?', { size: 36 });
+          face.classList.add('lex-profi-face');
+          root.appendChild(face);
+        }
         if (t.uid) root.dataset.uid = uid;
         if (t.origin) root.dataset.origin = String(t.origin);
         if (t.authoredAt) root.dataset.at = t.authoredAt;
@@ -1314,7 +1327,8 @@
           label = make('div', 'lex-bubble-label', '');
           label.append(M.sparkle(12), document.createTextNode('To Lex'));
         }
-        return M.bubble({ side: 'out', tone: 'self', label, text: words, stamp: M.stamp({ at }) });
+        // Seen by Gennady alone: the crossed eye 12 after the time, where the ticks stand on what went to the person.
+        return M.bubble({ side: 'out', tone: 'self', label, text: words, stamp: M.stamp({ at, tail: label ? M.eyeOff(12) : null }) });
       },
 
       // Lex «thinks»: the assistant waiting for its first word — its head and the three dots, drawn by the rule of the
@@ -1525,6 +1539,8 @@
           },
         });
         M.mark(body.querySelector('.lex-msgsheet-lane'), null);
+        // The copies in the sheet stand in runs as in the chat: the name over the first, the letter at the last.
+        self.series(body.querySelector('.lex-msgsheet-lane'));
         sheet = deps.sheet({ title, body });
       },
 
@@ -1571,6 +1587,49 @@
           const time = head.querySelector('.lex-msg-time');
           const at = t.dataset.at ? M.timeOf(t.dataset.at) : '';
           if (time.textContent !== at) time.textContent = at;
+        }
+      },
+
+      // A word of Gennady to Lex here is seen by him alone: its time carries the crossed eye (wc-thread.js
+      // paintQuestionTime). Not in the task chat of an agent: his word goes to the agent there.
+      wordMark() { return !agent(); },
+
+      // Runs of messages as in Telegram (В7.1, 28.11.2026): messages of one author on one side, each at most 15 minutes
+      // after the one before it and on the same day, stand as one run — 2 between them, 8 between runs, the corner at the
+      // author's side 5 where two of a run meet; in a group his name stands over the first of the run and his photo or
+      // letter at the left of the last (lex-profi.css). One author: in a group the same name (data-author), else the
+      // same side. Anything between two messages breaks the run: a word to Lex or an answer of Lex, a notice, a call,
+      // the order, a day line, «Новые», a fold. One pass over the lane; the classes are put and taken off, so it can be
+      // run after every change (wc-thread.js runs it whenever the lane changes). In the task chat of an agent — no runs.
+      series(lane) {
+        if (!lane) return;
+        const off = agent();
+        const RUN_GAP = 15 * 60 * 1000;
+        const marks = [];
+        let prev = null;
+        for (const n of lane.children) {
+          if (n.hidden || n.classList.contains('lex-profi-hidden')) continue;
+          const msg = n.classList.contains('lex-profi-msg');
+          const ok = !off && msg && (n.classList.contains('is-sent') || n.classList.contains('is-client'))
+            && !n.classList.contains('is-whois') && !n.classList.contains('is-pending');
+          if (!ok) {
+            if (msg) marks.push({ n, ok: false, prev: false, next: false });
+            prev = null;
+            continue;
+          }
+          const at = Date.parse(n.dataset.at || '');
+          const key = n.classList.contains('is-sent') ? 'out' : `in:${n.dataset.author || ''}`;
+          const join = !!prev && prev.key === key && Number.isFinite(at) && Number.isFinite(prev.at)
+            && Math.abs(at - prev.at) <= RUN_GAP && new Date(at).toDateString() === new Date(prev.at).toDateString();
+          const m = { n, ok: true, prev: join, next: false };
+          if (join) prev.m.next = true;
+          marks.push(m);
+          prev = { key, at, m };
+        }
+        for (const m of marks) {
+          m.n.classList.toggle('is-joined-prev', m.prev);
+          m.n.classList.toggle('is-joined-next', m.next);
+          m.n.classList.toggle('in-series', m.ok);
         }
       },
 

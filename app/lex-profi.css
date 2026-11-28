@@ -47,6 +47,19 @@
  * (LexMessage.ticks, В7.2) stand after the time of what went to the client, in every channel. */
 .lex-bubbles > .wc-turn { margin-bottom: 6px; }
 .lex-bubbles > .wc-turn.lex-profi-msg { display: flex; flex-direction: column; }
+/* Runs as in Telegram (В7.1, 28.11.2026; lex-profi.js series): the messages of one author on one side, each at most 15
+ * minutes after the one before, stand 2 apart, runs 8 apart. Where two of a run meet, the corner at the author's side is
+ * 5 too: the first of a run 15 at the top and 5 at the bottom there, the next ones 5 and 5. */
+.lex-bubbles > .wc-turn.lex-profi-msg.in-series { margin-bottom: 8px; }
+.lex-bubbles > .wc-turn.lex-profi-msg.in-series.is-joined-next { margin-bottom: 2px; }
+.lex-profi-msg.is-joined-prev > .lex-bubble.is-in { border-top-left-radius: 5px; }
+.lex-profi-msg.is-joined-prev > .lex-bubble.is-out { border-top-right-radius: 5px; }
+/* A group: the name of who wrote over the first message of his run only (LexMessage.authorName); his photo or letter 36
+ * at the left of the last one, at its bottom, 8 before the bubble; the others of the run under the same column (36 + 8). */
+.lex-profi-msg.is-joined-prev > .lex-bubble > .lex-bubble-author { display: none; }
+.lex-bubbles > .wc-turn.lex-profi-msg.is-group-in { position: relative; padding-left: 44px; }
+.lex-profi-msg.is-group-in > .lex-profi-face { position: absolute; left: 0; bottom: 0; }
+.lex-profi-msg.is-group-in.is-joined-next > .lex-profi-face { display: none; }
 
 /* What the person wrote to the model: the bubble of the thread, grey, «To Lex» over it. No time inside (23.11.2026):
  * the time stands in the row of actions under it, with the mouse over it (В7.78), as under one's own message to Lex

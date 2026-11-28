@@ -414,6 +414,14 @@
   font-weight: 650;
   line-height: 16px;
 }
+/* The name of who wrote in a group (В7.1, 28.11.2026; LexMessage.authorName): 15/600 in his letter's colour — the
+ * colour itself in the light theme, its light tint of the palette in the dark (nameTint). Only over the first message
+ * of a run of his (lex-profi.css, .is-joined-prev). */
+.lex-bubble .lex-bubble-author { display: block; overflow: hidden; color: var(--lex-author); font-size: 15px; font-weight: 600; line-height: 20px; white-space: nowrap; text-overflow: ellipsis; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .lex-bubble .lex-bubble-author { color: var(--lex-author-dark); }
+}
+:root[data-theme="dark"] .lex-bubble .lex-bubble-author { color: var(--lex-author-dark); }
 
 /* The line under the text: the channel, «·», the time, then the ticks. No taller than a line of
  * small text. */
@@ -1115,6 +1123,8 @@
 .lex-bubble.is-out .lex-forward, .lex-bubble.is-out .lex-forward-mark { color: var(--lex-bubble-out-meta); }
 .lex-stamp-deleted { display: inline-flex; align-items: center; gap: 4px; }
 .lex-stamp-deleted svg { flex: 0 0 auto; width: 12px; height: 12px; }
+/* A word to Lex (lex-profi.js whoisWordBubble): the crossed eye 12 after the time, where ticks stand — only Gennady sees it. */
+.lex-stamp > .lex-eye-off { flex: 0 0 auto; width: 12px; height: 12px; }
 .lex-bubble.is-deleted { opacity: .5; }
 .lex-earlier-line { height: 1px; margin: 6px -12px 0; background: var(--line, var(--lex-plate)); }
 .lex-earlier-head {
@@ -1467,6 +1477,17 @@ a.lex-order-title:hover { text-decoration: underline; }
   -webkit-user-select: none;
   user-select: none;
 }
+/* A word to Lex in a chat of a person (wc-thread.js paintQuestionTime): the crossed eye 12 right before its time — only
+ * Gennady sees it, where the ticks stand on what went to the person. */
+.lex-answer-row > .lex-answer-row-eye {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  margin-right: 4px;
+  color: var(--fg-muted, var(--lex-answer-row-fg));
+  pointer-events: none;
+}
+.lex-answer-row > .lex-answer-row-eye svg { display: block; width: 12px; height: 12px; }
 .lex-answer-row > .lex-msg-more {
   display: inline-flex;
 }

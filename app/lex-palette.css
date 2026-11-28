@@ -68,6 +68,17 @@
    * 9.1:1 on the base. The light themes keep their own #1A7F45. */
   --lex-dark-go:            #57C98A;
 
+  /* The name of who wrote in a group (В7.1, 28.11.2026): a light tint of his letter's colour (the seven of the
+   * avatar, lex-message.js AVATAR_COLORS, by the same index), so it reads on a dark bubble. The light themes write
+   * the name in the letter's colour itself. */
+  --lex-dark-name-0:        #CD793F;
+  --lex-dark-name-1:        #3C9E8A;
+  --lex-dark-name-2:        #6A8FCA;
+  --lex-dark-name-3:        #AA7DC2;
+  --lex-dark-name-4:        #CC7A77;
+  --lex-dark-name-5:        #5BA043;
+  --lex-dark-name-6:        #AF8B27;
+
   /* The white action button (send, primary) and what is written on it. */
   --lex-dark-accent:        #EEF1F3;
   --lex-dark-accent-hover:  #FFFFFF;
