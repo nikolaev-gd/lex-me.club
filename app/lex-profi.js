@@ -680,6 +680,23 @@
     return words;
   }
 
+  // The formatting of a message of a person or of Gennady (message_markdown_look.sql, 28.11.2026): `look.markdown`, the
+  // text in the Markdown of the chat dialect the database of events wrote from the entities of Telegram, the marks of
+  // WhatsApp, the elements of Max. The marks of the files and the links to the photos the bubble draws itself stand
+  // round it as round the text, so they go the same way (wordsOf). '' — no formatting, or a digest of the file stands
+  // (its own words stay plain): the bubble draws the text as before. The line of the list, the quote, Copy and the
+  // notifications keep the plain text.
+  function markdownOf(t, look) {
+    const md = look && typeof look.markdown === 'string' ? look.markdown : '';
+    if (!md.trim() || digestOf(look) || !global.WcMarkdown) return '';
+    const out = t.origin === 'profi_sent' || t.origin === 'folder_out';
+    const shots = !out ? photosOf(t.attachments) : [];
+    const stored = storedFilesOf(t.attachments);
+    let words = shots.length ? withoutPhotoLinks(md, shots) : md;
+    if (stored.length) words = withoutFileMarks(words, stored);
+    return words;
+  }
+
   // The words of a message with the digest of its file (digestOf): { own, digest } — the person's own words and the
   // Markdown of the digest ('' — none); without a digest `own` is wordsOf(t). The quote and Copy take both.
   function partsOf(t, look) {
@@ -1061,7 +1078,14 @@
               // A long text — the person's words or the digest of a file — folds at its lines (Read more, В7.82); the
               // state is the message's while the page lives. A copy in the sheet of a message stands whole.
               body: (() => {
-                const text = said.digest ? M.digest(words, said.digest) : linkedText(make('div', '', ''), words);
+                // With its formatting (markdownOf) the words are the shared parser's, the chat dialect (lex-markdown.js).
+                const md = markdownOf(t, look);
+                const formatted = () => {
+                  const n = make('div', '', '');
+                  global.WcMarkdown.into(n, md, { chat: true });
+                  return n;
+                };
+                const text = said.digest ? M.digest(words, said.digest) : md ? formatted() : linkedText(make('div', '', ''), words);
                 return still || !M.readMore || (!said.digest && M.emojiOnly(words)) ? text : M.readMore(text, { key: uid });
               })(),
               // «Forwarded from <name>»; `forwarded` alone — the author is not known (WhatsApp): «Forwarded».

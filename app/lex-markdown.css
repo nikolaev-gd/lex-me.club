@@ -215,6 +215,9 @@
  * mark hanging out, a quote of Telegram: a band 3 on a pale plate 4 round, 9 and 18 in. */
 .lex-bubble .lex-md { font-size: inherit; line-height: inherit; }
 .lex-bubble .lex-md > * + * { margin-top: 1lh; }
+/* A message of a person (the chat dialect, `is-chat`): an empty line of the text is the only line of room — a block
+ * after one carries `lex-md-gap`; blocks typed one under the other stand close, a quote 2 and code 4 from the words. */
+.lex-bubble .lex-md.is-chat > * + * { margin-top: 0; }
 .lex-bubble .lex-md > h1, .lex-bubble .lex-md > h2, .lex-bubble .lex-md > h3 {
   margin-top: 0; font-size: inherit; line-height: inherit; font-weight: 600;
 }
@@ -242,6 +245,8 @@
 }
 .lex-bubble .lex-md blockquote::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--md-soft); }
 .lex-bubble .lex-md blockquote > * + * { margin-top: 0; }
+.lex-bubble .lex-md.is-chat > blockquote + *, .lex-bubble .lex-md.is-chat > * + blockquote { margin-top: 2px; }
+.lex-bubble .lex-md.is-chat > .lex-md-gap { margin-top: 1lh; }
 /* В. A long quote in a bubble folds to three lines; the arrow at its bottom right unfolds it (Telegram). Across the
  * whole width a quote is never folded. */
 .lex-md .lex-md-quote-more { display: none; }

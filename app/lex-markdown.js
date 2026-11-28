@@ -23,7 +23,7 @@
 
   const el = (tag, text, cls) => {
     const n = document.createElement(tag);
-    if (text !== undefined && text !== null) n.textContent = text;
+    if (text !== undefined && text !== null) n.textContent = chat ? unescaped(text) : text;
     if (cls) n.className = cls;
     return n;
   };
@@ -88,6 +88,43 @@
   const LEX_GO = /^lex:\/\/((?:chat\/(?:p:[0-9a-f-]{36}|[gn]:(?:telegram|max|whatsapp):[^\s)]{1,80}))|(?:order\/[0-9]{1,18}))$/;
   let lexLinks = false;
   let streaming = false;
+  // The chat dialect (render(src, { chat: true })): a message of a person in a bubble, the Markdown the database of
+  // events writes from the entities of Telegram, the marks of WhatsApp and the elements of Max
+  // (~/Dev/lex-lenta/razmetka/kontrakt.md; the iPhone — LexMarkdown.Dialect.chat). Every line break stays (the bubble's
+  // text is pre-wrap), an empty line ends a list, a sign escaped with a backslash is that sign, and there is no rule
+  // (---) and no formula: a person's «---» or «$x$» are his words. An answer of a model never takes this path.
+  let chat = false;
+
+  // ── Escapes of the chat dialect ──────────────────────────────────────────
+  // The literal signs of a person's text that a rule would take for a mark come as «\*», «\_», «\~», «\`», «\|»,
+  // «\[», «\]», «\<», «\>», «\\», and at the start of a line «\#», «\-», «\+», «1\.». Before the rules of a line
+  // read a text, each such pair becomes one sign of the private area (U+E000 + its code): no rule sees it as a mark, the
+  // length of the text in UTF-16 stays the length of the decoded text, and every word the parser writes is decoded
+  // back. Inside a span of code nothing is an escape (CommonMark): the span is copied as it is. The rules that find
+  // what a chat detects itself (an address, mail, @name, #tag, a date) read the decoded text, so «a\_b@x.ru» stays
+  // one address. The same signs and the same order as LexMarkdownInline.swift.
+  const ESCAPABLE = '\\*_~`|[]<>#+-.';
+  const PRIVATE = /[\uE000-\uE07F]/g;
+  function escaped(s) {
+    let out = '';
+    for (let i = 0; i < s.length;) {
+      const c = s[i];
+      if (c === '\\' && i + 1 < s.length && ESCAPABLE.indexOf(s[i + 1]) >= 0) {
+        out += String.fromCharCode(0xE000 + s.charCodeAt(i + 1));
+        i += 2;
+        continue;
+      }
+      if (c === '`') {
+        const end = s.indexOf('`', i + 1);
+        const line = s.indexOf('\n', i + 1);
+        if (end > i + 1 && (line < 0 || end < line)) { out += s.slice(i, end + 1); i = end + 1; continue; }
+      }
+      out += c;
+      i += 1;
+    }
+    return out;
+  }
+  const unescaped = (s) => String(s).replace(PRIVATE, (c) => String.fromCharCode(c.charCodeAt(0) - 0xE000));
 
   // A formula (Г. «Формула в строке»): the words of the formula in a serif italic, the commands a model writes most
   // turned into their signs. No engine of TeX: Lex's formulas are sums of numbers.
@@ -133,16 +170,21 @@
     // A tag of the model's own (<client_text reply_to="…">, </draft_reply>): a name with an underscore is never HTML.
     // It goes, its words stay (А. «Метки HTML»).
     { re: /<\/?[a-z][a-z0-9]*(?:_[a-z0-9]+)+(?:\s[^<>\n]*)?>/, make: () => document.createTextNode('') },
+    // A person a message of Telegram names (text_mention): «[name](tg://user?id=…)» in the chat dialect — the name as
+    // a name of Telegram (soft, 500), Lex has no place it would open.
+    { re: { exec: (rest) => (chat ? /\[([^\]\n]+)\]\(tg:\/\/user\?id=[0-9]{1,20}\)/.exec(rest) : null) },
+      make: (m) => nest('span', m[1], 'lex-md-tag') },
     {
       re: /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+|lex:\/\/[^\s)]+|mailto:[^\s)]+)\)/,
       make: (m) => {
+        if (chat) m[2] = unescaped(m[2]);
         const a = el('a');
         inline(m[1], a);
         a.className = 'lex-link';
         const go = m[2].startsWith('lex://') ? LEX_GO.exec(m[2]) : null;
         if (m[2].startsWith('lex://')) {
           // A place of Lex: only where asked and only a place that exists; anything else stays as the words say.
-          if (!lexLinks || !go) return document.createTextNode(m[1]);
+          if (!lexLinks || !go) return document.createTextNode(chat ? unescaped(m[1]) : m[1]);
           a.href = m[2];
           a.dataset.lexGo = go[1];
           return a;
@@ -171,6 +213,7 @@
     // and ends is lex-links.js, one for every text of Lex; it stands after the code and «[caption](address)»
     // and before the emphasis, so an underscore inside an address is no italic.
     {
+      plain: true,
       re: { exec: (rest) => {
         const hit = global.LexLinks ? global.LexLinks.bare(rest) : null;
         return hit ? Object.assign([hit.text], { index: hit.index, href: hit.href }) : null;
@@ -178,7 +221,7 @@
       make: (m) => global.LexLinks.anchor(m[0], m.href),
     },
     // An address of mail opens the letter (А. «Теги и номера»).
-    { re: /(?<![\p{L}\p{N}_.+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![\p{L}\p{N}_@-])/u,
+    { plain: true, re: /(?<![\p{L}\p{N}_.+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![\p{L}\p{N}_@-])/u,
       make: (m) => { const a = el('a', m[0], 'lex-link'); a.href = 'mailto:' + m[0]; return a; } },
     // A spoiler of Telegram (||words||): hidden under a grain until it is pressed (А. «Скрытый текст»).
     { re: /\|\|([^|\n]+)\|\|/, make: (m) => {
@@ -197,34 +240,40 @@
     { re: /(?<![\w_])_([^_\n]+)_(?![\w_])/, make: (m) => nest('em', m[1]) },
     { re: /~~([^~\n]+)~~/, make: (m) => nest('del', m[1]) },
     // A formula in a line: $…$ (no space inside its edges, no digit right after: «$5 and $10» is money) or \( … \).
-    { re: /\\\((.+?)\\\)|(?<![\\$\w])\$(?![\s$])([^$\n]*?[^\s$\\])\$(?![\w$])/, make: (m) => formula(m[1] || m[2], 'lex-md-math') },
+    { re: { exec: (rest) => (chat ? null : FORMULA.exec(rest)) }, make: (m) => formula(m[1] || m[2], 'lex-md-math') },
     // The names of Telegram in a text (А. «Упоминание», «Теги и номера»): @name, #tag, $TICKER, /command@bot and a
     // phone in the world's form. They are marked, not linked: Lex has no place they would open.
     // A time with its day, «16:00 по Москве, 3 декабря» (Telegram's date): a dashed line under it (А. «Дата и время»).
     // The same rule as the iPhone's (LexMarkdownInline.swift).
-    { re: /(?<![\d:])\d{1,2}:\d{2}(?: по [А-ЯЁ][а-яё]+)?(?:,? \d{1,2} (?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря))?(?![\d:])/,
+    { plain: true, re: /(?<![\d:])\d{1,2}:\d{2}(?: по [А-ЯЁ][а-яё]+)?(?:,? \d{1,2} (?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря))?(?![\d:])/,
       make: (m) => el('span', m[0], 'lex-md-date') },
-    { re: /(?<![\p{L}\p{N}_@.\/-])(?:@[A-Za-z][A-Za-z0-9_]{3,31}|#[\p{L}_][\p{L}\p{N}_]{1,63}|\$[A-Z]{3,8}(?![A-Za-z0-9])|\/[a-z][a-z0-9_]{1,31}(?:@[A-Za-z][A-Za-z0-9_]{3,31})?(?=$|[\s,.!?;:)])|\+\d[\d\s()-]{8,16}\d)(?![\p{L}\p{N}_])/u,
+    { plain: true, re: /(?<![\p{L}\p{N}_@.\/-])(?:@[A-Za-z][A-Za-z0-9_]{3,31}|#[\p{L}_][\p{L}\p{N}_]{1,63}|\$[A-Z]{3,8}(?![A-Za-z0-9])|\/[a-z][a-z0-9_]{1,31}(?:@[A-Za-z][A-Za-z0-9_]{3,31})?(?=$|[\s,.!?;:)])|\+\d[\d\s()-]{8,16}\d)(?![\p{L}\p{N}_])/u,
       make: (m) => el('span', m[0], 'lex-md-tag') },
   ];
 
+  // A formula in a line: $…$ (no space inside its edges, no digit right after: «$5 and $10» is money) or \( … \).
+  const FORMULA = /\\\((.+?)\\\)|(?<![\\$\w])\$(?![\s$])([^$\n]*?[^\s$\\])\$(?![\w$])/;
+
   function inline(text, into) {
-    let rest = String(text);
+    let rest = chat ? escaped(String(text)) : String(text);
+    const words = (s) => document.createTextNode(chat ? unescaped(s) : s);
     while (rest) {
       let best = null;
+      // The rules of what a chat detects itself read the decoded text (the escapes above); it is as long as `rest`.
+      const plain = chat ? unescaped(rest) : rest;
       for (const rule of INLINE) {
-        const m = rule.re.exec(rest);
+        const m = rule.re.exec(rule.plain ? plain : rest);
         if (m && (!best || m.index < best.m.index)) best = { m, rule };
       }
-      if (!best) { into.append(document.createTextNode(rest)); return; }
-      if (best.m.index > 0) into.append(document.createTextNode(rest.slice(0, best.m.index)));
+      if (!best) { into.append(words(rest)); return; }
+      if (best.m.index > 0) into.append(words(rest.slice(0, best.m.index)));
       into.append(best.rule.make(best.m));
       rest = rest.slice(best.m.index + best.m[0].length);
     }
   }
 
-  function nest(tag, text) {
-    const n = el(tag);
+  function nest(tag, text, cls) {
+    const n = el(tag, null, cls);
     inline(text, n);
     return n;
   }
@@ -284,7 +333,7 @@
   const TASK = /^\[([ xX])\]\s+(.*)$/;
   const MATH_LINE = /^\s*\$\$(.+)\$\$\s*$/;
   const MATH_OPEN = /^\s*(\$\$|\\\[)\s*$/;
-  const isRule = (line) => /^\s*([-*_])\s*\1\s*\1[\s\1]*$/.test(line) && line.trim().length >= 3;
+  const isRule = (line) => !chat && /^\s*([-*_])\s*\1\s*\1[\s\1]*$/.test(line) && line.trim().length >= 3;
   // Pipe table: needs its separator row to be a table at all, so a lone pipe line stays a paragraph.
   const isTable = (lines, i) => lines[i].indexOf('|') >= 0 && i + 1 < lines.length
     && /^\s*\|?[\s:|-]+\|[\s:|-]*$/.test(lines[i + 1]) && lines[i + 1].indexOf('-') >= 0;
@@ -293,13 +342,14 @@
   // coming in a stream (its separator row not yet there) does not first glue onto the item above it.
   const opensBlock = (lines, i) => FENCE.test(lines[i]) || HEADING.test(lines[i]) || isRule(lines[i])
     || QUOTE.test(lines[i]) || ITEM.test(lines[i]) || isTable(lines, i) || /^\s*\|/.test(lines[i])
-    || MATH_LINE.test(lines[i]) || MATH_OPEN.test(lines[i]);
+    || (!chat && (MATH_LINE.test(lines[i]) || MATH_OPEN.test(lines[i])));
 
   function render(src, opts) {
     // The nested renderings (a quote) keep what the first call asked: the flags are set for the whole call.
-    const before = [lexLinks, streaming];
+    const before = [lexLinks, streaming, chat];
     if (opts && typeof opts.lex === 'boolean') lexLinks = opts.lex;
     if (opts && typeof opts.streaming === 'boolean') streaming = opts.streaming;
+    if (opts && typeof opts.chat === 'boolean') chat = opts.chat;
     try {
       let text = String(src == null ? '' : src);
       if (streaming && !(opts && opts.nested)) {
@@ -310,7 +360,7 @@
         text = lines.join('\n');
       }
       return renderBlocks(text);
-    } finally { [lexLinks, streaming] = before; }
+    } finally { [lexLinks, streaming, chat] = before; }
   }
 
   function codeBlock(lang, body, closed) {
@@ -361,10 +411,19 @@
     const frag = document.createDocumentFragment();
     const lines = String(src == null ? '' : src).split('\n');
     let i = 0;
+    // The chat dialect keeps the empty line as it was typed: a block after one carries `lex-md-gap` (a line of room in
+    // the bubble, lex-markdown.css); blocks with no empty line between them stand close, as the iPhone has them.
+    let gap = false;
+    const put = (n) => {
+      const any = (frag.childNodes || frag.kids || []).length > 0;
+      if (chat && gap && any) n.className = `${n.className ? `${n.className} ` : ''}lex-md-gap`;
+      gap = false;
+      frag.append(n);
+    };
 
     const flushParagraph = (buf) => {
       if (!buf.length) return;
-      frag.append(para('p', buf.join('\n')));
+      put(para('p', buf.join('\n')));
       buf.length = 0;
     };
 
@@ -383,19 +442,19 @@
         while (i < lines.length && !/^\s*```+\s*$/.test(lines[i])) { body.push(lines[i]); i++; }
         const closed = i < lines.length;
         i++; // the closing fence, or past the end
-        frag.append(codeBlock(fence[1], body, closed));
+        put(codeBlock(fence[1], body, closed));
         continue;
       }
 
       // A formula as a block of its own: $$…$$ on one line, or $$ / \[ on a line, the formula, $$ / \] (Г.).
-      const one = MATH_LINE.exec(line);
+      const one = chat ? null : MATH_LINE.exec(line);
       if (one) {
         flushParagraph(buf);
-        frag.append(formula(one[1], 'lex-md-math is-block'));
+        put(formula(one[1], 'lex-md-math is-block'));
         i++;
         continue;
       }
-      const open = MATH_OPEN.exec(line);
+      const open = chat ? null : MATH_OPEN.exec(line);
       if (open) {
         flushParagraph(buf);
         const end = open[1] === '$$' ? /^\s*\$\$\s*$/ : /^\s*\\\]\s*$/;
@@ -403,21 +462,21 @@
         i++;
         while (i < lines.length && !end.test(lines[i])) { body.push(lines[i]); i++; }
         i++;
-        frag.append(formula(body.join(' '), 'lex-md-math is-block'));
+        put(formula(body.join(' '), 'lex-md-math is-block'));
         continue;
       }
 
       const heading = HEADING.exec(line);
       if (heading) {
         flushParagraph(buf);
-        frag.append(para('h' + Math.min(3, heading[1].length), heading[2]));
+        put(para('h' + Math.min(3, heading[1].length), heading[2]));
         i++;
         continue;
       }
 
       if (isRule(line)) {
         flushParagraph(buf);
-        frag.append(el('hr'));
+        put(el('hr'));
         i++;
         continue;
       }
@@ -438,7 +497,7 @@
           more.append(mark(['M6 9l6 6 6-6']));
           q.append(more);
         }
-        frag.append(q);
+        put(q);
         continue;
       }
 
@@ -448,7 +507,7 @@
       const bullet = ITEM.exec(line);
       if (bullet) {
         flushParagraph(buf);
-        frag.append(list(lines, i, (next) => { i = next; }));
+        put(list(lines, i, (next) => { i = next; }));
         continue;
       }
 
@@ -459,11 +518,11 @@
         i += 2;
         const rows = [];
         while (i < lines.length && lines[i].indexOf('|') >= 0 && lines[i].trim()) { rows.push(cells(lines[i])); i++; }
-        frag.append(tableBlock(head, rows));
+        put(tableBlock(head, rows));
         continue;
       }
 
-      if (!line.trim()) { flushParagraph(buf); i++; continue; }
+      if (!line.trim()) { flushParagraph(buf); gap = true; i++; continue; }
 
       buf.push(line);
       i++;
@@ -490,6 +549,8 @@
       // An empty line BETWEEN items does not end the list when the very next line is an item of the same kind
       // (models part long items with one); before an ordinary paragraph it does.
       if (!lines[i].trim()) {
+        // A chat keeps the empty line as it was typed (the canvas, «Плотный и редкий»): the list ends (as the iPhone).
+        if (chat) break;
         const next = i + 1 < lines.length ? ITEM.exec(lines[i + 1]) : null;
         if (!next || (/\d/.test(next[2]) !== ordered && next[1].replace(/\t/g, '    ').length <= depth)) break;
         // A loose list: in a bubble its items keep the empty line between them (Б. «Плотный и редкий»).
@@ -552,6 +613,7 @@
   function into(node, src, opts) {
     node.replaceChildren(render(src, opts));
     if (node.classList && !node.classList.contains('lex-md')) node.classList.add('lex-md');
+    if (node.classList) node.classList.toggle('is-chat', !!(opts && opts.chat));
     const live = !!(opts && opts.streaming);
     const state = node.__lexMd || (node.__lexMd = { shown: 0, marks: [] });
     if (!live) { state.shown = 0; state.marks = []; return; }
