@@ -1,7 +1,8 @@
 // lex-turn-work.js — what the model does around its answer, drawn over it (28.11.2026, Gennady's mockup «Лента Lex:
-// особое для ИИ»): how long it thought, the steps of its work, and the box of a failure under it. One file for the
-// page lex-me.club/app and the Mac app (the same page); the iPhone draws the same parts in Swift with the same words
-// (ios/Lex/STANDARD.md, В7.98–В7.100). The extension does not load it (deferred surface): it keeps its grey line.
+// особое для ИИ»): how long it thought, the steps of its work, the box of a failure under it, the card of a task it
+// gave an agent, the sources of its facts, and the card of what it did itself. One file for the page lex-me.club/app and the Mac app (the same page);
+// the iPhone draws the same parts in Swift with the same words (ios/Lex/STANDARD.md, В7.98–В7.100, В7.104–В7.106). The extension does not load it (deferred surface):
+// it keeps its grey line.
 //
 // The data:
 //   - the stream: lex_proxy_think { phase: 'start' } and { phase: 'done', ms } (llm-proxy, _shared/think-span.ts),
@@ -23,6 +24,12 @@
 //   thoughtWords(ms), stepsWords(steps, { running }), statusWords(status), msWords(ms) — the words, one place
 //   errorBox({ net, text, onRetry }) → `.lex-turn-fail`: «Something went wrong» or «Connection lost», the text, Retry
 //   isNetError(text) — a failure of the network (no connection, a fetch that broke), not of the model or the server
+//   isTask(mark), tasksOf(marks), taskView(mark, line), taskCard(view, { onOpen }), taskCards({ read, open }) →
+//       { node(mark), refresh(signal), live(), reset() } — the card of a task given to an agent (В7.104, below)
+//   isSources(mark), sourcesOf(marks), citesOf(mark), sourcesView(mark, { open, lit, onToggle }), sources({ root }) →
+//       { node(mark), show(uid, n), reset() } — the sources of an answer and its numbers in the words (В7.105, below)
+//   isDeed(mark), deedsOf(marks), deedView(mark, press), deedCard(view, { onUndo }), deedCards({ undo, apply }) →
+//       { node(mark), reset() } — the card of what Lex did itself, «Поставил» with «Отменить» (В7.106, below)
 (function (global) {
   'use strict';
 
@@ -267,5 +274,356 @@
     return root;
   }
 
-  global.LexTurnWork = { create, fromRows, thoughtWords, stepsWords, statusWords, msWords, errorBox, isNetError, STATUS };
+  // ── the card of a task given to an agent (В7.104) ───────────────────────────
+  // A mark `task:<n>` of the answer (supabase/functions/_shared/brain-tasks.ts): data { ref, agent, name, title, chat }.
+  // The state of the task is the line of its chat in the folder of the agent (lex_agent_chats, as the section «Agents»
+  // reads it): state waiting | working | closed, stage, stageText, created, at, last. A chat the mirror has not brought yet
+  // is drawn from the mark: working, «Taking the task…».
+  const TASK_KIND = /^task:\d+$/;
+  const isTask = (m) => !!m && TASK_KIND.test(String(m.kind || '')) && !!(m.data && m.data.ref);
+  const seqOfTask = (m) => { const n = Number(m && m.data && m.data.seq); return Number.isFinite(n) ? n : 0; };
+  function tasksOf(list) {
+    return (Array.isArray(list) ? list : []).filter(isTask).sort((a, b) => seqOfTask(a) - seqOfTask(b));
+  }
+  const two = (n) => String(n).padStart(2, '0');
+  const hm = (d) => `${two(d.getHours())}:${two(d.getMinutes())}`;
+  const dateOf = (v) => { const d = v ? new Date(v) : null; return d && Number.isFinite(d.getTime()) ? d : null; };
+  // «6 мин», «1 ч 5 мин»: at least a minute.
+  function spanWords(ms) {
+    const m = Math.max(1, Math.round((Number(ms) || 0) / 60000));
+    if (m < 60) return `${m} мин`;
+    return `${Math.floor(m / 60)} ч${m % 60 ? ` ${m % 60} мин` : ''}`;
+  }
+  // What a card says, from its mark and the line of its chat (null — not read yet). One place for the words.
+  function taskView(mark, row) {
+    const d = (mark && mark.data) || {};
+    const state = row && (row.state === 'waiting' || row.state === 'closed') ? 'done' : 'working';
+    const started = dateOf(row && row.created);
+    const ended = dateOf(row && row.at);
+    const v = {
+      ref: String(d.ref || ''), agent: String(d.agent || ''), name: String(d.name || d.agent || 'Agent'),
+      title: String((row && row.title) || d.title || ''), state, word: state === 'done' ? 'Done' : 'Working',
+      stage: null, result: '', foot: '',
+    };
+    if (state === 'working') {
+      v.stage = row && row.stageText ? { text: row.stageText } : { stage: (row && row.stage) || 'taken' };
+      v.foot = `Идёт в фоне${started ? ` с ${hm(started)}` : ''} · можно уйти из чата, итог придёт сюда`;
+    } else {
+      v.result = String((row && row.last) || '').split('\n').map((x) => x.trim()).find(Boolean) || '';
+      v.foot = started && ended ? `Готово за ${spanWords(ended - started)} · ${hm(started)} → ${hm(ended)}` : 'Готово';
+    }
+    return v;
+  }
+  // The drawing of one card: the face 40 and the name of the agent, the word of the state at the right; the title 15/600;
+  // while it works the live line of a stage (LexSection.liveStage, В7.63); when it is done the first line of its answer;
+  // the foot 12 and «Open agent's chat» — the second button (В7.7), 44.
+  function taskCard(view, o) {
+    const root = make('div', 'lex-agent-task');
+    root.dataset.state = view.state;
+    root.dataset.ref = view.ref;
+    const S = global.LexSection;
+    const head = make('div', 'lex-agent-task-head');
+    if (S && S.agentFace) head.append(S.agentFace(view.agent, { size: 40 }));
+    head.append(make('b', 'lex-agent-task-agent', view.name), make('span', `lex-agent-task-state is-${view.state}`, view.word));
+    root.append(head);
+    if (view.title) root.append(make('div', 'lex-agent-task-title', view.title));
+    if (view.stage && S && S.liveStage) root.append(S.liveStage(view.stage));
+    if (view.result) root.append(make('div', 'lex-agent-task-result', view.result));
+    const foot = make('div', 'lex-agent-task-foot');
+    foot.append(make('span', 'lex-agent-task-foot-words', view.foot));
+    if (o && typeof o.onOpen === 'function' && global.LexMessage && global.LexMessage.button) {
+      const b = global.LexMessage.button({ label: "Open agent's chat" });
+      b.dataset.role = 'open';
+      b.addEventListener('click', () => o.onOpen(view.ref));
+      foot.append(b);
+    }
+    root.append(foot);
+    return root;
+  }
+  // The cards of one chat view, by `uid|kind` of the mark: a node stays the same while its mark does, and is drawn anew
+  // in place when the line of its chat changes. deps = {
+  //   read(agent)   → Promise<lines of lex_agent_chats (and of lex_agent_archived) of the agent>
+  //   open(ref)     the press on «Open agent's chat» (lex://chat/<ref>)
+  // }
+  // refresh(signal) — a signal «folders» ({ payload: { chatKey } }) or null (the channel is back, the chat opened): the
+  // agents whose cards it may change are read once each — a signal naming a chat reads only the agent of the card with
+  // that chat; a signal without a chat (a change of the line of a chat comes so) or null reads every agent with a card
+  // still working. No timer asks anything (Gennady, 21.11.2026: news comes by a signal).
+  function taskCards(deps) {
+    const cards = new Map();      // uid|kind → { mark, node, row }
+    let epoch = 0;
+    const busy = new Map();       // agent → Promise
+    function paint(c) {
+      const node = taskCard(taskView(c.mark, c.row), { onOpen: deps && deps.open });
+      if (c.node && c.node.parentNode) c.node.replaceWith(node);
+      c.node = node;
+    }
+    function readAgent(agent) {
+      if (!deps || typeof deps.read !== 'function' || !agent) return Promise.resolve();
+      if (busy.has(agent)) return busy.get(agent);
+      const at = epoch;
+      const p = Promise.resolve().then(() => deps.read(agent)).then((rows) => {
+        if (at !== epoch || !Array.isArray(rows)) return;
+        for (const c of cards.values()) {
+          if (c.mark.data.agent !== agent) continue;
+          const row = rows.find((r) => r && r.ref === c.mark.data.ref) || null;
+          if (!row) { c.miss = (c.miss || 0) + 1; continue; }
+          const archived = row.archived === true;
+          const next = Object.assign({}, row, archived && row.state === 'working' ? { state: 'closed' } : {});
+          if (JSON.stringify(next) === JSON.stringify(c.row)) continue;
+          c.row = next;
+          paint(c);
+        }
+      }).catch(() => {}).finally(() => { busy.delete(agent); });
+      busy.set(agent, p);
+      return p;
+    }
+    // A chat not found after MISSES reads (the mirror never brought it: another account, no right to the agents) is asked
+    // only when the channel is back, not at every signal.
+    const MISSES = 10;
+    const unknown = (c) => !c.row && (c.miss || 0) < MISSES;
+    const working = (c) => unknown(c) || (!!c.row && taskView(c.mark, c.row).state === 'working');
+    return {
+      node(mark) {
+        const key = `${mark.uid}|${mark.kind}`;
+        let c = cards.get(key);
+        if (c && JSON.stringify(c.mark.data) === JSON.stringify(mark.data)) return c.node;
+        c = { mark, node: null, row: c ? c.row : null, miss: 0 };
+        cards.set(key, c);
+        paint(c);
+        if (!c.row) readAgent(String(mark.data.agent || ''));
+        return c.node;
+      },
+      refresh(signal) {
+        const chat = signal && signal.payload && signal.payload.chatKey;
+        const agents = new Set();
+        for (const c of cards.values()) {
+          const asks = !signal ? (working(c) || !c.row) : chat ? (c.row && c.row.chatKey === chat) || unknown(c) : working(c);
+          if (asks) agents.add(String(c.mark.data.agent || ''));
+        }
+        return Promise.all([...agents].map(readAgent));
+      },
+      live: () => [...cards.values()].some(working),
+      reset() { cards.clear(); busy.clear(); epoch += 1; },
+    };
+  }
+
+  // ── the sources of an answer (В7.105) ───────────────────────────────────────
+  // One mark `sources` of the answer (supabase/functions/_shared/brain-sources.ts): data.items [{ n, id, kind, title,
+  // sub, url, face }] — the ones its words cite first. Under the answer a folded row: the faces of the first three, «N
+  // sources», a chevron; open — the list, a row per source: its number, the face, the title, the line under it, and a
+  // press on a row with an address opens it (the question «Open link?» of lex-markdown.js). An id in the words
+  // («[С123]», lex-markdown.js with the option cites) is a number 18; its press opens the list and lights its row.
+  const isSources = (m) => !!m && m.kind === 'sources' && !!m.data && Array.isArray(m.data.items) && m.data.items.length > 0;
+  const sourcesOf = (list) => (Array.isArray(list) ? list : []).find(isSources) || null;
+  const FACES = 3;
+  const srcCount = (n) => `${n} ${n === 1 ? 'source' : 'sources'}`;
+  function itemsOf(mark) {
+    return (isSources(mark) ? mark.data.items : []).filter((x) => x && x.id && Number(x.n) > 0)
+      .map((x) => ({ n: Number(x.n), id: String(x.id), kind: String(x.kind || 'event'), title: String(x.title || x.id),
+        sub: String(x.sub || ''), url: /^https?:\/\//.test(String(x.url || '')) ? String(x.url) : '', face: String(x.face || '·').slice(0, 2) }));
+  }
+  // What the words of the answer number: id → { n, title, sub, url } (lex-markdown.js, the option cites).
+  function citesOf(mark) {
+    const out = new Map();
+    for (const x of itemsOf(mark)) if (!/^web:/.test(x.id)) out.set(x.id, { n: x.n, title: x.title, sub: x.sub, url: x.url });
+    return out;
+  }
+  function sourcesView(mark, o) {
+    const items = itemsOf(mark);
+    const open = !!(o && o.open);
+    const root = make('div', 'lex-src');
+    root.dataset.uid = String((mark && mark.uid) || '');
+    const head = make('button', 'lex-src-head');
+    head.type = 'button';
+    head.setAttribute('aria-expanded', String(open));
+    const pill = make('span', 'lex-src-pill');
+    const faces = make('span', 'lex-src-faces');
+    for (const x of items.slice(0, FACES)) faces.append(make('span', 'lex-src-face', x.face));
+    const chev = ICON.chev();
+    chev.setAttribute('class', 'lex-steps-chev');
+    pill.append(faces, make('span', 'lex-src-words', srcCount(items.length)), chev);
+    head.append(pill);
+    head.addEventListener('click', () => { if (o && typeof o.onToggle === 'function') o.onToggle(); });
+    root.append(head);
+    if (open) {
+      const list = make('ol', 'lex-src-list');
+      for (const x of items) {
+        const li = make('li', '');
+        const row = make(x.url ? 'a' : 'div', `lex-src-item is-${x.kind}${o && o.lit === x.n ? ' is-lit' : ''}`);
+        row.dataset.n = String(x.n);
+        if (x.url) {
+          row.classList.add('lex-link');
+          row.href = x.url;
+          row.target = '_blank';
+          row.rel = 'noopener noreferrer';
+          row.dataset.lexAsk = '1';
+        }
+        const words = make('span', 'lex-src-text');
+        words.append(make('b', 'lex-src-title', x.title));
+        if (x.sub) words.append(make('span', 'lex-src-sub', x.sub));
+        row.append(make('span', 'lex-src-n', String(x.n)), make('span', 'lex-src-face', x.face), words);
+        li.append(row);
+        list.append(li);
+      }
+      root.append(list);
+    }
+    return root;
+  }
+  // The sources of the answers of one chat view, by the uid of the answer: a node is drawn anew when its mark comes
+  // again (brainMarksNode builds the marks of an answer anew), and keeps whether it is open and which row is lit.
+  // A press on a number in the words (.lex-md-cite) of an answer opens its list and lights the row (root — where the
+  // presses are heard, the feed).
+  function sources(deps) {
+    const state = new Map();   // uid → { mark, node, open, lit }
+    function paint(c) {
+      const node = sourcesView(c.mark, { open: c.open, lit: c.lit, onToggle: () => { c.open = !c.open; c.lit = 0; paint(c); } });
+      // The same node keeps its place (the marks of the answer are not built anew for an open or a shut list).
+      if (c.node) c.node.replaceChildren(...node.childNodes);
+      else c.node = node;
+    }
+    function show(uid, n) {
+      const c = state.get(String(uid || ''));
+      if (!c) return false;
+      c.open = true;
+      c.lit = Number(n) || 0;
+      paint(c);
+      const row = c.node.querySelector(`.lex-src-item[data-n="${c.lit}"]`);
+      if (row && row.scrollIntoView) row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      return true;
+    }
+    const root = deps && deps.root;
+    if (root && root.addEventListener) {
+      const press = (e) => {
+        const t = e.target && e.target.closest ? e.target.closest('.lex-md-cite') : null;
+        if (!t || (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ')) return;
+        const turn = t.closest('[data-uid]');
+        if (turn && show(turn.dataset.uid, t.dataset.cite)) { e.preventDefault(); e.stopPropagation(); }
+      };
+      root.addEventListener('click', press);
+      root.addEventListener('keydown', press);
+    }
+    return {
+      node(mark) {
+        const uid = String(mark.uid || '');
+        const c = state.get(uid) || { open: false, lit: 0, node: null };
+        c.mark = mark;
+        c.node = null;
+        state.set(uid, c);
+        paint(c);
+        return c.node;
+      },
+      show,
+      reset() { state.clear(); },
+    };
+  }
+
+  // ── the card of what Lex did itself (В7.106) ───────────────────────────────
+  // A mark `cal:<8 hex>` or `asg:<n>` of the answer (supabase/functions/_shared/brain-deeds.ts): a meeting, a reminder or
+  // an alarm Lex put in the calendar of the base, or an assignment it gave itself — done without the owner's «да»
+  // (Gennady, 28.11.2026), so the card says it is done and offers «Отменить». data { type, id, what, head, to, place,
+  // text, seq }; state поставлено | отменено | выполнено; note — the base's last words.
+  const DEED_KIND = /^(cal:[0-9a-f]{8}|asg:\d{1,18})$/;
+  const isDeed = (m) => !!m && DEED_KIND.test(String(m.kind || '')) && !!(m.data && m.data.id);
+  function deedsOf(list) {
+    return (Array.isArray(list) ? list : []).filter(isDeed).sort((a, b) => seqOfTask(a) - seqOfTask(b));
+  }
+  const UNDONE_WORDS = {
+    meeting: 'Отменено — встреча снята.', reminder: 'Отменено — напоминалка снята.',
+    alarm: 'Отменено — будильник снят.', assignment: 'Отменено — поручение снято.',
+  };
+  // What a card says, from its mark and the press on it ({ busy, failed } of the controller). One place for the words.
+  function deedView(mark, u) {
+    const d = (mark && mark.data) || {};
+    const state = String((mark && mark.state) || 'поставлено');
+    const what = String(d.what || (d.type === 'asg' ? 'assignment' : 'meeting'));
+    const v = {
+      kind: String((mark && mark.kind) || ''), type: d.type === 'asg' ? 'asg' : 'cal', what,
+      head: String(d.head || (d.type === 'asg' ? 'Поручение' : 'Календарь')), to: String(d.to || ''), place: String(d.place || ''),
+      text: String(d.text || ''), state, result: null, undo: false, busy: !!(u && u.busy), failed: (u && u.failed) || '',
+    };
+    if (state === 'отменено') v.result = { ok: false, text: UNDONE_WORDS[what] || 'Отменено.' };
+    else if (state === 'выполнено') v.result = { ok: true, text: 'Выполнено' };
+    else { v.result = { ok: true, text: v.busy ? 'Снимаю…' : 'Поставил' }; v.undo = true; }
+    return v;
+  }
+  const DEED_ICON = {
+    cal: () => icon(['M6 5h12a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z', 'M4 10h16M9 3v4M15 3v4']),
+    asg: () => icon(['M12 4a8 8 0 1 1 0 16a8 8 0 1 1 0-16', 'M12 8v4l3 2']),
+  };
+  // The drawing of one card — the frame of the card of a confirmation (В7.51): the head (the mark, «Календарь» or
+  // «Поручение», whom or what in bold, where or until when), the words, and the foot: a tick and «Поставил» with
+  // «Отменить» (the second button, В7.7, 44) — or a cross and «Отменено — …» when it is taken back.
+  function deedCard(view, o) {
+    const root = make('div', `lex-deed is-${view.type}${view.state === 'отменено' ? ' is-undone' : ''}`);
+    root.dataset.kind = view.kind;
+    root.dataset.state = view.state;
+    const head = make('div', 'lex-deed-head');
+    head.append(DEED_ICON[view.type](), make('span', 'lex-deed-kind', view.head));
+    if (view.to) head.append(make('b', 'lex-deed-to', view.to));
+    if (view.place) head.append(make('span', 'lex-deed-place', view.place));
+    root.append(head);
+    if (view.text) root.append(make('div', 'lex-deed-text', view.text));
+    const foot = make('div', 'lex-deed-foot');
+    const r = make('div', `lex-deed-result ${view.result.ok ? 'is-ok' : 'is-no'}`);
+    r.setAttribute('role', 'status');
+    r.append(view.result.ok ? ICON.done() : ICON.error(), make('span', '', view.result.text));
+    foot.append(r);
+    if (view.undo && o && typeof o.onUndo === 'function' && global.LexMessage && global.LexMessage.button) {
+      const b = global.LexMessage.button({ label: 'Отменить' });
+      b.dataset.role = 'undo';
+      b.disabled = view.busy;
+      b.addEventListener('click', () => { if (!b.disabled) o.onUndo(); });
+      foot.append(b);
+    }
+    root.append(foot);
+    if (view.failed) root.append(make('div', 'lex-deed-failed', view.failed));
+    return root;
+  }
+  // The cards of one chat view, by `uid|kind` of the mark: a node stays the same while its mark does. deps = {
+  //   undo(mark) → Promise<the answer of brain-action op «undo»: { ok, state, text, marks }> (throws when it did not
+  //                get through)
+  //   apply(marks)   the chat's marks from that answer: they redraw the card in its new state
+  // }
+  function deedCards(deeds) {
+    const cards = new Map();      // uid|kind → { mark, node, busy, failed }
+    let epoch = 0;
+    const sig = (m) => JSON.stringify([m.data, m.state || '']);
+    function paint(c) {
+      const node = deedCard(deedView(c.mark, c), { onUndo: () => press(c) });
+      if (c.node && c.node.parentNode) c.node.replaceWith(node);
+      c.node = node;
+    }
+    async function press(c) {
+      if (c.busy || !deeds || typeof deeds.undo !== 'function') return;
+      const at = epoch;
+      c.busy = true;
+      c.failed = '';
+      paint(c);
+      let r = null, why = '';
+      try { r = await deeds.undo(c.mark); } catch (e) { why = (e && e.message) || 'No connection.'; }
+      if (at !== epoch) return;
+      c.busy = false;
+      if (!r || !r.ok) c.failed = `Не снято. ${String((r && r.text) || why || '').trim()}`.trim();
+      paint(c);
+      if (r && Array.isArray(r.marks) && typeof deeds.apply === 'function') deeds.apply(r.marks);
+    }
+    return {
+      node(mark) {
+        const key = `${mark.uid}|${mark.kind}`;
+        let c = cards.get(key);
+        if (c && sig(c.mark) === sig(mark)) return c.node;
+        c = { mark, node: null, busy: false, failed: c ? c.failed : '' };
+        if (mark.state === 'отменено') c.failed = '';
+        cards.set(key, c);
+        paint(c);
+        return c.node;
+      },
+      reset() { cards.clear(); epoch += 1; },
+    };
+  }
+
+  global.LexTurnWork = { create, fromRows, thoughtWords, stepsWords, statusWords, msWords, errorBox, isNetError, STATUS,
+    isTask, tasksOf, taskView, taskCard, taskCards, isSources, sourcesOf, citesOf, sourcesView, sources,
+    isDeed, deedsOf, deedView, deedCard, deedCards };
 })(typeof window !== 'undefined' ? window : globalThis);

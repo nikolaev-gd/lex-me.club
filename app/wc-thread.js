@@ -855,6 +855,44 @@
   // Что нарисовано под каждым ответом: по этому знаку видно, что пометки не менялись и узел
   // трогать не надо (окошко под зажатым пальцем не должно заменяться при каждом обновлении денег).
   const brainSigs = new WeakMap();
+  // The numbers of the sources in the words of a finished answer (В7.105): its mark `sources` gives the ids it knows
+  // (LexTurnWork.citesOf), the bubble is drawn again with them (lex-markdown.js keeps them on the bubble, so the cut of
+  // Tap words and its undoing keep them too) — once per change of the list; a mark gone takes the numbers away. An
+  // answer still being written, a voice answer and an order chat (its own drawing of an answer) are left as they are.
+  const citeSigs = new WeakMap();
+  function paintCites(t, list) {
+    const LW = global.LexTurnWork;
+    const bubble = t.querySelector(':scope > .wc-bubble');
+    if (!bubble || profiChat || !(brainHooks && brainHooks.sources) || !LW || !LW.sourcesOf) return;
+    if (t.classList.contains('is-streaming') || t.classList.contains('wc-turn-voice') || !t.dataset.raw) return;
+    const mark = LW.sourcesOf(list);
+    const cites = mark ? LW.citesOf(mark) : null;
+    const sig = cites && cites.size ? JSON.stringify([...cites]) : '';
+    if ((citeSigs.get(bubble) || '') === sig) return;
+    citeSigs.set(bubble, sig);
+    WcMarkdown.into(bubble, t.dataset.raw, { cites: sig ? cites : null });
+    if (global.WcWordPick) WcWordPick.ready(bubble, t.dataset.raw, 'markdown');
+  }
+  // The row «N sources» of an answer (В7.105, LexTurnWork.sources): its own node right under the row of the answer, over
+  // the windows and the cards, and never moving «Да» and «Отменить», which stand over that row. Drawn anew only when its
+  // mark changes (the controller keeps it open or shut).
+  const srcSigs = new WeakMap();
+  function paintSources(t, list) {
+    const ctl = brainHooks && brainHooks.sources;
+    const LW = global.LexTurnWork;
+    const old = t.querySelector(':scope > .lex-src');
+    const mark = ctl && LW && LW.sourcesOf && !profiChat && !t.classList.contains('is-streaming') ? LW.sourcesOf(list) : null;
+    if (!mark) { if (old) old.remove(); return; }
+    const sig = JSON.stringify(mark.data);
+    if (old && srcSigs.get(old) === sig) return;
+    const node = ctl.node(mark);
+    srcSigs.set(node, sig);
+    if (old) old.replaceWith(node);
+    else {
+      const foot = t.querySelector(':scope > .wc-turn-foot');
+      if (foot) foot.after(node); else t.append(node);
+    }
+  }
   function paintBrainMarks() {
     const marks = (lastMoney && lastMoney.marks) || new Map();
     const answers = [...elTurns.querySelectorAll('.wc-turn-assistant[data-uid]')];
@@ -863,6 +901,8 @@
     for (const t of answers) {
       const old = t.querySelector(':scope > .lex-brain-marks');
       const list = marks.get(t.dataset.uid);
+      paintCites(t, list);
+      paintSources(t, list);
       if (!list || !global.LexAnswerRow || !global.LexAnswerRow.brainMarksNode) { if (old) old.remove(); continue; }
       const isLast = t === last && lastIsEnd;
       const sig = JSON.stringify([isLast, list]);
@@ -874,6 +914,8 @@
         onYes: () => brainHooks && brainHooks.onYes && brainHooks.onYes(),
         onCancel: (uid) => (brainHooks && brainHooks.onCancel ? brainHooks.onCancel(uid) : Promise.resolve(null)),
         boxes: (brainHooks && brainHooks.boxes) || null,
+        tasks: (brainHooks && brainHooks.tasks) || null,
+        deeds: (brainHooks && brainHooks.deeds) || null,
       });
       if (old) old.remove();
       if (!node) continue;
@@ -881,7 +923,9 @@
       const foot = t.querySelector(':scope > .wc-turn-foot');
       // Окошки сообщений людям стоят под строкой ответа (копия, кнопка модели), как в чате заказа Профи;
       // старые пометки «Да» и «Отменить» — как были, над строкой.
-      if (node.classList.contains('has-boxes')) { if (foot) foot.after(node); else t.append(node); }
+      // Под источниками ответа, если они есть (они — первые под строкой ответа, paintSources).
+      const under = t.querySelector(':scope > .lex-src') || foot;
+      if (node.classList.contains('has-boxes')) { if (under) under.after(node); else t.append(node); }
       else if (foot) t.insertBefore(node, foot); else t.append(node);
     }
   }

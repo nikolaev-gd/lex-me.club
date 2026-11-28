@@ -88,6 +88,11 @@
   const LEX_GO = /^lex:\/\/((?:chat\/(?:p:[0-9a-f-]{36}|[gn]:(?:telegram|max|whatsapp):[^\s)]{1,80}))|(?:order\/[0-9]{1,18}))$/;
   let lexLinks = false;
   let streaming = false;
+  // The sources of an answer (В7.105, LexTurnWork.citesOf): id («С123», «Д12», «Р45») → { n, title, sub }. Given, an id
+  // the model wrote in brackets — «[С123]», «[С123, сообщение №5 в чате 7]», «[С1, С2]», «[Д12, кусок 3/10]» — is drawn
+  // as its number (.lex-md-cite); an id the list does not know stays as written. The node remembers them (into), so a
+  // redraw of the same bubble without the option (the cut of Tap words, wc-word-pick.js) keeps the numbers.
+  let cites = null;
   // The chat dialect (render(src, { chat: true })): a message of a person in a bubble, the Markdown the database of
   // events writes from the entities of Telegram, the marks of WhatsApp and the elements of Max
   // (~/Dev/lex-lenta/razmetka/kontrakt.md; the iPhone — LexMarkdown.Dialect.chat). Every line break stays (the bubble's
@@ -200,6 +205,8 @@
         return a;
       },
     },
+    // An id of a source in brackets (В7.105): after the link, so «[С123](https://…)» stays a link.
+    { re: { exec: (rest) => (cites && cites.size ? citeIn(rest) : null) }, make: (m) => citeNodes(m) },
     // A link still coming in a stream: its words underlined, no address yet, nothing to press (Е. «Ссылка на ходу»).
     {
       re: { exec: (rest) => {
@@ -250,6 +257,38 @@
     { plain: true, re: /(?<![\p{L}\p{N}_@.\/-])(?:@[A-Za-z][A-Za-z0-9_]{3,31}|#[\p{L}_][\p{L}\p{N}_]{1,63}|\$[A-Z]{3,8}(?![A-Za-z0-9])|\/[a-z][a-z0-9_]{1,31}(?:@[A-Za-z][A-Za-z0-9_]{3,31})?(?=$|[\s,.!?;:)])|\+\d[\d\s()-]{8,16}\d)(?![\p{L}\p{N}_])/u,
       make: (m) => el('span', m[0], 'lex-md-tag') },
   ];
+
+  // The first pair of brackets with an id the sources know; its ids in order (a Latin C read as the Cyrillic one).
+  const CITE_ID = /(?<![\p{L}\p{N}])([СCДР])(\d{1,18})(?![\p{L}\p{N}])/gu;
+  function citeIn(rest) {
+    const re = /\[([^\[\]\n]{1,400})\]/g;
+    for (let b = re.exec(rest); b; b = re.exec(rest)) {
+      const ids = [...b[1].matchAll(CITE_ID)].map((m) => (m[1] === 'C' ? 'С' : m[1]) + m[2]);
+      if (ids.some((id) => cites.has(id))) return Object.assign([b[0]], { index: b.index, ids });
+    }
+    return null;
+  }
+  function citeNodes(m) {
+    const f = document.createDocumentFragment();
+    const seen = new Set();
+    for (const id of m.ids) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const c = cites.get(id);
+      if (!c) { f.append(document.createTextNode(`[${id}]`)); continue; }
+      // An anchor with no address: the cut of Tap words skips anchors, a press goes to the list (LexTurnWork.sources).
+      const a = el('a', String(c.n), 'lex-md-cite');
+      a.dataset.cite = String(c.n);
+      if (typeof a.setAttribute === 'function') {
+        a.setAttribute('role', 'button');
+        a.setAttribute('tabindex', '0');
+        a.setAttribute('title', c.sub ? `${c.title} — ${c.sub}` : c.title);
+        a.setAttribute('aria-label', `Source ${c.n}: ${c.title}`);
+      }
+      f.append(a);
+    }
+    return f;
+  }
 
   // A formula in a line: $…$ (no space inside its edges, no digit right after: «$5 and $10» is money) or \( … \).
   const FORMULA = /\\\((.+?)\\\)|(?<![\\$\w])\$(?![\s$])([^$\n]*?[^\s$\\])\$(?![\w$])/;
@@ -346,7 +385,8 @@
 
   function render(src, opts) {
     // The nested renderings (a quote) keep what the first call asked: the flags are set for the whole call.
-    const before = [lexLinks, streaming, chat];
+    const before = [lexLinks, streaming, chat, cites];
+    if (opts && 'cites' in opts) cites = opts.cites instanceof Map ? opts.cites : null;
     if (opts && typeof opts.lex === 'boolean') lexLinks = opts.lex;
     if (opts && typeof opts.streaming === 'boolean') streaming = opts.streaming;
     if (opts && typeof opts.chat === 'boolean') chat = opts.chat;
@@ -360,7 +400,7 @@
         text = lines.join('\n');
       }
       return renderBlocks(text);
-    } finally { [lexLinks, streaming, chat] = before; }
+    } finally { [lexLinks, streaming, chat, cites] = before; }
   }
 
   function codeBlock(lang, body, closed) {
@@ -611,6 +651,11 @@
   // last 150 ms shows from 0,4 to full — each piece with its own age, so the fade does not start over on every frame.
   const FADE_MS = 150;
   function into(node, src, opts) {
+    // The sources of the bubble: given — kept on it; a frame of a stream — a text being written anew, the old numbers go;
+    // neither — the ones it has.
+    if (opts && 'cites' in opts) node.__lexCites = opts.cites instanceof Map ? opts.cites : null;
+    else if (opts && opts.streaming) node.__lexCites = null;
+    if (node.__lexCites) opts = Object.assign({}, opts, { cites: node.__lexCites });
     node.replaceChildren(render(src, opts));
     if (node.classList && !node.classList.contains('lex-md')) node.classList.add('lex-md');
     if (node.classList) node.classList.toggle('is-chat', !!(opts && opts.chat));

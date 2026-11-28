@@ -551,7 +551,7 @@
 .lex-entries.is-compact .lex-entry > .lex-section-count.is-dot:not([hidden]) { position: absolute; top: 8px; right: calc(50% - 18px); }
 
 /* В7.63 the live line of a stage: the last line of the feed while the agent works. */
-.lex-live-stage { display: flex; align-items: center; gap: 8px; margin-top: 16px; color: var(--lex-section-soft, inherit); font-size: 13px; line-height: 16px; }
+.lex-live-stage { display: flex; align-items: center; gap: 8px; margin-top: var(--lex-live-stage-top, 16px); color: var(--lex-section-soft, inherit); font-size: 13px; line-height: 16px; }
 .lex-live-stage-words { min-width: 0; }
 
 /* ── The centred head of a screen (В7.18, board AgF2HeadA): a slot 108 on each side (both wider when the second

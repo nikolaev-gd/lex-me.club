@@ -1,4 +1,4 @@
-/* lex-turn-work.css — the parts around an answer of the model (lex-turn-work.js; ios/Lex/STANDARD.md В7.98–В7.100):
+/* lex-turn-work.css — the parts around an answer of the model (lex-turn-work.js; ios/Lex/STANDARD.md В7.98–В7.100, В7.104–В7.106):
    the row of the thinking, the block of the steps, the box of a failure. Colours are the page's tokens only. */
 
 .lex-turn-work { display: flex; flex-direction: column; gap: 2px; margin: 0 0 6px; }
@@ -60,7 +60,101 @@
 .lex-turn-fail-text { color: var(--fg-soft); overflow-wrap: anywhere; }
 .lex-turn-fail > .lex-btn { flex: none; align-self: center; }
 
+/* В7.105 The sources of an answer (sourcesView), the mockup's «sources», right under the row of the answer (its own node,
+   webchat/wc-thread.js paintSources): the head is a quiet button of 44 holding a pill
+   32 — --bg-hover, a frame 1 --line, radius 16, 0 10 0 4 inside — with up to three faces 22 (--bg-face, a ring 2 of
+   --bg, 10/700 --fg-soft, each 7 over the last), «N sources» 13 --fg-soft and the chevron 14; open — the list 4 apart,
+   8 under the head: a row of 44 at least, 8 10 inside, radius 10, --bg-surface — its number in a pill 18 (--bg-face,
+   11/700), the face 18, the title 13/600 --fg and the line under it 13 --fg-muted; the row a number in the words led to
+   is lit --attention-wash. A row with an address is a link (the question «Open link?»), not underlined. */
+.lex-src { display: flex; flex-direction: column; align-items: flex-start; align-self: stretch; margin-top: 4px; }
+.lex-src-head {
+  -webkit-appearance: none; appearance: none;
+  display: inline-flex; align-items: center; min-height: 44px; margin: -6px 0; padding: 0; border: 0;
+  background: transparent; color: var(--fg-soft); font: inherit; text-align: left; cursor: pointer;
+}
+.lex-src-pill {
+  display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px 0 4px; box-sizing: border-box;
+  border: 1px solid var(--line); border-radius: 16px; background: var(--bg-hover); font-size: 13px; line-height: 16px;
+}
+.lex-src-head:hover .lex-src-pill, .lex-src-head:focus-visible .lex-src-pill { background: var(--bg-active); color: var(--fg); }
+.lex-src-head:focus-visible { outline: none; }
+.lex-src-head[aria-expanded="true"] .lex-steps-chev { transform: rotate(180deg); }
+.lex-src-faces { display: inline-flex; }
+.lex-src-face {
+  flex: none; display: grid; place-items: center; width: 22px; height: 22px; box-sizing: border-box; margin-left: -7px;
+  border: 2px solid var(--bg); border-radius: 50%; background: var(--bg-face); color: var(--fg-soft);
+  font-size: 10px; font-weight: 700; line-height: 1;
+}
+.lex-src-face:first-child { margin-left: 0; }
+.lex-src-list { list-style: none; margin: 8px 0 0; padding: 0; align-self: stretch; display: flex; flex-direction: column; gap: 4px; }
+.lex-src-item {
+  display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 8px 10px; box-sizing: border-box;
+  border-radius: 10px; background: var(--bg-surface); color: var(--fg); transition: background .4s;
+}
+.lex-src-list a.lex-src-item { border-radius: 10px; background: var(--bg-surface); color: var(--fg); text-decoration: none; }
+.lex-src-list a.lex-src-item:hover { background: var(--bg-hover); }
+.lex-src-item.is-lit, .lex-src-list a.lex-src-item.is-lit { background: var(--attention-wash); }
+.lex-src-item > .lex-src-face { width: 18px; height: 18px; margin: 1px 0 0; border: 0; font-size: 10px; }
+.lex-src-n {
+  flex: none; display: grid; place-items: center; min-width: 18px; height: 18px; margin-top: 1px; padding: 0 5px;
+  box-sizing: border-box; border-radius: 9px; background: var(--bg-face); color: var(--fg-soft);
+  font-size: 11px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums;
+}
+.lex-src-text { display: flex; flex-direction: column; min-width: 0; font-size: 13px; line-height: 1.4; }
+.lex-src-title { color: var(--fg); font-weight: 600; overflow-wrap: anywhere; }
+.lex-src-sub { color: var(--fg-muted); overflow-wrap: anywhere; }
+
 @media (prefers-reduced-motion: reduce) {
   .lex-think-words.is-shimmer { animation: none; background: none; color: var(--fg-muted); }
   .lex-steps-chev { transition: none; }
+  .lex-src-item { transition: none; }
 }
+
+/* В7.104 The card of a task given to an agent (taskCard): the frame of the card of a confirmation (В7.51) — --bg-surface,
+   a frame 1 --line, radius 14, 12 14 inside, its parts 8 apart; the head: the face 40 (LexSection.agentFace), the name
+   14/600 --fg, at the right the word of the state 12/600 on a pill — «Working» --go on --bg-hover, «Done» --fg on
+   --bg-active; the title 15/600 --fg; while it works the live line of a stage (LexSection.liveStage, В7.63) with no
+   space of its own over it; when it is done the first line of the answer 14 --fg-soft on --bg-hover, radius 10, 8 10
+   inside; the foot 12 --fg-faint and «Open agent's chat» — the second button (В7.7, 44) at the right. */
+.lex-agent-task {
+  display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px;
+  background: var(--bg-surface, var(--lex-bubble-bot));
+  --lex-live-stage-top: 0px; --lex-section-soft: var(--fg-muted);
+}
+.lex-agent-task-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.lex-agent-task-agent { min-width: 0; color: var(--fg); font-size: 14px; font-weight: 600; line-height: 20px; overflow-wrap: anywhere; }
+.lex-agent-task-state {
+  flex: none; margin-left: auto; padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; line-height: 16px;
+  background: var(--bg-hover); color: var(--go);
+}
+.lex-agent-task-state.is-done { background: var(--bg-active); color: var(--fg); }
+.lex-agent-task-title { color: var(--fg); font-size: 15px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.lex-agent-task-result {
+  padding: 8px 10px; border-radius: 10px; background: var(--bg-hover);
+  color: var(--fg-soft); font-size: 14px; line-height: 1.4; overflow-wrap: anywhere;
+}
+.lex-agent-task-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; color: var(--fg-faint); font-size: 12px; line-height: 16px; }
+.lex-agent-task-foot-words { flex: 1 1 200px; min-width: 0; }
+.lex-agent-task-foot > .lex-btn { flex: none; margin-left: auto; }
+
+/* В7.106 The card of what Lex did itself (deedCard): the frame of the card of a confirmation (В7.51) — --bg-surface, a
+   frame 1 --line, radius 14, 12 14 inside, its parts 10 apart; the head 13 --fg-muted: the mark 16, «Календарь» or
+   «Поручение», whom or what 600 --fg, where or until when; the words 15 --fg-muted (the card is closed: the deed is done);
+   the foot: a tick and «Поставил» 14 --go, or a cross and «Отменено — …» 14 --fg-muted, and «Отменить» — the second
+   button (В7.7, 44) at the right; a failed undo — 13 --danger under it. */
+.lex-deed {
+  display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px;
+  background: var(--bg-surface, var(--lex-bubble-bot));
+}
+.lex-deed-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; color: var(--fg-muted); font-size: 13px; line-height: 18px; min-width: 0; }
+.lex-deed-head > svg { flex: none; }
+.lex-deed-to { color: var(--fg); font-weight: 600; overflow-wrap: anywhere; }
+.lex-deed-text { color: var(--fg-muted); font-size: 15px; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; }
+.lex-deed-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.lex-deed-result { display: flex; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; min-width: 0; }
+.lex-deed-result > svg { flex: none; }
+.lex-deed-result.is-ok { color: var(--go); }
+.lex-deed-result.is-no { color: var(--fg-muted); }
+.lex-deed-foot > .lex-btn { flex: none; margin-left: auto; }
+.lex-deed-failed { color: var(--danger); font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }

@@ -425,7 +425,12 @@
   //   o.isLast   — ответ последний в беседе и уже дописан: только под ним «Да»;
   //   o.onYes()  — нажата «Да» (окно отправляет «Да» следующим сообщением);
   //   o.onCancel(uid) → Promise<{ ok, state, text }> — нажата «Отменить»;
-  //   o.boxes    — контроллер окошек окна (LexDraftBox.create); без него окошек нет.
+  //   o.boxes    — контроллер окошек окна (LexDraftBox.create); без него окошек нет;
+  //   o.tasks    — контроллер карточек задач агентам (пометки task:<n>, LexTurnWork.taskCards, В7.104): страница и
+  //                программа для Мака; без него (расширение) карточек нет;
+  //   o.deeds    — контроллер карточек того, что Lex сделал сам (пометки cal:<номер>, asg:<номер>,
+  //                LexTurnWork.deedCards, В7.106): «Поставил» и «Отменить»; без него (расширение) карточек нет.
+  // Источники ответа (пометка sources, В7.105) здесь не рисуются: их строка — своя, под строкой ответа (webchat/wc-thread.js).
   // Подписи старых пометок — по-русски: это разговор Геннадия с базой о людях и сообщениях.
   const SEND_LINE = {
     'идёт': 'Сообщение уже взяли в отправку — отменить нельзя.',
@@ -437,12 +442,16 @@
   function brainMarksNode(marks, o) {
     const list = Array.isArray(marks) ? marks : [];
     const boxes = o && o.boxes && global.LexDraftBox ? global.LexDraftBox.boxesOf(list) : [];
+    const tasks = o && o.tasks && global.LexTurnWork && global.LexTurnWork.tasksOf ? global.LexTurnWork.tasksOf(list) : [];
+    const deeds = o && o.deeds && global.LexTurnWork && global.LexTurnWork.deedsOf ? global.LexTurnWork.deedsOf(list) : [];
     const yes = o && o.isLast ? list.find((m) => m && m.kind === 'yes' && !(m.data && m.data.draft)) : null;
     const sends = list.filter((m) => m && m.kind === 'send' && m.data);
-    if (!yes && !sends.length && !boxes.length) return null;
+    if (!yes && !sends.length && !boxes.length && !tasks.length && !deeds.length) return null;
     const box = document.createElement('div');
-    box.className = boxes.length ? 'lex-brain-marks has-boxes' : 'lex-brain-marks';
+    box.className = boxes.length || tasks.length || deeds.length ? 'lex-brain-marks has-boxes' : 'lex-brain-marks';
     for (const m of boxes) box.appendChild(o.boxes.node(m));
+    for (const m of tasks) box.appendChild(o.tasks.node(m));
+    for (const m of deeds) box.appendChild(o.deeds.node(m));
     for (const m of sends) {
       const d = m.data || {};
       const row = document.createElement('div');

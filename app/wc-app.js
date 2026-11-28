@@ -654,6 +654,29 @@
     // The card of the page (В7.51): «Да» to hold, «Править», «Нет».
     card: true,
   }) : null;
+  // The cards of the tasks the model gave an agent (marks task:<n>, LexTurnWork.taskCards, В7.104): the state of each task
+  // is the line of its chat in the folder of its agent — the same read as the section «Agents» (lex_agent_chats, with its
+  // archive) — and it follows the same signal «folders»; the channel back reads the working ones once. No timer.
+  const taskCards = global.LexTurnWork && global.LexTurnWork.taskCards ? global.LexTurnWork.taskCards({
+    read: async (agent) => {
+      const [chats, arch] = await Promise.all([newsRpc('lex_agent_chats', { p_agent: agent }),
+        newsRpc('lex_agent_archived', { p_agent: agent }).catch(() => null)]);
+      return [...(Array.isArray(chats) ? chats : []), ...(Array.isArray(arch) ? arch : [])];
+    },
+    open: (ref) => openLexLink(`chat/${ref}`),
+  }) : null;
+  if (taskCards) signals.follow(['folders'], (signal) => (state.conversationId ? taskCards.refresh(signal) : null));
+  // The cards of what Lex did itself (marks cal:<id>, asg:<n>, LexTurnWork.deedCards, В7.106): «Отменить» is one call of
+  // brain-action op «undo»; its answer carries the chat's marks, which go on the screen at once. Another device hears the
+  // change by the signal «marks».
+  const deedCards = global.LexTurnWork && global.LexTurnWork.deedCards ? global.LexTurnWork.deedCards({
+    undo: (m) => draftCall({ op: 'undo', turnUid: m.uid, kind: m.kind }),
+    apply: applyBrainMarks,
+  }) : null;
+  // The sources of the answers (mark sources, LexTurnWork.sources, В7.105): the row «N sources» under an answer and the
+  // numbers in its words, whose press opens the list — heard on the feed.
+  const answerSources = global.LexTurnWork && global.LexTurnWork.sources
+    ? global.LexTurnWork.sources({ root: document }) : null;
   let draftChat = null;
   WcThread.setBrainHooks({
     onYes: () => { send('Да'); },
@@ -664,6 +687,9 @@
       return r;
     },
     boxes: draftBoxes,
+    tasks: taskCards,
+    deeds: deedCards,
+    sources: answerSources,
   });
 
   // Метка дела над ответом: перенести ход в другое дело беседы или в новое (lex_chat_branch_set).
@@ -683,7 +709,13 @@
     moneyEpoch++;
     brainLook.stop();
     // Слова, набранные в окошке, и его строки живут, пока открыта та же беседа: перерисовка ленты их не трогает.
-    if (draftBoxes && draftChat !== state.conversationId) { draftBoxes.reset(); draftChat = state.conversationId; }
+    if (draftBoxes && draftChat !== state.conversationId) {
+      draftBoxes.reset();
+      if (taskCards) taskCards.reset();
+      if (deedCards) deedCards.reset();
+      if (answerSources) answerSources.reset();
+      draftChat = state.conversationId;
+    }
     if (moneyRefresher) moneyRefresher.cancel();
     WcThread.paintMoney(null);
   }
