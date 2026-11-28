@@ -1560,6 +1560,26 @@ a.lex-order-title:hover { text-decoration: underline; }
 .lex-draft-box.is-writing > .lex-bubble { opacity: .75; }
 .lex-draft-box > .lex-draft-box-info { width: 86%; margin-top: 6px; color: var(--fg-muted); font-size: 13px; text-align: right; }
 .lex-draft-box > .lex-draft-box-info + .lex-draft-box-info { margin-top: 2px; }
+/* Where it goes and why (lex-draft-box.js reachNode, В7.103 since 28.11.2026): over the row of the send, 86 % of the
+   lane at the right — «Уйдёт в <b>Telegram</b> · why» 13 --fg-muted (the channel --fg 600); the other channels
+   second buttons (В7.7) in a row through 6 at the right, the recommended «… · рекомендую»; a channel this chat
+   cannot send to from here — a quiet line. A doubt: the band «посмотри сюда» (as «Не уверен», В7.29) — --attention-wash,
+   radius 12, 10 12 inside, «Сомнение: куда писать» 13/650 --attention, the doubt 13 --fg. In the card — the whole width,
+   at the left. */
+.lex-draft-box > .lex-draft-reach {
+  display: flex; flex-direction: column; align-items: flex-end; gap: 4px; box-sizing: border-box; width: 86%;
+  margin-top: 6px; font-size: 13px; line-height: 18px; text-align: right;
+}
+.lex-draft-reach-where { color: var(--fg-muted); overflow-wrap: anywhere; }
+.lex-draft-reach-where > b { color: var(--fg); font-weight: 600; }
+.lex-draft-reach-title { color: var(--attention); font-weight: 650; }
+.lex-draft-reach-doubt { color: var(--fg); overflow-wrap: anywhere; }
+.lex-draft-reach-other { color: var(--fg-muted); overflow-wrap: anywhere; }
+.lex-draft-reach-pick { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-top: 2px; }
+.lex-draft-reach-pick > .lex-btn { flex: 0 0 auto; padding: 0 14px; }
+.lex-draft-box > .lex-draft-reach.is-doubt { padding: 10px 12px; border-radius: 12px; background: var(--attention-wash); }
+.lex-draft-box.is-card > .lex-draft-reach { width: auto; margin-top: 0; align-items: flex-start; text-align: left; }
+.lex-draft-box.is-card .lex-draft-reach-pick { justify-content: flex-start; }
 .lex-draft-box > .lex-draft-box-foot { display: flex; justify-content: flex-end; gap: 6px; width: 86%; margin-top: 6px; }
 .lex-draft-box-foot > .lex-btn { flex: 0 0 auto; padding: 0 16px; }
 .lex-draft-box-foot > .lex-btn.is-main { flex: 1 1 0; }
