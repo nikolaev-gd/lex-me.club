@@ -2,9 +2,10 @@
 // docs/spec/20-chat.md, «Пространства»; ios/Lex/STANDARD.md В7.102). The page and the Mac app (one build); the iPhone and
 // the extension have none.
 //
-// A space is a board of blocks of its own (lex-board.js): its own layout, undo and versions. Three are built in and always
-// there — Today, Messengers, Agents — and Gennady makes his own: «New space» in the rail or in ⋯ of the thin bar, Rename
-// and Delete in the entry's own menu. Docs stays a section (its own editor), not a board.
+// A space is a board of tiles of its own (lex-board.js): its own layout, undo and versions. Three are built in and always
+// there — Today, People (the chats of the people: Flow and Messengers in one, 29.11.2026), Agents — and Gennady makes his
+// own: «New space» in the rail or in ⋯ of the thin bar asks its name first, Rename and Delete in the entry's own menu.
+// Calendar and Docs stay sections on the rail (their own screens); their tiles stand on any board.
 //
 // Where the list lives. The layout of each space is a key of `user_settings.data.homeLayout` (home_layout.sql: the key is
 // any name of `^[a-z][a-z0-9_-]{0,31}$`, the server checks no list), so a space needs no server change: its layout is the
@@ -16,18 +17,19 @@
 //   WcSpaces.BUILTIN, KEY, isOwnId(id)
 //   WcSpaces.ownOf(stored)          → the own spaces of what the door gave: [{ id, name }], valid and once each
 //   WcSpaces.add(own, name)         → { own, id }   — pure: a new list, or null when the change cannot be made
+//   WcSpaces.taken(own, name, except) → another space has that name
 //   WcSpaces.rename(own, id, name)  → own
 //   WcSpaces.remove(own, id)        → { own, entry, index }
 //   WcSpaces.restore(own, entry, index) → own
 //   WcSpaces.store({ read(show), put(body), signals, onList() })
-//        → { list (built in and own: [{ id, name, own }]), has(id), nameOf(id), add(name) → id, rename(id, name) → the
+//        → { list (built in and own: [{ id, name, own }]), has(id), nameOf(id), taken(name, except), add(name) → id, rename(id, name) → the
 //            old name, remove(id) → { entry, index }, restore(entry, index), load(), watch(), unwatch() }
 (function (global) {
   'use strict';
 
   const BUILTIN = Object.freeze([
     Object.freeze({ id: 'today', name: 'Today' }),
-    Object.freeze({ id: 'messengers', name: 'Messengers' }),
+    Object.freeze({ id: 'people', name: 'People' }),
     Object.freeze({ id: 'agents', name: 'Agents' }),
   ]);
   const KEY = 'spaces';
@@ -54,6 +56,11 @@
     return out;
   }
   const newId = () => `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  // A name another space has (any case): «Name is taken».
+  const taken = (own, name, except) => {
+    const n = clean(name).toLowerCase();
+    return BUILTIN.some((s) => s.name.toLowerCase() === n) || own.some((s) => s.id !== except && s.name.toLowerCase() === n);
+  };
   function add(own, name) {
     if (own.length >= MAX_OWN) return null;
     let id = newId();
@@ -153,6 +160,7 @@
         return s ? s.name : '';
       },
       isOwn: (id) => own.some((s) => s.id === id),
+      taken: (name, except) => taken(own, name, except),
       add(name) {
         const r = add(own, name);
         if (!r || !write(r.own, 'New space')) return null;
@@ -175,5 +183,5 @@
     };
   }
 
-  global.WcSpaces = { BUILTIN, KEY, isOwnId, ownOf, add, rename, remove, restore, store };
+  global.WcSpaces = { BUILTIN, KEY, isOwnId, ownOf, taken, add, rename, remove, restore, store };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -49,7 +49,8 @@
 //   fillTitles(items)        the conversations with no name yet: the server is asked to name them
 //   notify(text)             a failure the person has to see
 // create(deps) gives: el, mount(host, place), setSections(list), select(id), toAll(), setActive(on), repaintChips(),
-// warm(), reload(), pick(key), titles(map), line(c), agentLine(r), hasPeople, selected, archiveOpen, closeArchive(), isPeople.
+// warm(), reload(), pick(key), titles(map), line(c), agentLine(r), rowOf(r), chips, hasPeople, selected, archiveOpen, closeArchive(),
+// isPeople.
 (function (global) {
   'use strict';
 
@@ -585,6 +586,10 @@
       },
       get place() { return place; },
       get selected() { return selected; },
+      // A row of lex_flow drawn as this list draws it (the lists and folders of the board, wc-messenger.js).
+      rowOf: (r) => lineOf(r),
+      // The people's sections with a chip: [{ id, title }] (the folders a tile of the board can show).
+      get chips() { return sections.filter((s) => s.tab).map((s) => ({ id: s.id, title: s.title })); },
       // The account has chats with people (decision 14): «Today» and «Flow» are its.
       get hasPeople() { return sections.length > 0; },
       get hasTabs() { return sections.length > 0; },

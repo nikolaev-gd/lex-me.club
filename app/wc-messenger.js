@@ -1,5 +1,5 @@
 // wc-messenger.js — the blocks of lists of chats on the boards of the main page (zahod 4 of docs/PLAN-HOME-BLOCKS.md,
-// decision 7; docs/spec/20-chat.md, «Блок «Messengers»»; ios/Lex/STANDARD.md В7.102). The page and the Mac app.
+// decision 7; docs/spec/20-chat.md, «Плитки списков и папок чатов»; ios/Lex/STANDARD.md В7.102). The page and the Mac app.
 //
 // Three blocks draw the one list of the chats the server gives Flow (`lex_flow`, supabase/migrations/flow_feed.sql), read
 // here on its own while such a block stands on the screen (the copy first, lex-reads.js), and followed by the same
@@ -27,19 +27,31 @@
 //   agentLine(r)            the line of a task chat (lex-flow.js agentLine), or null
 //   tabs(o)                 the common tabs (WcUI.tabs, В7.27)
 //   onChange()              what the blocks show changed: the board draws them again
+//   rowOf(r)                any other row as Flow draws it (lex-flow.js rowOf: a chat of Lex, «New orders», «Questions»)
+//   rpc(name, args)         a read with no copy (the archive: lex_flow_archived)
+//   chips()                 the people's sections with a chip: [{ id, title }]
+//   onNew()                 «New chat» of the list «Chats»
+// The kinds «Chats» (lexchats — the chats of Lex, 29.11.2026) and «folder» (a tile of a folder: its `ref.folder` — FOLDERS
+// or a chip of a section) draw the same way; the archive is read while a tile of it stands on the screen.
 // gives: KINDS, setActive(on), wide(kind, dims), block(kind, id, dims, { picked }), pane(kind, id, dims, { picked }),
 // answer.
 (function (global) {
   'use strict';
 
-  const KINDS = Object.freeze({ messenger: 'Messengers', pinned: 'Pinned', agentchats: 'Agent chats' });
+  const KINDS = Object.freeze({ messenger: 'Messengers', pinned: 'Pinned', agentchats: 'Agent chats', lexchats: 'Chats', folder: 'Chats' });
+  // The folders a tile of the board can be (29.11.2026, Gennady: «всё, где есть единица и всё, что выше этой единицы,
+  // можно вытаскивать в отдельные блоки»): every chat, what waits for him, the chats of Lex, the archive, a messenger, and
+  // the people's sections with a chip (their id — the chip's, lex-flow.js chips).
+  const FOLDERS = Object.freeze({ all: 'All chats', waiting: 'Your move', lex: 'Chats', archive: 'Archive',
+    telegram: 'Telegram', whatsapp: 'WhatsApp', max: 'Max', profi: 'Profi.ru' });
+  const CHANNELS = new Set(['telegram', 'whatsapp', 'max', 'profi']);
   const EVENTS = ['profi', 'folders', 'unread', 'chats', 'agent_screen'];
   // The tabs of «Messengers»: All and the messengers, in this order; a messenger with no chat has no tab.
   const TABS = [
     { id: 'all', label: 'All' }, { id: 'telegram', label: 'Telegram' }, { id: 'whatsapp', label: 'WhatsApp' },
     { id: 'max', label: 'Max' }, { id: 'profi', label: 'Profi.ru' },
   ];
-  const WIDE_W = 6;
+  const WIDE_W = 8;      // of the 16 columns of the board (lex-board.js)
   const HEAD = 44;
   const TABS_H = 52;
   const LINE = 68;
@@ -56,9 +68,20 @@
   }
   const isPerson = (r) => !!(r && r.kind === 'person' && r.line && !r.archived && !(r.line && r.line.archived));
   // The rows of a block: its kind, then the tab.
-  function rowsOf(kind, rows, tab) {
+  const inFilter = (r, f) => Array.isArray(r.filters) && r.filters.includes(f);
+  function rowsOf(kind, rows, tab, folder) {
     const list = Array.isArray(rows) ? rows.filter((r) => r && typeof r === 'object') : [];
     if (kind === 'agentchats') return list.filter((r) => r.kind === 'agent' && !r.archived);
+    if (kind === 'lexchats') return list.filter((r) => r.kind === 'lex' && !r.archived);
+    if (kind === 'folder') {
+      const f = String(folder || 'all');
+      if (f === 'archive') return list;
+      const live = list.filter((r) => !r.archived);
+      if (f === 'all') return live;
+      if (f === 'lex') return live.filter((r) => r.kind === 'lex');
+      if (CHANNELS.has(f)) return live.filter((r) => isPerson(r) && channelOf(r) === f);
+      return live.filter((r) => inFilter(r, f));
+    }
     if (kind === 'pinned') return list.filter((r) => isPerson(r) && (r.pinned || r.line.pinned));
     const people = list.filter(isPerson);
     return !tab || tab === 'all' ? people : people.filter((r) => channelOf(r) === tab);
@@ -103,13 +126,43 @@
         if (d.onChange) d.onChange();
       })).catch((e) => { console.warn('[messenger] read:', e && e.message); throw e; })
         .finally(() => { reading = null; });
+      if (archiveWanted) readArchive();
       return reading;
+    }
+    // The archive (lex_flow_archived): read when a tile of it is drawn, and again with every read of the list.
+    let archived = null;
+    let archiveWanted = false;
+    let archiveReading = null;
+    function readArchive() {
+      if (archiveReading || !d.rpc) return archiveReading;
+      archiveReading = Promise.resolve(d.rpc('lex_flow_archived', { p_filter: 'all' })).then((v) => {
+        const rows = v && Array.isArray(v.rows) ? v.rows : [];
+        const before = textOf(archived);
+        archived = rows;
+        if (textOf(archived) !== before && d.onChange) d.onChange();
+      }).catch((e) => console.warn('[messenger] archive:', e && e.message)).finally(() => { archiveReading = null; });
+      return archiveReading;
     }
     // The frame of a section is the watch: a signal of a source — a look; a failed look is tried again by its ladder.
     const frame = S.createFrame({ title: 'Messengers', signals: d.signals, events: EVENTS, check: () => reload() });
 
-    const wide = (kind, dims) => kind !== 'pinned' && !!dims && (dims.full || (dims.w >= WIDE_W && dims.size === 'L'));
+    const wide = (kind, dims) => kind !== 'pinned' && kind !== 'lexchats' && !!dims && (dims.full || (dims.w >= WIDE_W && dims.size === 'L'));
     const rowsNow = () => (answer && Array.isArray(answer.rows) ? answer.rows : []);
+    const folderOf = (o) => String((o && o.ref && o.ref.folder) || 'all');
+    function rowsFor(kind, o) {
+      if (kind === 'folder' && folderOf(o) === 'archive') {
+        if (!archiveWanted) { archiveWanted = true; readArchive(); }
+        return archived || [];
+      }
+      return rowsNow();
+    }
+    function titleOf(kind, o) {
+      if (kind !== 'folder') return KINDS[kind];
+      const f = folderOf(o);
+      if (FOLDERS[f]) return FOLDERS[f];
+      const chip = (d.chips ? d.chips() : []).find((c) => c && c.id === f);
+      return chip ? chip.title : 'Chats';
+    }
     function tabNow(kind, id) {
       if (kind !== 'messenger') return 'all';
       const t = picked.get(id) || 'all';
@@ -119,6 +172,12 @@
     // a pull takes it onto the board), a task chat — only the press.
     function lineOf(r, open) {
       try {
+        if (r.kind !== 'agent' && r.kind !== 'person') {
+          const n = d.rowOf ? d.rowOf(r) : null;
+          if (n && r.kind === 'lex') { n.dataset.boardOpen = '1'; n.__boardRef = { chatKey: String(r.key), title: oneLine(r.title) || 'Chat', kind: 'lex' }; }
+          if (n) n.classList.toggle('is-picked', !!open && open === String(r.key));
+          return n;
+        }
         if (r.kind === 'agent') {
           const n = d.agentLine ? d.agentLine(r) : null;
           if (n) { n.dataset.boardOpen = '1'; n.__boardRef = { chatKey: String(r.key), title: oneLine(r.title) || 'Agent', kind: 'agent' }; }
@@ -135,11 +194,17 @@
         return null;
       }
     }
-    function head(kind, rows) {
+    function head(kind, rows, o) {
       const h = make('div', 'lex-today-head');
-      h.appendChild(make('h3', 'lex-today-title', KINDS[kind]));
+      h.appendChild(make('h3', 'lex-today-title', titleOf(kind, o)));
       const n = rows.filter((r) => unreadOf(r) > 0).length;
       if (n) h.appendChild(make('span', 'lex-today-count', `${n} unread`));
+      // «Chats» (the chats of Lex): «New chat», as in Claude and ChatGPT.
+      if ((kind === 'lexchats' || (kind === 'folder' && folderOf(o) === 'lex')) && d.onNew) {
+        const b = S.iconButton('lex-section-icon lex-board-new', '', 'New chat', () => d.onNew());
+        b.appendChild(S.markSvg(S.RAIL_MARKS.pencil, 18, 1.8));
+        h.appendChild(b);
+      }
       return h;
     }
     function tabsRow(kind, id) {
@@ -153,19 +218,20 @@
       }));
       return box;
     }
-    const emptyWords = (kind) => (kind === 'agentchats' ? 'No chats of the agents.' : kind === 'pinned' ? 'No pinned chats.' : 'No chats here.');
+    const emptyWords = (kind, o) => (kind === 'agentchats' ? 'No chats of the agents.' : kind === 'pinned' ? 'No pinned chats.'
+      : kind === 'folder' && folderOf(o) === 'archive' ? 'Nothing archived.' : 'No chats here.');
     // The list: its head, its tabs and its lines (`room` — how many lines fit; Infinity — every one, scrolling inside).
     function listParts(kind, id, room, o) {
-      const all = rowsOf(kind, rowsNow(), 'all');
-      const rows = rowsOf(kind, rowsNow(), tabNow(kind, id));
-      const parts = [head(kind, all)];
+      const all = rowsOf(kind, rowsFor(kind, o), 'all', folderOf(o));
+      const rows = rowsOf(kind, rowsFor(kind, o), tabNow(kind, id), folderOf(o));
+      const parts = [head(kind, all, o)];
       const tabs = tabsRow(kind, id);
       if (tabs) parts.push(tabs);
       const box = make('div', 'lex-section-list lex-board-list-rows');
       box.dataset.boardScroll = '1';
       const open = o && o.picked ? String(o.picked) : null;
       rows.slice(0, room).forEach((r) => { const n = lineOf(r, open); if (n) box.appendChild(n); });
-      if (!box.childElementCount) box.appendChild(make('div', 'lex-today-empty', answer ? emptyWords(kind) : ''));
+      if (!box.childElementCount) box.appendChild(make('div', 'lex-today-empty', answer ? emptyWords(kind, o) : ''));
       parts.push(box);
       return parts;
     }
@@ -176,13 +242,23 @@
     }
     function block(kind, id, dims, o) {
       if (!KINDS[kind]) return null;
-      const all = rowsOf(kind, rowsNow(), 'all');
+      const all = rowsOf(kind, rowsFor(kind, o), 'all', folderOf(o));
       const card = make('section', 'lex-today lex-board-list');
-      card.setAttribute('aria-label', KINDS[kind]);
+      card.setAttribute('aria-label', titleOf(kind, o));
       card.dataset.kind = kind;
-      if (dims.size === 'strip') { card.appendChild(head(kind, all)); return card; }
+      if (dims.size === 'icon') {
+        // One cell: the mark of chats and how many have something unread.
+        card.classList.add('lex-board-icon');
+        const h = make('div', 'lex-today-head lex-board-icon-head');
+        h.title = titleOf(kind, o);
+        h.appendChild(S.sectionFace(kind === 'agentchats' ? 'agents' : 'questions', { size: 36 }));
+        const n = all.filter((r) => unreadOf(r) > 0).length;
+        if (n) h.appendChild(make('span', 'lex-board-icon-count', n > 99 ? '99+' : String(n)));
+        card.appendChild(h);
+        return card;
+      }
       if (dims.size === 'S') {
-        card.appendChild(head(kind, all));
+        card.appendChild(head(kind, all, o));
         const waiting = all.filter((r) => unreadOf(r) > 0);
         const M = global.LexMessage;
         const face = (r) => {
@@ -196,7 +272,7 @@
         const f = make('span', 'lex-board-faces');
         (waiting.length ? waiting : all).slice(0, 4).map(face).forEach((x) => { if (x) f.appendChild(x); });
         box.appendChild(f);
-        box.appendChild(make('span', 'lex-board-line', waiting.length ? 'unread' : (all.length ? 'chats' : emptyWords(kind))));
+        box.appendChild(make('span', 'lex-board-line', waiting.length ? 'unread' : (all.length ? 'chats' : emptyWords(kind, o))));
         card.appendChild(box);
         return card;
       }
@@ -229,5 +305,5 @@
     };
   }
 
-  global.WcMessenger = { create, KINDS, TABS, channelOf, rowsOf, tabsOf };
+  global.WcMessenger = { create, KINDS, FOLDERS, TABS, channelOf, rowsOf, tabsOf };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -786,6 +786,10 @@
   // section, the feed of orders, the bot's chat — gets the same way back without being told.
   let pressFrom = null;   // 'flow' | 'today' | null — the list the last press was in
   let boardChat = null;   // the chats of the board (wc-board-chat.js): made right after the board (today)
+  let boardDoc = null;    // the tiles of Docs (wc-board-doc.js), the catalog «Add block» (wc-board-catalog.js): after it too
+  let catalog = null;
+  let chatsOpen = false;  // the list «Chats» beside the rail
+  let chatsPanel = null;
   document.addEventListener('click', (e) => {
     const t = e.target && e.target.closest ? e.target : null;
     pressFrom = !t ? null : t.closest('.lex-flow') ? 'flow' : t.closest('#wc-today') ? 'today' : null;
@@ -904,6 +908,7 @@
       onSpace: spacesReg ? (id) => goSpace(id) : null,
       onNewSpace: spacesReg ? () => newSpace() : null,
       onSpaceMenu: spacesReg ? (id, anchor) => spaceMenu(id, anchor) : null,
+      onChats: lists ? () => toggleChatsPanel() : null,
     });
     rail.setSections(railSections);
     if (spacesReg) {
@@ -1059,12 +1064,16 @@
     // The board of blocks (zahod 2 of docs/PLAN-HOME-BLOCKS.md): undo of this window, the versions of the layout the
     // account keeps, the default layout — each only when it has something to do.
     if (boardOn()) {
+      if (catalog) items.push({ label: 'Add block', icon: 'plus', onSelect: () => catalog.open() });
       if (today.canUndo) items.push({ label: 'Undo', note: '⌘Z', icon: 'back', onSelect: () => today.undo() });
       const versions = today.versions();
       if (versions.length) items.push({ label: 'Layout versions', icon: 'archive', onSelect: () => openLayoutVersions(versions) });
       if (!today.isDefaultLayout) items.push({ label: 'Reset layout', icon: 'refresh', onSelect: () => today.resetLayout() });
       // A space of his own (zahod 4): the same as «New space» in the rail.
       if (spacesReg) items.push({ label: 'New space', icon: 'plus', onSelect: () => newSpace() });
+      // The sections that left the rail (29.11.2026: it holds only the spaces) stay one step away.
+      const more = railSections.filter((x) => x && x.id !== 'calendar' && x.id !== 'docs');
+      if (more.length) items.push({ label: 'Sections', icon: 'grid', items: more.map((x) => ({ label: x.title || x.id, onSelect: () => pickSection(x.id) })) });
     }
     // A section with items of its own for ⋯ (Docs: New page, Version history, Trash…).
     const live = sectionOn && SECTIONS[sectionOn] && SECTIONS[sectionOn].live;
@@ -1085,6 +1094,9 @@
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       const menu = document.getElementById('wc-menu');
+      const modal = document.getElementById('wc-modal');
+      // «Add block» goes first (after a menu or a dialog, which Escape closes themselves).
+      if (catalog && catalog.isOpen && (!menu || menu.hidden) && (!modal || modal.hidden)) { e.preventDefault(); catalog.close(); return; }
       if (today.focused && (!menu || menu.hidden) && !quick) { e.preventDefault(); today.unfocus(); }
       return;
     }
@@ -1288,7 +1300,19 @@
     line: (c) => flow.line(c),
     agentLine: (r) => (flow.agentLine ? flow.agentLine(r) : null),
     tabs: (o) => WcUI.tabs(o),
-    onChange: () => today.refresh(),
+    onChange: () => { today.refresh(); paintChatsPanel(); },
+    // The grid of tiles (29.11.2026): the line of a chat of Lex as Flow draws it, the archive, the chips of the people's
+    // sections (the folders), «New chat» in «Chats».
+    rowOf: (r) => (flow.rowOf ? flow.rowOf(r) : null),
+    rpc: newsRpc,
+    chips: () => (flow.chips || []),
+    onNew: () => { closeChatsPanel(); newConversation().catch((e) => console.warn('[wc] new chat:', e && e.message)); },
+  }) : null;
+  // The list follows the server while a tile of it stands on the board or the list «Chats» is open beside the rail.
+  let listsOnBoard = false;
+  const listsFor = lists ? Object.assign(Object.create(lists), {
+    setActive: (on) => { listsOnBoard = !!on; lists.setActive(listsOnBoard || chatsOpen); },
+    block: (...a) => lists.block(...a), pane: (...a) => lists.pane(...a), wide: (...a) => lists.wide(...a),
   }) : null;
   // A block dragged off the board onto the entry of a space in the rail (the rail slides out at the left edge): that entry
   // is lit, a drop carries the block there (lex-today.js carryTo).
@@ -1358,7 +1382,15 @@
     },
     // The spaces (zahod 4): their names, the lists of chats, the chat open (its line picked), the rail as a place to drop.
     nameOf: (id) => (spacesReg ? spacesReg.nameOf(id) : (id === 'today' ? 'Today' : '')),
-    lists,
+    lists: listsFor,
+    // The grid of tiles (29.11.2026, «Сетка плиток»): ⋯ of a tile, the spaces to copy a tile to, a chat tile's own lines,
+    // the tiles of Docs, the catalog «Add block».
+    menu: (anchor, items) => WcUI.menu(anchor, items),
+    spaces: () => (spacesReg ? spacesReg.list : []),
+    newSpace: spacesReg ? (cb) => newSpace(cb) : null,
+    tileItems: (t) => (boardChat && boardChat.itemsOf && global.LexBoard.isChat(t) ? boardChat.itemsOf(t) : []),
+    tileOf: (kind, id, dims, tile) => (boardDoc ? boardDoc.tile(kind, id, dims, tile) : null),
+    catalog: () => { if (catalog) catalog.open(); },
     openKey: () => (sectionOn ? null : state.conversationId || null),
     outside: spacesReg ? spaceDrop : null,
   });
@@ -1368,14 +1400,27 @@
     today.setSpace(id);
     goMode('today');
   }
-  // «New space»: a space named «New space» at the end of the list, on the screen, its name ready to be typed over in the
-  // thin bar. Undo takes it back.
-  function newSpace() {
-    const id = spacesReg ? spacesReg.add('New space') : null;
+  // «New space» (29.11.2026, the designer's model): its name asked first — empty or taken asks again — then the space on
+  // the screen with the catalog «Add block» open. Undo takes it back. cb(id) — the space made for «Add to another space»
+  // of a tile (the tile goes there; the screen stays).
+  async function newSpace(cb) {
+    if (!spacesReg) return;
+    let name = '';
+    let body = null;
+    for (;;) {
+      const v = await WcUI.prompt('New space', name, { body, okText: 'Create', maxlength: 60 });
+      if (v == null) return;
+      name = String(v).trim();
+      if (!name) { body = 'Enter a name.'; continue; }
+      if (spacesReg.taken(name)) { body = 'Name is taken.'; continue; }
+      break;
+    }
+    const id = spacesReg.add(name);
     if (!id) return;
     today.remember(['*'], () => spacesReg.remove(id), 'New space');
+    if (cb) { cb(id); return; }
     goSpace(id);
-    editSpaceName(id);
+    if (catalog) catalog.open();
   }
   function deleteSpace(id) {
     const r = spacesReg.remove(id);
@@ -1456,7 +1501,102 @@
     menu: (anchor, items) => WcUI.menu(anchor, items),
     // A wide «Messengers» or «Agent chats» (zahod 4): the chat open stands right of its list.
     paneOf: (id, dims, block) => today.paneOf(id, dims, block),
+    // A chat of Lex on the board (29.11.2026): its line as Flow draws it; a press opens it as a chat of Lex.
+    lexLine: (ref) => {
+      const rows = lists && lists.answer && Array.isArray(lists.answer.rows) ? lists.answer.rows : [];
+      const r = rows.find((x) => x && x.kind === 'lex' && String(x.key) === String(ref.chatKey));
+      return r && flow.rowOf ? flow.rowOf(r) : null;
+    },
+    openLex: (key) => { openConversation(key).catch((e) => console.warn('[wc] board lex:', e && e.message)); },
   }) : null;
+  // ── The tiles of Docs, the catalog and the list «Chats» (29.11.2026, «Сетка плиток» of docs/PLAN-HOME-BLOCKS.md) ──
+  const docsAccount = () => { try { const x = WcAuth.session(); return (x && x.user && x.user.id) || ''; } catch (_) { return ''; } };
+  boardDoc = global.WcBoardDoc ? global.WcBoardDoc.create({
+    call: (sub, query, body) => WcBus.call('WC_DOCS', { sub, query, body }),
+    beacon: (body) => { WcBus.call('WC_DOCS_BEACON', { body }).catch(() => {}); return true; },
+    upload: (file) => WcBus.call('WC_DOCS_UPLOAD', { file }),
+    picture: (path) => global.WcAttach.url(null, path),
+    account: docsAccount,
+    signals,
+    menu: (anchor, items) => WcUI.menu(anchor, items),
+    setRef: (id, ref) => today.setTileRef(id, ref),
+    docTiles: () => today.tiles().filter((t) => global.LexBoard.kindOf(t.id) === 'doc'),
+    openDocs: (pageId) => {
+      showSection('docs', { from: mainTarget(), enter: (live) => { if (pageId && live._open) live._open(pageId); } })
+        .catch((e) => console.warn('[wc] board docs:', e && e.message));
+    },
+    onChange: () => { today.refresh(); if (catalog) catalog.refresh(); },
+  }) : null;
+  catalog = global.WcBoardCatalog ? global.WcBoardCatalog.create({
+    host: () => document.querySelector('.wc-main'),
+    tiles: () => today.tiles(),
+    add: (t) => today.addTile(t),
+    LB: global.LexBoard,
+    people: () => (lists && lists.answer && Array.isArray(lists.answer.rows) ? lists.answer.rows : []),
+    chips: () => (flow.chips || []),
+    pages: () => (boardDoc ? boardDoc.pages() : null),
+    spaceName: () => today.spaceName,
+    onShown: (on) => {
+      const main = document.querySelector('.wc-main');
+      if (main) main.classList.toggle('has-catalog', on);
+      if (on && lists) lists.setActive(true);
+      else if (lists) lists.setActive(listsOnBoard || chatsOpen);
+    },
+  }) : null;
+  // «Chats» under the mark on the rail (Gennady, 29.11.2026: «нажал на кнопочку, и появляется список»): the chats of Lex
+  // with «New chat» in a column beside the rail; a chat pressed opens and the column goes; «Put on this space» makes the
+  // same list a tile of the board on the screen.
+  function paintChatsPanel() {
+    if (!chatsOpen || !chatsPanel || !lists) return;
+    const body = chatsPanel.querySelector('.lex-chats-panel-body');
+    const h = body.clientHeight || 600;
+    const node = lists.block('lexchats', 'lexchats-panel', { size: 'L', w: 4, h: 8, width: 300, height: h, full: false }, { picked: sectionOn ? null : state.conversationId || null });
+    body.replaceChildren(node || document.createTextNode(''));
+  }
+  function openChatsPanel() {
+    if (!lists) return;
+    if (!chatsPanel) {
+      chatsPanel = document.createElement('aside');
+      chatsPanel.className = 'lex-section lex-chats-panel';
+      chatsPanel.setAttribute('aria-label', 'Chats');
+      const foot = document.createElement('div');
+      foot.className = 'lex-chats-panel-foot';
+      const put = document.createElement('button');
+      put.type = 'button';
+      put.className = 'lex-today-link lex-chats-panel-put';
+      put.textContent = 'Put on this space';
+      put.addEventListener('click', () => {
+        closeChatsPanel();
+        if (!boardOn()) goMode('today');
+        today.addTile({ id: 'lexchats', x: 0, y: 0, w: 4, h: 8 });
+      });
+      foot.appendChild(put);
+      const body = document.createElement('div');
+      body.className = 'lex-chats-panel-body';
+      // A chat pressed in the list opens (Flow's own press) and the column goes.
+      body.addEventListener('click', (e) => { if (e.target.closest('.lex-section-row, .lex-section-item, [role="button"], button') && !e.target.closest('.lex-board-new')) setTimeout(closeChatsPanel, 0); });
+      chatsPanel.append(body, foot);
+      document.addEventListener('keydown', (e) => { if (chatsOpen && e.key === 'Escape') { e.preventDefault(); closeChatsPanel(); } });
+    }
+    const root = document.getElementById('wc-root');
+    if (root && chatsPanel.parentNode !== root) root.appendChild(chatsPanel);
+    chatsOpen = true;
+    chatsPanel.hidden = false;
+    if (root) root.classList.add('has-chats-panel');
+    lists.setActive(true);
+    paintChatsPanel();
+    if (rail) rail.setChatsOpen(true);
+  }
+  function closeChatsPanel() {
+    if (!chatsOpen) return;
+    chatsOpen = false;
+    if (chatsPanel) chatsPanel.hidden = true;
+    const root = document.getElementById('wc-root');
+    if (root) root.classList.remove('has-chats-panel');
+    if (lists) lists.setActive(listsOnBoard);
+    if (rail) rail.setChatsOpen(false);
+  }
+  const toggleChatsPanel = () => (chatsOpen ? closeChatsPanel() : openChatsPanel());
   // A letter of News from the board: its first unread card opens its chat, as a press on the card in the feed does
   // (open_news_item marks it read); the arrow leads back to the main page. A row without a card — the section News.
   async function openNewsLetter(row, wanted) {
@@ -1551,6 +1691,9 @@
     // The blocks «Today» stand on the main page of a narrow window, the board on a wide one in the mode Today.
     today.setLayout(wide ? 'board' : 'blocks');
     today.setActive((on || ins) && (wide ? board : true));
+    // The tiles of Docs follow the signal «docs» while a board with one of them stands; the catalog lives on the board.
+    if (boardDoc) boardDoc.watch(board && today.tiles().some((t) => /^(doc|pages)$/.test(global.LexBoard.kindOf(t.id) || '')));
+    if (catalog && !board) catalog.close();
     // The thread and the field inside the block of the open chat, or back in their place.
     if (boardChat) boardChat.sync();
     // The bot's service chat: its kind (no field, the profile `service`) and its head in the bar.

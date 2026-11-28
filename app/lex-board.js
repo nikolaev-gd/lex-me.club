@@ -1,91 +1,86 @@
-// lex-board.js — the board of blocks of a wide window (zahod 2 of docs/PLAN-HOME-BLOCKS.md; ios/Lex/STANDARD.md В7.89,
-// В7.97; docs/spec/20-chat.md, «Главная на компьютере», «Раскладка доски»). The page and the Mac app only, the window of
-// 900 and wider; the iPhone and the extension have no board.
+// lex-board.js — the board of tiles of a wide window (docs/PLAN-HOME-BLOCKS.md, «Сетка плиток», 29.11.2026; ios/Lex/
+// STANDARD.md В7.97; docs/spec/20-chat.md, «Главная на компьютере», «Сетка плиток»). The page and the Mac app only, the
+// window of 900 and wider; the iPhone and the extension have no board.
 //
-// A layout is columns of blocks: { cols: [{ w, blocks: [{ id, r }] }] }. A column's width `w` is in twelfths of the
-// board, the widths add up to 12, at most 4 columns, none narrower than 2. A block's height `r` is in rows: a row is
-// 52 and 12 lie between two rows, so a block of r rows is PX(r) = r·52 + (r−1)·12 high. The blocks of a column stand one
-// under another, 12 apart: no holes, nothing over anything. The size of a block changes what it says, never its scale
-// (sizeOf: a strip, small, medium, large) — what each block says at each size is its owner's (lex-today.js).
+// Gennady, 29.11.2026: «три размера — туповато»; the board is laid out as the widgets of an iPad — sizes of their own, a
+// tile put anywhere on the whole screen, the others moving aside. The board is a grid of 16 columns; 8 rows fill the
+// height of the board on the screen (more rows scroll). A tile stands on whole cells: { id, x, y, w, h }, and its size
+// is one of SIZES — the widget sizes of iPadOS (1×1 an icon, 2×2 small, 4×2 medium, 4×4 large, 8×4 extra large), two
+// tall ones a column of the screen high (4×8, 8×8: the correspondence on the left, the document on the right) and the
+// whole board (16×8). Nothing stands over anything: a tile put or grown pushes the ones it covers down, and every tile
+// rises as high as it can (the gravity of react-grid-layout and gridstack). The size of a tile changes what it says,
+// never its scale (dims.size — 'icon', 'S', 'M', 'L'; what each block says at each size is its owner's).
 //
 // What a person does (create):
-//   • the head of a block dragged: a yellow line shows the place — between the blocks of a column, or at the edge of a
-//     column or on the line between two columns: a new column (up to 4), which takes half the width of its wider
-//     neighbour. A column left empty goes, its width to its neighbour;
-//   • the line between two columns dragged: their widths, by a twelfth;
-//   • the corner at the bottom right of a block dragged: its width (its column's, against the neighbour) by a twelfth
-//     and its height by a row; a label «N of 12 × R» stands in the block while it is dragged;
-//   • a double click on the head: the block on the whole board (always large), Escape — back.
-// Every change is handed to onChange(layout, label) when the hand is lifted: nothing is written while the mouse moves.
-// No message pops up after a change (Gennady, 28.11.2026): undo is ⌘Z and «Undo» in ⋯ of the thin bar (store, below).
+//   • the head of a tile dragged: the tile follows the mouse, a frame shows the cells it will take, the others move
+//     aside at once; the release puts it there. Over the middle of a chat tile — a chat dropped joins it (merge);
+//     over the entry of another space in the rail — it goes there (outside);
+//   • the corner at the bottom right dragged: the size snaps to the nearest of SIZES, its name stands in the tile;
+//   • a row of a list (a chat) pulled out onto the board: a new chat tile, 4×4, where it is dropped;
+//   • ⋯ of a tile (o.more): the owner's menu — the sizes, the other spaces, remove;
+//   • a double click on the head: the tile on the whole board, Escape — back.
+// Every change goes to onChange(layout, label) when the hand is lifted. No message pops up after a change (Gennady,
+// 28.11.2026): undo is ⌘Z and «Undo» in ⋯ of the thin bar.
 //
-// The store (store) keeps the layout of a space in the account (user_settings.data.homeLayout, supabase/migrations/
-// home_layout.sql: lex_home_layout, lex_home_layout_put): the copy on the device draws the first frame, the server's
-// answer takes its place; a change is written at once; the signal «home_layout» of another window reads it again (its
-// own echo — its `by` and `rev` — reads nothing). Undo is this window's: up to 50 layouts it stood in; the versions are
-// the account's: up to 8 layouts that stood before, kept by the server.
+// THE LIVE NODES. A tile whose render gives the same node as the last time keeps its wrap, and the wraps are absolutely
+// placed children of one grid that are never reordered: a move is new coordinates, not a move in the page — the live chat
+// (the window's one thread and field), a live document keep their scroll, focus and caret.
 //
-// Chat blocks (zahod 3): a block can be a chat — `{ id: 'c…', r, chats: [ref, …] }`, a ref being what reopens that chat
-// (chatRef: chatKey or order, source, tab, folder, title, client, photo, kind). A row of a list block dragged out onto
-// the board becomes one (insert, insertSplit), a chat block or a row dropped on a chat block joins it (merge, mergeRef:
-// one block, a tab per chat), «Unmerge» splits it again (unmerge), «Remove» takes it off the board (remove). The tab a
-// merged block shows is the window's, not the layout's. At most 12 chat blocks, at most 6 chats in one.
-// The live chat (the one shared chat view and field of the window, wc-app.js) stands in a chat block: a block whose
-// render gives the same node as the last time keeps its wrap, and a paint never takes it out of the page unless the
-// layout moved it (then its scroll and its focus are put back: `[data-board-scroll]` inside it, the focused field).
-// A message or a file of a chat is carried onto another chat block by `carry` (no layout change: the owner fills the
-// target's field — nothing is sent).
+// The layout (the account keeps it, user_settings.data.homeLayout, supabase/migrations/home_layout.sql — the door wants an
+// object with `cols`, so `cols: []` is written beside):
+//   { v: 2, cols: [], tiles: [{ id, x, y, w, h, chats?: [ref], ref?: { … } }] }
+// A tile is a block of the board's owner (`known`: its id or the kind of its id, lex-today.js) — one of its own blocks by
+// its id ('waiting', 'day', …), or a tile of a kind that may stand many times, by the prefix of its id: a chat tile
+// 'c…' (`chats`: what reopens each chat, chatRef; merged — a tab per chat), and the owner's kinds with a `ref` (a folder of
+// chats 'f…', a document 'd…', …: KIND_OF). The STORED layout is the truth: the default stands only when nothing is
+// stored, and a block taken off never comes back by itself. A layout of the columns (v1, 28.11.2026) is read as the
+// default of its space with its chat blocks put after it (migrate).
 //
-// Spaces (zahod 4): every space of the main page is a board of its own — its own layout (a key of homeLayout), its own
-// store. A block carried onto the entry of another space in the rail (create's `outside`) leaves this board (take) and
-// stands at the end of the first column of that one (append). A space may hold any block its owner knows (`known`, not
-// only its default), and a block of its default carried away is written in the layout's `away` so that normalize does
-// not put it back.
-//
-//   LexBoard.PX(r), ROW, GAP, UNITS, MAX_COLS, MIN_W, MIN_R, MAX_R
-//   LexBoard.sizeOf(w, r)          → 'strip' | 'S' | 'M' | 'L'
-//   LexBoard.normalize(raw, def, known)
-//                                  → a valid layout: unknown and repeated blocks out (known — { id: rows } of the blocks
-//                                    that may stand here besides the default's), the missing ones of the default into the
-//                                    last column unless `away`, at most 4 columns, widths 2…12 adding up to 12, heights 1…16
-//   LexBoard.tidy(l), move(l, id, ci, idx), split(l, id, at), setWidth(l, i, w), resize(l, id, w, r), same(a, b),
-//            insert(l, block, ci, idx), insertSplit(l, block, at), merge(l, fromId, toId), mergeRef(l, ref, toId),
-//            unmerge(l, id), remove(l, id), append(l, block)
+//   LexBoard.COLS, ROWS, GAP, SIZES, sizeName(w, h), snap(w, h), sizeOf(w, h), metrics(width, height)
+//   LexBoard.normalize(raw, def, known)   → a valid v2 layout
+//   LexBoard.place(l, id, x, y), resize(l, id, w, h), add(l, tile, x?, y?), remove(l, id), merge(l, from, to),
+//            mergeRef(l, ref, to), unmerge(l, id), take(l, id), append(l, tile), compact(l), freeSpot(l, w, h), same(a, b)
 //                                  — pure: a new layout, or null when the change cannot be made
-//   LexBoard.take(l, id, def)      → { layout, block } — any block off the board (one of the default goes `away`), or null
-//   LexBoard.chatRef(c), refKey(ref), chatBlock(refs, r), blockOf(l, id), isChat(block)
-//   LexBoard.create({ render(id, dims, block), onChange(layout, label), handle, rowSel, outside })
-//        render(id, { w, r, size, height, full }, block) → the node of the block, or null — not drawn
+//   LexBoard.chatRef(c), refKey(ref), chatBlock(refs), tile(kind, ref, w, h), blockOf(l, id), isChat(t), kindOf(id), ids(l)
+//   LexBoard.create({ render(id, dims, tile), onChange(layout, label), more(id, anchor), handle, rowSel, outside })
+//        render(id, { w, h, size, width, height, full }, tile) → the node of the tile, or null — not drawn
 //        rowSel — a row of a list that can be pulled out (default [data-board-row]); its ref is el.__boardRef
-//        outside — a place off the board a block or a row can be dropped on (the entry of another space in the rail):
-//          { over(x, y, el, kind) → a key or null (it lights its place), clear(), drop({ kind, id, block }, key) }
-//        → { el, layout, setLayout(l), refresh(), still(render) → a static copy, focus(id), unfocus(), focused, busy,
-//            carry(pointerEvent, { ghost, accepts(id), drop(id) }) → true when the gesture is taken }
+//        outside — { over(x, y, el, kind) → a key or null, clear(), drop({ kind, id, block }, key) }
+//        → { el, layout, setLayout(l), refresh(), still(render), focus(id), unfocus(), focused, busy, carry(e, spec) }
 //   LexBoard.store({ space, def, known, read(show), put(body), signals, onLayout(layout) })
-//        → { layout, watch(), unwatch(), load(), change(l, label), undo(), canUndo, versions(), pick(i), reset(),
-//            isDefault }
+//        → { layout, def, watch(), unwatch(), load(), change(l, label), undo(), canUndo, versions(), pick(i), reset(),
+//            isDefault, by }
 (function (global) {
   'use strict';
 
-  const UNITS = 12;
-  const MAX_COLS = 4;
-  const MIN_W = 2;
-  const MIN_R = 1;
-  const MAX_R = 16;
-  const ROW = 52;
+  const COLS = 16;
+  const ROWS = 8;           // the rows that fill the height of the board on the screen
   const GAP = 12;
-  const STEP_Y = ROW + GAP;
-  // How close to the edge of a column a block dropped makes a new column there.
-  const EDGE = 24;
-  // How far the mouse goes before a press on the head becomes a drag.
+  const PAD = 12;
+  const MIN_ROW = 56;
+  const MAX_Y = 64;
+  const MAX_TILES = 40;
   const SLOP = 6;
   const UNDO_MAX = 50;
-  const PX = (r) => r * ROW + (r - 1) * GAP;
-  // Chat blocks: their ids, how many, how many chats in one, the height a pulled-out chat gets.
-  const CHAT_ID = /^c[a-z0-9]{4,24}$/;
-  const MAX_CHAT_BLOCKS = 12;
+  // The sizes a tile may have (Gennady, 29.11.2026: «как виджеты на айфоне и айпаде»): the four of iPadOS and its icon,
+  // two tall ones and the whole board.
+  const SIZES = Object.freeze([
+    Object.freeze({ w: 1, h: 1, name: 'Icon' }),
+    Object.freeze({ w: 2, h: 2, name: 'Small' }),
+    Object.freeze({ w: 4, h: 2, name: 'Medium' }),
+    Object.freeze({ w: 4, h: 4, name: 'Large' }),
+    Object.freeze({ w: 8, h: 4, name: 'Extra large' }),
+    Object.freeze({ w: 4, h: 8, name: 'Tall' }),
+    Object.freeze({ w: 8, h: 8, name: 'Tall extra large' }),
+    Object.freeze({ w: 16, h: 8, name: 'Whole screen' }),
+  ]);
+  const CHAT_W = 4;
+  const CHAT_H = 4;
+  const MAX_CHAT_TILES = 24;
   const MAX_MEMBERS = 6;
-  const CHAT_R = 6;
+  // The kinds of the tiles that may stand many times: the prefix of the id → the kind.
+  const KIND_OF = Object.freeze({ c: 'chat', f: 'folder', d: 'doc', p: 'pages', s: 'section' });
+  const MANY_ID = /^([cfdps])[a-z0-9]{4,24}$/;
 
   const int = (v, lo, hi, d) => {
     const n = Math.round(Number(v));
@@ -93,64 +88,55 @@
   };
   const clone = (l) => JSON.parse(JSON.stringify(l));
   const same = (a, b) => { try { return JSON.stringify(a) === JSON.stringify(b); } catch (_) { return false; } };
-
-  // The size of a block by its width and height: one row — a strip (the head alone); two rows, or two twelfths up to
-  // three rows — small (a number, faces, one line); four twelfths and five rows — large (everything, as the board was
-  // before); between — medium (the lines that fit). A narrow block that is tall is a list (zahod 3: a «Day» of two
-  // twelfths and eight rows said one line, the all-day event alone).
-  function sizeOf(w, r) {
-    if (r <= 1) return 'strip';
-    if (r <= 2 || (w <= 2 && r <= 3)) return 'S';
-    if (w >= 4 && r >= 5) return 'L';
-    return 'M';
-  }
-
-  // The widths add up to 12, none under 2: what is missing goes to the last column, what is too much comes off the widest.
-  function fixWidths(cols) {
-    if (!cols.length) return;
-    for (const c of cols) c.w = int(c.w, MIN_W, UNITS, MIN_W);
-    let sum = cols.reduce((a, c) => a + c.w, 0);
-    if (sum < UNITS) cols[cols.length - 1].w += UNITS - sum;
-    while (sum > UNITS) {
-      const widest = cols.reduce((m, c) => (c.w > m.w ? c : m), cols[0]);
-      if (widest.w <= MIN_W) break;
-      widest.w -= 1;
-      sum -= 1;
+  const sizeName = (w, h) => { const s = SIZES.find((x) => x.w === w && x.h === h); return s ? `${s.name} ${w}×${h}` : `${w}×${h}`; };
+  // The nearest size of SIZES to what the hand drew (the distance of the corners, in cells).
+  function snap(w, h) {
+    let best = SIZES[3];
+    let d = Infinity;
+    for (const s of SIZES) {
+      const e = (s.w - w) ** 2 + (s.h - h) ** 2;
+      if (e < d) { d = e; best = s; }
     }
+    return { w: best.w, h: best.h };
   }
-  // An empty column goes, its width to the neighbour on its left (the first one's — to the right).
-  function tidy(l) {
-    const cols = l.cols;
-    for (let i = cols.length - 1; i >= 0; i--) {
-      if (cols[i].blocks.length) continue;
-      const w = cols[i].w;
-      cols.splice(i, 1);
-      const n = cols[i - 1] || cols[i];
-      if (n) n.w += w;
-    }
-    fixWidths(cols);
-    return l;
+  // What a tile says by its size: an icon — its mark and a number; small — a big number or one line; medium — the lines
+  // that fit; large — everything, scrolling inside.
+  function sizeOf(w, h) {
+    if (w <= 1 || h <= 1) return 'icon';
+    if (w <= 2 || h <= 2) return w >= 4 ? 'M' : 'S';
+    return 'L';
   }
-  const idsOf = (l) => l.cols.flatMap((c) => c.blocks.map((b) => b.id));
+  // The cell of a board this wide and high: 16 columns over the width, 8 rows over the height (at least MIN_ROW).
+  function metrics(width, height) {
+    const W = Math.max(320, Number(width) || 1200) - 2 * PAD;
+    const H = Math.max(200, Number(height) || 760) - 2 * PAD;
+    const cw = (W - (COLS - 1) * GAP) / COLS;
+    const rh = Math.max(MIN_ROW, (H - (ROWS - 1) * GAP) / ROWS);
+    return { cw, rh, sx: cw + GAP, sy: rh + GAP };
+  }
 
-  // ── chat blocks ──
+  // ── chat tiles ──
   // What reopens a chat, and nothing more (the layout is written whole on every change, at most 20000 characters).
-  const REF_KEYS = ['chatKey', 'order', 'source', 'tab', 'folder', 'title', 'client', 'photo', 'kind'];
+  const REF_KEYS = ['chatKey', 'order', 'source', 'tab', 'folder', 'title', 'client', 'kind'];
   function chatRef(c) {
     if (!c || typeof c !== 'object') return null;
     const out = {};
     for (const k of REF_KEYS) {
       let v = c[k];
       if (typeof v === 'number' && Number.isFinite(v)) v = String(v);
-      if (typeof v === 'string' && v.trim()) out[k] = v.trim().slice(0, k === 'photo' ? 300 : 160);
+      if (typeof v === 'string' && v.trim()) out[k] = v.trim().slice(0, k === 'title' ? 80 : 160);
     }
     if (!out.chatKey && !out.order) return null;
     if (!out.title) out.title = 'Chat';
     return out;
   }
   const refKey = (c) => (c && (c.chatKey || (c.order ? `profi:${c.order}` : ''))) || '';
-  const isChat = (b) => !!(b && Array.isArray(b.chats) && b.chats.length);
-  const newId = () => `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const isChat = (t) => !!(t && Array.isArray(t.chats) && t.chats.length);
+  const newId = (p) => `${p}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  function kindOf(id) {
+    const m = MANY_ID.exec(String(id || ''));
+    return m ? KIND_OF[m[1]] : String(id || '');
+  }
   function members(list) {
     const seen = new Set();
     const out = [];
@@ -163,208 +149,215 @@
     }
     return out;
   }
-  function chatBlock(refs, r) {
+  function chatBlock(refs, w, h) {
     const chats = members(refs).slice(0, MAX_MEMBERS);
-    return chats.length ? { id: newId(), r: int(r, MIN_R, MAX_R, CHAT_R), chats } : null;
+    const s = snap(Number(w) || CHAT_W, Number(h) || CHAT_H);
+    return chats.length ? { id: newId('c'), x: 0, y: 0, w: s.w, h: s.h, chats } : null;
   }
-  const chatCount = (l) => l.cols.reduce((n, c) => n + c.blocks.filter(isChat).length, 0);
+  // A tile of a kind that may stand many times, with its ref (a folder, a document, a section): its id is new.
+  function tile(kind, ref, w, h) {
+    const p = Object.keys(KIND_OF).find((k) => KIND_OF[k] === kind);
+    if (!p || p === 'c') return null;
+    const s = snap(Number(w) || 4, Number(h) || 4);
+    return { id: newId(p), x: 0, y: 0, w: s.w, h: s.h, ref: cleanRef(ref) };
+  }
+  function cleanRef(ref) {
+    const out = {};
+    if (!ref || typeof ref !== 'object') return out;
+    for (const k of Object.keys(ref).slice(0, 8)) {
+      let v = ref[k];
+      if (typeof v === 'number' && Number.isFinite(v)) v = String(v);
+      if (typeof v === 'string' && /^[a-zA-Z]{1,16}$/.test(k)) out[k] = v.trim().slice(0, 120);
+    }
+    return out;
+  }
+  const chatCount = (l) => l.tiles.filter(isChat).length;
+  const ids = (l) => (l && Array.isArray(l.tiles) ? l.tiles.map((t) => t.id) : []);
+  const find = (l, id) => l.tiles.find((t) => t.id === id) || null;
+  const blockOf = (l, id) => { const t = l && Array.isArray(l.tiles) ? find(l, id) : null; return t ? clone(t) : null; };
 
-  // A block that may stand on a board without being one of its default: the rows it gets when it comes (known[id]).
-  const DEF_R = 6;
-  function normalize(raw, def, known) {
-    const ids = idsOf(def);
-    const rOf = Object.fromEntries(def.cols.flatMap((c) => c.blocks.map((b) => [b.id, b.r])));
-    const extra = known && typeof known === 'object' ? known : {};
-    if (!raw || typeof raw !== 'object' || !Array.isArray(raw.cols)) return clone(def);
-    const seen = new Set();
-    const cols = [];
-    let nChats = 0;
-    for (const c of raw.cols) {
-      if (!c || typeof c !== 'object' || !Array.isArray(c.blocks)) continue;
-      const blocks = [];
-      for (const b of c.blocks) {
-        const id = b && typeof b === 'object' ? String(b.id) : '';
-        if (seen.has(id)) continue;
-        if (CHAT_ID.test(id) && Array.isArray(b.chats)) {
-          const chats = members(b.chats).slice(0, MAX_MEMBERS);
-          if (!chats.length || nChats >= MAX_CHAT_BLOCKS) continue;
-          nChats++;
-          seen.add(id);
-          blocks.push({ id, r: int(b.r, MIN_R, MAX_R, CHAT_R), chats });
-          continue;
-        }
-        const mine = ids.includes(id);
-        if (!mine && !Object.prototype.hasOwnProperty.call(extra, id)) continue;
-        seen.add(id);
-        blocks.push({ id, r: int(b.r, MIN_R, MAX_R, mine ? rOf[id] : int(extra[id], MIN_R, MAX_R, DEF_R)) });
+  // ── the placing ──
+  const hits = (a, b) => a !== b && a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+  const byPlace = (a, b) => a.y - b.y || a.x - b.x;
+  // Every tile as high as it can stand; `pin` stands where it is and the ones it covers go under it.
+  function settle(tiles, pin) {
+    const placed = [];
+    const order = tiles.slice().sort(byPlace);
+    if (pin) { order.splice(order.indexOf(pin), 1); placed.push(pin); }
+    for (const t of order) {
+      t.x = Math.max(0, Math.min(t.x, COLS - t.w));
+      t.y = Math.max(0, t.y);
+      while (t.y > 0 && !placed.some((p) => hits({ x: t.x, y: t.y - 1, w: t.w, h: t.h }, p))) t.y--;
+      while (placed.some((p) => hits(t, p))) t.y++;
+      placed.push(t);
+    }
+    return tiles;
+  }
+  function fit(t) {
+    const s = snap(t.w, t.h);
+    t.w = s.w;
+    t.h = s.h;
+    t.x = int(t.x, 0, COLS - t.w, 0);
+    t.y = int(t.y, 0, MAX_Y, 0);
+    return t;
+  }
+  function compact(l) {
+    const out = clone(l);
+    settle(out.tiles, null);
+    return out;
+  }
+  // The first place (from the top, then from the left) a tile of w×h takes without covering any.
+  function freeSpot(l, w, h) {
+    const tiles = l.tiles || [];
+    for (let y = 0; y <= MAX_Y; y++) {
+      for (let x = 0; x + w <= COLS; x++) {
+        const t = { x, y, w, h };
+        if (!tiles.some((p) => hits(t, p))) return { x, y };
       }
-      cols.push({ w: int(c.w, MIN_W, UNITS, MIN_W), blocks });
     }
-    while (cols.length > MAX_COLS) {
-      const x = cols.pop();
-      cols[cols.length - 1].blocks.push(...x.blocks);
-    }
-    const out = { cols };
-    // The blocks of the default carried away to another space: not put back.
-    const away = new Set((Array.isArray(raw.away) ? raw.away : []).map(String).filter((id) => ids.includes(id) && !seen.has(id)));
-    for (const id of ids) {
-      if (seen.has(id) || away.has(id)) continue;
-      if (!out.cols.length) out.cols.push({ w: UNITS, blocks: [] });
-      out.cols[out.cols.length - 1].blocks.push({ id, r: rOf[id] });
-    }
-    if (away.size) out.away = ids.filter((id) => away.has(id));
-    return tidy(out);
+    return { x: 0, y: MAX_Y };
   }
-  function locate(l, id) {
-    for (let ci = 0; ci < l.cols.length; ci++) {
-      const bi = l.cols[ci].blocks.findIndex((b) => b.id === id);
-      if (bi >= 0) return { ci, bi, col: l.cols[ci], b: l.cols[ci].blocks[bi] };
-    }
-    return null;
-  }
-  // The block into column ci at the place idx among the other blocks of that column.
-  function move(l, id, ci, idx) {
+  // The tile to the cell x, y: it stands there, the others move aside.
+  function place(l, id, x, y) {
     const out = clone(l);
-    const at = locate(out, id);
-    const col = out.cols[ci];
-    if (!at || !col) return null;
-    at.col.blocks.splice(at.bi, 1);
-    col.blocks.splice(Math.max(0, Math.min(idx, col.blocks.length)), 0, at.b);
-    return tidy(out);
+    const t = find(out, id);
+    if (!t) return null;
+    t.x = int(x, 0, COLS - t.w, t.x);
+    t.y = int(y, 0, MAX_Y, t.y);
+    settle(out.tiles, t);
+    settle(out.tiles, null);
+    return same(out, l) ? null : out;
   }
-  // The block into a new column at the place `at` (0 — left of the first): the new column takes half of its wider
-  // neighbour; no room (4 columns, a neighbour narrower than 4) — null.
-  function split(l, id, at) {
+  // The tile becomes the size of SIZES nearest to w×h; it keeps its top left corner (moved left when it would not fit).
+  function resize(l, id, w, h) {
     const out = clone(l);
-    const src = locate(out, id);
-    if (!src) return null;
-    const lone = src.col.blocks.length === 1;
-    if (out.cols.length - (lone ? 1 : 0) >= MAX_COLS) return null;
-    const donor = [out.cols[at - 1], out.cols[at]].filter((c) => c && !(lone && c === src.col)).sort((a, b) => b.w - a.w)[0];
-    if (!donor || donor.w < 2 * MIN_W) return null;
-    const w = Math.floor(donor.w / 2);
-    donor.w -= w;
-    const nc = { w, blocks: [] };
-    out.cols.splice(at, 0, nc);
-    src.col.blocks.splice(src.bi, 1);
-    nc.blocks.push(src.b);
-    const next = tidy(out);
-    return same(next, l) ? null : next;
+    const t = find(out, id);
+    if (!t) return null;
+    const s = snap(w, h);
+    t.w = s.w;
+    t.h = s.h;
+    t.x = Math.max(0, Math.min(t.x, COLS - t.w));
+    settle(out.tiles, t);
+    settle(out.tiles, null);
+    return same(out, l) ? null : out;
   }
-  // The line between the columns i and i+1: the left one becomes w twelfths, the right one takes the rest.
-  function setWidth(l, i, w) {
+  // A new tile: at the cell x, y (the others move aside), or the first free place. null — it stands here already, or
+  // the board is full.
+  function add(l, t, x, y) {
+    if (!t || !t.id || find(l, t.id) || l.tiles.length >= MAX_TILES) return null;
+    if (isChat(t) && chatCount(l) >= MAX_CHAT_TILES) return null;
     const out = clone(l);
-    const a = out.cols[i];
-    const b = out.cols[i + 1];
-    if (!a || !b) return null;
-    const total = a.w + b.w;
-    a.w = int(w, MIN_W, total - MIN_W, a.w);
-    b.w = total - a.w;
+    const n = fit(clone(t));
+    if (x != null && y != null) {
+      n.x = int(x, 0, COLS - n.w, 0);
+      n.y = int(y, 0, MAX_Y, 0);
+      out.tiles.push(n);
+      settle(out.tiles, n);
+    } else {
+      const at = freeSpot(out, n.w, n.h);
+      n.x = at.x;
+      n.y = at.y;
+      out.tiles.push(n);
+    }
+    settle(out.tiles, null);
     return out;
   }
-  // The corner of a block: its column becomes w twelfths against the neighbour on its right (the last one's — on its
-  // left), the block r rows.
-  function resize(l, id, w, r) {
+  const append = (l, t) => add(l, t);
+  // Any tile off the board: what it showed stays in the base (Gennady, 29.11.2026: убрал блок — чат остаётся).
+  function remove(l, id) {
     const out = clone(l);
-    const at = locate(out, id);
-    if (!at) return null;
-    at.b.r = int(r, MIN_R, MAX_R, at.b.r);
-    const ni = out.cols[at.ci + 1] ? at.ci + 1 : at.ci - 1;
-    if (ni >= 0 && out.cols[ni]) {
-      const total = at.col.w + out.cols[ni].w;
-      at.col.w = int(w, MIN_W, total - MIN_W, at.col.w);
-      out.cols[ni].w = total - at.col.w;
-    }
+    const i = out.tiles.findIndex((t) => t.id === id);
+    if (i < 0) return null;
+    out.tiles.splice(i, 1);
+    settle(out.tiles, null);
     return out;
   }
-
-  const blockOf = (l, id) => { const at = locate(l, id); return at ? clone(at.b) : null; };
-  // A new block (a chat pulled out of a list) into column ci at the place idx.
-  function insert(l, block, ci, idx) {
-    if (!isChat(block) || chatCount(l) >= MAX_CHAT_BLOCKS || locate(l, block.id)) return null;
-    const out = clone(l);
-    const col = out.cols[ci];
-    if (!col) return null;
-    col.blocks.splice(Math.max(0, Math.min(idx, col.blocks.length)), 0, clone(block));
-    return tidy(out);
+  function take(l, id) {
+    const t = find(l, id);
+    const next = t ? remove(l, id) : null;
+    return next ? { layout: next, block: clone(t) } : null;
   }
-  // A new block into a new column at `at`: half of its wider neighbour, as split.
-  function insertSplit(l, block, at) {
-    if (!isChat(block) || chatCount(l) >= MAX_CHAT_BLOCKS || locate(l, block.id)) return null;
-    const out = clone(l);
-    if (out.cols.length >= MAX_COLS) return null;
-    const donor = [out.cols[at - 1], out.cols[at]].filter(Boolean).sort((a, b) => b.w - a.w)[0];
-    if (!donor) { out.cols.push({ w: UNITS, blocks: [clone(block)] }); return tidy(out); }
-    if (donor.w < 2 * MIN_W) return null;
-    const w = Math.floor(donor.w / 2);
-    donor.w -= w;
-    out.cols.splice(Math.max(0, Math.min(at, out.cols.length)), 0, { w, blocks: [clone(block)] });
-    return tidy(out);
-  }
-  // One chat block dropped on another: one block with the chats of both (the target's place and height).
+  // One chat tile dropped on another: one tile with the chats of both (the target's place and size).
   function merge(l, fromId, toId) {
     if (fromId === toId) return null;
     const out = clone(l);
-    const a = locate(out, fromId);
-    const b = locate(out, toId);
-    if (!a || !b || !isChat(a.b) || !isChat(b.b)) return null;
-    const chats = members(b.b.chats.concat(a.b.chats));
-    if (chats.length > MAX_MEMBERS || chats.length === b.b.chats.length) return null;
-    b.b.chats = chats;
-    a.col.blocks.splice(a.col.blocks.indexOf(a.b), 1);
-    return tidy(out);
+    const a = find(out, fromId);
+    const b = find(out, toId);
+    if (!a || !b || !isChat(a) || !isChat(b)) return null;
+    const chats = members(b.chats.concat(a.chats));
+    if (chats.length > MAX_MEMBERS || chats.length === b.chats.length) return null;
+    b.chats = chats;
+    out.tiles.splice(out.tiles.indexOf(a), 1);
+    settle(out.tiles, null);
+    return out;
   }
-  // A chat of a list dropped on a chat block: it joins that block.
   function mergeRef(l, ref, toId) {
     const out = clone(l);
-    const b = locate(out, toId);
+    const b = find(out, toId);
     const r = chatRef(ref);
-    if (!b || !r || !isChat(b.b) || b.b.chats.some((c) => refKey(c) === refKey(r)) || b.b.chats.length >= MAX_MEMBERS) return null;
-    b.b.chats.push(r);
+    if (!b || !r || !isChat(b) || b.chats.some((c) => refKey(c) === refKey(r)) || b.chats.length >= MAX_MEMBERS) return null;
+    b.chats.push(r);
     return out;
   }
-  // A merged block into one block per chat, one under another in its column, each as high as it was.
+  // A merged tile into one tile per chat: the first keeps its place, the others go to the first free places.
   function unmerge(l, id) {
     const out = clone(l);
-    const at = locate(out, id);
-    if (!at || !isChat(at.b) || at.b.chats.length < 2) return null;
-    if (chatCount(out) + at.b.chats.length - 1 > MAX_CHAT_BLOCKS) return null;
-    const parts = at.b.chats.map((c, i) => ({ id: i ? newId() : at.b.id, r: at.b.r, chats: [c] }));
-    at.col.blocks.splice(at.bi, 1, ...parts);
-    return out;
-  }
-  // A chat block off the board (the blocks of the default stay: they are the board's).
-  function remove(l, id) {
-    const out = clone(l);
-    const at = locate(out, id);
-    if (!at || !isChat(at.b)) return null;
-    at.col.blocks.splice(at.bi, 1);
-    return tidy(out);
+    const t = find(out, id);
+    if (!t || !isChat(t) || t.chats.length < 2) return null;
+    if (chatCount(out) + t.chats.length - 1 > MAX_CHAT_TILES || out.tiles.length + t.chats.length - 1 > MAX_TILES) return null;
+    const rest = t.chats.slice(1);
+    t.chats = [t.chats[0]];
+    let next = out;
+    for (const c of rest) next = add(next, { id: newId('c'), x: 0, y: 0, w: t.w, h: t.h, chats: [c] }) || next;
+    return next;
   }
 
-  // Any block off the board (it goes to another space): the layout without it and the block. A block of the default
-  // is written `away`, so that normalize does not put it back. null — no such block.
-  function take(l, id, def) {
-    const out = clone(l);
-    const at = locate(out, id);
-    if (!at) return null;
-    at.col.blocks.splice(at.bi, 1);
-    if (def && Array.isArray(def.cols) && idsOf(def).includes(id)) out.away = [...new Set([...(Array.isArray(out.away) ? out.away : []), id])];
-    return { layout: tidy(out), block: clone(at.b) };
+  // ── a layout read from the account ──
+  // known — { id or kind: { w, h } } — what may stand on this board.
+  function knows(known, t) {
+    if (!known || typeof known !== 'object') return false;
+    return Object.prototype.hasOwnProperty.call(known, t.id) || (MANY_ID.test(t.id) && Object.prototype.hasOwnProperty.call(known, kindOf(t.id)));
   }
-  // A block that came from another space: at the end of the first column (an empty board gets its one column of 12).
-  // null — it stands here already, or the board has its 12 chat blocks.
-  function append(l, block) {
-    if (!block || typeof block !== 'object' || !block.id || locate(l, block.id)) return null;
-    if (isChat(block) && chatCount(l) >= MAX_CHAT_BLOCKS) return null;
-    const out = clone(l);
-    if (!out.cols.length) out.cols.push({ w: UNITS, blocks: [] });
-    out.cols[0].blocks.push(clone(block));
-    if (Array.isArray(out.away)) {
-      out.away = out.away.filter((x) => x !== block.id);
-      if (!out.away.length) delete out.away;
+  function valid(raw, known) {
+    const seen = new Set();
+    const tiles = [];
+    for (const t of Array.isArray(raw.tiles) ? raw.tiles : []) {
+      if (!t || typeof t !== 'object' || tiles.length >= MAX_TILES) continue;
+      const id = String(t.id || '');
+      if (!id || seen.has(id)) continue;
+      const n = { id, x: t.x, y: t.y, w: t.w, h: t.h };
+      if (kindOf(id) === 'chat') {
+        const chats = members(t.chats).slice(0, MAX_MEMBERS);
+        if (!chats.length || tiles.filter(isChat).length >= MAX_CHAT_TILES) continue;
+        n.chats = chats;
+      } else if (MANY_ID.test(id)) {
+        if (!knows(known, n)) continue;
+        n.ref = cleanRef(t.ref);
+      } else if (!knows(known, n)) continue;
+      seen.add(id);
+      tiles.push(fit(n));
     }
-    return tidy(out);
+    return { v: 2, cols: [], tiles: settle(tiles, null) };
+  }
+  // A layout of the columns (28.11.2026): the default of its space, its chat blocks after it.
+  function migrate(raw, def, known) {
+    let out = clone(def);
+    for (const c of raw.cols) {
+      for (const b of (c && Array.isArray(c.blocks) ? c.blocks : [])) {
+        if (!b || !/^c[a-z0-9]{4,24}$/.test(String(b.id)) || !Array.isArray(b.chats)) continue;
+        out = add(out, { id: String(b.id), x: 0, y: 0, w: CHAT_W, h: CHAT_H, chats: members(b.chats).slice(0, MAX_MEMBERS) }) || out;
+      }
+    }
+    return valid(out, known);
+  }
+  function normalize(raw, def, known) {
+    const d = def && Array.isArray(def.tiles) ? def : { v: 2, cols: [], tiles: [] };
+    const k = Object.assign({}, known || {});
+    for (const id of ids(d)) if (!MANY_ID.test(id)) k[id] = k[id] || true;
+    if (!raw || typeof raw !== 'object') return valid(d, k);
+    if (Array.isArray(raw.tiles)) return valid(raw, k);
+    if (Array.isArray(raw.cols)) return migrate(raw, valid(d, k), k);
+    return valid(d, k);
   }
 
   // ── The board on the screen ──────────────────────────────────────────────────────────────────────────────────────
@@ -374,54 +367,54 @@
     if (text != null) n.textContent = text;
     return n;
   };
+  const MORE_D = 'M5 12h.01M12 12h.01M19 12h.01';
+  function moreIcon() {
+    const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    s.setAttribute('viewBox', '0 0 24 24');
+    s.setAttribute('aria-hidden', 'true');
+    const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    p.setAttribute('d', MORE_D);
+    s.appendChild(p);
+    return s;
+  }
 
   function create(o) {
     const handleSel = o.handle || '.lex-today-head';
     const rowSel = o.rowSel || '[data-board-row]';
-    const el = make('div', 'lex-board is-blocks');
+    const el = make('div', 'lex-board is-grid');
     const scroll = make('div', 'lex-board-scroll');
-    const cols = make('div', 'lex-board-cols');
-    scroll.appendChild(cols);
+    const grid = make('div', 'lex-grid');
+    scroll.appendChild(grid);
     el.appendChild(scroll);
-    const ins = make('div', 'lex-board-ins');
-    ins.setAttribute('aria-hidden', 'true');
-    let layout = { cols: [] };
-    let busy = null;          // the gesture under way: 'drag' | 'width' | 'corner'
-    let wanted = false;       // a refresh asked while a gesture was under way
-    let queued = null;        // a layout from outside that came while a gesture was under way
+    const slot = make('div', 'lex-grid-slot');
+    slot.setAttribute('aria-hidden', 'true');
+    let layout = { v: 2, cols: [], tiles: [] };
+    let shown = null;         // the layout drawn while a gesture goes on (the others moved aside), else null
+    let busy = null;          // 'drag' | 'corner' | 'carry'
+    let wanted = false;
+    let queued = null;
     let focusId = null;
     let focusEl = null;
-    let tag = null;           // { id, text } — the label of the size while the corner is dragged
-
-    function blockEl(b, w, render) {
-      const r = b.r;
-      const dims = { w, r, size: sizeOf(w, r), height: PX(r), full: false };
-      const node = render(b.id, dims, b);
-      if (!node) return null;
-      const wrap = make('div', 'lex-board-block');
-      wrap.dataset.id = b.id;
-      wrap.dataset.size = dims.size;
-      wrap.style.height = `${dims.height}px`;
-      wrap.appendChild(node);
-      return wrap;
-    }
-    // The wraps of the last paint, by id: a block whose render gives the same node keeps its wrap (the live chat).
+    let tag = null;           // { id, text } — the size's name while the corner is dragged
     let wraps = new Map();
-    const colEls = [];
-    const gutEls = [];
-    // The children of `parent` become `kids` in this order, with as few moves as can be: a child that stays where it
-    // stands is never taken out of the page (its scroll, its focus, its caret stay).
-    function sync(parent, kids) {
-      const want = new Set(kids);
-      for (const ch of [...parent.children]) if (!want.has(ch) && ch !== ins) ch.remove();
-      let at = parent.firstElementChild;
-      for (const k of kids) {
-        while (at === ins) at = at.nextElementSibling;
-        if (k === at) { at = at.nextElementSibling; continue; }
-        parent.insertBefore(k, at);
-      }
+    let m = metrics(1200, 760);
+
+    function measure() {
+      const w = scroll.clientWidth || el.clientWidth;
+      const h = scroll.clientHeight || el.clientHeight;
+      if (w > 0 && h > 0) m = metrics(w, h);
+      return m;
     }
-    // What a move of a kept block would lose: the scroll of its lists and the focused field with its caret.
+    const px = (t) => ({ left: PAD + t.x * m.sx, top: PAD + t.y * m.sy, width: t.w * m.cw + (t.w - 1) * GAP, height: t.h * m.rh + (t.h - 1) * GAP });
+    const dimsOf = (t) => { const p = px(t); return { w: t.w, h: t.h, size: sizeOf(t.w, t.h), width: p.width, height: p.height, full: false, cols: COLS }; };
+    function put(n, t) {
+      const p = px(t);
+      n.style.left = `${p.left}px`;
+      n.style.top = `${p.top}px`;
+      n.style.width = `${p.width}px`;
+      n.style.height = `${p.height}px`;
+    }
+    // What a paint could lose of a kept tile: the scroll of its lists and the focused field with its caret.
     function keepState() {
       const scrolls = [...el.querySelectorAll('[data-board-scroll]')].map((n) => [n, n.scrollTop]);
       const f = document.activeElement;
@@ -436,65 +429,68 @@
       };
     }
     function paint() {
+      measure();
       const restore = keepState();
       const next = new Map();
-      const top = [];
-      layout.cols.forEach((c, ci) => {
-        if (ci > 0) {
-          const g = gutEls[ci - 1] || (gutEls[ci - 1] = make('div', 'lex-board-gutter'));
-          g.dataset.i = String(ci - 1);
-          g.classList.remove('is-new');
-          g.setAttribute('aria-hidden', 'true');
-          top.push(g);
+      const view = shown || layout;
+      let rows = ROWS;
+      for (const t of view.tiles) {
+        rows = Math.max(rows, t.y + t.h);
+        const dims = dimsOf(t);
+        const node = o.render(t.id, dims, t);
+        if (!node) continue;
+        let wrap = wraps.get(t.id);
+        if (wrap && wrap.firstChild === node) {
+          for (const x of [...wrap.children]) if (x !== node && !x.classList.contains('lex-grid-more') && !x.classList.contains('lex-board-grip')) x.remove();
+        } else {
+          if (!wrap) wrap = make('div', 'lex-board-block');
+          wrap.replaceChildren(node);
         }
-        const col = colEls[ci] || (colEls[ci] = make('div', 'lex-board-col'));
-        col.dataset.ci = String(ci);
-        col.style.flex = `${c.w} 1 0`;
-        const kids = [];
-        for (const b of c.blocks) {
-          const dims = { w: c.w, r: b.r, size: sizeOf(c.w, b.r), height: PX(b.r), full: false };
-          const node = o.render(b.id, dims, b);
-          if (!node) continue;
-          let wrap = wraps.get(b.id);
-          if (wrap && wrap.firstChild === node && !next.has(b.id)) {
-            for (const x of [...wrap.children]) if (x !== node) x.remove();
-            wrap.className = 'lex-board-block';
-          } else {
-            wrap = make('div', 'lex-board-block');
-            wrap.appendChild(node);
-          }
-          wrap.dataset.id = b.id;
-          wrap.dataset.size = dims.size;
-          wrap.style.height = `${dims.height}px`;
-          if (isChat(b)) wrap.dataset.chat = '1'; else delete wrap.dataset.chat;
+        wrap.className = 'lex-board-block';
+        wrap.dataset.id = t.id;
+        wrap.dataset.size = dims.size;
+        wrap.dataset.cells = `${t.w}x${t.h}`;
+        if (isChat(t)) wrap.dataset.chat = '1'; else delete wrap.dataset.chat;
+        if (!wrap.querySelector(':scope > .lex-board-grip')) {
           const grip = make('span', 'lex-board-grip');
           grip.setAttribute('aria-hidden', 'true');
           wrap.appendChild(grip);
-          if (busy === 'drag' && drag && drag.id === b.id) wrap.classList.add('is-dragging');
-          if (tag && tag.id === b.id) {
-            wrap.classList.add('is-resizing');
-            wrap.appendChild(make('span', 'lex-board-size', tag.text));
-          }
-          next.set(b.id, wrap);
-          kids.push(wrap);
         }
-        sync(col, kids);
-        top.push(col);
-      });
-      colEls.length = layout.cols.length;
-      gutEls.length = Math.max(0, layout.cols.length - 1);
-      sync(cols, top);
+        if (o.more && !wrap.querySelector(':scope > .lex-grid-more')) {
+          const more = make('button', 'wc-icon-btn lex-grid-more');
+          more.type = 'button';
+          more.title = 'More';
+          more.setAttribute('aria-label', 'More');
+          more.setAttribute('aria-haspopup', 'menu');
+          more.appendChild(moreIcon());
+          more.addEventListener('click', (e) => { e.stopPropagation(); o.more(wrap.dataset.id, more); });
+          wrap.appendChild(more);
+        }
+        const tagEl = wrap.querySelector(':scope > .lex-board-size');
+        if (tag && tag.id === t.id) {
+          wrap.classList.add('is-resizing');
+          const s = tagEl || make('span', 'lex-board-size');
+          s.textContent = tag.text;
+          if (!tagEl) wrap.appendChild(s);
+        } else if (tagEl) tagEl.remove();
+        if (busy === 'drag' && drag && drag.id === t.id) wrap.classList.add('is-dragging');
+        else put(wrap, t);
+        next.set(t.id, wrap);
+        if (wrap.parentNode !== grid) grid.appendChild(wrap);
+      }
+      for (const [id, w] of wraps) if (!next.has(id) && w.parentNode === grid) w.remove();
       wraps = next;
+      grid.style.height = `${PAD * 2 + rows * m.sy - GAP}px`;
       paintFocus();
       restore();
     }
     function paintFocus() {
       el.classList.toggle('has-focus', !!focusId);
       if (!focusId) { if (focusEl) { focusEl.remove(); focusEl = null; } return; }
-      const at = locate(layout, focusId);
-      if (!at) { focusId = null; paintFocus(); return; }
-      const height = Math.max(PX(MIN_R), el.clientHeight - 2 * GAP);
-      const node = o.render(focusId, { w: UNITS, r: MAX_R, size: 'L', height, full: true }, at.b);
+      const t = find(layout, focusId);
+      if (!t) { focusId = null; paintFocus(); return; }
+      const height = Math.max(200, el.clientHeight - 2 * GAP);
+      const node = o.render(focusId, { w: COLS, h: ROWS, size: 'L', width: el.clientWidth - 2 * GAP, height, full: true, cols: COLS }, t);
       if (!node) { focusId = null; paintFocus(); return; }
       if (!focusEl) focusEl = make('div', 'lex-board-focus');
       const wrap = make('div', 'lex-board-block is-full');
@@ -516,6 +512,7 @@
     function done(next, label) {
       busy = null;
       tag = null;
+      shown = null;
       const changed = next && !same(next, layout);
       if (changed) layout = next;
       else if (queued) layout = queued;
@@ -524,93 +521,93 @@
       paint();
       if (changed && o.onChange) o.onChange(clone(layout), label);
     }
+    // The board is drawn again when its size changes: the cells follow the window.
+    if (typeof global.ResizeObserver === 'function') {
+      let was = '';
+      let raf = 0;
+      new global.ResizeObserver(() => {
+        const k = `${scroll.clientWidth}x${scroll.clientHeight}`;
+        if (k === was || !scroll.clientWidth) return;
+        was = k;
+        if (raf) return;
+        raf = global.requestAnimationFrame ? global.requestAnimationFrame(() => { raf = 0; refresh(); }) : (refresh(), 0);
+      }).observe(scroll);
+    }
 
-    // ── drag a block by its head ──
-    let drag = null;
+    // ── the cell under the pointer ──
+    function cellAt(clientX, clientY, w, h, ox, oy) {
+      const r = grid.getBoundingClientRect();
+      const x = Math.round((clientX - ox - r.left - PAD) / m.sx);
+      const y = Math.round((clientY - oy - r.top - PAD) / m.sy);
+      return { x: Math.max(0, Math.min(COLS - w, x)), y: Math.max(0, Math.min(MAX_Y, y)) };
+    }
+    function showSlot(t) {
+      put(slot, t);
+      if (slot.parentNode !== grid) grid.appendChild(slot);
+    }
     function clearMarks() {
       if (o.outside && o.outside.clear) o.outside.clear();
-      cols.querySelectorAll('.lex-board-gutter.is-new').forEach((g) => g.classList.remove('is-new'));
-      cols.querySelectorAll('.lex-board-block.is-merge, .lex-board-block.is-drop').forEach((b) => b.classList.remove('is-merge', 'is-drop'));
-      ins.remove();
-    }
-    // A chat block under the pointer, near its middle: the place to merge into (not the block dragged, not the list a
-    // row comes from, not a block that already has that chat).
-    function mergeAt(t, x, y) {
-      const wrap = t.closest('.lex-board-block');
-      if (!wrap || !cols.contains(wrap) || wrap.dataset.id === drag.id || wrap.dataset.id === drag.from) return null;
-      const at = locate(layout, wrap.dataset.id);
-      if (!at || !isChat(at.b)) return null;
-      const ok = drag.kind === 'row' ? !!mergeRef(layout, drag.ref, at.b.id) : !!merge(layout, drag.id, at.b.id);
-      if (!ok) return null;
-      const r = wrap.getBoundingClientRect();
-      const cx = (x - r.left) / r.width;
-      const cy = (y - r.top) / r.height;
-      return cx > 0.15 && cx < 0.85 && cy > 0.2 && cy < 0.85 ? wrap : null;
-    }
-    // What a drop at the place would make of the layout, for the block dragged or the row pulled out.
-    const canSplit = (at) => (drag.kind === 'row' ? !!insertSplit(layout, drag.block, at) : !!split(layout, drag.id, at));
-    function showIns(x, y, w, h) {
-      const cr = cols.getBoundingClientRect();
-      Object.assign(ins.style, { left: `${x - cr.left}px`, top: `${y - cr.top}px`, width: `${w}px`, height: `${h}px` });
-      cols.appendChild(ins);
-    }
-    function dropAt(x, y) {
-      clearMarks();
-      drag.drop = null;
-      const t = document.elementFromPoint(x, y);
-      if (!t || !cols.contains(t)) {
-        // Off the board: the entry of another space in the rail takes the block (or the row) there.
-        const key = o.outside ? o.outside.over(x, y, t, drag.kind) : null;
-        if (key) drag.drop = { kind: 'out', key };
-        return;
-      }
-      const into = mergeAt(t, x, y);
-      if (into) { into.classList.add('is-merge'); drag.drop = { kind: 'merge', target: into.dataset.id }; return; }
-      // A row over the list it comes from: nothing yet (a press that moved a little is not a new block).
-      if (drag.kind === 'row') {
-        const own = t.closest('.lex-board-block');
-        if (own && own.dataset.id === drag.from) return;
-      }
-      const gut = t.closest('.lex-board-gutter');
-      if (gut) {
-        const at = Number(gut.dataset.i) + 1;
-        if (canSplit(at)) { gut.classList.add('is-new'); drag.drop = { kind: 'split', at }; }
-        return;
-      }
-      const colEl = t.closest('.lex-board-col');
-      if (!colEl) return;
-      const ci = Number(colEl.dataset.ci);
-      const cr = colEl.getBoundingClientRect();
-      if (x < cr.left + EDGE || x > cr.right - EDGE) {
-        const at = x < cr.left + EDGE ? ci : ci + 1;
-        if (canSplit(at)) {
-          drag.drop = { kind: 'split', at };
-          showIns(at === ci ? cr.left - 8 : cr.right + 5, cr.top, 3, Math.max(120, Math.min(cr.height, 600)));
-          return;
-        }
-      }
-      const others = [...colEl.querySelectorAll(':scope > .lex-board-block')].filter((b) => b.dataset.id !== drag.id);
-      let idx = others.findIndex((b) => { const r = b.getBoundingClientRect(); return y < r.top + r.height / 2; });
-      if (idx < 0) idx = others.length;
-      drag.drop = { kind: 'slot', ci, idx };
-      if (!others.length) showIns(cr.left, cr.top, cr.width, 3);
-      else if (idx < others.length) { const r = others[idx].getBoundingClientRect(); showIns(r.left, r.top - 8, r.width, 3); }
-      else { const r = others[others.length - 1].getBoundingClientRect(); showIns(r.left, r.bottom + 5, r.width, 3); }
+      grid.querySelectorAll('.lex-board-block.is-merge, .lex-board-block.is-drop').forEach((b) => b.classList.remove('is-merge', 'is-drop'));
+      slot.remove();
     }
     function autoscroll(y) {
       const r = scroll.getBoundingClientRect();
       if (y < r.top + 40) scroll.scrollTop -= 14;
       else if (y > r.bottom - 40) scroll.scrollTop += 14;
     }
-    // The click the browser sends right after a gesture ends — eaten once; the next press clears it if no click came.
     function swallowClick() {
       const eat = (ev) => { ev.preventDefault(); ev.stopPropagation(); off(); };
       const off = () => { global.removeEventListener('click', eat, true); global.removeEventListener('pointerdown', off, true); };
       global.addEventListener('click', eat, true);
       global.addEventListener('pointerdown', off, true);
     }
-    // The copy under the mouse: the block as it is, or — a block that holds the live chat — its head alone (a copy of the
-    // chat would copy the field and its ids).
+
+    // ── drag a tile by its head, or a row out of a list ──
+    let drag = null;
+    function mergeAt(t, x, y) {
+      const wrap = t && t.closest ? t.closest('.lex-board-block') : null;
+      if (!wrap || !grid.contains(wrap) || wrap.dataset.id === drag.id || wrap.dataset.id === drag.from) return null;
+      const target = find(layout, wrap.dataset.id);
+      if (!target || !isChat(target)) return null;
+      const ok = drag.kind === 'row' ? !!mergeRef(layout, drag.ref, target.id) : !!merge(layout, drag.id, target.id);
+      if (!ok) return null;
+      const r = wrap.getBoundingClientRect();
+      const cx = (x - r.left) / r.width;
+      const cy = (y - r.top) / r.height;
+      return cx > 0.25 && cx < 0.75 && cy > 0.3 && cy < 0.8 ? wrap : null;
+    }
+    function aim(x, y) {
+      clearMarks();
+      drag.drop = null;
+      const t = document.elementFromPoint(x, y);
+      if (!t || !scroll.contains(t)) {
+        const key = o.outside ? o.outside.over(x, y, t, drag.kind) : null;
+        if (key) drag.drop = { kind: 'out', key };
+        if (shown) { shown = null; paint(); }
+        return;
+      }
+      const into = mergeAt(t, x, y);
+      if (into) {
+        into.classList.add('is-merge');
+        drag.drop = { kind: 'merge', target: into.dataset.id };
+        if (shown) { shown = null; paint(); }
+        return;
+      }
+      // A row over the list it comes from: nothing yet (a press that moved a little is not a new tile).
+      if (drag.kind === 'row') {
+        const own = t.closest('.lex-board-block');
+        if (own && own.dataset.id === drag.from) { if (shown) { shown = null; paint(); } return; }
+      }
+      const c = cellAt(x, y, drag.w, drag.h, drag.ox, drag.oy);
+      let next;
+      if (drag.kind === 'row') next = add(layout, drag.block, c.x, c.y);
+      else next = place(layout, drag.id, c.x, c.y) || layout;
+      if (!next) return;
+      const me = find(next, drag.kind === 'row' ? drag.block.id : drag.id);
+      drag.drop = { kind: 'cell', x: c.x, y: c.y, layout: next };
+      if (me) showSlot(me);
+      if (!same(next, shown || layout)) { shown = next; paint(); }
+    }
     function ghostOf(src) {
       if (!src.querySelector('[data-board-scroll]')) return src.cloneNode(true);
       const g = make('div', 'lex-board-block');
@@ -622,67 +619,71 @@
     }
     function startDrag(e, wrap, row) {
       const r = (row || wrap).getBoundingClientRect();
-      drag = { kind: row ? 'row' : 'block', id: row ? null : wrap.dataset.id, from: row ? wrap.dataset.id : null,
-        ref: row ? row.__boardRef : null, block: row ? chatBlock([row.__boardRef]) : null,
-        sx: e.clientX, sy: e.clientY, ox: row ? 24 : e.clientX - r.left, oy: row ? 24 : Math.min(e.clientY - r.top, 40),
-        w: row ? Math.min(r.width, 320) : r.width, h: row ? r.height : Math.min(r.height, 260), started: false, drop: null, ghost: null };
-      if (row && !drag.block) { drag = null; return; }
+      const t = row ? null : find(layout, wrap.dataset.id);
+      const block = row ? chatBlock([row.__boardRef]) : null;
+      if ((row && !block) || (!row && !t)) return;
+      drag = {
+        kind: row ? 'row' : 'block', id: row ? null : t.id, from: row ? wrap.dataset.id : null, ref: row ? row.__boardRef : null, block,
+        w: row ? block.w : t.w, h: row ? block.h : t.h,
+        sx: e.clientX, sy: e.clientY, ox: row ? 24 : e.clientX - r.left, oy: row ? 24 : e.clientY - r.top,
+        started: false, drop: null, ghost: null, src: row ? null : wrap,
+      };
       const moveFn = (ev) => {
         if (!drag) return;
         if (!drag.started) {
           if (Math.hypot(ev.clientX - drag.sx, ev.clientY - drag.sy) < SLOP) return;
           drag.started = true;
           busy = 'drag';
-          const src = drag.id ? cols.querySelector(`.lex-board-block[data-id="${drag.id}"]`) : null;
           if (row) {
             drag.ghost = make('div', 'lex-board-ghost is-row');
             drag.ghost.appendChild(row.cloneNode(true));
+            drag.ghost.setAttribute('aria-hidden', 'true');
+            Object.assign(drag.ghost.style, { width: `${Math.min(r.width, 320)}px`, height: `${r.height}px` });
+            el.appendChild(drag.ghost);
           } else {
-            drag.ghost = ghostOf(src || wrap);
-            drag.ghost.className = 'lex-board-block lex-board-ghost';
+            // The tile itself follows the mouse (its live content stays where it is in the page).
+            wrap.classList.add('is-dragging');
           }
-          drag.ghost.setAttribute('aria-hidden', 'true');
-          Object.assign(drag.ghost.style, { width: `${drag.w}px`, height: `${drag.h}px` });
-          el.appendChild(drag.ghost);
-          if (src) src.classList.add('is-dragging');
           el.classList.add('is-dragging');
           try { const s = global.getSelection && global.getSelection(); if (s) s.removeAllRanges(); } catch (_) { /* none */ }
         }
-        drag.ghost.style.left = `${ev.clientX - drag.ox}px`;
-        drag.ghost.style.top = `${ev.clientY - drag.oy}px`;
+        if (drag.ghost) {
+          drag.ghost.style.left = `${ev.clientX - drag.ox}px`;
+          drag.ghost.style.top = `${ev.clientY - drag.oy}px`;
+        } else {
+          const g = grid.getBoundingClientRect();
+          drag.src.style.left = `${ev.clientX - drag.ox - g.left}px`;
+          drag.src.style.top = `${ev.clientY - drag.oy - g.top}px`;
+        }
         autoscroll(ev.clientY);
-        dropAt(ev.clientX, ev.clientY);
+        aim(ev.clientX, ev.clientY);
       };
       const upFn = () => {
         global.removeEventListener('pointermove', moveFn);
         global.removeEventListener('pointerup', upFn);
         global.removeEventListener('pointercancel', upFn);
         const d = drag;
-        drag = null;
         if (!d) return;
         if (d.ghost) d.ghost.remove();
         clearMarks();
         el.classList.remove('is-dragging');
-        if (!d.started) return;
-        // The click that ends a drag is not a press: a link of the head the drag began on stays where it is.
+        if (d.src) d.src.classList.remove('is-dragging');
+        if (!d.started) { drag = null; return; }
         swallowClick();
+        drag = null;
         const drop = d.drop;
-        // Dropped on another space: the owner carries it there; this board changes through its store.
         if (drop && drop.kind === 'out' && o.outside) {
           done(null, '');
           o.outside.drop({ kind: d.kind, id: d.id, block: d.block }, drop.key);
           return;
         }
         let next = null;
-        let label = 'Moved a block';
-        if (d.kind === 'row') {
-          label = 'Pulled a chat out';
-          if (drop && drop.kind === 'slot') next = insert(layout, d.block, drop.ci, drop.idx);
-          else if (drop && drop.kind === 'split') next = insertSplit(layout, d.block, drop.at);
-          else if (drop && drop.kind === 'merge') { next = mergeRef(layout, d.ref, drop.target); label = 'Merged chats'; }
-        } else if (drop && drop.kind === 'slot') next = move(layout, d.id, drop.ci, drop.idx);
-        else if (drop && drop.kind === 'split') { next = split(layout, d.id, drop.at); label = 'New column'; }
-        else if (drop && drop.kind === 'merge') { next = merge(layout, d.id, drop.target); label = 'Merged chats'; }
+        let label = d.kind === 'row' ? 'Pulled a chat out' : 'Moved a block';
+        if (drop && drop.kind === 'cell') next = drop.layout;
+        else if (drop && drop.kind === 'merge') {
+          next = d.kind === 'row' ? mergeRef(layout, d.ref, drop.target) : merge(layout, d.id, drop.target);
+          label = 'Merged chats';
+        }
         done(next, label);
       };
       global.addEventListener('pointermove', moveFn);
@@ -690,75 +691,59 @@
       global.addEventListener('pointercancel', upFn);
     }
 
-    // ── the line between two columns, the corner of a block ──
-    const unitPx = () => (cols.clientWidth - Math.max(0, layout.cols.length - 1) * GAP) / UNITS;
-    function gesture(e, kind, step, label) {
+    // ── the corner: the size snaps to SIZES ──
+    function startCorner(e, wrap) {
       e.preventDefault();
-      busy = kind;
-      const sx = e.clientX;
-      const sy = e.clientY;
-      const unit = Math.max(1, unitPx());
-      const base = layout;
+      const id = wrap.dataset.id;
+      const t0 = find(layout, id);
+      if (!t0) return;
+      busy = 'corner';
+      const g = grid.getBoundingClientRect();
+      const left = g.left + PAD + t0.x * m.sx;
+      const top = g.top + PAD + t0.y * m.sy;
       let last = layout;
-      el.classList.add(kind === 'width' ? 'is-widths' : 'is-corner');
+      el.classList.add('is-corner');
       const moveFn = (ev) => {
-        const next = step(base, Math.round((ev.clientX - sx) / unit), Math.round((ev.clientY - sy) / STEP_Y));
-        if (!next) return;
-        const changed = !same(next, last);
+        const w = Math.max(1, (ev.clientX - left + GAP) / m.sx);
+        const h = Math.max(1, (ev.clientY - top + GAP) / m.sy);
+        const s = snap(w, h);
+        const next = resize(layout, id, s.w, s.h) || layout;
+        tag = { id, text: sizeName(s.w, s.h) };
         last = next;
-        layout = next;
-        if (changed || kind === 'corner') paint();
+        shown = next;
+        const me = find(next, id);
+        if (me) showSlot(me);
+        paint();
       };
       const upFn = () => {
         global.removeEventListener('pointermove', moveFn);
         global.removeEventListener('pointerup', upFn);
         global.removeEventListener('pointercancel', upFn);
-        el.classList.remove('is-widths', 'is-corner');
-        layout = base;
-        done(same(last, base) ? null : last, label);
+        el.classList.remove('is-corner');
+        slot.remove();
+        swallowClick();
+        done(same(last, layout) ? null : last, 'Block size');
       };
       global.addEventListener('pointermove', moveFn);
       global.addEventListener('pointerup', upFn);
       global.addEventListener('pointercancel', upFn);
-      moveFn(e);
-    }
-    function startWidth(e, gut) {
-      const i = Number(gut.dataset.i);
-      const w0 = layout.cols[i] && layout.cols[i].w;
-      if (w0 == null) return;
-      gesture(e, 'width', (base, dx) => setWidth(base, i, w0 + dx), 'Column widths');
-    }
-    function startCorner(e, wrap) {
-      const id = wrap.dataset.id;
-      const at = locate(layout, id);
-      if (!at) return;
-      const w0 = at.col.w;
-      const r0 = at.b.r;
-      gesture(e, 'corner', (base, dx, dy) => {
-        const next = resize(base, id, w0 + dx, r0 + dy);
-        const now = next && locate(next, id);
-        if (now) tag = { id, text: `${now.col.w} of ${UNITS} × ${now.b.r}` };
-        return next;
-      }, 'Block size');
     }
 
     el.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || busy || focusId) return;
       const grip = e.target.closest('.lex-board-grip');
-      if (grip && cols.contains(grip)) { startCorner(e, grip.closest('.lex-board-block')); return; }
-      const gut = e.target.closest('.lex-board-gutter');
-      if (gut && cols.contains(gut)) { startWidth(e, gut); return; }
+      if (grip && grid.contains(grip)) { startCorner(e, grip.closest('.lex-board-block')); return; }
+      if (e.target.closest('.lex-grid-more')) return;
       const head = e.target.closest(handleSel);
       if (head && !e.target.closest('button, a, input, textarea, [contenteditable]')) {
         const wrap = head.closest('.lex-board-block');
-        if (wrap && cols.contains(wrap)) startDrag(e, wrap);
+        if (wrap && grid.contains(wrap)) startDrag(e, wrap);
         return;
       }
-      // A row of a list that holds a chat: pulled out onto the board it is a block of its own (a press stays a press).
       const row = e.target.closest(rowSel);
       if (row && row.__boardRef && !e.target.closest('input, textarea, [contenteditable], .lex-chat-more, .lex-row-more')) {
         const wrap = row.closest('.lex-board-block');
-        if (wrap && cols.contains(wrap)) startDrag(e, wrap, row);
+        if (wrap && grid.contains(wrap)) startDrag(e, wrap, row);
       }
     });
     el.addEventListener('dblclick', (e) => {
@@ -769,7 +754,7 @@
       if (focusId) unfocus(); else focus(wrap.dataset.id);
     });
     function focus(id) {
-      if (!locate(layout, id)) return;
+      if (!find(layout, id)) return;
       focusId = id;
       paintFocus();
     }
@@ -779,8 +764,7 @@
       paint();
       return true;
     }
-    // A message or a file carried onto a chat block (forwarding, decision 13): no layout change. The pointer is taken
-    // once it moved SLOP; the block under it that `accepts` is lit (is-drop); a release over it is `drop(id)`.
+    // A message or a file carried onto a chat tile (forwarding): no layout change.
     function carry(e, spec) {
       if (busy || focusId || e.button !== 0 || !spec) return false;
       const st = { sx: e.clientX, sy: e.clientY, started: false, target: null, ghost: null };
@@ -803,7 +787,7 @@
         st.target = null;
         const t = document.elementFromPoint(ev.clientX, ev.clientY);
         const wrap = t && t.closest ? t.closest('.lex-board-block') : null;
-        if (wrap && cols.contains(wrap) && spec.accepts(wrap.dataset.id)) { wrap.classList.add('is-drop'); st.target = wrap.dataset.id; }
+        if (wrap && grid.contains(wrap) && spec.accepts(wrap.dataset.id)) { wrap.classList.add('is-drop'); st.target = wrap.dataset.id; }
       };
       const upFn = () => {
         global.removeEventListener('pointermove', moveFn);
@@ -825,20 +809,25 @@
       return true;
     }
 
-    // A static copy of the board at this layout (no handles): the skeleton and the empty places stand where the blocks
-    // will stand, so nothing moves when they come.
+    // A static copy of the board at this layout (no handles): the skeleton stands where the tiles will stand.
     function still(render) {
-      const n = make('div', 'lex-board is-blocks is-still');
+      const n = make('div', 'lex-board is-grid is-still');
       const s = make('div', 'lex-board-scroll');
-      const c = make('div', 'lex-board-cols');
-      layout.cols.forEach((col, ci) => {
-        if (ci > 0) c.appendChild(make('div', 'lex-board-gutter'));
-        const ce = make('div', 'lex-board-col');
-        ce.style.flex = `${col.w} 1 0`;
-        for (const b of col.blocks) { const w = blockEl(b, col.w, render); if (w) ce.appendChild(w); }
-        c.appendChild(ce);
-      });
-      s.appendChild(c);
+      const g = make('div', 'lex-grid');
+      measure();
+      let rows = ROWS;
+      for (const t of layout.tiles) {
+        rows = Math.max(rows, t.y + t.h);
+        const node = render(t.id, dimsOf(t), t);
+        if (!node) continue;
+        const w = make('div', 'lex-board-block');
+        w.dataset.id = t.id;
+        put(w, t);
+        w.appendChild(node);
+        g.appendChild(w);
+      }
+      g.style.height = `${PAD * 2 + rows * m.sy - GAP}px`;
+      s.appendChild(g);
       n.appendChild(s);
       return n;
     }
@@ -861,13 +850,13 @@
   function store(o) {
     const space = o.space || 'today';
     const known = o.known || null;
-    const def = normalize(o.def, o.def);
+    const def = normalize(o.def, o.def, known);
     const by = `w${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
     let cur = clone(def);
-    let stored = null;       // what the server keeps: { layout, rev, by, at, label, versions }
+    let stored = null;
     let rev = 0;
-    let undoList = [];
-    let dirty = null;        // { layout, label } not written yet
+    const undoList = [];
+    let dirty = null;
     let putting = null;
     let reading = null;
 
@@ -878,7 +867,7 @@
     }
     function take(v, fresh) {
       if (!v || typeof v !== 'object') return;
-      if (dirty) return;   // a change of this window not written yet stands over everything read
+      if (dirty) return;
       const n = Number(v.rev) || 0;
       if (fresh && stored && n < rev) return;
       stored = v;
@@ -888,7 +877,6 @@
     function load() {
       if (reading) return reading;
       reading = Promise.resolve(o.read((v, isFresh) => {
-        // The copy draws only the first frame.
         if (!isFresh && stored) return;
         take(v, !!isFresh);
       })).catch((e) => { console.warn('[board] layout read:', e && e.message); throw e; })
@@ -933,6 +921,7 @@
       const list = stored && Array.isArray(stored.versions) ? stored.versions : [];
       return list.filter((v) => v && typeof v === 'object').map((v) => ({ label: String(v.label || 'Layout'), at: v.at || null }));
     }
+    // A version kept by the server — of the columns too (it is read as the default with its chats).
     function pick(i) {
       const list = stored && Array.isArray(stored.versions) ? stored.versions : [];
       const v = list[i];
@@ -941,7 +930,6 @@
     }
     const reset = () => change(clone(def), 'Reset layout');
 
-    // The signal of another window: read again. This window's own write comes back with its `by` and a `rev` it knows.
     const S = global.LexSection;
     const frame = S && o.signals ? S.createFrame({
       title: 'Layout', signals: o.signals, events: ['home_layout'],
@@ -971,7 +959,7 @@
     };
   }
 
-  global.LexBoard = { PX, ROW, GAP, UNITS, MAX_COLS, MIN_W, MIN_R, MAX_R, MAX_CHAT_BLOCKS, MAX_MEMBERS, sizeOf, normalize, tidy,
-    move, split, setWidth, resize, same, insert, insertSplit, merge, mergeRef, unmerge, remove, take, append, chatRef, refKey,
-    chatBlock, blockOf, isChat, create, store };
+  global.LexBoard = { COLS, ROWS, GAP, PAD, SIZES, MAX_CHAT_TILES, MAX_MEMBERS, MAX_TILES, sizeName, snap, sizeOf, metrics,
+    normalize, place, resize, add, remove, merge, mergeRef, unmerge, take, append, compact, freeSpot, same, chatRef, refKey,
+    chatBlock, tile, blockOf, isChat, kindOf, ids, create, store };
 })(typeof window !== 'undefined' ? window : globalThis);

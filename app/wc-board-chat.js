@@ -25,10 +25,12 @@
 //   back()                the open chat left for what the block showed (goMode('today'))
 //   paint()               the window paints what it shows again (paintHome)
 //   menu(anchor, items)   a menu (WcUI.menu)
+//   lexLine(ref)          the line of a chat of Lex (Flow's line of the conversation), or null
+//   openLex(chatKey)      a chat of Lex opened (the press puts it inside the tile)
 //   paneOf(id, dims, block)  the list pane of a WIDE list block (wc-messenger.js: «Messengers», «Agent chats»), or null:
 //                         the chat open in it stands on the right of its list, as Telegram on a computer (zahod 4)
 // gives: noteClick(e), took(id), on(), live(id, dims, block), chatBlock(block, dims), sync(), leave(), full(),
-// forwardMenu(payload, anchor), inside.
+// forwardMenu(payload, anchor), itemsOf(block) — what ⋯ of a chat tile adds, inside.
 (function (global) {
   const SVG = 'http://www.w3.org/2000/svg';
   const make = (tag, cls, text) => {
@@ -91,13 +93,22 @@
     }
     const on = () => !!(inside && d.boardMode() && d.openKey() === inside.key && d.today.block(inside.blockId));
     function openRef(ref, blockId) {
-      const row = ref ? d.line(ref) : null;
+      // A chat of Lex (29.11.2026): it opens as a conversation; the press puts it inside the tile.
+      if (ref && ref.kind === 'lex' && d.openLex) {
+        press = blockId ? { blockId, ref, at: Date.now() } : null;
+        d.openLex(ref.chatKey);
+        return true;
+      }
+      const row = ref ? lineOf(ref) : null;
       const btn = row && (row.querySelector('.lex-section-row-main') || row);
       if (!btn) return false;
       press = blockId ? { blockId, ref, at: Date.now() } : null;
       btn.click();
       return true;
     }
+
+    // The line of a chat: a person's — its section's line; a chat of Lex — the line of the conversations (lexLine).
+    const lineOf = (ref) => (ref && ref.kind === 'lex' ? (d.lexLine ? d.lexLine(ref) : null) : d.line(ref));
 
     // ── the block that holds the open chat ──────────────────────────────────────────────────────────────────────
     let liveEl = null;
@@ -135,24 +146,21 @@
       } else {
         head.appendChild(make('h3', 'lex-today-title', oneLine(ref && ref.title) || 'Chat'));
       }
-      const items = menuOf(block, live);
-      if (items.length) {
-        const more = make('button', 'wc-icon-btn lex-board-chat-btn lex-board-more');
-        more.type = 'button';
-        more.title = 'More';
-        more.setAttribute('aria-label', 'More');
-        more.appendChild(icon(MORE_D));
-        more.addEventListener('click', () => d.menu(more, menuOf(block, live)));
-        head.appendChild(more);
-      }
       return head;
     }
-    function menuOf(block, live) {
+    // What ⋯ of a tile (lex-today.js tileMenu) adds for a chat: the chat on the whole place of the window while it is open
+    // inside, Unmerge of a merged tile, its own window where the window can.
+    function itemsOf(block) {
       const items = [];
-      if (live) items.push({ label: 'Full screen', icon: 'open', onSelect: () => full() });
-      if (block && LB.isChat(block)) {
-        if (block.chats.length > 1) items.push({ label: 'Unmerge', icon: 'archive', onSelect: () => d.today.unmerge(block.id) });
-        items.push({ label: 'Remove from the board', icon: 'trash', onSelect: () => d.today.removeBlock(block.id) });
+      if (!block || !LB.isChat(block)) return items;
+      if (inside && inside.blockId === block.id && on()) items.push({ label: 'Open the chat in full', icon: 'open', onSelect: () => full() });
+      if (block.chats.length > 1) items.push({ label: 'Unmerge', icon: 'archive', onSelect: () => d.today.unmerge(block.id) });
+      const W = global.LexChatWindow;
+      const ref = block.chats[pickedOf(block, false)];
+      if (W && W.item && ref) {
+        const place = ref.kind === 'lex' ? { chatKey: ref.chatKey } : { chatKey: ref.chatKey, order: ref.order, folder: ref.folder, kind: ref.source === 'profi' || ref.order ? 'profi' : (ref.folder ? 'folder' : undefined) };
+        const it = W.item(place);
+        if (it) items.push(it);
       }
       return items;
     }
@@ -252,13 +260,25 @@
       const card = make('section', 'lex-today lex-board-chat');
       card.setAttribute('aria-label', oneLine(ref.title) || 'Chat');
       card.appendChild(headOf(block, ref, false));
-      if (dims.size === 'strip') return card;
+      if (dims.size === 'icon') {
+        // One cell: the face of the chat; a press opens it inside the tile, a double press — on the whole place.
+        const icon = make('section', 'lex-today lex-board-chat lex-board-icon');
+        icon.setAttribute('aria-label', oneLine(ref.title) || 'Chat');
+        const h = make('div', 'lex-today-head lex-board-icon-head');
+        h.title = oneLine(ref.title) || 'Chat';
+        const M = global.LexMessage;
+        try { if (M) h.appendChild(ref.kind === 'lex' ? M.avatarBrand(36) : M.avatar(ref.client || ref.title || '', { size: 36 })); } catch (_) { /* no face */ }
+        icon.appendChild(h);
+        icon.addEventListener('click', () => openRef(ref, block.id));
+        return icon;
+      }
       const body = make('div', 'lex-board-chat-peek');
       body.dataset.boardOpen = '1';
       body.__boardRef = ref;
-      const row = d.line(ref);
+      const row = lineOf(ref);
       if (row) body.appendChild(row);
-      if (dims.size !== 'S') {
+      else body.appendChild(make('div', 'lex-today-empty', oneLine(ref.title) || 'Chat'));
+      if (dims.size !== 'S' && ref.kind !== 'lex') {
         const turns = previewOf(ref);
         const room = Math.max(0, Math.floor((dims.height - 44 - 72 - 8) / MSG_H));
         if (turns && room) {
@@ -354,7 +374,7 @@
     }
 
     return {
-      noteClick, took, on, live, chatBlock, sync, leave, full, forwardMenu, forwardTo,
+      noteClick, took, on, live, chatBlock, sync, leave, full, forwardMenu, forwardTo, itemsOf,
       get inside() { return inside ? Object.assign({}, inside) : null; },
     };
   }

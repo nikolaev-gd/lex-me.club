@@ -53,11 +53,17 @@
 //   openKey()              the chat open now (its line stands picked in a list), or null
 //   outside                the entries of the spaces in the rail as a place to drop a block on (LexBoard.create outside:
 //                          { over(x, y, el, kind) → space, clear() }); a drop carries the block there (carryTo)
+// and for the grid of tiles (29.11.2026, «Сетка плиток» of docs/PLAN-HOME-BLOCKS.md):
+//   menu(anchor, items)    a menu (WcUI.menu) — ⋯ of a tile: Size ▸, Add to another space ▸, the tile's own, Full screen, Remove
+//   spaces()               the spaces [{ id, name }]; newSpace(cb) — a new space asked for a name, cb(id) once made
+//   tileItems(tile, space) the tile's own lines of ⋯ (a chat tile: open in full, unmerge, a window of its own)
+//   tileOf(kind, id, dims, tile)  the node of a document tile or of the pages (webchat/wc-board-doc.js)
+//   catalog()              «Add block» (webchat/wc-board-catalog.js)
 // create(deps) gives: setActive(on), setLayout('blocks' | 'board'), warm(), lookNow(), shown, answer, layout, and for the
 // board: boardOn(), undo(), canUndo, versions(), pickVersion(i), resetLayout(), isDefaultLayout, unfocus(), focused, busy,
 // for its chats (zahod 3): refresh(), block(id), chatBlocks(), unmerge(id), removeBlock(id), carry(event, spec), and for
 // the spaces (zahod 4): space, spaceName, setSpace(id), carryTo(spec, space), remember(spaces, undo, label), paneOf(id,
-// dims, block).
+// dims, block), and for the grid: addTile(tile, x, y), tiles(), tileMenu(id, anchor), setTileRef(id, ref).
 //
 // Spaces (zahod 4): every space is a board of its own — Today, Messengers, Agents and Gennady's own — with its own layout
 // (homeLayout.<id>), engine and store, made at its first showing; one space stands at a time in the same place (`host`).
@@ -369,36 +375,46 @@
       }));
       return S.todayCard({ title: 'News', countText: `${count} new`, rows, fold: Infinity });
     }
-    // ── the board of blocks (zahod 2 of docs/PLAN-HOME-BLOCKS.md; lex-board.js) ───────────────────────────────────
-    // The four blocks of the board — «Waiting for you», «Day» (with the shopping list under it), «Agents», «News» —
-    // stand in the columns of the layout of the account (LexBoard.store); the default is the board as it was: three
-    // columns of 4, «Agents» over «News» in the third. What a block says follows its size (LexBoard.sizeOf): a strip —
-    // its head alone, the number or the next thing in it; small — a big number with faces, or one line; medium — the
-    // lines that fit its height; large — everything, as the board drew it before, scrolling inside the block.
-    const DEFAULT_LAYOUT = { cols: [
-      { w: 4, blocks: [{ id: 'waiting', r: 13 }] },
-      { w: 4, blocks: [{ id: 'day', r: 13 }] },
-      { w: 4, blocks: [{ id: 'agents', r: 7 }, { id: 'news', r: 6 }] },
-    ] };
-    // The default boards of the spaces (zahod 4, decisions 5 and 7): Messengers — a wide «Messengers» and the pinned chats
-    // in a column on the right; Agents — the agents at work and the chats of the agents beside them. An own space starts
-    // empty.
+    // ── the board of tiles (docs/PLAN-HOME-BLOCKS.md, «Сетка плиток»; lex-board.js) ──────────────────────────────
+    // A space is a grid of tiles (16 columns, 8 rows on the screen): each tile is one thing of the base — a block of the
+    // answer of «Today» («Waiting for you», «Day», «Agents», «News», «Shopping list»), a list or a folder of chats
+    // (wc-messenger.js), a chat, a document or the pages of Docs (wc-board-doc.js), a section whole (Calendar, Docs).
+    // What a tile says follows its size (LexBoard.sizeOf): an icon — its mark and its number; small — a big number with
+    // faces, or one line; medium — the lines that fit; large — everything, scrolling inside. The stored layout is the
+    // truth; these defaults stand only for a space that has none stored.
+    const cell = (x, y, w, h) => ({ x, y, w, h });
     const SPACE_DEFS = {
-      today: DEFAULT_LAYOUT,
-      messengers: { cols: [{ w: 8, blocks: [{ id: 'messenger', r: 13 }] }, { w: 4, blocks: [{ id: 'pinned', r: 13 }] }] },
-      agents: { cols: [{ w: 5, blocks: [{ id: 'agents', r: 13 }] }, { w: 7, blocks: [{ id: 'agentchats', r: 13 }] }] },
+      // Today: what waits and the day on the left, the agents and News in the middle, the shopping list and the chats of Lex.
+      today: { v: 2, cols: [], tiles: [
+        Object.assign({ id: 'waiting' }, cell(0, 0, 4, 8)), Object.assign({ id: 'day' }, cell(4, 0, 4, 8)),
+        Object.assign({ id: 'agents' }, cell(8, 0, 4, 4)), Object.assign({ id: 'news' }, cell(8, 4, 4, 4)),
+        Object.assign({ id: 'shopping' }, cell(12, 0, 4, 4)), Object.assign({ id: 'lexchats' }, cell(12, 4, 4, 4)),
+      ] },
+      // People (Gennady, 29.11.2026: «справа документ, слева переписка, в центре всё остальное»): the chats of the people
+      // with the chat open beside the list on the left, what waits and the pinned chats in the middle, a live page of
+      // Docs on the right.
+      people: { v: 2, cols: [], tiles: [
+        Object.assign({ id: 'messenger' }, cell(0, 0, 8, 8)),
+        Object.assign({ id: 'waiting' }, cell(8, 0, 4, 4)), Object.assign({ id: 'pinned' }, cell(8, 4, 4, 4)),
+        Object.assign({ id: 'dpeoplepage', ref: {} }, cell(12, 0, 4, 8)),
+      ] },
+      agents: { v: 2, cols: [], tiles: [
+        Object.assign({ id: 'agents' }, cell(0, 0, 4, 8)), Object.assign({ id: 'agentchats' }, cell(4, 0, 8, 8)),
+        Object.assign({ id: 'lexchats' }, cell(12, 0, 4, 8)),
+      ] },
     };
-    const EMPTY_LAYOUT = { cols: [] };
+    const EMPTY_LAYOUT = { v: 2, cols: [], tiles: [] };
     const defOf = (sp) => SPACE_DEFS[sp] || EMPTY_LAYOUT;
-    // Every block a space may hold, with the rows it comes with onto a board whose default it is not in.
-    const KNOWN = { waiting: 13, day: 13, agents: 7, news: 6, messenger: 13, pinned: 13, agentchats: 13 };
-    const LISTS = new Set(['messenger', 'pinned', 'agentchats']);
+    // Every block a space may hold (by its id, or by the kind of a tile that stands many times — lex-board.js KIND_OF).
+    const KNOWN = { waiting: true, day: true, agents: true, news: true, shopping: true, messenger: true, pinned: true,
+      agentchats: true, lexchats: true, chat: true, folder: true, doc: true, pages: true };
+    const LISTS = new Set(['messenger', 'pinned', 'agentchats', 'lexchats']);
     const LB = global.LexBoard;
     const HEAD = 44;
     const LINE = 68;      // a line of a list (В7.34, В7.57) with its rule
     const DAYLINE = 44;   // a line of the scale of a day (В7.85)
     const fitOf = (dims, h) => Math.max(1, Math.floor((dims.height - HEAD - 2) / h));
-    const titleOf = { waiting: 'Waiting for you', day: 'Day', agents: 'Agents', news: 'News' };
+    const titleOf = { waiting: 'Waiting for you', day: 'Day', agents: 'Agents', news: 'News', shopping: 'Shopping list' };
     const boards = new Map();   // space → { engine, store }, each made with its first showing
     let space = 'today';        // the space on the screen
     const journal = [];         // this window's undo: { spaces: [space | '*'], undo(), label }, the newest last
@@ -448,7 +464,9 @@
     function dayBlock(dims, now) {
       const sections = held.sections && typeof held.sections === 'object' ? held.sections : {};
       if (!held.day && !held.shopping) return S.todayCard({ title: titleOf.day });
-      if (dims.size === 'L') return boardDay(held.day, held.shopping, sections, now) || S.todayCard({ title: titleOf.day });
+      // The shopping list stands under the day unless it is a tile of its own on this board.
+      const shopping = hasTile('shopping') ? null : held.shopping;
+      if (dims.size === 'L') return boardDay(held.day, shopping, sections, now) || S.todayCard({ title: titleOf.day });
       const link = { label: 'Calendar', onClick: () => deps.openCalendar(null) };
       const list = sections.calendar !== false ? dayAll(held.day, now).filter((e) => !e.past) : [];
       const timed = list.findIndex((e) => e.all_day !== true);
@@ -458,7 +476,7 @@
         return S.dayLine({ time, title: oneLine(e.title), now: i === nearest,
           label: `${time}, ${oneLine(e.title)}${i === nearest ? ', next' : ''}`, onClick: () => deps.openCalendar(ms(e.at)) });
       };
-      const shop = sections.shopping !== false && held.shopping && Number(held.shopping.count) > 0 ? held.shopping : null;
+      const shop = sections.shopping !== false && shopping && Number(shopping.count) > 0 ? shopping : null;
       if (dims.size === 'strip') {
         const e = list[nearest];
         const t = e ? `${titleOf.day} · ${e.all_day === true ? 'all day' : hm(ms(e.at))} ${oneLine(e.title)}` : titleOf.day;
@@ -529,15 +547,72 @@
       }
       return newsCard(dims.size === 'M' ? Object.assign({}, n, { rows: list.slice(0, fitOf(dims, LINE)), count }) : n);
     }
-    function blockOf(id, dims) {
-      // The lists of chats read on their own (wc-messenger.js), not from the answer of «Today».
-      if (LISTS.has(id)) return deps.lists ? deps.lists.block(id, id, dims, { picked: deps.openKey ? deps.openKey() : null }) : null;
+    // «Shopping list» as a tile of its own (29.11.2026): the purchases with their circles, as under the large «Day»; a
+    // small one — how many are left.
+    function shoppingBlock(dims) {
+      const sections = held.sections && typeof held.sections === 'object' ? held.sections : {};
+      const sh = held.shopping;
+      const link = { label: 'Shopping list', onClick: () => deps.openShopping() };
+      if (sections.shopping === false) return S.todayCard({ title: titleOf.shopping, link, empty: 'The shopping list is off.' });
+      const items = sh && Array.isArray(sh.items) ? sh.items.filter((x) => x && x.id != null && String(x.text || '').trim()) : [];
+      const left = items.length ? items.filter((x) => !ticked.has(String(x.id).toLowerCase())).length : Math.max(0, Number(sh && sh.count) || 0);
+      if (dims.size === 'S') {
+        const card = S.todayCard({ title: titleOf.shopping, link, empty: left ? null : 'Nothing to buy.' });
+        if (left) card.appendChild(big(left, null, items[0] ? oneLine(items[0].text) : (sh && sh.first) || ''));
+        return card;
+      }
+      const card = S.todayCard({ title: titleOf.shopping, count: left, link, empty: items.length || left ? null : 'Nothing to buy.' });
+      if (items.length && global.LexChecklist) {
+        const body = S.make('div', 'lex-check lex-today-check lex-board-check');
+        for (const it of items.slice(0, dims.size === 'M' ? fitOf(dims, DAYLINE) : items.length)) {
+          const id = String(it.id).toLowerCase();
+          const r = global.LexChecklist.row({ text: oneLine(it.text), done: ticked.has(id), onCircle: () => tick(id), onText: () => deps.openShopping() });
+          r.el.dataset.id = id;
+          body.appendChild(r.el);
+        }
+        card.appendChild(body);
+      } else if (left) card.appendChild(S.shoppingLine({ count: left, first: sh && sh.first, onClick: () => deps.openShopping() }));
+      return card;
+    }
+    // A tile of one cell (1×1, the icon of iPadOS): the mark of what it is and its number; a press opens it.
+    function iconTile(title, mark, count, onOpen) {
+      const card = S.make('section', 'lex-today lex-board-icon');
+      card.setAttribute('aria-label', title);
+      const head = S.make('div', 'lex-today-head lex-board-icon-head');
+      head.title = title;
+      if (mark) head.appendChild(mark);
+      if (count > 0) head.appendChild(S.make('span', 'lex-board-icon-count', count > 99 ? '99+' : String(count)));
+      card.appendChild(head);
+      if (onOpen) card.addEventListener('click', (e) => { if (!e.target.closest('button')) onOpen(); });
+      return card;
+    }
+    function iconOf(id) {
+      const face = (k) => { try { return S.sectionFace(k, { size: 36 }); } catch (_) { return null; } };
+      if (id === 'waiting') return iconTile(titleOf.waiting, face('questions'), Number(held.waiting && held.waiting.count) || 0, null);
+      if (id === 'day') return iconTile(titleOf.day, face('calendar'), dayAll(held.day, new Date()).filter((e) => !e.past).length, () => deps.openCalendar(null));
+      if (id === 'agents') return iconTile(titleOf.agents, face('agents'), (held.agents && Array.isArray(held.agents.working) ? held.agents.working.length : 0), () => deps.openAgents && deps.openAgents());
+      if (id === 'news') return iconTile(titleOf.news, face('news'), Number(held.news && held.news.count) || 0, () => deps.openNews && deps.openNews(null));
+      if (id === 'shopping') return iconTile(titleOf.shopping, face('shopping'), Number(held.shopping && held.shopping.count) || 0, () => deps.openShopping());
+      return null;
+    }
+    function hasTile(id) {
+      const b = boards.get(space);
+      return !!(b && b.store.layout.tiles.some((t) => t.id === id));
+    }
+    function blockOf(id, dims, tile) {
+      const kind = LB.kindOf(id);
+      // The lists and the folders of chats read on their own (wc-messenger.js), not from the answer of «Today».
+      if (LISTS.has(id) || kind === 'folder') return deps.lists ? deps.lists.block(kind === 'folder' ? 'folder' : id, id, dims, { picked: deps.openKey ? deps.openKey() : null, ref: tile && tile.ref }) : null;
+      // A document, the pages of Docs, a section whole: the window's (wc-board-doc.js, the sections of wc-app.js).
+      if (kind === 'doc' || kind === 'pages') return deps.tileOf ? deps.tileOf(kind, id, dims, tile) : null;
       if (!settled || !held) return S.todayPlace(dims.height);
       const now = new Date();
+      if (dims.size === 'icon') return iconOf(id);
       if (id === 'waiting') return waitingBlock(dims);
       if (id === 'day') return dayBlock(dims, now);
       if (id === 'agents') return agentsBlock(dims);
       if (id === 'news') return newsBlock(dims);
+      if (id === 'shopping') return shoppingBlock(dims);
       return null;
     }
     function boardOf(sp) {
@@ -551,10 +626,11 @@
             const live = deps.live ? deps.live(id, dims, block) : null;
             if (live) return live;
             if (LB.isChat(block)) return deps.chatBlock ? deps.chatBlock(block, dims) : null;
-            return blockOf(id, dims);
+            return blockOf(id, dims, block);
           } catch (e) { console.warn('[today] block:', id, e && e.message); return null; }
         },
         onChange: (l, label) => { record(sp, l, label); },
+        more: (id, anchor) => tileMenu(sp, id, anchor),
         // A block or a row dropped on the entry of another space in the rail goes there (zahod 4).
         outside: deps.outside ? {
           over: (x, y, el, kind) => deps.outside.over(x, y, el, kind),
@@ -629,19 +705,62 @@
       }, 'Moved a block');
       return true;
     }
+    // ⋯ of a tile (29.11.2026, the designer's model): its sizes (the one it has ticked), the other spaces it can be put in
+    // too — the same chat, page or list, its data once in the base (Gennady: один чат можно поставить в несколько
+    // пространств), its own window where the window can, the whole board, and «Remove from <space>»: nothing of the base
+    // goes with it. What the owner adds for its kind (a merged chat — Unmerge) stands before Remove.
+    function tileMenu(sp, id, anchor) {
+      const b = boards.get(sp);
+      const t = b ? LB.blockOf(b.store.layout, id) : null;
+      if (!t || !deps.menu) return;
+      const name = (deps.nameOf && deps.nameOf(sp)) || 'Space';
+      const sizes = LB.SIZES.map((z) => ({
+        label: LB.sizeName(z.w, z.h), checked: z.w === t.w && z.h === t.h,
+        onSelect: () => { const n = LB.resize(b.store.layout, id, z.w, z.h); if (n) record(sp, n, 'Block size'); },
+      }));
+      const others = (deps.spaces ? deps.spaces() : []).filter((x) => x && x.id !== sp);
+      const to = others.map((x) => ({ label: x.name, onSelect: () => { copyTo(sp, id, x.id).catch((e) => console.warn('[today] copy:', e && e.message)); } }));
+      if (deps.newSpace) to.push({ label: 'New space…', icon: 'plus', onSelect: () => deps.newSpace((nid) => copyTo(sp, id, nid)) });
+      const items = [{ label: 'Size', icon: 'resize', items: sizes }];
+      if (to.length) items.push({ label: 'Add to another space', icon: 'plus', items: to });
+      const extra = deps.tileItems ? deps.tileItems(t, sp) : [];
+      items.push(...extra);
+      items.push({ label: 'Full screen', icon: 'open', onSelect: () => b.engine.focus(id) });
+      items.push({ label: `Remove from ${name}`, icon: 'trash', danger: true, onSelect: () => { const n = LB.remove(b.store.layout, id); if (n) record(sp, n, 'Removed a block'); } });
+      deps.menu(anchor, items);
+    }
+    // The tile put into another space too, at its first free place (a chat — the same chat; a block of «Today» stands
+    // once per space: there already — nothing). One entry of undo takes it back.
+    async function copyTo(from, id, target) {
+      const src = boards.get(from);
+      const tgt = boardOf(target);
+      const t = src ? LB.blockOf(src.store.layout, id) : null;
+      if (!t || !tgt) return false;
+      await tgt.store.load().catch(() => null);
+      const kind = LB.kindOf(id);
+      const copy = kind === 'chat' ? LB.chatBlock(t.chats, t.w, t.h) : (kind === id ? Object.assign({}, t) : Object.assign(LB.tile(kind, t.ref, t.w, t.h) || {}, {}));
+      if (!copy || !copy.id) return false;
+      const prev = tgt.store.layout;
+      const next = LB.add(prev, copy);
+      if (!next || !tgt.store.change(next, `A block from ${(deps.nameOf && deps.nameOf(from)) || from}`)) return false;
+      remember([target], () => tgt.store.change(prev, 'Undo'), 'Added to a space');
+      return true;
+    }
     // An empty space says so, in the place of its blocks, over its board (no blocks — the way in is the rail).
     let emptyEl = null;
     function paintEmpty() {
       const b = boards.get(space);
-      const on = !!(b && layout === 'board' && active && !b.store.layout.cols.length);
+      const on = !!(b && layout === 'board' && active && !b.store.layout.tiles.length);
       if (!on) { if (emptyEl) emptyEl.remove(); return; }
       if (!emptyEl) {
         emptyEl = S.make('div', 'lex-board-empty');
       }
-      emptyEl.replaceChildren(S.emptyState({
+      const st = S.emptyState({
         section: 'flow', title: (deps.nameOf && deps.nameOf(space)) || 'Space',
-        line: 'This space is empty. Drag a block onto its name in the sidebar.',
-      }));
+        line: 'This space is empty. Add a chat, a list of chats, a page or the day.',
+        action: deps.catalog ? { label: 'Add block', onClick: () => deps.catalog() } : null,
+      });
+      emptyEl.replaceChildren(st);
       if (emptyEl.parentNode !== b.engine.el) b.engine.el.appendChild(emptyEl);
     }
 
@@ -689,14 +808,14 @@
       if (b) {
         // The skeleton of the ladder stands until something is known; then the board takes its place. A space that holds
         // none of the blocks of the answer of «Today» does not wait for it.
-        const ids = b.store.layout.cols.flatMap((c) => c.blocks.map((x) => x.id));
-        const waits = ids.some((id) => !LISTS.has(id) && !/^c[a-z0-9]{4,24}$/.test(id));
+        const ids = LB.ids(b.store.layout);
+        const waits = ids.some((id) => !LISTS.has(id) && !/^[cfdps][a-z0-9]{4,24}$/.test(id));
         if (settled || !waits || !wait || !host.querySelector('.lex-skel-today')) {
           b.engine.refresh();
           if (b.engine.el.parentNode !== host) host.replaceChildren(b.engine.el);
         }
         // The lists of chats are read and followed while one of them stands on the screen.
-        if (deps.lists) deps.lists.setActive(ids.some((id) => LISTS.has(id)));
+        if (deps.lists) deps.lists.setActive(ids.some((id) => LISTS.has(id) || LB.kindOf(id) === 'folder'));
         paintEmpty();
       }
       host.hidden = false;
@@ -831,9 +950,29 @@
       // blocks, a merged block taken apart, a chat block off the board, a message carried onto a block (forwarding).
       refresh() { const b = boards.get(space); if (b && boardOn()) b.engine.refresh(); },
       block(id) { const b = boards.get(space); return b ? LB.blockOf(b.store.layout, id) : null; },
-      chatBlocks() { const b = boards.get(space); return b ? b.store.layout.cols.flatMap((c) => c.blocks).filter(LB.isChat).map((x) => JSON.parse(JSON.stringify(x))) : []; },
+      chatBlocks() { const b = boards.get(space); return b ? b.store.layout.tiles.filter(LB.isChat).map((x) => JSON.parse(JSON.stringify(x))) : []; },
       unmerge(id) { const b = boards.get(space); const n = b && boardOn() ? LB.unmerge(b.store.layout, id) : null; return !!(n && record(space, n, 'Unmerged chats')); },
-      removeBlock(id) { const b = boards.get(space); const n = b && boardOn() ? LB.remove(b.store.layout, id) : null; return !!(n && record(space, n, 'Removed a chat')); },
+      removeBlock(id) { const b = boards.get(space); const n = b && boardOn() ? LB.remove(b.store.layout, id) : null; return !!(n && record(space, n, 'Removed a block')); },
+      // A new tile on the space on the screen (the catalog «Add block», the list «Chats» put on the board): the first
+      // free place, or the cell given. Its id → true.
+      addTile(t, x, y) {
+        const b = boardNow();
+        const n = b ? LB.add(b.store.layout, t, x, y) : null;
+        return !!(n && record(space, n, 'Added a block'));
+      },
+      // What a tile shows changed (the page of a document tile picked in its head): the layout keeps it; undoable.
+      setTileRef(id, ref) {
+        const b = boards.get(space);
+        if (!b || !ref || typeof ref !== 'object') return false;
+        const l = JSON.parse(JSON.stringify(b.store.layout));
+        const t = l.tiles.find((x) => x.id === id);
+        if (!t) return false;
+        t.ref = Object.assign({}, t.ref || {}, ref);
+        return record(space, l, 'Picked a page');
+      },
+      // The blocks of the space on the screen (the catalog marks what stands here already).
+      tiles() { const b = boards.get(space); return b ? b.store.layout.tiles.map((x) => JSON.parse(JSON.stringify(x))) : []; },
+      tileMenu: (id, anchor) => tileMenu(space, id, anchor),
       carry(e, spec) { const b = boards.get(space); return !!(b && boardOn() && b.engine.carry(e, spec)); },
       get focused() { const b = boards.get(space); return b ? b.engine.focused : null; },
       get busy() { const b = boards.get(space); return !!(b && b.engine.busy); },
@@ -855,9 +994,10 @@
       carryTo,
       remember,
       // The list pane of a wide list block whose chat is open (wc-board-chat.js draws the chat beside it), or null.
-      paneOf(id, dims) {
-        if (!LISTS.has(id) || !deps.lists || !deps.lists.wide(id, dims)) return null;
-        return deps.lists.pane(id, id, dims, { picked: deps.openKey ? deps.openKey() : null });
+      paneOf(id, dims, block) {
+        const kind = LB.kindOf(id) === 'folder' ? 'folder' : id;
+        if ((!LISTS.has(id) && kind !== 'folder') || !deps.lists || !deps.lists.wide(kind, dims)) return null;
+        return deps.lists.pane(kind, id, dims, { picked: deps.openKey ? deps.openKey() : null, ref: block && block.ref });
       },
       get layout() { return layout; },
       // Read at the start, so that the first showing of the main page has the blocks.

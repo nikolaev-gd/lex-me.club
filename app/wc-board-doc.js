@@ -1,0 +1,260 @@
+// wc-board-doc.js — the tiles of Docs on the board of the main page (docs/PLAN-HOME-BLOCKS.md, «Сетка плиток»; ios/Lex/
+// STANDARD.md В7.108; docs/spec/20-chat.md, «Документ на доске»). The page and the Mac app (one build).
+//
+// Gennady, 29.11.2026: «документы … его отделить справа, слева оставить переписку и в центре всё остальное». A tile of
+// a document is the page of Docs ALIVE: the same editor and the same saving as the section (lex-doc-session.js, one
+// session per tile — the shared module of the page and the iPhone, used as it is), so a word typed there is in the
+// page at once, and the section, another tile and another device see it by the signal «docs». A tile has its own
+// client id (the base tells the section's edits from the tile's) and its own slot of the copy kept until the server
+// took it (`account` of the session: the account and the tile). ⌘Z reaches the page's history only while the focus
+// is inside the tile (isShown): the undo of the board stays the board's.
+//
+// The page of a tile is its `ref.page`; a tile without one (the default of People) shows the page opened last in Docs on
+// this device, else the first page of the tree — it never makes a page. The title in the head opens the list of pages:
+// the one picked becomes the tile's page (setRef). «Docs ›» opens the section at that page.
+//
+// A tile of the pages (kind 'pages') is the list of the pages of Docs (`ref.parent` — those inside one page, else the
+// top ones): a press opens the page in the first document tile of the board, or in the section when there is none.
+//
+// create(d) — d:
+//   call(sub, query, body), beacon(body), upload(file), picture(path), account()   — as the section Docs has them
+//   signals            the channel of the database's signals
+//   menu(anchor, items)  a menu (WcUI.menu)
+//   setRef(id, ref)    the tile's page changed: the layout keeps it
+//   docTiles()         the document tiles of the board on the screen: [{ id, ref }]
+//   openDocs(pageId)   the section Docs at that page
+//   onChange()         a tile has something new to draw: the board draws it again
+// gives: tile(kind, id, dims, tile) → the node (the same node for a tile every time), watch(on), pages().
+(function (global) {
+  'use strict';
+
+  const LAST_KEY = 'lexDocsLast';
+  const make = (tag, cls, text) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  };
+  const oneLine = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  const uuid = () => (global.crypto && global.crypto.randomUUID ? global.crypto.randomUUID() : String(Math.random()).slice(2));
+  const TAB = uuid().slice(0, 8);
+
+  function create(d) {
+    const S = global.LexSection;
+    const DS = () => global.LexDocSession;
+    const acct = () => { try { return (d.account && d.account()) || ''; } catch (_) { return ''; } };
+    const docs = new Map();     // tile id → { el, head, title, sheet, state, session, page, opening }
+    const lists = new Map();    // tile id → { el }
+    let pages = null;           // the tree: Map id → page, or null before the first read
+    let treeReading = null;
+
+    const titleOf = (p) => `${p && p.icon ? `${p.icon} ` : ''}${oneLine(p && p.title) || 'Untitled'}`;
+    const kidsOf = (parent) => (pages ? [...pages.values()] : [])
+      .filter((p) => (p.parent_id || null) === (parent || null) && !p.deleted_at)
+      .sort((a, b) => (Number(a.position) || 0) - (Number(b.position) || 0));
+    function readTree() {
+      if (treeReading) return treeReading;
+      treeReading = Promise.resolve(d.call('', null, null)).then((j) => {
+        const next = new Map();
+        for (const p of (j && Array.isArray(j.pages) ? j.pages : [])) if (p && p.id) next.set(p.id, p);
+        pages = next;
+        for (const [id, t] of docs) if (!t.page) resolve(id);
+        if (d.onChange) d.onChange();
+      }).catch((e) => { console.warn('[board-doc] tree:', e && e.message); })
+        .finally(() => { treeReading = null; });
+      return treeReading;
+    }
+    // The page of a tile with none of its own: the last one opened in Docs here, else the first of the tree.
+    function defaultPage() {
+      let last = null;
+      try { last = DS().readStore(`${LAST_KEY}:${acct()}`); } catch (_) { last = null; }
+      if (last && (!pages || pages.has(last))) return last;
+      const top = kidsOf(null)[0];
+      return top ? top.id : null;
+    }
+
+    // ── a document tile ──
+    function docTile(id, dims, tile) {
+      let t = docs.get(id);
+      if (!t) {
+        const el = make('section', 'lex-today lex-board-doc');
+        const head = make('div', 'lex-today-head lex-board-doc-head');
+        const title = make('button', 'lex-board-doc-title');
+        title.type = 'button';
+        title.setAttribute('aria-haspopup', 'menu');
+        title.title = 'Pick a page';
+        title.addEventListener('click', () => pickPage(id, title));
+        const state = make('span', 'lex-board-doc-state');
+        state.setAttribute('role', 'status');
+        const open = make('button', 'lex-today-link lex-board-doc-open', 'Docs ›');
+        open.type = 'button';
+        open.addEventListener('click', () => { const x = docs.get(id); if (d.openDocs) d.openDocs(x && x.page); });
+        head.append(title, state, open);
+        const sheet = make('div', 'lex-board-doc-sheet');
+        sheet.dataset.boardScroll = '1';
+        el.append(head, sheet);
+        t = { el, head, title, state, sheet, session: null, page: null, opening: 0, said: 0 };
+        docs.set(id, t);
+      }
+      const want = (tile && tile.ref && tile.ref.page) || null;
+      if (want && want !== t.page) open(id, want);
+      else if (!want && !t.page) resolve(id);
+      paintHead(t);
+      return t.el;
+    }
+    function paintHead(t) {
+      const p = t.page && pages ? pages.get(t.page) : null;
+      t.title.textContent = t.page ? (p ? titleOf(p) : (t.pageTitle || 'Page')) : (pages && !pages.size ? 'No pages yet' : 'Docs');
+    }
+    function resolve(id) {
+      const t = docs.get(id);
+      if (!t || t.page) return;
+      if (!pages) { readTree(); return; }
+      const p = defaultPage();
+      if (p) open(id, p);
+      else { t.sheet.replaceChildren(S.emptyState({ section: 'docs', title: 'No pages yet', line: 'Make a page in Docs: it can stand here.' })); paintHead(t); }
+    }
+    function sessionOf(id, t) {
+      if (t.session) return t.session;
+      t.session = DS().create({
+        sheet: t.sheet,
+        scope: t.el,
+        call: d.call,
+        beacon: d.beacon,
+        upload: d.upload,
+        picture: d.picture,
+        // Its own slot of the copy kept until the server took it: the section and every tile keep theirs.
+        account: () => `${acct()}:tile:${id}`,
+        client: `web-tile-${TAB}-${id}`,
+        say: (text, isError) => {
+          t.state.textContent = text || '';
+          t.state.classList.toggle('is-error', !!isError);
+        },
+        page: (p) => {
+          if (p && p.id && pages) pages.set(p.id, Object.assign({}, pages.get(p.id) || {}, p));
+          if (p && p.id === t.page) { t.pageTitle = titleOf(p); paintHead(t); }
+        },
+        subpage: (page) => { if (pages && page && page.id) pages.set(page.id, page); },
+        openPage: (pid) => { setPage(id, pid); },
+        restore: () => {},
+        treeStale: () => { readTree(); },
+        gone: () => { t.page = null; readTree(); },
+        // ⌘Z reaches the page only from inside the tile: the board's own undo is the board's.
+        isShown: () => t.el.isConnected && t.el.contains(document.activeElement),
+      });
+      return t.session;
+    }
+    async function open(id, pageId) {
+      const t = docs.get(id);
+      if (!t || !pageId) return;
+      const mine = ++t.opening;
+      t.page = pageId;
+      paintHead(t);
+      const s = sessionOf(id, t);
+      try {
+        const r = await s.open(pageId);
+        if (mine !== t.opening) return;
+        if (r && r.gone) { t.page = null; t.sheet.replaceChildren(S.emptyState({ section: 'docs', title: 'This page is gone', line: 'Pick another page in the head of the tile.' })); }
+        else if (r && r.page) { t.pageTitle = titleOf(r.page); }
+        paintHead(t);
+      } catch (e) {
+        if (mine !== t.opening) return;
+        t.state.textContent = 'The page did not open.';
+        t.state.classList.add('is-error');
+        console.warn('[board-doc] open:', e && e.message);
+      }
+    }
+    // A page picked for the tile: it opens there and the layout keeps it.
+    function setPage(id, pageId) {
+      if (!pageId) return;
+      open(id, pageId);
+      if (d.setRef) d.setRef(id, { page: pageId });
+    }
+    function pickPage(id, anchor) {
+      const go = () => {
+        const t = docs.get(id);
+        const items = [{ head: 'Pages' }];
+        const add = (parent, depth) => {
+          for (const p of kidsOf(parent)) {
+            if (items.length > 60) return;
+            items.push({ label: `${'  '.repeat(depth)}${titleOf(p)}`, checked: !!(t && t.page === p.id), onSelect: () => setPage(id, p.id) });
+            if (depth < 2) add(p.id, depth + 1);
+          }
+        };
+        add(null, 0);
+        if (items.length === 1) items.push({ head: 'No pages yet' });
+        d.menu(anchor, items);
+      };
+      if (pages) go(); else readTree().then(go);
+    }
+
+    // ── a tile of the pages ──
+    function pagesTile(id, dims, tile) {
+      let t = lists.get(id);
+      if (!t) {
+        t = { el: make('section', 'lex-today lex-board-list lex-board-pages') };
+        lists.set(id, t);
+      }
+      if (!pages) readTree();
+      const parent = (tile && tile.ref && tile.ref.parent) || null;
+      const head = make('div', 'lex-today-head');
+      head.appendChild(make('h3', 'lex-today-title', parent && pages && pages.get(parent) ? titleOf(pages.get(parent)) : 'Docs'));
+      const box = make('div', 'lex-section-list lex-board-list-rows');
+      box.dataset.boardScroll = '1';
+      const kids = kidsOf(parent);
+      const room = dims.size === 'S' ? 3 : dims.size === 'M' ? Math.max(1, Math.floor((dims.height - 46) / 52)) : Infinity;
+      for (const p of kids.slice(0, room)) {
+        box.appendChild(S.row({
+          title: titleOf(p), sub: '', id: `board:page:${p.id}`,
+          onClick: () => {
+            const tiles = d.docTiles ? d.docTiles() : [];
+            if (tiles.length) setPage(tiles[0].id, p.id); else if (d.openDocs) d.openDocs(p.id);
+          },
+        }));
+      }
+      if (!box.childElementCount) box.appendChild(make('div', 'lex-today-empty', pages ? 'No pages yet.' : ''));
+      t.el.replaceChildren(head, box);
+      t.el.setAttribute('aria-label', 'Docs');
+      return t.el;
+    }
+
+    // The signal «docs»: each tile's session reads its page again when another client changed it; the tree too.
+    const frame = S.createFrame({
+      title: 'Docs tiles', signals: d.signals, events: ['docs'],
+      check: (signal) => {
+        const p = signal && signal.payload;
+        for (const t of docs.values()) if (t.session) t.session.onSignal(p);
+        if (lists.size || [...docs.values()].some((t) => !t.page)) readTree();
+        return null;
+      },
+    });
+    let watched = false;
+
+    return {
+      tile(kind, id, dims, tile) {
+        try {
+          if (kind === 'doc') return docTile(id, dims, tile);
+          if (kind === 'pages') return pagesTile(id, dims, tile);
+        } catch (e) { console.warn('[board-doc] tile:', e && e.message); }
+        return null;
+      },
+      // While a board with a tile of Docs stands: the signal is followed; off — the pages waiting to be saved go.
+      watch(on) {
+        on = !!on;
+        if (on === watched) return;
+        watched = on;
+        if (on) frame.watch();
+        else {
+          frame.unwatch();
+          for (const t of docs.values()) if (t.session) t.session.flush().catch(() => {});
+        }
+      },
+      // The pages of Docs for the catalog (read once when asked first).
+      pages() { if (!pages) { readTree(); return null; } return [...pages.values()]; },
+      // For the live checks: the session of a tile.
+      _tile: (id) => docs.get(id) || null,
+    };
+  }
+
+  global.WcBoardDoc = { create };
+})(typeof window !== 'undefined' ? window : globalThis);

@@ -786,6 +786,29 @@ html[data-lex-window="chat"] .wc-new-chat { display: none !important; }
  * capsule and no gear of Profi.ru under it. */
 .wc-today.is-board { flex: 1 1 auto; max-height: none; padding: var(--wc-topbar-h, 52px) 0 0; overflow: hidden; scrollbar-gutter: auto; }
 .wc-today.is-board > * { flex: 1 1 auto; max-width: none; margin: 0; }
+/* The catalog «Add block» (В7.109) stands on the right of the board: the board narrows by its width. */
+.wc-main.has-catalog .wc-today.is-board { padding-right: 320px; }
+/* В7.110 «Chats» under the mark of the rail (29.11.2026): the chats of Lex with «New chat» in a column 300 right of the rail,
+ * the whole height, a line on its right; the window narrows by its width — it floats over nothing. */
+.lex-chats-panel {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  width: 300px;
+  height: auto;
+  box-sizing: border-box;
+  border-right: 1px solid var(--line);
+  background: var(--bg-surface);
+}
+.lex-chats-panel[hidden] { display: none; }
+.wc-root.has-rail.is-rail-pinned .lex-chats-panel { left: 74px; }
+.wc-root.has-chats-panel .wc-main { margin-left: 300px; }
+.lex-chats-panel-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.lex-chats-panel-foot { flex: 0 0 auto; display: flex; padding: 8px 12px 12px; border-top: 1px solid var(--line); }
 
 .wc-convs-group {
   padding: 12px 8px 4px;
