@@ -1,0 +1,338 @@
+// wc-board-chat.js — the chats of the board «Today» (zahod 3 of docs/PLAN-HOME-BLOCKS.md; docs/spec/20-chat.md, «Главная
+// на компьютере», «Чат в блоке»; ios/Lex/STANDARD.md В7.101). The page and the Mac app (one build); the iPhone has its own.
+//
+// A line of a chat pressed in a block of the board (a person in «Waiting for you», a chat block) opens that chat INSIDE
+// the block: the window's one thread (#wc-thread, WcThread) and its one field (.wc-composer-wrap, WcComposer) move into
+// the block — the same nodes, never a copy — and go back to their place when the chat is left. ‹ in the head of the block
+// leads back to what the block showed; a double click or «Full screen» in ⋯ of the block opens the chat as before (Flow,
+// with the arrow back to Today). A chat block that is not open shows its line and its last messages (read, nothing taken);
+// a press opens it inside. A merged block has a tab per chat; the tab picked is this window's.
+//
+// Forwarding (decision 13): a message or its file carried from the open chat onto a chat block, or «Forward to…» in the
+// menu of the message, SENDS NOTHING: the words and the files go into the draft of the other chat (a file of a chat is
+// copied next to the files a person attaches, attach-upload { copy }), and that chat opens with them in its field — Send is
+// Gennady's «yes». Profi.ru takes words only. No message pops up after any of it (decision 14).
+//
+// create(d) — d:
+//   today                 the board (lex-today.js create): block(id), chatBlocks(), refresh(), unmerge(id), removeBlock(id),
+//                         carry(e, spec), answer
+//   boardMode()           the wide window in the mode Today (the rail, mode 'today')
+//   openKey()             the conversation open now, or null (none while a section stands)
+//   line(ref)             the line of that chat (lex-flow.js line), or null
+//   turnsOf(ref)          → Promise of its last turns (folder_item / profi_item, read only), or null
+//   forwardOf(uid)        the words and the files of a message of the open chat ({ text, files, from }), or null
+//   copyFile(path, key, name)  → Promise of the record of the copy (LexFileAttach.webCopy), or null
+//   back()                the open chat left for what the block showed (goMode('today'))
+//   paint()               the window paints what it shows again (paintHome)
+//   menu(anchor, items)   a menu (WcUI.menu)
+// gives: noteClick(e), took(id), on(), live(id, dims, block), chatBlock(block, dims), sync(), leave(), full(),
+// forwardMenu(payload, anchor), inside.
+(function (global) {
+  const SVG = 'http://www.w3.org/2000/svg';
+  const make = (tag, cls, text) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  };
+  function icon(d) {
+    const s = document.createElementNS(SVG, 'svg');
+    s.setAttribute('viewBox', '0 0 24 24');
+    s.setAttribute('aria-hidden', 'true');
+    const p = document.createElementNS(SVG, 'path');
+    p.setAttribute('d', d);
+    s.appendChild(p);
+    return s;
+  }
+  const BACK_D = 'M15 5l-7 7 7 7';
+  const MORE_D = 'M5 12h.01M12 12h.01M19 12h.01';
+  const oneLine = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  const PRESS_MS = 8000;      // a press opens its chat inside its block when the chat stands within this time
+  const FULL_MS = 1500;       // a second click this soon after the chat came inside — a double click: full screen
+  const PREVIEW_MS = 60000;   // the last messages of a chat block are read again after this, when it is drawn
+  const MSG_H = 40;           // a line of the last messages of a chat block
+
+  function create(d) {
+    const LB = global.LexBoard;
+    const thread = document.getElementById('wc-thread');
+    const field = document.querySelector('.wc-composer-wrap');
+    const main = document.querySelector('.wc-main');
+    const anchor = document.getElementById('wc-agents-blank');
+    let inside = null;        // { blockId, key, ref, at } — the chat open inside a block
+    let press = null;         // { blockId, ref, at } — the last press on a chat line in a block
+    let was = false;
+    const tabs = new Map();   // block id → the tab picked (this window's)
+    const previews = new Map();   // refKey → { at, turns, reading }
+
+    // ── the press and the open chat ─────────────────────────────────────────────────────────────────────────────
+    function noteClick(e) {
+      const t = e.target && e.target.closest ? e.target : null;
+      const blk = t && t.closest('#wc-today .lex-board-block');
+      if (!blk) return;
+      // A double click: the chat on the whole place — the chat already inside goes out, a chat still opening never comes in.
+      if (e.detail >= 2) {
+        if (inside && inside.blockId === blk.dataset.id && Date.now() - inside.at < FULL_MS) full();
+        else if (press && press.blockId === blk.dataset.id) press.full = true;
+        return;
+      }
+      if (t.closest('.wc-thread, .wc-composer-wrap, .lex-board-tabs, .lex-board-chat-btn')) return;
+      const row = t.closest('[data-board-row], [data-board-open]');
+      if (row && row.__boardRef) press = { blockId: blk.dataset.id, ref: row.__boardRef, at: Date.now() };
+    }
+    // The window frames a chat (openConversation): pressed in a block a moment ago — it stands inside that block.
+    function took(id) {
+      const p = press;
+      press = null;
+      inside = p && !p.full && Date.now() - p.at < PRESS_MS && d.boardMode() ? { blockId: p.blockId, key: id, ref: p.ref, at: Date.now() } : null;
+    }
+    const on = () => !!(inside && d.boardMode() && d.openKey() === inside.key && d.today.block(inside.blockId));
+    function openRef(ref, blockId) {
+      const row = ref ? d.line(ref) : null;
+      const btn = row && (row.querySelector('.lex-section-row-main') || row);
+      if (!btn) return false;
+      press = blockId ? { blockId, ref, at: Date.now() } : null;
+      btn.click();
+      return true;
+    }
+
+    // ── the block that holds the open chat ──────────────────────────────────────────────────────────────────────
+    let liveEl = null;
+    let liveHead = null;
+    let liveBody = null;
+    function headOf(block, ref, live) {
+      const head = make('div', 'lex-today-head lex-board-chat-head');
+      if (live) {
+        const back = make('button', 'wc-icon-btn lex-board-chat-btn lex-board-back');
+        back.type = 'button';
+        back.title = 'Back';
+        back.setAttribute('aria-label', 'Back');
+        back.appendChild(icon(BACK_D));
+        back.addEventListener('click', () => d.back());
+        head.appendChild(back);
+      }
+      const chats = block && LB.isChat(block) ? block.chats : null;
+      if (chats && chats.length > 1) {
+        const bar = make('div', 'lex-board-tabs');
+        bar.setAttribute('role', 'tablist');
+        const picked = pickedOf(block, live);
+        chats.forEach((c, i) => {
+          const tab = make('button', `wc-tab lex-board-tab${i === picked ? ' is-on' : ''}`, oneLine(c.title) || 'Chat');
+          tab.type = 'button';
+          tab.setAttribute('role', 'tab');
+          tab.setAttribute('aria-selected', String(i === picked));
+          tab.addEventListener('click', () => pickTab(block, i));
+          bar.appendChild(tab);
+        });
+        head.appendChild(bar);
+      } else {
+        head.appendChild(make('h3', 'lex-today-title', oneLine(ref && ref.title) || 'Chat'));
+      }
+      const items = menuOf(block, live);
+      if (items.length) {
+        const more = make('button', 'wc-icon-btn lex-board-chat-btn lex-board-more');
+        more.type = 'button';
+        more.title = 'More';
+        more.setAttribute('aria-label', 'More');
+        more.appendChild(icon(MORE_D));
+        more.addEventListener('click', () => d.menu(more, menuOf(block, live)));
+        head.appendChild(more);
+      }
+      return head;
+    }
+    function menuOf(block, live) {
+      const items = [];
+      if (live) items.push({ label: 'Full screen', icon: 'open', onSelect: () => full() });
+      if (block && LB.isChat(block)) {
+        if (block.chats.length > 1) items.push({ label: 'Unmerge', icon: 'archive', onSelect: () => d.today.unmerge(block.id) });
+        items.push({ label: 'Remove from the board', icon: 'trash', onSelect: () => d.today.removeBlock(block.id) });
+      }
+      return items;
+    }
+    function pickedOf(block, live) {
+      if (live && inside && inside.ref) {
+        const i = block.chats.findIndex((c) => LB.refKey(c) === LB.refKey(inside.ref));
+        if (i >= 0) return i;
+      }
+      return Math.min(tabs.get(block.id) || 0, block.chats.length - 1);
+    }
+    function pickTab(block, i) {
+      tabs.set(block.id, i);
+      if (inside && inside.blockId === block.id && on()) { openRef(block.chats[i], block.id); return; }
+      d.today.refresh();
+    }
+    function live(id, dims, block) {
+      if (!on() || inside.blockId !== id) return null;
+      if (!liveEl) {
+        liveEl = make('section', 'lex-today lex-board-chat is-live');
+        liveBody = make('div', 'lex-board-chat-body');
+        liveEl.append(make('div'), liveBody);
+      }
+      const head = headOf(block, inside.ref, true);
+      liveEl.replaceChild(head, liveEl.firstChild);
+      liveHead = head;
+      liveEl.setAttribute('aria-label', oneLine(inside.ref && inside.ref.title) || 'Chat');
+      if (thread.parentNode !== liveBody) {
+        liveBody.append(thread, field);
+        thread.dataset.boardScroll = '1';
+        thread.scrollTop = thread.scrollHeight;
+      }
+      return liveEl;
+    }
+    // The thread and the field back in their place of the window (before and after the place of the agents' folder).
+    function unmount() {
+      if (!thread || thread.parentNode === main) return;
+      delete thread.dataset.boardScroll;
+      main.insertBefore(thread, anchor);
+      main.insertBefore(field, anchor.nextSibling);
+      thread.scrollTop = thread.scrollHeight;
+    }
+    // Asked from every painting of the window: the chat that left its block gives the thread and the field back.
+    function sync() {
+      const now = on();
+      if (!now) { inside = null; unmount(); }
+      main.classList.toggle('is-inside', now);
+      if (now !== was || (now && thread.parentNode !== liveBody)) { was = now; d.today.refresh(); }
+      was = now;
+    }
+    function leave() { inside = null; press = null; }
+    // The chat on the whole place, as before zahod 3: the window takes it to Flow, with the arrow back to Today.
+    function full() { inside = null; d.paint(); }
+
+    // ── a chat block that is not open ───────────────────────────────────────────────────────────────────────────
+    function previewOf(ref) {
+      const k = LB.refKey(ref);
+      let p = previews.get(k);
+      if (!p) { p = { at: 0, turns: null, reading: null }; previews.set(k, p); }
+      if (!p.reading && Date.now() - p.at > PREVIEW_MS && d.turnsOf) {
+        p.reading = Promise.resolve(d.turnsOf(ref)).then((turns) => {
+          const before = JSON.stringify(p.turns || null);
+          p.turns = Array.isArray(turns) ? turns.slice(-12) : p.turns;
+          p.at = Date.now();
+          if (JSON.stringify(p.turns || null) !== before) d.today.refresh();
+        }).catch(() => { p.at = Date.now(); }).finally(() => { p.reading = null; });
+      }
+      return p.turns;
+    }
+    function msgOf(t) {
+      const out = t.role === 'assistant' || t.origin === 'folder_out' || t.origin === 'profi_sent';
+      const files = Array.isArray(t.attachments) ? t.attachments.filter((a) => a && (a.path || a.url)) : [];
+      const text = oneLine(t.shown || t.content);
+      const n = make('div', `lex-board-msg ${out ? 'is-out' : 'is-in'}`);
+      n.appendChild(make('span', 'lex-board-msg-text', text || (files.length ? (files[0].name || 'File') : '…')));
+      return n;
+    }
+    function chatBlock(block, dims) {
+      const chats = block.chats;
+      const ref = chats[pickedOf(block, false)];
+      const card = make('section', 'lex-today lex-board-chat');
+      card.setAttribute('aria-label', oneLine(ref.title) || 'Chat');
+      card.appendChild(headOf(block, ref, false));
+      if (dims.size === 'strip') return card;
+      const body = make('div', 'lex-board-chat-peek');
+      body.dataset.boardOpen = '1';
+      body.__boardRef = ref;
+      const row = d.line(ref);
+      if (row) body.appendChild(row);
+      if (dims.size !== 'S') {
+        const turns = previewOf(ref);
+        const room = Math.max(0, Math.floor((dims.height - 44 - 72 - 8) / MSG_H));
+        if (turns && room) {
+          const list = make('div', 'lex-board-msgs');
+          turns.filter((t) => t && !t.hide && (t.role === 'user' || t.role === 'assistant')).slice(-room).forEach((t) => list.appendChild(msgOf(t)));
+          body.appendChild(list);
+        }
+      }
+      // A press anywhere in it opens the chat inside this block (its line opens it itself).
+      body.addEventListener('click', (e) => {
+        if (e.target.closest('.lex-section-row-main, button, a')) return;
+        openRef(ref, block.id);
+      });
+      card.appendChild(body);
+      return card;
+    }
+
+    // ── forwarding ──────────────────────────────────────────────────────────────────────────────────────────────
+    const isProfi = (ref) => !!(ref && (ref.order || ref.tab === 'profi'));
+    const keyOf = (ref) => (ref && ref.chatKey) || '';
+    function fits(ref, p) {
+      if (!ref || !p || !keyOf(ref) || keyOf(ref) === p.from || keyOf(ref) === d.openKey()) return false;
+      return isProfi(ref) ? !!p.text : !!(p.text || p.files.length);
+    }
+    function targetOf(blockId) {
+      const b = d.today.block(blockId);
+      return b && LB.isChat(b) ? b.chats[pickedOf(b, false)] : null;
+    }
+    // Into the draft of the other chat: its words after what it held, its files after the files it held. Nothing is sent.
+    async function forwardTo(ref, p, blockId) {
+      const D = global.LexDrafts;
+      const key = keyOf(ref);
+      if (!D || !key || !fits(ref, p)) return false;
+      const recs = [];
+      if (!isProfi(ref)) {
+        for (const f of p.files) {
+          const r = await Promise.resolve(d.copyFile(f.path, key, f.name)).catch(() => null);
+          if (r) recs.push({ name: r.name || f.name || 'file', mime: r.mime || f.mime || '', bytes: r.bytes || f.bytes || 0,
+            rec: { kind: 'file', path: r.path, mime: r.mime || f.mime || '', bytes: r.bytes || f.bytes || 0, name: r.name || f.name || 'file' } });
+        }
+      }
+      if (!p.text && !recs.length) return false;
+      const cur = D.get(key) || {};
+      const att = cur.attach && typeof cur.attach === 'object' ? cur.attach : {};
+      D.put(key, {
+        text: [String(cur.text || '').trim(), p.text].filter(Boolean).join('\n\n'),
+        reply: cur.reply || null,
+        attach: recs.length || (att.files && att.files.length) || (att.images && att.images.length)
+          ? { images: att.images || [], files: (att.files || []).concat(recs) } : null,
+      });
+      openRef(ref, blockId && d.boardMode() ? blockId : null);
+      return true;
+    }
+    // The open chat's messages are carried by the bubble (out of its words, which stay to select) or by a file.
+    if (thread) {
+      thread.addEventListener('dragstart', (e) => { if (on() && e.target.closest && e.target.closest('.wc-turn')) e.preventDefault(); });
+      thread.addEventListener('pointerdown', (e) => {
+        if (!on() || e.button !== 0 || !d.forwardOf) return;
+        const t = e.target.closest ? e.target : null;
+        const turn = t && t.closest('.wc-turn.lex-profi-msg[data-uid]');
+        if (!turn || t.closest('.lex-msg-more, input, textarea, [contenteditable="true"]')) return;
+        const file = t.closest('.lex-file, .lex-photo, .lex-voice, .lex-video');
+        // The words themselves stay to select; the rest of the bubble (its time, its channel, its quote, its edge) carries.
+        if (!file && (t.closest('.lex-more-text') || !t.closest('.lex-bubble'))) return;
+        const whole = d.forwardOf(turn.dataset.uid);
+        if (!whole) return;
+        const p = file ? { text: '', files: whole.files, from: whole.from } : whole;
+        if (!p.text && !p.files.length) return;
+        const ghost = make('div', 'lex-board-carry', p.text ? oneLine(p.text).slice(0, 80) : (p.files[0].name || 'File'));
+        d.today.carry(e, {
+          ghost,
+          accepts: (id) => fits(targetOf(id), p),
+          drop: (id) => { forwardTo(targetOf(id), p, id).catch((er) => console.warn('[board] forward:', er && er.message)); },
+        });
+      });
+    }
+    // «Forward to…» of the menu of a message: the chats of the board first, then the people waiting.
+    function forwardMenu(p, at) {
+      if (!p) return;
+      const seen = new Set();
+      const items = [{ head: 'Forward to…' }];
+      const add = (ref, blockId) => {
+        const k = LB.refKey(ref);
+        if (!ref || seen.has(k) || !fits(ref, p)) return;
+        seen.add(k);
+        items.push({ label: oneLine(ref.title) || 'Chat', onSelect: () => { forwardTo(ref, p, blockId).catch(() => {}); } });
+      };
+      for (const b of d.today.chatBlocks()) for (const c of b.chats) add(c, b.id);
+      const w = d.today.answer && d.today.answer.waiting;
+      for (const r of (w && Array.isArray(w.rows) ? w.rows : [])) if (r && r.kind === 'person' && r.line) add(LB.chatRef(r.line), null);
+      if (items.length === 1) items.push({ head: 'No chat to forward to' });
+      d.menu(at, items);
+    }
+
+    return {
+      noteClick, took, on, live, chatBlock, sync, leave, full, forwardMenu, forwardTo,
+      get inside() { return inside ? Object.assign({}, inside) : null; },
+    };
+  }
+
+  global.WcBoardChat = { create };
+})(typeof window !== 'undefined' ? window : globalThis);

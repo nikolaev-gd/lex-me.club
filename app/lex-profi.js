@@ -1457,6 +1457,9 @@
           get editSent() { return self.canEditSent(t) ? () => self.editSent(t) : null; },
           // The bar of reactions over the items (24.11.2026): the emoji of the channel of this message; mine is marked.
           get react() { return self.canReact(t) ? () => self.reactSpec(t) : null; },
+          // «Forward to…» (zahod 3 of docs/PLAN-HOME-BLOCKS.md): the words and the files of the message into the draft of
+          // another chat the window picks; nothing is sent.
+          get forward() { return typeof deps.forward === 'function' ? () => deps.forward(self.forwardOf(uid), face) : null; },
           earlier: () => {
             const look = lookOf(uid);
             if (!Array.isArray(look.edits) || !look.edits.length) return null;
@@ -1469,6 +1472,18 @@
             };
           },
         });
+      },
+
+      // What a message forwards (zahod 3): its words as the bubble shows them and its stored files (chat-files), as
+      // records { path, name, mime, bytes, kind }; from — the key of this chat. A sticker forwards nothing.
+      forwardOf(uid) {
+        const t = drawn.get(String(uid || ''));
+        if (!t) return null;
+        const look = lookOf(String(uid));
+        const files = storedFilesOf(t.attachments).filter((f) => typeof f.path === 'string' && f.path)
+          .map((f) => ({ path: f.path, name: f.name || '', mime: f.mime || '', bytes: Number(f.bytes) || 0, kind: f.kind || 'file' }));
+        const text = look.sticker ? '' : String(shownWords(t, look) || '').trim();
+        return { uid: String(uid), text, files, from: (data && data.chatKey) || null };
       },
 
       // Reply to a message (В7.26): the line of a reply over the field; the next word to Lex, or one's own

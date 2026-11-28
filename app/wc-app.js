@@ -418,6 +418,8 @@
       if (framed) return;
       framed = true;
       if (!reread) {
+        // Pressed in a block of the board a moment ago: the chat stands inside that block (wc-board-chat.js).
+        if (boardChat) boardChat.took(id);
         // The field is this chat's from now: the last chat's words go to its draft, this one's come.
         takeField(id);
         leaveSection();
@@ -749,11 +751,14 @@
   // from is taken at the press itself (`pressFrom`, the listener of clicks below), so every opener of a chat — the line of a
   // section, the feed of orders, the bot's chat — gets the same way back without being told.
   let pressFrom = null;   // 'flow' | 'today' | null — the list the last press was in
+  let boardChat = null;   // the chats of the board (wc-board-chat.js): made right after the board (today)
   document.addEventListener('click', (e) => {
     const t = e.target && e.target.closest ? e.target : null;
     pressFrom = !t ? null : t.closest('.lex-flow') ? 'flow' : t.closest('#wc-today') ? 'today' : null;
     // A press in «Flow» leaves a section opened from the rail: what it opens stands beside the list.
     if (pressFrom === 'flow') railRoom = null;
+    // A chat line pressed in a block of the board opens inside that block (wc-board-chat.js, zahod 3).
+    if (boardChat) boardChat.noteClick(e);
   }, true);
   const todayTarget = () => ({ title: 'Today', go: () => goMode('today') });
   // «Flow» with no chat open beside it (the arrow after a notification that came while the person stood there).
@@ -795,9 +800,9 @@
   // bot's chat, the settings — are Flow's: they stand beside the list), no folder beside its chat; the mode Flow, or a
   // chat open (a chat on a wide window stands in Flow).
   const flowColOn = () => railOn() && !railRoom && !splitOn && !(sectionOn && sectionOn !== 'profi')
-    && (mode === 'flow' || !homeOn());
-  // The board stands: the main page, the wide window, the mode Today.
-  const boardOn = () => railOn() && mode === 'today' && homeOn() && !flowColOn();
+    && (mode === 'flow' || !homeOn()) && !(boardChat && boardChat.on());
+  // The board stands: the main page, the wide window, the mode Today — or a chat open inside a block of it (zahod 3).
+  const boardOn = () => railOn() && mode === 'today' && (homeOn() || !!(boardChat && boardChat.on())) && !flowColOn();
   // Only the Mac app opens on the mode it was left in; the page of a browser always starts on Today (decision of
   // iteration 2). Not keepsPlace(): since 27.11.2026 the browser keeps its place too (the chat it was in).
   const keepsMode = () => !!global.__lexShell && !soloChat;
@@ -815,6 +820,9 @@
   // Today or Flow: on the main page it changes there. Today from a section or a chat — back to the board. Flow from a
   // section of the rail — Flow with no chat; from a chat, New orders or the bot's chat — that stays, the list comes beside it.
   function goMode(m) {
+    // A chat open inside a block of the board: Flow opens it there; Today leads back to what the block showed (the chat
+    // stays inside until it is left, so that nothing else shows on the way).
+    if (boardChat && m === 'flow') boardChat.leave();
     mode = m === 'flow' ? 'flow' : 'today';
     keepMode();
     railRoom = null;
@@ -1247,6 +1255,9 @@
       openNewsLetter(row, wanted).catch((e) => toast('The news did not open. ' + ((e && e.message) || ''), { error: true }));
     },
     checkShopping: (id, done) => ensureSection('shopping').check(id, done),
+    // The chats of the board (zahod 3, wc-board-chat.js): the open chat inside its block, a chat block pulled out.
+    live: (id, dims, block) => (boardChat ? boardChat.live(id, dims, block) : null),
+    chatBlock: (block, dims) => (boardChat ? boardChat.chatBlock(block, dims) : null),
     // The layout of the board in the account (lex-board.js store, home_layout.sql): the copy first, the server after; a
     // change written at once. The signal «home_layout» of another window reads it again.
     layout: {
@@ -1255,6 +1266,24 @@
       put: (body) => WcBus.call('WC_HOME_LAYOUT_PUT', { body }),
     },
   });
+  // The chats of the board (zahod 3 of docs/PLAN-HOME-BLOCKS.md): a chat pressed in a block opens inside it with the one
+  // thread and the one field; a chat block not open shows its line and its last messages (read only); a message carried
+  // onto a chat block, or «Forward to…», goes into the draft of that chat — nothing is sent (wc-board-chat.js).
+  const turnsOf = (r) => (r && r.chat && r.chat.conversation && Array.isArray(r.chat.conversation.turns) ? r.chat.conversation.turns : null);
+  boardChat = global.WcBoardChat ? global.WcBoardChat.create({
+    today,
+    boardMode: () => railOn() && mode === 'today',
+    openKey: () => (sectionOn ? null : state.conversationId || null),
+    line: (ref) => flow.line(ref),
+    turnsOf: (ref) => (ref.order
+      ? newsRpc('profi_item', { p_order: Number(ref.order) }).then(turnsOf)
+      : newsRpc('folder_item', { p_chat_key: ref.chatKey, p_limit: 12 }).then(turnsOf)),
+    forwardOf: (uid) => (profiChat && typeof profiChat.forwardOf === 'function' ? profiChat.forwardOf(uid) : null),
+    copyFile: (path, key, name) => global.LexFileAttach.webCopy(path, key, name).then((r) => (r && r.ok ? r : null)),
+    back: () => goMode('today'),
+    paint: () => paintHome(),
+    menu: (anchor, items) => WcUI.menu(anchor, items),
+  }) : null;
   // A letter of News from the board: its first unread card opens its chat, as a press on the card in the feed does
   // (open_news_item marks it read); the arrow leads back to the main page. A row without a card — the section News.
   async function openNewsLetter(row, wanted) {
@@ -1316,13 +1345,14 @@
     const blank = document.getElementById('wc-flow-blank');
     if (!main || !bar || !col || !drawer || !side || !blank) return;
     const on = homeOn();
+    const ins = !!(boardChat && boardChat.on());
     const hasFlow = flow.hasPeople && !soloChat;
     // A wide window (the rail): the mode Today is the board in the whole place, Flow — the column «Flow» right of the rail
     // and, right of it, the chat open or the empty state. Narrower: the blocks «Today» on the main page, Flow in the drawer.
     const wide = railOn();
     const column = flowColOn();
     if (column && mode !== 'flow' && !modeHeld) { mode = 'flow'; keepMode(); }
-    const board = on && wide && mode === 'today' && !column;
+    const board = (on || ins) && wide && mode === 'today' && !column;
     if (root) root.classList.toggle('has-flow', column);
     col.hidden = !column;
     side.classList.toggle('has-flow', hasFlow && !wide);
@@ -1347,7 +1377,9 @@
     flow.pick(flowKey());
     // The blocks «Today» stand on the main page of a narrow window, the board on a wide one in the mode Today.
     today.setLayout(wide ? 'board' : 'blocks');
-    today.setActive(on && (wide ? board : true));
+    today.setActive((on || ins) && (wide ? board : true));
+    // The thread and the field inside the block of the open chat, or back in their place.
+    if (boardChat) boardChat.sync();
     // The bot's service chat: its kind (no field, the profile `service`) and its head in the bar.
     const bot = !sectionOn && isServiceKey(state.conversationId);
     if (main.classList.contains('is-service-chat') !== bot) {
@@ -2880,6 +2912,8 @@
       sheet: (o) => WcUI.sheet('wc-msg-sheet', o.title, [o.body], o.onClose),
       showInChat: (uid, o) => WcThread.showTurn(uid, o),
       reply: (r) => setReply(r),
+      // «Forward to…» of a message (zahod 3): its words and files into the draft of another chat, nothing sent.
+      forward: (p, at) => { if (boardChat) boardChat.forwardMenu(p, at); },
       replyQuote: () => (reply && reply.quoteUid) || null,
       replyDone: () => { if (reply && reply.quoteUid) setReply(null); },
       edit: (e) => startEdit(e),
@@ -3029,6 +3063,8 @@
       sheet: (o) => WcUI.sheet('wc-msg-sheet', o.title, [o.body], o.onClose),
       showInChat: (uid, o) => WcThread.showTurn(uid, o),
       reply: (r) => setReply(r),
+      // «Forward to…» of a message (zahod 3): its words and files into the draft of another chat, nothing sent.
+      forward: (p, at) => { if (boardChat) boardChat.forwardMenu(p, at); },
       replyQuote: () => (reply && reply.quoteUid) || null,
       replyDone: () => { if (reply && reply.quoteUid) setReply(null); },
       edit: (e) => startEdit(e),

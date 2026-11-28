@@ -3294,7 +3294,7 @@
       items.push({ label: earlier.open ? 'Hide the earlier text' : 'Show the earlier text', icon: messageIcon('earlier', 16), run: () => earlier.toggle() });
     }
     if (o.editSent) items.push({ label: 'Edit', icon: messageIcon('edit', 16), run: () => o.editSent() });
-    if (o.forward) items.push({ label: 'Forward', icon: strokes(FORWARD_D, 16), run: () => o.forward() });
+    if (o.forward) items.push({ label: 'Forward to…', icon: strokes(FORWARD_D, 16), run: () => o.forward() });
     for (const it of (o.items ? o.items() : []) || []) items.push(it);
     if (o.deleteSent) items.push({ label: 'Delete', icon: strokes(TRASH_D, 16), danger: true, run: () => o.deleteSent() });
     return items;

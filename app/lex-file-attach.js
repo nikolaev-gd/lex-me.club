@@ -138,6 +138,28 @@
     if (!token) return { ok: false, reason: 'auth' };
     return post({ url: auth.supabaseUrl(), anonKey: auth.anonKey(), token, blob: file, name: file.name || '', chatKey });
   }
+  // A file that came in a chat of a person (chat-files/…) copied next to the files a person attaches
+  // (attach-upload, JSON { copy }): its record, ready for the field of another chat (forwarding,
+  // 28.11.2026). Never throws: { ok:true, path, bytes, mime, name } or { ok:false, reason }.
+  async function webCopy(path, chatKey, name) {
+    const auth = A();
+    const token = auth && await auth.validToken().catch(() => null);
+    if (!token) return { ok: false, reason: 'auth' };
+    try {
+      const resp = await fetch(`${auth.supabaseUrl()}/functions/v1/attach-upload`, {
+        method: 'POST',
+        headers: { apikey: auth.anonKey(), Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ copy: String(path || ''), chat_key: chatKey || null, name: name || '' }),
+      });
+      const j = await resp.json().catch(() => null);
+      if (!resp.ok) return { ok: false, reason: (j && j.error) || `http_${resp.status}`, status: resp.status };
+      return j && typeof j.path === 'string' && j.path
+        ? { ok: true, path: j.path, bytes: Number(j.bytes) || 0, mime: j.mime || '', name: j.name || name || '' }
+        : { ok: false, reason: 'bad_response' };
+    } catch (_) {
+      return { ok: false, reason: 'offline' };
+    }
+  }
   async function webDrop(path) {
     const auth = A();
     const token = auth && await auth.validToken().catch(() => null);
@@ -198,6 +220,6 @@
   global.LexFileAttach = {
     MAX_BYTES, MAX_COUNT, ATTACH_WAIT_MS, TEXT,
     isPicture, refusal, check, record, post, drop, attachEarly, filesOf,
-    webPost, webDrop, webIo,
+    webPost, webCopy, webDrop, webIo,
   };
 })(typeof self !== 'undefined' ? self : globalThis);

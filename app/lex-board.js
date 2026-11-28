@@ -25,15 +25,31 @@
 // own echo — its `by` and `rev` — reads nothing). Undo is this window's: up to 50 layouts it stood in; the versions are
 // the account's: up to 8 layouts that stood before, kept by the server.
 //
+// Chat blocks (zahod 3): a block can be a chat — `{ id: 'c…', r, chats: [ref, …] }`, a ref being what reopens that chat
+// (chatRef: chatKey or order, source, tab, folder, title, client, photo, kind). A row of a list block dragged out onto
+// the board becomes one (insert, insertSplit), a chat block or a row dropped on a chat block joins it (merge, mergeRef:
+// one block, a tab per chat), «Unmerge» splits it again (unmerge), «Remove» takes it off the board (remove). The tab a
+// merged block shows is the window's, not the layout's. At most 12 chat blocks, at most 6 chats in one.
+// The live chat (the one shared chat view and field of the window, wc-app.js) stands in a chat block: a block whose
+// render gives the same node as the last time keeps its wrap, and a paint never takes it out of the page unless the
+// layout moved it (then its scroll and its focus are put back: `[data-board-scroll]` inside it, the focused field).
+// A message or a file of a chat is carried onto another chat block by `carry` (no layout change: the owner fills the
+// target's field — nothing is sent).
+//
 //   LexBoard.PX(r), ROW, GAP, UNITS, MAX_COLS, MIN_W, MIN_R, MAX_R
 //   LexBoard.sizeOf(w, r)          → 'strip' | 'S' | 'M' | 'L'
 //   LexBoard.normalize(raw, def)   → a valid layout: unknown and repeated blocks out, the missing ones into the last
 //                                    column, at most 4 columns, widths 2…12 adding up to 12, heights 1…16
-//   LexBoard.tidy(l), move(l, id, ci, idx), split(l, id, at), setWidth(l, i, w), resize(l, id, w, r), same(a, b)
+//   LexBoard.tidy(l), move(l, id, ci, idx), split(l, id, at), setWidth(l, i, w), resize(l, id, w, r), same(a, b),
+//            insert(l, block, ci, idx), insertSplit(l, block, at), merge(l, fromId, toId), mergeRef(l, ref, toId),
+//            unmerge(l, id), remove(l, id)
 //                                  — pure: a new layout, or null when the change cannot be made
-//   LexBoard.create({ render(id, dims), onChange(layout, label), handle })
-//        render(id, { w, r, size, height, full }) → the node of the block, or null — not drawn
-//        → { el, layout, setLayout(l), refresh(), still(render) → a static copy, focus(id), unfocus(), focused, busy }
+//   LexBoard.chatRef(c), refKey(ref), chatBlock(refs, r), blockOf(l, id), isChat(block)
+//   LexBoard.create({ render(id, dims, block), onChange(layout, label), handle, rowSel })
+//        render(id, { w, r, size, height, full }, block) → the node of the block, or null — not drawn
+//        rowSel — a row of a list that can be pulled out (default [data-board-row]); its ref is el.__boardRef
+//        → { el, layout, setLayout(l), refresh(), still(render) → a static copy, focus(id), unfocus(), focused, busy,
+//            carry(pointerEvent, { ghost, accepts(id), drop(id) }) → true when the gesture is taken }
 //   LexBoard.store({ space, def, read(show), put(body), signals, onLayout(layout) })
 //        → { layout, watch(), unwatch(), load(), change(l, label), undo(), canUndo, versions(), pick(i), reset(),
 //            isDefault }
@@ -54,6 +70,11 @@
   const SLOP = 6;
   const UNDO_MAX = 50;
   const PX = (r) => r * ROW + (r - 1) * GAP;
+  // Chat blocks: their ids, how many, how many chats in one, the height a pulled-out chat gets.
+  const CHAT_ID = /^c[a-z0-9]{4,24}$/;
+  const MAX_CHAT_BLOCKS = 12;
+  const MAX_MEMBERS = 6;
+  const CHAT_R = 6;
 
   const int = (v, lo, hi, d) => {
     const n = Math.round(Number(v));
@@ -62,12 +83,13 @@
   const clone = (l) => JSON.parse(JSON.stringify(l));
   const same = (a, b) => { try { return JSON.stringify(a) === JSON.stringify(b); } catch (_) { return false; } };
 
-  // The size of a block by its width and height: one row — a strip (the head alone); two rows or two twelfths — small
-  // (a number, faces, one line); four twelfths and five rows — large (everything, as the board was before); between —
-  // medium (the lines that fit).
+  // The size of a block by its width and height: one row — a strip (the head alone); two rows, or two twelfths up to
+  // three rows — small (a number, faces, one line); four twelfths and five rows — large (everything, as the board was
+  // before); between — medium (the lines that fit). A narrow block that is tall is a list (zahod 3: a «Day» of two
+  // twelfths and eight rows said one line, the all-day event alone).
   function sizeOf(w, r) {
     if (r <= 1) return 'strip';
-    if (r <= 2 || w <= 2) return 'S';
+    if (r <= 2 || (w <= 2 && r <= 3)) return 'S';
     if (w >= 4 && r >= 5) return 'L';
     return 'M';
   }
@@ -99,18 +121,65 @@
     return l;
   }
   const idsOf = (l) => l.cols.flatMap((c) => c.blocks.map((b) => b.id));
+
+  // ── chat blocks ──
+  // What reopens a chat, and nothing more (the layout is written whole on every change, at most 20000 characters).
+  const REF_KEYS = ['chatKey', 'order', 'source', 'tab', 'folder', 'title', 'client', 'photo', 'kind'];
+  function chatRef(c) {
+    if (!c || typeof c !== 'object') return null;
+    const out = {};
+    for (const k of REF_KEYS) {
+      let v = c[k];
+      if (typeof v === 'number' && Number.isFinite(v)) v = String(v);
+      if (typeof v === 'string' && v.trim()) out[k] = v.trim().slice(0, k === 'photo' ? 300 : 160);
+    }
+    if (!out.chatKey && !out.order) return null;
+    if (!out.title) out.title = 'Chat';
+    return out;
+  }
+  const refKey = (c) => (c && (c.chatKey || (c.order ? `profi:${c.order}` : ''))) || '';
+  const isChat = (b) => !!(b && Array.isArray(b.chats) && b.chats.length);
+  const newId = () => `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  function members(list) {
+    const seen = new Set();
+    const out = [];
+    for (const c of Array.isArray(list) ? list : []) {
+      const r = chatRef(c);
+      const k = refKey(r);
+      if (!r || seen.has(k)) continue;
+      seen.add(k);
+      out.push(r);
+    }
+    return out;
+  }
+  function chatBlock(refs, r) {
+    const chats = members(refs).slice(0, MAX_MEMBERS);
+    return chats.length ? { id: newId(), r: int(r, MIN_R, MAX_R, CHAT_R), chats } : null;
+  }
+  const chatCount = (l) => l.cols.reduce((n, c) => n + c.blocks.filter(isChat).length, 0);
+
   function normalize(raw, def) {
     const ids = idsOf(def);
     const rOf = Object.fromEntries(def.cols.flatMap((c) => c.blocks.map((b) => [b.id, b.r])));
     if (!raw || typeof raw !== 'object' || !Array.isArray(raw.cols)) return clone(def);
     const seen = new Set();
     const cols = [];
+    let nChats = 0;
     for (const c of raw.cols) {
       if (!c || typeof c !== 'object' || !Array.isArray(c.blocks)) continue;
       const blocks = [];
       for (const b of c.blocks) {
         const id = b && typeof b === 'object' ? String(b.id) : '';
-        if (!ids.includes(id) || seen.has(id)) continue;
+        if (seen.has(id)) continue;
+        if (CHAT_ID.test(id) && Array.isArray(b.chats)) {
+          const chats = members(b.chats).slice(0, MAX_MEMBERS);
+          if (!chats.length || nChats >= MAX_CHAT_BLOCKS) continue;
+          nChats++;
+          seen.add(id);
+          blocks.push({ id, r: int(b.r, MIN_R, MAX_R, CHAT_R), chats });
+          continue;
+        }
+        if (!ids.includes(id)) continue;
         seen.add(id);
         blocks.push({ id, r: int(b.r, MIN_R, MAX_R, rOf[id]) });
       }
@@ -191,6 +260,70 @@
     return out;
   }
 
+  const blockOf = (l, id) => { const at = locate(l, id); return at ? clone(at.b) : null; };
+  // A new block (a chat pulled out of a list) into column ci at the place idx.
+  function insert(l, block, ci, idx) {
+    if (!isChat(block) || chatCount(l) >= MAX_CHAT_BLOCKS || locate(l, block.id)) return null;
+    const out = clone(l);
+    const col = out.cols[ci];
+    if (!col) return null;
+    col.blocks.splice(Math.max(0, Math.min(idx, col.blocks.length)), 0, clone(block));
+    return tidy(out);
+  }
+  // A new block into a new column at `at`: half of its wider neighbour, as split.
+  function insertSplit(l, block, at) {
+    if (!isChat(block) || chatCount(l) >= MAX_CHAT_BLOCKS || locate(l, block.id)) return null;
+    const out = clone(l);
+    if (out.cols.length >= MAX_COLS) return null;
+    const donor = [out.cols[at - 1], out.cols[at]].filter(Boolean).sort((a, b) => b.w - a.w)[0];
+    if (!donor) { out.cols.push({ w: UNITS, blocks: [clone(block)] }); return tidy(out); }
+    if (donor.w < 2 * MIN_W) return null;
+    const w = Math.floor(donor.w / 2);
+    donor.w -= w;
+    out.cols.splice(Math.max(0, Math.min(at, out.cols.length)), 0, { w, blocks: [clone(block)] });
+    return tidy(out);
+  }
+  // One chat block dropped on another: one block with the chats of both (the target's place and height).
+  function merge(l, fromId, toId) {
+    if (fromId === toId) return null;
+    const out = clone(l);
+    const a = locate(out, fromId);
+    const b = locate(out, toId);
+    if (!a || !b || !isChat(a.b) || !isChat(b.b)) return null;
+    const chats = members(b.b.chats.concat(a.b.chats));
+    if (chats.length > MAX_MEMBERS || chats.length === b.b.chats.length) return null;
+    b.b.chats = chats;
+    a.col.blocks.splice(a.col.blocks.indexOf(a.b), 1);
+    return tidy(out);
+  }
+  // A chat of a list dropped on a chat block: it joins that block.
+  function mergeRef(l, ref, toId) {
+    const out = clone(l);
+    const b = locate(out, toId);
+    const r = chatRef(ref);
+    if (!b || !r || !isChat(b.b) || b.b.chats.some((c) => refKey(c) === refKey(r)) || b.b.chats.length >= MAX_MEMBERS) return null;
+    b.b.chats.push(r);
+    return out;
+  }
+  // A merged block into one block per chat, one under another in its column, each as high as it was.
+  function unmerge(l, id) {
+    const out = clone(l);
+    const at = locate(out, id);
+    if (!at || !isChat(at.b) || at.b.chats.length < 2) return null;
+    if (chatCount(out) + at.b.chats.length - 1 > MAX_CHAT_BLOCKS) return null;
+    const parts = at.b.chats.map((c, i) => ({ id: i ? newId() : at.b.id, r: at.b.r, chats: [c] }));
+    at.col.blocks.splice(at.bi, 1, ...parts);
+    return out;
+  }
+  // A chat block off the board (the blocks of the default stay: they are the board's).
+  function remove(l, id) {
+    const out = clone(l);
+    const at = locate(out, id);
+    if (!at || !isChat(at.b)) return null;
+    at.col.blocks.splice(at.bi, 1);
+    return tidy(out);
+  }
+
   // ── The board on the screen ──────────────────────────────────────────────────────────────────────────────────────
   const make = (tag, cls, text) => {
     const n = document.createElement(tag);
@@ -201,6 +334,7 @@
 
   function create(o) {
     const handleSel = o.handle || '.lex-today-head';
+    const rowSel = o.rowSel || '[data-board-row]';
     const el = make('div', 'lex-board is-blocks');
     const scroll = make('div', 'lex-board-scroll');
     const cols = make('div', 'lex-board-cols');
@@ -219,7 +353,7 @@
     function blockEl(b, w, render) {
       const r = b.r;
       const dims = { w, r, size: sizeOf(w, r), height: PX(r), full: false };
-      const node = render(b.id, dims);
+      const node = render(b.id, dims, b);
       if (!node) return null;
       const wrap = make('div', 'lex-board-block');
       wrap.dataset.id = b.id;
@@ -228,21 +362,68 @@
       wrap.appendChild(node);
       return wrap;
     }
+    // The wraps of the last paint, by id: a block whose render gives the same node keeps its wrap (the live chat).
+    let wraps = new Map();
+    const colEls = [];
+    const gutEls = [];
+    // The children of `parent` become `kids` in this order, with as few moves as can be: a child that stays where it
+    // stands is never taken out of the page (its scroll, its focus, its caret stay).
+    function sync(parent, kids) {
+      const want = new Set(kids);
+      for (const ch of [...parent.children]) if (!want.has(ch) && ch !== ins) ch.remove();
+      let at = parent.firstElementChild;
+      for (const k of kids) {
+        while (at === ins) at = at.nextElementSibling;
+        if (k === at) { at = at.nextElementSibling; continue; }
+        parent.insertBefore(k, at);
+      }
+    }
+    // What a move of a kept block would lose: the scroll of its lists and the focused field with its caret.
+    function keepState() {
+      const scrolls = [...el.querySelectorAll('[data-board-scroll]')].map((n) => [n, n.scrollTop]);
+      const f = document.activeElement;
+      const field = f && el.contains(f) && f !== document.body ? f : null;
+      let caret = null;
+      try { if (field && typeof field.selectionStart === 'number') caret = [field.selectionStart, field.selectionEnd]; } catch (_) { caret = null; }
+      return () => {
+        for (const [n, top] of scrolls) if (n.isConnected && Math.abs(n.scrollTop - top) > 1) n.scrollTop = top;
+        if (field && field.isConnected && document.activeElement !== field) {
+          try { field.focus({ preventScroll: true }); if (caret) field.setSelectionRange(caret[0], caret[1]); } catch (_) { /* gone */ }
+        }
+      };
+    }
     function paint() {
-      cols.replaceChildren();
+      const restore = keepState();
+      const next = new Map();
+      const top = [];
       layout.cols.forEach((c, ci) => {
         if (ci > 0) {
-          const g = make('div', 'lex-board-gutter');
+          const g = gutEls[ci - 1] || (gutEls[ci - 1] = make('div', 'lex-board-gutter'));
           g.dataset.i = String(ci - 1);
+          g.classList.remove('is-new');
           g.setAttribute('aria-hidden', 'true');
-          cols.appendChild(g);
+          top.push(g);
         }
-        const col = make('div', 'lex-board-col');
+        const col = colEls[ci] || (colEls[ci] = make('div', 'lex-board-col'));
         col.dataset.ci = String(ci);
         col.style.flex = `${c.w} 1 0`;
+        const kids = [];
         for (const b of c.blocks) {
-          const wrap = blockEl(b, c.w, o.render);
-          if (!wrap) continue;
+          const dims = { w: c.w, r: b.r, size: sizeOf(c.w, b.r), height: PX(b.r), full: false };
+          const node = o.render(b.id, dims, b);
+          if (!node) continue;
+          let wrap = wraps.get(b.id);
+          if (wrap && wrap.firstChild === node && !next.has(b.id)) {
+            for (const x of [...wrap.children]) if (x !== node) x.remove();
+            wrap.className = 'lex-board-block';
+          } else {
+            wrap = make('div', 'lex-board-block');
+            wrap.appendChild(node);
+          }
+          wrap.dataset.id = b.id;
+          wrap.dataset.size = dims.size;
+          wrap.style.height = `${dims.height}px`;
+          if (isChat(b)) wrap.dataset.chat = '1'; else delete wrap.dataset.chat;
           const grip = make('span', 'lex-board-grip');
           grip.setAttribute('aria-hidden', 'true');
           wrap.appendChild(grip);
@@ -251,18 +432,26 @@
             wrap.classList.add('is-resizing');
             wrap.appendChild(make('span', 'lex-board-size', tag.text));
           }
-          col.appendChild(wrap);
+          next.set(b.id, wrap);
+          kids.push(wrap);
         }
-        cols.appendChild(col);
+        sync(col, kids);
+        top.push(col);
       });
+      colEls.length = layout.cols.length;
+      gutEls.length = Math.max(0, layout.cols.length - 1);
+      sync(cols, top);
+      wraps = next;
       paintFocus();
+      restore();
     }
     function paintFocus() {
       el.classList.toggle('has-focus', !!focusId);
       if (!focusId) { if (focusEl) { focusEl.remove(); focusEl = null; } return; }
-      if (!locate(layout, focusId)) { focusId = null; paintFocus(); return; }
+      const at = locate(layout, focusId);
+      if (!at) { focusId = null; paintFocus(); return; }
       const height = Math.max(PX(MIN_R), el.clientHeight - 2 * GAP);
-      const node = o.render(focusId, { w: UNITS, r: MAX_R, size: 'L', height, full: true });
+      const node = o.render(focusId, { w: UNITS, r: MAX_R, size: 'L', height, full: true }, at.b);
       if (!node) { focusId = null; paintFocus(); return; }
       if (!focusEl) focusEl = make('div', 'lex-board-focus');
       const wrap = make('div', 'lex-board-block is-full');
@@ -297,8 +486,25 @@
     let drag = null;
     function clearMarks() {
       cols.querySelectorAll('.lex-board-gutter.is-new').forEach((g) => g.classList.remove('is-new'));
+      cols.querySelectorAll('.lex-board-block.is-merge, .lex-board-block.is-drop').forEach((b) => b.classList.remove('is-merge', 'is-drop'));
       ins.remove();
     }
+    // A chat block under the pointer, near its middle: the place to merge into (not the block dragged, not the list a
+    // row comes from, not a block that already has that chat).
+    function mergeAt(t, x, y) {
+      const wrap = t.closest('.lex-board-block');
+      if (!wrap || !cols.contains(wrap) || wrap.dataset.id === drag.id || wrap.dataset.id === drag.from) return null;
+      const at = locate(layout, wrap.dataset.id);
+      if (!at || !isChat(at.b)) return null;
+      const ok = drag.kind === 'row' ? !!mergeRef(layout, drag.ref, at.b.id) : !!merge(layout, drag.id, at.b.id);
+      if (!ok) return null;
+      const r = wrap.getBoundingClientRect();
+      const cx = (x - r.left) / r.width;
+      const cy = (y - r.top) / r.height;
+      return cx > 0.15 && cx < 0.85 && cy > 0.2 && cy < 0.85 ? wrap : null;
+    }
+    // What a drop at the place would make of the layout, for the block dragged or the row pulled out.
+    const canSplit = (at) => (drag.kind === 'row' ? !!insertSplit(layout, drag.block, at) : !!split(layout, drag.id, at));
     function showIns(x, y, w, h) {
       const cr = cols.getBoundingClientRect();
       Object.assign(ins.style, { left: `${x - cr.left}px`, top: `${y - cr.top}px`, width: `${w}px`, height: `${h}px` });
@@ -309,10 +515,17 @@
       drag.drop = null;
       const t = document.elementFromPoint(x, y);
       if (!t || !cols.contains(t)) return;
+      const into = mergeAt(t, x, y);
+      if (into) { into.classList.add('is-merge'); drag.drop = { kind: 'merge', target: into.dataset.id }; return; }
+      // A row over the list it comes from: nothing yet (a press that moved a little is not a new block).
+      if (drag.kind === 'row') {
+        const own = t.closest('.lex-board-block');
+        if (own && own.dataset.id === drag.from) return;
+      }
       const gut = t.closest('.lex-board-gutter');
       if (gut) {
         const at = Number(gut.dataset.i) + 1;
-        if (split(layout, drag.id, at)) { gut.classList.add('is-new'); drag.drop = { kind: 'split', at }; }
+        if (canSplit(at)) { gut.classList.add('is-new'); drag.drop = { kind: 'split', at }; }
         return;
       }
       const colEl = t.closest('.lex-board-col');
@@ -321,7 +534,7 @@
       const cr = colEl.getBoundingClientRect();
       if (x < cr.left + EDGE || x > cr.right - EDGE) {
         const at = x < cr.left + EDGE ? ci : ci + 1;
-        if (split(layout, drag.id, at)) {
+        if (canSplit(at)) {
           drag.drop = { kind: 'split', at };
           showIns(at === ci ? cr.left - 8 : cr.right + 5, cr.top, 3, Math.max(120, Math.min(cr.height, 600)));
           return;
@@ -347,19 +560,38 @@
       global.addEventListener('click', eat, true);
       global.addEventListener('pointerdown', off, true);
     }
-    function startDrag(e, wrap) {
-      const r = wrap.getBoundingClientRect();
-      drag = { id: wrap.dataset.id, sx: e.clientX, sy: e.clientY, ox: e.clientX - r.left, oy: Math.min(e.clientY - r.top, 40),
-        w: r.width, h: Math.min(r.height, 260), started: false, drop: null, ghost: null };
+    // The copy under the mouse: the block as it is, or — a block that holds the live chat — its head alone (a copy of the
+    // chat would copy the field and its ids).
+    function ghostOf(src) {
+      if (!src.querySelector('[data-board-scroll]')) return src.cloneNode(true);
+      const g = make('div', 'lex-board-block');
+      const head = src.querySelector(handleSel);
+      const card = make('div', 'lex-today');
+      if (head) card.appendChild(head.cloneNode(true));
+      g.appendChild(card);
+      return g;
+    }
+    function startDrag(e, wrap, row) {
+      const r = (row || wrap).getBoundingClientRect();
+      drag = { kind: row ? 'row' : 'block', id: row ? null : wrap.dataset.id, from: row ? wrap.dataset.id : null,
+        ref: row ? row.__boardRef : null, block: row ? chatBlock([row.__boardRef]) : null,
+        sx: e.clientX, sy: e.clientY, ox: row ? 24 : e.clientX - r.left, oy: row ? 24 : Math.min(e.clientY - r.top, 40),
+        w: row ? Math.min(r.width, 320) : r.width, h: row ? r.height : Math.min(r.height, 260), started: false, drop: null, ghost: null };
+      if (row && !drag.block) { drag = null; return; }
       const moveFn = (ev) => {
         if (!drag) return;
         if (!drag.started) {
           if (Math.hypot(ev.clientX - drag.sx, ev.clientY - drag.sy) < SLOP) return;
           drag.started = true;
           busy = 'drag';
-          const src = cols.querySelector(`.lex-board-block[data-id="${drag.id}"]`);
-          drag.ghost = (src || wrap).cloneNode(true);
-          drag.ghost.className = 'lex-board-block lex-board-ghost';
+          const src = drag.id ? cols.querySelector(`.lex-board-block[data-id="${drag.id}"]`) : null;
+          if (row) {
+            drag.ghost = make('div', 'lex-board-ghost is-row');
+            drag.ghost.appendChild(row.cloneNode(true));
+          } else {
+            drag.ghost = ghostOf(src || wrap);
+            drag.ghost.className = 'lex-board-block lex-board-ghost';
+          }
           drag.ghost.setAttribute('aria-hidden', 'true');
           Object.assign(drag.ghost.style, { width: `${drag.w}px`, height: `${drag.h}px` });
           el.appendChild(drag.ghost);
@@ -387,9 +619,16 @@
         swallowClick();
         const drop = d.drop;
         let next = null;
-        if (drop && drop.kind === 'slot') next = move(layout, d.id, drop.ci, drop.idx);
-        else if (drop && drop.kind === 'split') next = split(layout, d.id, drop.at);
-        done(next, drop && drop.kind === 'split' ? 'New column' : 'Moved a block');
+        let label = 'Moved a block';
+        if (d.kind === 'row') {
+          label = 'Pulled a chat out';
+          if (drop && drop.kind === 'slot') next = insert(layout, d.block, drop.ci, drop.idx);
+          else if (drop && drop.kind === 'split') next = insertSplit(layout, d.block, drop.at);
+          else if (drop && drop.kind === 'merge') { next = mergeRef(layout, d.ref, drop.target); label = 'Merged chats'; }
+        } else if (drop && drop.kind === 'slot') next = move(layout, d.id, drop.ci, drop.idx);
+        else if (drop && drop.kind === 'split') { next = split(layout, d.id, drop.at); label = 'New column'; }
+        else if (drop && drop.kind === 'merge') { next = merge(layout, d.id, drop.target); label = 'Merged chats'; }
+        done(next, label);
       };
       global.addEventListener('pointermove', moveFn);
       global.addEventListener('pointerup', upFn);
@@ -455,9 +694,17 @@
       const gut = e.target.closest('.lex-board-gutter');
       if (gut && cols.contains(gut)) { startWidth(e, gut); return; }
       const head = e.target.closest(handleSel);
-      if (!head || e.target.closest('button, a, input, textarea, [contenteditable]')) return;
-      const wrap = head.closest('.lex-board-block');
-      if (wrap && cols.contains(wrap)) startDrag(e, wrap);
+      if (head && !e.target.closest('button, a, input, textarea, [contenteditable]')) {
+        const wrap = head.closest('.lex-board-block');
+        if (wrap && cols.contains(wrap)) startDrag(e, wrap);
+        return;
+      }
+      // A row of a list that holds a chat: pulled out onto the board it is a block of its own (a press stays a press).
+      const row = e.target.closest(rowSel);
+      if (row && row.__boardRef && !e.target.closest('input, textarea, [contenteditable], .lex-chat-more, .lex-row-more')) {
+        const wrap = row.closest('.lex-board-block');
+        if (wrap && cols.contains(wrap)) startDrag(e, wrap, row);
+      }
     });
     el.addEventListener('dblclick', (e) => {
       const head = e.target.closest(handleSel);
@@ -474,9 +721,55 @@
     function unfocus() {
       if (!focusId) return false;
       focusId = null;
-      paintFocus();
+      paint();
       return true;
     }
+    // A message or a file carried onto a chat block (forwarding, decision 13): no layout change. The pointer is taken
+    // once it moved SLOP; the block under it that `accepts` is lit (is-drop); a release over it is `drop(id)`.
+    function carry(e, spec) {
+      if (busy || focusId || e.button !== 0 || !spec) return false;
+      const st = { sx: e.clientX, sy: e.clientY, started: false, target: null, ghost: null };
+      const moveFn = (ev) => {
+        if (!st.started) {
+          if (Math.hypot(ev.clientX - st.sx, ev.clientY - st.sy) < SLOP) return;
+          st.started = true;
+          busy = 'carry';
+          st.ghost = make('div', 'lex-board-ghost is-carry');
+          if (spec.ghost) st.ghost.appendChild(spec.ghost);
+          st.ghost.setAttribute('aria-hidden', 'true');
+          el.appendChild(st.ghost);
+          el.classList.add('is-dragging');
+          try { const s = global.getSelection && global.getSelection(); if (s) s.removeAllRanges(); } catch (_) { /* none */ }
+        }
+        st.ghost.style.left = `${ev.clientX - 16}px`;
+        st.ghost.style.top = `${ev.clientY - 16}px`;
+        autoscroll(ev.clientY);
+        clearMarks();
+        st.target = null;
+        const t = document.elementFromPoint(ev.clientX, ev.clientY);
+        const wrap = t && t.closest ? t.closest('.lex-board-block') : null;
+        if (wrap && cols.contains(wrap) && spec.accepts(wrap.dataset.id)) { wrap.classList.add('is-drop'); st.target = wrap.dataset.id; }
+      };
+      const upFn = () => {
+        global.removeEventListener('pointermove', moveFn);
+        global.removeEventListener('pointerup', upFn);
+        global.removeEventListener('pointercancel', upFn);
+        if (!st.started) return;
+        if (st.ghost) st.ghost.remove();
+        clearMarks();
+        el.classList.remove('is-dragging');
+        swallowClick();
+        busy = null;
+        const target = st.target;
+        if (wanted || queued) done(null, '');
+        if (target) spec.drop(target);
+      };
+      global.addEventListener('pointermove', moveFn);
+      global.addEventListener('pointerup', upFn);
+      global.addEventListener('pointercancel', upFn);
+      return true;
+    }
+
     // A static copy of the board at this layout (no handles): the skeleton and the empty places stand where the blocks
     // will stand, so nothing moves when they come.
     function still(render) {
@@ -505,6 +798,7 @@
       unfocus,
       get focused() { return focusId; },
       get busy() { return !!busy; },
+      carry,
     };
   }
 
@@ -621,6 +915,7 @@
     };
   }
 
-  global.LexBoard = { PX, ROW, GAP, UNITS, MAX_COLS, MIN_W, MIN_R, MAX_R, sizeOf, normalize, tidy, move, split, setWidth, resize,
-    same, create, store };
+  global.LexBoard = { PX, ROW, GAP, UNITS, MAX_COLS, MIN_W, MIN_R, MAX_R, MAX_CHAT_BLOCKS, MAX_MEMBERS, sizeOf, normalize, tidy,
+    move, split, setWidth, resize, same, insert, insertSplit, merge, mergeRef, unmerge, remove, chatRef, refKey, chatBlock,
+    blockOf, isChat, create, store };
 })(typeof window !== 'undefined' ? window : globalThis);

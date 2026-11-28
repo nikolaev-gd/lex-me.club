@@ -44,8 +44,11 @@
 //   checkShopping(id, done)  the purchase marked bought (or not) — the same change as the section Shopping list makes
 //   layout               { read(show), put(body) } — the layout of the board the account keeps (home_layout.sql)
 //   onLayout()           the layout changed (the window redraws its ⋯)
+//   live(id, dims, block)  the node of the chat open inside that block (the window's one thread and field), or null
+//   chatBlock(block, dims) the node of a chat block pulled out onto the board (a chat that is not open), or null
 // create(deps) gives: setActive(on), setLayout('blocks' | 'board'), warm(), lookNow(), shown, answer, layout, and for the
-// board: boardOn(), undo(), canUndo, versions(), pickVersion(i), resetLayout(), isDefaultLayout, unfocus(), focused, busy.
+// board: boardOn(), undo(), canUndo, versions(), pickVersion(i), resetLayout(), isDefaultLayout, unfocus(), focused, busy,
+// and for its chats (zahod 3): refresh(), block(id), chatBlocks(), unmerge(id), removeBlock(id), carry(event, spec).
 //
 // The board (docs/spec/20-chat.md, «Главная на компьютере») is the same read, the same answer and the same signals drawn
 // on the whole window of 900 and wider, as columns of blocks Gennady lays out himself (zahod 2 of
@@ -398,7 +401,13 @@
         if (count) card.appendChild(big(count, list.slice(0, 4).map(faceOf)));
         return card;
       }
-      const rows = (dims.size === 'M' ? list.slice(0, fitOf(dims, LINE)) : list).map(waitLine).filter(Boolean);
+      // A line of a person's chat can be pulled out onto the board (zahod 3): the engine reads its ref off the line.
+      const rows = (dims.size === 'M' ? list.slice(0, fitOf(dims, LINE)) : list).map((r) => {
+        const n = waitLine(r);
+        const ref = n && r.kind === 'person' && r.line ? LB.chatRef(r.line) : null;
+        if (ref) { n.dataset.boardRow = '1'; n.__boardRef = ref; }
+        return n;
+      }).filter(Boolean);
       return S.todayCard({ title: titleOf.waiting, count, rows, empty: 'Nothing is waiting for you.', fold: Infinity });
     }
     function dayBlock(dims, now) {
@@ -424,13 +433,26 @@
       if (dims.size === 'S') {
         if (list.length) rows.push(lineOf(list[nearest], nearest));
       } else {
+        // Medium (zahod 3): the lines of the whole day that fit, as the large block has them — the past ones grey — from
+        // the one before the next; before, only what was left of the day stood here, and a tall narrow «Day» in the
+        // evening showed its «all day» line alone.
         const fit = Math.floor((dims.height - HEAD - 2) / DAYLINE);
-        const room = shop ? Math.max(1, Math.floor((dims.height - HEAD - 2 - LINE) / DAYLINE)) : fit;
-        list.slice(0, Math.min(list.length, room)).forEach((e, i) => rows.push(lineOf(e, i)));
+        const room = Math.max(1, shop ? Math.floor((dims.height - HEAD - 2 - LINE) / DAYLINE) : fit);
+        const whole = sections.calendar !== false ? dayAll(held.day, now) : [];
+        const ahead = whole.findIndex((e) => !e.past && e.all_day !== true);
+        const next = ahead >= 0 ? ahead : whole.findIndex((e) => !e.past);
+        const from = Math.max(0, Math.min(next >= 0 ? next - 1 : whole.length, whole.length - room));
+        whole.slice(from, from + room).forEach((e, k) => {
+          const i = from + k;
+          const time = e.all_day === true ? 'all day' : hm(ms(e.at));
+          rows.push(S.dayLine({ time, title: oneLine(e.title), now: i === next, past: e.past,
+            label: `${time}, ${oneLine(e.title)}${i === next ? ', next' : ''}${e.past ? ', over' : ''}`,
+            onClick: () => deps.openCalendar(ms(e.at)) }));
+        });
         if (shop) rows.push(S.shoppingLine({ count: shop.count, first: shop.first, onClick: () => deps.openShopping() }));
       }
       const card = S.todayCard({ title: titleOf.day, link, rows, fold: Infinity });
-      if (!list.length && isToday(held.day, now)) {
+      if (!rows.length && !list.length && isToday(held.day, now)) {
         card.insertBefore(S.make('div', 'lex-today-empty', 'Nothing else today.'), card.querySelector('.lex-today-rows'));
       }
       return card;
@@ -484,8 +506,15 @@
     function boardNow() {
       if (board || !LB) return board;
       const engine = LB.create({
-        render: (id, dims) => {
-          try { return blockOf(id, dims); } catch (e) { console.warn('[today] block:', id, e && e.message); return null; }
+        render: (id, dims, block) => {
+          try {
+            // The chat open inside a block stands there (the same node each time: the engine keeps it in its place);
+            // a chat pulled out — its block; the four of the board — theirs.
+            const live = deps.live ? deps.live(id, dims, block) : null;
+            if (live) return live;
+            if (LB.isChat(block)) return deps.chatBlock ? deps.chatBlock(block, dims) : null;
+            return blockOf(id, dims);
+          } catch (e) { console.warn('[today] block:', id, e && e.message); return null; }
         },
         onChange: (l, label) => { if (board) board.store.change(l, label); },
       });
@@ -667,6 +696,14 @@
       resetLayout() { return !!(board && boardOn() && board.store.reset()); },
       get isDefaultLayout() { return !board || board.store.isDefault; },
       unfocus() { return !!(board && board.engine.unfocus()); },
+      // The chats of the board (zahod 3): drawn again (the open chat came or went), a block of the layout, the chat
+      // blocks, a merged block taken apart, a chat block off the board, a message carried onto a block (forwarding).
+      refresh() { if (board && boardOn()) board.engine.refresh(); },
+      block(id) { return board ? LB.blockOf(board.store.layout, id) : null; },
+      chatBlocks() { return board ? board.store.layout.cols.flatMap((c) => c.blocks).filter(LB.isChat).map((b) => JSON.parse(JSON.stringify(b))) : []; },
+      unmerge(id) { const n = board && boardOn() ? LB.unmerge(board.store.layout, id) : null; return !!(n && board.store.change(n, 'Unmerged chats') !== false); },
+      removeBlock(id) { const n = board && boardOn() ? LB.remove(board.store.layout, id) : null; return !!(n && board.store.change(n, 'Removed a chat') !== false); },
+      carry(e, spec) { return !!(board && boardOn() && board.engine.carry(e, spec)); },
       get focused() { return board ? board.engine.focused : null; },
       get busy() { return !!(board && board.engine.busy); },
       get layout() { return layout; },

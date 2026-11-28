@@ -2631,3 +2631,10 @@ html[data-lex-window="chat"] .wc-new-chat { display: none !important; }
 .wc-main.is-agents-blank > .lex-agents-log { bottom: 0; }
 .wc-main.is-agents-blank .wc-quick-capsule { right: max(16px, calc((100% - 440px - 720px) / 2 + 16px)); z-index: 14; }
 .wc-main.is-quick > .lex-agents-log { z-index: 12; }
+
+/* ── A chat open inside a block of the board (zahod 3 of docs/PLAN-HOME-BLOCKS.md, wc-board-chat.js) ──────────────
+ * The one thread and the one field stand in the block: no room for the bars of the window over and under the thread —
+ * the field stands at the bottom of the block (its body is the positioned box), the thread scrolls above it. */
+.wc-main.is-inside .lex-board-chat-body > .wc-thread { flex: 1 1 auto; padding-top: 0; }
+.wc-main.is-inside .lex-board-chat-body > .wc-thread .wc-turns { padding-top: 8px; }
+.wc-main.is-inside .lex-board-chat-body > .wc-composer-wrap { --lex-composer-out-x: 8px; --lex-composer-out-bottom: 8px; }

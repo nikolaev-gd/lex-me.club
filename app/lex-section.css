@@ -986,3 +986,49 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
 @media (hover: none), (pointer: coarse) {
   .lex-flow .lex-flow-lex > .wc-conv-more { position: static; margin: 0; align-self: center; opacity: 1; }
 }
+
+/* ── The chats of the board (zahod 3 of docs/PLAN-HOME-BLOCKS.md; STANDARD.md В7.101) ──────────────────────────────
+ * A chat open inside a block (.is-live): its head — ‹ back, the name or the tabs of a merged block, ⋯ — and under it the
+ * window's one thread and one field (wc-board-chat.js moves them in; wc-app.css .is-inside sets their room). A chat block
+ * not open: its line and its last messages, a press opens it inside. The block a chat is merged into is lit (is-merge),
+ * the chat block a message is carried onto too (is-drop) — the yellow of the line of a place. */
+.lex-board-block > .lex-today.lex-board-chat { display: flex; flex-direction: column; overflow: hidden; }
+.lex-board-chat-head { flex: 0 0 auto; gap: 8px; padding: 0 6px 0 12px; }
+.lex-board-chat.is-live > .lex-board-chat-head { padding-left: 4px; }
+.lex-board-chat-head > .lex-today-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lex-board-chat-btn { flex: 0 0 auto; }
+.lex-board-chat-btn svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.lex-board-more { margin-left: auto; }
+.lex-board-tabs { display: flex; flex: 1 1 auto; gap: 6px; min-width: 0; padding: 4px 0; overflow-x: auto; scrollbar-width: none; }
+.lex-board-tab { flex: 0 1 auto; min-width: 0; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lex-board-chat-body { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.lex-board-chat-peek { flex: 1 1 auto; min-height: 0; overflow: hidden; padding: 0 12px 8px; cursor: pointer; }
+.lex-board-msgs { display: flex; flex-direction: column; gap: 6px; padding: 8px 0 0; }
+.lex-board-msg { display: flex; min-width: 0; }
+.lex-board-msg.is-out { justify-content: flex-end; }
+.lex-board-msg-text {
+  max-width: 80%;
+  padding: 6px 10px;
+  border-radius: 14px;
+  background: var(--lex-section-menu, rgba(127, 127, 127, .2));
+  color: var(--lex-section-fg, inherit);
+  font-size: 13px;
+  line-height: 20px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lex-board-msg.is-out > .lex-board-msg-text { background: var(--lex-section-hover, rgba(127, 127, 127, .14)); }
+.lex-board-block.is-merge > .lex-today,
+.lex-board-block.is-drop > .lex-today { box-shadow: inset 0 0 0 2px var(--lex-section-attention, var(--attention, #f2c14b)); }
+.lex-board-ghost.is-row, .lex-board-ghost.is-carry { height: auto !important; background: var(--lex-section-surface-solid, var(--bg, #fff)); overflow: hidden; }
+.lex-board-ghost.is-carry { max-width: 260px; padding: 0; }
+.lex-board-carry {
+  padding: 8px 12px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--lex-section-fg, inherit);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
