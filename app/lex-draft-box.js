@@ -610,16 +610,22 @@
   }
 
   // The card of the page (create({ card: true }), В7.51 since 28.11.2026): the same states, Russian words, «Да» for the
-  // hold, «Править» and «Нет» by it. The time of «Сообщение ушло · Telegram · 14:02»: data.sent_at when the server
-  // writes it, else the time a scheduled message was to go (data.when), else none.
-  const hhmm = (d) => {
-    const at = Date.parse(String(d.sent_at || ''));
-    if (Number.isFinite(at)) {
-      const t = new Date(at);
-      return `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
+  // hold, «Править» and «Нет» by it. The time of «Сообщение ушло · Telegram · 14:02» is the moment the mark became
+  // sent (m.sent_at, brain_marks_sent_at.sql), in the time of the device: «14:02» today, «27 нояб., 14:02» another day
+  // of the year (the words of a date in a list, lex-section.js), «27.11.2025, 14:02» another year; none when the
+  // server does not know it (a build of the server before it).
+  const sentTime = (m, now) => {
+    const at = Date.parse(String(m.sent_at || ''));
+    if (!Number.isFinite(at)) return '';
+    const t = new Date(at);
+    const n = now ? new Date(now) : new Date();
+    const pad = (x) => String(x).padStart(2, '0');
+    const hm = `${pad(t.getHours())}:${pad(t.getMinutes())}`;
+    if (t.getFullYear() === n.getFullYear() && t.getMonth() === n.getMonth() && t.getDate() === n.getDate()) return hm;
+    if (t.getFullYear() === n.getFullYear()) {
+      return `${new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' }).format(t)}, ${hm}`;
     }
-    const m = d.when && !d.now ? /(\d{1,2}:\d{2})\s*$/.exec(String(d.when)) : null;
-    return m ? m[1] : '';
+    return `${pad(t.getDate())}.${pad(t.getMonth() + 1)}.${t.getFullYear()}, ${hm}`;
   };
   function cardOfMark(m, v) {
     const d = m.data || {};
@@ -641,7 +647,7 @@
     else if (s === SENDING || s === RUNNING) line = { text: going };
     else if (s === WAITS) line = { text: d.when && !d.now ? `Уйдёт ${d.when} по Москве.` : going };
     else if (SENT.includes(s)) {
-      const t = hhmm(d);
+      const t = sentTime(m);
       result = { ok: true, text: `Сообщение ушло${messenger ? ` · ${messenger}` : ''}${t ? ` · ${t}` : ''}` };
     } else if (s === CANCELLED) result = { ok: false, text: 'Отменено — сообщение не уйдёт.' };
     else if (s === NOT_SENT) line = { text: `Не ушло${messenger ? ` · ${messenger}` : ''}.${note ? ` ${note}` : ''}`, error: true };
