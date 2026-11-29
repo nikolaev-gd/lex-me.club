@@ -932,7 +932,10 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
 .lex-board-ghost > .lex-board-grip { display: none; }
 .lex-board.has-focus > .lex-board-scroll { visibility: hidden; }
 .lex-board-focus { position: absolute; inset: 12px; z-index: 5; display: flex; }
-.lex-board-focus > .lex-board-block { position: relative; flex: 1 1 auto; height: auto; }
+/* The tile on the whole board is exactly the board: what scrolls in it scrolls inside (a chat keeps its field at the
+ * bottom and its place). Stronger than `.lex-board.is-grid .lex-board-block` (absolute), which left the tile as wide as
+ * its content and as tall as everything in it (29.11.2026). */
+.lex-board .lex-board-focus > .lex-board-block { position: relative; flex: 1 1 auto; height: 100%; min-width: 0; }
 .lex-board-focus > .lex-board-block > .lex-today { box-shadow: var(--shadow-lg); }
 /* One cell (1×1): the mark of the block and its number, nothing else; a press opens what it stands for. */
 .lex-board-block > .lex-today.lex-board-icon { display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 0; }
@@ -1098,6 +1101,12 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
 .lex-board-chat-btn { flex: 0 0 auto; }
 .lex-board-chat-btn svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .lex-board-more { margin-left: auto; }
+/* The search of the open chat in the head of its tile (wc-board-chat.js headOf moves the window's magnifier and line of
+ * the search in, the same nodes): the magnifier left of ⋯ of the tile, the line over the whole head. */
+.lex-board-pane-chat > .lex-board-chat-head { position: relative; }
+.lex-board-block:not(.is-full) .lex-board-pane-chat > .lex-board-chat-head { padding-right: 44px; }
+.lex-board-chat-head > .wc-find-open { flex: 0 0 auto; }
+.lex-board-chat-head > .wc-find { padding: 0 6px 0 8px; }
 .lex-board-tabs { display: flex; flex: 1 1 auto; gap: 6px; min-width: 0; padding: 4px 0; overflow-x: auto; scrollbar-width: none; }
 /* A tab keeps its short name whole and never shrinks (zahod 4: a second tab was cut to «Мар»); the row scrolls sideways. */
 .lex-board-tab { flex: none; white-space: nowrap; }

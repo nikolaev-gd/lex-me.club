@@ -182,6 +182,13 @@
         if (e.key === 'Enter') { e.preventDefault(); step(e.shiftKey ? -1 : 1); }
         else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
       });
+      // Esc closes the line from its buttons too, and when the focus fell to the page (a button that went disabled).
+      document.addEventListener('keydown', (e) => {
+        if (!on || e.key !== 'Escape' || e.target === input) return;
+        const t = e.target;
+        if (!(t === document.body || t === document.documentElement || bar.contains(t))) return;
+        e.preventDefault(); e.stopPropagation(); close();
+      }, true);
       older.addEventListener('click', () => step(1));
       newer.addEventListener('click', () => step(-1));
       shut.addEventListener('click', close);

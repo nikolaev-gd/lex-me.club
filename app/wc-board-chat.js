@@ -65,6 +65,11 @@
     const field = document.querySelector('.wc-composer-wrap');
     const main = document.querySelector('.wc-main');
     const anchor = document.getElementById('wc-agents-blank');
+    // The search in the chat (wc-find.js): its magnifier and its line are the window's head's, the same nodes — while a
+    // chat stands inside a block they stand in that block's head, and go back to the window's head after it.
+    const findBtn = document.getElementById('wc-find-open');
+    const findBar = document.getElementById('wc-find');
+    const findHome = findBtn && findBar ? { btn: findBtn.parentNode, next: findBtn.nextSibling, bar: findBar.parentNode } : null;
     let inside = null;        // { blockId, key, ref, at } — the chat open inside a block
     let press = null;         // { blockId, ref, at } — the last press on a chat line in a block
     let was = false;
@@ -147,7 +152,16 @@
       } else {
         head.appendChild(make('h3', 'lex-today-title', oneLine(ref && ref.title) || 'Chat'));
       }
+      // The magnifier of the open chat (shown by wc-find.js only in a chat of people) and the line of the search over the head.
+      if (live && findHome) head.append(findBtn, findBar);
       return head;
+    }
+    // The magnifier and the line of the search back in the window's head.
+    function findBack() {
+      if (!findHome || findBtn.parentNode === findHome.btn) return;
+      if (global.WcFind && WcFind.isOpen()) WcFind.close();
+      findHome.btn.insertBefore(findBtn, findHome.next && findHome.next.parentNode === findHome.btn ? findHome.next : null);
+      findHome.bar.appendChild(findBar);
     }
     // What ⋯ of a tile (lex-today.js tileMenu) adds for a chat: the chat on the whole place of the window while it is open
     // inside, Unmerge of a merged tile, its own window where the window can.
@@ -208,14 +222,20 @@
         thread.dataset.boardScroll = '1';
         thread.scrollTop = thread.scrollHeight;
       }
+      // A repaint of the board that moves the tile (Full screen of ⋯, back from it) keeps the place the chat is read at.
+      thread.__boardKeep = () => (global.WcThread && WcThread.holdPlace ? WcThread.holdPlace() : () => {});
     }
     // The thread and the field back in their place of the window (before and after the place of the agents' folder).
     function unmount() {
+      findBack();
       if (!thread || thread.parentNode === main) return;
       delete thread.dataset.boardScroll;
+      delete thread.__boardKeep;
+      // The same chat on the whole place («Open the chat in full», a double click) stays where it was read.
+      const back = global.WcThread && WcThread.holdPlace ? WcThread.holdPlace() : null;
       main.insertBefore(thread, anchor);
       main.insertBefore(field, anchor.nextSibling);
-      thread.scrollTop = thread.scrollHeight;
+      if (back) back(); else thread.scrollTop = thread.scrollHeight;
     }
     // Asked from every painting of the window: the chat that left its block gives the thread and the field back.
     function sync() {

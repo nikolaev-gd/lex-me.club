@@ -418,13 +418,19 @@
     }
     // What a paint could lose of a kept tile: the scroll of its lists and the focused field with its caret.
     function keepState() {
-      const scrolls = [...el.querySelectorAll('[data-board-scroll]')].map((n) => [n, n.scrollTop]);
+      // A scrolling node that knows its own place (__boardKeep → a function that puts it back: the thread of a chat keeps
+      // its first message on the screen, or its end) is asked; the others keep their scrollTop.
+      const scrolls = [...el.querySelectorAll('[data-board-scroll]')].map((n) => [n, n.scrollTop, typeof n.__boardKeep === 'function' ? n.__boardKeep() : null]);
       const f = document.activeElement;
       const field = f && el.contains(f) && f !== document.body ? f : null;
       let caret = null;
       try { if (field && typeof field.selectionStart === 'number') caret = [field.selectionStart, field.selectionEnd]; } catch (_) { caret = null; }
       return () => {
-        for (const [n, top] of scrolls) if (n.isConnected && Math.abs(n.scrollTop - top) > 1) n.scrollTop = top;
+        // Only a node that really jumped (moved to another place, it starts at its top): a scroll going on is never touched.
+        for (const [n, top, keep] of scrolls) {
+          if (!n.isConnected || Math.abs(n.scrollTop - top) <= 1) continue;
+          if (keep) keep(); else n.scrollTop = top;
+        }
         if (field && field.isConnected && document.activeElement !== field) {
           try { field.focus({ preventScroll: true }); if (caret) field.setSelectionRange(caret[0], caret[1]); } catch (_) { /* gone */ }
         }
@@ -766,7 +772,10 @@
     function focus(id) {
       if (!find(layout, id)) return;
       focusId = id;
+      // The tile's node moves onto the whole board: what scrolls in it keeps its place (a chat stays where it was read).
+      const restore = keepState();
       paintFocus();
+      restore();
     }
     function unfocus() {
       if (!focusId) return false;

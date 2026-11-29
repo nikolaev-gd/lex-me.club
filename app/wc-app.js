@@ -3078,7 +3078,20 @@
     if (r && r.folderMore && WcHistory.isFolderKey(key)) {
       const more = async () => {
         await WcBus.call('WC_FOLDER_EARLIER', { key });
-        const again = await WcBus.call('WC_LOAD_CONVERSATION', { id: key });
+        // Read as the chat is read (folder_item): the earlier messages come with their looks — the author in a group,
+        // the messenger, the quote — which the chat draws them from; a bare page of turns would draw them without.
+        const chat = profiChat;
+        const data = chat && chat.folder ? await newsRpc('folder_item', {
+          p_chat_key: key, p_on_screen: document.visibilityState === 'visible', p_take: false, p_limit: WcHistory.folderLimit(key),
+        }).catch(() => null) : null;
+        if (state.conversationId !== key) return;
+        let again = null;
+        if (data && data.chat && data.chatKey === key && profiChat === chat) {
+          learnOwnerNames(data);
+          if (chat.keep) chat.keep(data);
+          chat.data = isAgentChat(chat) ? withAgentStop(data) : data;
+          again = await WcBus.call('WC_ADOPT_CONVERSATION', { id: key, conversation: data.chat.conversation, money: data.chat.money, marks: data.chat.marks });
+        } else again = await WcBus.call('WC_LOAD_CONVERSATION', { id: key });
         if (!again || !again.ok || state.conversationId !== key) return;
         if (profiChat) profiChat.words = monitorWords(again.turns);
         WcThread.renderTurns(again.turns, { newsHead, keepPlace: true, keepFirst: true, emEarlier: emEarlierOf(again), incoming: incomingOpts(), follow: true });
@@ -3121,6 +3134,48 @@
     const m = (u && u.user_metadata) || {};
     const full = String(m.first_name || m.given_name || m.full_name || m.name || '').trim();
     return full ? full.split(/\s+/)[0] : '';
+  }
+  // The names the owner goes by, for «@» over «down» (a message that mentions him; wc-thread.js mentionsMe). What the page
+  // has of him: the name of his sign-in, whole and its first word («Ghenadi Nicolae», «Ghenadi»), and the name the
+  // database gives his own messages in a group (look.author of a turn folder_out — the name of his card, «Геннадий»),
+  // kept on this device so a chat with no message of his knows it too. The usernames of his messengers do not come to
+  // the page. A name shorter than three letters is no name to look for. One rule with the iPhone.
+  const OWNER_NAMES_KEY = 'wcOwnerNames';
+  const learnedNames = new Set();
+  WcStore.one(OWNER_NAMES_KEY, null).then((v) => { if (Array.isArray(v)) v.forEach((n) => learnedNames.add(String(n))); }).catch(() => {});
+  const namesOf = (full) => {
+    const n = String(full || '').replace(/\s+/g, ' ').trim();
+    if (!n) return [];
+    return [...new Set([n, n.split(' ')[0]])].filter((x) => [...x].length >= 3);
+  };
+  function profileNames() {
+    let u = null;
+    try { const ses = WcAuth && WcAuth.session ? WcAuth.session() : null; u = ses && ses.user; } catch (_) { u = null; }
+    const m = (u && u.user_metadata) || {};
+    return [m.first_name, m.given_name, m.full_name, m.name].flatMap(namesOf);
+  }
+  function ownerNames() {
+    const seen = new Set();
+    return [...profileNames(), ...learnedNames].filter((n) => {
+      const k = n.toLocaleLowerCase();
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  }
+  // A chat of a folder came (folder_item): the names its own messages carry are the owner's.
+  function learnOwnerNames(data) {
+    const turns = data && data.chat && data.chat.conversation && Array.isArray(data.chat.conversation.turns) ? data.chat.conversation.turns : [];
+    const looks = (data && data.looks) || {};
+    let added = false;
+    for (const r of turns) {
+      if (!r || r.origin !== 'folder_out') continue;
+      const look = looks[String(r.turn_uid || '')];
+      for (const n of namesOf(look && typeof look.author === 'string' ? look.author : '')) {
+        if (!learnedNames.has(n)) { learnedNames.add(n); added = true; }
+      }
+    }
+    if (added) WcStore.set({ [OWNER_NAMES_KEY]: [...learnedNames].slice(-12) }).catch(() => {});
   }
   function paintPersonHead(nodes, o) {
     const { person } = profiEls();
@@ -3459,6 +3514,7 @@
     for (const s of Object.values(SECTIONS)) if (s.folder && s.live) s.live.unwatch();
   }
   function makeFolderChat(sectionId, data, keepIt) {
+    learnOwnerNames(data);
     const chat = global.LexProfi.createChat({
       folder: true,
       rpc: newsRpc,
@@ -3550,6 +3606,7 @@
       p_limit: WcHistory.folderLimit(chat.data.chatKey),
     });
     if (!data || !data.chatKey || profiChat !== chat) return;
+    learnOwnerNames(data);
     if (chat.keep) chat.keep(data);
     if ((data.modelId || null) !== (chat.data.modelId || null)) {
       await WcBus.call('WC_PROFI_CHAT', { key: data.chatKey, modelId: data.modelId || null });
@@ -6293,7 +6350,7 @@
       // The name of the owner of the account: the greeting of the empty chat with the model, the mentions of him in a
       // group («@» over «down»). The account's own name of its sign-in; none — the greeting has no name.
       ownerName: () => ownerFirstName(),
-      ownerNames: () => { const n = ownerFirstName(); return n ? [n] : []; },
+      ownerNames,
       // Stop under a running development task of Lex («mac:N»): the database stops it and rewrites its row.
       onDevStop: stopDevTask,
     });

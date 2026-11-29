@@ -752,7 +752,9 @@
     // Лента — урок и под его сообщениями ходы заготовок. В памяти для учителя
     // (openTurns) — только урок.
     const shown = global.LexApart ? global.LexApart.merge(turns, conv.apart || []) : turns;
-    return { ok: true, turns: shown, money, emMore: !!conv.emMore };
+    // Whether the server has earlier pages: a feed of Extended Mind (emMore), a chat of a folder (folderMore). Both ride
+    // to the thread, which reads the earlier pages when the reader reaches the top and for the search in the chat.
+    return { ok: true, turns: shown, money, emMore: !!conv.emMore, folderMore: !!conv.folderMore };
   }
 
   // Деньги открытой беседы — одни, без переписки: интерфейс перечитывает их

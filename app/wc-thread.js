@@ -137,7 +137,8 @@
     const names = typeof hooks.ownerNames === 'function' ? (hooks.ownerNames() || []) : [];
     if (!names.length) return false;
     const text = [...n.querySelectorAll('.lex-bubble-text')].map((x) => x.textContent || '').join(' ');
-    return names.some((nm) => nm && new RegExp(`(^|[^\\p{L}])@?${nm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'iu').test(text));
+    // A whole word, any case, with «@» before it or without: «Геннадий» is not «Геннадию», «Ghenadi» not «Ghenadie».
+    return names.some((nm) => nm && new RegExp(`(^|[^\\p{L}\\p{N}_])@?${nm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_])`, 'iu').test(text));
   }
   // Read: half of the message on the screen (or half of the screen taken by a long one).
   function watchSeen() {
@@ -194,6 +195,13 @@
   // out (0.2 s) 1 s after the scroll stops; a line that is not stuck stands always. The day lines are siblings in one
   // list, so the stuck ones of the days above stand under it, hidden.
   let daysTimer = null;
+  let drawings = 0;         // how many times the chat was drawn (renderTurns): WcThread.holdPlace puts back only its own
+  // The next node after a day line that takes a place on the screen (a hidden message has no box).
+  function shownAfter(d) {
+    let n = d.nextElementSibling;
+    while (n && !n.getClientRects().length) n = n.nextElementSibling;
+    return n;
+  }
   function paintDays(scrolled) {
     if (!elTurns) return;
     const lines = [...elTurns.querySelectorAll(':scope > .lex-msg-day')];
@@ -202,9 +210,11 @@
     let stuck = null;
     for (const d of lines) {
       const r = d.getBoundingClientRect();
-      const prev = d.previousElementSibling;
-      const natural = prev ? prev.getBoundingClientRect().bottom + (parseFloat(getComputedStyle(d).marginTop) || 0) : r.top;
-      const on = r.top > natural + 1 && r.top - top < 12;
+      // Stuck: the line stands at the top and the first message of its day has gone up under it. Measured by what
+      // follows the line, not by what is before it: the first line of the chat has nothing before it, and it stuck
+      // for good over the words of the next days (29.11.2026).
+      const after = shownAfter(d);
+      const on = !!after && after.getBoundingClientRect().top < r.bottom - 1 && r.top - top < 12;
       d.classList.toggle('is-stuck', on);
       d.classList.remove('is-under');
       if (on) { if (stuck) stuck.classList.add('is-under'); stuck = d; }
@@ -2014,6 +2024,7 @@
     // (keepPlace) keeps the place of a reader who is not at the end — a reader who has not let the
     // follow go (stickToBottom) stays at the end.
     renderTurns(turns, opts) {
+      drawings += 1;
       // The reader stood where the chat put him (he has not let the follow go): the new line may still place him.
       const untouched = stickToBottom || !(opts && opts.keepPlace);
       // Read before the old turns go: the frame that brings a chat just opened to its end may
@@ -2943,6 +2954,28 @@
       const before = elTurns.querySelectorAll('[data-uid]').length;
       await place._lexMore();
       return elTurns.querySelectorAll('[data-uid]').length > before;
+    },
+    // The thread is about to move to another place of the page (a tile of the board on the whole board and back, the
+    // chat out of its tile): a scrolling node taken out and put back starts at its top. → a function that puts the
+    // reader back: at the end when he followed it, else the first message on the screen where it stood.
+    holdPlace() {
+      if (!elThread || !elThread.isConnected) return () => {};
+      const atEnd = stickToBottom;
+      const a = atEnd ? null : firstOnScreen();
+      const top = elThread.scrollTop;
+      const gen = drawings;
+      // A chat drawn since (another chat opened) places itself: nothing of this one is put back over it.
+      const back = () => {
+        if (!elThread.isConnected || gen !== drawings) return;
+        if (atEnd) { stickToBottom = true; scrollToBottom(false); return; }
+        if (!(a && anchorBack(a))) { ownScroll = true; elThread.scrollTop = top; }
+      };
+      // Once more after the layout (pictures, the width of the new place), unless the reader moved meanwhile.
+      return () => {
+        back();
+        const put = elThread.scrollTop;
+        requestAnimationFrame(() => { if (Math.abs(elThread.scrollTop - put) <= 1) back(); });
+      };
     },
     hasEarlier() { const place = elTurns && elTurns.querySelector(':scope > .wc-earlier'); return !!(place && place._lexMore); },
 
