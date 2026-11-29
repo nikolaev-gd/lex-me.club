@@ -1372,7 +1372,7 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
 /* A word to Lex (lex-profi.js whoisWordBubble): the crossed eye 12 after the time, where ticks stand — only Gennady sees it. */
 .lex-stamp > .lex-eye-off { flex: 0 0 auto; width: 12px; height: 12px; }
 .lex-bubble.is-deleted { opacity: .5; }
-.lex-earlier-line { height: 1px; margin: 6px -12px 0; background: var(--line, var(--lex-plate)); }
+.lex-earlier-line { height: 1px; margin: 6px -8px 0; background: var(--line, var(--lex-plate)); }
 .lex-earlier-head {
   margin-top: 6px; color: var(--fg-muted); font-size: 12px; font-weight: 600; line-height: 16px;
   font-variant-numeric: tabular-nums;

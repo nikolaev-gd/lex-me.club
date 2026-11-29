@@ -755,7 +755,8 @@
         pics.appendChild(o.stamp);
       } else {
         root.appendChild(o.stamp);
-        if (!root.classList.contains('is-bare') && stampRoom(body, o.stamp)) root.classList.add('has-inline-stamp');
+        // A block after the words (the earlier text of an edit) takes the stamp onto its own line: inline it would lie on that block.
+        if (!root.classList.contains('is-bare') && !o.after && stampRoom(body, o.stamp)) root.classList.add('has-inline-stamp');
       }
     }
     if (o.after) root.appendChild(o.after);
