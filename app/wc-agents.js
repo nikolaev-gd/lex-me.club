@@ -1116,13 +1116,14 @@
       // A task chat of the section follows the signals while it is open (wc-app.js enterProfiChat); left — it stops.
       watch() { frame.watch(); },
       unwatch() { frame.unwatch(); },
-      // A notification or a link: the frame stands on the folder of that agent before the chat opens over it, so the
-      // arrow of the chat leads there. → the agent ({ key, name }).
+      // A notification, a link, Today, the place the Mac app comes back to: the frame stands on the agent's own main
+      // screen when it has one (Scribe: its history — 29.11.2026, Gennady landed on an empty folder of chats), else on
+      // its folder; a chat opens over it, so the arrow of the chat leads there. → the agent ({ key, name }).
       async enter(key) {
         if (!byKey.has(key)) await readList().catch((e) => console.warn('[agents] list:', e && e.message));
         const a = byKey.get(key) || { key, name: key };
         frame.reset();
-        openFolder(a);
+        if (a.screen && global.LexAgentScreen) openMain(a); else openFolder(a);
         return a;
       },
       // The agent's own main screen (right Cmd+H of Scribe, `agent_screen` of a notification): an agent without one —

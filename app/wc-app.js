@@ -3982,8 +3982,8 @@
     if (splitOn) { live.passport(key); return; }
     showSection('agents', { back: true, enter: (l) => l.passport(key) }).catch((e) => console.warn('[wc] passport:', e && e.message));
   }
-  // A notification, a link, the place the Mac app comes back to: the section stands on the folder of the agent (not on
-  // the screen), the chat opens over it.
+  // A notification, a link, the place the Mac app comes back to: the section stands on the agent's own main screen
+  // (Scribe: its history), else on its folder; the chat opens over it.
   async function openAgentFrom(agentKey, chatKey, wanted) {
     const agent = await ensureSection('agents').enter(agentKey);
     if (wanted && !wanted()) return;
