@@ -11,10 +11,15 @@
 //                     without that action does not draw the row, the base's value is the default
 //          totals    weeks [{from, to, hours, usd, count}] · months [{month, hours, usd, count}]
 //          list      items by pages of 50 (next — the base's mark, as `next_before` of the journal), search (q), group
-//                     by day; fields [{key, as}] — as: title, time, meta, duration, money, badge; actions [{id, label,
-//                     run: copy | server | shell, field?, shell?, on?, confirm?}]; an item's `acts` — what it may do (the
-//                     base decides). run shell with on:"device" — only on the Mac whose `__lexShell.device` is the
-//                     item's `device`; elsewhere the line says `device_label` («On Mac Kenneth»)
+//                     by day; fields [{key, as}] — as: title, time, meta, duration, money, badge, note; actions [{id,
+//                     label, run: copy | server | shell, field?, shell?, on?, confirm?, icon?, audio?, options?}]; an
+//                     item's `acts` — what it may do (the base decides). run shell with on:"device" — only on the Mac
+//                     whose `__lexShell.device` is the item's `device`; elsewhere the line says `device_label` («On Mac
+//                     Kenneth»). `open: true` (29.11.2026, Scribe's history as the old program had it) — a line is open
+//                     (В7.114): the meta line, the whole text (Read more over 1000 signs), the note, and the actions as
+//                     a row of icon buttons under it instead of «⋯»; an action with `audio` (a shell act) is a player
+//                     in the row (the Mac sends the sound), with `options` — a menu whose value goes with the press
+//          a block's `title` — a group label over it («History», «Totals»)
 // A press goes to the base (op «screen_act» {block, row?, action?, id?, value?}) and the block comes back drawn anew
 // ({ok, block}) or the line goes ({ok, removed}). The Mac's own presses go to the program (LexMacDictation.act, the
 // word `agent`). A signal `agent_screen` {agent} — the open screen reads its first page and the totals again.
@@ -183,6 +188,7 @@
     // ── kind «totals» ───────────────────────────────────────────────────────────────────────────────────────────
     function totals(b) {
       const n = make('div', 'lex-section-list lex-agent-screen-totals');
+      if (b.title) n.appendChild(S.groupLabel(String(b.title)));
       const line = (title, x) => S.row({ title, sub: [hours(x.hours), count(x.count)].filter(Boolean).join(' · '), time: money(x.usd) });
       const weeks = Array.isArray(b.weeks) ? b.weeks : [];
       const months = Array.isArray(b.months) ? b.months : [];
@@ -250,19 +256,28 @@
         if (!a || !may.includes(a.id)) continue;
         if (a.run === 'shell') {
           if (a.on === 'device' && !here) { elsewhere = true; continue; }
-          if (!canShell(a.shell)) { elsewhere = true; continue; }
+          // The recording's own Mac with an older program: the press is not there yet — not «another Mac».
+          if (!canShell(a.shell)) { if (!here) elsewhere = true; continue; }
         } else if (a.run !== 'copy' && a.run !== 'server') continue;
         out.push(a);
       }
       return { list: out, elsewhere };
     }
-    async function run(b, a, item, host) {
+    async function run(b, a, item, host, value) {
       if (a.run === 'copy') {
         const text = String(item[a.field || 'text'] || '');
-        try { await navigator.clipboard.writeText(text); say('Copied'); } catch (_) { say('Could not copy', true); }
-        return;
+        // The shared copy of Lex (lex-message.js): the clipboard, and the command copy when WebKit refuses it.
+        const M = global.LexMessage;
+        let ok = false;
+        try { ok = M && M.copyText ? await M.copyText(text) : (await navigator.clipboard.writeText(text), true); } catch (_) { ok = false; }
+        if (ok) { if (!b.open) say('Copied'); return true; }
+        say('Could not copy', true);
+        return false;
       }
-      if (a.run === 'shell') { if (!shell().act(a.shell, item.id)) say('This Mac cannot do it', true); return; }
+      if (a.run === 'shell') {
+        if (!shell().act(a.shell, item.id, value)) { say('This Mac cannot do it', true); return false; }
+        return true;
+      }
       if (a.confirm) {
         const yes = await deps.confirm(a.confirm, oneLine(item.text).slice(0, 140) || undefined, { okText: a.label || 'OK', danger: a.id === 'delete' });
         if (!yes) return;
@@ -279,6 +294,7 @@
       paintList(b, host);
     }
     function itemRow(b, item, host) {
+      if (b.open) return openRow(b, item, host);
       const fields = (Array.isArray(b.fields) ? b.fields : []).filter((f) => f && AS.has(f.as));
       const val = (as) => { const f = fields.find((x) => x.as === as); return f ? item[f.key] : undefined; };
       let title = oneLine(val('title'));
@@ -295,6 +311,174 @@
       if (item.status && item.status !== 'ok') row.dataset.status = item.status;
       return row;
     }
+    // ── В7.114 an open line (Scribe's history, 29.11.2026) ─────────────────────────────────────────────────────
+    // Over the text the meta line 13 (time · length · recognizer · price · on which Mac) and the state in its colour;
+    // the text 16 whole and selectable (over 1000 signs — Read more, В7.82); the note of a failure 13; under it a row of
+    // icon buttons В7.11 (zone 44, icon 18, `--fg-muted`): the player (play/pause, the line of time, «0:12 / 1:59»),
+    // Copy, Recognize again (the menu of the recognizers), Save audio, Delete. Nothing is behind «⋯».
+    const busy = new Map();   // id → the time «Recognize again» was pressed (the line says «Recognizing…»)
+    const BUSY_MS = 5 * 60 * 1000;
+    let playing = null;       // { id, audio, paint }
+    function stopPlaying() {
+      if (!playing) return;
+      try { playing.audio.pause(); } catch (_) { /* noop */ }
+      const p = playing;
+      playing = null;
+      p.paint();
+    }
+    function iconBtn(name, label, onClick) {
+      const btn = make('button', 'lex-answer-row-btn lex-agent-entry-btn');
+      btn.type = 'button';
+      btn.title = label;
+      btn.setAttribute('aria-label', label);
+      const ic = global.WcUI && global.WcUI.icon ? global.WcUI.icon(name) : make('span', '', label);
+      ic.classList && ic.classList.add('lex-answer-row-icon');
+      btn.appendChild(ic);
+      btn.addEventListener('click', (e) => { e.stopPropagation(); onClick(btn, e); });
+      return btn;
+    }
+    const clock = (sec) => duration(Math.max(0, sec) * 1000) || '0:00';
+    function player(a, item) {
+      const box = make('div', 'lex-agent-player');
+      const total = Number(item.duration_ms) > 0 ? Number(item.duration_ms) / 1000 : 0;
+      const line = make('input', 'lex-agent-player-line');
+      line.type = 'range';
+      line.min = '0';
+      line.step = '0.1';
+      line.max = String(total || 1);
+      line.value = '0';
+      line.setAttribute('aria-label', 'Position');
+      // Still — the length alone («1:59»); playing or moved — where it is of how long («0:12 / 1:59»).
+      const time = make('span', 'lex-agent-player-time', total ? clock(total) : '');
+      let audio = null;
+      let loading = false;
+      const btn = iconBtn('play', a.label || 'Play', async () => {
+        if (playing && playing.id === item.id) { if (audio && !audio.paused) audio.pause(); else if (audio) audio.play().catch(() => {}); paint(); return; }
+        if (loading) return;
+        loading = true;
+        btn.classList.add('is-wait');
+        try {
+          const url = await shell().audio(item.id);
+          stopPlaying();
+          audio = audio || new Audio();
+          if (audio.src !== url) audio.src = url;
+          audio.ontimeupdate = () => { if (!line.matches(':active')) line.value = String(audio.currentTime); paintTime(); };
+          audio.onloadedmetadata = () => { if (Number.isFinite(audio.duration)) line.max = String(audio.duration); paintTime(); };
+          audio.onended = () => { audio.currentTime = 0; line.value = '0'; paint(); };
+          audio.onpause = paint;
+          audio.onplay = paint;
+          playing = { id: item.id, audio, paint };
+          await audio.play();
+        } catch (e) {
+          say((e && e.message) || 'This recording does not play', true);
+        } finally { loading = false; btn.classList.remove('is-wait'); paint(); }
+      });
+      btn.classList.add('lex-agent-player-btn');
+      line.addEventListener('input', () => {
+        if (audio && Number.isFinite(audio.duration)) { audio.currentTime = Number(line.value); paintTime(); }
+      });
+      function paintTime() {
+        const len = audio && Number.isFinite(audio.duration) ? audio.duration : total;
+        const at = audio ? audio.currentTime : Number(line.value);
+        time.textContent = !at && (!audio || audio.paused) ? (len ? clock(len) : '') : (len ? `${clock(at)} / ${clock(len)}` : clock(at));
+        line.style.setProperty('--lex-player-done', `${len ? Math.min(100, (at / len) * 100) : 0}%`);
+      }
+      function paint() {
+        const on = !!(audio && !audio.paused && playing && playing.id === item.id);
+        btn.replaceChildren();
+        const ic = global.WcUI && global.WcUI.icon ? global.WcUI.icon(on ? 'pause' : 'play') : make('span', '', on ? '❚❚' : '▶');
+        ic.classList && ic.classList.add('lex-answer-row-icon');
+        btn.appendChild(ic);
+        btn.title = on ? 'Pause' : (a.label || 'Play');
+        btn.setAttribute('aria-label', btn.title);
+        box.classList.toggle('is-on', on);
+      }
+      box.append(btn, line, time);
+      return box;
+    }
+    function openRow(b, item, host) {
+      const fields = (Array.isArray(b.fields) ? b.fields : []).filter((f) => f && (AS.has(f.as) || f.as === 'note'));
+      const val = (as) => { const f = fields.find((x) => x.as === as); return f ? item[f.key] : undefined; };
+      const { list, elsewhere } = actionsOf(b, item);
+      const pressed = busy.get(item.id);
+      const isBusy = !!(pressed && Date.now() - pressed < BUSY_MS);
+      if (pressed && !isBusy) busy.delete(item.id);
+      const row = make('div', 'lex-section-row lex-agent-screen-line is-open');
+      row.dataset.id = item.id;
+      if (item.status && item.status !== 'ok') row.dataset.status = item.status;
+      const entry = make('div', 'lex-agent-entry');
+      const head = make('div', 'lex-agent-entry-head');
+      const metaWords = [hhmm(val('time')), duration(val('duration')), oneLine(val('meta')), money(val('money')),
+        elsewhere && item.device_label ? oneLine(item.device_label) : ''].filter(Boolean).join(' · ');
+      head.appendChild(make('span', 'lex-agent-entry-meta', metaWords));
+      const badge = isBusy ? 'Recognizing…' : oneLine(val('badge'));
+      if (badge) {
+        const mark = make('span', 'lex-agent-entry-state', badge);
+        mark.dataset.state = isBusy ? 'pending' : (item.status || '');
+        head.appendChild(mark);
+      }
+      entry.appendChild(head);
+      const text = String(val('title') == null ? '' : val('title')).trim();
+      if (text) {
+        const body = make('div', 'lex-agent-entry-text', text);
+        const M = global.LexMessage;
+        entry.appendChild(M && M.readMore ? M.readMore(body, { key: `agent:${deps.agent}:${item.id}` }) : body);
+      }
+      const note = oneLine(val('note'));
+      if (note) entry.appendChild(make('div', 'lex-agent-entry-note', note));
+      if (list.length) {
+        const acts = make('div', 'lex-answer-row lex-agent-entry-acts');
+        for (const a of list) {
+          if (a.audio && canShell(a.audio) && shell() && typeof shell().audio === 'function') { acts.appendChild(player(a, item)); continue; }
+          const label = a.label || a.id;
+          const icon = a.icon || ({ copy: 'copy', retry: 'retry', delete: 'trash', play: 'play', save: 'download' })[a.id] || 'dots';
+          if (Array.isArray(a.options) && a.options.length && a.run === 'shell') {
+            const btn = iconBtn(icon, label, (anchor) => {
+              if (isBusy) return;
+              const now = item.model_label;
+              deps.menu(anchor, a.options.map((o) => ({ label: o.label, checked: !!now && o.label === now,
+                onSelect: () => {
+                  if (!shell().act(a.shell, item.id, o.value)) { say('This Mac cannot do it', true); return; }
+                  busy.set(item.id, Date.now());
+                  paintList(b, host);
+                } })));
+            });
+            if (isBusy) btn.disabled = true;
+            acts.appendChild(btn);
+            continue;
+          }
+          const btn = iconBtn(icon, label, async (el) => {
+            const ok = await run(b, a, item, host);
+            if (ok && a.run === 'copy') {
+              el.replaceChildren();
+              const ic = global.WcUI.icon('check');
+              ic.classList.add('lex-answer-row-icon');
+              el.appendChild(ic);
+              setTimeout(() => { el.replaceChildren(); const back = global.WcUI.icon(icon); back.classList.add('lex-answer-row-icon'); el.appendChild(back); }, 1500);
+            }
+          });
+          if (a.id === 'delete') btn.classList.add('is-danger');
+          acts.appendChild(btn);
+        }
+        entry.appendChild(acts);
+      }
+      row.appendChild(entry);
+      return row;
+    }
+    // The Mac's word that a «Recognize again» ended (wc-mac-dictation.js): the line stops saying «Recognizing…».
+    global.addEventListener('lex-mac-dictation', (e) => {
+      const id = e && e.detail && e.detail.id;
+      if (!id || !busy.has(id)) return;
+      busy.delete(id);
+      for (const h of hosts) {
+        if (!h.isConnected) continue;
+        for (const b of blocks().filter((x) => x.kind === 'list' && x.open)) {
+          const node = h.querySelector(`:scope > [data-block="${b.id}"]`);
+          if (node) paintList(b, node);
+        }
+      }
+    });
+
     function searchBox(b, host) {
       const st = stateOf(b);
       const box = S.settingsBlock([]);
@@ -340,12 +524,21 @@
       if (!rows.length && !st.reading) {
         rows.push(make('div', 'lex-section-empty', st.q ? 'Nothing found.' : 'Nothing yet.'));
       }
+      // A repaint draws the lines anew: the one that plays keeps its sound only while it stands — stop it first.
+      if (playing && !rows.some((r) => r.dataset && r.dataset.id === playing.id)) stopPlaying();
+      else if (playing) {
+        const old = list.querySelector(`.lex-agent-screen-line[data-id="${CSS.escape(playing.id)}"]`);
+        const i = rows.findIndex((r) => r.dataset && r.dataset.id === playing.id);
+        if (old && i >= 0) rows[i] = old;
+      }
       list.replaceChildren(...rows);
       const end = host.querySelector(':scope > .lex-agents-runs-end');
       if (end && !st.done && st.next && end.getBoundingClientRect().top < global.innerHeight) page(b, host, false);
     }
     function listBlock(b) {
       const host = make('div', 'lex-agent-screen-list');
+      host.classList.toggle('is-open', !!b.open);
+      if (b.title) host.appendChild(S.groupLabel(String(b.title)));
       if (b.search) host.appendChild(searchBox(b, host));
       host.appendChild(make('div', 'lex-section-list lex-agent-screen-items'));
       const end = make('div', 'lex-agents-runs-end');

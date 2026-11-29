@@ -20,7 +20,10 @@
 //   more, the texts joined by a space into one row (Scribe's `_ms_split_wav`); retry — «Recognize again» of the
 //   history, the same row; log({clientId, status, at, audioMs, …}) — a row without a recognition (pending at the
 //   press, cancelled, interrupted); drop(id) — ✕ while recognizing, the late answer is dropped and logged «cancelled»;
-//   toast(text) — a line from the Mac (no recording on this Mac); shellChanged() — `__lexShell` changed (the keys);
+//   toast(text, error?) — a line from the Mac (no recording on this Mac; «Saved to Downloads» is not an error);
+//   audioFeed(id, piece, done, mime, err) — the recording for the player of a history row, asked by audio(id) → blob
+//   URL (act dictation.audio, 29.11.2026); recognize's `choice` (ms-smart, ms-verbatim, gpt) — the recognizer picked in
+//   the row's menu, this run only; a retry that got no text leaves the row as it was; shellChanged() — `__lexShell` changed (the keys);
 //   start({clientId, app, appId}) · stop() · cancel() — a LIVE recognizer, the page records; settings().
 // Page → Mac: lexshell.postMessage({word: 'dictation', event, …}):
 //   settings {keys_on, model, live, wavRate, maxRecordMs} — the agent's settings and the recognizer's route (read on
@@ -141,7 +144,7 @@
     const row = Object.assign({
       client_id: d.clientId, at: new Date(d.at).toISOString(), ended_at: new Date().toISOString(), status,
       audio_ms: d.audioMs != null ? d.audioMs : null, recognizer: providerOf(d.model), model: d.model || null,
-      app: d.app || null, app_id: d.appId || null, device: DEVICE, source: 'mac', style: styleOf(d.model),
+      app: d.app || null, app_id: d.appId || null, device: DEVICE, source: 'mac', style: d.style !== undefined ? d.style : styleOf(d.model),
       seconds: d.stoppedAt ? Math.round((Date.now() - d.stoppedAt) / 100) / 10 : null,
     }, extra || {});
     if (status === 'pending') { delete row.ended_at; delete row.seconds; delete row.audio_ms; }
@@ -162,6 +165,15 @@
   function finish(d, text, err) {
     if (cur === d) cur = null;
     tell('state', { phase: 'idle' });
+    // The history row that said «Recognizing…» after the press (wc-agent-screen.js) hears the end.
+    if (d.retry) { try { global.dispatchEvent(new CustomEvent('lex-mac-dictation', { detail: { id: d.clientId, done: true, ok: !err && !!text } })); } catch (_) { /* noop */ } }
+    // «Recognize again» that did not get a text leaves the row as it was (its text, its state): the answer of before is
+    // not lost to a failed retry (29.11.2026; MacWhisper keeps the original until the new run succeeds).
+    if (d.retry && (d.cancelled || err || !text)) {
+      if (!d.cancelled) tell('error', { clientId: d.clientId, message: err ? String(err) : 'Nothing was recognised' });
+      if (!d.cancelled && !d.auto) toast(err ? `Not recognized again: ${String(err).slice(0, 160)}` : 'Nothing was recognised', true);
+      return;
+    }
     if (d.cancelled) { journal(d, 'cancelled'); return; }
     if (err) {
       tell('error', { clientId: d.clientId, message: String(err) });
@@ -331,8 +343,10 @@
     const take = (key) => { const b = (pieces.get(key) || []).join(''); pieces.delete(key); return b; };
     const bodies = parts ? parts.map((p) => take(p.id)) : [take(id)];
     const d = { clientId: id, app: o.app || null, appId: o.appId || null, at: Number(o.at) || Date.now(),
-      audioMs: o.durationMs || null, stoppedAt: Date.now(), cancelled: false };
-    const s = await readSettings(false);
+      audioMs: o.durationMs || null, stoppedAt: Date.now(), cancelled: false, retry: !!o.retry, auto: !!o.auto };
+    // «Recognize again» with the recognizer picked in the row's menu: this one run only, the agent keeps its own.
+    const s = choiceSettings(await readSettings(false), o.retry ? o.choice : null);
+    if (s.style !== undefined) d.style = s.style;
     const route = await global.LexDictationCatalog.route(s.model, global.LexModelRegistry.defaultDictationModel);
     if (!route.ok) {
       finish(d, null, route.gate === 'login' ? 'Sign in to Lex to dictate.' : 'No list of recognizers: ' + (route.error || ''));
@@ -359,6 +373,58 @@
     return true;
   }
 
+  // The three recognizers of the agent's screen (brain.dictation_screen_settings): the value of a row's menu → the
+  // model and knobs of one run; the description for GPT (knobs.prompt) stays. Unknown or none — the agent's own.
+  function choiceSettings(s, choice) {
+    const knobs = Object.assign({}, s.knobs || {});
+    if (choice === 'ms-smart' || choice === 'ms-verbatim') {
+      const mode = choice === 'ms-smart' ? 'smart' : 'verbatim';
+      return { model: 'MAI-Transcribe-2', knobs: Object.assign(knobs, { mode }), style: mode };
+    }
+    if (choice === 'gpt') return { model: 'gpt-transcribe', knobs, style: null };
+    return s;
+  }
+
+  // ── The recording for the player of a history row (the word `agent`, act dictation.audio) ──────────────────────
+  // The Mac sends the file back in base64 pieces (audioFeed), the last with done; audio(id) → Promise<blob URL>.
+  // A few recordings are kept (a 20-minute WAV is ~38 MB); the oldest URL is let go.
+  const audios = new Map();   // id → { url } | { pieces, waiters: [{ ok, no }] }
+  const AUDIO_KEEP = 4;
+  function audio(id) {
+    const have = audios.get(id);
+    if (have && have.url) return Promise.resolve(have.url);
+    return new Promise((ok, no) => {
+      if (have) { have.waiters.push({ ok, no }); return; }
+      const slot = { pieces: [], waiters: [{ ok, no }] };
+      audios.set(id, slot);
+      slot.timer = setTimeout(() => { if (audios.get(id) === slot && !slot.url) { audios.delete(id); slot.waiters.forEach((w) => w.no(new Error('The Mac did not send the recording'))); } }, 60000);
+      if (!act('dictation.audio', id)) { audios.delete(id); clearTimeout(slot.timer); no(new Error('This Mac cannot play it')); }
+    });
+  }
+  function audioFeed(id, piece, done, mime, err) {
+    const slot = audios.get(id);
+    if (!slot || slot.url) return 'ok';
+    if (err) { clearTimeout(slot.timer); audios.delete(id); slot.waiters.forEach((w) => w.no(new Error(String(err)))); return 'ok'; }
+    if (piece) slot.pieces.push(String(piece));
+    if (!done) return 'ok';
+    clearTimeout(slot.timer);
+    try {
+      const bin = atob(slot.pieces.join(''));
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      slot.url = URL.createObjectURL(new Blob([bytes], { type: mime || 'audio/wav' }));
+      slot.pieces = [];
+      slot.waiters.forEach((w) => w.ok(slot.url));
+      slot.waiters = [];
+      const kept = [...audios.entries()].filter(([, x]) => x.url);
+      for (const [k, x] of kept.slice(0, Math.max(0, kept.length - AUDIO_KEEP))) { URL.revokeObjectURL(x.url); audios.delete(k); }
+    } catch (e) {
+      audios.delete(id);
+      slot.waiters.forEach((w) => w.no(e));
+    }
+    return 'ok';
+  }
+
   // A row for what never reached a recognizer (✕ on the Mac's own recording, a microphone that did not start).
   async function log(o) {
     const d = { clientId: o.clientId, app: o.app || null, appId: o.appId || null,
@@ -377,12 +443,12 @@
     } catch (e) { console.warn(TAG, 'act:', e && e.message); return false; }
   }
   const listeners = new Set();
-  function toast(text) {
-    if (global.WcUI && typeof global.WcUI.toast === 'function') global.WcUI.toast(String(text || ''), { error: true });
+  function toast(text, error) {
+    if (global.WcUI && typeof global.WcUI.toast === 'function') global.WcUI.toast(String(text || ''), { error: error !== false });
   }
 
   global.LexMacDictation = Object.freeze({
-    start, stop, cancel, feed, recognize, drop, log, recipe, act, toast,
+    start, stop, cancel, feed, recognize, drop, log, recipe, act, toast, audio, audioFeed,
     settings: () => readSettings(true),
     busy: () => !!cur,
     device: DEVICE,

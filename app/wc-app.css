@@ -2689,6 +2689,67 @@ html[data-lex-window] .wc-new-chat { display: none !important; }
 .lex-agents .lex-agent-run-ask { flex: 0 0 auto; color: var(--fg-muted); }
 .lex-agents .lex-agents-runs > .lex-msg-day { margin: 12px auto 4px; }
 .lex-agents .lex-agents-runs-end { height: 1px; }
+/* В7.114 an open line of an agent's list (Scribe's history, 29.11.2026, wc-agent-screen.js openRow): the meta line 13 in
+ * grey (time · length · recognizer · price), the state after it in its colour; the text 16/22 whole and selectable;
+ * the note of a failure 13; under it a row of icon buttons В7.11 (zone 44, icon 18): the player first — play/pause,
+ * the line of time, «0:12 / 1:59» 12 in digits of one width — then Copy, Recognize again, Save audio, Delete. The row
+ * stands 4 under the text and hangs 8 into the line's bottom padding, as the row under an answer (В7.78). */
+.lex-agents .lex-agent-screen-line.is-open { display: block; padding-top: 12px; padding-bottom: 4px; cursor: default; }
+.lex-agents .lex-agent-entry { min-width: 0; }
+.lex-agents .lex-agent-entry-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; color: var(--fg-muted); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; }
+.lex-agents .lex-agent-entry-state { font-weight: 650; }
+.lex-agents .lex-agent-entry-state[data-state="failed"],
+.lex-agents .lex-agent-entry-state[data-state="mic_lost"] { color: var(--danger); }
+.lex-agents .lex-agent-entry-state[data-state="pending"],
+.lex-agents .lex-agent-screen-line[data-status="failed"] .lex-agent-entry-state { color: var(--attention); }
+.lex-agents .lex-agent-entry-text { margin-top: 4px; color: var(--fg); font-size: 16px; line-height: 22px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.lex-agents .lex-agent-entry-note { margin-top: 4px; color: var(--fg-muted); font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.lex-agents .lex-agent-entry-acts {
+  --lex-answer-row-size: 44px;
+  --lex-answer-row-icon: 18px;
+  --lex-answer-row-fg: var(--fg-muted);
+  --lex-answer-row-fg-hover: var(--fg);
+  --lex-answer-row-bg-hover: var(--bg-hover);
+  flex-wrap: wrap;
+  margin: 4px 0 0 -13px;
+}
+.lex-agents .lex-agent-entry-acts .lex-agent-entry-btn.is-danger:hover { color: var(--danger); }
+.lex-agents .lex-agent-entry-acts .lex-agent-entry-btn:disabled { opacity: .5; cursor: default; }
+.lex-agents .lex-agent-entry-acts .lex-agent-entry-btn.is-wait { opacity: .5; }
+.lex-agents .lex-agent-player { display: flex; flex: 1 1 auto; align-items: center; gap: 4px; min-width: 120px; max-width: 360px; }
+/* The line of time: a track 4 high in `--line`, the part played and the knob 12 in `--fg-muted` (`--fg` while it plays);
+ * the zone of the press stays 44 high. */
+.lex-agents .lex-agent-player-line {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1 1 auto;
+  min-width: 40px;
+  height: 44px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  --lex-player-done: 0%;
+}
+.lex-agents .lex-agent-player-line::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--fg-muted) var(--lex-player-done), var(--line) var(--lex-player-done));
+}
+.lex-agents .lex-agent-player-line::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: var(--fg-muted);
+}
+.lex-agents .lex-agent-player.is-on .lex-agent-player-line::-webkit-slider-thumb { background: var(--fg); }
+.lex-agents .lex-agent-player.is-on .lex-agent-player-line::-webkit-slider-runnable-track {
+  background: linear-gradient(to right, var(--fg) var(--lex-player-done), var(--line) var(--lex-player-done));
+}
+.lex-agents .lex-agent-player-line:focus-visible { outline: none; }
+.lex-agents .lex-agent-player-time { flex: 0 0 auto; margin-right: 6px; color: var(--fg-muted); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
 /* The line of the chat open beside the folder (a wide window). */
 .lex-agents .lex-agent-chat.is-picked { background: var(--bg-active); }
 /* The passport: the face 96 in the middle, the name 22/650, the state 15 in grey (yellow while it waits, red failed). */

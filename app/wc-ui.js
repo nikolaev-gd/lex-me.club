@@ -53,6 +53,10 @@
     trash: 'M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6',
     dots: 'M12 5h.01M12 12h.01M12 19h.01',
     copy: 'M9 9h10v10H9zM5 15V5h10',
+    // The player and the file of a recording (the history of Scribe, В7.114).
+    play: 'M8 5v14l11-7z',
+    pause: 'M8 5v14M16 5v14',
+    download: 'M12 4v11M7 10l5 5 5-5M5 20h14',
     retry: 'M3 12a9 9 0 1 0 3-6.7M3 4v5h5',
     check: 'M4 12l5 5L20 6',
     // The check of the chosen item of a menu with notes (В7.60).
