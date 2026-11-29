@@ -234,8 +234,11 @@
           el: null, wait: new Map(), cur: -1, find: null, leafOn: false, agentEnt: null, entNode: null, pressed: false };
         units.set(slot, u);
       }
-      // The layout's path is the seed (the first drawing, a reload); after it this window's own path stands.
-      if (!u.seeded) { u.path = cleanPath(block && block.path); u.seeded = true; }
+      // The layout's path is the seed (the first drawing, a reload) and stays it until this window presses: a board whose
+      // default holds the tile (People) is drawn before its layout is known, the path comes with the layout after it.
+      // After a press this window's own path stands.
+      const seed = block ? cleanPath(block.path) : null;
+      if (!u.seeded || (!u.pressed && seed && seed.join('\n') !== u.path.join('\n'))) { u.path = seed || []; u.seeded = true; u.find = null; }
       return u;
     }
     // A press moved the path: kept in the tile (no step of undo), the board drawn again.
@@ -486,8 +489,12 @@
         b.addEventListener('click', (e) => { e.stopPropagation(); fn(); });
         return b;
       };
-      if (colW >= 300 && d.openLog) head.appendChild(btn(CLOCK_D, 'Activity', () => d.openLog(a.key)));
-      if (d.newAgentChat) head.appendChild(btn(NEW_D, 'New chat', () => d.newAgentChat(a)));
+      // The name is worth more than the buttons: they stand in a row of their own that gives way first (lex-section.css,
+      // .lex-unit-agent-tools) — Activity goes, then New chat, before the name is cut under 80.
+      const tools = make('div', 'lex-unit-agent-tools');
+      if (colW >= 300 && d.openLog) tools.appendChild(btn(CLOCK_D, 'Activity', () => d.openLog(a.key)));
+      if (d.newAgentChat) tools.appendChild(btn(NEW_D, 'New chat', () => d.newAgentChat(a)));
+      if (tools.childNodes.length) head.appendChild(tools);
       c.el.replaceChild(head, c.el.firstChild);
       c.head = head;
       const A = d.agents();
@@ -607,7 +614,11 @@
       body.dataset.boardScroll = '1';
       body.appendChild(make('p', 'lex-unit-read-title', oneLine(x.title)));
       if (x.description) body.appendChild(make('p', 'lex-unit-read-sub', oneLine(x.description)));
-      for (const p of String(x.body || '').split(/\n{2,}/).slice(0, 40)) if (p.trim()) body.appendChild(make('p', 'lex-unit-read-p', p.trim()));
+      // The text of the letter as the section News draws it (LexNews.renderText): paragraphs, bold, points, links as links.
+      const text = make('div', 'lex-unit-read-text');
+      if (global.LexNews && global.LexNews.renderText) global.LexNews.renderText(text, x.body || '');
+      else for (const p of String(x.body || '').split(/\n{2,}/)) if (p.trim()) text.appendChild(make('p', 'lex-unit-read-p', p.trim()));
+      body.appendChild(text);
       const M = global.LexMessage;
       const open = M && M.button ? M.button({ label: 'Open the news' }) : make('button', '', 'Open the news');
       open.classList.add('lex-unit-open');

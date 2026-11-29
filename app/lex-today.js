@@ -574,6 +574,12 @@
       const card = agentsCard({ working: working.slice(0, fitOf(dims, LINE)), done: doneList.slice(0, Math.max(0, fitOf(dims, LINE) - working.length)) });
       return card;
     }
+    function newsUnread() {
+      const n = held && held.news;
+      if (!n || (held.sections && held.sections.news === false)) return 0;
+      const list = Array.isArray(n.rows) ? n.rows.filter((r) => r && r.id != null) : [];
+      return list.length ? (Number(n.count) > 0 ? Math.floor(Number(n.count)) : list.length) : 0;
+    }
     function newsBlock(dims) {
       const n = held.news;
       const sections = held.sections && typeof held.sections === 'object' ? held.sections : {};
@@ -1140,6 +1146,9 @@
         const text = textOf(v);
         if (isFresh && text !== null && text === drawn) { if (!was) settle(paint); return; }
         held = merge(held, v);
+        // The yellow dot of the space News on the rail: the letters not read, as the tile News counts them (the numbers of
+        // the server have no letters).
+        if (S.setSectionUnread) S.setSectionUnread('news', newsUnread());
         // A purchase marked on the board leaves the marks when the answer no longer has it to buy.
         if (isFresh && ticked.size && held.shopping && Array.isArray(held.shopping.items)) {
           const left = new Set(held.shopping.items.map((x) => String(x && x.id).toLowerCase()));

@@ -212,11 +212,14 @@
   // repaints them all in place: no list has to be drawn again for it. The host of a slot (an element with
   // data-unread-host — a line, a chat of the list Chats, a button of a section) gets the class has-count.
   let unreadNow = { chats: {}, orders: {}, sections: {} };
+  // A section whose unread the numbers of the server do not count (News: lex_unread has no letters) — the page's own
+  // count of it (setSectionUnread: the letters not read in the answer of Today); the slot shows the larger of the two.
+  const ownSections = {};
   function unreadOf(what) {
     if (!what) return 0;
     const n = what.chat != null ? unreadNow.chats[what.chat]
       : what.order != null ? unreadNow.orders[what.order]
-        : what.section != null ? unreadNow.sections[what.section] : 0;
+        : what.section != null ? Math.max(Number(unreadNow.sections[what.section]) || 0, Number(ownSections[what.section]) || 0) : 0;
     return Number(n) > 0 ? Math.floor(Number(n)) : 0;
   }
   // A number stands only in the lines of people (a client or a person wrote and Gennady has not answered: what.number);
@@ -263,6 +266,13 @@
     if (typeof document !== 'undefined') document.querySelectorAll(slots).forEach(paintCount);
   }
   const unread = () => unreadNow;
+  function setSectionUnread(section, n) {
+    if (!section) return;
+    const v = Number(n) > 0 ? Math.floor(Number(n)) : 0;
+    if ((ownSections[section] || 0) === v) return;
+    ownSections[section] = v;
+    if (typeof document !== 'undefined') document.querySelectorAll(`.lex-section-count[data-unread-section="${section}"]`).forEach(paintCount);
+  }
   const isImportant = (chatKey) => chatKey != null && importantNow.has(String(chatKey));
   // A press of Mark as important or Mute holds for HOLD_MS over the answers of the numbers: an answer that left before the
   // server took the press would put the mark back for a moment (28.11.2026); the answer after it confirms the press.
@@ -1614,7 +1624,7 @@
 
   // AGAIN_MS is the pauses of a failed read: «Flow» (lex-flow.js) tries again by the same ladder.
   global.LexSection = { createFrame, row, listTime, markRead, moreButton, openMenu, iconButton, make, button, newOpId, keep,
-    count, setUnread, unread, isImportant, markImportant, chatUnread, isMuted, markMuted, isAgentMuted, markAgentMuted,
+    count, setUnread, setSectionUnread, unread, isImportant, markImportant, chatUnread, isMuted, markMuted, isAgentMuted, markAgentMuted,
     draft, setDrafts, paintDrafts, AGAIN_MS,
     MARKS, markSvg, sectionMark, agentFace, sectionFace, agentState, agentRow, STAGES, stageWords, liveStage,
     groupLabel, orderButton, toggle, settingRow, settingsBlock, kindsList, kindsSummary,

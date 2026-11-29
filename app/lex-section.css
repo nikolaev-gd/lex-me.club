@@ -1337,6 +1337,8 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
 .lex-unit-read-title { margin: 8px 0 4px; color: var(--fg); font-size: 17px; line-height: 22px; font-weight: 600; }
 .lex-unit-read-sub { margin: 0 0 8px; color: var(--fg-muted, var(--lex-section-muted)); font-size: 14px; line-height: 20px; }
 .lex-unit-read-p { margin: 0 0 8px; color: var(--fg); font-size: 15px; line-height: 22px; }
+/* The text of the letter as the section News draws it (lex-news.css, .lex-news-text-para), in the size of the talk. */
+.lex-unit-read-text { color: var(--fg); font-size: 15px; }
 .lex-unit-open { flex: 0 0 auto; margin: 0 12px 12px; }
 .lex-unit-wait-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden; }
 .lex-unit-word { flex: 0 1 auto; min-width: 0; }
@@ -1345,4 +1347,13 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
 .lex-unit-find-input { box-sizing: border-box; width: 100%; min-height: 32px; padding: 0 10px; border: 1px solid var(--lex-section-line, rgba(127, 127, 127, .25));
   border-radius: 8px; background: transparent; color: var(--fg); font: inherit; font-size: 14px; }
 .lex-unit-agent-head { gap: 4px; padding-left: 4px; }
-.lex-unit-agent-head > .lex-unit-who { flex: 0 100 auto; min-width: 116px; }
+/* The name of the agent before its buttons (the check of 30.11.2026: «Маркето…» under the clock and the pencil): the row of
+   the buttons gives way first — its buttons that do not fit wrap onto a second line it never shows, Activity first (New
+   chat stands right of it, order -1 in a row from the right) — then the name down to 80 (2 + 36 + 8 + 80 + 10); the empty
+   place takes only the room left over. */
+.lex-unit-agent-head > .lex-unit-who { flex: 0 1 auto; min-width: 136px; }
+.lex-unit-agent-tools { display: flex; flex: 0 1000 auto; flex-direction: row-reverse; flex-wrap: wrap; align-self: center;
+  min-width: 0; height: 44px; overflow: hidden; }
+.lex-unit-agent-tools > .lex-board-chat-btn { flex: 0 0 44px; }
+.lex-unit-agent-tools > .lex-board-chat-btn:last-child { order: -1; }
+.lex-unit-agent-head > .lex-board-head-fill { flex: 1 1 0; }
