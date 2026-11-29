@@ -1550,6 +1550,8 @@
     tileOf: (kind, id, dims, tile) => (boardDoc ? boardDoc.tile(kind, id, dims, tile) : null),
     catalog: () => { if (catalog) catalog.open(); },
     openKey: () => (sectionOn ? null : state.conversationId || null),
+    // The tile that holds the open chat now (wc-board-chat.js), or null: a list beside it keeps its own chat.
+    liveAt: () => { const i = boardChat && boardChat.on && boardChat.on() ? boardChat.inside : null; return i ? i.blockId : null; },
     outside: spacesReg ? spaceDrop : null,
     // A block or a row of the board let go beyond the edge of the window: a window of its own (blockWindowPlace).
     window: (spec, at, block) => {

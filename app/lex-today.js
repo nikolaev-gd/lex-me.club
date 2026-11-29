@@ -619,7 +619,7 @@
     function blockOf(id, dims, tile) {
       const kind = LB.kindOf(id);
       // The lists and the folders of chats read on their own (wc-messenger.js), not from the answer of «Today».
-      if (LISTS.has(id) || kind === 'folder') return deps.lists ? deps.lists.block(kind === 'folder' ? 'folder' : id, id, dims, { picked: deps.openKey ? deps.openKey() : null, ref: tile && tile.ref }) : null;
+      if (LISTS.has(id) || kind === 'folder') return deps.lists ? deps.lists.block(kind === 'folder' ? 'folder' : id, id, dims, { picked: pickedFor(id), ref: tile && tile.ref }) : null;
       // A document, the pages of Docs, a section whole: the window's (wc-board-doc.js, the sections of wc-app.js).
       if (kind === 'doc' || kind === 'pages') return deps.tileOf ? deps.tileOf(kind, id, dims, tile) : null;
       if (!settled || !held) return S.todayPlace(dims.height);
@@ -672,6 +672,19 @@
     }
     // The meeting a tile shows: on «People» and «Agents» — the next one with the person of the chat open (none — the
     // empty tile «Propose a time»), elsewhere the next one.
+    // The chat a list tile shows as its own (Gennady's pass of 29.11.2026: Messengers on «служебное», a press in the field
+    // of the tile beside it switched Messengers to that tile's chat). The window has one open chat; a list follows it only
+    // while that chat stands in the list itself or nowhere on the board. While it stands in another tile, the list keeps
+    // the chat it showed last.
+    const ownPick = new Map();   // `${space}|${block id}` → the key of the chat the list showed last
+    function pickedFor(id) {
+      const key = deps.openKey ? deps.openKey() : null;
+      const at = deps.liveAt ? deps.liveAt() : null;
+      const k = `${space}|${id}`;
+      if (key && at && at !== id) return ownPick.get(k) || null;
+      if (key) ownPick.set(k, key);
+      return key || ownPick.get(k) || null;
+    }
     function meetingOf() {
       const list = Array.isArray(meetings) ? meetings : [];
       if (space !== 'people') return list[0] || null;
@@ -755,7 +768,7 @@
       const base = `${dims.full ? 'full' : dims.key}|${dims.width}x${dims.height}|${space}|${settled ? 1 : 0}|`;
       const kind = LB.kindOf(id);
       if (LISTS.has(id) || kind === 'folder') {
-        const x = deps.lists && deps.lists.sig ? deps.lists.sig(kind === 'folder' ? 'folder' : id, id, { picked: deps.openKey ? deps.openKey() : null, ref: tile && tile.ref }) : null;
+        const x = deps.lists && deps.lists.sig ? deps.lists.sig(kind === 'folder' ? 'folder' : id, id, { picked: pickedFor(id), ref: tile && tile.ref }) : null;
         return x == null ? null : base + x;
       }
       if (kind === 'doc' || kind === 'pages' || LB.isChat(tile)) return null;
@@ -1217,7 +1230,7 @@
       paneOf(id, dims, block) {
         const kind = LB.kindOf(id) === 'folder' ? 'folder' : id;
         if ((!LISTS.has(id) && kind !== 'folder') || !deps.lists || !deps.lists.wide(kind, dims)) return null;
-        return deps.lists.pane(kind, id, dims, { picked: deps.openKey ? deps.openKey() : null, ref: block && block.ref });
+        return deps.lists.pane(kind, id, dims, { picked: pickedFor(id), ref: block && block.ref });
       },
       get layout() { return layout; },
       // A chat dropped onto the board from outside it (a row of the panel «Chats»): a chat tile of its own where it fell.

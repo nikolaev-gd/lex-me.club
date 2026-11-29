@@ -25,9 +25,17 @@
   };
 
   const oneLine = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+  // A Profi.ru order number is never shown to Gennady (his rule: the order goes by its title or the client's name). A
+  // subject the base writes from a client's card carries it — «Татьяна (заказ №96462107)»: the number and its words go.
+  const withoutOrderNo = (s) => oneLine(String(s == null ? '' : s)
+    .replace(/\s*\((?:заказ|order)\s*(?:№|#|no\.?)?\s*\d{5,}\)/gi, '')
+    .replace(/(?:заказ|order)\s*(?:№|#|no\.?)\s*\d{5,}/gi, '')
+    .replace(/№\s*\d{7,10}\b/g, '')
+    .replace(/\(\s*\)/g, ''))
+    .replace(/^[\s:·,–—-]+|[\s:·,–—-]+$/g, '');
   const kindWord = (kind) => (Object.prototype.hasOwnProperty.call(KIND_WORDS, kind) ? KIND_WORDS[kind] : '');
   // The words of an action: its subject in one line, else the word of its kind; no action — nothing.
-  const actionWords = (x) => (x ? oneLine(x.subject) || kindWord(x.kind) : '');
+  const actionWords = (x) => (x ? withoutOrderNo(x.subject) || kindWord(x.kind) : '');
 
-  root.LexAgentWords = { KIND_WORDS, kindWord, actionWords };
+  root.LexAgentWords = { KIND_WORDS, kindWord, actionWords, withoutOrderNo };
 })(typeof window !== 'undefined' ? window : globalThis);
