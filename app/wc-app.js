@@ -6235,8 +6235,8 @@
       WcBus.broadcast({ type: 'WC_BALANCE_CHANGED' });
     });
     // A new page is out (supabase/migrations/page_signal.sql): the release tells the server, the
-    // server tells every open Lex. Only the Mac app takes it (its mark says `page`): it reloads the
-    // window, and what was typed stays in the drafts. Nothing asks the server on a timer.
+    // server tells every open Lex. The Mac app reloads its window, a browser its tab (applyNewPage: when the device holds
+    // the new version and nothing is typed). Nothing asks the server on a timer.
     let pageFirst = true;
     signals.follow(['page'], async (signal) => {
       if (!signal) {
@@ -6476,15 +6476,40 @@
     });
   }
 
-  // ── A new page is out (2026-11-19) ────────────────────────────────────────
+  // ── A new page is out (2026-11-19; the browser too since 29.11.2026) ───────
   // The stamp of the page this window loaded is `WC_BUILD.stamp` (dev-tools/build-webchat.mjs; a
   // stand serves files as they are and has none). The signal «page» names the stamp of the page
-  // laid out now. Another stamp: tell the Mac app, which reloads the window. Not while an answer is
-  // coming or a call goes on — then at their end (the end of the answer, the end of the call).
+  // laid out now; the worker of the page (sw.js) finding a new version of itself says the same. Another stamp: the
+  // window takes the new page — the Mac app reloads its window, a browser reloads the tab — once the device holds that
+  // version whole (else the reload opened the old page from the worker's copy again: the parent's pass of 29.11.2026
+  // needed two worker updates and a cleared cache to see v1.486.0), and only while nothing is typed in a field on the
+  // screen, no answer is coming, no call goes on and nothing is held by the hand — then at their end.
   let pageNewStamp = null;
   const builtStamp = () => (global.WC_BUILD && global.WC_BUILD.stamp ? String(global.WC_BUILD.stamp) : '');
   const shellTakesPage = () => !!(global.__lexShell && global.__lexShell.page);
   const callGoes = () => !!(global.WcVoice && (global.WcVoice.active || global.WcVoice.connecting));
+  // Something the person is putting together and has not sent: words, a file, a recording or a voice draft in the one
+  // field of the chats (WcComposer, WcAttach), or a field he is typing in right now (the focus is in it and it holds
+  // words: a rename, a search, a page of Docs). A field that merely shows text with no focus does not hold the reload.
+  const typedOnScreen = () => {
+    try {
+      const C = global.WcComposer, A = global.WcAttach;
+      if (C && (String(C.text() || '').trim() || C.isDictating() || C.voiceDraft())) return true;
+      if (A && A.count()) return true;
+      const el = document.activeElement;
+      if (!el || el === document.body) return false;
+      const editable = el.isContentEditable || /^(TEXTAREA|INPUT)$/.test(el.tagName);
+      return editable && String(el.isContentEditable ? el.textContent : el.value || '').trim() !== '';
+    } catch (_) { return false; }
+  };
+  let handHeld = false;
+  const retryPage = (ms) => { if (pageNewStamp) setTimeout(applyNewPage, ms); };
+  document.addEventListener('pointerdown', () => { handHeld = true; }, true);
+  document.addEventListener('pointerup', () => { handHeld = false; retryPage(1500); }, true);
+  document.addEventListener('pointercancel', () => { handHeld = false; }, true);
+  // A field emptied (sent, cleared) or left: the page that waited for it is taken now.
+  document.addEventListener('input', () => retryPage(500), true);
+  document.addEventListener('focusout', () => retryPage(500), true);
   async function liveStamp() {
     try {
       const r = await fetch(String(location.href).split('#')[0], { cache: 'no-store' });
@@ -6492,15 +6517,51 @@
       return m ? m[1] : null;
     } catch (_) { return null; }
   }
+  // The device holds the version `stamp` whole: its worker installed it and took the page over (sw.js names its copy
+  // `lex-app-<stamp>`). No worker here (a browser without them, a stand) — the network serves the new page at once.
+  // At most a minute and a half of waiting: then the reload goes as it did before.
+  async function pageOnDevice(stamp) {
+    const sw = navigator.serviceWorker;
+    if (!sw || !sw.controller || !global.caches) return;
+    const reg = await sw.getRegistration().catch(() => null);
+    if (!reg) return;
+    const done = async () => !reg.installing && !reg.waiting && await caches.has(`lex-app-${stamp}`).catch(() => false);
+    if (await done()) return;
+    await new Promise((resolve) => {
+      const t = setTimeout(finish, 90000);
+      function finish() { clearTimeout(t); sw.removeEventListener('controllerchange', look); reg.removeEventListener('updatefound', watch); resolve(); }
+      async function look() { if (await done()) finish(); }
+      function watch() { const w = reg.installing; if (w) w.addEventListener('statechange', look); }
+      sw.addEventListener('controllerchange', look);
+      reg.addEventListener('updatefound', watch);
+      watch();
+      if (reg.waiting) reg.waiting.addEventListener('statechange', look);
+      reg.update().catch(() => {}).then(look);
+    });
+  }
+  // One reload for one stamp in this tab: a page that came back old after it (the device could not take the new one)
+  // does not reload again and again; it takes the next stamp.
+  const RELOAD_KEY = 'lexPageReloadFor';
+  let pageTaking = false;
   function applyNewPage() {
-    if (!pageNewStamp || !builtStamp() || pageNewStamp === builtStamp() || !shellTakesPage()) { pageNewStamp = null; return; }
-    if (callGoes() || WcThread.isStreaming()) return;
-    WcThread.whenFree('page', () => {
-      if (!pageNewStamp || pageNewStamp === builtStamp() || callGoes() || WcThread.isStreaming()) return;
+    if (!pageNewStamp || !builtStamp() || pageNewStamp === builtStamp()) { pageNewStamp = null; return; }
+    let tried = '';
+    try { tried = sessionStorage.getItem(RELOAD_KEY) || ''; } catch (_) { /* no storage */ }
+    if (tried === pageNewStamp) { pageNewStamp = null; return; }
+    if (pageTaking || callGoes() || WcThread.isStreaming() || typedOnScreen() || handHeld) return;
+    WcThread.whenFree('page', async () => {
+      if (pageTaking || !pageNewStamp || pageNewStamp === builtStamp() || callGoes() || WcThread.isStreaming() || typedOnScreen() || handHeld) return;
+      pageTaking = true;
       const stamp = pageNewStamp;
+      await pageOnDevice(stamp);
+      pageTaking = false;
+      // The wait gave the hand time to start something: then the page is taken at its end.
+      if (pageNewStamp !== stamp || callGoes() || WcThread.isStreaming() || typedOnScreen() || handHeld) return;
       pageNewStamp = null;
+      try { sessionStorage.setItem(RELOAD_KEY, stamp); } catch (_) { /* no storage */ }
       keepScreenPlace();
-      tellShell({ word: 'page', stamp });
+      if (shellTakesPage()) tellShell({ word: 'page', stamp });
+      else location.reload();
     });
   }
 
@@ -6621,13 +6682,24 @@
   // The page's own code on the device (sw.js): from the second opening on, the page and its files
   // open with no question to the network. The browser looks for a new version at every opening
   // (updateViaCache 'none': it asks the server for sw.js itself, past every cache) and the page
-  // asks again whenever it shows — a window of the Mac app lives for days. A new version works
-  // from the next opening of the page. No worker in this browser — the page loads as before.
+  // asks again whenever it shows — a window of the Mac app lives for days. A new version found so is taken by the
+  // window as on the signal «page» (applyNewPage). No worker in this browser — the page loads as before.
   function keepPageOnDevice() {
     if (!('serviceWorker' in navigator)) return;
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') reg.update().catch(() => {});
+      });
+      // The worker found a new version of the page while this one works (a signal missed, a page opened old from the
+      // device's copy): the page of the site is asked for its stamp once, and the window takes it as on the signal.
+      reg.addEventListener('updatefound', () => {
+        const w = reg.installing;
+        if (!w || !navigator.serviceWorker.controller) return;
+        w.addEventListener('statechange', async () => {
+          if (w.state !== 'activated') return;
+          const stamp = await liveStamp();
+          if (stamp && stamp !== builtStamp()) { pageNewStamp = stamp; applyNewPage(); }
+        });
       });
     }).catch((err) => console.warn('[wc] the page on the device:', err && err.message));
   }
