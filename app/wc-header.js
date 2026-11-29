@@ -111,7 +111,8 @@
     },
 
     setTitle(text) {
-      const t = (text || '').trim();
+      // No Profi.ru order number in the title of the tab (lex-agent-words.js).
+      const t = global.LexAgentWords ? global.LexAgentWords.shown(text || '') : (text || '').trim();
       // Шапка название больше не показывает — оно живёт в заголовке вкладки и
       // окна оболочки. Беседу, которую можно найти по заголовку окна, стоит
       // назвать.

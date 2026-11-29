@@ -366,7 +366,8 @@
     return {
       id: r.chat_key,
       kind: r.kind,
-      title: r.title || '',
+      // The title as the screens show it: no Profi.ru order number (lex-agent-words.js).
+      title: global.LexAgentWords ? global.LexAgentWords.withoutOrderNo(r.title || '') : r.title || '',
       // Признак, а не пустая строка: заглушку надо рисовать ИМЕННО как
       // заглушку, иначе она станет именем, которого человек не выбирал.
       titlePending: !!r.title_pending,

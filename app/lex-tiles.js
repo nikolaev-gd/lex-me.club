@@ -41,7 +41,8 @@
     return n;
   }
   const arr = (x) => (Array.isArray(x) ? x.filter((v) => v && typeof v === 'object') : []);
-  const oneLine = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+  // The words shown, in one line and without a Profi.ru order number (lex-agent-words.js, one rule for every screen).
+  const oneLine = (s) => (global.LexAgentWords ? global.LexAgentWords.shown(s == null ? '' : s) : String(s == null ? '' : s).replace(/\s+/g, ' ').trim());
   const num = (x, dflt) => (Number.isFinite(Number(x)) && x !== null && x !== '' ? Math.max(0, Math.floor(Number(x))) : dflt);
   const ms = (at) => { const t = at instanceof Date ? at.getTime() : Date.parse(at); return Number.isNaN(t) ? null : t; };
   const firstName = (s) => oneLine(s).split(/[\s|·,]+/)[0] || '';
@@ -224,7 +225,7 @@
     const box = make('div', 'lex-tile-q');
     const who = make('div', 'lex-tile-q-who');
     who.append(mark('agents', 14), make('span', 'lex-tile-q-name', oneLine(q.title) || 'Lex'));
-    box.append(who, make('div', 'lex-tile-q-text', String(q.text || '')));
+    box.append(who, make('div', 'lex-tile-q-text', global.LexAgentWords ? global.LexAgentWords.withoutOrderNo(q.text || '') : String(q.text || '')));
     const choices = arr(q.choices);
     if (act.answer && choices.length) {
       const row = make('div', 'lex-tile-btns');

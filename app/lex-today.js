@@ -199,7 +199,8 @@
 
     // ── the lines of «Waiting for you» ────────────────────────────────────────
     const at = (r) => (r && r.at ? S.listTime(r.at) : '');
-    const oneLine = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+    // The words shown, in one line and without a Profi.ru order number (lex-agent-words.js, one rule for every screen).
+    const oneLine = (s) => (global.LexAgentWords ? global.LexAgentWords.shown(s || '') : String(s || '').replace(/\s+/g, ' ').trim());
     function waitLine(r) {
       if (!r || typeof r !== 'object') return null;
       try {

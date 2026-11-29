@@ -607,7 +607,8 @@
   // уходили. Заглушка временная: имя считается на сервере и доезжает следом
   // (WC_FILL_TITLES), после чего строка перерисовывается.
   function conversationTitle(item) {
-    const t = ((item && item.title) || '').trim();
+    // The title as every screen shows it: no Profi.ru order number (lex-agent-words.js).
+    const t = global.LexAgentWords ? global.LexAgentWords.shown((item && item.title) || '') : ((item && item.title) || '').trim();
     if (t) return { text: t, untitled: false };
     return { text: 'Untitled', untitled: true };
   }

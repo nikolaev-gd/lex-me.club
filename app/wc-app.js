@@ -6583,6 +6583,10 @@
     const live = sectionOn === 'profi' && SECTIONS.profi.live;
     if (live && live.screen === 'feed') return { kind: 'profi_order' };
     if (sectionOn) return null;
+    // The board of a space on the screen (a chat live in a tile, or none): the board again, not that chat over the whole
+    // window — a chat takes the whole window only by its button (Gennady's rule; the parent's pass of 29.11.2026: a reload
+    // opened «Витрина: вложения» over the window with Today lit in the rail).
+    if (railOn() && mode === 'today') return null;
     const key = state.conversationId;
     if (!key) return null;
     if (isServiceKey(key)) return { kind: 'profi_alert', chatKey: BOT_KEY };

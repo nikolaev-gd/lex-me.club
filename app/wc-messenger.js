@@ -70,7 +70,8 @@
   const TABS_H = 52;
   const LINE = 68;
   const PREVIEW_MS = 60000;   // the last messages of the chat a wide block shows with no chat open are read again after this
-  const oneLine = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  // The words shown, in one line and without a Profi.ru order number (lex-agent-words.js, one rule for every screen).
+  const oneLine = (s) => (global.LexAgentWords ? global.LexAgentWords.shown(s || '') : String(s || '').replace(/\s+/g, ' ').trim());
   const textOf = (v) => { try { return JSON.stringify(v); } catch (_) { return null; } };
   const valid = (v) => !!v && typeof v === 'object' && Array.isArray(v.rows);
 
@@ -404,7 +405,7 @@
       const T = global.LexTiles;
       if (T && T.peek) {
         const open = () => { const b = line.querySelector('.lex-section-row-main') || line; b.click(); };
-        body.appendChild(T.peek({ turns: T.peekTurns(turnsFor(r)), hint: `Message ${String(r.title || '').split(' | ')[0].trim() || 'chat'}…`, onCompose: open }));
+        body.appendChild(T.peek({ turns: T.peekTurns(turnsFor(r)), hint: `Message ${oneLine(String(r.title || '').split(' | ')[0]) || 'chat'}…`, onCompose: open }));
       }
       return body;
     }

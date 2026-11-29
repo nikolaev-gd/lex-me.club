@@ -30,13 +30,18 @@
   // number has at least six digits; «урок №3» stays. One rule for the page and the server (today-parts.ts uses it):
   // a bracket that holds a number goes whole; a bare one goes with its word «заказ…» and the preposition before it
   // («Готово по заказу 96462107.» → «Готово.», «№96462107 — Анна» → «Анна»); the dangling marks left are tidied.
-  const ORDER_NO = String.raw`(?:(?<!\p{L})(?:по|к|для|из|на|от|с|в|for|of)\s+)?(?<!\p{L})(?:заказ[а-яё]*|order)\s*(?:№|#|no\.?)?\s*\d{6,}|(?:№|#)\s*\d{6,}`;
-  const ORDER_IN_BRACKETS = new RegExp(String.raw`\s*[(\[][^()\[\]]*?(?:${ORDER_NO})[^()\[\]]*?[)\]]`, 'giu');
+  const ORDER_NO = String.raw`(?:(?<!\p{L})(?:по|к|для|из|на|от|с|в|for|of)\s+)?(?<!\p{L})(?:заказ(?:ами|ах|ам|ов|ом|а|у|е|ы)?|order)(?!\p{L})\s*(?:№|#|no\.?)?\s*\d{6,}|(?:№|#)\s*\d{6,}`;
+  const ORDER_IN_BRACKETS = new RegExp(String.raw`\s*[(\[][^()\[\]\uE000]*?(?:${ORDER_NO})[^()\[\]\uE000]*?[)\]]`, 'giu');
   const ORDER_BARE = new RegExp(String.raw`(?:${ORDER_NO})`, 'giu');
+  // An address stays as it is (a link to the order may hold its number): it is set aside under a mark the steps do not
+  // touch (U+E000 n U+E001; a bracket never reaches over it), the words around it are cleaned, the address comes back.
+  const URL_PART = /https?:\/\/\S+/g;
   const withoutOrderNo = (text) => {
     const s = String(text == null ? '' : text);
     if (!/\d{6,}/.test(s)) return s;
-    return s
+    const urls = [];
+    const marked = s.replace(URL_PART, (u) => `\uE000${urls.push(u) - 1}\uE001`);
+    return marked
       .replace(ORDER_IN_BRACKETS, '')
       .replace(ORDER_BARE, '')
       .replace(/\(\s*\)|\[\s*\]/g, '')
@@ -45,11 +50,17 @@
       .replace(/[\s,;:—–-]+$/u, '')
       .replace(/^[\s,;:—–-]+/u, '')
       .replace(/\s{2,}/g, ' ')
-      .trim();
+      .trim()
+      .replace(/\uE000(\d+)\uE001/g, (_, n) => urls[Number(n)]);
   };
   const kindWord = (kind) => (Object.prototype.hasOwnProperty.call(KIND_WORDS, kind) ? KIND_WORDS[kind] : '');
   // The words of an action: its subject in one line, else the word of its kind; no action — nothing.
   const actionWords = (x) => (x ? oneLine(withoutOrderNo(x.subject)) || kindWord(x.kind) : '');
 
-  root.LexAgentWords = { KIND_WORDS, kindWord, actionWords, withoutOrderNo };
+  // Any words the screens show as text (a chat's title, a preview, a question, a row of Today): one line, no order number.
+  const shown = (s) => oneLine(withoutOrderNo(s));
+
+  // ORDER_NO is the pattern itself: the iPhone's build takes it into composer-box.json (dev-tools/ios-composer-box.mjs),
+  // so the iPhone cuts the same numbers with the same words.
+  root.LexAgentWords = { KIND_WORDS, kindWord, actionWords, withoutOrderNo, shown, ORDER_NO };
 })(typeof window !== 'undefined' ? window : globalThis);

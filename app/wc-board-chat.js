@@ -53,7 +53,8 @@
   }
   const BACK_D = 'M15 5l-7 7 7 7';
   const MORE_D = 'M5 12h.01M12 12h.01M19 12h.01';
-  const oneLine = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  // The words shown, in one line and without a Profi.ru order number (lex-agent-words.js, one rule for every screen).
+  const oneLine = (s) => (global.LexAgentWords ? global.LexAgentWords.shown(s || '') : String(s || '').replace(/\s+/g, ' ').trim());
   // The short name of a chat for its tab: the client of an order, else the title before « | ».
   const shortOf = (c) => oneLine(c && c.client) || oneLine(String((c && c.title) || '').split(' | ')[0]) || 'Chat';
   const PRESS_MS = 8000;      // a press opens its chat inside its block when the chat stands within this time
