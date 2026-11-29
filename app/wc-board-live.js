@@ -29,7 +29,7 @@
 //   on()                  the board is on the screen
 //   said(slot, word, data)  a frame says: 'ready' {key}, 'chat' {key, title}, 'focus', 'escape', 'forward' {payload, rect},
 //                         'carry' {phase, x, y, payload}
-// gives: show(slot, ref, host), drop(slot), sync(), each(fn), busy(), focusedKey(), frameOf(slot), forget(fn)
+// gives: show(slot, ref, host, { now }) (now: a chat pressed, loaded past the queue), drop(slot), sync(), each(fn), busy(), focusedKey(), frameOf(slot), forget(fn)
 //
 // embedded() — the frame's side: the page's host, or null when this page is no frame of a tile.
 (function (global) {
@@ -170,7 +170,7 @@
 
     function urlFor(ref) { const u = d.urlOf(ref); return u ? `${u}${u.includes('?') ? '&' : '?'}embed=1` : null; }
     // The frame of a slot, made the first time its tile shows a chat live.
-    function frameFor(slot, ref) {
+    function frameFor(slot, ref, now) {
       let f = frames.get(slot);
       if (f) return f;
       const url = urlFor(ref);
@@ -179,7 +179,7 @@
       el.setAttribute('allow', 'microphone; clipboard-read; clipboard-write; autoplay');
       el.title = String((ref && ref.title) || 'Chat');
       f = { slot, el, ref, key: String((ref && ref.chatKey) || ''), url, host: null, ready: false, shown: false, at: Date.now(), focusAt: 0, title: el.title,
-        loading: false, tries: 0, waited: 0 };
+        loading: false, tries: 0, waited: 0, now: !!now };
       frames.set(slot, f);
       layer.appendChild(el);
       // Loaded and silent (its files refused, its start failed): its place in the queue goes to the next, and it is
@@ -194,6 +194,7 @@
         }, LOAD_WAIT_MS);
       });
       f.queued = true;
+      f.queuedAt = performance.now();
       pump();
       // Focus inside the frame: the tile is the one in use (presence, its ring).
       el.addEventListener('focus', () => { focused = slot; f.focusAt = Date.now(); });
@@ -202,9 +203,10 @@
     }
     // The chat of a slot: the same frame takes another chat in place (its app opens it as a notification would), or loads
     // it when its app is not up yet.
-    function show(slot, ref, hostEl) {
+    function show(slot, ref, hostEl, o) {
       if (!ref) return null;
-      const f = frameFor(slot, ref);
+      // A chat the person pressed (o.now) loads at once, past the queue of the tiles that stand live by themselves.
+      const f = frameFor(slot, ref, o && o.now);
       if (!f) return null;
       const key = String(ref.chatKey || '');
       const sameRef = JSON.stringify(f.ref || {}) === JSON.stringify(ref);
@@ -219,6 +221,7 @@
         else if (url && url !== f.url) {
           f.key = key;
           f.url = url;
+          f.now = !!(o && o.now);
           if (f.loading || !f.queued) { f.ready = false; f.el.classList.remove('is-ready'); f.el.src = url; f.tries = 1; }
         }
       }
@@ -250,10 +253,16 @@
     function pump() {
       let busyNow = 0;
       for (const f of frames.values()) if (f.loading) busyNow += 1;
+      for (const f of frames.values()) {
+        if (!f.queued || !f.now) continue;
+        f.queued = false; f.loading = true; f.tries += 1; f.el.src = f.url; busyNow += 1;
+      }
       while (busyNow < LOADING_MAX) {
         const waiting = [...frames.values()].filter((f) => f.queued);
         if (!waiting.length) return;
-        const f = waiting.find(onScreen) || waiting[0];
+        // On the screen first, and of those the one asked last: a chat just pressed is not kept behind the tiles of the start.
+        const seen = waiting.filter(onScreen);
+        const f = seen.length ? seen.reduce((a, b) => ((b.queuedAt || 0) > (a.queuedAt || 0) ? b : a)) : waiting[0];
         f.queued = false;
         f.loading = true;
         f.tries += 1;

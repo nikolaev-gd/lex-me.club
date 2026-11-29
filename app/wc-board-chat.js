@@ -226,15 +226,15 @@
       const pane = d.paneOf ? d.paneOf(id, dims, block) : null;
       if (pane) {
         const ref = chosen.get(slot);
-        return ref ? { slot, ref, pane } : null;
+        return ref ? { slot, ref, pane, pressed: true } : null;
       }
       if (LB.isChat(block)) {
         if (!full && !roomy(dims.height || 0)) return null;
-        return { slot, ref: block.chats[pickedOf(block)] };
+        return { slot, ref: block.chats[pickedOf(block)], pressed: full };
       }
       // A narrow list with room: the chat pressed in it stands in the tile in place of the list, «‹» brings the list back.
-      if (d.isList && d.isList(id) && chosen.get(slot) && (full || roomy(dims.height || 0))) return { slot, ref: chosen.get(slot), inner: true };
-      if (full && focus && focus.blockId === id && chosen.get(slot)) return { slot, ref: chosen.get(slot) };
+      if (d.isList && d.isList(id) && chosen.get(slot) && (full || roomy(dims.height || 0))) return { slot, ref: chosen.get(slot), inner: true, pressed: true };
+      if (full && focus && focus.blockId === id && chosen.get(slot)) return { slot, ref: chosen.get(slot), pressed: true };
       return null;
     }
     // A chat opened in a tile by a press: it stands there, the tile goes on the whole board when it has no room for it.
@@ -496,14 +496,20 @@
       if (split) n.el.replaceChild(pane, n.el.firstChild);
       n.chat.setAttribute('aria-label', oneLine(ref.title) || 'Chat');
       entPlace(n, ents.get(slot), dims.width || 0, split);
-      const f = L.show(slot, d.placeOf(ref) ? Object.assign({}, ref) : ref, n.host);
+      const f = L.show(slot, d.placeOf(ref) ? Object.assign({}, ref) : ref, n.host, { now: !!lv.pressed });
       // Until the frame is up: the chat's last messages and its field (read only), the frame covers them when it comes.
-      const wait = n.host.querySelector(':scope > .lex-live-wait');
-      if (f && !f.ready && !wait && global.LexTiles && LexTiles.peek) {
-        const box = make('div', 'lex-live-wait');
+      // Drawn again when the last messages come (the device's copy, then the server's answer).
+      let wait = n.host.querySelector(':scope > .lex-live-wait');
+      if (f && !f.ready && global.LexTiles && LexTiles.peek) {
         const turns = ref.kind !== 'lex' && !isNewRef(ref) ? previewOf(ref) : null;
-        box.appendChild(LexTiles.peek({ turns: LexTiles.peekTurns(turns), hint: ref.kind === 'lex' || isNewRef(ref) ? 'Ask Lex…' : `Message ${shortOf(ref)}…`, onCompose: () => {} }));
-        n.host.appendChild(box);
+        const sig = `${LB.refKey(ref)}#${turns ? turns.length : 0}#${turns && turns.length ? JSON.stringify(turns[turns.length - 1]).length : 0}`;
+        if (!wait || wait.dataset.sig !== sig) {
+          const box = make('div', 'lex-live-wait');
+          box.dataset.sig = sig;
+          box.appendChild(LexTiles.peek({ turns: LexTiles.peekTurns(turns), hint: ref.kind === 'lex' || isNewRef(ref) ? 'Ask Lex…' : `Message ${shortOf(ref)}…`, onCompose: () => {} }));
+          if (wait) wait.replaceWith(box); else n.host.appendChild(box);
+          wait = box;
+        }
       } else if (wait && f && f.ready) wait.remove();
       return n.el;
     }
@@ -636,6 +642,15 @@
       const k = LB.refKey(ref);
       let p = previews.get(k);
       if (!p) { p = { at: 0, turns: null, reading: null }; previews.set(k, p); }
+      // Nothing yet: this device's copy of the chat first (at once), the server's answer after it.
+      if (!p.turns && !p.keptAsked && d.keptTurnsOf) {
+        p.keptAsked = true;
+        Promise.resolve(d.keptTurnsOf(ref)).then((turns) => {
+          if (p.turns || !Array.isArray(turns) || !turns.length) return;
+          p.turns = turns.slice(-12);
+          d.today.refresh();
+        }).catch(() => {});
+      }
       if (!p.reading && Date.now() - p.at > PREVIEW_MS && d.turnsOf) {
         p.reading = Promise.resolve(d.turnsOf(ref)).then((turns) => {
           const before = JSON.stringify(p.turns || null);

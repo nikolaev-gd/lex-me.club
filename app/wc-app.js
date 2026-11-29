@@ -53,6 +53,7 @@
   let embedOn = false;          // the tile of this frame is on the screen (the host says so)
   let embedVisit = null;        // the chat whose visit waits for the tile to be on the screen
   let embedSaid = '';           // the chat last named to the host
+  let embedStood = false;       // the feed of this frame stood once: the host was told 'ready' (paintConversation)
   if (embed) {
     document.documentElement.dataset.lexEmbed = '1';
     const tell = (word, data) => { try { embed.said(global, word, data); } catch (_) { /* the host is going */ } };
@@ -264,6 +265,9 @@
   const boardTurnsOf = (ref) => (ref.order
     ? newsRpc('profi_item', { p_order: Number(ref.order) }).then(turnsOfRead)
     : newsRpc('folder_item', { p_chat_key: ref.chatKey, p_limit: 12 }).then(turnsOfRead));
+  // The same from this device's copy of the chat (no server): what a live tile shows while its chat starts.
+  const boardKeptTurnsOf = (ref) => (ref.order ? kept('profi_item', { p_order: Number(ref.order) })
+    : kept('folder_item', { p_chat_key: ref.chatKey })).then(turnsOfRead).catch(() => null);
   const loadMoreConversations = () => loadConversations(false);
 
   function currentItem() {
@@ -390,6 +394,9 @@
     if (r.money) { brainAsked = state.conversationId; brainLook.now(); }
     // Messages Lex did not take stand at the end of the chat again.
     restoreUnsent(r).catch((err) => console.warn('[wc] unsent:', err && err.message));
+    // A live chat of the board shows as soon as its feed stands (from the copy or the answer), not when the whole
+    // opening is done: a big account's read of a people chat takes seconds, and the tile stood empty over a painted feed.
+    if (embed && !embedStood) { embedStood = true; embedTell(); try { embed.said(global, 'ready', { key: state.conversationId || null }); } catch (_) { /* the host is going */ } }
   }
 
   // The open chat got a message on another device (the signal «chats»): it is read, and painted
@@ -1809,6 +1816,7 @@
     boardMode: () => railOn() && mode === 'today',
     openKey: () => (sectionOn ? null : state.conversationId || null),
     line: (ref) => flow.line(ref),
+    keptTurnsOf: (ref) => boardKeptTurnsOf(ref),
     turnsOf: (ref) => boardTurnsOf(ref),
     forwardOf: (uid) => (profiChat && typeof profiChat.forwardOf === 'function' ? profiChat.forwardOf(uid) : null),
     copyFile: (path, key, name) => global.LexFileAttach.webCopy(path, key, name).then((r) => (r && r.ok ? r : null)),
@@ -6562,7 +6570,8 @@
     try { global.localStorage.removeItem(MODE_KEY); } catch (_) { /* nothing kept */ }
     loadSections();
     // The account had a board the last time: the board reads its blocks at once, as the sections' answer would ask.
-    if (hasPeople() && !flow.hasPeople) { todayWarmed = true; today.warm(); }
+    // A window of one chat (a live tile of the board among them) shows no board: it does not read one.
+    if (hasPeople() && !flow.hasPeople && !soloChat) { todayWarmed = true; today.warm(); }
 
     // ВСЁ ОСТАЛЬНОЕ В ЭТОЙ ФУНКЦИИ ЧИТАЕТ ХРАНИЛИЩЕ, ПОЭТОМУ ПРОВЕРКА ПЕРВОЙ.
     // Единственная точка входа в приложение: сюда приходят и форма, и
