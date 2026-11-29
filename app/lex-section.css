@@ -879,7 +879,10 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
  * place it will take is a dashed frame; the size the corner gives stands in the middle of the tile. A tile on the whole
  * board stands over the board in its place. */
 .lex-board.is-grid { position: relative; display: flex; flex-direction: column; padding: 0; overflow: hidden; grid-template-columns: none; }
-.lex-board.is-grid > .lex-board-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; box-sizing: border-box; }
+.lex-board.is-grid > .lex-board-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; box-sizing: border-box;
+  /* The place of a classic scroll bar (a Mac with a mouse) is kept always: a board that grows taller under a click does
+     not narrow every tile by the width of the bar (the live pass of 29.11.2026: «соседние плитки чуть сжимаются»). */
+  scrollbar-gutter: stable; }
 .lex-grid { position: relative; min-height: 100%; }
 .lex-board.is-grid .lex-board-block {
   position: absolute;
@@ -897,6 +900,14 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
 .lex-grid.is-still-anim .lex-board-block, .lex-grid.is-still-anim .lex-grid-slot { transition: none; }
 .lex-board.is-still .lex-board-block { position: absolute; left: 0; top: 0; border-radius: 18px; overflow: hidden; }
 .lex-board.is-grid .lex-board-block.is-dragging { z-index: 50; transition: box-shadow 200ms ease; box-shadow: var(--shadow-lg); cursor: grabbing; }
+/* A tile taller than the visible board, scrolled past its top: its heads and ⋯ ride down with the view (lex-board.js lift). */
+.lex-board-block.is-lifted > .lex-grid-more { transform: translateY(var(--lex-lift, 0px)); }
+.lex-board-block.is-lifted .lex-today-head, .lex-board-block.is-lifted .lex-board-chat-head {
+  position: relative; z-index: 3; transform: translateY(var(--lex-lift, 0px));
+  background: var(--lex-section-surface-solid, var(--bg)); }
+/* The chat pulled out again stands here already: its tile is lit instead of a second one (B08, 29.11.2026). */
+.lex-board.is-grid .lex-board-block.is-found { animation: lex-board-found 1.2s ease-out; }
+@keyframes lex-board-found { 0%, 40% { box-shadow: 0 0 0 2.5px var(--attention, var(--line-strong)); } 100% { box-shadow: 0 0 0 0 transparent; } }
 .lex-board.is-grid .lex-board-block.is-resizing { z-index: 45; transition: none; box-shadow: 0 0 0 1.5px var(--line-strong, var(--lex-section-line)); }
 .lex-grid-slot {
   position: absolute;
@@ -923,6 +934,8 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
 .lex-board-block > .lex-skel > .lex-skel-today { height: 100% !important; }
 /* ⋯ of a tile: over its head at the right, seen on hover (always on a touch screen). */
 .lex-grid-more { position: absolute; top: 6px; right: 6px; z-index: 2; opacity: 0; transition: opacity 150ms ease; }
+/* A row's own ⋯ under the tile's ⋯ (a list scrolled a little): the row's wins (item 16b, 29.11.2026). */
+.lex-board.is-grid .lex-board-block .lex-section-row .lex-section-more { position: relative; z-index: 3; }
 .lex-board-block:hover > .lex-grid-more, .lex-grid-more:focus-visible, .lex-grid-more[aria-expanded="true"] { opacity: 1; }
 .lex-board.is-still .lex-grid-more, .lex-board-block.is-dragging > .lex-grid-more { display: none; }
 .lex-board-grip { position: absolute; right: 0; bottom: 0; z-index: 2; width: 22px; height: 22px; cursor: nwse-resize; touch-action: none; opacity: 0; transition: opacity 150ms ease; }
@@ -1173,6 +1186,7 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
 .lex-board-chat-w-top { display: flex; align-items: center; min-height: 32px; margin-bottom: 2px; }
 .lex-board-chat-w-top > .lex-section-count { position: static; flex: 0 0 auto; }
 .lex-board-chat-w-gap { flex: 1 1 auto; }
+.lex-board-chat-w-next { flex: 0 0 auto; margin-left: 6px; }
 .lex-board-chat-w-name { font-size: 14px; line-height: 18px; font-weight: 600; color: var(--fg); overflow: hidden;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 .lex-board-chat-w-last { font-size: 13px; line-height: 17px; color: var(--fg-muted, var(--lex-section-muted)); overflow: hidden;

@@ -237,6 +237,13 @@
       }
       return null;
     }
+    // A row of «Your move» pressed in a tile: the same press as its line (its own button — the line's outer node has no
+    // handler, and a click on it did nothing: the live pass of 29.11.2026, «Агент Профи», «Маркетолог»).
+    function openWait(r) {
+      const n = waitLine(r);
+      const b = n && (n.querySelector('.lex-section-row-main') || n);
+      if (b) b.click();
+    }
     function waitingCard(w) {
       const rows = (Array.isArray(w.rows) ? w.rows : []).map(waitLine).filter(Boolean);
       const count = Number.isFinite(Number(w.count)) ? Number(w.count) : rows.length;
@@ -688,7 +695,7 @@
           const asks = space === 'agents' && qs.length > 0;
           const rows = asks ? [] : Array.isArray(w.rows) ? w.rows.filter((r) => r && r.kind !== 'questions') : [];
           return L.waiting(D, { rows, count: asks ? qs.length : Number(w.count) || rows.length + qs.length, questions: qs, title: asks ? 'Agents ask you' : null }, {
-            openRow: (r) => { const n = waitLine(r); if (n) n.click(); },
+            openRow: (r) => openWait(r),
             answer: deps.answerQuestion ? (q, i) => { Promise.resolve(deps.answerQuestion(q, i)).finally(() => readSide()); } : null,
             pull: (r) => (r && r.kind === 'person' && r.line ? LB.chatRef(r.line) : null),
           });
@@ -697,7 +704,10 @@
           const now = new Date();
           const shopping = hasTile('shopping') || sections.shopping === false ? null : held.shopping;
           return L.day(D, { day: held.day && held.day.day, events: dayAll(held.day, now), shopping: shopping && Number(shopping.count) > 0 ? shopping : null }, {
-            openCalendar: (at) => deps.openCalendar(at == null ? null : (typeof at === 'number' ? at : ms(at))), openShopping: () => deps.openShopping(),
+            // «Calendar ›», an event and a press on a small day: the day on the whole board first (its hours and the list of
+            // its events); pressed there — the section Calendar at that event.
+            openCalendar: (at) => fullOr(id, () => deps.openCalendar(at == null ? null : (typeof at === 'number' ? at : ms(at)))),
+            openShopping: () => deps.openShopping(),
           });
         }
         if (id === 'meeting' && L.meeting) {
@@ -732,7 +742,8 @@
           for (const r of (Array.isArray(a.done) ? a.done : [])) { if (!r || !r.key || seen.has(r.key)) continue; seen.add(r.key); rows.push({ key: r.key, title: r.title, text: oneLine(r.text || r.result), at: r.at, state: 'done', chatKey: r.chatKey }); }
           return L.agents(D, { rows }, {
             open: (r) => (deps.openAgent ? deps.openAgent(r.key, r.chatKey || null) : deps.openAgents && deps.openAgents()),
-            openAll: () => deps.openAgents && deps.openAgents(),
+            // «All ›» and a press on a small tile: every agent on the whole board first; from there — the section.
+            openAll: () => fullOr(id, () => deps.openAgents && deps.openAgents()),
           });
         }
       } catch (e) { console.warn('[today] tile:', id, e && e.message); }
@@ -760,6 +771,32 @@
         return blockOf(tile.id, dims, tile);
       } catch (e) { console.warn('[today] preview:', e && e.message); return null; }
     }
+    // A tile's «All ›» / «Calendar ›» (docs/spec/20-chat.md, «Плитка открывает, не уводя с доски»): the tile on the whole
+    // board of its space, over the other tiles (‹ and Escape — back); pressed again there — the section itself.
+    function fullOr(id, fn) {
+      const b = boards.get(space);
+      if (b && layout === 'board' && active && b.engine.focused !== id && LB.blockOf(b.store.layout, id)) {
+        b.engine.focus(id);
+        if (b.engine.focused === id) return;
+      }
+      fn();
+    }
+    // ‹ in the head of a tile on the whole board: back to the board (a chat open there has its own ‹, wc-board-chat.js).
+    const BACK_D = 'M15 5l-7 7 7 7';
+    function backOn(sp, node, on) {
+      const head = node && node.querySelector ? node.querySelector('.lex-today-head') : null;
+      const had = head && head.querySelector(':scope > .lex-board-full-back');
+      if (!on) { if (had) had.remove(); return; }
+      if (!head || had) return;
+      const btn = S.make('button', 'wc-icon-btn lex-board-chat-btn lex-board-back lex-board-full-back');
+      btn.type = 'button';
+      const name = (deps.nameOf && deps.nameOf(sp)) || 'Today';
+      btn.title = `Back to ${name}`;
+      btn.setAttribute('aria-label', `Back to ${name}`);
+      btn.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${BACK_D}"/></svg>`;
+      btn.addEventListener('click', (e) => { e.stopPropagation(); const b = boards.get(sp); if (b) b.engine.unfocus(); });
+      head.insertBefore(btn, head.firstChild);
+    }
     function boardOf(sp) {
       if (boards.has(sp)) return boards.get(sp);
       if (!LB) return null;
@@ -775,9 +812,10 @@
             if (live) { memo.delete(id); return live; }
             const sig = dims.full ? null : sigOf(id, dims, block);
             const kept = memo.get(id);
-            if (sig != null && kept && kept.sig === sig) return kept.node;
+            if (sig != null && kept && kept.sig === sig) { backOn(sp, kept.node, false); return kept.node; }
             const node = LB.isChat(block) ? (deps.chatBlock ? deps.chatBlock(block, dims) : null) : blockOf(id, dims, block);
             if (sig != null && node) memo.set(id, { sig, node }); else memo.delete(id);
+            backOn(sp, node, !!dims.full);
             return node;
           } catch (e) { console.warn('[today] block:', id, e && e.message); return null; }
         },
@@ -1116,6 +1154,14 @@
       resetLayout() { const b = boards.get(space); return !!(b && boardOn() && record(space, LB.normalize(null, defOf(space), KNOWN), 'Reset layout')); },
       get isDefaultLayout() { const b = boards.get(space); return !b || b.store.isDefault; },
       unfocus() { const b = boards.get(space); return !!(b && b.engine.unfocus()); },
+      // A tile of the space on the screen on the whole board (a chat pressed in a tile too small for it, wc-board-chat.js)
+      // → true when it stands there.
+      focus(id) {
+        const b = boards.get(space);
+        if (!b || !boardOn() || !LB.blockOf(b.store.layout, id)) return false;
+        if (b.engine.focused !== id) b.engine.focus(id);
+        return b.engine.focused === id;
+      },
       // The chats of the board (zahod 3): drawn again (the open chat came or went), a block of the layout, the chat
       // blocks, a merged block taken apart, a chat block off the board, a message carried onto a block (forwarding).
       refresh() { const b = boards.get(space); if (b && boardOn()) b.engine.refresh(); },
@@ -1128,7 +1174,10 @@
       addTile(t, x, y) {
         const b = boardNow();
         const n = b ? (x != null && y != null ? LB.add(b.store.layout, t, x, y) : LB.addFit(b.store.layout, t)) : null;
-        return !!(n && record(space, n, 'Added a block'));
+        const ok = !!(n && record(space, n, 'Added a block'));
+        // Its first free place may be below the screen: the board scrolls to it.
+        if (ok && b.engine && b.engine.reveal && t && t.id && global.requestAnimationFrame) global.requestAnimationFrame(() => b.engine.reveal(t.id));
+        return ok;
       },
       // What a tile shows changed (the page of a document tile picked in its head): the layout keeps it; undoable.
       setTileRef(id, ref) {

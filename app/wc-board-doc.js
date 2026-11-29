@@ -23,6 +23,7 @@
 //   setRef(id, ref)    the tile's page changed: the layout keeps it
 //   docTiles()         the document tiles of the board on the screen: [{ id, ref }]
 //   openDocs(pageId)   the section Docs at that page
+//   openTile(id)       open the tile on the whole board (LexToday focus) → true when it opened there
 //   onChange()         a tile has something new to draw: the board draws it again
 // gives: tile(kind, id, dims, tile) → the node (the same node for a tile every time), watch(on), pages(), newPage(title) → id.
 (function (global) {
@@ -234,8 +235,9 @@
     return {
       tile(kind, id, dims, tile) {
         try {
-          // A page tile of one or four cells (the designer's): its mark and its title, a press opens it in Docs. The same
-          // node while the title is the same; the live page stands from 4×2 up.
+          // A page tile of one or four cells (the designer's): its mark and its title, a press opens it on the whole board
+          // (the live page, or «No pages yet» with its button there); off the board — in Docs. The same node while the
+          // title is the same; the live page stands from 4×2 up.
           if (kind === 'doc' && dims && dims.w <= 2 && dims.h <= 2 && global.LexTiles && global.LexTiles.doc) {
             const pid = (tile && tile.ref && tile.ref.page) || (pages ? defaultPage() : (readTree(), null));
             const p = pid && pages ? pages.get(pid) : null;
@@ -243,7 +245,7 @@
             const key = `${dims.w}x${dims.h}|${title}`;
             const kept = smalls.get(id);
             if (kept && kept.key === key) return kept.node;
-            const node = global.LexTiles.doc({ w: dims.w, h: dims.h, key: `${dims.w}x${dims.h}`, width: dims.width, height: dims.height }, { title, snippet: '', edited: '' }, { open: () => { if (d.openDocs) d.openDocs(pid); } });
+            const node = global.LexTiles.doc({ w: dims.w, h: dims.h, key: `${dims.w}x${dims.h}`, width: dims.width, height: dims.height }, { title, snippet: '', edited: '' }, { open: () => { if (d.openTile && d.openTile(id)) return; if (d.openDocs) d.openDocs(pid); } });
             smalls.set(id, { key, node });
             return node;
           }

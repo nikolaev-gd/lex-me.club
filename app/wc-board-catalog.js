@@ -177,6 +177,18 @@
       box.appendChild(btn);
       return box;
     }
+    // The preview just opened under a line low in the list stands below the panel's edge: the list scrolls so that it
+    // shows whole, its line kept in sight (the live pass of 29.11.2026: a press on the last line «showed nothing»).
+    function reveal() {
+      const prev = body.querySelector('.lex-catalog-prev');
+      const row = prev && prev.previousElementSibling;
+      if (!prev || !row) return;
+      const b = body.getBoundingClientRect();
+      const p = prev.getBoundingClientRect();
+      const r = row.getBoundingClientRect();
+      const down = Math.min(p.bottom - b.bottom, r.top - b.top);
+      if (down > 0) body.scrollTop += down;
+    }
     function paint() {
       const words = oneLine(field.value).toLowerCase();
       const ts = d.tiles ? d.tiles() : [];
@@ -202,7 +214,7 @@
           if (here) row.appendChild(make('span', 'lex-catalog-here', 'In this space'));
           const on = pick === it.key;
           row.classList.toggle('is-on', on);
-          const choose = () => { pick = on ? null : it.key; size = [it.w, it.h]; paint(); };
+          const choose = () => { pick = on ? null : it.key; size = [it.w, it.h]; paint(); if (pick) reveal(); };
           row.addEventListener('click', choose);
           row.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(); } });
           body.appendChild(row);

@@ -671,7 +671,7 @@ html[data-lex-window] .wc-new-chat { display: none !important; }
 }
 .wc-today[hidden] { display: none; }
 .wc-today > * { flex: 0 0 auto; width: 100%; max-width: 720px; margin-left: auto; margin-right: auto; }
-.wc-main.is-home .wc-thread { display: none; }
+.wc-main.is-home:not(.is-inside) .wc-thread { display: none; }
 /* The main page of a narrow window: the blocks «Today» take the whole column (Flow is in the drawer), the capsule
  * floats over their bottom. */
 .wc-main.is-home .wc-today:not(.is-board) { flex: 1 1 auto; max-height: none; padding-bottom: calc(var(--wc-composer-h, 88px) + 12px); }
@@ -1600,7 +1600,9 @@ html[data-lex-window] .wc-new-chat { display: none !important; }
  * bottom right stands the capsule (the microphone, the live voice, «New chat»). Its press dims the whole window and lifts
  * the one field of the page (.wc-composer-wrap, class is-quick on .wc-main) over the dimming, with «New chat · Lex» over
  * it and the keys under it on a wide window. Look — wc-quick.js; what a press does — wc-app.js (openQuick). */
-.wc-main.is-home:not(.is-quick) .wc-composer-wrap { display: none; }
+/* The new chat of «Chats» opened on the board (its pencil, wc-board-chat.js openNew) is the main page too: inside a tile
+ * its thread and its field stand. */
+.wc-main.is-home:not(.is-quick):not(.is-inside) .wc-composer-wrap { display: none; }
 /* A chat of the kind `service` (the bot's service chat): no field — its profile has none (lex-chat-profile.js). */
 .wc-main[data-chat-kind="service"]:not(.is-quick) .wc-composer-wrap { display: none; }
 .wc-main.is-section.is-quick .wc-composer-wrap { display: block; }

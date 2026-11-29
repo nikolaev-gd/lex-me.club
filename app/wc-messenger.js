@@ -35,6 +35,7 @@
 //   rpc(name, args)         a read with no copy (the archive: lex_flow_archived)
 //   chips()                 the people's sections with a chip: [{ id, title }]
 //   onNew()                 «New chat» of the list «Chats»
+//   openTile(id)            open the tile on the whole board (LexToday focus) → true when it opened there
 //   feed                    the one read of lex_flow on the page (lex-flow.js feed: want(who, on), answer, onAnswer(fn)),
 //                           or nothing — then the blocks read and follow on their own (read, signals)
 //   turnsOf(ref)            → Promise of the last turns of a chat (folder_item / profi_item, read only, nothing taken), or
@@ -286,6 +287,16 @@
       p.append(...listParts(kind, id, Infinity, o));
       return p;
     }
+    // A press on a small list (one cell, 2×2) opens it on the whole board (its rows and its chat there); its own
+    // buttons keep their press. Before 29.11.2026 these tiles had no press at all (the live pass, today-18…24).
+    function openWhole(card, id) {
+      if (!d.openTile) return;
+      card.classList.add('is-open');
+      card.addEventListener('click', (e) => {
+        if (e.target.closest && e.target.closest('button, a, input, [role="button"]')) return;
+        d.openTile(id);
+      });
+    }
     function block(kind, id, dims, o) {
       if (!KINDS[kind]) return null;
       const all = rowsOf(kind, rowsFor(kind, o), 'all', folderOf(o));
@@ -299,7 +310,7 @@
           title: (r.face && r.face.letter) || r.title || '', photo: (r.face && r.face.photo) || r.photo || null, unread: unreadOf(r),
         }));
         return global.LexTiles.folder({ w: 1, h: 1, key: '1x1', width: dims.width, height: dims.height },
-          { title: titleOf(kind, o), unread: unreadRows.length, faces }, {});
+          { title: titleOf(kind, o), unread: unreadRows.length, faces }, { open: d.openTile ? () => d.openTile(id) : null });
       }
       if (dims.size === 'icon') {
         // One cell: the mark of chats and how many have something unread.
@@ -310,6 +321,7 @@
         const n = all.filter((r) => unreadOf(r) > 0).length;
         if (n) h.appendChild(make('span', 'lex-board-icon-count', n > 99 ? '99+' : String(n)));
         card.appendChild(h);
+        openWhole(card, id);
         return card;
       }
       if (dims.size === 'S') {
@@ -329,6 +341,7 @@
         box.appendChild(f);
         box.appendChild(make('span', 'lex-board-line', waiting.length ? 'unread' : (all.length ? 'chats' : emptyWords(kind, o))));
         card.appendChild(box);
+        openWhole(card, id);
         return card;
       }
       if (wide(kind, dims)) {
@@ -349,10 +362,17 @@
       return card;
     }
 
-    // The row the chat pane of a wide block shows with no chat open (none while a chat of it is open: o.picked).
+    // The row the chat pane of a wide block shows with no chat open in it.
+    // A chat of the list picked but open in another tile (the live chat of the board is one, wc-board-chat.js): the pane
+    // shows that chat as it stands, not «Pick a chat on the left» (the live pass of 29.11.2026: a press in a tile left the
+    // list's half empty).
     function previewRow(kind, id, o) {
-      if (o && o.picked) return null;
       const rows = rowsOf(kind, rowsFor(kind, o), tabNow(kind, id), folderOf(o));
+      if (o && o.picked) {
+        const want = String(o.picked);
+        const hit = rows.find((r) => keyOf(r) === want || String(r.key) === want);
+        if (hit) return hit;
+      }
       return topOf(rows);
     }
     // Its look, as a chat tile not open (wc-board-chat.js chatBlock): its line, and under it its last messages, read only.

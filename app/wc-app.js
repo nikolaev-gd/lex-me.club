@@ -1418,6 +1418,7 @@
     turnsOf: (ref) => boardTurnsOf(ref),
     line: (c) => flow.line(c),
     agentLine: (r) => (flow.agentLine ? flow.agentLine(r) : null),
+    openTile: (id) => today.focus(id),
     tabs: (o) => WcUI.tabs(o),
     onChange: () => { today.refresh(); paintChatsPanel(); },
     // The grid of tiles (29.11.2026): the line of a chat of Lex as Flow draws it, the archive, the chips of the people's
@@ -1425,7 +1426,7 @@
     rowOf: (r) => (flow.rowOf ? flow.rowOf(r) : null),
     rpc: newsRpc,
     chips: () => (flow.chips || []),
-    onNew: () => { closeChatsPanel(); newConversation().catch((e) => console.warn('[wc] new chat:', e && e.message)); },
+    onNew: () => { closeChatsPanel(); newChatOnBoard().catch((e) => console.warn('[wc] new chat:', e && e.message)); },
   }) : null;
   // The list follows the server while a tile of it stands on the board or the list «Chats» is open beside the rail.
   let listsOnBoard = false;
@@ -1433,6 +1434,17 @@
     setActive: (on) => { listsOnBoard = !!on; lists.setActive(listsOnBoard || chatsOpen); },
     block: (...a) => lists.block(...a), pane: (...a) => lists.pane(...a), wide: (...a) => lists.wide(...a),
   }) : null;
+  // «New chat» of the list «Chats» (its pencil, in a tile or in the panel beside the rail): on the board — a new chat of
+  // Lex in the tile «Chats» of the space, on the whole board when the tile has no room, with the cursor in its field
+  // (wc-board-chat.js openNew); no such tile — the one field rises over the dimmed screen, as from the capsule (В7.64).
+  // Before 29.11.2026 the pencil made an empty chat nobody could see: the board stayed as it was (the live pass, 16).
+  async function newChatOnBoard() {
+    await newConversation();
+    // The field moved into the tile with the painting: the caret goes there after it (the frame after).
+    if (boardChat && boardChat.openNew()) { requestAnimationFrame(() => requestAnimationFrame(() => WcComposer.focus({ raiseKeyboard: true }))); return; }
+    if (flow.hasPeople) await openQuick('type');
+    else WcComposer.focus({ raiseKeyboard: true });
+  }
   // A block dragged off the board onto the entry of a space in the rail (the rail slides out at the left edge): that entry
   // is lit, a drop carries the block there (lex-today.js carryTo).
   let dropOn = null;
@@ -1571,6 +1583,8 @@
   // A space on the screen: its board in the mode Today (a chat open inside a block of another space is left).
   function goSpace(id) {
     if (!spacesReg || !spacesReg.has(id)) id = 'today';
+    // A chat open over the board of the space left goes with it (a new chat not yet sent has no conversation to clear).
+    if (boardChat) boardChat.leave();
     today.setSpace(id);
     goMode('today');
   }
@@ -1710,6 +1724,8 @@
       return r && flow.rowOf ? flow.rowOf(r) : null;
     },
     openLex: (key) => { openConversation(key).catch((e) => console.warn('[wc] board lex:', e && e.message)); },
+    // The new chat of Lex is open: no conversation yet, no section, no chat of a folder.
+    newOpen: () => !sectionOn && !state.conversationId && !profiChat,
   }) : null;
   // ── The tiles of Docs, the catalog and the list «Chats» (29.11.2026, «Сетка плиток» of docs/PLAN-HOME-BLOCKS.md) ──
   const docsAccount = () => { try { const x = WcAuth.session(); return (x && x.user && x.user.id) || ''; } catch (_) { return ''; } };
@@ -1723,6 +1739,7 @@
     menu: (anchor, items) => WcUI.menu(anchor, items),
     setRef: (id, ref) => today.setTileRef(id, ref),
     docTiles: () => today.tiles().filter((t) => global.LexBoard.kindOf(t.id) === 'doc'),
+    openTile: (id) => today.focus(id),
     openDocs: (pageId) => {
       showSection('docs', { from: mainTarget(), enter: (live) => { if (pageId && live._open) live._open(pageId); } })
         .catch((e) => console.warn('[wc] board docs:', e && e.message));
@@ -4743,6 +4760,7 @@
       // in this conversation lands in the same thread.
       if (r && r.conversationId && !state.conversationId && (!waitsFiles || fieldKey === key0)) {
         state.conversationId = r.conversationId;
+        if (boardChat) boardChat.adopt(r.conversationId);
         WcSidebar.setActive(r.conversationId);
         adoptFieldKey(r.conversationId);
       }
@@ -5480,6 +5498,7 @@
         convId = r && r.conversationId;
         if (convId) {
           state.conversationId = convId;
+          if (boardChat) boardChat.adopt(convId);
           WcSidebar.setActive(convId);
           adoptFieldKey(convId);
         }
@@ -6784,6 +6803,7 @@
         // Беседа заведена до первого сообщения (диктовка): она и открыта.
         if (!state.conversationId && msg.id) {
           state.conversationId = msg.id;
+          if (boardChat) boardChat.adopt(msg.id);
           WcSidebar.setActive(msg.id);
           adoptFieldKey(msg.id);
         }

@@ -322,8 +322,9 @@
     n.append(make('span', 'lex-tile-ev-bar'), words);
     return n;
   }
-  // The hours of the day and the events at their times; the red line of now on today.
-  function timeline(xs, from, to, nowH) {
+  // The hours of the day and the events at their times; the red line of now on today. onEv(x) — an event pressed (before
+  // 29.11.2026 the events of the hours had no press at all: the live pass, today-09…12).
+  function timeline(xs, from, to, nowH, onEv) {
     const tl = make('div', 'lex-tile-tl');
     const span = to - from;
     const pc = (h) => `${(((h - from) / span) * 100).toFixed(3)}%`;
@@ -342,6 +343,12 @@
       eb.style.top = pc(a);
       eb.style.height = `calc(${((Math.min(len, to - a) / span) * 100).toFixed(3)}% - 3px)`;
       eb.append(make('b', null, x.title), ' ', make('span', 'lex-tile-eb-at', hm(x.start)));
+      if (onEv) {
+        eb.classList.add('is-open');
+        eb.setAttribute('role', 'button');
+        eb.setAttribute('aria-label', `${hm(x.start)}, ${x.title}`);
+        press(eb, () => onEv(x));
+      }
       tl.appendChild(eb);
     }
     if (nowH != null && nowH >= from && nowH <= to) {
@@ -364,6 +371,7 @@
     const today = !d.day || d.day === mskDay(now);
     const left = `${up.length} left`;
     const openCal = act.openCalendar ? () => act.openCalendar(null) : null;
+    const openEv = act.openCalendar ? (x) => act.openCalendar(x.e.at) : null;
     const shop = d.shopping && num(d.shopping.count, 0) > 0 ? d.shopping : null;
     const shopLine = () => S().shoppingLine({ count: num(shop.count, 0), first: arr(shop.items).map((i) => oneLine(i.text)).concat((shop.first || []).map(oneLine)).slice(0, 4),
       onClick: act.openShopping ? () => act.openShopping() : null });
@@ -374,7 +382,8 @@
       return c;
     }
     if (z.two) {
-      const c = card('day', dims, { titleNode: make('span', 'lex-tile-dow', p.weekday), onOpen: openCal });
+      // The short weekday (SUN): the long one («SUNDAY») is cut to «SUND…» at this width (the live pass of 29.11.2026).
+      const c = card('day', dims, { titleNode: make('span', 'lex-tile-dow', p.dow), onOpen: openCal });
       const b = body(c);
       b.appendChild(big(p.date, 'is-md lex-tile-big-gap'));
       up.slice(0, 2).forEach((x) => b.appendChild(evLine(x, x.isNow)));
@@ -403,7 +412,7 @@
     if (z.wide) {
       const [a, b] = split(c, '58%');
       a.classList.add('is-fill');
-      a.appendChild(timeline(xs, from, to, nowH));
+      a.appendChild(timeline(xs, from, to, nowH, openEv));
       groupOf(b, today ? 'Today' : p.weekday, xs.length || null);
       const l = make('div', 'lex-tile-daylines');
       xs.forEach((x) => l.appendChild(S().dayLine({ time: x.allDay ? 'all day' : hm(x.start), title: x.title, now: x.isNow, past: x.past,
@@ -414,7 +423,7 @@
       return c;
     }
     const b = body(c, 'is-fill');
-    b.appendChild(timeline(xs, from, to, nowH));
+    b.appendChild(timeline(xs, from, to, nowH, openEv));
     if (shop && z.h >= 8) { groupOf(b, 'Shopping on the way'); b.appendChild(shopLine()); }
     return c;
   }
@@ -524,9 +533,13 @@
 
   // ── News ───────────────────────────────────────────────────────────────────
   // A letter of News: `title` is its source (the newsletter), `sub` its headline (the answer of «Today»).
+  // `data-board-open`: the chat of the letter opens on the board, not over it (wc-board-chat.js reads the press; before
+  // 29.11.2026 a letter left the board for the whole window: the live pass, todayb-04).
   function newsCard(r, act) {
-    return M().newsCard({ source: oneLine(r.title), title: oneLine(r.sub) || oneLine(r.title), at: r.at,
+    const c = M().newsCard({ source: oneLine(r.title), title: oneLine(r.sub) || oneLine(r.title), at: r.at,
       onOpen: act.open ? (e) => { if (e) e.stopPropagation(); act.open(r); } : null });
+    if (act.open) c.setAttribute('data-board-open', '');
+    return c;
   }
   function news(dims, d, act) {
     const z = sizeOf(dims);

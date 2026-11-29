@@ -277,9 +277,23 @@
       for (const a of agents) {
         if (keys && !keys.has(a.key)) continue;
         if (!folders.has(a.key) || lineAtRead.get(a.key) !== rawOf(a)) later(`folder:${a.key}`, () => readFolderOf(a.key, { one: true }));
-        const ctl = a.screen && global.LexAgentScreen ? screenOf(a) : null;
-        if (ctl) later(`screen:${a.key}`, () => readScreenOf(a.key));
+        const ctl = a.screen && global.LexAgentScreen && !screenRefused ? screenOf(a) : null;
+        if (ctl) later(`screen:${a.key}`, () => aheadScreen(a.key));
         aheadAbout(a);
+      }
+    }
+    // The own screen of an agent is read ahead only where this device already holds a copy of it: the base lets only its
+    // own account see it (folder-agents, op screen: any other account gets 403), while the list says `screen: true` to
+    // every account — a helper's stand read it ahead for every such agent and got 403 at each showing of the list (the
+    // live pass of 29.11.2026, «All ›» of the tile Agents). A refusal stops the reading ahead for this window.
+    let screenRefused = false;
+    async function aheadScreen(key) {
+      let copy = null;
+      try { copy = await keptOf('folder_agents_screen', { agent: key }); } catch (_) { copy = null; }
+      if (!copy) return;
+      try { await readScreenOf(key); } catch (e) {
+        if (e && e.status === 403) { screenRefused = true; return; }
+        throw e;
       }
     }
     function aheadRuns(a) { if (a && a.key) later(`runs:${a.key}`, () => readRunsOf(a.key)); }
