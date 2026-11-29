@@ -808,7 +808,8 @@
   function peekTurns(turns) {
     return arr(turns).filter((t) => t && !t.hide && (t.role === 'user' || t.role === 'assistant')).slice(-12).map((t) => {
       const files = arr(t.attachments).filter((a) => a && (a.path || a.url));
-      const text = String(t.shown || t.content || '').trim();
+      // The wrappers of the server's own (<client_text>, snake_case) are not words of the chat.
+      const text = String(t.shown || t.content || '').replace(/<\/?[a-z]+(?:_[a-z]+)+>/gi, '').trim();
       return { out: t.role === 'assistant' || t.origin === 'folder_out' || t.origin === 'profi_sent', text: text || (files.length ? (files[0].name || 'File') : '') };
     });
   }

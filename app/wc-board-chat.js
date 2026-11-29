@@ -265,6 +265,33 @@
       }
       return p.turns;
     }
+    // The widget of a small chat tile from the chat's line (lex-section.js row): its face, its number, its title, its sub.
+    function widgetOf(row, ref) {
+      const w = make('div', 'lex-board-chat-w');
+      const top = make('div', 'lex-board-chat-w-top');
+      const main = row && row.querySelector('.lex-section-row-main');
+      const lead = row && row.classList.contains('has-lead') && main ? main.firstElementChild : null;
+      const photo = lead && lead.querySelector('img') ? lead.querySelector('img').src : '';
+      const M = global.LexMessage;
+      try { if (M) top.appendChild(ref.kind === 'lex' ? M.avatarBrand(36) : M.avatar(ref.client || ref.title || '', { size: 36, photo })); } catch (_) { /* no face */ }
+      top.appendChild(make('span', 'lex-board-chat-w-gap'));
+      const num = row && row.querySelector('.lex-section-count');
+      if (num) { top.appendChild(num); w.dataset.unreadHost = ''; }
+      w.appendChild(top);
+      const title = row && row.querySelector('.lex-section-row-title');
+      w.appendChild(make('div', 'lex-board-chat-w-name', (title && title.textContent) || oneLine(ref.title) || 'Chat'));
+      // The last message: the line's own sub, else the last turn of the chat (read once for the preview, previewOf).
+      const sub = row && row.querySelector('.lex-section-row-sub');
+      if (sub && sub.textContent.trim()) { sub.className = 'lex-board-chat-w-last'; w.appendChild(sub); }
+      else if (ref.kind !== 'lex' && global.LexTiles && LexTiles.peekTurns) {
+        const last = LexTiles.peekTurns(previewOf(ref)).filter((t) => t.text).pop();
+        if (last) w.appendChild(make('div', 'lex-board-chat-w-last', `${last.out ? 'You: ' : ''}${oneLine(last.text)}`));
+      }
+      const time = row && row.querySelector('.lex-section-row-time');
+      if (time && time.textContent.trim()) w.appendChild(make('div', 'lex-board-chat-w-time', time.textContent));
+      w.title = (title && title.textContent) || oneLine(ref.title) || 'Chat';
+      return w;
+    }
     function chatBlock(block, dims) {
       const chats = block.chats;
       const ref = chats[pickedOf(block, false)];
@@ -287,7 +314,14 @@
       body.dataset.boardOpen = '1';
       body.__boardRef = ref;
       const row = lineOf(ref);
-      if (row) body.appendChild(row);
+      // 2×2 of one chat: a widget (the live pass of 29.11.2026 — a face and «Витрина: сл…» told nothing): the face and the
+      // number of the unread, the name whole on two lines, the last message on two. Made of the chat's own line, so its
+      // number stays the live slot of the page.
+      if (dims.size === 'S' && chats.length === 1) {
+        card.classList.add('is-widget');
+        card.removeChild(card.firstChild);   // the name is in the widget
+        body.appendChild(widgetOf(row, ref));
+      } else if (row) body.appendChild(row);
       else body.appendChild(make('div', 'lex-today-empty', oneLine(ref.title) || 'Chat'));
       // 4×2 and larger: the chat as it will stand — its bubbles and the field (LexTiles.peek); the field opens it here.
       if (dims.size !== 'S' && global.LexTiles && LexTiles.peek) {

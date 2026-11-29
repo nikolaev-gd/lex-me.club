@@ -239,10 +239,11 @@
     return scoreOf(out, base, id) <= scoreOf(alt, base, id) ? out : alt;
   }
   // A new size: grown right and down, or left, or up — the plan that pushes the least off the screen. A tile made
-  // smaller keeps its top left, and its neighbours close the cells it left (`pullIn`), as the widgets of the iPad do.
+  // smaller keeps its top left and nothing else moves: the cells it left stay empty (Gennady 29.11.2026: «когда
+  // уменьшаю, пока не трогаем»).
   function resizeTo(tiles, base, id, nw, nh) {
     const b = base[id];
-    if (nw <= b.w && nh <= b.h) return pullIn(Object.assign(baseOf(tiles), base, { [id]: { x: b.x, y: b.y, w: nw, h: nh } }), id, b);
+    if (nw <= b.w && nh <= b.h) return Object.assign(baseOf(tiles), base, { [id]: { x: b.x, y: b.y, w: nw, h: nh } });
     let best = null;
     let bs = Infinity;
     const xs = new Set([b.x, Math.max(0, b.x + b.w - nw)]);
@@ -255,41 +256,6 @@
       }
     }
     return best;
-  }
-  // The cells a smaller tile left (`was` — its rect before) are closed by its neighbours (the live pass of 29.11.2026,
-  // Gennady: «как у виджетов iPad»): a tile right of a freed cell slides left, one under it slides up, as far as the
-  // cells stay empty; the cells it leaves are freed in their turn, so the row and the column follow. Only a chain that
-  // starts at the freed cells moves; a gap elsewhere on the board stays as Gennady left it. → { id: rect }.
-  function pullIn(out, id, was) {
-    const key = (x, y) => x + ',' + y;
-    const busy = new Set();
-    const mark = (r, on) => { for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) on ? busy.add(key(x, y)) : busy.delete(key(x, y)); };
-    for (const k of Object.keys(out)) mark(out[k], true);
-    const freed = new Set();
-    for (let y = was.y; y < was.y + was.h; y++) for (let x = was.x; x < was.x + was.w; x++) if (!busy.has(key(x, y))) freed.add(key(x, y));
-    const colFree = (x, y0, h) => { for (let y = y0; y < y0 + h; y++) if (busy.has(key(x, y))) return false; return true; };
-    const rowFree = (y, x0, w) => { for (let x = x0; x < x0 + w; x++) if (busy.has(key(x, y))) return false; return true; };
-    const colTouch = (x, y0, h) => { for (let y = y0; y < y0 + h; y++) if (freed.has(key(x, y))) return true; return false; };
-    const rowTouch = (y, x0, w) => { for (let x = x0; x < x0 + w; x++) if (freed.has(key(x, y))) return true; return false; };
-    for (let moved = true, guard = 0; moved && guard < 64; guard++) {
-      moved = false;
-      for (const k of Object.keys(out).filter((q) => q !== id).sort((p, q) => byPlace(out[p], out[q]))) {
-        const r = out[k];
-        let dx = 0;
-        while (r.x - dx - 1 >= 0 && colFree(r.x - dx - 1, r.y, r.h) && (dx > 0 || colTouch(r.x - 1, r.y, r.h))) dx++;
-        let dy = 0;
-        if (!dx) while (r.y - dy - 1 >= 0 && rowFree(r.y - dy - 1, r.x, r.w) && (dy > 0 || rowTouch(r.y - 1, r.x, r.w))) dy++;
-        if (!dx && !dy) continue;
-        mark(r, false);
-        const n = { x: r.x - dx, y: r.y - dy, w: r.w, h: r.h };
-        for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) freed.add(key(x, y));
-        mark(n, true);
-        for (let y = n.y; y < n.y + n.h; y++) for (let x = n.x; x < n.x + n.w; x++) freed.delete(key(x, y));
-        out[k] = n;
-        moved = true;
-      }
-    }
-    return out;
   }
   function applyOut(tiles, out) {
     for (const t of tiles) {
@@ -755,6 +721,48 @@
       if (y < r.top + 30) scroll.scrollTop -= 14;
       else if (y > r.bottom - 40) scroll.scrollTop += 14;
     }
+    // One gesture of the board (a move, the corner, a carry) from its press to its end (the live pass of 29.11.2026: the
+    // whole page went blue and a tile hung in mid-move). While it lasts no text is selected anywhere on the page; the
+    // pointer is captured once the gesture is on; and it always ends: a release, a cancel, a lost capture, the window
+    // losing focus or going hidden, a move with no button down (the release came outside the window, unseen) — each
+    // calls `end`, which puts the tile down. → { capture(node), stop() }; stop() is safe to call more than once.
+    function gesture(e, end) {
+      const root = document.documentElement;
+      const pid = e.pointerId;
+      let held = null;
+      let over = false;
+      const clearSel = () => { try { const s = global.getSelection && global.getSelection(); if (s && s.rangeCount) s.removeAllRanges(); } catch (_) { /* none */ } };
+      const noSel = (ev) => ev.preventDefault();
+      const quit = () => { if (!over) end(null); };
+      const hidden = () => { if (document.hidden) quit(); };
+      const unseen = (ev) => { if (!over && ev.pointerId === pid && ev.buttons === 0) end(ev); };
+      root.classList.add('lex-board-gesture');
+      clearSel();
+      document.addEventListener('selectstart', noSel, true);
+      global.addEventListener('blur', quit);
+      document.addEventListener('visibilitychange', hidden);
+      global.addEventListener('pointermove', unseen, true);
+      return {
+        capture(node) {
+          if (over || !node || held) return;
+          try { node.setPointerCapture(pid); held = node; node.addEventListener('lostpointercapture', quit); } catch (_) { /* a pointer already up */ }
+        },
+        stop() {
+          if (over) return;
+          over = true;
+          root.classList.remove('lex-board-gesture');
+          document.removeEventListener('selectstart', noSel, true);
+          global.removeEventListener('blur', quit);
+          document.removeEventListener('visibilitychange', hidden);
+          global.removeEventListener('pointermove', unseen, true);
+          if (held) {
+            held.removeEventListener('lostpointercapture', quit);
+            try { if (held.hasPointerCapture && held.hasPointerCapture(pid)) held.releasePointerCapture(pid); } catch (_) { /* gone */ }
+          }
+          clearSel();
+        },
+      };
+    }
     function swallowClick() {
       const eat = (ev) => { ev.preventDefault(); ev.stopPropagation(); off(); };
       const off = () => { global.removeEventListener('click', eat, true); global.removeEventListener('pointerdown', off, true); };
@@ -808,12 +816,14 @@
       drag.drop = drag.cell;
       if (drag.last === key) return;
       drag.last = key;
+      drag.aimAt = c;
       clearTimeout(drag.dwell);
       drag.dwell = setTimeout(() => {
         if (!drag || drag.last !== key) return;
         const next = clone(drag.base);
         applyOut(next.tiles, resolve(next.tiles, baseOf(drag.base.tiles), drag.id, c.x, c.y, me.w, me.h));
         drag.cell = { kind: 'cell', layout: next };
+        drag.cellKey = key;
         if (drag.drop && drag.drop.kind !== 'out' && drag.drop.kind !== 'merge') drag.drop = drag.cell;
         shown = next;
         showSlot(find(next, drag.id));
@@ -828,6 +838,7 @@
       if (n) n.classList.add('is-dragging');
       el.classList.add('is-dragging');
       try { const s = global.getSelection && global.getSelection(); if (s) s.removeAllRanges(); } catch (_) { /* none */ }
+      if (drag.g) drag.g.capture(el);
       showSlot(find(drag.base, drag.id));
       follow();
     }
@@ -835,8 +846,11 @@
     function pullOut(row) {
       const block = chatBlock([row.__boardRef], PULL_W, PULL_H);
       if (!block || layout.tiles.length >= MAX_TILES) { drag = null; return; }
+      // It comes out on the free cells nearest to the hand (beside the list), never on top of the list: a tile set over
+      // it would push the list and its neighbours across the board (the live pass of 29.11.2026).
       const c = cellAt(drag.cx, drag.cy, block.w, block.h, 0, 0);
-      const base = add(layout, block, Math.max(0, c.x - 1), Math.max(0, c.y - 1));
+      const free = nearestFree(baseOf(layout.tiles), block.id, { x: Math.max(0, c.x - 1), y: Math.max(0, c.y - 1), w: block.w, h: block.h });
+      const base = add(layout, block, free.x, free.y);
       if (!base) { drag = null; return; }
       drag.kind = 'row';
       drag.ref = row.__boardRef;
@@ -853,6 +867,7 @@
     function startDrag(e, wrap) {
       const t = find(layout, wrap.dataset.id);
       if (!t) return;
+      e.preventDefault();   // no text selection starts from the press
       const r = wrap.getBoundingClientRect();
       const row = e.target.closest(ROWISH + ', ' + rowSel);
       const pull = e.target.closest(rowSel);
@@ -862,6 +877,8 @@
         cell: null, drop: null, last: null, dwell: 0, timer: 0,
       };
       drag.cell = { kind: 'cell', layout: drag.base };
+      const g = gesture(e, (ev) => upFn(ev));
+      drag.g = g;
       if (row) {
         drag.timer = setTimeout(() => {
           if (!drag || drag.on) return;
@@ -875,7 +892,7 @@
         if (!drag.on) {
           if (Math.hypot(ev.clientX - drag.sx, ev.clientY - drag.sy) <= SLOP) return;
           // A row moved before it was held: a selection or a scroll, not a move of the tile.
-          if (drag.onRow) { clearTimeout(drag.timer); off(); drag = null; return; }
+          if (drag.onRow) { clearTimeout(drag.timer); off(); g.stop(); drag = null; return; }
           beginDrag();
         }
         if (!frame) frame = (global.requestAnimationFrame || ((f) => setTimeout(f, 16)))(follow);
@@ -889,8 +906,9 @@
       };
       const upFn = (ev) => {
         off();
+        g.stop();
         const d = drag;
-        if (!d) return;
+        if (!d || d.g !== g) return;
         clearTimeout(d.timer);
         clearTimeout(d.dwell);
         if (!d.on) { drag = null; return; }
@@ -901,7 +919,14 @@
         if (n) n.classList.remove('is-dragging');
         swallowClick();
         drag = null;
-        const drop = d.drop || d.cell;
+        let drop = d.drop || d.cell;
+        // Let go before the cell under the hand was taken (DWELL): the tile still lands on that cell, on the grid.
+        if (drop === d.cell && d.aimAt && d.last && d.cellKey !== d.last) {
+          const me = find(d.base, d.id);
+          const next = clone(d.base);
+          applyOut(next.tiles, resolve(next.tiles, baseOf(d.base.tiles), d.id, d.aimAt.x, d.aimAt.y, me.w, me.h));
+          drop = { kind: 'cell', layout: next };
+        }
         const spec = { kind: d.kind, id: d.kind === 'row' ? null : d.id, block: d.kind === 'row' ? find(d.base, d.id) : null, ref: d.ref };
         // Let go beyond the edge of the window: the block in a window of its own (the Mac app), the board as it was.
         const beyond = !!ev && ev.type === 'pointerup' && (ev.clientX < 0 || ev.clientY < 0
@@ -934,6 +959,7 @@
       const t0 = find(layout, id);
       if (!t0) return;
       busy = 'corner';
+      let g = null;
       const p0 = px(t0);
       corner = { id, base: clone(layout), sx: e.clientX, sy: e.clientY, w0: p0.width, h0: p0.height, w: t0.w, h: t0.h, next: null, raf: 0, cx: e.clientX, cy: e.clientY };
       el.classList.add('is-corner');
@@ -942,6 +968,7 @@
       wrap.appendChild(label);
       showSlot(t0);
       const step = () => {
+        if (!corner) return;
         corner.raf = 0;
         const W = Math.max(m.cw, corner.w0 + (corner.cx - corner.sx));
         const H = Math.max(m.rh, corner.h0 + (corner.cy - corner.sy));
@@ -962,6 +989,7 @@
         arrange();
       };
       const moveFn = (ev) => {
+        if (!corner) return;
         corner.cx = ev.clientX;
         corner.cy = ev.clientY;
         if (!corner.raf) corner.raf = (global.requestAnimationFrame || ((f) => setTimeout(f, 16)))(step);
@@ -970,6 +998,9 @@
         global.removeEventListener('pointermove', moveFn);
         global.removeEventListener('pointerup', upFn);
         global.removeEventListener('pointercancel', upFn);
+        if (g) g.stop();
+        if (!corner) return;
+        if (corner.raf && global.cancelAnimationFrame) global.cancelAnimationFrame(corner.raf);
         el.classList.remove('is-corner');
         wrap.classList.remove('is-resizing');
         label.remove();
@@ -982,6 +1013,8 @@
       global.addEventListener('pointermove', moveFn);
       global.addEventListener('pointerup', upFn);
       global.addEventListener('pointercancel', upFn);
+      g = gesture(e, upFn);
+      g.capture(e.target.closest('.lex-board-grip') || wrap);
     }
 
     el.addEventListener('pointerdown', (e) => {
@@ -1029,7 +1062,7 @@
     // A message or a file carried onto a chat tile (forwarding): no layout change.
     function carry(e, spec) {
       if (busy || focusId || e.button !== 0 || !spec) return false;
-      const st = { sx: e.clientX, sy: e.clientY, started: false, target: null, ghost: null };
+      const st = { sx: e.clientX, sy: e.clientY, started: false, target: null, ghost: null, g: null };
       const moveFn = (ev) => {
         if (!st.started) {
           if (Math.hypot(ev.clientX - st.sx, ev.clientY - st.sy) < SLOP) return;
@@ -1041,6 +1074,9 @@
           el.appendChild(st.ghost);
           el.classList.add('is-dragging');
           try { const s = global.getSelection && global.getSelection(); if (s) s.removeAllRanges(); } catch (_) { /* none */ }
+          // From here on, not before: a press on a message that never moves keeps selecting its text.
+          st.g = gesture(e, () => { st.target = null; upFn(); });   // ended unseen: nothing is carried anywhere
+          st.g.capture(el);
         }
         st.ghost.style.left = `${ev.clientX - 16}px`;
         st.ghost.style.top = `${ev.clientY - 16}px`;
@@ -1055,7 +1091,9 @@
         global.removeEventListener('pointermove', moveFn);
         global.removeEventListener('pointerup', upFn);
         global.removeEventListener('pointercancel', upFn);
-        if (!st.started) return;
+        if (st.g) st.g.stop();
+        if (!st.started || st.over) return;
+        st.over = true;
         if (st.ghost) st.ghost.remove();
         clearMarks();
         el.classList.remove('is-dragging');
