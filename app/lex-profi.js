@@ -483,6 +483,7 @@
           if (!deps.putBack(win.text)) return;
           await cancel();
         } : null,
+        copy: () => win.text || '',
         onDelete: () => { cancel(); },
       });
       root.appendChild(part);
@@ -794,7 +795,8 @@
   // the look of a message (В7.35–В7.40): sheet({ title, body, onClose }) → { close } — the common sheet
   // of the window; showInChat(uid) — the chat goes to a message and lights it; reply({ quoteUid, head,
   // text }) — the line of a reply over the field (В7.26); replyQuote() — the uid of the message the line
-  // of a reply answers now, or null; replyDone() — the text left with it, the line goes.
+  // of a reply answers now, or null; replyDone() — the text left with it, the line goes; ask({ quoteUid, n, head, text,
+  // lines }) — the line of Ask Lex over the field (29.11.2026): the arrow sends a word to Lex about those messages.
   // the agent «Кто это» (В7.50, В7.54) — deps also gives: go(place) — a press on a link of Lex inside its words or on a
   // line of its message («chat/p:<person>», «order/<number>»): the screen opens that chat; armReply({ quoteUid, head,
   // text }) — the line «Reply to Lex» over the field put by the chat itself, only where no line stands. A word of Gennady
@@ -1500,7 +1502,17 @@
           get reply() { return self.offersItem('reply') ? (part) => self.replyTo(uid, part) : null; },
           // Edit of a message that went to a person (19.11.2026): read when the menu opens, as the window of WhatsApp
           // for editing closes 15 minutes after the send.
-          get editSent() { return self.canEditSent(t) ? () => self.editSent(t) : null; },
+          // Past the window of the messenger the item stands grey with its term ({ note }, 29.11.2026).
+          get editSent() {
+            const st = self.editState(t);
+            if (st === 'ok') return () => self.editSent(t);
+            return st === 'late' ? { note: self.editWindowNote(t) || 'Too late to edit' } : null;
+          },
+          // Ask Lex about this message (29.11.2026): a message of the person (or of a member of a group) in a chat whose
+          // field talks with Lex; the line «Ask Lex about this message» over the field, the arrow sends a word to Lex.
+          get ask() { return !out && self.canAsk() ? () => self.askLex(uid) : null; },
+          // «Ask Lex» in the bar of Select: the chosen messages go into the word to Lex as lines «Name: words».
+          get askMany() { return self.canAsk() ? (list) => self.askLexMany(list) : null; },
           // The bar of reactions over the items (24.11.2026): the emoji of the channel of this message; mine is marked.
           get react() { return self.canReact(t) ? () => self.reactSpec(t) : null; },
           // «Forward to…» (zahod 3 of docs/PLAN-HOME-BLOCKS.md): the words and the files of the message into the draft of
@@ -1518,6 +1530,40 @@
             };
           },
         });
+      },
+
+      // Ask Lex is offered where a word of the field goes to Lex and the window has the line over the field: a chat of a
+      // person, a group in a folder, an order chat — the profile offers Reply and the arrow sends to the model; not a task
+      // chat of an agent (its words go to the agent), not a chat whose field takes no text.
+      canAsk() {
+        if (!data || typeof deps.ask !== 'function' || agent()) return false;
+        const profile = self.profile();
+        if (!profile || profile.send !== 'model' || !self.offersItem('reply')) return false;
+        const to = self.addressee();
+        return !(to && (to.to === 'group' || to.to === 'closed'));
+      },
+      // The line «Ask Lex about this message · only you see it» over the field with the first words of the message; the
+      // word to Lex the arrow sends quotes it (quoteUid — the model is told which one it is).
+      askLex(uid) {
+        const t = drawn.get(uid);
+        if (!t || typeof deps.ask !== 'function') return;
+        const look = lookOf(uid);
+        const q = quoteOfTurn(t, look, data && data.client);
+        const name = global.LexMessage.quoteName(q);
+        const words = String((look.sticker ? (look.sticker.emoji || 'Sticker') : shownWords(t, look)) || '').replace(/\s+/g, ' ').trim();
+        deps.ask({ quoteUid: uid, n: 1, head: 'Ask Lex about this message · only you see it',
+          text: `${name}: ${global.LexMessage.quoteWords(q)}`, lines: [`${name}: ${words || global.LexMessage.quoteWords(q)}`] });
+      },
+      // Several chosen messages: no quote (a word carries one), their words go into the word itself as lines «Name: …».
+      askLexMany(list) {
+        if (typeof deps.ask !== 'function' || !Array.isArray(list) || !list.length) return;
+        const client = (data && data.client) || 'Client';
+        // A message without words (a photo, a file) still counts: its line says so.
+        const lines = list.map((p) => `${p.out ? 'Я' : (p.who || client)}: ${String(p.text || '').replace(/\s+/g, ' ').trim() || '(вложение без текста)'}`);
+        const first = lines[0].length > 80 ? `${lines[0].slice(0, 79)}…` : lines[0];
+        deps.ask({ quoteUid: null, n: lines.length,
+          head: `Ask Lex about ${lines.length === 1 ? 'this message' : `${lines.length} messages`} · only you see it`,
+          text: first, lines });
       },
 
       // What a message forwards (zahod 3): its words as the bubble shows them and its stored files (chat-files), as
@@ -1827,6 +1873,7 @@
                   if (!deps.putBack(s.text || '')) return;
                   await drop();
                 } : null,
+                copy: () => s.text || '',
                 onDelete: () => { drop(); },
               });
               root.appendChild(part);
@@ -1861,6 +1908,7 @@
                 note: [sendPlace({ channel: (data && data.replyTo) || null }) ? `to ${sendPlace({ channel: (data && data.replyTo) || null })}` : '', l.note || ''].filter(Boolean).join(' · '),
                 onRetry: typeof l.onRetry === 'function' ? async () => { part.update({ sending: true }); await l.onRetry(); } : null,
                 onEdit: typeof l.onEdit === 'function' ? () => l.onEdit() : null,
+                copy: () => l.text || '',
                 onDelete: () => { if (typeof l.onDelete === 'function') l.onDelete(); else self.localDrop(l); },
               });
               root.appendChild(part);
@@ -2051,21 +2099,40 @@
       // by a channel that has it (a chat of one person, in the window of that channel), not a photo, a voice message, a
       // file or a sticker, not deleted, in a chat that has the person behind it. The chat draws the menu from this each
       // time it opens (the window closes while the chat stands).
-      canEditSent(t) {
-        if (!data || typeof deps.edit !== 'function' || typeof deps.editText !== 'function') return false;
+      canEditSent(t) { return self.editState(t) === 'ok'; },
+      // The same, with the reason: 'ok' — it may be edited now; 'late' — everything lets it but the window of its
+      // messenger, which is over (the menu shows Edit grey with the term, 29.11.2026); null — no Edit here at all.
+      editState(t) {
+        if (!data || typeof deps.edit !== 'function' || typeof deps.editText !== 'function') return null;
         const uid = String((t && t.uid) || '');
         const profile = self.profile();
-        if (!profile || !Profiles().offers(profile, 'edit')) return false;
+        if (!profile || !Profiles().offers(profile, 'edit')) return null;
         const edit = Profiles().editOf(uid, profile.channels);
-        if (!edit) return false;
-        if (t.origin !== 'profi_sent' && t.origin !== 'folder_out') return false;
-        if (folder && !data.send) return false;
+        if (!edit) return null;
+        if (t.origin !== 'profi_sent' && t.origin !== 'folder_out') return null;
+        if (folder && !data.send) return null;
         const look = lookOf(uid);
-        if (look.deletedAt || look.sticker) return false;
-        if (storedFilesOf(t.attachments).length || photosOf(t.attachments).length) return false;
+        if (look.deletedAt || look.sticker) return null;
+        if (storedFilesOf(t.attachments).length || photosOf(t.attachments).length) return null;
+        if (!wordsOf(t).trim()) return null;
         const sentAt = Date.parse(t.authoredAt || '');
-        if (!Number.isFinite(sentAt) || (edit.windowS != null && Date.now() - sentAt >= edit.windowS * 1000)) return false;
-        return !!wordsOf(t).trim();
+        if (!Number.isFinite(sentAt)) return null;
+        return edit.windowS != null && Date.now() - sentAt >= edit.windowS * 1000 ? 'late' : 'ok';
+      },
+      // The term of the window of Edit of this message's messenger, for the grey item: «WhatsApp: 15 min», «Telegram:
+      // 48 h», «Max: 7 days» — from the profile of the channel (LexChatProfile CHANNELS.edit.windowS).
+      editWindowNote(t) {
+        const uid = String((t && t.uid) || '');
+        const profile = self.profile();
+        const P = Profiles();
+        const edit = P ? P.editOf(uid, profile && profile.channels) : null;
+        if (!edit || edit.windowS == null) return '';
+        const ch = P.channelOfUid(uid, profile && profile.channels);
+        const C = global.LexMessage && global.LexMessage.CHANNELS;
+        const name = (C && C[ch] && C[ch].name) || ch;
+        const s = Number(edit.windowS) || 0;
+        const term = s < 3600 ? `${Math.round(s / 60)} min` : s <= 48 * 3600 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 86400)} days`;
+        return name ? `${name}: ${term}` : term;
       },
 
       // Edit begins: the words of the message go into the field and the line over it says what is being edited; the

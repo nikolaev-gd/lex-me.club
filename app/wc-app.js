@@ -2816,20 +2816,35 @@
     // A question about a line of the journal of an agent (22.11.2026, board AgAskRun): «Log · HH:MM» and the line; the first
     // word of the new chat goes with the id of the line (sendToAgent, op chat with run).
     const run = r && typeof r.run === 'string' && r.run ? r.run : null;
-    reply = uids.length || quoteUid || editUid || run
-      ? { uids, quoteUid, editUid, editTurn, run, text: r.text || '', head: r.head || 'Reply to Extended Mind' } : null;
+    // Ask Lex (29.11.2026, a chat of a person): the line is a question to the model about one message (quoteUid) or several
+    // chosen ones (no quote: their words ride in the word itself, `lines`); the arrow sends a word to Lex, an empty field
+    // too, never to the person. It is no draft (replyOfField) and the held arrow has no ways under it (sendMenu below).
+    const ask = !editUid && r && r.ask && typeof r.ask === 'object'
+      ? { n: Math.max(1, Number(r.ask.n) || 1), lines: Array.isArray(r.ask.lines) ? r.ask.lines.map(String).slice(0, 30) : [] } : null;
+    reply = uids.length || quoteUid || editUid || run || ask
+      ? { uids, quoteUid, editUid, editTurn, run, ask, text: r.text || '', head: r.head || 'Reply to Extended Mind' } : null;
     const slot = document.getElementById('wc-reply');
     if (slot) {
       slot.hidden = !reply;
       slot.replaceChildren(...(reply ? [global.LexMessage.replyBar({
-        head: reply.head, text: reply.text, edit: !!reply.editUid,
+        head: reply.head, text: reply.text, edit: !!reply.editUid, ask: !!reply.ask,
         onClose: () => (reply && reply.editUid ? endEdit() : setReply(null)),
       })] : []));
       if (reply && !quiet) WcComposer.focus();
     }
+    // The arrow may send an empty field under the line of Ask Lex (WcComposer canSend → emptySend).
+    if (typeof WcComposer.refresh === 'function') WcComposer.refresh();
     if (!quiet) saveField();
     // A Reply in a chat of a folder goes to the messenger of the message it answers: the hint says it.
     paintAddressee();
+  }
+
+  // Ask Lex (29.11.2026): an edit that stands ends first (its field comes back), then the line of the question goes over the
+  // field. r: { quoteUid, n, head, text, lines } from lex-profi.js (askLex, askLexMany).
+  function askLexLine(r) {
+    if (!r) return;
+    if (reply && reply.editUid) endEdit();
+    setReply({ quoteUid: r.quoteUid || null, head: r.head, text: r.text || '', ask: { n: r.n, lines: r.lines } });
   }
 
   // ── Edit of a message that went to a person (Gennady, 2026-11-19) ──────────
@@ -2968,7 +2983,7 @@
   let restoring = 0;
   const newChatKey = () => (global.LexDrafts && global.LexDrafts.NEW_CHAT) || '__lex_new_chat__';
   function replyOfField() {
-    return reply && !reply.editUid ? { uids: reply.uids, quoteUid: reply.quoteUid, text: reply.text, head: reply.head,
+    return reply && !reply.editUid && !reply.ask ? { uids: reply.uids, quoteUid: reply.quoteUid, text: reply.text, head: reply.head,
       ...(reply.run ? { run: reply.run } : {}) } : null;
   }
   function saveField() {
@@ -3282,6 +3297,8 @@
       sheet: (o) => WcUI.sheet('wc-msg-sheet', o.title, [o.body], o.onClose),
       showInChat: (uid, o) => WcThread.showTurn(uid, o),
       reply: (r) => setReply(r),
+      // Ask Lex about a message or several (29.11.2026): the line over the field, the arrow sends a word to Lex.
+      ask: (r) => askLexLine(r),
       // «Forward to…» of a message (zahod 3): its words and files into the draft of another chat, nothing sent.
       forward: (p, at) => { if (boardChat) boardChat.forwardMenu(p, at); },
       replyQuote: () => (reply && reply.quoteUid) || null,
@@ -3433,6 +3450,8 @@
       sheet: (o) => WcUI.sheet('wc-msg-sheet', o.title, [o.body], o.onClose),
       showInChat: (uid, o) => WcThread.showTurn(uid, o),
       reply: (r) => setReply(r),
+      // Ask Lex about a message or several (29.11.2026): the line over the field, the arrow sends a word to Lex.
+      ask: (r) => askLexLine(r),
       // «Forward to…» of a message (zahod 3): its words and files into the draft of another chat, nothing sent.
       forward: (p, at) => { if (boardChat) boardChat.forwardMenu(p, at); },
       replyQuote: () => (reply && reply.quoteUid) || null,
@@ -4104,6 +4123,13 @@
   async function send(text, opts) {
     // The line of Edit stands over the field: the arrow edits that message at the person (19.11.2026).
     if (reply && reply.editUid) { await (reply.editTurn ? sendEdit(text) : submitEdit(text)); return; }
+    // The line of Ask Lex (29.11.2026): the word to Lex is the question (an empty field — the default one) and, under it,
+    // the words of the messages it is about as lines «Name: …» — the word to Lex carries one quote, and the server draws no
+    // quote over it, so its words say what it was about. One message goes with its quote too (quoteUid, below).
+    if (reply && reply.ask) {
+      const q = String(text || '').trim() || (reply.ask.n > 1 ? 'Что из этого важно?' : 'Что ответить?');
+      text = reply.ask.lines.length ? `${q}\n\n${reply.ask.lines.join('\n')}` : q;
+    }
     // Sent from the field over a dimmed screen (В7.64): the screen becomes the new chat first, then the words go to it.
     if (quick) await quickCommit();
     // Whose words these are is fixed at the press: the chat on the screen then. A turn that waits for
@@ -4768,6 +4794,7 @@
           Array.isArray(item.images) && item.images.length ? { images: item.images } : {}));
       },
       onTopUp: item.money ? () => WcTopup.open({ onPaid: refreshAccount }) : null,
+      copy: () => item.text || '',
       onEdit: () => {
         const list = unsentFiles.get(item.id) || item.files || [];
         forget();
@@ -6103,6 +6130,8 @@
       // The lines of a wide window pin the rail (their own listener, setRailPinned): the drawer stays closed there.
       lines: () => railOn(),
     });
+    // The menu of an answer repeats Retry of its row (29.11.2026): the page asks for it; the extension does not.
+    if (global.LexMessage && typeof global.LexMessage.menuRetry === 'function') global.LexMessage.menuRetry(true);
     await WcComposer.init({
       onSend: send,
       // Every change of the field is the draft of its chat (lex-drafts.js).
@@ -6122,7 +6151,9 @@
       textModel: () => ({ label: textModelLabelNow(), open: pickDefaultModel }),
       // Holding the arrow: in an order chat the text goes to the client at once, without the
       // model, or at a time (lex-profi.js sendMenu); other chats have no such ways.
-      sendMenu: (text) => (profiChat && !(reply && reply.editUid) ? profiChat.sendMenu(text) : null),
+      sendMenu: (text) => (profiChat && !(reply && (reply.editUid || reply.ask)) ? profiChat.sendMenu(text) : null),
+      // Under the line of Ask Lex the arrow sends an empty field too: the default question goes (send above).
+      emptySend: () => !!(reply && reply.ask),
     });
     watchFieldProfile();
     WcQuick.init({

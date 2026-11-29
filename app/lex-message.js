@@ -99,10 +99,10 @@
 //   button({ label, note, main, left })   the main button (main: true) or the second one, 44 high,
 //                       radius 12, 15/650; `left` — the words at the left, the height grows with
 //                       them (a variant of a question); `note` — a second line 12/400 under the words
-//   unsent({ note, money, gateRaw, sending, onRetry, onTopUp, onEdit, onDelete })   under the
+//   unsent({ note, money, gateRaw, sending, onRetry, onTopUp, onEdit, copy, onDelete })   under the
 //                       person's bubble when Lex did not take the message (В7.47, 2026-11-16): the red
-//                       «Not sent» and the reason, «Top up» (money only), «Retry», «⋯» with «Edit» and
-//                       «Delete»; `sending` — a retry on its way. The person's row carries `lex-unsent`.
+//                       «Not sent» and the reason, «Top up» (money only), «Retry», «⋯» with «Edit», «Copy»
+//                       (copy() — its words) and «Delete»; `sending` — a retry on its way. The person's row carries `lex-unsent`.
 //   taskStop({ onStop })   Stop of a development task under its row mac:<N> while it runs (В7.77,
 //                       2026-11-23): the second button of its own width, a square and «Stop»; a press turns the
 //                       ring at once, onStop() → Promise: resolved — the button goes (the row comes back
@@ -2202,11 +2202,11 @@
   // While a retry is on its way the line says «Sending…» in grey, a ring turns on Retry, every button
   // is off (0.5). The caller puts the class `lex-unsent` on the person's row: the note goes under the
   // bubble, not beside it; the bubble keeps its look — the person's words stay as they were written.
-  //   unsent({ note, money, gateRaw, sending, retryHold, onRetry, onTopUp, onEdit, onDelete }) → the element;
+  //   unsent({ note, money, gateRaw, sending, retryHold, onRetry, onTopUp, onEdit, copy, onDelete }) → the element;
   //   el.update(o) redraws it in place (the options not given stay as they were). One part for every
   //   chat (17.11.2026): a word to Lex in the main chat, a text to a person in a chat of a folder (Retry)
   //   and in an order chat (retryHold: «Hold to retry»). No onEdit — no «Edit» in «⋯»; no onRetry — no
-  //   Retry.
+  //   Retry; copy() → its words: «Copy» in «⋯» between Edit and Delete.
   const ALERT_D = ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M12 7.5v5', 'M12 16.5v.01'];
   function unsentWhy(o) {
     const gate = global.LexBillingGate;
@@ -2273,6 +2273,8 @@
       if (typeof o.onRetry === 'function') acts.appendChild(retry);
       const more = moreMenu(() => (o.sending ? [] : [
         ...(typeof o.onEdit === 'function' ? [{ label: 'Edit', icon: 'pencil', run: run('onEdit') }] : []),
+        // Copy (29.11.2026): the words of the message that did not go, as the menu of any message copies them.
+        ...(typeof o.copy === 'function' ? [{ label: 'Copy', icon: messageIcon('copy', 16), confirm: 'Copied', run: () => copyText(String(o.copy() || '')) }] : []),
         { label: 'Delete', icon: 'trash', danger: true, run: ask },
       ]));
       more.more.disabled = !!o.sending;
@@ -2607,17 +2609,20 @@
   // ── The line over the message box (В7.26) ───────────────────────────────────
   // Reply on a message: the next message answers it. The arrow of a reply, «Reply to …» and one line
   // of the message, the cross that takes the line away. o.edit — the line of Edit (19.11.2026): the message being
-  // edited, the pencil instead of the arrow, the cross cancels the edit.
+  // edited, the pencil instead of the arrow, the cross cancels the edit. o.ask — the line of Ask Lex (29.11.2026): a
+  // question to the model about one message or several, seen by Gennady alone — the sparkle and the head in --attention,
+  // the rim of the pill in --attention too.
   function replyBar(o) {
-    const root = make('div', o.edit ? 'lex-reply is-edit' : 'lex-reply');
-    const icon = strokes(o.edit ? EDIT_D : REPLY_D, 16);
+    const root = make('div', o.edit ? 'lex-reply is-edit' : o.ask ? 'lex-reply is-ask' : 'lex-reply');
+    const icon = o.ask ? sparkle(16) : strokes(o.edit ? EDIT_D : REPLY_D, 16);
     icon.classList.add('lex-reply-icon');
     const words = make('span', 'lex-reply-words');
-    words.append(make('span', 'lex-reply-head', o.head || (o.edit ? 'Edit message' : 'Reply')), make('span', 'lex-reply-text', String(o.text || '').split('\n')[0]));
+    words.append(make('span', 'lex-reply-head', o.head || (o.edit ? 'Edit message' : o.ask ? 'Ask Lex about this message · only you see it' : 'Reply')), make('span', 'lex-reply-text', String(o.text || '').split('\n')[0]));
     const close = make('button', 'lex-reply-close');
     close.type = 'button';
-    close.title = o.edit ? 'Cancel the edit' : 'Cancel the reply';
-    close.setAttribute('aria-label', o.edit ? 'Cancel the edit' : 'Cancel the reply');
+    const cancel = o.edit ? 'Cancel the edit' : o.ask ? 'Cancel the question' : 'Cancel the reply';
+    close.title = cancel;
+    close.setAttribute('aria-label', cancel);
     close.appendChild(strokes(CLOSE_D, 16));
     close.addEventListener('click', () => o.onClose && o.onClose());
     root.append(icon, words, close);
@@ -3128,14 +3133,20 @@
   //           earlier: { open, toggle() } — Show / Hide the earlier text; link() — Copy link; items() — the
   //           kind's own items after these (Process again); and the places the next block fills, in this
   //           order: react, editSent, deleteSent, forward (each a function; none — no item; react() →
-  //           { channel, mine, pick(emoji|'') }: the bar of reactions over the items, В7.38); row — the row of
+  //           { channel, mine, pick(emoji|'') }: the bar of reactions over the items, В7.38, and 👍 by a double
+  //           tap of a finger; editSent may be { note } instead — Edit grey with the note, past the window of
+  //           the messenger); ask(part) — Ask Lex about this message; askMany([{ who, text, out }]) — «Ask Lex» in
+  //           the bar of Select; Retry — where the row (o.row) has its Retry, on a surface that called menuRetry(true);
+  //           a given `reply` also swipes: a finger
+  //           drawn right across the message replies to it; row — the row of
   //           actions under the message (В7.78, an element or a function that finds it): «⋯» is its last button,
   //           not a circle over the message }
   //   placeMore(el)       «⋯» of `el` back to the end of its row (after the window painted or changed the row)
   //   copyText(plain, html)   onto the clipboard: both kinds when html is given → Promise<bool>
   //   plainOf(node)       the words of a formatted text without its marks: lists with «• » and «1. »
   //   selectMode(host, first)   choose several messages of a list: a ring on each, the bar «N selected · Copy ·
-  //                       Cancel»; Copy — «Name, [date time]» and the text, an empty line between
+  //                       [Ask Lex] · Cancel»; Copy — «Name, [date time]» and the text, an empty line between; Ask Lex
+  //                       — where the entry of `first` gives askMany
   //   isBusy(host)        a selection, a held mouse, an open menu or Select in the list: it is not drawn again
   //                       now (wc-thread.js waits for the end — a redraw would take the selection away)
   //   setSelfName(name)   the person's own name in a copy of several
@@ -3151,7 +3162,9 @@
   const LINK_D = ['M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5', 'M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5'];
   const EDIT_D = ['M12 20h9', 'M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z'];
   const TEXT_D = ['M4 7V5h16v2', 'M12 5v14', 'M9 19h6'];
-  Object.assign(MESSAGE_ICONS, { select: SELECT_D, link: LINK_D, edit: EDIT_D, text: TEXT_D, tick: TICK_D });
+  // Retry: two arrows round a circle, as under an answer (lex-answer-row.js).
+  const RETRY_D = ['M3 12a9 9 0 0 1 15.4-6.4L21 8M21 3v5h-5M21 12a9 9 0 0 1-15.4 6.4L3 16M3 21v-5h5'];
+  Object.assign(MESSAGE_ICONS, { select: SELECT_D, link: LINK_D, edit: EDIT_D, text: TEXT_D, tick: TICK_D, retry: RETRY_D });
   let selfName = '';
   const setSelfName = (name) => { selfName = String(name || '').trim(); };
   const coarse = () => !!(global.matchMedia && global.matchMedia('(pointer: coarse)').matches);
@@ -3269,7 +3282,19 @@
     return list.map((p) => `${copyHead(p.o)}\n${p.w}`).join('\n\n');
   }
 
-  // The items of the menu, in the one order of every chat (docs/spec/20-chat.md, «Меню сообщения»).
+  // Retry in the menu of an answer, by the button Retry of its row (lex-answer-row.js setRetry): the window decides where
+  // that button stands, the menu only repeats it. Off until a surface turns it on (menuRetry).
+  let rowRetry = false;
+  const menuRetry = (on) => { rowRetry = !!on; };
+  function retryOfRow(o) {
+    const row = typeof o.row === 'function' ? o.row() : o.row;
+    const b = row && row.querySelector ? row.querySelector(':scope > .lex-answer-row-retry') : null;
+    return b && !b.disabled && typeof b._lexOnClick === 'function' ? () => b._lexOnClick(b) : null;
+  }
+
+  // The items of the menu, in the one order of every chat (docs/spec/20-chat.md, «Меню сообщения»; the canvas «Действия с
+  // сообщением», 29.11.2026): the bar of reactions, Reply, Copy, Ask Lex, Retry, Edit, the earlier text, Forward, Copy
+  // link, the kind's own items, Select, Select text, Delete. Each item is there only where its place is filled.
   function menuItems(el, o, part) {
     const items = [];
     // The bar of reactions (В7.38) stands first, over the items; the channel of the message sets its emoji.
@@ -3281,21 +3306,32 @@
       label: 'Copy', icon: messageIcon('copy', 16), confirm: 'Copied',
       run: () => (part ? copyText(part) : copyText(wholeText(o, el), o.html ? o.html() : '')),
     });
-    if (coarse()) items.push({ label: 'Select text', icon: messageIcon('text', 16), run: () => selectTextOf(el) });
-    const host = typeof o.host === 'function' ? o.host() : o.host;
-    if (host) items.push({ label: 'Select', icon: messageIcon('select', 16), run: () => selectMode(host, el) });
-    if (o.link) {
-      const url = o.link();
-      if (url) items.push({ label: 'Copy link', icon: messageIcon('link', 16), confirm: 'Copied', run: () => copyText(url) });
-    }
+    // Ask Lex (29.11.2026): a question to the model about this message, seen by Gennady alone — the line «Ask Lex about
+    // this message» over the field; the sparkle in --attention.
+    if (o.ask) items.push({ label: 'Ask Lex', icon: sparkle(16), accent: true, run: () => o.ask(part || null) });
+    // Retry of an answer of a model (29.11.2026): only where the row under it (o.row) has Retry now — the same press; and
+    // only on a surface that asked for it (menuRetry(true): the page; the extension keeps its menu as it was).
+    const retry = rowRetry ? retryOfRow(o) : null;
+    if (retry) items.push({ label: 'Retry', icon: messageIcon('retry', 16), run: () => retry() });
     if (o.edit) items.push({ label: 'Edit', icon: messageIcon('edit', 16), run: () => o.edit() });
+    // Edit of a message that went to a person: a function — it may be edited now; { note } — the window of its messenger
+    // is over: the item stands grey, not pressed, with the term of the window on the right («WhatsApp: 15 min»).
+    const editSent = o.editSent;
+    if (typeof editSent === 'function') items.push({ label: 'Edit', icon: messageIcon('edit', 16), run: () => editSent() });
+    else if (editSent && editSent.note) items.push({ label: 'Edit', icon: messageIcon('edit', 16), disabled: true, note: editSent.note });
     const earlier = typeof o.earlier === 'function' ? o.earlier() : o.earlier;
     if (earlier) {
       items.push({ label: earlier.open ? 'Hide the earlier text' : 'Show the earlier text', icon: messageIcon('earlier', 16), run: () => earlier.toggle() });
     }
-    if (o.editSent) items.push({ label: 'Edit', icon: messageIcon('edit', 16), run: () => o.editSent() });
     if (o.forward) items.push({ label: 'Forward to…', icon: strokes(FORWARD_D, 16), run: () => o.forward() });
+    if (o.link) {
+      const url = o.link();
+      if (url) items.push({ label: 'Copy link', icon: messageIcon('link', 16), confirm: 'Copied', run: () => copyText(url) });
+    }
     for (const it of (o.items ? o.items() : []) || []) items.push(it);
+    const host = typeof o.host === 'function' ? o.host() : o.host;
+    if (host) items.push({ label: 'Select', icon: messageIcon('select', 16), run: () => selectMode(host, el) });
+    if (coarse()) items.push({ label: 'Select text', icon: messageIcon('text', 16), run: () => selectTextOf(el) });
     if (o.deleteSent) items.push({ label: 'Delete', icon: strokes(TRASH_D, 16), danger: true, run: () => o.deleteSent() });
     return items;
   }
@@ -3418,7 +3454,87 @@
         openMenu(el, { anchor: el, finger: true, at: { x: e.clientX, y: e.clientY } });
       }, { when: () => finger && !el.classList.contains('is-text-select') });
     }
-    return { open: (how) => openMenu(el, how || { anchor: more }), more, detach: () => { if (hold) hold.detach(); MENU.delete(el); more.remove(); } };
+    // Swipe right — Reply (29.11.2026): a message that has Reply (the key `reply` given, its value read at the touch).
+    const swipe = 'reply' in o ? swipeToReply(el, o, () => hold) : null;
+    // A double tap of a finger — 👍 (29.11.2026): a message that has the bar of reactions (`react`).
+    if ('react' in o) doubleTapThumb(el, o, () => finger);
+    return { open: (how) => openMenu(el, how || { anchor: more }), more,
+      detach: () => { if (hold) hold.detach(); if (swipe) swipe.detach(); MENU.delete(el); more.remove(); } };
+  }
+
+  // What a touch or a press on it is not a gesture of the message: a link, a picture, a video, a field, a button, a quote.
+  const NOT_A_GESTURE = 'a[href], img, video, audio, input, textarea, button, [contenteditable="true"], .lex-quote, [data-lex-skip], [data-native-menu]';
+  const gestureFree = (el, e) => {
+    const t = e && e.target;
+    if (t && t.closest && t.closest(NOT_A_GESTURE)) return false;
+    return !el.closest('.lex-selecting') && !el.classList.contains('is-text-select') && !el.classList.contains('is-menu');
+  };
+
+  // Swipe right on a message with Reply (a finger, pointer:coarse): the bubble goes after the finger, at most 90; the round
+  // mark of a reply at its left grows clear by 56, where letting go replies (lex-long-press.js swipe). The hold stops.
+  function swipeToReply(el, o, holdOf) {
+    const LP = global.LexLongPress;
+    if (!LP || typeof LP.swipe !== 'function') return null;
+    el.classList.add('lex-swipe-reply');
+    const full = LP.SWIPE_REPLY_PX || 56;
+    let mark = null;
+    const drop = () => { if (mark) { mark.remove(); mark = null; } };
+    return LP.swipe(el, () => { if (o.reply) o.reply(null); }, {
+      when: (e) => coarse() && !!o.reply && gestureFree(el, e),
+      start: () => {
+        const h = holdOf();
+        if (h && h.cancel) h.cancel();
+        drop();
+        const r = el.getBoundingClientRect();
+        mark = make('span', 'lex-swipe-mark');
+        mark.setAttribute('aria-hidden', 'true');
+        mark.appendChild(strokes(REPLY_D, 18));
+        Object.assign(mark.style, { left: `${Math.max(4, r.left + 4)}px`, top: `${r.top + r.height / 2 - 16}px` });
+        document.body.appendChild(mark);
+      },
+      move: (d) => {
+        if (!mark) return;
+        mark.style.opacity = String(Math.min(1, d / full));
+        mark.style.transform = `scale(${d >= full ? 1.15 : 0.7 + 0.3 * d / full})`;
+        mark.classList.toggle('is-full', d >= full);
+      },
+      end: (reply) => {
+        drop();
+        if (reply && global.navigator && global.navigator.vibrate) { try { global.navigator.vibrate(8); } catch (_) {} }
+      },
+    });
+  }
+
+  // 👍 by a double tap of a finger: the same as a press on 👍 in the bar of reactions — it goes to the messenger at once;
+  // 👍 already mine — it is taken off; another emoji of mine — 👍 in its place (one own reaction). A double click of a
+  // mouse stays the selection of a word (the menu «Выделение текста»): a reaction to a real person by a habit of
+  // selecting would go unasked.
+  function thumbUp(spec) {
+    if (!spec || typeof spec.pick !== 'function') return false;
+    const set = reactSet(spec.channel);
+    spec.pick(canonEmoji(spec.mine) === canonEmoji('👍') ? '' : set.out(canonEmoji('👍')));
+    return true;
+  }
+  function doubleTapThumb(el, o, fingerNow) {
+    const go = (e) => {
+      if (!gestureFree(el, e)) return false;
+      const spec = o.react ? o.react() : null;
+      if (!thumbUp(spec)) return false;
+      const sel = global.getSelection && global.getSelection();
+      if (sel && sel.removeAllRanges) sel.removeAllRanges();
+      return true;
+    };
+    let last = null;
+    el.addEventListener('click', (e) => {
+      if (!fingerNow() || e.defaultPrevented) { last = null; return; }
+      const now = Date.now();
+      if (last && now - last.t < 320 && Math.abs(e.clientX - last.x) < 24 && Math.abs(e.clientY - last.y) < 24) {
+        last = null;
+        if (go(e)) e.preventDefault();
+        return;
+      }
+      last = { t: now, x: e.clientX, y: e.clientY };
+    });
   }
 
   // «⋯» of a message put in its row again (the window calls it after it painted the row: a row that came after the
@@ -3448,14 +3564,26 @@
     copyIcon.appendChild(messageIcon('copy', 16));
     const copyWords = make('span', '', 'Copy');
     copy.append(copyIcon, copyWords);
+    // Ask Lex (29.11.2026): where the first message's entry gives askMany (a chat of a person) — the chosen messages go
+    // into the line «Ask Lex about N messages» over the field: askMany([{ who, text, out }]) in the order of the chat.
+    const askMany = first && MENU.get(first) && typeof MENU.get(first).askMany === 'function' ? MENU.get(first).askMany : null;
+    let ask = null;
+    if (askMany) {
+      ask = make('button', 'lex-select-btn is-ask');
+      ask.type = 'button';
+      const askIcon = make('span', 'lex-select-icon');
+      askIcon.appendChild(sparkle(16));
+      ask.append(askIcon, make('span', '', 'Ask Lex'));
+    }
     const cancel = make('button', 'lex-select-btn', 'Cancel');
     cancel.type = 'button';
-    bar.append(count, copy, cancel);
+    bar.append(...[count, copy, ask, cancel].filter(Boolean));
     document.body.appendChild(bar);
     const paint = () => {
       for (const n of all()) n.classList.toggle('is-picked', chosen.has(n));
       count.textContent = `${chosen.size} selected`;
       copy.disabled = !chosen.size;
+      if (ask) ask.disabled = !chosen.size;
     };
     const toggle = (n) => { if (chosen.has(n)) chosen.delete(n); else chosen.add(n); paint(); };
     const onClick = (e) => {
@@ -3481,6 +3609,17 @@
       clearTimeout(timer);
       timer = setTimeout(end, 900);
     });
+    if (ask) {
+      ask.addEventListener('click', () => {
+        const list = all().filter((n) => chosen.has(n)).map((n) => {
+          const o = MENU.get(n);
+          return { who: String((o.who && o.who()) || '').trim(), text: wholeText(o, n), out: o.side === 'out' };
+        });
+        if (!list.length) return;
+        end();
+        askMany(list);
+      });
+    }
     cancel.addEventListener('click', () => end());
     function end() {
       if (selecting !== api) return;
@@ -3605,5 +3744,5 @@
     CHANNELS, channel, channelName, stamp, bubble, digest, photos, files, fileChip, sizeText, durationText, notice, fold, discussionFold, eyeOff, sparkle,
     sendHold, editField, avatar, nameTint, authorName, avatarMark, avatarBrand, button, brief, readMore, FOLD_CHARS, unsent, taskStop, devTaskOf, devTaskRunning, question, whois, questionPack, packTitle, packRows, replyBar, replyIcon, order, orderWords, countdown,
     quote, quoteName, quoteWords, emojiOnly, reactions, reactBar, forwarded, earlier, sticker, ticks, setTicks, tickStatus, messageSheet, messageIcon,
-    attachMenu, placeMore, openMenu, copyText, plainOf, htmlOf, selectMode, isBusy, setSelfName, selectedIn };
+    attachMenu, placeMore, openMenu, copyText, plainOf, htmlOf, selectMode, isBusy, setSelfName, selectedIn, menuRetry };
 })(typeof window !== 'undefined' ? window : globalThis);

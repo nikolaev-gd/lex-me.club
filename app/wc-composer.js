@@ -255,6 +255,9 @@
 
   function canSend() {
     if (locked) return false;
+    // A line over the field that is a question by itself (Ask Lex, 29.11.2026): the arrow sends with an empty field too —
+    // the window puts its default question (hooks.emptySend, wc-app.js).
+    if (typeof hooks.emptySend === 'function' && hooks.emptySend()) return true;
     return elInput.value.trim().length > 0
       || (global.WcAttach && WcAttach.count() > 0)
       // Слова, выбранные нажатием в ленте, — это уже вопрос: они называют

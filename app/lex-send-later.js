@@ -166,8 +166,10 @@
         box.appendChild(it.bar);
         return;
       }
-      const b = make('button', `lex-sl-menu-item${it.checked ? ' is-checked' : ''}${it.danger ? ' is-danger' : ''}`);
+      const b = make('button', `lex-sl-menu-item${it.checked ? ' is-checked' : ''}${it.danger ? ' is-danger' : ''}${it.accent ? ' is-accent' : ''}`);
       b.type = 'button';
+      // An item that cannot be pressed now (Edit past the window of the messenger): grey, out of the keyboard's way.
+      if (it.disabled) b.disabled = true;
       if (o.choice) {
         b.setAttribute('role', 'menuitemradio');
         b.setAttribute('aria-checked', it.checked ? 'true' : 'false');
@@ -182,10 +184,13 @@
         const ic = make('span', 'lex-sl-menu-icon');
         ic.appendChild(typeof it.icon === 'string' ? icon(it.icon, 16) : (it.icon || icon('send', 16)));
         b.append(ic, make('span', '', it.label));
+        // A short note on the right of the item (why it is grey: «WhatsApp: 15 min»).
+        if (it.note) b.appendChild(make('small', 'lex-sl-menu-note', it.note));
       }
       // An item that confirms (Copy): its mark turns into a tick and its words into `confirm` for a moment at
       // the item itself, then the menu goes; nothing else on the screen says it.
       b.addEventListener('click', async () => {
+        if (it.disabled || typeof it.run !== 'function') return;
         if (!it.confirm) { close(); it.run(); return; }
         let ok = false;
         try { ok = !!(await it.run()); } catch (_) { ok = false; }
@@ -242,7 +247,7 @@
     const onKey = (e) => {
       if (e.key === 'Escape') { e.preventDefault(); close(); return; }
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-      const list = [...box.querySelectorAll('.lex-sl-menu-item')];
+      const list = [...box.querySelectorAll('.lex-sl-menu-item:not(:disabled)')];
       if (!list.length) return;
       e.preventDefault();
       const at = list.indexOf(document.activeElement);
@@ -269,7 +274,7 @@
       window.addEventListener('resize', close);
       window.addEventListener('scroll', close, true);
     }, 0);
-    const first = box.querySelector('.lex-sl-menu-item.is-checked') || box.querySelector('.lex-sl-menu-item');
+    const first = box.querySelector('.lex-sl-menu-item.is-checked') || box.querySelector('.lex-sl-menu-item:not(:disabled)');
     if (first) first.focus({ preventScroll: true });
     return close;
   }

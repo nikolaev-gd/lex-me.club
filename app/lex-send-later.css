@@ -39,6 +39,13 @@
 .lex-sl-menu-item.is-danger { color: var(--danger); }
 .lex-sl-menu-item.is-danger .lex-sl-menu-icon { color: var(--danger); }
 .lex-sl-lit { background: var(--bg-hover) !important; }
+/* An item that cannot be pressed now (Edit of a message past the window of its messenger, В7.36): text and mark
+   --fg-faint, no hover; the note on the right 12 --fg-faint («WhatsApp: 15 min»). Ask Lex: the sparkle in --attention. */
+.lex-sl-menu-item:disabled { color: var(--fg-faint); cursor: default; }
+.lex-sl-menu-item:disabled:hover { background: transparent; }
+.lex-sl-menu-item:disabled .lex-sl-menu-icon { color: var(--fg-faint); }
+.lex-sl-menu-note { margin-left: auto; padding-left: 8px; font-size: 12px; color: var(--fg-faint); white-space: nowrap; }
+.lex-sl-menu-item.is-accent .lex-sl-menu-icon { color: var(--attention); }
 /* The bar of reactions over the items of the menu of a message (В7.38): the card grows to hold 8 buttons of 44 (the
    window narrower — the row goes sideways); «+» puts the grid of emoji in the place of the items. */
 .lex-sl-menu.has-react { width: min(366px, calc(100vw - 16px)); }
