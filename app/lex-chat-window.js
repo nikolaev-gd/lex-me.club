@@ -22,6 +22,11 @@
 //   chats     the list of the chats, the chat beside it (Flow)              key — nothing
 //   folder    a folder of chats, its chats beside it                        key — the id of the folder
 //   calendar  the section Calendar                                          key — nothing
+//   space     a space of the board, all its tiles (since 29.11.2026)        key — the id of the space
+// Since 29.11.2026 (Gennady, the designer's mock «Mac windows»: «каждое окно — одно пространство») a chat is not taken
+// out into a window of its own on the page and in the Mac app any more: can('chat') is false there, so no line, menu
+// or drag offers it; a window of a chat already open (kept by the Mac app) still opens as before. The extension keeps
+// its chat windows (it is not a surface now, and what works in it is not broken).
 // A view other than chat is offered only where the surface opens it: the Mac app whose mark names it in
 // `__lexShell.views` (an older build knew a chat only), the page in a browser; never the extension.
 //
@@ -62,13 +67,13 @@
 
   const MODE = 'chat';
   // The views of a window and whether a key is a must (the same list as BlockWindows.views of the Mac app).
-  const VIEWS = { chat: true, doc: true, chats: false, folder: true, calendar: false };
+  const VIEWS = { chat: true, doc: true, chats: false, folder: true, calendar: false, space: true };
   // The page of the extension's window: the extension has no page of its own for one chat.
   const APP_URL = 'https://lex-me.club/app/';
   // A chat window: about the size of the window of the Mac app (LexConfig.windowSize 460×680), a little taller. The other
   // views are wider (the sizes of BlockWindows.views): the page of a doc, a list with its chat beside it, the calendar.
   const SIZE = { width: 480, height: 760 };
-  const SIZES = { chat: SIZE, doc: { width: 760, height: 900 }, chats: { width: 900, height: 760 }, folder: { width: 900, height: 760 }, calendar: { width: 900, height: 760 } };
+  const SIZES = { chat: SIZE, doc: { width: 760, height: 900 }, chats: { width: 900, height: 760 }, folder: { width: 900, height: 760 }, calendar: { width: 900, height: 760 }, space: { width: 1200, height: 800 } };
   // The fields of a place, in the order of the address; chatKey goes as `key`.
   const FIELDS = [['chatKey', 'key'], ['kind', 'kind'], ['order', 'order'], ['folder', 'folder'], ['agent', 'agent']];
   const DRAG_TYPE = 'application/x-lex-chat';
@@ -149,9 +154,11 @@
   function can(view) {
     const v = view || MODE;
     if (!Object.prototype.hasOwnProperty.call(VIEWS, v)) return false;
-    const s = shell();
-    if (s) return s.platform === 'macos' && !!s.windows && (v === MODE || (Array.isArray(s.views) && s.views.includes(v)));
     if (inExtension()) return v === MODE;
+    // A chat is not taken out into a window any more (29.11.2026): a window is a space.
+    if (v === MODE) return false;
+    const s = shell();
+    if (s) return s.platform === 'macos' && !!s.windows && Array.isArray(s.views) && s.views.includes(v);
     if (!global.open) return false;
     // A phone or a tablet in its browser: a new window there is a new tab, not a window beside the chat.
     try {

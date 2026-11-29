@@ -37,6 +37,9 @@
   const soloChat = soloWin && soloWin.view === 'chat' ? soloWin : null;
   // The window of the list of the chats is the wide window's own Flow: the column of the list and the chat beside it.
   const soloList = !!soloWin && soloWin.view === 'chats';
+  // The window of a space (29.11.2026, the designer's «Mac windows»: each window is one space with all its tiles): its
+  // board, the thin bar with its name, no rail — the window stays on that space; the main window stays on its own.
+  const soloSpace = soloWin && soloWin.view === 'space' ? soloWin.chatKey : null;
   if (soloWin) {
     document.documentElement.dataset.lexWindow = soloWin.view;
     // The solo view of the corner of the bar (В7.76): neither the three lines nor the arrow back.
@@ -859,7 +862,7 @@
   // Settings on the rail. A section from the rail takes the whole place of the content (`railRoom`), and so does the folder
   // of an agent beside its chat.
   const RAIL_WIDE = '(min-width: 900px)';
-  const railMq = global.matchMedia && (!soloWin || soloList) ? global.matchMedia(RAIL_WIDE) : { matches: false, addEventListener() {} };
+  const railMq = global.matchMedia && (!soloWin || soloList || soloSpace) ? global.matchMedia(RAIL_WIDE) : { matches: false, addEventListener() {} };
   railMq.addEventListener('change', () => { paintHome(); readStale(); });
   const MODE_KEY = 'lexModeKept';
   let mode = 'today';
@@ -895,7 +898,7 @@
     peopleKept = { account: who, on: flow.hasPeople };
     try { global.localStorage.setItem(PEOPLE_KEY, JSON.stringify(peopleKept)); } catch (_) { /* this start only */ }
   }
-  const railOn = () => !!railMq.matches && (!soloWin || soloList) && hasPeople();
+  const railOn = () => !!railMq.matches && (!soloWin || soloList || soloSpace) && hasPeople();
   // The section the rail opened (or the folder of an agent with its chat): it holds the whole place, no column of Flow.
   let railRoom = null;
   // The column «Flow» stands: the wide window, no section in the whole place (the screens of Profi.ru — New orders, the
@@ -1001,7 +1004,8 @@
   // chats of Lex is not the lines' on a wide window any more: the mark of Lex on the rail shows Flow, as before.
   const RAIL_PIN_KEY = 'lexRailPinned';
   const RAIL_HIDE_MS = 350;
-  let railPinned = (() => { try { return global.localStorage.getItem(RAIL_PIN_KEY) === '1'; } catch (_) { return false; } })();
+  // A window of a space has no rail (it is hidden there, wc-app.css): nothing is pinned in it.
+  let railPinned = soloSpace ? false : (() => { try { return global.localStorage.getItem(RAIL_PIN_KEY) === '1'; } catch (_) { return false; } })();
   let railPeek = false;
   let railHideTimer = null;
   const railHides = () => railOn() && !railPinned;
@@ -1165,12 +1169,19 @@
     if (live && live.menu) items.push(...live.menu());
     // What stands on the screen, in a window of its own (docs/spec/20-chat.md, «Отдельное окно блока»): first in ⋯, as in the menu of a row.
     const win = !soloWin && global.LexChatWindow ? global.LexChatWindow.item(windowPlaceNow()) : null;
-    if (win) items.unshift({ label: win.label, icon: win.icon, onSelect: win.run });
+    if (win) {
+      // The board on the screen: its space in a window of its own, ⌘N (the designer's menu of the space).
+      const sp = boardOn() ? today.space : null;
+      items.unshift(sp
+        ? { label: `Open ${spaceNameOf(sp)} in new window`, icon: win.icon, kbd: '⌘N', onSelect: win.run }
+        : { label: win.label, icon: win.icon, onSelect: win.run });
+    }
     return items;
   }
   // The block on the screen as the place of a window of its own: the Calendar, a folder of chats, the chat open, else the
   // list of the chats (Flow). Docs give their page themselves (wc-docs.js, the menu of the page); null — nothing to give.
   function windowPlaceNow() {
+    if (boardOn() && spacesReg) return { view: 'space', key: today.space };
     if (sectionOn === 'calendar') return { view: 'calendar' };
     if (sectionOn && sectionOn.startsWith('folder:') && !state.conversationId) return { view: 'folder', key: sectionOn.slice(7) };
     if (sectionOn && sectionOn !== 'profi') return null;
@@ -1218,7 +1229,7 @@
   }
   // ⌘1 — Today, ⌘2 — Flow: only in the Mac app and only with the rail (in Chrome these keys switch the tabs).
   document.addEventListener('keydown', (e) => {
-    if (!global.__lexShell || !railOn() || e.repeat || !e.metaKey || e.altKey || e.ctrlKey || e.shiftKey) return;
+    if (!global.__lexShell || !railOn() || soloSpace || e.repeat || !e.metaKey || e.altKey || e.ctrlKey || e.shiftKey) return;
     const m = e.code === 'Digit1' || e.key === '1' ? 'today' : e.code === 'Digit2' || e.key === '2' ? 'flow' : null;
     if (!m) return;
     e.preventDefault();
@@ -1392,6 +1403,7 @@
     signals,
     onList: () => {
       if (rail) rail.setSpaces(spacesReg.list);
+      paintSpaceTitle();
       // The space on the screen is gone (deleted here or in another window, or its making undone): Today.
       if (!spacesReg.has(today.space)) goSpace('today');
       else paintHome();
@@ -1604,13 +1616,35 @@
     editSpaceName(id);
   }
   // The entry's own menu: an own space — Rename and Delete; a built-in space has none.
+  // A right click on a space of the rail: here or in a window of its own (the designer's menu); his own — Rename, Delete.
   function spaceMenu(id, anchor) {
-    if (!spacesReg || !spacesReg.isOwn(id)) return;
-    WcUI.menu(anchor, [
-      { label: 'Rename', icon: 'pencil', onSelect: () => renameSpace(id) },
-      { label: 'Delete', icon: 'trash', onSelect: () => deleteSpace(id) },
-    ]);
+    if (!spacesReg) return;
+    const items = [];
+    const win = !soloWin && global.LexChatWindow ? global.LexChatWindow.item({ view: 'space', key: id }) : null;
+    if (win) {
+      items.push({ label: 'Open here', icon: 'open', onSelect: () => { leaveChatsPanel(); dropRailPeek(); goSpace(id); } });
+      items.push({ label: 'Open in new window', icon: win.icon, onSelect: win.run });
+    }
+    if (spacesReg.isOwn(id)) {
+      items.push({ label: 'Rename', icon: 'pencil', onSelect: () => renameSpace(id) });
+      items.push({ label: 'Delete', icon: 'trash', onSelect: () => deleteSpace(id) });
+    }
+    if (items.length) WcUI.menu(anchor, items);
   }
+  const spaceNameOf = (id) => (spacesReg && spacesReg.nameOf(id)) || (id === 'today' ? 'Today' : 'space');
+  // The name of the window of a space (its title: Mission Control, ⌘`, the Window menu) — «People — Lex», as a chat's.
+  function paintSpaceTitle() {
+    if (soloSpace) document.title = `${spaceNameOf(soloSpace)} — Lex`;
+  }
+  // ⌘N — the space on the screen in a window of its own (the main window; a window of a space opens none of its own).
+  document.addEventListener('keydown', (e) => {
+    if (!e.metaKey || e.altKey || e.ctrlKey || e.shiftKey || e.repeat || String(e.key).toLowerCase() !== 'n') return;
+    if (soloWin || !boardOn() || !global.LexChatWindow) return;
+    const win = global.LexChatWindow.item({ view: 'space', key: today.space });
+    if (!win) return;
+    e.preventDefault();
+    win.run();
+  });
   // The name of the space in the thin bar becomes the field of its name, as a page's title in Notion: Enter or a press
   // elsewhere keeps it, Escape leaves the old one. No dialog.
   function editSpaceName(id) {
@@ -6544,6 +6578,13 @@
     if (w.view === 'calendar') return showSection('calendar');
     await Promise.race([sectionsKnownPromise, new Promise((resolve) => setTimeout(resolve, 6000))]);
     if (w.view === 'chats') { goMode('flow'); return; }
+    if (w.view === 'space') {
+      // The spaces of the account are read with the board (wc-spaces.js): a space of his own may come a moment later.
+      for (let i = 0; i < 30 && spacesReg && !spacesReg.has(w.chatKey); i++) await new Promise((resolve) => setTimeout(resolve, 200));
+      if (spacesReg && spacesReg.has(w.chatKey)) { goSpace(w.chatKey); paintSpaceTitle(); return; }
+      toast('This space is gone.', { error: true });
+      return;
+    }
     const id = `folder:${w.chatKey}`;
     // A folder has no screen of its own (its chats stand on the main page): its chats in the column beside, a chat
     // pressed opens on the right of it, as the folder tile of the board shows them.

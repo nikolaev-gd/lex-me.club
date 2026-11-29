@@ -527,8 +527,10 @@ html[data-lex-window] .wc-sidebar,
 html[data-lex-window] .wc-scrim,
 html[data-lex-window]:not([data-lex-window="chats"]) .wc-flow,
 html[data-lex-window]:not([data-lex-window="chats"]) .wc-flow-blank,
-html[data-lex-window] .wc-today,
+html[data-lex-window]:not([data-lex-window="space"]) .wc-today,
 html[data-lex-window] .wc-new-chat { display: none !important; }
+/* The window of a space (29.11.2026): its board and the thin bar with its name; no rail (above), so nothing stands left
+   of the board and nothing is pinned. */
 
 /* ── Sidebar ─────────────────────────────────────────────────────────────── */
 

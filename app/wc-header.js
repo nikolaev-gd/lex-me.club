@@ -115,6 +115,8 @@
       // Шапка название больше не показывает — оно живёт в заголовке вкладки и
       // окна оболочки. Беседу, которую можно найти по заголовку окна, стоит
       // назвать.
+      // Окно пространства (?window=space) названо своим пространством (wc-app.js paintSpaceTitle), не беседой.
+      if (document.documentElement.dataset.lexWindow === 'space') return;
       document.title = t ? t + ' — Lex' : 'Lex';
     },
 
