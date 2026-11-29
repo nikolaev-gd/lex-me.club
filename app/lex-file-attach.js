@@ -76,12 +76,38 @@
 
   // One upload to attach-upload. Never throws: { ok:true, path, bytes, mime, name } or
   // { ok:false, reason } — reason 'too_large' | 'quota' | 'auth' | 'offline' | http_<n> | …
-  async function post({ url, anonKey, token, blob, name, chatKey }) {
+  // `onProgress(share)` and `signal` (an AbortController's) — the ring of a file on its way (В7.111): the upload then
+  // goes by XMLHttpRequest, which tells what went up; an abort gives { ok:false, reason:'aborted' }.
+  async function post({ url, anonKey, token, blob, name, chatKey, onProgress, signal }) {
     try {
       if (!token) return { ok: false, reason: 'auth' };
       const fd = new FormData();
       fd.append('file', blob, name || 'file');
       fd.append('meta', JSON.stringify({ kind: 'file', chat_key: chatKey || null, name: name || '' }));
+      if ((onProgress || signal) && typeof global.XMLHttpRequest === 'function') {
+        return await new Promise((done) => {
+          const x = new global.XMLHttpRequest();
+          x.open('POST', `${url}/functions/v1/attach-upload`);
+          x.setRequestHeader('apikey', anonKey);
+          x.setRequestHeader('Authorization', `Bearer ${token}`);
+          if (onProgress) x.upload.onprogress = (e) => { if (e.lengthComputable && e.total) onProgress(e.loaded / e.total); };
+          const json = () => { try { return JSON.parse(x.responseText); } catch (_) { return null; } };
+          x.onload = () => {
+            const j = json();
+            if (x.status < 200 || x.status >= 300) { done({ ok: false, reason: (j && j.error) || `http_${x.status}`, status: x.status }); return; }
+            done(j && typeof j.path === 'string' && j.path
+              ? { ok: true, path: j.path, bytes: Number(j.bytes) || 0, mime: j.mime || '', name: j.name || name || '' }
+              : { ok: false, reason: 'bad_response' });
+          };
+          x.onerror = () => done({ ok: false, reason: 'offline' });
+          x.onabort = () => done({ ok: false, reason: 'aborted' });
+          if (signal) {
+            if (signal.aborted) { done({ ok: false, reason: 'aborted' }); return; }
+            signal.addEventListener('abort', () => x.abort(), { once: true });
+          }
+          x.send(fd);
+        });
+      }
       const resp = await fetch(`${url}/functions/v1/attach-upload`, {
         method: 'POST',
         headers: { apikey: anonKey, Authorization: `Bearer ${token}` },
@@ -132,11 +158,13 @@
 
   // ── The page and the Mac app: the person's pass is on the page (LexWebAuth) ────────────────────
   const A = () => global.LexWebAuth;
-  async function webPost(file, chatKey) {
+  async function webPost(file, chatKey, o) {
     const auth = A();
     const token = auth && await auth.validToken().catch(() => null);
     if (!token) return { ok: false, reason: 'auth' };
-    return post({ url: auth.supabaseUrl(), anonKey: auth.anonKey(), token, blob: file, name: file.name || '', chatKey });
+    const opt = o || {};
+    return post({ url: auth.supabaseUrl(), anonKey: auth.anonKey(), token, blob: file, name: file.name || '', chatKey,
+      onProgress: opt.onProgress, signal: opt.signal });
   }
   // A file that came in a chat of a person (chat-files/…) copied next to the files a person attaches
   // (attach-upload, JSON { copy }): its record, ready for the field of another chat (forwarding,

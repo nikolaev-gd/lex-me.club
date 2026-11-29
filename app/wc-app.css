@@ -1365,10 +1365,10 @@ html[data-lex-window] .wc-new-chat { display: none !important; }
 .wc-bubble > :last-child { margin-bottom: 0; }
 
 .wc-turn-images { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; justify-content: flex-end; }
-.wc-turn-images img { max-width: 220px; max-height: 220px; border-radius: 12px; border: 1px solid var(--line); }
+.wc-turn-images:not(.lex-tiles) img { max-width: 220px; max-height: 220px; border-radius: 12px; border: 1px solid var(--line); }
 /* With its size known (wc-thread.js turnImage) the place is the picture's own from the first frame; a narrow lane makes
    it smaller, the ratio kept. */
-.wc-turn-images img[width] { height: auto; object-fit: cover; }
+.wc-turn-images:not(.lex-tiles) img[width] { height: auto; object-fit: cover; }
 
 .wc-turn-foot {
   display: flex;
@@ -1663,7 +1663,6 @@ html[data-lex-window] .wc-new-chat { display: none !important; }
   transition: border-color 120ms ease;
 }
 .wc-composer:focus-within { border-color: var(--line-strong); }
-.wc-composer.is-dropping { border-color: var(--line-strong); background: var(--bg-hover); }
 
 #wc-input {
   width: 100%;
@@ -1854,29 +1853,33 @@ html[data-lex-window] .wc-new-chat { display: none !important; }
 
 .wc-chip {
   position: relative;
-  width: 62px;
-  height: 62px;
-  border-radius: 10px;
+  flex: none;
+  width: 64px;
+  height: 64px;
+  box-sizing: border-box;
+  border-radius: 12px;
   border: 1px solid var(--line);
-  background: var(--bg-bubble) center/cover no-repeat;
-  overflow: hidden;
+  background: var(--bg-surface) center/cover no-repeat;
 }
+/* Its cross (the board «Вложения», 29.11.2026): a round 22 on the veil of the palette over the top right corner, the
+   zone of the press 44 round it. */
 .wc-chip-x {
   position: absolute;
-  top: 2px;
-  right: 2px;
+  top: -12px;
+  right: -12px;
   display: grid;
   place-items: center;
-  width: 19px;
-  height: 19px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   border: 0;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, .62);
-  color: #fff;
+  border-radius: 22px;
+  background: transparent;
+  color: var(--lex-dark-fg);
   cursor: pointer;
 }
-.wc-chip-x svg { width: 12px; height: 12px; stroke-width: 2.6; }
+.wc-chip-x::before { content: ''; position: absolute; inset: 11px; border-radius: 50%; background: var(--lex-dark-veil-strong); }
+.wc-chip-x svg { position: relative; width: 12px; height: 12px; stroke-width: 2.6; }
 
 /* ── The corner of the lane (the canvas «Служебное ленты», 29.11.2026; wc-thread.js paintJump) ──────────────
  * Bottom right of the column of the chat (760 in the middle), over the field: «@» over «down». A circle 42 seen in a
@@ -2308,8 +2311,6 @@ html[data-lex-window] .wc-new-chat { display: none !important; }
      which refuses anything under 40. */
   .wc-conv-more { width: 40px; height: 40px; }
   .wc-menu-item { padding: 12px 12px; }
-  .wc-chip-x { width: 24px; height: 24px; }
-  .wc-chip-x svg { width: 14px; height: 14px; }
 }
 
 /* ── Narrow screen ────────────────────────────────────────────────────────
@@ -2323,7 +2324,7 @@ html[data-lex-window] .wc-new-chat { display: none !important; }
      gutters are a phone question. */
   .wc-turns { padding: 16px 14px 8px; }
   .wc-turn-user > div { max-width: 88%; }
-  .wc-turn-images img { max-width: 60vw; }
+  .wc-turn-images:not(.lex-tiles) img { max-width: 60vw; }
 
   /* A full-height sheet is the phone idiom, and a centred card with 24px of
    * scrim around it wastes a third of a small screen. */

@@ -330,8 +330,15 @@
 
   function fileChipFor(f) {
     return global.LexMessage.fileChip({ name: f.name, mime: f.mime, bytes: f.bytes }, {
-      busy: f.busy, onRemove: () => removeFile(f.id),
+      busy: f.busy, progress: f.share, onRemove: () => removeFile(f.id),
     });
+  }
+  // The share of a file that went up (the ring of a file on its way, В7.111): its card on the field and, once a
+  // message took it, the card in the bubble (entryOf → progress).
+  function shareOf(f, p) {
+    f.share = p;
+    if (f.node && typeof f.node.setProgress === 'function') f.node.setProgress(p);
+    for (const cb of f.hear || []) { try { cb(p); } catch (_) { /* a card that is gone */ } }
   }
 
   function paint() {
@@ -356,6 +363,8 @@
     if (i < 0) return;
     const [f] = files.splice(i, 1);
     f.gone = true;
+    // Still on its way up: the cross stops the upload itself.
+    if (f.stop && !f.rec) f.stop.abort();
     // Uploaded already — out of the bucket too: a file that never went with a message is nobody's.
     if (f.rec && global.LexFileAttach) LexFileAttach.webDrop(f.rec.path).catch(() => {});
     paint();
@@ -370,8 +379,10 @@
     const F = global.LexFileAttach;
     f.busy = true;
     f.reason = null;
+    f.share = null;
+    f.stop = typeof AbortController === 'function' ? new AbortController() : null;
     f.wait = (async () => {
-      const up = await F.webPost(f.file, chatKey);
+      const up = await F.webPost(f.file, chatKey, { onProgress: (p) => shareOf(f, p), signal: f.stop ? f.stop.signal : undefined });
       if (f.gone) {
         // Taken off while it uploaded: the object the server just wrote goes too.
         if (up.ok) F.webDrop(up.path).catch(() => {});
@@ -417,7 +428,9 @@
       wait: f.wait || Promise.resolve(f.rec || null),
       get busy() { return !f.rec && !f.reason && !f.gone; },
       get reason() { return f.reason; },
-      cancel() { if (!f.rec) f.gone = true; },
+      // The share that went up, told now and on every step (the ring of the card in the bubble, В7.111).
+      progress(cb) { (f.hear = f.hear || []).push(cb); cb(f.share == null ? null : f.share); },
+      cancel() { if (!f.rec) { f.gone = true; if (f.stop) f.stop.abort(); } },
     };
   }
 
@@ -533,12 +546,27 @@
       // dragleave on the parent, and a boolean makes the highlight flicker.
       let depth = 0;
       const hasFiles = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+      // The zone over the chat while files are dragged over the window (В7.113, the board «Вложения»): one «Add to the
+      // message» — what is dropped goes on the field, as by the paperclip.
+      let zone = null;
+      const showZone = (on) => {
+        const main = elForm.closest('.wc-main') || document.querySelector('.wc-main');
+        if (!on) { if (zone) { zone.root.remove(); zone = null; } elForm.classList.remove('is-dropping'); return; }
+        elForm.classList.add('is-dropping');
+        if (zone || !main || !global.LexMessage || !LexMessage.dropZone) return;
+        const person = main.classList.contains('is-profi-chat') && !main.classList.contains('is-agent-chat');
+        const max = global.LexFileAttach ? LexFileAttach.MAX_COUNT : 10;
+        zone = LexMessage.dropZone({ title: 'Add to the message',
+          note: person ? `Up to ${max} files in one message.` : 'Lex reads them with your question.' });
+        zone.hot(true);
+        main.appendChild(zone.root);
+      };
 
       document.addEventListener('dragenter', (e) => {
         if (!hasFiles(e)) return;
         e.preventDefault();
         depth++;
-        elForm.classList.add('is-dropping');
+        showZone(true);
       });
       document.addEventListener('dragover', (e) => {
         if (!hasFiles(e)) return;
@@ -549,13 +577,13 @@
       document.addEventListener('dragleave', (e) => {
         if (!hasFiles(e)) return;
         depth = Math.max(0, depth - 1);
-        if (!depth) elForm.classList.remove('is-dropping');
+        if (!depth) showZone(false);
       });
       document.addEventListener('drop', (e) => {
         if (!hasFiles(e)) return;
         e.preventDefault();
         depth = 0;
-        elForm.classList.remove('is-dropping');
+        showZone(false);
         filesFrom(e.dataTransfer).forEach((f) => accept(f));
       });
     },

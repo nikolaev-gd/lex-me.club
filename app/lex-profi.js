@@ -173,6 +173,18 @@
     return null;
   }
 
+  // The state of the digest of a photo, a video or a document (look.attachment), for its folded line «Lex digest»
+  // under the file (LexMessage.digestFold): { state: working|failed|ready, media, reason, at } or null. A voice message
+  // and an audio file are not here: their words stand in the voice part's own Transcribe.
+  function digestStateOf(look) {
+    const a = look && typeof look.attachment === 'object' ? look.attachment : null;
+    if (!a || !/^(working|failed|ready)$/.test(String(a.state || ''))) return null;
+    const media = typeof a.media === 'string' ? a.media : '';
+    if (media === 'voice' || media === 'audio') return null;
+    if (a.state === 'ready' && !(typeof a.text === 'string' && a.text.trim())) return null;
+    return { state: a.state, media, reason: typeof a.reason === 'string' ? a.reason : '', at: a.at || null };
+  }
+
   // The person's own words of a message whose file the digest reads (as `ownWords` in ProfiView.swift): what the
   // database put there about the file goes — the marks of the file, the text read off a photo (it stands at the end,
   // «[фото, текст на нём: …]», as the agent cuts it), the text of a document, and all of a voice message, a video note
@@ -1113,8 +1125,12 @@
             // digest in Markdown, instead of what the database read off the file.
             const said = partsOf(t, look);
             const words = said.own;
-            const parts = [shots.length && M.photos ? M.photos(shots) : null, stored.length ? M.files(stored, fileIo) : null]
-              .filter(Boolean);
+            // The viewer of a photo (В7.107) names who sent it, when, and the caption.
+            const view = { who: out ? 'You' : author || (data && data.client) || '', at: t.authoredAt, caption: words };
+            const parts = [shots.length && M.photos ? M.photos(shots, view) : null,
+              stored.length ? M.files(stored, fileIo, { mine: out, view, round: /\[кружок\]/.test(String(t.text || '')) }) : null].filter(Boolean);
+            const dg = M.digestFold ? digestStateOf(look) : null;
+            const many = shots.length + stored.filter((f) => f.kind === 'image').length > 1;
             let media = parts[0] || null;
             if (parts.length > 1) {
               media = make('div', 'lex-files');
@@ -1137,6 +1153,12 @@
                   global.WcMarkdown.into(n, md, { chat: true });
                   return n;
                 };
+                // A photo, a video or a document: the digest folds into one line «Lex digest» (В7.21); a voice message
+                // keeps its own part.
+                if (dg && (dg.state !== 'ready' || said.digest)) {
+                  return M.digestFold(words, said.digest, { state: dg.state, media: dg.media, many, reason: dg.reason,
+                    at: dg.at || t.authoredAt, key: uid });
+                }
                 const text = said.digest ? M.digest(words, said.digest) : md ? formatted() : linkedText(make('div', '', ''), words);
                 return still || !M.readMore || (!said.digest && M.emojiOnly(words)) ? text : M.readMore(text, { key: uid });
               })(),
@@ -3132,5 +3154,5 @@
 
   // boxNode — also for the check of a box on a page of its own (dev-tools/check-profi-box.mjs).
   global.LexProfi = { isChatKey, splitAnswer, createSection, createChat, newOpId, boxNode, outboxNode, busyNode, busyCommand,
-    storedFilesOf, withoutFileMarks, digestOf, ownWords, agentWorks };
+    storedFilesOf, withoutFileMarks, digestOf, digestStateOf, ownWords, agentWorks };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -746,10 +746,19 @@
       if (o.stamp) foot.appendChild(o.stamp);
       root.appendChild(foot);
     } else if (o.stamp) {
-      root.appendChild(o.stamp);
-      if (!root.classList.contains('is-bare') && stampRoom(body, o.stamp)) root.classList.add('has-inline-stamp');
+      // A photo or an album with nothing under it (the board «Вложения»): the time stands over its bottom right corner.
+      const pics = !root.contains(body) && !o.after && o.media && o.media.querySelector
+        ? (o.media.matches('.lex-album') ? o.media : o.media.querySelector('.lex-album')) : null;
+      if (pics && o.media.lastElementChild === (pics.parentNode === o.media ? pics : pics.parentNode)) {
+        o.stamp.classList.add('is-over');
+        pics.appendChild(o.stamp);
+      } else {
+        root.appendChild(o.stamp);
+        if (!root.classList.contains('is-bare') && stampRoom(body, o.stamp)) root.classList.add('has-inline-stamp');
+      }
     }
     if (o.after) root.appendChild(o.after);
+    if (o.media && o.media.querySelector && (o.media.matches('.lex-album') || o.media.querySelector('.lex-album'))) root.classList.add('has-album');
     return root;
   }
 
@@ -944,44 +953,352 @@
     return { send, more };
   }
 
-  // One photo stands in its own proportions, up to 280 wide and 320 high (В7.19). Its frame is given
-  // the width the picture will have: left to the browser, the frame took the width of the bubble and
-  // the plate showed beside a picture narrower than the text under it. The size comes from the
-  // message when it has one and again from the picture when it loads (it knows its turn).
-  const PHOTO_W = 280;
-  const PHOTO_H = 320;
-  function fitPhoto(a, img, w, h) {
-    const size = (pw, ph) => {
-      if (!(pw > 0 && ph > 0)) return;
-      const s = Math.min(1, PHOTO_W / pw, PHOTO_H / ph);
-      a.style.width = `${Math.round(pw * s)}px`;
-      a.classList.add('is-sized');
+  // ── Photos: one, or an album of 2–10 (В7.19; the board «Вложения», approved 29.11.2026) ───────────────────────────
+  // The grouped layout of Telegram (tdesktop grouped_layout.cpp, as the board draws it): a photo wider than 1.2 is
+  // wide, narrower than 0.8 is narrow; two stand side by side, or one over the other when both are wide and alike;
+  // three and four — the first one big at the left (a narrow first) or on top (a wide first); five to ten — rows of
+  // two to four. Gaps 2; the corners are round only outside (the album clips them). The layout is worked out for a
+  // width of 320 and laid in shares of it, so a narrower bubble scales the whole album and nothing is measured. A
+  // photo whose size is not known counts as square and is never laid out again when it loads: the feed does not jump.
+  const ALBUM_W = 320;
+  const ALBUM_GAP = 2;
+  const ALBUM_MAX = 10;
+  const clampTo = (v, a, b) => Math.max(a, Math.min(b, v));
+  function albumLayout(ratios) {
+    const W = ALBUM_W;
+    const G = ALBUM_GAP;
+    const ar = ratios.map((r) => (r > 0 && Number.isFinite(r) ? clampTo(r, 0.25, 4) : 1));
+    const n = ar.length;
+    if (n <= 1) {
+      let w = W;
+      let h = Math.round(W / (ar[0] || 1));
+      if (h > W) { h = W; w = Math.max(180, Math.round(h * ar[0])); }
+      return { w, h, cells: [{ x: 0, y: 0, w, h }] };
+    }
+    const cells = [];
+    let y = 0;
+    const row = (start, cnt, maxH) => {
+      const ks = ar.slice(start, start + cnt);
+      const sum = ks.reduce((s, a) => s + a, 0);
+      const inner = W - G * (cnt - 1);
+      const h = clampTo(Math.round(inner / sum), 64, maxH);
+      let x = 0;
+      ks.forEach((a, j) => {
+        const w = j === cnt - 1 ? W - x : Math.round((inner * a) / sum);
+        cells.push({ x, y, w, h });
+        x += w + G;
+      });
+      y += h + G;
     };
-    size(w, h);
-    img.addEventListener('load', () => size(img.naturalWidth, img.naturalHeight), { once: true });
+    // The first one big at the left, the rest one under another at the right.
+    const side = (cnt) => {
+      const rest = ar.slice(1, 1 + cnt);
+      const inv = rest.reduce((s, a) => s + 1 / a, 0);
+      const g = G * (cnt - 1);
+      const wr = clampTo(Math.round((W - G - ar[0] * g) / (ar[0] * inv + 1)), Math.round(W * 0.33), Math.round(W * 0.5));
+      const wl = W - G - wr;
+      const H = clampTo(Math.round(wl / ar[0]), 180, Math.round(W * 1.2));
+      cells.push({ x: 0, y, w: wl, h: H });
+      const hs = rest.map((a) => 1 / a);
+      const hsum = hs.reduce((s, v) => s + v, 0);
+      let yy = y;
+      rest.forEach((a, j) => {
+        const h = j === cnt - 1 ? y + H - yy : Math.round(((H - g) * hs[j]) / hsum);
+        cells.push({ x: wl + G, y: yy, w: wr, h });
+        yy += h + G;
+      });
+      y += H + G;
+    };
+    const wide = (a) => a > 1.2;
+    const narrow = (a) => a < 0.8;
+    if (n === 2) {
+      if (wide(ar[0]) && wide(ar[1]) && Math.abs(ar[0] - ar[1]) < 0.2) { row(0, 1, 200); row(1, 1, 200); } else row(0, 2, 240);
+    } else if (n === 3) {
+      if (narrow(ar[0])) side(2); else { row(0, 1, 220); row(1, 2, 180); }
+    } else if (n === 4) {
+      if (wide(ar[0])) { row(0, 1, 220); row(1, 3, 150); } else side(3);
+    } else {
+      const pattern = { 5: [2, 3], 6: [3, 3], 7: [2, 2, 3], 8: [2, 3, 3], 9: [3, 3, 3], 10: [3, 3, 4] }[n];
+      let i = 0;
+      for (const c of pattern) { row(i, c, c === 2 ? 190 : 150); i += c; }
+    }
+    return { w: W, h: y - G, cells };
   }
-
-  function photos(list) {
-    const items = (Array.isArray(list) ? list : []).filter((p) => p && typeof p.url === 'string' && /^https:\/\//.test(p.url));
-    if (!items.length) return null;
-    const root = make('div', `lex-photos${items.length > 1 ? ' is-many' : ''}`);
-    for (const p of items) {
+  const share = (a, b) => `${((a / b) * 100).toFixed(4)}%`;
+  // The picture of an item: { src } as it is (an address of Profi's picture server, an object URL of this page), or
+  // { path } fetched with the person's pass (io.blob) once, kept on the item for the viewer.
+  function srcOf(p, io) {
+    if (p.src) return Promise.resolve(p.src);
+    if (!p.path || !io || typeof io.blob !== 'function') return Promise.resolve(null);
+    if (!p.srcWait) {
+      p.srcWait = Promise.resolve(io.blob(p.path)).then((u) => { if (u) p.src = u; else p.srcWait = null; return u || null; },
+        () => { p.srcWait = null; return null; });
+    }
+    return p.srcWait;
+  }
+  // A plain press on a photo opens the viewer (В7.107) and never leaves the page: in the Mac app an address with
+  // target=_blank goes to the system browser (macos WebHost.swift). Cmd, Ctrl, Shift and the middle button keep the
+  // browser's own new tab by the link.
+  function opensViewer(a, items, i, o) {
+    a.addEventListener('click', (e) => {
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      viewer(items, i, o);
+    });
+  }
+  // items: [{ src | path, width, height, name }]; o = { io, who, at, caption } — the viewer's head and caption.
+  function album(items, o) {
+    const opt = o || {};
+    const list = items.slice(0, ALBUM_MAX);
+    const lay = albumLayout(list.map((p) => (p.width > 0 && p.height > 0 ? p.width / p.height : 1)));
+    const root = make('div', `lex-photos lex-album${list.length > 1 ? ' is-many' : ''}`);
+    root.style.width = `${lay.w}px`;
+    root.style.aspectRatio = `${lay.w} / ${lay.h}`;
+    root.dataset.albumW = String(lay.w);
+    list.forEach((p, i) => {
+      const c = lay.cells[i];
       const a = make('a', 'lex-photo');
-      a.href = p.url;
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-      a.setAttribute('aria-label', 'Photo');
+      a.style.left = share(c.x, lay.w);
+      a.style.top = share(c.y, lay.h);
+      a.style.width = share(c.w, lay.w);
+      a.style.height = share(c.h, lay.h);
+      a.setAttribute('aria-label', list.length > 1 ? `Photo ${i + 1} of ${list.length}` : (p.name ? `Photo ${p.name}` : 'Photo'));
       const img = document.createElement('img');
       img.alt = '';
-      img.loading = 'lazy';
       img.decoding = 'async';
+      img.draggable = false;
       if (p.width > 0 && p.height > 0) { img.width = p.width; img.height = p.height; }
-      if (items.length === 1) fitPhoto(a, img, p.width, p.height);
-      img.src = p.url;
+      // A picture that does not come leaves its plate, not the browser's broken mark.
+      img.addEventListener('error', () => { img.style.visibility = 'hidden'; });
       a.appendChild(img);
+      opensViewer(a, list, i, opt);
+      if (p.src) {
+        a.href = p.src;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        img.src = p.src;
+      } else {
+        srcOf(p, opt.io).then((u) => { if (u) img.src = u; });
+        liveLink(a, p, opt.io);
+      }
       root.appendChild(a);
-    }
+    });
     return root;
+  }
+
+  // The photos of Profi's picture server: [{ url, width, height }]; o — the viewer's head and caption.
+  function photos(list, o) {
+    const items = (Array.isArray(list) ? list : []).filter((p) => p && typeof p.url === 'string' && /^https:\/\//.test(p.url))
+      .map((p) => ({ src: p.url, width: p.width, height: p.height }));
+    if (!items.length) return null;
+    return album(items, o);
+  }
+
+  // ── The pictures one sends to the model (В7.21, the board «Вложения»): squares 96 over one's bubble ──
+  // items: [{ src | path, width, height, name }] → a row at the right edge; a press opens the viewer.
+  const TILE = 96;
+  function tiles(items, o) {
+    const opt = o || {};
+    const root = make('div', 'lex-tiles');
+    items.forEach((p, i) => {
+      const a = make('a', 'lex-tile');
+      a.setAttribute('aria-label', items.length > 1 ? `Photo ${i + 1} of ${items.length}` : 'Photo');
+      const img = document.createElement('img');
+      img.alt = '';
+      img.decoding = 'async';
+      img.draggable = false;
+      img.width = TILE;
+      img.height = TILE;
+      a.appendChild(img);
+      opensViewer(a, items, i, opt);
+      if (p.src) { a.href = p.src; img.src = p.src; } else { srcOf(p, opt.io).then((u) => { if (u) img.src = u; }); liveLink(a, p, opt.io); }
+      root.appendChild(a);
+    });
+    return root;
+  }
+
+  // ── The viewer of photos over the whole window (В7.107, the board «Вложения») ─────────────────────────────────────
+  // On the ground of the theme, as PhotoViewer.swift on the iPhone. At the top: close, who sent it and when, «2 of 7», download. The photo in the middle; at
+  // the sides the arrows (← → too); under it the caption and the strip of the photos of the album. Esc and a swipe
+  // down close it, a swipe sideways goes to the next, a double press zooms 2.2× (a drag then moves it). One at a time.
+  const DOWNLOAD_D = ['M12 4v11', 'M7 10.5l5 5 5-5', 'M5 20h14'];
+  const LEFT_D = ['M15 5l-7 7 7 7'];
+  const RIGHT_D = ['M9 5l7 7-7 7'];
+  const EXPAND_D = ['M4 9V4h5', 'M20 9V4h-5', 'M4 15v5h5', 'M20 15v5h-5'];
+  let viewerNow = null;
+  function openAddress(url, name) {
+    if (!url) return;
+    const a = make('a');
+    a.href = url;
+    a.rel = 'noopener noreferrer';
+    // A file of this page (an object URL) is saved under its name; an address of the storage downloads by itself
+    // (its `download=`), in a new tab of a browser or in the system browser of the Mac app.
+    if (name && /^blob:/.test(url)) a.download = name; else a.target = '_blank';
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+  function saveItem(p, io) {
+    const name = p.name || 'photo.jpg';
+    if (p.path && io && typeof io.link === 'function') { Promise.resolve(io.link(p.path, { download: name })).then((u) => openAddress(u), () => {}); return; }
+    if (p.src) openAddress(p.src, /^blob:/.test(p.src) ? name : '');
+  }
+  function viewerButton(cls, ds, label, size) {
+    const b = make('button', cls);
+    b.type = 'button';
+    b.setAttribute('aria-label', label);
+    b.title = label;
+    b.appendChild(strokes(ds, size));
+    return b;
+  }
+  function viewer(items, start, o) {
+    const opt = o || {};
+    const io = opt.io || null;
+    const list = (Array.isArray(items) ? items : []).filter((p) => p && (p.src || p.path));
+    if (!list.length) return null;
+    if (viewerNow) viewerNow.close();
+    let at = clampTo(Number(start) || 0, 0, list.length - 1);
+    let zoom = false;
+    let pan = { x: 0, y: 0 };
+    const back = document.activeElement;
+    const many = list.length > 1;
+    const root = make('div', 'lex-viewer');
+    root.setAttribute('role', 'dialog');
+    root.setAttribute('aria-modal', 'true');
+    root.setAttribute('aria-label', 'Photo');
+    root.dataset.lexBusy = 'off';
+    root.dataset.lexSkip = '';
+    const top = make('div', 'lex-viewer-top');
+    const close = viewerButton('lex-viewer-btn', CLOSE_D, 'Close', 22);
+    const who = make('div', 'lex-viewer-who');
+    if (opt.who) who.appendChild(make('b', '', opt.who));
+    const when = opt.at && !Number.isNaN(Date.parse(opt.at)) ? `${dayOf(opt.at)}, ${timeOf(opt.at)}` : String(opt.at || '');
+    if (when) who.appendChild(make('span', '', when));
+    const count = make('span', 'lex-viewer-count');
+    const save = viewerButton('lex-viewer-btn', DOWNLOAD_D, 'Download', 20);
+    top.append(close, who);
+    if (many) top.appendChild(count);
+    top.appendChild(save);
+    const stage = make('div', 'lex-viewer-stage');
+    const img = document.createElement('img');
+    img.className = 'lex-viewer-img';
+    img.alt = '';
+    img.draggable = false;
+    stage.appendChild(img);
+    let prev = null;
+    let next = null;
+    if (many) {
+      prev = viewerButton('lex-viewer-arrow is-prev', LEFT_D, 'Previous photo', 22);
+      next = viewerButton('lex-viewer-arrow is-next', RIGHT_D, 'Next photo', 22);
+      stage.append(prev, next);
+    }
+    root.append(top, stage);
+    if (opt.caption) root.appendChild(make('div', 'lex-viewer-caption', opt.caption));
+    const thumbs = [];
+    if (many) {
+      const strip = make('div', 'lex-viewer-thumbs');
+      list.forEach((p, i) => {
+        const t = make('button', 'lex-viewer-thumb');
+        t.type = 'button';
+        t.setAttribute('aria-label', `Photo ${i + 1}`);
+        const ti = document.createElement('img');
+        ti.alt = '';
+        ti.draggable = false;
+        srcOf(p, io).then((u) => { if (u) ti.src = u; });
+        t.appendChild(ti);
+        t.addEventListener('click', () => show(i));
+        thumbs.push(t);
+        strip.appendChild(t);
+      });
+      root.appendChild(strip);
+    }
+    const place = () => {
+      img.style.transform = zoom ? `translate(${pan.x}px, ${pan.y}px) scale(2.2)` : '';
+      img.classList.toggle('is-zoom', zoom);
+    };
+    function show(i) {
+      at = clampTo(i, 0, list.length - 1);
+      zoom = false;
+      pan = { x: 0, y: 0 };
+      place();
+      const want = at;
+      const p = list[at];
+      if (p.src) img.src = p.src; else img.removeAttribute('src');
+      srcOf(p, io).then((u) => { if (u && at === want) img.src = u; });
+      count.textContent = `${at + 1} of ${list.length}`;
+      if (prev) prev.disabled = at === 0;
+      if (next) next.disabled = at === list.length - 1;
+      thumbs.forEach((t, k) => {
+        t.classList.toggle('is-on', k === at);
+        if (k === at) { t.setAttribute('aria-current', 'true'); t.scrollIntoView({ block: 'nearest', inline: 'center' }); } else t.removeAttribute('aria-current');
+      });
+    }
+    const step = (d) => { if (at + d >= 0 && at + d < list.length) show(at + d); };
+    function done() {
+      document.removeEventListener('keydown', onKey, true);
+      root.remove();
+      if (viewerNow === api) viewerNow = null;
+      if (back && typeof back.focus === 'function' && back.isConnected) back.focus({ preventScroll: true });
+    }
+    function onKey(e) {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(); return; }
+      if (e.key === 'ArrowLeft') { e.preventDefault(); e.stopPropagation(); step(-1); return; }
+      if (e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); step(1); }
+    }
+    close.addEventListener('click', done);
+    save.addEventListener('click', () => saveItem(list[at], io));
+    if (prev) prev.addEventListener('click', () => step(-1));
+    if (next) next.addEventListener('click', () => step(1));
+    // A swipe: sideways — the next photo, down — close; a press on the ground around the photo closes; two presses on
+    // the photo within 300 ms zoom it, a drag of a zoomed photo moves it.
+    let drag = null;
+    let lastTap = 0;
+    stage.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('button')) return;
+      drag = { x: e.clientX, y: e.clientY, dx: 0, dy: 0, from: { x: pan.x, y: pan.y }, onImg: e.target === img };
+      try { stage.setPointerCapture(e.pointerId); } catch (_) { /* a synthetic pointer */ }
+    });
+    stage.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      drag.dx = e.clientX - drag.x;
+      drag.dy = e.clientY - drag.y;
+      if (zoom) { pan = { x: drag.from.x + drag.dx, y: drag.from.y + drag.dy }; img.style.transition = 'none'; place(); return; }
+      const down = Math.abs(drag.dy) > Math.abs(drag.dx);
+      img.style.transition = 'none';
+      img.style.transform = down ? `translateY(${drag.dy}px) scale(${1 - Math.min(0.3, Math.abs(drag.dy) / 800)})` : `translateX(${drag.dx}px)`;
+      root.style.opacity = down ? String(1 - Math.min(0.5, Math.abs(drag.dy) / 500)) : '';
+    });
+    const release = () => {
+      if (!drag) return;
+      const d = drag;
+      drag = null;
+      img.style.transition = '';
+      root.style.opacity = '';
+      const moved = Math.abs(d.dx) > 10 || Math.abs(d.dy) > 10;
+      if (zoom) { if (!moved) tap(d); return; }
+      place();
+      if (!moved) { tap(d); return; }
+      if (Math.abs(d.dy) > 90 && Math.abs(d.dy) > Math.abs(d.dx)) done();
+      else if (d.dx < -60) step(1);
+      else if (d.dx > 60) step(-1);
+    };
+    function tap(d) {
+      if (!d.onImg) { if (!zoom) done(); return; }
+      const now = Date.now();
+      if (now - lastTap < 300) { zoom = !zoom; pan = { x: 0, y: 0 }; place(); lastTap = 0; return; }
+      lastTap = now;
+    }
+    stage.addEventListener('pointerup', release);
+    stage.addEventListener('pointercancel', release);
+    document.addEventListener('keydown', onKey, true);
+    const api = { close: done, show, get index() { return at; }, root };
+    viewerNow = api;
+    document.body.appendChild(root);
+    show(at);
+    close.focus({ preventScroll: true });
+    return api;
   }
 
   // ── The stored files of a message (В7.21) ────────────────────────────────────
@@ -1017,6 +1334,23 @@
     if (m === 'application/pdf') return 'PDF';
     return m.startsWith('video/') ? 'Video' : m.startsWith('audio/') ? 'Audio' : 'File';
   }
+  // The kind of a document by its extension (or its type when it has none): the colour of its mark and the word of its
+  // card (the board «Вложения»: a PDF red, a document blue, a spreadsheet green). The colours are the document
+  // colours --doc-* (lex-doc-editor.css over the palette), as LexTheme.file* on the iPhone.
+  const FILE_KINDS = [
+    ['pdf', /^pdf$/, /^application\/pdf$/, 'PDF'],
+    ['doc', /^(docx?|odt|rtf|txt|md|pages)$/, /(wordprocessing|msword|opendocument\.text|rtf|^text\/plain$)/, 'Document'],
+    ['xls', /^(xlsx?|xlsm|csv|tsv|ods|numbers)$/, /(spreadsheet|ms-excel|^text\/csv$)/, 'Spreadsheet'],
+    ['img', /^(jpe?g|png|gif|webp|heic|heif|bmp|svg|tiff?)$/, /^image\//, 'Picture'],
+    ['zip', /^(zip|rar|7z|gz|tgz|tar|bz2)$/, /(zip|rar|7z|compressed|x-tar)/, 'Archive'],
+  ];
+  function fileKind(f) {
+    const ext = (/\.([A-Za-z0-9]{1,6})$/.exec(String(f.name || ''))?.[1] || '').toLowerCase();
+    const mime = String(f.mime || '');
+    for (const [k, byExt, byMime, word] of FILE_KINDS) if (ext && byExt.test(ext)) return { k, word };
+    for (const [k, byExt, byMime, word] of FILE_KINDS) if (byMime.test(mime)) return { k, word };
+    return { k: 'other', word: mime.startsWith('video/') ? 'Video' : mime.startsWith('audio/') ? 'Audio' : 'File' };
+  }
 
   // An <a> that holds a fresh address of the file: asked once when drawn, again when the address is
   // older than 40 minutes and the pointer comes near.
@@ -1046,24 +1380,10 @@
     ask();
   }
 
-  function storedPhotos(list, io) {
-    const root = make('div', `lex-photos${list.length > 1 ? ' is-many' : ''}`);
-    for (const f of list) {
-      const a = make('a', 'lex-photo');
-      a.setAttribute('aria-label', f.name ? `Photo ${f.name}` : 'Photo');
-      const img = document.createElement('img');
-      img.alt = '';
-      img.decoding = 'async';
-      if (f.width > 0 && f.height > 0) { img.width = f.width; img.height = f.height; }
-      if (list.length === 1) fitPhoto(a, img, f.width, f.height);
-      a.appendChild(img);
-      if (io && typeof io.blob === 'function') {
-        Promise.resolve(io.blob(f.path)).then((url) => { if (url) img.src = url; }, () => {});
-      }
-      liveLink(a, f, io);
-      root.appendChild(a);
-    }
-    return root;
+  // The photos among the stored files of a message: the album above; o — the viewer's head and caption.
+  function storedPhotos(list, io, o) {
+    return album(list.map((f) => ({ path: f.path, width: f.width, height: f.height, name: f.name || '' })),
+      Object.assign({}, o || {}, { io }));
   }
 
   const PLAY = 'M8 5.5v13l11-6.5z';
@@ -1319,110 +1639,295 @@
     return root;
   }
 
+  // ── A video and a round video (В7.21, the board «Вложения») ──────────────────────────────────────────────────────
+  // A video: a tile in the proportions of its frame (16:9 without them), its first frame once its address is known, its
+  // length on a plate at the top left, a round play button 56 in the middle; a press plays it in place (no player of
+  // its own around it), a thin line of its course at the bottom and the time that is left; a press again pauses. A
+  // round video (Telegram's video message: `round`, which the caller sets from the «[кружок]» the database puts into the
+  // text of such a message — a square frame alone is not enough, an ordinary video may be square) is a circle 200 with a ring of
+  // its course, its length under the middle; it grows to 240 while it plays.
   function video(f, io) {
-    const root = make('div', 'lex-video');
-    if (f.width > 0 && f.height > 0) root.style.aspectRatio = `${f.width} / ${f.height}`;
+    const round = !!f.round;
+    const root = make('div', `lex-video${round ? ' is-round' : ''}`);
+    root.dataset.lexBusy = 'off';
+    if (!round && f.width > 0 && f.height > 0) root.style.aspectRatio = `${f.width} / ${f.height}`;
     const btn = make('button', 'lex-video-play');
     btn.type = 'button';
-    btn.setAttribute('aria-label', 'Play the video');
-    btn.appendChild(playIcon(PLAY, 22));
-    root.appendChild(btn);
-    const meta = [f.duration ? durationText(f.duration) : '', sizeText(f.bytes)].filter(Boolean).join(' · ');
-    if (meta) root.appendChild(make('span', 'lex-video-meta', meta));
+    btn.setAttribute('aria-label', round ? 'Play the video message' : 'Play the video');
+    btn.appendChild(playIcon(PLAY, 26));
+    const length = f.duration ? durationText(f.duration) : sizeText(f.bytes);
+    const time = make('span', 'lex-video-meta', length);
+    const bar = make('span', 'lex-video-bar');
+    const fill = make('i');
+    bar.appendChild(fill);
+    let ring = null;
+    let ringC = 0;
+    if (round) {
+      const s = svg('0 0 100 100', 100);
+      s.setAttribute('class', 'lex-video-ring');
+      ringC = 2 * Math.PI * 48;
+      ring = shape('circle', { cx: 50, cy: 50, r: 48, 'stroke-dasharray': ringC.toFixed(2), 'stroke-dashoffset': ringC.toFixed(2) });
+      s.appendChild(ring);
+      root.appendChild(s);
+    }
+    root.append(btn, time, bar);
+    let v = null;
     let url = null;
     let at = 0;
     const ask = () => {
-      if (!io || typeof io.link !== 'function' || Date.now() - at < LINK_FRESH_MS) return Promise.resolve(url);
+      if (!io || typeof io.link !== 'function' || !f.path || Date.now() - at < LINK_FRESH_MS) return Promise.resolve(url);
       at = Date.now();
       return Promise.resolve(io.link(f.path, {})).then((u) => { url = u || url; if (!u) at = 0; return url; }, () => { at = 0; return url; });
     };
-    ask();
-    btn.addEventListener('click', () => {
-      const play = (u) => {
+    const paint = () => {
+      const on = !!v && !v.paused && !v.ended;
+      root.classList.toggle('is-on', on);
+      btn.setAttribute('aria-label', on ? 'Pause' : (round ? 'Play the video message' : 'Play the video'));
+      const total = v && Number.isFinite(v.duration) && v.duration > 0 ? v.duration : Number(f.duration) || 0;
+      const now = v ? v.currentTime || 0 : 0;
+      const p = total > 0 ? Math.min(1, now / total) : 0;
+      fill.style.width = `${(p * 100).toFixed(2)}%`;
+      if (ring) ring.setAttribute('stroke-dashoffset', (ringC * (1 - p)).toFixed(2));
+      if (total > 0) time.textContent = durationText(now > 0 ? (round ? now : total - now) : total);
+    };
+    // The video stands from its address on: the browser shows its first frame (preload of its head only).
+    const mount = (u) => {
+      if (v || !u) return;
+      v = document.createElement('video');
+      v.playsInline = true;
+      v.setAttribute('playsinline', '');
+      v.preload = 'metadata';
+      v.src = u;
+      for (const name of ['play', 'pause', 'timeupdate', 'ended', 'loadedmetadata']) v.addEventListener(name, paint);
+      v.addEventListener('ended', () => { v.currentTime = 0; paint(); });
+      v.addEventListener('error', () => root.classList.add('is-failed'));
+      root.prepend(v);
+    };
+    ask().then(mount);
+    const toggle = (e) => {
+      if (e) { e.preventDefault(); e.stopPropagation(); }
+      const go = (u) => {
         if (!u) { root.classList.add('is-failed'); return; }
-        const v = document.createElement('video');
-        v.controls = true;
-        v.playsInline = true;
-        v.preload = 'metadata';
-        v.src = u;
-        root.replaceChildren(v);
-        root.classList.add('is-on');
-        v.play().catch(() => {});
+        mount(u);
+        if (!v.paused) { v.pause(); return; }
+        // One sound at a time: another video of the page stops.
+        for (const o of document.querySelectorAll('.lex-video video')) if (o !== v && !o.paused) o.pause();
+        v.play().catch(() => paint());
       };
-      if (url && Date.now() - at < LINK_FRESH_MS) play(url);
-      else ask().then(play);
-    });
+      if (url && Date.now() - at < LINK_FRESH_MS) go(url); else ask().then(go);
+    };
+    btn.addEventListener('click', toggle);
+    root.addEventListener('click', (e) => { if (v && !v.paused && e.target !== btn) toggle(e); });
     return root;
   }
 
-  function fileCard(f, io) {
+  // ── The ring of a file on its way (В7.111, the board «Вложения», 29.11.2026) ─────────────────────────────────────
+  // One ring for a file going up (an upload: over the field, in one's own message) and coming down (a download of a
+  // file of a message): a thin track and its filled share, a cross in the middle when it can be stopped. No share
+  // known yet — a sliver of it stands still (the standard: no ring turns but the common one of a wait, В7.74).
+  // el.set(share | null). `onCancel` makes it a button (outside a link only).
+  function fileRing(size, o) {
+    const opt = o || {};
+    const r = make(opt.onCancel ? 'button' : 'span', `lex-ring${opt.onCancel || opt.cross ? ' has-cross' : ''}`);
+    if (opt.onCancel) {
+      r.type = 'button';
+      r.setAttribute('aria-label', opt.label || 'Cancel');
+      r.title = opt.label || 'Cancel';
+      r.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); opt.onCancel(); });
+    }
+    const s = svg(`0 0 ${size} ${size}`, size);
+    s.setAttribute('class', 'lex-ring-svg');
+    const rad = size / 2 - 2.5;
+    const C = 2 * Math.PI * rad;
+    s.appendChild(shape('circle', { class: 'lex-ring-track', cx: size / 2, cy: size / 2, r: rad }));
+    const arc = shape('circle', { class: 'lex-ring-fill', cx: size / 2, cy: size / 2, r: rad, 'stroke-dasharray': C.toFixed(2), 'stroke-dashoffset': C.toFixed(2) });
+    s.appendChild(arc);
+    r.appendChild(s);
+    if (opt.onCancel || opt.cross) r.appendChild(strokes(CLOSE_D, Math.round(size * 0.36)));
+    r.set = (p) => {
+      const known = p != null && Number.isFinite(Number(p));
+      arc.setAttribute('stroke-dashoffset', (C * (1 - (known ? clampTo(Number(p), 0.04, 1) : 0.04))).toFixed(2));
+    };
+    r.set(opt.progress);
+    return r;
+  }
+
+  // ── A document (В7.21) ──
+  // The mark 44 in the colour of its kind with its extension, the name in one line, under it the size and the kind
+  // («1.2 MB · PDF»). A file of a message that came to Gennady stands with an arrow on its mark until this page has
+  // it: the press downloads it with the ring (its cross — the same press again — stops it), then opens it: a PDF, a
+  // picture, a text, a sound or a video in a new tab, anything else saved under its name; the next press opens it at
+  // once. The Mac app opens the file by its address of an hour in the system browser, as before. `busy` — a file of
+  // one's own message on its way up: the ring with a cross (an event `lex-file-cancel` that bubbles, the page stops the
+  // message), `progress` — function(cb) that tells its share; `local` — such a file that did not get there: the alert
+  // on its mark, «Did not upload».
+  const fetchedFiles = new Map();   // path → the object URL of a file this page downloaded whole
+  const inShell = () => !!(global.webkit && global.webkit.messageHandlers && global.webkit.messageHandlers.lexshell);
+  const SHOWS = /^(application\/pdf|image\/|video\/|audio\/|text\/plain)/;
+  const ALERT_MARK = ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M12 7.5v5', 'M12 16.5v.01'];
+  async function fetchWhole(f, io, onShare, signal) {
+    const url = await io.link(f.path, {});
+    if (!url) throw new Error('no address');
+    const r = await fetch(url, { signal });
+    if (!r.ok) throw new Error(`http ${r.status}`);
+    const total = Number(r.headers.get('content-length')) || Number(f.bytes) || 0;
+    if (!r.body || typeof r.body.getReader !== 'function') return r.blob();
+    const reader = r.body.getReader();
+    const parts = [];
+    let got = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value);
+      got += value.length;
+      onShare(total ? got / total : null, got, total);
+    }
+    return new Blob(parts, { type: f.mime || r.headers.get('content-type') || '' });
+  }
+  function fileMark(f, kind) {
+    const icon = make('span', `lex-file-icon is-${kind.k}`);
+    icon.paint = (what, ring) => {
+      icon.replaceChildren();
+      if (what === 'ring') icon.appendChild(ring);
+      else if (what === 'down') icon.appendChild(strokes(DOWNLOAD_D, 20));
+      else if (what === 'alert') icon.appendChild(strokes(ALERT_MARK, 20));
+      else icon.appendChild(make('span', 'lex-file-ext', typeText(f)));
+    };
+    return icon;
+  }
+  function fileCard(f, io, o) {
+    const opt = o || {};
     const missing = f.missing && MISSING[f.missing];
-    // `busy` — the file of a message that waits for it (27.11.2026): drawn at the press from what the device knows (name,
-    // type, size), not a link yet; the common ring on its mark after 500 ms (lex-busy.css), paler as over the field.
-    // `local` — such a file of a message that did not go, kept on this device: the same card, not a link, no ring.
     const busy = !missing && !!f.busy && !f.path;
     const here = busy || (!missing && !!f.local && !f.path);
-    const root = make(missing || here ? 'div' : 'a', `lex-file${missing ? ' is-missing' : ''}${busy ? ' is-busy' : ''}`);
+    const kind = fileKind(f);
+    const root = make(missing || here ? 'div' : 'a', `lex-file${missing ? ' is-missing' : ''}${busy ? ' is-busy' : ''}${here && !busy ? ' is-local' : ''}`);
+    root.dataset.lexBusy = 'off';
     if (busy) root.setAttribute('aria-busy', 'true');
-    const icon = make('span', 'lex-file-icon');
-    const doc = svg('0 0 24 24', 22);
-    doc.appendChild(shape('path', { d: 'M6 2.5h8l4.5 4.5v14.5H6z', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6, 'stroke-linejoin': 'round' }));
-    doc.appendChild(shape('path', { d: 'M14 2.5V7h4.5', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6, 'stroke-linejoin': 'round' }));
-    icon.append(doc, make('span', 'lex-file-ext', typeText(f).slice(0, 4)));
+    const icon = fileMark(f, kind);
     const body = make('span', 'lex-file-body');
     body.appendChild(make('span', 'lex-file-name', f.name || KIND_NAME[f.kind] || typeText(f)));
-    body.appendChild(make('span', 'lex-file-meta', missing
-      ? [sizeText(f.bytes), missing].filter(Boolean).join(' · ')
-      : [typeText(f), sizeText(f.bytes)].filter(Boolean).join(' · ')));
+    const meta = make('span', 'lex-file-meta');
+    const idle = missing ? [sizeText(f.bytes), missing].filter(Boolean).join(' · ')
+      : here && !busy ? ['Not sent', sizeText(f.bytes)].filter(Boolean).join(' · ')
+        : [sizeText(f.bytes), kind.word].filter(Boolean).join(' · ');
+    meta.textContent = idle;
+    body.appendChild(meta);
     root.append(icon, body);
-    if (!missing && !here) {
-      root.setAttribute('aria-label', `Open ${f.name || 'the file'}`);
-      // A PDF, a picture and a video open in the browser; anything else is saved under its own name.
-      const shows = /^(application\/pdf|image\/|video\/|audio\/|text\/plain)/.test(String(f.mime || ''));
-      liveLink(root, f, io, shows ? {} : { download: f.name || '' });
+    const share = (p, got, total) => {
+      meta.textContent = total ? `${sizeText(got) || '0 KB'} of ${sizeText(total)}` : idle;
+    };
+    if (busy) {
+      const ring = fileRing(44, {
+        label: `Stop sending ${f.name || 'the file'}`,
+        onCancel: () => root.dispatchEvent(new CustomEvent('lex-file-cancel', { bubbles: true })),
+      });
+      icon.paint('ring', ring);
+      if (typeof f.progress === 'function') {
+        f.progress((p) => { ring.set(p); share(p, (Number(f.bytes) || 0) * (p || 0), Number(f.bytes) || 0); });
+      }
+      return root;
     }
+    if (here) { icon.paint('alert'); return root; }
+    if (missing) { icon.paint('ext'); return root; }
+    const shows = SHOWS.test(String(f.mime || '')) || ['pdf', 'img'].includes(kind.k);
+    const mine = !!(opt.mine || opt.free);
+    icon.paint(mine || fetchedFiles.has(f.path) || inShell() ? 'ext' : 'down');
+    root.setAttribute('aria-label', `Open ${f.name || 'the file'}`);
+    let job = null;
+    const openHere = (u) => {
+      if (shows) {
+        const w = global.open(u, '_blank');
+        if (w) return;
+      }
+      openAddress(u, f.name || 'file');
+    };
+    root.addEventListener('click', (e) => {
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      if (!io || typeof io.link !== 'function' || inShell()) return;   // the link of liveLink opens it
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (job) { job.abort(); return; }
+      const have = fetchedFiles.get(f.path);
+      if (have) { openHere(have); return; }
+      const stop = new AbortController();
+      job = stop;
+      const ring = fileRing(44, { cross: true });
+      icon.paint('ring', ring);
+      root.classList.add('is-loading');
+      fetchWhole(f, io, (p, got, total) => { ring.set(p); share(p, got, total); }, stop.signal).then((blob) => {
+        job = null;
+        root.classList.remove('is-loading');
+        const u = URL.createObjectURL(blob);
+        fetchedFiles.set(f.path, u);
+        icon.paint('ext');
+        meta.textContent = idle;
+        openHere(u);
+      }, () => {
+        job = null;
+        root.classList.remove('is-loading');
+        icon.paint('down');
+        meta.textContent = idle;
+      });
+    });
+    liveLink(root, f, io, shows ? {} : { download: f.name || '' });
     return root;
   }
 
+  // opts: { free } — outside a bubble (one's own message in a chat of Lex, over the bubble at the right edge: the
+  // pictures as squares 96, the files as plates); { mine } — what Gennady sent (no arrow to download); { view } — the
+  // head and caption of the viewer of the photos ({ who, at, caption }); { round } — the message is a video note
+  // («[кружок]» in its text): its video draws as a circle.
   function files(list, io, opts) {
+    const opt = opts || {};
     const items = (Array.isArray(list) ? list : []).filter((f) => f && typeof f === 'object'
       && ((typeof f.path === 'string' && f.path) || (f.missing && MISSING[f.missing]) || f.busy || f.local));
     if (!items.length) return null;
     // `free` — the files stand outside a bubble (the person's own message in a chat of Lex, over
     // his bubble at the right edge).
-    const root = make('div', `lex-files${opts && opts.free ? ' lex-files-free' : ''}`);
+    const root = make('div', `lex-files${opt.free ? ' lex-files-free' : ''}`);
     const shots = items.filter((f) => f.kind === 'image' && f.path && !f.missing);
-    if (shots.length) root.appendChild(storedPhotos(shots, io));
+    if (shots.length) {
+      root.appendChild(opt.free
+        ? tiles(shots.map((f) => ({ path: f.path, width: f.width, height: f.height, name: f.name || '' })), Object.assign({}, opt.view || {}, { io }))
+        : storedPhotos(shots, io, opt.view));
+    }
     for (const f of items) {
       if (shots.includes(f)) continue;
-      if (f.missing || ((f.busy || f.local) && !f.path)) root.appendChild(fileCard(f, io));
+      if (f.missing || ((f.busy || f.local) && !f.path)) root.appendChild(fileCard(f, io, opt));
       else if (f.kind === 'voice' || f.kind === 'audio') root.appendChild(voice(f, io));
-      else if (f.kind === 'video') root.appendChild(video(f, io));
-      else root.appendChild(fileCard(f, io));
+      else if (f.kind === 'video') root.appendChild(video(opt.round ? Object.assign({}, f, { round: true }) : f, io));
+      else root.appendChild(fileCard(f, io, opt));
     }
     return root;
   }
 
-  // ── A file over the composer (В7.49, 2026-11-17) ────────────────────────────
-  // The card of a document (В7.21) on the plate of the field, before the message goes: the mark with
-  // the extension, the name in one line, under it the type and size, and a cross 44 that takes it off. While the file
-  // goes to the server the card is paler and, after 500 ms, the common ring 14 stands on its mark (В7.74, lex-message.css). The bytes are not read
-  // here: the card is drawn from { name, mime, bytes }.
+  // ── A file over the composer (В7.49, 2026-11-17; the board «Вложения», 29.11.2026) ─────────────────────────────
+  // A plate 64 high on --bg-surface with a frame: the mark 36 in the colour of the kind with its extension, the name
+  // in one line, under it the size and the kind («300 KB of 1.2 MB» while it goes up), and a cross 44 that takes it off. While the file goes
+  // to the server the ring of a file on its way (В7.111) stands on its mark with its share (el.setProgress(share)),
+  // turning while no share is known. The bytes are not read here: the card is drawn from { name, mime, bytes }.
   function fileChip(f, opts) {
     const o = opts || {};
+    const kind = fileKind(f);
     const root = make('div', `lex-file-chip${o.busy ? ' is-busy' : ''}`);
+    root.dataset.lexBusy = 'off';
     const card = make('div', 'lex-file');
-    const icon = make('span', 'lex-file-icon');
-    const doc = svg('0 0 24 24', 22);
-    doc.appendChild(shape('path', { d: 'M6 2.5h8l4.5 4.5v14.5H6z', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6, 'stroke-linejoin': 'round' }));
-    doc.appendChild(shape('path', { d: 'M14 2.5V7h4.5', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6, 'stroke-linejoin': 'round' }));
-    icon.append(doc, make('span', 'lex-file-ext', typeText(f).slice(0, 4)));
+    const icon = fileMark(f, kind);
+    const ring = fileRing(36, { progress: o.progress });
+    icon.paint(o.busy ? 'ring' : 'ext', ring);
     const body = make('span', 'lex-file-body');
     body.appendChild(make('span', 'lex-file-name', f.name || typeText(f)));
-    body.appendChild(make('span', 'lex-file-meta', [typeText(f), sizeText(f.bytes)].filter(Boolean).join(' · ')));
+    const meta = make('span', 'lex-file-meta', [sizeText(f.bytes), kind.word].filter(Boolean).join(' · '));
+    body.appendChild(meta);
     if (o.busy) root.setAttribute('aria-busy', 'true');
     card.append(icon, body);
     root.appendChild(card);
+    root.setProgress = (p) => {
+      ring.set(p);
+      const total = Number(f.bytes) || 0;
+      if (p != null && total) meta.textContent = `${sizeText(total * p) || '0 KB'} of ${sizeText(total)}`;
+    };
     if (typeof o.onRemove === 'function') {
       const x = make('button', 'lex-file-chip-x');
       x.type = 'button';
@@ -1435,6 +1940,86 @@
       root.appendChild(x);
     }
     return root;
+  }
+
+  // ── Files in an answer of the model (В7.112, the board «Вложения») ──────────────────────────────────────────────
+  // Under the words of the answer: a file — a card on --bg-surface with a frame: its mark, its name, the size and the
+  // kind, «Open» (a second button) and download (an icon button); a picture — up to 300 wide in its proportions with
+  // «full screen» and download over its top right corner (seen with the mouse over it, always on a touch screen),
+  // under it its name and size. list — the records of the turn ({ kind, path, mime, bytes, name, width, height }, or a
+  // picture { src, width, height, name }). None — null.
+  function answerFiles(list, io) {
+    const items = (Array.isArray(list) ? list : []).filter((f) => f && typeof f === 'object' && ((typeof f.path === 'string' && f.path) || f.src));
+    if (!items.length) return null;
+    const root = make('div', 'lex-answer-files');
+    const pics = items.filter((f) => f.src || f.kind === 'image' || /^image\//.test(String(f.mime || '')));
+    for (const f of items) {
+      if (pics.includes(f)) {
+        const p = { src: f.src || '', path: f.path || '', width: f.width, height: f.height, name: f.name || 'picture.png' };
+        const box = make('div', 'lex-answer-pic');
+        const a = make('a', 'lex-answer-img');
+        a.setAttribute('aria-label', 'Open the picture');
+        if (p.width > 0 && p.height > 0) a.style.aspectRatio = `${p.width} / ${p.height}`;
+        const img = document.createElement('img');
+        img.alt = '';
+        img.decoding = 'async';
+        img.draggable = false;
+        a.appendChild(img);
+        const at = pics.indexOf(f);
+        const view = pics.map((x) => ({ src: x.src || '', path: x.path || '', width: x.width, height: x.height, name: x.name || 'picture.png' }));
+        view[at] = p;
+        opensViewer(a, view, at, { io, who: 'Lex' });
+        if (p.src) { a.href = p.src; img.src = p.src; } else { srcOf(p, io).then((u) => { if (u) img.src = u; }); liveLink(a, p, io); }
+        const acts = make('div', 'lex-answer-pic-acts');
+        const full = viewerButton('lex-answer-pic-btn', EXPAND_D, 'Full screen', 18);
+        full.addEventListener('click', () => viewer(view, at, { io, who: 'Lex' }));
+        const down = viewerButton('lex-answer-pic-btn', DOWNLOAD_D, 'Download', 18);
+        down.addEventListener('click', () => saveItem(p, io));
+        acts.append(full, down);
+        box.append(a, acts, make('div', 'lex-answer-pic-name', [p.name, p.width > 0 && p.height > 0 ? `${p.width} × ${p.height}` : sizeText(f.bytes)].filter(Boolean).join(' · ')));
+        root.appendChild(box);
+        continue;
+      }
+      const kind = fileKind(f);
+      const card = make('div', 'lex-answer-file');
+      const icon = fileMark(f, kind);
+      icon.paint('ext');
+      const body = make('span', 'lex-file-body');
+      body.append(make('span', 'lex-file-name', f.name || typeText(f)),
+        make('span', 'lex-file-meta', [sizeText(f.bytes), kind.word].filter(Boolean).join(' · ')));
+      const shows = SHOWS.test(String(f.mime || '')) || ['pdf', 'img'].includes(kind.k);
+      const open = button({ label: 'Open' });
+      open.addEventListener('click', () => {
+        Promise.resolve(io && io.link ? io.link(f.path, shows ? {} : { download: f.name || '' }) : null).then((u) => openAddress(u), () => {});
+      });
+      const down = viewerButton('lex-answer-file-down', DOWNLOAD_D, 'Download', 20);
+      down.addEventListener('click', () => {
+        Promise.resolve(io && io.link ? io.link(f.path, { download: f.name || 'file' }) : null).then((u) => openAddress(u), () => {});
+      });
+      card.append(icon, body, open, down);
+      root.appendChild(card);
+    }
+    return root;
+  }
+
+  // ── Files dragged into the window (В7.113, the board «Вложения») ─────────────────────────────────────────────────
+  // A layer over the chat while files are dragged over the window: a dashed zone with the mark of a file, the title
+  // and a line under it. One zone everywhere: what is dropped is added to the message on the field, as the paperclip
+  // adds it. → { root, hot(bool) }; the page puts it in place and takes it off.
+  function dropZone(o) {
+    const opt = o || {};
+    const root = make('div', 'lex-drop');
+    root.setAttribute('aria-hidden', 'true');
+    const zone = make('div', 'lex-drop-zone');
+    const mark = make('span', 'lex-drop-mark');
+    const doc = svg('0 0 24 24', 30);
+    for (const d of ['M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z', 'M14 3v5h5', 'M12 11v6', 'M9 14l3 3 3-3']) {
+      doc.appendChild(shape('path', { d, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+    }
+    mark.appendChild(doc);
+    zone.append(mark, make('b', '', opt.title || 'Add to the message'), make('span', '', opt.note || ''));
+    root.appendChild(zone);
+    return { root, hot: (on) => zone.classList.toggle('is-hot', !!on) };
   }
 
   function notice(o) {
@@ -2773,6 +3358,84 @@
     return body;
   }
 
+  // ── The digest of a file, folded (В7.21, the board «Вложения», 29.11.2026) ──────────────────────────────────────
+  // For a photo, a scan, a video and a document (a voice message keeps digest() above: its words are the «Голос»
+  // part's). Under the person's words a hairline across the bubble, then one line: the sparkle, «Lex digest» («Video and
+  // words» for a video), the beginning of the digest, a chevron; a press opens the digest in Markdown and under it the
+  // crossed eye «Only you see this · Lex, 15:20». While the digest is written (`working`) — «Lex is reading the
+  // photo…» with a shimmer; it did not come out (`failed`) — the alert and «Could not read the photo», the reason after
+  // it. There is no Retry: the server has no door to ask for a digest again. The open state lives with `key` (the uid
+  // of the message) while the page lives: an order chat draws its messages again every few seconds.
+  //   digestFold(words, markdown, { state, media, many, at, key }) → a node for `body` of bubble()
+  const digestOpen = new Set();
+  const DIGEST_WHAT = { image: 'photo', video: 'video', file: 'file' };
+  function digestLead(markdown) {
+    const plain = String(markdown || '').replace(/^\s*\|?[-:| ]+\|?\s*$/gm, ' ').replace(/[*_~`#>]+/g, '').replace(/\|/g, ' ')
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\s+/g, ' ').trim();
+    return plain.length > 140 ? `${plain.slice(0, 140)}…` : plain;
+  }
+  function digestFold(words, markdown, o) {
+    const opt = o || {};
+    const state = opt.state === 'working' || opt.state === 'failed' ? opt.state : 'ready';
+    const what = opt.many ? 'album' : (DIGEST_WHAT[opt.media] || 'file');
+    const body = make('div', 'lex-bubble-text has-digest');
+    if (words) body.appendChild(global.LexLinks.into(make('div', 'lex-digest-words'), words));
+    const fold = make('div', `lex-dg is-${state}${words ? '' : ' is-first'}`);
+    fold.dataset.lexSkip = '';
+    const mark = (ds) => { const m = make('span', 'lex-dg-mark'); m.appendChild(ds ? strokes(ds, 16) : sparkle(16)); return m; };
+    if (state === 'working') {
+      fold.append(mark(null), make('span', 'lex-dg-shim', `Lex is reading the ${what}…`));
+      body.appendChild(fold);
+      return body;
+    }
+    if (state === 'failed') {
+      const why = String(opt.reason || '').trim();
+      fold.append(mark(ALERT_MARK), make('span', 'lex-dg-lead', `Could not read the ${what}${why ? `: ${why}` : ''}`));
+      body.appendChild(fold);
+      return body;
+    }
+    const head = make('button', 'lex-dg-head');
+    head.type = 'button';
+    const label = opt.media === 'video' ? 'Video and words' : 'Lex digest';
+    const lead = make('span', 'lex-dg-lead', digestLead(markdown));
+    const chev = strokes(DOWN_D, 14);
+    chev.setAttribute('class', 'lex-dg-chev');
+    head.append(mark(null), make('b', '', label), lead, chev);
+    const inner = make('div', 'lex-dg-body');
+    const md = make('div', 'lex-digest');
+    md.lang = 'ru';
+    const W = global.WcMarkdown;
+    if (W && typeof W.into === 'function') W.into(md, markdown); else md.textContent = markdown;
+    for (const table of md.querySelectorAll('table')) {
+      const box = make('div', 'lex-digest-table');
+      table.replaceWith(box);
+      box.appendChild(table);
+    }
+    const foot = make('div', 'lex-dg-foot');
+    const time = opt.at ? timeOf(opt.at) : '';
+    foot.append(eyeOff(12), document.createTextNode(`Only you see this · Lex${time ? `, ${time}` : ''}`));
+    inner.append(md, foot);
+    fold.append(head, inner);
+    const key = opt.key ? String(opt.key) : '';
+    const paint = (open) => {
+      fold.classList.toggle('is-open', open);
+      head.setAttribute('aria-expanded', String(open));
+      head.setAttribute('aria-label', open ? `${label}: hide` : `${label}: show`);
+      inner.hidden = !open;
+      lead.hidden = open;
+    };
+    paint(!!key && digestOpen.has(key));
+    head.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const open = !fold.classList.contains('is-open');
+      if (key) { if (open) digestOpen.add(key); else digestOpen.delete(key); }
+      paint(open);
+    });
+    body.appendChild(fold);
+    return body;
+  }
+
   function emojiOnly(text) {
     const s = String(text || '').replace(/\s+/g, '');
     if (!s) return false;
@@ -3772,7 +4435,7 @@
 
   global.LexMessage = { cells, cell: drawCell, message, entry, intake, task, taskWords, dayLine, newLine, mark, timeOf, dayOf, call, callLength,
     NEWS_KINDS, newsKind, newsKindName, newsCard, newsCardRead, newsWhen, newsSource, talkLine,
-    CHANNELS, channel, channelName, stamp, bubble, digest, photos, files, fileChip, sizeText, durationText, notice, fold, discussionFold, eyeOff, sparkle,
+    CHANNELS, channel, channelName, stamp, bubble, digest, digestFold, photos, album, tiles, viewer, fileKind, fileRing, answerFiles, dropZone, files, fileChip, sizeText, durationText, notice, fold, discussionFold, eyeOff, sparkle,
     sendHold, editField, avatar, nameTint, authorName, avatarMark, avatarBrand, button, brief, readMore, FOLD_CHARS, unsent, taskStop, devTaskOf, devTaskRunning, question, whois, questionPack, packTitle, packRows, replyBar, replyIcon, order, orderWords, countdown,
     quote, quoteName, quoteWords, emojiOnly, reactions, reactBar, forwarded, earlier, sticker, ticks, setTicks, tickStatus, messageSheet, messageIcon,
     attachMenu, placeMore, openMenu, copyText, plainOf, htmlOf, selectMode, isBusy, setSelfName, selectedIn, menuRetry };

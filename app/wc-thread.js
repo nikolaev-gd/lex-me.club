@@ -555,7 +555,17 @@
     if (global.WcWordPick && !profiChat) WcWordPick.ready(bubble, text, pick ? 'pick' : 'text');
     const parts = [];
     if (images && images.length) {
-      parts.push(el('.wc-turn-images', {}, images.map(turnImage).filter(Boolean)));
+      // The pictures one sends to the model (the board «Вложения», 29.11.2026): squares 96 over the bubble at the right,
+      // a press opens the viewer (LexMessage.tiles, В7.21). The size of each rides on its picture (imagesOfNode).
+      const shots = images.map((x) => (typeof x === 'string' ? { src: x } : x)).filter((p) => p && p.src);
+      if (global.LexMessage && LexMessage.tiles && shots.length) {
+        const strip = LexMessage.tiles(shots, { who: 'You' });
+        strip.classList.add('wc-turn-images');
+        strip.querySelectorAll('img').forEach((img, i) => {
+          if (shots[i].width > 0 && shots[i].height > 0) { img.dataset.w = String(shots[i].width); img.dataset.h = String(shots[i].height); }
+        });
+        parts.push(strip);
+      } else parts.push(el('.wc-turn-images', {}, images.map(turnImage).filter(Boolean)));
     }
     // Files of the message (2026-11-17): the cards of В7.21 over the bubble, at the right edge; a
     // press opens the file (an address of an hour from the storage, LexFileAttach.webIo).
@@ -1464,6 +1474,16 @@
       if (t.threadKey) markApart(turn, t.threadKey);
       if (!running && t.origin !== 'news' && t.origin !== 'voice') paintAnswerVersions(turn, t);
       if (profiChat) profiChat.paintAnswer(turn, turn.querySelector('.wc-bubble'), t.text, WcMarkdown, false);
+      // Files of the answer (В7.112): a card with «Open» and download, a picture with its buttons over it, under the
+      // words. The model gives none yet; the part stands for the day it does.
+      const given = t.origin === 'news' || t.origin === 'voice' ? [] : [].concat(Array.isArray(t.files) ? t.files : [],
+        Array.isArray(t.images) ? t.images.map((x) => (typeof x === 'string' ? { src: x } : x)) : []);
+      const answerFiles = given.length && global.LexMessage && LexMessage.answerFiles && global.LexFileAttach
+        ? LexMessage.answerFiles(given, global.LexFileAttach.webIo) : null;
+      if (answerFiles) {
+        const bubbleNode = turn.querySelector('.wc-bubble');
+        if (bubbleNode) bubbleNode.after(answerFiles); else turn.appendChild(answerFiles);
+      }
       // A development task of Lex still running (a «mac:N» row, streaming — Claude Code in the cloud or on the
       // Mac): Stop under it, from the server's answer only (docs/spec/20-chat.md, «Стоп задания»).
       const devTask = opts && opts.follow && global.LexMessage && LexMessage.devTaskOf

@@ -240,22 +240,40 @@
 .lex-send-more:active, .lex-send-more.is-open { background: var(--bg-active); }
 .lex-send-more:disabled { opacity: .5; cursor: default; background: transparent; }
 .lex-send-more svg { display: block; width: 20px; height: 20px; }
-/* Photos of a message (В7.19): over the text, as in Telegram; the radius of a card (В4). One photo —
-   as wide as it is, up to the bubble; several — a row of squares, two in a line. */
-.lex-bubble.has-media { padding-top: 6px; }
-.lex-bubble .lex-photos { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 -2px 6px; }
-.lex-bubble .lex-photo { display: block; max-width: 100%; overflow: hidden; border-radius: 10px; background: var(--lex-plate); line-height: 0; }
-.lex-bubble .lex-photo img { display: block; width: auto; height: auto; max-width: min(280px, 100%); max-height: 320px; object-fit: cover; }
-.lex-bubble .lex-photos.is-many .lex-photo { width: calc(50% - 2px); }
-.lex-bubble .lex-photos.is-many .lex-photo img { width: 100%; height: 140px; max-width: none; max-height: none; }
-/* The stored files of a message (В7.21): photos as above; a voice message, a video and a document
-   one under another, over the text. */
-.lex-bubble .lex-files, .lex-files.lex-files-free { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
-.lex-bubble .lex-files > .lex-photos { margin-bottom: 0; }
-.lex-bubble .lex-photo img:not([src]) { width: 220px; height: 160px; }
-/* One photo whose size is known (fitPhoto in lex-message.js): the frame has the width of the picture,
-   the picture fills it in its own proportions — no plate beside it. After the rule above on purpose. */
-.lex-bubble .lex-photo.is-sized img { width: 100%; height: auto; max-width: none; max-height: none; }
+/* Photos of a message (В7.19, the board «Вложения», 29.11.2026): one photo or an album of 2–10 laid out as in
+   Telegram (albumLayout in lex-message.js: the cells in shares of the album, 2 apart), 3 inside the bubble, the outer
+   corners round 12 (the bubble's 15 less 3), the inner ones square. A photo with nothing under it carries its time over
+   its bottom right corner on the veil of the palette. A press opens the viewer (В7.107). */
+.lex-bubble.has-media { padding-top: 4px; }
+.lex-bubble.has-album { padding-top: 3px; width: min-content; }
+/* An open digest (its table) takes the room of the lane, the photo stays its own size. */
+.lex-bubble.has-album:has(.lex-dg.is-open) { width: fit-content; }
+.lex-photos.lex-album {
+  position: relative; display: block; box-sizing: border-box; max-width: calc(100% + 10px); height: auto;
+  margin: 0 -5px 6px; overflow: hidden; border-radius: 12px; background: var(--lex-plate);
+}
+.lex-bubble.has-album .lex-photos.lex-album:last-child { margin-bottom: -2px; }
+.lex-bubble .lex-files > .lex-album:last-child { margin-bottom: 0; }
+.lex-photos.lex-album .lex-photo {
+  position: absolute; display: block; overflow: hidden; background: var(--lex-plate); line-height: 0; cursor: zoom-in;
+}
+.lex-photos.lex-album .lex-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.lex-photos.lex-album .lex-photo img:not([src]) { visibility: hidden; }
+.lex-photos.lex-album .lex-photo:focus-visible { outline: 2px solid var(--lex-dark-fg); outline-offset: -2px; }
+.lex-photos.lex-album > .lex-stamp.is-over {
+  position: absolute; right: 6px; bottom: 6px; margin: 0; padding: 2px 6px; border-radius: 9px;
+  background: var(--lex-dark-veil); color: var(--lex-dark-fg); pointer-events: none;
+}
+.lex-photos.lex-album > .lex-stamp.is-over * { color: inherit; }
+/* The pictures one sends to the model (В7.21): squares 96 radius 12 with a hairline, over one's bubble at the right. */
+.lex-tiles { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 400px; }
+.lex-tile {
+  display: block; flex: none; width: 96px; height: 96px; overflow: hidden; border-radius: 12px;
+  box-shadow: inset 0 0 0 1px var(--line); background: var(--bg-hover); line-height: 0; cursor: zoom-in;
+}
+.lex-tile img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.lex-tile img:not([src]) { visibility: hidden; }
+.lex-tile:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 /* A voice message: the round play button (44, В5), the line of the sound, its length. */
 .lex-bubble .lex-voice { display: flex; align-items: center; gap: 10px; min-width: 220px; }
 .lex-bubble .lex-voice-play {
@@ -299,69 +317,208 @@
   background: var(--bg-active, var(--lex-plate));
 }
 .lex-bubble .lex-voice-speed:focus-visible, .lex-call-card .lex-voice-speed:focus-visible { outline: none; }
-/* A video: a dark tile with the play button and its length; pressed — the player in its place. */
+/* A video (В7.21): its first frame in its proportions, up to 300 wide, the play button 52 in the middle on the veil,
+   its length at the top left, under it a line of what was played. A video message (кружок, the same width and height,
+   or `round`): a circle 200 with a ring of what was played round it. */
 .lex-bubble .lex-video {
   position: relative; display: grid; place-items: center; overflow: hidden;
-  width: 280px; max-width: calc(100% + 12px); aspect-ratio: 16 / 9; max-height: 320px;
-  margin: 0 -6px; border-radius: 10px; background: var(--lex-plate);
+  width: 300px; max-width: calc(100% + 10px); aspect-ratio: 16 / 9; max-height: 360px;
+  margin: 0 -5px 6px; border-radius: 12px; background: var(--lex-plate);
 }
-.lex-bubble .lex-video.is-on { display: block; aspect-ratio: auto; max-height: none; background: none; }
-.lex-bubble .lex-video-play { position: relative; z-index: 1; }
-.lex-bubble .lex-video video { display: block; width: 100%; max-height: 420px; border-radius: 10px; }
+.lex-bubble .lex-files > .lex-video:last-child { margin-bottom: 0; }
+.lex-bubble .lex-video video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .lex-bubble .lex-video-play {
-  display: grid; place-items: center; width: 52px; height: 52px; padding: 0 0 0 3px;
-  border: 0; border-radius: 50%; cursor: pointer;
-  background: var(--lex-plain-fg); color: var(--lex-bubble-in);
+  position: relative; z-index: 1; display: grid; place-items: center; width: 52px; height: 52px; padding: 0 0 0 3px;
+  border: 0; border-radius: 50%; cursor: pointer; background: var(--lex-dark-veil); color: var(--lex-dark-fg);
+  transition: opacity 160ms ease;
 }
 .lex-bubble .lex-video-play svg { stroke: none; }
+.lex-bubble .lex-video.is-on .lex-video-play { opacity: 0; }
+.lex-bubble .lex-video.is-on:hover .lex-video-play, .lex-bubble .lex-video-play:focus-visible { opacity: 1; }
 .lex-bubble .lex-video.is-failed .lex-video-play { opacity: .35; cursor: default; }
 .lex-bubble .lex-video-meta {
-  position: absolute; left: 8px; bottom: 8px; padding: 2px 6px; border-radius: 6px;
+  position: absolute; z-index: 1; left: 8px; top: 8px; padding: 2px 6px; border-radius: 9px;
   font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums;
-  background: var(--lex-plate); color: var(--lex-plain-fg);
+  background: var(--lex-dark-veil); color: var(--lex-dark-fg);
 }
-/* A document: its mark with the extension, the name, the type and size; the whole card opens it. */
-:is(.lex-bubble, .lex-files-free, .lex-file-chip) .lex-file {
+.lex-bubble .lex-video-bar {
+  position: absolute; z-index: 1; left: 8px; right: 8px; bottom: 8px; height: 3px; border-radius: 2px;
+  background: var(--lex-dark-wash-strong); overflow: hidden;
+}
+.lex-bubble .lex-video-bar > i { display: block; width: 0; height: 100%; background: var(--lex-dark-fg); }
+.lex-bubble .lex-video.is-round {
+  width: 200px; height: 200px; max-width: none; aspect-ratio: 1; margin: 0 auto 6px; border-radius: 50%;
+}
+.lex-bubble.has-media:has(> .lex-files > .lex-video.is-round:only-child),
+.lex-bubble.has-media:has(> .lex-video.is-round) { background: none; padding: 0; }
+.lex-bubble .lex-video.is-round .lex-video-bar { display: none; }
+.lex-bubble .lex-video.is-round .lex-video-meta { top: auto; bottom: 14px; left: 50%; transform: translateX(-50%); }
+.lex-bubble .lex-video-ring {
+  position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; transform: rotate(-90deg); pointer-events: none;
+}
+.lex-bubble .lex-video-ring circle { fill: none; stroke: var(--lex-dark-fg); stroke-width: 3; stroke-linecap: round; }
+/* The ring of a file on its way (В7.111): a track and its filled share, a cross in the middle when it stops; a sliver
+   while the share is not known yet (it never turns: one turning ring, the common one of a wait). On a mark of a file it is the colour of the letters of the mark. */
+.lex-ring {
+  position: relative; display: grid; place-items: center; flex: none; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; color: inherit; line-height: 0;
+}
+button.lex-ring { width: 44px; height: 44px; cursor: pointer; }
+.lex-ring-svg { display: block; transform: rotate(-90deg); }
+.lex-ring-svg circle { fill: none; stroke-width: 2.5; }
+.lex-ring-track { stroke: currentColor; opacity: .3; }
+.lex-ring-fill { stroke: currentColor; stroke-linecap: round; transition: stroke-dashoffset 200ms linear; }
+.lex-ring > svg:not(.lex-ring-svg) { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); }
+/* A document (В7.21): the mark 44 radius 10 in the colour of its kind (the document colours --doc-*, as LexTheme.file*
+   on the iPhone) with its extension 10/800, the name in one line, under it the size and the kind. An arrow on the mark
+   until the file is here; the press downloads it with the ring, then opens it. In a bubble the card stands as it is;
+   outside one (one's own files to the model) and in an answer it is a plate on --bg-surface with a frame. */
+:is(.lex-bubble, .lex-files-free, .lex-file-chip, .lex-answer-files) .lex-file,
+.lex-answer-file {
   display: flex; align-items: center; gap: 10px; min-width: 220px; min-height: 44px;
   color: inherit; text-decoration: none; cursor: pointer;
 }
-:is(.lex-bubble, .lex-files-free, .lex-file-chip) .lex-file.is-missing { cursor: default; }
-:is(.lex-bubble, .lex-files-free, .lex-file-chip) .lex-file-icon {
+:is(.lex-bubble, .lex-files-free) .lex-file:is(.is-missing, .is-busy, .is-local) { cursor: default; }
+.lex-file-icon {
   position: relative; flex: none; display: grid; place-items: center; width: 44px; height: 44px;
-  border-radius: 10px; background: var(--lex-plate); color: var(--lex-plain-fg);
+  border-radius: 10px; background: var(--doc-gray, var(--lex-dark-doc-gray)); color: var(--lex-dark-fg);
 }
-:is(.lex-bubble, .lex-files-free, .lex-file-chip) .lex-file-icon svg { stroke: none; }
-:is(.lex-bubble, .lex-files-free, .lex-file-chip) .lex-file-ext {
-  position: absolute; bottom: 7px; font-size: 8px; font-weight: 750; letter-spacing: .02em; line-height: 10px;
-}
-:is(.lex-bubble, .lex-files-free, .lex-file-chip) .lex-file-body { display: flex; flex-direction: column; min-width: 0; }
-:is(.lex-bubble, .lex-files-free, .lex-file-chip) .lex-file-name {
+.lex-file-icon.is-pdf { background: var(--doc-red, var(--lex-dark-doc-red)); }
+.lex-file-icon.is-doc { background: var(--doc-blue, var(--lex-dark-doc-blue)); }
+.lex-file-icon.is-xls { background: var(--doc-green, var(--lex-dark-doc-green)); }
+.lex-file-icon.is-img { background: var(--doc-purple, var(--lex-dark-doc-purple)); }
+.lex-file-icon.is-zip { background: var(--doc-yellow, var(--lex-dark-doc-yellow)); }
+.lex-file-ext { font-size: 10px; font-weight: 800; letter-spacing: .02em; line-height: 12px; }
+.lex-file-body { display: flex; flex-direction: column; min-width: 0; }
+.lex-file-name {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px;
   font-weight: 600; line-height: 20px;
 }
-:is(.lex-bubble, .lex-files-free, .lex-file-chip) a.lex-file:hover .lex-file-name { text-decoration: underline; }
-:is(.lex-bubble, .lex-files-free, .lex-file-chip) .lex-file-meta { font-size: 12px; line-height: 16px; color: var(--lex-plate-fg); }
-:is(.lex-bubble, .lex-files-free, .lex-file-chip) .lex-file.is-missing .lex-file-name { opacity: .7; }
-/* Files outside a bubble (В7.21): the person's own message in the chat of Lex — the files stand over
-   his bubble at the right edge, the same cards. */
-.lex-files.lex-files-free { margin-bottom: 6px; align-items: flex-end; }
-/* A file over the composer (В7.49, 2026-11-17): the card of В7.21 on the plate of the field, with a
-   cross 44 at its right; while it uploads — the card paler and, after 500 ms, the common ring 14 on its mark (В7.74:
-   the ring of lex-busy.css, its late show and its turn). */
+a.lex-file:hover .lex-file-name { text-decoration: underline; }
+.lex-file-meta { font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; color: var(--lex-plate-fg, var(--fg-muted)); }
+.lex-file.is-missing .lex-file-name { opacity: .7; }
+.lex-file.is-local .lex-file-icon { background: var(--danger); }
+.lex-file.is-local .lex-file-meta { color: var(--danger); }
+/* Files outside a bubble (В7.21): one's own message in a chat of Lex — the pictures as squares (.lex-tiles), the files
+   as plates 56 high on --bg-surface with a frame, radius 14, over his bubble at the right edge. */
+.lex-bubble .lex-files { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
+.lex-bubble .lex-files:last-child { margin-bottom: 0; }
+.lex-files.lex-files-free { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; align-items: flex-end; }
+.lex-files-free .lex-file, .lex-answer-file {
+  box-sizing: border-box; min-height: 56px; max-width: 100%; padding: 6px 12px 6px 8px;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--bg-surface);
+}
+.lex-files-free .lex-file .lex-file-icon, .lex-answer-file .lex-file-icon { width: 36px; height: 36px; border-radius: 8px; }
+/* A file over the composer (В7.49, the board «Вложения»): a plate 64 high on --bg-surface with a frame, radius 14 — the
+   mark 36, the name, the size and the kind («300 KB of 1.2 MB» while it goes up), the cross 44 at its right; while it goes up, the ring of a
+   file on its way (В7.111) with its share stands on its mark. */
 .lex-file-chip {
-  display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-height: 52px;
-  padding: 4px 0 4px 4px; border-radius: 14px; background: var(--lex-plate); color: var(--fg);
+  display: inline-flex; align-items: center; gap: 2px; box-sizing: border-box; max-width: 100%; min-height: 64px;
+  padding: 0 0 0 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg-surface); color: var(--fg);
 }
 .lex-file-chip .lex-file { min-width: 0; cursor: default; }
-.lex-file-chip .lex-file-icon { background: var(--bg-active); }
+.lex-file-chip .lex-file-icon { width: 36px; height: 36px; border-radius: 8px; }
 .lex-file-chip .lex-file-name { max-width: 200px; }
-.lex-file-chip.is-busy .lex-file, .lex-file.is-busy { opacity: .6; }
+.lex-file-chip .lex-file-meta { color: var(--fg-muted); }
 .lex-file-chip-x {
   flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0;
   border: 0; border-radius: 22px; background: transparent; color: var(--fg-muted); cursor: pointer;
 }
-.lex-file-chip-x:hover { color: var(--fg); background: var(--bg-active); }
+.lex-file-chip-x:hover { color: var(--fg); background: var(--bg-hover); }
 .lex-file-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+/* Files in an answer of the model (В7.112): a file — the plate above with «Open» and download 44; a picture — up to
+   300 wide, radius 12, «full screen» and download 44 over its top right corner (seen with the mouse over it, always on
+   a touch screen), under it its name and size. */
+.lex-answer-files { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 8px; }
+.lex-answer-file { cursor: default; width: min(100%, 400px); }
+.lex-answer-file .lex-file-body { flex: 1; }
+.lex-answer-file .lex-btn { flex: none; }
+.lex-answer-file-down {
+  flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; margin-right: -8px;
+  border: 0; border-radius: 22px; background: transparent; color: var(--fg-muted); cursor: pointer;
+}
+.lex-answer-file-down:hover, .lex-answer-file-down:focus-visible { color: var(--fg); background: var(--bg-hover); outline: none; }
+.lex-answer-pic { position: relative; width: min(100%, 300px); }
+.lex-answer-img {
+  display: block; width: 100%; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 12px;
+  box-shadow: inset 0 0 0 1px var(--line); background: var(--bg-hover); line-height: 0; cursor: zoom-in;
+}
+.lex-answer-img img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.lex-answer-img img:not([src]) { visibility: hidden; }
+.lex-answer-pic-acts { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; opacity: 0; transition: opacity 120ms ease; }
+.lex-answer-pic:hover .lex-answer-pic-acts, .lex-answer-pic:focus-within .lex-answer-pic-acts { opacity: 1; }
+@media (hover: none) { .lex-answer-pic-acts { opacity: 1; } }
+.lex-answer-pic-btn {
+  display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 22px;
+  background: var(--lex-dark-veil); color: var(--lex-dark-fg); cursor: pointer;
+}
+.lex-answer-pic-btn:hover, .lex-answer-pic-btn:focus-visible { background: var(--lex-dark-veil-strong); outline: none; }
+.lex-answer-pic-name { margin-top: 4px; font-size: 12px; line-height: 16px; color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The viewer of photos (В7.107): over the whole window on the ground of the theme, as PhotoViewer.swift. At the top
+   close and download 44, who and when, «2 of 7»; the arrows 44 at the sides; the caption and the strip of thumbs 44
+   (radius 6, the current one in a ring 2 of --fg) at the bottom. */
+.lex-viewer {
+  position: fixed; inset: 0; z-index: 2147483000; display: flex; flex-direction: column;
+  background: var(--bg, var(--lex-dark-bg)); color: var(--fg, var(--lex-dark-fg)); -webkit-user-select: none; user-select: none; touch-action: none;
+}
+.lex-viewer-top { display: flex; align-items: center; gap: 8px; padding: 8px 8px 0; padding-top: max(8px, env(safe-area-inset-top)); }
+.lex-viewer-btn, .lex-viewer-arrow {
+  flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0;
+  border: 0; border-radius: 22px; background: transparent; color: var(--fg, var(--lex-dark-fg)); cursor: pointer;
+}
+.lex-viewer-btn:hover, .lex-viewer-btn:focus-visible, .lex-viewer-arrow:hover, .lex-viewer-arrow:focus-visible {
+  background: var(--bg-hover, var(--lex-dark-hover)); outline: none;
+}
+.lex-viewer-who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.lex-viewer-who b { font-size: 15px; line-height: 20px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lex-viewer-who span { font-size: 12px; line-height: 16px; color: var(--fg-muted, var(--lex-dark-fg-muted)); }
+.lex-viewer-count { flex: none; font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums; color: var(--fg-soft, var(--lex-dark-fg-soft)); }
+.lex-viewer-stage { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; padding: 8px 56px; }
+.lex-viewer-img {
+  display: block; max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 4px;
+  transition: transform 200ms ease; cursor: zoom-in; touch-action: none;
+}
+.lex-viewer-img.is-zoom { cursor: grab; }
+.lex-viewer-img:not([src]) { visibility: hidden; }
+.lex-viewer-arrow { position: absolute; top: 50%; transform: translateY(-50%); background: var(--bg-surface, var(--lex-dark-surface)); }
+.lex-viewer-arrow.is-prev { left: 8px; }
+.lex-viewer-arrow.is-next { right: 8px; }
+.lex-viewer-arrow:disabled { opacity: .3; cursor: default; background: var(--bg-surface, var(--lex-dark-surface)); }
+.lex-viewer-caption {
+  max-width: 640px; margin: 0 auto; padding: 4px 16px 0; font-size: 15px; line-height: 20px; color: var(--fg-soft, var(--lex-dark-fg-soft));
+  text-align: center; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 30vh; overflow: auto;
+}
+.lex-viewer-thumbs {
+  display: flex; justify-content: center; gap: 4px; overflow-x: auto; padding: 8px 16px;
+  padding-bottom: max(12px, env(safe-area-inset-bottom)); scrollbar-width: none;
+}
+.lex-viewer-thumb {
+  flex: none; width: 44px; height: 44px; padding: 0; overflow: hidden; border: 0; border-radius: 6px;
+  background: var(--bg-hover, var(--lex-dark-hover)); opacity: .55; cursor: pointer; line-height: 0;
+}
+.lex-viewer-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.lex-viewer-thumb.is-on { opacity: 1; box-shadow: inset 0 0 0 2px var(--fg, var(--lex-dark-fg)); }
+.lex-viewer-thumb.is-on img { border-radius: 4px; transform: scale(.86); }
+@media (max-width: 600px) {
+  .lex-viewer-stage { padding: 8px 0; }
+  .lex-viewer-arrow { display: none; }
+}
+/* Files dragged into the window (В7.113): a layer over the chat, a dashed zone of --line-strong, radius 16, with the mark
+   of a file, the title and a line; over a place that takes the files — --attention on its wash. */
+.lex-drop {
+  position: absolute; inset: 0; z-index: 50; display: grid; padding: 16px; box-sizing: border-box;
+  background: var(--scrim); pointer-events: none;
+}
+.lex-drop-zone {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center;
+  border: 2px dashed var(--line-strong); border-radius: 16px; background: var(--bg); color: var(--fg-muted);
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+.lex-drop-zone b { font-size: 17px; line-height: 22px; font-weight: 600; color: var(--fg); }
+.lex-drop-zone span:not(.lex-drop-mark) { font-size: 14px; line-height: 20px; }
+.lex-drop-mark { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 16px; background: var(--bg-hover); color: var(--fg-soft); }
+.lex-drop-zone.is-hot { border-color: var(--attention); background: linear-gradient(var(--attention-wash), var(--attention-wash)), var(--bg); }
+.lex-drop-zone.is-hot .lex-drop-mark { color: var(--attention); }
 .lex-bubble .lex-bubble-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -404,6 +561,45 @@
 .lex-bubble .lex-digest th { font-weight: 600; }
 .lex-bubble .lex-digest del { color: var(--fg-muted); }
 .lex-bubble.is-out .lex-digest del { color: var(--lex-bubble-out-meta); }
+/* The digest of a photo, a video or a document folded (В7.21, the board «Вложения», 29.11.2026): under the file and the
+   person's words a hairline, then one line 44 — the sparkle, «Lex digest», the start of the text, a chevron; the press
+   opens the Markdown of the digest under it and «Only you see this · Lex, 14:32» 12 --fg-faint at its bottom. While the
+   agent reads it — the sparkle and «Lex is reading the photo…» shimmering; failed — the alert and why. */
+.lex-bubble .lex-dg { margin: 6px -8px 0; padding: 0 8px; border-top: 1px solid var(--line, var(--lex-plate)); }
+.lex-bubble .lex-dg.is-first { margin-top: 0; border-top: 0; }
+/* Under a photo the folded line takes the photo's width and never widens the bubble past it (its start is cut). */
+.lex-bubble.has-album .lex-dg:not(.is-open) { box-sizing: border-box; width: 0; min-width: calc(100% + 16px); }
+.lex-bubble .lex-dg-mark { flex: none; display: grid; place-items: center; width: 16px; height: 16px; color: var(--fg-muted); }
+.lex-bubble .lex-dg-mark svg { display: block; }
+.lex-bubble .lex-dg.is-working, .lex-bubble .lex-dg.is-failed {
+  display: flex; align-items: center; gap: 8px; min-height: 40px; font-size: 14px; line-height: 18px; color: var(--fg-muted);
+}
+.lex-bubble .lex-dg.is-failed .lex-dg-mark { color: var(--danger); }
+.lex-bubble .lex-dg-shim {
+  background: linear-gradient(90deg, var(--fg-faint) 0%, var(--fg) 50%, var(--fg-faint) 100%) 0 0 / 200% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent; animation: lex-dg-shim 1.6s linear infinite;
+}
+@keyframes lex-dg-shim { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) { .lex-bubble .lex-dg-shim { animation: none; color: var(--fg-muted); background: none; } }
+.lex-bubble .lex-dg-head {
+  -webkit-appearance: none; appearance: none; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px;
+  margin: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.lex-bubble .lex-dg-head b { flex: none; font-size: 14px; line-height: 18px; font-weight: 600; }
+.lex-bubble .lex-dg-lead {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 14px; line-height: 18px; color: var(--fg-muted);
+}
+.lex-bubble .lex-dg.is-open .lex-dg-head b { flex: 1; }
+.lex-bubble .lex-dg-chev { flex: none; color: var(--fg-muted); transition: transform 160ms ease; }
+.lex-bubble .lex-dg.is-open .lex-dg-chev { transform: rotate(180deg); }
+.lex-bubble .lex-dg-head:focus-visible { outline: 2px solid var(--fg-muted); outline-offset: -2px; border-radius: 8px; }
+.lex-bubble .lex-dg-body { padding-bottom: 2px; }
+.lex-bubble .lex-dg-body[hidden] { display: none; }
+.lex-bubble .lex-dg-foot {
+  display: flex; align-items: center; gap: 4px; margin-top: 6px; font-size: 12px; line-height: 16px; color: var(--fg-faint);
+}
+.lex-bubble.is-out .lex-dg-foot, .lex-bubble.is-out .lex-dg-lead { color: var(--lex-bubble-out-meta); }
 .lex-bubble .lex-bubble-label {
   display: flex;
   align-items: center;

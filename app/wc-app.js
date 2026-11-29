@@ -4245,9 +4245,11 @@
     // revoked and remade: it points at the same Blob, and revoking it here
     // would blank the picture the reader just sent.
     // Слот заготовки — на пузырь: «Edit» такого вопроса уйдёт той же заготовкой.
-    // A file still on its way: its card from what this page knows (name, type, size), paler, the common ring after
-    // 500 ms (LexMessage.files with busy); the picture with its size, so its place is its own from the first frame.
-    const shownFiles = fileEnts.map((e) => e.rec || { kind: 'file', name: e.name, mime: e.mime, bytes: e.bytes, busy: true });
+    // A file still on its way: its card from what this page knows (name, type, size) with the ring of a file on its
+    // way and its share (LexMessage.files with busy and progress, В7.111); its cross stops the message (lex-file-cancel
+    // below); the picture with its size, so its place is its own from the first frame.
+    const shownFiles = fileEnts.map((e) => e.rec || { kind: 'file', name: e.name, mime: e.mime, bytes: e.bytes, busy: true,
+      progress: typeof e.progress === 'function' ? (cb) => e.progress(cb) : undefined });
     const userNode = WcThread.appendUser(turn.visible,
       images.filter((i) => i.previewUrl).map((i) => ({ src: i.previewUrl, width: i.width, height: i.height })),
       { presetSlot: mode ? slotId : null, files: shownFiles });
@@ -4709,6 +4711,10 @@
   // uploads only what did not get there. The bubble lives on this device before the server: the kept message has the
   // records of its files and the bytes of the ones still on their way (WcAttach.keepBlob).
   const queuedSends = new Map();   // requestId → { turn, chatKey, stop() } of a message waiting for its files
+  // The cross on the ring of a file of such a message (В7.111): the message stops, as by Stop — not sent, Retry.
+  document.addEventListener('lex-file-cancel', (e) => {
+    for (const q of queuedSends.values()) if (q.turn && e.target instanceof Node && q.turn.contains(e.target)) { q.stop(); return; }
+  });
   const unsentFiles = new Map();   // opId → the entries of its files in this page (their bytes, for Retry and Edit)
   const QUEUE_STOPPED_NOTE = 'Stopped before it went.';
   // Messages with a picture whose files did not go while their chat was not open: the bubble, not sent, stands at the
