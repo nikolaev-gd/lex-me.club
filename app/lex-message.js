@@ -1877,7 +1877,7 @@
   // opts: { free } — outside a bubble (one's own message in a chat of Lex, over the bubble at the right edge: the
   // pictures as squares 96, the files as plates); { mine } — what Gennady sent (no arrow to download); { view } — the
   // head and caption of the viewer of the photos ({ who, at, caption }); { round } — the message is a video note
-  // («[кружок]» in its text): its video draws as a circle.
+  // («[кружок]» or «[кружок, 0:12]» in its text): its video draws as a circle.
   function files(list, io, opts) {
     const opt = opts || {};
     const items = (Array.isArray(list) ? list : []).filter((f) => f && typeof f === 'object'

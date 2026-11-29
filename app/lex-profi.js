@@ -1128,7 +1128,7 @@
             // The viewer of a photo (В7.107) names who sent it, when, and the caption.
             const view = { who: out ? 'You' : author || (data && data.client) || '', at: t.authoredAt, caption: words };
             const parts = [shots.length && M.photos ? M.photos(shots, view) : null,
-              stored.length ? M.files(stored, fileIo, { mine: out, view, round: /\[кружок\]/.test(String(t.text || '')) }) : null].filter(Boolean);
+              stored.length ? M.files(stored, fileIo, { mine: out, view, round: String(t.text || '').includes('[кружок') }) : null].filter(Boolean);
             const dg = M.digestFold ? digestStateOf(look) : null;
             const many = shots.length + stored.filter((f) => f.kind === 'image').length > 1;
             let media = parts[0] || null;
