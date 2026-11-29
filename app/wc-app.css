@@ -2179,6 +2179,9 @@ html[data-lex-mic-elsewhere] #wc-mic, html[data-lex-mic-elsewhere] #wc-talk { op
 /* «+ Add block» of the thin bar (the designer's): the common button, small, before ⋯. */
 .wc-add-block[hidden] { display: none; }
 .wc-add-block { margin-right: 4px; }
+/* «N blocks below ↓» (lex-board.js): the same common button, before «Add block»; a press scrolls to the first of them. */
+.wc-blocks-below[hidden] { display: none; }
+.wc-blocks-below { margin-right: 4px; font-variant-numeric: tabular-nums; }
 
 /* The marks of «New space» (the designer's dialog, 29.11.2026): the pills of the common tabs, eight in a row. */
 .wc-modal-card .wc-tabs.wc-space-marks { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; margin: 4px 0 10px; }

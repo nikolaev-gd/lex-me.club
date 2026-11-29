@@ -371,7 +371,12 @@
         const inset = `inset(${clip.t}px ${clip.rt}px ${clip.b}px ${clip.l}px)`;
         const notch = gx && gy && gx < r.width && gy < r.height
           ? `polygon(0 0, 100% 0, 100% calc(100% - ${gy}px), calc(100% - ${gx}px) calc(100% - ${gy}px), calc(100% - ${gx}px) 100%, 0 100%)` : 'none';
-        const cp = clip.t || clip.l || clip.b || clip.rt ? inset : notch;
+        // Cut by the edge of the board (scrolled) and the grip still in view: both cuts at once, or the frame covers the grip.
+        const W = Math.round(r.width);
+        const Hh = Math.round(r.height);
+        const both = gx && gy && clip.b < gy && clip.rt < gx && W - gx > clip.l && Hh - gy > clip.t
+          ? `polygon(${clip.l}px ${clip.t}px, ${W - clip.rt}px ${clip.t}px, ${W - clip.rt}px ${Hh - gy}px, ${W - gx}px ${Hh - gy}px, ${W - gx}px ${Hh - clip.b}px, ${clip.l}px ${Hh - clip.b}px)` : inset;
+        const cp = clip.t || clip.l || clip.b || clip.rt ? both : notch;
         if (s.clipPath !== cp) s.clipPath = cp;
         if (s.visibility !== 'visible') s.visibility = 'visible';
         // The marks of the tile under it (a message carried onto it, a tile merged into it) are drawn on the frame too.

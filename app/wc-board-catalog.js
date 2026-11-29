@@ -61,7 +61,7 @@
     const builtin = (id, label, mark, w, h) => ({ key: id, label, mark, w, h, once: id, make: (sw, sh) => ({ id, x: 0, y: 0, w: sw, h: sh }), here: (ts) => ts.some((t) => t.id === id) });
     // A folder of chats: a messenger by its id, a section of the people by `tab:<id>` (never the channel of the same id).
     const folder = (f, label, title) => ({
-      key: `folder:${f}`, label, mark: f === 'archive' ? 'archive' : 'folder', w: 2, h: 2,
+      key: `folder:${f}`, label, mark: f === 'archive' ? 'archive' : 'folder', w: 4, h: 4,
       make: (sw, sh) => LB.tile('folder', title ? { folder: f, title } : { folder: f }, sw, sh),
       here: (ts) => ts.some((t) => LB.kindOf(t.id) === 'folder' && t.ref && t.ref.folder === f),
     });
@@ -128,12 +128,30 @@
         return S.sectionFace(it.mark || 'chat', { size: 28 });
       } catch (_) { return null; }
     }
+    // The sizes a block may take (d.sizesFor, lex-today.js: the usual ones not under its smallest, its icon), its own
+    // default first when it is none of them (Day and the shopping list 2×2).
+    function sizesOf(it) {
+      const t = it.make(it.w, it.h);
+      const list = t && t.id && d.sizesFor ? d.sizesFor(t.id) : SIZES;
+      return list.some(([w, h]) => w === it.w && h === it.h) ? list : [[it.w, it.h]].concat(list);
+    }
     let pick = null;            // the key of the line open with its preview
+    // A block of «Today» the board would not draw (its section off): asked of its preview once per opening.
+    const offs = new Map();
+    function offOf(it) {
+      if (!it.once || !d.preview || !it.make) return false;
+      if (!offs.has(it.key)) {
+        let node = null;
+        try { node = d.preview(it.make(4, 2), { w: 4, h: 2, key: '4x2', wide: false, size: 'M', width: 300, height: 150, full: false, cols: 16 }); } catch (_) { node = null; }
+        offs.set(it.key, !node);
+      }
+      return offs.get(it.key);
+    }
     let size = null;            // [w, h] chosen in the preview
     // The preview: the sizes, the tile drawn small at its true proportions, the button.
     function previewOf(it, here) {
       const box = make('div', 'lex-catalog-prev');
-      const items = SIZES.map(([w, h]) => ({ id: `${w}x${h}`, label: `${w}×${h}` }));
+      const items = sizesOf(it).map(([w, h]) => ({ id: `${w}x${h}`, label: `${w}×${h}` }));
       const segs = global.WcUI && global.WcUI.tabs
         ? global.WcUI.tabs({ label: 'Size', items, selected: `${size[0]}x${size[1]}`, onSelect: (id) => { const [w, h] = String(id).split('x').map(Number); size = [w, h]; paint(); } })
         : make('div');
@@ -204,7 +222,8 @@
         any = true;
         body.appendChild(make('div', 'lex-catalog-group', g.title));
         for (const it of items) {
-          const here = it.here(ts);
+          const off = offOf(it);
+          const here = !off && it.here(ts);
           const row = make('div', 'lex-catalog-row');
           row.setAttribute('role', 'button');
           row.tabIndex = 0;
@@ -212,9 +231,11 @@
           if (lead) row.appendChild(lead);
           row.appendChild(make('span', 'lex-catalog-name', it.label));
           if (here) row.appendChild(make('span', 'lex-catalog-here', 'In this space'));
-          const on = pick === it.key;
+          // A block the board does not draw (its section is off — News, Agents): it does not stand here and is not added.
+          if (off) { row.classList.add('is-off'); row.setAttribute('aria-disabled', 'true'); row.appendChild(make('span', 'lex-catalog-here', 'Section off')); }
+          const on = !off && pick === it.key;
           row.classList.toggle('is-on', on);
-          const choose = () => { pick = on ? null : it.key; size = [it.w, it.h]; paint(); if (pick) reveal(); };
+          const choose = () => { if (off) return; pick = on ? null : it.key; size = [it.w, it.h]; paint(); if (pick) reveal(); };
           row.addEventListener('click', choose);
           row.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(); } });
           body.appendChild(row);
@@ -238,6 +259,7 @@
         const host = d.host();
         if (host && el.parentNode !== host) host.appendChild(el);
         el.hidden = false;
+        offs.clear();
         paint();
         if (d.onShown) d.onShown(true);
         setTimeout(() => { try { field.focus({ preventScroll: true }); } catch (_) { /* gone */ } }, 0);

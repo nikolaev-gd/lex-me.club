@@ -1201,6 +1201,23 @@
       more.before(add);
     }
     if (add) add.hidden = !n || !boardOn() || !!sectionOn;
+    // «N blocks below ↓» of the board on the screen (lex-board.js counts the tiles wholly under the view): a press scrolls
+    // the board to the first of them. Before «Add block».
+    let below = document.getElementById('wc-blocks-below');
+    if (!below && global.LexMessage) {
+      below = global.LexMessage.button({ label: '' });
+      below.id = 'wc-blocks-below';
+      below.classList.add('wc-blocks-below');
+      below.addEventListener('click', () => today.toBelow());
+      (add || more).before(below);
+    }
+    if (below) {
+      const count = n && boardOn() && !sectionOn ? today.below : 0;
+      below.hidden = !count;
+      const words = count ? `${count} block${count === 1 ? '' : 's'} below ↓` : '';
+      const label = below.querySelector('.lex-btn-words') || below;
+      if (label.textContent !== words) label.textContent = words;
+    }
   }
   // A screen pushed or popped inside a section (`is-inner` of its frame) changes the bar.
   if (global.MutationObserver) {
@@ -1610,6 +1627,8 @@
     },
     // The spaces (zahod 4): their names, the lists of chats, the chat open (its line picked), the rail as a place to drop.
     nameOf: (id) => (spacesReg ? spacesReg.nameOf(id) : (id === 'today' ? 'Today' : '')),
+    // «N blocks below ↓» of the board changed: the thin bar draws it again.
+    onBelow: () => paintThinBar(),
     lists: listsFor,
     // The grid of tiles (29.11.2026, «Сетка плиток»): ⋯ of a tile, the spaces to copy a tile to, a chat tile's own lines,
     // the tiles of Docs, the catalog «Add block».
@@ -1805,7 +1824,16 @@
     urlOf: (ref) => { const p = placeOfRef(ref); return p ? global.LexChatWindow.urlFor(p) : null; },
     placeOf: placeOfRef,
     on: () => boardOn(),
-    said: (slot, word, data) => { if (boardChat) boardChat.said(slot, word, data); },
+    // Escape a chat frame did not take is the page's Escape: «Add block» goes first, as with the keys on the page (a
+    // chat just added from it holds the keys, and the catalog stayed over the board).
+    said: (slot, word, data) => {
+      if (word === 'escape' && catalog && catalog.isOpen) {
+        const menu = document.getElementById('wc-menu');
+        const modal = document.getElementById('wc-modal');
+        if ((!menu || menu.hidden) && (!modal || modal.hidden)) { catalog.close(); return; }
+      }
+      if (boardChat) boardChat.said(slot, word, data);
+    },
   }) : null;
   boardChat = global.WcBoardChat ? global.WcBoardChat.create({
     today,
@@ -1863,6 +1891,7 @@
     tiles: () => today.tiles(),
     add: (t) => today.addTile(t),
     LB: global.LexBoard,
+    sizesFor: (id) => today.sizesFor(id),
     people: () => (lists && lists.answer && Array.isArray(lists.answer.rows) ? lists.answer.rows : []),
     chips: () => (flow.chips || []),
     pages: () => (boardDoc ? boardDoc.pages() : null),

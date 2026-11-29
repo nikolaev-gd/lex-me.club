@@ -192,7 +192,10 @@
     // its ladder. With the feed, Flow's part follows the signals for these blocks.
     const frame = feed ? null : S.createFrame({ title: 'Messengers', signals: d.signals, events: EVENTS, check: () => reload() });
 
-    const wide = (kind, dims) => kind !== 'pinned' && kind !== 'lexchats' && !!dims && (dims.full || (dims.w >= WIDE_W && dims.size === 'L'));
+    // Room for the list and the chat beside it: two levels by the designer's one rule (LexBoard.levels: 260·(k−1) + 320 ≤
+    // the width of the tile), any size by cells; without the board, eight of the sixteen columns.
+    const twoFit = (dims) => (global.LexBoard && global.LexBoard.levels && dims.width > 0 ? global.LexBoard.levels(dims.width) >= 2 : dims.w >= WIDE_W);
+    const wide = (kind, dims) => kind !== 'pinned' && kind !== 'lexchats' && !!dims && (dims.full || (dims.size === 'L' && twoFit(dims)));
     const rowsNow = () => (answer && Array.isArray(answer.rows) ? answer.rows : []);
     const folderOf = (o) => String((o && o.ref && o.ref.folder) || 'all');
     function rowsFor(kind, o) {
