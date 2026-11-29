@@ -83,6 +83,10 @@
     if (h && global.WcThread && WcThread.showTurn) WcThread.showTurn(h.uid);
   }
 
+  // An earlier page puts the reader back where he stood after its layout (keepPlace, a frame later): the jump to the
+  // found message waits for that, or the put-back undoes it.
+  const settled = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+
   // Read the earlier pages until the words are found (or `more` pages more), keeping the message the search stands on.
   async function readOn(mine, want) {
     for (let p = 0; p < PAGES; p++) {
@@ -91,7 +95,7 @@
       const got = await WcThread.loadEarlier().catch(() => false);
       if (mine !== seq) return false;
       const next = collect(query);
-      if (next.length > want) { hits = next; return true; }
+      if (next.length > want) { hits = next; await settled(); return true; }
       if (!got) return false;
     }
     return false;
