@@ -43,6 +43,8 @@
   // The Mac program's part of the agent (wc-mac-dictation.js): its device and its presses; null elsewhere.
   const shell = () => global.LexMacDictation || null;
   const canShell = (name) => { const s = shell(); return !!(s && typeof s.can === 'function' && s.can(name)); };
+  // A node laid out and with its top above the bottom of the window; a hidden or detached one has no client rects.
+  const onScreen = (el) => !!(el && el.isConnected && el.getClientRects().length && el.getBoundingClientRect().top < global.innerHeight);
 
   function duration(ms) {
     const n = Math.round(Number(ms) / 1000);
@@ -532,8 +534,12 @@
         if (old && i >= 0) rows[i] = old;
       }
       list.replaceChildren(...rows);
+      // The next page only while the end is really on the screen. A screen hidden under another one (a chat pushed over
+      // it, another section) has no boxes, and its rect's top 0 is «on the screen»: Scribe's history read all its
+      // ~460 pages, each painting all the lines again, the page at 100% CPU for minutes (29.11.2026). Shown again, the
+      // IntersectionObserver of the end asks for the page.
       const end = host.querySelector(':scope > .lex-agents-runs-end');
-      if (end && !st.done && st.next && end.getBoundingClientRect().top < global.innerHeight) page(b, host, false);
+      if (end && !st.done && st.next && onScreen(end)) page(b, host, false);
     }
     function listBlock(b) {
       const host = make('div', 'lex-agent-screen-list');

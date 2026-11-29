@@ -842,8 +842,9 @@
         emptyIfNone();
         tail();
       }
-      // The end still on the screen (a short page): one more.
-      function tail() { if (!done && end.isConnected && end.getBoundingClientRect().top < window.innerHeight) more(); }
+      // The end still on the screen (a short page): one more. A hidden journal (a screen over it) has no client rects —
+      // its rect's top 0 is not «on the screen» (29.11.2026, the same loop as Scribe's history in wc-agent-screen.js).
+      function tail() { if (!done && end.isConnected && end.getClientRects().length && end.getBoundingClientRect().top < window.innerHeight) more(); }
       async function more() {
         if (paging || done || !drawn || !before || !host.isConnected) return;
         paging = true;
