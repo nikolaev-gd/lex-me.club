@@ -3739,6 +3739,13 @@
     .filter((t) => t.uid && (/^(profi|folder)_/.test(t.origin || '') || /^mac:/.test(String(t.uid))))
     // a call (В7.42) draws from its view in the turn: a summary or a transcript that came changes the view
     .map((t) => [String(t.uid), (t.text || '') + (t.origin === 'profi_call' ? JSON.stringify(t.attachments || null) : '')]));
+  // The open chat stands as the server gave it (order chat, chat of a folder, the same window in a tile of the board): every
+  // served turn is on screen, the words of its server turns are the same, and no server turn of the last reading is gone
+  // from this one — a turn the server took off (deleted_at: the list copy of a client's message, profi_list_twin_guard.sql,
+  // 29.11.2026) leaves the screen at once, not at the next new message.
+  const sameFeed = (turns, shown, words, before) => turns.every((t) => !t.uid || shown.has(t.uid))
+    && [...words].every(([uid, w]) => before.get(uid) === w)
+    && [...before.keys()].every((uid) => words.has(uid));
   function makeProfiChat(order, data, keep, opts) {
     const chat = global.LexProfi.createChat({
       rpc: newsRpc,
@@ -3861,7 +3868,7 @@
     const shown = new Set(WcThread.shownUids());
     const words = monitorWords(r.turns);
     const before = chat.words || new Map();
-    const same = r.turns.every((t) => !t.uid || shown.has(t.uid)) && [...words].every(([uid, w]) => before.get(uid) === w);
+    const same = sameFeed(r.turns, shown, words, before);
     if (!moved && same && !(opts && opts.force)) { WcThread.whenFree('profi-boxes', () => WcThread.paintProfiBoxes()); return; }
     WcThread.whenFree('profi-chat', () => {
       if (profiChat !== chat || WcThread.isStreaming() || state.conversationId !== data.chatKey) return;
@@ -4012,7 +4019,7 @@
     const shown = new Set(WcThread.shownUids());
     const words = monitorWords(r.turns);
     const before = chat.words || new Map();
-    const same = r.turns.every((t) => !t.uid || shown.has(t.uid)) && [...words].every(([uid, w]) => before.get(uid) === w);
+    const same = sameFeed(r.turns, shown, words, before);
     // The prices stand under the answers and on top as the server has them (folder_item brings the money of the chat):
     // after a repaint, which draws the turns clean, and without one.
     const paintFolderMoney = () => { if (r.money && global.LexChatMoney) WcThread.paintMoney(global.LexChatMoney.normalize(r.money)); };
