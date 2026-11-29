@@ -1229,6 +1229,8 @@
       },
       carryTo,
       remember,
+      // A list tile («Messengers», «Pinned», «Agent chats», «Chats», a folder): its row opens a chat inside it.
+      isList(id) { return LISTS.has(id) || LB.kindOf(id) === 'folder'; },
       // The list pane of a wide list block whose chat is open (wc-board-chat.js draws the chat beside it), or null.
       paneOf(id, dims, block) {
         const kind = LB.kindOf(id) === 'folder' ? 'folder' : id;

@@ -1806,6 +1806,7 @@
     windowOf: (ref) => (global.LexChatWindow && !soloWin ? global.LexChatWindow.item(blockWindowPlace({ kind: 'row', ref })) : null),
     // A wide «Messengers» or «Agent chats» (zahod 4): the chat open stands right of its list.
     paneOf: (id, dims, block) => today.paneOf(id, dims, block),
+    isList: (id) => !!(today.isList && today.isList(id)),
     // A chat of Lex on the board (29.11.2026): its line as Flow draws it; a press opens it as a chat of Lex.
     lexLine: (ref) => {
       const rows = lists && lists.answer && Array.isArray(lists.answer.rows) ? lists.answer.rows : [];

@@ -42,6 +42,7 @@
 //   openLex(chatKey)      a chat of Lex opened the window's own way (no tile to stand in)
 //   windowOf(ref)         the item «Open in new window» for that chat (LexChatWindow.item), or null
 //   paneOf(id, dims, block)  the list pane of a WIDE list block (wc-messenger.js: «Messengers», «Agent chats»), or null
+//   isList(id)            a list tile (its row opens a chat inside it, lex-today.js isList)
 // gives: noteClick(e), took(id), on(), live(id, dims, block), chatBlock(block, dims), sync(), leave(), full(),
 // forwardMenu(payload, anchor), forwardTo, itemsOf(block), openRef(ref, blockId), openNew(), adopt(key), pickOf(id),
 // said(slot, word, data) — what a live chat says (wc-board-live.js).
@@ -111,7 +112,7 @@
       if (!b || !wrap) return false;
       const r = wrap.getBoundingClientRect();
       if (!roomy(r.height)) return false;
-      if (LB.isChat(b)) return true;
+      if (LB.isChat(b) || (d.isList && d.isList(blockId))) return true;
       const dims = { w: b.w, h: b.h, key: wrap.dataset.cells, size: wrap.dataset.size, wide: b.w >= 8, full: false, height: r.height, width: r.width };
       return !!(d.paneOf && d.paneOf(blockId, dims, b));
     }
@@ -129,6 +130,8 @@
         if (!full && !roomy(dims.height || 0)) return null;
         return { slot, ref: block.chats[pickedOf(block)] };
       }
+      // A narrow list with room: the chat pressed in it stands in the tile in place of the list, «‹» brings the list back.
+      if (d.isList && d.isList(id) && chosen.get(slot) && (full || roomy(dims.height || 0))) return { slot, ref: chosen.get(slot), inner: true };
       if (full && focus && focus.blockId === id && chosen.get(slot)) return { slot, ref: chosen.get(slot) };
       return null;
     }
@@ -252,7 +255,7 @@
       if (!L || !d.boardMode()) return null;
       const lv = liveOf(id, dims, block);
       if (!lv) return null;
-      const { slot, ref, pane } = lv;
+      const { slot, ref, pane, inner } = lv;
       let n = nodes.get(slot);
       const split = !!pane;
       if (!n || n.split !== split) {
@@ -271,7 +274,7 @@
         nodes.set(slot, n);
       }
       const frame = () => L.frameOf(slot);
-      const back = split ? () => { chosen.delete(slot); if (focus && focus.slot === slot) { focus = null; d.today.unfocus(); } d.today.refresh(); }
+      const back = split || inner ? () => { chosen.delete(slot); if (focus && focus.slot === slot) { focus = null; d.today.unfocus(); } d.today.refresh(); }
         : (dims.full ? () => { focus = null; d.today.unfocus(); } : null);
       const head = headOf(block, ref, {
         back,
