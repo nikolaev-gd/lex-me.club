@@ -1116,10 +1116,14 @@
       if (nd && !(row && row.contains(nd) && (nd.matches('.lex-section-row-main') || nd === row))) return;
       startDrag(e, wrap);
     });
+    // A double click on the empty place of a head (not its buttons, not the name of a chat, not a one-cell icon): the
+    // tile on the whole board; Escape or ‹ — back. Anywhere else (a feed, a list, a tile on the whole board) it does
+    // nothing: it never closes a chat (Gennady 29.11.2026, docs/spec/20-chat.md, «Выделение мышью, двойное нажатие»).
     el.addEventListener('dblclick', (e) => {
       const wrap = e.target.closest('.lex-board-block');
-      if (!wrap || e.target.closest(NO_DRAG) || e.target.closest(ROWISH)) return;
-      if (focusId) unfocus(); else focus(wrap.dataset.id);
+      if (!wrap || focusId || !e.target.closest('.lex-today-head') || e.target.closest('.lex-board-icon-head')) return;
+      if (e.target.closest(NO_DRAG) || e.target.closest(ROWISH)) return;
+      focus(wrap.dataset.id);
     });
     function focus(id) {
       if (!find(layout, id)) return;

@@ -824,7 +824,9 @@
   // the agent «Кто это» (В7.50, В7.54) — deps also gives: go(place) — a press on a link of Lex inside its words or on a
   // line of its message («chat/p:<person>», «order/<number>»): the screen opens that chat; armReply({ quoteUid, head,
   // text }) — the line «Reply to Lex» over the field put by the chat itself, only where no line stands. A word of Gennady
-  // with that line goes to the agent (the page: wc-app.js sendWhois); there are no buttons.
+  // with that line goes to the agent (the page: wc-app.js sendWhois); there are no buttons. whoScreen() — the window's own
+  // chat: the press of the head that opens the screen of whom the chat is with right of it (wc-app.js), or null (a frame
+  // of a tile: the sheet of the card, the section Agents).
 // folder — the chat of a person or a group of a folder of chats (Kolya, Other; folder_chats.sql): the same
   // messages, with no order over them. The person's chat has the model, the assistant in correspondence
   // (assistant_folder_chats.sql): a tap gives the text to the model, its boxes go by the door of the chat
@@ -2341,7 +2343,9 @@
           if (st) line.append(' · ', make('span', ag.state === 'waiting' ? 'lex-profi-agent-wait' : '', st));
           words.append(make('div', 'lex-profi-person-name', name), line);
           person.append(global.LexSection.agentFace(ag.key || '', { size: 40 }), words);
-          const open = ag.key && typeof deps.agentPassport === 'function' ? () => deps.agentPassport(ag.key) : null;
+          // The window's own chat: the passport right of the chat (deps.whoScreen); else the section Agents at it.
+          const here = ag.key && typeof deps.whoScreen === 'function' ? deps.whoScreen() : null;
+          const open = here || (ag.key && typeof deps.agentPassport === 'function' ? () => deps.agentPassport(ag.key) : null);
           return { person, link: null, open, who: ag.name || name, brief: null };
         }
         if (folder) {
@@ -2375,6 +2379,11 @@
       // bare — what the card shows when the server refuses it (a chat of the folders); null — its words of the refusal.
       personOpen(name, bare) {
         const profile = self.profile();
+        // The window's own chat (deps.whoScreen, wc-app.js): the card of the person, the client or the group right of
+        // the chat, the same screen as in a tile of the board. A frame of a tile has none: the sheet of the card.
+        const here = profile && (profile.card === 'person' || profile.kind === 'group') && data && data.chatKey
+          && typeof deps.whoScreen === 'function' ? deps.whoScreen() : null;
+        if (here) return here;
         if (!profile || profile.card !== 'person' || !global.LexPerson || !deps.person || !data || !data.chatKey) return null;
         const key = data.chatKey;
         return () => global.LexPerson.open({ chatKey: key, name, call: deps.person, kept: deps.personKept, onGone: deps.onPersonGone, io: fileIo, bare });

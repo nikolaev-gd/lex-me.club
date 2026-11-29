@@ -218,7 +218,8 @@
     } else {
       const sw = toggle(card.muted, (on, input) => act(on ? 'mute' : 'unmute', input));
       acts.appendChild(action({ tag: 'label', icon: 'bellOff', label: 'Mute', end: sw.label }));
-      acts.appendChild(action({ icon: 'trash', label: 'Delete contact', danger: true, onClick: () => act('delete') }));
+      // A group of a messenger (its card from the head of its chat on the board): the chat leaves Lex, not a contact.
+      acts.appendChild(action({ icon: 'trash', label: card.kind === 'group' ? 'Delete chat' : 'Delete contact', danger: true, onClick: () => act('delete') }));
     }
     root.appendChild(acts);
     return root;
@@ -259,23 +260,25 @@
     return form;
   }
 
-  function open(o) {
+  // The card in a box of the page: the sheet of open(), or the screen of the person beside a chat on the board
+  // (webchat/wc-board-chat.js, «Экран сущности из шапки»). The load ladder, the notes, Mute, Delete and Restore are the same
+  // in both. o — as open(), and title(words) — the head of the box says «Your notes» while they are edited (null — back).
+  // → { card (the card on the screen now, or null), stop() — the box is gone: nothing paints into it any more }.
+  function mount(box, o) {
     const UI = global.WcUI;
     let card = null;
-    let sheet = null;
     let editing = false;
+    let gone = false;
     // The card is read at the press: until it comes, the ladder of loading (lex-skeleton.js, В7.87) — nothing for
     // 500 ms, then the skeleton of its lines; never a word of its own.
     const busy = make('div', 'lex-person-wait');
+    box.replaceChildren(busy);
     const S = global.LexSkeleton;
     let wait = null;
-    sheet = UI.sheet(HOST, 'Contact', [busy], () => {
-      if (card && card.deleted && o.onGone) o.onGone(card);
-    });
 
     const paint = () => {
-      if (!sheet || editing) return;
-      sheet.body.replaceChildren(cardNode(card, act, o.io));
+      if (gone || editing) return;
+      box.replaceChildren(cardNode(card, act, o.io));
     };
     const fail = (e) => UI.toast((e && e.message) || 'The server of Lex did not answer.', { error: true });
 
@@ -293,14 +296,13 @@
     async function act(what, input) {
       if (what === 'notes') {
         editing = true;
-        const head = sheet.body.closest('.wc-sheet-card').querySelector('.wc-sheet-head h2');
-        if (head) head.textContent = 'Your notes';
+        if (o.title) o.title('Your notes');
         const back = () => {
           editing = false;
-          if (head) head.textContent = 'Contact';
+          if (o.title) o.title(null);
           paint();
         };
-        sheet.body.replaceChildren(notesNode(card, async (text) => {
+        box.replaceChildren(notesNode(card, async (text) => {
           const r = await o.call({ op: 'note', chatKey: o.chatKey, text, opId: newOp() });
           card = r.card;
           back();
@@ -344,8 +346,26 @@
       if (wait) wait.stop();
       busy.textContent = (e && e.message) || 'The server of Lex did not answer.';
     });
+    return {
+      get card() { return card; },
+      stop() { gone = true; if (wait) wait.stop(); },
+    };
+  }
+
+  function open(o) {
+    const UI = global.WcUI;
+    let m = null;
+    const sheet = UI.sheet(HOST, 'Contact', [], () => {
+      const card = m && m.card;
+      if (card && card.deleted && o.onGone) o.onGone(card);
+    });
+    const head = () => {
+      const c = sheet.body.closest('.wc-sheet-card');
+      return c ? c.querySelector('.wc-sheet-head h2') : null;
+    };
+    m = mount(sheet.body, Object.assign({}, o, { title: (t) => { const h = head(); if (h) h.textContent = t || 'Contact'; } }));
     return sheet;
   }
 
-  global.LexPerson = { open, cardNode, notesNode, firstWord };
+  global.LexPerson = { open, mount, cardNode, notesNode, firstWord };
 })(typeof window !== 'undefined' ? window : globalThis);

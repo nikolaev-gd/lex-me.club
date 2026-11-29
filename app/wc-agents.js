@@ -338,7 +338,7 @@
           confirm: deps.confirm,
           prompt: deps.prompt,
           money: deps.money,
-          onChange: () => { if (frame.screen === 'passport' && current && current.key === a.key) paintPassport(); },
+          onChange: () => { if (frame.screen === 'passport' && current && current.key === a.key) paintPassport(); else paintCards(a.key); },
         }));
       }
       return screens.get(a.key);
@@ -927,9 +927,10 @@
       ];
       return S.aboutBlock('About', rows);
     }
-    function paintPassport() {
-      if (frame.screen !== 'passport' || !current) return;
-      const a = current;
+    // The passport of an agent as a node: the screen «passport» of the section, and the screen of the agent beside its
+    // task chat on the board (passportCard, webchat/wc-board-chat.js). go(what) — where Instruction and Memory lead
+    // ('instruction' | 'memory'); none — their screens of this section.
+    function passportRoot(a, go) {
       const p = aboutOf(a);
       const merged = Object.assign({}, a, p.state ? { state: p.state } : {});
       const root = make('div', 'lex-agent-passport');
@@ -970,13 +971,45 @@
       ]));
       root.appendChild(S.settingsBlock([
         S.settingRow({ id: 'instruction', title: 'Instruction', go: { value: ins && ins.updated_at ? `Updated ${enDate(ins.updated_at)}` : (p.instruction === undefined ? '' : 'None'),
-          onClick: () => openInstruction(a) } }),
+          onClick: () => (go ? go('instruction') : openInstruction(a)) } }),
         S.settingRow({ id: 'memory', title: 'Memory', go: { value: mem ? (mem.length ? `${mem.length} ${mem.length === 1 ? 'note' : 'notes'}` : 'No notes') : '',
-          onClick: () => openMemory(a) } }),
+          onClick: () => (go ? go('memory') : openMemory(a)) } }),
       ]));
+      return root;
+    }
+    // key — the agent whose settings changed (its passports on the board paint too); none — the agent on the screen.
+    function paintPassport(key) {
+      paintCards(key || (current && current.key));
+      if (frame.screen !== 'passport' || !current) return;
+      const root = passportRoot(current);
       const keep = frame.body.scrollTop;
       frame.body.replaceChildren(root);
       frame.body.scrollTop = keep;
+    }
+    // The passports standing beside task chats on the board: { key, host, go }; each paints again when its agent's
+    // settings come or change (the section's own passport paints them too).
+    const cards = new Set();
+    function paintCard(c) {
+      const a = byKey.get(c.key) || (current && current.key === c.key ? current : c.agent);
+      const keep = c.host.scrollTop;
+      c.host.replaceChildren(passportRoot(a, c.go));
+      c.host.scrollTop = keep;
+    }
+    function paintCards(key) {
+      for (const c of cards) if (!key || c.key === key) paintCard(c);
+    }
+    // The passport of an agent in a box of its own (the board): → { el, release() } — release when the box goes.
+    function passportCard(key, go) {
+      const c = { key, agent: byKey.get(key) || { key, name: key }, host: make('div', 'lex-agents lex-board-passport'), go: go || null };
+      cards.add(c);
+      paintCard(c);
+      const read = (a) => {
+        readAbout(a).catch((e) => console.warn('[agents] about:', e && e.message));
+        if (screenOf(a)) readScreenOf(a.key).catch((e) => console.warn('[agents] screen:', e && e.message));
+      };
+      if (byKey.has(key)) read(byKey.get(key));
+      else readList().then(() => { if (!cards.has(c)) return; paintCard(c); read(byKey.get(key) || c.agent); }).catch((e) => console.warn('[agents] list:', e && e.message));
+      return { el: c.host, release: () => { cards.delete(c); } };
     }
     // The settings of an agent: the copy at once (when the window holds nothing of them), the server after it — only when
     // what is held may be old.
@@ -986,6 +1019,7 @@
       aboutRaw.set(key, rawOf(got));
       about.set(key, got);
       if (current && current.key === key) paintPassport();
+      else paintCards(key);
     }
     async function readAbout(a, opts) {
       const key = a.key;
@@ -1012,7 +1046,7 @@
         got = await deps.call({ op: 'settings', agent: key, ...patch });
       } catch (e) {
         deps.toast(`Not saved. ${(e && e.message) || ''}`.trim(), true);
-        paintPassport();
+        paintPassport(key);
         return false;
       }
       const fresh = {};
@@ -1021,7 +1055,7 @@
       if (a) Object.assign(a, fresh);
       if (current && current.key === key && current !== a) Object.assign(current, fresh);
       if (about.has(key)) Object.assign(about.get(key), fresh);
-      paintPassport();
+      paintPassport(key);
       await readList({ force: true }).catch((e) => console.warn('[agents] list:', e && e.message));
       return true;
     }
@@ -1164,6 +1198,15 @@
           if (a.screen && global.LexAgentScreen) openMain(a); else openFolder(a);
         } else while (frame.screen !== 'agent' && frame.screen !== 'screen' && frame.screen !== 'home') frame.pop();
         openPassport(a);
+      },
+      // The passport of an agent beside its task chat on the board (wc-board-chat.js): → { el, release() }.
+      passportCard,
+      // Instruction or Memory of an agent pressed in its passport on the board: the section on that screen.
+      go(key, what) {
+        this.passport(key);
+        const a = current;
+        if (what === 'instruction') openInstruction(a).catch((e) => console.warn('[agents] instruction:', e && e.message));
+        if (what === 'memory') openMemory(a).catch((e) => console.warn('[agents] memory:', e && e.message));
       },
       // The open chat changed (a wide window): its line in the folder stands picked.
       pick,

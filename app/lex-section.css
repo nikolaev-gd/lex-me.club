@@ -1181,6 +1181,9 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
 .lex-board-tabs { display: flex; flex: 1 1 auto; gap: 6px; min-width: 0; padding: 4px 0; overflow-x: auto; scrollbar-width: none; }
 /* A tab keeps its short name whole and never shrinks (zahod 4: a second tab was cut to «Мар»); the row scrolls sideways. */
 .lex-board-tab { flex: none; white-space: nowrap; }
+/* The tab on the screen opens the screen of whom its chat is with: pressed again — it stands pressed while it is open. */
+.lex-board-tab[aria-selected="true"][aria-pressed] { cursor: pointer; }
+.lex-board-tab[aria-pressed="true"] { outline: 2px solid var(--bg); outline-offset: -5px; }
 .lex-board-chat-body { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden; }
 .lex-board-chat-peek { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding: 0 12px 10px; cursor: pointer; }
 /* A chat tile of 2×2 (one chat): a widget — the face and the unread number, the name whole on two lines, the last message. */
@@ -1195,6 +1198,45 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
 .lex-board-chat-w-last { font-size: 13px; line-height: 17px; color: var(--fg-muted, var(--lex-section-muted)); overflow: hidden;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; white-space: normal; }
 .lex-board-chat-w-time { margin-top: auto; font-size: 12px; line-height: 16px; color: var(--fg-faint, var(--lex-section-muted)); }
+/* The head of a live chat — three zones (docs/spec/20-chat.md, «Шапка чата на доске»; wc-board-chat.js headOf): «‹» its own
+ * 44 and 6 to the name; the face, the name and the line under it — one button (the common head of a person,
+ * lex-person.css), pressed while the screen of whom the chat is with is open; the empty place — a double click there puts
+ * the tile on the whole board. The chat is a column of its tile (.lex-board-unit), the screen another column right of it
+ * (.lex-board-ent; .is-alone — in the chat's place), the list of a wide list left of it. A column hidden is display: none. */
+.lex-board-block > .lex-today.lex-board-unit { flex-direction: row; }
+.lex-board-pane-chat[hidden], .lex-board-pane-list[hidden] { display: none; }
+.lex-board-chat-head > .lex-board-back { flex: 0 0 44px; margin-right: -2px; }
+/* The name gets its room first (the review of 29.11.2026: in a chat right of a list at 1000 it shrank to 0): the button keeps
+   the face and at least 60 of the name (2 + 36 + 8 + 60 + 10), the name and its line end in «…». It gives way first down
+   to that, then the empty place (24, a double click there) goes; a head with no room for the magnifier too hides it. */
+.lex-board-chat-head { container: lex-board-head / inline-size; }
+.lex-board-chat-head > .lex-board-who { flex: 0 100 auto; min-width: 116px; }
+@container lex-board-head (max-width: 241px) { .lex-board-chat-head > .lex-board-find { display: none; } }
+.lex-board-who[aria-pressed="true"] { background: var(--bg-active); }
+.lex-board-head-fill { flex: 1 1 24px; align-self: stretch; min-width: 0; }
+/* Tabs take the room before the empty place: the place never covers a tab (the review: the tab on the screen half under
+   it); the row of tabs scrolls and keeps the tab on the screen in view (wc-board-chat.js headOf). */
+.lex-board-chat-head > .lex-board-tabs { flex: 0 1 auto; }
+.lex-board-block .lex-board-pane-chat:not(:last-child) > .lex-board-chat-head { padding-right: 6px; }
+.lex-board-list.is-split.has-ent > .lex-board-pane-list { flex: 0 0 280px; }
+.lex-board-ent { display: flex; flex-direction: column; flex: 0 1 360px; min-width: 320px; min-height: 0; border-left: 1px solid var(--lex-section-line, rgba(127, 127, 127, .25)); }
+.lex-board-ent.is-alone { flex: 1 1 auto; min-width: 0; border-left: 0; }
+.lex-board-ent > .lex-board-chat-head { padding-left: 12px; }
+.lex-board-ent.is-alone > .lex-board-chat-head { padding-left: 4px; }
+.lex-board-block:not(.is-full) .lex-board-ent > .lex-board-chat-head { padding-right: 44px; }
+.lex-board-ent-back { flex: 0 1 auto; min-width: 0; gap: 4px; }
+.lex-board-ent-back svg { flex: none; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.lex-board-ent-back-name { overflow: hidden; color: var(--fg); font-size: 15px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+.lex-board-ent-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px 16px; scrollbar-width: thin; user-select: text; -webkit-user-select: text; }
+/* A tile on the whole board: the tiles under it are hidden, and so are the places of their live chats (wc-board-live.js
+ * hides a frame whose place is display: none; a place under visibility: hidden would keep its frame over the tile). */
+.lex-board.has-focus > .lex-board-scroll .lex-board-live-host { display: none; }
+/* The same screen over the window's own chat (wc-app.js whoToggle; «Open the chat in full»): right of the chat, 360 wide,
+   its head as high as the bar of the window; a window narrower than a chat and a screen (640) puts it in the chat's place,
+   its head «‹ <the chat>». The bar and the field of the chat end at its edge (wc-app.css .wc-main.has-ent). */
+.wc-main > .lex-board-ent.wc-ent { position: absolute; top: 0; right: 0; bottom: 0; width: 360px; z-index: 14; background: var(--bg); }
+.wc-main > .wc-ent > .lex-board-ent-head { box-sizing: border-box; min-height: 62px; }
+.wc-main.is-ent-alone > .lex-board-ent.wc-ent { left: 0; width: auto; border-left: 0; }
 .lex-board-block.is-merge > .lex-today,
 .lex-board-block.is-drop > .lex-today { box-shadow: inset 0 0 0 2px var(--lex-section-attention, var(--attention, #f2c14b)); }
 .lex-board-ghost.is-row, .lex-board-ghost.is-carry { height: auto !important; background: var(--lex-section-surface-solid, var(--bg, #fff)); overflow: hidden; }

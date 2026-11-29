@@ -1780,6 +1780,18 @@
     if (ref.chatKey === EMBED_NEW) return { view: 'chat', chatKey: EMBED_NEW };
     return blockWindowPlace({ kind: 'row', ref });
   };
+  // The screen of whom a chat is with — of a tile of the board and of the window's own chat (wc-board-chat.js entity): the
+  // card of a person, of an order's client or of a group (lex-person.js mount; person-card), the passport of an agent
+  // (wc-agents.js passportCard; Instruction and Memory open the section Agents at them).
+  const whoDeps = {
+    person: (body) => WcBus.call('WC_PERSON', { body }),
+    personKept: (key) => kept('person_card', { p_chat_key: key }),
+    fileIo: () => (global.LexFileAttach ? global.LexFileAttach.webIo : null),
+    agentCard: (key) => {
+      const live = ensureSection('agents');
+      return live && live.passportCard ? live.passportCard(key, (what) => openAgentGo(key, what)) : null;
+    },
+  };
   // Every chat of the board live in its own tile at once: the window of that chat embedded there (wc-board-live.js).
   boardLive = global.LexBoardLive && global.LexChatWindow && !embed && !soloWin ? global.LexBoardLive.create({
     layerParent: document.querySelector('.wc-main'),
@@ -1816,6 +1828,8 @@
     openLex: (key) => { openConversation(key).catch((e) => console.warn('[wc] board lex:', e && e.message)); },
     // The new chat of Lex is open: no conversation yet, no section, no chat of a folder.
     newOpen: () => !sectionOn && !state.conversationId && !profiChat,
+    // The screen of whom a chat of the board is with («Экран сущности из шапки»): whoDeps.
+    ...whoDeps,
   }) : null;
   // ── The tiles of Docs, the catalog and the list «Chats» (29.11.2026, «Сетка плиток» of docs/PLAN-HOME-BLOCKS.md) ──
   const docsAccount = () => { try { const x = WcAuth.session(); return (x && x.user && x.user.id) || ''; } catch (_) { return ''; } };
@@ -3568,11 +3582,69 @@
     if (!(o && o.bot)) delete person.dataset.bot;
     person.replaceChildren(...(nodes || []));
     person.hidden = !nodes;
+    if (open && whoEnt) person.setAttribute('aria-pressed', 'true');
+    else person.removeAttribute('aria-pressed');
     // The second line of the head takes the live words — the network, «typing…» (wc-header.js).
     if (global.WcHeader && WcHeader.headPainted) WcHeader.headPainted(person);
   }
+  // ── The screen of whom the window's own chat is with (docs/spec/20-chat.md, «Шапка чата на доске»): the head of a chat of
+  // a person, a group, an order or an agent opens it one level right of the chat (wc-board-chat.js entity, the same as in
+  // a tile of the board) — in the chat's place, «‹ <the chat>» back, when the window holds no chat and screen of 320 each.
+  // The name again, ✕ or «‹» close it; another chat, a section or the board close it too. The frame of a tile has no
+  // screen of its own: the head of its tile opens the tile's (whoScreen gives null there, the chat keeps its old door).
+  let whoEnt = null;
+  const WHO_PAIR = 640;
+  // Who the open chat is with: the kind of its profile, the name, the photo, the line under the name, the agent of a task
+  // chat. null — no chat of a person, a group or an agent is open.
+  function whoOfWindow() {
+    const data = profiChat && profiChat.data;
+    if (!data || !data.chatKey || sectionOn) return null;
+    const p = typeof profiChat.profile === 'function' ? profiChat.profile() : null;
+    const kind = (p && p.kind) || null;
+    const M = global.LexMessage;
+    const where = data.replyTo && M && M.CHANNELS && M.CHANNELS[data.replyTo] ? M.CHANNELS[data.replyTo].name : '';
+    const ag = data.agent && data.agent.key ? { key: String(data.agent.key), name: String(data.agent.name || data.agent.key) } : null;
+    const sub = kind === 'agent' ? (ag ? ag.name : '') : kind === 'group' ? (where ? `Group · ${where}` : 'Group')
+      : kind === 'order' ? 'Profi.ru' : where;
+    return { kind, chatKey: String(data.chatKey), name: String(data.client || data.title || ''), photo: data.photo || null, sub, agent: ag };
+  }
+  // The press of the head of the open chat (lex-profi.js personOpen, bar): the screen opens or closes. null in a frame.
+  function whoScreen() {
+    return embed || !global.WcBoardChat || !global.WcBoardChat.entity ? null : () => whoToggle();
+  }
+  function whoToggle() {
+    if (whoClose()) return;
+    const w = whoOfWindow();
+    const screen = w ? global.WcBoardChat.screenOf(w.kind, w.agent, whoDeps) : null;
+    if (!screen) return;
+    whoEnt = global.WcBoardChat.entity(whoDeps, Object.assign({}, w, { screen, folder: w.kind !== 'order' }),
+      { key: w.chatKey, onClose: () => whoClose() });
+    whoEnt.el.classList.add('wc-ent');
+    profiEls().main.appendChild(whoEnt.el);
+    whoPlace();
+  }
+  function whoPlace() {
+    const { main, person } = profiEls();
+    if (person && !person.disabled) person.setAttribute('aria-pressed', String(!!whoEnt));
+    main.classList.toggle('has-ent', !!whoEnt);
+    const alone = !!whoEnt && main.clientWidth < WHO_PAIR;
+    main.classList.toggle('is-ent-alone', alone);
+    if (whoEnt) whoEnt.place(alone);
+  }
+  function whoClose() {
+    if (!whoEnt) return false;
+    const e = whoEnt;
+    whoEnt = null;
+    const gone = e.close();
+    whoPlace();
+    // A person or a group deleted from Lex in the card: his chat is off the list — the main page is shown.
+    if (gone) newConversation();
+    return true;
+  }
+  global.addEventListener('resize', () => { if (whoEnt) whoPlace(); });
   function leaveProfiChat() {
     const { main, link, who } = profiEls();
+    whoClose();
     paintPersonHead(null);
     if (global.WcFind) WcFind.setAvailable(false);
     link.replaceChildren();
@@ -3647,6 +3719,7 @@
   }
   function enterProfiChat(chat) {
     const { main } = profiEls();
+    if (whoEnt && whoEnt.key !== String((chat && chat.data && chat.data.chatKey) || '')) whoClose();
     if (isAgentChat(chat)) chat.data = withAgentStop(chat.data);
     profiChat = chat;
     WcThread.setProfiChat(chat);
@@ -3778,6 +3851,8 @@
       // The card this device kept (lex-reads.js, `person_card`): it stands at once, the server's card takes its place.
       personKept: (key) => kept('person_card', { p_chat_key: key }),
       onPersonGone: () => newConversation(),
+      // The window's own chat: the head opens the screen of whom the chat is with right of it (whoScreen).
+      whoScreen: () => whoScreen(),
       // The message of the agent «Кто это» that attached the client's messenger (В7.54): a line of it opens a chat of
       // Lex; the line «Reply to Lex» over the field takes a word to the agent (send(), sendWhois).
       go: (place) => { openLexLink(place).catch((e) => console.warn('[wc] link of Lex:', e && e.message)); },
@@ -3941,6 +4016,7 @@
       // The card this device kept (lex-reads.js, `person_card`): it stands at once, the server's card takes its place.
       personKept: (key) => kept('person_card', { p_chat_key: key }),
       onPersonGone: () => newConversation(),
+      whoScreen: () => whoScreen(),
     });
     chat.folder = true;
     chat.sectionId = sectionId;
@@ -4426,6 +4502,10 @@
     const live = ensureSection('agents');
     if (splitOn) { live.passport(key); return; }
     showSection('agents', { back: true, enter: (l) => l.passport(key) }).catch((e) => console.warn('[wc] passport:', e && e.message));
+  }
+  // Instruction or Memory pressed in the passport of an agent on the board: the section on that screen of the agent.
+  function openAgentGo(key, what) {
+    showSection('agents', { back: true, enter: (l) => l.go(key, what) }).catch((e) => console.warn('[wc] agent:', e && e.message));
   }
   // A notification, a link, the place the Mac app comes back to: the section stands on the agent's own main screen
   // (Scribe: its history), else on its folder; the chat opens over it.
@@ -7230,5 +7310,8 @@
       return true;
     },
     embedKey: () => fieldKey || null,
+    // Who this chat is with, for the head of its tile (wc-board-chat.js headOf): the kind of its profile, the name, the
+    // photo, the line under the name, the agent of a task chat. null — no chat of a person, a group or an agent is open.
+    embedWho: () => whoOfWindow(),
   };
 })(typeof self !== 'undefined' ? self : globalThis);

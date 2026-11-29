@@ -14,9 +14,24 @@
 //     only (decision of 29.11.2026: no chat is marked read without a press);
 //   · any other tile (a small chat tile, a narrow list, «Your move», «Agents») — a chat pressed in it puts the tile on
 //     the whole board with that chat live in it (‹ and Escape — back to the board).
-// A double click or «Open the chat in full» in ⋯ of the tile opens the chat on the whole place right of the rail (the
-// window's own chat, as before, with the arrow back to Today). A chat tile too small for the chat shows its line and,
-// from 4×2, its last messages and the field «Message <name>…» (LexTiles.peek; read, nothing taken).
+// «Open the chat in full» in ⋯ of the tile opens the chat on the whole place right of the rail (the window's own chat,
+// with the arrow back to Today). A double click never opens nor closes a chat: on the empty place of a head it puts the
+// tile on the whole board (lex-board.js), anywhere else it does nothing. A chat tile too small for the chat shows its line
+// and, from 4×2, its last messages and the field «Message <name>…» (LexTiles.peek; read, nothing taken).
+//
+// The head of a live chat — one for a chat tile, the chat right of a wide list, a tile on the whole board (Gennady
+// 29.11.2026, «пропали интерфейсы человека»; docs/spec/20-chat.md, «Шапка чата на доске»): three zones. «‹» (its own 44,
+// 6 to the name) — back to the list, or to the board from the whole board. The face, the name and the line under it are
+// one button: the screen of whom the chat is with, one more level right of the chat — the card of a person (a person of a
+// messenger, the client of an order of Profi.ru; lex-person.js mount), of a group of Telegram, WhatsApp, Max (the same
+// door, person-card), the passport of an agent (wc-agents.js passportCard). A tile that holds the chat and the screen
+// (320 each) puts the screen right of the chat; a narrower one puts it in the chat's place, «‹ <the chat>» back. The name
+// again or ✕ closes it; while it is open the name stands pressed. The chat of Lex has no screen: its name is no button.
+// A merged tile has its tabs in the name's place: the tab of the chat on the screen is its name (pressed again — the
+// screen). The window's own chat («Open the chat in full», wc-app.js whoToggle) opens the same screen (entity) right of
+// it, in its place under 640.
+// A chat in the place of a screen is only hidden (display: none) — its frame keeps its stream, its words and its
+// recording; nothing is marked read while it is hidden.
 //
 // Forwarding (decision 13): a message or its file carried from a live chat onto a chat tile, or «Forward to…» in the
 // menu of the message, SENDS NOTHING: the words and the files go into the draft of the other chat (a file of a chat is
@@ -43,9 +58,14 @@
 //   windowOf(ref)         the item «Open in new window» for that chat (LexChatWindow.item), or null
 //   paneOf(id, dims, block)  the list pane of a WIDE list block (wc-messenger.js: «Messengers», «Agent chats»), or null
 //   isList(id)            a list tile (its row opens a chat inside it, lex-today.js isList)
+//   person(body)          the door of the card of a person or a group (person-card); personKept(chatKey) — its copy here
+//   fileIo()              the files of the chats (the photo of a card), or null
+//   agentCard(key)        the passport of an agent in a box of its own → { el, release() } (wc-agents.js passportCard)
 // gives: noteClick(e), took(id), on(), live(id, dims, block), chatBlock(block, dims), sync(), leave(), full(),
 // forwardMenu(payload, anchor), forwardTo, itemsOf(block), openRef(ref, blockId), openNew(), adopt(key), pickOf(id),
 // said(slot, word, data) — what a live chat says (wc-board-live.js).
+// WcBoardChat also gives entity(deps, who, o) and screenOf(kind, agent, deps) — the screen of whom a chat is with, for the
+// window's own chat.
 (function (global) {
   const SVG = 'http://www.w3.org/2000/svg';
   const make = (tag, cls, text) => {
@@ -70,24 +90,106 @@
   // The short name of a chat for its tab: the client of an order, else the title before « | ».
   const shortOf = (c) => oneLine(c && c.client) || oneLine(String((c && c.title) || '').split(' | ')[0]) || 'Chat';
   const PRESS_MS = 8000;      // a press the window's own place answered with a chat within this time: that chat is the tile's
-  const FULL_MS = 1500;       // a second click this soon after the first — a double click: the chat on the whole place
   const PREVIEW_MS = 60000;   // the last messages of a chat block are read again after this, when it is drawn
   const THREAD_MIN = 120;     // px of the thread a tile must keep under its head and over the field to hold a chat
   const HEAD_H = 44;
   const FIELD_H = 70;
   const NEW = '__lex_new_chat__';   // the key of a new chat of Lex not yet sent (wc-app.js EMBED_NEW)
+  const CLOSE_D = 'M6 6l12 12M18 6L6 18';
+  // The width rule of the levels of a tile (edinica: a list 260 and more, a chat or a screen 320 and more).
+  const LIST_MIN = 260;
+  const LEAF_MIN = 320;
+  // The word over the screen of whom a chat is with, when it stands beside the chat.
+  const ENT_WORD = { person: 'Contact', group: 'Group', agent: 'Agent' };
+
+  // ── the screen of whom a chat is with: one for a tile of the board and the window's own chat ──────────────────────
+  // screenOf(kind, agent, deps) — what the name of a chat of that kind opens: 'person' (a person of a messenger, the
+  // client of an order), 'group' (a group of a messenger: the server gives its card at the same door, person-card; the
+  // profile has no card for it), 'agent' (the passport), null — nothing (the chat of Lex, a feed, a service).
+  function screenOf(kind, agent, deps) {
+    const P = global.LexChatProfile;
+    const row = P && kind ? P.profileOfKind(kind) : null;
+    let s = kind === 'group' ? 'group' : row && row.card === 'person' ? 'person' : row && row.card === 'agent' ? 'agent' : null;
+    if (s === 'agent' && (!agent || !deps.agentCard)) s = null;
+    if ((s === 'person' || s === 'group') && (!deps.person || !global.LexPerson || !global.LexPerson.mount)) s = null;
+    return s;
+  }
+  // entity(deps, who, o) — the screen: the card of a person or a group (lex-person.js mount), the passport of an agent
+  // (deps.agentCard). deps: person, personKept, fileIo, agentCard; who: { screen, chatKey, name, photo, sub, agent,
+  // folder }; o: { key, onClose() }. Gives { key, screen, el, place(alone), close() → true when the card was deleted }.
+  // place(false) — beside the chat: its word and ✕; place(true) — in the chat's place: «‹ <the chat>».
+  function entity(deps, who, o) {
+    const el = make('section', 'lex-board-ent');
+    el.setAttribute('aria-label', `${who.name}: ${ENT_WORD[who.screen] || 'Card'}`);
+    const body = make('div', 'lex-board-ent-body lex-fields');
+    body.dataset.noDrag = '1';
+    el.append(make('div'), body);
+    const e = { key: o.key, screen: who.screen, el, alone: null, title: null, stop: null, card: null };
+    const paint = () => {
+      const head = make('div', 'lex-today-head lex-board-chat-head lex-board-ent-head');
+      const close = (ev) => { ev.stopPropagation(); o.onClose(); };
+      if (e.alone) {
+        const back = make('button', 'lex-profi-person lex-board-ent-back');
+        back.type = 'button';
+        back.title = `Back to ${who.name}`;
+        back.setAttribute('aria-label', back.title);
+        back.append(icon(BACK_D), make('span', 'lex-board-ent-back-name', who.name));
+        back.addEventListener('click', close);
+        head.appendChild(back);
+        if (e.title) head.appendChild(make('h3', 'lex-today-title', e.title));
+        head.appendChild(make('span', 'lex-board-head-fill'));
+      } else {
+        head.appendChild(make('h3', 'lex-today-title', e.title || ENT_WORD[e.screen] || 'Card'));
+        head.appendChild(make('span', 'lex-board-head-fill'));
+        const x = make('button', 'wc-icon-btn is-44 lex-board-chat-btn lex-board-ent-close');
+        x.type = 'button';
+        x.title = `Close the ${(ENT_WORD[e.screen] || 'card').toLowerCase()}`;
+        x.setAttribute('aria-label', x.title);
+        x.appendChild(icon(CLOSE_D));
+        x.addEventListener('click', close);
+        head.appendChild(x);
+      }
+      el.replaceChild(head, el.firstChild);
+    };
+    e.place = (alone) => {
+      if (e.alone === !!alone) return;
+      e.alone = !!alone;
+      el.classList.toggle('is-alone', e.alone);
+      paint();
+    };
+    e.close = () => {
+      if (e.stop) { try { e.stop(); } catch (_) { /* gone */ } }
+      el.remove();
+      return !!(e.card && e.card.card && e.card.card.deleted);
+    };
+    if (who.screen === 'agent') {
+      const c = deps.agentCard(who.agent.key);
+      if (c && c.el) { body.appendChild(c.el); e.stop = c.release || null; }
+    } else {
+      const m = global.LexPerson.mount(body, {
+        chatKey: who.chatKey, name: who.name, call: deps.person, kept: deps.personKept, io: deps.fileIo ? deps.fileIo() : null,
+        // A chat of a messenger whose card the server does not know shows what the chat knows; an order — the words.
+        bare: who.folder ? { name: who.name, photo: who.photo, who: who.sub || null } : null,
+        title: (t) => { e.title = t; if (e.alone != null) paint(); },
+      });
+      e.card = m;
+      e.stop = () => m.stop();
+    }
+    return e;
+  }
 
   function create(d) {
     const LB = global.LexBoard;
     const L = d.live;
-    let press = null;          // { blockId, at, full } — the last press on a line the board could not name (an agent's)
+    let press = null;          // { blockId, at } — the last press on a line the board could not name (an agent's)
     let tapped = null;         // { blockId, at } — the last press anywhere in a block (the pencil of «Chats»)
-    let lastOpen = null;       // { blockId, at } — the last chat opened in a tile by a press (a double click: whole place)
     const tabs = new Map();    // block id → the tab picked (this window's)
     const previews = new Map();   // refKey → { at, turns, reading }
     const chosen = new Map();  // slot → the chat pressed for that tile (a list's own chat, a tile on the whole board)
     let focus = null;          // { blockId, slot } — the tile put on the whole board to hold a chat pressed in it
     const nodes = new Map();   // slot → { el, host, chat } — the node of a live tile, the same each time
+    const ents = new Map();    // slot → the screen of whom its chat is with, open (entOpen)
+    const whoWait = new Map(); // slot → how many times its head waited for its frame to name whom the chat is with
     let opening = false;       // openRef is clicking a section's line
 
     const space = () => { try { return d.today.space || 'today'; } catch (_) { return 'today'; } };
@@ -146,7 +248,6 @@
       } else {
         chosen.set(slot, ref);
       }
-      lastOpen = { blockId, at: Date.now() };
       if (d.today.focused === blockId) focus = { blockId, slot };
       else if (!holds(blockId)) {
         if (!d.today.focus(blockId)) { if (!LB.isChat(b)) chosen.delete(slot); return false; }
@@ -164,14 +265,10 @@
       const blk = t && t.closest('#wc-today .lex-board-block');
       if (!blk) return;
       const blockId = blk.dataset.id;
-      // A double click: the chat on the whole place.
-      if (e.detail >= 2) {
-        if (lastOpen && lastOpen.blockId === blockId && Date.now() - lastOpen.at < FULL_MS) { e.stopPropagation(); e.preventDefault(); full(blockId); }
-        else if (press && press.blockId === blockId) press.full = true;
-        return;
-      }
+      // The second click of a double click is no press of its own: a double click opens no chat and closes none.
+      if (e.detail >= 2) return;
       tapped = { blockId, at: Date.now() };
-      if (t.closest('.lex-board-tabs, .lex-board-chat-btn, .lex-grid-more, .lex-board-grip, .lex-today-link, .lex-section-more, .lex-tile-btns, .lex-live-host')) return;
+      if (t.closest('.lex-board-tabs, .lex-board-chat-btn, .lex-board-who, .lex-board-ent, .lex-grid-more, .lex-board-grip, .lex-today-link, .lex-section-more, .lex-tile-btns, .lex-live-host')) return;
       const row = t.closest('[data-board-row], [data-board-open], .lex-section-row, .lex-tile.is-open, .lex-board-icon');
       if (!row) return;
       // A chat the line names (a person, an order, a chat of Lex): it opens in this tile, the window's own place is not
@@ -197,7 +294,7 @@
     function took(id) {
       const p = press;
       press = null;
-      if (!p || p.full || !id || id === NEW || Date.now() - p.at > PRESS_MS || !d.boardMode()) return;
+      if (!p || !id || id === NEW || Date.now() - p.at > PRESS_MS || !d.boardMode()) return;
       const place = d.placeOpen ? d.placeOpen() : null;
       if (!place) return;
       const ref = Object.assign({ title: 'Chat' }, place, { chatKey: place.chatKey || String(id), kind: place.kind || 'agent-task' });
@@ -207,13 +304,15 @@
     const on = () => false;
 
     // ── the node of a live tile ──────────────────────────────────────────────────────────────────────────────────
+    // o: back() — «‹»; find() — the search in the chat; who — whom the chat is with (whoOf); onWho() — the name pressed
+    // (the screen of who.screen); on — that screen is open.
     function headOf(block, ref, o) {
       const head = make('div', 'lex-today-head lex-board-chat-head');
       if (o.back) {
-        const back = make('button', 'wc-icon-btn lex-board-chat-btn lex-board-back');
+        const back = make('button', 'wc-icon-btn is-44 lex-board-chat-btn lex-board-back');
         back.type = 'button';
         back.appendChild(icon(BACK_D));
-        const name = d.today.spaceName || 'Today';
+        const name = o.backTo || d.today.spaceName || 'Today';
         back.title = `Back to ${name}`;
         back.setAttribute('aria-label', `Back to ${name}`);
         back.addEventListener('click', (e) => { e.stopPropagation(); o.back(); });
@@ -224,6 +323,9 @@
         const bar = make('div', 'lex-board-tabs');
         bar.setAttribute('role', 'tablist');
         const picked = pickedOf(block);
+        // The tab of the chat on the screen is its name: pressed again, it opens the screen of whom that chat is with
+        // (and closes it), as the name of a chat of one tab does; it stands pressed while the screen is open.
+        const opens = !!(o.who && o.who.screen && o.onWho);
         chats.forEach((c, i) => {
           // The short name, whole (zahod 4: «Мар» of a tab cut by the row is gone — the row scrolls, a tab never shrinks).
           const tab = make('button', `wc-tab lex-board-tab${i === picked ? ' is-on' : ''}`, shortOf(c));
@@ -231,13 +333,33 @@
           tab.type = 'button';
           tab.setAttribute('role', 'tab');
           tab.setAttribute('aria-selected', String(i === picked));
-          tab.addEventListener('click', () => pickTab(block, i));
+          if (i === picked && opens) {
+            const what = o.who.screen === 'agent' ? 'the passport' : o.who.screen === 'group' ? 'the group' : 'the card';
+            tab.title = `${o.who.name}: ${o.on ? 'close' : 'open'} ${what}`;
+            tab.setAttribute('aria-pressed', String(!!o.on));
+          }
+          tab.addEventListener('click', (e) => {
+            if (i === picked && opens) { e.stopPropagation(); o.onWho(); } else pickTab(block, i);
+          });
           bar.appendChild(tab);
         });
         head.appendChild(bar);
+        // The tab on the screen stays in view: the row is drawn anew with every paint of the tile and starts at its left.
+        requestAnimationFrame(() => {
+          const on = bar.querySelector('.lex-board-tab.is-on');
+          if (!on || !bar.isConnected) return;
+          const b = bar.getBoundingClientRect();
+          const r = on.getBoundingClientRect();
+          if (r.right > b.right) bar.scrollLeft += r.right - b.right;
+          else if (r.left < b.left) bar.scrollLeft -= b.left - r.left;
+        });
+      } else if (o.who && o.who.screen && o.onWho) {
+        head.appendChild(whoButton(o.who, !!o.on, o.onWho));
       } else {
         head.appendChild(make('h3', 'lex-today-title', oneLine(ref && ref.title) || 'Chat'));
       }
+      // The empty place of the head: a double click there puts the tile on the whole board (lex-board.js).
+      head.appendChild(make('span', 'lex-board-head-fill'));
       // The search in this chat (a chat of people): its line stands at the top of the chat itself (wc-find.js there).
       if (o.find) {
         const f = make('button', 'wc-icon-btn lex-board-chat-btn lex-board-find');
@@ -250,39 +372,130 @@
       }
       return head;
     }
+    // The face, the name and the line under it — one button (the common head of a person, lex-person.css).
+    function whoButton(who, on, press) {
+      const b = make('button', 'lex-profi-person lex-board-who');
+      b.type = 'button';
+      b.setAttribute('aria-pressed', String(on));
+      const what = who.screen === 'agent' ? 'the passport' : who.screen === 'group' ? 'the group' : 'the card';
+      b.title = `${who.name}: ${on ? 'close' : 'open'} ${what}`;
+      b.setAttribute('aria-label', b.title);
+      const M = global.LexMessage;
+      let face = null;
+      try {
+        if (who.screen === 'agent' && who.agent && global.LexSection && LexSection.agentFace) face = LexSection.agentFace(who.agent.key, { size: 36 });
+        else if (M) face = M.avatar(who.name, { size: 36, photo: who.photo || null, io: d.fileIo ? d.fileIo() : null });
+      } catch (_) { face = null; }
+      if (face) b.appendChild(face);
+      const words = make('div', 'lex-profi-person-words');
+      words.appendChild(make('div', 'lex-profi-person-name', who.name));
+      if (who.sub) words.appendChild(make('div', 'lex-profi-person-channel', who.sub));
+      b.appendChild(words);
+      b.addEventListener('click', (e) => { e.stopPropagation(); press(); });
+      return b;
+    }
+
+    // ── whom the chat is with, and its screen ────────────────────────────────────────────────────────────────────
+    // The kind of the chat (lex-chat-profile.js): what its frame says once it is up (the server's profile), before that
+    // the kind its line carries. screen — what the name opens: 'person' (a person of a messenger, the client of an order),
+    // 'group' (a group of a messenger: the server gives its card at the same door, the profile has no card for it),
+    // 'agent' (the passport; its key — from the frame or the line), null — no screen (the chat of Lex, a feed, a service).
+    function whoOf(slot, ref) {
+      const place = (ref && d.placeOf(ref)) || {};
+      const key = String(place.chatKey || (ref && ref.chatKey) || '');
+      const f = L && L.frameOf(slot);
+      const app = f && f.ready ? L.appOf(f) : null;
+      let who = null;
+      try { who = app && app.embedWho ? app.embedWho() : null; } catch (_) { who = null; }
+      if (who && who.chatKey !== key) who = null;
+      const P = global.LexChatProfile;
+      let kind = who && who.kind;
+      if (!kind) {
+        const agentish = !!(ref && (ref.agent || ref.kind === 'agent' || ref.kind === 'agent-task'));
+        if (!ref || ref.kind === 'lex' || isNewRef(ref) || !key) kind = 'main';
+        else kind = P ? P.kindOf(key, { kind: agentish ? 'agent' : ref.kind }) : (ref.order ? 'order' : 'main');
+      }
+      const agent = (who && who.agent) || (ref && ref.agent ? { key: String(ref.agent), name: String(ref.agent) } : null);
+      const screen = screenOf(kind, agent, d);
+      return {
+        kind, screen, chatKey: key, agent, fromFrame: !!who, folder: kind !== 'order',
+        name: oneLine((who && who.name) || (ref && (ref.client || ref.title))) || 'Chat',
+        photo: (who && who.photo) || null,
+        sub: oneLine(who && who.sub),
+      };
+    }
+    // The screen of whom the chat of a slot is with (entity): opened by its name, closed by the name again, ✕ or
+    // «‹ <the chat>».
+    function entOpen(slot, ref, who) {
+      entClose(slot);
+      const e = entity(d, who, { key: LB.refKey(ref), onClose: () => { entClose(slot); d.today.refresh(); } });
+      ents.set(slot, e);
+      return e;
+    }
+    function entClose(slot) {
+      const e = ents.get(slot);
+      if (!e) return false;
+      ents.delete(slot);
+      // A person or a group deleted from Lex in the card: its chat leaves the lists.
+      if (e.close()) d.today.refresh();
+      return true;
+    }
+    // Where the screen stands in its tile (the width rule): the list, the chat and the screen when all three hold; the
+    // chat and the screen (the list in «‹»); the screen alone in the chat's place.
+    function entPlace(n, e, width, split) {
+      const mode = !e ? null : (split && width >= LIST_MIN + 2 * LEAF_MIN ? 'all' : width >= 2 * LEAF_MIN ? 'beside' : 'alone');
+      if (split && n.el.firstChild) n.el.firstChild.hidden = !!e && mode !== 'all';
+      n.chat.hidden = mode === 'alone';
+      n.el.classList.toggle('has-ent', !!e);
+      if (!e) return;
+      e.place(mode === 'alone');
+      if (e.el.parentNode !== n.el || n.el.lastChild !== e.el) n.el.appendChild(e.el);
+    }
+
     const peopleChat = (ref) => !!ref && ref.kind !== 'lex' && !ref.agent && !isNewRef(ref);
     function live(id, dims, block) {
       if (!L || !d.boardMode()) return null;
       const lv = liveOf(id, dims, block);
-      if (!lv) return null;
+      if (!lv) { entClose(slotOf(id)); return null; }
       const { slot, ref, pane, inner } = lv;
       let n = nodes.get(slot);
       const split = !!pane;
       if (!n || n.split !== split) {
+        // The chat is a column of the tile: the list left of it (a wide list), the screen of whom it is with right of it.
         const host = make('div', 'lex-board-chat-body lex-board-live-host');
-        if (split) {
-          const el = make('section', 'lex-today lex-board-list is-split is-live');
-          const chat = make('div', 'lex-board-pane-chat lex-board-chat is-live');
-          chat.append(make('div'), host);
-          el.append(make('div'), chat);
-          n = { el, chat, host, split };
-        } else {
-          const el = make('section', 'lex-today lex-board-chat is-live');
-          el.append(make('div'), host);
-          n = { el, chat: el, host, split };
-        }
+        const chat = make('div', 'lex-board-pane-chat lex-board-chat is-live');
+        chat.append(make('div'), host);
+        const el = make('section', split ? 'lex-today lex-board-list is-split is-live' : 'lex-today lex-board-chat lex-board-unit is-live');
+        if (split) el.append(make('div'), chat);
+        else el.append(chat);
+        n = { el, chat, host, split, slot };
         nodes.set(slot, n);
       }
       const frame = () => L.frameOf(slot);
-      const back = split || inner ? () => { chosen.delete(slot); if (focus && focus.slot === slot) { focus = null; d.today.unfocus(); } d.today.refresh(); }
+      // Another chat in the slot (a tab, a line pressed): the screen of the one before goes.
+      const open = ents.get(slot);
+      if (open && open.key !== LB.refKey(ref)) entClose(slot);
+      const back = split || inner ? () => { entClose(slot); chosen.delete(slot); if (focus && focus.slot === slot) { focus = null; d.today.unfocus(); } d.today.refresh(); }
         : (dims.full ? () => { focus = null; d.today.unfocus(); } : null);
+      const who = whoOf(slot, ref);
+      // The frame names whom the chat is with once its chat is read: the head asks again a few times until it does.
+      const f0 = frame();
+      if (who.fromFrame || !(f0 && f0.ready) || who.kind === 'main') whoWait.delete(slot);
+      else if ((whoWait.get(slot) || 0) < 6) {
+        whoWait.set(slot, (whoWait.get(slot) || 0) + 1);
+        setTimeout(() => { if (n.el.isConnected) d.today.refresh(); }, 700);
+      }
       const head = headOf(block, ref, {
         back,
         find: peopleChat(ref) ? () => { const app = frame() && L.appOf(frame()); if (app && app.embedFind) app.embedFind(); } : null,
+        who,
+        on: !!ents.get(slot),
+        onWho: who.screen ? () => { if (!entClose(slot)) entOpen(slot, ref, who); d.today.refresh(); } : null,
       });
       n.chat.replaceChild(head, n.chat.firstChild);
       if (split) n.el.replaceChild(pane, n.el.firstChild);
       n.chat.setAttribute('aria-label', oneLine(ref.title) || 'Chat');
+      entPlace(n, ents.get(slot), dims.width || 0, split);
       const f = L.show(slot, d.placeOf(ref) ? Object.assign({}, ref) : ref, n.host);
       // Until the frame is up: the chat's last messages and its field (read only), the frame covers them when it comes.
       const wait = n.host.querySelector(':scope > .lex-live-wait');
@@ -362,12 +575,21 @@
     // What a live chat says (wc-board-live.js): its chat changed (a new chat got its key), Escape, a forward, a carry.
     function said(slot, word, data) {
       const [sp, blockId] = [slot.slice(0, slot.indexOf('|')), slot.slice(slot.indexOf('|') + 1)];
-      if (word === 'ready') { const n = nodes.get(slot); const w = n && n.host.querySelector(':scope > .lex-live-wait'); if (w) w.remove(); }
+      if (word === 'ready') {
+        const n = nodes.get(slot);
+        const w = n && n.host.querySelector(':scope > .lex-live-wait');
+        if (w) w.remove();
+        // The head names whom the chat is with as its frame knows it (the face, the line under the name, the agent).
+        whoWait.delete(slot);
+        if (n && n.el.isConnected) d.today.refresh();
+      }
       if (word === 'chat' && data.key) {
         const ref = chosen.get(slot);
         if (ref && isNewRef(ref)) { chosen.set(slot, { kind: 'lex', chatKey: String(data.key), title: data.title || 'Chat' }); d.today.refresh(); }
       }
-      if (word === 'escape' && sp === space() && focus && focus.slot === slot) { focus = null; d.today.unfocus(); }
+      // Escape nothing in the chat took: its tile on the whole board goes back — put there for a chat pressed in it, or by a
+      // double click on the empty place of its head (the keys are in the chat then: its field holds the cursor).
+      if (word === 'escape' && sp === space() && ((focus && focus.slot === slot) || d.today.focused === blockId)) { focus = null; d.today.unfocus(); }
       if (word === 'forward' && data.payload) {
         const f = L.frameOf(slot);
         forwardMenu(data.payload, shifted(f, data.rect));
@@ -613,5 +835,5 @@
     };
   }
 
-  global.WcBoardChat = { create };
+  global.WcBoardChat = { create, entity, screenOf };
 })(typeof window !== 'undefined' ? window : globalThis);
