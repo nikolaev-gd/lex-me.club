@@ -1444,7 +1444,7 @@
     if (id === 'day') return { view: 'calendar' };
     const kind = global.LexBoard ? global.LexBoard.kindOf(id) : '';
     const ref = (b && b.ref) || {};
-    if (kind === 'folder' && ref.folder) return { view: 'folder', key: ref.folder };
+    if (kind === 'folder' && ref.folder) return { view: 'folder', key: String(ref.folder).replace(/^folder:/, '') };
     if (kind === 'doc' && ref.page) return { view: 'doc', key: ref.page };
     if (id === 'messenger' || id === 'pinned' || id === 'agentchats' || id === 'waiting') return { view: 'chats' };
     return null;
@@ -1602,15 +1602,20 @@
   // «Chats» under the mark on the rail (Gennady, 29.11.2026: «нажал на кнопочку, и появляется список»): the chats of Lex
   // with «New chat» in a column beside the rail; a chat pressed opens and the column goes; «Put on this space» makes the
   // same list a tile of the board on the screen.
+  // The window of a folder (docs/spec/20-chat.md, «Отдельное окно блока») puts the same column to its own use: the chats
+  // of that folder, the column stays when a chat is pressed (the chat stands on its right) and has no «Put on this space».
+  let panelList = null;   // { kind, id, ref } of the window of a folder; null — the chats of Lex
   function paintChatsPanel() {
     if (!chatsOpen || !chatsPanel || !lists) return;
     const body = chatsPanel.querySelector('.lex-chats-panel-body');
     const h = body.clientHeight || 600;
-    const node = lists.block('lexchats', 'lexchats-panel', { size: 'L', w: 4, h: 8, width: 300, height: h, full: false }, { picked: sectionOn ? null : state.conversationId || null });
+    const what = panelList || { kind: 'lexchats', id: 'lexchats-panel', ref: undefined };
+    const node = lists.block(what.kind, what.id, { size: 'L', w: 4, h: 8, width: 300, height: h, full: false }, { picked: sectionOn ? null : state.conversationId || null, ref: what.ref });
     body.replaceChildren(node || document.createTextNode(''));
   }
-  function openChatsPanel() {
+  function openChatsPanel(list) {
     if (!lists) return;
+    if (list) panelList = list;
     if (!chatsPanel) {
       chatsPanel = document.createElement('aside');
       chatsPanel.className = 'lex-section lex-chats-panel';
@@ -1630,9 +1635,10 @@
       const body = document.createElement('div');
       body.className = 'lex-chats-panel-body';
       // A chat pressed in the list opens (Flow's own press) and the column goes.
-      body.addEventListener('click', (e) => { if (e.target.closest('.lex-section-row, .lex-section-item, [role="button"], button') && !e.target.closest('.lex-board-new')) setTimeout(closeChatsPanel, 0); });
-      chatsPanel.append(body, foot);
-      document.addEventListener('keydown', (e) => { if (chatsOpen && e.key === 'Escape') { e.preventDefault(); closeChatsPanel(); } });
+      body.addEventListener('click', (e) => { if (!panelList && e.target.closest('.lex-section-row, .lex-section-item, [role="button"], button') && !e.target.closest('.lex-board-new')) setTimeout(closeChatsPanel, 0); });
+      chatsPanel.append(body);
+      if (!panelList) chatsPanel.append(foot);
+      document.addEventListener('keydown', (e) => { if (chatsOpen && !panelList && e.key === 'Escape') { e.preventDefault(); closeChatsPanel(); } });
     }
     const root = document.getElementById('wc-root');
     if (root && chatsPanel.parentNode !== root) root.appendChild(chatsPanel);
@@ -6221,6 +6227,7 @@
   // The block of a window of its own (lex-chat-window.js, docs/spec/20-chat.md, «Отдельное окно блока»): a chat by the path of a
   // notification; a page of Docs in the section alone, its tree hidden (wc-docs.js solo); the Calendar; a folder of chats
   // as a press on its entry opens it; the list of the chats — Flow, the chat beside it.
+  const LIST_FOLDERS = new Set(['all', 'waiting', 'lex', 'archive', 'telegram', 'whatsapp', 'max', 'profi']);
   async function openSolo(w) {
     if (w.view === 'chat') return openFromNotification(w);
     if (w.view === 'doc') return showSection('docs', { enter: (live) => live.solo(w.chatKey) });
@@ -6228,8 +6235,12 @@
     await Promise.race([sectionsKnownPromise, new Promise((resolve) => setTimeout(resolve, 6000))]);
     if (w.view === 'chats') { goMode('flow'); return; }
     const id = `folder:${w.chatKey}`;
-    if (w.view === 'folder' && SECTIONS[id]) {
-      if (SECTIONS[id].opens) SECTIONS[id].opens(); else await showSection(id);
+    // A folder has no screen of its own (its chats stand on the main page): its chats in the column beside, a chat
+    // pressed opens on the right of it, as the folder tile of the board shows them.
+    // The key is a folder of people (its section 'folder:<key>') or a folder of the list (all, waiting, telegram, …).
+    const listFolder = SECTIONS[id] ? id : (LIST_FOLDERS.has(w.chatKey) ? w.chatKey : null);
+    if (w.view === 'folder' && listFolder) {
+      openChatsPanel({ kind: 'folder', id: `folder-window-${w.chatKey}`, ref: { folder: listFolder } });
       return;
     }
     toast('This block is gone.', { error: true });
