@@ -45,6 +45,62 @@
     // The solo view of the corner of the bar (В7.76): neither the three lines nor the arrow back.
     document.documentElement.dataset.lexSolo = '1';
   }
+  // The window of one chat inside a tile of the board (wc-board-live.js, &embed=1): the page that holds it is its host —
+  // the channel of signals, the pass, presence, the new version of the page are the host's; the head is the tile's.
+  const embed = soloChat && global.LexBoardLive ? global.LexBoardLive.embedded() : null;
+  // A new chat of Lex in a tile (the pencil of «Chats»): no key until its first message (LexChatWindow needs one).
+  const EMBED_NEW = '__lex_new_chat__';
+  let embedOn = false;          // the tile of this frame is on the screen (the host says so)
+  let embedVisit = null;        // the chat whose visit waits for the tile to be on the screen
+  let embedSaid = '';           // the chat last named to the host
+  if (embed) {
+    document.documentElement.dataset.lexEmbed = '1';
+    const tell = (word, data) => { try { embed.said(global, word, data); } catch (_) { /* the host is going */ } };
+    // The tile in use (presence, its ring): a press or the focus anywhere in the frame.
+    document.addEventListener('pointerdown', () => tell('focus'), true);
+    document.addEventListener('focusin', () => tell('focus'), true);
+    // Escape nothing in the frame took (a menu, the search, a quote): the tile's own Escape — back to the board.
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      setTimeout(() => { if (!e.defaultPrevented) tell('escape'); }, 0);
+    });
+    // A message carried out of this chat onto a chat tile of the board (decision 13): by its bubble (out of its words,
+    // which stay to select) or by its file. The page carries it (wc-board-chat.js carryFrom): the press, each move and
+    // the release are told to it in this frame's coordinates — a press held in a frame keeps its moves here.
+    document.addEventListener('dragstart', (e) => { if (e.target.closest && e.target.closest('#wc-thread .wc-turn.lex-profi-msg')) e.preventDefault(); }, true);
+    document.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || !profiChat || typeof profiChat.forwardOf !== 'function') return;
+      const t = e.target && e.target.closest ? e.target : null;
+      const turn = t && t.closest('#wc-thread .wc-turn.lex-profi-msg[data-uid]');
+      if (!turn || t.closest('.lex-msg-more, input, textarea, [contenteditable="true"]')) return;
+      const file = t.closest('.lex-file, .lex-photo, .lex-voice, .lex-video');
+      if (!file && (t.closest('.lex-more-text') || !t.closest('.lex-bubble'))) return;
+      const whole = profiChat.forwardOf(turn.dataset.uid);
+      if (!whole) return;
+      const payload = file ? { text: '', files: whole.files, from: whole.from } : whole;
+      if (!payload.text && !(payload.files && payload.files.length)) return;
+      // A carry starts past a few pixels: a click stays a click (the menu of the message, a photo opened).
+      const x0 = e.clientX, y0 = e.clientY;
+      let going = false;
+      const move = (m) => {
+        if (!going) {
+          if (Math.hypot(m.clientX - x0, m.clientY - y0) < 6) return;
+          going = true;
+          tell('carry', { phase: 'start', x: x0, y: y0, payload });
+        }
+        tell('carry', { phase: 'move', x: m.clientX, y: m.clientY });
+      };
+      const end = (u) => {
+        global.removeEventListener('pointermove', move, true);
+        global.removeEventListener('pointerup', end, true);
+        global.removeEventListener('pointercancel', end, true);
+        if (going) tell('carry', { phase: u.type === 'pointercancel' ? 'cancel' : 'up', x: u.clientX, y: u.clientY });
+      };
+      global.addEventListener('pointermove', move, true);
+      global.addEventListener('pointerup', end, true);
+      global.addEventListener('pointercancel', end, true);
+    }, true);
+  }
 
   const state = {
     conversationId: null,    // null = a new, not yet sent conversation
@@ -268,7 +324,13 @@
   const isIncomingKey = (key) => !!key && (isServiceKey(key)
     || (!!global.LexChatProfile && INCOMING_KINDS.includes(global.LexChatProfile.kindOfKey(key))));
   let visit = null;   // { key, since }
+  // The chat is looked at: a frame of a tile only while its tile is on the screen (wc-board-live.js) — a tile scrolled
+  // away, a space not on the screen, a chat hidden behind the whole place mark nothing read.
+  const seenHere = () => !embed || embedOn;
+  const onScreenNow = () => document.visibilityState === 'visible' && seenHere();
   async function beginVisit(key) {
+    // A frame of a tile: the chat is seen only while its tile is on the screen (embedShown).
+    if (embed && !embedOn) { endVisit(); embedVisit = key; return; }
     if (visit && visit.key === key) return;
     endVisit();
     if (!isIncomingKey(key)) return;
@@ -281,6 +343,7 @@
   // A chat of a section that came with its item: the moment it was last open came with it,
   // and the press itself takes it on the server (profi_item, lex_em_feed_item with p_take).
   function beginVisitFrom(key, since) {
+    if (embed && !embedOn) { endVisit(); embedVisit = key; return; }
     if (visit && visit.key === key) return;
     endVisit();
     if (!isIncomingKey(key)) return;
@@ -579,7 +642,11 @@
   // an answer, the balance and a top-up read again at its signals and once when it opens
   // again after a break; nothing on this page asks the server on a timer whether there is
   // something new (Gennady, 2026-11-13). The channel opens with the app (enterApp).
-  const signals = global.LexAccountEvents.create({
+  // A frame of a tile follows the page's one channel (wc-board-live.js): one socket for the whole board.
+  const signals = embed && global.LexAccountEvents.createRelay ? global.LexAccountEvents.createRelay({
+    connect: embed.channel(global),
+    log: (...a) => console.log('[wc] signals (tile):', ...a),
+  }) : global.LexAccountEvents.create({
     url: WcAuth.supabaseUrl(),
     key: WcAuth.anonKey(),
     token: () => WcAuth.validToken(),
@@ -822,6 +889,7 @@
   // section, the feed of orders, the bot's chat — gets the same way back without being told.
   let pressFrom = null;   // 'flow' | 'today' | null — the list the last press was in
   let boardChat = null;   // the chats of the board (wc-board-chat.js): made right after the board (today)
+  let boardLive = null;   // the layer of the chats live in tiles (wc-board-live.js): made with boardChat
   let boardDoc = null;    // the tiles of Docs (wc-board-doc.js), the catalog «Add block» (wc-board-catalog.js): after it too
   let catalog = null;
   let chatsOpen = false;  // the list «Chats» beside the rail
@@ -1439,9 +1507,9 @@
   // (wc-board-chat.js openNew); no such tile — the one field rises over the dimmed screen, as from the capsule (В7.64).
   // Before 29.11.2026 the pencil made an empty chat nobody could see: the board stayed as it was (the live pass, 16).
   async function newChatOnBoard() {
+    // The tile holds a chat of its own: the caret goes into its field when it is up (wc-board-chat.js openNew).
+    if (boardChat && boardChat.openNew()) return;
     await newConversation();
-    // The field moved into the tile with the painting: the caret goes there after it (the frame after).
-    if (boardChat && boardChat.openNew()) { requestAnimationFrame(() => requestAnimationFrame(() => WcComposer.focus({ raiseKeyboard: true }))); return; }
     if (flow.hasPeople) await openQuick('type');
     else WcComposer.focus({ raiseKeyboard: true });
   }
@@ -1550,8 +1618,8 @@
     tileOf: (kind, id, dims, tile) => (boardDoc ? boardDoc.tile(kind, id, dims, tile) : null),
     catalog: () => { if (catalog) catalog.open(); },
     openKey: () => (sectionOn ? null : state.conversationId || null),
-    // The tile that holds the open chat now (wc-board-chat.js), or null: a list beside it keeps its own chat.
-    liveAt: () => { const i = boardChat && boardChat.on && boardChat.on() ? boardChat.inside : null; return i ? i.blockId : null; },
+    // The chat a list tile holds as its own (wc-board-chat.js pickOf): the one pressed in it, whatever stands elsewhere.
+    pickOf: (id) => (boardChat ? boardChat.pickOf(id) : null),
     outside: spacesReg ? spaceDrop : null,
     // A block or a row of the board let go beyond the edge of the window: a window of its own (blockWindowPlace).
     window: (spec, at, block) => {
@@ -1705,8 +1773,27 @@
   // The chats of the board (zahod 3 of docs/PLAN-HOME-BLOCKS.md): a chat pressed in a block opens inside it with the one
   // thread and the one field; a chat block not open shows its line and its last messages (read only); a message carried
   // onto a chat block, or «Forward to…», goes into the draft of that chat — nothing is sent (wc-board-chat.js).
+  // The place of a chat of the board for its window (lex-chat-window.js): the same as «Open in new window» names.
+  const placeOfRef = (ref) => {
+    if (!ref) return null;
+    if (ref.kind === 'folder_message' || ref.kind === 'profi_message') return Object.assign({ view: 'chat' }, ref, { title: undefined });
+    if (ref.chatKey === EMBED_NEW) return { view: 'chat', chatKey: EMBED_NEW };
+    return blockWindowPlace({ kind: 'row', ref });
+  };
+  // Every chat of the board live in its own tile at once: the window of that chat embedded there (wc-board-live.js).
+  boardLive = global.LexBoardLive && global.LexChatWindow && !embed && !soloWin ? global.LexBoardLive.create({
+    layerParent: document.querySelector('.wc-main'),
+    urlOf: (ref) => { const p = placeOfRef(ref); return p ? global.LexChatWindow.urlFor(p) : null; },
+    placeOf: placeOfRef,
+    on: () => boardOn(),
+    said: (slot, word, data) => { if (boardChat) boardChat.said(slot, word, data); },
+  }) : null;
   boardChat = global.WcBoardChat ? global.WcBoardChat.create({
     today,
+    live: boardLive,
+    placeOf: placeOfRef,
+    placeOpen: () => openPlace(),
+    openWhole: (place) => { openFromNotification(place).catch((e) => console.warn('[wc] board whole:', e && e.message)); },
     boardMode: () => railOn() && mode === 'today',
     openKey: () => (sectionOn ? null : state.conversationId || null),
     line: (ref) => flow.line(ref),
@@ -1825,23 +1912,24 @@
       try { main.click(); } finally { panelBypass = false; }
     });
   }
+  // «Forward to…» of a message: the board's menu of chats (wc-board-chat.js forwardMenu); in a frame of a tile, the page
+  // that holds it shows it, where the message stands.
+  function forwardOut(p, at) {
+    if (embed) {
+      const r = at && typeof at.getBoundingClientRect === 'function' ? at.getBoundingClientRect() : (at || {});
+      try { embed.said(global, 'forward', { payload: p, rect: { left: r.left || r.x || 0, top: r.top || r.y || 0, width: r.width || 0, height: r.height || 0 } }); } catch (_) { /* the host is going */ }
+      return;
+    }
+    if (boardChat) boardChat.forwardMenu(p, at);
+  }
   // A chat over the board (lex-today.js openChatFull): asked, the board answers at once.
   function tryOverBoard(ref) {
     if (!ref || typeof today.openChatFull !== 'function' || !railOn()) return false;
     try { return !!today.openChatFull(ref); } catch (err) { console.warn('[wc] open over the board:', err && err.message); return false; }
   }
-  // …and it came: the window frames that chat inside a tile of the board within 1.5 s. Not — the board's full screen is
-  // taken back (a tile shown whole is not the chat open) and false: the caller opens the chat its own way.
-  const framedNow = (ref) => !sectionOn && !!state.conversationId && !!(boardChat && boardChat.on())
-    && (state.conversationId === String(ref.chatKey || '') || (!!ref.order && !!profiChat && String(profiChat.order || '') === String(ref.order)));
-  async function framedOverBoard(ref) {
-    for (let i = 0; i < 15; i += 1) {
-      if (framedNow(ref)) return true;
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    if (framedNow(ref)) return true;
-    try { today.unfocus(); } catch (_) { /* no board */ }
-    return false;
+  // …and it came: the tile of that chat holds it live (wc-board-chat.js openRef answers at once, its frame comes by itself).
+  async function framedOverBoard() {
+    return !!boardLive;
   }
   function openChatsPanel(list) {
     if (!lists) return;
@@ -1979,7 +2067,16 @@
     homeAsked = true;
     Promise.resolve().then(() => { homeAsked = false; applyHome(); });
   }
+  // A frame of a tile names its chat to the host when it changes (a new chat got its key, another chat opened in it).
+  function embedTell() {
+    if (!embed) return;
+    const key = sectionOn ? '' : String(state.conversationId || '');
+    if (key === embedSaid) return;
+    embedSaid = key;
+    try { embed.said(global, 'chat', { key: key || null, title: (WcHeader.title && WcHeader.title()) || '' }); } catch (_) { /* the host is going */ }
+  }
   function applyHome() {
+    embedTell();
     paintSplit();
     const root = document.getElementById('wc-root');
     const main = document.querySelector('.wc-main');
@@ -2229,6 +2326,8 @@
   let presenceAt = 0;
   function presenceKey() {
     if (document.visibilityState !== 'visible') return null;
+    // The board on the screen: the chat of the tile in use (pressed last, on the screen) — wc-board-live.js.
+    if (boardLive && !sectionOn && !state.conversationId && boardOn()) return boardLive.focusedKey();
     // The list of new orders is a screen of its own for the server: open, it takes the
     // notifications about orders off every device (2026-11-13).
     if (sectionOn === 'profi' && SECTIONS.profi.live && SECTIONS.profi.live.screen === 'feed') return '__lex_profi_orders__';
@@ -2239,6 +2338,8 @@
     return state.conversationId || null;
   }
   function reportPresence() {
+    // A frame of a tile never says where the device is: the page that holds it does (one device, one key).
+    if (embed) return;
     const key = presenceKey();
     // The screen is looked at here anyway: the place the Mac app opens at next time (keepScreenPlace). A hidden
     // window keeps the place it was hidden at.
@@ -3309,7 +3410,13 @@
   // on the server yet are never overwritten: lex-drafts.js keeps them).
   function draftsChanged(keys, from) {
     if (global.LexSection && global.LexSection.paintDrafts) global.LexSection.paintDrafts(keys);
-    if (from !== 'server' || !fieldKey || keys.indexOf(fieldKey) < 0) return;
+    if (!fieldKey || keys.indexOf(fieldKey) < 0) return;
+    // A change made on this page (the drafts are one for the page and its tiles, wc-board-live.js): the same chat may
+    // stand in another field too (a tile and the whole place, two tiles) — a field nobody types in takes its words.
+    if (from === 'local') {
+      const el = document.getElementById('wc-input');
+      if (document.hasFocus() && el && document.activeElement === el) return;
+    } else if (from !== 'server') return;
     // An edit of a sent message stands in the field: it is no draft, and another device's draft does not take its place.
     if (reply && reply.editUid) return;
     const d = global.LexDrafts.get(fieldKey);
@@ -3355,7 +3462,7 @@
         // the messenger, the quote — which the chat draws them from; a bare page of turns would draw them without.
         const chat = profiChat;
         const data = chat && chat.folder ? await newsRpc('folder_item', {
-          p_chat_key: key, p_on_screen: document.visibilityState === 'visible', p_take: false, p_limit: WcHistory.folderLimit(key),
+          p_chat_key: key, p_on_screen: onScreenNow(), p_take: false, p_limit: WcHistory.folderLimit(key),
         }).catch(() => null) : null;
         if (state.conversationId !== key) return;
         let again = null;
@@ -3649,7 +3756,7 @@
       // Ask Lex about a message or several (29.11.2026): the line over the field, the arrow sends a word to Lex.
       ask: (r) => askLexLine(r),
       // «Forward to…» of a message (zahod 3): its words and files into the draft of another chat, nothing sent.
-      forward: (p, at) => { if (boardChat) boardChat.forwardMenu(p, at); },
+      forward: (p, at) => forwardOut(p, at),
       replyQuote: () => (reply && reply.quoteUid) || null,
       replyDone: () => { if (reply && reply.quoteUid) setReply(null); },
       edit: (e) => startEdit(e),
@@ -3697,7 +3804,7 @@
       if (profiChat === chat) await refreshProfiChat({ take: true }).catch((e) => console.warn('[wc] order chat:', e && e.message));
       return;
     }
-    const read = () => newsRpc('profi_item', { p_order: order, p_on_screen: true, p_take: true });
+    const read = () => newsRpc('profi_item', { p_order: order, p_on_screen: seenHere(), p_take: seenHere() });
     let data = await read();
     if (!wanted()) return;
     // No answer at all: Lex has no such order. A row without a chat gives an answer with no `chatKey` (below).
@@ -3721,9 +3828,9 @@
     const chat = profiChat;
     if (!chat) return;
     if (chat.folder) { await refreshFolderChat(opts); return; }
-    const take = !!(opts && opts.take);
+    const take = !!(opts && opts.take) && seenHere();
     const data = await newsRpc('profi_item', {
-      p_order: chat.order, p_on_screen: take || document.visibilityState === 'visible', p_take: take,
+      p_order: chat.order, p_on_screen: take || onScreenNow(), p_take: take,
     });
     if (!data || profiChat !== chat) return;
     if (chat.keep) chat.keep(data);
@@ -3803,7 +3910,7 @@
       // Ask Lex about a message or several (29.11.2026): the line over the field, the arrow sends a word to Lex.
       ask: (r) => askLexLine(r),
       // «Forward to…» of a message (zahod 3): its words and files into the draft of another chat, nothing sent.
-      forward: (p, at) => { if (boardChat) boardChat.forwardMenu(p, at); },
+      forward: (p, at) => forwardOut(p, at),
       replyQuote: () => (reply && reply.quoteUid) || null,
       replyDone: () => { if (reply && reply.quoteUid) setReply(null); },
       edit: (e) => startEdit(e),
@@ -3857,7 +3964,7 @@
       if (profiChat === chat) await refreshFolderChat({ take: true }).catch((e) => console.warn('[wc] folder chat:', e && e.message));
       return;
     }
-    const data = await newsRpc('folder_item', { p_chat_key: key, p_on_screen: true, p_take: true });
+    const data = await newsRpc('folder_item', { p_chat_key: key, p_on_screen: seenHere(), p_take: seenHere() });
     if (!wanted()) return;
     if (!data || !data.chatKey || !data.chat) { toast('The chat did not open', { error: true }); return; }
     if (keepIt) keepIt(data);
@@ -3873,9 +3980,9 @@
     if (!chat || !chat.folder || !chat.data || !chat.data.chatKey) return;
     const told = opts && opts.payload && opts.payload.chatKey;
     if (told && told !== chat.data.chatKey) return;
-    const take = !!(opts && opts.take);
+    const take = !!(opts && opts.take) && seenHere();
     const data = await newsRpc('folder_item', {
-      p_chat_key: chat.data.chatKey, p_on_screen: take || document.visibilityState === 'visible', p_take: take,
+      p_chat_key: chat.data.chatKey, p_on_screen: take || onScreenNow(), p_take: take,
       p_limit: WcHistory.folderLimit(chat.data.chatKey),
     });
     if (!data || !data.chatKey || profiChat !== chat) return;
@@ -6387,7 +6494,20 @@
     // The draft of every chat (lex-drafts.js): this device's copy at once, the server's after it, and
     // again at the signal «drafts» — a draft typed on the iPhone stands here in the same chat. The
     // lists of chats show «Draft: …» from it (LexSection.draft).
-    if (global.LexDrafts) {
+    // A frame of a tile keeps no copy of its own: the page's drafts are its drafts (ten copies would each write the whole
+    // device copy over the others), and what it listens to goes with the frame.
+    const hostDrafts = embed && global.parent && global.parent !== global ? global.parent.LexDrafts : null;
+    if (global.LexDrafts && hostDrafts) {
+      const offs = new Set();
+      global.LexDrafts = Object.assign(Object.create(hostDrafts), {
+        init: () => hostDrafts.ready,
+        onChange: (fn) => { const off = hostDrafts.onChange(fn); offs.add(off); return () => { offs.delete(off); off(); }; },
+      });
+      global.addEventListener('pagehide', () => { for (const off of offs) off(); offs.clear(); });
+      await hostDrafts.ready;
+      global.LexSection.setDrafts((key) => hostDrafts.line(key));
+      global.LexDrafts.onChange(draftsChanged);
+    } else if (global.LexDrafts) {
       let who = '';
       try { const s = WcAuth.session(); who = (s && s.user && s.user.id) || ''; } catch (_) { who = ''; }
       await global.LexDrafts.init({
@@ -6493,6 +6613,9 @@
   // words: a rename, a search, a page of Docs). A field that merely shows text with no focus does not hold the reload.
   const typedOnScreen = () => {
     try {
+      // A chat live in a tile of the board holds the page as the one field does (wc-board-live.js: its words, its files,
+      // its recording, its stream).
+      if (boardLive && boardLive.busy()) return true;
       const C = global.WcComposer, A = global.WcAttach;
       if (C && (String(C.text() || '').trim() || C.isDictating() || C.voiceDraft())) return true;
       if (A && A.count()) return true;
@@ -6544,6 +6667,8 @@
   const RELOAD_KEY = 'lexPageReloadFor';
   let pageTaking = false;
   function applyNewPage() {
+    // A frame of a tile never takes a new page by itself: the page that holds it does, the frames with it.
+    if (embed) { pageNewStamp = null; return; }
     if (!pageNewStamp || !builtStamp() || pageNewStamp === builtStamp()) { pageNewStamp = null; return; }
     let tried = '';
     try { tried = sessionStorage.getItem(RELOAD_KEY) || ''; } catch (_) { /* no storage */ }
@@ -6587,6 +6712,11 @@
     // window — a chat takes the whole window only by its button (Gennady's rule; the parent's pass of 29.11.2026: a reload
     // opened «Витрина: вложения» over the window with Today lit in the rail).
     if (railOn() && mode === 'today') return null;
+    return openPlace();
+  }
+  // The place of the chat open in the window's own place (a reload brings it back; a tile takes it, wc-board-chat.js took).
+  function openPlace() {
+    if (sectionOn) return null;
     const key = state.conversationId;
     if (!key) return null;
     if (isServiceKey(key)) return { kind: 'profi_alert', chatKey: BOT_KEY };
@@ -6620,7 +6750,8 @@
   }
   function restoreScreenPlace() {
     // A window of one block: that block, and nothing kept.
-    if (soloWin) return openSolo(soloWin).catch((e) => console.warn(`[wc] the ${soloWin.view} of the window:`, e && e.message));
+    if (soloWin) return openSolo(soloWin).catch((e) => console.warn(`[wc] the ${soloWin.view} of the window:`, e && e.message))
+      .then(() => { if (embed) { embedTell(); embed.said(global, 'ready', { key: state.conversationId || null }); } });
     let kept = null;
     try { kept = JSON.parse(global.localStorage.getItem(PLACE_KEY) || 'null'); } catch (_) { kept = null; }
     if (!keepsPlace() || !kept || !kept.place || kept.account !== placeAccount()) { placeReady = true; keepScreenPlace(); return; }
@@ -6659,6 +6790,7 @@
   // as a press on its entry opens it; the list of the chats — Flow, the chat beside it.
   const LIST_FOLDERS = new Set(['all', 'waiting', 'lex', 'archive', 'telegram', 'whatsapp', 'max', 'profi']);
   async function openSolo(w) {
+    if (w.view === 'chat' && w.chatKey === EMBED_NEW) return newConversation();
     if (w.view === 'chat') return openFromNotification(w);
     if (w.view === 'doc') return showSection('docs', { enter: (live) => live.solo(w.chatKey) });
     if (w.view === 'calendar') return showSection('calendar');
@@ -7031,5 +7163,64 @@
     showSection,
     agentsScreen: () => (SECTIONS.agents.live ? SECTIONS.agents.live.screen : null),
     agentsSection: () => SECTIONS.agents.live || null,
+    // The frame of a tile (wc-board-live.js), asked by the page that holds it.
+    embedOpen: (place) => {
+      if (!embed || !place) return;
+      const go = place.chatKey === EMBED_NEW ? newConversation() : openFromNotification(place);
+      Promise.resolve(go).catch((e) => console.warn('[wc] tile open:', e && e.message)).then(() => embedTell());
+    },
+    embedShown: (on) => {
+      if (!embed) return;
+      embedOn = !!on;
+      if (embedOn) {
+        const key = embedVisit || state.conversationId;
+        embedVisit = null;
+        if (key && !sectionOn) beginVisit(key);
+        // Its tile came on the screen: what came while it was away is read now, as a chat opened is.
+        if (profiChat) refreshProfiChat({ take: true }).catch((e) => console.warn('[wc] tile seen:', e && e.message));
+      } else if (visit) {
+        embedVisit = visit.key;
+        endVisit();
+      }
+    },
+    // Something put together or going on here: words, a file, a recording, a voice draft, a stream.
+    embedBusy: () => {
+      try {
+        const C = global.WcComposer, A = global.WcAttach;
+        if (WcThread.isStreaming() || callGoes()) return true;
+        if (C && (String(C.text() || '').trim() || C.isDictating() || C.voiceDraft())) return true;
+        return !!(A && A.count());
+      } catch (_) { return false; }
+    },
+    // The last messages as words, for the still copy of the tile while the board is in a gesture.
+    embedPeek: () => {
+      const out = [];
+      for (const n of [...document.querySelectorAll('#wc-turns > .wc-turn')].slice(-8)) {
+        // The words of the message only (not its name, channel or time).
+        const b = n.querySelector('.lex-bubble-text, .lex-msg-text, .wc-md, .wc-text') || n.querySelector('.lex-bubble, .wc-bubble') || n;
+        const text = String(b.textContent || '').replace(/\s+/g, ' ').trim();
+        if (!text) continue;
+        out.push({ text: text.slice(0, 400), out: n.classList.contains('is-user') || n.classList.contains('lex-out') || n.classList.contains('is-out') });
+      }
+      return out;
+    },
+    embedText: () => { try { return String(global.WcComposer.text() || ''); } catch (_) { return ''; } },
+    embedFind: () => { try { if (global.WcFind) { if (WcFind.isOpen()) WcFind.close(); else WcFind.open(); } } catch (_) { /* no search here */ } },
+    embedFocus: () => { try { WcComposer.focus(); } catch (_) { /* no field */ } },
+    embedFindable: () => { try { return !!(global.WcFind && WcFind.isAvailable()); } catch (_) { return false; } },
+    // Words and files forwarded to this chat (wc-board-chat.js forwardTo): its draft, in this frame's field at once.
+    // dr — the draft, or fn(the draft as the field holds it now) → the draft.
+    embedDraft: (dr) => {
+      const D = global.LexDrafts;
+      if (!D || !fieldKey || !dr) return false;
+      if (typeof dr === 'function') { saveField(); dr = dr(D.get(fieldKey) || {}); }
+      if (!dr) return false;
+      D.put(fieldKey, dr);
+      restoring += 1;
+      try { WcAttach.detach(); fillField(D.get(fieldKey)); if (dr.attach) WcAttach.restore(dr.attach); } finally { restoring -= 1; }
+      try { WcComposer.focus(); } catch (_) { /* no field */ }
+      return true;
+    },
+    embedKey: () => fieldKey || null,
   };
 })(typeof self !== 'undefined' ? self : globalThis);

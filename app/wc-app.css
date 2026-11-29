@@ -532,6 +532,29 @@ html[data-lex-window] .wc-new-chat { display: none !important; }
 /* The window of a space (29.11.2026): its board and the thin bar with its name; no rail (above), so nothing stands left
    of the board and nothing is pinned. */
 
+/* ── Every chat on the board alive at once (wc-board-live.js; docs/spec/20-chat.md, «Чаты на доске») ───────────────────
+ * The window of one chat inside a tile (&embed=1): the tile draws the head (its name or tabs, ‹, the magnifier), the
+ * frame draws the feed and the field on the tile's own ground — the frame is transparent, the tile shows through. The bar
+ * of the window comes only for the search line. */
+html[data-lex-embed], html[data-lex-embed] body, html[data-lex-embed] .wc-app, html[data-lex-embed] .wc-main { background: transparent !important; }
+html[data-lex-embed] .wc-topbar:not(.is-finding) { display: none !important; }
+html[data-lex-embed] .wc-topbar.is-finding { background: var(--lex-section-surface-solid, var(--bg)); }
+html[data-lex-embed] .wc-thread { padding-top: 0; }
+html[data-lex-embed] .wc-thread .wc-turns { padding-top: 8px; }
+html[data-lex-embed] .wc-composer-wrap { --lex-composer-out-x: 8px; --lex-composer-out-bottom: 8px; background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; border-top-color: transparent; }
+/* The microphone is one for the whole window: while another chat (or the voice) records, this one's is out of reach. */
+html[data-lex-mic-elsewhere] #wc-mic, html[data-lex-mic-elsewhere] #wc-talk { opacity: .38; pointer-events: none; }
+/* The layer of the frames over the board (the page's side): never inside a tile, so the board moves its nodes freely. Over
+ * the tiles and the tile on the whole board (z 5), under the carried tile (50), the rail (31), the menus and the dialogs. */
+.lex-live-layer { position: absolute; inset: 0; z-index: 6; overflow: hidden; overflow: clip; pointer-events: none; }
+.lex-live-frame { position: absolute; left: 0; top: 0; border: 0; margin: 0; padding: 0; background: transparent; pointer-events: auto;
+  visibility: hidden; opacity: 0; transition: opacity 150ms ease; border-radius: 0 0 10px 10px; }
+.lex-live-frame.is-ready { opacity: 1; }
+.lex-live-layer.is-held .lex-live-frame { visibility: hidden !important; pointer-events: none; }
+.lex-live-frame.is-drop, .lex-live-frame.is-merge { box-shadow: inset 0 0 0 2px var(--lex-section-attention, var(--attention, #f2c14b)); }
+/* The still copy of a live chat while the board is in a gesture, and its preview while it loads. */
+.lex-live-still, .lex-live-wait { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 0 12px 10px; }
+
 /* ── Sidebar ─────────────────────────────────────────────────────────────── */
 
 /* The history is a DRAWER at every width, not a column that turns into one

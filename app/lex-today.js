@@ -679,6 +679,8 @@
     // the chat it showed last.
     const ownPick = new Map();   // `${space}|${block id}` → the key of the chat the list showed last
     function pickedFor(id) {
+      // Every chat of the board lives in its own tile (wc-board-chat.js): a list holds the chat pressed in it.
+      if (deps.pickOf) return deps.pickOf(id);
       const key = deps.openKey ? deps.openKey() : null;
       const at = deps.liveAt ? deps.liveAt() : null;
       const k = `${space}|${id}`;

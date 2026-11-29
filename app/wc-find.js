@@ -203,8 +203,11 @@
       if (btn) btn.hidden = !available;
       if (!available) close();
     },
+    open,
     close,
     isOpen: () => on,
+    // The search fits the chat open (a chat of people): the magnifier of a tile asks it (wc-board-chat.js).
+    isAvailable: () => available,
   };
 
   global.WcFind = WcFind;

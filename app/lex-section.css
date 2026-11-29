@@ -1166,6 +1166,9 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
 .lex-board-chat-head { flex: 0 0 auto; gap: 8px; padding: 0 6px 0 12px; }
 .lex-board-chat.is-live > .lex-board-chat-head { padding-left: 4px; }
 .lex-board-chat-head > .lex-today-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The place of a live chat in its tile (its frame stands over it, wc-board-live.js); the ring of the tile in work. */
+.lex-board-live-host { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.lex-board-chat.is-focus-ring { box-shadow: inset 0 0 0 1px var(--line-strong, var(--lex-section-line)); }
 .lex-board-chat-btn { flex: 0 0 auto; }
 .lex-board-chat-btn svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .lex-board-more { margin-left: auto; }

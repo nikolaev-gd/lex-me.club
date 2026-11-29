@@ -309,7 +309,18 @@
   const unpause = () => { pausedUntil = 0; pauses = 0; };
   // The network came back: no reason to wait for the end of a pause the dead network caused.
   if (typeof global.addEventListener === 'function') global.addEventListener('online', () => { pausedUntil = 0; });
+  // A chat live in a tile of the board is a frame of the page (webchat/wc-board-live.js, &embed=1): the page renews the
+  // pass for all of them, one refresh for the window, and the frame reads what the page wrote.
+  function hostAuth() {
+    try {
+      if (global.parent === global || !/[?&]embed=1(&|$)/.test(String((global.location && global.location.search) || ''))) return null;
+      const up = global.parent.LexWebAuth;
+      return up && up !== global.LexWebAuth && typeof up.validToken === 'function' ? up : null;
+    } catch (_) { return null; }
+  }
   function refresh() {
+    const up = hostAuth();
+    if (up) return up.validToken().then(() => { const s = read(); return alive(s) ? s : null; }, () => null);
     if (refreshing) return refreshing;
     if (Date.now() < pausedUntil) return Promise.resolve(null);
     refreshing = doRefresh().finally(() => { refreshing = null; });

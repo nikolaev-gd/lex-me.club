@@ -228,7 +228,9 @@
         }
         if (r.kind === 'agent') {
           const n = d.agentLine ? d.agentLine(r) : null;
-          if (n) { n.dataset.boardOpen = '1'; n.__boardRef = { chatKey: String(r.key), title: oneLine(r.title) || 'Agent', kind: 'agent' }; }
+          // Its agent goes with it: a press opens the task chat live in the tile (wc-board-chat.js), as a notification does.
+          const agent = (r.agent && r.agent.key) || (r.face && r.face.agent) || '';
+          if (n) { n.dataset.boardOpen = '1'; n.__boardRef = { chatKey: String(r.key), title: oneLine(r.title) || 'Agent', kind: 'agent', agent: String(agent) }; }
           if (n) n.classList.toggle('is-picked', !!open && open === String(r.key));
           return n;
         }
