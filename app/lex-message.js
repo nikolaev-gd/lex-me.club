@@ -2387,6 +2387,8 @@
       root.appendChild(wait);
       return root;
     }
+    // A call from before the summaries (`none`) has no summary and no failure to tell of: the player alone.
+    if (!o.short && o.state === 'none') return root;
     if (!o.short) {
       root.appendChild(make('div', 'lex-call-short is-failed', 'Lex could not write the summary.'));
       return root;
@@ -2577,6 +2579,14 @@
       inPart.appendChild(line);
     }
     if (o.facts) inPart.appendChild(make('div', 'lex-order-facts', o.facts));
+    // The decision of the agent on an order that fits (29.11.2026, the board of the cards of the base): «Fits» and the
+    // reason in one line, as the band «Не уверен…» tells the reason of a doubt.
+    const fit = o.fit && String(o.fit.text || '').trim();
+    if (fit) {
+      const line = make('div', 'lex-order-fit');
+      line.append(make('span', 'lex-order-fit-pill', 'Fits'), make('span', 'lex-order-fit-why', fit));
+      inPart.appendChild(line);
+    }
     const fold = o.fold != null && o.fold !== '' ? String(o.fold) : null;
     const folded = (node, i) => (fold ? readMore(node, { key: `${fold}:${i}` }) : node);
     if (o.text) inPart.appendChild(folded(make('div', 'lex-order-text', o.text), 'text'));
@@ -4379,6 +4389,19 @@
     return mouseDown && host.matches(':hover');
   }
 
+  // ── A card whose data changed in place (29.11.2026, the board of the cards of the base) ──────────────────────────────
+  // The card is drawn again where it stands, never as a new message (as a bot edits its message in Telegram, Slack
+  // chat.update); for 2.4 s it carries a ring of --attention, so the eye finds what changed. Reduced motion: the ring
+  // without its fade.
+  function flash(node) {
+    if (!node || !node.classList) return;
+    node.classList.remove('lex-changed');
+    void node.offsetWidth;
+    node.classList.add('lex-changed');
+    clearTimeout(node.lexChangedTimer);
+    node.lexChangedTimer = setTimeout(() => node.classList.remove('lex-changed'), 2400);
+  }
+
   // ── One cell of a message (docs/spec/21-chat-canvas.md, «Одна ячейка сообщения», 26.11.2026) ─────────────────────
   // Every turn of every chat of the page is drawn here: the kind of the turn — its `origin` (none is `text`), one of the
   // table of the kinds of messages (MESSAGE_KINDS of lex-chat-money.js) — names its drawer. A drawer is given by the part
@@ -4438,7 +4461,7 @@
     CHANNELS, channel, channelName, stamp, bubble, digest, digestFold, photos, album, tiles, viewer, fileKind, fileRing, answerFiles, dropZone, files, fileChip, sizeText, durationText, notice, fold, discussionFold, eyeOff, sparkle,
     sendHold, editField, avatar, nameTint, authorName, avatarMark, avatarBrand, button, brief, readMore, FOLD_CHARS, unsent, taskStop, devTaskOf, devTaskRunning, question, whois, questionPack, packTitle, packRows, replyBar, replyIcon, order, orderWords, countdown,
     quote, quoteName, quoteWords, emojiOnly, reactions, reactBar, forwarded, earlier, sticker, ticks, setTicks, tickStatus, messageSheet, messageIcon,
-    attachMenu, placeMore, openMenu, copyText, plainOf, htmlOf, selectMode, isBusy, setSelfName, selectedIn, menuRetry };
+    flash, attachMenu, placeMore, openMenu, copyText, plainOf, htmlOf, selectMode, isBusy, setSelfName, selectedIn, menuRetry };
   // The words of a day (Today, Yesterday, a weekday, «November 20») — on a line of its own, apart from the list above.
   global['LexMessage'].dayName = dayName;
 })(typeof window !== 'undefined' ? window : globalThis);

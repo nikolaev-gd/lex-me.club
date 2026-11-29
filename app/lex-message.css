@@ -1172,6 +1172,7 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
   margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); white-space: pre-wrap;
 }
 .lex-whois-msg .lex-whois-note { margin-top: 6px; color: var(--danger); font-size: 13px; line-height: 18px; }
+.lex-changed { box-shadow: 0 0 0 2px var(--attention, #f2c14b); transition: box-shadow 600ms ease; }
 .lex-whois-msg .lex-whois-foot {
   display: flex; justify-content: flex-end; margin-top: 2px;
   color: var(--fg-muted); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums;
@@ -1461,6 +1462,9 @@ a.lex-order-title:hover { text-decoration: underline; }
 .lex-order.is-in { width: fit-content; max-width: 86%; min-width: min(280px, 86%); margin-right: auto; }
 .lex-order-link { color: inherit; text-decoration: underline; }
 .lex-order-link:hover { color: var(--fg, var(--lex-plain-fg)); }
+.lex-order-fit { display: flex; align-items: baseline; gap: 8px; margin-top: 6px; color: var(--fg-soft); font-size: 13px; line-height: 18px; }
+.lex-order-fit-pill { flex: none; padding: 1px 8px; border-radius: 10px; background: var(--bg-hover); color: var(--go, #1a7f45); font-size: 12px; font-weight: 650; line-height: 18px; }
+.lex-order-fit-why { min-width: 0; overflow-wrap: anywhere; }
 .lex-order-facts { margin-top: 2px; font-size: 13px; }
 .lex-order-sec { margin-top: 8px; color: var(--fg-muted); font-size: 13px; font-weight: 600; }
 .lex-order-in > .lex-more { margin-top: 6px; }

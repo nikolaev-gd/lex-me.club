@@ -2744,7 +2744,9 @@
         text: it.why || (state === 'countdown' ? 'Отмени, если заказ не подходит.' : 'Отклик не отправлен: отправь или ответь сам.'),
       } : null;
       // A long description folds at its lines (Read more, В7.82), as the order at the top of its chat does.
-      const node = M.order({ ...base, text: it.description, fold: `feed:${it.order}`, reply: it.draft, ask,
+      // Why the order fits, once the feed gives it (`fit`, a field of its own — never the doubt of `why`): «Fits» under the facts.
+      const fit = !it.uncertain && typeof it.fit === 'string' && it.fit.trim() ? { text: it.fit.trim() } : null;
+      const node = M.order({ ...base, text: it.description, fold: `feed:${it.order}`, reply: it.draft, ask, fit,
         foot: foot.childElementCount ? foot : null,
         onFold: done ? () => { opened.delete(it.order); repaintOrder(it.order); } : null });
       // A message of the monitor, not an answer of a model (docs/spec/21-chat-canvas.md, «Виды чатов и их части»): the
@@ -2851,6 +2853,9 @@
       const stick = !body.childElementCount || feedAtEnd(body);
       if (fresh) clockOffset = (r.now || Date.now() / 1000) - Date.now() / 1000;
       if (focusOrder) opened.add(focusOrder);
+      // What each order looked like before this paint: an order whose look changed under Gennady's eyes (the client
+      // answered, the reply went, the agent was cancelled) lights up for a moment in its place (LexMessage.flash).
+      const before = new Map([...feedEls].map(([k, v]) => [k, orderLook(v.it)]));
       feedEls = new Map();
       body.replaceChildren();
       const items = r.items || [];
@@ -2861,6 +2866,7 @@
         node.dataset.at = it.at || '';
         feedEls.set(it.order, { it, n: node, cd });
         lane.appendChild(node);
+        if (before.has(it.order) && before.get(it.order) !== orderLook(it)) global.LexMessage.flash(node.querySelector('.lex-order') || node);
       }
       global.LexMessage.mark(lane);
       body.appendChild(lane);
@@ -2869,6 +2875,9 @@
       if (focus) focus.n.scrollIntoView({ block: 'center' });
       else if (stick) body.scrollTop = body.scrollHeight;
     }
+
+    // The look of an order as the feed draws it, without the seconds of its countdown.
+    const orderLook = (it) => JSON.stringify([it.state, it.stateLine, it.title, it.client, it.budget, it.price, it.draft, it.actions, it.uncertain, it.why, it.fit]);
 
     // The countdowns go on by themselves, between the server's words: the seconds on Cancel and the
     // ground under them.
