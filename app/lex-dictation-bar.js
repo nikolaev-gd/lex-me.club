@@ -33,7 +33,20 @@
 //     seconds or longer is not thrown away at once — the bar asks through the
 //     host's dialog (handlers.ask, В7.16) while the recording goes on; the
 //     recording ends by itself meanwhile — the question is closed
-//     (handlers.dismissAsk).
+//     (handlers.dismissAsk);
+//   - the clock of a voice message (29.11.2026, only when the host asks for it:
+//     start(stream, { clock: true })): a red dot and the time recorded, «0:07»,
+//     between the cross and the wave — the recording is kept as a voice message
+//     to a person, not only as words. The last-minute countdown stays where it
+//     is, by Stop;
+//   - the levels of the whole recording (levels()): one height per tick from
+//     the start, for the wave of the voice draft (draft() below).
+//
+// draft({ blob, duration, levels, onTrash }) → { el, destroy() } — the voice
+// draft over the field (29.11.2026): the trash, play/pause, the wave of the
+// recording (the levels above, squeezed to a fixed number of bars; the bars
+// already played are --fg), the time. The host places el and owns the send;
+// its look is lex-composer-box.css («Черновик голосового»).
 //
 // Level → bar height (the same rule on every surface, the contract of the boards):
 //   db = 20·log10(rms); norm = clamp((db − floor) / (ceil − floor), 0, 1);
@@ -163,18 +176,30 @@
     countdown.className = 'lex-dictation-countdown';
     countdown.setAttribute('role', 'timer');
     countdown.hidden = true;
+    // The clock of a voice message (start(…, { clock: true })): the dot and the time recorded.
+    const clockEl = document.createElement('span');
+    clockEl.className = 'lex-dictation-clock';
+    clockEl.setAttribute('role', 'timer');
+    clockEl.hidden = true;
+    const clockDot = document.createElement('i');
+    clockDot.className = 'lex-dictation-clock-dot';
+    clockDot.setAttribute('aria-hidden', 'true');
+    const clockText = document.createElement('span');
+    clockEl.append(clockDot, clockText);
     const wave = document.createElement('div');
     wave.className = 'lex-dictation-wave';
     wave.setAttribute('aria-hidden', 'true');
     const track = document.createElement('div');
     track.className = 'lex-dictation-wave-track';
     wave.appendChild(track);
+    const sendBtn = button('send', 'Send', () => call('onSend'));
     el.append(
       button('cancel', 'Cancel recording', () => pressCancel()),
+      clockEl,
       wave,
       countdown,
       button('stop', 'Stop recording', () => call('onStop')),
-      button('send', 'Send', () => call('onSend')),
+      sendBtn,
     );
     const mirror = document.createElement('div');
     mirror.className = 'lex-dictation-mirror';
@@ -198,6 +223,9 @@
     let shownSec = null;    // the second the countdown shows; null — hidden
     let asking = false;     // the question of the cross is open
     let session = 0;        // grows with every start: an answer to an old question is dropped
+    let clockOn = false;    // the clock of a voice message stands (start option `clock`)
+    let clockSec = -1;      // the second it shows
+    let trail = [];         // every height pushed since the start (levels())
 
     const reduced = () => !!(global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches);
     const step = () => k.bar + k.gap;
@@ -220,7 +248,10 @@
       while (track.children.length > n) track.removeChild(track.firstChild);
       Array.prototype.forEach.call(track.children, (i, x) => paintBar(i, heights[x]));
     }
+    // ~23 minutes at a tick of 70 ms: more than any recording the limits let through.
+    const TRAIL_MAX = 20000;
     function push(hgt) {
+      if (trail.length < TRAIL_MAX) trail.push(hgt);
       heights.push(hgt);
       heights.shift();
       if (reduced()) {
@@ -300,7 +331,15 @@
       }, () => { if (session === mine) asking = false; });
     }
 
+    function tickClock() {
+      if (!clockOn) return;
+      const sec = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+      if (sec === clockSec) return;
+      clockSec = sec;
+      clockText.textContent = clock(sec);
+    }
     function loop() {
+      tickClock();
       tickCountdown();
       sample();
       sampled += 1;
@@ -399,6 +438,11 @@
       endsAt = (o && Number.isFinite(o.deadline) && o.deadline > 0) ? o.deadline : null;
       if (o && Number.isFinite(o.startedAt) && o.startedAt > 0) startedAt = o.startedAt;
       levelFn = (o && typeof o.level === 'function') ? o.level : null;
+      trail = [];
+      clockOn = !!(o && o.clock);
+      clockSec = -1;
+      clockEl.hidden = !clockOn;
+      if (clockOn) tickClock();
       // The field was focused, and the microphone took the focus by the press
       // and is about to step aside: the focus goes back to the field, so the keys
       // pressed next type there. A field that was not focused stays so (no
@@ -435,6 +479,8 @@
       clearTail();
       endsAt = null;
       showCountdown(null);
+      clockOn = false;
+      clockEl.hidden = true;
       // The recording ended (the limit, an error, Stop) with the question open:
       // the question goes — there is nothing left to discard by it.
       if (asking) {
@@ -455,6 +501,15 @@
       unlisten();
       listen(stream);
     }
+    // The clock of a voice message from now on (the host learns only after the press that the recording is kept).
+    function showClock(yes) {
+      if (!on) return;
+      clockOn = !!yes;
+      clockSec = -1;
+      clockEl.hidden = !clockOn;
+      if (clockOn) tickClock();
+      fill();
+    }
 
     return {
       start,
@@ -462,10 +517,150 @@
       stop,
       tail,
       deadline,
+      clock: showClock,
+      levels: () => trail.slice(),
+      // The send arrow of the bar: the host gives it a hold of its own (the menu of the held arrow).
+      sendButton: () => sendBtn,
       isOn: () => on,
       handlers(next) { if (next) h = next; },
     };
   }
 
-  global.LexDictationBar = Object.freeze({ attach, norm, height, clock, askText, SILENCE });
+  // ── The voice draft (29.11.2026) ─────────────────────────────────────────
+  const DRAFT_BARS = 40;
+  function draftIcon(kind) {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    const d = {
+      trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',
+      play: 'M8 5.5v13l11-6.5z',
+      pause: 'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z',
+    }[kind];
+    const path = document.createElementNS(SVG_NS, 'path');
+    path.setAttribute('d', d);
+    svg.appendChild(path);
+    svg.dataset.kind = kind;
+    return svg;
+  }
+  // The levels of the recording → DRAFT_BARS heights: the loudest of each stretch.
+  function squeeze(levels, n) {
+    const src = Array.isArray(levels) ? levels.map((v) => Number(v) || 0) : [];
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      if (!src.length) { out.push(0); continue; }
+      const a = Math.floor(i * src.length / n);
+      const b = Math.max(a + 1, Math.floor((i + 1) * src.length / n));
+      let m = 0;
+      for (let j = a; j < b && j < src.length; j++) if (src[j] > m) m = src[j];
+      out.push(m);
+    }
+    return out;
+  }
+  function draft(o) {
+    const x = o || {};
+    const blob = x.blob || null;
+    const dur = Math.max(0, Number(x.duration) || 0);
+    const root = document.createElement('div');
+    root.className = 'lex-voice-draft';
+    root.setAttribute('role', 'group');
+    root.setAttribute('aria-label', 'Voice message, not sent');
+    const btn = (cls, label, svg, onPress) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'lex-voice-draft-btn ' + cls;
+      b.title = label;
+      b.setAttribute('aria-label', label);
+      b.appendChild(svg);
+      b.addEventListener('mousedown', (e) => e.preventDefault());
+      b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); onPress(); });
+      return b;
+    };
+    const wave = document.createElement('div');
+    wave.className = 'lex-voice-draft-wave';
+    const hs = squeeze(x.levels, DRAFT_BARS);
+    const bars = hs.map((hgt) => {
+      const i = document.createElement('i');
+      if (hgt > 0) i.style.height = hgt + 'px';
+      else i.classList.add('is-dot');
+      wave.appendChild(i);
+      return i;
+    });
+    const time = document.createElement('span');
+    time.className = 'lex-voice-draft-time';
+
+    let audio = null;
+    let url = null;
+    let raf = 0;
+    let gone = false;
+    const pos = () => (audio ? Math.min(dur || audio.currentTime || 0, audio.currentTime || 0) : 0);
+    function paint() {
+      const p = pos();
+      const playing = !!audio && !audio.paused && !audio.ended;
+      const active = playing || (p > 0 && (!dur || p < dur));
+      const frac = dur ? Math.min(1, p / dur) : 0;
+      const lit = active ? Math.ceil(frac * bars.length) : 0;
+      bars.forEach((b, i) => b.classList.toggle('is-on', i < lit));
+      time.textContent = clock(active ? p : Math.round(dur));
+      const kind = playing ? 'pause' : 'play';
+      const svg = play.querySelector('svg');
+      if (!svg || svg.dataset.kind !== kind) {
+        play.replaceChildren(draftIcon(kind));
+        play.title = playing ? 'Pause' : 'Play';
+        play.setAttribute('aria-label', play.title);
+      }
+    }
+    function frame() {
+      raf = 0;
+      paint();
+      if (audio && !audio.paused && !audio.ended && !gone) raf = requestAnimationFrame(frame);
+    }
+    function ensure() {
+      if (audio || !blob || gone) return audio;
+      try {
+        url = URL.createObjectURL(blob);
+        audio = new Audio(url);
+        audio.preload = 'auto';
+        ['play', 'pause', 'ended', 'seeked'].forEach((ev) => audio.addEventListener(ev, () => {
+          if (ev === 'ended') { try { audio.currentTime = 0; } catch (_) { /* noop */ } }
+          if (!raf) raf = requestAnimationFrame(frame);
+        }));
+      } catch (e) { console.warn('[lex-dictation-bar] the draft does not play:', e && e.message); audio = null; }
+      return audio;
+    }
+    const play = btn('lex-voice-draft-play', 'Play', draftIcon('play'), () => {
+      const a = ensure();
+      if (!a) return;
+      if (a.paused || a.ended) {
+        const p = a.play();
+        if (p && typeof p.catch === 'function') p.catch((e) => console.warn('[lex-dictation-bar] play:', e && e.message));
+      } else a.pause();
+    });
+    wave.addEventListener('click', (e) => {
+      const a = ensure();
+      if (!a || !dur) return;
+      const r = wave.getBoundingClientRect();
+      const frac = r.width ? Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) : 0;
+      try { a.currentTime = frac * dur; } catch (_) { /* not seekable yet */ }
+      paint();
+    });
+    const trash = btn('lex-voice-draft-trash', 'Delete voice message', draftIcon('trash'), () => {
+      if (typeof x.onTrash === 'function') x.onTrash();
+    });
+    root.append(trash, play, wave, time);
+    paint();
+    return {
+      el: root,
+      destroy() {
+        gone = true;
+        if (raf) cancelAnimationFrame(raf);
+        if (audio) { try { audio.pause(); } catch (_) { /* noop */ } audio.removeAttribute('src'); }
+        if (url) URL.revokeObjectURL(url);
+        audio = null; url = null;
+        root.remove();
+      },
+    };
+  }
+
+  global.LexDictationBar = Object.freeze({ attach, draft, squeeze, norm, height, clock, askText, SILENCE });
 })(typeof self !== 'undefined' ? self : globalThis);

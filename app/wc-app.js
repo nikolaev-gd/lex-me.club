@@ -3657,6 +3657,72 @@
     return go();
   }
 
+  // The voice message of the field (wc-composer.js hooks.voice): { key, can, head, label, icon } of the open chat.
+  function voiceOfChat() {
+    const chat = profiChat;
+    const d = chat && chat.data;
+    if (!d || !d.chatKey) return { key: state.conversationId || null, can: false };
+    const quote = (reply && reply.quoteUid) || null;
+    const can = !!(chat.folder && global.WcHistory && typeof WcHistory.canSendVoice === 'function')
+      && !(reply && reply.editUid) && !(quote && WHOIS_TURN.test(quote)) && WcHistory.canSendVoice(d, quote);
+    const group = d.kind === 'group';
+    const at = typeof chat.attachedAddress === 'function' ? chat.attachedAddress('telegram') : '';
+    return {
+      key: d.chatKey,
+      can,
+      head: group ? `To the group ${d.title || d.client || ''}`.trim() + ': everyone in it will read this'
+        : `To ${d.client || d.title || 'the person'}, without Lex`,
+      label: group ? 'Send voice to the Telegram group now' : `Send voice to ${at || 'Telegram'} now`,
+      icon: (global.LexMessage && LexMessage.channel('telegram')) || 'send',
+    };
+  }
+  // «Send voice to … now»: the recording stands at the end of the chat at once with the clock (chat.localSend, as a text
+  // sent now), goes through folder-send (WcHistory.folderSendVoice: the upload, then the send), and the server's own row
+  // takes its place. Not sent — the common part of a text not sent (В7.47): Retry sends the same press again (the opId and
+  // the uploaded file of the failed try: no second upload, never twice), Delete drops it and its file.
+  async function sendVoiceToFolder(chat, rec, quoteUid) {
+    if (!chat || !chat.data || !chat.data.chatKey || !rec || !rec.blob) return false;
+    const key = chat.data.chatKey;
+    const chip = { kind: 'voice', name: 'Voice message', mime: rec.blob.type || 'audio/webm', bytes: rec.blob.size, local: true };
+    const local = typeof chat.localSend === 'function' ? chat.localSend({ text: '', files: [chip] }) : null;
+    if (quoteUid && reply && reply.quoteUid === quoteUid) setReply(null);
+    WcThread.scrollToEnd();
+    let opId = null;
+    let file = null;
+    const failed = (note) => {
+      if (!local) { toast('Not sent. ' + note, { error: true }); return; }
+      chat.localSet(local, {
+        state: 'failed', note,
+        onRetry: () => { chat.localSet(local, { state: 'queued' }); return go(); },
+        onDelete: () => {
+          chat.localDrop(local);
+          if (file && file.path && global.LexFileAttach) LexFileAttach.webDrop(file.path).catch(() => {});
+        },
+      });
+    };
+    const go = async () => {
+      let out;
+      try {
+        out = await WcBus.call('WC_FOLDER_SEND_VOICE', {
+          chatKey: key, blob: rec.blob, duration: rec.duration,
+          opts: { ...(opId ? { opId } : {}), ...(file ? { file } : {}), ...(quoteUid ? { quoteUid } : {}) },
+        });
+      } catch (err) {
+        if (err && err.opId) opId = err.opId;
+        if (err && err.file) file = err.file;
+        failed((err && err.message) || 'Try again.');
+        return false;
+      }
+      if (out && out.opId) opId = out.opId;
+      if (out && out.file) file = out.file;
+      if (out && out.send && out.send.test) toast('The folder is in the test mode: the voice message went to your test chat.');
+      if (local) chat.localSet(local, { state: 'taken' });
+      refreshFolderChat().catch((e) => console.warn('[wc] folder chat:', e && e.message));
+      return true;
+    };
+    return go();
+  }
+
   // ── The agent «Кто это» (19.11.2026, В7.50; no buttons since 21.11.2026, В7.54) ─────────────────────────
   // Gennady answers the agent in words. The line «Reply to Lex» over the field (the same line as a Reply on a message,
   // В7.26, kept in the draft the same way) carries the uid of the agent's message, and the next word of the field goes
@@ -4982,6 +5048,28 @@
   // крестика разговора на странице не нашла (WebHost.stopVoice): это уход из
   // приложения, надпись в спрятанное окно ни к чему.
   const VOICE_END_BY_READER = new Set(['manual', 'open-chat', 'new-chat', 'window-closed', 'news']);
+  // Ends by a lost connection (the reasons of ENDED_TEXT, wc-voice.js): no toast — the feed shows «Connection lost» with
+  // its line and «Call again» under the talk, and its row says «connection lost» (docs/spec/30-voice.md, «Ошибки
+  // разговора в ленте»). Other ends that the reader did not choose keep their toast.
+  const VOICE_END_LOST = new Set(['client_gone', 'connection-failed', 'server_silent', 'listener_lost']);
+
+  // How much of Lex's spoken answer was heard (voice/spoken-clock.js) — for the talk going on, null between talks — and
+  // what the cut-off mark needs: the talk's call and the uid of an answer.
+  let voiceClock = null;
+  let voiceCallId = null;
+  let voiceUidOf = (id) => 'voice:' + id;
+  // Lex was cut off now — the person's voice over it, the end button, the link lost: the feed keeps what was heard, the
+  // faint tail and the label; the stored turn gets cut_voice and spoken_chars (WcVoice.reportCut). Nothing is spoken —
+  // nothing to do.
+  function cutVoiceAnswer(label, bad) {
+    const c = voiceClock && voiceClock.cut();
+    if (!c) return;
+    const heard = WcThread.voiceCut(c.id, c.chars, { label, bad });
+    if (heard == null) return;
+    const callId = voiceCallId || WcVoice.callId();
+    const uidOf = voiceUidOf;
+    WcVoice.reportCut(callId, () => uidOf(c.id), heard).catch(() => {});
+  }
 
   // The mic button is a toggle over one live session. Everything the reader
   // hears and says lands in the same thread as typing, through the same
@@ -5002,6 +5090,8 @@
       // она нужна тем случаям, где разговор кончился не крестиком, и повторный
       // вызов ничего не портит.
       onEnd: () => {
+        // Pressed while Lex speaks: the answer stops where it was heard, «Interrupted» under it.
+        cutVoiceAnswer('Interrupted');
         WcVoiceScreen.close();
         WcComposer.setVoiceActive(false);
         WcHeader.setVoiceActive(false);
@@ -5048,6 +5138,8 @@
       return;
     }
     const mySeq = ++voiceSeq;
+    // A card «Lex can't hear you» of an earlier press goes: this press asks for the microphone again.
+    if (global.WcMicCard) WcMicCard.hide();
     // Пузыри прошлого разговора дописываются здесь, если его конец этого не
     // сделал (человек нажал голос снова, пока уходил отчёт об отбое, — тот
     // конец экран не трогает). Прошлый разговор к этому мигу уже снесён, и
@@ -5114,6 +5206,13 @@
     // устройстве»): реплики в таблицу пишет сервер по паре от страницы, под
     // уидами из номера пары, — память беседы берёт те же (onVoiceUid).
     const uidOf = new Map();  // itemId → 'voice:<pairId>-u|-a'
+    voiceUidOf = (id) => uidOf.get(id) || ('voice:' + id);
+    voiceCallId = null;
+    if (voiceClock) voiceClock.stop();
+    voiceClock = global.LexVoiceSpokenClock
+      ? LexVoiceSpokenClock.create({ onProgress: (id, chars) => WcThread.voiceSpoken(id, chars) })
+      : null;
+    const clock = voiceClock;
 
     function note(itemId, role, text) {
       const prev = said.get(itemId);
@@ -5176,15 +5275,27 @@
             if (ptt) { WcVoice.mute(true); WcVoiceScreen.muted(true); }
           },
           onMicHeld: (held) => WcVoiceScreen.micHeld(held),
-          onTeacherSpeaking: (on) => WcVoiceScreen.speaking(on),
+          // The voice of the answer came out of the speaker and stopped by itself: the words turn from faint to the
+          // colour of the text as they are spoken (LexVoiceSpokenClock). Cleared — Lex was cut off.
+          // Lex speaks: the call is up, its number is kept for the mark of an answer cut off after the hang-up
+          // (WcVoice.reportCut). Not from a hook of the link's answer: wc-app.js has none (test-web-ready-stage.mjs).
+          onTeacherSpeaking: (on) => {
+            WcVoiceScreen.speaking(on);
+            if (clock) clock.audio(on);
+            if (on && voiceClock === clock) voiceCallId = WcVoice.callId() || voiceCallId;
+          },
+          onTeacherCut: () => { if (voiceClock === clock) cutVoiceAnswer('Interrupted'); },
+          // The link went down and the browser brings it back: «Reconnecting…» over the buttons.
+          onLink: (up) => WcVoiceScreen.link(up),
 
           onUserStart: (id) => { quickLanded(); WcThread.beginVoiceUser(id); },
-          onUserDelta: (id, t) => { note(id, 'user', t); WcThread.voiceUserText(id, t); WcVoiceScreen.line('user', t); },
-          onUserDone: (id, t) => { note(id, 'user', t); WcThread.voiceUserText(id, t); WcVoiceScreen.line('user', t); },
-          onUserFailed: (id) => { said.delete(id); WcThread.dropVoiceUser(id); },
+          onUserDelta: (id, t) => { note(id, 'user', t); WcThread.voiceUserText(id, t, false); WcVoiceScreen.line('user', t); },
+          onUserDone: (id, t) => { note(id, 'user', t); WcThread.voiceUserText(id, t, true); WcVoiceScreen.line('user', t); },
+          // Nothing recognisable came of the person's speech: «Didn't catch that» in its place, not an empty bubble.
+          onUserFailed: (id) => { said.delete(id); WcThread.voiceUserMiss(id); },
 
-          onAssistantDelta: (id, t) => { quickLanded(); note(id, 'assistant', t); WcThread.voiceAssistantText(id, t); WcVoiceScreen.line('assistant', t); },
-          onAssistantDone: (id, t) => { note(id, 'assistant', t); WcThread.voiceAssistantText(id, t); WcVoiceScreen.line('assistant', t); },
+          onAssistantDelta: (id, t) => { quickLanded(); note(id, 'assistant', t); if (clock) clock.text(id, t); WcThread.voiceAssistantText(id, t); WcVoiceScreen.line('assistant', t); },
+          onAssistantDone: (id, t) => { note(id, 'assistant', t); if (clock) clock.text(id, t); WcThread.voiceAssistantText(id, t); WcVoiceScreen.line('assistant', t); },
           // Голос Google: из ответа не прозвучало ничего — ни пузыря, ни
           // строки в памяти беседы (сервер её тоже не записал).
           onAssistantDrop: (id) => { said.delete(id); WcThread.dropVoiceAssistant(id); },
@@ -5216,14 +5327,19 @@
             // об отбое этого разговора (WcVoice.stop): экран, кнопки и пузыри
             // принадлежат новому разговору, и снимать их здесь нельзя —
             // крестик нажатия (onEnd) свой вид уже убрал.
+            const lost = VOICE_END_LOST.has(reason);
             if (!superseded && mySeq === voiceSeq) {
+              // Lex was speaking when the talk ended: cut there («Connection lost» in red when the link went).
+              if (voiceClock === clock) cutVoiceAnswer(lost ? 'Connection lost' : 'Interrupted', lost);
               WcVoiceScreen.close();
               WcComposer.setVoiceActive(false);
               WcHeader.setVoiceActive(false);
-              WcThread.endVoice();
+              WcThread.endVoice(lost ? { lost: true, text: WcVoice.endedText(reason), onCallAgain: () => { toggleVoice(); } } : null);
             }
+            if (clock) clock.stop();
+            if (voiceClock === clock) voiceClock = null;
             await flushExchange();
-            if (reason && !VOICE_END_BY_READER.has(reason)) toast(WcVoice.endedText(reason));
+            if (reason && !VOICE_END_BY_READER.has(reason) && !(lost && !superseded)) toast(WcVoice.endedText(reason));
             // The debit is made by the server-side listener after the call
             // closes, so ask for the balance twice, like a text turn does.
             refreshAccount();
@@ -5246,6 +5362,10 @@
       WcVoiceScreen.close();
       WcComposer.setVoiceActive(false);
       WcHeader.setVoiceActive(false);
+      if (clock) clock.stop();
+      // The microphone was refused: the card over the message box says where to turn it on (wc-mic-card.js);
+      // «Check again» starts the talk once it is given.
+      if (global.WcMicCard && WcMicCard.isDenied(err)) { WcMicCard.show({ onAgain: () => { toggleVoice(opts); } }); return; }
       toast(String((err && err.message) || err), { error: true });
     }
   }
@@ -6225,6 +6345,11 @@
       sendMenu: (text) => (profiChat && !(reply && (reply.editUid || reply.ask)) ? profiChat.sendMenu(text) : null),
       // Under the line of Ask Lex the arrow sends an empty field too: the default question goes (send above).
       emptySend: () => !!(reply && reply.ask),
+      // The voice message to a person (29.11.2026): whether the dictation of this chat is kept as one, and the item of the
+      // held arrow that sends it (wc-composer.js). Only where the answer goes to Telegram (WcHistory.canSendVoice, with the
+      // messenger of the reply line); not while a sent text is edited or a word answers the agent «Кто это».
+      voice: () => voiceOfChat(),
+      sendVoice: (rec) => sendVoiceToFolder(profiChat, rec, (reply && reply.quoteUid) || null),
     });
     watchFieldProfile();
     WcQuick.init({

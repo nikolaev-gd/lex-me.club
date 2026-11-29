@@ -46,8 +46,9 @@
 //                       Max, WhatsApp or on Profi.ru, supabase/migrations/chat_files.sql):
 //                       [{ kind, path, mime, bytes, name, duration, width, height, missing }] → a node
 //                       for `media` of bubble(): photos as photos() draws them, a voice message as a
-//                       row with a play button and its speed (1×–2.5×, one for the device; a press —
-//                       the next one, a hold — the menu), a video as a tile that plays in place, a document as a
+//                       row with a play button, its wave of 34 bars, its time and its speed (1×–2.5×, one for
+//                       the device; a press — the next one, a hold — the menu) and, with `transcript` on the file,
+//                       the button of its text under it, a video as a tile that plays in place, a document as a
 //                       card that opens it; a file that did not come — the card with the reason. The
 //                       parts know no server: io = { blob(path) → Promise<object URL | null>,
 //                       link(path, { download }) → Promise<address | null> } comes from the page. None — null
@@ -1604,16 +1605,260 @@
     return { state, toggle, seek, watch, speedNow };
   })();
 
+  // ── The wave of a voice message (В7.21; the canvas «Лента Lex: голос», «Чат с Лизой», 29.11.2026) ──
+  // 34 bars instead of a line, as in Telegram: a bar is the loudness of its 34th of the sound, read off the file itself
+  // (decodeAudioData, the RMS of each piece, the loudest piece — the full bar). A file is read when its message first
+  // comes near the screen, two at a time, and kept by its path for the page (and for the tab in sessionStorage, 34
+  // letters): a chat that draws its rows again draws the same wave at once. Until then — and for good for a file over
+  // 10 minutes or 8 MB, or one the browser cannot decode — a quiet wave drawn from the path, the same at every draw,
+  // so nothing jumps when the real one comes. The bars already heard are bright (`--lex-plain-fg`), the rest muted.
+  const WAVE_BARS = 34;
+  const WAVE_LOW = 4;
+  const WAVE_HIGH = 28;
+  const WAVE_MAX_BYTES = 8 * 1024 * 1024;
+  const WAVE_MAX_S = 600;
+  const WAVE_KEY = 'lexVoiceWave:';
+  const waveKept = new Map();
+  const waveAsked = new Map();
+  const waveQueue = [];
+  let waveBusy = 0;
+  function quietWave(path) {
+    let h = 2166136261;
+    for (const ch of String(path || '')) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619); }
+    const seed = ((h >>> 0) % 997) + 1;
+    let r = seed * 97 + 13;
+    const out = [];
+    for (let i = 0; i < WAVE_BARS; i++) {
+      r = (r * 9301 + 49297) % 233280;
+      out.push((0.3 + 0.7 * Math.abs(Math.sin(i * 0.5 + seed))) * (0.3 + 0.7 * (r / 233280)));
+    }
+    return out;
+  }
+  function keptWave(path) {
+    if (!path) return null;
+    if (waveKept.has(path)) return waveKept.get(path);
+    let s = null;
+    try { s = global.sessionStorage.getItem(WAVE_KEY + path); } catch (_) { /* no storage: read the file again */ }
+    if (typeof s !== 'string' || s.length !== WAVE_BARS || !/^[0-9a-z]+$/.test(s)) return null;
+    const w = [...s].map((c) => parseInt(c, 36) / 35);
+    waveKept.set(path, w);
+    return w;
+  }
+  function keepWave(path, w) {
+    waveKept.set(path, w);
+    try { global.sessionStorage.setItem(WAVE_KEY + path, w.map((v) => Math.round(v * 35).toString(36)).join('')); } catch (_) { /* the page keeps it */ }
+  }
+  // The loudness of 34 equal pieces of the sound, the loudest 1; a piece is sampled at no more than 4000 points.
+  function peaksOf(buf) {
+    const chans = [];
+    for (let c = 0; c < buf.numberOfChannels; c++) chans.push(buf.getChannelData(c));
+    const n = buf.length;
+    const out = [];
+    for (let i = 0; i < WAVE_BARS; i++) {
+      const a = Math.floor((i * n) / WAVE_BARS);
+      const b = Math.max(a + 1, Math.floor(((i + 1) * n) / WAVE_BARS));
+      const step = Math.max(1, Math.floor((b - a) / 4000));
+      let sum = 0;
+      let count = 0;
+      for (let j = a; j < b && j < n; j += step) {
+        let x = 0;
+        for (const d of chans) x += d[j];
+        x /= chans.length || 1;
+        sum += x * x;
+        count += 1;
+      }
+      out.push(count ? Math.sqrt(sum / count) : 0);
+    }
+    const max = Math.max(...out);
+    return out.map((v) => (max > 0 ? Math.max(0.04, v / max) : 0.04));
+  }
+  function waveNext() {
+    while (waveBusy < 2 && waveQueue.length) {
+      waveBusy += 1;
+      waveQueue.shift()().then(() => { waveBusy -= 1; waveNext(); });
+    }
+  }
+  // → Promise<[34 shares] | null>; one reading per file for the life of the page.
+  function readWave(f, io) {
+    if (waveAsked.has(f.path)) return waveAsked.get(f.path);
+    const p = new Promise((done) => {
+      waveQueue.push(async () => {
+        try {
+          const Ctx = global.OfflineAudioContext || global.webkitOfflineAudioContext;
+          const url = Ctx ? await io.blob(f.path) : null;
+          // No bytes yet (no pass, the network): a later draw asks again; a file that does not decode is not asked again.
+          if (!url) { waveAsked.delete(f.path); done(null); return; }
+          const bytes = await (await fetch(url)).arrayBuffer();
+          let ctx;
+          try { ctx = new Ctx(1, 1, 8000); } catch (_) { ctx = new Ctx(1, 1, 44100); }
+          const buf = await new Promise((ok, no) => {
+            const r = ctx.decodeAudioData(bytes, ok, no);
+            if (r && typeof r.then === 'function') r.then(ok, no);
+          });
+          const w = peaksOf(buf);
+          keepWave(f.path, w);
+          done(w);
+        } catch (_) { done(null); }
+      });
+      waveNext();
+    });
+    waveAsked.set(f.path, p);
+    return p;
+  }
+  // One watcher of the screen for every wave still to read; a wave whose row was drawn again before it came near
+  // the screen is let go.
+  let waveEye = null;
+  const waveWaiting = new Map();
+  function whenNear(el, fn) {
+    if (typeof global.IntersectionObserver !== 'function') { fn(); return; }
+    if (!waveEye) {
+      waveEye = new global.IntersectionObserver((list) => {
+        for (const e of list) {
+          if (!e.isIntersecting) continue;
+          const go = waveWaiting.get(e.target);
+          waveEye.unobserve(e.target);
+          waveWaiting.delete(e.target);
+          if (go) go.fn();
+        }
+      }, { rootMargin: '300px 0px' });
+    }
+    const now = Date.now();
+    for (const [t, w] of waveWaiting) {
+      if (!t.isConnected && now - w.at > 5000) { waveEye.unobserve(t); waveWaiting.delete(t); }
+    }
+    waveWaiting.set(el, { fn, at: now });
+    waveEye.observe(el);
+  }
+
+  // ── Not heard yet (В7.21) ──
+  // A voice message that came to Gennady and that he has not played on this device: its bars a step brighter
+  // (`--lex-plate-fg`) and a dot 6 `--attention` under its time, as in Telegram. The first play takes both away for
+  // good: the paths played are kept in the browser with when their message came (the last 400). A message that came
+  // before the first voice message this device ever showed counts as heard — a new device does not light the whole
+  // history; a played one that falls off the 400 moves that line up to its time, so it stays heard.
+  const PLAYED_KEY = 'lexVoicePlayed';
+  const SINCE_KEY = 'lexVoiceHeardSince';
+  const PLAYED_MAX = 400;
+  let played = null;
+  let heardSince = 0;
+  function playedSet() {
+    if (played) return played;
+    played = new Map();
+    try {
+      const a = JSON.parse(global.localStorage.getItem(PLAYED_KEY) || '[]');
+      if (Array.isArray(a)) for (const e of a) if (Array.isArray(e) && typeof e[0] === 'string') played.set(e[0], Number(e[1]) || 0);
+    } catch (_) { /* nothing kept */ }
+    try {
+      heardSince = Number(global.localStorage.getItem(SINCE_KEY)) || 0;
+      if (!heardSince) { heardSince = Date.now(); global.localStorage.setItem(SINCE_KEY, String(heardSince)); }
+    } catch (_) { heardSince = heardSince || Date.now(); }
+    return played;
+  }
+  function unheard(f) {
+    if (!f.incoming || !f.path || playedSet().has(f.path)) return false;
+    const at = Date.parse(f.at || '');
+    return !(Number.isFinite(at) && at < heardSince);
+  }
+  function markPlayed(f) {
+    const set = playedSet();
+    if (!f.path || set.has(f.path)) return;
+    set.set(f.path, Date.parse(f.at || '') || 0);
+    while (set.size > PLAYED_MAX) {
+      const [old, at] = set.entries().next().value;
+      set.delete(old);
+      if (at > heardSince) heardSince = at + 1;
+    }
+    try {
+      global.localStorage.setItem(PLAYED_KEY, JSON.stringify([...set]));
+      global.localStorage.setItem(SINCE_KEY, String(heardSince));
+    } catch (_) { /* heard for this page only */ }
+  }
+
+  // ── The text of a voice message (В7.21) ──
+  // What the agent «Разбор вложений» of the database heard in it (`look.attachment` of the message, the page passes it as
+  // `f.transcript` = { state, text }): under the row a quiet pill 32 in a button of 44 — `working` «Transcribing…»
+  // shimmering, not pressed; `ready` «Transcribe», a press opens the text (Markdown, the size of the bubble) under it and
+  // the button says «Hide text», then «Show text»; `failed` (or ready with no words) «No text», muted, not pressed; any
+  // other state — no button. Open or closed is kept by the path while the page lives: a row drawn again stays as it was.
+  const trOpen = new Map();
+  const TEXT_ICON = 'M4 6h10M9 6v12M14 12h6M17 12v6';
+  function transcriptPart(f, box) {
+    const t = f.transcript && typeof f.transcript === 'object' ? f.transcript : null;
+    const words = t && typeof t.text === 'string' ? t.text.trim() : '';
+    const state = !t ? '' : t.state === 'ready' ? (words ? 'ready' : 'failed') : /^(working|failed)$/.test(t.state) ? t.state : '';
+    if (!state) return;
+    const b = make('button', `lex-voice-tr is-${state}`);
+    b.type = 'button';
+    const label = make('span', state === 'working' ? 'lex-voice-tr-label lex-think-words is-shimmer' : 'lex-voice-tr-label');
+    // A zone of 44 with the pill of 32 inside, as the speed (В5).
+    const pill = make('span', 'lex-voice-tr-pill');
+    if (state !== 'working') {
+      const icon = svg('0 0 24 24', 16);
+      icon.appendChild(shape('path', { d: TEXT_ICON, fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round' }));
+      pill.appendChild(icon);
+    }
+    pill.appendChild(label);
+    b.appendChild(pill);
+    box.appendChild(b);
+    if (state !== 'ready') {
+      b.disabled = true;
+      label.textContent = state === 'working' ? 'Transcribing…' : 'No text';
+      if (state === 'working') b.setAttribute('aria-busy', 'true');
+      return;
+    }
+    const text = make('div', 'lex-voice-text');
+    text.lang = 'ru';
+    let drawn = false;
+    const show = () => {
+      const open = trOpen.get(f.path) === true;
+      if (open && !drawn) {
+        drawn = true;
+        const W = global.WcMarkdown;
+        if (W && typeof W.into === 'function') W.into(text, words); else text.textContent = words;
+      }
+      text.hidden = !open;
+      label.textContent = !trOpen.has(f.path) ? 'Transcribe' : open ? 'Hide text' : 'Show text';
+      b.setAttribute('aria-expanded', String(open));
+    };
+    show();
+    box.appendChild(text);
+    b.addEventListener('click', () => { trOpen.set(f.path, trOpen.get(f.path) !== true); show(); });
+  }
+
+  // A voice message or an audio (В7.21): the round play button 44, the wave of 34 bars (a press or a drag moves the
+  // sound; on a message not playing yet a press starts it there), under the time a dot while it is not heard, the
+  // speed; under the row — the button of its text, when the database has heard it. f: a stored file with, from the
+  // page, `incoming` (a message that came to Gennady), `at` (when it was sent) and `transcript` ({ state, text }).
   function voice(f, io) {
     const root = make('div', 'lex-voice');
     const btn = make('button', 'lex-voice-play');
     btn.type = 'button';
-    const track = make('div', 'lex-voice-track');
-    const fill = make('div', 'lex-voice-fill');
-    track.appendChild(fill);
+    const wave = make('div', 'lex-voice-wave');
+    wave.tabIndex = 0;
+    wave.setAttribute('role', 'slider');
+    wave.setAttribute('aria-label', 'Position in the voice message');
+    wave.setAttribute('aria-valuemin', '0');
+    const bars = [];
+    for (let i = 0; i < WAVE_BARS; i++) bars.push(wave.appendChild(make('i', 'lex-voice-bar')));
+    const draw = (w, from) => {
+      w.forEach((v, i) => { bars[i].style.height = `${Math.round(WAVE_LOW + Math.max(0, Math.min(1, v)) * (WAVE_HIGH - WAVE_LOW))}px`; });
+      wave.dataset.from = from;
+    };
+    const known = keptWave(f.path);
+    draw(known || quietWave(f.path || f.name), known ? 'file' : 'quiet');
+    if (!known && f.path && io && typeof io.blob === 'function'
+      && !(Number(f.bytes) > WAVE_MAX_BYTES) && !(Number(f.duration) > WAVE_MAX_S)) {
+      whenNear(wave, () => readWave(f, io).then((w) => { if (w) draw(w, 'file'); }));
+    }
+    const side = make('span', 'lex-voice-side');
     const time = make('span', 'lex-voice-time', durationText(f.duration));
-    root.append(btn, track, time, speedButton());
+    const dot = make('span', 'lex-voice-dot');
+    dot.setAttribute('aria-hidden', 'true');
+    side.append(time, dot);
+    root.append(btn, wave, side, speedButton());
     let shown = null;
+    let lit = -1;
+    let drag = null;
     const paint = () => {
       const s = sound.state(f);
       if (shown !== s.playing) {
@@ -1621,22 +1866,62 @@
         btn.replaceChildren(playIcon(s.playing ? PAUSE : PLAY, 18));
         btn.setAttribute('aria-label', s.playing ? 'Pause' : 'Play the voice message');
       }
+      if (s.playing) markPlayed(f);
       root.classList.toggle('is-playing', s.playing);
       root.classList.toggle('is-loading', s.loading);
       root.classList.toggle('is-failed', s.failed);
-      fill.style.width = s.mine && s.total > 0 ? `${Math.min(100, (s.time / s.total) * 100)}%` : '0%';
-      time.textContent = durationText(s.mine && s.time > 0 ? s.time : f.duration);
+      root.classList.toggle('is-unplayed', unheard(f));
+      const total = s.total || Number(f.duration) || 0;
+      const going = drag != null || (s.mine && s.time > 0);
+      const share = drag != null ? drag : going && total > 0 ? Math.min(1, s.time / total) : 0;
+      const on = going ? Math.min(WAVE_BARS, Math.floor(share * WAVE_BARS) + 1) : 0;
+      if (on !== lit) {
+        lit = on;
+        bars.forEach((b, i) => b.classList.toggle('is-on', i < on));
+      }
+      const at = going ? share * total : 0;
+      time.textContent = durationText(going ? at : f.duration);
+      wave.setAttribute('aria-valuemax', String(Math.round(total)));
+      wave.setAttribute('aria-valuenow', String(Math.round(at)));
+      wave.setAttribute('aria-valuetext', `${durationText(at)} of ${durationText(total)}`);
     };
     paint();
     sound.watch(root, paint);
     btn.addEventListener('click', () => { if (f.path) sound.toggle(f, io); });
-    // A press on the line moves the sound to that place.
-    track.addEventListener('click', (e) => {
-      if (!sound.state(f).mine) return;
-      const r = track.getBoundingClientRect();
-      if (r.width > 0) sound.seek(f, io, (e.clientX - r.left) / r.width);
+    // A press or a drag along the bars shows the place at once and moves the sound there when let go.
+    const shareAt = (e) => {
+      const a = bars[0].getBoundingClientRect();
+      const b = bars[WAVE_BARS - 1].getBoundingClientRect();
+      return b.right > a.left ? Math.max(0, Math.min(1, (e.clientX - a.left) / (b.right - a.left))) : 0;
+    };
+    wave.addEventListener('pointerdown', (e) => {
+      if (!f.path || e.button !== 0) return;
+      e.stopPropagation();
+      try { wave.setPointerCapture(e.pointerId); } catch (_) { /* not a pointer of this page */ }
+      drag = shareAt(e);
+      paint();
     });
-    return root;
+    wave.addEventListener('pointermove', (e) => { if (drag != null) { drag = shareAt(e); paint(); } });
+    wave.addEventListener('pointerup', (e) => {
+      if (drag == null) return;
+      const s = shareAt(e);
+      drag = null;
+      sound.seek(f, io, Math.min(s, 0.999));
+      paint();
+    });
+    wave.addEventListener('pointercancel', () => { drag = null; paint(); });
+    wave.addEventListener('keydown', (e) => {
+      const s = sound.state(f);
+      const total = s.total || Number(f.duration) || 0;
+      if (!s.mine || !total || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+      e.preventDefault();
+      sound.seek(f, io, (s.time + (e.key === 'ArrowRight' ? 5 : -5)) / total);
+    });
+    const tr = f.transcript && f.path ? make('div', 'lex-voice-box') : null;
+    if (!tr) return root;
+    tr.appendChild(root);
+    transcriptPart(f, tr);
+    return tr.childNodes.length > 1 ? tr : root;
   }
 
   // ── A video and a round video (В7.21, the board «Вложения») ──────────────────────────────────────────────────────
@@ -3269,7 +3554,9 @@
   const MIC_D = ['M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z', 'M19 11a7 7 0 0 1-14 0', 'M12 18v3'];
   const TRASH_D = ['M4 7h16', 'M10 11v6', 'M14 11v6', 'M6 7l1 13h10l1-13', 'M9 7V4h6v3'];
   const EARLIER_D = ['M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8', 'M3 3v5h5', 'M12 7v5l4 2'];
-  const MESSAGE_ICONS = { reply: REPLY_D, copy: COPY_D, earlier: EARLIER_D };
+  // Listen (lex-speak.js): the speaker of the row under an answer (lex-answer-row.js ICONS.speaker).
+  const SPEAKER_D = 'M4 9h4l5-4v14l-5-4H4zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12';
+  const MESSAGE_ICONS = { reply: REPLY_D, copy: COPY_D, earlier: EARLIER_D, listen: SPEAKER_D };
   // The marks of the items of a message's menu (В7.36): 'reply', 'copy', 'earlier'.
   const messageIcon = (name, size) => strokes(MESSAGE_ICONS[name] || COPY_D, size || 16);
 
@@ -3990,6 +4277,13 @@
   // that button stands, the menu only repeats it. Off until a surface turns it on (menuRetry).
   let rowRetry = false;
   const menuRetry = (on) => { rowRetry = !!on; };
+  // Listen in the menu of an answer (29.11.2026, «Голос и чат у видео»): right after Copy, the same press as Listen of the
+  // row under it (lex-answer-row.js setListen) — only where that row has Listen now.
+  function listenOfRow(o) {
+    const row = typeof o.row === 'function' ? o.row() : o.row;
+    const b = row && row.querySelector ? row.querySelector(':scope > .lex-answer-row-listen') : null;
+    return b && !b.disabled && typeof b._lexOnClick === 'function' ? () => b._lexOnClick(b) : null;
+  }
   function retryOfRow(o) {
     const row = typeof o.row === 'function' ? o.row() : o.row;
     const b = row && row.querySelector ? row.querySelector(':scope > .lex-answer-row-retry') : null;
@@ -3997,7 +4291,7 @@
   }
 
   // The items of the menu, in the one order of every chat (docs/spec/20-chat.md, «Меню сообщения»; the canvas «Действия с
-  // сообщением», 29.11.2026): the bar of reactions, Reply, Copy, Ask Lex, Retry, Edit, the earlier text, Forward, Copy
+  // сообщением», 29.11.2026): the bar of reactions, Reply, Copy, Listen, Ask Lex, Retry, Edit, the earlier text, Forward, Copy
   // link, the kind's own items, Select, Select text, Delete. Each item is there only where its place is filled.
   function menuItems(el, o, part) {
     const items = [];
@@ -4010,6 +4304,8 @@
       label: 'Copy', icon: messageIcon('copy', 16), confirm: 'Copied',
       run: () => (part ? copyText(part) : copyText(wholeText(o, el), o.html ? o.html() : '')),
     });
+    const listen = part ? null : listenOfRow(o);
+    if (listen) items.push({ label: 'Listen', icon: messageIcon('listen', 16), run: () => listen() });
     // Ask Lex (29.11.2026): a question to the model about this message, seen by Gennady alone — the line «Ask Lex about
     // this message» over the field; the sparkle in --attention.
     if (o.ask) items.push({ label: 'Ask Lex', icon: sparkle(16), accent: true, run: () => o.ask(part || null) });

@@ -2007,6 +2007,8 @@
   WcBus.on('WC_PERSON', (m) => WcHistory.personCard(m.body));
   // A chat of a folder: Send to the person (folder-send), and one page more of its past.
   WcBus.on('WC_FOLDER_SEND', (m) => WcHistory.folderSend(m.body));
+  // A voice message to the person (29.11.2026): the recording uploaded, then folder-send with it — Telegram only.
+  WcBus.on('WC_FOLDER_SEND_VOICE', (m) => WcHistory.folderSendVoice(m.chatKey, m.blob, m.duration, m.opts));
   // The branch «who is this» of a new person: a word to the model of that question, or Confirm (folder-whois).
   WcBus.on('WC_FOLDER_WHOIS', (m) => WcHistory.folderWhois(m.body));
   // The section «Agents»: the list (no body), a new task chat, a word, «read», the agent's model (folder-agents).
@@ -2168,6 +2170,8 @@
     activeModelId,
     setOpen,
     currentSessionId: () => sessionId,
+    // The key of the open chat: the line of a call made from it (the answer read aloud, lex-speak.js) joins its turns.
+    currentChatKey: () => openId,
     TAG,
   };
 })(typeof self !== 'undefined' ? self : globalThis);

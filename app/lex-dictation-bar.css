@@ -126,6 +126,39 @@
   .lex-dictation-wave-track > i { transition: height 120ms ease; }
 }
 
+/* ── The clock of a voice message (29.11.2026) ────────────────────────────
+ * Only where the recording is kept as a voice message to a person (the host's
+ * start option `clock`): a red dot that pulses and the time recorded, 14,
+ * figures of one width, between the cross and the wave. */
+.lex-dictation-clock {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 0 0 var(--lex-composer-text-x);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--fg);
+  pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.lex-dictation-clock[hidden] { display: none; }
+.lex-dictation-clock-dot {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: var(--danger);
+  animation: lex-dictation-pulse 1s ease-in-out infinite;
+}
+@keyframes lex-dictation-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) {
+  .lex-dictation-clock-dot { animation: none; }
+}
+
 /* ── The last minute (board 9) ────────────────────────────────────────────
  * Between the wave and Stop, only in the last countdown-lead seconds before
  * this recording's own limit: «0:59»…«0:00», 12 semibold, figures of one width,

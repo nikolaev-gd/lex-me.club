@@ -228,3 +228,76 @@
  * voice button, «new chat»): not drawn. The profile decides, not the kind of the chat (docs/spec/21-chat-canvas.md,
  * «Поле ввода и отправка»). */
 [data-profile-off] { display: none !important; }
+
+/* ── Черновик голосового (29.11.2026, LexDictationBar.draft) ─────────────────
+ * В чате человека, куда голосовое уходит (Telegram), запись диктовки остаётся
+ * черновиком над полем: корзина, play/pause, волна записи, время. Уходит
+ * удержанием стрелки поля («Send voice to … now»); простая отправка, корзина и
+ * другой чат его убирают. Строка той же ширины, что окошко, кнопки — касание 44. */
+.lex-voice-draft {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 760px;
+  min-height: var(--lex-composer-height);
+  margin: 0 auto 8px;
+  padding: 0 var(--lex-composer-text-x) 0 4px;
+  border: var(--lex-composer-border) solid var(--line);
+  border-radius: var(--lex-composer-radius);
+  background: var(--bg-bubble);
+}
+.lex-voice-draft-btn {
+  flex: none;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--lex-composer-btn);
+  height: var(--lex-composer-btn);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--composer-icon);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.lex-voice-draft-btn:hover { background-color: var(--bg-hover); color: var(--fg); }
+.lex-voice-draft-btn:active { opacity: .6; }
+.lex-voice-draft-btn svg { width: 20px; height: 20px; display: block; }
+.lex-voice-draft-trash svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.lex-voice-draft-play { color: var(--fg); }
+.lex-voice-draft-play svg { fill: currentColor; stroke: none; }
+.lex-voice-draft-wave {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: var(--lex-composer-btn);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  padding: 0 4px;
+  overflow: hidden;
+  cursor: pointer;
+}
+.lex-voice-draft-wave > i {
+  flex: none;
+  display: block;
+  width: 3px;
+  min-height: 4px;
+  border-radius: 2px;
+  background-color: var(--fg-muted);
+}
+.lex-voice-draft-wave > i.is-dot { width: 3px; height: 3px; min-height: 0; }
+.lex-voice-draft-wave > i.is-on { background-color: var(--fg); }
+.lex-voice-draft-time {
+  flex: none;
+  min-width: 36px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--fg-muted);
+}

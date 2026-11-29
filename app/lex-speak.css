@@ -1,0 +1,27 @@
+/* lex-speak.css — the words of an answer while Lex reads it aloud (lex-speak.js, ios/Lex/STANDARD.md В7.78).
+ * The words not read yet are faint, the read ones take the full colour of the text, the word being read has
+ * the soft ground of attention. The window gives the colours with its own tokens:
+ *   --lex-speak-ahead   the words not read yet (the page: --fg-faint);
+ *   --lex-speak-said    the words read (the page: --fg);
+ *   --lex-speak-cur-bg  the ground of the word being read (the page: --attention-wash).
+ * Two ways, one look: the CSS Custom Highlight API paints over the text as it is; without it the words are
+ * wrapped in .lex-speak-w for the reading and unwrapped after. */
+
+::highlight(lex-speak-ahead) { color: var(--lex-speak-ahead, var(--fg-faint)); }
+::highlight(lex-speak-said) { color: var(--lex-speak-said, var(--fg)); }
+::highlight(lex-speak-cur) {
+  color: var(--lex-speak-said, var(--fg));
+  background-color: var(--lex-speak-cur-bg, var(--attention-wash));
+}
+
+.lex-speak-reading .lex-speak-w { color: var(--lex-speak-ahead, var(--fg-faint)); }
+.lex-speak-reading .lex-speak-w.is-said { color: var(--lex-speak-said, var(--fg)); }
+.lex-speak-reading .lex-speak-w.is-cur {
+  color: var(--lex-speak-said, var(--fg));
+  background: var(--lex-speak-cur-bg, var(--attention-wash));
+  border-radius: 4px;
+  box-shadow: 0 0 0 2px var(--lex-speak-cur-bg, var(--attention-wash));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lex-speak-reading .lex-speak-w { transition: color 0.25s ease; }
+}

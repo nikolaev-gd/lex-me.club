@@ -73,6 +73,21 @@
   height: 13px;
 }
 
+/* Listen under an answer (lex-speak.js): the speaker and the word «Listen»; while reading — pause and «0:04 / 0:12».
+ * The time keeps its width as it runs (tabular digits); the button reading now takes the full colour. */
+.lex-answer-row .lex-answer-row-listen {
+  gap: 6px;
+  padding: 0 10px 0 8px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.lex-answer-row .lex-answer-row-listen.is-active {
+  color: var(--lex-answer-row-fg-hover, currentColor);
+}
+@media (prefers-reduced-motion: reduce) {
+  .lex-answer-row .lex-answer-row-btn { transition: none; }
+}
+
 /* Кнопка правки своего сообщения. Рисованный значок, один размер с остальными:
  * раньше на её месте стоял цветной эмодзи, который не брал цвет строки. */
 .lex-answer-row .lex-answer-row-edit {

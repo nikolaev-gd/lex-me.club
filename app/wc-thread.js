@@ -640,6 +640,28 @@
     });
   }
   const copyAnswer = (bubble) => global.LexMessage.copyText(global.LexMessage.plainOf(bubble), global.LexMessage.htmlOf(bubble));
+  // Listen under an answer (lex-speak.js, В7.78): the server's voice with this page's pass; the calls line up with
+  // the turns of the chat (surface 'standalone', the open chat and its session); a refusal is the page's toast.
+  if (global.LexSpeak) {
+    global.LexSpeak.configure({
+      auth: async () => {
+        const A = global.LexWebAuth;
+        if (!A) return null;
+        return { token: await A.validToken(), anonKey: A.anonKey(), baseUrl: A.supabaseUrl() };
+      },
+      meta: () => {
+        const B = global.WcBackend;
+        return {
+          surface: 'standalone',
+          chatKey: B && B.currentChatKey ? B.currentChatKey() : null,
+          sessionId: B && B.currentSessionId ? B.currentSessionId() : null,
+        };
+      },
+      notify: (message) => toast(message, { error: true }),
+      bodyOf: (turn) => turn.querySelector(':scope > .wc-bubble'),
+      buttonOf: (turn) => turn.querySelector(':scope > .wc-turn-foot > .lex-answer-row > .lex-answer-row-listen'),
+    });
+  }
   // The row under one's own message: Copy — its words as they were written; Edit — the same as Edit of its menu.
   function questionRow(bubble, opts) {
     const row = global.LexAnswerRow.create({
@@ -1226,6 +1248,11 @@
     // Retry (23.11.2026, as in claude.ai): where the model button stands — the answer asked again by its own model.
     for (const e of entries) {
       if (!e.row) continue;
+      // Listen — under every finished answer of Lex with words (not in a chat with a person), between Copy and Retry.
+      global.LexAnswerRow.setListen(e.row, global.LexSpeak && !profiChat && e.turn
+        && !e.turn.classList.contains('is-streaming') && !e.turn.classList.contains('wc-turn-error')
+        && !e.turn.classList.contains('wc-turn-gate') && (e.turn.dataset.raw || '').trim()
+        ? { title: 'Listen', onClick: () => global.LexSpeak.press(e.turn) } : null);
       global.LexAnswerRow.setRetry(e.row, e.eligible && hooks.onRetry
         ? { title: 'Retry', onClick: () => hooks.onRetry(e.turn) } : null);
       global.LexMessage.placeMore(e.turn);
@@ -1435,6 +1462,8 @@
       if (t.uid) node.dataset.uid = String(t.uid);
       if (t.authoredAt) node.dataset.at = t.authoredAt;
       if (t.editable === true) node.dataset.editable = '1';
+      // Said in a voice talk: italic, as it was live, and a turn of its talk (foldVoiceTalks).
+      if (t.origin === 'voice' || String(t.uid || '').indexOf('voice:') === 0) node.classList.add('wc-turn-voice');
       paintVersions(node, t);
       if (t.threadKey) markApart(node, t.threadKey);
       return node;
@@ -1465,6 +1494,10 @@
       }
       // Сказанное голосом — под ним строки нет (syncFeet).
       if (t.origin === 'voice') turn.classList.add('wc-turn-voice');
+      // Cut off while Lex spoke it (voice_turn_cut.sql: cut_voice, spoken_chars): the words heard, the faint tail,
+      // «Interrupted» — as it was live.
+      const cutVoice = t.cutVoice === true || t.cut_voice === true;
+      if (t.origin === 'voice' && cutVoice) paintVoiceCut(turn, t.text, t.spokenChars != null ? t.spokenChars : t.spoken_chars);
       if (t.origin) turn.dataset.origin = String(t.origin);
       // Модель ответа (из денег беседы) — подпись кнопки модели.
       if (t.model) turn.dataset.model = t.model;
@@ -1511,6 +1544,168 @@
     // The main chat's kinds, the words of the system, and the looks (a kind the table does not know is a word of the system).
     C.register(['text', 'voice', 'claude_code', 'news', 'mac', 'digest', 'call_summary', 'base_alert', 'base_ok',
       'send_wait', 'send_failed', 'profi_bot', 'profi_draft', 'profi_call_draft', 'look:answer', 'look:system', 'look:own'], turnNode);
+  }
+
+  // ── A voice talk in the feed (docs/spec/30-voice.md, «Живой разговор» и «Разговор в ленте») ──────────────────────
+  // While a talk goes on, a line «Voice talk · 19:20» with a pulsing dot stands over its first turn; the person's words
+  // come as they are recognised, Lex's answer word by word — faint until spoken. When it ends, its run of voice turns
+  // folds into one row «Voice talk · N min» (start time, chevron) that opens and closes the transcript in place; an
+  // answer sent as text during the talk stays visible when folded. The same rule after a reload: a run is voice turns
+  // (class wc-turn-voice or a «voice:» uid) with no more than five minutes between two of them — the rule of the iPhone
+  // (VoiceTalkLine.swift, В7.70), except that a written turn between them does not end the run.
+  const VOICE_GAP_MS = 300 * 1000;
+  let voiceTalk = null;          // the talk going on now: { line, first }
+  const openTalks = new Set();   // the talks the reader unfolded, by the uid of their first turn
+  const lostTalks = new Set();   // the talks that ended with the connection lost (seen on this page only)
+  let lostCard = null;           // { key, node } — «Connection lost · Call again» under the last such talk
+  const voiceIcon = (name) => WcUI.icon(name);
+  const isVoiceTurn = (n) => n.classList.contains('wc-turn')
+    && (n.classList.contains('wc-turn-voice') || String(n.dataset.uid || '').indexOf('voice:') === 0);
+  const talkKey = (first) => String(first.dataset.uid || first.dataset.at || '');
+  const clockOf = (ms) => (global.LexMessage && global.LexMessage.timeOf ? global.LexMessage.timeOf(new Date(ms)) : '');
+
+  // The words of a spoken answer, each a span that knows where it ends in the raw text (data-end): a count of
+  // characters heard marks them said. The marks of Markdown are left out of the words; an answer heard to its end is
+  // drawn with its Markdown when the talk ends (endVoice), as after a reload. prev — the words drawn so far: only what
+  // came since is added, the last word grows in place.
+  function voiceWords(bubble, raw, prev) {
+    const toks = [];
+    const re = /\S+\s*/g;
+    let m;
+    while ((m = re.exec(raw))) toks.push({ text: m[0], end: m.index + m[0].replace(/\s+$/, '').length });
+    let words = prev && prev.spans.length && raw.indexOf(prev.raw) === 0 ? prev : null;
+    if (!words) {
+      bubble.replaceChildren();
+      bubble.classList.add('wc-voice-words');
+      words = { raw: '', spans: [] };
+    }
+    for (let i = Math.max(0, words.spans.length - 1); i < toks.length; i++) {
+      let sp = words.spans[i];
+      if (!sp) { sp = el('span.wc-vw'); bubble.append(sp); words.spans.push(sp); }
+      const shown = toks[i].text.replace(/\*\*|__|`/g, '');
+      if (sp.textContent !== shown) sp.textContent = shown;
+      sp.dataset.end = String(toks[i].end);
+    }
+    words.raw = raw;
+    return words;
+  }
+  // Mark the words heard (entry.said characters). → where the last word heard ends.
+  function voiceSaid(entry) {
+    let heard = 0;
+    for (const sp of (entry.words ? entry.words.spans : [])) {
+      const end = Number(sp.dataset.end) || 0;
+      const on = end <= entry.said;
+      if (sp.classList.contains('is-said') !== on) sp.classList.toggle('is-said', on);
+      if (on) heard = end;
+    }
+    return heard;
+  }
+  // The small line under an answer cut off: «Interrupted», or «Connection lost» in red with its icon.
+  function voiceLabel(turn, text, bad) {
+    for (const n of turn.querySelectorAll(':scope > .wc-vlabel')) n.remove();
+    if (!text) return;
+    const bubble = turn.querySelector(':scope > .wc-bubble');
+    const label = el('.wc-vlabel' + (bad ? '.is-bad' : ''), {}, [bad ? voiceIcon('wifiOff') : null, text]);
+    if (bubble) bubble.after(label); else turn.append(label);
+  }
+  // A stored answer cut off mid-speech (cut_voice, spoken_chars): drawn as it was heard.
+  function paintVoiceCut(turn, raw, chars) {
+    const bubble = turn.querySelector(':scope > .wc-bubble');
+    if (!bubble) return;
+    const entry = { words: voiceWords(bubble, String(raw || ''), null), said: Math.max(0, Number(chars) || 0) };
+    voiceSaid(entry);
+    voiceLabel(turn, 'Interrupted', false);
+  }
+
+  // The first turn of a talk opens it: the line «Voice talk · 19:20» goes in just before it.
+  function voiceTalkOpen(turn) {
+    if (voiceTalk && voiceTalk.line.isConnected) return;
+    if (lostCard) { lostCard.node.remove(); lostCard = null; }
+    const line = el('.wc-vtalk-start', { role: 'status' }, [el('i', { 'aria-hidden': 'true' }), 'Voice talk · ' + clockOf(Date.now())]);
+    voiceTalk = { line, first: turn };
+    elTurns.append(line);
+  }
+  // The talk ended: its line goes, the run folds; lost — the row says «connection lost» and the card goes under it.
+  function voiceTalkClose(opts) {
+    const talk = voiceTalk;
+    voiceTalk = null;
+    if (talk) talk.line.remove();
+    if (talk && opts.lost && talk.first.isConnected) {
+      const key = talkKey(talk.first);
+      lostTalks.add(key);
+      lostCard = { key, node: lostCardNode(opts) };
+    }
+    foldVoiceTalks();
+    maybeStick();
+  }
+  function lostCardNode(opts) {
+    // The second button of the standard (LexMessage.button, В7.7) with the wave of a voice talk.
+    const again = global.LexMessage.button({ label: 'Call again', icon: voiceIcon('wave') });
+    again.addEventListener('click', () => {
+      if (lostCard) { lostCard.node.remove(); lostCard = null; }
+      if (typeof opts.onCallAgain === 'function') opts.onCallAgain();
+    });
+    return el('.wc-vcard.wc-vcard-lost', { role: 'status' }, [
+      voiceIcon('wifiOff'),
+      el('.wc-vcard-body', {}, [
+        el('b', { text: 'Connection lost' }),
+        el('span', { text: opts.text || 'The talk is saved above. Lex stopped mid-sentence; call again when you are back online.' }),
+        el('.wc-vcard-actions', {}, [again]),
+      ]),
+    ]);
+  }
+  function talkRow(run, key, open) {
+    const mins = Math.max(1, Math.ceil(Math.max(0, run.lastAt - run.firstAt) / 60000));
+    const label = el('span.wc-vtalk-label', {}, [el('b', { text: 'Voice talk' }), ' · ' + mins + ' min']);
+    if (lostTalks.has(key)) label.append(' · ', el('span.is-lost', { text: 'connection lost' }));
+    const row = el('button.wc-vtalk-row', {
+      type: 'button', 'aria-expanded': String(open),
+      onclick: () => {
+        if (openTalks.has(key)) openTalks.delete(key); else openTalks.add(key);
+        foldVoiceTalks();
+      },
+    }, [el('span.wc-vtalk-icon', {}, [voiceIcon('wave')]), label,
+      el('span.wc-vtalk-time', { text: Number.isFinite(run.firstAt) ? clockOf(run.firstAt) : '' }), voiceIcon('chevronDown')]);
+    // The day line of the feed (LexMessage.mark) stands over the row, not between the row and its talk.
+    if (run.first.dataset.at) row.dataset.at = run.first.dataset.at;
+    return row;
+  }
+  // Find the talks among the turns and fold each finished one under its row (again after every change of the feed).
+  function foldVoiceTalks() {
+    if (!elTurns) return;
+    for (const n of elTurns.querySelectorAll(':scope > .wc-vtalk-row')) n.remove();
+    if (lostCard) lostCard.node.remove();
+    const runs = [];
+    let run = null;
+    let pending = [];
+    const close = () => { if (run) runs.push(run); run = null; pending = []; };
+    for (const n of [...elTurns.children]) {
+      if (!n.classList.contains('wc-turn')) continue;
+      n.classList.remove('is-vt', 'is-vt-folded', 'is-vt-text');
+      if (isVoiceTurn(n)) {
+        const at = Date.parse(n.dataset.at || '');
+        if (run && Number.isFinite(at) && Number.isFinite(run.lastAt) && at - run.lastAt <= VOICE_GAP_MS) {
+          run.texts.push(...pending);
+          pending = [];
+          run.voice.push(n);
+          run.lastAt = at;
+        } else {
+          close();
+          run = { voice: [n], texts: [], firstAt: at, lastAt: at, first: n, live: false };
+        }
+        if (n.dataset.vlive === '1') run.live = true;
+      } else if (run) pending.push(n);
+    }
+    close();
+    for (const r of runs) {
+      if (r.live) continue;
+      const key = talkKey(r.first);
+      const open = openTalks.has(key);
+      r.first.before(talkRow(r, key, open));
+      for (const n of r.voice) { n.classList.add('is-vt'); if (!open) n.classList.add('is-vt-folded'); }
+      for (const n of r.texts) n.classList.add('is-vt', 'is-vt-text');
+      if (lostCard && lostCard.key === key) r.voice[r.voice.length - 1].after(lostCard.node);
+    }
   }
 
   const WcThread = {
@@ -1868,6 +2063,8 @@
       paintRequests();
       remark();
       paintModelLines();
+      // The finished voice talks fold under their rows (after the day lines: a row takes the day line of its talk).
+      foldVoiceTalks();
       // The visit of this drawing (wc-app.js incomingOpts: the chat and the moment it was last open): what was read
       // in it stays read through a repaint; a new visit counts anew and is placed on its new line once.
       const vKey = incoming && incoming.since ? `${incoming.key || ''}|${incoming.since}` : null;
@@ -2578,20 +2775,50 @@
       // (styles.css .ytvocab-chat-msg-voice) — marks it as said, not typed.
       const turn = el('.wc-turn.wc-turn-user.wc-turn-voice', {}, [el('div', {}, [bubble])]);
       turn.dataset.uid = 'voice:' + itemId;
+      turn.dataset.at = new Date().toISOString();
+      turn.dataset.vlive = '1';
+      voiceTalkOpen(turn);
       elTurns.append(turn);
       voiceBubbles.set(itemId, { turn, bubble, role: 'user' });
       maybeStick();
     },
 
-    voiceUserText(itemId, text) {
+    // The person's words as they are recognised: the last word stays muted until the recogniser settles on it
+    // (final — the completed transcript).
+    voiceUserText(itemId, text, final) {
       if (!itemId) return;
       if (!voiceBubbles.has(itemId)) WcThread.beginVoiceUser(itemId);
       const entry = voiceBubbles.get(itemId);
       if (!entry) return;
-      entry.bubble.textContent = text || '';
+      const t = String(text || '');
+      if (!t.trim()) {
+        // A finished transcript with no words: nothing recognisable was said.
+        if (final) WcThread.voiceUserMiss(itemId);
+        return;
+      }
+      entry.role = 'user';
+      entry.bubble.classList.remove('is-miss');
+      const cut = final ? -1 : t.replace(/\s+$/, '').search(/\S+$/);
+      if (cut > 0) entry.bubble.replaceChildren(document.createTextNode(t.slice(0, cut)), el('span.wc-vw-interim', { text: t.slice(cut) }));
+      else if (cut === 0) entry.bubble.replaceChildren(el('span.wc-vw-interim', { text: t }));
+      else entry.bubble.textContent = t;
       // The dots are a placeholder for "heard you, still transcribing"; the
       // moment there are words, it is no longer waiting.
-      entry.bubble.classList.toggle('is-awaiting', !text);
+      entry.bubble.classList.remove('is-awaiting');
+      maybeStick();
+    },
+
+    // The person spoke and nothing recognisable came of it (the transcription failed or came back empty): the turn
+    // stays in its place as a muted dashed «Didn't catch that» — Lex asks again in the next turn.
+    voiceUserMiss(itemId) {
+      if (!itemId) return;
+      if (!voiceBubbles.has(itemId)) WcThread.beginVoiceUser(itemId);
+      const entry = voiceBubbles.get(itemId);
+      if (!entry || entry.role !== 'user' && entry.role !== 'miss') return;
+      entry.role = 'miss';
+      entry.bubble.classList.remove('is-awaiting');
+      entry.bubble.classList.add('is-miss');
+      entry.bubble.replaceChildren(voiceIcon('ear'), document.createTextNode('Didn\u2019t catch that'));
       maybeStick();
     },
 
@@ -2604,6 +2831,8 @@
       voiceBubbles.delete(itemId);
     },
 
+    // Lex's answer as its transcript comes in — word by word, faint until it is spoken (voiceSpoken). No Markdown
+    // while it is live: the whole bubble is not drawn again on every frame, only the words that came are added.
     voiceAssistantText(itemId, text) {
       if (!itemId) return;
       let entry = voiceBubbles.get(itemId);
@@ -2613,19 +2842,42 @@
         made.turn.classList.add('wc-turn-voice');
         // Уид, под которым сервер записал реплику и отдаёт цену хода.
         made.turn.dataset.uid = 'voice:' + itemId;
+        made.turn.dataset.at = new Date().toISOString();
+        made.turn.dataset.vlive = '1';
+        voiceTalkOpen(made.turn);
         elTurns.append(made.turn);
-        entry = { turn: made.turn, bubble: made.bubble, role: 'assistant' };
+        entry = { turn: made.turn, bubble: made.bubble, role: 'assistant', words: null, said: 0, cut: false };
         voiceBubbles.set(itemId, entry);
       }
       entry.turn.dataset.raw = text;
-      // С разметкой уже по ходу речи — так же, как эта реплика выглядит после
-      // перезагрузки (WcMarkdown) и как в расширении: **give up** жирным,
-      // звёздочки на экран не выходят. Пометка, у которой пара ещё не
-      // доехала, не показывается (lex-open-markers.js — правило общее с
-      // расширением), иначе полупришедший текст мигал бы звёздочками.
-      WcMarkdown.into(entry.bubble, global.LexOpenMarkers ? global.LexOpenMarkers.hide(text) : text);
+      entry.words = voiceWords(entry.bubble, String(text || ''), entry.words);
+      voiceSaid(entry);
       syncFeet();
       maybeStick();
+    },
+
+    // How many characters of the answer have been heard (LexVoiceSpokenClock): the words up to there turn from
+    // faint to the colour of the text. → the count snapped to the end of the last word heard.
+    voiceSpoken(itemId, chars) {
+      const entry = itemId && voiceBubbles.get(itemId);
+      if (!entry || entry.role !== 'assistant' || entry.cut) return 0;
+      entry.said = Math.max(entry.said, Number(chars) || 0);
+      return voiceSaid(entry);
+    },
+
+    // The answer was cut off while Lex spoke it (barge-in, the end button, the link lost): what was heard stays,
+    // the unspoken tail stays faint, a small label under it — «Interrupted», or «Connection lost» (bad).
+    // → the characters heard, snapped to a word, for the stored turn (cut_voice, spoken_chars).
+    voiceCut(itemId, chars, opts) {
+      const entry = itemId && voiceBubbles.get(itemId);
+      if (!entry || entry.role !== 'assistant' || entry.cut) return null;
+      entry.said = Math.max(0, Number(chars) || 0);
+      const heard = voiceSaid(entry);
+      entry.cut = true;
+      entry.said = heard;
+      voiceLabel(entry.turn, opts && opts.label, opts && opts.bad);
+      maybeStick();
+      return heard;
     },
 
     // Голос Google: ответ набежал на экран, а не прозвучало из него ничего
@@ -2640,23 +2892,31 @@
 
     // Called once when the whole conversation ends, not per turn: a bubble has
     // to stay addressable for as long as its item can still receive a late
-    // final transcript.
-    endVoice() {
+    // final transcript. opts.lost — the talk ended because the connection was lost: the row says so and a card
+    // under the talk offers «Call again» (opts.onCallAgain); opts.text — the card's line.
+    endVoice(opts) {
       voiceBubbles.forEach((entry) => {
+        delete entry.turn.dataset.vlive;
         // Anything still showing the waiting dots never got a transcript.
-        if (entry.role === 'user' && !entry.bubble.textContent) entry.turn.remove();
+        if (entry.role === 'user' && !entry.bubble.textContent) { entry.turn.remove(); return; }
+        if (entry.role === 'miss') return;
+        // An answer cut off keeps its words as they were heard — faint tail and label; it is not cut into words.
+        if (entry.role === 'assistant' && entry.cut) return;
+        // Heard to its end: drawn as it is after a reload — with its Markdown, every word in the colour of the text.
+        if (entry.role === 'assistant' && entry.turn.dataset.raw) WcMarkdown.into(entry.bubble, entry.turn.dataset.raw);
         // Сказанное — тоже сообщение в этой ленте, и слова в нём нажимаются
         // так же. Режем ЗДЕСЬ, а не по ходу разговора: пока он идёт, обе
         // стороны переписывают свои пузыри на каждом кадре расшифровки.
-        // Ответ учителя нарисован разметкой (voiceAssistantText) — источник
-        // для слов тот же сырой текст и тот же вид, что у напечатанного
-        // ответа: иначе выключенные слова склеили бы абзацы и сняли жирное.
-        else if (global.WcWordPick) {
+        // Ответ учителя нарисован разметкой — источник для слов тот же сырой
+        // текст и тот же вид, что у напечатанного ответа: иначе выключенные
+        // слова склеили бы абзацы и сняли жирное.
+        if (global.WcWordPick) {
           if (entry.role === 'assistant' && entry.turn.dataset.raw) WcWordPick.ready(entry.bubble, entry.turn.dataset.raw, 'markdown');
           else WcWordPick.ready(entry.bubble, entry.bubble.textContent, 'text');
         }
       });
       voiceBubbles.clear();
+      voiceTalkClose(opts || {});
     },
 
     // Used when the keyboard opens: the last thing said must stay in view.

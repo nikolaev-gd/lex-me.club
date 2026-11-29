@@ -16,6 +16,16 @@
 // audio to the same server route the extension uses (`openai-asr` through
 // llm-proxy) and drops the text into the field, where it can still be edited
 // before it goes anywhere. Nothing is sent by speaking.
+//
+// ── A voice message to a person (29.11.2026) ─────────────────────────────────
+// In a chat of a person whose answer goes to Telegram (hooks.voice().can —
+// WcHistory.canSendVoice) the same dictation also keeps the recording: the bar
+// shows the time recorded, and after Stop the words land in the field as always
+// AND a voice draft stands over the field (LexDictationBar.draft). It goes only
+// by the held arrow — «Send voice to … now» in the menu of the held Send (or of
+// the bar's arrow), which is Gennady's «yes» — through hooks.sendVoice. A plain
+// Send is what it always was (the words to Lex), and the draft goes away; the
+// trash and another chat take it away too. Elsewhere nothing changes.
 (function (global) {
   'use strict';
 
@@ -226,6 +236,123 @@
   const capture = () => Limit.capture();
   const clearRecLimit = () => { if (recLimit) { recLimit.cancel(); recLimit = null; } };
 
+  // ── The voice message to a person (29.11.2026) ───────────────────────────
+  // hooks.voice() → { key, can, head, label, icon } — the open chat: its key, whether a voice message goes from it now
+  // (WcHistory.canSendVoice: Telegram only, with the reply line's messenger), the head and the item of the held menu.
+  // hooks.sendVoice({ blob, duration }) — Gennady chose «Send voice to … now»: the window sends it (folder-send) and
+  // shows it at the end of the chat, with Retry when it did not go.
+  const voiceNow = () => { try { return hooks.voice ? hooks.voice() : null; } catch (_) { return null; } };
+  // At the press: is this recording kept as a voice message too → { key } or null.
+  function voiceTarget() {
+    if (typeof hooks.sendVoice !== 'function' || typeof global.MediaRecorder !== 'function') return null;
+    const v = voiceNow();
+    return v && v.can && v.key ? { key: String(v.key) } : null;
+  }
+  // The keeper of one recording: a MediaRecorder of its own on the dictation's microphone (the live recognizer and the
+  // WAV one keep no compressed file — webm/Opus in Chrome, mp4/AAC in WebKit, what Telegram's side takes), or, on the
+  // route of files, the dictation's own recorder (adopt: its blob is the recording, no second one runs).
+  let keeper = null;
+  let voicePending = null;   // the keeper's draft on its way (Stop → the blob → the draft)
+  function makeKeeper(stream, key) {
+    if (typeof global.MediaRecorder !== 'function') return null;
+    const t0 = Date.now();
+    let t1 = 0;
+    let own = false;
+    let settle;
+    const result = new Promise((resolve) => { settle = resolve; });
+    let rec = null;
+    const chunks = [];
+    try {
+      rec = new MediaRecorder(stream, { audioBitsPerSecond: 64000 });
+      rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+      rec.onstop = () => {
+        if (own) return;
+        settle(chunks.length ? { blob: new Blob(chunks, { type: rec.mimeType || 'audio/webm' }), durationMs: (t1 || Date.now()) - t0 } : null);
+      };
+      rec.onerror = () => settle(null);
+      rec.start();
+    } catch (err) {
+      console.warn('[wc-composer] the voice message is not kept:', err && err.message);
+      return null;
+    }
+    const quiet = () => {
+      if (!rec) return;
+      rec.ondataavailable = null; rec.onstop = null; rec.onerror = null;
+      try { if (rec.state !== 'inactive') rec.stop(); } catch (_) { /* noop */ }
+      rec = null;
+    };
+    return {
+      key,
+      adopt() { own = true; quiet(); },
+      give(blob, durationMs) { settle(blob ? { blob, durationMs } : null); },
+      stop() {
+        if (!t1) t1 = Date.now();
+        if (!own && rec && rec.state !== 'inactive') { try { rec.stop(); } catch (_) { settle(null); } }
+        return result;
+      },
+      drop() { quiet(); settle(null); },
+    };
+  }
+  // This recording's keeper is let go (a cancel, a failed start): only its own — a newer press may have one already.
+  function dropKeeper(k) {
+    const mine = k === undefined ? keeper : k;
+    if (!mine) return;
+    if (keeper === mine) keeper = null;
+    mine.drop();
+  }
+  // Stop: the recording becomes the voice draft once its blob is ready — if it is long enough and the chat is the same.
+  function keepVoice() {
+    const k = keeper;
+    keeper = null;
+    if (!k) return null;
+    const levels = dictBar().levels();
+    const p = k.stop().then((res) => {
+      const cap = capture();
+      if (!res || !res.blob || res.blob.size < cap.minBlobBytes || res.durationMs < cap.minDurationMs) return false;
+      const v = voiceNow();
+      if (!v || String(v.key) !== k.key) return false;
+      setDraft({ key: k.key, blob: res.blob, duration: res.durationMs / 1000, levels });
+      return true;
+    }).catch((err) => { console.warn('[wc-composer] voice draft:', err && err.message); return false; });
+    voicePending = p;
+    p.finally(() => { if (voicePending === p) voicePending = null; });
+    return p;
+  }
+  // The voice draft over the field (LexDictationBar.draft): until it is sent, trashed, a plain Send, or another chat.
+  let voiceDraft = null;
+  function setDraft(d) {
+    dropDraft(true);
+    const ui = global.LexDictationBar.draft({
+      blob: d.blob, duration: d.duration, levels: d.levels,
+      onTrash: () => { dropDraft(); WcHaptics.tap(); },
+    });
+    voiceDraft = Object.assign({}, d, { ui });
+    if (elForm && elForm.parentNode) elForm.parentNode.insertBefore(ui.el, elForm);
+    syncButton();
+  }
+  function dropDraft(quiet) {
+    const d = voiceDraft;
+    if (!d) return;
+    voiceDraft = null;
+    try { d.ui.destroy(); } catch (_) { /* noop */ }
+    if (!quiet) syncButton();
+  }
+  // The chat changed under the draft: it goes.
+  function draftStale() {
+    if (!voiceDraft) return;
+    const v = voiceNow();
+    if (!v || String(v.key) !== voiceDraft.key) dropDraft();
+  }
+  // The item of the held menu for the draft, or null: the draft of this chat, and a voice message goes from it now.
+  function voiceWay() {
+    if (!voiceDraft || typeof hooks.sendVoice !== 'function') return null;
+    const v = voiceNow();
+    if (!v || !v.can || String(v.key) !== voiceDraft.key) return null;
+    return { label: v.label || 'Send voice now', icon: v.icon || 'send', now: true, voice: true };
+  }
+  // The menu of the held arrow opened from anywhere (the bar's held arrow, a plain Send with only the draft).
+  let openHold = () => {};
+
   // The box's layout and the field's height — one rule for every surface
   // (../lex-composer-box.js, LexComposerBox.fit): one line while what is typed
   // fits, the text above a row of buttons once it does not or once there is
@@ -253,7 +380,9 @@
     return bottom - top - chrome;
   }
 
-  function canSend() {
+  // Something for the arrow: words, files, picked words — or the voice draft (it goes by the held arrow).
+  function canSend() { return canSendText() || (!locked && !!voiceDraft); }
+  function canSendText() {
     if (locked) return false;
     // A line over the field that is a question by itself (Ask Lex, 29.11.2026): the arrow sends with an empty field too —
     // the window puts its default question (hooks.emptySend, wc-app.js).
@@ -287,7 +416,7 @@
 
     // The pills send, so they are dead while there is nothing to send and
     // while a turn is already streaming.
-    const pillsOff = streaming || !canSend();
+    const pillsOff = streaming || !canSendText();
     presetPillEls.forEach((btn) => { btn.disabled = pillsOff; });
 
     elVoice.classList.toggle('is-active', voiceActive);
@@ -313,6 +442,12 @@
       return;
     }
     if (!canSend()) return;
+    // The voice draft goes only by the held arrow. A plain Send with nothing but the draft opens that menu (there is
+    // nothing for Lex to take); with words it is the plain Send it always was, and the draft goes away.
+    if (voiceDraft) {
+      if (!canSendText()) { openHold(); return; }
+      dropDraft();
+    }
     // A file still on its way to the server does not hold the press (27.11.2026, «sending a file is instant, like a
     // text»): the message stands in the chat at once with the file's card and the clock «In the queue», and goes once
     // the file is in the bucket — the window waits for it (wc-app.js waitFiles), not the field.
@@ -387,6 +522,8 @@
       if (finished) return false;
       finished = true;
       closedByServer = true;
+      // The server ended the recording (its limit, a lost link): what was recorded is still the voice message.
+      if (live === me) keepVoice();
       stream.getTracks().forEach((t) => t.stop());
       // Кнопку и плашку трогает только текущая сессия — сирота молчит.
       if (live !== me) return true;
@@ -516,7 +653,7 @@
     }
     if (!started) {
       if (!finished) {
-        if (live === me) live = null;
+        if (live === me) { live = null; dropKeeper(); }
         stream.getTracks().forEach((t) => t.stop());
         dictBar().stop();
         elMic.classList.remove('is-recording');
@@ -547,12 +684,13 @@
     elMic.setAttribute('aria-label', elMic.title);
   }
   function armIntent() {
-    const a = { cancelled: false };
+    const a = { cancelled: false, voice: voiceTarget() };
     arming = a;
     clockPress();
     micRecording();
     WcHaptics.tap();
-    dictBar().start(null);
+    // A recording kept as a voice message shows its time (LexDictationBar, `clock`).
+    dictBar().start(null, a.voice ? { clock: true } : undefined);
     requestAnimationFrame(() => clockMark('bar'));
     return a;
   }
@@ -601,6 +739,7 @@
     // before the recognizer is chosen. A live session then takes the whole queue
     // (lex-dictation-live.js, «The sound from the press»). A recognizer of files does not need it.
     let cap = null;
+    let myKeeper = null;
     try { cap = global.LexDictationLive && global.LexDictationLive.capture ? global.LexDictationLive.capture() : null; }
     catch (err) { console.warn('[wc-composer] no capture at the press:', err && err.message); cap = null; }
     const dropCap = () => { if (cap) { try { cap.close(); } catch (_) { /* noop */ } cap = null; } };
@@ -619,6 +758,12 @@
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       clockMark('microphone open');
+      // The voice message from the moment the microphone opened, before the recognizer is chosen.
+      if (intent.voice && !intent.cancelled) {
+        myKeeper = makeKeeper(stream, intent.voice.key);
+        if (myKeeper) keeper = myKeeper;
+        else dictBar().clock(false);
+      }
       if (cap && !intent.cancelled) {
         try { cap.attach(stream); clockMark('capture'); }
         catch (err) { console.warn('[wc-composer] capture refused the microphone:', err && err.message); dropCap(); }
@@ -627,6 +772,12 @@
       dropCap();
       const quiet = intent.cancelled;
       dropIntent(intent);
+      // The microphone refused (not a missing one): the common card «Lex can't hear you» (wc-mic-card.js) instead of a
+      // toast; «Check again» starts this dictation again.
+      if (!quiet && global.WcMicCard && WcMicCard.isDenied(err)) {
+        WcMicCard.show({ onAgain: () => { if (!recorder && !live && !arming && !locked) startRecording(); } });
+        return;
+      }
       if (!quiet) toast('No microphone: ' + ((err && err.message) || err), { error: true });
       return;
     }
@@ -635,12 +786,13 @@
     const choice = await choiceP;
     clockMark('route');
     // Передумал, пока открывался микрофон: микрофон отдаём, больше ничего.
-    if (intent.cancelled) { dropCap(); stream.getTracks().forEach((t) => t.stop()); return; }
+    if (intent.cancelled) { dropKeeper(myKeeper); dropCap(); stream.getTracks().forEach((t) => t.stop()); return; }
     const route = choice.route;
     if (!route.ok || !route.live) dropCap();
     if (!route.ok) {
       // Без каталога путь угадывать нельзя: живую распознавалку файлом не
       // расшифровать, а файловую — сокетом.
+      dropKeeper(myKeeper);
       stream.getTracks().forEach((t) => t.stop());
       dropIntent(intent);
       toast(route.gate === 'login' ? 'Sign in to dictate.' : 'Could not load the list of recognizers. Please try again.', { error: true });
@@ -654,6 +806,7 @@
       // открытая ещё до выкладки, живого модуля не содержит — и молчаливый
       // откат отправлял бы заведомо мёртвый запрос на каждое нажатие.
       if (!global.LexDictationLive) {
+        dropKeeper(myKeeper);
         stream.getTracks().forEach((t) => t.stop());
         dropIntent(intent);
         toast('Live dictation is not loaded here — reload the page', { error: true });
@@ -677,11 +830,14 @@
       rec = route.wavRate ? global.LexDictationWav.create(stream, route.wavRate)
         : new MediaRecorder(stream, { audioBitsPerSecond: 64000 });
     } catch (err) {
+      dropKeeper(myKeeper);
       stream.getTracks().forEach((t) => t.stop());
       dropIntent(intent);
       toast('This browser cannot record audio', { error: true });
       return;
     }
+    // The route of files records with MediaRecorder itself: its file is the voice message too, no second recorder.
+    if (myKeeper && !route.wavRate) { myKeeper.adopt(); rec.__keeper = myKeeper; }
     arming = null;
     recorder = rec;
     // Куски и начало — свои у каждой записи: пока одна отправляется на
@@ -699,13 +855,14 @@
     rec.onstop = async () => {
       // Dictation cancelled (cancelRecording: the field over a dimmed screen closed, В7.64): the microphone is let go,
       // nothing goes to the recognizer and nothing lands in the field.
-      if (rec.__cancelled) { stream.getTracks().forEach((t) => t.stop()); syncButton(); return; }
+      if (rec.__cancelled) { if (rec.__keeper) rec.__keeper.drop(); stream.getTracks().forEach((t) => t.stop()); syncButton(); return; }
       // The tracks are released before the network call, not after: a
       // microphone that stays open shows a recording dot for as long as the
       // transcription takes, which reads as "still listening".
       stream.getTracks().forEach((t) => t.stop());
       const durationMs = Date.now() - myStartedAt;
       const blob = new Blob(myChunks, { type: rec.mimeType || 'audio/webm' });
+      if (rec.__keeper) rec.__keeper.give(blob, durationMs);
       const cap = capture();
       if (blob.size < cap.minBlobBytes || durationMs < cap.minDurationMs) { syncButton(); doneWith(false); return; }
       doneWith(await transcribe(blob, durationMs));
@@ -733,8 +890,10 @@
 
   // Возвращает обещание: встал ли итог этой записи в поле.
   function stopRecording() {
-    if (cancelArming()) return Promise.resolve(false);
+    if (cancelArming()) { dropKeeper(); return Promise.resolve(false); }
     clearRecLimit();
+    // The recording kept as a voice message becomes the draft (before the microphone is let go below).
+    keepVoice();
     // Живая сессия заканчивается по-своему: файла нет, и «остановить запись»
     // значит «дать серверу договорить с провайдером и вернуть итог».
     if (live && live.__finish) return live.__finish(true);
@@ -755,7 +914,7 @@
   // Крестик, волна, стоп и отправка на местах «+», поля, микрофона и круглой
   // кнопки, пока идёт запись. Здесь — только что значат её три кнопки.
   function dictBar() {
-    return global.LexDictationBar.attach(elInput, {
+    const bar = global.LexDictationBar.attach(elInput, {
       onCancel: cancelRecording,
       onStop: () => { stopRecording(); },
       onSend: sendRecording,
@@ -771,6 +930,13 @@
       },
       dismissAsk: () => { if (askAbort) { askAbort.abort(); askAbort = null; } },
     });
+    // The bar's arrow has a hold only while the recording is kept as a voice message (holdRecording).
+    if (!barHold && typeof bar.sendButton === 'function') {
+      barHold = onLongPress(bar.sendButton(), () => { holdRecording(); }, {
+        when: () => !streaming && !!keeper && !!global.LexSendLater,
+      });
+    }
+    return bar;
   }
   let askAbort = null;
 
@@ -778,6 +944,7 @@
   // звук никуда не уходит вовсе; живая — сессия брошена, её текст уходит из
   // поля. Набранное до записи остаётся.
   function cancelRecording() {
+    dropKeeper();
     if (cancelArming()) return;
     clearRecLimit();
     if (live && live.__finish) { live.__finish('discard'); return; }
@@ -790,6 +957,7 @@
     if (!r) return;
     const own = r.__stream;
     r.ondataavailable = null;
+    if (r.__keeper) r.__keeper.drop();
     r.onstop = () => { if (own) own.getTracks().forEach((t) => t.stop()); };
     try { if (r.state !== 'inactive') r.stop(); else r.onstop(); } catch (_) { r.onstop(); }
     if (r.__doneWith) r.__doneWith(false);
@@ -806,6 +974,10 @@
   let sendWaiting = false;
   async function sendRecording() {
     if (sendWaiting) return;
+    // The bar's arrow was held (holdRecording): its click is not a send.
+    if (barHold && barHold.didFire()) return;
+    // A plain send of the bar goes to Lex: the recording is not kept as a voice message.
+    dropKeeper();
     sendWaiting = true;
     const wasLive = !!live;
     let placed = false;
@@ -820,11 +992,31 @@
     submit();
   }
 
+  // The bar's arrow held while the recording is kept as a voice message: stop, wait for the words and the draft, then the
+  // menu of the held arrow — the voice message and the words go to the person only by its item.
+  let barHold = null;
+  async function holdRecording() {
+    if (sendWaiting) return;
+    sendWaiting = true;
+    const wasLive = !!live;
+    try {
+      const done = stopRecording();
+      const voice = voicePending;
+      await Promise.all([
+        wasLive ? Promise.race([done, new Promise((resolve) => setTimeout(() => resolve(false), SEND_WAIT_MS))]) : done,
+        voice,
+      ]);
+    } catch (_) { /* the menu says what there is */ }
+    sendWaiting = false;
+    if (!streaming) openHold();
+  }
+
   // Dictation cancelled, not finished: the live session is dropped (its grown words are the caller's to take back), the
   // file recording stops without a transcription. The quick field over a dimmed screen (wc-app.js, В7.64) calls it when
   // it closes without sending: «nothing is kept». Not the cross of the dictation bar (cancelRecording above): the cross
   // takes this recording's words out of the field itself.
   function dropRecording() {
+    dropKeeper();
     if (cancelArming()) return;
     clearRecLimit();
     if (live && live.__finish) { live.__finish(false); return; }
@@ -983,11 +1175,21 @@
       // where the door carries them (a chat of the folders: `files: 'go'` — the item gets them, uploaded, as
       // run(text, { files }), and they leave the field kept in the bucket); in an order chat they do not go without the
       // model — the head of the menu says so, and they leave the field with the words.
-      const waysOf = (text) => (hooks.sendMenu && text
+      const textWays = (text) => (hooks.sendMenu && text
         ? global.LexComposer.holdWays(partsNow(), hooks.sendMenu(text), { files: global.WcAttach ? WcAttach.count() : 0 })
         : null);
-      // The words a held send took leave the field (and, where the door keeps no files, its files too).
+      // The voice draft adds its own item first («Send voice to … now»), with or without words in the field.
+      const waysOf = (text) => {
+        const ways = textWays(text);
+        const vw = voiceWay();
+        if (!vw) return ways;
+        const base = ways && Array.isArray(ways.items) ? ways : { head: (voiceNow() || {}).head || '', items: [] };
+        return Object.assign({}, base, { items: [vw].concat(base.items) });
+      };
+      // The words a held send took leave the field (and, where the door keeps no files, its files too). The voice draft
+      // of these words goes with them: it was their recording.
       const clearHeld = (dropFiles) => {
+        dropDraft(true);
         elInput.value = '';
         wasBegun = false;
         if (dropFiles && global.WcAttach && typeof WcAttach.clear === 'function') WcAttach.clear();
@@ -995,10 +1197,10 @@
         syncButton();
         changed();
       };
-      onLongPress(elSend, () => {
+      openHold = () => {
         const text = elInput.value.trim();
         const ways = waysOf(text);
-        if (!ways || !ways.items || !ways.items.length) return;
+        if (!ways || !ways.items || !ways.items.length || !global.LexSendLater) return;
         global.LexSendLater.menu({
           anchor: elSend,
           align: 'right',
@@ -1009,6 +1211,18 @@
             label: it.label,
             icon: it.icon,
             run: async () => {
+              // «Send voice to … now» (Gennady's «yes» for this recording): the draft leaves the field at the press with
+              // the words that were its dictation, and stands at the end of the chat (hooks.sendVoice: the clock, then
+              // Retry where it did not go). The files of the field stay: they go with words, not with a voice message.
+              if (it.voice) {
+                const d = voiceDraft;
+                if (!d) return;
+                if (elInput.value.trim() === text) clearHeld(false);
+                else dropDraft();
+                try { await hooks.sendVoice({ blob: d.blob, duration: d.duration }); }
+                catch (err) { toast((err && err.message) || 'Not sent.', { error: true }); }
+                return;
+              }
               let ok = false;
               const go = ways.files === 'go' && !!global.WcAttach && typeof WcAttach.forPerson === 'function';
               // «Send … now» with files (27.11.2026): the text and its files leave the field at the press and stand at
@@ -1037,7 +1251,8 @@
             },
           })),
         });
-      }, {
+      };
+      onLongPress(elSend, () => openHold(), {
         when: () => !streaming && !armedPresetSlot && !!global.LexSendLater
           && !!(waysOf(elInput.value.trim()) || {}).items,
       });
@@ -1152,12 +1367,13 @@
 
     // The attachment strip changes what "empty" means, so it has to be able to
     // ask for a re-check.
-    refresh() { if (elSend) syncButton(); },
+    refresh() { draftStale(); if (elSend) syncButton(); },
 
     // The profile of the open chat (LexChatProfile; the page gives it at every way into and out of a chat): what the
     // field has is drawn from it (LexComposer.paint), «+» and the held arrow read it.
     setProfile(profile) {
       parts = global.LexComposer.parts(profile);
+      draftStale();
       global.LexComposer.paint({
         root: elForm ? elForm.closest('.wc-main') : null,
         presets: elModeSplit, mic: elMic, voice: elVoice,
@@ -1212,6 +1428,7 @@
     // Exposed for the voice module: a spoken turn lands in the same box. opts.quiet — the window
     // fills the field of a chat it opens with the chat's draft: the draft is not told (changed()).
     setText(text, opts) {
+      draftStale();
       elInput.value = text || '';
       autoGrow();
       syncButton();
@@ -1235,6 +1452,8 @@
     // A dictation going on is dropped: no transcription, no words (see dropRecording).
     cancelDictation() { if (recorder || live || arming) dropRecording(); },
     isDictating() { return !!(recorder || live || arming); },
+    // The voice draft over the field, or null (the checks of the page: dev-tools/check-voice-draft.mjs).
+    voiceDraft() { return voiceDraft ? { key: voiceDraft.key, duration: voiceDraft.duration, bytes: voiceDraft.blob.size, type: voiceDraft.blob.type } : null; },
 
     // The words of the empty field (LexComposerBox.hint): none, except in a field that takes no text at
     // all. lock — the field takes no text (a group: Lex does not write there): it says so at once, takes

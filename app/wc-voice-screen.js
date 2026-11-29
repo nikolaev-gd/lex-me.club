@@ -31,9 +31,12 @@
 // while the session is being set up, "Listening" the moment the reader is
 // actually audible (not a moment sooner — see stage() below), and
 // then it fades out after two seconds and the lit mic button carries the
-// state on its own. It is driven ONLY from stage() below, i.e. from the
-// transport's own stages; nothing else writes into it, because the thing this
-// screen must not become again is a running commentary on the call.
+// state on its own. It is driven from stage() below, i.e. from the
+// transport's own stages, and since 29.11.2026 from two states that say why Lex
+// cannot hear: the link being brought back («Reconnecting…», link()) and the
+// mic turned off («Mic is off. Lex can't hear you», muted()). Nothing else
+// writes into it, because the thing this screen must not become again is a
+// running commentary on the call.
 (function (global) {
   'use strict';
 
@@ -57,7 +60,26 @@
   const stopFade = () => { if (fadeTimer) { clearTimeout(fadeTimer); fadeTimer = null; } };
 
   // «Connecting…» with the common ring before it: the ring of the head of LexBusy (lex-busy.css), in the line.
-  const connecting = () => [el('span.lex-busy-ring.is-inline', { 'aria-hidden': 'true' }), document.createTextNode('Connecting…')];
+  const connecting = (words) => [el('span.lex-busy-ring.is-inline', { 'aria-hidden': 'true' }), document.createTextNode(words || 'Connecting…')];
+
+  // Two states keep the line on for as long as they last (docs/spec/30-voice.md, «Ошибки разговора в ленте»): the link
+  // is down and the browser brings it back — «Reconnecting…» with the ring; the reader turned the mic off — «Mic is off.
+  // Lex can't hear you» (the button is inverted too). Neither is commentary: each says why Lex does not hear.
+  let linkDown = false;
+  let micOff = false;
+  function paintHeld() {
+    if (!nodes.status) return false;
+    if (linkDown) { stopFade(); nodes.status.replaceChildren(...connecting('Reconnecting…')); nodes.status.classList.remove('is-gone'); return true; }
+    if (micOff) { stopFade(); nodes.status.textContent = 'Mic is off. Lex can\u2019t hear you'; nodes.status.classList.remove('is-gone'); return true; }
+    return false;
+  }
+  function fadeSoon() {
+    stopFade();
+    fadeTimer = setTimeout(() => {
+      fadeTimer = null;
+      if (nodes.status) nodes.status.classList.add('is-gone');
+    }, 2000);
+  }
 
   function build() {
     // Обычный разговор: микрофон открыт, кнопка его закрывает и открывает —
@@ -140,6 +162,8 @@
     close() {
       open = false;
       held = false;
+      linkDown = false;
+      micOff = false;
       stopFade();
       if (host) { host.hidden = true; host.replaceChildren(); }
       document.getElementById('wc-root').classList.remove('is-voice');
@@ -177,14 +201,22 @@
         nodes.status.classList.remove('is-gone');
         return;
       }
+      if (paintHeld()) return;
       nodes.status.textContent = 'Listening';
       nodes.status.classList.remove('is-gone');
       // Гаснет, а не исчезает: строка держит свою высоту, и ряд кнопок не
       // дёргается вверх в тот момент, когда человек начинает говорить.
-      fadeTimer = setTimeout(() => {
-        fadeTimer = null;
-        if (nodes.status) nodes.status.classList.add('is-gone');
-      }, 2000);
+      fadeSoon();
+    },
+
+    // The link of the talk went down (false) and came back (true) while the browser tried — wc-voice.js onLink.
+    link(up) {
+      if (linkDown === !up) return;
+      linkDown = !up;
+      if (paintHeld() || !nodes.status) return;
+      nodes.status.textContent = 'Listening';
+      nodes.status.classList.remove('is-gone');
+      fadeSoon();
     },
 
     // Заглушка, и она должна ею остаться. Строка над кнопками есть (см. шапку
@@ -220,6 +252,9 @@
 
     muted(on) {
       if (!nodes.mic) return;
+      const was = micOff;
+      micOff = !!on && !ptt;
+      if (!paintHeld() && was && nodes.status) nodes.status.classList.add('is-gone');
       nodes.mic.classList.toggle('is-muted', !!on);
       nodes.mic.replaceChildren(on ? iconMicOff() : iconMic());
       const label = on ? 'Unmute microphone' : 'Mute microphone';

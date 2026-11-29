@@ -173,6 +173,18 @@
     return null;
   }
 
+  // The text of a voice message or an audio for the button under its row (LexMessage.files, В7.21, 29.11.2026):
+  // `look.attachment` of a message with such a file, in a state the button shows — working, ready, failed —
+  // → { state, text } or null (silent, merged, no field, another kind of file: the message as before). With it the
+  // bubble has no words of its own and no digest under the file: all its text is what was said, under the button.
+  function voiceTextOf(look, files) {
+    const a = look && typeof look.attachment === 'object' ? look.attachment : null;
+    if (!a || !/^(working|ready|failed)$/.test(a.state)) return null;
+    if (a.media && !/^(voice|audio)$/.test(a.media)) return null;
+    if (!files.some((f) => (f.kind === 'voice' || f.kind === 'audio') && f.path)) return null;
+    return { state: a.state, text: typeof a.text === 'string' ? a.text : '' };
+  }
+
   // The state of the digest of a photo, a video or a document (look.attachment), for its folded line «Lex digest»
   // under the file (LexMessage.digestFold): { state: working|failed|ready, media, reason, at } or null. A voice message
   // and an audio file are not here: their words stand in the voice part's own Transcribe.
@@ -1124,12 +1136,18 @@
             // The digest of the file (look.attachment, digestOf): under the file the person's own words, then the
             // digest in Markdown, instead of what the database read off the file.
             const said = partsOf(t, look);
-            const words = said.own;
+            // A voice message or an audio the database heard (voiceTextOf): its text stands under its own button in the
+            // row of the sound, not as the words of the bubble; the row also knows whether it came to Gennady and when.
+            const voiceText = voiceTextOf(look, stored);
+            const words = voiceText ? '' : said.own;
             // The viewer of a photo (В7.107) names who sent it, when, and the caption.
             const view = { who: out ? 'You' : author || (data && data.client) || '', at: t.authoredAt, caption: words };
+            const shown = stored.map((f) => (f.kind === 'voice' || f.kind === 'audio'
+              ? Object.assign({}, f, { incoming: !out, at: t.authoredAt, transcript: voiceText }) : f));
             const parts = [shots.length && M.photos ? M.photos(shots, view) : null,
-              stored.length ? M.files(stored, fileIo, { mine: out, view, round: String(t.text || '').includes('[кружок') }) : null].filter(Boolean);
-            const dg = M.digestFold ? digestStateOf(look) : null;
+              shown.length ? M.files(shown, fileIo, { mine: out, view, round: String(t.text || '').includes('[кружок') }) : null].filter(Boolean);
+            // A voice message keeps its own part (voiceText): no folded digest line under it.
+            const dg = M.digestFold && !voiceText ? digestStateOf(look) : null;
             const many = shots.length + stored.filter((f) => f.kind === 'image').length > 1;
             let media = parts[0] || null;
             if (parts.length > 1) {
@@ -1147,7 +1165,7 @@
               // state is the message's while the page lives. A copy in the sheet of a message stands whole.
               body: (() => {
                 // With its formatting (markdownOf) the words are the shared parser's, the chat dialect (lex-markdown.js).
-                const md = markdownOf(t, look);
+                const md = voiceText ? '' : markdownOf(t, look);
                 const formatted = () => {
                   const n = make('div', '', '');
                   global.WcMarkdown.into(n, md, { chat: true });
@@ -1159,7 +1177,7 @@
                   return M.digestFold(words, said.digest, { state: dg.state, media: dg.media, many, reason: dg.reason,
                     at: dg.at || t.authoredAt, key: uid });
                 }
-                const text = said.digest ? M.digest(words, said.digest) : md ? formatted() : linkedText(make('div', '', ''), words);
+                const text = said.digest && !voiceText ? M.digest(words, said.digest) : md ? formatted() : linkedText(make('div', '', ''), words);
                 return still || !M.readMore || (!said.digest && M.emojiOnly(words)) ? text : M.readMore(text, { key: uid });
               })(),
               // «Forwarded from <name>»; `forwarded` alone — the author is not known (WhatsApp): «Forwarded».
@@ -3163,5 +3181,5 @@
 
   // boxNode — also for the check of a box on a page of its own (dev-tools/check-profi-box.mjs).
   global.LexProfi = { isChatKey, splitAnswer, createSection, createChat, newOpId, boxNode, outboxNode, busyNode, busyCommand,
-    storedFilesOf, withoutFileMarks, digestOf, digestStateOf, ownWords, agentWorks };
+    storedFilesOf, withoutFileMarks, digestOf, voiceTextOf, digestStateOf, ownWords, agentWorks };
 })(typeof window !== 'undefined' ? window : globalThis);

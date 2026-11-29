@@ -536,6 +536,73 @@
       }
     }
   }
+  // A voice message to a person (29.11.2026): a recording of Gennady's voice goes from the chat of a person as a voice
+  // message of the messenger, by the same folder-send and the same press (his «yes») as a text. Only Telegram takes one
+  // today — its program sends a real voice note and turns the recording of the browser (WebM Opus in Chrome, MP4 AAC in
+  // Safari and on the iPhone) into OGG Opus itself; WhatsApp and Max are refused by folder-send and by the base in words.
+  //
+  // canSendVoice(chat, quoteUid?) — sync: does a voice message go from this chat now. `chat` is the chat of the page
+  // ({data}) or its data (folder_open: ref, send, replyTo, channels {uid: channel}); with a quote — the quoted
+  // message's messenger, as the text would go (lex-profi.js, `where`). A group — by its own messenger.
+  const VOICE_CHANNELS = ['telegram'];
+  function voiceChannel(chat, quoteUid) {
+    const d = chat && chat.data && typeof chat.data === 'object' ? chat.data : chat;
+    if (!d || typeof d !== 'object') return null;
+    const g = /^g:([a-z]+):/.exec(String(d.ref || ''));
+    if (g) return g[1];
+    return (quoteUid && d.channels && d.channels[quoteUid]) || d.replyTo || d.channel || null;
+  }
+  function canSendVoice(chat, quoteUid) {
+    const d = chat && chat.data && typeof chat.data === 'object' ? chat.data : chat;
+    if (!d || typeof d !== 'object' || d.send === false) return false;
+    if (d.chatKey != null && !isFolderKey(d.chatKey)) return false;
+    return VOICE_CHANNELS.includes(voiceChannel(d, quoteUid));
+  }
+  const VOICE_EXT = { 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/aac': 'aac',
+                      'audio/mpeg': 'mp3', 'audio/wav': 'wav' };
+  const newVoiceOp = () => (global.LexSection && typeof global.LexSection.newOpId === 'function'
+    ? global.LexSection.newOpId()
+    : 'voice-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10));
+  // folderSendVoice(chatKey, blob, durationSec, opts?) → { send, opId, file } — the answer of folder-send and what to
+  // keep for Retry. The recording goes into the person's attachments (attach-upload, kind file: the type of the
+  // recording stays), then folder-send gets it as the one file of the message: {kind: 'voice', path, mime, bytes, name,
+  // duration}. opts: { opId, quoteUid, sendAt, text, file } — Retry passes the opId and the file of the failed try back
+  // (the error carries them: err.opId, err.file), so the recording is not uploaded again and the press does not go
+  // twice (one send per opId). A refusal comes as the error with the server's words («Voice messages can't be sent to
+  // WhatsApp yet…»); a recording that did not upload — err.upload = true. Call it only on Gennady's own press of Send.
+  async function folderSendVoice(chatKey, blob, durationSec, opts) {
+    const o = opts || {};
+    if (!isFolderKey(chatKey)) throw new Error('A voice message goes only from a chat of a person.');
+    const opId = typeof o.opId === 'string' && o.opId ? o.opId : newVoiceOp();
+    let file = o.file && typeof o.file.path === 'string' && o.file.path ? o.file : null;
+    const sec = Number(durationSec);
+    if (!file) {
+      if (!blob || !blob.size) throw new Error('The recording is empty.');
+      const mime = String(blob.type || 'audio/webm').toLowerCase().split(';')[0].trim();
+      if (!/^audio\//.test(mime)) throw new Error('This is not a voice recording.');
+      const name = 'voice.' + (VOICE_EXT[mime] || 'webm');
+      const F = global.LexFileAttach;
+      const up = await F.webPost(new global.File([blob], name, { type: mime }), chatKey);
+      if (!up.ok) {
+        const err = new Error(F.refusal(up.reason));
+        err.upload = true;
+        err.opId = opId;
+        throw err;
+      }
+      file = { kind: 'voice', path: up.path, mime: up.mime || mime, bytes: up.bytes || blob.size, name: up.name || name,
+               ...(Number.isFinite(sec) && sec > 0 ? { duration: Math.round(sec) } : {}) };
+    }
+    try {
+      const out = await folderSend({
+        chatKey, text: String(o.text || ''), opId, files: [file],
+        ...(o.quoteUid ? { quoteUid: o.quoteUid } : {}), ...(o.sendAt ? { sendAt: o.sendAt } : {}),
+      });
+      return { ...out, opId, file };
+    } catch (err) {
+      if (err && typeof err === 'object') { err.opId = opId; err.file = file; }
+      throw err;
+    }
+  }
   // The branch «who is this» in the chat of a new person (19.11.2026, В7.50): a word of Gennady to the model of that one
   // question { chatKey, opId, text }, or the press of Confirm { chatKey, opId, confirm: 'profi:whois:<n>' }, through the
   // edge function folder-whois. Nothing of it goes to the person.
@@ -725,6 +792,9 @@
       ? { pick: r.bubble_pick, rest: typeof r.bubble_rest === 'string' ? r.bubble_rest : '' } : null,
     uid: r.turn_uid || null,
     authoredAt: r.authored_at || r.created_at || null,
+    // A spoken answer cut off mid-sentence (voice_turn_cut.sql): how many characters were heard. Absent — heard whole.
+    cutVoice: r.cut_voice === true,
+    spokenChars: Number.isInteger(r.spoken_chars) ? r.spoken_chars : null,
     // The versions of this message (an edit is a version beside the old one, chat_tree_*.sql): which one it is, of
     // how many, and the uids of all, in order. One version — null.
     versions: (Number(r.versions) > 1 && Array.isArray(r.version_uids))
@@ -874,6 +944,8 @@
     folderLimit,
     folderEarlier,
     folderSend,
+    folderSendVoice,
+    canSendVoice,
     folderWhois,
     folderAgents,
     today,

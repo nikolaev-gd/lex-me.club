@@ -513,6 +513,13 @@
         releaseFirstTurnGuard('teacher-finished');
         break;
 
+      // The rest of the answer's sound was thrown away: Lex was cut off (the person spoke over it). The feed keeps the
+      // unspoken tail faint under «Interrupted» (wc-app.js, LexVoiceSpokenClock).
+      case VoiceEvents.OUTPUT_AUDIO_CLEARED:
+        if (hooks.onTeacherCut) hooks.onTeacherCut();
+        releaseFirstTurnGuard('teacher-finished');
+        break;
+
       case 'response.done':
         state.turns++;
         if (hooks.onTurnDone) hooks.onTurnDone();
@@ -975,6 +982,12 @@
         // Only 'failed' is fatal; 'disconnected' recovers on its own often
         // enough that tearing down on it drops healthy sessions.
         if (pc.connectionState === 'failed') stop({ reason: 'connection-failed' });
+        // While the link is down and the browser tries to bring it back, the screen says «Reconnecting…»
+        // (wc-voice-screen.js link); back up — it goes. Only after the link was up once: the start has its own words.
+        else if (linkUp && hooks.onLink) {
+          if (pc.connectionState === 'disconnected') hooks.onLink(false);
+          else if (pc.connectionState === 'connected') hooks.onLink(true);
+        }
       };
       pc.ontrack = (e) => {
         audioEl.srcObject = e.streams[0];
@@ -1866,6 +1879,25 @@
     // by the reader. The screen says so in words; without it, a held mic is
     // indistinguishable from a broken one.
     micHeld() { return firstTurn.armed; },
+
+    // Lex's answer was cut off mid-speech: the stored turn gets cut_voice and spoken_chars (voice-cmd {cut},
+    // voice_turn_cut.sql). callId — the talk's, taken before it ended (the mark may go after the hang-up); uidOf() —
+    // the uid of the answer at the moment of sending (a Google pair names its uid only when its turn closes). The
+    // answer may not be written yet (its transcript is on the way): 409 «pending» is tried again, four times in 22 s.
+    async reportCut(id, uidOf, spokenChars) {
+      if (!id || typeof uidOf !== 'function') return false;
+      for (const ms of [1500, 3000, 6000, 12000]) {
+        await new Promise((r) => setTimeout(r, ms));
+        const uid = uidOf();
+        if (!uid) continue;
+        const r = await post('/functions/v1/voice-cmd', { callId: id, cut: { uid, spokenChars: Math.max(0, Math.round(spokenChars) || 0) } })
+          .catch(() => null);
+        if (r && r.ok) return true;
+        const again = !r || r.status >= 500 || (r.status === 409 && r.json && r.json.stage === 'pending');
+        if (!again) { warn('voice cut not kept:', r.status, r.json && r.json.error); return false; }
+      }
+      return false;
+    },
 
     // Barge-in: stop the model talking over you.
     // У разговора Google отменить ответ командой нельзя — учитель замолкает,
