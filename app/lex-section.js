@@ -1374,9 +1374,29 @@
     people: ['M9 11a4 4 0 1 0 0-8a4 4 0 0 0 0 8z', 'M3 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2', 'M16 3.13a4 4 0 0 1 0 7.75', 'M21 21v-2a4 4 0 0 0-3-3.85'],
     chats: ['M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z', 'M18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1'],
     space: ['M4 4h7v7H4z', 'M13 4h7v7h-7z', 'M4 13h7v7H4z', 'M13 13h7v7h-7z'],
+    // The marks Gennady picks for a space of his own in «New space» (29.11.2026, the designer's dialog): the four tiles,
+    // the star, the book, the heart, the case; the calendar, the people and the page are the marks of their sections.
+    star: ['M12 3l2.7 5.6l6.1.9l-4.4 4.3l1 6.1L12 17l-5.4 2.9l1-6.1L3.2 9.5l6.1-.9z'],
+    book: ['M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z', 'M4 21V5', 'M8 7h7'],
+    heart: ['M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z'],
+    brief: ['M4 8h16v11H4z', 'M9 8V5h6v3', 'M4 13h16'],
+    // The tiles of the board and their catalog (the designer's grid, 29.11.2026): a folder of chats, what waits (a tray),
+    // a list of chats (a bubble), the next meeting (a camera), a pinned chat (a pin), Lex (a spark). Here and not in
+    // MARKS.section: those are the marks the iPhone shares (LexMarks); these the page alone draws.
+    folder: ['M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'],
+    inbox: ['M4 13l2.5-8h11L20 13v6H4z', 'M4 13h5l1 2h4l1-2h5'],
+    chat: ['M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z'],
+    video: ['M4 7h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z', 'M16 10.5l5-3v9l-5-3'],
+    pin: ['M12 17v5', 'M9 3h6l-1 7 3 3v2H7v-2l3-3z'],
+    spark: ['M12 3l1.9 5.6L19.5 10.5l-5.6 1.9L12 18l-1.9-5.6L4.5 10.5l5.6-1.9z'],
     plus: ['M12 5v14', 'M5 12h14'],
     settings: ['M10.08 4.34 L11.01 2.45 L12.99 2.45 L13.92 4.34 L16.06 5.22 L18.05 4.55 L19.45 5.95 L18.78 7.94 L19.66 10.08 L21.55 11.01 L21.55 12.99 L19.66 13.92 L18.78 16.06 L19.45 18.05 L18.05 19.45 L16.06 18.78 L13.92 19.66 L12.99 21.55 L11.01 21.55 L10.08 19.66 L7.94 18.78 L5.95 19.45 L4.55 18.05 L5.22 16.06 L4.34 13.92 L2.45 12.99 L2.45 11.01 L4.34 10.08 L5.22 7.94 L4.55 5.95 L5.95 4.55 L7.94 5.22 Z', 'M8.9 12a3.1 3.1 0 1 0 6.2 0a3.1 3.1 0 1 0 -6.2 0'],
   };
+
+  // The mark of a space of his own (its `icon`, one of SPACE_ICONS; none — the four tiles).
+  const SPACE_ICONS = Object.freeze(['space', 'star', 'book', 'heart', 'brief', 'calendar', 'people', 'docs']);
+  const spaceMark = (icon) => (icon === 'calendar' || icon === 'docs' ? MARKS.section[icon]
+    : (SPACE_ICONS.includes(icon) && RAIL_MARKS[icon]) || RAIL_MARKS.space);
 
   // ── В7.88 the rail ───────────────────────────────────────────────────────────
   // 74 wide, the whole height of the window, the ground of the window. From the top: the mark of Lex (a button 44: it
@@ -1390,12 +1410,13 @@
   // onTopup() — «Top up» under Settings, when given; the spaces (zahod 4 of docs/PLAN-HOME-BLOCKS.md, В7.102):
   // onSpace(id), onNewSpace(), onSpaceMenu(id, item) — the entry's own menu (a right click) }
   // onChats() — «Chats» under the mark (29.11.2026: the chats of Lex beside the rail)
-  // → { setSections([{ id, title }]), setSpaces([{ id, name, own }]), setActive({ mode, section, space }), setFlowDot(on),
+  // → { setSections([{ id, title }]), setSpaces([{ id, name, icon, own }]), setActive({ mode, section, space }), setFlowDot(on),
   //     setChatsOpen(on), lex (the button of the mark) }.
   // The spaces stand under the mark of Lex: Today (the mode Today on the space Today), the other spaces, «New space»; then
   // Flow. An entry of a space is a place to drop a block on (`data-space`, lit `is-drop` while a block is over it).
-  // The sections that stand on the rail among the spaces (29.11.2026): their own screens. The others — tiles and ⋯.
-  const RAIL_SECTIONS = ['calendar', 'docs'];
+  // The section that stands on the rail among the spaces: Calendar, its own screen (29.11.2026). Docs is a space since the
+  // designer's model (29.11.2026); the section Docs, like the others, opens from its tiles and ⋯.
+  const RAIL_SECTIONS = ['calendar'];
   function rail(host, o) {
     o = o || {};
     host.replaceChildren();
@@ -1423,7 +1444,7 @@
     const today = item('is-mode', RAIL_MARKS.today, 'Today', 'Today', () => (o.onSpace ? o.onSpace('today') : o.onMode && o.onMode('today')));
     today.dataset.mode = 'today';
     // The other spaces and «New space» (zahod 4): only when the page gives the spaces (setSpaces). The built in ones first,
-    // Calendar and Docs (sections, standing among the spaces) after them, Gennady's own after those.
+    // Calendar (a section, standing among the spaces) after them, Gennady's own after those.
     const spacesBox = make('div', 'lex-rail-entries lex-rail-spaces');
     const ownBox = make('div', 'lex-rail-entries lex-rail-spaces is-own');
     const newSpace = item('is-space is-new-space', RAIL_MARKS.plus, 'New space', 'New space', () => o.onNewSpace && o.onNewSpace());
@@ -1466,7 +1487,7 @@
         ownBox.replaceChildren();
         today.dataset.space = 'today';
         for (const s of (Array.isArray(list) ? list : []).filter((x) => x && x.id && x.id !== 'today')) {
-          const paths = s.id === 'people' ? RAIL_MARKS.people : s.id === 'agents' ? MARKS.section.agents : RAIL_MARKS.space;
+          const paths = s.id === 'people' ? RAIL_MARKS.people : s.id === 'agents' || s.id === 'docs' ? MARKS.section[s.id] : spaceMark(s.icon);
           const b = item(`is-space${s.own ? ' is-own' : ''}`, paths, s.name || 'Space', s.name || 'Space', () => o.onSpace && o.onSpace(s.id));
           b.dataset.space = s.id;
           spaceMenu(b, s.id);
@@ -1474,7 +1495,7 @@
         }
         newSpace.hidden = !o.onNewSpace;
         // The rail holds only the spaces (29.11.2026): Flow is People now (its list stays behind the mark of Lex and
-        // ⌘2), the sections other than Calendar and Docs are tiles of the boards and stand in ⋯ of the thin bar.
+        // ⌘2), the sections other than Calendar are tiles of the boards and stand in ⋯ of the thin bar.
         flow.hidden = true;
         sep.hidden = true;
         api.setSections(sectionsNow);
@@ -1533,6 +1554,8 @@
       // The list «Chats» beside the rail is open (its entry lit).
       setChatsOpen(on) {
         chats.classList.toggle('is-active', !!on);
+        // One entry lit at a time (the live review, 29.11.2026): while the list «Chats» is open, only Chats.
+        host.classList.toggle('has-chats-open', !!on);
         chats.setAttribute('aria-expanded', String(!!on));
       },
       // Something unread in the chats of the people: on Flow, and on People while Flow is off the rail (29.11.2026).
@@ -1580,5 +1603,5 @@
     groupLabel, orderButton, toggle, settingRow, settingsBlock, kindsList, kindsSummary,
     kindPositions: { POSITIONS: KIND_POSITIONS, positionOf: kindPositionOf, choicesOf: kindChoicesOf, planOf: kindPlanOf },
     aboutBlock, emptyState, entries, ENTRY_ORDER, ENTRY_TITLES, todayCard, todayPlace, dayLine, shoppingLine, TODAY_FOLD, TODAY_PLACE,
-    rail, RAIL_MARKS, board, boardHead };
+    rail, RAIL_MARKS, SPACE_ICONS, spaceMark, board, boardHead };
 })(typeof window !== 'undefined' ? window : globalThis);

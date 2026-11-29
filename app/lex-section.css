@@ -810,6 +810,9 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
 }
 .lex-rail-item:hover { background: var(--lex-section-hover, rgba(127, 127, 127, .14)); }
 .lex-rail-item.is-active { background: var(--lex-section-active, rgba(127, 127, 127, .2)); color: var(--lex-section-fg, inherit); }
+/* The list «Chats» open: only its entry is lit (the place under it stays as it is). */
+.has-chats-open .lex-rail-item.is-active:not(.is-chats) { background: transparent; color: var(--lex-section-muted, rgba(127, 127, 127, .95)); }
+.has-chats-open .lex-rail-item.is-active:not(.is-chats):hover { background: var(--lex-section-hover, rgba(127, 127, 127, .14)); }
 .lex-rail-icon { display: flex; }
 .lex-rail-icon .lex-mark { width: 19px; height: 19px; }
 .lex-rail-word {
@@ -867,33 +870,55 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
 .lex-board-col > .lex-today { flex: 0 0 auto; }
 .lex-board-col > .lex-today + .lex-today { margin-top: 0; }
 
-/* ── В7.97 the grid of tiles (lex-board.js; «Сетка плиток» of docs/PLAN-HOME-BLOCKS.md, 29.11.2026) ───────────────────
+/* ── В7.97 the grid of tiles (lex-board.js; the designer's grid, plitki-maket 29.11.2026) ────────────────────────────
  * The board of a wide window is a grid of 16 columns and 8 rows filling the board, 12 between cells; a tile stands on
- * whole cells at a size of the set (1×1, 2×2, 4×2, 4×4, 8×4, 4×8, 8×8, 16×8), placed by its left and top in the grid, and
- * the others move aside and up. A tile is the card of «Today» (В7.84) at the full size of its place: its head is the handle
- * that drags it, the rest scrolls inside the card; ⋯ stands at its top right (on hover), the corner at its bottom right is
- * the handle of its size, the name of the size stands by it while it is dragged. The tile dragged follows the mouse with
- * the shadow of what floats; the place it will take is a frame of the yellow of a place. A tile on the whole board stands
- * over the board in its place. */
+ * whole cells at a size of the set (1×1, 2×2, 4×2, 4×4, 4×8, 8×4, 8×8). A tile is a card of 18 rounded corners on the
+ * surface; its place is a transform (the compositor moves it), and a tile moved by the board glides there in 360 ms.
+ * The whole tile is its handle (what is pressed or typed into in it is not); ⋯ stands at its top right and the corner
+ * at its bottom right on hover. The tile dragged follows the mouse a little larger, with the shadow of what floats; the
+ * place it will take is a dashed frame; the size the corner gives stands in the middle of the tile. A tile on the whole
+ * board stands over the board in its place. */
 .lex-board.is-grid { position: relative; display: flex; flex-direction: column; padding: 0; overflow: hidden; grid-template-columns: none; }
-.lex-board.is-grid > .lex-board-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box; }
+.lex-board.is-grid > .lex-board-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; box-sizing: border-box; }
 .lex-grid { position: relative; min-height: 100%; }
-.lex-board.is-grid .lex-board-block { position: absolute; min-width: 0; box-sizing: border-box; transition: left 180ms ease, top 180ms ease, width 180ms ease, height 180ms ease; }
-.lex-board.is-still .lex-board-block { position: absolute; }
-.lex-board.is-grid .lex-board-block.is-dragging,
-.lex-board.is-corner .lex-board-block.is-resizing { z-index: 4; transition: none; }
-.lex-board-block.is-dragging > .lex-today { box-shadow: var(--shadow-lg); opacity: .96; }
-.lex-grid-slot { position: absolute; z-index: 1; box-sizing: border-box; border: 2px solid var(--lex-section-attention, var(--attention, #f2c14b)); border-radius: 10px; pointer-events: none; }
+.lex-board.is-grid .lex-board-block {
+  position: absolute;
+  left: 0;
+  top: 0;
+  min-width: 0;
+  box-sizing: border-box;
+  border-radius: 18px;
+  overflow: hidden;
+  background: var(--lex-section-surface, transparent);
+  will-change: transform;
+  touch-action: none;
+  transition: transform 360ms cubic-bezier(.2, .9, .25, 1), width 360ms cubic-bezier(.2, .9, .25, 1), height 360ms cubic-bezier(.2, .9, .25, 1), box-shadow 200ms ease;
+}
+.lex-grid.is-still-anim .lex-board-block, .lex-grid.is-still-anim .lex-grid-slot { transition: none; }
+.lex-board.is-still .lex-board-block { position: absolute; left: 0; top: 0; border-radius: 18px; overflow: hidden; }
+.lex-board.is-grid .lex-board-block.is-dragging { z-index: 50; transition: box-shadow 200ms ease; box-shadow: var(--shadow-lg); cursor: grabbing; }
+.lex-board.is-grid .lex-board-block.is-resizing { z-index: 45; transition: none; box-shadow: 0 0 0 1.5px var(--line-strong, var(--lex-section-line)); }
+.lex-grid-slot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  box-sizing: border-box;
+  border-radius: 18px;
+  background: var(--lex-section-wash, transparent);
+  border: 1.5px dashed var(--line-strong, var(--lex-section-line));
+  pointer-events: none;
+  transition: transform 360ms cubic-bezier(.2, .9, .25, 1), width 360ms cubic-bezier(.2, .9, .25, 1), height 360ms cubic-bezier(.2, .9, .25, 1);
+}
 .lex-grid-slot[hidden] { display: none; }
-.lex-board-block > .lex-today { height: 100%; box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.lex-board-block > .lex-today { height: 100%; box-sizing: border-box; margin: 0; border-radius: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; background: transparent; }
 .lex-board-block > .lex-today + .lex-today { margin-top: 0; }
-.lex-board-block > .lex-today > .lex-today-head:first-child { position: sticky; top: 0; z-index: 1; background: inherit; padding-right: 40px; }
-.lex-board.is-grid:not(.is-still) .lex-board-block > .lex-today > .lex-today-head:first-child { cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none; }
+.lex-board-block > .lex-today > .lex-today-head:first-child { position: sticky; top: 0; z-index: 1; background: var(--lex-section-surface, inherit); padding-right: 40px; }
+.lex-board.is-grid:not(.is-still):not(.is-locked) .lex-board-block { cursor: default; }
 .lex-board.is-dragging, .lex-board.is-dragging * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
 .lex-board.is-corner, .lex-board.is-corner * { cursor: nwse-resize !important; user-select: none; -webkit-user-select: none; }
 .lex-board-block > .lex-skel { height: 100%; }
 .lex-board-block > .lex-skel > .lex-skel-today { height: 100% !important; }
-.lex-board-block.is-resizing > .lex-today { box-shadow: inset 0 0 0 1px var(--lex-section-line-strong, rgba(127, 127, 127, .5)); }
 /* ⋯ of a tile: over its head at the right, seen on hover (always on a touch screen). */
 .lex-grid-more { position: absolute; top: 6px; right: 6px; z-index: 2; opacity: 0; transition: opacity 150ms ease; }
 .lex-board-block:hover > .lex-grid-more, .lex-grid-more:focus-visible, .lex-grid-more[aria-expanded="true"] { opacity: 1; }
@@ -916,15 +941,17 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
 @media (hover: none) { .lex-board-grip, .lex-grid-more { opacity: 1; } }
 .lex-board-size {
   position: absolute;
-  right: 26px;
-  bottom: 6px;
-  z-index: 2;
-  padding: 2px 8px;
+  left: 50%;
+  top: 50%;
+  z-index: 4;
+  transform: translate(-50%, -50%);
+  padding: 4px 10px;
   border-radius: 10px;
-  background: var(--lex-section-menu, rgba(127, 127, 127, .2));
-  color: var(--lex-section-muted, rgba(127, 127, 127, .95));
-  font-size: 12px;
-  line-height: 16px;
+  background: var(--lex-section-fg, currentColor);
+  color: var(--lex-section-bg-on-fg, var(--lex-section-bg));
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 18px;
   font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
@@ -988,6 +1015,13 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
 .lex-board-doc-open { flex: 0 0 auto; }
 .lex-board-doc-sheet { position: relative; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .lex-board-doc-sheet .lex-docs-editor { min-height: 100%; }
+/* A page in a narrow tile: the headings shrink with the tile (never a word cut in two: «При / вет», the live check
+ * 29.11.2026), down to the size of a title. */
+.lex-board-doc-sheet { container-type: inline-size; }
+.lex-board-doc-sheet .lx-doc { --lx-h1: clamp(18px, 8cqi, 30px); --lx-h1-line: 1.27em; --lx-h2: clamp(16px, 6.5cqi, 24px); --lx-h2-line: 1.3em; --lx-h3: clamp(15px, 5.5cqi, 20px); --lx-h3-line: 1.35em; }
+.lex-board-doc-sheet .lx-c[data-type="heading"] { hyphens: manual; }
+/* The title of the page in a tile: as wide as the tile allows, a word whole on its line (the live review: «При / вет»). */
+.lex-board-doc-sheet .lx-title { font-size: clamp(20px, 10cqi, 40px); overflow-wrap: normal; word-break: normal; hyphens: manual; }
 
 /* В7.110 the list «Chats» beside the rail (wc-app.js, 29.11.2026): the block «Chats» on the whole height of its column, no card. */
 .lex-chats-panel-body > .lex-today { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; border-radius: 0; background: transparent; }
@@ -1004,32 +1038,46 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
   z-index: 6;
   display: flex;
   flex-direction: column;
-  width: 320px;
+  width: 370px;
   height: auto;
   box-sizing: border-box;
+  overflow: hidden;
   border-left: 1px solid var(--lex-section-line, rgba(127, 127, 127, .25));
-  background: var(--lex-section-surface-solid, var(--bg, #fff));
+  background: var(--lex-section-surface, var(--bg, #fff));
 }
 .lex-catalog[hidden] { display: none; }
-.lex-catalog-head { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; min-height: 46px; padding: 0 8px 0 16px; }
-.lex-catalog-title { flex: 1 1 auto; margin: 0; color: var(--lex-section-fg, inherit); font-size: 16px; font-weight: 650; line-height: 22px; }
+.lex-catalog-head { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; min-height: 44px; padding: 0 8px 0 16px; }
+.lex-catalog-title { flex: 1 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--lex-section-fg, inherit); font-size: 14px; font-weight: 650; line-height: 20px; }
 .lex-catalog-search {
   flex: 0 0 auto;
   margin: 0 12px 8px;
   padding: 0 12px;
-  height: 36px;
+  height: 38px;
   box-sizing: border-box;
   border: 1px solid var(--lex-section-line, rgba(127, 127, 127, .25));
-  border-radius: 8px;
-  background: transparent;
+  border-radius: 10px;
+  background: var(--lex-section-bg, transparent);
   color: var(--lex-section-fg, inherit);
   font: inherit;
   font-size: 14px;
 }
-.lex-catalog-search:focus { outline: none; border-color: var(--lex-section-line-strong, rgba(127, 127, 127, .5)); }
-.lex-catalog-where { flex: 0 0 auto; padding: 0 16px 4px; color: var(--lex-section-muted, rgba(127, 127, 127, .95)); font-size: 12px; line-height: 16px; }
-.lex-catalog-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 8px 16px; scrollbar-width: thin; }
-.lex-catalog-row.is-here { opacity: .7; }
+.lex-catalog-search:focus { outline: none; border-color: var(--line-strong, var(--lex-section-line)); }
+.lex-catalog-body { flex: 1 1 auto; min-height: 0; min-width: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: 0 12px 16px; scrollbar-width: thin; }
+.lex-catalog-group { margin: 12px 4px 4px; color: var(--lex-section-faint, inherit); font-size: 11px; font-weight: 700; letter-spacing: .05em; line-height: 16px; text-transform: uppercase; }
+.lex-catalog-row { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 40px; padding: 6px 8px; box-sizing: border-box; border-radius: 10px; color: var(--lex-section-fg, inherit); font-size: 14px; line-height: 20px; }
+.lex-catalog-row:hover { background: var(--lex-section-hover, transparent); }
+.lex-catalog-row.is-on { background: var(--lex-section-active, transparent); }
+.lex-catalog-row:focus-visible { outline: 2px solid var(--line-strong, currentColor); outline-offset: -2px; }
+.lex-catalog-row > .lex-face { flex: none; }
+.lex-catalog-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lex-catalog-here { flex: none; color: var(--lex-section-faint, inherit); font-size: 11.5px; line-height: 16px; }
+.lex-catalog-prev { display: flex; flex-direction: column; gap: 10px; min-width: 0; margin: 4px 0 10px; padding: 10px; border-radius: 12px; background: var(--lex-section-bg, transparent); }
+.lex-catalog-sizes { flex-wrap: wrap; }
+.lex-catalog-shot { position: relative; display: flex; justify-content: center; overflow: hidden; }
+.lex-catalog-tile { position: absolute; top: 0; flex: none; transform-origin: 50% 0; border-radius: 18px; overflow: hidden; background: var(--lex-section-surface, transparent); pointer-events: none; }
+.lex-catalog-tile > .lex-today { height: 100%; box-sizing: border-box; overflow: hidden; }
+.lex-catalog-add { width: 100%; }
+.lex-catalog .lex-empty { padding: 40px 10px; }
 
 /* A small block: a big number, the faces after it, or one line (В7.97). */
 .lex-board-big { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; padding: 0 12px 12px; }
@@ -1155,7 +1203,7 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
 .lex-board-list-tabs > .wc-tabs { flex-wrap: wrap; row-gap: 6px; overflow: visible; }
 .lex-board-list-rows { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 12px 2px; scrollbar-width: thin; }
 .lex-board-list-rows .lex-section-row.is-picked { background: var(--lex-section-active, rgba(127, 127, 127, .2)); }
-.lex-board-pane-list { display: flex; flex-direction: column; flex: 0 0 clamp(260px, 36%, 380px); min-width: 0; min-height: 0; border-right: 1px solid var(--lex-section-line, rgba(127, 127, 127, .25)); }
+.lex-board-pane-list { display: flex; flex-direction: column; flex: 0 0 clamp(260px, 50%, 560px); min-width: 0; min-height: 0; border-right: 1px solid var(--lex-section-line, rgba(127, 127, 127, .25)); }
 .lex-board-pane-chat { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; }
 .lex-board-pane-empty { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; padding: 0 24px; color: var(--lex-section-faint, rgba(127, 127, 127, .8)); font-size: 14px; line-height: 20px; text-align: center; }
 .lex-board.is-grid:not(.is-still) .lex-board-pane-list > .lex-today-head,

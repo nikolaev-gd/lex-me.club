@@ -789,9 +789,12 @@ html[data-lex-window] .wc-new-chat { display: none !important; }
 .wc-today.is-board { flex: 1 1 auto; max-height: none; padding: var(--wc-topbar-h, 52px) 0 0; overflow: hidden; scrollbar-gutter: auto; }
 .wc-today.is-board > * { flex: 1 1 auto; max-width: none; margin: 0; }
 /* The catalog «Add block» (В7.109) stands on the right of the board: the board narrows by its width. */
-.wc-main.has-catalog .wc-today.is-board { padding-right: 320px; }
+.wc-main.has-catalog .wc-today.is-board { padding-right: 370px; }
 /* В7.110 «Chats» under the mark of the rail (29.11.2026): the chats of Lex with «New chat» in a column 300 right of the rail,
- * the whole height, a line on its right; the window narrows by its width — it floats over nothing. */
+ * the whole height, a line on its right. It stands OVER the board (the live review of 29.11.2026, §0а): nothing under it
+ * moves or is drawn again. With the rail it stands right of it — the rail is held out while the list is open
+ * (wc-app.js holdRail), pinned or not, so neither covers the other. The window of a folder (.has-chats-list) keeps the
+ * column beside its chats: the chat stands right of it. */
 .lex-chats-panel {
   position: fixed;
   top: 0;
@@ -807,8 +810,8 @@ html[data-lex-window] .wc-new-chat { display: none !important; }
   background: var(--bg-surface);
 }
 .lex-chats-panel[hidden] { display: none; }
-.wc-root.has-rail.is-rail-pinned .lex-chats-panel { left: 74px; }
-.wc-root.has-chats-panel .wc-main { margin-left: 300px; }
+.wc-root.has-rail .lex-chats-panel { left: 74px; box-shadow: var(--shadow-lg); }
+.wc-root.has-chats-list .wc-main { margin-left: 300px; }
 .lex-chats-panel-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .lex-chats-panel-foot { flex: 0 0 auto; display: flex; padding: 8px 12px 12px; border-top: 1px solid var(--line); }
 
@@ -2146,6 +2149,19 @@ html[data-lex-window] .wc-new-chat { display: none !important; }
 .wc-menu-field:focus { border-color: var(--line-strong); background: var(--bg); }
 .wc-menu-grid { display: grid; grid-template-columns: repeat(10, auto); justify-content: start; gap: 0; padding: 2px; }
 .wc-menu-item.is-cell { width: auto; justify-content: center; padding: 6px; font-size: 22px; line-height: 24px; border-radius: 8px; }
+/* «+ Add block» of the thin bar (the designer's): the common button, small, before ⋯. */
+.wc-add-block[hidden] { display: none; }
+.wc-add-block { margin-right: 4px; }
+
+/* The marks of «New space» (the designer's dialog, 29.11.2026): the pills of the common tabs, eight in a row. */
+.wc-modal-card .wc-tabs.wc-space-marks { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; margin: 4px 0 10px; }
+.wc-modal-card .wc-space-marks .wc-tab { padding: 0; display: grid; place-items: center; }
+/* The sizes of a tile in its ⋯ (the designer's, 29.11.2026): 4 in a row, the shape over the words, the size now lit. */
+.wc-menu-grid.is-sizes { grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 2px 4px 4px; }
+.wc-menu-item.is-size { flex-direction: column; justify-content: flex-end; gap: 4px; height: 62px; padding: 6px 2px; font-size: 11px; line-height: 14px; color: var(--fg-muted); }
+.wc-menu-item.is-size i { display: block; border-radius: 3px; background: var(--fg-faint); }
+.wc-menu-item.is-size.is-on { background: var(--bg-active); color: var(--fg); }
+.wc-menu-item.is-size.is-on i { background: var(--fg); }
 /* The bar over a selection (В7.91): the items of the menu in a row. */
 .wc-menu.is-bar { display: flex; align-items: center; gap: 2px; min-width: 0; padding: 4px; overflow: visible; }
 .wc-menu.is-bar[hidden] { display: none; }

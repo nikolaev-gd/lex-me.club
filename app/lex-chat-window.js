@@ -9,9 +9,11 @@
 // task chat of an agent — opens in a window of its own by
 //   · a Cmd-click on its line (Ctrl-click on Windows and Linux), Cmd/Ctrl+Enter on a line in focus;
 //   · «Open in new window», the first item of the menu of the chat (lex-chat-menu.js, В7.33);
-//   · dragging the line out of the window, or dropping it in the window away from its list — only where
-//     the window opens without the pointer's gesture (the Mac app, the extension): a browser lets a page
-//     open a window only right after a press, and a drag can last longer than that.
+//   · dragging the line out of the window — only where the window opens without the pointer's gesture (the Mac
+//     app, the extension): a browser lets a page open a window only right after a press, and a drag can last
+//     longer than that. A line dropped INSIDE the window opens no window (29.11.2026, the live review §0б: a row
+//     of the list «Chats» dropped on the board opened a window with no name): the page takes it (onDrop — the
+//     board makes a tile of it), or nothing happens.
 // A folder, a section (Agents, Calendar, Shopping list…) or an agent itself is not a chat: its lines give
 // no place of a chat. Since 29.11.2026 (Gennady: «давай сделаем, чтобы я мог их отделять… документы») the same window
 // holds any block of the page by its view — the place's `view`:
@@ -51,6 +53,8 @@
 //   item(place)             the item «Open in new window» of the menu of a chat, or null where it cannot
 //   wire(row, getPlace)     Cmd/Ctrl-click, Cmd/Ctrl+Enter and the drag on a line of a chat; getPlace()
 //                           → the place at the moment of the press, or null (no window for it)
+//   onDrop(fn)              fn({ place, row, x, y }) — a line dropped inside the window away from its list, at that point
+//                           of the page; → true when the page took it. One taker per page; null removes it.
 (function (global) {
   'use strict';
 
@@ -206,6 +210,7 @@
   // or by the end point outside the window.
   let drag = null;
   let docWired = false;
+  let dropTaker = null;
   function wireDocument() {
     if (docWired || typeof document === 'undefined') return;
     docWired = true;
@@ -234,12 +239,6 @@
     const y0 = global.screenY || 0;
     return e.screenX < x0 || e.screenY < y0 || e.screenX > x0 + (global.outerWidth || 0) || e.screenY > y0 + (global.outerHeight || 0);
   }
-  // A point of the page on the screen: the top of the window's frame is not the top of the page, close enough.
-  const toScreen = (pt) => ({
-    x: (global.screenX || 0) + pt.x,
-    y: (global.screenY || 0) + ((global.outerHeight || 0) - (global.innerHeight || 0)) + pt.y,
-  });
-
   function wireDrag(row, getPlace) {
     wireDocument();
     // The part of the line under the press carries the drag (a line of LexSection.row is a button inside a div);
@@ -264,9 +263,11 @@
       drag = null;
       if (!d) return;
       if (d.dropped) {
-        // Dropped in the window: away from its list it opens, on its list nothing happens.
+        // Dropped in the window: never a window. On its list nothing happens; away from it the page may take it (the
+        // board: a tile at that point). The point is the drop's (the document saw it): WebKit's dragend has none.
         const r = d.list && d.list.isConnected ? d.list.getBoundingClientRect() : null;
-        if (!insideRect(r, d.dropped.x, d.dropped.y)) open(d.place, toScreen(d.dropped));
+        if (insideRect(r, d.dropped.x, d.dropped.y) || !dropTaker) return;
+        try { dropTaker({ place: d.place, row, x: d.dropped.x, y: d.dropped.y }); } catch (err) { console.warn('[chat-window] drop:', err && err.message); }
         return;
       }
       if (d.left || outsideWindow(e)) open(d.place, { x: e.screenX, y: e.screenY });
@@ -297,7 +298,9 @@
     if (canDrag() || canDrag('doc')) wireDrag(row, getPlace);
   }
 
-  global.LexChatWindow = { urlFor, placeOf, solo, can, canDrag, open, item, wire, SIZE, SIZES, MODE, VIEWS: Object.keys(VIEWS) };
+  function onDrop(fn) { dropTaker = typeof fn === 'function' ? fn : null; }
+
+  global.LexChatWindow = { urlFor, placeOf, solo, can, canDrag, open, item, wire, onDrop, SIZE, SIZES, MODE, VIEWS: Object.keys(VIEWS) };
   // The same part under the name of what it now is: a window of any block.
   global.LexBlockWindow = global.LexChatWindow;
 })(typeof self !== 'undefined' ? self : globalThis);

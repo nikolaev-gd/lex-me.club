@@ -24,7 +24,7 @@
 //   docTiles()         the document tiles of the board on the screen: [{ id, ref }]
 //   openDocs(pageId)   the section Docs at that page
 //   onChange()         a tile has something new to draw: the board draws it again
-// gives: tile(kind, id, dims, tile) → the node (the same node for a tile every time), watch(on), pages().
+// gives: tile(kind, id, dims, tile) → the node (the same node for a tile every time), watch(on), pages(), newPage(title) → id.
 (function (global) {
   'use strict';
 
@@ -229,10 +229,24 @@
       },
     });
     let watched = false;
+    const smalls = new Map();
 
     return {
       tile(kind, id, dims, tile) {
         try {
+          // A page tile of one or four cells (the designer's): its mark and its title, a press opens it in Docs. The same
+          // node while the title is the same; the live page stands from 4×2 up.
+          if (kind === 'doc' && dims && dims.w <= 2 && dims.h <= 2 && global.LexTiles && global.LexTiles.doc) {
+            const pid = (tile && tile.ref && tile.ref.page) || (pages ? defaultPage() : (readTree(), null));
+            const p = pid && pages ? pages.get(pid) : null;
+            const title = p ? titleOf(p) : (pages && !pages.size ? 'No pages yet' : 'Docs');
+            const key = `${dims.w}x${dims.h}|${title}`;
+            const kept = smalls.get(id);
+            if (kept && kept.key === key) return kept.node;
+            const node = global.LexTiles.doc({ w: dims.w, h: dims.h, key: `${dims.w}x${dims.h}`, width: dims.width, height: dims.height }, { title, snippet: '', edited: '' }, { open: () => { if (d.openDocs) d.openDocs(pid); } });
+            smalls.set(id, { key, node });
+            return node;
+          }
           if (kind === 'doc') return docTile(id, dims, tile);
           if (kind === 'pages') return pagesTile(id, dims, tile);
         } catch (e) { console.warn('[board-doc] tile:', e && e.message); }
@@ -251,6 +265,15 @@
       },
       // The pages of Docs for the catalog (read once when asked first).
       pages() { if (!pages) { readTree(); return null; } return [...pages.values()]; },
+      // A new page of Docs at the top of the tree, by that name (the catalog «Add block»: «New page “…”»): its id, or null.
+      async newPage(title) {
+        const id = uuid();
+        const j = await d.call('', null, { command: uuid(), client: `board-${TAB}`, op: 'page_create', id, parent_id: null, title: oneLine(title) });
+        const page = (j && j.page) || { id, parent_id: null, title: oneLine(title) };
+        if (pages) pages.set(id, Object.assign({ position: Number.MAX_SAFE_INTEGER, has_children: false }, page));
+        readTree().catch(() => {});
+        return id;
+      },
       // For the live checks: the session of a tile.
       _tile: (id) => docs.get(id) || null,
     };

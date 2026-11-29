@@ -134,7 +134,8 @@
   // ── Modal: confirm and prompt ────────────────────────────────────────────
   // One implementation for both, because the parts that are easy to get wrong
   // are the same in each: Escape closes, Enter accepts, the overlay click
-  // cancels, and focus returns to whatever opened it. Resolves to the string
+  // cancels, and focus returns to whatever opened it. opts.before — a node of the
+  // caller above the field (the marks of «New space»). Resolves to the string
   // (prompt), true (confirm) or null (cancelled). opts.signal (AbortSignal)
   // closes it from the caller's side, resolving null.
   function modal(opts) {
@@ -154,7 +155,7 @@
       }
 
       const input = opts.prompt
-        ? el('input', { type: 'text', value: opts.value || '', maxlength: opts.maxlength || 200 })
+        ? el('input', { type: 'text', value: opts.value || '', maxlength: opts.maxlength || 200, placeholder: opts.placeholder || null })
         : null;
 
       const okBtn = el('button.wc-btn' + (opts.danger ? '' : '.wc-btn-primary'), {
@@ -167,6 +168,7 @@
       const card = el('.wc-modal-card', { role: 'document' }, [
         el('h3', { text: opts.title || '' }),
         opts.body ? el('p', { text: opts.body }) : null,
+        opts.before || null,
         input,
         el('.wc-modal-actions', {}, [
           el('button.wc-btn.wc-btn-ghost', {
@@ -219,6 +221,8 @@
   //                                                          `filter` the typing hides the items and cells that do not
   //                                                          have the words in their label or `keys`;
   //   { grid: [{ label, title, keys, onSelect }] }           a grid of cells (emoji), 10 in a row.
+  //   { grid: [...], sizes: true }                         the sizes of a tile: 4 in a row, a cell { label, shape: { w, h }
+  //                                                          (px), on } — the shape over its words, the size now lit.
   //
   // opts: { focus: false } — the menu leaves the focus where it is (the «/» menu: the typing stays in the text) and the
   // caller drives it with the returned move(±1) and pick(); { width, maxHeight, onClose, label }.
@@ -311,9 +315,11 @@
         return el('.wc-menu-fieldrow', {}, [input]);
       }
       if (it.grid) {
-        return el('.wc-menu-grid', { role: 'group' }, it.grid.map((c) => {
-          const b = el('button.wc-menu-item.is-cell', { type: 'button', role: 'menuitem', title: c.title || null, 'aria-label': c.title || c.label, dataset: { words: wordsOf(c) + ' ' + (c.title || '').toLowerCase() } });
-          b.textContent = c.label;
+        return el('.wc-menu-grid' + (it.sizes ? '.is-sizes' : ''), { role: 'group' }, it.grid.map((c) => {
+          const b = el('button.wc-menu-item.is-cell' + (it.sizes ? '.is-size' : '') + (c.on ? '.is-on' : ''), { type: 'button', role: 'menuitem', title: c.title || null, 'aria-label': c.title || c.label, dataset: { words: wordsOf(c) + ' ' + (c.title || '').toLowerCase() } });
+          // A cell of sizes (⋯ of a tile, the designer's): the shape of the size drawn small over its words.
+          if (it.sizes && c.shape) b.append(el('i', { style: { width: `${c.shape.w}px`, height: `${c.shape.h}px` } }), el('span', { text: c.label }));
+          else b.textContent = c.label;
           b.addEventListener('click', () => { closeMenu(); c.onSelect(); });
           return b;
         }));
@@ -622,7 +628,7 @@
   // Tabs (ios/Lex/STANDARD.md В7.27, 2026-11-14): a row of pills under the bar of a chat, one of
   // them chosen — «Люди · 52», «Работа · 104», «Всё» over the feed «Разбор». 44 high, radius 22,
   // 15/650, 6 apart; the chosen one is the main button (--accent, --accent-fg), the others second
-  // buttons (--bg-hover). tabs({ label, items: [{ id, label }], selected, onSelect(id) }) → the row;
+  // buttons (--bg-hover). tabs({ label, items: [{ id, label, mark }], selected, onSelect(id) }) → the row;
   // row.update(items, selected) puts new words (the numbers) without a new press.
   function tabs(o) {
     const root = el('div.wc-tabs', { role: 'tablist', 'aria-label': o.label || '' });
@@ -632,7 +638,12 @@
       const kept = new Map([...root.children].map((b) => [b.dataset.id, b]));
       root.replaceChildren(...items.map((it) => {
         const b = kept.get(it.id) || el('button.wc-tab', { type: 'button', role: 'tab', dataset: { id: it.id } });
-        b.textContent = it.label;
+        // it.mark — the paths of a mark (24 box): the pill shows the mark, the label is its name for the reader.
+        if (it.mark && global.LexSection) {
+          b.replaceChildren(global.LexSection.markSvg(it.mark, 18, 1.8));
+          b.setAttribute('aria-label', it.label);
+          b.title = it.label;
+        } else b.textContent = it.label;
         b.setAttribute('aria-selected', String(it.id === selected));
         b.tabIndex = it.id === selected ? 0 : -1;
         if (!b.dataset.wired) {

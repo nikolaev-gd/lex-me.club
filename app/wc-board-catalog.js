@@ -1,17 +1,12 @@
 // wc-board-catalog.js — «Add block», the catalog of what can stand on a board of the main page (docs/PLAN-HOME-BLOCKS.md,
 // «Сетка плиток»; ios/Lex/STANDARD.md В7.109; docs/spec/20-chat.md, «Каталог «Add block»»). The page and the Mac app.
 //
-// The designer's model (29.11.2026), taken by Gennady: a panel on the right of the board — a field of search and the
-// groups of what can be a tile; a press on a line puts it on the space on the screen, at its first free place, and the
-// panel stays for the next one; a line already on this space says «In this space». Everything a unit of the base or a
-// group over it can be (Gennady: «всё, где есть единица и всё, что выше этой единицы»):
-//   Today    — «Waiting for you», «Day», «Agents», «News», «Shopping list» (once per space);
-//   Chats    — «Chats» (the chats of Lex), «Messengers», «Pinned», «Agent chats», and the folders: every chat, Your move,
-//              the Archive, each messenger, each section of the people with a chip (many times — a tile per folder);
-//   People   — a chat of a person (a chat tile); Lex — a chat of Lex;
-//   Docs     — «Pages» (the pages of Docs) and each page (a live document tile).
-// The panel is not a menu and floats over nothing: it stands beside the board, the board narrows by its width. It
-// opens from ⋯ of the thin bar, from an empty space and after «New space»; Escape or × closes it.
+// The designer's catalog (plitki-maket, accepted by Gennady 29.11.2026), as it is: a panel on the right of the board —
+// «Add block to <space>» and ×, a field «Search chats, pages, lists…», the groups People, Lists, Calendar, Docs, Agents,
+// Lex. A press on a line opens its preview under it: the sizes 1×1…8×8, the tile itself as it will stand (drawn small,
+// nothing in it pressable) and «Add to <space> · w×h»; the tile goes to the free place nearest to the top left, or where
+// it pushes the least below the screen. A line already on this space says «In this space» (a block that stands once per
+// space then offers «Show in <space>»). Nothing found — «New page “…”». Escape or × closes it.
 //
 // create(d) — d:
 //   host()            the element the panel stands in (the main place of the window)
@@ -23,6 +18,10 @@
 //   pages()           the pages of Docs: [{ id, title, icon, parent_id }] (wc-board-doc.js), or null while not read
 //   spaceName()       the name of the space on the screen
 //   onShown(on)       the panel came or went (the window makes room)
+//   preview(tile, dims)  the node of the tile as it would stand (LexToday previewOf), or null
+//   cell()            { cw, rh } — the cell of the board on the screen (for the preview's true proportions)
+//   show(id)          a block that stands once per space and is here already: show it (focus on the board)
+//   newPage(title)    a new page of Docs by that name, put on the space as a document tile
 // gives: open(), close(), toggle(), isOpen, refresh().
 (function (global) {
   'use strict';
@@ -45,54 +44,34 @@
     el.hidden = true;
     const head = make('div', 'lex-catalog-head');
     const title = make('h2', 'lex-catalog-title', 'Add block');
+    title.title = '';
     const close = global.WcUI ? global.WcUI.iconBtn('x', 'Close', () => api.close()) : make('button', '', '×');
     head.append(title, close);
     const field = make('input', 'lex-catalog-search');
     field.type = 'search';
-    field.placeholder = 'Search';
+    field.placeholder = 'Search chats, pages, lists…';
     field.setAttribute('aria-label', 'Search blocks');
     field.addEventListener('input', () => paint());
     field.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); api.close(); } });
-    const where = make('div', 'lex-catalog-where');
     const body = make('div', 'lex-catalog-body');
-    el.append(head, field, where, body);
+    el.append(head, field, body);
 
-    // ── what can stand ──
-    const builtin = (id, label, sub, mark, w, h) => ({ key: id, label, sub, mark, make: () => ({ id, x: 0, y: 0, w, h }), here: (ts) => ts.some((t) => t.id === id) });
-    const folder = (f, label, sub) => ({
-      key: `folder:${f}`, label, sub, mark: f === 'archive' ? 'archive' : 'questions',
-      make: () => LB.tile('folder', { folder: f }, 4, 8),
+    // ── what can stand ── (the default sizes are the designer's)
+    const SIZES = (LB && LB.SIZES ? LB.SIZES : []).map((z) => [z.w, z.h]);
+    const builtin = (id, label, mark, w, h) => ({ key: id, label, mark, w, h, once: id, make: (sw, sh) => ({ id, x: 0, y: 0, w: sw, h: sh }), here: (ts) => ts.some((t) => t.id === id) });
+    // A folder of chats: a messenger by its id, a section of the people by `tab:<id>` (never the channel of the same id).
+    const folder = (f, label, title) => ({
+      key: `folder:${f}`, label, mark: f === 'archive' ? 'archive' : 'folder', w: 2, h: 2,
+      make: (sw, sh) => LB.tile('folder', title ? { folder: f, title } : { folder: f }, sw, sh),
       here: (ts) => ts.some((t) => LB.kindOf(t.id) === 'folder' && t.ref && t.ref.folder === f),
     });
-    const chat = (ref, label, sub, face) => ({
-      key: `chat:${LB.refKey(ref)}`, label, sub, face,
-      make: () => LB.chatBlock([ref], 4, 4),
+    const chat = (ref, label, face) => ({
+      key: `chat:${LB.refKey(ref)}`, label, face, lex: ref.kind === 'lex', w: 4, h: 4,
+      make: (sw, sh) => LB.chatBlock([ref], sw, sh),
       here: (ts) => ts.some((t) => LB.isChat(t) && t.chats.some((c) => LB.refKey(c) === LB.refKey(ref))),
     });
     function groups() {
       const out = [];
-      out.push({ title: 'Today', items: [
-        builtin('waiting', 'Waiting for you', 'What waits for your move', 'questions', 4, 8),
-        builtin('day', 'Day', 'The calendar of today', 'calendar', 4, 8),
-        builtin('agents', 'Agents', 'The agents at work and what they did', 'agents', 4, 4),
-        builtin('news', 'News', 'The unread letters', 'news', 4, 4),
-        builtin('shopping', 'Shopping list', 'What to buy', 'shopping', 4, 4),
-      ] });
-      const chats = [
-        builtin('lexchats', 'Chats', 'Your chats with Lex, and New chat', 'flow', 4, 8),
-        builtin('messenger', 'Messengers', 'Every chat of the people, a tab per messenger', 'questions', 8, 8),
-        builtin('pinned', 'Pinned', 'The pinned chats', 'pin', 4, 4),
-        builtin('agentchats', 'Agent chats', 'The task chats of the agents', 'agents', 8, 8),
-        folder('all', 'All chats', 'A folder: every chat'),
-        folder('waiting', 'Your move', 'A folder: the chats that wait for you'),
-        folder('archive', 'Archive', 'A folder: the archived chats'),
-        folder('telegram', 'Telegram', 'A folder: the chats of Telegram'),
-        folder('whatsapp', 'WhatsApp', 'A folder: the chats of WhatsApp'),
-        folder('max', 'Max', 'A folder: the chats of Max'),
-        folder('profi', 'Profi.ru', 'A folder: the chats of Profi.ru'),
-      ];
-      for (const c of (d.chips ? d.chips() : [])) if (c && c.id) chats.push(folder(c.id, c.title || c.id, 'A folder of the people'));
-      out.push({ title: 'Chats', items: chats });
       const rows = d.people ? d.people() : [];
       const people = [];
       const lex = [];
@@ -100,66 +79,145 @@
         if (!r || r.archived) continue;
         if (r.kind === 'person' && r.line) {
           const ref = LB.chatRef(r.line);
-          if (ref) people.push(chat(ref, oneLine(r.title || ref.title), oneLine(r.sub) || 'A chat', r));
+          if (ref) people.push(chat(ref, oneLine(r.title || ref.title), r));
         } else if (r.kind === 'lex' && r.key) {
-          lex.push(chat({ chatKey: String(r.key), title: oneLine(r.title) || 'Chat', kind: 'lex' }, oneLine(r.title) || 'Chat', 'A chat with Lex', null));
+          lex.push(chat({ chatKey: String(r.key), title: oneLine(r.title) || 'Chat', kind: 'lex' }, oneLine(r.title) || 'Chat', null));
         }
       }
       out.push({ title: 'People', items: people, cut: PEOPLE_MAX });
-      out.push({ title: 'Lex', items: lex, cut: 8 });
+      const lists = [
+        builtin('messenger', 'All chats', 'chat', 4, 8),
+        builtin('waiting', 'Your move', 'inbox', 4, 2),
+        builtin('pinned', 'Pinned chats', 'pin', 4, 4),
+      ];
+      for (const c of (d.chips ? d.chips() : [])) if (c && c.id) lists.push(folder(`tab:${c.id}`, `Folder · ${oneLine(c.title) || c.id}`, oneLine(c.title)));
+      for (const [f, n] of [['telegram', 'Telegram'], ['whatsapp', 'WhatsApp'], ['max', 'Max'], ['profi', 'Profi.ru'], ['archive', 'Archive']]) lists.push(folder(f, `Folder · ${n}`));
+      out.push({ title: 'Lists', items: lists });
+      out.push({ title: 'Calendar', items: [
+        builtin('day', 'Today', 'calendar', 2, 2),
+        builtin('meeting', 'Next meeting', 'video', 4, 2),
+        builtin('shopping', 'Shopping list', 'shopping', 2, 2),
+      ] });
       const docs = [{
-        key: 'pages', label: 'Pages', sub: 'The pages of Docs', mark: 'docs',
-        make: () => LB.tile('pages', {}, 4, 8),
+        key: 'pages', label: 'All pages', mark: 'docs', w: 4, h: 4,
+        make: (sw, sh) => LB.tile('pages', {}, sw, sh),
         here: (ts) => ts.some((t) => LB.kindOf(t.id) === 'pages' && !(t.ref && t.ref.parent)),
       }];
       for (const p of (d.pages ? d.pages() || [] : [])) {
         if (!p || !p.id || p.deleted_at) continue;
         docs.push({
-          key: `doc:${p.id}`, label: `${p.icon ? `${p.icon} ` : ''}${oneLine(p.title) || 'Untitled'}`, sub: 'A page, alive: write in it here', mark: 'docs',
-          make: () => LB.tile('doc', { page: p.id }, 4, 8),
+          key: `doc:${p.id}`, label: `${p.icon ? `${p.icon} ` : ''}${oneLine(p.title) || 'Untitled'}`, mark: 'docs', w: 4, h: 4,
+          make: (sw, sh) => LB.tile('doc', { page: p.id }, sw, sh),
           here: (ts) => ts.some((t) => LB.kindOf(t.id) === 'doc' && t.ref && t.ref.page === p.id),
         });
       }
       out.push({ title: 'Docs', items: docs, cut: 12 });
+      out.push({ title: 'Agents', items: [
+        builtin('agents', 'All agents', 'agents', 4, 4),
+        builtin('agentchats', 'Agent chats', 'agents', 4, 8),
+      ] });
+      out.push({ title: 'Lex', items: [builtin('lexchats', 'Chats with Lex', 'spark', 4, 4)].concat(lex.slice(0, 8), [builtin('news', 'News', 'news', 4, 2)]) });
       return out;
     }
 
     function leadOf(it) {
       try {
-        if (it.face && global.LexMessage) return global.LexMessage.avatar((it.face.face && it.face.face.letter) || it.label || '', { size: 36 });
-        return S.sectionFace(it.mark || 'flow', { size: 36 });
+        const M = global.LexMessage;
+        if (it.lex && M && M.avatarBrand) return M.avatarBrand(28);
+        if (it.face && M) return M.avatar((it.face.face && it.face.face.letter) || it.label || '', { size: 28 });
+        return S.sectionFace(it.mark || 'chat', { size: 28 });
       } catch (_) { return null; }
+    }
+    let pick = null;            // the key of the line open with its preview
+    let size = null;            // [w, h] chosen in the preview
+    // The preview: the sizes, the tile drawn small at its true proportions, the button.
+    function previewOf(it, here) {
+      const box = make('div', 'lex-catalog-prev');
+      const items = SIZES.map(([w, h]) => ({ id: `${w}x${h}`, label: `${w}×${h}` }));
+      const segs = global.WcUI && global.WcUI.tabs
+        ? global.WcUI.tabs({ label: 'Size', items, selected: `${size[0]}x${size[1]}`, onSelect: (id) => { const [w, h] = String(id).split('x').map(Number); size = [w, h]; paint(); } })
+        : make('div');
+      segs.classList.add('lex-catalog-sizes');
+      box.appendChild(segs);
+      const [w, h] = size;
+      const t = it.make(w, h);
+      const c = d.cell ? d.cell() : null;
+      const cw = (c && c.cw) || 80;
+      const rh = (c && c.rh) || 96;
+      const gap = (LB && LB.GAP) || 12;
+      const W = w * cw + (w - 1) * gap;
+      const H = h * rh + (h - 1) * gap;
+      const node = t && d.preview ? d.preview(t, { w, h, key: `${w}x${h}`, wide: w >= 8, size: LB.sizeOf(w, h), width: Math.round(W), height: Math.round(H), full: false, cols: LB.COLS }) : null;
+      if (node) {
+        const room = Math.max(160, (el.clientWidth || 370) - 44);
+        const sc = Math.min(1, room / W, 250 / H);
+        const frame = make('div', 'lex-catalog-shot');
+        frame.style.height = `${Math.round(H * sc)}px`;
+        const tile = make('div', 'lex-board-block lex-catalog-tile');
+        tile.dataset.cells = `${w}x${h}`;
+        tile.dataset.size = LB.sizeOf(w, h);
+        Object.assign(tile.style, { width: `${W}px`, height: `${H}px`, transform: `scale(${sc})` });
+        tile.setAttribute('aria-hidden', 'true');
+        tile.inert = true;
+        tile.appendChild(node);
+        frame.appendChild(tile);
+        box.appendChild(frame);
+      }
+      const name = d.spaceName ? d.spaceName() : 'this space';
+      const shown = it.once && here;
+      const M = global.LexMessage;
+      const words = shown ? `Show in ${name}` : `Add to ${name} · ${w}×${h}`;
+      const btn = M && M.button ? M.button({ label: words, main: !shown }) : make('button', '', words);
+      btn.classList.add('lex-catalog-add');
+      btn.addEventListener('click', () => {
+        if (shown) { if (d.show) d.show(it.once); return; }
+        const n = it.make(w, h);
+        if (n && d.add(n)) { pick = null; paint(); }
+      });
+      box.appendChild(btn);
+      return box;
     }
     function paint() {
       const words = oneLine(field.value).toLowerCase();
       const ts = d.tiles ? d.tiles() : [];
-      where.textContent = `To ${d.spaceName ? d.spaceName() : 'this space'}`;
+      title.textContent = `Add block to ${d.spaceName ? d.spaceName() : 'this space'}`;
+      const keep = body.scrollTop;
       body.replaceChildren();
       let any = false;
       for (const g of groups()) {
-        let items = g.items.filter((it) => !words || `${it.label} ${it.sub || ''}`.toLowerCase().includes(words));
+        let items = g.items.filter((it) => !words || it.label.toLowerCase().includes(words));
         if (!words && g.cut) items = items.slice(0, g.cut);
         else if (g.cut) items = items.slice(0, g.cut * 2);
         if (!items.length) continue;
         any = true;
-        body.appendChild(S.groupLabel(g.title, items.length));
-        const box = make('div', 'lex-section-list');
+        body.appendChild(make('div', 'lex-catalog-group', g.title));
         for (const it of items) {
           const here = it.here(ts);
-          const row = S.row({
-            lead: leadOf(it), title: it.label, sub: it.sub || '', mark: here ? 'In this space' : '',
-            onClick: () => {
-              const t = it.make();
-              if (t && d.add(t)) paint();
-            },
-          });
-          row.classList.add('lex-catalog-row');
-          if (here) row.classList.add('is-here');
-          box.appendChild(row);
+          const row = make('div', 'lex-catalog-row');
+          row.setAttribute('role', 'button');
+          row.tabIndex = 0;
+          const lead = leadOf(it);
+          if (lead) row.appendChild(lead);
+          row.appendChild(make('span', 'lex-catalog-name', it.label));
+          if (here) row.appendChild(make('span', 'lex-catalog-here', 'In this space'));
+          const on = pick === it.key;
+          row.classList.toggle('is-on', on);
+          const choose = () => { pick = on ? null : it.key; size = [it.w, it.h]; paint(); };
+          row.addEventListener('click', choose);
+          row.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(); } });
+          body.appendChild(row);
+          if (on) body.appendChild(previewOf(it, here));
         }
-        body.appendChild(box);
       }
-      if (!any) body.appendChild(make('div', 'lex-today-empty', 'Nothing found.'));
+      if (!any) {
+        const words0 = oneLine(field.value);
+        const st = S.emptyState({
+          section: 'docs', title: 'Nothing found', line: `No chat, page or list called “${words0}”.`,
+          action: d.newPage && words0 ? { label: `New page “${words0}”`, onClick: () => d.newPage(words0) } : null,
+        });
+        body.appendChild(st);
+      }
+      body.scrollTop = keep;
     }
 
     const api = {
@@ -176,6 +234,7 @@
         if (el.hidden) return;
         el.hidden = true;
         field.value = '';
+        pick = null;
         if (d.onShown) d.onShown(false);
       },
       toggle() { if (el.hidden) api.open(); else api.close(); },

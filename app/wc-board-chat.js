@@ -31,7 +31,8 @@
 //   paneOf(id, dims, block)  the list pane of a WIDE list block (wc-messenger.js: «Messengers», «Agent chats»), or null:
 //                         the chat open in it stands on the right of its list, as Telegram on a computer (zahod 4)
 // gives: noteClick(e), took(id), on(), live(id, dims, block), chatBlock(block, dims), sync(), leave(), full(),
-// forwardMenu(payload, anchor), itemsOf(block) — what ⋯ of a chat tile adds, inside.
+// forwardMenu(payload, anchor), itemsOf(block) — what ⋯ of a chat tile adds, inside; openRef(ref, blockId) — that chat
+// opened inside that tile (the panel «Chats», the place of the start: lex-today.js openChatFull).
 (function (global) {
   const SVG = 'http://www.w3.org/2000/svg';
   const make = (tag, cls, text) => {
@@ -392,7 +393,7 @@
     }
 
     return {
-      noteClick, took, on, live, chatBlock, sync, leave, full, forwardMenu, forwardTo, itemsOf,
+      noteClick, took, on, live, chatBlock, sync, leave, full, forwardMenu, forwardTo, itemsOf, openRef,
       get inside() { return inside ? Object.assign({}, inside) : null; },
     };
   }

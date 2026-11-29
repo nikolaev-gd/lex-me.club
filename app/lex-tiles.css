@@ -1,0 +1,232 @@
+/* lex-tiles.css — the look of the tiles of the board (lex-tiles.js): the designer's grid accepted by Gennady on
+ * 29.11.2026 (plitki-maket-v2, «Block × size»). The card of a tile is the card of «Today» (LexSection.todayCard,
+ * lex-section.css): the board gives it its block (18 rounded corners on --bg-surface), this file only lays out what is
+ * inside. Colours are the tokens of the theme; what is pressed is a common part (rows, buttons, checklist, news cards),
+ * never a rule of this file. Words of a title never break inside a word: they end with an ellipsis or are clamped. */
+
+/* `section.lex-tile`, not `.lex-tile`: lex-message.css already has `.lex-tile` (a picture one sends, a square of 96 with
+ * line-height 0); the element raises this rule above it and undoes what it sets. */
+section.lex-tile {
+  position: relative; display: flex; flex-direction: column; flex: 0 1 auto; min-width: 0; overflow-x: hidden;
+  width: auto; height: auto; line-height: normal; box-shadow: none; border-radius: 10px; background: var(--lex-section-surface, var(--bg-surface));
+}
+.lex-board-block > section.lex-tile { height: 100%; border-radius: 0; background: transparent; }
+section.lex-tile:not(.is-open) { cursor: auto; }
+/* The board scrolls a card up and down (overflow-y: auto); a tile never scrolls sideways. */
+.lex-board-block > .lex-tile { overflow-x: hidden; }
+.lex-tile.is-open { cursor: pointer; }
+
+/* ── the head ─────────────────────────────────────────────────────────────── */
+.lex-tile .lex-tile-head { gap: 8px; min-width: 0; }
+.lex-tile .lex-tile-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--fg);
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 18px;
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: none;
+}
+.lex-tile .lex-tile-title.is-at { color: var(--attention); }
+/* A title of two lines: a name and the line under it (a meeting, a chat). */
+.lex-tile .lex-tile-title.is-two { display: flex; flex-direction: column; padding: 6px 0; }
+.lex-tile-t, .lex-tile-s { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.lex-tile-s { color: var(--fg-faint); font-size: 12px; font-weight: 400; line-height: 16px; }
+.lex-tile-hsub { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--fg-faint); font-size: 12px; line-height: 16px; }
+.lex-tile-gap { flex: 1 1 auto; min-width: 0; }
+.lex-tile-hicon { flex: 0 0 auto; display: flex; color: var(--fg); }
+.lex-tile-head.has-lead { gap: 10px; }
+
+/* ── the body ─────────────────────────────────────────────────────────────── */
+.lex-tile-body { flex: 1 0 auto; display: flex; flex-direction: column; min-width: 0; box-sizing: border-box; padding: 0 12px 12px; }
+/* A body that fills the card and does not scroll it: the hours of a day, an empty state, a page. */
+.lex-tile-body.is-fill { flex: 1 1 0; min-height: 0; overflow: hidden; }
+.lex-board-block > .lex-tile.is-split { overflow: hidden; }
+.lex-tile-split { flex: 1 1 0; display: flex; min-width: 0; min-height: 0; }
+.lex-tile-pane {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
+  padding: 0 12px 12px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.lex-tile-pane::-webkit-scrollbar { display: none; }
+.lex-tile-pane + .lex-tile-pane { border-left: 1px solid var(--line); }
+.lex-tile-pane.is-fill { overflow: hidden; }
+.lex-tile-grow { flex: 1 1 auto; min-height: 0; }
+.lex-tile-list { min-width: 0; }
+.lex-tile .lex-tile-group { margin-top: 8px; }
+.lex-tile-body > .lex-tile-group:first-child, .lex-tile-pane > .lex-tile-group:first-child { margin-top: 0; }
+.lex-tile-quiet { padding: 8px 0; color: var(--fg-faint); font-size: 14px; line-height: 20px; }
+
+/* ── the words ────────────────────────────────────────────────────────────── */
+.lex-tile-clamp { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: normal; word-break: normal; hyphens: none; }
+.lex-tile-word { display: inline-block; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; vertical-align: bottom; }
+.lex-tile-clamp.is-2 { -webkit-line-clamp: 2; }
+.lex-tile-clamp.is-3 { -webkit-line-clamp: 3; }
+.lex-tile-clamp.is-4 { -webkit-line-clamp: 4; }
+.lex-tile-clamp.is-5 { -webkit-line-clamp: 5; }
+.lex-tile-clamp.is-6 { -webkit-line-clamp: 6; }
+.lex-tile-clamp.is-10 { -webkit-line-clamp: 10; }
+.lex-tile-clamp.is-24 { -webkit-line-clamp: 24; }
+.lex-tile-label { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--fg-muted); font-size: 12px; font-weight: 600; line-height: 16px; }
+.lex-tile-label.is-at, .lex-tile-at { color: var(--attention); }
+.lex-tile-label.is-when { font-weight: 400; }
+/* On a 1×1 the word under the number is smaller: «New today», «Your move» stay whole in 60 points. */
+.lex-tile-w1 > .lex-tile-label { font-size: 11px; line-height: 14px; letter-spacing: -.01em; }
+.lex-tile-soft { color: var(--fg-soft); font-size: 13px; line-height: 18px; }
+.lex-tile-faint { color: var(--fg-faint); }
+.lex-tile-text { font-size: 14px; line-height: 19px; }
+.lex-tile-time { flex: 0 0 auto; color: var(--fg-faint); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
+.lex-tile-more { font-size: 12px; line-height: 16px; }
+.lex-tile-big { color: var(--fg); font-size: 34px; font-weight: 700; line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.lex-tile-big.is-md { font-size: 26px; }
+/* A time on a 1×1 (a meeting): proportional digits and a size that keeps «23:30» inside 60 points. */
+.lex-tile-w1 > .lex-tile-big.is-md { font-size: 20px; font-variant-numeric: normal; letter-spacing: -.01em; }
+.lex-tile-big.is-xl { font-size: 46px; }
+.lex-tile-big.is-at { color: var(--attention); }
+.lex-tile-big.is-go { color: var(--go); }
+.lex-tile-big-gap { margin: 2px 0 10px; }
+.lex-tile-badge {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--attention);
+  color: var(--bg);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.lex-tile-chip { flex: 0 0 auto; padding: 2px 8px; border-radius: 8px; background: var(--bg-hover); color: var(--fg-muted); font-size: 12px; font-weight: 600; line-height: 16px; white-space: nowrap; }
+.lex-tile-chip.is-at { background: var(--attention-wash); color: var(--attention); }
+
+/* ── one cell (1×1) and the small ones ────────────────────────────────────── */
+.lex-board-block > .lex-tile.is-s1x1 > .lex-tile-head:first-child,
+.lex-tile.is-s1x1 > .lex-tile-head { position: static; min-height: 0; padding: 10px 10px 0; background: transparent; }
+.lex-board-block > .lex-tile.is-center > .lex-tile-head:first-child,
+.lex-tile.is-center > .lex-tile-head { position: absolute; top: 0; left: 0; right: 0; padding: 0; }
+.lex-tile-ico { position: relative; display: flex; color: var(--fg-muted); }
+.lex-tile-ico.is-at { color: var(--attention); }
+.lex-tile-ico > .lex-tile-dot { position: absolute; top: -2px; left: 18px; }
+.lex-tile-body.lex-tile-w1 { flex: 1 1 auto; justify-content: flex-end; padding: 0 10px 10px; }
+.lex-tile-body.lex-tile-w1.is-center { position: relative; align-items: center; justify-content: center; gap: 6px; padding: 6px; text-align: center; }
+.lex-tile-w1.is-center > .lex-tile-badge.is-corner { position: absolute; top: 8px; right: 8px; }
+.lex-tile-dow { color: var(--danger); font-size: 12px; font-weight: 700; letter-spacing: .04em; }
+.lex-tile-first { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.lex-tile-first-words { min-width: 0; font-size: 13px; line-height: 18px; }
+.lex-tile-first-words > b { font-weight: 650; }
+.lex-tile-foot2 { display: flex; align-items: center; gap: 6px; min-width: 0; padding-top: 6px; }
+.lex-tile-mid { align-items: center; justify-content: center; }
+
+/* ── Your move: a question of Lex ─────────────────────────────────────────── */
+.lex-tile-q { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin-bottom: 6px; padding: 10px 12px; border-radius: 12px; background: var(--bg-bubble); }
+.lex-tile-q-who { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--fg-muted); font-size: 12px; font-weight: 600; line-height: 16px; }
+.lex-tile-q-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.lex-tile-q-text { font-size: 14px; line-height: 19px; overflow-wrap: break-word; }
+.lex-tile-btns { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.lex-tile-btns > .lex-btn { flex: 0 0 auto; max-width: 100%; padding: 0 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Nothing to show on a 2×2: the face, the title, the button at the foot. */
+.lex-tile-body.lex-tile-blank { flex: 1 1 0; min-height: 0; gap: 8px; align-items: flex-start; overflow: hidden; }
+.lex-tile-foot { padding-top: 10px; margin-top: auto; }
+
+/* ── Day ──────────────────────────────────────────────────────────────────── */
+.lex-tile-ev { display: flex; align-items: stretch; gap: 8px; min-width: 0; padding: 3px 0; }
+.lex-tile-ev-bar { flex: 0 0 auto; width: 3px; border-radius: 2px; background: var(--fg-faint); }
+.lex-tile-ev.is-now .lex-tile-ev-bar { background: var(--attention); }
+.lex-tile-ev.is-past { opacity: .45; }
+.lex-tile-ev-words { flex: 1 1 auto; min-width: 0; }
+.lex-tile-ev-title, .lex-tile-ev-sub { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.lex-tile-ev-title { font-size: 13px; font-weight: 600; line-height: 18px; }
+.lex-tile-ev-sub { color: var(--fg-muted); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
+.lex-tile-body.lex-tile-row2 { flex-direction: row; gap: 14px; }
+.lex-tile-datecol { flex: 0 0 auto; width: 66px; }
+.lex-tile-evs { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow: hidden; }
+.lex-tile-tl { position: relative; flex: 1 1 auto; min-height: 120px; margin: 8px 0 0 34px; }
+.lex-tile-hr { position: absolute; left: -34px; right: 0; height: 0; border-top: 1px solid var(--line); }
+.lex-tile-hr-n { position: absolute; left: 0; top: -8px; padding-right: 4px; background: var(--bg-surface); color: var(--fg-faint); font-size: 11px; line-height: 14px; font-variant-numeric: tabular-nums; }
+.lex-tile-eb {
+  position: absolute;
+  left: 4px;
+  right: 0;
+  box-sizing: border-box;
+  min-height: 20px;
+  padding: 2px 8px;
+  overflow: hidden;
+  border-left: 3px solid var(--fg-faint);
+  border-radius: 8px;
+  background: var(--bg-raised);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.lex-tile-eb > b { font-weight: 600; }
+.lex-tile-eb-at { color: var(--fg-muted); font-variant-numeric: tabular-nums; }
+.lex-tile-eb.is-now { border-left-color: var(--attention); background: var(--attention-wash); }
+.lex-tile-eb.is-past { opacity: .45; }
+.lex-tile-nowl { position: absolute; left: -6px; right: 0; height: 0; border-top: 2px solid var(--danger); }
+.lex-tile-nowl::before { content: ""; position: absolute; left: -4px; top: -5px; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); }
+.lex-tile-daylines { min-width: 0; }
+
+/* ── Shopping list ────────────────────────────────────────────────────────── */
+/* The rows are the checklist's (В7.53); here only their columns, and one line each: an item never wraps in a tile. */
+.lex-tile-checks { min-width: 0; overflow: hidden; white-space: nowrap; }
+.lex-tile-checks.is-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 14px; }
+.lex-tile-checks.is-cols.is-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+/* ── News ─────────────────────────────────────────────────────────────────── */
+.lex-tile-nlist { gap: 6px; }
+.lex-tile-ncards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: start; gap: 10px; }
+.lex-tile-src { color: var(--fg-muted); font-size: 12px; font-weight: 700; line-height: 16px; margin-bottom: 4px; }
+.lex-tile-hl { font-size: 15px; font-weight: 650; line-height: 20px; }
+
+/* ── Agents ───────────────────────────────────────────────────────────────── */
+.lex-tile-dot { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 9px; height: 9px; border-radius: 50%; background: var(--go); }
+.lex-tile-dot.is-wait { background: var(--attention); }
+.lex-tile-dot.is-run { width: 12px; height: 12px; background: transparent; }
+.lex-tile-row > .lex-tile-dot { align-self: center; margin-left: 2px; }
+.lex-tile-agg { flex: 1 1 auto; display: grid; grid-template-columns: repeat(3, 40px); align-content: center; justify-content: center; gap: 8px; }
+.lex-tile-ag { position: relative; display: flex; }
+.lex-tile-ag > .lex-tile-dot { position: absolute; right: -2px; bottom: -2px; width: 11px; height: 11px; box-sizing: border-box; border: 2px solid var(--bg-surface); }
+.lex-tile-ag > .lex-tile-dot.is-run { border: 0; background: var(--bg-surface); }
+.lex-tile-body.is-cols > .lex-tile-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
+
+/* ── A folder ─────────────────────────────────────────────────────────────── */
+.lex-tile-fgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 4px; border-radius: 10px; background: var(--bg-hover); }
+.lex-tile-fgrid.is-big, .lex-tile-fgrid.is-mini { gap: 8px; padding: 8px; border-radius: 16px; }
+/* A cell of one: the same faces, half the size. */
+.lex-tile-fgrid.is-mini { zoom: .5; }
+.lex-tile-fcell { position: relative; display: grid; place-items: center; min-width: 36px; min-height: 36px; }
+.lex-tile-fcell > .lex-tile-badge { position: absolute; top: -4px; right: -4px; }
+.lex-tile-faces { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
+.lex-tile-face { position: relative; flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 6px; width: 64px; padding: 6px 0; }
+.lex-tile-face > .lex-tile-badge { position: absolute; top: 2px; right: 6px; }
+
+/* ── A chat ───────────────────────────────────────────────────────────────── */
+.lex-tile-msgs { gap: 6px; }
+.lex-tile-strip { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 10px; border-radius: 10px; background: var(--attention-wash); font-size: 13px; line-height: 18px; }
+.lex-tile-strip > b { flex: 0 0 auto; color: var(--attention); font-weight: 700; }
+.lex-tile-strip-words { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+/* ── A page of Docs ───────────────────────────────────────────────────────── */
+.lex-tile-docico { flex: 0 0 auto; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--bg-hover); color: var(--fg-soft); }
+.lex-tile-doct { font-size: 14px; font-weight: 650; line-height: 18px; }
+.lex-tile-doct.is-sm { font-size: 12px; line-height: 15px; }
+.lex-tile-doct.is-lg { margin: 2px 0 8px; font-size: 18px; font-weight: 700; line-height: 23px; }
+.lex-tile-snip { margin-top: 4px; color: var(--fg-muted); font-size: 13px; line-height: 18px; }
+.lex-tile-snip.is-page { margin-top: 0; color: var(--fg-soft); font-size: 14px; line-height: 21px; }

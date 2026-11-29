@@ -1,9 +1,10 @@
 // wc-messenger.js — the blocks of lists of chats on the boards of the main page (zahod 4 of docs/PLAN-HOME-BLOCKS.md,
 // decision 7; docs/spec/20-chat.md, «Плитки списков и папок чатов»; ios/Lex/STANDARD.md В7.102). The page and the Mac app.
 //
-// Three blocks draw the one list of the chats the server gives Flow (`lex_flow`, supabase/migrations/flow_feed.sql), read
-// here on its own while such a block stands on the screen (the copy first, lex-reads.js), and followed by the same
-// signals Flow follows:
+// Three blocks draw the one list of the chats the server gives Flow (`lex_flow`, supabase/migrations/flow_feed.sql). Since
+// 29.11.2026 the page reads it once: Flow's part owns the read and its signals (lex-flow.js `feed`), and these blocks take
+// its answer while one of them stands on the screen (d.feed); without a feed they read it on their own as before (the copy
+// first, lex-reads.js), followed by the same signals Flow follows:
 //   messenger   «Messengers» — the chats of the people from every messenger, tabs on top: All and each messenger that
 //               has a chat — Telegram, WhatsApp, Max (`line.channel`) and Profi.ru (`line.source` 'profi'). The tab
 //               picked is this window's, by the block.
@@ -18,7 +19,9 @@
 // with something unread; small — that number big and the faces; medium — the tabs and the lines that fit; large — the
 // tabs and every line, scrolling inside. «Messengers» and «Agent chats» six twelfths wide or more and large (or on the
 // whole board) are WIDE: the list on the left, the chat open on the right, as Telegram on a computer; the chat pane
-// without a chat says «Pick a chat on the left.». Narrower — the list, and a chat opens inside the block with ‹.
+// without a chat open shows the top chat of «Your move» (else the first row) as a chat tile not open does — its line and
+// its last messages, read only, nothing marked read (d.turnsOf); a press opens it inside the block. Only with no row at
+// all it says «Pick a chat on the left.». Narrower — the list, and a chat opens inside the block with ‹.
 //
 // create(d) — d:
 //   read(name, args, show)  the window's way of reading, the copy first (lex-reads.js)
@@ -31,10 +34,19 @@
 //   rpc(name, args)         a read with no copy (the archive: lex_flow_archived)
 //   chips()                 the people's sections with a chip: [{ id, title }]
 //   onNew()                 «New chat» of the list «Chats»
-// The kinds «Chats» (lexchats — the chats of Lex, 29.11.2026) and «folder» (a tile of a folder: its `ref.folder` — FOLDERS
-// or a chip of a section) draw the same way; the archive is read while a tile of it stands on the screen.
-// gives: KINDS, setActive(on), wide(kind, dims), block(kind, id, dims, { picked }), pane(kind, id, dims, { picked }),
-// answer.
+//   feed                    the one read of lex_flow on the page (lex-flow.js feed: want(who, on), answer, onAnswer(fn)),
+//                           or nothing — then the blocks read and follow on their own (read, signals)
+//   turnsOf(ref)            → Promise of the last turns of a chat (folder_item / profi_item, read only, nothing taken), or
+//                           null: the chat pane of a wide block with no chat open shows them (read again after PREVIEW_MS)
+//   rev()                   a number that changes when the lines change without the answer (names of conversations
+//                           filled in later, lex-flow.js titlesRev)
+// The kinds «Chats» (lexchats — the chats of Lex, 29.11.2026) and «folder» (a tile of a folder: its `ref.folder` — FOLDERS,
+// or `tab:<id>` — the tab of a people's section with that id, the rows of Flow's chip of it, named as the chip is now;
+// a bare chip id is read as before) draw the same way; the archive is read while a tile of it stands on the screen.
+// gives: KINDS, setActive(on), wide(kind, dims), block(kind, id, dims, { picked, ref }), pane(kind, id, dims, { picked, ref }),
+// sig(kind, id, o) — a short string that changes exactly when block() would draw something else for the same dims (the
+// board keeps a tile whose sig did not change), patch(host, kind, id, dims, o) — the list drawn into host once and then
+// patched in place, a row whose data did not change keeps its node (the list «Chats» beside the rail), answer.
 (function (global) {
   'use strict';
 
@@ -55,6 +67,7 @@
   const HEAD = 44;
   const TABS_H = 52;
   const LINE = 68;
+  const PREVIEW_MS = 60000;   // the last messages of the chat a wide block shows with no chat open are read again after this
   const oneLine = (s) => String(s || '').replace(/\s+/g, ' ').trim();
   const textOf = (v) => { try { return JSON.stringify(v); } catch (_) { return null; } };
   const valid = (v) => !!v && typeof v === 'object' && Array.isArray(v.rows);
@@ -79,6 +92,9 @@
       const live = list.filter((r) => !r.archived);
       if (f === 'all') return live;
       if (f === 'lex') return live.filter((r) => r.kind === 'lex');
+      // The tab of a people's section (`tab:profi` — a section whose id is 'profi' and whose name is the person's, e.g.
+      // «Clients»): Flow's chip of it, never the messenger of the same word.
+      if (f.startsWith('tab:')) return live.filter((r) => inFilter(r, f.slice(4)));
       if (CHANNELS.has(f)) return live.filter((r) => isPerson(r) && channelOf(r) === f);
       return live.filter((r) => inFilter(r, f));
     }
@@ -103,6 +119,16 @@
     return Math.max(0, Math.floor(Number(n) || 0));
   }
   const keyOf = (r) => (r.kind === 'agent' ? String(r.key || '') : String((r.line && (r.line.chatKey || (r.line.order ? `__lex_profi__${r.line.order}` : ''))) || r.key || ''));
+  // The key a press compares with the chat open (`picked`): a chat of Lex and a task chat by the row's key.
+  const openKeyOf = (r) => (r.kind === 'person' ? keyOf(r) : String(r.key || ''));
+  // A short hash of a text (FNV-1a, 32 bits): sig() stays short however long the list is.
+  function hash(text) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < text.length; i += 1) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+    return (h >>> 0).toString(36);
+  }
+  // The row of «Your move» on top, else the first row: what the chat pane of a wide block shows with no chat open.
+  const topOf = (rows) => rows.find((r) => inFilter(r, 'waiting') && r.waiting) || rows[0] || null;
 
   function create(d) {
     const S = global.LexSection;
@@ -114,16 +140,32 @@
     let reading = null;
     const picked = new Map();   // block id → the tab picked (this window's)
 
+    // An answer of lex_flow: taken when it differs from the one drawn.
+    function take(v) {
+      if (!valid(v)) return false;
+      const t = textOf(v);
+      if (t !== null && t === drawn) return false;
+      answer = v;
+      drawn = t;
+      if (d.onChange) d.onChange();
+      return true;
+    }
+    const feed = d.feed || null;
+    // With the feed: its answer, at every new one; the archive is read again with each while a tile of it is drawn.
+    if (feed) {
+      feed.onAnswer((v) => {
+        if (!active) return;
+        take(v);
+        if (archiveWanted) readArchive();
+      });
+    }
     function reload() {
+      if (feed) return Promise.resolve(feed.answer);
       if (reading) return reading;
       reading = Promise.resolve(d.read('lex_flow', { p_filter: 'all' }, (v, isFresh) => {
         if (!valid(v)) return;
         if (!isFresh && answer) return;
-        const t = textOf(v);
-        if (t !== null && t === drawn) return;
-        answer = v;
-        drawn = t;
-        if (d.onChange) d.onChange();
+        take(v);
       })).catch((e) => { console.warn('[messenger] read:', e && e.message); throw e; })
         .finally(() => { reading = null; });
       if (archiveWanted) readArchive();
@@ -143,8 +185,9 @@
       }).catch((e) => console.warn('[messenger] archive:', e && e.message)).finally(() => { archiveReading = null; });
       return archiveReading;
     }
-    // The frame of a section is the watch: a signal of a source — a look; a failed look is tried again by its ladder.
-    const frame = S.createFrame({ title: 'Messengers', signals: d.signals, events: EVENTS, check: () => reload() });
+    // Without a feed, the frame of a section is the watch: a signal of a source — a look; a failed look is tried again by
+    // its ladder. With the feed, Flow's part follows the signals for these blocks.
+    const frame = feed ? null : S.createFrame({ title: 'Messengers', signals: d.signals, events: EVENTS, check: () => reload() });
 
     const wide = (kind, dims) => kind !== 'pinned' && kind !== 'lexchats' && !!dims && (dims.full || (dims.w >= WIDE_W && dims.size === 'L'));
     const rowsNow = () => (answer && Array.isArray(answer.rows) ? answer.rows : []);
@@ -159,9 +202,11 @@
     function titleOf(kind, o) {
       if (kind !== 'folder') return KINDS[kind];
       const f = folderOf(o);
-      if (FOLDERS[f]) return FOLDERS[f];
-      const chip = (d.chips ? d.chips() : []).find((c) => c && c.id === f);
-      return chip ? chip.title : 'Chats';
+      const tab = f.startsWith('tab:') ? f.slice(4) : null;
+      if (!tab && FOLDERS[f]) return FOLDERS[f];
+      // A tab of a people's section: the chip's name now (a section renamed renames its tile), else the name it was put with.
+      const chip = (d.chips ? d.chips() : []).find((c) => c && c.id === (tab || f));
+      return chip ? chip.title : oneLine(o && o.ref && o.ref.title) || 'Chats';
     }
     function tabNow(kind, id) {
       if (kind !== 'messenger') return 'all';
@@ -246,6 +291,15 @@
       const card = make('section', 'lex-today lex-board-list');
       card.setAttribute('aria-label', titleOf(kind, o));
       card.dataset.kind = kind;
+      if (dims.size === 'icon' && global.LexTiles && global.LexTiles.folder) {
+        // One cell (the designer's): a folder of an iPad — up to four faces of its chats, its name, how many unread.
+        const unreadRows = all.filter((r) => unreadOf(r) > 0);
+        const faces = (unreadRows.length ? unreadRows : all).slice(0, 4).map((r) => ({
+          title: (r.face && r.face.letter) || r.title || '', photo: (r.face && r.face.photo) || r.photo || null, unread: unreadOf(r),
+        }));
+        return global.LexTiles.folder({ w: 1, h: 1, key: '1x1', width: dims.width, height: dims.height },
+          { title: titleOf(kind, o), unread: unreadRows.length, faces }, {});
+      }
       if (dims.size === 'icon') {
         // One cell: the mark of chats and how many have something unread.
         card.classList.add('lex-board-icon');
@@ -279,7 +333,12 @@
       if (wide(kind, dims)) {
         card.classList.add('is-split');
         const chat = make('div', 'lex-board-pane-chat');
-        chat.appendChild(make('div', 'lex-board-pane-empty', kind === 'agentchats' ? 'Pick a chat of an agent on the left.' : 'Pick a chat on the left.'));
+        // No chat open: the top chat of «Your move» (else the first row), read only (decision of 29.11.2026, the live
+        // review §5 — no empty half). Opening it here would mark it read and take the window's one thread into the tile.
+        const top = previewRow(kind, id, o);
+        const look = top ? previewOf(top, id, dims) : null;
+        if (look) { chat.classList.add('is-preview'); chat.appendChild(look); }
+        else chat.appendChild(make('div', 'lex-board-pane-empty', kind === 'agentchats' ? 'Pick a chat of an agent on the left.' : 'Pick a chat on the left.'));
         card.append(pane(kind, id, dims, o), chat);
         return card;
       }
@@ -289,6 +348,139 @@
       return card;
     }
 
+    // The row the chat pane of a wide block shows with no chat open (none while a chat of it is open: o.picked).
+    function previewRow(kind, id, o) {
+      if (o && o.picked) return null;
+      const rows = rowsOf(kind, rowsFor(kind, o), tabNow(kind, id), folderOf(o));
+      return topOf(rows);
+    }
+    // Its look, as a chat tile not open (wc-board-chat.js chatBlock): its line, and under it its last messages, read only.
+    // A press on the line opens the chat inside the block, as the same row in the list does.
+    const previews = new Map();   // key → { at, turns, reading }
+    let previewRev = 0;
+    function turnsFor(r) {
+      if (r.kind !== 'person' || !r.line || !d.turnsOf) return null;
+      const k = keyOf(r);
+      let p = previews.get(k);
+      if (!p) { p = { at: 0, turns: null, reading: null }; previews.set(k, p); }
+      if (!p.reading && Date.now() - p.at > PREVIEW_MS) {
+        const ref = LB ? LB.chatRef(r.line) : null;
+        p.reading = Promise.resolve(ref ? d.turnsOf(ref) : null).then((turns) => {
+          const before = textOf(p.turns || null);
+          p.turns = Array.isArray(turns) ? turns.slice(-12) : p.turns;
+          p.at = Date.now();
+          if (textOf(p.turns || null) !== before) { previewRev += 1; if (active && d.onChange) d.onChange(); }
+        }).catch(() => { p.at = Date.now(); }).finally(() => { p.reading = null; });
+      }
+      return p.turns;
+    }
+    function msgOf(t) {
+      const out = t.role === 'assistant' || t.origin === 'folder_out' || t.origin === 'profi_sent';
+      const files = Array.isArray(t.attachments) ? t.attachments.filter((a) => a && (a.path || a.url)) : [];
+      const text = oneLine(t.shown || t.content);
+      const n = make('div', `lex-board-msg ${out ? 'is-out' : 'is-in'}`);
+      n.appendChild(make('span', 'lex-board-msg-text', text || (files.length ? (files[0].name || 'File') : '…')));
+      return n;
+    }
+    function previewOf(r, id, dims) {
+      const line = lineOf(r, null);
+      if (!line) return null;
+      const body = make('div', 'lex-board-chat-peek');
+      body.appendChild(line);
+      const turns = turnsFor(r);
+      const room = Math.max(0, Math.floor((((dims && dims.height) || 0) - 44 - 72 - 8) / 40));
+      if (turns && room) {
+        const list = make('div', 'lex-board-msgs');
+        turns.filter((t) => t && !t.hide && (t.role === 'user' || t.role === 'assistant')).slice(-room).forEach((t) => list.appendChild(msgOf(t)));
+        body.appendChild(list);
+      }
+      return body;
+    }
+
+    // What block() draws, as a short string (the board keeps a tile whose sig did not change): the rows of the kind with
+    // their numbers of the unread, the tab and the tabs, the folder, the chat open, the row of the preview, the names
+    // filled in later, the answer there or not, the archive of an archive tile.
+    function sig(kind, id, o) {
+      if (!KINDS[kind]) return '';
+      const rows = rowsOf(kind, rowsFor(kind, o), 'all', folderOf(o));
+      const parts = [
+        kind, folderOf(o), titleOf(kind, o), tabNow(kind, id), kind === 'messenger' ? tabsOf(rowsNow()).map((t) => t.id).join(',') : '',
+        o && o.picked ? String(o.picked) : '', answer ? 1 : 0, d.rev ? d.rev() : 0, previewRev,
+        (() => { const t = previewRow(kind, id, o); return t ? `${t.kind}|${keyOf(t)}` : ''; })(),
+      ];
+      const text = rows.map((r) => `${textOf(r)}#${unreadOf(r)}`).join('\n');
+      return `${kind}:${hash(parts.join('|'))}.${hash(text)}.${rows.length}`;
+    }
+
+    // The list drawn into `host` once, then patched in place: the head and the tabs again only when they changed, a row
+    // whose data did not change keeps its node (its scroll, its hover, its menu), the rows in the order of the answer.
+    function patch(host, kind, id, dims, o) {
+      if (!host || !KINDS[kind]) return;
+      const what = `${kind}|${id}|${folderOf(o)}`;
+      let st = host.__lexList;
+      if (!st || st.what !== what || st.card.parentNode !== host) {
+        const card = make('section', 'lex-today lex-board-list');
+        card.dataset.kind = kind;
+        const box = make('div', 'lex-section-list lex-board-list-rows');
+        box.dataset.boardScroll = '1';
+        st = { what, card, head: null, headText: null, tabs: null, tabsText: null, box, rows: new Map(), empty: null };
+        card.appendChild(box);
+        host.replaceChildren(card);
+        host.__lexList = st;
+      }
+      st.card.setAttribute('aria-label', titleOf(kind, o));
+      const all = rowsOf(kind, rowsFor(kind, o), 'all', folderOf(o));
+      const rows = rowsOf(kind, rowsFor(kind, o), tabNow(kind, id), folderOf(o));
+      // The head: drawn again only when its words changed.
+      const h = head(kind, all, o);
+      const hText = `${h.textContent}|${h.childElementCount}`;
+      if (hText !== st.headText) {
+        if (st.head) st.card.replaceChild(h, st.head); else st.card.insertBefore(h, st.card.firstChild);
+        st.head = h;
+        st.headText = hText;
+      }
+      // The tabs of «Messengers».
+      const tItems = kind === 'messenger' ? tabsOf(rowsNow()) : [];
+      const tText = tItems.length > 1 ? `${tItems.map((t) => t.id).join(',')}|${tabNow(kind, id)}` : '';
+      if (tText !== st.tabsText) {
+        const t = tText ? tabsRow(kind, id) : null;
+        if (st.tabs) st.tabs.remove();
+        if (t) st.card.insertBefore(t, st.box);
+        st.tabs = t;
+        st.tabsText = tText;
+      }
+      // The rows, by key.
+      const open = o && o.picked ? String(o.picked) : null;
+      const rev = d.rev ? d.rev() : 0;
+      const next = new Map();
+      const order = [];
+      for (const r of rows) {
+        const k = `${r.kind}|${keyOf(r)}`;
+        if (next.has(k)) continue;
+        const rowSig = `${textOf(r)}#${unreadOf(r)}#${r.kind === 'lex' ? rev : ''}`;
+        let e = st.rows.get(k);
+        if (!e || e.sig !== rowSig || !e.node) {
+          const n = lineOf(r, open);
+          e = n ? { node: n, sig: rowSig } : null;
+        } else e.node.classList.toggle('is-picked', !!open && open === openKeyOf(r));
+        if (!e) continue;
+        next.set(k, e);
+        order.push(e.node);
+      }
+      for (const [k, e] of st.rows) if (!next.has(k) || next.get(k) !== e) e.node.remove();
+      st.rows = next;
+      if (st.empty && order.length) { st.empty.remove(); st.empty = null; }
+      let at = st.box.firstChild;
+      for (const n of order) {
+        if (at === n) { at = n.nextSibling; continue; }
+        st.box.insertBefore(n, at);
+      }
+      if (!order.length) {
+        const words = answer ? emptyWords(kind, o) : '';
+        if (!st.empty) { st.empty = make('div', 'lex-today-empty', words); st.box.appendChild(st.empty); } else st.empty.textContent = words;
+      }
+    }
+
     return {
       KINDS,
       // A block of these stands on the screen: the list is read and follows the server; off — it stops following.
@@ -296,11 +488,21 @@
         on = !!on;
         if (active === on) return;
         active = on;
-        if (on) { frame.watch(); reload().catch(() => frame.lookNow()); } else frame.unwatch();
+        if (feed) {
+          // The answer Flow's part holds now, at once; the part reads anew if it is old and follows the signals for us.
+          if (on && feed.answer) take(feed.answer);
+          feed.want('lists', on);
+          if (!on) archiveWanted = false;
+          else if (archiveWanted) readArchive();
+          return;
+        }
+        if (on) { frame.watch(); reload().catch(() => frame.lookNow()); } else { frame.unwatch(); archiveWanted = false; }
       },
       wide,
       block,
       pane,
+      sig,
+      patch,
       get answer() { return answer; },
     };
   }

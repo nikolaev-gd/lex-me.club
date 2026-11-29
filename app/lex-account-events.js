@@ -31,12 +31,13 @@
 //   ch.onAny(fn(event, payload))       every signal, live or from the journal   → off()
 //   ch.onLive(fn(isLive, { caughtUp }))  caughtUp — the missed signals were handed over from the
 //                                        journal, nobody has to read everything   → off()
-//   ch.follow([events], run(signal), { onLost(isLost) })
+//   ch.follow([events], run(signal), { onLost(isLost), settle })
 //        run(signal) — read what the signal names ({ event, payload }); signal null — read to
 //        catch up (the channel is open again and the journal could not say what was missed).
 //        Never two runs at once: what comes during a run
-//        makes one more run after it, with the latest signal. onLost — the channel has been
-//        down LOST_AFTER_MS.                                        → { stop(), now() }
+//        makes one more run after it, with the latest signal (`all` — every signal it stands
+//        for). onLost — the channel has been down LOST_AFTER_MS. settle — ms (off by default):
+//        the signals of that time make one run (followOver below).  → { stop(), now() }
 //   ch.wake()                          the window is back on the screen: is the socket alive?
 (function (global) {
   'use strict';
@@ -436,21 +437,34 @@
   }
 
   // follow() over any source that has on / onLive / isLive.
+  // opts.settle (ms, off by default): the signals that come within that time after the first one make ONE run, with
+  // the latest signal; its `all` lists every signal of the run, in order (a follower that looks at the payload — the
+  // key of a chat — looks at each). One new message gives several signals (chats, unread, folders) within a moment,
+  // and a heavy reader reads once for them, not once each. A catch-up (null), now() and a stop do not wait.
   function followOver(src, events, run, opts, t) {
     const fo = opts || {};
+    const settle = Number(fo.settle) > 0 ? Number(fo.settle) : 0;
     let over = false;
     let running = false;
     let again;
     let lostTimer = null;
     let lost = false;
+    let settleTimer = null;
+    let held = [];          // the signals waiting for the end of the settle
     const setLost = (v) => {
       if (lost === v) return;
       lost = v;
       if (fo.onLost) { try { fo.onLost(v); } catch (_) {} }
     };
+    // Two signals as one: null (read everything) wins; else the latest, with every signal of both in `all`.
+    const join = (a, b) => {
+      if (a === null || b === null) return null;
+      if (a === undefined) return b;
+      return Object.assign({}, b, { all: [...(a.all || [a]), ...(b.all || [b])] });
+    };
     const go = (sig) => {
       if (over) return;
-      if (running) { again = (again === null || sig === null) ? null : sig; return; }
+      if (running) { again = join(again, sig); return; }
       running = true;
       Promise.resolve()
         .then(() => run(sig))
@@ -460,14 +474,29 @@
           if (again !== undefined && !over) { const s = again; again = undefined; go(s); }
         });
     };
-    const offs = (events || []).map((name) => src.on(name, (payload) => go({ event: name, payload })));
+    const flush = () => {
+      if (settleTimer) { t.cancel(settleTimer); settleTimer = null; }
+      if (!held.length) return undefined;
+      const list = held;
+      held = [];
+      return list.length === 1 ? list[0] : Object.assign({}, list[list.length - 1], { all: list });
+    };
+    const hear = (sig) => {
+      if (over) return;
+      if (!settle) { go(sig); return; }
+      held.push(sig);
+      if (!settleTimer) settleTimer = t.later(() => { settleTimer = null; const s = flush(); if (s !== undefined) go(s); }, settle);
+    };
+    // A catch-up or now(): what was held goes with it, at once.
+    const goNow = () => { flush(); go(null); };
+    const offs = (events || []).map((name) => src.on(name, (payload) => hear({ event: name, payload })));
     const watchLost = () => {
       if (lostTimer) { t.cancel(lostTimer); lostTimer = null; }
       if (src.isLive()) { setLost(false); return; }
       lostTimer = t.later(() => { lostTimer = null; if (!src.isLive() && !over) setLost(true); }, LOST_AFTER_MS);
     };
     // Live again: read everything once, unless the journal already handed over what was missed.
-    const offLive = src.onLive((v, info) => { watchLost(); if (v && !(info && info.caughtUp)) go(null); });
+    const offLive = src.onLive((v, info) => { watchLost(); if (v && !(info && info.caughtUp)) goNow(); });
     watchLost();
     return {
       stop() {
@@ -475,9 +504,11 @@
         offs.forEach((off) => off());
         offLive();
         if (lostTimer) { t.cancel(lostTimer); lostTimer = null; }
+        if (settleTimer) { t.cancel(settleTimer); settleTimer = null; }
+        held = [];
         setLost(false);
       },
-      now() { go(null); },
+      now() { goNow(); },
     };
   }
 

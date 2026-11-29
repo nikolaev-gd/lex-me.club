@@ -3,20 +3,21 @@
 // the extension have none.
 //
 // A space is a board of tiles of its own (lex-board.js): its own layout, undo and versions. Three are built in and always
-// there — Today, People (the chats of the people: Flow and Messengers in one, 29.11.2026), Agents — and Gennady makes his
-// own: «New space» in the rail or in ⋯ of the thin bar asks its name first, Rename and Delete in the entry's own menu.
-// Calendar and Docs stay sections on the rail (their own screens); their tiles stand on any board.
+// there — Today, People (the chats of the people: Flow and Messengers in one, 29.11.2026), Agents, Docs — and Gennady makes
+// his own: «New space» in the rail or in ⋯ of the thin bar asks its name and its mark first (the designer's dialog,
+// 29.11.2026), Rename and Delete in the entry's own menu. Calendar stays a section on the rail (its own screen); the
+// section Docs opens from its tiles.
 //
 // Where the list lives. The layout of each space is a key of `user_settings.data.homeLayout` (home_layout.sql: the key is
 // any name of `^[a-z][a-z0-9_-]{0,31}$`, the server checks no list), so a space needs no server change: its layout is the
 // key of its id. The list of the own spaces is one more key of the same object — `homeLayout.spaces`, written by the same
-// door (`lex_home_layout_put`) as `{ cols: [], spaces: [{ id, name }] }`: the door keeps any object with `cols`, and the
+// door (`lex_home_layout_put`) as `{ cols: [], spaces: [{ id, name, icon }] }`: the door keeps any object with `cols`, and the
 // signal «home_layout» (id 'spaces') brings a change to every window. A deleted space leaves only the list: its layout
 // stays under its key, so undo brings the space back whole, after a reload too.
 //
 //   WcSpaces.BUILTIN, KEY, isOwnId(id)
-//   WcSpaces.ownOf(stored)          → the own spaces of what the door gave: [{ id, name }], valid and once each
-//   WcSpaces.add(own, name)         → { own, id }   — pure: a new list, or null when the change cannot be made
+//   WcSpaces.ownOf(stored)          → the own spaces of what the door gave: [{ id, name, icon }], valid and once each
+//   WcSpaces.add(own, name, icon)         → { own, id }   — pure: a new list, or null when the change cannot be made
 //   WcSpaces.taken(own, name, except) → another space has that name
 //   WcSpaces.rename(own, id, name)  → own
 //   WcSpaces.remove(own, id)        → { own, entry, index }
@@ -31,12 +32,17 @@
     Object.freeze({ id: 'today', name: 'Today' }),
     Object.freeze({ id: 'people', name: 'People' }),
     Object.freeze({ id: 'agents', name: 'Agents' }),
+    // Docs (29.11.2026, the designer's model): the list of the pages, the page open, the chats of Lex beside it.
+    Object.freeze({ id: 'docs', name: 'Docs' }),
   ]);
   const KEY = 'spaces';
   // The id of an own space: a key of homeLayout (home_layout.sql), never one of the built in or the list's own key.
   const ID = /^s[a-z0-9]{4,24}$/;
   const MAX_OWN = 24;
   const NAME_MAX = 40;
+  // The mark of an own space (lex-section.js SPACE_ICONS): a word; an unknown one draws the four tiles.
+  const ICON = /^[a-z]{2,16}$/;
+  const iconOf = (v) => (ICON.test(String(v || '')) ? String(v) : 'space');
   const isOwnId = (id) => ID.test(String(id || '')) && id !== KEY;
   const clean = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().slice(0, NAME_MAX);
   const same = (a, b) => { try { return JSON.stringify(a) === JSON.stringify(b); } catch (_) { return false; } };
@@ -50,7 +56,7 @@
     for (const s of raw) {
       if (!s || typeof s !== 'object' || !isOwnId(s.id) || seen.has(s.id)) continue;
       seen.add(s.id);
-      out.push({ id: s.id, name: clean(s.name) || 'Space' });
+      out.push({ id: s.id, name: clean(s.name) || 'Space', icon: iconOf(s.icon) });
       if (out.length >= MAX_OWN) break;
     }
     return out;
@@ -61,11 +67,11 @@
     const n = clean(name).toLowerCase();
     return BUILTIN.some((s) => s.name.toLowerCase() === n) || own.some((s) => s.id !== except && s.name.toLowerCase() === n);
   };
-  function add(own, name) {
+  function add(own, name, icon) {
     if (own.length >= MAX_OWN) return null;
     let id = newId();
     while (own.some((s) => s.id === id)) id = newId();
-    return { own: own.concat([{ id, name: clean(name) || 'New space' }]), id };
+    return { own: own.concat([{ id, name: clean(name) || 'New space', icon: iconOf(icon) }]), id };
   }
   function rename(own, id, name) {
     const n = clean(name);
@@ -85,7 +91,7 @@
   function restore(own, entry, index) {
     if (!entry || !isOwnId(entry.id) || own.some((s) => s.id === entry.id)) return null;
     const out = own.slice();
-    out.splice(Math.max(0, Math.min(Number(index) || 0, out.length)), 0, { id: entry.id, name: clean(entry.name) || 'Space' });
+    out.splice(Math.max(0, Math.min(Number(index) || 0, out.length)), 0, { id: entry.id, name: clean(entry.name) || 'Space', icon: iconOf(entry.icon) });
     return out;
   }
 
@@ -153,7 +159,7 @@
     let watched = false;
 
     return {
-      get list() { return BUILTIN.map((s) => ({ id: s.id, name: s.name, own: false })).concat(own.map((s) => ({ id: s.id, name: s.name, own: true }))); },
+      get list() { return BUILTIN.map((s) => ({ id: s.id, name: s.name, own: false })).concat(own.map((s) => ({ id: s.id, name: s.name, icon: s.icon, own: true }))); },
       has: (id) => BUILTIN.some((s) => s.id === id) || own.some((s) => s.id === id),
       nameOf(id) {
         const s = BUILTIN.find((x) => x.id === id) || own.find((x) => x.id === id);
@@ -161,8 +167,8 @@
       },
       isOwn: (id) => own.some((s) => s.id === id),
       taken: (name, except) => taken(own, name, except),
-      add(name) {
-        const r = add(own, name);
+      add(name, icon) {
+        const r = add(own, name, icon);
         if (!r || !write(r.own, 'New space')) return null;
         return r.id;
       },

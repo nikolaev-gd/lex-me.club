@@ -50,7 +50,9 @@
 //   notify(text)             a failure the person has to see
 // create(deps) gives: el, mount(host, place), setSections(list), select(id), toAll(), setActive(on), repaintChips(),
 // warm(), reload(), pick(key), titles(map), line(c), agentLine(r), rowOf(r), chips, hasPeople, selected, archiveOpen, closeArchive(),
-// isPeople.
+// isPeople, feed — the one read of lex_flow on the page, shared with the lists of the board and the list «Chats»
+// (wc-messenger.js): feed.want(who, on), feed.answer, feed.onAnswer(fn). The part draws its own list only while it is
+// on the screen; an answer that came while it was off is drawn when it comes on.
 (function (global) {
   'use strict';
 
@@ -193,6 +195,7 @@
     const drawnText = () => textOf([answer, more, cursor, [...pins]]);
     let picked = null;       // the key of the row of the chat open beside the list
     const titled = new Map();   // the names the server gave the conversations since the read
+    let titlesRev = 0;          // grows with every name given: the lists that draw these lines draw them again
     const tops = new Map();     // the place of each chip's list
     let follower = null;
     let reading = null;
@@ -205,6 +208,19 @@
     let archiveOpen = false;
     let archived = null;
     let archiveReading = null;
+    // The one read of lex_flow on the page (29.11.2026): the lists of the board and the list «Chats» beside the rail
+    // (wc-messenger.js) take this part's answer instead of reading their own. `wanted` — who else needs the answer
+    // now; the part follows the signals while it is on the screen or wanted, and draws its own list only while on the
+    // screen (`dirty` — an answer came while it was off, drawn when it comes on).
+    const wanted = new Set();
+    const answerFns = new Set();
+    let dirty = false;
+    const tellAnswer = () => {
+      for (const fn of [...answerFns]) { try { fn(answer); } catch (e) { console.warn('[flow] answer:', e && e.message); } }
+    };
+    function repaint() {
+      if (active) { dirty = false; paint(); } else dirty = true;
+    }
 
     const tabbed = () => sections.filter((s) => s.tab);
     const known = (id) => sections.length > 0 && (id === ALL || id === WAITING || id === LEX || tabbed().some((s) => s.id === id));
@@ -429,10 +445,11 @@
       const text = drawnText();
       if (text !== null && text === drawn) return;
       drawn = text;
-      if (wait) { const w = wait; wait = null; w.done(paint); } else paint();
-      if (archiveOpen) readArchived();
+      if (wait) { const w = wait; wait = null; w.done(paint); } else repaint();
+      tellAnswer();
+      if (archiveOpen && active) readArchived();
       // The chat open beside the list came in with this read but stands below the portions loaded: read down to it.
-      if (picked != null && !shown(rows, selected, cursor).some((r) => String(r.key) === picked)) seek(picked);
+      if (active && picked != null && !shown(rows, selected, cursor).some((r) => String(r.key) === picked)) seek(picked);
     }
 
     // The next portion of the chats of Lex, while scrolling (one at a time; a failure stops it till the next read).
@@ -448,7 +465,7 @@
           depth += 1;
           rows = mergePinned();
           drawn = drawnText();
-          paint();
+          repaint();
         })
         .catch((e) => { moreFailed = true; console.warn('[flow] portion:', e && e.message); })
         // A scroll to the end while this portion was read asks again here: no scroll may come after it.
@@ -461,7 +478,8 @@
     async function seek(key) {
       const mine = ++seeking;
       for (let i = 0; i <= 10; i += 1) {
-        if (mine !== seeking || picked !== key || !rows.some((r) => String(r.key) === key)) return;
+        // Off the screen no portion is read for it: the column coming on looks again (setActive).
+        if (mine !== seeking || picked !== key || !active || !rows.some((r) => String(r.key) === key)) return;
         if (shown(rows, selected, cursor).some((r) => String(r.key) === key)) { markPicked(true); return; }
         if (!cursor || moreFailed || archiveOpen) return;
         try { await loadMore(); } catch (_) { return; }
@@ -552,7 +570,7 @@
       fails = 0;
     }
     function sync(fresh) {
-      const on = active && !!selected;
+      const on = (active && !!selected) || wanted.size > 0;
       // On the screen again: read anew, unless a read has just answered (warm() at the start, ~0.5 s on the server) or
       // one is in flight — one read at the start, not two. A read that left before Flow went off the screen does not
       // count: a signal it missed while off (a chat opened and read beside the closed drawer) is read now.
@@ -612,10 +630,26 @@
         const top = tops.get(`shown:${selected}`);
         if (!on) tops.set(`shown:${selected}`, body.scrollTop);
         active = !!on;
-        sync(true);
+        if (active && dirty && answer) { dirty = false; paint(); }
+        // Coming on: read anew if old; going off reads nothing (the lists that want the answer keep what they have).
+        sync(active);
         if (active && top != null) body.scrollTop = top;
+        if (active && picked != null) seek(picked);
+      },
+      // The one answer of lex_flow for the other lists of the page (wc-messenger.js): want(who, on) — `who` needs the
+      // answer now (the part reads and follows the signals for it), answer — the first portion, onAnswer(fn) → off —
+      // fn(answer) at every new one.
+      feed: {
+        get answer() { return answer; },
+        want(who, on) {
+          const was = wanted.size > 0;
+          if (on) wanted.add(who); else wanted.delete(who);
+          if ((wanted.size > 0) !== was) sync(true);
+        },
+        onAnswer(fn) { answerFns.add(fn); return () => answerFns.delete(fn); },
       },
       get archiveOpen() { return archiveOpen; },
+      get titlesRev() { return titlesRev; },
       // Flow is on the screen (the column, or the drawer open) and follows the server.
       get active() { return active; },
       closeArchive() { closeArchive(); },
@@ -633,7 +667,8 @@
         if (!answer) return;
         rows = mergePinned();
         drawn = drawnText();
-        paint();
+        repaint();
+        tellAnswer();
       },
       // The chat open beside the list: its row stands picked.
       pick(key) {
@@ -646,7 +681,8 @@
       titles(map) {
         let hit = false;
         for (const [id, t] of map) { titled.set(id, t); if (lexItems.has(id)) hit = true; }
-        if (hit) paint();
+        if (map.size) titlesRev += 1;
+        if (hit) repaint();
       },
       // The line of one chat of a person (an element of people_home), drawn and opened by its section: the blocks
       // «Today» draw the chats that wait for Gennady with it (lex-today.js). null — no section.

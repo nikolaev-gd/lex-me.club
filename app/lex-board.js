@@ -2,25 +2,30 @@
 // STANDARD.md В7.97; docs/spec/20-chat.md, «Главная на компьютере», «Сетка плиток»). The page and the Mac app only, the
 // window of 900 and wider; the iPhone and the extension have no board.
 //
-// Gennady, 29.11.2026: «три размера — туповато»; the board is laid out as the widgets of an iPad — sizes of their own, a
-// tile put anywhere on the whole screen, the others moving aside. The board is a grid of 16 columns; 8 rows fill the
-// height of the board on the screen (more rows scroll). A tile stands on whole cells: { id, x, y, w, h }, and its size
-// is one of SIZES — the widget sizes of iPadOS (1×1 an icon, 2×2 small, 4×2 medium, 4×4 large, 8×4 extra large), two
-// tall ones a column of the screen high (4×8, 8×8: the correspondence on the left, the document on the right) and the
-// whole board (16×8). Nothing stands over anything: a tile put or grown pushes the ones it covers down, and every tile
-// rises as high as it can (the gravity of react-grid-layout and gridstack). The size of a tile changes what it says,
-// never its scale (dims.size — 'icon', 'S', 'M', 'L'; what each block says at each size is its owner's).
+// Gennady, 29.11.2026: «три размера — туповато»; the board is laid out as the widgets of an iPad. Since the designer's
+// grid (29.11.2026, https://claude.ai/artifact/1Q2AErFrUjE7aFNiEQaaZ4, ported as it is): a grid of 16 columns, 8 rows
+// fill the height of the board on the screen (more rows scroll). A tile stands on whole cells: { id, x, y, w, h }, its
+// size one of SIZES — the widget sizes of iPadOS (1×1 an icon, 2×2 small, 4×2 medium, 4×4 large, 8×4 extra large) and
+// two tall ones a column of the screen high (4×8, 8×8); the whole board is «Full screen» of ⋯. Nothing stands over
+// anything, and there is NO gravity: a tile stays where it was put, a removed one leaves its place free. A tile put or
+// grown takes its cells; the ones it covers step aside to the nearest free place (nearestFree), or — when that is
+// worse by the score (scoreOf: off the screen, far, moved) — the whole board is laid again in reading order (resolve).
+// Every step of a gesture is counted from the layout at its start, so moving back restores it. The size of a tile
+// changes what it says, never its scale (dims.size — 'icon', 'S', 'M', 'L'; what each block says is its owner's).
 //
 // What a person does (create):
-//   • the head of a tile dragged: the tile follows the mouse, a frame shows the cells it will take, the others move
-//     aside at once; the release puts it there. Over the middle of a chat tile — a chat dropped joins it (merge);
-//     over the entry of another space in the rail — it goes there (outside);
-//   • the corner at the bottom right dragged: the size snaps to the nearest of SIZES, its name stands in the tile;
-//   • a row of a list (a chat) pulled out onto the board: a new chat tile, 4×4, where it is dropped;
-//   • ⋯ of a tile (o.more): the owner's menu — the sizes, the other spaces, remove;
+//   • a tile dragged by any place but its controls (after 6 px): it follows the mouse lifted (scale 1.035), a frame
+//     shows its cells; held 70 ms over a cell the others step aside (dwell); the release puts it there. Over the middle
+//     of a chat tile — a chat dropped joins it (merge); over the entry of another space in the rail — it goes there
+//     (outside); beyond the edge of the window — its own window (window). The board scrolls at its edges;
+//   • the corner at the bottom right dragged: the tile follows the hand smoothly, the frame and «w×h» show the nearest
+//     size, the others step aside for it; on release it snaps;
+//   • a row of a list held 420 ms (moving earlier cancels: the list scrolls) is pulled out as a new chat tile 2×2;
+//   • ⋯ of a tile (o.more): the owner's menu — the sizes, the other spaces, full screen, remove;
 //   • a double click on the head: the tile on the whole board, Escape — back.
-// Every change goes to onChange(layout, label) when the hand is lifted. No message pops up after a change (Gennady,
-// 28.11.2026): undo is ⌘Z and «Undo» in ⋯ of the thin bar.
+// While a gesture goes the tiles only move (transform, 360 ms): nothing is drawn again; the content is drawn when the
+// hand is lifted. Every change goes to onChange(layout, label) then. No message pops up after a change (Gennady,
+// 28.11.2026): undo is ⌘Z and «Undo» in ⋯ of the thin bar. setLocked(true) — no gesture until the layout is read.
 //
 // THE LIVE NODES. A tile whose render gives the same node as the last time keeps its wrap, and the wraps are absolutely
 // placed children of one grid that are never reordered: a move is new coordinates, not a move in the page — the live chat
@@ -28,18 +33,21 @@
 //
 // The layout (the account keeps it, user_settings.data.homeLayout, supabase/migrations/home_layout.sql — the door wants an
 // object with `cols`, so `cols: []` is written beside):
-//   { v: 2, cols: [], tiles: [{ id, x, y, w, h, chats?: [ref], ref?: { … } }] }
+//   { v: 2, cols: [], g: 3, tiles: [{ id, x, y, w, h, chats?: [ref], ref?: { … } }] }
 // A tile is a block of the board's owner (`known`: its id or the kind of its id, lex-today.js) — one of its own blocks by
 // its id ('waiting', 'day', …), or a tile of a kind that may stand many times, by the prefix of its id: a chat tile
 // 'c…' (`chats`: what reopens each chat, chatRef; merged — a tab per chat), and the owner's kinds with a `ref` (a folder of
 // chats 'f…', a document 'd…', …: KIND_OF). The STORED layout is the truth: the default stands only when nothing is
 // stored, and a block taken off never comes back by itself. A layout of the columns (v1, 28.11.2026) is read as the
-// default of its space with its chat blocks put after it (migrate).
+// default of its space with its chat blocks put after it (migrate); a layout of the grid before the designer's (no `g`)
+// — as the new default of its space with Gennady's own tiles (chats, folders, pages…) at the nearest free places
+// (migrateGrid); nothing is written until his next change.
 //
 //   LexBoard.COLS, ROWS, GAP, SIZES, sizeName(w, h), snap(w, h), sizeOf(w, h), metrics(width, height)
 //   LexBoard.normalize(raw, def, known)   → a valid v2 layout
 //   LexBoard.place(l, id, x, y), resize(l, id, w, h), add(l, tile, x?, y?), remove(l, id), merge(l, from, to),
-//            mergeRef(l, ref, to), unmerge(l, id), take(l, id), append(l, tile), compact(l), freeSpot(l, w, h), same(a, b)
+//            mergeRef(l, ref, to), unmerge(l, id), take(l, id), append(l, tile), addFit(l, tile), compact(l),
+//            freeSpot(l, w, h), same(a, b)
 //                                  — pure: a new layout, or null when the change cannot be made
 //   LexBoard.chatRef(c), refKey(ref), chatBlock(refs), tile(kind, ref, w, h), blockOf(l, id), isChat(t), kindOf(id), ids(l)
 //   LexBoard.create({ render(id, dims, tile), onChange(layout, label), more(id, anchor), handle, rowSel, outside })
@@ -48,10 +56,11 @@
 //        outside — { over(x, y, el, kind) → a key or null, clear(), drop({ kind, id, block }, key) }
 //        window — a block or a row let go beyond the edge of the window (docs/spec/20-chat.md, «Отдельное окно блока»): window({ kind, id,
 //          block, ref }, { x, y } on the screen) → true when it opened a window of its own (the board does not change)
-//        → { el, layout, setLayout(l), refresh(), still(render), focus(id), unfocus(), focused, busy, carry(e, spec) }
+//        → { el, layout, setLayout(l, still), refresh(), still(render), focus(id), unfocus(), focused, busy, carry(e, spec),
+//            dropAt(block, x, y), setLocked(on) }
 //   LexBoard.store({ space, def, known, read(show), put(body), signals, onLayout(layout) })
 //        → { layout, def, watch(), unwatch(), load(), change(l, label), undo(), canUndo, versions(), pick(i), reset(),
-//            isDefault, by }
+//            isDefault, ready (the account's layout read), by }; onReady() once it is
 (function (global) {
   'use strict';
 
@@ -59,13 +68,14 @@
   const ROWS = 8;           // the rows that fill the height of the board on the screen
   const GAP = 12;
   const PAD = 12;
-  const MIN_ROW = 56;
+  const MIN_ROW = 76;
+  const GRID = 3;          // the mark of a layout of the designer's grid (normalize)
   const MAX_Y = 64;
   const MAX_TILES = 40;
   const SLOP = 6;
   const UNDO_MAX = 50;
   // The sizes a tile may have (Gennady, 29.11.2026: «как виджеты на айфоне и айпаде»): the four of iPadOS and its icon,
-  // two tall ones and the whole board.
+  // two tall ones (the sizes of the designer's grid, 29.11.2026; the whole board is «Full screen» of ⋯, not a size).
   const SIZES = Object.freeze([
     Object.freeze({ w: 1, h: 1, name: 'Icon' }),
     Object.freeze({ w: 2, h: 2, name: 'Small' }),
@@ -74,7 +84,6 @@
     Object.freeze({ w: 8, h: 4, name: 'Extra large' }),
     Object.freeze({ w: 4, h: 8, name: 'Tall' }),
     Object.freeze({ w: 8, h: 8, name: 'Tall extra large' }),
-    Object.freeze({ w: 16, h: 8, name: 'Whole screen' }),
   ]);
   const CHAT_W = 4;
   const CHAT_H = 4;
@@ -178,22 +187,92 @@
   const find = (l, id) => l.tiles.find((t) => t.id === id) || null;
   const blockOf = (l, id) => { const t = l && Array.isArray(l.tiles) ? find(l, id) : null; return t ? clone(t) : null; };
 
-  // ── the placing ──
+  // ── the placing (the designer's grid, plitki-maket 29.11.2026, taken as it is) ──
+  // A tile keeps its own place (x, y): nothing rises by itself and nothing falls. A tile put or grown takes its cells;
+  // the tiles it covers step aside to the nearest free place. Every step of a gesture is counted from the layout as it
+  // stood when the hand went down (`base`), so a tile brought back puts everything back where it was. Two plans are
+  // weighed — the covered ones to their nearest free places, and everyone in reading order to the free place nearest to
+  // where it stood — and the one that pushes less below the screen and moves less wins.
   const hits = (a, b) => a !== b && a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+  const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   const byPlace = (a, b) => a.y - b.y || a.x - b.x;
-  // Every tile as high as it can stand; `pin` stands where it is and the ones it covers go under it.
-  function settle(tiles, pin) {
-    const placed = [];
-    const order = tiles.slice().sort(byPlace);
-    if (pin) { order.splice(order.indexOf(pin), 1); placed.push(pin); }
-    for (const t of order) {
-      t.x = Math.max(0, Math.min(t.x, COLS - t.w));
-      t.y = Math.max(0, t.y);
-      while (t.y > 0 && !placed.some((p) => hits({ x: t.x, y: t.y - 1, w: t.w, h: t.h }, p))) t.y--;
-      while (placed.some((p) => hits(t, p))) t.y++;
-      placed.push(t);
+  const rectOf = (t) => ({ x: t.x, y: t.y, w: t.w, h: t.h });
+  const baseOf = (tiles) => { const o = {}; for (const t of tiles) o[t.id] = rectOf(t); return o; };
+  // The free place for r (its size) nearest to where it stands; below the rows of the screen costs much.
+  function nearestFree(out, id, r) {
+    let best = null;
+    let bd = Infinity;
+    const rects = Object.keys(out).filter((k) => k !== id && out[k]).map((k) => out[k]);
+    const maxY = Math.min(MAX_Y, Math.max(ROWS, ...rects.map((o) => o.y + o.h)) + r.h);
+    for (let y = 0; y <= maxY; y++) {
+      for (let x = 0; x <= COLS - r.w; x++) {
+        const c = { x, y, w: r.w, h: r.h };
+        if (rects.some((o) => overlap(o, c))) continue;
+        const d = Math.abs(x - r.x) + Math.abs(y - r.y) * 1.2 + (y + r.h > ROWS ? 30 + (y + r.h - ROWS) * r.w * 4 : 0);
+        if (d < bd) { bd = d; best = c; }
+      }
+    }
+    return best || { x: 0, y: maxY, w: r.w, h: r.h };
+  }
+  const scoreOf = (o, base, id) => Object.keys(o).reduce((a, k) => {
+    const r = o[k];
+    const b = base[k] || r;
+    return a + (r.y + r.h > ROWS ? (r.y + r.h - ROWS) * r.w * 30 + r.w * r.h * 12 : 0) + (k === id ? 0 : Math.abs(r.x - b.x) + Math.abs(r.y - b.y));
+  }, 0);
+  // Tile `id` at (nx, ny) with the size nw×nh; the ones it covers step aside. → { id: rect } for every tile.
+  function resolve(tiles, base, id, nx, ny, nw, nh) {
+    const D = { x: Math.max(0, Math.min(COLS - nw, nx)), y: Math.max(0, Math.min(MAX_Y, ny)), w: nw, h: nh };
+    const out = { [id]: D };
+    const hit = [];
+    for (const t of tiles) {
+      if (t.id === id) continue;
+      const r = Object.assign({}, base[t.id] || rectOf(t));
+      if (overlap(r, D)) hit.push([t, r]); else out[t.id] = r;
+    }
+    hit.sort((a, b) => a[1].y - b[1].y || a[1].x - b[1].x);
+    for (const [t, r] of hit) out[t.id] = nearestFree(out, t.id, r);
+    if (!hit.length) return out;
+    // the second plan: everyone in reading order takes the free place nearest to where it was
+    const alt = { [id]: D };
+    const rest = tiles.filter((q) => q.id !== id).sort((p, q) => byPlace(base[p.id] || p, base[q.id] || q));
+    for (const t of rest) alt[t.id] = nearestFree(alt, t.id, base[t.id] || rectOf(t));
+    return scoreOf(out, base, id) <= scoreOf(alt, base, id) ? out : alt;
+  }
+  // A new size: grown right and down, or left, or up — the plan that pushes the least off the screen.
+  function resizeTo(tiles, base, id, nw, nh) {
+    const b = base[id];
+    let best = null;
+    let bs = Infinity;
+    const xs = new Set([b.x, Math.max(0, b.x + b.w - nw)]);
+    for (let x = 0; x <= COLS - nw; x++) xs.add(x);
+    for (const x of xs) {
+      for (const y of new Set([b.y, Math.max(0, b.y + b.h - nh)])) {
+        const o = resolve(tiles, base, id, x, y, nw, nh);
+        const sc = scoreOf(o, base, id) + (Math.abs(o[id].x - b.x) + Math.abs(o[id].y - b.y)) * 2;
+        if (sc < bs) { bs = sc; best = o; }
+      }
+    }
+    return best;
+  }
+  function applyOut(tiles, out) {
+    for (const t of tiles) {
+      const r = out[t.id];
+      if (!r) continue;
+      t.x = r.x; t.y = r.y; t.w = r.w; t.h = r.h;
     }
     return tiles;
+  }
+  // A layout read: every tile where it was put; one that would cover another (a layout of an older board, a hand-made
+  // one) goes to its nearest free place. Nothing else moves.
+  function seat(tiles) {
+    const out = {};
+    for (const t of tiles.slice().sort(byPlace)) {
+      const r = rectOf(t);
+      r.x = Math.max(0, Math.min(r.x, COLS - r.w));
+      r.y = Math.max(0, Math.min(r.y, MAX_Y));
+      out[t.id] = Object.values(out).some((o) => overlap(o, r)) ? nearestFree(out, t.id, r) : r;
+    }
+    return applyOut(tiles, out);
   }
   function fit(t) {
     const s = snap(t.w, t.h);
@@ -203,48 +282,34 @@
     t.y = int(t.y, 0, MAX_Y, 0);
     return t;
   }
-  function compact(l) {
-    const out = clone(l);
-    settle(out.tiles, null);
-    return out;
-  }
-  // The first place (from the top, then from the left) a tile of w×h takes without covering any.
+  // The board without holes at the top: kept for the callers of old; the board itself never compacts.
+  const compact = (l) => clone(l);
+  // The free place for a w×h tile nearest to the top left of the board (below the screen only when it is full).
   function freeSpot(l, w, h) {
-    const tiles = l.tiles || [];
-    for (let y = 0; y <= MAX_Y; y++) {
-      for (let x = 0; x + w <= COLS; x++) {
-        const t = { x, y, w, h };
-        if (!tiles.some((p) => hits(t, p))) return { x, y };
-      }
-    }
-    return { x: 0, y: MAX_Y };
+    const f = nearestFree(baseOf(l.tiles || []), '', { x: 0, y: 0, w, h });
+    return { x: f.x, y: f.y };
   }
-  // The tile to the cell x, y: it stands there, the others move aside.
+  // The tile to the cell x, y: it stands there, the ones it covers step aside (from the layout l).
   function place(l, id, x, y) {
     const out = clone(l);
     const t = find(out, id);
     if (!t) return null;
-    t.x = int(x, 0, COLS - t.w, t.x);
-    t.y = int(y, 0, MAX_Y, t.y);
-    settle(out.tiles, t);
-    settle(out.tiles, null);
+    applyOut(out.tiles, resolve(out.tiles, baseOf(l.tiles), id, int(x, 0, COLS - t.w, t.x), int(y, 0, MAX_Y, t.y), t.w, t.h));
     return same(out, l) ? null : out;
   }
-  // The tile becomes the size of SIZES nearest to w×h; it keeps its top left corner (moved left when it would not fit).
+  // The tile becomes the size of SIZES nearest to w×h (grown where it pushes least).
   function resize(l, id, w, h) {
     const out = clone(l);
     const t = find(out, id);
     if (!t) return null;
     const s = snap(w, h);
-    t.w = s.w;
-    t.h = s.h;
-    t.x = Math.max(0, Math.min(t.x, COLS - t.w));
-    settle(out.tiles, t);
-    settle(out.tiles, null);
+    const o = resizeTo(out.tiles, baseOf(l.tiles), id, s.w, s.h);
+    if (!o) return null;
+    applyOut(out.tiles, o);
     return same(out, l) ? null : out;
   }
-  // A new tile: at the cell x, y (the others move aside), or the first free place. null — it stands here already, or
-  // the board is full.
+  // A new tile: at the cell x, y (the ones it covers step aside), or the free place nearest to the top left. null — it
+  // stands here already, or the board is full.
   function add(l, t, x, y) {
     if (!t || !t.id || find(l, t.id) || l.tiles.length >= MAX_TILES) return null;
     if (isChat(t) && chatCount(l) >= MAX_CHAT_TILES) return null;
@@ -254,24 +319,46 @@
       n.x = int(x, 0, COLS - n.w, 0);
       n.y = int(y, 0, MAX_Y, 0);
       out.tiles.push(n);
-      settle(out.tiles, n);
+      applyOut(out.tiles, resolve(out.tiles, baseOf(out.tiles), n.id, n.x, n.y, n.w, n.h));
     } else {
       const at = freeSpot(out, n.w, n.h);
       n.x = at.x;
       n.y = at.y;
       out.tiles.push(n);
     }
-    settle(out.tiles, null);
     return out;
   }
   const append = (l, t) => add(l, t);
-  // Any tile off the board: what it showed stays in the base (Gennady, 29.11.2026: убрал блок — чат остаётся).
+  // A tile from the catalog (the designer's addTile): the free place nearest to the top left when it fits on the screen;
+  // else the place on the screen that pushes the least below it (the small ones go down, the big ones stay).
+  function addFit(l, t) {
+    if (!t || !t.id || find(l, t.id) || l.tiles.length >= MAX_TILES) return null;
+    if (isChat(t) && chatCount(l) >= MAX_CHAT_TILES) return null;
+    const n = fit(clone(t));
+    const free = nearestFree(baseOf(l.tiles), n.id, { x: 0, y: 0, w: n.w, h: n.h });
+    if (free && free.y + n.h <= ROWS) return add(l, n, free.x, free.y);
+    const out = clone(l);
+    n.x = 0; n.y = 0;
+    out.tiles.push(n);
+    const base = baseOf(out.tiles);
+    let best = null;
+    let bs = Infinity;
+    for (let y = 0; y <= ROWS - n.h; y += n.h >= 4 ? 4 : 2) {
+      for (let x = 0; x <= COLS - n.w; x += n.w >= 4 ? 4 : 2) {
+        const o = resolve(out.tiles, base, n.id, x, y, n.w, n.h);
+        const sc = scoreOf(o, base, n.id) + y * 0.5;
+        if (sc < bs) { bs = sc; best = o; }
+      }
+    }
+    return best ? applyOut(out.tiles, best) && out : null;
+  }
+  // Any tile off the board: what it showed stays in the base (Gennady, 29.11.2026: убрал блок — чат остаётся). Its place
+  // stays free — nothing jumps into it.
   function remove(l, id) {
     const out = clone(l);
     const i = out.tiles.findIndex((t) => t.id === id);
     if (i < 0) return null;
     out.tiles.splice(i, 1);
-    settle(out.tiles, null);
     return out;
   }
   function take(l, id) {
@@ -290,7 +377,6 @@
     if (chats.length > MAX_MEMBERS || chats.length === b.chats.length) return null;
     b.chats = chats;
     out.tiles.splice(out.tiles.indexOf(a), 1);
-    settle(out.tiles, null);
     return out;
   }
   function mergeRef(l, ref, toId) {
@@ -301,7 +387,7 @@
     b.chats.push(r);
     return out;
   }
-  // A merged tile into one tile per chat: the first keeps its place, the others go to the first free places.
+  // A merged tile into one tile per chat: the first keeps its place, the others go to the nearest free places.
   function unmerge(l, id) {
     const out = clone(l);
     const t = find(out, id);
@@ -339,7 +425,7 @@
       seen.add(id);
       tiles.push(fit(n));
     }
-    return { v: 2, cols: [], tiles: settle(tiles, null) };
+    return { v: 2, cols: [], g: GRID, tiles: seat(tiles) };
   }
   // A layout of the columns (28.11.2026): the default of its space, its chat blocks after it.
   function migrate(raw, def, known) {
@@ -352,12 +438,31 @@
     }
     return valid(out, known);
   }
+  // A layout of the grid before the designer's (v1.473–1.479, 29.11.2026: no mark `g`): it was laid out by the board
+  // that pushed tiles down and under the screen. It is read as the default of its space with the tiles Gennady put on
+  // it himself (chats, folders, pages: the kinds that stand many times) at the nearest free places; a space with no
+  // default keeps its tiles where they stood. Nothing is written until the next change; the old layout stays among the
+  // versions of the server.
+  function migrateGrid(raw, def, known) {
+    if (!def.tiles.length) return valid(raw, known);
+    let out = valid(def, known);
+    const have = new Set(ids(out));
+    for (const t of raw.tiles) {
+      const id = String((t && t.id) || '');
+      if (!MANY_ID.test(id) || have.has(id) || Object.prototype.hasOwnProperty.call(known || {}, id)) continue;
+      const one = valid({ tiles: [t] }, known).tiles[0];
+      if (!one) continue;
+      out = add(out, Object.assign({}, one, { x: undefined, y: undefined })) || out;
+      have.add(id);
+    }
+    return out;
+  }
   function normalize(raw, def, known) {
     const d = def && Array.isArray(def.tiles) ? def : { v: 2, cols: [], tiles: [] };
     const k = Object.assign({}, known || {});
     for (const id of ids(d)) if (!MANY_ID.test(id)) k[id] = k[id] || true;
     if (!raw || typeof raw !== 'object') return valid(d, k);
-    if (Array.isArray(raw.tiles)) return valid(raw, k);
+    if (Array.isArray(raw.tiles)) return raw.g === GRID ? valid(raw, k) : migrateGrid(raw, valid(d, k), k);
     if (Array.isArray(raw.cols)) return migrate(raw, valid(d, k), k);
     return valid(d, k);
   }
@@ -380,24 +485,32 @@
     return s;
   }
 
+  const DWELL = 70;         // ms the pointer stays on a cell before the others step aside (the designer's)
+  const HOLD = 420;         // ms a row of a list is held before it comes out as a tile of its own
+  const PULL_W = 2;
+  const PULL_H = 2;
+  // What never starts a move of the tile under it: what is typed into, pressed, read and selected.
+  const NO_DRAG = 'button, a, input, textarea, select, [contenteditable], [data-no-drag], .wc-thread, .wc-composer-wrap, .lex-board-grip, .lex-grid-more, .lex-board-tabs';
+  // A row of a list: a press opens it; held 0.4 s it comes out (a row that can be pulled out) or moves the tile.
+  const ROWISH = '.lex-section-list > *, [role="button"], .lex-board-msgs';
+
   function create(o) {
-    const handleSel = o.handle || '.lex-today-head';
     const rowSel = o.rowSel || '[data-board-row]';
     const el = make('div', 'lex-board is-grid');
     const scroll = make('div', 'lex-board-scroll');
-    const grid = make('div', 'lex-grid');
+    const grid = make('div', 'lex-grid is-still-anim');
     scroll.appendChild(grid);
     el.appendChild(scroll);
     const slot = make('div', 'lex-grid-slot');
     slot.setAttribute('aria-hidden', 'true');
     let layout = { v: 2, cols: [], tiles: [] };
-    let shown = null;         // the layout drawn while a gesture goes on (the others moved aside), else null
+    let shown = null;         // the layout drawn while a gesture goes on (the others stepped aside), else null
     let busy = null;          // 'drag' | 'corner' | 'carry'
     let wanted = false;
     let queued = null;
+    let locked = false;       // the layout of the account not read yet: nothing can be moved (it would write the default)
     let focusId = null;
     let focusEl = null;
-    let tag = null;           // { id, text } — the size's name while the corner is dragged
     let wraps = new Map();
     let m = metrics(1200, 760);
 
@@ -408,13 +521,23 @@
       return m;
     }
     const px = (t) => ({ left: PAD + t.x * m.sx, top: PAD + t.y * m.sy, width: t.w * m.cw + (t.w - 1) * GAP, height: t.h * m.rh + (t.h - 1) * GAP });
-    const dimsOf = (t) => { const p = px(t); return { w: t.w, h: t.h, size: sizeOf(t.w, t.h), width: p.width, height: p.height, full: false, cols: COLS }; };
-    function put(n, t) {
+    const dimsOf = (t) => { const p = px(t); return { w: t.w, h: t.h, key: `${t.w}x${t.h}`, wide: t.w >= 8, size: sizeOf(t.w, t.h), width: Math.round(p.width), height: Math.round(p.height), full: false, cols: COLS }; };
+    // A place on the board is a transform (the compositor moves it: no layout of the page per frame); the size is the
+    // width and height, and they change only when the size of the tile does.
+    function put(n, t, extra) {
       const p = px(t);
-      n.style.left = `${p.left}px`;
-      n.style.top = `${p.top}px`;
-      n.style.width = `${p.width}px`;
-      n.style.height = `${p.height}px`;
+      n.style.transform = `translate3d(${p.left}px, ${p.top}px, 0)${extra || ''}`;
+      const w = `${p.width}px`;
+      const h = `${p.height}px`;
+      if (n.style.width !== w) n.style.width = w;
+      if (n.style.height !== h) n.style.height = h;
+    }
+    // Put without the animation (a tile that just came, a board drawn anew).
+    function putNow(n, t) {
+      n.style.transition = 'none';
+      put(n, t);
+      void n.offsetWidth;
+      n.style.transition = '';
     }
     // What a paint could lose of a kept tile: the scroll of its lists and the focused field with its caret.
     function keepState() {
@@ -436,6 +559,31 @@
         }
       };
     }
+    function chrome(wrap, t, dims) {
+      wrap.className = 'lex-board-block';
+      wrap.dataset.id = t.id;
+      wrap.dataset.size = dims.size;
+      wrap.dataset.cells = dims.key;
+      if (isChat(t)) wrap.dataset.chat = '1'; else delete wrap.dataset.chat;
+      if (!wrap.querySelector(':scope > .lex-board-grip')) {
+        const grip = make('span', 'lex-board-grip');
+        grip.setAttribute('aria-hidden', 'true');
+        grip.title = 'Drag to resize';
+        wrap.appendChild(grip);
+      }
+      if (o.more && !wrap.querySelector(':scope > .lex-grid-more')) {
+        const more = make('button', 'wc-icon-btn lex-grid-more');
+        more.type = 'button';
+        more.title = 'Tile options';
+        more.setAttribute('aria-label', 'Tile options');
+        more.setAttribute('aria-haspopup', 'menu');
+        more.appendChild(moreIcon());
+        more.addEventListener('click', (e) => { e.stopPropagation(); o.more(wrap.dataset.id, more); });
+        wrap.appendChild(more);
+      }
+    }
+    // The whole board: every tile asked for its node (the owner gives the same node when nothing of it changed — the
+    // wrap then stays as it is), every tile to its place.
     function paint() {
       measure();
       const restore = keepState();
@@ -448,43 +596,20 @@
         const node = o.render(t.id, dims, t);
         if (!node) continue;
         let wrap = wraps.get(t.id);
+        const fresh = !wrap;
         if (wrap && wrap.firstChild === node) {
           for (const x of [...wrap.children]) if (x !== node && !x.classList.contains('lex-grid-more') && !x.classList.contains('lex-board-grip')) x.remove();
         } else {
           if (!wrap) wrap = make('div', 'lex-board-block');
-          wrap.replaceChildren(node);
+          for (const x of [...wrap.children]) if (!x.classList.contains('lex-grid-more') && !x.classList.contains('lex-board-grip')) x.remove();
+          wrap.insertBefore(node, wrap.firstChild);
         }
-        wrap.className = 'lex-board-block';
-        wrap.dataset.id = t.id;
-        wrap.dataset.size = dims.size;
-        wrap.dataset.cells = `${t.w}x${t.h}`;
-        if (isChat(t)) wrap.dataset.chat = '1'; else delete wrap.dataset.chat;
-        if (!wrap.querySelector(':scope > .lex-board-grip')) {
-          const grip = make('span', 'lex-board-grip');
-          grip.setAttribute('aria-hidden', 'true');
-          wrap.appendChild(grip);
-        }
-        if (o.more && !wrap.querySelector(':scope > .lex-grid-more')) {
-          const more = make('button', 'wc-icon-btn lex-grid-more');
-          more.type = 'button';
-          more.title = 'More';
-          more.setAttribute('aria-label', 'More');
-          more.setAttribute('aria-haspopup', 'menu');
-          more.appendChild(moreIcon());
-          more.addEventListener('click', (e) => { e.stopPropagation(); o.more(wrap.dataset.id, more); });
-          wrap.appendChild(more);
-        }
-        const tagEl = wrap.querySelector(':scope > .lex-board-size');
-        if (tag && tag.id === t.id) {
-          wrap.classList.add('is-resizing');
-          const s = tagEl || make('span', 'lex-board-size');
-          s.textContent = tag.text;
-          if (!tagEl) wrap.appendChild(s);
-        } else if (tagEl) tagEl.remove();
-        if (busy === 'drag' && drag && drag.id === t.id) wrap.classList.add('is-dragging');
-        else put(wrap, t);
+        chrome(wrap, t, dims);
         next.set(t.id, wrap);
         if (wrap.parentNode !== grid) grid.appendChild(wrap);
+        if (drag && drag.on && drag.id === t.id) wrap.classList.add('is-dragging');
+        else if (fresh) putNow(wrap, t);
+        else put(wrap, t);
       }
       for (const [id, w] of wraps) if (!next.has(id) && w.parentNode === grid) w.remove();
       wraps = next;
@@ -492,34 +617,61 @@
       paintFocus();
       restore();
     }
+    // A step of a gesture: the tiles only move to their places — nothing is drawn anew.
+    function arrange() {
+      const view = shown || layout;
+      let rows = ROWS;
+      for (const t of view.tiles) {
+        rows = Math.max(rows, t.y + t.h);
+        const wrap = wraps.get(t.id);
+        if (!wrap) continue;
+        if (drag && drag.on && drag.id === t.id) continue;
+        if (corner && corner.id === t.id) continue;
+        put(wrap, t);
+      }
+      grid.style.height = `${PAD * 2 + rows * m.sy - GAP}px`;
+    }
     function paintFocus() {
       el.classList.toggle('has-focus', !!focusId);
       if (!focusId) { if (focusEl) { focusEl.remove(); focusEl = null; } return; }
       const t = find(layout, focusId);
       if (!t) { focusId = null; paintFocus(); return; }
       const height = Math.max(200, el.clientHeight - 2 * GAP);
-      const node = o.render(focusId, { w: COLS, h: ROWS, size: 'L', width: el.clientWidth - 2 * GAP, height, full: true, cols: COLS }, t);
+      const width = el.clientWidth - 2 * GAP;
+      const node = o.render(focusId, { w: COLS, h: ROWS, key: 'full', wide: true, size: 'L', width, height, full: true, cols: COLS }, t);
       if (!node) { focusId = null; paintFocus(); return; }
       if (!focusEl) focusEl = make('div', 'lex-board-focus');
       const wrap = make('div', 'lex-board-block is-full');
       wrap.dataset.id = focusId;
       wrap.dataset.size = 'L';
+      wrap.dataset.cells = 'full';
       wrap.appendChild(node);
       focusEl.replaceChildren(wrap);
       if (!focusEl.parentNode) el.appendChild(focusEl);
     }
-    function refresh() {
+    // still — the tiles stand where they are drawn, no animation (a board just put on the screen: measured only now).
+    function refresh(still) {
       if (busy) { wanted = true; return; }
+      if (still) grid.classList.add('is-still-anim');
       paint();
+      if (still) {
+        const raf = global.requestAnimationFrame || ((f) => setTimeout(f, 16));
+        raf(() => raf(() => grid.classList.remove('is-still-anim')));
+      }
     }
-    function setLayout(l) {
+    // The first drawing of a layout (a board shown, a space switched to): the tiles stand at once, no animation.
+    function setLayout(l, still) {
       if (busy) { queued = clone(l); return; }
       layout = clone(l);
+      if (still || !wraps.size) grid.classList.add('is-still-anim');
       paint();
+      if (grid.classList.contains('is-still-anim')) {
+        const raf = global.requestAnimationFrame || ((f) => setTimeout(f, 16));
+        raf(() => raf(() => grid.classList.remove('is-still-anim')));
+      }
     }
     function done(next, label) {
       busy = null;
-      tag = null;
       shown = null;
       const changed = next && !same(next, layout);
       if (changed) layout = next;
@@ -529,16 +681,20 @@
       paint();
       if (changed && o.onChange) o.onChange(clone(layout), label);
     }
-    // The board is drawn again when its size changes: the cells follow the window.
+    // The board follows its size: the cells follow the window (the tiles drawn for the new size, no animation).
     if (typeof global.ResizeObserver === 'function') {
       let was = '';
       let raf = 0;
       new global.ResizeObserver(() => {
         const k = `${scroll.clientWidth}x${scroll.clientHeight}`;
         if (k === was || !scroll.clientWidth) return;
+        const first = !was;
         was = k;
         if (raf) return;
-        raf = global.requestAnimationFrame ? global.requestAnimationFrame(() => { raf = 0; refresh(); }) : (refresh(), 0);
+        const go = () => { raf = 0; if (busy) { wanted = true; return; } grid.classList.add('is-still-anim'); paint(); global.requestAnimationFrame(() => grid.classList.remove('is-still-anim')); };
+        // The first size seen: a board drawn before it stood on the screen (the cells of 1200×760) is drawn again at once.
+        if (first) { const before = m; measure(); if (before.cw === m.cw && before.rh === m.rh) return; go(); return; }
+        raf = global.requestAnimationFrame ? global.requestAnimationFrame(go) : (go(), 0);
       }).observe(scroll);
     }
 
@@ -550,17 +706,16 @@
       return { x: Math.max(0, Math.min(COLS - w, x)), y: Math.max(0, Math.min(MAX_Y, y)) };
     }
     function showSlot(t) {
-      put(slot, t);
-      if (slot.parentNode !== grid) grid.appendChild(slot);
+      const fresh = slot.parentNode !== grid;
+      if (fresh) { grid.insertBefore(slot, grid.firstChild); putNow(slot, t); } else put(slot, t);
     }
     function clearMarks() {
       if (o.outside && o.outside.clear) o.outside.clear();
       grid.querySelectorAll('.lex-board-block.is-merge, .lex-board-block.is-drop').forEach((b) => b.classList.remove('is-merge', 'is-drop'));
-      slot.remove();
     }
     function autoscroll(y) {
       const r = scroll.getBoundingClientRect();
-      if (y < r.top + 40) scroll.scrollTop -= 14;
+      if (y < r.top + 30) scroll.scrollTop -= 14;
       else if (y > r.bottom - 40) scroll.scrollTop += 14;
     }
     function swallowClick() {
@@ -568,13 +723,23 @@
       const off = () => { global.removeEventListener('click', eat, true); global.removeEventListener('pointerdown', off, true); };
       global.addEventListener('click', eat, true);
       global.addEventListener('pointerdown', off, true);
+      setTimeout(off, 400);
     }
 
-    // ── drag a tile by its head, or a row out of a list ──
+    // ── move a tile (anywhere on it but what is pressed or typed into), or pull a row of a list out ──
     let drag = null;
+    let frame = 0;
+    function follow() {
+      frame = 0;
+      if (!drag || !drag.on) return;
+      const g = grid.getBoundingClientRect();
+      const n = wraps.get(drag.id);
+      if (!n) return;
+      n.style.transform = `translate3d(${drag.cx - drag.ox - g.left}px, ${drag.cy - drag.oy - g.top}px, 0) scale(1.035)`;
+    }
     function mergeAt(t, x, y) {
       const wrap = t && t.closest ? t.closest('.lex-board-block') : null;
-      if (!wrap || !grid.contains(wrap) || wrap.dataset.id === drag.id || wrap.dataset.id === drag.from) return null;
+      if (!wrap || !grid.contains(wrap) || wrap.dataset.id === drag.id) return null;
       const target = find(layout, wrap.dataset.id);
       if (!target || !isChat(target)) return null;
       const ok = drag.kind === 'row' ? !!mergeRef(layout, drag.ref, target.id) : !!merge(layout, drag.id, target.id);
@@ -584,122 +749,139 @@
       const cy = (y - r.top) / r.height;
       return cx > 0.25 && cx < 0.75 && cy > 0.3 && cy < 0.8 ? wrap : null;
     }
+    // Where the tile would land: on another space in the rail, into a chat tile (merge), or at a cell — the cell takes
+    // DWELL ms of stillness before the others step aside, counted from the layout at the start of the gesture.
     function aim(x, y) {
       clearMarks();
-      drag.drop = null;
       const t = document.elementFromPoint(x, y);
       if (!t || !scroll.contains(t)) {
         const key = o.outside ? o.outside.over(x, y, t, drag.kind) : null;
-        if (key) drag.drop = { kind: 'out', key };
-        if (shown) { shown = null; paint(); }
+        drag.drop = key ? { kind: 'out', key } : drag.cell;
         return;
       }
       const into = mergeAt(t, x, y);
       if (into) {
         into.classList.add('is-merge');
         drag.drop = { kind: 'merge', target: into.dataset.id };
-        if (shown) { shown = null; paint(); }
         return;
       }
-      // A row over the list it comes from: nothing yet (a press that moved a little is not a new tile).
-      if (drag.kind === 'row') {
-        const own = t.closest('.lex-board-block');
-        if (own && own.dataset.id === drag.from) { if (shown) { shown = null; paint(); } return; }
-      }
-      const c = cellAt(x, y, drag.w, drag.h, drag.ox, drag.oy);
-      let next;
-      if (drag.kind === 'row') next = add(layout, drag.block, c.x, c.y);
-      else next = place(layout, drag.id, c.x, c.y) || layout;
-      if (!next) return;
-      const me = find(next, drag.kind === 'row' ? drag.block.id : drag.id);
-      drag.drop = { kind: 'cell', x: c.x, y: c.y, layout: next };
-      if (me) showSlot(me);
-      if (!same(next, shown || layout)) { shown = next; paint(); }
+      const me = find(drag.base, drag.id);
+      const c = cellAt(x, y, me.w, me.h, drag.ox, drag.oy);
+      const key = `${c.x},${c.y}`;
+      drag.drop = drag.cell;
+      if (drag.last === key) return;
+      drag.last = key;
+      clearTimeout(drag.dwell);
+      drag.dwell = setTimeout(() => {
+        if (!drag || drag.last !== key) return;
+        const next = clone(drag.base);
+        applyOut(next.tiles, resolve(next.tiles, baseOf(drag.base.tiles), drag.id, c.x, c.y, me.w, me.h));
+        drag.cell = { kind: 'cell', layout: next };
+        if (drag.drop && drag.drop.kind !== 'out' && drag.drop.kind !== 'merge') drag.drop = drag.cell;
+        shown = next;
+        showSlot(find(next, drag.id));
+        arrange();
+      }, DWELL);
     }
-    function ghostOf(src) {
-      if (!src.querySelector('[data-board-scroll]')) return src.cloneNode(true);
-      const g = make('div', 'lex-board-block');
-      const head = src.querySelector(handleSel);
-      const card = make('div', 'lex-today');
-      if (head) card.appendChild(head.cloneNode(true));
-      g.appendChild(card);
-      return g;
+    function beginDrag() {
+      drag.on = true;
+      clearTimeout(drag.timer);
+      busy = 'drag';
+      const n = wraps.get(drag.id);
+      if (n) n.classList.add('is-dragging');
+      el.classList.add('is-dragging');
+      try { const s = global.getSelection && global.getSelection(); if (s) s.removeAllRanges(); } catch (_) { /* none */ }
+      showSlot(find(drag.base, drag.id));
+      follow();
     }
-    function startDrag(e, wrap, row) {
-      const r = (row || wrap).getBoundingClientRect();
-      const t = row ? null : find(layout, wrap.dataset.id);
-      const block = row ? chatBlock([row.__boardRef]) : null;
-      if ((row && !block) || (!row && !t)) return;
+    // A row held: it becomes a chat tile of its own (2×2) under the pointer, and the others step aside.
+    function pullOut(row) {
+      const block = chatBlock([row.__boardRef], PULL_W, PULL_H);
+      if (!block || layout.tiles.length >= MAX_TILES) { drag = null; return; }
+      const c = cellAt(drag.cx, drag.cy, block.w, block.h, 0, 0);
+      const base = add(layout, block, Math.max(0, c.x - 1), Math.max(0, c.y - 1));
+      if (!base) { drag = null; return; }
+      drag.kind = 'row';
+      drag.ref = row.__boardRef;
+      drag.id = block.id;
+      drag.base = base;
+      drag.cell = { kind: 'cell', layout: base };
+      shown = base;
+      busy = 'drag';
+      paint();   // the one new tile is drawn; the others are the owner's same nodes
+      drag.ox = (block.w * m.cw + (block.w - 1) * GAP) / 2;
+      drag.oy = (block.h * m.rh + (block.h - 1) * GAP) / 2;
+      beginDrag();
+    }
+    function startDrag(e, wrap) {
+      const t = find(layout, wrap.dataset.id);
+      if (!t) return;
+      const r = wrap.getBoundingClientRect();
+      const row = e.target.closest(ROWISH + ', ' + rowSel);
+      const pull = e.target.closest(rowSel);
       drag = {
-        kind: row ? 'row' : 'block', id: row ? null : t.id, from: row ? wrap.dataset.id : null, ref: row ? row.__boardRef : null, block,
-        w: row ? block.w : t.w, h: row ? block.h : t.h,
-        sx: e.clientX, sy: e.clientY, ox: row ? 24 : e.clientX - r.left, oy: row ? 24 : e.clientY - r.top,
-        started: false, drop: null, ghost: null, src: row ? null : wrap,
+        kind: 'block', id: t.id, ref: null, sx: e.clientX, sy: e.clientY, cx: e.clientX, cy: e.clientY,
+        ox: e.clientX - r.left, oy: e.clientY - r.top, on: false, onRow: !!row, base: clone(layout),
+        cell: null, drop: null, last: null, dwell: 0, timer: 0,
       };
+      drag.cell = { kind: 'cell', layout: drag.base };
+      if (row) {
+        drag.timer = setTimeout(() => {
+          if (!drag || drag.on) return;
+          if (pull && pull.__boardRef && grid.contains(pull)) pullOut(pull); else beginDrag();
+        }, HOLD);
+      }
       const moveFn = (ev) => {
         if (!drag) return;
-        if (!drag.started) {
-          if (Math.hypot(ev.clientX - drag.sx, ev.clientY - drag.sy) < SLOP) return;
-          drag.started = true;
-          busy = 'drag';
-          if (row) {
-            drag.ghost = make('div', 'lex-board-ghost is-row');
-            drag.ghost.appendChild(row.cloneNode(true));
-            drag.ghost.setAttribute('aria-hidden', 'true');
-            Object.assign(drag.ghost.style, { width: `${Math.min(r.width, 320)}px`, height: `${r.height}px` });
-            el.appendChild(drag.ghost);
-          } else {
-            // The tile itself follows the mouse (its live content stays where it is in the page).
-            wrap.classList.add('is-dragging');
-          }
-          el.classList.add('is-dragging');
-          try { const s = global.getSelection && global.getSelection(); if (s) s.removeAllRanges(); } catch (_) { /* none */ }
+        drag.cx = ev.clientX;
+        drag.cy = ev.clientY;
+        if (!drag.on) {
+          if (Math.hypot(ev.clientX - drag.sx, ev.clientY - drag.sy) <= SLOP) return;
+          // A row moved before it was held: a selection or a scroll, not a move of the tile.
+          if (drag.onRow) { clearTimeout(drag.timer); off(); drag = null; return; }
+          beginDrag();
         }
-        if (drag.ghost) {
-          drag.ghost.style.left = `${ev.clientX - drag.ox}px`;
-          drag.ghost.style.top = `${ev.clientY - drag.oy}px`;
-        } else {
-          const g = grid.getBoundingClientRect();
-          drag.src.style.left = `${ev.clientX - drag.ox - g.left}px`;
-          drag.src.style.top = `${ev.clientY - drag.oy - g.top}px`;
-        }
+        if (!frame) frame = (global.requestAnimationFrame || ((f) => setTimeout(f, 16)))(follow);
         autoscroll(ev.clientY);
         aim(ev.clientX, ev.clientY);
       };
-      const upFn = (ev) => {
+      const off = () => {
         global.removeEventListener('pointermove', moveFn);
         global.removeEventListener('pointerup', upFn);
         global.removeEventListener('pointercancel', upFn);
+      };
+      const upFn = (ev) => {
+        off();
         const d = drag;
         if (!d) return;
-        if (d.ghost) d.ghost.remove();
+        clearTimeout(d.timer);
+        clearTimeout(d.dwell);
+        if (!d.on) { drag = null; return; }
         clearMarks();
+        slot.remove();
         el.classList.remove('is-dragging');
-        if (d.src) d.src.classList.remove('is-dragging');
-        if (!d.started) { drag = null; return; }
+        const n = wraps.get(d.id);
+        if (n) n.classList.remove('is-dragging');
         swallowClick();
         drag = null;
-        const drop = d.drop;
+        const drop = d.drop || d.cell;
+        const spec = { kind: d.kind, id: d.kind === 'row' ? null : d.id, block: d.kind === 'row' ? find(d.base, d.id) : null, ref: d.ref };
         // Let go beyond the edge of the window: the block in a window of its own (the Mac app), the board as it was.
         const beyond = !!ev && ev.type === 'pointerup' && (ev.clientX < 0 || ev.clientY < 0
           || ev.clientX > (global.innerWidth || 0) || ev.clientY > (global.innerHeight || 0));
-        if (beyond && o.window && o.window({ kind: d.kind, id: d.id, block: d.block, ref: d.ref }, { x: ev.screenX, y: ev.screenY })) {
-          done(null, '');
-          return;
-        }
+        if (beyond && o.window && o.window(spec, { x: ev.screenX, y: ev.screenY })) { done(null, ''); return; }
         // Dropped on another space: the owner carries it there; this board changes through its store.
         if (drop && drop.kind === 'out' && o.outside) {
           done(null, '');
-          o.outside.drop({ kind: d.kind, id: d.id, block: d.block }, drop.key);
+          o.outside.drop(spec, drop.key);
           return;
         }
         let next = null;
         let label = d.kind === 'row' ? 'Pulled a chat out' : 'Moved a block';
-        if (drop && drop.kind === 'cell') next = drop.layout;
-        else if (drop && drop.kind === 'merge') {
+        if (drop && drop.kind === 'merge') {
           next = d.kind === 'row' ? mergeRef(layout, d.ref, drop.target) : merge(layout, d.id, drop.target);
           label = 'Merged chats';
-        }
+        } else if (drop && drop.kind === 'cell') next = drop.layout;
         done(next, label);
       };
       global.addEventListener('pointermove', moveFn);
@@ -707,38 +889,58 @@
       global.addEventListener('pointercancel', upFn);
     }
 
-    // ── the corner: the size snaps to SIZES ──
+    // ── the corner: the frame follows the hand, the others make room for the nearest size, it snaps on release ──
+    let corner = null;
     function startCorner(e, wrap) {
       e.preventDefault();
       const id = wrap.dataset.id;
       const t0 = find(layout, id);
       if (!t0) return;
       busy = 'corner';
-      const g = grid.getBoundingClientRect();
-      const left = g.left + PAD + t0.x * m.sx;
-      const top = g.top + PAD + t0.y * m.sy;
-      let last = layout;
+      const p0 = px(t0);
+      corner = { id, base: clone(layout), sx: e.clientX, sy: e.clientY, w0: p0.width, h0: p0.height, w: t0.w, h: t0.h, next: null, raf: 0, cx: e.clientX, cy: e.clientY };
       el.classList.add('is-corner');
-      const moveFn = (ev) => {
-        const w = Math.max(1, (ev.clientX - left + GAP) / m.sx);
-        const h = Math.max(1, (ev.clientY - top + GAP) / m.sy);
-        const s = snap(w, h);
-        const next = resize(layout, id, s.w, s.h) || layout;
-        tag = { id, text: sizeName(s.w, s.h) };
-        last = next;
+      wrap.classList.add('is-resizing');
+      const label = make('span', 'lex-board-size', `${t0.w}×${t0.h}`);
+      wrap.appendChild(label);
+      showSlot(t0);
+      const step = () => {
+        corner.raf = 0;
+        const W = Math.max(m.cw, corner.w0 + (corner.cx - corner.sx));
+        const H = Math.max(m.rh, corner.h0 + (corner.cy - corner.sy));
+        wrap.style.width = `${W}px`;
+        wrap.style.height = `${H}px`;
+        const s = snap((W + GAP) / m.sx, (H + GAP) / m.sy);
+        if (s.w === corner.w && s.h === corner.h) return;
+        corner.w = s.w;
+        corner.h = s.h;
+        label.textContent = `${s.w}×${s.h}`;
+        const next = clone(corner.base);
+        const out = resizeTo(next.tiles, baseOf(corner.base.tiles), id, s.w, s.h);
+        if (!out) return;
+        applyOut(next.tiles, out);
+        corner.next = next;
         shown = next;
-        const me = find(next, id);
-        if (me) showSlot(me);
-        paint();
+        showSlot(find(next, id));
+        arrange();
+      };
+      const moveFn = (ev) => {
+        corner.cx = ev.clientX;
+        corner.cy = ev.clientY;
+        if (!corner.raf) corner.raf = (global.requestAnimationFrame || ((f) => setTimeout(f, 16)))(step);
       };
       const upFn = () => {
         global.removeEventListener('pointermove', moveFn);
         global.removeEventListener('pointerup', upFn);
         global.removeEventListener('pointercancel', upFn);
         el.classList.remove('is-corner');
+        wrap.classList.remove('is-resizing');
+        label.remove();
         slot.remove();
         swallowClick();
-        done(same(last, layout) ? null : last, 'Block size');
+        const c = corner;
+        corner = null;
+        done(c.next && !same(c.next, layout) ? c.next : null, 'Block size');
       };
       global.addEventListener('pointermove', moveFn);
       global.addEventListener('pointerup', upFn);
@@ -746,27 +948,20 @@
     }
 
     el.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || busy || focusId) return;
+      if (e.button !== 0 || busy || focusId || locked) return;
+      const wrap = e.target.closest('.lex-board-block');
+      if (!wrap || !grid.contains(wrap)) return;
       const grip = e.target.closest('.lex-board-grip');
-      if (grip && grid.contains(grip)) { startCorner(e, grip.closest('.lex-board-block')); return; }
-      if (e.target.closest('.lex-grid-more')) return;
-      const head = e.target.closest(handleSel);
-      if (head && !e.target.closest('button, a, input, textarea, [contenteditable]')) {
-        const wrap = head.closest('.lex-board-block');
-        if (wrap && grid.contains(wrap)) startDrag(e, wrap);
-        return;
-      }
-      const row = e.target.closest(rowSel);
-      if (row && row.__boardRef && !e.target.closest('input, textarea, [contenteditable], .lex-chat-more, .lex-row-more')) {
-        const wrap = row.closest('.lex-board-block');
-        if (wrap && grid.contains(wrap)) startDrag(e, wrap, row);
-      }
+      if (grip) { startCorner(e, wrap); return; }
+      // The press of a line of a list (its own button) is held to pull the line out; any other control is its own.
+      const nd = e.target.closest(NO_DRAG);
+      const row = e.target.closest(ROWISH + ', ' + rowSel);
+      if (nd && !(row && row.contains(nd) && nd.matches('.lex-section-row-main'))) return;
+      startDrag(e, wrap);
     });
     el.addEventListener('dblclick', (e) => {
-      const head = e.target.closest(handleSel);
-      if (!head || e.target.closest('button, a, input, textarea, [contenteditable]')) return;
-      const wrap = head.closest('.lex-board-block');
-      if (!wrap) return;
+      const wrap = e.target.closest('.lex-board-block');
+      if (!wrap || e.target.closest(NO_DRAG) || e.target.closest(ROWISH)) return;
       if (focusId) unfocus(); else focus(wrap.dataset.id);
     });
     function focus(id) {
@@ -781,6 +976,17 @@
       if (!focusId) return false;
       focusId = null;
       paint();
+      return true;
+    }
+    // A chat dropped onto the board from outside it (a row of the Chats panel): a chat tile of its own where it fell.
+    function dropAt(block, clientX, clientY) {
+      if (locked || busy || !block) return false;
+      const r = scroll.getBoundingClientRect();
+      if (clientX < r.left || clientX > r.right || clientY < r.top || clientY > r.bottom) return false;
+      const c = cellAt(clientX, clientY, block.w, block.h, 0, 0);
+      const next = add(layout, block, Math.max(0, c.x - 1), Math.max(0, c.y - 1));
+      if (!next) return false;
+      done(next, 'Pulled a chat out');
       return true;
     }
     // A message or a file carried onto a chat tile (forwarding): no layout change.
@@ -832,7 +1038,7 @@
     function still(render) {
       const n = make('div', 'lex-board is-grid is-still');
       const s = make('div', 'lex-board-scroll');
-      const g = make('div', 'lex-grid');
+      const g = make('div', 'lex-grid is-still-anim');
       measure();
       let rows = ROWS;
       for (const t of layout.tiles) {
@@ -859,6 +1065,8 @@
       still,
       focus,
       unfocus,
+      dropAt,
+      setLocked(on) { locked = !!on; el.classList.toggle('is-locked', locked); },
       get focused() { return focusId; },
       get busy() { return !!busy; },
       carry,
@@ -878,6 +1086,8 @@
     let dirty = null;
     let putting = null;
     let reading = null;
+    let ready = false;        // the layout of the account known (its copy on the device or the server's answer)
+    const isReady = () => { if (!ready) { ready = true; if (o.onReady) o.onReady(); } };
 
     function show(next) {
       if (same(next, cur)) return;
@@ -898,7 +1108,8 @@
       reading = Promise.resolve(o.read((v, isFresh) => {
         if (!isFresh && stored) return;
         take(v, !!isFresh);
-      })).catch((e) => { console.warn('[board] layout read:', e && e.message); throw e; })
+        if (isFresh || (v && typeof v === 'object')) isReady();
+      })).then((x) => { isReady(); return x; }, (e) => { isReady(); console.warn('[board] layout read:', e && e.message); throw e; })
         .finally(() => { reading = null; });
       return reading;
     }
@@ -967,6 +1178,7 @@
       get isDefault() { return same(cur, def); },
       get canUndo() { return undoList.length > 0; },
       get by() { return by; },
+      get ready() { return ready; },
       watch() { if (frame) frame.watch(); },
       unwatch() { if (frame) frame.unwatch(); },
       load,
@@ -979,6 +1191,6 @@
   }
 
   global.LexBoard = { COLS, ROWS, GAP, PAD, SIZES, MAX_CHAT_TILES, MAX_MEMBERS, MAX_TILES, sizeName, snap, sizeOf, metrics,
-    normalize, place, resize, add, remove, merge, mergeRef, unmerge, take, append, compact, freeSpot, same, chatRef, refKey,
+    normalize, place, resize, add, addFit, remove, merge, mergeRef, unmerge, take, append, compact, freeSpot, same, chatRef, refKey,
     chatBlock, tile, blockOf, isChat, kindOf, ids, create, store };
 })(typeof window !== 'undefined' ? window : globalThis);
