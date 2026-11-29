@@ -1878,25 +1878,61 @@ html[data-lex-window] .wc-new-chat { display: none !important; }
 }
 .wc-chip-x svg { width: 12px; height: 12px; stroke-width: 2.6; }
 
-.wc-jump {
+/* ── The corner of the lane (the canvas «Служебное ленты», 29.11.2026; wc-thread.js paintJump) ──────────────
+ * Bottom right of the column of the chat (760 in the middle), over the field: «@» over «down». A circle 42 seen in a
+ * place of 44 for the press (В5); the count of the unread — the pill of В7.48 over the circle. */
+.wc-corner {
   position: absolute;
-  top: -44px;
-  left: 50%;
-  transform: translateX(-50%);
+  bottom: calc(100% + 10px);
+  right: max(14px, calc((100% - 760px) / 2 + 14px));
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  pointer-events: none;
+}
+.wc-jump {
+  position: relative;
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 44px;
+  height: 44px;
   padding: 0;
-  border: 1px solid var(--line-strong);
+  /* a hit of 44, a circle of 42: the 1 px rim is transparent, the ground stops at it */
+  border: 1px solid transparent;
   border-radius: 999px;
-  background: var(--bg-raised);
-  color: var(--fg-muted);
+  background: var(--bg-raised) padding-box;
+  box-shadow: inset 0 0 0 1px var(--line-strong), var(--shadow-sm);
+  color: var(--fg-soft);
   cursor: pointer;
-  box-shadow: var(--shadow-sm);
-  z-index: 5;
+  pointer-events: auto;
+  font-size: 18px;
+  font-weight: 700;
+  transition: color 120ms ease;
 }
-.wc-jump[hidden] { display: none; }
+.wc-jump:hover { color: var(--fg); }
+.wc-jump > svg { position: relative; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.wc-jump-at { line-height: 1; }
+.wc-jump-count {
+  position: absolute;
+  top: -6px;
+  left: 50%;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--attention);
+  color: var(--bg);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.wc-jump[hidden], .wc-jump-count[hidden] { display: none; }
 
 /* ── Overlays: sheet, menu, modal, toast ─────────────────────────────────── */
 
@@ -2665,3 +2701,102 @@ html[data-lex-window] .wc-new-chat { display: none !important; }
 .wc-main.is-inside .lex-board-chat-body > .wc-thread { flex: 1 1 auto; padding-top: 0; }
 .wc-main.is-inside .lex-board-chat-body > .wc-thread .wc-turns { padding-top: 8px; }
 .wc-main.is-inside .lex-board-chat-body > .wc-composer-wrap { --lex-composer-out-x: 8px; --lex-composer-out-bottom: 8px; }
+
+/* ── The service of the lane (the canvas «Служебное ленты», Gennady 29.11.2026) ─────────────────────────────────
+ * The floating date (wc-thread.js paintDays): the day line of a chat of people sticks 8 under the bar; stuck, it
+ * stands on the raised ground with a shadow and goes out in 0.2 s 1 s after the scroll stops; the stuck lines of the
+ * days above it are hidden under it. Only this lane: the lane of New orders and the screens of agents keep theirs. */
+#wc-turns > .lex-msg-day {
+  position: sticky;
+  top: 8px;
+  z-index: 3;
+  transition: opacity 200ms ease;
+}
+#wc-turns.lex-bubbles > .lex-msg-day.is-stuck { background: var(--bg-raised); box-shadow: var(--shadow-sm); }
+#wc-turns > .lex-msg-day.is-under,
+#wc-turns > .lex-msg-day.is-stuck.is-faded { opacity: 0; pointer-events: none; }
+#wc-turns > .lex-msg-day.is-under { transition: none; }
+#wc-turns > .lex-msg-day + .lex-msg-new { position: relative; z-index: 2; }
+
+/* «Typing» under the last message (wc-thread.js paintTyping): the bubble of the other side with three dots that
+ * jump in turn (a microphone while one records a voice message), the names small by it in a group. */
+.wc-typing { max-width: 760px; margin: 0 auto; padding: 0 20px 8px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; }
+.wc-typing[hidden] { display: none; }
+.wc-typing-bubble { display: inline-flex; align-items: center; padding: 11px 14px; border-radius: 15px 15px 15px 5px; background: var(--bg-bubble); color: var(--fg-muted); }
+.wc-typing-bubble > i { width: 7px; height: 7px; margin: 0 2px; border-radius: 50%; background: currentColor; animation: wc-typing-dot 1.2s ease-in-out infinite; }
+.wc-typing-bubble > i:nth-child(2) { animation-delay: .15s; }
+.wc-typing-bubble > i:nth-child(3) { animation-delay: .3s; }
+.wc-typing-bubble.is-voice { padding: 8px 12px; }
+.wc-typing-bubble svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.wc-typing-names { color: var(--fg-muted); font-size: 12.5px; }
+@keyframes wc-typing-dot { 0%, 60%, 100% { transform: translateY(0); opacity: .45; } 30% { transform: translateY(-3px); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .wc-typing-bubble > i { animation: none; } }
+
+/* The second line of the head of a chat of people (wc-header.js): a live word in place of the messenger — the
+ * network with the ring 14 (lex-busy.js), «typing…» in the blue of a live word. */
+.lex-profi-person-words:has(> .wc-head-word:not([hidden])) > .lex-profi-person-channel,
+.lex-profi-person-words:has(> .wc-head-live:not([hidden])) > .lex-profi-person-channel { display: none; }
+.lex-profi-person-words > .wc-head-word:not([hidden]) ~ .wc-head-live { display: none; }
+.wc-head-word, .wc-head-live { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; color: var(--fg-soft); font-size: 13px; line-height: 1.2; white-space: nowrap; text-overflow: ellipsis; }
+.wc-head-live:not(.is-net) { color: var(--fg-soft); }
+.wc-head-word[hidden], .wc-head-live[hidden] { display: none; }
+
+/* The search in the chat (wc-find.js): one line over the whole head — the field, «1 of 3», older, newer, close; the
+ * found words lit yellow (::highlight, nothing in a message changes), the one it stands on brighter. */
+.wc-find {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: calc(9px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 9px max(12px, env(safe-area-inset-left));
+  background: var(--bg);
+}
+.wc-find[hidden] { display: none; }
+.wc-find-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 36px;
+  box-sizing: border-box;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--bg-raised);
+  color: var(--fg);
+  font: inherit;
+  font-size: 15px;
+  outline: none;
+  transition: border-color 120ms ease;
+}
+.wc-find-input:focus { border-color: var(--line-strong); }
+.wc-find-input::-webkit-search-cancel-button { display: none; }
+.wc-find-count { flex: none; min-width: 44px; padding: 0 4px; color: var(--fg-muted); font-size: 12.5px; text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.wc-find .wc-icon-btn[disabled] { opacity: .35; cursor: default; }
+.wc-find svg, .wc-find-open svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+::highlight(lex-find) { background-color: var(--attention-wash); color: inherit; }
+::highlight(lex-find-now) { background-color: var(--attention); color: var(--bg); }
+
+/* The empty chat of a person or a group (wc-thread.js paintEmpty): a card in the middle — the photo or the letter
+ * 64 (the mark of a group), the name, the messenger, one line. The empty chat with the model: the mark of Lex 48 and a
+ * greeting by the time of day. */
+.wc-empty-logo[hidden] { display: none; }
+.wc-empty-card {
+  box-sizing: border-box;
+  width: min(320px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 22px 20px 18px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: var(--bg-surface, var(--bg-raised));
+}
+.wc-empty-face { zoom: 1.6; margin-bottom: 4px; }   /* the common avatar 40 (LexMessage.avatar), drawn 64 */
+.wc-empty-group { width: 64px; height: 64px; margin-bottom: 6px; display: grid; place-items: center; border-radius: 50%; background: var(--bg-hover, var(--bg-raised)); color: var(--fg-soft); }
+.wc-empty-group svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.wc-empty-name { color: var(--fg); font-size: 16px; font-weight: 600; line-height: 20px; }
+.wc-empty-where { color: var(--fg-muted); font-size: 13px; line-height: 16px; }
+.wc-empty-line { margin: 6px 0 0; color: var(--fg-soft); font-size: 14px; line-height: 1.45; text-wrap: balance; }
+.wc-empty-hi { margin: 0; color: var(--fg); font-size: 22px; font-weight: 600; letter-spacing: -.01em; }

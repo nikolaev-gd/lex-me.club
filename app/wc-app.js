@@ -278,7 +278,8 @@
       .catch(() => {});
   }
   function incomingOpts() {
-    return visit && visit.key === state.conversationId ? { since: visit.since } : null;
+    // key — the chat of the visit: the thread keeps what was read and where it placed the chat for this visit alone.
+    return visit && visit.key === state.conversationId ? { since: visit.since, key: visit.key } : null;
   }
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden' && visit) newsRpc('lex_chat_seen', { p_chat_key: visit.key }).catch(() => {});
@@ -449,7 +450,7 @@
       stood = true;
     };
     // No copy on this device: the frame of the new chat stands in the frame of the press, its feed is empty, and the
-    // ladder of loading climbs over it (lex-skeleton.js, В7.87): nothing for 500 ms, then the skeleton of the bubbles,
+    // ladder of loading climbs over it (lex-skeleton.js, В7.87): nothing for 150 ms (the lane of a chat), then the skeleton of the bubbles,
     // the word of the head at 3 s, the empty state with Retry at 10 s or at an error. The old chat does not stand on.
     let wait = null;
     const climb = () => {
@@ -462,6 +463,7 @@
       paintAddressee();
       const turns = document.getElementById('wc-turns');
       wait = global.LexSkeleton.ladder(turns, {
+        skeletonAt: global.LexSkeleton.LADDER.CHAT_SKELETON_MS,
         skeleton: () => global.LexSkeleton.bubbles(global.LexSkeleton.MAX_BUBBLES),
         retry: () => { if (wait) wait.stop(); openConversation(id, Object.assign({}, opts, { again: false })).catch(() => {}); },
       });
@@ -3106,6 +3108,14 @@
   // painted only here: its nodes, its press and its label go together. A head opens only what its painter gave it
   // (open); without one it presses nothing, so a head never keeps the card of the client whose chat was open before
   // it (27.11.2026: the head of New orders opened the card of the last client). nodes null — the head goes.
+  // The first name of the owner of the account, from his sign-in (user_metadata of the session), or ''.
+  function ownerFirstName() {
+    let u = null;
+    try { const ses = WcAuth && WcAuth.session ? WcAuth.session() : null; u = ses && ses.user; } catch (_) { u = null; }
+    const m = (u && u.user_metadata) || {};
+    const full = String(m.first_name || m.given_name || m.full_name || m.name || '').trim();
+    return full ? full.split(/\s+/)[0] : '';
+  }
   function paintPersonHead(nodes, o) {
     const { person } = profiEls();
     const open = (o && o.open) || null;
@@ -3116,10 +3126,13 @@
     if (!(o && o.bot)) delete person.dataset.bot;
     person.replaceChildren(...(nodes || []));
     person.hidden = !nodes;
+    // The second line of the head takes the live words — the network, «typing…» (wc-header.js).
+    if (global.WcHeader && WcHeader.headPainted) WcHeader.headPainted(person);
   }
   function leaveProfiChat() {
     const { main, link, who } = profiEls();
     paintPersonHead(null);
+    if (global.WcFind) WcFind.setAvailable(false);
     link.replaceChildren();
     who.replaceChildren();
     who.hidden = true;
@@ -3239,6 +3252,8 @@
     paintPersonHead([...bar.person.childNodes],
       { open: bar.open || null, label: (bar.who || 'Client') + '. Open the card of the person' });
     link.replaceChildren(...(bar.link ? [bar.link] : []));
+    // The search in the chat (wc-find.js): a chat of a person, a group or an order — not a task chat of an agent.
+    if (global.WcFind) WcFind.setAvailable(profiChat.data.kind !== 'agent' && !isServiceKey(state.conversationId));
     // «Who is this» (В7.52): the words of the database under the buttons of the bar; none — no line and no room.
     who.replaceChildren(...(bar.brief ? [bar.brief] : []));
     who.hidden = !bar.brief;
@@ -5792,6 +5807,52 @@
     // The unread of the account changed on any device (unread_counts.sql): the numbers of the
     // lines, the section buttons are read anew; after a break of the channel — once more.
     signals.follow(['unread'], () => readUnread());
+    // «Typing» from a messenger (the canvas «Служебное ленты», 29.11.2026): who writes or records a voice message in a
+    // chat of a person or a group now — the signal `typing` { chat, name, act: 'typing' | 'voice' | 'stop' }. A word
+    // stands 6 s unless it comes again, as in Telegram. No program on the server sends this signal yet: the page is
+    // ready for it (docs/spec/20-chat.md, «Сообщения»).
+    const typers = new Map();   // name → { act, timer }
+    let typersChat = null;
+    const paintTypers = () => WcThread.setTyping([...typers].map(([name, t]) => ({ name, act: t.act })));
+    signals.on('typing', (p) => {
+      if (!p || !p.chat || String(p.chat) !== state.conversationId || !p.name) return;
+      // The words of who typed in another chat are not this one's.
+      if (typersChat !== state.conversationId) { for (const t of typers.values()) clearTimeout(t.timer); typers.clear(); typersChat = state.conversationId; }
+      const name = String(p.name);
+      const old = typers.get(name);
+      if (old) clearTimeout(old.timer);
+      if (p.act === 'stop') typers.delete(name);
+      else typers.set(name, { act: p.act === 'voice' ? 'voice' : 'typing', timer: setTimeout(() => { typers.delete(name); paintTypers(); }, 6000) });
+      paintTypers();
+    });
+    // The network came back: «Connecting…» in the head of the chat while the channel of the signals opens again, then
+    // «Updating…» while the open chat is read again, then its own line (STANDARD.md В6 «Загрузка»; while there is no
+    // network the head says «Waiting for network…» by lex-busy.js).
+    global.addEventListener('online', async () => {
+      if (!global.WcHeader || !WcHeader.setNet) return;
+      WcHeader.setNet('connecting');
+      // Each word stands long enough to be read (0.5 s), however fast the way back is.
+      const shortest = new Promise((res) => setTimeout(res, 500));
+      const live = await new Promise((res) => {
+        if (signals.isLive && signals.isLive()) { res(true); return; }
+        let off = null;
+        const t = setTimeout(() => { if (off) off(); res(false); }, 6000);
+        off = signals.onLive((on) => { if (on) { clearTimeout(t); if (off) off(); res(true); } });
+        if (signals.wake) signals.wake();
+      });
+      await shortest;
+      if (navigator.onLine === false) { WcHeader.setNet(null); return; }
+      WcHeader.setNet('updating');
+      const readable = new Promise((res) => setTimeout(res, 500));
+      const key = state.conversationId;
+      try {
+        if (key && WcHistory.isFolderKey(key)) await refreshFolderChat({ payload: { chatKey: key } });
+        else if (key) { catchUpOpenChat(key); await new Promise((res) => setTimeout(res, 900)); }
+      } catch (_) { /* the chat reads itself at the next signal */ }
+      await readable;
+      WcHeader.setNet(null);
+      if (!live) console.warn('[wc] signals: not open again within 6 s of the network');
+    });
     // A row of Claude Code that came without the owner's message — the Mac's work on a code
     // task from this chat, its progress and its Итог (lex_cc_row_put, claude_code_rows.sql): the
     // open chat is read anew, so the row appears and grows while the Mac works. Not while this
@@ -6092,6 +6153,10 @@
       onStopCurrent: () => { stops.stop('turn', state.requestId); },
       // The thread got its first word or was cleared: the main page gives way or comes back.
       onEmpty: paintHome,
+      // The name of the owner of the account: the greeting of the empty chat with the model, the mentions of him in a
+      // group («@» over «down»). The account's own name of its sign-in; none — the greeting has no name.
+      ownerName: () => ownerFirstName(),
+      ownerNames: () => { const n = ownerFirstName(); return n ? [n] : []; },
       // Stop under a running development task of Lex («mac:N»): the database stops it and rewrites its row.
       onDevStop: stopDevTask,
     });
@@ -6195,6 +6260,7 @@
       // menu (2026-08-19 brief, "новых настроек внутрь не заводить").
       onVoiceSettings: (anchor) => WcComposer.openVoiceModeMenu(anchor),
     });
+    if (global.WcFind) WcFind.init();
 
     watchWidth();
     watchKeyboard();

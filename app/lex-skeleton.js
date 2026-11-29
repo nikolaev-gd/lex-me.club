@@ -6,7 +6,7 @@
 //
 //   0–500 ms   nothing: the frame (the head, the name, the menu, the message box) stands in the next frame, the rest
 //              is quiet;
-//   500 ms     the skeleton: it comes in 200 ms ease-out, stays 200 ms at least, breathes 100 → 45 → 100 % in 1.6 s,
+//   500 ms     the skeleton (the lane of an open chat — at 150 ms, o.skeletonAt): it comes in 200 ms ease-out, stays 200 ms at least, breathes 100 → 45 → 100 % in 1.6 s,
 //              every shape of the screen in one phase;
 //   3 s        the word of the head (LexBusy.slow → «Updating…», «Connecting…», «Waiting for network…»); the
 //              skeleton stands still — one thing moves;
@@ -33,6 +33,7 @@
 //   ladder(place, o) → { done(paint), fail(err), stop(), phase() }
 //     place          the element the loading goes in: it gets aria-busy from 500 ms while it loads
 //     o.skeleton()   the skeleton of the screen, built of the parts above (aria-hidden)
+//     o.skeletonAt   ms before the skeleton (default 500; the lane of a chat — LADDER.CHAT_SKELETON_MS, 150)
 //     o.put(node)    where the skeleton and the empty state stand (default: appended to place)
 //     o.empty(why)   the empty state (why: 'slow' | 'error' | 'offline'); default — LexSection.emptyState with Retry
 //     o.retry()      what Retry does
@@ -49,7 +50,9 @@
   if (global.LexSkeleton || typeof document === 'undefined') return;
 
   const LADDER = Object.freeze({
-    SKELETON_MS: 500, WORD_MS: 3000, FAIL_MS: 10000, MIN_MS: 200, FADE_MS: 200, SWAP_MS: 120, BREATH_MS: 1600,
+    // CHAT_SKELETON_MS — the lane of an open chat (the canvas «Служебное» ленты, 29.11.2026; the iPhone's
+    // LexLoadClock.chatSkeletonAt): its bubbles come at 150 ms, everything else waits 500.
+    SKELETON_MS: 500, CHAT_SKELETON_MS: 150, WORD_MS: 3000, FAIL_MS: 10000, MIN_MS: 200, FADE_MS: 200, SWAP_MS: 120, BREATH_MS: 1600,
   });
   const MAX_BUBBLES = 8;
   const now = () => (global.performance && performance.now) ? performance.now() : Date.now();
@@ -161,7 +164,7 @@
       // aria-busy with the skeleton: a load answered within 500 ms says nothing, to a screen reader either.
       if (place) place.setAttribute('aria-busy', 'true');
       put(skel);
-    }, LADDER.SKELETON_MS);
+    }, Number.isFinite(opts.skeletonAt) ? opts.skeletonAt : LADDER.SKELETON_MS);
     const t2 = setTimeout(() => {
       if (over) return;
       phase = phase === 'failed' ? phase : 'word';

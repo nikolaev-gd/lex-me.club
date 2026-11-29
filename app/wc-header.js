@@ -145,7 +145,51 @@
     },
 
     account() { return account; },
+
+    // ── The second line of the head of a chat of people (the canvas «Служебное ленты», 29.11.2026) ──────────────
+    // Under the name: the messenger, or in its place a live word — the network (the word of lex-busy.js:
+    // «Waiting for network…»; on the way back «Connecting…», then «Updating…»; a long open — «Updating…»), else
+    // who writes now («typing…», «Мария is typing…»). The head is painted anew by its chat (wc-app.js
+    // paintPersonHead): the two places of the words go into its column of words every time.
+    headPainted(person) {
+      head = person || null;
+      const words = head && head.querySelector('.lex-profi-person-words');
+      if (!words) return;
+      if (!elHeadWord) {
+        elHeadWord = document.createElement('span');
+        elHeadWord.className = 'wc-head-word';
+        elHeadWord.hidden = true;
+        // The word of lex-busy.js stands here while the head of a person is on the screen; else under the bar.
+        if (global.LexBusy && LexBusy.wordPlace) LexBusy.wordPlace(elHeadWord, () => !!(head && !head.hidden && head.isConnected && elHeadWord.isConnected));
+      }
+      if (!elHeadLive) {
+        elHeadLive = document.createElement('span');
+        elHeadLive.className = 'wc-head-live';
+        elHeadLive.hidden = true;
+      }
+      words.append(elHeadWord, elHeadLive);
+      paintLive();
+    },
+    // Who writes now, in words ('' — nobody): it stands in place of the messenger.
+    setLive(text) { liveText = String(text || ''); paintLive(); },
+    // The way back of the network: 'connecting' | 'updating' | null.
+    setNet(phase) { netPhase = phase === 'connecting' || phase === 'updating' ? phase : null; paintLive(); },
   };
+
+  let head = null, elHeadWord = null, elHeadLive = null, liveText = '', netPhase = null;
+  function paintLive() {
+    if (!elHeadLive) return;
+    const net = netPhase === 'connecting' ? 'Connecting…' : netPhase === 'updating' ? 'Updating…' : '';
+    elHeadLive.replaceChildren();
+    elHeadLive.classList.toggle('is-net', !!net);
+    if (net) {
+      const ring = document.createElement('span');
+      ring.className = 'lex-busy-ring is-inline';
+      ring.setAttribute('aria-hidden', 'true');
+      elHeadLive.append(ring, document.createTextNode(net));
+    } else if (liveText) elHeadLive.textContent = liveText;
+    elHeadLive.hidden = !(net || liveText);
+  }
 
   global.WcHeader = WcHeader;
 })(typeof self !== 'undefined' ? self : globalThis);

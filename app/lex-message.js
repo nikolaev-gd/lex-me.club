@@ -6,9 +6,10 @@
 //   message({ name, at | timeText, body | text, tail, cls })   a message of a person or a
 //                       program: no bubble, no frame; the sender's name in bold and the time
 //                       beside it, the text under them. `body` is a ready node, `text` plain text.
-//   dayLine(at)         the date in the middle, between two days
-//   newLine()           one line «Новые» over the first unread message
-//   mark(host, since)   put the day lines and the «Новые» line among the turns of a chat:
+//   dayLine(at)         the day in the middle, between two days: «Today», «Yesterday», the day of the week within
+//                       six days, then «November 20» («November 20, 2025» in another year) — dayName(at, now)
+//   newLine(n)          one line «N new messages» over the first unread message («New messages» without n)
+//   mark(host, since)   put the day lines and the «N new messages» line among the turns of a chat:
 //                       every turn with data-at counts for the days; a turn with data-in
 //                       (it came without the person) newer than `since` is unread
 //   entry(view, turnAt) a record of «Разбор» or «Обращения к базе» as a message, from the
@@ -73,7 +74,10 @@
 //                       to Dmitry»; a tap sends nothing, a hold of 480 ms sends; «⋯» by it opens
 //                       items() → { send, more }; main — the main look of the card of the page («Да»,
 //                       В7.51): no mark of the place, the fill of the hold
-//   notice({ channel, body | text, at })   a notice of a service as a plate in the middle
+//   notice({ channel, body | text, at, live, line })   a notice of a service as a plate in the middle; live —
+//                       'reading' (a pulsing yellow dot: «Lex is reading the chat…») or 'call' (a green dot: a call
+//                       going on); line — a thin line over the whole lane with the words in its middle («Model
+//                       changed to Opus 5.5», the chat with the model)
 //   fold({ text, action, onClick, icon })   one line in the middle for what is kept off the screen;
 //                       icon 'check' — a tick in place of the eye (tasks without remarks, В7.30)
 //   discussionFold({ count, shown, onClick })   the line of the talk with Lex in a chat of a person (В7.4,
@@ -168,9 +172,6 @@
 (function (global) {
   'use strict';
 
-  const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа',
-    'сентября', 'октября', 'ноября', 'декабря'];
-
   function make(tag, cls, text) {
     const n = document.createElement(tag);
     if (cls) n.className = cls;
@@ -213,18 +214,10 @@
     return d ? `${pad(d.getHours())}:${pad(d.getMinutes())}` : '';
   }
 
-  // A day of the device's calendar: «Сегодня», «Вчера», «12 ноября», «12 ноября 2025».
+  // A day of the device's calendar — one set of words for the day lines and for the times of messages
+  // («Yesterday, 18:02», «November 12, 21:08», newsWhen, the row of one's own message): dayName below.
   function dayKey(d) { return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; }
-  function dayOf(at, now) {
-    const d = toDate(at);
-    if (!d) return '';
-    const today = now ? new Date(now) : new Date();
-    if (dayKey(d) === dayKey(today)) return 'Сегодня';
-    const y = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
-    if (dayKey(d) === dayKey(y)) return 'Вчера';
-    const base = `${d.getDate()} ${MONTHS[d.getMonth()]}`;
-    return d.getFullYear() === today.getFullYear() ? base : `${base} ${d.getFullYear()}`;
-  }
+  const dayOf = (at, now) => dayName(at, now);
 
   function message(o) {
     const root = make('div', `lex-msg${o.cls ? ` ${o.cls}` : ''}`);
@@ -245,8 +238,38 @@
     return root;
   }
 
-  const dayLine = (at) => make('div', 'lex-msg-day', dayOf(at));
-  const newLine = () => make('div', 'lex-msg-new', 'Новые');
+  // The words of the day line (the canvas «Служебное ленты», 29.11.2026, as in Telegram): «Today», «Yesterday», the day
+  // of the week within six days, then «November 20», with the year when it is not this one.
+  const DAY_WORDS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const MONTH_WORDS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
+    'November', 'December'];
+  function dayName(at, now) {
+    const d = toDate(at);
+    if (!d) return '';
+    const today = now ? new Date(now) : new Date();
+    const a = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    const b = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    const back = Math.round((a - b) / 864e5);
+    if (back === 0) return 'Today';
+    if (back === 1) return 'Yesterday';
+    if (back > 1 && back < 7) return DAY_WORDS[d.getDay()];
+    const base = `${MONTH_WORDS[d.getMonth()]} ${d.getDate()}`;
+    return d.getFullYear() === today.getFullYear() ? base : `${base}, ${d.getFullYear()}`;
+  }
+  // The day line carries its day (data-day) for the floating date of the chat (webchat/wc-thread.js, paintDays).
+  const dayLine = (at) => {
+    const n = make('div', 'lex-msg-day', '');
+    n.appendChild(make('span', 'lex-msg-day-text', dayName(at)));
+    const d = toDate(at);
+    if (d) n.dataset.day = dayKey(d);
+    return n;
+  };
+  const newLine = (n) => {
+    const count = Number(n) > 0 ? Math.floor(Number(n)) : 0;
+    const line = make('div', 'lex-msg-new', count ? `${count} new message${count === 1 ? '' : 's'}` : 'New messages');
+    if (count) line.dataset.count = String(count);
+    return line;
+  };
 
   // Walk the turns in order. A day line goes over the first turn of every day; the «Новые»
   // line over the first turn that came without the person after `since`. Lines from an
@@ -257,13 +280,16 @@
     const from = toDate(since);
     let day = null;
     let newDone = !from;
+    // How many came since: the number of the line «N new messages».
+    const unread = from ? [...host.children].filter((t) => !t.hidden && t.dataset && t.dataset.in === '1'
+      && toDate(t.dataset.at) && toDate(t.dataset.at) > from).length : 0;
     for (const t of [...host.children]) {
       // A message off the screen (the other tab of «Разбор») gets no line over it.
       if (t.hidden) continue;
       const at = toDate(t.dataset ? t.dataset.at : null);
       if (!at) continue;
       if (!newDone && t.dataset.in === '1' && at > from) {
-        host.insertBefore(newLine(), t);
+        host.insertBefore(newLine(unread), t);
         newDone = true;
       }
       const k = dayKey(at);
@@ -1412,7 +1438,12 @@
   }
 
   function notice(o) {
-    const root = make('div', 'lex-notice');
+    const root = make('div', `lex-notice${o.line ? ' is-line' : ''}${o.live ? ` is-live is-${o.live === 'call' ? 'call' : 'reading'}` : ''}`);
+    // The thin line over the whole lane (a change of the model): the words in its middle, nothing else.
+    if (o.line) {
+      root.appendChild(make('span', 'lex-notice-words', o.text || ''));
+      return root;
+    }
     if (o.channel && CHANNELS[o.channel]) {
       const head = make('span', 'lex-notice-from');
       head.append(channel(o.channel), channelName(o.channel));
@@ -3015,7 +3046,7 @@
   }
 
   // The sheet of a message (В7.37): a press on a quote opens the common sheet В7.15 over the chat, which does
-  // not move; its title is when the message was («Вчера, 18:02», newsWhen). These are its insides: the
+  // not move; its title is when the message was («Yesterday, 18:02», newsWhen). These are its insides: the
   // message itself in a frame 2 --line-strong and its neighbours, as bubbles; under them two buttons of
   // equal width through 6 — «Show in chat» (the second): the chat goes to the message and lights it for
   // 1,5 s; «Reply» (the main, with the arrow of a reply): the line of a reply over the field (В7.26).
@@ -3091,7 +3122,7 @@
     if (dot) dot.remove();
   }
 
-  // The date and the time of a news in its head: «12 ноября, 18:31», «Сегодня, 18:31».
+  // The date and the time of a news in its head: «November 12, 18:31», «Today, 18:31».
   const newsWhen = (at) => (toDate(at) ? `${dayOf(at)}, ${timeOf(at)}` : '');
 
   // The source of a news in the head of its screen: the mark of the kind 16 in the soft colour and the
@@ -3745,4 +3776,6 @@
     sendHold, editField, avatar, nameTint, authorName, avatarMark, avatarBrand, button, brief, readMore, FOLD_CHARS, unsent, taskStop, devTaskOf, devTaskRunning, question, whois, questionPack, packTitle, packRows, replyBar, replyIcon, order, orderWords, countdown,
     quote, quoteName, quoteWords, emojiOnly, reactions, reactBar, forwarded, earlier, sticker, ticks, setTicks, tickStatus, messageSheet, messageIcon,
     attachMenu, placeMore, openMenu, copyText, plainOf, htmlOf, selectMode, isBusy, setSelfName, selectedIn, menuRetry };
+  // The words of a day (Today, Yesterday, a weekday, «November 20») — on a line of its own, apart from the list above.
+  global['LexMessage'].dayName = dayName;
 })(typeof window !== 'undefined' ? window : globalThis);

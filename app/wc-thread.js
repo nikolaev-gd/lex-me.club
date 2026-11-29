@@ -99,12 +99,237 @@
     });
   }
 
+  // ── The service of the lane (the canvas «Служебное ленты», Gennady 29.11.2026) ──────────────────────────────────
+  // docs/spec/20-chat.md, «Сообщения»: the floating date, the line «N new messages» where a chat with unread opens, the
+  // button «down» with the count of the unread and «@» over it, the bubble «typing», the empty chats of people.
+  let elCorner = null, elAt = null, elAtCount = null, elCount = null, elTyping = null;
+  // The button «down» stands when the end is farther than this (or there is a place to come back to after a quote).
+  // The follow of a printing answer is not this number: it lets go only by a move of the hand (leave, END_PX).
+  const DOWN_FAR_PX = 150;
+  function distEnd() { return elThread.scrollHeight - elThread.scrollTop - elThread.clientHeight; }
+  // The glass bars the lane scrolls under: what is under them is not on the screen.
+  function lanePad() {
+    const cs = getComputedStyle(elThread);
+    return { top: parseFloat(cs.paddingTop) || 0, bottom: parseFloat(cs.paddingBottom) || 0 };
+  }
+
+  // The unread of a chat where messages come without the person (incoming): a turn that came (data-in) after `since` and
+  // has not been half on the screen during this visit. The count lives for the visit: a repaint keeps what was read.
+  let visitKey = null;
+  let placedKey = null;
+  const seenIds = new Set();
+  let seenWatch = null;
+  const idOfTurn = (n) => (n.dataset && (n.dataset.uid || n.dataset.at)) || '';
+  function sinceMs() {
+    const x = incoming && incoming.since ? Date.parse(incoming.since) : NaN;
+    return Number.isFinite(x) ? x : null;
+  }
+  function unreadTurns() {
+    const from = sinceMs();
+    if (from === null || !elTurns) return [];
+    return [...elTurns.children].filter((n) => !n.hidden && n.dataset.in === '1'
+      && Date.parse(n.dataset.at || '') > from && !seenIds.has(idOfTurn(n)));
+  }
+  // A message mentions the owner: the server's mark on it (data-mention="me"), or a name of the owner in its words
+  // (hooks.ownerNames, the names the account goes by). No server mark is sent yet (docs/spec/20-chat.md, «Сообщения»).
+  function mentionsMe(n) {
+    if (n.dataset.mention === 'me' || n.querySelector('[data-mention="me"]')) return true;
+    const names = typeof hooks.ownerNames === 'function' ? (hooks.ownerNames() || []) : [];
+    if (!names.length) return false;
+    const text = [...n.querySelectorAll('.lex-bubble-text')].map((x) => x.textContent || '').join(' ');
+    return names.some((nm) => nm && new RegExp(`(^|[^\\p{L}])@?${nm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'iu').test(text));
+  }
+  // Read: half of the message on the screen (or half of the screen taken by a long one).
+  function watchSeen() {
+    if (seenWatch) { seenWatch.disconnect(); seenWatch = null; }
+    const list = unreadTurns();
+    if (!list.length || typeof IntersectionObserver !== 'function') return;
+    const pad = lanePad();
+    seenWatch = new IntersectionObserver((seen) => {
+      let changed = false;
+      for (const e of seen) {
+        if (!e.isIntersecting) continue;
+        const half = e.intersectionRatio >= 0.5 || (e.rootBounds && e.intersectionRect.height >= e.rootBounds.height * 0.5);
+        if (!half) continue;
+        seenIds.add(idOfTurn(e.target));
+        if (seenWatch) seenWatch.unobserve(e.target);
+        changed = true;
+      }
+      if (changed) paintJump();
+    }, { root: elThread, rootMargin: `-${Math.round(pad.top)}px 0px -${Math.round(pad.bottom)}px 0px`, threshold: [0, 0.25, 0.5, 0.75, 1] });
+    for (const n of list) seenWatch.observe(n);
+  }
+  function firstUnreadBelow() {
+    const bottom = elThread.getBoundingClientRect().bottom - lanePad().bottom;
+    return unreadTurns().find((n) => n.getBoundingClientRect().top > bottom - 20) || null;
+  }
+  // The corner of the lane: «down» with the count of the unread (a yellow pill over it), «@» over it while an unread
+  // message mentions the owner.
+  function paintJump() {
+    if (!elJump || !elThread) return;
+    const un = unreadTurns();
+    elJump.hidden = !(backTop !== null || distEnd() > DOWN_FAR_PX);
+    if (elCount) {
+      elCount.hidden = !un.length;
+      elCount.textContent = un.length > 99 ? '99+' : String(un.length);
+    }
+    const label = backTop !== null ? 'Back to the reply' : un.length ? `Scroll down · ${un.length} unread` : 'Scroll down';
+    elJump.setAttribute('aria-label', label);
+    elJump.title = label;
+    if (elAt) {
+      const at = un.filter(mentionsMe);
+      elAt.hidden = !at.length;
+      if (elAtCount) elAtCount.textContent = String(at.length);
+    }
+  }
+  // Down, or to the first unread below the screen; it stands a little under the top, as a chat opens on it.
+  function toUnread(n) {
+    const pad = lanePad();
+    const y = elThread.scrollTop + n.getBoundingClientRect().top - elThread.getBoundingClientRect().top - pad.top - 56;
+    stickToBottom = false;
+    elThread.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
+  }
+
+  // The floating date: the day line of the day at the top of the screen sticks under the bar (wc-app.css) and goes
+  // out (0.2 s) 1 s after the scroll stops; a line that is not stuck stands always. The day lines are siblings in one
+  // list, so the stuck ones of the days above stand under it, hidden.
+  let daysTimer = null;
+  function paintDays(scrolled) {
+    if (!elTurns) return;
+    const lines = [...elTurns.querySelectorAll(':scope > .lex-msg-day')];
+    if (!lines.length) return;
+    const top = elThread.getBoundingClientRect().top + lanePad().top;
+    let stuck = null;
+    for (const d of lines) {
+      const r = d.getBoundingClientRect();
+      const prev = d.previousElementSibling;
+      const natural = prev ? prev.getBoundingClientRect().bottom + (parseFloat(getComputedStyle(d).marginTop) || 0) : r.top;
+      const on = r.top > natural + 1 && r.top - top < 12;
+      d.classList.toggle('is-stuck', on);
+      d.classList.remove('is-under');
+      if (on) { if (stuck) stuck.classList.add('is-under'); stuck = d; }
+    }
+    // The next day comes up under the stuck one: it gives way.
+    if (stuck) {
+      const next = lines[lines.indexOf(stuck) + 1];
+      if (next && next.getBoundingClientRect().top < stuck.getBoundingClientRect().bottom + 4) stuck.classList.add('is-under');
+    }
+    if (scrolled) for (const d of lines) d.classList.remove('is-faded');
+    clearTimeout(daysTimer);
+    daysTimer = setTimeout(() => {
+      for (const d of elTurns.querySelectorAll(':scope > .lex-msg-day.is-stuck')) d.classList.add('is-faded');
+    }, 1000);
+  }
+
+  // «Typing»: who of the chat writes or records now — [{ name, act: 'typing' | 'voice' }] — the bubble with the three
+  // dots under the last message, the names small by it in a group; the words go to the head (WcHeader.setLive).
+  let typing = [];
+  function typingWords(list, group) {
+    if (!list.length) return '';
+    if (!group) return list[0].act === 'voice' ? 'recording a voice message…' : 'typing…';
+    if (list.length === 1) return `${list[0].name} ${list[0].act === 'voice' ? 'is recording a voice message…' : 'is typing…'}`;
+    if (list.length === 2) return `${list[0].name} and ${list[1].name} are typing…`;
+    return `${list.length} people are typing…`;
+  }
+  function paintTyping() {
+    const group = !!(profiChat && profiChat.data && profiChat.data.kind === 'group');
+    if (global.WcHeader && WcHeader.setLive) WcHeader.setLive(typingWords(typing, group));
+    if (!elTyping) return;
+    elTyping.replaceChildren();
+    elTyping.hidden = !typing.length;
+    if (!typing.length) return;
+    const bub = el('.wc-typing-bubble', {}, []);
+    if (typing.length === 1 && typing[0].act === 'voice') {
+      bub.classList.add('is-voice');
+      bub.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
+    } else for (let i = 0; i < 3; i++) bub.appendChild(el('i', {}, []));
+    elTyping.appendChild(bub);
+    if (group) elTyping.appendChild(el('small.wc-typing-names', {}, [typing.map((x) => x.name).join(', ')]));
+    elTyping.setAttribute('aria-label', typingWords(typing, group));
+    if (stickToBottom) maybeStick();
+  }
+
+  // A change of the model in the chat with the model: a thin line before the question whose answer came from another
+  // model than the answer before it (the model of an answer is on its turn, data-model).
+  function paintModelLines() {
+    if (!elTurns) return;
+    for (const n of elTurns.querySelectorAll(':scope > .wc-model-line')) n.remove();
+    if (profiChat || incoming || !global.LexMessage || !LexMessage.notice) return;
+    const label = (id) => (global.LexAnswerRow && LexAnswerRow.modelLabel ? LexAnswerRow.modelLabel(id) : '') || id;
+    let before = null;
+    for (const a of [...elTurns.querySelectorAll(':scope > .wc-turn-assistant[data-model]')]) {
+      const m = String(a.dataset.model || '').split(':')[0];
+      if (!m) continue;
+      if (before && m !== before) {
+        let q = a.previousElementSibling;
+        while (q && !q.classList.contains('wc-turn-user') && !q.classList.contains('wc-turn-assistant')) q = q.previousElementSibling;
+        const at = q && q.classList.contains('wc-turn-user') ? q : a;
+        const line = LexMessage.notice({ line: true, text: `Model changed to ${label(a.dataset.model)}` });
+        line.classList.add('wc-model-line');
+        elTurns.insertBefore(line, at);
+      }
+      before = m;
+    }
+  }
+
+  // The empty chat: of a person — a card in the middle (the photo or the letter 64, the name, the messenger, one line
+  // of words); of a group — the same with the mark of a group; of the model — the mark of Lex 48 and a greeting by the
+  // time of day. No buttons (Gennady 29.11.2026: a text goes to a person by a hold of the send button, as always).
+  function paintEmpty() {
+    if (!elEmpty) return;
+    const logo = document.getElementById('wc-empty-logo');
+    let card = elEmpty.querySelector(':scope > .wc-empty-card');
+    let hi = elEmpty.querySelector(':scope > .wc-empty-hi');
+    const data = profiChat && profiChat.data;
+    const people = !!(data && (data.kind === 'person' || data.kind === 'group') && typeof profiChat.bar === 'function');
+    if (logo) logo.hidden = people;
+    if (!people) {
+      if (card) card.remove();
+      if (profiChat) { if (hi) hi.remove(); return; }
+      if (!hi) { hi = el('.wc-empty-hi', {}, []); elEmpty.appendChild(hi); }
+      const h = new Date().getHours();
+      const part = h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+      const name = typeof hooks.ownerName === 'function' ? String(hooks.ownerName() || '').trim() : '';
+      hi.textContent = name ? `${part}, ${name}` : part;
+      return;
+    }
+    if (hi) hi.remove();
+    if (card) card.remove();
+    const group = data.kind === 'group';
+    let face = null;
+    let line = '';
+    try {
+      const b = profiChat.bar();
+      face = b && b.person ? b.person.querySelector('.lex-avatar') : null;
+      const ch = b && b.person ? b.person.querySelector('.lex-profi-person-channel') : null;
+      line = ch ? ch.textContent : '';
+    } catch (_) { /* the head of the chat is the chat's own */ }
+    const name = String(data.client || data.title || '').trim() || (group ? 'Group' : 'Chat');
+    if (group) {
+      face = el('.wc-empty-group', {}, []);
+      face.innerHTML = '<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><circle cx="9" cy="9" r="3.2"/><path d="M3.5 19c.7-3 2.8-4.6 5.5-4.6s4.8 1.6 5.5 4.6"/><circle cx="17" cy="10" r="2.6"/><path d="M16 14.6c2.3.1 3.9 1.5 4.5 4.4"/></svg>';
+      const n = Number(data.members);
+      line = Number.isFinite(n) && n > 0 ? `Group · ${n} member${n === 1 ? '' : 's'}` : (line || 'Group');
+    } else {
+      if (!face && global.LexMessage && LexMessage.avatar) face = LexMessage.avatar(name);
+      if (data.handle) line = `${line ? `${line} · ` : ''}@${String(data.handle).replace(/^@/, '')}`;
+    }
+    const first = name.split(/\s+/)[0];
+    card = el('.wc-empty-card', {}, []);
+    if (face) card.appendChild(group ? face : el('.wc-empty-face', {}, [face]));
+    card.append(el('.wc-empty-name', {}, [name]));
+    if (line) card.append(el('.wc-empty-where', {}, [line]));
+    card.append(el('p.wc-empty-line', {}, [`No messages here yet. Hold the send button to write to ${group ? 'the group' : first}.`]));
+    elEmpty.appendChild(card);
+  }
+
   // The one place "is this chat empty?" is decided — so it is also the one
   // place that tells the header, whose new-chat handle only exists while the
   // current chat has something in it. Anything that adds or clears turns goes
   // through here, which is why the handle cannot drift out of step.
   function setEmpty(isEmpty) {
     elEmpty.hidden = !isEmpty;
+    if (isEmpty) paintEmpty();
     if (global.WcHeader && WcHeader.setHasContent) WcHeader.setHasContent(!isEmpty);
     // The main page of the people stands in place of an empty thread (wc-app.js paintHome): it gives way to the first
     // word and comes back with the empty one.
@@ -254,6 +479,8 @@
   }
   function earlierPlace(more) {
     const place = el('.wc-earlier', {}, []);
+    // The search in the chat reads the earlier pages itself (WcThread.loadEarlier).
+    place._lexMore = more;
     let busy = false;
     const load = () => {
       if (busy || !place.isConnected) return;
@@ -277,7 +504,7 @@
     if (typeof IntersectionObserver === 'function') {
       const watch = new IntersectionObserver((seen) => {
         if (seen.some((x) => x.isIntersecting)) load();
-      }, { root: elThread, rootMargin: '200px 0px 0px 0px' });
+      }, { root: elThread, rootMargin: '260px 0px 0px 0px' });
       watch.observe(place);
     }
     return place;
@@ -413,7 +640,7 @@
     if (hooks.onEdit) global.LexAnswerRow.setEdit(row, { title: 'Edit', onClick: () => editUser(bubble, opts) });
     return row;
   }
-  // The time in the row of one's own message: «21:08»; another day — «Вчера, 21:08», «12 ноября, 21:08».
+  // The time in the row of one's own message: «21:08»; another day — «Yesterday, 21:08», «November 12, 21:08».
   function rowTime(at) {
     const M = global.LexMessage;
     if (!at || !M) return { text: '', title: '' };
@@ -421,7 +648,7 @@
     const day = M.dayOf(at);
     const d = new Date(at);
     return {
-      text: !time ? '' : (!day || day === 'Сегодня') ? time : day + ', ' + time,
+      text: !time ? '' : (!day || day === 'Today') ? time : day + ', ' + time,
       title: Number.isFinite(d.getTime()) ? d.toLocaleString() : '',
     };
   }
@@ -1273,6 +1500,12 @@
       elTurns = document.getElementById('wc-turns');
       elEmpty = document.getElementById('wc-empty');
       elJump = document.getElementById('wc-jump');
+      // The corner of the lane (index.html): «@» over «down», the count on «down»; the bubble «typing» under the turns.
+      elCorner = document.getElementById('wc-corner');
+      elAt = document.getElementById('wc-jump-at');
+      elAtCount = elAt ? elAt.querySelector('.wc-jump-count') : null;
+      elCount = elJump ? elJump.querySelector('.wc-jump-count') : null;
+      elTyping = document.getElementById('wc-typing');
       // The runs of messages in a chat of a person (as in Telegram; lex-profi.js series): reckoned again whenever the
       // lane changes — drawn, a message drawn again, older history over it, a day line or a fold put — after the change
       // and before the frame is painted. Other chats have no profiChat and are not touched.
@@ -1294,7 +1527,7 @@
         if (!stickToBottom) return;
         stickToBottom = false;
         if (stickRaf) { cancelAnimationFrame(stickRaf); stickRaf = 0; }
-        elJump.hidden = backTop === null && atVeryEnd();
+        paintJump();
       };
       let lastTop = elThread.scrollTop;
       let pointerDown = false;
@@ -1302,11 +1535,12 @@
         const top = elThread.scrollTop;
         const up = top < lastTop - 0.5;
         lastTop = top;
-        if (ownScroll) { ownScroll = false; elJump.hidden = stickToBottom && backTop === null; return; }
+        paintDays(true);
+        if (ownScroll) { ownScroll = false; paintJump(); return; }
         // A drag of the scrollbar is a scroll with the pointer held on the chat.
         if (up && pointerDown && !atVeryEnd()) leave();
         else if (!up && !stickToBottom && atVeryEnd()) stickToBottom = true;
-        elJump.hidden = stickToBottom && backTop === null;
+        paintJump();
       }, { passive: true });
       elThread.addEventListener('wheel', (e) => {
         if (e.deltaY < 0) leave();
@@ -1352,19 +1586,31 @@
 
       // After a press on a quote the button «down» first brings the reader back to where he pressed it (as in
       // Telegram), the next press — to the end.
+      // Then, while unread messages stand below the screen, it goes to the first of them; then to the end, and the chat
+      // follows the end again (the canvas «Служебное ленты», 29.11.2026).
       elJump.addEventListener('click', () => {
         if (backTop !== null) {
           const top = backTop;
           backTop = null;
           stickToBottom = false;
           elThread.scrollTo({ top, behavior: 'smooth' });
-          elJump.hidden = nearBottom();
+          paintJump();
           return;
         }
+        const below = firstUnreadBelow();
+        if (below) { toUnread(below); return; }
         stickToBottom = true;
         elJump.hidden = true;
         scrollToBottom(true);
       });
+      // «@»: to the first unread message that mentions the owner — the jump of the chat to a message (showTurn).
+      if (elAt) elAt.addEventListener('click', () => {
+        const n = unreadTurns().find(mentionsMe);
+        if (n && n.dataset.uid) WcThread.showTurn(n.dataset.uid);
+        else if (n) toUnread(n);
+      });
+      // The floating date and the corner follow the size of the lane too (a picture decoded, the window resized).
+      if (typeof ResizeObserver === 'function') new ResizeObserver(() => { paintDays(false); paintJump(); }).observe(elThread);
 
       WcBus.subscribe((msg) => {
         if (msg.type === 'STREAM_CHUNK') WcThread.chunk(msg);
@@ -1392,6 +1638,14 @@
       elTurns.replaceChildren();
       stickToBottom = true;
       elJump.hidden = true;
+      // Another chat: its unread, its typing, its place on the new line are its own.
+      visitKey = null;
+      placedKey = null;
+      seenIds.clear();
+      if (seenWatch) { seenWatch.disconnect(); seenWatch = null; }
+      typing = [];
+      paintTyping();
+      paintJump();
       setEmpty(true);
     },
 
@@ -1536,13 +1790,17 @@
     hasNewsTurn() { return !!elTurns.querySelector('.wc-turn-news'); },
 
     // ⚠️ THE ONE PLACE WHERE A CHAT DECIDES WHERE IT STANDS WHEN IT IS DRAWN — every chat of the
-    // page and of the Mac app comes through here, a new section's chats too. A chat opens at its
-    // end (Gennady, 2026-11-14: before, a chat with unread messages opened at the «Новые» line,
-    // and an order chat seen for the first time stood at its top or in its middle). The «Новые»
-    // line stays as a mark of what came. Two exceptions: a chat that is only the news starts at
-    // its first line, and a repaint (keepPlace) keeps the place of a reader who is not at the
-    // end — a reader who has not let the follow go (stickToBottom) stays at the end.
+    // page and of the Mac app comes through here, a new section's chats too. A chat with no unread
+    // opens at its end (Gennady, 2026-11-14). A chat with unread (incoming: the moment it was last
+    // open) opens on the line «N new messages», a little under the top — once a visit, on the first
+    // drawing that knows the moment, and only while the reader has not moved it himself (Gennady,
+    // 29.11.2026, the canvas «Служебное ленты»; the line lives until the chat is opened again).
+    // The other exceptions: a chat that is only the news starts at its first line, and a repaint
+    // (keepPlace) keeps the place of a reader who is not at the end — a reader who has not let the
+    // follow go (stickToBottom) stays at the end.
     renderTurns(turns, opts) {
+      // The reader stood where the chat put him (he has not let the follow go): the new line may still place him.
+      const untouched = stickToBottom || !(opts && opts.keepPlace);
       // Read before the old turns go: the frame that brings a chat just opened to its end may
       // not have run yet, and the place of that moment is not where the person reads.
       const keptTop = opts && opts.keepPlace && !stickToBottom ? elThread.scrollTop : null;
@@ -1589,6 +1847,13 @@
       paintQuestions();
       paintRequests();
       remark();
+      paintModelLines();
+      // The visit of this drawing (wc-app.js incomingOpts: the chat and the moment it was last open): what was read
+      // in it stays read through a repaint; a new visit counts anew and is placed on its new line once.
+      const vKey = incoming && incoming.since ? `${incoming.key || ''}|${incoming.since}` : null;
+      if (vKey !== visitKey) { visitKey = vKey; seenIds.clear(); placedKey = null; }
+      const newLine = vKey && placedKey !== vKey ? elTurns.querySelector(':scope > .lex-msg-new') : null;
+      if (vKey) placedKey = vKey;
       // After the day lines: the line of a hidden discussion stands right over its turns.
       if (profiChat) profiChat.paintHidden(elTurns);
       setEmpty(!elTurns.childElementCount);
@@ -1603,7 +1868,8 @@
         .find((n) => n.dataset.uid === String(opts.focusUid) || (n.dataset.uids || '').split(' ').includes(String(opts.focusUid))) : null;
       const where = keptTop !== null ? keptTop
         : (newsOnly && opts && opts.keepPlace ? elThread.scrollTop : null);
-      stickToBottom = !newsOnly && where === null && !focus;
+      const onNew = !!newLine && !focus && !anchor && !newsOnly && where === null && untouched;
+      stickToBottom = !newsOnly && where === null && !focus && !onNew;
       elJump.hidden = true;
       // The first message back in its place at once (no frame shows it elsewhere), and again after the layout below.
       if (anchor && !focus && anchorBack(anchor)) stickToBottom = false;
@@ -1617,9 +1883,20 @@
           elJump.hidden = nearBottom();
         } else if (anchor && anchorBack(anchor)) {
           stickToBottom = false;
+        } else if (onNew && newLine.isConnected && !stickToBottom) {
+          // The line «N new messages» a little under the top: room for the floating date over it. The chat's own
+          // scroll, not the reader's.
+          const y = elThread.scrollTop + newLine.getBoundingClientRect().top - elThread.getBoundingClientRect().top
+            - lanePad().top - 44;
+          ownScroll = true;
+          elThread.scrollTop = Math.max(0, y);
+          stickToBottom = atVeryEnd();
         } else if (where !== null) elThread.scrollTop = where;
         else if (newsOnly) elThread.scrollTop = 0;
         else scrollToBottom(false);
+        watchSeen();
+        paintJump();
+        paintDays(false);
       });
     },
 
@@ -1960,6 +2237,7 @@
       const entry = live.get(msg.requestId);
       if (!entry || !msg.modelId) return;
       entry.turn.dataset.model = String(msg.modelId);
+      paintModelLines();
     },
 
     // Уиды пары — от серверной части в начале хода (WC_TURN_UIDS). Ответ —
@@ -2363,6 +2641,30 @@
 
     // Used when the keyboard opens: the last thing said must stay in view.
     scrollToEnd() { stickToBottom = true; elJump.hidden = true; scrollToBottom(false); },
+
+    // Who of the open chat writes or records a voice message now (a signal of the messengers; wc-app.js
+    // onTyping): [{ name, act: 'typing' | 'voice' }]; [] or null — nobody. The bubble with the dots under the last
+    // message and the words in the head of the chat.
+    setTyping(list) {
+      typing = (Array.isArray(list) ? list : []).filter((x) => x && x.name)
+        .map((x) => ({ name: String(x.name), act: x.act === 'voice' ? 'voice' : 'typing' }));
+      paintTyping();
+    },
+    // The words of the head for who writes now: «typing…» in a person's chat, «Мария is typing…», «Мария and Яна are
+    // typing…», «3 people are typing…», «Илья is recording a voice message…» in a group.
+    typingWords,
+    // The unread of the open chat that have not been on the screen yet (the count on «down»).
+    unreadCount() { return unreadTurns().length; },
+    // Load one page more of the earlier history of the open chat, if it has more (the search in the chat goes to a
+    // message not loaded yet): true — a page came.
+    async loadEarlier() {
+      const place = elTurns && elTurns.querySelector(':scope > .wc-earlier');
+      if (!place || typeof place._lexMore !== 'function') return false;
+      const before = elTurns.querySelectorAll('[data-uid]').length;
+      await place._lexMore();
+      return elTurns.querySelectorAll('[data-uid]').length > before;
+    },
+    hasEarlier() { const place = elTurns && elTurns.querySelector(':scope > .wc-earlier'); return !!(place && place._lexMore); },
 
     // True while any stream is open — the composer asks before deciding
     // whether its button says "send" or "stop".
