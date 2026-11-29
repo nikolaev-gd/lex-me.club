@@ -458,8 +458,12 @@
       }));
     }
     // The list as it came (the copy of this device, then the server): the agents whose line changed are read ahead.
+    // Who else draws the agents (the unit «list + open» of the board, wc-board-unit.js): told after a new list or folder.
+    const watchers = new Set();
+    const tell = () => { for (const fn of [...watchers]) { try { fn(); } catch (e) { console.warn('[agents] watcher:', e && e.message); } } };
     function takeList(got) {
       if (sameAs(listRaw, got)) return;
+      setTimeout(tell, 0);
       const before = new Map(agents.map((a) => [a.key, rawOf(a)]));
       const had = listRaw != null;
       listRaw = rawOf(got);
@@ -645,6 +649,7 @@
       const raw = rawOf([list, off]);
       if (old && old.raw === raw) return;
       folders.set(key, { chats: list, archived: off, raw });
+      setTimeout(tell, 0);
       const word = waitWord(list);
       const wordWas = waitWords.get(key) || null;
       if (word) waitWords.set(key, word); else waitWords.delete(key);
@@ -1201,6 +1206,29 @@
       },
       // The passport of an agent beside its task chat on the board (wc-board-chat.js): → { el, release() }.
       passportCard,
+      // ── for the unit «list + open» of the board (wc-board-unit.js): the agents and their folders, read as the section
+      // reads them (the copy first, the server when what is held may be old) ──
+      // agents() → the list in the section's order, or null before the first reading (one is asked for then);
+      // folderOf(key) → { chats, archived } or null (read then); line(a, open) — the agent's line; watch(fn) → stop().
+      agents() { if (listRaw == null) readList().catch(() => {}); else if (!fresh('list')) readList().catch(() => {}); return listRaw == null ? null : agents.slice(); },
+      folderOf(key) {
+        if (!key) return null;
+        if (!folders.has(key) || !fresh(`folder:${key}`)) readFolderOf(key).catch(() => {});
+        const f = folders.get(key);
+        return f ? { chats: f.chats.slice(), archived: (f.archived || []).slice() } : null;
+      },
+      agentLine(a, open) {
+        const row = S.agentRow(Object.assign(lineOf(a), { onClick: open }));
+        return row;
+      },
+      watch(fn) { watchers.add(fn); return () => watchers.delete(fn); },
+      // The journal «Activity» of an agent (its head on the board): the section on that screen.
+      log(key) {
+        const a = byKey.get(key) || { key, name: key };
+        frame.reset();
+        if (a.screen && global.LexAgentScreen) openMain(a); else openFolder(a);
+        openLog(a);
+      },
       // Instruction or Memory of an agent pressed in its passport on the board: the section on that screen.
       go(key, what) {
         this.passport(key);

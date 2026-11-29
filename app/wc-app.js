@@ -898,6 +898,7 @@
   let boardChat = null;   // the chats of the board (wc-board-chat.js): made right after the board (today)
   let boardLive = null;   // the layer of the chats live in tiles (wc-board-live.js): made with boardChat
   let boardDoc = null;    // the tiles of Docs (wc-board-doc.js), the catalog «Add block» (wc-board-catalog.js): after it too
+  let boardUnit = null;   // the units «list + open» of the board (wc-board-unit.js): made after boardDoc
   let catalog = null;
   let chatsOpen = false;  // the list «Chats» beside the rail
   let chatsPanel = null;
@@ -1201,7 +1202,7 @@
       more.before(add);
     }
     if (add) add.hidden = !n || !boardOn() || !!sectionOn;
-    // «N blocks below ↓» of the board on the screen (lex-board.js counts the tiles wholly under the view): a press scrolls
+    // «N blocks below ↓» of the board on the screen (lex-board.js counts the tiles that do not fit at the bottom of the view): a press scrolls
     // the board to the first of them. Before «Add block».
     let below = document.getElementById('wc-blocks-below');
     if (!below && global.LexMessage) {
@@ -1559,6 +1560,8 @@
     signals: quietSignals,
     line: (c) => flow.line(c),
     openAgent: (key, chatKey) => {
+      // A small tile «Agents» on the board: the task chat as a tile of its own beside it (lit when it stands there already).
+      if (chatKey && boardOn() && today.openBeside('agents', { kind: 'folder_message', chatKey, agent: key, title: 'Agent' })) return;
       const wanted = todayWanted();
       // The task chat stands in Flow, beside the list, its arrow back to Today; an agent with no chat — its folder.
       (chatKey ? openAgentBeside(key, chatKey)
@@ -1609,11 +1612,21 @@
         .catch((e) => console.warn('[wc] today agents:', e && e.message));
     },
     openNews: (row) => {
+      // A small tile «News» on the board (4×2): the news as a tile of its own 4×4 beside it, or that tile lit.
+      if (row && row.card && boardOn()) {
+        newsRpc('open_news_item', { p_op_id: global.LexSection.newOpId(), p_item_id: String(row.card) })
+          .then((r) => { if (r && r.chatKey) today.openBeside('news', { kind: 'lex', chatKey: r.chatKey, title: r.title || row.title || 'News' }); })
+          .catch((e) => toast('The news did not open. ' + ((e && e.message) || ''), { error: true }));
+        return;
+      }
       const wanted = todayWanted();
       openNewsLetter(row, wanted).catch((e) => toast('The news did not open. ' + ((e && e.message) || ''), { error: true }));
     },
     checkShopping: (id, done) => ensureSection('shopping').check(id, done),
     // The chats of the board (zahod 3, wc-board-chat.js): the open chat inside its block, a chat block pulled out.
+    // A list with room for its levels — the unit «list + open» (wc-board-unit.js) first.
+    unit: (id, dims, block) => (boardUnit && railOn() && mode === 'today' ? boardUnit.tile(id, dims, block) : null),
+    unitColumns: (id, dims, block) => (boardUnit && railOn() && mode === 'today' ? boardUnit.columnsAt(id, dims, block) : null),
     live: (id, dims, block) => (boardChat ? boardChat.live(id, dims, block) : null),
     chatBlock: (block, dims) => (boardChat ? boardChat.chatBlock(block, dims) : null),
     // A chat opened live inside a tile (lex-today.js openChatFull): its line pressed, the press marked for that tile.
@@ -1866,6 +1879,9 @@
     newOpen: () => !sectionOn && !state.conversationId && !profiChat,
     // The screen of whom a chat of the board is with («Экран сущности из шапки»): whoDeps.
     ...whoDeps,
+    // A row of a unit «list + open» (wc-board-unit.js) pressed; a row of a small list — its chat as a tile beside it.
+    unitPress: (blockId, row, ref) => !!(boardUnit && boardUnit.press(blockId, row, ref)),
+    beside: (blockId, ref) => today.openBeside(blockId, ref),
   }) : null;
   // ── The tiles of Docs, the catalog and the list «Chats» (29.11.2026, «Сетка плиток» of docs/PLAN-HOME-BLOCKS.md) ──
   const docsAccount = () => { try { const x = WcAuth.session(); return (x && x.user && x.user.id) || ''; } catch (_) { return ''; } };
@@ -1885,6 +1901,59 @@
         .catch((e) => console.warn('[wc] board docs:', e && e.message));
     },
     onChange: () => { today.refresh(); if (catalog) catalog.refresh(); },
+  }) : null;
+  // The units «list + open» of the board (wc-board-unit.js): the lists of chats, Agents, Docs and News as columns of levels.
+  // The news of a unit: list_news read while one is drawn (again after half a minute), flat — a row per news.
+  let newsCardsNow = null;
+  let newsCardsAt = 0;
+  let newsCardsReading = null;
+  function boardNewsCards() {
+    if (!newsCardsReading && Date.now() - newsCardsAt > 30000) {
+      newsCardsReading = newsRpc('list_news', { p_limit: 20 }).then((r) => {
+        const cards = [];
+        for (const b of (r && Array.isArray(r.blocks) ? r.blocks : [])) {
+          for (const c of (b && Array.isArray(b.cards) ? b.cards : [])) {
+            if (!c || c.id == null) continue;
+            cards.push({ id: String(c.id), title: c.title || '', description: c.description || '', body: c.body || '', read: !!c.read,
+              source: b.title || '', at: b.at || null });
+          }
+        }
+        const before = JSON.stringify(newsCardsNow);
+        newsCardsNow = cards;
+        newsCardsAt = Date.now();
+        if (JSON.stringify(cards) !== before) today.refresh();
+      }).catch((e) => { newsCardsAt = Date.now(); console.warn('[wc] unit news:', e && e.message); })
+        .finally(() => { newsCardsReading = null; });
+    }
+    return newsCardsNow;
+  }
+  let unitAgentsWatched = false;
+  const unitAgents = () => {
+    if (!(SECTIONS.agents && SECTIONS.agents.build)) return null;
+    const live = ensureSection('agents');
+    if (!live || !live.agents) return null;
+    if (!unitAgentsWatched) { unitAgentsWatched = true; live.watch(() => today.refresh()); }
+    return live;
+  };
+  boardUnit = global.WcBoardUnit && boardChat ? global.WcBoardUnit.create({
+    space: () => today.space,
+    kindOf: (id) => global.LexBoard.kindOf(id),
+    lists,
+    chat: boardChat,
+    doc: boardDoc,
+    agents: unitAgents,
+    newAgentChat: (a) => { newAgentChat(a).catch((e) => console.warn('[wc] unit new agent chat:', e && e.message)); },
+    openLog: (key) => { showSection('agents', { back: true, enter: (l) => l.log(key) }).catch((e) => console.warn('[wc] unit log:', e && e.message)); },
+    entity: (who, onClose) => global.WcBoardChat.entity(whoDeps, who, { key: `agent:${who.agent.key}`, onClose }),
+    news: {
+      cards: () => boardNewsCards(),
+      open: (card) => newsRpc('open_news_item', { p_op_id: global.LexSection.newOpId(), p_item_id: String(card.id) }),
+    },
+    setPath: (id, path) => today.setTilePath(id, path),
+    refresh: () => today.refresh(),
+    menu: (anchor, items) => WcUI.menu(anchor, items),
+    tabs: (o) => WcUI.tabs(o),
+    removeBlock: (id) => today.removeBlock(id),
   }) : null;
   catalog = global.WcBoardCatalog ? global.WcBoardCatalog.create({
     host: () => document.querySelector('.wc-main'),

@@ -31,7 +31,7 @@
 // Escape, the window left — end it with nothing changed. While it goes the tiles only move (transform, 360 ms). Every
 // change goes to onChange(layout, label, delta) then. No message pops up after a change (Gennady, 28.11.2026): undo is
 // ⌘Z and «Undo» in ⋯ of the thin bar. setLocked(true) — no gesture until the layout is read. «N blocks below ↓» — the
-// tiles wholly under the view (o.onBelow, below, toBelow()): the window draws it in its thin bar.
+// tiles that do not fit at the bottom of the view (o.onBelow, below, toBelow()): the window draws it in its thin bar.
 //
 // THE LIVE NODES. A tile whose render gives the same node as the last time keeps its wrap, and the wraps are absolutely
 // placed children of one grid that are never reordered: a move is new coordinates, not a move in the page — the live chat
@@ -61,7 +61,7 @@
 //            addFit(l, tile, hide), compact(l, hide), freeSpot(l, w, h, hide), same(a, b)
 //                                  — pure: a new layout, or null when the change cannot be made
 //   LexBoard.chatRef(c), refKey(ref), chatBlock(refs, w, h), tile(kind, ref, w, h), blockOf(l, id), isChat(t), kindOf(id), ids(l)
-//   LexBoard.create({ render(id, dims, tile), onChange(layout, label, delta), more(id, anchor), known, onBelow(), rowSel, outside })
+//   LexBoard.create({ render(id, dims, tile), onChange(layout, label, delta), more(id, anchor), known, onBelow(), levelsAt(id, dims, tile), rowSel, outside })
 //        render(id, { w, h, size, width, height, full }, tile) → the node of the tile, or null — not drawn (it takes no cells)
 //        rowSel — a row of a list that can be pulled out (default [data-board-row]); its ref is el.__boardRef
 //        outside — { over(x, y, el, kind) → a key or null, clear(), drop({ kind, id, block }, key) }
@@ -186,7 +186,7 @@
 
   // ── chat tiles ──
   // What reopens a chat, and nothing more (the layout is written whole on every change, at most 20000 characters).
-  const REF_KEYS = ['chatKey', 'order', 'source', 'tab', 'folder', 'title', 'client', 'kind'];
+  const REF_KEYS = ['chatKey', 'order', 'source', 'tab', 'folder', 'title', 'client', 'kind', 'agent'];
   function chatRef(c) {
     if (!c || typeof c !== 'object') return null;
     const out = {};
@@ -235,6 +235,16 @@
       let v = ref[k];
       if (typeof v === 'number' && Number.isFinite(v)) v = String(v);
       if (typeof v === 'string' && /^[a-zA-Z]{1,16}$/.test(k)) out[k] = v.trim().slice(0, 120);
+    }
+    return out;
+  }
+  // The path of a unit «list + open» (webchat/wc-board-unit.js): what is picked, level by level — up to four keys of 160.
+  function cleanPath(p) {
+    const out = [];
+    for (const v of Array.isArray(p) ? p : []) {
+      const s = typeof v === 'number' && Number.isFinite(v) ? String(v) : (typeof v === 'string' ? v.trim() : '');
+      if (!s || out.length >= 4) break;
+      out.push(s.slice(0, 160));
     }
     return out;
   }
@@ -522,6 +532,7 @@
         if (!knows(known, n)) continue;
         n.ref = cleanRef(t.ref);
       } else if (!knows(known, n)) continue;
+      if (!n.chats && Array.isArray(t.path) && t.path.length) n.path = cleanPath(t.path);
       seen.add(id);
       const z = fitSize(known, id, t.w, t.h);
       const r = clampRect({ x: t.x, y: t.y, w: z.w, h: z.h });
@@ -614,6 +625,7 @@
     let layout = { v: 2, cols: [], tiles: [] };
     let shown = null;         // the layout drawn while a gesture goes on (the others stepped aside), else null
     let busy = null;          // 'drag' | 'corner' | 'carry'
+    let landing = null;       // the id of a tile just let go: the next paint puts it on its cells without the move
     let wanted = false;
     let queued = null;
     let locked = false;       // the layout of the account not read yet: nothing can be moved (it would write the default)
@@ -725,6 +737,10 @@
       }
       const view = shown || layout;
       let rows = ROWS;
+      // A tile that comes onto the board (one beside a small list, a chat put by a press) stands on its cells at once, so
+      // the tiles it takes the place of go at once too, not over 360 ms under it (the reviewer's frames of 30.11.2026:
+      // a 4×4 beside News lay over its neighbour for 200 ms). A gesture moves them as before.
+      const jump = !busy && nodes.some(([id]) => !wraps.has(id)) && wraps.size > 0;
       for (const [id, node] of nodes) {
         const t = find(view, id);
         if (!t) continue;
@@ -743,11 +759,12 @@
         next.set(t.id, wrap);
         if (wrap.parentNode !== grid) grid.appendChild(wrap);
         if (drag && drag.on && drag.id === t.id) wrap.classList.add('is-dragging');
-        else if (fresh) putNow(wrap, t);
+        else if (fresh || jump || t.id === landing) putNow(wrap, t);
         else put(wrap, t);
       }
       for (const [id, w] of wraps) if (!next.has(id) && w.parentNode === grid) w.remove();
       wraps = next;
+      landing = null;
       grid.style.height = `${PAD * 2 + rows * m.sy - GAP}px`;
       paintFocus();
       restore();
@@ -757,8 +774,10 @@
     }
     function tellBelow() {
       const view = shown || layout;
-      const bottom = scroll.scrollTop + scroll.clientHeight;
-      const under = scroll.clientHeight > 0 ? view.tiles.filter((t) => !hidden.has(t.id) && px(t).top >= bottom - 1).sort(byPlace) : [];
+      // A tile whose bottom goes past the visible edge counts, not only one wholly under it (the designer's updatePill:
+      // News pulled to 8×4 pushed Chats and Agents half under the edge — and no pill said so, the live pass 29.11.2026).
+      const bottom = scroll.scrollTop + scroll.clientHeight - GAP;
+      const under = scroll.clientHeight > 0 ? view.tiles.filter((t) => { const p = px(t); return !hidden.has(t.id) && p.top + p.height > bottom + 2; }).sort(byPlace) : [];
       const n = under.length > 0 && !focusId ? under.length : 0;
       belowFirst = n ? under[0].id : null;
       if (n === belowN) return;
@@ -768,7 +787,9 @@
     function toBelow() {
       const t = belowFirst ? find(shown || layout, belowFirst) : null;
       if (!t) return false;
-      const to = Math.max(0, px(t).top - PAD);
+      // The first such tile stands wholly in the view; one taller than the view — its top at the top of the view.
+      const p = px(t);
+      const to = Math.max(0, p.height + 2 * PAD > scroll.clientHeight ? p.top - PAD : p.top + p.height + PAD - scroll.clientHeight);
       try { scroll.scrollTo({ top: to, behavior: 'smooth' }); } catch (_) { scroll.scrollTop = to; }
       return true;
     }
@@ -942,6 +963,15 @@
       const noSel = (ev) => ev.preventDefault();
       const quit = () => { if (!over) end(null); };
       const hidden = () => { if (document.hidden) quit(); };
+      // The window left (another app, another window) ends the gesture. A frame of this page taking the focus does not:
+      // a chat pulled out stands 4×4, its live frame comes up under the hand and its field takes the focus (the run of
+      // 29.11.2026: every pull out of a list ended 150 ms after it began) — the board takes it back and the hand goes on.
+      const blurred = () => {
+        let mine = false;
+        try { mine = document.hasFocus() && !!document.activeElement && document.activeElement.tagName === 'IFRAME'; } catch (_) { mine = false; }
+        if (!mine) { quit(); return; }
+        try { el.focus({ preventScroll: true }); } catch (_) { /* not focusable */ }
+      };
       const unseen = (ev) => { if (!over && ev.pointerId === pid && ev.buttons === 0) end(ev); };
       const esc = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); quit(); } };
       root.classList.add('lex-board-gesture');
@@ -954,7 +984,7 @@
       // The browser's own drag of a text or an element would swallow the release (WebKit): the gesture owns the pointer.
       document.addEventListener('dragstart', noSel, true);
       document.addEventListener('keydown', esc, true);
-      global.addEventListener('blur', quit);
+      global.addEventListener('blur', blurred);
       document.addEventListener('visibilitychange', hidden);
       global.addEventListener('pointermove', unseen, true);
       return {
@@ -969,7 +999,7 @@
           document.removeEventListener('selectstart', noSel, true);
           document.removeEventListener('dragstart', noSel, true);
           document.removeEventListener('keydown', esc, true);
-          global.removeEventListener('blur', quit);
+          global.removeEventListener('blur', blurred);
           document.removeEventListener('visibilitychange', hidden);
           global.removeEventListener('pointermove', unseen, true);
           // The capture is not released here: the browser lets it go itself when the button comes up. Released while the
@@ -1208,6 +1238,9 @@
         el.classList.remove('is-dragging');
         const n = wraps.get(d.id);
         if (n) n.classList.remove('is-dragging');
+        // Let go: the tile lands on its cells at once — a flight from the hand to them would cross the tiles that made
+        // room (the reviewer's frames of 30.11.2026: a pulled chat lay over Messengers for 5 frames after the release).
+        landing = d.id;
         swallowClick();
         drag = null;
         // A cancel (the pointer cancelled, the capture lost, Escape, the window left): nothing changes.
@@ -1259,9 +1292,19 @@
       wrap.classList.add('is-resizing');
       const label = make('span', 'lex-board-size');
       wrap.appendChild(label);
+      // The levels: as many columns as the tile draws at that size (o.levelsAt — the owner counts them as it draws them:
+      // Messengers has three levels, a folder two), else as many as the width holds.
+      const levelsAt = (w, h) => {
+        const t = Object.assign({}, find(layout, id) || t0, { w, h });
+        let n = null;
+        try { n = o.levelsAt ? o.levelsAt(id, dimsOf(t), t) : null; } catch (_) { n = null; }
+        return Number.isFinite(n) && n > 0 ? n : levels(w * m.cw + (w - 1) * GAP);
+      };
       const tell = (w, h, low) => {
-        const lv = least.list && !low ? ` · ${levels(w * m.cw + (w - 1) * GAP)} level${levels(w * m.cw + (w - 1) * GAP) === 1 ? '' : 's'}` : '';
-        label.textContent = `${sizeName(w, h)}${low ? ` · ${least.why || 'it can’t be smaller'}` : lv}`;
+        // At the smallest a list says its levels too, then why it stops («4 × 6 · 1 level · a list can’t be smaller»).
+        const n = least.list ? levelsAt(w, h) : 0;
+        const lv = n ? ` · ${n} level${n === 1 ? '' : 's'}` : '';
+        label.textContent = `${sizeName(w, h)}${lv}${low ? ` · ${least.why || 'it can’t be smaller'}` : ''}`;
         label.classList.toggle('is-stuck', !low && isUsual(w, h));
         label.classList.toggle('is-least', !!low);
       };
@@ -1634,5 +1677,5 @@
   global.LexBoard = { COLS, ROWS, GAP, PAD, SIZES, ICON, MAX_CHAT_TILES, MAX_MEMBERS, MAX_TILES, MAX_TEXT, GRID, sizeName, sizeTitle,
     isUsual, stick, levels, minOf, fitSize, sizesFor, keyOf, planLayout, commitPlan, settle, check, textSize, sizeOf, metrics,
     normalize, place, resize, add, addFit, remove, merge, mergeRef, unmerge, take, append, compact, freeSpot, same, chatRef, refKey,
-    chatBlock, tile, blockOf, isChat, kindOf, ids, create, store };
+    chatBlock, tile, blockOf, isChat, kindOf, ids, create, store, cleanPath };
 })(typeof window !== 'undefined' ? window : globalThis);

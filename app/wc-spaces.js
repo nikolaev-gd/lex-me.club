@@ -3,7 +3,7 @@
 // the extension have none.
 //
 // A space is a board of tiles of its own (lex-board.js): its own layout, undo and versions. Three are built in and always
-// there — Today, People (the chats of the people: Flow and Messengers in one, 29.11.2026), Agents, Docs — and Gennady makes
+// there — Today, People (the chats of the people: Flow and Messengers in one, 29.11.2026), Agents, Docs, News — and Gennady makes
 // his own: «New space» in the rail or in ⋯ of the thin bar asks its name and its mark first (the designer's dialog,
 // 29.11.2026), Rename and Delete in the entry's own menu. Calendar stays a section on the rail (its own screen); the
 // section Docs opens from its tiles.
@@ -34,6 +34,9 @@
     Object.freeze({ id: 'agents', name: 'Agents' }),
     // Docs (29.11.2026, the designer's model): the list of the pages, the page open, the chats of Lex beside it.
     Object.freeze({ id: 'docs', name: 'Docs' }),
+    // News (29.11.2026, the designer's «News на видное место»): the news and the one open beside them; the rail shows it
+    // only for an account that has the section News, with the yellow dot of a news not read.
+    Object.freeze({ id: 'news', name: 'News' }),
   ]);
   const KEY = 'spaces';
   // The id of an own space: a key of homeLayout (home_layout.sql), never one of the built in or the list's own key.

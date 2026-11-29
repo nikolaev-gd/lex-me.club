@@ -62,11 +62,15 @@
 //   tileItems(tile, space) the tile's own lines of ⋯ (a chat tile: open in full, unmerge, a window of its own)
 //   tileOf(kind, id, dims, tile)  the node of a document tile or of the pages (webchat/wc-board-doc.js)
 //   catalog()              «Add block» (webchat/wc-board-catalog.js)
+//   unit(id, dims, block)  the node of a list tile as the unit «list + open» (webchat/wc-board-unit.js tile), or null —
+//                          drawn first, past memo (its columns change on their own)
 // create(deps) gives: setActive(on), setLayout('blocks' | 'board'), warm(), lookNow(), shown, answer, layout, and for the
 // board: boardOn(), undo(), canUndo, versions(), pickVersion(i), resetLayout(), isDefaultLayout, unfocus(), focused, busy,
 // for its chats (zahod 3): refresh(), block(id), chatBlocks(), unmerge(id), removeBlock(id), carry(event, spec), and for
 // the spaces (zahod 4): space, spaceName, setSpace(id), carryTo(spec, space), remember(spaces, undo, label), paneOf(id,
-// dims, block), and for the grid: addTile(tile, x, y), tiles(), tileMenu(id, anchor), setTileRef(id, ref).
+// dims, block), and for the grid: addTile(tile, x, y), tiles(), tileMenu(id, anchor), setTileRef(id, ref), and for the unit:
+// setTilePath(id, path) (the path a press picked, no step of undo), openBeside(fromId, ref) (a chat as a 4×4 tile beside
+// a small one, or the tile already there lit).
 //
 // Spaces (zahod 4): every space is a board of its own — Today, Messengers, Agents and Gennady's own — with its own layout
 // (homeLayout.<id>), engine and store, made at its first showing; one space stands at a time in the same place (`host`).
@@ -443,7 +447,10 @@
     // What a tile says follows its size (LexBoard.sizeOf): an icon — its mark and its number; small — a big number with
     // faces, or one line; medium — the lines that fit; large — everything, scrolling inside. The stored layout is the
     // truth; these defaults stand only for a space that has none stored.
-    const defOf = (sp) => SPACE_DEFS[sp] || EMPTY_LAYOUT;
+    // News (the designer's, 29.11.2026: «News на видное место»): a space of its own on the rail after Docs, the unit of
+    // the news on the whole board — the list and the news open beside it.
+    const NEWS_DEF = { v: 2, cols: [], tiles: [{ id: 'news', x: 0, y: 0, w: 16, h: 8 }] };
+    const defOf = (sp) => SPACE_DEFS[sp] || (sp === 'news' ? NEWS_DEF : EMPTY_LAYOUT);
     const LISTS = new Set(['messenger', 'pinned', 'agentchats', 'lexchats']);
     const LB = global.LexBoard;
     const HEAD = 44;
@@ -838,10 +845,15 @@
       const engine = LB.create({
         known: KNOWN,   // the smallest each block may be: the corner stops there
         onBelow: () => { if (sp === space && deps.onBelow) deps.onBelow(); },
+        // The pill of the corner: the levels the unit draws at that size (wc-board-unit.js columnsAt).
+        levelsAt: (id, dims, block) => (deps.unitColumns ? deps.unitColumns(id, dims, block) : null),
         // Any line of a chat is pulled out by a hold (the designer's): a person's line and a line of Lex or an agent.
         rowSel: '[data-board-row], .lex-section-row[data-board-open]:not(.lex-board-chat-peek *)',
         render: (id, dims, block) => {
           try {
+            // A list with room for its levels is a unit «list + open» (wc-board-unit.js): its columns, the same node.
+            const unit = deps.unit ? deps.unit(id, dims, block) : null;
+            if (unit) { memo.delete(id); backOn(sp, unit, !!dims.full); return unit; }
             // The chat open inside a block stands there (the same node each time: the engine keeps it in its place);
             // a chat pulled out — its block; the others — theirs, kept while what they show is the same (sigOf).
             const live = deps.live ? deps.live(id, dims, block) : null;
@@ -990,6 +1002,16 @@
       if (!next || !tgt.store.change(next, `A block from ${(deps.nameOf && deps.nameOf(from)) || from}`, 1)) return false;
       remember([target], () => tgt.store.change(prev, 'Undo'), 'Added to a space');
       return true;
+    }
+    // A tile lit for a moment (the yellow frame of a chat that stands here already, lex-section.css is-found).
+    function lightTile(b, id) {
+      const w = b.engine.el.querySelector(`.lex-board-block[data-id="${id}"]`);
+      if (!w) return;
+      w.classList.remove('is-found');
+      void w.offsetWidth;
+      w.classList.add('is-found');
+      w.addEventListener('animationend', () => w.classList.remove('is-found'), { once: true });
+      try { w.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (_) { /* old engines */ }
     }
     // An empty space says so, in the place of its blocks, over its board (no blocks — the way in is the rail).
     let emptyEl = null;
@@ -1235,6 +1257,40 @@
         if (!t) return false;
         t.ref = Object.assign({}, t.ref || {}, ref);
         return record(space, l, 'Picked a page', 0);
+      },
+      // The path of a unit «list + open» (wc-board-unit.js): kept in its tile, read again after a reload. A press writes it;
+      // it is no step of undo (⌘Z and ⋯ take back what was done to the board, not where Gennady looked).
+      setTilePath(id, path) {
+        const b = boards.get(space);
+        if (!b || !LB.cleanPath) return false;
+        const l = JSON.parse(JSON.stringify(b.store.layout));
+        const t = l.tiles.find((x) => x.id === id);
+        if (!t) return false;
+        const p = LB.cleanPath(path);
+        if (JSON.stringify(t.path || []) === JSON.stringify(p)) return true;
+        if (p.length) t.path = p; else delete t.path;
+        // The account keeps a layout of at most 20000 characters (home_layout.sql): the board's check before a write
+        // (LexBoard.check, size — counted as the server counts) refuses a path that would pass it, and the tile keeps it
+        // in the window only. Written past `record`: a path is no step of undo.
+        return b.store.change(l, 'Opened', 0);
+      },
+      // A row of a small tile (no room for a chat in it: News 4×2, a list of one row): its chat as a tile of its own 4×4
+      // beside it; the chat stands on the board already — that tile is lit for a moment, no second one (the designer's).
+      openBeside(fromId, ref) {
+        const b = boards.get(space);
+        const r = LB.chatRef(ref);
+        if (!b || !boardOn() || !r) return false;
+        const k = LB.refKey(r);
+        const there = b.store.layout.tiles.find((t) => LB.isChat(t) && t.chats.some((c) => LB.refKey(c) === k));
+        if (there) { lightTile(b, there.id); return true; }
+        const from = LB.blockOf(b.store.layout, fromId);
+        const t = LB.chatBlock([r], 4, 4);
+        if (!t) return false;
+        const x = from ? (from.x + from.w + 4 <= LB.COLS ? from.x + from.w : Math.max(0, from.x - 4)) : null;
+        const n = from ? LB.add(b.store.layout, t, x, from.y, b.engine.hidden) : LB.addFit(b.store.layout, t, b.engine.hidden);
+        if (!n || !record(space, n, 'Opened beside', 1)) return false;
+        if (global.requestAnimationFrame) global.requestAnimationFrame(() => { if (b.engine.reveal) b.engine.reveal(t.id); });
+        return true;
       },
       // The blocks of the space on the screen (the catalog marks what stands here already).
       tiles() { const b = boards.get(space); return b ? b.store.layout.tiles.map((x) => JSON.parse(JSON.stringify(x))) : []; },

@@ -214,9 +214,10 @@
       const chip = (d.chips ? d.chips() : []).find((c) => c && c.id === (tab || f));
       return chip ? chip.title : oneLine(o && o.ref && o.ref.title) || 'Chats';
     }
-    function tabNow(kind, id) {
+    // The tab of «Messengers»: this window's for the block, or the group a unit gives (o.tab, wc-board-unit.js).
+    function tabNow(kind, id, o) {
       if (kind !== 'messenger') return 'all';
-      const t = picked.get(id) || 'all';
+      const t = (o && o.tab) || picked.get(id) || 'all';
       return tabsOf(rowsNow()).some((x) => x.id === t) ? t : 'all';
     }
     // The line of a row, by the part that draws it in Flow; a person's carries its ref (a press opens it inside the block,
@@ -249,7 +250,8 @@
     }
     function head(kind, rows, o) {
       const h = make('div', 'lex-today-head');
-      h.appendChild(make('h3', 'lex-today-title', titleOf(kind, o)));
+      // A unit names the level its own way (the group of Messengers, wc-board-unit.js): o.title.
+      h.appendChild(make('h3', 'lex-today-title', (o && o.title) || titleOf(kind, o)));
       const n = rows.filter((r) => unreadOf(r) > 0).length;
       if (n) h.appendChild(make('span', 'lex-today-count', `${n} unread`));
       // «Chats» (the chats of Lex): «New chat», as in Claude and ChatGPT.
@@ -260,14 +262,14 @@
       }
       return h;
     }
-    function tabsRow(kind, id) {
-      if (kind !== 'messenger' || !d.tabs) return null;
+    function tabsRow(kind, id, o) {
+      if (kind !== 'messenger' || !d.tabs || (o && o.noTabs)) return null;
       const items = tabsOf(rowsNow());
       if (items.length < 2) return null;
       const box = make('div', 'lex-board-list-tabs');
       box.appendChild(d.tabs({
-        label: 'Messengers', items, selected: tabNow(kind, id),
-        onSelect: (t) => { picked.set(id, t); if (d.onChange) d.onChange(); },
+        label: 'Messengers', items, selected: tabNow(kind, id, o),
+        onSelect: (t) => { if (o && o.onTab) { o.onTab(t); return; } picked.set(id, t); if (d.onChange) d.onChange(); },
       }));
       return box;
     }
@@ -276,9 +278,9 @@
     // The list: its head, its tabs and its lines (`room` — how many lines fit; Infinity — every one, scrolling inside).
     function listParts(kind, id, room, o) {
       const all = rowsOf(kind, rowsFor(kind, o), 'all', folderOf(o));
-      const rows = rowsOf(kind, rowsFor(kind, o), tabNow(kind, id), folderOf(o));
+      const rows = rowsOf(kind, rowsFor(kind, o), tabNow(kind, id, o), folderOf(o));
       const parts = [head(kind, all, o)];
-      const tabs = tabsRow(kind, id);
+      const tabs = tabsRow(kind, id, o);
       if (tabs) parts.push(tabs);
       const box = make('div', 'lex-section-list lex-board-list-rows');
       box.dataset.boardScroll = '1';
@@ -373,7 +375,7 @@
     // shows that chat as it stands, not «Pick a chat on the left» (the live pass of 29.11.2026: a press in a tile left the
     // list's half empty).
     function previewRow(kind, id, o) {
-      const rows = rowsOf(kind, rowsFor(kind, o), tabNow(kind, id), folderOf(o));
+      const rows = rowsOf(kind, rowsFor(kind, o), tabNow(kind, id, o), folderOf(o));
       if (o && o.picked) {
         const want = String(o.picked);
         const hit = rows.find((r) => keyOf(r) === want || String(r.key) === want);
@@ -422,7 +424,7 @@
       if (!KINDS[kind]) return '';
       const rows = rowsOf(kind, rowsFor(kind, o), 'all', folderOf(o));
       const parts = [
-        kind, folderOf(o), titleOf(kind, o), tabNow(kind, id), kind === 'messenger' ? tabsOf(rowsNow()).map((t) => t.id).join(',') : '',
+        kind, folderOf(o), titleOf(kind, o), tabNow(kind, id, o), kind === 'messenger' ? tabsOf(rowsNow()).map((t) => t.id).join(',') : '',
         o && o.picked ? String(o.picked) : '', answer ? 1 : 0, d.rev ? d.rev() : 0, previewRev,
         (() => { const t = previewRow(kind, id, o); return t ? `${t.kind}|${keyOf(t)}` : ''; })(),
       ];
@@ -434,7 +436,7 @@
     // whose data did not change keeps its node (its scroll, its hover, its menu), the rows in the order of the answer.
     function patch(host, kind, id, dims, o) {
       if (!host || !KINDS[kind]) return;
-      const what = `${kind}|${id}|${folderOf(o)}`;
+      const what = `${kind}|${id}|${folderOf(o)}|${o && o.tab ? o.tab : ''}`;
       let st = host.__lexList;
       if (!st || st.what !== what || st.card.parentNode !== host) {
         const card = make('section', 'lex-today lex-board-list');
@@ -448,7 +450,7 @@
       }
       st.card.setAttribute('aria-label', titleOf(kind, o));
       const all = rowsOf(kind, rowsFor(kind, o), 'all', folderOf(o));
-      const rows = rowsOf(kind, rowsFor(kind, o), tabNow(kind, id), folderOf(o));
+      const rows = rowsOf(kind, rowsFor(kind, o), tabNow(kind, id, o), folderOf(o));
       // The head: drawn again only when its words changed.
       const h = head(kind, all, o);
       const hText = `${h.textContent}|${h.childElementCount}`;
@@ -459,9 +461,9 @@
       }
       // The tabs of «Messengers».
       const tItems = kind === 'messenger' ? tabsOf(rowsNow()) : [];
-      const tText = tItems.length > 1 ? `${tItems.map((t) => t.id).join(',')}|${tabNow(kind, id)}` : '';
+      const tText = tItems.length > 1 && !(o && o.noTabs) ? `${tItems.map((t) => t.id).join(',')}|${tabNow(kind, id, o)}` : '';
       if (tText !== st.tabsText) {
-        const t = tText ? tabsRow(kind, id) : null;
+        const t = tText ? tabsRow(kind, id, o) : null;
         if (st.tabs) st.tabs.remove();
         if (t) st.card.insertBefore(t, st.box);
         st.tabs = t;
@@ -499,8 +501,56 @@
       }
     }
 
+    // ── for the unit «list + open» (wc-board-unit.js) ──
+    // The ref a row opens (what its line carries as __boardRef), without drawing the line.
+    function refOf(r) {
+      if (!r) return null;
+      if (r.kind === 'agent') {
+        const agent = (r.agent && r.agent.key) || (r.face && r.face.agent) || '';
+        return { chatKey: String(r.key), title: oneLine(r.title) || 'Agent', kind: 'agent', agent: String(agent) };
+      }
+      if (r.kind === 'lex') return { chatKey: String(r.key), title: oneLine(r.title) || 'Chat', kind: 'lex' };
+      return r.line && LB ? LB.chatRef(r.line) : null;
+    }
+    // A chat of a list by its key: { ref, archived } — in the list, or among the archived (read once asked); null — not
+    // there (deleted, or the list not read yet: known() says which).
+    let archiveAsked = false;
+    function find(kind, id, o, key) {
+      if (!key) return null;
+      const k = String(key);
+      const hit = rowsOf(kind, rowsFor(kind, o), tabNow(kind, id, o), folderOf(o)).find((r) => openKeyOf(r) === k || keyOf(r) === k)
+        || rowsNow().find((r) => !r.archived && (openKeyOf(r) === k || keyOf(r) === k));
+      if (hit) return { ref: refOf(hit), archived: !!(hit.archived || (hit.line && hit.line.archived)) };
+      if (!archiveAsked && d.rpc) { archiveAsked = true; readArchive(); }
+      const off = (archived || []).find((r) => openKeyOf(r) === k || keyOf(r) === k);
+      return off ? { ref: refOf(off), archived: true } : null;
+    }
+    // The groups of «Messengers» (its tabs): [{ id, label, unread }] — All and the messengers that have a chat.
+    function groups() {
+      return tabsOf(rowsNow()).map((t) => ({ id: t.id, label: t.label,
+        unread: rowsOf('messenger', rowsNow(), t.id).filter((r) => unreadOf(r) > 0).length }));
+    }
+    // The key of the chat a list shows with nothing picked (the top of «Your move», else the first row), or null.
+    function previewKey(kind, id, o) {
+      const r = topOf(rowsOf(kind, rowsFor(kind, o), tabNow(kind, id, o), folderOf(o)));
+      return r ? openKeyOf(r) : null;
+    }
+    // That chat as a chat tile not open shows it (its line and its last messages, read only): a press opens it.
+    function preview(kind, id, dims, o, key) {
+      const rows = rowsOf(kind, rowsFor(kind, o), tabNow(kind, id, o), folderOf(o));
+      const r = rows.find((x) => openKeyOf(x) === String(key)) || null;
+      return r ? previewOf(r, id, dims) : null;
+    }
+
     return {
       KINDS,
+      title: (kind, o) => titleOf(kind, o),
+      known: () => !!answer,
+      refOf,
+      find,
+      groups,
+      previewKey,
+      preview,
       // A block of these stands on the screen: the list is read and follows the server; off — it stops following.
       setActive(on) {
         on = !!on;

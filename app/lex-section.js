@@ -1479,6 +1479,7 @@
     // section open lights that entry. The section stays reachable from its block («Agents ›»), from agent links and from
     // the panel of a narrow window.
     const agentsSpace = () => (spaced ? spacesBox.querySelector('.lex-rail-item[data-space="agents"]') : null);
+    const newsSpace = () => (spaced ? spacesBox.querySelector('.lex-rail-item[data-space="news"]') : null);
     const api = {
       lex,
       setSpaces(list) {
@@ -1487,7 +1488,7 @@
         ownBox.replaceChildren();
         today.dataset.space = 'today';
         for (const s of (Array.isArray(list) ? list : []).filter((x) => x && x.id && x.id !== 'today')) {
-          const paths = s.id === 'people' ? RAIL_MARKS.people : s.id === 'agents' || s.id === 'docs' ? MARKS.section[s.id] : spaceMark(s.icon);
+          const paths = s.id === 'people' ? RAIL_MARKS.people : s.id === 'agents' || s.id === 'docs' || s.id === 'news' ? MARKS.section[s.id] : spaceMark(s.icon);
           const b = item(`is-space${s.own ? ' is-own' : ''}`, paths, s.name || 'Space', s.name || 'Space', () => o.onSpace && o.onSpace(s.id));
           b.dataset.space = s.id;
           spaceMenu(b, s.id);
@@ -1514,6 +1515,22 @@
             const num = count({ section: 'agents' });
             ag.appendChild(num);
             ag.classList.toggle('has-dot', !num.hidden);
+          }
+        }
+        // The space News (29.11.2026, «News на видное место»): only for an account that has the section News; its yellow
+        // dot — a news not read (the number of the section).
+        const nw = newsSpace();
+        if (nw) {
+          nw.querySelectorAll(':scope > .lex-section-count[data-unread-section]').forEach((n) => n.remove());
+          nw.classList.remove('has-dot');
+          delete nw.dataset.unreadHost;
+          const has = sectionsNow.some((s) => s && s.id === 'news');
+          nw.hidden = !has;
+          if (has) {
+            nw.dataset.unreadHost = '';
+            const num = count({ section: 'news' });
+            nw.appendChild(num);
+            nw.classList.toggle('has-dot', !num.hidden);
           }
         }
         const list = sectionsNow.filter((s) => s && s.id && !(ag && s.id === 'agents') && (!spaced || RAIL_SECTIONS.includes(s.id)));

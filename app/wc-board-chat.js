@@ -9,11 +9,14 @@
 // Which chat stands live in which tile:
 //   · a chat tile with room for the feed and the field (4×4 and larger at 1000×650 and 1440×900) — its chat (a merged
 //     tile — the chat of its tab), always, without a press;
-//   · a wide list (Messengers, a folder, Agent chats) — the chat pressed in its list stands on its right; the list keeps
-//     its own (each list its own, whatever stands in other tiles); nothing pressed yet — its top chat as it stands, read
-//     only (decision of 29.11.2026: no chat is marked read without a press);
-//   · any other tile (a small chat tile, a narrow list, «Your move», «Agents») — a chat pressed in it puts the tile on
-//     the whole board with that chat live in it (‹ and Escape — back to the board).
+//   · a list with room for a column (Messengers, a folder, Agent chats, Agents, News) — the unit «list + open»
+//     (wc-board-unit.js): the chat pressed is a column of its own (leaf), each with its own place and slot; the list
+//     keeps its own (each list its own, whatever stands in other tiles); nothing pressed yet — its top chat as it
+//     stands, read only (decision of 29.11.2026: no chat is marked read without a press);
+//   · a small list (no room for a column: News 4×2, a list 2×2, «Your move», «Agents») — the chat pressed stands as a
+//     new 4×4 tile beside it (d.beside), or the tile already there is lit;
+//   · any other tile (a small chat tile) — a press puts the tile on the whole board with that chat live in it (‹ and
+//     Escape — back to the board).
 // «Open the chat in full» in ⋯ of the tile opens the chat on the whole place right of the rail (the window's own chat,
 // with the arrow back to Today). A double click never opens nor closes a chat: on the empty place of a head it puts the
 // tile on the whole board (lex-board.js), anywhere else it does nothing. A chat tile too small for the chat shows its line
@@ -58,6 +61,8 @@
 //   windowOf(ref)         the item «Open in new window» for that chat (LexChatWindow.item), or null
 //   paneOf(id, dims, block)  the list pane of a WIDE list block (wc-messenger.js: «Messengers», «Agent chats»), or null
 //   isList(id)            a list tile (its row opens a chat inside it, lex-today.js isList)
+//   unitPress(blockId, row, ref)  a row pressed in a unit (wc-board-unit.js press) → true when the unit took it
+//   beside(blockId, ref)  a chat of a small list as a 4×4 tile beside it (lex-today.js openBeside)
 //   person(body)          the door of the card of a person or a group (person-card); personKept(chatKey) — its copy here
 //   fileIo()              the files of the chats (the photo of a card), or null
 //   agentCard(key)        the passport of an agent in a box of its own → { el, release() } (wc-agents.js passportCard)
@@ -91,6 +96,7 @@
   const shortOf = (c) => oneLine(c && c.client) || oneLine(String((c && c.title) || '').split(' | ')[0]) || 'Chat';
   const PRESS_MS = 8000;      // a press the window's own place answered with a chat within this time: that chat is the tile's
   const PREVIEW_MS = 60000;   // the last messages of a chat block are read again after this, when it is drawn
+  const HOLD_BACK = 500;      // ms «‹» is held before the menu of the whole path opens (wc-board-unit.js HOLD_MS)
   const THREAD_MIN = 120;     // px of the thread a tile must keep under its head and over the field to hold a chat
   const HEAD_H = 44;
   const FIELD_H = 70;
@@ -274,9 +280,18 @@
       // A chat the line names (a person, an order, a chat of Lex): it opens in this tile, the window's own place is not
       // touched (its chat, its field, its presence stay as they were).
       const ref = taskRef(row.__boardRef);
+      // A row of a unit «list + open» (wc-board-unit.js): its path takes it, the chat opens in its column.
+      if (ref && (ref.chatKey || ref.order) && d.unitPress && d.unitPress(blockId, row, ref)) {
+        e.stopPropagation();
+        e.preventDefault();
+        return;
+      }
       if (ref && (ref.chatKey || ref.order) && d.placeOf(ref)) {
         e.stopPropagation();
         e.preventDefault();
+        // A small list (no room for a chat beside its rows or under its head): the chat opens as a tile of its own beside
+        // it, or the tile that holds it already is lit (the designer's, 29.11.2026).
+        if (d.beside && d.isList && d.isList(blockId) && !holds(blockId)) { d.beside(blockId, ref); return; }
         openIn(blockId, ref);
         return;
       }
@@ -315,7 +330,18 @@
         const name = o.backTo || d.today.spaceName || 'Today';
         back.title = `Back to ${name}`;
         back.setAttribute('aria-label', `Back to ${name}`);
-        back.addEventListener('click', (e) => { e.stopPropagation(); o.back(); });
+        // o.hold(anchor) — «‹» held HOLD_BACK ms opens the menu of the whole path (a chat in a unit, wc-board-unit.js); let
+        // go after that, nothing goes back. A short press — back.
+        let held = false;
+        let timer = 0;
+        if (o.hold) {
+          back.addEventListener('pointerdown', () => { held = false; clearTimeout(timer); timer = setTimeout(() => { held = true; o.hold(back); }, HOLD_BACK); });
+          const stop = () => clearTimeout(timer);
+          back.addEventListener('pointerup', stop);
+          back.addEventListener('pointerleave', stop);
+          back.addEventListener('pointercancel', stop);
+        }
+        back.addEventListener('click', (e) => { e.stopPropagation(); if (held) { held = false; return; } o.back(); });
         head.appendChild(back);
       }
       const chats = block && LB.isChat(block) ? block.chats : null;
@@ -513,6 +539,77 @@
       } else if (wait && f && f.ready) wait.remove();
       return n.el;
     }
+    // ── the chat of a column of a unit «list + open» (wc-board-unit.js) ──
+    // leaf(slot, ref, o) — the chat live in a column of its own: its head (o.back — «‹ o.backTo»), its frame in its own
+    // place (`.lex-board-live-host`, L.show with { now } for a chat pressed), the screen of whom it is with beside it (o.width
+    // holds 640) or in its place. The same node for the slot each time. o: { width, back, backTo, hold, now, archived }.
+    const leafRefs = new Map();   // slot → the key of the chat the leaf holds
+    function leaf(slot, ref, o) {
+      if (!L || !ref) return null;
+      let n = nodes.get(slot);
+      if (!n || !n.leaf) {
+        const host = make('div', 'lex-board-chat-body lex-board-live-host');
+        const chat = make('div', 'lex-board-pane-chat lex-board-chat is-live');
+        chat.append(make('div'), host);
+        const el = make('div', 'lex-unit-leaf is-live');
+        el.append(chat);
+        n = { el, chat, host, split: false, slot, leaf: true };
+        nodes.set(slot, n);
+      }
+      const k = LB.refKey(ref);
+      if (leafRefs.get(slot) !== k) { entClose(slot); leafRefs.set(slot, k); }
+      const frame = () => L.frameOf(slot);
+      const who = whoOf(slot, ref);
+      const f0 = frame();
+      if (who.fromFrame || !(f0 && f0.ready) || who.kind === 'main') whoWait.delete(slot);
+      else if ((whoWait.get(slot) || 0) < 6) {
+        whoWait.set(slot, (whoWait.get(slot) || 0) + 1);
+        setTimeout(() => { if (n.el.isConnected) d.today.refresh(); }, 700);
+      }
+      const head = headOf(null, ref, {
+        back: o.back || null,
+        backTo: o.backTo,
+        hold: o.hold || null,
+        find: peopleChat(ref) ? () => { const app = frame() && L.appOf(frame()); if (app && app.embedFind) app.embedFind(); } : null,
+        who,
+        on: !!ents.get(slot),
+        onWho: who.screen ? () => { if (!entClose(slot)) entOpen(slot, ref, who); d.today.refresh(); } : null,
+      });
+      n.chat.replaceChild(head, n.chat.firstChild);
+      // An archived chat says so under its head.
+      let note = n.chat.querySelector(':scope > .lex-unit-note');
+      if (o.archived && !note) { note = make('div', 'lex-unit-note', 'Archived'); n.chat.insertBefore(note, n.host); }
+      else if (!o.archived && note) note.remove();
+      n.chat.setAttribute('aria-label', oneLine(ref.title) || 'Chat');
+      entPlace(n, ents.get(slot), o.width || 0, false);
+      const f = L.show(slot, d.placeOf(ref) ? Object.assign({}, ref) : ref, n.host, { now: !!o.now });
+      let wait = n.host.querySelector(':scope > .lex-live-wait');
+      if (f && !f.ready && global.LexTiles && LexTiles.peek) {
+        const turns = ref.kind !== 'lex' && !isNewRef(ref) ? previewOf(ref) : null;
+        const sig = `${k}#${turns ? turns.length : 0}#${turns && turns.length ? JSON.stringify(turns[turns.length - 1]).length : 0}`;
+        if (!wait || wait.dataset.sig !== sig) {
+          const box = make('div', 'lex-live-wait');
+          box.dataset.sig = sig;
+          box.appendChild(LexTiles.peek({ turns: LexTiles.peekTurns(turns), hint: ref.kind === 'lex' ? 'Ask Lex…' : `Message ${shortOf(ref)}…`, onCompose: () => {} }));
+          if (wait) wait.replaceWith(box); else n.host.appendChild(box);
+        }
+      } else if (wait && f && f.ready) wait.remove();
+      return n.el;
+    }
+    // The chat of a column left (its level closed, another chat picked in its place): its frame goes.
+    function dropLeaf(slot) {
+      entClose(slot);
+      leafRefs.delete(slot);
+      whoWait.delete(slot);
+      const n = nodes.get(slot);
+      if (n && n.leaf) nodes.delete(slot);
+      if (L) L.drop(slot);
+    }
+    // The screen of whom the chat of a column is with stands open (the unit gives it the room of one more level).
+    const entOn = (slot) => ents.has(slot);
+    // The frame of a column's chat (⌘F of the unit asks it for its search).
+    const findIn = (slot) => { const f = L && L.frameOf(slot); const app = f && f.ready ? L.appOf(f) : null; if (app && app.embedFind) { app.embedFind(); return true; } return false; };
+
     // What ⋯ of a tile (lex-today.js tileMenu) adds for a chat: the chat on the whole place, Unmerge of a merged tile, its
     // own window where the window can.
     function itemsOf(block) {
@@ -845,7 +942,7 @@
 
     return {
       noteClick, took, on, live, chatBlock, sync, leave, full, forwardMenu, forwardTo, itemsOf, openRef, openNew, adopt,
-      pickOf, said,
+      pickOf, said, leaf, dropLeaf, entOn, findIn, taskRef, focusField,
       get inside() { return null; },
     };
   }

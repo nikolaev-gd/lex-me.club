@@ -1286,3 +1286,63 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
 .lex-board.is-grid:not(.is-still) .lex-board-pane-list > .lex-today-head,
 .lex-board.is-grid:not(.is-still) .lex-board-pane-chat > .lex-today-head { cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none; }
 .lex-board-empty { position: absolute; inset: 0; z-index: 1; display: flex; pointer-events: none; }
+/* ── The unit «list + open» (webchat/wc-board-unit.js; docs/spec/20-chat.md, «Единица: уровни и путь») ──────────────────
+ * A tile of a list is a row of columns, one per level: the lists 300 (down to 260), the leaf (a chat, a page, the chat of
+ * a news) the rest, never under 320. The first column carries «‹ <parent>» and the path folded under its head; the tile's
+ * ⋯ stands over the head of the last one. A column previewed (nothing picked yet) is read only. */
+.lex-board-block > .lex-today.lex-board-unit-root { display: flex; flex-direction: row; overflow: hidden; padding: 0; }
+.lex-unit-col { position: relative; display: flex; flex-direction: column; flex: 0 0 auto; min-width: 0; min-height: 0; overflow: hidden;
+  border-right: 1px solid var(--lex-section-line, rgba(127, 127, 127, .25)); outline: none; }
+.lex-unit-col:last-child { border-right: 0; }
+.lex-unit-col.is-flex { flex: 1 1 auto; }
+.lex-unit-col.is-current:focus-visible, .lex-unit-col.is-current:focus { box-shadow: inset 0 0 0 1px var(--line-strong, var(--lex-section-line)); }
+.lex-unit-col > .lex-today, .lex-unit-col > .lex-unit-host, .lex-unit-col > .lex-unit-leaf, .lex-unit-col > .lex-unit-empty {
+  display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden; margin: 0; border-radius: 0; background: transparent; }
+.lex-unit-host > .lex-today { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden; margin: 0; border-radius: 0; background: transparent; }
+.lex-unit-col .lex-board-list-rows, .lex-unit-col .lex-unit-read { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.lex-unit-col .lex-today-head { flex: 0 0 auto; }
+.lex-board-block:not(.is-full) .lex-unit-col:last-child > .lex-today > .lex-today-head,
+.lex-board-block:not(.is-full) .lex-unit-col:last-child > .lex-unit-host > .lex-today > .lex-today-head { padding-right: 44px; }
+.lex-board-block .lex-unit-col:not(:last-child) .lex-board-pane-chat > .lex-board-chat-head { padding-right: 6px; }
+.lex-unit-leaf { flex-direction: row !important; }
+.lex-unit-leaf > .lex-board-pane-chat { flex: 1 1 auto; }
+.lex-unit-back { flex: 0 0 auto; }
+.lex-unit-back.has-name { width: auto; max-width: 50%; gap: 2px; padding-right: 8px; }
+.lex-unit-back svg { flex: none; width: 24px; height: 24px; }
+.lex-unit-back-name { overflow: hidden; color: var(--fg); font-size: 15px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+/* The path folded: a second line under the head of the first column; a press — the menu of the whole path. */
+.lex-unit-path { flex: 0 0 auto; display: block; box-sizing: border-box; width: 100%; min-height: 20px; margin-top: -6px; padding: 0 12px 4px 48px; border: 0; background: none;
+  color: var(--fg-muted, var(--lex-section-muted)); font: inherit; font-size: 12px; line-height: 16px; text-align: left; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.lex-unit-path:hover { color: var(--fg); }
+.lex-unit-note { flex: 0 0 auto; padding: 4px 12px; border-bottom: 1px solid var(--lex-section-line, rgba(127, 127, 127, .25));
+  color: var(--fg-muted, var(--lex-section-muted)); font-size: 12px; line-height: 16px; }
+.lex-unit-pv { flex: 0 0 auto; color: var(--fg-muted, var(--lex-section-muted)); font-size: 12px; line-height: 16px; }
+.lex-unit-col .lex-section-row.is-preview-pick, .lex-unit-tree-row.is-preview-pick { box-shadow: inset 2px 0 0 var(--line-strong, var(--lex-section-line)); }
+.lex-unit-col .lex-section-row.is-picked, .lex-unit-tree-row.is-picked { background: var(--lex-section-active, rgba(127, 127, 127, .2)); }
+.lex-unit-loading { color: var(--fg-muted, var(--lex-section-muted)); }
+/* The tree of Docs in one level: a row a page, its triangle opens what is inside it (as Notion). */
+.lex-unit-tree-row { display: flex; align-items: center; gap: 0; min-height: 44px; padding-right: 8px; border-radius: 6px; }
+.lex-unit-tree-row:hover { background: var(--lex-section-hover, rgba(127, 127, 127, .14)); }
+.lex-unit-twist { flex: 0 0 32px; width: 32px; height: 44px; display: inline-flex; align-items: center; justify-content: center; padding: 0;
+  border: 0; background: none; color: var(--fg-muted, var(--lex-section-muted)); cursor: pointer; }
+.lex-unit-twist:disabled { cursor: default; }
+.lex-unit-twist svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform 120ms ease; }
+.lex-unit-twist.is-open svg { transform: rotate(90deg); }
+.lex-unit-tree-name { flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--fg); font: inherit;
+  font-size: 15px; line-height: 20px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.lex-unit-col[data-kind="tree"] .lex-board-list-rows { padding: 4px 8px; }
+/* A news read only (previewed): its title, its line, its text; «Open the news» opens its chat. */
+.lex-unit-read { padding: 4px 16px 12px; user-select: text; -webkit-user-select: text; }
+.lex-unit-read-title { margin: 8px 0 4px; color: var(--fg); font-size: 17px; line-height: 22px; font-weight: 600; }
+.lex-unit-read-sub { margin: 0 0 8px; color: var(--fg-muted, var(--lex-section-muted)); font-size: 14px; line-height: 20px; }
+.lex-unit-read-p { margin: 0 0 8px; color: var(--fg); font-size: 15px; line-height: 22px; }
+.lex-unit-open { flex: 0 0 auto; margin: 0 12px 12px; }
+.lex-unit-wait-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.lex-unit-word { flex: 0 1 auto; min-width: 0; }
+/* ⌘F in a column: the line of the search over its rows. */
+.lex-unit-find { flex: 0 0 auto; padding: 6px 12px; border-bottom: 1px solid var(--lex-section-line, rgba(127, 127, 127, .25)); }
+.lex-unit-find-input { box-sizing: border-box; width: 100%; min-height: 32px; padding: 0 10px; border: 1px solid var(--lex-section-line, rgba(127, 127, 127, .25));
+  border-radius: 8px; background: transparent; color: var(--fg); font: inherit; font-size: 14px; }
+.lex-unit-agent-head { gap: 4px; padding-left: 4px; }
+.lex-unit-agent-head > .lex-unit-who { flex: 0 100 auto; min-width: 116px; }

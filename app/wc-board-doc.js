@@ -168,6 +168,9 @@
     // A page picked for the tile: it opens there and the layout keeps it.
     function setPage(id, pageId) {
       if (!pageId) return;
+      // The page of a column of a unit (wc-board-unit.js): its path takes the page, not the layout's ref.
+      const own = docs.get(id);
+      if (own && own.onPick) { own.onPick(pageId); return; }
       open(id, pageId);
       if (d.setRef) d.setRef(id, { page: pageId });
     }
@@ -275,6 +278,21 @@
         if (pages) pages.set(id, Object.assign({ position: Number.MAX_SAFE_INTEGER, has_children: false }, page));
         readTree().catch(() => {});
         return id;
+      },
+      // ── for the unit «list + open» (wc-board-unit.js): the tree of the pages and the page of a column ──
+      known: () => !!pages,
+      read: () => readTree(),
+      kids: (parent) => { if (!pages) readTree(); return kidsOf(parent || null); },
+      hasKids: (pid) => kidsOf(pid).length > 0 || !!(pages && pages.get(pid) && pages.get(pid).has_children),
+      pageOf: (pid) => (pages ? pages.get(pid) || null : null),
+      titleOf,
+      // The page live in a column (the same editor and saving as a document tile); onPick(pageId) — a page picked from
+      // inside it (its head, a link to a subpage) goes to the unit's path. key — the column's own (a tile id of its own).
+      page(key, dims, pageId, onPick) {
+        const el = docTile(key, dims, { ref: { page: pageId } });
+        const t = docs.get(key);
+        if (t) t.onPick = onPick || null;
+        return el;
       },
       // For the live checks: the session of a tile.
       _tile: (id) => docs.get(id) || null,
