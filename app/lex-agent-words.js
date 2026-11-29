@@ -25,17 +25,31 @@
   };
 
   const oneLine = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
-  // A Profi.ru order number is never shown to Gennady (his rule: the order goes by its title or the client's name). A
-  // subject the base writes from a client's card carries it — «Татьяна (заказ №96462107)»: the number and its words go.
-  const withoutOrderNo = (s) => oneLine(String(s == null ? '' : s)
-    .replace(/\s*\((?:заказ|order)\s*(?:№|#|no\.?)?\s*\d{5,}\)/gi, '')
-    .replace(/(?:заказ|order)\s*(?:№|#|no\.?)\s*\d{5,}/gi, '')
-    .replace(/№\s*\d{7,10}\b/g, '')
-    .replace(/\(\s*\)/g, ''))
-    .replace(/^[\s:·,–—-]+|[\s:·,–—-]+$/g, '');
+  // A Profi.ru order number is never shown to Gennady (his rule: the order goes by its title or the client's name). The
+  // base's words (an agent's subject, its journal, a question) can carry one: «Татьяна (заказ №96462107)». An order's
+  // number has at least six digits; «урок №3» stays. One rule for the page and the server (today-parts.ts uses it):
+  // a bracket that holds a number goes whole; a bare one goes with its word «заказ…» and the preposition before it
+  // («Готово по заказу 96462107.» → «Готово.», «№96462107 — Анна» → «Анна»); the dangling marks left are tidied.
+  const ORDER_NO = String.raw`(?:(?<!\p{L})(?:по|к|для|из|на|от|с|в|for|of)\s+)?(?<!\p{L})(?:заказ[а-яё]*|order)\s*(?:№|#|no\.?)?\s*\d{6,}|(?:№|#)\s*\d{6,}`;
+  const ORDER_IN_BRACKETS = new RegExp(String.raw`\s*[(\[][^()\[\]]*?(?:${ORDER_NO})[^()\[\]]*?[)\]]`, 'giu');
+  const ORDER_BARE = new RegExp(String.raw`(?:${ORDER_NO})`, 'giu');
+  const withoutOrderNo = (text) => {
+    const s = String(text == null ? '' : text);
+    if (!/\d{6,}/.test(s)) return s;
+    return s
+      .replace(ORDER_IN_BRACKETS, '')
+      .replace(ORDER_BARE, '')
+      .replace(/\(\s*\)|\[\s*\]/g, '')
+      .replace(/\s+([,.;:!?])/g, '$1')
+      .replace(/([,;:])(?:\s*[,;:])+/g, '$1')
+      .replace(/[\s,;:—–-]+$/u, '')
+      .replace(/^[\s,;:—–-]+/u, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+  };
   const kindWord = (kind) => (Object.prototype.hasOwnProperty.call(KIND_WORDS, kind) ? KIND_WORDS[kind] : '');
   // The words of an action: its subject in one line, else the word of its kind; no action — nothing.
-  const actionWords = (x) => (x ? withoutOrderNo(x.subject) || kindWord(x.kind) : '');
+  const actionWords = (x) => (x ? oneLine(withoutOrderNo(x.subject)) || kindWord(x.kind) : '');
 
   root.LexAgentWords = { KIND_WORDS, kindWord, actionWords, withoutOrderNo };
 })(typeof window !== 'undefined' ? window : globalThis);
