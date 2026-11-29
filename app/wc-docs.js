@@ -13,6 +13,12 @@
 // same session and editor in a web view (ios/Lex/DocsEditor). This file is the section around it: the tree of pages,
 // the menus, Trash, Version history, the narrow window.
 //
+// A page in a window of its own (29.11.2026, docs/spec/20-chat.md, «Отдельное окно блока»; lex-chat-window.js, view `doc`): «Open in new
+// window» in the menu of a page and of the bar, a Cmd-click on its row, its row dragged out of the window. That window is
+// this section in its single mode (live.solo(id)): the page alone, no tree, no arrow «Pages», no other page put in its
+// place when it goes (it says so instead). The page in two windows is two clients of the same page: an edit in one comes
+// to the other by the signal «docs», as from another device.
+//
 // createSection(deps) — deps:
 //   back                  the arrow of the window (lex-back.js)
 //   signals               the channel of the database's signals (lex-account-events.js)
@@ -149,6 +155,11 @@
     const titleOf = (p) => (p && p.title) || 'Untitled';
 
     let noRight = false;
+    // The single mode of a window of one page (live.solo): its id, or null.
+    let soloId = null;
+    const W = () => global.LexChatWindow || null;
+    const canWindow = (id) => !!W() && !!id && id !== soloId && W().can('doc');
+    const openWindow = (id, at) => { if (canWindow(id)) W().open({ view: 'doc', key: id }, at); };
     async function readTree() {
       let j;
       try {
@@ -164,7 +175,10 @@
       paintTree();
       // The open page went away (another device put it into the trash): its place is taken.
       const c = now();
-      if (c && !pages.has(c.id) && !c.trashed) await openPage(fallbackPage(c.id), { quiet: true });
+      if (c && !pages.has(c.id) && !c.trashed) {
+        if (soloId) { await session.leave(); paintGone(); return; }
+        await openPage(fallbackPage(c.id), { quiet: true });
+      }
     }
 
     function paintTree() {
@@ -223,7 +237,12 @@
       plus.appendChild(mark(P.plus, 16));
       plus.addEventListener('click', (e) => { e.stopPropagation(); createPage(p.id); });
       row.append(fold, ico, name, more, plus);
-      row.addEventListener('click', () => { if (!dragged) openPage(p.id); });
+      row.addEventListener('click', (e) => {
+        if (dragged) return;
+        // Cmd-click (Ctrl-click off the Mac): the page in a window of its own, as a chat's row does (lex-chat-window.js).
+        if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && canWindow(p.id)) { e.preventDefault(); openWindow(p.id); return; }
+        openPage(p.id);
+      });
       row.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') { e.preventDefault(); openPage(p.id); }
         else if (e.key === 'ArrowRight' && kids && !opened.has(p.id)) { e.preventDefault(); toggle(p.id); }
@@ -261,7 +280,7 @@
         ev.preventDefault();
         aim(ev.clientX, ev.clientY);
       };
-      const up = () => {
+      const up = (ev) => {
         global.removeEventListener('pointermove', move);
         global.removeEventListener('pointerup', up);
         global.removeEventListener('pointercancel', up);
@@ -271,7 +290,12 @@
         row.classList.remove('is-dragged');
         document.body.classList.remove('lex-docs-dragging');
         for (const r of list.querySelectorAll('.lex-docs-row.is-drop')) r.classList.remove('is-drop');
-        if (d && d.on && d.target) movePage(d.id, d.target);
+        // Let go beyond the edge of the window: the page in a window of its own under the pointer (the Mac app only, where
+        // a window opens with no press asked: LexChatWindow.canDrag).
+        const out = !!ev && ev.type === 'pointerup' && (ev.clientX < 0 || ev.clientY < 0
+          || ev.clientX > (global.innerWidth || 0) || ev.clientY > (global.innerHeight || 0));
+        if (d && d.on && out && W() && W().canDrag('doc')) openWindow(d.id, { x: ev.screenX, y: ev.screenY });
+        else if (d && d.on && d.target) movePage(d.id, d.target);
         // The click that ends a drag opens nothing.
         setTimeout(() => { dragged = false; }, 0);
       };
@@ -378,6 +402,7 @@
         j = await deps.call('/page', { id }, null);
       } catch (e) {
         if (mine !== opening) return;
+        if (e && e.status === 404 && soloId) { pages.delete(id); paintTree(); paintGone(); return; }
         if (e && e.status === 404) { pages.delete(id); paintTree(); return openPage(fallbackPage(id), o); }
         say(`The page did not open. ${(e && e.message) || ''}`.trim(), true);
         return;
@@ -411,6 +436,16 @@
         ? S.emptyState({ section: 'docs', title: 'No documents here', line: 'Docs belong to the account of the base.' })
         : S.emptyState({ section: 'docs', title: treeRead && !pages.size ? 'No pages yet' : 'No page open',
           line: 'A page holds text, lists, toggles, callouts and columns.', action: { label: 'New page', onClick: () => createPage(null) } }));
+      paintMeta();
+    }
+
+    // The window of one page whose page went (Trash, another device): it says so, and puts no other page in its place.
+    function paintGone() {
+      sheet.hidden = true;
+      sheet.replaceChildren();
+      blank.hidden = false;
+      blank.replaceChildren(S.emptyState({ section: 'docs', title: 'This page is gone',
+        line: 'It was moved to Trash or deleted. Close this window, or restore the page from Trash in the main window.' }));
       paintMeta();
     }
 
@@ -494,6 +529,7 @@
     // ── the menu of a page (the row's ⋯, a right click) and of the screen (⋯ of the bar) ──────────────────────────
     function pageItems(id) {
       return [
+        ...(canWindow(id) ? [{ label: 'Open in new window', icon: 'window', onSelect: () => openWindow(id) }, { separator: true }] : []),
         { label: 'Add a page inside', icon: 'plus', onSelect: () => createPage(id) },
         { label: 'Version history', icon: 'refresh', onSelect: () => showVersions(id) },
         { label: 'Copy as Markdown', icon: 'copy', onSelect: () => copyMarkdown(id) },
@@ -505,9 +541,13 @@
     // ⋯ of the thin bar (wc-app.js, screenMenu) and of the section's own bar: the open page's items, a new page, Trash.
     function menuItems() {
       if (noRight || frame.screen !== 'home') return [];
-      const items = [{ label: 'New page', icon: 'pencil', onSelect: () => createPage(null) }];
       const c = now();
+      // The window of one page: its own items only (no new page, no Trash: those are the main window's).
+      if (soloId) return c && !c.trashed ? pageItems(c.id).filter((x) => x.label !== 'Add a page inside' && x.label !== 'Move to Trash') : [];
+      const items = [];
+      // The open page first: «Open in new window» on top, as in the menu of its row.
       if (c && !c.trashed) items.push(...pageItems(c.id).filter((x) => x.label !== 'Add a page inside'));
+      items.unshift({ label: 'New page', icon: 'pencil', onSelect: () => createPage(null) });
       items.push({ label: 'Trash', icon: 'archive', onSelect: () => showTrash() });
       return items;
     }
@@ -649,7 +689,7 @@
     function narrowPage(on) {
       split.classList.toggle('is-page', !!on);
       if (!frame.isShown() || frame.screen !== 'home') return;
-      if (on && narrow()) { deps.back.cameFrom({ title: 'Pages', go: () => narrowPage(false) }); arrow = true; }
+      if (on && narrow() && !soloId) { deps.back.cameFrom({ title: 'Pages', go: () => narrowPage(false) }); arrow = true; }
       else if (arrow) { deps.back.clear(); arrow = false; }
     }
     // The window grows or shrinks past 720: the arrow comes or goes with it.
@@ -678,7 +718,10 @@
           frame.lookNow();
         }
         const c = now();
-        if (!c && !noRight) {
+        if (soloId && !noRight) {
+          if (!c || c.id !== soloId) await openPage(soloId, { quiet: true });
+          else if (pages.get(c.id) && pages.get(c.id).rev && pages.get(c.id).rev !== c.rev) session.readAgain();
+        } else if (!c && !noRight) {
           const last = readStore(keyOf(LAST_KEY));
           const id = last && pages.has(last) ? last : (kidsOf(null)[0] || {}).id;
           if (id) await openPage(id, { quiet: true }); else paintBlank();
@@ -693,10 +736,17 @@
         frame.unwatch();
       },
       stopOpening() { frame.stopOpening(); },
+      // The single mode of a window of one page (wc-app.js openSolo): the page alone, before show() opens it.
+      solo(id) {
+        if (!id) return;
+        soloId = String(id);
+        split.classList.add('is-solo', 'is-page');
+      },
       // The thin bar of the window: «Docs / a page / its page».
       barName() {
         const c = now();
         if (!c || frame.screen !== 'home') return 'Docs';
+        if (soloId) return pathOf(c.id).map(titleOf).join(' / ') || titleOf(c);
         return ['Docs', ...pathOf(c.id).map(titleOf)].join(' / ');
       },
       menu: menuItems,

@@ -30,9 +30,15 @@
   // every chat of the page. No panel, no main page, no ☰, no arrow back (wc-app.css, html[data-lex-window]);
   // the chat opens by the path of a notification (openFromNotification) instead of the place the Mac app keeps,
   // and this window keeps no place of its own: the main window of the Mac app does.
-  const soloChat = global.LexChatWindow ? global.LexChatWindow.solo() : null;
-  if (soloChat) {
-    document.documentElement.dataset.lexWindow = 'chat';
+  // Since 29.11.2026 the same window holds any block (docs/spec/20-chat.md, «Отдельное окно блока»): ?window=doc — a page of Docs,
+  // chats — the list of the chats with the chat beside it, folder — a folder of chats, calendar — the Calendar. Every one
+  // of them keeps nothing of its own place either: the main window does (soloWin — any of them, soloChat — a chat).
+  const soloWin = global.LexChatWindow ? global.LexChatWindow.solo() : null;
+  const soloChat = soloWin && soloWin.view === 'chat' ? soloWin : null;
+  // The window of the list of the chats is the wide window's own Flow: the column of the list and the chat beside it.
+  const soloList = !!soloWin && soloWin.view === 'chats';
+  if (soloWin) {
+    document.documentElement.dataset.lexWindow = soloWin.view;
     // The solo view of the corner of the bar (В7.76): neither the three lines nor the arrow back.
     document.documentElement.dataset.lexSolo = '1';
   }
@@ -826,7 +832,7 @@
   // pressed on the board switches to Flow with that chat picked in the list, its arrow back leads to Today. A section from
   // the rail takes the whole place of the content (`railRoom`), and so does the folder of an agent beside its chat.
   const RAIL_WIDE = '(min-width: 900px)';
-  const railMq = global.matchMedia && !soloChat ? global.matchMedia(RAIL_WIDE) : { matches: false, addEventListener() {} };
+  const railMq = global.matchMedia && (!soloWin || soloList) ? global.matchMedia(RAIL_WIDE) : { matches: false, addEventListener() {} };
   railMq.addEventListener('change', () => paintHome());
   const MODE_KEY = 'lexModeKept';
   let mode = 'today';
@@ -835,7 +841,7 @@
   let railSections = [];
   // The spaces of the main page (zahod 4 of docs/PLAN-HOME-BLOCKS.md, wc-spaces.js): made with the board, below.
   let spacesReg = null;
-  const railOn = () => !!railMq.matches && !soloChat && flow.hasPeople;
+  const railOn = () => !!railMq.matches && (!soloWin || soloList) && flow.hasPeople;
   // The section the rail opened (or the folder of an agent with its chat): it holds the whole place, no column of Flow.
   let railRoom = null;
   // The column «Flow» stands: the wide window, no section in the whole place (the screens of Profi.ru — New orders, the
@@ -847,7 +853,7 @@
   const boardOn = () => railOn() && mode === 'today' && (homeOn() || !!(boardChat && boardChat.on())) && !flowColOn();
   // Only the Mac app opens on the mode it was left in; the page of a browser always starts on Today (decision of
   // iteration 2). Not keepsPlace(): since 27.11.2026 the browser keeps its place too (the chat it was in).
-  const keepsMode = () => !!global.__lexShell && !soloChat;
+  const keepsMode = () => !!global.__lexShell && !soloWin;
   function keptMode() {
     if (!keepsMode()) return 'today';
     try {
@@ -1078,7 +1084,21 @@
     // A section with items of its own for ⋯ (Docs: New page, Version history, Trash…).
     const live = sectionOn && SECTIONS[sectionOn] && SECTIONS[sectionOn].live;
     if (live && live.menu) items.push(...live.menu());
+    // What stands on the screen, in a window of its own (docs/spec/20-chat.md, «Отдельное окно блока»): first in ⋯, as in the menu of a row.
+    const win = !soloWin && global.LexChatWindow ? global.LexChatWindow.item(windowPlaceNow()) : null;
+    if (win) items.unshift({ label: win.label, icon: win.icon, onSelect: win.run });
     return items;
+  }
+  // The block on the screen as the place of a window of its own: the Calendar, a folder of chats, the chat open, else the
+  // list of the chats (Flow). Docs give their page themselves (wc-docs.js, the menu of the page); null — nothing to give.
+  function windowPlaceNow() {
+    if (sectionOn === 'calendar') return { view: 'calendar' };
+    if (sectionOn && sectionOn.startsWith('folder:') && !state.conversationId) return { view: 'folder', key: sectionOn.slice(7) };
+    if (sectionOn && sectionOn !== 'profi') return null;
+    const place = placeNow();
+    if (place && place.chatKey) return Object.assign({ view: 'chat' }, place);
+    if (flowColOn()) return { view: 'chats' };
+    return null;
   }
   // The versions of the layout (up to 8, the newest first): what made each and when; a pick brings it back.
   function openLayoutVersions(versions) {
@@ -1388,12 +1408,45 @@
     menu: (anchor, items) => WcUI.menu(anchor, items),
     spaces: () => (spacesReg ? spacesReg.list : []),
     newSpace: spacesReg ? (cb) => newSpace(cb) : null,
-    tileItems: (t) => (boardChat && boardChat.itemsOf && global.LexBoard.isChat(t) ? boardChat.itemsOf(t) : []),
+    tileItems: (t) => {
+      if (global.LexBoard.isChat(t)) return boardChat && boardChat.itemsOf ? boardChat.itemsOf(t) : [];
+      // Any other tile with a window of its own (blockWindowPlace) — «Open in new window».
+      const win = global.LexChatWindow && !soloWin ? global.LexChatWindow.item(blockWindowPlace({ kind: 'block', id: t.id }, t)) : null;
+      return win ? [{ label: win.label, icon: win.icon, onSelect: win.run }] : [];
+    },
     tileOf: (kind, id, dims, tile) => (boardDoc ? boardDoc.tile(kind, id, dims, tile) : null),
     catalog: () => { if (catalog) catalog.open(); },
     openKey: () => (sectionOn ? null : state.conversationId || null),
     outside: spacesReg ? spaceDrop : null,
+    // A block or a row of the board let go beyond the edge of the window: a window of its own (blockWindowPlace).
+    window: (spec, at, block) => {
+      const place = blockWindowPlace(spec, block);
+      return !!place && !!global.LexChatWindow && global.LexChatWindow.open(place, at);
+    },
   });
+  // The place of a window of its own for a block of the board (docs/spec/20-chat.md, «Отдельное окно блока»): a chat block or a row of a
+  // list — that chat; «Day» — the Calendar; a folder tile — that folder; a document tile — that page; a list of chats — the
+  // list of the chats; the others have no window yet.
+  function blockWindowPlace(spec, block) {
+    const chatOf = (ref) => {
+      if (!ref) return null;
+      if (ref.order) return { view: 'chat', kind: 'profi_message', chatKey: ref.chatKey || `__lex_profi__${ref.order}`, order: ref.order };
+      if (!ref.chatKey) return null;
+      if (ref.folder) return { view: 'chat', kind: 'folder_message', chatKey: ref.chatKey, folder: ref.folder };
+      return { view: 'chat', chatKey: ref.chatKey };
+    };
+    if (spec && spec.kind === 'row') return chatOf(spec.ref);
+    const b = block || (spec && spec.block);
+    if (global.LexBoard && global.LexBoard.isChat(b)) return chatOf(b.chats[0]);
+    const id = (b && b.id) || (spec && spec.id) || '';
+    if (id === 'day') return { view: 'calendar' };
+    const kind = global.LexBoard ? global.LexBoard.kindOf(id) : '';
+    const ref = (b && b.ref) || {};
+    if (kind === 'folder' && ref.folder) return { view: 'folder', key: ref.folder };
+    if (kind === 'doc' && ref.page) return { view: 'doc', key: ref.page };
+    if (id === 'messenger' || id === 'pinned' || id === 'agentchats' || id === 'waiting') return { view: 'chats' };
+    return null;
+  }
   // A space on the screen: its board in the mode Today (a chat open inside a block of another space is left).
   function goSpace(id) {
     if (!spacesReg || !spacesReg.has(id)) id = 'today';
@@ -1499,6 +1552,7 @@
     back: () => goMode('today'),
     paint: () => paintHome(),
     menu: (anchor, items) => WcUI.menu(anchor, items),
+    windowOf: (ref) => (global.LexChatWindow && !soloWin ? global.LexChatWindow.item(blockWindowPlace({ kind: 'row', ref })) : null),
     // A wide «Messengers» or «Agent chats» (zahod 4): the chat open stands right of its list.
     paneOf: (id, dims, block) => today.paneOf(id, dims, block),
     // A chat of Lex on the board (29.11.2026): its line as Flow draws it; a press opens it as a chat of Lex.
@@ -1659,7 +1713,7 @@
     if (!main || !bar || !col || !drawer || !side || !blank) return;
     const on = homeOn();
     const ins = !!(boardChat && boardChat.on());
-    const hasFlow = flow.hasPeople && !soloChat;
+    const hasFlow = flow.hasPeople && (!soloWin || soloList);
     // A wide window (the rail): the mode Today is the board in the whole place, Flow — the column «Flow» right of the rail
     // and, right of it, the chat open or the empty state. Narrower: the blocks «Today» on the main page, Flow in the drawer.
     const wide = railOn();
@@ -3687,8 +3741,8 @@
   // «Activity» puts the journal there. The arrow leads the folder back to the list.
   // 1024 of the content and the rail's 74 (the rail stands on every window from 900).
   const SPLIT_WIDE = '(min-width: 1098px)';
-  // A window of one chat has no folder beside it, however wide.
-  const wideMq = global.matchMedia && !soloChat ? global.matchMedia(SPLIT_WIDE) : { matches: false, addEventListener() {} };
+  // A window of one block has no folder beside it, however wide.
+  const wideMq = global.matchMedia && !soloWin ? global.matchMedia(SPLIT_WIDE) : { matches: false, addEventListener() {} };
   wideMq.addEventListener('change', () => paintHome());
   let splitOn = false;
   // One row on a screen of the section (В7.18, boards AgF2HeadA, AgF2Log, AgF2Wide): the centred head of the screen stands
@@ -3797,7 +3851,9 @@
       beacon: (body) => { WcBus.call('WC_DOCS_BEACON', { body }).catch(() => {}); return true; },
       upload: (file) => WcBus.call('WC_DOCS_UPLOAD', { file }),
       picture: (path) => global.WcAttach.url(null, path),
-      account: () => { try { const x = WcAuth.session(); return (x && x.user && x.user.id) || ''; } catch (_) { return ''; } },
+      // A window of a page (?window=doc) keeps its copies under keys of its own: the main window's last page, its open
+      // branches and its unsaved page are not this window's to write.
+      account: () => { try { const x = WcAuth.session(); const id = (x && x.user && x.user.id) || ''; return soloWin ? `${id}:window` : id; } catch (_) { return ''; } },
       paintBar: () => paintThinBar(),
     });
   }
@@ -5895,7 +5951,7 @@
   // loading) the browser page keeps its place too, and the first frame of every launch is that chat from its copy,
   // as on the iPhone (placeFirstFrame).
   const PLACE_KEY = 'lexPlaceKept';
-  const keepsPlace = () => !soloChat;
+  const keepsPlace = () => !soloWin;
   const placeAccount = () => { try { const x = WcAuth.session(); return (x && x.user && x.user.id) || ''; } catch (_) { return ''; } };
   function placeNow() {
     const live = sectionOn === 'profi' && SECTIONS.profi.live;
@@ -5933,10 +5989,8 @@
     } catch (_) { /* no storage: the main page */ }
   }
   function restoreScreenPlace() {
-    // A window of one chat: that chat, and nothing kept.
-    if (soloChat) {
-      return openFromNotification(soloChat).catch((e) => console.warn('[wc] the chat of the window:', e && e.message));
-    }
+    // A window of one block: that block, and nothing kept.
+    if (soloWin) return openSolo(soloWin).catch((e) => console.warn(`[wc] the ${soloWin.view} of the window:`, e && e.message));
     let kept = null;
     try { kept = JSON.parse(global.localStorage.getItem(PLACE_KEY) || 'null'); } catch (_) { kept = null; }
     if (!keepsPlace() || !kept || !kept.place || kept.account !== placeAccount()) { placeReady = true; keepScreenPlace(); return; }
@@ -5950,6 +6004,22 @@
       .then(() => { placeReady = true; });
   }
   global.addEventListener('pagehide', keepScreenPlace);
+  // The block of a window of its own (lex-chat-window.js, docs/spec/20-chat.md, «Отдельное окно блока»): a chat by the path of a
+  // notification; a page of Docs in the section alone, its tree hidden (wc-docs.js solo); the Calendar; a folder of chats
+  // as a press on its entry opens it; the list of the chats — Flow, the chat beside it.
+  async function openSolo(w) {
+    if (w.view === 'chat') return openFromNotification(w);
+    if (w.view === 'doc') return showSection('docs', { enter: (live) => live.solo(w.chatKey) });
+    if (w.view === 'calendar') return showSection('calendar');
+    await Promise.race([sectionsKnownPromise, new Promise((resolve) => setTimeout(resolve, 6000))]);
+    if (w.view === 'chats') { goMode('flow'); return; }
+    const id = `folder:${w.chatKey}`;
+    if (w.view === 'folder' && SECTIONS[id]) {
+      if (SECTIONS[id].opens) SECTIONS[id].opens(); else await showSection(id);
+      return;
+    }
+    toast('This block is gone.', { error: true });
+  }
 
   // The page's own code on the device (sw.js): from the second opening on, the page and its files
   // open with no question to the network. The browser looks for a new version at every opening

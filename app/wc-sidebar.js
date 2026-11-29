@@ -427,7 +427,7 @@
       const collapsed = elRoot.classList.contains('is-sidebar-collapsed');
       const want = open === undefined ? collapsed : open;
       // A window of one chat (?window=chat, lex-chat-window.js, В7.79) has no panel: neither ☰ nor the swipe opens it.
-      if (want && document.documentElement.dataset.lexWindow === 'chat') return;
+      if (want && document.documentElement.dataset.lexWindow) return;
       // A wide window of an account with chats of people has no drawer: its chats are the column «Flow» (lex-flow.js),
       // and ≡ shows it (hooks.lines — true: the page did that, the drawer stays closed).
       if (want && hooks.lines && hooks.lines()) {

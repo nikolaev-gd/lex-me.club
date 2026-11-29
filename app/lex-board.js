@@ -46,6 +46,8 @@
 //        render(id, { w, h, size, width, height, full }, tile) → the node of the tile, or null — not drawn
 //        rowSel — a row of a list that can be pulled out (default [data-board-row]); its ref is el.__boardRef
 //        outside — { over(x, y, el, kind) → a key or null, clear(), drop({ kind, id, block }, key) }
+//        window — a block or a row let go beyond the edge of the window (docs/spec/20-chat.md, «Отдельное окно блока»): window({ kind, id,
+//          block, ref }, { x, y } on the screen) → true when it opened a window of its own (the board does not change)
 //        → { el, layout, setLayout(l), refresh(), still(render), focus(id), unfocus(), focused, busy, carry(e, spec) }
 //   LexBoard.store({ space, def, known, read(show), put(body), signals, onLayout(layout) })
 //        → { layout, def, watch(), unwatch(), load(), change(l, label), undo(), canUndo, versions(), pick(i), reset(),
@@ -658,7 +660,7 @@
         autoscroll(ev.clientY);
         aim(ev.clientX, ev.clientY);
       };
-      const upFn = () => {
+      const upFn = (ev) => {
         global.removeEventListener('pointermove', moveFn);
         global.removeEventListener('pointerup', upFn);
         global.removeEventListener('pointercancel', upFn);
@@ -672,6 +674,14 @@
         swallowClick();
         drag = null;
         const drop = d.drop;
+        // Let go beyond the edge of the window: the block in a window of its own (the Mac app), the board as it was.
+        const beyond = !!ev && ev.type === 'pointerup' && (ev.clientX < 0 || ev.clientY < 0
+          || ev.clientX > (global.innerWidth || 0) || ev.clientY > (global.innerHeight || 0));
+        if (beyond && o.window && o.window({ kind: d.kind, id: d.id, block: d.block, ref: d.ref }, { x: ev.screenX, y: ev.screenY })) {
+          done(null, '');
+          return;
+        }
+        // Dropped on another space: the owner carries it there; this board changes through its store.
         if (drop && drop.kind === 'out' && o.outside) {
           done(null, '');
           o.outside.drop({ kind: d.kind, id: d.id, block: d.block }, drop.key);

@@ -51,6 +51,8 @@
 //   nameOf(space)          the name of a space ('' — no such space)
 //   lists                  the blocks of lists of chats (webchat/wc-messenger.js): Messengers, Pinned, Agent chats
 //   openKey()              the chat open now (its line stands picked in a list), or null
+//   window(spec, at, block)  a block or a row let go beyond the edge of the window → true when it opened in a window of its
+//                          own (docs/spec/20-chat.md, «Отдельное окно блока»; LexBoard.create window)
 //   outside                the entries of the spaces in the rail as a place to drop a block on (LexBoard.create outside:
 //                          { over(x, y, el, kind) → space, clear() }); a drop carries the block there (carryTo)
 // and for the grid of tiles (29.11.2026, «Сетка плиток» of docs/PLAN-HOME-BLOCKS.md):
@@ -637,6 +639,8 @@
           clear: () => deps.outside.clear(),
           drop: (spec, key) => { carryTo(spec, key).catch((e) => console.warn('[today] carry:', e && e.message)); },
         } : null,
+        // A block or a row let go beyond the edge of the window: a window of its own (wc-app.js, blockWindow).
+        window: deps.window ? (spec, at) => deps.window(spec, at, spec.id ? LB.blockOf(engine.layout, spec.id) : spec.block) : null,
       });
       const store = LB.store({
         space: sp, def: defOf(sp), known: KNOWN, signals: deps.signals,

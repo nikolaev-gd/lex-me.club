@@ -520,13 +520,15 @@ button { font: inherit; color: inherit; }
    and the field, nothing else — no panel, no main page with its tabs, no pencil of a new chat. The three lines and
    the arrow back go by the one rule of the solo view (data-lex-solo="1", lex-section.css, В7.76). Both marks are put
    by the head of index.html from the address, so the first frame is already so. */
-html[data-lex-window="chat"] .wc-rail,
-html[data-lex-window="chat"] .wc-sidebar,
-html[data-lex-window="chat"] .wc-scrim,
-html[data-lex-window="chat"] .wc-flow,
-html[data-lex-window="chat"] .wc-flow-blank,
-html[data-lex-window="chat"] .wc-today,
-html[data-lex-window="chat"] .wc-new-chat { display: none !important; }
+/* Since 29.11.2026 any block (docs/spec/20-chat.md, «Отдельное окно блока»): a page of Docs, a folder, the Calendar — the same, the section
+   in the whole window; the list of the chats (chats) keeps the column of Flow and the chat beside it. */
+html[data-lex-window] .wc-rail,
+html[data-lex-window] .wc-sidebar,
+html[data-lex-window] .wc-scrim,
+html[data-lex-window]:not([data-lex-window="chats"]) .wc-flow,
+html[data-lex-window]:not([data-lex-window="chats"]) .wc-flow-blank,
+html[data-lex-window] .wc-today,
+html[data-lex-window] .wc-new-chat { display: none !important; }
 
 /* ── Sidebar ─────────────────────────────────────────────────────────────── */
 

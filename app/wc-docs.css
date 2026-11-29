@@ -180,6 +180,10 @@ body.lex-docs-dragging, body.lex-docs-dragging * { cursor: grabbing; }
   .lex-docs-split.is-page .lex-docs-page { display: block; }
 }
 
+/* A window of one page (29.11.2026, ?window=doc, docs/spec/20-chat.md, «Отдельное окно блока»): the page alone, at any width. */
+.lex-docs-split.is-solo .lex-docs-tree { display: none !important; }
+.lex-docs-split.is-solo .lex-docs-page { display: block; flex: 1 1 auto; }
+
 /* Notion's width of a page: the text 708 in the middle (56 on each side for the handles), the cover the whole width. */
 .lex-docs-editor .lx-head-inner,
 .lex-docs-editor .ProseMirror {

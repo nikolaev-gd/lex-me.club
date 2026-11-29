@@ -27,6 +27,7 @@
 //   menu(anchor, items)   a menu (WcUI.menu)
 //   lexLine(ref)          the line of a chat of Lex (Flow's line of the conversation), or null
 //   openLex(chatKey)      a chat of Lex opened (the press puts it inside the tile)
+//   windowOf(ref)         the item «Open in new window» for that chat (LexChatWindow.item), or null
 //   paneOf(id, dims, block)  the list pane of a WIDE list block (wc-messenger.js: «Messengers», «Agent chats»), or null:
 //                         the chat open in it stands on the right of its list, as Telegram on a computer (zahod 4)
 // gives: noteClick(e), took(id), on(), live(id, dims, block), chatBlock(block, dims), sync(), leave(), full(),
@@ -155,13 +156,10 @@
       if (!block || !LB.isChat(block)) return items;
       if (inside && inside.blockId === block.id && on()) items.push({ label: 'Open the chat in full', icon: 'open', onSelect: () => full() });
       if (block.chats.length > 1) items.push({ label: 'Unmerge', icon: 'archive', onSelect: () => d.today.unmerge(block.id) });
-      const W = global.LexChatWindow;
+      // The chat of the tab on the screen in a window of its own (docs/spec/20-chat.md, «Отдельное окно блока»).
       const ref = block.chats[pickedOf(block, false)];
-      if (W && W.item && ref) {
-        const place = ref.kind === 'lex' ? { chatKey: ref.chatKey } : { chatKey: ref.chatKey, order: ref.order, folder: ref.folder, kind: ref.source === 'profi' || ref.order ? 'profi' : (ref.folder ? 'folder' : undefined) };
-        const it = W.item(place);
-        if (it) items.push(it);
-      }
+      const win = ref && d.windowOf ? d.windowOf(ref) : null;
+      if (win) items.push({ label: win.label, icon: win.icon, onSelect: win.run });
       return items;
     }
     function pickedOf(block, live) {

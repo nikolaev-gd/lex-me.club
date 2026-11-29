@@ -1,5 +1,6 @@
-// lex-chat-window.js — a chat in a window of its own (ios/Lex/STANDARD.md, В7.79; docs/spec/20-chat.md,
-// «Отдельное окно чата»). One part for every list of chats of every surface that has windows: the page
+// lex-chat-window.js — a chat, and since 29.11.2026 any block, in a window of its own (ios/Lex/STANDARD.md, В7.79;
+// docs/spec/20-chat.md, «Отдельное окно блока»). One part for every surface that has
+// windows: the page
 // lex-me.club/app in a browser, the Mac app (the same page in WKWebView) and the extension of Chrome. The
 // iPhone has no windows: there the part offers nothing.
 //
@@ -12,12 +13,20 @@
 //     the window opens without the pointer's gesture (the Mac app, the extension): a browser lets a page
 //     open a window only right after a press, and a drag can last longer than that.
 // A folder, a section (Agents, Calendar, Shopping list…) or an agent itself is not a chat: its lines give
-// no place, and nothing of this is offered for them.
+// no place of a chat. Since 29.11.2026 (Gennady: «давай сделаем, чтобы я мог их отделять… документы») the same window
+// holds any block of the page by its view — the place's `view`:
+//   chat      a chat (the default, every place above)                       key — the chat key
+//   doc       a page of Docs, the editor alone (wc-docs.js)                 key — the id of the page
+//   chats     the list of the chats, the chat beside it (Flow)              key — nothing
+//   folder    a folder of chats, its chats beside it                        key — the id of the folder
+//   calendar  the section Calendar                                          key — nothing
+// A view other than chat is offered only where the surface opens it: the Mac app whose mark names it in
+// `__lexShell.views` (an older build knew a chat only), the page in a browser; never the extension.
 //
 // The window is the same page in its single mode — a chat only: its head, the feed, the one field; no
 // panel, no list, no ☰, no arrow back. It is alive as any chat of the page is: the same messages, the
 // same sending, the same signals of the server. The mode is the address of the page:
-//   <page>?window=chat&key=<chat key>[&kind=…][&order=…][&folder=…][&agent=…]
+//   <page>?window=<view>&key=<key>[&kind=…][&order=…][&folder=…][&agent=…]
 // — the place of a chat the way a notification names it (wc-app.js openFromNotification), so the page
 // opens it by the same path as a tap on a notification. webchat/index.html marks <html data-lex-window>
 // in its head from the same address, so the first frame already has no panel.
@@ -33,10 +42,10 @@
 //             the same chat brings that window up.
 //
 // Gives global.LexChatWindow:
-//   urlFor(place)           the address of the single mode; place = { chatKey, kind, order, folder, agent }
+//   urlFor(place)           the address of the single mode; place = { view, chatKey (or key), kind, order, folder, agent }
 //   placeOf(search)         the place from an address (location.search by default), or null
-//   solo()                  the place this page stands in as a window of a chat, or null
-//   can()                   this surface opens windows of chats
+//   solo()                  the place this page stands in as a window of a block ({ view, chatKey, … }), or null
+//   can(view)               this surface opens windows of that view (chat by default)
 //   canDrag()               a line can be dragged out into a window here
 //   open(place, at)         open the window; at — { x, y } on the screen (a drag), or nothing
 //   item(place)             the item «Open in new window» of the menu of a chat, or null where it cannot
@@ -48,10 +57,14 @@
   if (global.LexChatWindow) return;
 
   const MODE = 'chat';
+  // The views of a window and whether a key is a must (the same list as BlockWindows.views of the Mac app).
+  const VIEWS = { chat: true, doc: true, chats: false, folder: true, calendar: false };
   // The page of the extension's window: the extension has no page of its own for one chat.
   const APP_URL = 'https://lex-me.club/app/';
-  // A chat window: about the size of the window of the Mac app (LexConfig.windowSize 460×680), a little taller.
+  // A chat window: about the size of the window of the Mac app (LexConfig.windowSize 460×680), a little taller. The other
+  // views are wider (the sizes of BlockWindows.views): the page of a doc, a list with its chat beside it, the calendar.
   const SIZE = { width: 480, height: 760 };
+  const SIZES = { chat: SIZE, doc: { width: 760, height: 900 }, chats: { width: 900, height: 760 }, folder: { width: 900, height: 760 }, calendar: { width: 900, height: 760 } };
   // The fields of a place, in the order of the address; chatKey goes as `key`.
   const FIELDS = [['chatKey', 'key'], ['kind', 'kind'], ['order', 'order'], ['folder', 'folder'], ['agent', 'agent']];
   const DRAG_TYPE = 'application/x-lex-chat';
@@ -77,10 +90,14 @@
   };
 
   function clean(place) {
-    if (!place || typeof place.chatKey !== 'string' || !place.chatKey) return null;
-    const out = {};
+    if (!place || typeof place !== 'object') return null;
+    const view = place.view == null || place.view === '' ? MODE : String(place.view);
+    if (!Object.prototype.hasOwnProperty.call(VIEWS, view)) return null;
+    const key = typeof place.chatKey === 'string' && place.chatKey ? place.chatKey : (typeof place.key === 'string' ? place.key : '');
+    if (VIEWS[view] && !key) return null;
+    const out = { view };
     for (const [name] of FIELDS) {
-      const v = place[name];
+      const v = name === 'chatKey' ? key : place[name];
       if (v != null && String(v) !== '') out[name] = String(v).slice(0, 200);
     }
     return out;
@@ -88,7 +105,7 @@
 
   function query(place) {
     const p = new URLSearchParams();
-    p.set('window', MODE);
+    p.set('window', place.view || MODE);
     for (const [name, key] of FIELDS) if (place[name]) p.set(key, place[name]);
     return p.toString();
   }
@@ -109,8 +126,9 @@
   function placeOf(search) {
     let p;
     try { p = new URLSearchParams(search != null ? search : (global.location && global.location.search) || ''); } catch (_) { return null; }
-    if (p.get('window') !== MODE) return null;
-    const place = {};
+    const view = p.get('window');
+    if (!view || !Object.prototype.hasOwnProperty.call(VIEWS, view)) return null;
+    const place = { view };
     for (const [name, key] of FIELDS) {
       const v = p.get(key);
       if (v) place[name] = v;
@@ -124,10 +142,12 @@
     return soloPlace;
   }
 
-  function can() {
+  function can(view) {
+    const v = view || MODE;
+    if (!Object.prototype.hasOwnProperty.call(VIEWS, v)) return false;
     const s = shell();
-    if (s) return s.platform === 'macos' && !!s.windows;
-    if (inExtension()) return true;
+    if (s) return s.platform === 'macos' && !!s.windows && (v === MODE || (Array.isArray(s.views) && s.views.includes(v)));
+    if (inExtension()) return v === MODE;
     if (!global.open) return false;
     // A phone or a tablet in its browser: a new window there is a new tab, not a window beside the chat.
     try {
@@ -135,15 +155,16 @@
     } catch (_) { return true; }
   }
   // A drag opens the window after the press is long over: only where no gesture is asked for it.
-  const canDrag = () => {
+  const canDrag = (view) => {
     const s = shell();
-    return s ? s.platform === 'macos' && !!s.windows : inExtension();
+    return s ? can(view) : inExtension() && (view || MODE) === MODE;
   };
 
   function open(place, at) {
-    const url = urlFor(place);
-    if (!url || !can()) return false;
     const p = clean(place);
+    const url = p && urlFor(p);
+    if (!url || !can(p.view)) return false;
+    const size = SIZES[p.view] || SIZE;
     const s = shell();
     if (s) {
       try {
@@ -156,25 +177,27 @@
     const top = at ? Math.round(at.y - 24) : null;
     if (inExtension()) {
       try {
-        global.chrome.runtime.sendMessage({ type: 'LEX_OPEN_CHAT_WINDOW', url, width: SIZE.width, height: SIZE.height, left, top }, () => {
+        global.chrome.runtime.sendMessage({ type: 'LEX_OPEN_CHAT_WINDOW', url, width: size.width, height: size.height, left, top }, () => {
           void global.chrome.runtime.lastError;
         });
         return true;
       } catch (_) { return false; }
     }
     const scr = global.screen || {};
-    const x = left != null ? left : Math.round((global.screenX || 0) + Math.max(0, ((global.outerWidth || SIZE.width) - SIZE.width) / 2) + 40);
+    const x = left != null ? left : Math.round((global.screenX || 0) + Math.max(0, ((global.outerWidth || size.width) - size.width) / 2) + 40);
     const y = top != null ? top : Math.round((global.screenY || 0) + 40);
-    const features = `popup=yes,width=${SIZE.width},height=${Math.min(SIZE.height, scr.availHeight || SIZE.height)},left=${x},top=${y}`;
-    const name = `lex-chat-${String(p.chatKey).replace(/[^A-Za-z0-9_]/g, '_').slice(0, 80)}`;
+    const features = `popup=yes,width=${size.width},height=${Math.min(size.height, scr.availHeight || size.height)},left=${x},top=${y}`;
+    // One window per block: a chat keeps the name it had (lex-chat-<key>), the other views theirs.
+    const name = `lex-${p.view}-${String(p.chatKey || '').replace(/[^A-Za-z0-9_]/g, '_').slice(0, 80)}`;
     const w = global.open(url, name, features);
     if (w) { try { w.focus(); } catch (_) { /* another origin */ } }
     return !!w;
   }
 
   function item(place) {
-    if (!clean(place) || !can()) return null;
-    return { label: 'Open in new window', icon: 'window', run: () => { open(place); } };
+    const p = clean(place);
+    if (!p || !can(p.view)) return null;
+    return { label: 'Open in new window', icon: 'window', run: () => { open(p); } };
   }
 
   // ── the drag ──────────────────────────────────────────────────────────────────
@@ -226,7 +249,7 @@
     try { handle.style.webkitUserDrag = 'element'; } catch (_) { /* not WebKit */ }
     row.addEventListener('dragstart', (e) => {
       const place = clean(getPlace());
-      if (!place || !canDrag() || !e.dataTransfer) { e.preventDefault(); return; }
+      if (!place || !canDrag(place.view) || !e.dataTransfer) { e.preventDefault(); return; }
       // Only a type of its own: nothing outside Lex takes the line (the desktop, a text field), so a drop
       // there ends with nothing taken — and that is the window.
       e.dataTransfer.setData(DRAG_TYPE, urlFor(place));
@@ -256,23 +279,25 @@
     const mod = (e) => (isMac() ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey;
     // Capture: the press never reaches the line's own click (which would open the chat here).
     row.addEventListener('click', (e) => {
-      if (!mod(e) || !can()) return;
+      if (!mod(e)) return;
       const place = clean(getPlace());
-      if (!place) return;
+      if (!place || !can(place.view)) return;
       e.preventDefault();
       e.stopPropagation();
       open(place);
     }, true);
     row.addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter' || !mod(e) || !can()) return;
+      if (e.key !== 'Enter' || !mod(e)) return;
       const place = clean(getPlace());
-      if (!place) return;
+      if (!place || !can(place.view)) return;
       e.preventDefault();
       e.stopPropagation();
       open(place);
     }, true);
-    if (canDrag()) wireDrag(row, getPlace);
+    if (canDrag() || canDrag('doc')) wireDrag(row, getPlace);
   }
 
-  global.LexChatWindow = { urlFor, placeOf, solo, can, canDrag, open, item, wire, SIZE, MODE };
+  global.LexChatWindow = { urlFor, placeOf, solo, can, canDrag, open, item, wire, SIZE, SIZES, MODE, VIEWS: Object.keys(VIEWS) };
+  // The same part under the name of what it now is: a window of any block.
+  global.LexBlockWindow = global.LexChatWindow;
 })(typeof self !== 'undefined' ? self : globalThis);
