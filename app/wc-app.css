@@ -2866,6 +2866,9 @@ html[data-lex-window] .wc-new-chat { display: none !important; }
 .wc-main.is-inside .lex-board-chat-body > .wc-thread { flex: 1 1 auto; padding-top: 0; }
 .wc-main.is-inside .lex-board-chat-body > .wc-thread .wc-turns { padding-top: 8px; }
 .wc-main.is-inside .lex-board-chat-body > .wc-composer-wrap { --lex-composer-out-x: 8px; --lex-composer-out-bottom: 8px; }
+/* In a tile the field stands on the tile's own ground, not on the window's darker glass of the bottom bar (the parent's
+ * pass of 29.11.2026: a darker strip under the field read as a field apart from its tile). */
+.wc-main.is-inside .lex-board-chat-body > .wc-composer-wrap { background: var(--lex-section-surface, transparent); -webkit-backdrop-filter: none; backdrop-filter: none; border-top-color: transparent; }
 
 /* ── The service of the lane (the canvas «Служебное ленты», Gennady 29.11.2026) ─────────────────────────────────
  * The floating date (wc-thread.js paintDays): the day line of a chat of people sticks 8 under the bar; stuck, it
