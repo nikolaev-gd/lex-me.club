@@ -116,8 +116,8 @@
     node.addEventListener('click', (e) => { e.stopPropagation(); fn(); });
     return node;
   }
-  function btn(label, main, fn, icon) {
-    const b = M().button({ label, main: !!main, icon: icon || null });
+  function btn(label, main, fn, icon, left) {
+    const b = M().button({ label, main: !!main, icon: icon || null, left: !!left });
     return press(b, fn);
   }
 
@@ -230,7 +230,7 @@
       const row = make('div', 'lex-tile-btns');
       let main = true;
       choices.forEach((ch, i) => {
-        row.appendChild(btn(oneLine(ch.label), main && !ch.quiet, () => act.answer(q, i)));
+        row.appendChild(btn(oneLine(ch.label), main && !ch.quiet, () => act.answer(q, i), null, true));
         if (!ch.quiet) main = false;
       });
       box.appendChild(row);
@@ -247,7 +247,7 @@
     const people = rows.filter((r) => r.kind === 'person');
     const others = rows.filter((r) => r.kind !== 'person');
     const n = num(d.count, rows.length + qs.length);
-    const T = 'Your move';
+    const T = oneLine(d.title) || 'Your move';
     const open = act.open || (act.openRow && rows[0] ? () => act.openRow(rows[0]) : null);
     if (!rows.length && !qs.length) {
       if (z.one) return w1(card('waiting', dims, { label: T }), mark('inbox', 18), 0, 'All clear', { cls: 'is-go' }).parentNode;
@@ -300,7 +300,7 @@
     }
     const b = body(c);
     peopleInto(b);
-    asksInto(b, true);
+    asksInto(b, rows.length > 0);
     return c;
   }
 
@@ -797,6 +797,56 @@
     return c;
   }
 
+  // ── A chat tile not open yet (the live pass of 29.11.2026: «как в макете — живой чат с полем ввода») ──
+  // The window has one thread and one field (wc-board-chat.js), so a tile whose chat is not open shows the chat as it
+  // will stand: its last messages as the bubbles of a chat (whole words, the newest at the foot, the older ones go up
+  // out of sight) and the field «Message <name>…» under them. A press on the field opens the chat inside this tile and
+  // puts the cursor into the window's own field there. o: { turns: [{ out, text }], hint, onCompose }.
+  const SEND_D = ['M12 19V5', 'M5 12l7-7 7 7'];
+  // The last turns of a chat (folder_item / profi_item) as the bubbles of peek: { out, text }; a file without words —
+  // its name. The twelve newest.
+  function peekTurns(turns) {
+    return arr(turns).filter((t) => t && !t.hide && (t.role === 'user' || t.role === 'assistant')).slice(-12).map((t) => {
+      const files = arr(t.attachments).filter((a) => a && (a.path || a.url));
+      const text = String(t.shown || t.content || '').trim();
+      return { out: t.role === 'assistant' || t.origin === 'folder_out' || t.origin === 'profi_sent', text: text || (files.length ? (files[0].name || 'File') : '') };
+    });
+  }
+  function peek(o) {
+    o = o || {};
+    const box = make('div', 'lex-tile-peek');
+    const msgs = make('div', 'lex-tile-peek-msgs');
+    arr(o.turns).forEach((t) => {
+      const text = String((t && t.text) || '').trim();
+      if (text) msgs.appendChild(M().bubble({ side: t.out ? 'out' : 'in', text }));
+    });
+    box.appendChild(msgs);
+    if (o.onCompose) {
+      const f = make('button', 'lex-tile-cmp');
+      f.type = 'button';
+      f.setAttribute('aria-label', o.hint || 'Message');
+      f.append(make('span', 'lex-tile-cmp-hint', o.hint || 'Message…'));
+      const go = make('span', 'lex-tile-cmp-send');
+      go.appendChild(S().markSvg(SEND_D, 16, 2));
+      f.appendChild(go);
+      press(f, () => { o.onCompose(); focusField(box); });
+      box.appendChild(f);
+    }
+    return box;
+  }
+  // The window's field, once the chat stands inside the tile of `from` (it comes within a few frames; 2 s at most).
+  function focusField(from) {
+    const tile = from.closest('.lex-board-block');
+    const t0 = Date.now();
+    const look = () => {
+      const host = tile && tile.isConnected ? tile : document.querySelector('.lex-board-block .lex-board-chat-body');
+      const input = host && host.querySelector('.wc-composer-wrap textarea');
+      if (input) { input.focus({ preventScroll: true }); return; }
+      if (Date.now() - t0 < 2000) requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  }
+
   // ── The empty block ────────────────────────────────────────────────────────
   // o: { icon (a mark of a section: agents, calendar, docs, news, shopping, inbox, chat, folder…), title, line, button, onClick }
   function empty(dims, o) {
@@ -805,5 +855,5 @@
     return blank(card('empty', dims, { label: o.title || '' }), z, o);
   }
 
-  global.LexTiles = { waiting, day, meeting, shopping, news, agents, folder, chat, doc, empty, TILE_CSS_VERSION };
+  global.LexTiles = { waiting, day, meeting, shopping, news, agents, folder, chat, doc, empty, peek, peekTurns, TILE_CSS_VERSION };
 })(typeof window !== 'undefined' ? window : globalThis);

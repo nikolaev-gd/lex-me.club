@@ -3013,7 +3013,8 @@
     // Ровно та же проверка, что setEmpty() уже использует внутри renderTurns():
     // есть ли в открытой сейчас беседе хоть одно сообщение. Единственный
     // источник правды для решения про клавиатуру у боковой панели (wc-app.js).
-    isEmpty() { return !elTurns.childElementCount; },
+    // Asked before init too (the board paints as soon as the account's layout is read): no thread yet — empty.
+    isEmpty() { return !elTurns || !elTurns.childElementCount; },
 
     // Сколько ответов учителя в ленте — первый ход беседы узнаётся по этому.
     answerCount() { return elTurns.querySelectorAll('.wc-turn-assistant').length; },

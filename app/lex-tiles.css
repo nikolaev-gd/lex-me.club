@@ -34,7 +34,8 @@ section.lex-tile:not(.is-open) { cursor: auto; }
 .lex-tile .lex-tile-title.is-two { display: flex; flex-direction: column; padding: 6px 0; }
 .lex-tile-t, .lex-tile-s { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .lex-tile-s { color: var(--fg-faint); font-size: 12px; font-weight: 400; line-height: 16px; }
-.lex-tile-hsub { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--fg-faint); font-size: 12px; line-height: 16px; }
+/* The line beside a title gives way first: the title is cut only when the line is gone (the live pass, «Age…»). */
+.lex-tile-hsub { flex: 0 10000 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--fg-faint); font-size: 12px; line-height: 16px; }
 .lex-tile-gap { flex: 1 1 auto; min-width: 0; }
 .lex-tile-hicon { flex: 0 0 auto; display: flex; color: var(--fg); }
 .lex-tile-head.has-lead { gap: 10px; }
@@ -139,7 +140,10 @@ section.lex-tile:not(.is-open) { cursor: auto; }
 .lex-tile-q-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .lex-tile-q-text { font-size: 14px; line-height: 19px; overflow-wrap: break-word; }
 .lex-tile-btns { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+/* A choice of a question is the variant of a question (В7.6 `is-left`): the words at the left, a long one wraps — never
+ * cut on either side (the live pass, «ело: Частотность…»). */
 .lex-tile-btns > .lex-btn { flex: 0 0 auto; max-width: 100%; padding: 0 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lex-tile-q .lex-tile-btns > .lex-btn { flex: 0 1 auto; min-height: 36px; padding: 8px 14px; white-space: normal; overflow: visible; font-size: 14px; line-height: 18px; }
 /* Nothing to show on a 2×2: the face, the title, the button at the foot. */
 .lex-tile-body.lex-tile-blank { flex: 1 1 0; min-height: 0; gap: 8px; align-items: flex-start; overflow: hidden; }
 .lex-tile-foot { padding-top: 10px; margin-top: auto; }
@@ -222,6 +226,24 @@ section.lex-tile:not(.is-open) { cursor: auto; }
 .lex-tile-strip { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 10px; border-radius: 10px; background: var(--attention-wash); font-size: 13px; line-height: 18px; }
 .lex-tile-strip > b { flex: 0 0 auto; color: var(--attention); font-weight: 700; }
 .lex-tile-strip-words { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+/* A chat tile not open yet (LexTiles.peek): the bubbles of a chat at the foot — whole words, four lines at most each, the
+ * older ones go up out of sight — and the field «Message <name>…» under them, as the field of the window. */
+.lex-tile-peek { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; gap: 8px; }
+.lex-tile-peek-msgs { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; min-height: 0; overflow: hidden; }
+.lex-tile-peek-msgs > .lex-bubble { flex: 0 0 auto; max-width: 85%; font-size: 14px; line-height: 19px; }
+.lex-tile-peek-msgs > .lex-bubble .lex-bubble-text {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; overflow-wrap: break-word;
+}
+.lex-tile-cmp {
+  -webkit-appearance: none; appearance: none; flex: 0 0 auto; display: flex; align-items: center; gap: 6px;
+  box-sizing: border-box; width: 100%; min-height: 38px; padding: 3px 3px 3px 14px; border: 1px solid var(--line);
+  border-radius: 19px; background: var(--bg); color: var(--fg-muted); font: inherit; font-size: 14px; line-height: 18px;
+  text-align: left; cursor: text;
+}
+.lex-tile-cmp:hover { background: var(--bg-hover); }
+.lex-tile-cmp-hint { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.lex-tile-cmp-send { flex: 0 0 auto; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 15px; background: var(--bg-hover); color: var(--fg-faint); }
 
 /* ── A page of Docs ───────────────────────────────────────────────────────── */
 .lex-tile-docico { flex: 0 0 auto; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--bg-hover); color: var(--fg-soft); }

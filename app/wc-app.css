@@ -788,8 +788,8 @@ html[data-lex-window] .wc-new-chat { display: none !important; }
  * capsule and no gear of Profi.ru under it. */
 .wc-today.is-board { flex: 1 1 auto; max-height: none; padding: var(--wc-topbar-h, 52px) 0 0; overflow: hidden; scrollbar-gutter: auto; }
 .wc-today.is-board > * { flex: 1 1 auto; max-width: none; margin: 0; }
-/* The catalog «Add block» (В7.109) stands on the right of the board: the board narrows by its width. */
-.wc-main.has-catalog .wc-today.is-board { padding-right: 370px; }
+/* The catalog «Add block» (В7.109) stands OVER the right of the board (the live pass of 29.11.2026): the board keeps its
+ * width, no tile is laid again or drawn narrower while it is open. */
 /* В7.110 «Chats» under the mark of the rail (29.11.2026): the chats of Lex with «New chat» in a column 300 right of the rail,
  * the whole height, a line on its right. It stands OVER the board (the live review of 29.11.2026, §0а): nothing under it
  * moves or is drawn again. With the rail it stands right of it — the rail is held out while the list is open

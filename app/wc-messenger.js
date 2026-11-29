@@ -19,8 +19,9 @@
 // with something unread; small — that number big and the faces; medium — the tabs and the lines that fit; large — the
 // tabs and every line, scrolling inside. «Messengers» and «Agent chats» six twelfths wide or more and large (or on the
 // whole board) are WIDE: the list on the left, the chat open on the right, as Telegram on a computer; the chat pane
-// without a chat open shows the top chat of «Your move» (else the first row) as a chat tile not open does — its line and
-// its last messages, read only, nothing marked read (d.turnsOf); a press opens it inside the block. Only with no row at
+// without a chat open shows the top chat of «Your move» (else the first row) as a chat tile not open does — its line,
+// its last messages as bubbles and the field (LexTiles.peek), read only, nothing marked read (d.turnsOf); a press on the
+// line or the field opens it inside the block. Only with no row at
 // all it says «Pick a chat on the left.». Narrower — the list, and a chat opens inside the block with ‹.
 //
 // create(d) — d:
@@ -374,25 +375,16 @@
       }
       return p.turns;
     }
-    function msgOf(t) {
-      const out = t.role === 'assistant' || t.origin === 'folder_out' || t.origin === 'profi_sent';
-      const files = Array.isArray(t.attachments) ? t.attachments.filter((a) => a && (a.path || a.url)) : [];
-      const text = oneLine(t.shown || t.content);
-      const n = make('div', `lex-board-msg ${out ? 'is-out' : 'is-in'}`);
-      n.appendChild(make('span', 'lex-board-msg-text', text || (files.length ? (files[0].name || 'File') : '…')));
-      return n;
-    }
     function previewOf(r, id, dims) {
       const line = lineOf(r, null);
       if (!line) return null;
       const body = make('div', 'lex-board-chat-peek');
       body.appendChild(line);
-      const turns = turnsFor(r);
-      const room = Math.max(0, Math.floor((((dims && dims.height) || 0) - 44 - 72 - 8) / 40));
-      if (turns && room) {
-        const list = make('div', 'lex-board-msgs');
-        turns.filter((t) => t && !t.hide && (t.role === 'user' || t.role === 'assistant')).slice(-room).forEach((t) => list.appendChild(msgOf(t)));
-        body.appendChild(list);
+      // The chat as it will stand (LexTiles.peek): its bubbles and the field; the field opens it here, as its line does.
+      const T = global.LexTiles;
+      if (T && T.peek) {
+        const open = () => { const b = line.querySelector('.lex-section-row-main') || line; b.click(); };
+        body.appendChild(T.peek({ turns: T.peekTurns(turnsFor(r)), hint: `Message ${String(r.title || '').split(' | ')[0].trim() || 'chat'}…`, onCompose: open }));
       }
       return body;
     }

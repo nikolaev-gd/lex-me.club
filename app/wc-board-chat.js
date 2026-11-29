@@ -5,8 +5,9 @@
 // the block: the window's one thread (#wc-thread, WcThread) and its one field (.wc-composer-wrap, WcComposer) move into
 // the block — the same nodes, never a copy — and go back to their place when the chat is left. ‹ in the head of the block
 // leads back to what the block showed; a double click or «Full screen» in ⋯ of the block opens the chat as before (Flow,
-// with the arrow back to Today). A chat block that is not open shows its line and its last messages (read, nothing taken);
-// a press opens it inside. A merged block has a tab per chat; the tab picked is this window's.
+// with the arrow back to Today). A chat block that is not open shows its line and, from 4×2, the chat as it will stand —
+// its last messages as bubbles and the field «Message <name>…» (LexTiles.peek; read, nothing taken); a press opens it
+// inside, a press on the field also puts the cursor into the window's field. A merged block has a tab per chat; the tab picked is this window's.
 //
 // Forwarding (decision 13): a message or its file carried from the open chat onto a chat block, or «Forward to…» in the
 // menu of the message, SENDS NOTHING: the words and the files go into the draft of the other chat (a file of a chat is
@@ -58,7 +59,6 @@
   const PRESS_MS = 8000;      // a press opens its chat inside its block when the chat stands within this time
   const FULL_MS = 1500;       // a second click this soon after the chat came inside — a double click: full screen
   const PREVIEW_MS = 60000;   // the last messages of a chat block are read again after this, when it is drawn
-  const MSG_H = 40;           // a line of the last messages of a chat block
 
   function create(d) {
     const LB = global.LexBoard;
@@ -265,14 +265,6 @@
       }
       return p.turns;
     }
-    function msgOf(t) {
-      const out = t.role === 'assistant' || t.origin === 'folder_out' || t.origin === 'profi_sent';
-      const files = Array.isArray(t.attachments) ? t.attachments.filter((a) => a && (a.path || a.url)) : [];
-      const text = oneLine(t.shown || t.content);
-      const n = make('div', `lex-board-msg ${out ? 'is-out' : 'is-in'}`);
-      n.appendChild(make('span', 'lex-board-msg-text', text || (files.length ? (files[0].name || 'File') : '…')));
-      return n;
-    }
     function chatBlock(block, dims) {
       const chats = block.chats;
       const ref = chats[pickedOf(block, false)];
@@ -297,14 +289,14 @@
       const row = lineOf(ref);
       if (row) body.appendChild(row);
       else body.appendChild(make('div', 'lex-today-empty', oneLine(ref.title) || 'Chat'));
-      if (dims.size !== 'S' && ref.kind !== 'lex') {
-        const turns = previewOf(ref);
-        const room = Math.max(0, Math.floor((dims.height - 44 - 72 - 8) / MSG_H));
-        if (turns && room) {
-          const list = make('div', 'lex-board-msgs');
-          turns.filter((t) => t && !t.hide && (t.role === 'user' || t.role === 'assistant')).slice(-room).forEach((t) => list.appendChild(msgOf(t)));
-          body.appendChild(list);
-        }
+      // 4×2 and larger: the chat as it will stand — its bubbles and the field (LexTiles.peek); the field opens it here.
+      if (dims.size !== 'S' && global.LexTiles && LexTiles.peek) {
+        const turns = ref.kind !== 'lex' ? previewOf(ref) : null;
+        body.appendChild(LexTiles.peek({
+          turns: LexTiles.peekTurns(turns),
+          hint: ref.kind === 'lex' ? 'Ask Lex…' : `Message ${shortOf(ref)}…`,
+          onCompose: () => openRef(ref, block.id),
+        }));
       }
       // A press anywhere in it opens the chat inside this block (its line opens it itself).
       body.addEventListener('click', (e) => {

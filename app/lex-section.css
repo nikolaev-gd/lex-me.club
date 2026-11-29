@@ -1027,8 +1027,8 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
 .lex-chats-panel-body > .lex-today { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; border-radius: 0; background: transparent; }
 
 /* ── В7.109 the catalog «Add block» (webchat/wc-board-catalog.js, 29.11.2026) ─────────────────────────────────────────
- * A panel 320 on the right of the board, under the bar, a line on its left — it floats over nothing: the board narrows by
- * its width. The head «Add block» with ×, the field of search, «To <space>», the groups of what can be a tile as the
+ * A panel 370 on the right of the board, under the bar, a line and a shadow on its left — it stands over the board, which
+ * keeps its width (the live pass of 29.11.2026). The head «Add block» with ×, the field of search, «To <space>», the groups of what can be a tile as the
  * lines of the standard (В7.21); a line already on the space says «In this space». */
 .lex-catalog {
   position: absolute;
@@ -1044,6 +1044,7 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
   overflow: hidden;
   border-left: 1px solid var(--lex-section-line, rgba(127, 127, 127, .25));
   background: var(--lex-section-surface, var(--bg, #fff));
+  box-shadow: var(--shadow-lg);
 }
 .lex-catalog[hidden] { display: none; }
 .lex-catalog-head { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; min-height: 44px; padding: 0 8px 0 16px; }
@@ -1159,23 +1160,7 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
 /* A tab keeps its short name whole and never shrinks (zahod 4: a second tab was cut to «Мар»); the row scrolls sideways. */
 .lex-board-tab { flex: none; white-space: nowrap; }
 .lex-board-chat-body { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden; }
-.lex-board-chat-peek { flex: 1 1 auto; min-height: 0; overflow: hidden; padding: 0 12px 8px; cursor: pointer; }
-.lex-board-msgs { display: flex; flex-direction: column; gap: 6px; padding: 8px 0 0; }
-.lex-board-msg { display: flex; min-width: 0; }
-.lex-board-msg.is-out { justify-content: flex-end; }
-.lex-board-msg-text {
-  max-width: 80%;
-  padding: 6px 10px;
-  border-radius: 14px;
-  background: var(--lex-section-menu, rgba(127, 127, 127, .2));
-  color: var(--lex-section-fg, inherit);
-  font-size: 13px;
-  line-height: 20px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.lex-board-msg.is-out > .lex-board-msg-text { background: var(--lex-section-hover, rgba(127, 127, 127, .14)); }
+.lex-board-chat-peek { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding: 0 12px 10px; cursor: pointer; }
 .lex-board-block.is-merge > .lex-today,
 .lex-board-block.is-drop > .lex-today { box-shadow: inset 0 0 0 2px var(--lex-section-attention, var(--attention, #f2c14b)); }
 .lex-board-ghost.is-row, .lex-board-ghost.is-carry { height: auto !important; background: var(--lex-section-surface-solid, var(--bg, #fff)); overflow: hidden; }

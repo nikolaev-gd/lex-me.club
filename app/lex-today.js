@@ -682,9 +682,12 @@
       try {
         if (id === 'waiting' && L.waiting) {
           const w = held.waiting || {};
-          const rows = Array.isArray(w.rows) ? w.rows.filter((r) => r && r.kind !== 'questions') : [];
           const qs = Array.isArray(questions) ? questions : [];
-          return L.waiting(D, { rows, count: Number(w.count) || rows.length + qs.length, questions: qs }, {
+          // On «Agents» the tile is what the agents ask (the designer's «Agents ask you»): the agents that wait stand in
+          // the tile «Agents» beside it, so their rows here pushed the questions out of sight (the live pass of 29.11.2026).
+          const asks = space === 'agents' && qs.length > 0;
+          const rows = asks ? [] : Array.isArray(w.rows) ? w.rows.filter((r) => r && r.kind !== 'questions') : [];
+          return L.waiting(D, { rows, count: asks ? qs.length : Number(w.count) || rows.length + qs.length, questions: qs, title: asks ? 'Agents ask you' : null }, {
             openRow: (r) => { const n = waitLine(r); if (n) n.click(); },
             answer: deps.answerQuestion ? (q, i) => { Promise.resolve(deps.answerQuestion(q, i)).finally(() => readSide()); } : null,
             pull: (r) => (r && r.kind === 'person' && r.line ? LB.chatRef(r.line) : null),

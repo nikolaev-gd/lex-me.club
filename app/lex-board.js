@@ -238,9 +238,11 @@
     for (const t of rest) alt[t.id] = nearestFree(alt, t.id, base[t.id] || rectOf(t));
     return scoreOf(out, base, id) <= scoreOf(alt, base, id) ? out : alt;
   }
-  // A new size: grown right and down, or left, or up — the plan that pushes the least off the screen.
+  // A new size: grown right and down, or left, or up — the plan that pushes the least off the screen. A tile made
+  // smaller keeps its top left, and its neighbours close the cells it left (`pullIn`), as the widgets of the iPad do.
   function resizeTo(tiles, base, id, nw, nh) {
     const b = base[id];
+    if (nw <= b.w && nh <= b.h) return pullIn(Object.assign(baseOf(tiles), base, { [id]: { x: b.x, y: b.y, w: nw, h: nh } }), id, b);
     let best = null;
     let bs = Infinity;
     const xs = new Set([b.x, Math.max(0, b.x + b.w - nw)]);
@@ -253,6 +255,41 @@
       }
     }
     return best;
+  }
+  // The cells a smaller tile left (`was` — its rect before) are closed by its neighbours (the live pass of 29.11.2026,
+  // Gennady: «как у виджетов iPad»): a tile right of a freed cell slides left, one under it slides up, as far as the
+  // cells stay empty; the cells it leaves are freed in their turn, so the row and the column follow. Only a chain that
+  // starts at the freed cells moves; a gap elsewhere on the board stays as Gennady left it. → { id: rect }.
+  function pullIn(out, id, was) {
+    const key = (x, y) => x + ',' + y;
+    const busy = new Set();
+    const mark = (r, on) => { for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) on ? busy.add(key(x, y)) : busy.delete(key(x, y)); };
+    for (const k of Object.keys(out)) mark(out[k], true);
+    const freed = new Set();
+    for (let y = was.y; y < was.y + was.h; y++) for (let x = was.x; x < was.x + was.w; x++) if (!busy.has(key(x, y))) freed.add(key(x, y));
+    const colFree = (x, y0, h) => { for (let y = y0; y < y0 + h; y++) if (busy.has(key(x, y))) return false; return true; };
+    const rowFree = (y, x0, w) => { for (let x = x0; x < x0 + w; x++) if (busy.has(key(x, y))) return false; return true; };
+    const colTouch = (x, y0, h) => { for (let y = y0; y < y0 + h; y++) if (freed.has(key(x, y))) return true; return false; };
+    const rowTouch = (y, x0, w) => { for (let x = x0; x < x0 + w; x++) if (freed.has(key(x, y))) return true; return false; };
+    for (let moved = true, guard = 0; moved && guard < 64; guard++) {
+      moved = false;
+      for (const k of Object.keys(out).filter((q) => q !== id).sort((p, q) => byPlace(out[p], out[q]))) {
+        const r = out[k];
+        let dx = 0;
+        while (r.x - dx - 1 >= 0 && colFree(r.x - dx - 1, r.y, r.h) && (dx > 0 || colTouch(r.x - 1, r.y, r.h))) dx++;
+        let dy = 0;
+        if (!dx) while (r.y - dy - 1 >= 0 && rowFree(r.y - dy - 1, r.x, r.w) && (dy > 0 || rowTouch(r.y - 1, r.x, r.w))) dy++;
+        if (!dx && !dy) continue;
+        mark(r, false);
+        const n = { x: r.x - dx, y: r.y - dy, w: r.w, h: r.h };
+        for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) freed.add(key(x, y));
+        mark(n, true);
+        for (let y = n.y; y < n.y + n.h; y++) for (let x = n.x; x < n.x + n.w; x++) freed.delete(key(x, y));
+        out[k] = n;
+        moved = true;
+      }
+    }
+    return out;
   }
   function applyOut(tiles, out) {
     for (const t of tiles) {
@@ -492,7 +529,7 @@
   // What never starts a move of the tile under it: what is typed into, pressed, read and selected.
   const NO_DRAG = 'button, a, input, textarea, select, [contenteditable], [data-no-drag], .wc-thread, .wc-composer-wrap, .lex-board-grip, .lex-grid-more, .lex-board-tabs';
   // A row of a list: a press opens it; held 0.4 s it comes out (a row that can be pulled out) or moves the tile.
-  const ROWISH = '.lex-section-list > *, [role="button"], .lex-board-msgs';
+  const ROWISH = '.lex-section-list > *, [role="button"], .lex-tile-peek-msgs';
 
   function create(o) {
     const rowSel = o.rowSel || '[data-board-row]';

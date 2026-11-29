@@ -1150,7 +1150,7 @@
     // account keeps, the default layout — each only when it has something to do.
     if (boardOn()) {
       if (catalog) items.push({ label: 'Add block', icon: 'plus', onSelect: () => catalog.open() });
-      if (today.canUndo) items.push({ label: 'Undo', note: '⌘Z', icon: 'back', onSelect: () => today.undo() });
+      if (today.canUndo) items.push({ label: 'Undo', kbd: '⌘Z', icon: 'back', onSelect: () => today.undo() });
       const versions = today.versions();
       if (versions.length) items.push({ label: 'Layout versions', icon: 'archive', onSelect: () => openLayoutVersions(versions) });
       if (!today.isDefaultLayout) items.push({ label: 'Reset layout', icon: 'refresh', onSelect: () => today.resetLayout() });
@@ -2040,8 +2040,9 @@
     return (live && typeof live.currentAgent === 'function' && live.currentAgent()) || null;
   }
   function paintCapsule() {
-    // The board has no capsule (the design of the wide window): a new chat is the panel's «New chat».
-    if (global.WcQuick) WcQuick.capsule(!quick && outOfChat() && !boardOn());
+    // The wide window with the rail has no capsule — on the board and on a section opened from the rail or «Sections ▸»
+    // (Calendar kept it: the live pass of 29.11.2026): a new chat is «New chat» of the list «Chats» on the rail.
+    if (global.WcQuick) WcQuick.capsule(!quick && outOfChat() && !boardOn() && !railOn());
   }
   async function openQuick(mode) {
     if (quick || !outOfChat()) return;
