@@ -6088,8 +6088,12 @@
 
     // A field that gets focus while the keyboard is coming up must end up above
     // it. The delay is the animation; without it the scroll happens against the
-    // pre-keyboard geometry and lands in the wrong place.
+    // pre-keyboard geometry and lands in the wrong place. Only where a keyboard
+    // comes up (a finger): with a mouse nothing covers the feed, and the one who
+    // reads the middle stays there (Gennady 30.11.2026) — the window taken again,
+    // a reply and a focus by code come here too.
     document.getElementById('wc-input').addEventListener('focus', () => {
+      if (!(global.matchMedia && global.matchMedia('(pointer: coarse)').matches)) return;
       setTimeout(() => { try { WcThread.scrollToEnd(); } catch (_) {} }, 300);
     });
   }
