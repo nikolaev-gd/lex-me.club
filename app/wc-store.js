@@ -31,7 +31,13 @@
         const db = req.result;
         if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
       };
-      req.onsuccess = () => resolve(req.result);
+      req.onsuccess = () => {
+        const db = req.result;
+        // Deleted or closed from outside (the site's data removed): the next call opens it anew.
+        db.onclose = () => { dbPromise = null; };
+        db.onversionchange = () => { try { db.close(); } catch (_) { /* closed already */ } dbPromise = null; };
+        resolve(db);
+      };
       req.onerror = () => reject(req.error);
     });
     return dbPromise;
@@ -139,9 +145,13 @@
         });
     },
 
-    // The copies of the server's answers (lex-reads.js): written and removed without a word to
-    // the subscribers or the other tabs. A copy is read when a screen opens, nobody follows it,
-    // and a feed of a megabyte has no business travelling to every tab on each answer.
+    // One transaction over the store, for the copies of the server's answers (lex-reads.js): they
+    // read what lies there and write only what changed, without a word to the subscribers or the
+    // other tabs. A copy is read when a screen opens, nobody follows it, and a feed of a megabyte
+    // has no business travelling to every tab on each answer.
+    run: tx,
+
+    // Written and removed without a word to the subscribers or the other tabs.
     putQuiet(items) {
       return tx('readwrite', (st) => {
         Object.keys(items).forEach((k) => st.put(items[k], k));

@@ -18,8 +18,9 @@
 // in neither list, on the page and on the iPhone alike, and on the two surfaces' lists differing.
 //
 // create({ storage, account, skip }) → copies
-//   storage    { get(key) → Promise, set(key, value) → Promise, remove(keys) → Promise }
-//              (idbStorage(name) below gives one in a database of its own)
+//   storage    { run(mode, fn) → Promise }: fn gets the object store of one transaction, the
+//              promise settles when the transaction is over (WcStore.run on the page;
+//              idbStorage(name) below gives one in a database of its own)
 //   account()  who is signed in now, or null — or a Promise of it. The account goes inside every
 //              copy and a copy of another account is never read; a change of account wipes them
 //              all (wc-wipe.js on the page, wipeAccountScopedData in the extension).
@@ -36,6 +37,15 @@
 //              `same` says nothing of the screen when show did not draw that copy (the screen held a list
 //              already, which another window of the page may have outdated in the copy): such a screen
 //              compares the answer with what it draws itself (lex-flow.js, `drawn`).
+//
+// Only what changed goes to the disk (30.11.2026). A signal has every window and every frame of the
+// board ask the same answer again, and a list of 300 KB comes back with one row of it, or only its
+// stamp of time, changed. So a copy is a head and its parts: the pieces of a big answer (a row, a
+// message) lie in records of their own, named by the digest of their words, and the head says which
+// pieces make the answer and in what order. The answer is the one that lies there — nothing is
+// written; one row changed — that row and the head. What lies there is read in the transaction that
+// writes, never remembered by a window: other frames, another window, a wipe, a full disk or a
+// database deleted from outside cannot make a window believe in a copy that is not there.
 //   empty()    optional: the copy goes on the screen only while the screen holds nothing yet,
 //              so a copy never covers what the window read meanwhile
 //   The answer failed: the copy, if it came, stays on the screen, and the error goes on.
@@ -165,11 +175,230 @@
 
   const warn = (e) => console.warn('[reads]', e && e.message);
 
+  // ── The head and the parts of a copy ─────────────────────────────────────────
+  // The head lies under the key of the copy: { account, at, sum, value } for a small answer,
+  // { account, at, sum, tree } for a big one. `sum` is the digest of the answer; a copy without it
+  // was written before 30.11.2026 (the answer whole in `value`): it is read as it is, and the next
+  // answer takes its place. A page of that time finds no `value` in a head with a tree — for it there
+  // is no copy — and its own write, without `sum`, is never taken for the answer here.
+  // A node of the tree: { a } — an array, { o } — an object taken apart because it is big. Each is a list in the order of the answer: a string is the digest of a
+  // part (a run of neighbours: items of the array, [key, value] pairs of the object), { v } is such a
+  // run too small for a part, [key, node] is a big value of an object taken apart itself.
+  // A run ends where its last item says so (by its own words), not at a count: an item added or gone
+  // changes the run it stood in and moves no other.
+  const PART = 'lexPart:';
+  const WHOLE = 4096;   // characters: an answer or a value of an object up to this size is not opened
+  const RUN_MIN = 4096; // a run is not ended before this, unless the list ends
+  const RUN_MAX = 16384;
+  const SMALL = 600;    // a shorter run lies in the head
+  const SWEEP_AFTER_MS = 60000;
+  const DEPTH = 5;      // how deep the objects are opened; the items of an array are never opened
+
+  // 64 bits (two 32-bit states, cyrb53's mixing) and the length.
+  function digest(text) {
+    let a = 0xdeadbeef;
+    let b = 0x41c6ce57;
+    for (let i = 0; i < text.length; i++) {
+      const c = text.charCodeAt(i);
+      a = Math.imul(a ^ c, 2654435761);
+      b = Math.imul(b ^ c, 1597334677);
+    }
+    a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+    b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+    return (a >>> 0).toString(36) + '.' + (b >>> 0).toString(36) + '.' + text.length.toString(36);
+  }
+
+  // An answer → { sum, text } or { sum, text, parts: Map(digest → words of the piece) }; the text is of
+  // the answer or of its tree. Words, not the objects: the window goes on with the answer it was given,
+  // and what is written must be what was counted. Every piece is put into words once.
+  function pack(answer) {
+    const parts = new Map();
+    const endsRun = (text) => {
+      let h = text.length;
+      const step = Math.max(1, text.length >> 5);
+      for (let i = 0; i < text.length; i += step) h = Math.imul(h ^ text.charCodeAt(i), 2654435761);
+      return ((h >>> 16) & 3) === 0;
+    };
+    const runs = (texts) => {
+      const out = [];
+      let run = [];
+      let size = 0;
+      const close = () => {
+        if (!run.length) return;
+        const text = '[' + run.join(',') + ']';
+        if (text.length < SMALL) out.push({ v: JSON.parse(text) });
+        else { const id = digest(text); parts.set(id, text); out.push(id); }
+        run = [];
+        size = 0;
+      };
+      for (const t of texts) {
+        run.push(t);
+        size += t.length;
+        if (size >= RUN_MAX || (size >= RUN_MIN && endsRun(t))) close();
+      }
+      close();
+      return out;
+    };
+    const words = (v) => JSON.stringify(v) || 'null';
+    function walk(v, depth) {
+      if (Array.isArray(v)) {
+        const texts = v.map(words);
+        const size = texts.reduce((n, t) => n + t.length + 1, 1);
+        return { size, text: () => '[' + texts.join(',') + ']', node: () => ({ a: runs(texts) }) };
+      }
+      if (v && typeof v === 'object' && depth < DEPTH) {
+        const kids = Object.keys(v).filter((k) => v[k] !== undefined).map((k) => [k, walk(v[k], depth + 1)]);
+        const size = kids.reduce((n, [k, w]) => n + k.length + w.size + 4, 1);
+        return { size, text: () => '{' + kids.map(([k, w]) => words(k) + ':' + w.text()).join(',') + '}', node: () => {
+          const o = [];
+          let few = [];
+          const flush = () => { o.push(...runs(few)); few = []; };
+          // A record (few keys): a value of its own weight is a run of its own, so a stamp beside it
+          // does not write it again. A map (many keys) goes in runs like an array.
+          const record = kids.length <= 40;
+          for (const [k, w] of kids) {
+            if (w.node && w.size >= WHOLE) { flush(); o.push([k, w.node()]); continue; }
+            const pair = `[${words(k)},${w.text()}]`;
+            if (record && w.size >= SMALL) { flush(); o.push(...runs([pair])); }
+            else few.push(pair);
+          }
+          flush();
+          return { o };
+        } };
+      }
+      const t = words(v);
+      return { size: t.length, text: () => t };
+    }
+    const w = walk(answer, 0);
+    const big = !!w.node && w.size >= WHOLE;
+    const text = big ? JSON.stringify(w.node()) : w.text();
+    return { sum: digest(text), text, parts: big ? parts : null };
+  }
+
+  // The answer back from its tree; undefined when a part is missing.
+  function unpack(tree, parts) {
+    const given = new Set();
+    const run = (x) => {
+      if (typeof x !== 'string') return x.v;
+      const v = parts.get(x);
+      if (v === undefined) throw new Error('a part is missing');
+      // The same run twice in one answer: two things, as they came, not one seen twice.
+      if (given.has(x)) return JSON.parse(JSON.stringify(v));
+      given.add(x);
+      return v;
+    };
+    const build = (n) => {
+      if (n.a) return [].concat(...n.a.map(run));
+      const pairs = [];
+      for (const x of n.o) if (Array.isArray(x)) pairs.push([x[0], build(x[1])]); else pairs.push(...run(x));
+      return Object.fromEntries(pairs);
+    };
+    try { return build(tree); } catch (_) { return undefined; }
+  }
+
+  // The copies as they lie in the object store `run` opens.
+  function copyStore(run) {
+    const mark = (key) => PART + key + '|';
+    const span = (key) => global.IDBKeyRange.bound(mark(key), mark(key) + '\uffff');
+    const drop = (st, key) => { st.delete(key); st.delete(span(key)); };
+    const remove = (key) => run('readwrite', (st) => { drop(st, key); });
+
+    async function read(key) {
+      let rec;
+      let keys = [];
+      let values = [];
+      await run('readonly', (st) => {
+        st.get(key).onsuccess = (e) => {
+          rec = e.target.result;
+          if (!rec || rec.tree === undefined) return;
+          st.getAllKeys(span(key)).onsuccess = (x) => { keys = x.target.result; };
+          st.getAll(span(key)).onsuccess = (x) => { values = x.target.result; };
+        };
+      });
+      if (!rec || rec.tree === undefined) return rec || null;
+      const cut = mark(key).length;
+      const value = unpack(rec.tree, new Map(keys.map((k, i) => [k.slice(cut), values[i]])));
+      // A part is gone: no copy, and no head that would stop the next answer from being written.
+      if (value === undefined) { await remove(key); return null; }
+      return { account: rec.account, at: rec.at, value };
+    }
+
+    // The place of a key in the index of its name is renewed only when it has come into the half
+    // that goes first: the index is not rewritten at every answer of the chats on the board.
+    const standsFar = (list, key, limit) => {
+      const i = list.indexOf(key);
+      return i >= 0 && i + (limit - list.length) >= limit / 2;
+    };
+    const listOf = (x) => (Array.isArray(x) ? x : []);
+
+    // true — something was written.
+    async function write(key, who, p, indexKey, limit) {
+      const isThere = (rec) => !!rec && rec.account === who && rec.sum === p.sum;
+      let there = false;
+      let placed = !indexKey;
+      await run('readonly', (st) => {
+        st.get(key).onsuccess = (e) => { there = isThere(e.target.result); };
+        if (indexKey) st.get(indexKey).onsuccess = (e) => { placed = standsFar(listOf(e.target.result), key, limit); };
+      });
+      if (there && placed) return false;
+      await run('readwrite', (st) => {
+        st.get(key).onsuccess = (e) => {
+          if (!isThere(e.target.result)) lay(st);
+        };
+        if (!indexKey) return;
+        st.get(indexKey).onsuccess = (e) => {
+          const list = listOf(e.target.result);
+          if (standsFar(list, key, limit)) return;
+          const next = list.filter((k) => k !== key).concat(key);
+          const gone = next.length > limit ? next.splice(0, next.length - limit) : [];
+          st.put(next, indexKey);
+          gone.forEach((k) => drop(st, k));
+        };
+      });
+      function lay(st) {
+        const head = { account: who, at: Date.now(), sum: p.sum };
+        head[p.parts ? 'tree' : 'value'] = JSON.parse(p.text);
+        // Which parts lie there the store itself says, whatever the head before this one said.
+        st.getAllKeys(span(key)).onsuccess = (e) => {
+          const cut = mark(key).length;
+          const have = new Set(e.target.result.map((k) => k.slice(cut)));
+          for (const [id, text] of p.parts || []) if (!have.has(id)) st.put(JSON.parse(text), mark(key) + id);
+          for (const id of have) if (!p.parts || !p.parts.has(id)) st.delete(mark(key) + id);
+          st.put(head, key);
+        };
+      }
+      return true;
+    }
+
+    // The parts no head speaks for: a page of before 30.11.2026 removes a head, or writes an answer
+    // whole over it, and knows nothing of its parts.
+    async function sweep() {
+      let keys = [];
+      await run('readonly', (st) => {
+        st.getAllKeys(global.IDBKeyRange.bound(PART, PART + '\uffff')).onsuccess = (e) => { keys = e.target.result; };
+      });
+      const owners = [...new Set(keys.map((k) => k.slice(PART.length, k.lastIndexOf('|'))))];
+      const each = (st, key, dead) => {
+        st.get(key).onsuccess = (e) => { if (!e.target.result || e.target.result.tree === undefined) dead(key); };
+      };
+      const found = [];
+      if (owners.length) await run('readonly', (st) => owners.forEach((k) => each(st, k, (x) => found.push(x))));
+      if (found.length) await run('readwrite', (st) => found.forEach((k) => each(st, k, (x) => st.delete(span(x)))));
+      return found.length;
+    }
+
+    return { read, write, remove, sweep };
+  }
+
   function create(opts) {
-    const storage = opts.storage;
+    const store = copyStore((mode, fn) => opts.storage.run(mode, fn));
     const account = opts.account;
     const skip = new Set(opts.skip || []);
-    // The index of a name with many copies is rewritten one write after another.
+    // Once in the life of a window, not at its start; the frames of the board leave it to their window.
+    if (typeof global.setTimeout === 'function' && (!global.top || global.top === global)) {
+      global.setTimeout(() => { store.sweep().catch(warn); }, SWEEP_AFTER_MS);
+    }
+    // The answers of one copy are written one after another, in the order they came.
     const chains = new Map();
 
     async function kept(name, args) {
@@ -178,7 +407,7 @@
       try {
         const who = await account();
         if (!who) return null;
-        const rec = await storage.get(key);
+        const rec = await store.read(key);
         return rec && rec.account === who && rec.value != null ? rec.value : null;
       } catch (e) {
         warn(e);
@@ -190,34 +419,25 @@
       const key = skip.has(name) ? null : copyKey(name, args);
       if (!key || value == null) return Promise.resolve();
       // The account is the one that asked: taken now, not when the write comes.
+      // So is the answer: the window may change the object it was handed.
       const whoNow = Promise.resolve().then(account);
-      const write = async () => {
-        const who = await whoNow;
-        if (!who) return false;
-        await storage.set(key, { account: who, at: Date.now(), value });
-        return true;
-      };
+      const packed = Promise.resolve().then(() => pack(value));
       const limit = KEPT[name].limit || 1;
-      if (limit <= 1) return Promise.resolve().then(write).catch(warn);
-      const indexKey = INDEX + name;
-      const run = (chains.get(name) || Promise.resolve()).then(async () => {
-        if (!(await write())) return;
-        const list = await storage.get(indexKey);
-        const next = (Array.isArray(list) ? list : []).filter((k) => k !== key).concat(key);
-        const gone = next.length > limit ? next.splice(0, next.length - limit) : [];
-        await storage.set(indexKey, next);
-        if (gone.length) await storage.remove(gone);
-      }).catch(warn);
-      chains.set(name, run);
+      const run = (chains.get(key) || Promise.resolve()).then(async () => {
+        const who = await whoNow;
+        const p = await packed;
+        if (who) await store.write(key, who, p, limit > 1 ? INDEX + name : null, limit);
+      }).catch(warn).then(() => { if (chains.get(key) === run) chains.delete(key); });
+      chains.set(key, run);
       return run;
     }
 
     function forget(name, args) {
       const key = copyKey(name, args);
-      return key ? Promise.resolve().then(() => storage.remove([key])).catch(warn) : Promise.resolve();
+      return key ? Promise.resolve().then(() => store.remove(key)).catch(warn) : Promise.resolve();
     }
 
-    return { kept, keep, forget };
+    return { kept, keep, forget, sweep: store.sweep };
   }
 
   async function twice(copy, answer, show, empty) {
@@ -264,6 +484,7 @@
       t.onabort = () => no(t.error);
     }));
     return {
+      run,
       get: (key) => run('readonly', (st) => st.get(key)),
       set: (key, value) => run('readwrite', (st) => { st.put(value, key); }),
       remove: (keys) => run('readwrite', (st) => { for (const k of keys) st.delete(k); }),

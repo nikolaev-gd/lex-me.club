@@ -137,11 +137,7 @@
   // server, for every answer to a name in LexReads.KEPT, whoever asked for it. Nothing else on
   // the page writes a copy. In WcStore under the account; a change of account wipes them.
   const copies = global.LexReads.create({
-    storage: {
-      get: (key) => global.WcStore.one(key, null),
-      set: (key, value) => global.WcStore.putQuiet({ [key]: value }),
-      remove: (keys) => global.WcStore.removeQuiet(keys),
-    },
+    storage: { run: (mode, fn) => global.WcStore.run(mode, fn) },
     account: accountId,
   });
 
