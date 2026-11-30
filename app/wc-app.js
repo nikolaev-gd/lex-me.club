@@ -1856,7 +1856,10 @@
     },
   };
   // Every chat of the board live in its own tile at once: the window of that chat embedded there (wc-board-live.js).
-  boardLive = global.LexBoardLive && global.LexChatWindow && !embed && !soloWin ? global.LexBoardLive.create({
+  // The window of a space (?window=space) holds the board too, so it holds the layer as the main window does: without it a
+  // chat tile there was a still copy and a chat pressed in a unit «list + open» never opened on its right (30.11.2026).
+  // No other window draws the board; a frame of a tile (embed) never makes a layer of its own.
+  boardLive = global.LexBoardLive && global.LexChatWindow && !embed && (!soloWin || soloSpace) ? global.LexBoardLive.create({
     layerParent: document.querySelector('.wc-main'),
     urlOf: (ref) => { const p = placeOfRef(ref); return p ? global.LexChatWindow.urlFor(p) : null; },
     placeOf: placeOfRef,
