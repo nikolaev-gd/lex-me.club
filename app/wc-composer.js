@@ -33,7 +33,7 @@
 
   let elForm, elInput, elSend, elVoice, elMic, elPlus, elModeSplit, elNote;
   let hooks = {};
-  // The field takes no text (a group, a chat that takes no messages now): setHint(…, true).
+  // The field takes no text (a chat that takes no messages now): setHint(…, true).
   let locked = false;
   // What the field of the open chat has (LexComposer.parts of its profile, setProfile): the presets, the microphone,
   // the voice button, «new chat», the items of «+», the held arrow. Until a chat gives its profile — the main chat's.
@@ -1456,7 +1456,7 @@
     voiceDraft() { return voiceDraft ? { key: voiceDraft.key, duration: voiceDraft.duration, bytes: voiceDraft.blob.size, type: voiceDraft.blob.type } : null; },
 
     // The words of the empty field (LexComposerBox.hint): none, except in a field that takes no text at
-    // all. lock — the field takes no text (a group: Lex does not write there): it says so at once, takes
+    // all. lock — the field takes no text (a chat for reading only): it says so at once, takes
     // no typing, and no button of the box works. The field's name for a screen reader stays «Message».
     setHint(words, lock) {
       if (!elInput) return;

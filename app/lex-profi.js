@@ -45,15 +45,13 @@
   // the screen says the monitor did not answer; the order's copy takes over after CANCEL_HOLD_S.
   const CANCEL_WAIT_S = 5;
   const CANCEL_HOLD_S = 30;
-  // What a chat may do — Edit and a reaction by the channel of a message (its window, a personal chat), the items of the
+  // What a chat may do — Edit and a reaction by the channel of a message (its window, its emoji), the items of the
   // menu of a message — is the one table of the profiles of chats (supabase/functions/_shared/lex-chat-profile.js,
   // docs/spec/21-chat-canvas.md, «Профиль чата»); the chat brings its profile from the server (`profile` of profi_item
   // and folder_item), the table is read for a chat that came without it. The server checks the same table (message-edit,
   // message-react) and the database of Gennady has the last word: this only keeps an item out of the menu of a message it
   // would refuse.
   const Profiles = () => global.LexChatProfile || null;
-  // The words of a send into a group the database does not send to (folder_group_send.sql), the same as the field's.
-  const GROUP_REFUSAL = 'Lex does not write to groups: answer in the messenger.';
   const emojiKey = (e) => String(e == null ? '' : e).replace(/\uFE0F/g, '').trim();
   const { make, button, newOpId } = global.LexSection;
 
@@ -831,11 +829,9 @@
   // messages, with no order over them. The person's chat has the model, the assistant in correspondence
   // (assistant_folder_chats.sql): a tap gives the text to the model, its boxes go by the door of the chat
   // (LexDraftBox.door, deps.folderSend(body) — the edge function folder-send); holding the arrow, sendText(text,
-  // quoteUid) → true once the server took the text for the person (the page sends it by the same door). The chat of a group is the same (Gennady, 21.11.2026): a tap goes to
-  // the model, its boxes and holding the arrow send into the group itself, where the database of Gennady sends to
-  // the groups of that messenger (data.send, folder_group_send.sql) — the menu, the box and the lines under the text
-  // name the group, for every member of it reads the text (Gennady, 20.11.2026). Where it does not send, the model
-  // still works and a send into the group answers why (the door's closed(), webchat/wc-app.js sendToFolder).
+  // quoteUid) → true once the server took the text for the person (the page sends it by the same door). The chat of a group is the same in everything (Gennady, 30.11.2026): the menu, the
+  // box and the lines under the text name the group, for every member of it reads the text (Gennady, 20.11.2026). A chat
+  // for reading only (data.send false, a person's or a group's) answers why (the door's closed()).
   // A task chat of an agent works now (its mirror says so; a mark without a state is a working one, as its head says
   // «Working»): the live stage is the last line of its feed and the field's button is Stop (wc-app.js, 22.11.2026). The empty
   // chat of «New chat» (no chatKey) never works.
@@ -877,9 +873,8 @@
         profile, kind, rpc: deps.rpc, folderSend: deps.folderSend,
         chatKey: () => (data && data.chatKey) || null,
         order: () => deps.order,
-        // A chat of the folders the database does not send into now (a group of a messenger it does not send to, a chat
-        // in no folder): a press says why and sends nothing (folder_group_send.sql).
-        closed: () => (!data || data.send ? '' : data.kind === 'group' ? GROUP_REFUSAL : 'This chat takes no messages now.'),
+        // A chat of the folders that takes no messages (for reading only, in no folder): a press says why and sends nothing.
+        closed: () => (!data || data.send ? '' : 'This chat takes no messages now.'),
       });
       return doorNow;
     };
@@ -907,7 +902,10 @@
     const reactMine = new Map();
     const lookOf = (uid) => {
       const l = data && data.looks && uid ? data.looks[uid] : null;
-      const base = l && typeof l === 'object' ? l : {};
+      let base = l && typeof l === 'object' ? l : {};
+      // Who wrote a message of a group, by the screen's words (a member with no name).
+      const author = typeof base.author === 'string' ? global.LexMessage.memberName(base.author) : null;
+      if (author !== null && author !== base.author) base = Object.assign({}, base, { author });
       const m = reactMine.get(uid);
       if (!m) return base;
       const others = (Array.isArray(base.reactions) ? base.reactions : []).filter((r) => !(r && r.who === 'me'));
@@ -1128,7 +1126,7 @@
             const sticker = look.sticker.path || look.sticker.url || !pic ? look.sticker
               : Object.assign({}, look.sticker, { path: pic.path, mime: pic.mime || look.sticker.mime });
             node = M.sticker({ side: out ? 'out' : 'in', sticker, at, tail, io: fileIo,
-              reactions: M.reactions(look.reactions, { client: data && data.client, onMine: self.canReact(t) ? () => self.react(uid, '') : null }) });
+              reactions: M.reactions(look.reactions, { client: data && data.client, group: !!data && data.kind === 'group', onMine: self.canReact(t) ? () => self.react(uid, '') : null }) });
           } else {
             // A photo of the client (profi_client_photos.sql): the picture over the text; its link «[фото](…)»
             // the monitor put into the text is not repeated under it. The stored files of the turn
@@ -1187,7 +1185,7 @@
                 : look.forwarded === true ? true : null,
               quote,
               big: !media && !said.digest && M.emojiOnly(words),
-              reactions: M.reactions(look.reactions, { client: data && data.client, onMine: self.canReact(t) ? () => self.react(uid, '') : null }),
+              reactions: M.reactions(look.reactions, { client: data && data.client, group: !!data && data.kind === 'group', onMine: self.canReact(t) ? () => self.react(uid, '') : null }),
               after: edited && earlierOpen.has(uid) ? M.earlier(look.edits) : null,
               faded: !!look.deletedAt,
               stamp: M.stamp({ channel: ch, at, tail, edited: edited || !!look.editedAt, deleted: !!look.deletedAt }) });
@@ -1582,7 +1580,7 @@
         const profile = self.profile();
         if (!profile || profile.send !== 'model' || !self.offersItem('reply')) return false;
         const to = self.addressee();
-        return !(to && (to.to === 'group' || to.to === 'closed'));
+        return !(to && to.to === 'closed');
       },
       // The line «Ask Lex about this message · only you see it» over the field with the first words of the message; the
       // word to Lex the arrow sends quotes it (quoteUid — the model is told which one it is).
@@ -2001,16 +1999,13 @@
         host.hidden = !nodes.length;
       },
 
-      // Does the field of this chat take text (LexComposerBox.hint, .locked). An order chat, the chat of a person
-      // and the chat of a group in a folder do (a tap goes to Lex, a hold to the client, the person or the group —
-      // the rule of sendMenu below). A chat in no folder does not.
+      // Does the field of this chat take text (LexComposerBox.hint, .locked). An order chat and the chat of a person or a
+      // group in a folder do (a tap goes to Lex, a hold to the client, the person or the group — the rule of sendMenu
+      // below). A chat in no folder and a chat for reading only do not.
       addressee() {
         // A task chat of an agent: no Send to a person (the server says send: false), but the field is open — its words
-        // go to the agent (wc-app.js sendToAgent). A group in a folder takes text too (2026-11-21): its words go to the
-        // model, only the send into it may be closed.
-        if (folder && data && !data.send && data.kind !== 'agent' && !(data.kind === 'group' && data.folder)) {
-          return { to: data.kind === 'group' ? 'group' : 'closed' };
-        }
+        // go to the agent (wc-app.js sendToAgent).
+        if (folder && data && !data.send && data.kind !== 'agent') return { to: 'closed' };
         return { to: 'order' };
       },
 
@@ -2040,11 +2035,10 @@
         if (quoteUid && WHOIS_UID.test(quoteUid)) return null;
         // A chat of a folder: the text goes to the person without the assistant, where he wrote last, or to the
         // messenger of the message it answers — now, or at a time (folder-send with sendAt: the row waits in Lex and
-        // leaves by itself; where it goes is decided when it leaves). A group the database does not send to — none.
-        // A group it sends to: the head and the item name the group, every member of it reads the text.
+        // leaves by itself; where it goes is decided when it leaves). Into a group: the head and the item name it, for
+        // every member of it reads the text.
         if (folder) {
-          // A group Lex does not send into keeps the menu: its item answers why (sendText refuses, 2026-11-21).
-          if (typeof deps.sendText !== 'function' || (!data.send && data.kind !== 'group')) return null;
+          if (typeof deps.sendText !== 'function' || !data.send) return null;
           const where = (quoteUid && data.channels && data.channels[quoteUid]) || data.replyTo || null;
           const sign = where && global.LexMessage ? global.LexMessage.channel(where) : null;
           // «Schedule…» — the same text at a time, where the door of the chat has one for the text (LexChatProfile.laterOf).
@@ -2114,7 +2108,7 @@
 
       // «Send now» in the menu of one's own word to Lex (19.11.2026): the text of that message goes to the client
       // or the person as it stands, at once, without the model — the first item of sendMenu, with no quote. null
-      // — this chat sends to nobody (a group, a chat in no folder) or the message has no words.
+      // — this chat sends to nobody (for reading only, in no folder) or the message has no words.
       sendNow(text) {
         if (!self.offersItem('sendNow')) return null;   // the profile of the chat: a person, a group, an order chat
         const menu = self.sendMenu(text, { plain: true });
@@ -2138,7 +2132,7 @@
       },
 
       // «Edit» of a message that went to a person (19.11.2026): Gennady's own text, in a chat whose profile offers Edit,
-      // by a channel that has it (a chat of one person, in the window of that channel), not a photo, a voice message, a
+      // by a channel that has it (in the window of that channel), not a photo, a voice message, a
       // file or a sticker, not deleted, in a chat that has the person behind it. The chat draws the menu from this each
       // time it opens (the window closes while the chat stands).
       canEditSent(t) { return self.editState(t) === 'ok'; },
@@ -2192,10 +2186,9 @@
         return deps.editText(uid, text);
       },
 
-      // The reaction on a message at a person (24.11.2026): in a chat whose profile offers it, by a channel that has it (a
-      // chat of one person), a message of the person or Gennady's own that has gone, not deleted (a sticker may be reacted
-      // to), in a chat that has the person behind it. Not in a group, not on Profi.ru, not on a message that has not gone
-      // yet (it has no uid of a messenger).
+      // The reaction on a message at a person (24.11.2026): in a chat whose profile offers it — of a person, of a group,
+      // of an order —, by a channel that has it, a message of a person or Gennady's own that has gone, not deleted (a sticker
+      // may be reacted to). Not on a message that has not gone yet (it has no uid of a messenger).
       canReact(t) {
         if (!data || typeof deps.react !== 'function') return false;
         const uid = String((t && t.uid) || '');
@@ -2206,14 +2199,16 @@
         return !lookOf(uid).deletedAt;
       },
 
-      // What the bar of reactions in the menu needs (LexMessage.reactBar): the channel, the emoji I have put on this message
-      // (the screen's, with the one the press has just put) and what a press does.
+      // What the bar of reactions in the menu needs (LexMessage.reactBar): the channel and its own list of emoji (null —
+      // the common set), the emoji I have put on this message (the screen's, with the one the press has just put) and what
+      // a press does.
       reactSpec(t) {
         const uid = String((t && t.uid) || '');
         const profile = self.profile();
         const channel = Profiles() ? Profiles().channelOfUid(uid, profile && profile.channels) : '';
         const mine = (lookOf(uid).reactions || []).find((r) => r && r.who === 'me');
-        return { channel, mine: mine ? mine.emoji : null, pick: (emoji) => self.react(uid, emoji) };
+        const rule = Profiles() ? Profiles().reactOf(uid, profile && profile.channels) : null;
+        return { channel, emoji: (rule && rule.emoji) || null, mine: mine ? mine.emoji : null, pick: (emoji) => self.react(uid, emoji) };
       },
 
       // A press on an emoji of the bar (or on my pill): the message shows it at once, the server sends it (the edge
@@ -2327,8 +2322,8 @@
           return link;
         };
         // A chat of a folder: the person (his photo, folder_photos.sql) or the group, and the messenger he
-        // wrote by last (a group: its own); the clean view (the talk with the assistant) for both; the card of the
-        // person where the profile of the chat says so (`card: 'person'` — a person, not a group; personOpen).
+        // wrote by last (a group: its own); the clean view (the talk with the assistant) and the card for both (the
+        // profile says `card: 'person'`; personOpen).
         // A task chat of an agent (board AgChat, 22.11.2026): the face of the agent 40 (В7.56), the title of the chat, under it
         // «<the agent> · Working | Waiting for you | Closed» («Waiting for you» in yellow); a press opens the passport of
         // the agent (deps.agentPassport); no clean view.
@@ -2375,14 +2370,13 @@
       },
 
       // What a press on the head opens: the card of the person (lex-person.js, В7.41) where the profile of the chat says
-      // `card: 'person'` — an order chat, a person of the folders — and the window gives the door of the card; else null.
+      // `card: 'person'` — an order chat, a person or a group of the folders — and the window gives the door of the card; else null.
       // bare — what the card shows when the server refuses it (a chat of the folders); null — its words of the refusal.
       personOpen(name, bare) {
         const profile = self.profile();
         // The window's own chat (deps.whoScreen, wc-app.js): the card of the person, the client or the group right of
         // the chat, the same screen as in a tile of the board. A frame of a tile has none: the sheet of the card.
-        const here = profile && (profile.card === 'person' || profile.kind === 'group') && data && data.chatKey
-          && typeof deps.whoScreen === 'function' ? deps.whoScreen() : null;
+        const here = profile && profile.card === 'person' && data && data.chatKey && typeof deps.whoScreen === 'function' ? deps.whoScreen() : null;
         if (here) return here;
         if (!profile || profile.card !== 'person' || !global.LexPerson || !deps.person || !data || !data.chatKey) return null;
         const key = data.chatKey;

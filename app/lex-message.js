@@ -2948,6 +2948,8 @@
     for (const ch of String(name || '').trim()) h = (h * 31 + ch.codePointAt(0)) >>> 0;
     return h % AVATAR_COLORS.length;
   }
+  // A member of a group the messenger gave no name of: the base writes a Russian word in its place, the screen is English.
+  const memberName = (name) => { const s = String(name || '').trim(); return /^участник( группы)?$/i.test(s) ? 'Member' : s; };
   // The colour of the name of who wrote in a group (В7.1): the letter's colour in the light theme, a light tint of it
   // in the dark (--lex-dark-name-<index>, lex-palette.css), so it reads on a dark bubble. Put on a node as two custom
   // properties: { base, dark } — the rule chooses (.lex-bubble-author, lex-message.css).
@@ -3565,7 +3567,7 @@
   // as «Agent:» in the line of a chat (В7.34); the other person — his name.
   function quoteName(q) {
     if (q.who === 'me') return 'You';
-    const name = String(q.name || '').trim();
+    const name = memberName(q.name);
     return name || (q.who === 'bot' ? 'Agent' : 'Client');
   }
   // The second line of a quote: the start of the message in one line, or what it was.
@@ -3753,10 +3755,12 @@
   //   reactions(list, o) — list [{ emoji, who: 'client'|'me', at }]; o = { client } — the other person's
   //   name for the words read from the screen; o.onMine(emoji) — pressing one's own pill takes the reaction off
   //   (a zone 44 round a pill 24); the pill of my reaction is marked: ground --bg-active and a ring --line-strong.
-  //   None — null.
+  //   o.group — several people react: the same emoji is one pill with the number of people over one, who put it is named
+  //   by a hover, a press (a pill not mine), a hold or a right click (groupReactions). None — null.
   function reactions(list, o) {
     const items = (Array.isArray(list) ? list : []).filter((r) => r && typeof r.emoji === 'string' && r.emoji.trim());
     if (!items.length) return null;
+    if (o && o.group) return groupReactions(items, o);
     const row = make('div', 'lex-reacts');
     for (const r of items) {
       const e = r.emoji.trim();
@@ -3782,25 +3786,86 @@
     return row;
   }
 
+  // The reactions of several people: [{ emoji, who, by?, n? }] folded by the emoji, in the order they came — `by` the name
+  // of a member, `n` how many people where the messenger gave no names (one otherwise).
+  function foldReactions(items) {
+    const out = new Map();
+    for (const r of items) {
+      const e = r.emoji.trim();
+      const key = canonEmoji(e);
+      const p = out.get(key) || { emoji: e, mine: false, count: 0, names: [], nameless: 0 };
+      const n = Number.isInteger(r.n) && r.n > 0 ? r.n : 1;
+      p.count += n;
+      if (r.who === 'me') p.mine = true;
+      else if (typeof r.by === 'string' && r.by.trim()) p.names.push(memberName(r.by));
+      else p.nameless += n;
+      out.set(key, p);
+    }
+    return [...out.values()].map((p) => {
+      // Two people of one name are two names: the number on the pill counts both.
+      const named = [...(p.mine ? ['You'] : []), ...p.names];
+      const rest = p.nameless ? (named.length ? `${p.nameless} more` : p.nameless === 1 ? '1 person' : `${p.nameless} people`) : '';
+      return { emoji: p.emoji, mine: p.mine, count: p.count, who: [...named, ...(rest ? [rest] : [])].join(', ') };
+    });
+  }
+  function groupReactions(items, o) {
+    const row = make('div', 'lex-reacts');
+    for (const p of foldReactions(items)) {
+      const takesOff = p.mine && typeof o.onMine === 'function';
+      const zone = make('button', 'lex-react-mine');
+      zone.type = 'button';
+      zone.setAttribute('data-lex-skip', '');
+      zone.title = p.who;
+      zone.setAttribute('aria-label', `${p.emoji}${p.count > 1 ? ` ${p.count}` : ''}: ${p.who}${takesOff ? '. Press to take yours off' : ''}`);
+      if (takesOff) zone.setAttribute('aria-pressed', 'true');
+      const pill = make('span', p.mine ? 'lex-react is-mine' : 'lex-react', p.emoji);
+      if (p.count > 1) pill.appendChild(make('span', 'lex-react-n', String(p.count)));
+      zone.appendChild(pill);
+      // Who put it: the card of a menu (В7.8) with the names for its head.
+      const names = () => {
+        if (global.LexSendLater) global.LexSendLater.menu({ anchor: zone, below: true, align: 'left', plain: true, head: `${p.emoji} ${p.who}`, wrapHead: true, items: [] });
+      };
+      let held = false;
+      zone.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (held) { held = false; return; }
+        if (takesOff) o.onMine(p.emoji); else names();
+      });
+      zone.addEventListener('contextmenu', (ev) => { ev.preventDefault(); ev.stopPropagation(); names(); });
+      zone.addEventListener('pointerdown', (ev) => { held = false; ev.stopPropagation(); });
+      if (global.LexLongPress) {
+        global.LexLongPress.attach(zone, () => { held = true; names(); }, { when: () => coarse() });
+      }
+      row.appendChild(zone);
+    }
+    return row;
+  }
+
   // The bar of reactions in the menu of a message (В7.38, В7.36): over the items, one row of buttons 44 — 👍 ❤️ 🔥 😂 😮 😢 🙏
   // and «+» that opens the grid of emoji in the place of the items. A press on an emoji is Gennady's «yes» to it: it
   // goes to the messenger of the person at once (no hold, no preview); the same emoji again takes it off.
-  //   reactBar({ channel: 'telegram'|'whatsapp'|'max', mine: emoji|null, pick(emoji|'') }) → the node, or null
-  //   — '' means «take off». The menu (LexSendLater.menu) closes on a press of [data-lex-close].
-  // One set for every channel: emoji that Telegram's standard reactions hold (WhatsApp and Max take any emoji, so these
-  // pass there too). The bar is the first seven; «+» opens the sheet of 24.
+  //   reactBar({ channel: 'telegram'|'whatsapp'|'max'|'profi', emoji: [..]|null, mine: emoji|null, pick(emoji|'') })
+  //   → the node, or null — '' means «take off». `emoji` — the list of the channel (lex-chat-profile.js, react.emoji): the
+  //   bar and the sheet hold it and nothing else. The menu (LexSendLater.menu) closes on a press of [data-lex-close].
+  // The common set: emoji that Telegram's standard reactions hold (WhatsApp takes any emoji, so these pass there too). A
+  // channel with its own list (Max, Profi.ru — react.emoji) gives that one. The bar is the first seven; «+» opens the sheet of 24.
   const REACT_QUICK = ['👍', '❤', '🔥', '🤣', '😱', '😢', '🙏'];
   const REACT_SHEET = [...REACT_QUICK, '👎', '🥰', '👏', '😁', '🤔', '🤯', '🎉', '🤩', '👌', '😍', '💯', '👀', '🤝', '😎', '😭', '😡', '🤗'];
   const canonEmoji = (e) => String(e == null ? '' : e).replace(/\uFE0F/g, '').trim();
   // A one-sign symbol shows as a picture, not as a letter, with the selector of emoji after it.
   const shownEmoji = (e) => { const c = canonEmoji(e); return /^[\u00A9\u00AE\u203C\u2049\u2122\u2139\u2190-\u2BFF]$/.test(c) ? `${c}\uFE0F` : c; };
-  function reactSet(channel) {
+  function reactSet(channel, emoji) {
+    if (Array.isArray(emoji) && emoji.length) {
+      const list = emoji.map(canonEmoji);
+      return { quick: list.slice(0, REACT_QUICK.length), grid: list, out: (c) => emoji[list.indexOf(c)] || c };
+    }
     // What goes out: Telegram's own signs (without the selector), others — as shown.
     return { quick: REACT_QUICK.map(canonEmoji), grid: REACT_SHEET.map(canonEmoji), out: (c) => (channel === 'telegram' ? c : shownEmoji(c)) };
   }
   function reactBar(o) {
     if (!o || typeof o.pick !== 'function') return null;
-    const set = reactSet(o.channel);
+    const set = reactSet(o.channel, o.emoji);
     const mine = canonEmoji(o.mine);
     const root = make('div', 'lex-reactbar');
     root.setAttribute('role', 'group');
@@ -4125,7 +4190,7 @@
   //           earlier: { open, toggle() } — Show / Hide the earlier text; link() — Copy link; items() — the
   //           kind's own items after these (Process again); and the places the next block fills, in this
   //           order: react, editSent, deleteSent, forward (each a function; none — no item; react() →
-  //           { channel, mine, pick(emoji|'') }: the bar of reactions over the items, В7.38, and 👍 by a double
+  //           { channel, emoji, mine, pick(emoji|'') }: the bar of reactions over the items, В7.38, and 👍 by a double
   //           tap of a finger; editSent may be { note } instead — Edit grey with the note, past the window of
   //           the messenger); ask(part) — Ask Lex about this message; askMany([{ who, text, out }]) — «Ask Lex» in
   //           the bar of Select; Retry — where the row (o.row) has its Retry, on a surface that called menuRetry(true);
@@ -4512,7 +4577,8 @@
   // selecting would go unasked.
   function thumbUp(spec) {
     if (!spec || typeof spec.pick !== 'function') return false;
-    const set = reactSet(spec.channel);
+    const set = reactSet(spec.channel, spec.emoji);
+    if (!set.grid.includes(canonEmoji('👍'))) return false;   // the channel has no 👍 of its own
     spec.pick(canonEmoji(spec.mine) === canonEmoji('👍') ? '' : set.out(canonEmoji('👍')));
     return true;
   }
@@ -4756,7 +4822,7 @@
   global.LexMessage = { cells, cell: drawCell, message, entry, intake, task, taskWords, dayLine, newLine, mark, timeOf, dayOf, call, callLength,
     NEWS_KINDS, newsKind, newsKindName, newsCard, newsCardRead, newsWhen, newsSource, talkLine,
     CHANNELS, channel, channelName, stamp, bubble, digest, digestFold, photos, album, tiles, viewer, fileKind, fileRing, answerFiles, dropZone, files, fileChip, sizeText, durationText, notice, fold, discussionFold, eyeOff, sparkle,
-    sendHold, editField, avatar, nameTint, authorName, avatarMark, avatarBrand, button, brief, readMore, FOLD_CHARS, unsent, taskStop, devTaskOf, devTaskRunning, question, whois, questionPack, packTitle, packRows, replyBar, replyIcon, order, orderWords, countdown,
+    sendHold, editField, avatar, nameTint, memberName, authorName, avatarMark, avatarBrand, button, brief, readMore, FOLD_CHARS, unsent, taskStop, devTaskOf, devTaskRunning, question, whois, questionPack, packTitle, packRows, replyBar, replyIcon, order, orderWords, countdown,
     quote, quoteName, quoteWords, emojiOnly, reactions, reactBar, forwarded, earlier, sticker, ticks, setTicks, tickStatus, messageSheet, messageIcon,
     flash, attachMenu, placeMore, openMenu, copyText, plainOf, htmlOf, selectMode, isBusy, setSelfName, selectedIn, menuRetry };
   // The words of a day (Today, Yesterday, a weekday, «November 20») — on a line of its own, apart from the list above.

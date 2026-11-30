@@ -3563,7 +3563,7 @@
     if (!same) fillField(d);
   }
   // The empty field has no words (LexComposerBox.hint), except where it takes no text: a chat in no folder
-  // says so and takes no typing (a group in a folder takes text, 21.11.2026).
+  // says so and takes no typing.
   function paintAddressee() {
     const B = global.LexComposerBox;
     if (!B || typeof WcComposer.setHint !== 'function') return;
@@ -4084,9 +4084,8 @@
   // The list of a folder is lex-folders.js; a chat of it is drawn by the order chat object of
   // lex-profi.js (createChat with folder): the person's messages from every messenger, Gennady's,
   // the marks of the messengers, files, and the assistant in correspondence: Send gives the text to the
-  // database, which sends it where the person wrote last (the edge function folder-send). A group
-  // talks with the model as a person's chat (21.11.2026); its boxes and a hold of the arrow send into it where the
-  // database sends to the groups of its messenger. The chat lives in the same place as an order chat (profiChat).
+  // database, which sends it where the person wrote last (the edge function folder-send). A
+  // chat of a group is the same. The chat lives in the same place as an order chat (profiChat).
   function buildFolder(id) {
     return global.LexFolders.createSection({
       folder: SECTIONS[id].folder,
@@ -4239,10 +4238,9 @@
   // Send in a chat of a folder: the text goes to the database for the person (folder-send), which
   // sends it where he wrote last, or to the messenger of the message it answers; it stands under the
   // last message until it went. true — the server took it.
-  const GROUP_REFUSAL = 'Lex does not write to groups: answer in the messenger.';
   // The held arrow of a chat of a folder: the text to the person or the group now, by the door of the chat
   // (LexDraftBox.door, folder-send): one number of the press for these words until the server answered them, so a press
-  // that got no answer does not go twice. A refusal (a group the database does not send into) says why. → true once the
+  // that got no answer does not go twice. A refusal (a chat for reading only) says why. → true once the
   // server took the text (the field is cleared then).
   // at — a Date: the text waits in Lex for that time and leaves by itself (folder-send with sendAt); it stands at the end
   // of the chat as scheduled, with Cancel (lex-profi.js paintOutbox). files — the pictures and files of the field, in the
@@ -4896,17 +4894,15 @@
       return;
     }
     // A chat of a folder: the chat of a person or of a group talks with the assistant in correspondence, as an order
-    // chat (the text to the person or the group goes by a hold of the arrow, sendMenu, or from a box; Gennady,
-    // 21.11.2026: a group too). A chat in no folder takes no text (the field is locked); a preset has no place here.
+    // chat (the text to the person or the group goes by a hold of the arrow, sendMenu, or from a box). A
+    // chat in no folder or for reading only takes no text (the field is locked); a preset has no place here.
     if (profiChat && profiChat.folder && (opts && opts.mode)) {
       toast('Presets are not in the chats of folders.', { error: true });
       return;
     }
-    // A group in a folder talks with the model even where the database does not send into it.
-    if (profiChat && profiChat.folder && (!profiChat.data
-        || (!profiChat.data.send && !(profiChat.data.kind === 'group' && profiChat.data.folder)))) {
+    if (profiChat && profiChat.folder && (!profiChat.data || !profiChat.data.send)) {
       giveBack(key0, text || '', reply0);
-      toast(profiChat.data && profiChat.data.kind === 'group' ? GROUP_REFUSAL : 'This chat takes no messages now.', { error: true });
+      toast('This chat takes no messages now.', { error: true });
       return;
     }
     // The chat on the screen came from this device's copy: the turn goes once the server's answer

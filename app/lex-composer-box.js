@@ -16,8 +16,8 @@
 // 2026-11-19: «To Lex», «To <name> · <channel>» and «To Lex · hold ↑ to …» are
 // gone from every field on every surface; they were added 17.11.2026 and cut
 // off with an ellipsis in a narrow field). The only words left in an empty
-// field say why it takes no typing: «Lex does not write to groups» in a group,
-// «This chat takes no messages now» in a chat of a person in no folder.
+// field say why it takes no typing: «This chat takes no messages now» in a chat
+// in no folder or for reading only.
 //
 // The layout follows Gemini's composer (owner's decision 2026-11-13): one line
 // — a pill with «+», the text and the microphone inside — while the field is
@@ -29,18 +29,17 @@
   // The words of a field that takes no typing: why it does not. The iPhone gets
   // them at build time (composer-box.json).
   const HINTS = Object.freeze({
-    group: 'Lex does not write to groups',
     closed: 'This chat takes no messages now',
   });
 
-  // to: 'group' — a group, no text goes from Lex; 'closed' — a chat of a person
-  // that takes no text now (in no folder); any other chat takes text and has no
-  // hint. 'group' and 'closed' are a field that takes no typing (locked()).
+  // to: 'closed' — a chat that takes no text now (in no folder, for reading only);
+  // any other chat takes text and has no hint. 'closed' is a field that takes no
+  // typing (locked()).
   function hint(o) {
     const to = o && o.to;
-    return (to === 'group' || to === 'closed') ? HINTS[to] : '';
+    return to === 'closed' ? HINTS.closed : '';
   }
-  const locked = (o) => !!(o && (o.to === 'group' || o.to === 'closed'));
+  const locked = (o) => !!(o && o.to === 'closed');
 
   const BOX = '.ytvocab-chat-input-wrapper, .wc-composer';
   const PRESETS = '.ytvocab-chat-modesplit, .wc-mode-split';

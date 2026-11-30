@@ -4,19 +4,19 @@
 // What it says. A chat of Lex is one canvas; its KIND switches its parts on and off. Every kind is one row of KINDS:
 // the field and its buttons, where a send goes, whose Stop, the price, the items of a message's menu, the ticks, the talk
 // with the model inside, the card from the head, the fold of the talk. The channels a person is reached by (CHANNELS)
-// say what a message there may do: Edit (its window and the most characters), a reaction, a personal chat or a group.
+// say what a message there may do: Edit (its window and the most characters), a reaction (and the emoji the channel takes).
 // KEYS is the fallback only: the kind of a chat comes from the server with the chat (`profile` of folder_item and
 // profi_item, supabase/migrations/chat_profile.sql); a key is read only when an older server sent none.
 //
 // One file of truth, read as it is by every place that needs it:
 //   - the page and the program for the Mac: a script of webchat/index.html (global LexChatProfile);
 //   - the edge functions: `import "./lex-chat-profile.js"` through chat-profile.ts (globalThis.LexChatProfile);
-//   - the database of the app: dev-tools/chat-profile-sql.mjs writes TABLE into supabase/migrations/chat_profile.sql
+//   - the database of the app: dev-tools/chat-profile-sql.mjs writes TABLE into supabase/migrations/chat_profile_table.sql
 //     (lex_chat_profile_table), with the column «side» of MESSAGE_KINDS (lex-chat-money.js) as `conversation`;
 //   - the iPhone: dev-tools/ios-composer-box.mjs puts TABLE into composer-box.json at every build (ChatProfile.swift).
 // dev-tools/test-chat-profile.mjs checks the copies the build makes and runs the same examples (EXAMPLES) the iPhone's
-// reader runs in a debug build. A row is changed here and nowhere else; then `node dev-tools/chat-profile-sql.mjs` and the
-// migration is applied again.
+// reader runs in a debug build. A row is changed here and nowhere else; then `node dev-tools/chat-profile-sql.mjs` and
+// chat_profile_table.sql is applied again.
 //
 // No dependencies, no DOM, no chrome.*: the extension may load it too.
 (function (root) {
@@ -38,7 +38,7 @@
   // ticks   — what went to the person carries one or two ticks.
   // talk    — the talk with the model lives inside the chat of a person: the clean view and the line «Discussion with
   //           Lex · N» (the side of a message says which is which, MESSAGE_KINDS of lex-chat-money.js).
-  // card    — what a press on the head opens: person (the card of the person) | agent (the passport) | null.
+  // card    — what a press on the head opens: person (the card of the person or of the group) | agent (the passport) | null.
   // fold    — the server folds the talk up to the last message that went to the person (lex_*_hidden_discussion).
   const KINDS = {
     main: {
@@ -59,14 +59,15 @@
       send: 'model', hold: 'person', stop: 'turn', price: 'step', menu: ['reply', 'edit', 'react', 'sendNow'],
       ticks: true, talk: true, card: 'person', fold: true,
     },
-    // A group of a deal: the same, its messages carry their authors; a reaction and an edit — never (CHANNELS: personal).
+    // A group of Telegram, WhatsApp, Max: the chat of a person in everything (Gennady, 30.11.2026: «это должен быть обычный,
+    // стопроцентно обычный чат»); its messages carry their authors. The kind stays for the words that name it («Group»).
     group: {
       field: { presets: false, plus: ['image', 'file', 'model'], mic: true, voice: false, newChat: false },
-      send: 'model', hold: 'person', stop: 'turn', price: 'step', menu: ['reply', 'sendNow'],
-      ticks: true, talk: true, card: null, fold: true,
+      send: 'model', hold: 'person', stop: 'turn', price: 'step', menu: ['reply', 'edit', 'react', 'sendNow'],
+      ticks: true, talk: true, card: 'person', fold: true,
     },
     // An order of Profi.ru: the client, the boxes of the bot, the talk by voice with the order's instruction. Edit and a
-    // reaction work on what came and went by a messenger (its channel), never on the site of Profi.ru.
+    // reaction work by the channel of the message (CHANNELS).
     order: {
       field: { presets: false, plus: ['image', 'file', 'model'], mic: true, voice: true, newChat: false },
       send: 'model', hold: 'person', stop: 'turn', price: 'step', menu: ['reply', 'edit', 'react', 'sendNow'],
@@ -101,35 +102,48 @@
 
   // ── The channels a person is reached by ─────────────────────────────────────────────────────────────────────────────
   //
-  // prefix — the uid of a message of the channel begins so (`profi:<key of its line in the journal of the database>`);
-  //          null — the channel has no messages of its own here (Profi.ru: the order chat's).
-  // group  — a uid that holds these characters is of a group, not of a person.
-  // edit   — «Edit» of a message that went to a person: windowS — how long after the send the messenger lets it be edited
-  //          (null — no term), max — the most characters, uid — the pattern of a message the server lets edit (not a version
-  //          of an edit); null — no Edit here.
-  // react  — a reaction on a message of a personal chat: uid — the pattern of a message the server lets react on; null —
-  //          none here.
+  // prefix — the uid of a message of the channel begins so (`profi:<key of its line in the journal of the database>`); null
+  //          — the channel has no messages of its own here.
+  // edit   — «Edit» of a message that went to people: windowS — how long after the send the messenger lets it be edited
+  //          (null — no term), max — the most characters, uid — the pattern of a message that may be edited (not a version
+  //          of an edit), a chat of one person and of a group alike; null — no Edit here.
+  // react  — a reaction on a message: uid — the pattern of a message that takes one, emoji — the emoji the channel takes
+  //          (the bar, «+» and the double tap give these only); null — the common set. react null — none here.
   // A channel gets Edit or a reaction only when its executor is proven on the live messenger (the lesson of 2026-11-19);
-  // the database of Gennady says the rest again at its door and has the last word (brain.edit_channels, its table).
+  // the database of Gennady says the rest again at its door and has the last word (brain.edit_channels, its table): a
+  // broadcast channel and a forum with topics are refused there.
+
+  // Profi.ru: the one switch of Edit and of reactions on the messages of its site (the bot does both there; docs/spec/26-profi.md,
+  // «Правка и реакция на Профи»). true — on, after `node dev-tools/chat-profile-sql.mjs` and chat_profile_table.sql.
+  const PROFI_ACTIONS = false;
+  const PROFI_UID = '^profi:profi:[0-9]+:(msg:[0-9]+|otpr:[0-9a-z]+:[0-9]+)$';
+
   const CHANNELS = {
     whatsapp: {
-      prefix: 'profi:wa:', group: '@g.us:',
-      edit: { windowS: 15 * 60, max: 4096, uid: '^profi:wa:.+:[A-Za-z0-9]+$' },
-      react: { uid: '^profi:wa:[0-9]+@(s\\.whatsapp\\.net|lid):[A-Za-z0-9]+$' },
+      prefix: 'profi:wa:',
+      edit: { windowS: 15 * 60, max: 4096, uid: '^profi:wa:([0-9]+@(s\\.whatsapp\\.net|lid)|[0-9-]+@g\\.us):[A-Za-z0-9]+$' },
+      react: { uid: '^profi:wa:([0-9]+@(s\\.whatsapp\\.net|lid)|[0-9-]+@g\\.us):[A-Za-z0-9]+$', emoji: null },
     },
     telegram: {
-      prefix: 'profi:telegram:', group: 'profi:telegram:-',
-      edit: { windowS: 48 * 60 * 60, max: 4096, uid: '^profi:telegram:[0-9]+:[0-9]+$' },
-      react: { uid: '^profi:telegram:[0-9]+:[0-9]+$' },
+      prefix: 'profi:telegram:',
+      edit: { windowS: 48 * 60 * 60, max: 4096, uid: '^profi:telegram:-?[0-9]+:[0-9]+$' },
+      react: { uid: '^profi:telegram:-?[0-9]+:[0-9]+$', emoji: null },
     },
-    // Max: no reaction yet — its executor has none on the server.
+    // Max takes these 23 (tried live in «Избранное», 30.11.2026): the common set without 🤗; ❤️ only with U+FE0F.
     max: {
-      prefix: 'profi:max:', group: 'profi:max:-',
-      edit: { windowS: 7 * 24 * 60 * 60, max: 4096, uid: '^profi:max:[0-9]+:[0-9]+$' },
-      react: null,
+      prefix: 'profi:max:',
+      edit: { windowS: 7 * 24 * 60 * 60, max: 4000, uid: '^profi:max:-?[0-9]+:[0-9]+$' },
+      react: {
+        uid: '^profi:max:-?[0-9]+:[0-9]+$',
+        emoji: ['👍', '❤️', '🔥', '🤣', '😱', '😢', '🙏', '👎', '🥰', '👏', '😁', '🤔',
+          '🤯', '🎉', '🤩', '👌', '😍', '💯', '👀', '🤝', '😎', '😭', '😡'],
+      },
     },
-    // Profi.ru: the site lets nothing be edited or reacted on from outside.
-    profi: { prefix: null, group: null, edit: null, react: null },
+    profi: {
+      prefix: 'profi:profi:',
+      edit: PROFI_ACTIONS ? { windowS: 15 * 60, max: 1000, uid: PROFI_UID } : null,
+      react: PROFI_ACTIONS ? { uid: PROFI_UID, emoji: ['👏', '🔥', '🤝', '❌', '👌', '🙂', '🙏', '👍', '✅'] } : null,
+    },
   };
 
   // ── The fallback: the kind by the key of the chat ──────────────────────────────────────────────────────────────────
@@ -156,17 +170,25 @@
     ['channelOfUid', 'profi:telegram:77:11', 'telegram'],
     ['channelOfUid', 'profi:wa:5:4', 'whatsapp'],
     ['channelOfUid', 'profi:max:1:2', 'max'],
+    ['channelOfUid', 'profi:profi:96519671:msg:2025206007', 'profi'],
     ['channelOfUid', 'profi:12345:9', ''],
-    ['personalUid', 'profi:telegram:77:11', true],
-    ['personalUid', 'profi:telegram:-1001:5', false],
-    ['personalUid', 'profi:wa:123@g.us:AB12', false],
-    ['personalUid', 'profi:max:-9:1', false],
     ['editableUid', 'profi:telegram:77:11', true],
-    ['editableUid', 'profi:telegram:-1001:5', false],
+    ['editableUid', 'profi:telegram:77:11:r', false],
+    ['editableUid', 'profi:telegram:-5431037269:55220', true],
+    ['editableUid', 'profi:telegram:-1003795116471:5', true],
+    ['editableUid', 'profi:wa:120363433483810242@g.us:3EB076DB', true],
+    ['editableUid', 'profi:max:-9:1', true],
+    ['editableUid', 'profi:profi:96519671:msg:2025206007', PROFI_ACTIONS],
     ['editableUid', 'profi:12345:9', false],
     ['reactableUid', 'profi:telegram:77:11', true],
-    ['reactableUid', 'profi:max:1:2', false],
+    ['reactableUid', 'profi:telegram:-5431037269:55220', true],
+    ['reactableUid', 'profi:max:1:2', true],
+    ['reactableUid', 'profi:max:-9:1', true],
+    ['reactableUid', 'profi:max:1:2:z', false],
     ['reactableUid', 'profi:wa:79001234567@s.whatsapp.net:3EB0', true],
+    ['reactableUid', 'profi:wa:120363433483810242@g.us:3EB076DB', true],
+    ['reactableUid', 'profi:wa:5:4', false],
+    ['reactableUid', 'profi:profi:96519671:otpr:7c9d1c35853c:1', PROFI_ACTIONS],
     ['doorOfKind', 'order', 'profi'],
     ['doorOfKind', 'person', 'folder'],
     ['doorOfKind', 'group', 'folder'],
@@ -235,30 +257,30 @@
     const name = channelOfUid(uid, channels);
     return name ? (channels || CHANNELS)[name] : null;
   };
-  // A message of a chat of one person, not of a group.
-  function personalUid(uid, channels) {
-    const c = channelRow(uid, channels);
-    return !!c && !(c.group && String(uid).indexOf(c.group) >= 0);
-  }
-  // What the channel of this message lets Edit: { windowS, max, uid } or null — no Edit (no channel, a group, none there).
+  const fits = (rule, uid) => {
+    try { return !!rule && new RegExp(rule.uid).test(String(uid || '')); } catch (_) { return false; }
+  };
+  // What the channel of this message lets Edit: { windowS, max, uid } or null — no Edit (no channel, none there, not the
+  // shape of a message of its).
   function editOf(uid, channels) {
     const c = channelRow(uid, channels);
-    return c && c.edit && personalUid(uid, channels) ? c.edit : null;
+    return c && fits(c.edit, uid) ? c.edit : null;
   }
   const editableUid = (uid, channels) => !!editOf(uid, channels);
-  // May a reaction go on this message by its channel (a personal chat of a channel that has one)?
-  function reactableUid(uid, channels) {
+  // What the channel of this message lets a reaction be: { uid, emoji } or null — none.
+  function reactOf(uid, channels) {
     const c = channelRow(uid, channels);
-    return !!(c && c.react && personalUid(uid, channels));
+    return c && fits(c.react, uid) ? c.react : null;
   }
-  // The server's word on the shape of the uid (message-edit, message-react): the pattern of the channel matches.
-  function serverEditable(uid) {
-    const e = editOf(uid);
-    return !!(e && new RegExp(e.uid).test(String(uid)));
-  }
-  function serverReactable(uid) {
-    const c = channelRow(uid);
-    return !!(c && c.react && personalUid(uid) && new RegExp(c.react.uid).test(String(uid)));
+  const reactableUid = (uid, channels) => !!reactOf(uid, channels);
+  // The server's word (message-edit, message-react), by its own table: the shape of the uid, and the emoji the channel
+  // takes ('' takes a reaction off).
+  const serverEditable = (uid) => !!editOf(uid);
+  const sameEmoji = (a, b) => String(a).replace(/\uFE0F/g, '') === String(b).replace(/\uFE0F/g, '');
+  function serverReactable(uid, emoji) {
+    const r = reactOf(uid);
+    if (!r) return false;
+    return !emoji || !Array.isArray(r.emoji) || r.emoji.some((e) => sameEmoji(e, emoji));
   }
 
   // Does a chat of this profile offer this item of the menu of a message (reply, edit, react, sendNow)?
@@ -303,7 +325,7 @@
 
   root.LexChatProfile = {
     KINDS, CHANNELS, KEYS, EXAMPLES, TABLE,
-    kindOfKey, kindOf, profileOf, profileOfKind, channelOfUid, personalUid, editOf, editableUid, reactableUid,
+    kindOfKey, kindOf, profileOf, profileOfKind, channelOfUid, editOf, editableUid, reactOf, reactableUid,
     serverEditable, serverReactable, offers, fieldHas, doorOf, doorOfKind, laterOf, laterOfKind, filesOf, filesOfKind,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

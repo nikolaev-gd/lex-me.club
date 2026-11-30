@@ -113,12 +113,12 @@
 
   // ── the screen of whom a chat is with: one for a tile of the board and the window's own chat ──────────────────────
   // screenOf(kind, agent, deps) — what the name of a chat of that kind opens: 'person' (a person of a messenger, the
-  // client of an order), 'group' (a group of a messenger: the server gives its card at the same door, person-card; the
-  // profile has no card for it), 'agent' (the passport), null — nothing (the chat of Lex, a feed, a service).
+  // client of an order), 'group' (a group of a messenger: the same door, person-card), 'agent' (the passport), null —
+  // nothing (the chat of Lex, a feed, a service).
   function screenOf(kind, agent, deps) {
     const P = global.LexChatProfile;
     const row = P && kind ? P.profileOfKind(kind) : null;
-    let s = kind === 'group' ? 'group' : row && row.card === 'person' ? 'person' : row && row.card === 'agent' ? 'agent' : null;
+    let s = row && row.card === 'person' ? (kind === 'group' ? 'group' : 'person') : row && row.card === 'agent' ? 'agent' : null;
     if (s === 'agent' && (!agent || !deps.agentCard)) s = null;
     if ((s === 'person' || s === 'group') && (!deps.person || !global.LexPerson || !global.LexPerson.mount)) s = null;
     return s;
@@ -500,8 +500,7 @@
     // ── whom the chat is with, and its screen ────────────────────────────────────────────────────────────────────
     // The kind of the chat (lex-chat-profile.js): what its frame says once it is up (the server's profile), before that
     // the kind its line carries. screen — what the name opens: 'person' (a person of a messenger, the client of an order),
-    // 'group' (a group of a messenger: the server gives its card at the same door, the profile has no card for it),
-    // 'agent' (the passport; its key — from the frame or the line), null — no screen (the chat of Lex, a feed, a service).
+    // 'group' (a group of a messenger: the same door), 'agent' (the passport; its key — from the frame or the line), null — no screen (the chat of Lex, a feed, a service).
     function whoOf(slot, ref) {
       const place = (ref && d.placeOf(ref)) || {};
       const key = String(place.chatKey || (ref && ref.chatKey) || '');

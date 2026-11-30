@@ -19,6 +19,8 @@
   font: 14px/1.35 var(--font, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif);
 }
 .lex-sl-menu-head { padding: 4px 10px 6px; font-size: 12px; font-weight: 600; color: var(--fg-muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* The names under a reaction (В7.38): all of them, on as many lines as they take. */
+.lex-sl-menu-head.is-wrap { white-space: normal; overflow-wrap: anywhere; }
 .lex-sl-menu-item {
   width: 100%; height: 44px; box-sizing: border-box; display: flex; align-items: center; gap: 10px;
   padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: inherit;

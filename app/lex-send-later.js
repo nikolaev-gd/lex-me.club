@@ -156,7 +156,8 @@
     const box = make('div', `lex-sl-menu${o.choice ? ' is-choice' : ''}`);
     box.setAttribute('role', 'menu');
     if (o.head) {
-      box.appendChild(make('div', 'lex-sl-menu-head', o.head));
+      // wrapHead — the head is words to read whole (the names under a reaction, В7.38), not a line over the items.
+      box.appendChild(make('div', `lex-sl-menu-head${o.wrapHead ? ' is-wrap' : ''}`, o.head));
       box.setAttribute('aria-label', o.head);
     }
     o.items.forEach((it) => {
