@@ -13,8 +13,9 @@
 //   docs        the tree of the pages in one level (opened as in Notion) → page
 //   news        the news → the chat of a news (its card and the talk with Lex)
 //
-// The width — one rule, in pixels: a list column is 300 and gives way to 260, a leaf is 320 and more; k columns fit when
-// 260·(k−1) + 320 ≤ the width of the tile (LexBoard.levels when the board has it, the same formula). The levels that do not
+// The width — one rule: the columns of a tile share it evenly, by the cells of the board, the odd cells going to the open
+// thing (6 cells — 3 + 3, 7 — 3 + 4, 8 — 4 + 4; Gennady 30.11.2026: the list grows with the chat); a list column is 260 to
+// 560, a leaf 320 and more; k columns fit when 260·(k−1) + 320 ≤ the width of the tile (LexBoard.levels when the board has it, the same formula). The levels that do not
 // fit fold into «‹ <parent>» at the left of the head of the first column; the path folded is a second line under the head;
 // holding «‹» or pressing the path opens the menu of the whole path. The groups of Messengers are never a column: they
 // stand as tabs over the chats, as the folders of Telegram (Gennady 30.11.2026), and a tab pulled out is a folder 4×8.
@@ -65,8 +66,9 @@
 (function (global) {
   'use strict';
 
-  const LIST_W = 300;
   const LIST_MIN = 260;
+  const LIST_MAX = 560;   // wider, a row only stretches: the rest goes to the open thing
+  const GAP = 8;          // between the tiles of the board (LexBoard.GAP)
   const LEAF_MIN = 320;
   const MAX_LEVELS = 4;
   const PATH_MAX = 4;
@@ -165,14 +167,17 @@
     const folded = groups && start > 0 ? [all[0]].concat(list.slice(0, start)) : list.slice(0, start);
     return { all, vis: list.slice(start), folded, tabs: groups && start === 0, k, pv };
   }
-  // The widths of the visible columns: the lists 300 (down to 260), the leaf takes the rest (null — flex), the screen of
-  // whom the chat is with 320 beside it; no leaf — the last list takes the rest. One column — the whole tile.
-  function colWidths(vis, width) {
+  // The widths of the visible columns: an even share each, the lists by whole cells of the board (the odd cells go to the
+  // leaf), 260 to 560; the leaf takes the rest (null — flex) and keeps 320, the screen of whom the chat is with 320 beside
+  // it; no leaf — the last list takes the rest. One column — the whole tile. o.cells — the cells of the tile across
+  // (none — the share is not rounded); o.ent — that screen stands inside the leaf (one more share, the leaf keeps 640).
+  function colWidths(vis, width, o) {
     if (vis.length <= 1) return vis.map(() => null);
+    const opt = o || {};
     const W = Number(width) || 0;
     const leafI = vis.findIndex((L) => isLeaf(L.kind));
     const entI = vis.findIndex((L) => L.kind === 'ent');
-    const ws = vis.map(() => LIST_W);
+    const ws = vis.map(() => null);
     let rest = W;
     if (entI >= 0) {
       ws[entI] = Math.max(LIST_MIN, Math.min(LEAF_MIN, W - LEAF_MIN - LIST_MIN * (vis.length - 2)));
@@ -180,9 +185,16 @@
     }
     const flexI = leafI >= 0 ? leafI : (entI >= 0 ? entI - 1 : vis.length - 1);
     const lists = vis.map((L, i) => i).filter((i) => i !== flexI && i !== entI);
-    const lw = lists.length ? Math.max(LIST_MIN, Math.min(LIST_W, Math.floor((rest - LEAF_MIN) / lists.length))) : 0;
+    if (!lists.length) return ws;
+    const inside = opt.ent && entI < 0 && leafI >= 0 ? 1 : 0;
+    const cells = Number(opt.cells) || 0;
+    const step = cells > 0 ? (W + GAP) / cells : 0;
+    let share = rest / (lists.length + 1 + inside);
+    // A share of whole cells ends in the middle of a gap of the board: c cells are c·step − GAP / 2.
+    if (step) share = Math.max(1, Math.floor((share + GAP / 2 + 1) / step)) * step - GAP / 2;
+    const most = Math.floor((rest - LEAF_MIN * (1 + inside)) / lists.length);
+    const lw = Math.max(LIST_MIN, Math.min(LIST_MAX, Math.round(share), most));
     for (const i of lists) ws[i] = lw;
-    ws[flexI] = null;
     return ws;
   }
   // The chats of an agent by their day: Today, Previous 7 days, Older (the groups with none are left out).
@@ -800,7 +812,7 @@
       // The screen of whom a chat is with stands inside the chat's column (wc-board-chat.js leaf): it took the room of one
       // more level when the columns were counted, the chat's column holds both. The passport of an agent is a column.
       lay.vis = lay.vis.filter((L) => L.kind !== 'ent' || !!u.agentEnt);
-      const ws = colWidths(lay.vis, width);
+      const ws = colWidths(lay.vis, width, { cells: dims.w, ent: lay.all.some((L) => L.kind === 'ent') && !u.agentEnt });
       const fixed = ws.reduce((a, w) => a + (w || 0), 0);
       const nFlex = ws.filter((w) => w == null).length || 1;
       if (!u.el) {
@@ -1052,5 +1064,5 @@
     };
   }
 
-  global.WcBoardUnit = { create, fit, colWidths, levelsOf, layoutOf, cleanPath, rootOf, dayGroups, parentOf, isLeaf, LIST_W, LIST_MIN, LEAF_MIN };
+  global.WcBoardUnit = { create, fit, colWidths, levelsOf, layoutOf, cleanPath, rootOf, dayGroups, parentOf, isLeaf, LIST_MIN, LIST_MAX, LEAF_MIN };
 })(typeof window !== 'undefined' ? window : globalThis);
