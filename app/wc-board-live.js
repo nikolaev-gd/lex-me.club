@@ -12,7 +12,9 @@
 //   · the pass — the page renews it, the frame asks the page (lex-web-auth.js, one refresh at a time);
 //   · presence — the page says which chat is on the screen (the tile last pressed), a frame never does;
 //   · «seen» — a frame begins its visit only while its tile is on the screen (shown), never first in a gesture (a chat
-//     carried is read once it stands), and ends it when hidden;
+//     carried is read once it stands), and ends it when hidden; a chat nobody pressed yet (`held`: the column of a
+//     unit that shows what waits) is the same live chat, only its visit waits for the first action inside it — a press, a
+//     key, the right button (the frame says 'act'); a scroll and a hover are none;
 //   · a new version of the page — the page takes it (all frames with it), a frame never reloads itself;
 //   · the microphone — one at a time for the whole window (the voice, a voice message, a dictation): while one
 //     records, the microphone of every other is out of reach (html[data-lex-mic-elsewhere]).
@@ -38,9 +40,9 @@
 //   urlOf(ref)            the address of the embedded window of that chat, or null
 //   on()                  the board is on the screen
 //   said(slot, word, data)  a frame says: 'ready' {key}, 'chat' {key, title}, 'focus', 'escape', 'forward' {payload, rect},
-//                         'carry' {phase, x, y, payload}
-// gives: show(slot, ref, host, { now, quiet }) (now: a chat pressed, loaded past the queue; quiet: a chat pulled out, its
-// field leaves the cursor where it is), drop(slot), sync(), each(fn), busy(), focusedKey(), frameOf(slot), forget(fn)
+//                         'carry' {phase, x, y, payload}, 'act' {key} (the first action in a chat held)
+// gives: show(slot, ref, host, { now, quiet, held }) (now: a chat pressed, loaded past the queue; quiet: a chat pulled out,
+// its field leaves the cursor where it is; held: a chat nobody pressed yet, see «seen» above), drop(slot), sync(), each(fn), busy(), focusedKey(), frameOf(slot), forget(fn)
 //
 // embedded() — the frame's side: the page's host, or null when this page is no frame of a tile.
 (function (global) {
@@ -52,6 +54,7 @@
   // Until its frame is up a tile shows its chat's last messages (wc-board-chat.js).
   const LOADING_MAX = 3;
   const LOAD_WAIT_MS = 12000;       // a frame loaded that never said 'ready' frees its place in the queue after this
+  const ANY = '*';                  // a chat pressed whose key is not known yet (an order by its number): the next one the frame names
   const make = (tag, cls) => { const n = document.createElement(tag); if (cls) n.className = cls; return n; };
 
   // ── the microphone of the whole window: one at a time (every realm of the page: the page and its frames) ─────────
@@ -166,15 +169,31 @@
         };
       },
       auth: () => global.LexWebAuth || null,
-      shown(win) { const f = slotOfWin(win); return !!(f && f.shown); },
+      shown(win) { const f = slotOfWin(win); return !!(f && f.shown && !f.held); },
       said(win, word, data) {
         const f = slotOfWin(win);
         if (!f) return;
         // Ready: it is told what the board decided (on the screen or not, held or not), never «shown» by itself — a frame
         // ready under the hand, or scrolled away, reads nothing.
-        if (word === 'ready') { f.ready = true; f.el.classList.add('is-ready'); loaded(f); f.__said = undefined; paintShown(f, !!f.shown); kick(); }
-        if (word === 'chat' && data && data.key) { f.key = String(data.key); if (data.title) f.title = String(data.title); }
-        if (word === 'focus') { focused = f.slot; f.focusAt = Date.now(); }
+        if (word === 'ready') {
+          if (data && data.key) f.stands = String(data.key);
+          f.ready = true; f.el.classList.add('is-ready'); f.el.style.pointerEvents = ''; loaded(f); f.__said = undefined; paintShown(f, !!f.shown); kick();
+          if (f.wantFocus) { f.wantFocus = false; focusIn(f); }
+        }
+        if (word === 'chat' && data && data.key) {
+          f.key = String(data.key);
+          f.stands = f.key;
+          if (data.title) f.title = String(data.title);
+          // The chat pressed stands in the frame in place of the one nobody pressed: its visit begins now.
+          settle(f);
+        }
+        if (word === 'act') {
+          if (!f.held) return;
+          release(f);
+          focused = f.slot;
+          f.focusAt = Date.now();
+        }
+        if (word === 'focus' && !f.held) { focused = f.slot; f.focusAt = Date.now(); }
         if (d.said) { try { d.said(f.slot, word, data || {}); } catch (e) { console.warn('[live] said:', e && e.message); } }
       },
       guard: (win) => guardMicrophone(win),
@@ -183,10 +202,11 @@
 
     function urlFor(ref) { const u = d.urlOf(ref); return u ? `${u}${u.includes('?') ? '&' : '?'}embed=1` : null; }
     const chatOf = (ref) => (global.LexBoard && LexBoard.refKey ? LexBoard.refKey(ref) : String((ref && ref.chatKey) || ''));
+    const idOf = (ref) => chatOf(ref) || JSON.stringify(ref || {});
     const quietUrl = (u, quiet) => (u && quiet ? `${u}&quiet=1` : u);
     // The frame of a slot, made the first time its tile shows a chat live.
     // quiet — a chat just pulled out onto the board: its field does not take the cursor by itself (&quiet=1, wc-app.js).
-    function frameFor(slot, ref, now, quiet) {
+    function frameFor(slot, ref, now, quiet, held) {
       let f = frames.get(slot);
       if (f) return f;
       const url = quietUrl(urlFor(ref), quiet);
@@ -195,7 +215,10 @@
       el.setAttribute('allow', 'microphone; clipboard-read; clipboard-write; autoplay');
       el.title = String((ref && ref.title) || 'Chat');
       f = { slot, el, ref, key: String((ref && ref.chatKey) || ''), url, host: null, ready: false, shown: false, at: Date.now(), focusAt: 0, title: el.title,
-        loading: false, tries: 0, waited: 0, now: !!now };
+        loading: false, tries: 0, waited: 0, now: !!now, held: !!held, release: '', releaseFrom: '', wantFocus: false,
+        stands: '', standsRef: idOf(ref), asking: 0 };   // what stands in the frame itself: its key as it says, the ref it opened
+      // Until its chat stands, a press goes to the tile under it (its still copy), not into an empty page.
+      el.style.pointerEvents = 'none';
       frames.set(slot, f);
       layer.appendChild(el);
       // Loaded and silent (its files refused, its start failed): its place in the queue goes to the next, and it is
@@ -213,7 +236,7 @@
       f.queuedAt = performance.now();
       pump();
       // Focus inside the frame: the tile is the one in use (presence, its ring).
-      el.addEventListener('focus', () => { focused = slot; f.focusAt = Date.now(); });
+      el.addEventListener('focus', () => { if (f.held) return; focused = slot; f.focusAt = Date.now(); });
       trim();
       return f;
     }
@@ -221,14 +244,27 @@
     // it when its app is not up yet.
     function show(slot, ref, hostEl, o) {
       if (!ref) return null;
-      // A chat the person pressed (o.now) loads at once, past the queue of the tiles that stand live by themselves.
-      const f = frameFor(slot, ref, o && o.now, o && o.quiet);
-      if (!f) return null;
+      const held = !!(o && o.held);
+      const quiet = held || !!(o && o.quiet);
       const key = String(ref.chatKey || '');
+      // Not the ref asked of the frame: the chat that stands in it — one asked and still on its way is not there yet.
+      const same = (f) => (!!key && f.stands === key) || f.standsRef === idOf(ref);
+      // A chat nobody pressed, not up yet, and another one pressed in its place: a frame of its own — the first is never read.
+      const was = frames.get(slot);
+      if (was && was.held && !held && !was.ready && !same(was)) drop(slot);
+      // A chat the person pressed (o.now) loads at once, past the queue of the tiles that stand live by themselves.
+      const f = frameFor(slot, ref, o && o.now, quiet, held);
+      if (!f) return null;
+      if (held && !f.held) { f.held = true; f.release = ''; f.wantFocus = false; paintShown(f, f.shown); }
+      else if (held) { f.release = ''; f.wantFocus = false; }
+      else if (f.held && same(f)) {
+        release(f);
+        if (o && o.now && !quiet) { if (f.ready) focusIn(f); else f.wantFocus = true; }
+      } else if (f.held && !f.release) { f.releaseFrom = f.stands; f.release = key || ANY; }
+      else if (f.held) f.release = key || ANY;
       const sameRef = JSON.stringify(f.ref || {}) === JSON.stringify(ref);
       if (!sameRef) {
         const app = appOf(f);
-        const quiet = !!(o && o.quiet);
         const url = quietUrl(urlFor(ref), quiet);
         const was = f.ref;
         f.ref = ref;
@@ -236,12 +272,13 @@
         f.el.title = f.title;
         if (key && f.key === key) { /* the frame already holds that chat (it was adopted) */ }
         else if (chatOf(was) && chatOf(was) === chatOf(ref)) { /* the same chat under a new title or a fuller ref: it stays as it stands */ }
-        else if (f.ready && app && typeof app.embedOpen === 'function') { f.key = key; app.embedOpen(Object.assign({}, d.placeOf(ref), quiet ? { quiet: true } : null)); }
+        else if (f.ready && app && typeof app.embedOpen === 'function') { f.key = key; ask(f, app, ref, quiet); }
         else if (url && url !== f.url) {
           f.key = key;
           f.url = url;
+          f.standsRef = idOf(ref);
           f.now = !!(o && o.now);
-          if (f.loading || !f.queued) { f.ready = false; f.el.classList.remove('is-ready'); f.el.src = url; f.tries = 1; }
+          if (f.loading || !f.queued) { f.ready = false; f.el.classList.remove('is-ready'); f.el.style.pointerEvents = 'none'; f.el.src = url; f.tries = 1; }
         }
       }
       if (f.host !== hostEl) {
@@ -252,6 +289,37 @@
       if (f.queued) pump();
       kick();
       return f;
+    }
+    // Another chat asked of a frame that is up.
+    function ask(f, app, ref, quiet) {
+      const n = ++f.asking;
+      f.standsRef = '';
+      let went = null;
+      try { went = app.embedOpen(Object.assign({}, d.placeOf(ref), quiet ? { quiet: true } : null)); } catch (e) { console.warn('[live] open:', e && e.message); }
+      Promise.resolve(went).catch(() => {}).then(() => {
+        if (frames.get(f.slot) !== f || n !== f.asking) return;
+        f.standsRef = idOf(ref);
+        settle(f);
+      });
+    }
+    // The chat pressed stands in place of the one nobody pressed (or waits for the press to be made): its visit begins.
+    function settle(f) {
+      if (!f.release) return;
+      const app = appOf(f);
+      const waits = !!(app && typeof app.embedWaits === 'function' && app.embedWaits());
+      if (f.release === f.stands || f.release === ANY && (waits || f.stands !== f.releaseFrom)) release(f);
+    }
+    // A chat nobody pressed was pressed: it is seen from now on (its visit begins while its tile is on the screen).
+    function release(f) {
+      f.held = false;
+      f.release = '';
+      paintShown(f, f.shown);
+    }
+    // The cursor into the field of a chat pressed whose frame stood there already.
+    function focusIn(f) {
+      const app = appOf(f);
+      if (!app || typeof app.embedFocus !== 'function') return;
+      try { f.el.focus(); app.embedFocus(); } catch (_) { /* the frame is going */ }
     }
     function drop(slot) {
       const f = frames.get(slot);
@@ -280,8 +348,11 @@
         const waiting = [...frames.values()].filter((f) => f.queued);
         if (!waiting.length) return;
         // On the screen first, and of those the one asked last: a chat just pressed is not kept behind the tiles of the start.
-        const seen = waiting.filter(onScreen);
-        const f = seen.length ? seen.reduce((a, b) => ((b.queuedAt || 0) > (a.queuedAt || 0) ? b : a)) : waiting[0];
+        // The chats nobody pressed come after the pressed ones.
+        const seenAll = waiting.filter(onScreen);
+        const seenPressed = seenAll.filter((f) => !f.held);
+        const seen = seenPressed.length ? seenPressed : seenAll;
+        const f = seen.length ? seen.reduce((a, b) => ((b.queuedAt || 0) > (a.queuedAt || 0) ? b : a)) : waiting.find((x) => !x.held) || waiting[0];
         f.queued = false;
         f.loading = true;
         f.tries += 1;
@@ -301,10 +372,12 @@
     // Too many frames: the one hidden longest that holds nothing (no words, no stream, no recording) goes.
     function trim() {
       if (frames.size <= MAX_FRAMES) return;
-      const idle = [...frames.values()].filter((f) => !f.shown && !stands(f) && !busyOf(f)).sort((a, b) => a.at - b.at);
+      const idle = [...frames.values()].filter((f) => !f.shown && !stands(f) && !busyOf(f)).sort((a, b) => (b.held ? 1 : 0) - (a.held ? 1 : 0) || a.at - b.at);
       while (frames.size > MAX_FRAMES && idle.length) drop(idle.shift().slot);
     }
     function busyOf(f) {
+      // Nothing is put together in a chat nobody pressed (a draft kept there stands in the store of drafts).
+      if (f.held) return false;
       const app = appOf(f);
       try { return !!(app && typeof app.embedBusy === 'function' && app.embedBusy()); } catch (_) { return false; }
     }
@@ -341,12 +414,14 @@
     }
 
     function paintShown(f, on) {
-      if (f.shown === on && f.__said === on) return;
+      // What the frame hears: on the screen and pressed — a chat nobody pressed is on the screen and reads nothing.
+      const word = on && !f.held;
+      if (f.shown === on && f.__said === word) return;
       f.shown = on;
       const app = appOf(f);
       if (f.ready && app && typeof app.embedShown === 'function') {
-        f.__said = on;
-        try { app.embedShown(on); } catch (_) { /* the frame is going */ }
+        f.__said = word;
+        try { app.embedShown(word); } catch (_) { /* the frame is going */ }
       }
     }
     // The place of every frame, read first (all of them, one layout), then written.
@@ -433,7 +508,7 @@
       // The chat of the tile in use: the frame pressed last while it is on the screen.
       focusedKey() {
         const f = focused ? frames.get(focused) : null;
-        return f && f.shown && f.key ? f.key : null;
+        return f && f.shown && !f.held && f.key ? f.key : null;
       },
       focusedSlot: () => focused,
       slots: () => [...frames.keys()],

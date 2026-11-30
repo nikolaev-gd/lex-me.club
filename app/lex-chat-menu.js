@@ -36,6 +36,8 @@
 //   attach(row, get)    a right click, a hold on a touch screen and the key of the menu open it on
 //                       this line, a Cmd/Ctrl-click and a drag open its window; get() → o of open() at
 //                       the moment of the press, or null
+//                       (kept on the line as `__lexChatMenu`: another drawing of the same chat — a row of «Your move» on
+//                       the board — opens the same menu, lex-today.js rowMenu)
 //   remove(o)           asks «Delete this chat?» and acts: o = { confirm, text, act } → Promise<boolean>
 //   more                null, or (row) → more items for the menu of that line, right after «Open in new window»: the page
 //                       sets it — «Open as a block» for a line inside a tile of the board (wave 4, lex-today.js pullItems)
@@ -108,6 +110,7 @@
   // button). A browser that also sends a right click after a hold does not open the menu twice.
   function attach(row, get) {
     if (!row || typeof get !== 'function') return;
+    row.__lexChatMenu = get;
     let finger = false;
     const show = (at) => {
       const o = get();

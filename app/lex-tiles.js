@@ -222,6 +222,7 @@
     // A row whose press stays its own (an agent's: its task chat beside the tile) is only pulled out by a hold (wave 4).
     const only = !ref && act.pullOnly ? act.pullOnly(r) : null;
     if (only) pullable(el, { ref: only });
+    if (act.menu) act.menu(el, r);
     return el;
   }
   // A row that comes out as a block of its own, held and moved (lex-board.js pullBlock); its press stays its own.
@@ -634,6 +635,7 @@
         text: oneLine(r.text) || null, onClick: act.open ? () => act.open(r) : null });
       el.classList.add('lex-tile-row');
       if (r.state !== 'run') el.appendChild(stateMark(r.state));
+      if (act.menu) act.menu(el, r);
       return pullable(el, act.pull ? act.pull(r) : null);
     };
     const b = body(c, z.wide ? 'is-cols' : '');

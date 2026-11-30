@@ -405,11 +405,12 @@
     // «Agents' words» and one task chat; its chats with a position of their own keep it. A server before it — no menu.
     function agentMenu(row, a) {
       if (!global.LexChatMenu || !S.isAgentMuted) return;
-      global.LexChatMenu.attach(row, () => {
-        const muted = S.isAgentMuted(a.key);
-        if (typeof muted !== 'boolean') return null;
-        return { title: a.name || a.key, muted, mute: (on) => muteAgent(a, on) };
-      });
+      global.LexChatMenu.attach(row, () => menuOf(a, true));
+    }
+    function menuOf(a, own) {
+      const muted = S.isAgentMuted ? S.isAgentMuted(a.key) : null;
+      if (typeof muted !== 'boolean') return own ? null : { title: a.name || a.key };
+      return { title: a.name || a.key, muted, mute: (on) => muteAgent(a, on) };
     }
     async function muteAgent(a, on) {
       S.markAgentMuted(a.key, on);
@@ -1219,8 +1220,12 @@
       },
       agentLine(a, open) {
         const row = S.agentRow(Object.assign(lineOf(a), { onClick: open }));
+        // The menu of its line in the section, and «Open as a block» of the board (lex-chat-menu.js `more`).
+        if (global.LexChatMenu) global.LexChatMenu.attach(row, () => menuOf(a));
         return row;
       },
+      // The menu of an agent's line, for a row of it another block draws («Your move», the small tile «Agents»).
+      menuOf: (a) => menuOf(a),
       watch(fn) { watchers.add(fn); return () => watchers.delete(fn); },
       // The journal «Activity» of an agent (its head on the board): the section on that screen.
       log(key) {

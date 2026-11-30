@@ -621,7 +621,9 @@
   // reads and writes — the first answer does not wait for Claude Code's start (1.6–4 s). For every other account the
   // server answers that there is nothing to do. Never awaited, never an error on the page; once a minute per chat.
   const ccPrepared = new Map();
+  let ccLooked = true;   // a frame of a tile: only while its chat is looked at (pressed, on the screen — WC_LOOKED, wc-app.js)
   function ccPrepare(chatKey) {
+    if (!ccLooked) return;
     const k = chatKey || '';
     if (k && !k.startsWith('__lex_standalone__')) return;
     const now = Date.now();
@@ -644,6 +646,7 @@
     document.addEventListener('visibilitychange', back);
     global.addEventListener('focus', back);
     setTimeout(back, 3000);
+    WcBus.on('WC_LOOKED', (m) => { ccLooked = !!(m && m.on); if (ccLooked && m.ready) back(); });
   }
 
   WcBus.on('WC_LOAD_CONVERSATION', async (m) => {

@@ -540,6 +540,9 @@ html[data-lex-embed], html[data-lex-embed] body, html[data-lex-embed] .wc-app, h
 html[data-lex-embed] .wc-topbar:not(.is-finding) { display: none !important; }
 html[data-lex-embed] .wc-topbar.is-finding { background: var(--lex-section-surface-solid, var(--bg)); }
 html[data-lex-embed] .wc-thread { padding-top: 0; }
+/* A chat that is made by its opening, not pressed yet: one grey line, no field (embedWait, wc-app.js). */
+html[data-lex-embed-wait] .wc-thread, html[data-lex-embed-wait] .wc-composer-wrap { visibility: hidden; }
+.wc-embed-wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; text-align: center; font-size: 14px; line-height: 20px; color: var(--lex-section-faint, rgba(127, 127, 127, .8)); cursor: pointer; }
 html[data-lex-embed] .wc-thread .wc-turns { padding-top: 8px; }
 html[data-lex-embed] .wc-composer-wrap { --lex-composer-out-x: 8px; --lex-composer-out-bottom: 8px; background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; border-top-color: transparent; }
 /* The microphone is one for the whole window: while another chat (or the voice) records, this one's is out of reach. */

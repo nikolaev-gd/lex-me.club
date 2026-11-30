@@ -1321,7 +1321,6 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
 .lex-unit-path:hover { color: var(--fg); }
 .lex-unit-note { flex: 0 0 auto; padding: 4px 12px; border-bottom: 1px solid var(--lex-section-line, rgba(127, 127, 127, .25));
   color: var(--fg-muted, var(--lex-section-muted)); font-size: 12px; line-height: 16px; }
-.lex-unit-pv { flex: 0 0 auto; color: var(--fg-muted, var(--lex-section-muted)); font-size: 12px; line-height: 16px; }
 /* Pulled out (wave 4): a row whose thing stands on the board as a block of its own says «on board»; the screen of whom a
  * chat is with as a tile of its own fills it; a head that pulls out shows the hand. */
 .lex-unit-onboard { flex: 0 0 auto; margin-left: 6px; padding: 0 6px; border: 1px solid var(--lex-section-line, rgba(127, 127, 127, .25)); border-radius: 6px;
@@ -1345,6 +1344,7 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
 .lex-unit-col[data-kind="tree"] .lex-board-list-rows { padding: 4px 8px; }
 /* A news read only (previewed): its title, its line, its text; «Open the news» opens its chat. */
 .lex-unit-read { padding: 4px 16px 12px; user-select: text; -webkit-user-select: text; }
+.lex-unit-read-card { position: relative; }
 .lex-unit-read-title { margin: 8px 0 4px; color: var(--fg); font-size: 17px; line-height: 22px; font-weight: 600; }
 .lex-unit-read-sub { margin: 0 0 8px; color: var(--fg-muted, var(--lex-section-muted)); font-size: 14px; line-height: 20px; }
 .lex-unit-read-p { margin: 0 0 8px; color: var(--fg); font-size: 15px; line-height: 22px; }

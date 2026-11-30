@@ -557,12 +557,6 @@
       const r = topOf(rowsOf(kind, rowsFor(kind, o), tabNow(kind, id, o), folderOf(o)));
       return r ? openKeyOf(r) : null;
     }
-    // That chat as a chat tile not open shows it (its line and its last messages, read only): a press opens it.
-    function preview(kind, id, dims, o, key) {
-      const rows = rowsOf(kind, rowsFor(kind, o), tabNow(kind, id, o), folderOf(o));
-      const r = rows.find((x) => openKeyOf(x) === String(key)) || null;
-      return r ? previewOf(r, id, dims) : null;
-    }
 
     return {
       KINDS,
@@ -573,7 +567,6 @@
       has,
       groups,
       previewKey,
-      preview,
       // A block of these stands on the screen: the list is read and follows the server; off — it stops following.
       setActive(on) {
         on = !!on;

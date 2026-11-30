@@ -19,8 +19,10 @@
 // fit fold into «‹ <parent>» at the left of the head of the first column; the path folded is a second line under the head;
 // holding «‹» or pressing the path opens the menu of the whole path. The groups of Messengers are never a column: they
 // stand as tabs over the chats, as the folders of Telegram (Gennady 30.11.2026), and a tab pulled out is a folder 4×8.
-// The right side is never empty: nothing picked — the first thing that waits for Gennady, read only (nothing is marked
-// read, no frame: a chat is a still copy, a news its card), a press opens it. A tile of one column is a stack: a row opens
+// The right side is never empty: nothing picked — the first thing that waits for Gennady. A chat stands there as the same
+// live chat a press opens (Gennady 30.11.2026: no difference between a chat pressed and one that stands by itself), only
+// nothing of it is marked read until the first action inside it — a press, a key, the right button —, which picks it: its
+// frame stays as it is. A news is its card (its chat does not exist until it is opened, which marks it read). A tile of one column is a stack: a row opens
 // in its place, «‹» brings the list back (Gennady's choice of 29.11.2026; he widens the tile to have it beside). A tile too small for a leaf (News 4×2 and the like) is no unit: its rows open a tile of their own beside it
 // (lex-today.js openBeside).
 //
@@ -46,7 +48,7 @@
 // create(d) — d:
 //   space()                 the space on the screen
 //   kindOf(id)              the kind of a tile (LexBoard.kindOf)
-//   lists                   the lists of chats (wc-messenger.js create): patch, find, groups, previewKey, preview, title, known
+//   lists                   the lists of chats (wc-messenger.js create): patch, find, groups, previewKey, title, known
 //   chat                    the chats of the board (wc-board-chat.js create): leaf, dropLeaf, entOn, findIn, taskRef
 //   doc                     the tiles of Docs (wc-board-doc.js create): kids, hasKids, pageOf, titleOf, known, read, page
 //   agents()                the section Agents (wc-agents.js): agents(), folderOf(key), agentLine(a, open), line(c, o),
@@ -252,7 +254,7 @@
       let u = units.get(slot);
       if (!u) {
         u = { slot, id, path: [], seeded: false, refs: new Map(), news: new Map(), open: new Set(), cols: new Map(),
-          el: null, wait: new Map(), cur: -1, find: null, leafOn: false, agentEnt: null, entNode: null, pressed: false,
+          pvPaths: new Map(), el: null, wait: new Map(), cur: -1, find: null, leafOn: false, agentEnt: null, entNode: null, pressed: false,
           root: null, rootKey: null, ref: null, openSpec: null };
         units.set(slot, u);
       }
@@ -284,6 +286,13 @@
     // The key picked in level lv: the path up to it as it stands on the screen (a level previewed gives its key too: a
     // chat pressed in an agent previewed keeps that agent), then the key.
     const pick = (u, lv, key) => go(u, (u.lay ? u.lay.all.slice(1, lv + 1).map((L) => L.key) : cleanPath(u.path).slice(0, lv)).concat([key]));
+    // The first action in a chat that stands by itself (L.pv): the path takes the chat its frame shows — the one the hand
+    // is in, also when the list names another by now.
+    function actOf(u, L, lay) {
+      if (u.pvPaths.size > 24) u.pvPaths.clear();
+      u.pvPaths.set(L.key, lay.all.slice(1, L.lv + 1).map((x) => x.key));
+      return (key) => { const path = u.pvPaths.get(key) || u.pvPaths.get(L.key); if (path) { active = u.slot; go(u, path); } };
+    }
     const listKind = (root, id) => (root === 'messengers' ? 'messenger' : (d.kindOf(id) === 'folder' ? 'folder' : d.kindOf(id)));
 
     // ── the data of the levels ──
@@ -709,17 +718,26 @@
         if (u.path[lv] === card.id) go(u, u.path.slice(0, lv));
       });
     }
-    // A news previewed: its card as the feed draws it, read only (nothing is marked read); a press opens it.
+    // A news nobody pressed: its letter as the feed draws it — its words to select, its links, its menu (nothing is marked
+    // read); «Open the news» opens its chat. The chat of a letter is made by that opening, so no live chat stands here. The
+    // same node while the letter is the same: a board drawn again under the hand keeps the words selected and the menu open.
     function newsPreview(u, L) {
       const cards = d.news ? d.news.cards() : [];
       const x = (cards || []).find((c) => c.id === L.key);
       if (!x) return null;
-      const c = cached(u, `newspv|${x.id}`, () => ({ el: make('section', 'lex-today lex-unit-preview') }));
+      const c = cached(u, `newspv|${x.id}`, () => ({ el: make('section', 'lex-today lex-unit-preview'), sig: '', card: null }));
+      c.card = x;
+      const sig = JSON.stringify([x.title, x.description, x.body, x.source, x.link]);
+      if (c.sig === sig) return c.el;
+      c.sig = sig;
       const head = make('div', 'lex-today-head');
       head.appendChild(make('h3', 'lex-today-title', oneLine(x.source) || 'News'));
-      head.appendChild(make('span', 'lex-unit-pv', 'Preview'));
-      const body = make('div', 'lex-unit-read');
-      body.dataset.boardScroll = '1';
+      const scroll = make('div', 'lex-unit-read');
+      scroll.dataset.boardScroll = '1';
+      // Its words are selected, as in its chat: the hand there moves no tile (the head does).
+      scroll.dataset.noDrag = '1';
+      const body = make('div', 'lex-unit-read-card');
+      scroll.appendChild(body);
       body.appendChild(make('p', 'lex-unit-read-title', oneLine(x.title)));
       if (x.description) body.appendChild(make('p', 'lex-unit-read-sub', oneLine(x.description)));
       // The text of the letter as the section News draws it (LexNews.renderText): paragraphs, bold, points, links as links.
@@ -728,41 +746,19 @@
       else for (const p of String(x.body || '').split(/\n{2,}/)) if (p.trim()) text.appendChild(make('p', 'lex-unit-read-p', p.trim()));
       body.appendChild(text);
       const M = global.LexMessage;
+      // The menu of the letter — the same as in its chat (wc-thread.js newsTurn): Copy, Select, Copy link.
+      if (M && M.attachMenu) {
+        M.attachMenu(body, {
+          text: () => [x.title, x.description, x.body].map((t) => String(t || '').trim()).filter(Boolean).join('\n\n'),
+          who: () => oneLine(x.source) || 'News', at: () => x.at || null, host: () => scroll, link: x.link ? () => x.link : null,
+        });
+      }
       const open = M && M.button ? M.button({ label: 'Open the news' }) : make('button', '', 'Open the news');
       open.classList.add('lex-unit-open');
-      open.addEventListener('click', () => openNews(u, L.lv - 1, x));
-      c.el.replaceChildren(head, body, open);
+      open.addEventListener('click', () => openNews(u, L.lv - 1, c.card));
+      c.el.replaceChildren(head, scroll, open);
       return c.el;
     }
-    function chatPreview(u, root, L, levels, block, dims) {
-      if (root === 'agents' || root === 'agent') {
-        const agent = levels[L.lv - 1] && (levels[L.lv - 1].key || levels[L.lv - 1].pvKey);
-        const f = folderOf(agent);
-        const ch = f && f.chats.find((x) => x.chatKey === L.key);
-        if (!ch) return null;
-        const A = d.agents();
-        const c = cached(u, `agentpv|${L.key}`, () => ({ el: make('section', 'lex-today lex-board-chat lex-unit-preview') }));
-        const head = make('div', 'lex-today-head');
-        head.appendChild(make('h3', 'lex-today-title', oneLine(ch.title) || 'Chat'));
-        head.appendChild(make('span', 'lex-unit-pv', 'Preview'));
-        const body = make('div', 'lex-board-chat-peek');
-        const open = () => pick(u, L.lv - 1, ch.chatKey);
-        body.appendChild(A.line(ch, { agent: { key: agent, name: agent }, open }));
-        if (global.LexTiles && global.LexTiles.peek) body.appendChild(global.LexTiles.peek({ turns: [], hint: 'Open the chat…', onCompose: open }));
-        c.el.replaceChildren(head, body);
-        return c.el;
-      }
-      const prev = levels[L.lv - 1];
-      const node = d.lists ? d.lists.preview(listKind(root, u.id), u.id, dims, listOpts(u, root, prev, block), L.key) : null;
-      if (!node) return null;
-      const el = make('section', 'lex-today lex-board-chat lex-unit-preview is-preview');
-      const head = make('div', 'lex-today-head');
-      head.appendChild(make('h3', 'lex-today-title', 'Your move'));
-      head.appendChild(make('span', 'lex-unit-pv', 'Preview'));
-      el.append(head, node);
-      return el;
-    }
-
     // ── the head of the first column: «‹ <parent>» and the path ──
     function backButton(u, lay, colW) {
       const parent = lay.folded[lay.folded.length - 1];
@@ -879,7 +875,6 @@
           else if (L.kind === 'tree') node = treeCol(u, L, sel);
           else if (L.kind === 'news') node = newsCol(u, L, sel);
           else if (L.kind === 'ent') { node = entCol(u, lay.vis.length === 1); leafBack = first; }
-          else if (L.pv && L.kind === 'chat') node = chatPreview(u, root, L, lay.all, block, Object.assign({}, dims, { width: colW }));
           else if (L.pv && L.kind === 'letter') node = newsPreview(u, L);
           else if (L.kind === 'page') node = pageCol(u, L, dims, colW);
           else if (L.kind === 'chat' || L.kind === 'letter') {
@@ -891,7 +886,7 @@
               u.refs.set(L.key, c.ref);
               leafRef = c.ref;
               node = d.chat.leaf(chatSlot, c.ref, {
-                width: colW, now: u.pressed, archived: c.archived,
+                width: colW, now: u.pressed, archived: c.archived, onAct: L.pv ? actOf(u, L, lay) : null,
                 back: first ? () => backTo(u, lay) : null, backTo: first ? lay.folded[lay.folded.length - 1].title : null,
                 hold: first ? (anchor) => pathMenu(u, lay, anchor) : null,
               });
@@ -984,7 +979,7 @@
         const L = u.lay.vis[i];
         e.preventDefault();
         e.stopPropagation();
-        if (L && (L.kind === 'chat' || L.kind === 'letter') && !L.pv && d.chat && d.chat.findIn(u.slot)) return;
+        if (L && (L.kind === 'chat' || (L.kind === 'letter' && !L.pv)) && d.chat && d.chat.findIn(u.slot)) return;
         u.find = { i, text: '' };
         refresh();
         return;
@@ -1012,14 +1007,11 @@
       const col = row.closest('.lex-unit-col');
       const lv = col ? Number(col.dataset.lv) : NaN;
       if (!Number.isFinite(lv)) return false;
-      const kind = col.dataset.kind;
       const key = ref.chatKey || (ref.order ? `__lex_profi__${ref.order}` : '');
       if (!key) return false;
       u.refs.set(key, ref);
       active = slot;
-      // A row of a preview column (a chat previewed) opens the chat it shows, at its own level.
-      if (col.classList.contains('is-preview') && (kind === 'chat' || kind === 'letter')) pick(u, lv - 1, key);
-      else pick(u, lv, key);
+      pick(u, lv, key);
       return true;
     }
 

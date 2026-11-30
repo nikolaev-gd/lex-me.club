@@ -51,6 +51,8 @@
 //   nameOf(space)          the name of a space ('' — no such space)
 //   lists                  the blocks of lists of chats (webchat/wc-messenger.js): Messengers, Pinned, Agent chats
 //   openKey()              the chat open now (its line stands picked in a list), or null
+//   agentMenu(key, name)   the menu of an agent's line (wc-agents.js menuOf), for a row of it a tile draws itself
+//   openChats()            the chats pressed on this board, the one in use first: [{ key, names, person }] («Next meeting»)
 //   window(spec, at, block)  a block or a row let go beyond the edge of the window → true when it opened in a window of its
 //                          own (docs/spec/20-chat.md, «Отдельное окно блока»; LexBoard.create window)
 //   outside                the entries of the spaces in the rail as a place to drop a block on (LexBoard.create outside:
@@ -717,8 +719,6 @@
       const b = boards.get(space);
       return !!(b && b.store.layout.tiles.some((t) => t.id === id));
     }
-    // The meeting a tile shows: on «People» and «Agents» — the next one with the person of the chat open (none — the
-    // empty tile «Propose a time»), elsewhere the next one.
     // The chat a list tile shows as its own (Gennady's pass of 29.11.2026: Messengers on «служебное», a press in the field
     // of the tile beside it switched Messengers to that tile's chat). The window has one open chat; a list follows it only
     // while that chat stands in the list itself or nowhere on the board. While it stands in another tile, the list keeps
@@ -734,15 +734,36 @@
       if (key) ownPick.set(k, key);
       return key || ownPick.get(k) || null;
     }
+    // The meeting a tile shows, in any space (Gennady 30.11.2026: no difference between spaces): the next one with the
+    // person of a chat pressed on this same board (deps.openChats, the one in use first); no such chat or no meeting with
+    // them — the next meeting of all.
+    const idOf = (v) => String(v == null ? '' : v).replace(/^p:/, '').toLowerCase();
+    const nameOf = (v) => oneLine(v).toLowerCase();
     function meetingOf() {
       const list = Array.isArray(meetings) ? meetings : [];
-      if (space !== 'people') return list[0] || null;
-      const key = deps.openKey ? deps.openKey() : null;
-      const name = deps.openTitle ? String(deps.openTitle() || '').trim().toLowerCase() : '';
-      return list.find((e) => e.person && ((key && (e.person.line === key || e.person.chat_key === key || e.person.chatKey === key))
-        || (name && String(e.person.name || '').trim().toLowerCase() === name))) || null;
+      const chats = list.length && deps.openChats ? deps.openChats() : [];
+      for (const c of chats) {
+        const names = (c.names || []).map(nameOf).filter(Boolean);
+        const hit = list.find((e) => e.person && ((c.key && [e.person.line, e.person.chat_key, e.person.chatKey].includes(c.key))
+          || (c.person && idOf(e.person.id) === idOf(c.person)) || names.includes(nameOf(e.person.name))));
+        if (hit) return hit;
+      }
+      return list[0] || null;
     }
+    // «Agents» stands on this board: the agents that wait stand there, so «Your move» keeps to people and questions.
+    const agentsBeside = () => hasTile('agents');
     function lexDims(dims) { return { w: dims.w, h: dims.h, key: dims.full ? 'full' : dims.key || `${dims.w}x${dims.h}`, wide: !!dims.wide || dims.w >= 8, width: dims.width, height: dims.height }; }
+    // The menu of a row a tile draws itself: of a chat of a person — the one of its line in its section, of an agent — the
+    // one of its line in «Agents» (lex-chat-menu.js; asked for at the press).
+    function rowMenu(el, r) {
+      const M = global.LexChatMenu;
+      if (!M || !r) return;
+      if (r.kind === 'person' && r.line && deps.line) {
+        M.attach(el, () => { const n = deps.line(r.line); return n && n.__lexChatMenu ? n.__lexChatMenu() : null; });
+      } else if (r.key && (r.kind === 'agent' || !r.kind) && deps.agentMenu) {
+        M.attach(el, () => deps.agentMenu((r.face && r.face.agent) || r.key, oneLine(r.title)));
+      }
+    }
     function tileView(id, dims) {
       const L = LT();
       if (!L || !held) return null;
@@ -752,12 +773,17 @@
         if (id === 'waiting' && L.waiting) {
           const w = held.waiting || {};
           const qs = Array.isArray(questions) ? questions : [];
-          // On «Agents» the tile is what the agents ask (the designer's «Agents ask you»): the agents that wait stand in
-          // the tile «Agents» beside it, so their rows here pushed the questions out of sight (the live pass of 29.11.2026).
-          const asks = space === 'agents' && qs.length > 0;
-          const rows = asks ? [] : Array.isArray(w.rows) ? w.rows.filter((r) => r && r.kind !== 'questions') : [];
-          return L.waiting(D, { rows, count: asks ? qs.length : Number(w.count) || rows.length + qs.length, questions: qs, title: asks ? 'Agents ask you' : null }, {
+          // With «Agents» on the same board the agents that wait stand there: their rows here pushed the questions of Lex out
+          // of sight (the live pass of 29.11.2026). Nothing but the questions left — the designer's «Agents ask you». The
+          // same on every board; the people who wait never leave the tile.
+          const all = Array.isArray(w.rows) ? w.rows.filter((r) => r && r.kind !== 'questions') : [];
+          const beside = qs.length > 0 && agentsBeside();
+          const rows = beside ? all.filter((r) => r.kind !== 'agent') : all;
+          const asks = beside && !rows.length;
+          const count = asks ? qs.length : Math.max(rows.length + qs.length, (Number(w.count) || 0) - (all.length - rows.length));
+          return L.waiting(D, { rows, count, questions: qs, title: asks ? 'Agents ask you' : null }, {
             openRow: (r) => openWait(r),
+            menu: rowMenu,
             answer: deps.answerQuestion ? (q, i) => { Promise.resolve(deps.answerQuestion(q, i)).finally(() => readSide()); } : null,
             // A row held and moved comes out as a chat tile 4×4: a person's chat, and an agent's task chat (wave 4).
             pull: (r) => (r && r.kind === 'person' && r.line ? LB.chatRef(r.line) : null),
@@ -810,6 +836,7 @@
           for (const r of (Array.isArray(a.done) ? a.done : [])) { if (!r || !r.key || seen.has(r.key)) continue; seen.add(r.key); rows.push({ key: r.key, title: r.title, text: oneLine(r.text || r.result), at: r.at, state: 'done', chatKey: r.chatKey }); }
           return L.agents(D, { rows }, {
             open: (r) => (deps.openAgent ? deps.openAgent(r.key, r.chatKey || null) : deps.openAgents && deps.openAgents()),
+            menu: rowMenu,
             // «All ›» and a press on a small tile: every agent on the whole board first; from there — the section.
             openAll: () => fullOr(id, () => deps.openAgents && deps.openAgents()),
             pull: agentPull,
@@ -829,7 +856,7 @@
       }
       if (kind === 'doc' || kind === 'pages' || kind === 'entity' || LB.isChat(tile)) return null;
       if (!held) return base;
-      const part = { waiting: [held.waiting, questions], day: [held.day, hasTile('shopping') ? null : held.shopping, Math.floor(Date.now() / 60000)],
+      const part = { waiting: [held.waiting, questions, agentsBeside()], day: [held.day, hasTile('shopping') ? null : held.shopping, Math.floor(Date.now() / 60000)],
         agents: [held.agents, held.waiting], news: [held.news], shopping: [held.shopping, [...ticked]], meeting: [meetingOf(), Math.floor(Date.now() / 60000)] }[id];
       return part === undefined ? null : base + textOf([part, held.sections]);
     }
