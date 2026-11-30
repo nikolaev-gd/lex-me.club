@@ -116,6 +116,8 @@
     unarchive: ['M3 4h18v4H3z', 'M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8', 'M12 18v-6', 'M9.5 14.5L12 12l2.5 2.5'],
     // Open in new window (В7.79): a window, an arrow out of its corner.
     window: ['M10 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4', 'M14 4h6v6', 'M20 4l-9 9'],
+    // Open as a block (wave 4): an arrow up out of the corner, as WcUI's «open».
+    open: ['M7 17L17 7', 'M8 7h9v9'],
   };
   function icon(name, size, line) {
     const s = document.createElementNS(NS, 'svg');

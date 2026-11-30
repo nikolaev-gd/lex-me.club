@@ -12,7 +12,7 @@
 //   dims = { w, h, key ('1x1' '2x2' '4x2' '4x4' '4x8' '8x4' '8x8' 'full'), wide (w ≥ 8), width, height (px) }
 //   act  = the presses; a missing one is not drawn.
 //
-//   LexTiles.waiting(dims, { rows, count, questions }, { openRow, answer, pull, open })
+//   LexTiles.waiting(dims, { rows, count, questions }, { openRow, answer, pull, pullOnly, open })
 //   LexTiles.day(dims, { day, events, shopping }, { openCalendar, openShopping })
 //   LexTiles.meeting(dims, { title, at, end, person, place, link, deal } | null, { join, brief, propose, open })
 //   LexTiles.shopping(dims, { items, count }, { check, open })
@@ -219,6 +219,9 @@
     el.classList.add('lex-tile-row');
     const ref = act.pull ? act.pull(r) : null;
     if (ref) { el.dataset.boardRow = '1'; el.__boardRef = ref; }
+    // A row whose press stays its own (an agent's: its task chat beside the tile) is only pulled out by a hold (wave 4).
+    const only = !ref && act.pullOnly ? act.pullOnly(r) : null;
+    if (only) { el.dataset.boardPull = '1'; el.__boardPull = { ref: only }; }
     return el;
   }
   function question(q, act) {

@@ -11,7 +11,8 @@
 //     relay of lex-account-events.js (createRelay), as the extension's windows follow its worker;
 //   · the pass — the page renews it, the frame asks the page (lex-web-auth.js, one refresh at a time);
 //   · presence — the page says which chat is on the screen (the tile last pressed), a frame never does;
-//   · «seen» — a frame begins its visit only while its tile is on the screen (shown), and ends it when hidden;
+//   · «seen» — a frame begins its visit only while its tile is on the screen (shown), never first in a gesture (a chat
+//     held or carried is read once it stands), and ends it when hidden;
 //   · a new version of the page — the page takes it (all frames with it), a frame never reloads itself;
 //   · the microphone — one at a time for the whole window (the voice, a voice message, a dictation): while one
 //     records, the microphone of every other is out of reach (html[data-lex-mic-elsewhere]).
@@ -29,7 +30,8 @@
 //   on()                  the board is on the screen
 //   said(slot, word, data)  a frame says: 'ready' {key}, 'chat' {key, title}, 'focus', 'escape', 'forward' {payload, rect},
 //                         'carry' {phase, x, y, payload}
-// gives: show(slot, ref, host, { now }) (now: a chat pressed, loaded past the queue), drop(slot), sync(), each(fn), busy(), focusedKey(), frameOf(slot), forget(fn)
+// gives: show(slot, ref, host, { now, quiet }) (now: a chat pressed, loaded past the queue; quiet: a chat pulled out, its
+// field leaves the cursor where it is), drop(slot), sync(), each(fn), busy(), focusedKey(), frameOf(slot), forget(fn)
 //
 // embedded() — the frame's side: the page's host, or null when this page is no frame of a tile.
 (function (global) {
@@ -159,7 +161,9 @@
       said(win, word, data) {
         const f = slotOfWin(win);
         if (!f) return;
-        if (word === 'ready') { f.ready = true; f.el.classList.add('is-ready'); loaded(f); paintShown(f, true); }
+        // Ready: it is told what the board decided (on the screen or not, held or not), never «shown» by itself — a frame
+        // ready under the hand, or scrolled away, reads nothing.
+        if (word === 'ready') { f.ready = true; f.el.classList.add('is-ready'); loaded(f); f.__said = undefined; paintShown(f, !!f.shown); kick(); }
         if (word === 'chat' && data && data.key) { f.key = String(data.key); if (data.title) f.title = String(data.title); }
         if (word === 'focus') { focused = f.slot; f.focusAt = Date.now(); }
         if (d.said) { try { d.said(f.slot, word, data || {}); } catch (e) { console.warn('[live] said:', e && e.message); } }
@@ -169,11 +173,13 @@
     global.LexLiveHost = host;
 
     function urlFor(ref) { const u = d.urlOf(ref); return u ? `${u}${u.includes('?') ? '&' : '?'}embed=1` : null; }
+    const quietUrl = (u, quiet) => (u && quiet ? `${u}&quiet=1` : u);
     // The frame of a slot, made the first time its tile shows a chat live.
-    function frameFor(slot, ref, now) {
+    // quiet — a chat just pulled out onto the board: its field does not take the cursor by itself (&quiet=1, wc-app.js).
+    function frameFor(slot, ref, now, quiet) {
       let f = frames.get(slot);
       if (f) return f;
-      const url = urlFor(ref);
+      const url = quietUrl(urlFor(ref), quiet);
       if (!url) return null;
       const el = make('iframe', 'lex-live-frame');
       el.setAttribute('allow', 'microphone; clipboard-read; clipboard-write; autoplay');
@@ -206,18 +212,19 @@
     function show(slot, ref, hostEl, o) {
       if (!ref) return null;
       // A chat the person pressed (o.now) loads at once, past the queue of the tiles that stand live by themselves.
-      const f = frameFor(slot, ref, o && o.now);
+      const f = frameFor(slot, ref, o && o.now, o && o.quiet);
       if (!f) return null;
       const key = String(ref.chatKey || '');
       const sameRef = JSON.stringify(f.ref || {}) === JSON.stringify(ref);
       if (!sameRef) {
         const app = appOf(f);
-        const url = urlFor(ref);
+        const quiet = !!(o && o.quiet);
+        const url = quietUrl(urlFor(ref), quiet);
         f.ref = ref;
         f.title = String(ref.title || f.title || 'Chat');
         f.el.title = f.title;
         if (key && f.key === key) { /* the frame already holds that chat (it was adopted) */ }
-        else if (f.ready && app && typeof app.embedOpen === 'function') { f.key = key; app.embedOpen(d.placeOf(ref)); }
+        else if (f.ready && app && typeof app.embedOpen === 'function') { f.key = key; app.embedOpen(Object.assign({}, d.placeOf(ref), quiet ? { quiet: true } : null)); }
         else if (url && url !== f.url) {
           f.key = key;
           f.url = url;
@@ -295,7 +302,9 @@
     mo.observe(d.layerParent, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
     new MutationObserver(() => kick()).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
     global.addEventListener('resize', kick);
-    document.addEventListener('scroll', kick, true);
+    // A scroll moves the frames in the same event, before the frame is drawn — not one frame later (a chat lagging over
+    // the tile below it while the board scrolls).
+    document.addEventListener('scroll', () => { sync(); kick(); }, true);
     document.addEventListener('transitionrun', kick, true);
     document.addEventListener('transitionend', kick, true);
     document.addEventListener('pointermove', (e) => { if (e.buttons) kick(); }, true);
@@ -383,7 +392,9 @@
         f.el.classList.toggle('is-drop', !!(wrap && wrap.classList.contains('is-drop')));
         f.el.classList.toggle('is-merge', !!(wrap && wrap.classList.contains('is-merge')));
         f.el.classList.toggle('is-focused', focused === f.slot);
-        paintShown(f, true);
+        // In a gesture the frames are hidden (is-held), only still copies show: a frame not seen before is not seen now —
+        // a chat held or carried out (a pulled row, a drop not made yet) is read once it stands on the board, not before.
+        if (!g || f.shown) paintShown(f, true);
         f.at = Date.now();
       }
     }

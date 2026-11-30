@@ -525,6 +525,13 @@
       const off = (archived || []).find((r) => openKeyOf(r) === k || keyOf(r) === k);
       return off ? { ref: refOf(off), archived: true } : null;
     }
+    // The list holds that chat itself (its own rows, not «every row» as find() falls back to): a chat let go over a unit
+    // opens there only then (wave 4, wc-board-unit.js dock).
+    function has(kind, id, o, key) {
+      if (!key || !answer) return false;
+      const k = String(key);
+      return rowsOf(kind, rowsFor(kind, o), tabNow(kind, id, o), folderOf(o)).some((r) => openKeyOf(r) === k || keyOf(r) === k);
+    }
     // The groups of «Messengers» (its tabs): [{ id, label, unread }] — All and the messengers that have a chat.
     function groups() {
       return tabsOf(rowsNow()).map((t) => ({ id: t.id, label: t.label,
@@ -548,6 +555,7 @@
       known: () => !!answer,
       refOf,
       find,
+      has,
       groups,
       previewKey,
       preview,

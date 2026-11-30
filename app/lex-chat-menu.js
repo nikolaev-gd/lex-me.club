@@ -37,6 +37,8 @@
 //                       this line, a Cmd/Ctrl-click and a drag open its window; get() → o of open() at
 //                       the moment of the press, or null
 //   remove(o)           asks «Delete this chat?» and acts: o = { confirm, text, act } → Promise<boolean>
+//   more                null, or (row) → more items for the menu of that line, right after «Open in new window»: the page
+//                       sets it — «Open as a block» for a line inside a tile of the board (wave 4, lex-today.js pullItems)
 (function (global) {
   'use strict';
 
@@ -82,6 +84,9 @@
   function open(o) {
     if (!o || !o.row || !global.LexSendLater) return null;
     const list = items(o);
+    let more = [];
+    try { more = typeof api.more === 'function' ? api.more(o.row) || [] : []; } catch (_) { more = []; }
+    if (more.length) list.splice(list.length && o.window && list[0] && list[0].label === 'Open in new window' ? 1 : 0, 0, ...more);
     if (!list.length) return null;
     const r = o.row.getBoundingClientRect();
     return global.LexSendLater.menu({
@@ -136,5 +141,6 @@
     return !!ok;
   }
 
-  global.LexChatMenu = { items, open, attach, remove };
+  const api = { items, open, attach, remove, more: null };
+  global.LexChatMenu = api;
 })(typeof self !== 'undefined' ? self : globalThis);

@@ -1318,6 +1318,13 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
 .lex-unit-note { flex: 0 0 auto; padding: 4px 12px; border-bottom: 1px solid var(--lex-section-line, rgba(127, 127, 127, .25));
   color: var(--fg-muted, var(--lex-section-muted)); font-size: 12px; line-height: 16px; }
 .lex-unit-pv { flex: 0 0 auto; color: var(--fg-muted, var(--lex-section-muted)); font-size: 12px; line-height: 16px; }
+/* Pulled out (wave 4): a row whose thing stands on the board as a block of its own says «on board»; the screen of whom a
+ * chat is with as a tile of its own fills it; a head that pulls out shows the hand. */
+.lex-unit-onboard { flex: 0 0 auto; margin-left: 6px; padding: 0 6px; border: 1px solid var(--lex-section-line, rgba(127, 127, 127, .25)); border-radius: 6px;
+  color: var(--fg-muted, var(--lex-section-muted)); font-size: 11px; line-height: 16px; white-space: nowrap; }
+.lex-board-ent-tile { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.lex-board-ent.is-tile { flex: 1 1 auto; min-width: 0; border-left: 0; }
+[data-board-hpull] { cursor: grab; }
 .lex-unit-col .lex-section-row.is-preview-pick, .lex-unit-tree-row.is-preview-pick { box-shadow: inset 2px 0 0 var(--line-strong, var(--lex-section-line)); }
 .lex-unit-col .lex-section-row.is-picked, .lex-unit-tree-row.is-picked { background: var(--lex-section-active, rgba(127, 127, 127, .2)); }
 .lex-unit-loading { color: var(--fg-muted, var(--lex-section-muted)); }

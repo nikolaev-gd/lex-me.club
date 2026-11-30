@@ -64,12 +64,15 @@
 //   catalog()              «Add block» (webchat/wc-board-catalog.js)
 //   unit(id, dims, block)  the node of a list tile as the unit «list + open» (webchat/wc-board-unit.js tile), or null —
 //                          drawn first, past memo (its columns change on their own)
+//   pulled(space, id, on, pull)  a tile of a thing pulled out came (on) or did not land (off): its live chat loads at once /
+//                          goes (wc-board-chat.js pulled)
+//   unitDock(id, ref)      the unit of that tile holds that chat → { path, go() → undo } (wc-board-unit.js dock), or null
 // create(deps) gives: setActive(on), setLayout('blocks' | 'board'), warm(), lookNow(), shown, answer, layout, and for the
 // board: boardOn(), undo(), canUndo, versions(), pickVersion(i), resetLayout(), isDefaultLayout, unfocus(), focused, busy,
 // for its chats (zahod 3): refresh(), block(id), chatBlocks(), unmerge(id), removeBlock(id), carry(event, spec), and for
 // the spaces (zahod 4): space, spaceName, setSpace(id), carryTo(spec, space), remember(spaces, undo, label), paneOf(id,
 // dims, block), and for the grid: addTile(tile, x, y), tiles(), tileMenu(id, anchor), setTileRef(id, ref), and for the unit:
-// setTilePath(id, path) (the path a press picked, no step of undo), openBeside(fromId, ref) (a chat as a 4×4 tile beside
+// setTilePath(id, path) (the path a press picked, no step of undo), rekeyChat(id, fromKey, ref) (a letter's chat in its place), openBeside(fromId, ref) (a chat as a 4×4 tile beside
 // a small one, or the tile already there lit).
 //
 // Spaces (zahod 4): every space is a board of its own — Today, Messengers, Agents and Gennady's own — with its own layout
@@ -226,7 +229,8 @@
   // how many levels the list shows at that width.
   const LIST = (why) => ({ min: [4, 2], why: why || 'a list can’t be smaller', icon: true, list: true });
   const KNOWN = {
-    waiting: { min: [2, 2], why: 'Your move can’t be smaller', icon: true },
+    // rows — a list of rows, not of levels: a list carried over it lands nowhere (list on list — nothing), no levels pill.
+    waiting: { min: [2, 2], why: 'Your move can’t be smaller', icon: true, rows: true },
     day: { min: [2, 2], why: 'Day can’t be smaller', icon: true },
     meeting: { min: [2, 2], why: 'a meeting can’t be smaller' },
     shopping: { min: [2, 2], why: 'the list can’t be smaller', icon: true },
@@ -235,6 +239,8 @@
     pages: { min: [4, 2], why: 'a list can’t be smaller', list: true },
     chat: { min: [4, 3], why: 'a chat can’t be smaller' },
     doc: { min: [4, 3], why: 'a page can’t be smaller', icon: true },
+    // The screen of whom a chat is with, pulled out of a unit by its head (a person's card, a group's, an agent's passport).
+    entity: { min: [4, 3], why: 'a card can’t be smaller' },
   };
 
   function create(deps) {
@@ -653,7 +659,7 @@
       // The lists and the folders of chats read on their own (wc-messenger.js), not from the answer of «Today».
       if (LISTS.has(id) || kind === 'folder') return deps.lists ? deps.lists.block(kind === 'folder' ? 'folder' : id, id, dims, { picked: pickedFor(id), ref: tile && tile.ref }) : null;
       // A document, the pages of Docs, a section whole: the window's (wc-board-doc.js, the sections of wc-app.js).
-      if (kind === 'doc' || kind === 'pages') return deps.tileOf ? deps.tileOf(kind, id, dims, tile) : null;
+      if (kind === 'doc' || kind === 'pages' || kind === 'entity') return deps.tileOf ? deps.tileOf(kind, id, dims, tile) : null;
       if (!settled || !held) return S.todayPlace(dims.height);
       const view = tileView(id, dims);
       if (view) return view;
@@ -744,7 +750,13 @@
           return L.waiting(D, { rows, count: asks ? qs.length : Number(w.count) || rows.length + qs.length, questions: qs, title: asks ? 'Agents ask you' : null }, {
             openRow: (r) => openWait(r),
             answer: deps.answerQuestion ? (q, i) => { Promise.resolve(deps.answerQuestion(q, i)).finally(() => readSide()); } : null,
+            // A row held and moved comes out as a chat tile 4×4: a person's chat, and an agent's task chat (wave 4).
             pull: (r) => (r && r.kind === 'person' && r.line ? LB.chatRef(r.line) : null),
+            // An agent's row (its press opens its task chat its own way) — only pulled out, as a chat tile 4×4 (wave 4).
+            pullOnly: (r) => {
+              const ck = r && r.kind === 'agent' ? r.chatKey || (r.line && r.line.chatKey) : null;
+              return ck && r.key ? LB.chatRef({ kind: 'folder_message', chatKey: ck, agent: r.key, title: oneLine(r.title) || 'Agent' }) : null;
+            },
           });
         }
         if (id === 'day' && L.day && sections.calendar !== false) {
@@ -805,7 +817,7 @@
         const x = deps.lists && deps.lists.sig ? deps.lists.sig(kind === 'folder' ? 'folder' : id, id, { picked: pickedFor(id), ref: tile && tile.ref }) : null;
         return x == null ? null : base + x;
       }
-      if (kind === 'doc' || kind === 'pages' || LB.isChat(tile)) return null;
+      if (kind === 'doc' || kind === 'pages' || kind === 'entity' || LB.isChat(tile)) return null;
       if (!held) return base;
       const part = { waiting: [held.waiting, questions], day: [held.day, hasTile('shopping') ? null : held.shopping, Math.floor(Date.now() / 60000)],
         agents: [held.agents, held.waiting], news: [held.news], shopping: [held.shopping, [...ticked]], meeting: [meetingOf(), Math.floor(Date.now() / 60000)] }[id];
@@ -853,8 +865,9 @@
         onBelow: () => { if (sp === space && deps.onBelow) deps.onBelow(); },
         // The pill of the corner: the levels the unit draws at that size (wc-board-unit.js columnsAt).
         levelsAt: (id, dims, block) => (deps.unitColumns ? deps.unitColumns(id, dims, block) : null),
-        // Any line of a chat is pulled out by a hold (the designer's): a person's line and a line of Lex or an agent.
-        rowSel: '[data-board-row], .lex-section-row[data-board-open]:not(.lex-board-chat-peek *)',
+        // Any line of a chat is pulled out by a hold (the designer's): a person's line and a line of Lex or an agent; and
+        // any row of any level of a unit that carries what it is (wc-board-unit.js: a group, an agent, a page, a letter).
+        rowSel: '[data-board-row], [data-board-pull], .lex-section-row[data-board-open]:not(.lex-board-chat-peek *)',
         render: (id, dims, block) => {
           try {
             // A list with room for its levels is a unit «list + open» (wc-board-unit.js): its columns, the same node.
@@ -874,7 +887,14 @@
           } catch (e) { console.warn('[today] block:', id, e && e.message); return null; }
         },
         // A change the check does not let through is not written: the board shows the layout of the account again.
-        onChange: (l, label, delta) => { if (!record(sp, l, label, delta)) engine.setLayout(store.layout); },
+        onChange: (l, label, delta, pull) => { if (!record(sp, l, label, delta, pull)) engine.setLayout(store.layout); },
+        // Pulled out of a unit (wave 4): its chat loads at once; a chat let go over a unit that holds it opens there;
+        // «Open as a block» of a menu puts the thing beside its tile; the menu of a row with none of its own.
+        pulled: (id, on, pull) => { if (deps.pulled) deps.pulled(sp, id, on, pull); },
+        dockable: (id, ref) => !!(deps.unitDock && deps.unitDock(id, ref)),
+        dock: (id, spec) => { dockInto(sp, id, spec); },
+        place: (pull, fromId) => { placeBeside(sp, fromId, pull); },
+        pullMenu: deps.menu ? (at, items) => deps.menu({ left: at.x, right: at.x, top: at.y, bottom: at.y, width: 0, height: 0 }, items) : null,
         more: (id, anchor) => tileMenu(sp, id, anchor),
         // A block or a row dropped on the entry of another space in the rail goes there (zahod 4).
         outside: deps.outside ? {
@@ -911,12 +931,59 @@
     const touches = (e) => e.spaces.includes(space) || e.spaces.includes('*');
     // A change of the layout of a space: written, and the layout before it is what undo brings back.
     // delta — the tiles it adds (+1) or takes (−1), when known: the check before the write counts them (lex-board.js check).
-    function record(sp, next, label, delta) {
+    // pull — a thing pulled out of a unit by its head (lex-board.js): the unit it left goes to the level above in the same
+    // change — its path in the layout (pull.from.path) and on the screen (pull.from.leave()); also — more of the same change
+    // done on the screen (the unit a chat was docked into opens it). Each of those gives what undoes it: ⌘Z and «Undo»
+    // take the whole change back in one step.
+    function record(sp, next, label, delta, pull, also) {
       const b = boards.get(sp);
       if (!b) return false;
       const prev = b.store.layout;
-      if (!b.store.change(next, label, delta)) return false;
-      remember([sp], () => b.store.change(prev, 'Undo'), label);
+      const from = pull && pull.from && pull.from.id ? pull.from : null;
+      if (from && Array.isArray(from.path)) next = LB.withPath(next, from.id, from.path);
+      const undos = [];
+      const run = (fn) => { try { const u = fn(); if (typeof u === 'function') undos.push(u); } catch (e) { console.warn('[today] change:', e && e.message); } };
+      const back = () => { for (const u of undos.slice().reverse()) { try { u(); } catch (_) { /* gone */ } } };
+      // The screen first (the unit's own path), so that the board drawn by the change shows it; given back if refused.
+      if (from && typeof from.leave === 'function') run(from.leave);
+      for (const fn of also || []) run(fn);
+      // Only the screen changed (a row docked into a unit that shows its path already): undo still takes it back.
+      if (undos.length && LB.same(next, prev)) { remember([sp], back, label); return true; }
+      if (!b.store.change(next, label, delta)) { back(); return false; }
+      remember([sp], () => { b.store.change(prev, 'Undo'); back(); }, label);
+      return true;
+    }
+    // A chat let go over the middle of a unit that holds it (lex-board.js dock): the unit opens it (its path), the chat
+    // tile carried goes off the board; a row or a head pulled — nothing more is added. One change, one step of undo.
+    function dockInto(sp, targetId, spec) {
+      const b = boards.get(sp);
+      if (!b || !spec || !deps.unitDock) return false;
+      const block = spec.kind === 'block' && spec.id ? LB.blockOf(b.store.layout, spec.id) : null;
+      const ref = spec.ref || (block && LB.isChat(block) && block.chats.length === 1 ? block.chats[0] : null);
+      const dk = ref ? deps.unitDock(targetId, ref) : null;
+      if (!dk) return false;
+      let next = block ? LB.remove(b.store.layout, block.id, b.engine.hidden) : JSON.parse(JSON.stringify(b.store.layout));
+      if (!next) return false;
+      next = LB.withPath(next, targetId, dk.path);
+      return record(sp, next, 'Opened in a block', block ? -1 : 0, spec.pull, [dk.go]);
+    }
+    // «Open as a block» and a row of a small tile (lex-board.js place, openBeside): the thing as a tile of its own beside
+    // its tile — a chat or a leaf 4×4, a list 4×8 — or, standing here already, that tile lit (no second one). Pulled by the
+    // head (pull.from), its unit goes to the level above in the same change.
+    function placeBeside(sp, fromId, pull, label) {
+      const b = boards.get(sp);
+      if (!b || sp !== space || !boardOn() || !pull) return false;
+      const there = LB.standingOf(b.store.layout, pull);
+      if (there) { if (b.engine.light) b.engine.light(there.id); else lightTile(b, there.id); return true; }
+      const t = LB.pullBlock(pull);
+      if (!t) return false;
+      const from = LB.blockOf(b.store.layout, fromId);
+      const x = from ? (from.x + from.w + t.w <= LB.COLS ? from.x + from.w : Math.max(0, from.x - t.w)) : null;
+      const n = from ? LB.add(b.store.layout, t, x, from.y, b.engine.hidden) : LB.addFit(b.store.layout, t, b.engine.hidden);
+      if (!n) return false;
+      if (deps.pulled) deps.pulled(sp, t.id, true, pull);
+      if (!record(sp, n, label || (pull.ref ? 'Opened beside' : 'Opened as a block'), 1, pull)) { if (deps.pulled) deps.pulled(sp, t.id, false, pull); return false; }
+      if (global.requestAnimationFrame) global.requestAnimationFrame(() => { if (b.engine.reveal) b.engine.reveal(t.id); });
       return true;
     }
     function undoNow() {
@@ -947,13 +1014,19 @@
         block = t.block;
         srcNext = t.layout;
       } else block = spec.block || null;
+      // Pulled by the head of a unit: that unit goes to the level above — in this space's change.
+      const left = spec.pull && spec.pull.from && spec.pull.from.id ? spec.pull.from : null;
+      if (left && !srcNext && Array.isArray(left.path)) srcNext = LB.withPath(srcPrev, left.id, left.path);
       const tgtNext = block ? LB.append(tgt.store.layout, block, tgt.engine.hidden) : null;
       if (!tgtNext) return false;
       const to = deps.nameOf ? deps.nameOf(target) : target;
-      if (srcNext) src.store.change(srcNext, `Moved a block to ${to}`, -1);
+      let undoLeft = null;
+      if (left && typeof left.leave === 'function') { try { undoLeft = left.leave(); } catch (_) { undoLeft = null; } }
+      if (srcNext) src.store.change(srcNext, `Moved a block to ${to}`, spec.kind === 'block' ? -1 : 0);
       tgt.store.change(tgtNext, `A block from ${deps.nameOf ? deps.nameOf(from) : from}`, 1);
       remember([from, target], () => {
         if (srcNext) src.store.change(srcPrev, 'Undo');
+        if (typeof undoLeft === 'function') { try { undoLeft(); } catch (_) { /* gone */ } }
         const t = LB.take(tgt.store.layout, block.id, tgt.engine.hidden);
         if (t) tgt.store.change(t.layout, 'Undo');
       }, 'Moved a block');
@@ -1267,6 +1340,22 @@
         t.ref = Object.assign({}, t.ref || {}, ref);
         return record(space, l, 'Picked a page', 0);
       },
+      // A chat of a chat tile takes another key in place (a letter pulled out of News opened when seen: its chat takes the
+      // letter's place, wc-board-chat.js letterTile). Written past `record`: no step of undo — undo of the pull takes the
+      // tile away all the same.
+      rekeyChat(id, fromKey, ref) {
+        const b = boards.get(space);
+        const r = LB.chatRef(ref);
+        if (!b || !r) return false;
+        const l = JSON.parse(JSON.stringify(b.store.layout));
+        const t = l.tiles.find((x) => x.id === id);
+        if (!t || !Array.isArray(t.chats)) return false;
+        const i = t.chats.findIndex((c) => LB.refKey(c) === fromKey);
+        if (i < 0) return false;
+        if (t.chats.some((c) => LB.refKey(c) === LB.refKey(r))) t.chats.splice(i, 1); else t.chats[i] = r;
+        if (!t.chats.length) return false;
+        return b.store.change(l, 'Opened', 0);
+      },
       // The path of a unit «list + open» (wc-board-unit.js): kept in its tile, read again after a reload. A press writes it;
       // it is no step of undo (⌘Z and ⋯ take back what was done to the board, not where Gennady looked).
       setTilePath(id, path) {
@@ -1286,21 +1375,13 @@
       // A row of a small tile (no room for a chat in it: News 4×2, a list of one row): its chat as a tile of its own 4×4
       // beside it; the chat stands on the board already — that tile is lit for a moment, no second one (the designer's).
       openBeside(fromId, ref) {
-        const b = boards.get(space);
         const r = LB.chatRef(ref);
-        if (!b || !boardOn() || !r) return false;
-        const k = LB.refKey(r);
-        const there = b.store.layout.tiles.find((t) => LB.isChat(t) && t.chats.some((c) => LB.refKey(c) === k));
-        if (there) { lightTile(b, there.id); return true; }
-        const from = LB.blockOf(b.store.layout, fromId);
-        const t = LB.chatBlock([r], 4, 4);
-        if (!t) return false;
-        const x = from ? (from.x + from.w + 4 <= LB.COLS ? from.x + from.w : Math.max(0, from.x - 4)) : null;
-        const n = from ? LB.add(b.store.layout, t, x, from.y, b.engine.hidden) : LB.addFit(b.store.layout, t, b.engine.hidden);
-        if (!n || !record(space, n, 'Opened beside', 1)) return false;
-        if (global.requestAnimationFrame) global.requestAnimationFrame(() => { if (b.engine.reveal) b.engine.reveal(t.id); });
-        return true;
+        return !!r && placeBeside(space, fromId, { ref: r }, 'Opened beside');
       },
+      // «Open as a block» (wave 4): the thing a row or a head carries, as a tile of its own beside its tile.
+      openAsBlock(fromId, pull) { return placeBeside(space, fromId, pull); },
+      // The items «Open as a block» for a node of the board on the screen (the common menu of a chat asks, lex-chat-menu.js).
+      pullItems(node) { const b = boards.get(space); return b && boardOn() && b.engine.pullItems ? b.engine.pullItems(node) : []; },
       // The blocks of the space on the screen (the catalog marks what stands here already).
       tiles() { const b = boards.get(space); return b ? b.store.layout.tiles.map((x) => JSON.parse(JSON.stringify(x))) : []; },
       tileMenu: (id, anchor) => tileMenu(space, id, anchor),

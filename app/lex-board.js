@@ -24,7 +24,12 @@
 //     (window). The board scrolls at its edges;
 //   • the corner at the bottom right dragged: the tile follows the hand, its content drawn for each new size, the pill
 //     by the corner says «10 × 6 · 2 levels» (yellow on a usual size, why at the smallest), the others step aside;
-//   • a row of a list held 420 ms (moving earlier cancels: the list scrolls) is pulled out as a new chat tile 4×4;
+//   • a row of any level of a list held 420 ms (moving earlier cancels: the list scrolls), or the head of an open column
+//     held so (moving earlier moves the tile), is pulled out as a new tile: a chat or a leaf 4×4, a list 4×8 (pullBlock);
+//     let go over the middle of a chat tile — a tab of it; over the middle of a unit that holds the chat (o.dockable) —
+//     it opens there (o.dock), the tile pulled goes; a list over a list — nothing, no frame; the thing on the board
+//     already — that tile is lit, no second one. The head's unit goes to the level above in the same change
+//     (onChange's `pull.from`, one step of undo). A right click or the key of the menu — «Open as a block» (o.place);
 //   • ⋯ of a tile (o.more): the owner's menu — the sizes, the other spaces, full screen, remove;
 //   • a double click on the head: the tile on the whole board, Escape — back.
 // A gesture ends on release (or a move with no button: the release came unseen); a cancel of the pointer, a lost capture,
@@ -61,7 +66,10 @@
 //            addFit(l, tile, hide), compact(l, hide), freeSpot(l, w, h, hide), same(a, b)
 //                                  — pure: a new layout, or null when the change cannot be made
 //   LexBoard.chatRef(c), refKey(ref), chatBlock(refs, w, h), tile(kind, ref, w, h), blockOf(l, id), isChat(t), kindOf(id), ids(l)
-//   LexBoard.create({ render(id, dims, tile), onChange(layout, label, delta), more(id, anchor), known, onBelow(), levelsAt(id, dims, tile), rowSel, outside })
+//   LexBoard.pullBlock(pull), descOf(tile), pullKey(pull), standingOf(l, pull), landingOf(pull, { merge, dock, list }, mid),
+//            withPath(l, id, path) — what a row or a head pulled out becomes, what stands once, where it lands
+//   LexBoard.create({ render(id, dims, tile), onChange(layout, label, delta, pull), more(id, anchor), known, onBelow(), levelsAt(id, dims, tile), rowSel, outside,
+//            pulled(id, on, pull), dockable(id, ref), dock(id, spec), place(pull, fromId), pullMenu(at, items, node) })
 //        render(id, { w, h, size, width, height, full }, tile) → the node of the tile, or null — not drawn (it takes no cells)
 //        rowSel — a row of a list that can be pulled out (default [data-board-row]); its ref is el.__boardRef
 //        outside — { over(x, y, el, kind) → a key or null, clear(), drop({ kind, id, block }, key) }
@@ -107,9 +115,10 @@
   const CHAT_H = 4;
   const MAX_CHAT_TILES = 24;
   const MAX_MEMBERS = 6;
-  // The kinds of the tiles that may stand many times: the prefix of the id → the kind.
-  const KIND_OF = Object.freeze({ c: 'chat', f: 'folder', d: 'doc', p: 'pages', s: 'section' });
-  const MANY_ID = /^([cfdps])[a-z0-9]{4,24}$/;
+  // The kinds of the tiles that may stand many times: the prefix of the id → the kind. An entity — the screen of whom a
+  // chat is with (a person, a group, an agent's passport) pulled out of a unit by its head (wave 4 of the unit).
+  const KIND_OF = Object.freeze({ c: 'chat', f: 'folder', d: 'doc', p: 'pages', s: 'section', e: 'entity' });
+  const MANY_ID = /^([cfdpse])[a-z0-9]{4,24}$/;
 
   const int = (v, lo, hi, d) => {
     const n = Math.round(Number(v));
@@ -246,6 +255,64 @@
       if (!s || out.length >= 4) break;
       out.push(s.slice(0, 160));
     }
+    return out;
+  }
+  // ── a thing pulled out of a unit (wave 4: «Вытаскивание», the designer's 29.11.2026) ──
+  // A row of any level of any unit, or the open thing by the head of its column, carries what it is (`__boardPull` of the
+  // node, or a function giving it; a row of a chat only — its `__boardRef`):
+  //   { ref }                      a chat → a chat tile 4×4 (a leaf)
+  //   { tile: { kind, ref }, list } a folder of chats, the folder of an agent, a page, a screen → a tile of that kind:
+  //                                a list 4×8, a leaf 4×4
+  //   from: { id, path, leave() }   pulled by the head: the tile it leaves, the path that tile's unit takes then (the
+  //                                level above, as Finder), leave() — done once it landed → a function that undoes it
+  //   wait: true                   not known yet (the chat of a letter being opened): no pull for now
+  // What it is, as a word of one: «chat:<key>», «folder:<id>», «agent:<key>», «page:<id>», «ent:<screen>:<key>», «id:<id>» —
+  // a thing stands once per board (`descOf` of each tile: no second copy, the row of one there says «on board»).
+  const PULL_LIST = [4, 8];
+  const PULL_LEAF = [4, 4];
+  function pullBlock(p) {
+    if (!p || typeof p !== 'object' || p.wait) return null;
+    if (p.ref) return chatBlock([p.ref], PULL_LEAF[0], PULL_LEAF[1]);
+    if (!p.tile || !p.tile.kind || p.tile.kind === 'chat') return null;
+    const z = p.list ? PULL_LIST : PULL_LEAF;
+    return tile(p.tile.kind, p.tile.ref || {}, z[0], z[1]);
+  }
+  function descOf(t) {
+    if (!t || !t.id) return [];
+    if (isChat(t)) return t.chats.map((c) => `chat:${refKey(c)}`).filter((s) => s.length > 5);
+    const k = kindOf(t.id);
+    const r = t.ref && typeof t.ref === 'object' ? t.ref : {};
+    if (k === 'folder') return [r.agent ? `agent:${r.agent}` : `folder:${String(r.folder || 'all').replace(/^folder:/, '')}`];
+    if (k === 'doc') return r.page ? [`page:${r.page}`] : [];
+    if (k === 'entity') return r.screen && (r.agent || r.chatKey) ? [`ent:${r.screen}:${r.agent || r.chatKey}`] : [];
+    if (!MANY_ID.test(t.id)) return [`id:${t.id}`];
+    return [];
+  }
+  const pullKey = (p) => { const b = pullBlock(p); return b ? descOf(b)[0] || '' : ''; };
+  // The tile that stands for this thing on the board already (its own tile, not a unit that shows it), or null.
+  function standingOf(l, p) {
+    const k = pullKey(p);
+    return k && l && Array.isArray(l.tiles) ? l.tiles.find((t) => descOf(t).includes(k)) || null : null;
+  }
+  // Where a thing let go over a tile lands (the designer's «Куда бросить»): a chat over the middle of a chat tile it can
+  // join — 'merge' (tabs); a chat over the middle of a unit that holds it — 'dock' (it opens there, the pulled tile goes);
+  // a list over a list — 'none' (no place to land: no frame, nothing changes); anything else — 'cell' (the cells under it).
+  // o: { merge, dock, list } — the target can take the chat as a tab, holds the chat, is a list; mid — over its middle.
+  function landingOf(p, o, mid) {
+    const q = o || {};
+    if (p && p.ref && mid && q.merge) return 'merge';
+    if (p && p.ref && mid && q.dock) return 'dock';
+    if (p && p.list && q.list) return 'none';
+    return 'cell';
+  }
+  // The layout with the path of a tile set (a unit pulled from by its head goes to the level above; a unit a chat was
+  // docked into opens it): a new layout, or the same one when the tile is gone.
+  function withPath(l, id, path) {
+    const out = clone(l);
+    const t = find(out, id);
+    if (!t || t.chats) return out;
+    const p = cleanPath(path);
+    if (p.length) t.path = p; else delete t.path;
     return out;
   }
   const chatCount = (l) => l.tiles.filter(isChat).length;
@@ -612,6 +679,11 @@
   // A tab of a merged chat tile is one too (the designer's: a click picks it, held and moved it moves the tile) — a small
   // merged tile has little else to take it by.
   const ROWISH = '.lex-section-list > *, [role="button"], .lex-tile-peek-msgs, .lex-board-tab';
+  // The head of an open column of a unit (a leaf, the right level, a screen): held 420 ms and moved, what it shows comes
+  // out as a tile of its own; moved at once — the tile moves, as by any head.
+  const HPULL = '[data-board-hpull]';
+  // A button that is the press of a row or a head that can be pulled (its name): held and moved it pulls, pressed — itself.
+  const PULL_MAIN = '.lex-section-row-main, [data-board-main], .lex-board-who';
 
   function create(o) {
     const rowSel = o.rowSel || '[data-board-row]';
@@ -626,6 +698,7 @@
     let shown = null;         // the layout drawn while a gesture goes on (the others stepped aside), else null
     let busy = null;          // 'drag' | 'corner' | 'carry'
     let landing = null;       // the id of a tile just let go: the next paint puts it on its cells without the move
+    let snap = false;         // a gesture just ended: the next paint puts every tile on its cells at once
     let wanted = false;
     let queued = null;
     let locked = false;       // the layout of the account not read yet: nothing can be moved (it would write the default)
@@ -759,12 +832,13 @@
         next.set(t.id, wrap);
         if (wrap.parentNode !== grid) grid.appendChild(wrap);
         if (drag && drag.on && drag.id === t.id) wrap.classList.add('is-dragging');
-        else if (fresh || jump || t.id === landing) putNow(wrap, t);
+        else if (fresh || jump || snap || t.id === landing) putNow(wrap, t);
         else put(wrap, t);
       }
       for (const [id, w] of wraps) if (!next.has(id) && w.parentNode === grid) w.remove();
       wraps = next;
       landing = null;
+      snap = false;
       grid.style.height = `${PAD * 2 + rows * m.sy - GAP}px`;
       paintFocus();
       restore();
@@ -896,8 +970,13 @@
     }
     // The end of a gesture: the board changes once, here — if the check holds (no overlap, the tiles counted, inside the
     // columns, none can rise); else nothing is written and the board stands as it stood before the gesture.
-    function done(next, label, delta, before) {
+    // pull — what was pulled out (its `from`: the unit it left goes to the level above in the same change, one step of undo).
+    function done(next, label, delta, before, pull) {
       busy = null;
+      // The tiles that stepped aside for the hand go to their cells at once, as the tile let go does — a cancel (Escape)
+      // or a drop that changes nothing sent them back over 360 ms through each other (the reviewer's frames of
+      // 30.11.2026: Messengers lay over Your move and Docs for 21 frames after Escape).
+      if (shown) snap = true;
       shown = null;
       let changed = !!next && !same(next, layout);
       if (changed) {
@@ -909,7 +988,8 @@
       queued = null;
       wanted = false;
       paint();
-      if (changed && o.onChange) o.onChange(clone(layout), label, delta);
+      if (changed && o.onChange) o.onChange(clone(layout), label, delta, pull || null);
+      return changed;
     }
     // The board follows its size: the cells follow the window (the tiles drawn for the new size, no animation).
     if (typeof global.ResizeObserver === 'function') {
@@ -1046,12 +1126,33 @@
     // A chat (the tile carried, or a row pulled out) can join that tile.
     function canMerge(target) {
       if (!target || !isChat(target)) return false;
-      if (drag.kind === 'row') return !!mergeRef(layout, drag.ref, target.id);
+      if (drag.kind === 'row') return !!drag.ref && !!mergeRef(layout, drag.ref, target.id);
       const a = find(layout, drag.id);
       if (!a || !isChat(a)) return false;
       const n = members(target.chats.concat(a.chats)).length;
       return n <= MAX_MEMBERS && n > target.chats.length;
     }
+    // The chat carried: a row or a head pulled out, or a chat tile of one chat moved.
+    function carriedChat() {
+      if (drag.kind === 'row') return drag.ref || null;
+      const a = find(layout, drag.id);
+      return a && isChat(a) && a.chats.length === 1 ? a.chats[0] : null;
+    }
+    // A unit that holds the chat carried (o.dockable — its own lists say so): let go over its middle, the chat opens there
+    // and the tile carried goes. Not the unit it was pulled from by its head: it stands open there already.
+    function canDock(target) {
+      if (!target || isChat(target) || !o.dockable) return false;
+      if (drag.pull && drag.pull.from && drag.pull.from.id === target.id) return false;
+      const ref = carriedChat();
+      if (!ref) return false;
+      try { return !!o.dockable(target.id, ref); } catch (_) { return false; }
+    }
+    // A list of levels (its `list`) or of rows (its `rows`: Your move) — a list carried over it lands nowhere.
+    const isListTile = (t) => {
+      if (!t || isChat(t)) return false;
+      const k = o.known && typeof o.known === 'object' ? (Object.prototype.hasOwnProperty.call(o.known, t.id) ? o.known[t.id] : o.known[kindOf(t.id)]) : null;
+      return !!(k && (k.list || k.rows));
+    };
     // Where the tile would land: on another space in the rail, into a chat tile (merge), or at a cell — planned anew from
     // the layout at the start of the gesture on every cell the hand comes to.
     // A chat tile the carried chat can join never runs from the hand (Gennady 29.11.2026, the reviewer's frames: the target
@@ -1069,7 +1170,9 @@
       const me0 = drag.id ? wraps.get(drag.id) : null;
       const all = document.elementsFromPoint ? document.elementsFromPoint(x, y) : [document.elementFromPoint(x, y)];
       const t = all.find((n) => n && !(me0 && me0.contains(n))) || null;
-      if (!t || !scroll.contains(t)) {
+      // The left edge of the window asks the rail too (it slides out there; the press of a gesture keeps the mouse's own
+      // moves from the page, so only the gesture can tell it).
+      if (!t || !scroll.contains(t) || (o.outside && x <= 4)) {
         const key = o.outside ? o.outside.over(x, y, t, drag.kind) : null;
         drag.drop = key ? { kind: 'out', key } : drag.cell;
         return;
@@ -1095,11 +1198,23 @@
         drag.drop = { kind: 'cell', layout: drag.base };
       };
       const joinable = over && canMerge(over.t);
-      if (joinable && over.rx > 0.25 && over.rx < 0.75 && over.ry > 0.3 && over.ry < 0.8) {
+      const mid = !!over && over.rx > 0.25 && over.rx < 0.75 && over.ry > 0.3 && over.ry < 0.8;
+      const chat = carriedChat();
+      const what = drag.pull || (chat ? { ref: chat } : {});
+      const into = over ? landingOf(what, { merge: joinable, dock: mid && !joinable && canDock(over.t), list: isListTile(over.t) }, mid) : 'cell';
+      if (into === 'merge' || into === 'dock') {
         stay();
         const w = wraps.get(over.t.id);
         if (w) w.classList.add('is-merge');
-        drag.drop = { kind: 'merge', target: over.t.id };
+        drag.drop = { kind: into, target: over.t.id };
+        return;
+      }
+      // A list over a list: no place to land — no frame, the board as it stood; let go here, nothing changes.
+      if (into === 'none') {
+        if (shown !== drag.base) { shown = drag.base; arrange(); }
+        slot.remove();
+        drag.last = null;
+        drag.drop = { kind: 'none' };
         return;
       }
       plan();
@@ -1130,11 +1245,8 @@
     }
     // A row held: it becomes a chat tile of its own (4×4) under the pointer, and the others step aside.
     // The chat already stands on the board: no second tile of it — that tile is shown and lit (Gennady 29.11.2026, B08).
-    function standing(ref) {
-      const k = refKey(ref);
-      if (!k) return null;
-      return layout.tiles.find((t) => isChat(t) && (t.chats || []).some((c) => refKey(c) === k)) || null;
-    }
+    // The thing pulled stands on the board already (its own tile): no second tile of it — that tile is shown and lit.
+    const standing = (spec) => standingOf(layout, spec);
     function showTile(id) {
       const w = wraps.get(id);
       const t = find(shown || layout, id);
@@ -1142,8 +1254,9 @@
       const p = px(t);
       const top = scroll.scrollTop;
       if (!(p.top >= top && p.top + p.height <= top + scroll.clientHeight)) {
-        const to = Math.max(0, p.top - PAD);
-        try { scroll.scrollTo({ top: to, behavior: 'smooth' }); } catch (_) { scroll.scrollTop = to; }
+        // At once, not smoothly: the live chats of the tiles follow the board by the page's own scroll events, and a smooth
+        // scroll (WebKit scrolls it off the page's thread) left a chat over two tiles for 9 frames (the reviewer's 30.11.2026).
+        scroll.scrollTop = Math.max(0, p.top - PAD);
       }
       return true;
     }
@@ -1156,10 +1269,18 @@
       w.addEventListener('animationend', () => w.classList.remove('is-found'), { once: true });
       showTile(id);
     }
-    function pullOut(row) {
-      const there = standing(row.__boardRef);
+    // What a row or a head carries (its `__boardPull`, or a function giving it; a row of a chat — its `__boardRef`).
+    function specOf(n) {
+      if (!n) return null;
+      let p = n.__boardPull;
+      if (typeof p === 'function') { try { p = p(); } catch (_) { p = null; } }
+      if (p && typeof p === 'object') return p;
+      return n.__boardRef ? { ref: n.__boardRef } : null;
+    }
+    function pullOut(spec) {
+      const there = standing(spec);
       if (there) { drag = null; lightUp(there.id); return; }
-      const block = chatBlock([row.__boardRef], PULL_W, PULL_H);
+      const block = pullBlock(spec);
       if (!block || layout.tiles.length >= MAX_TILES) { drag = null; return; }
       // It comes out on the free cells nearest to the hand (beside the list), never on top of the list: a tile set over
       // it would push the list and its neighbours across the board (the live pass of 29.11.2026).
@@ -1168,15 +1289,20 @@
       const base = add(layout, block, free.x, free.y, hidden);
       if (!base) { drag = null; return; }
       drag.kind = 'row';
-      drag.ref = row.__boardRef;
+      drag.pull = spec;
+      drag.ref = block.chats ? block.chats[0] : null;
       drag.id = block.id;
       drag.base = base;
       drag.cell = { kind: 'cell', layout: base };
       shown = base;
       busy = 'drag';
+      // The owner hears of it before the tile is drawn: a chat pulled out loads at once (its slot, L.show { now }).
+      if (o.pulled) { try { o.pulled(block.id, true, spec); } catch (_) { /* the owner's */ } }
       paint();   // the one new tile is drawn; the others are the owner's same nodes
       drag.ox = (block.w * m.cw + (block.w - 1) * GAP) / 2;
-      drag.oy = (block.h * m.rh + (block.h - 1) * GAP) / 2;
+      // A tall list is held by its head, a leaf by its middle.
+      const hh = (block.h * m.rh + (block.h - 1) * GAP) / 2;
+      drag.oy = block.h > PULL_H ? Math.min(hh, 40) : hh;
       beginDrag();
     }
     function startDrag(e, wrap) {
@@ -1186,9 +1312,14 @@
       const r = wrap.getBoundingClientRect();
       const row = e.target.closest(ROWISH + ', ' + rowSel);
       const pull = e.target.closest(rowSel);
+      // The head of an open column (a leaf, the right level, a screen): its thing comes out by a hold and a move.
+      const head = !pull ? e.target.closest(HPULL) : null;
+      const src = pull || (head && wrap.contains(head) ? head : null);
+      // The name of a head held: as a row (moved at once — nothing, it is a button; held — the pull).
+      const onName = !!(head && e.target.closest('.lex-board-who, [data-board-main]'));
       drag = {
-        kind: 'block', id: t.id, ref: null, sx: e.clientX, sy: e.clientY, cx: e.clientX, cy: e.clientY,
-        ox: e.clientX - r.left, oy: e.clientY - r.top, on: false, onRow: !!row, base: clone(layout),
+        kind: 'block', id: t.id, ref: null, pull: null, sx: e.clientX, sy: e.clientY, cx: e.clientX, cy: e.clientY,
+        ox: e.clientX - r.left, oy: e.clientY - r.top, on: false, onRow: !!row || onName, touch: e.pointerType === 'touch', base: clone(layout),
         cell: null, drop: null, last: null, hold: 0, timer: 0, still: null,
       };
       drag.cell = { kind: 'cell', layout: drag.base };
@@ -1196,11 +1327,13 @@
       drag.g = g;
       // A row held HOLD ms is only armed: it comes out (or moves its tile) on the first move past SLOP after that. Let go
       // without a move — a click, however long the press: it opens the chat (Gennady 29.11.2026, a slow click pulled a
-      // chat out of Messengers).
-      if (row) {
+      // chat out of Messengers). A head the same, but moved at once it moves its tile as before.
+      if (row || src) {
         drag.timer = setTimeout(() => {
           if (!drag || drag.on) return;
           drag.armed = true;
+          // What is not known yet may be asked for now (a source's own __boardArm): it comes out with the first move after it.
+          if (src && typeof src.__boardArm === 'function') { try { src.__boardArm(); } catch (_) { /* its own */ } }
         }, HOLD);
       }
       const moveFn = (ev) => {
@@ -1209,10 +1342,16 @@
         drag.cy = ev.clientY;
         if (!drag.on) {
           if (Math.hypot(ev.clientX - drag.sx, ev.clientY - drag.sy) <= SLOP) return;
-          // A row moved before it was held: a selection or a scroll, not a move of the tile.
-          if (drag.onRow && !drag.armed) { clearTimeout(drag.timer); off(); g.stop(); drag = null; return; }
-          if (drag.armed && pull && pull.__boardRef && grid.contains(pull)) {
-            pullOut(pull);
+          // A row moved before it was held: the tile moves, as by its head (the designer's rule: «at once a move — move the
+          // tile»); the wheel and the trackpad scroll the list as before. A finger scrolls it (touch: no move of the tile).
+          if (drag.onRow && !drag.armed) {
+            clearTimeout(drag.timer);
+            if (drag.touch) { off(); g.stop(); drag = null; return; }
+          }
+          const spec = drag.armed && src && grid.contains(src) ? specOf(src) : null;
+          if (spec && spec.wait) return;
+          if (spec && pullBlock(spec)) {
+            pullOut(spec);
             if (!drag || !drag.on) { off(); g.stop(); drag = null; return; }
           } else beginDrag();
         }
@@ -1243,34 +1382,82 @@
         landing = d.id;
         swallowClick();
         drag = null;
+        // The tile of a thing pulled out that did not land as itself (cancelled, merged, docked, carried away): the owner
+        // lets its live chat go.
+        const gone = () => { if (d.kind === 'row' && o.pulled) { try { o.pulled(d.id, false, d.pull); } catch (_) { /* the owner's */ } } };
         // A cancel (the pointer cancelled, the capture lost, Escape, the window left): nothing changes.
-        if (!ev || ev.type === 'pointercancel') { done(null, ''); return; }
+        if (!ev || ev.type === 'pointercancel') { done(null, ''); gone(); return; }
         const drop = d.drop || d.cell;
-        const spec = { kind: d.kind, id: d.kind === 'row' ? null : d.id, block: d.kind === 'row' ? find(d.base, d.id) : null, ref: d.ref };
+        const spec = { kind: d.kind, id: d.kind === 'row' ? null : d.id, block: d.kind === 'row' ? find(d.base, d.id) : null, ref: d.ref, pull: d.pull || null };
         // Let go beyond the edge of the window: the block in a window of its own (the Mac app), the board as it was.
         const beyond = !!ev && ev.type === 'pointerup' && (ev.clientX < 0 || ev.clientY < 0
           || ev.clientX > (global.innerWidth || 0) || ev.clientY > (global.innerHeight || 0));
-        if (beyond && o.window && o.window(spec, { x: ev.screenX, y: ev.screenY })) { done(null, ''); return; }
+        if (beyond && o.window && o.window(spec, { x: ev.screenX, y: ev.screenY })) { done(null, ''); gone(); return; }
         // Dropped on another space: the owner carries it there; this board changes through its store.
         if (drop && drop.kind === 'out' && o.outside) {
           done(null, '');
+          gone();
           o.outside.drop(spec, drop.key);
           return;
         }
+        // A list over a list: nothing.
+        if (drop && drop.kind === 'none') { done(null, ''); gone(); return; }
+        // A chat over a unit that holds it: it opens there (its path), the tile carried goes (the owner's one change).
+        if (drop && drop.kind === 'dock') {
+          done(null, '');
+          gone();
+          if (o.dock) o.dock(drop.target, spec);
+          return;
+        }
         let next = null;
-        let label = d.kind === 'row' ? 'Pulled a chat out' : 'Moved a block';
+        let label = d.kind === 'row' ? (d.ref ? 'Pulled a chat out' : 'Pulled a block out') : 'Moved a block';
         let delta = d.kind === 'row' ? 1 : 0;
         if (drop && drop.kind === 'merge') {
           next = d.kind === 'row' ? mergeRef(layout, d.ref, drop.target) : merge(layout, d.id, drop.target, hidden);
           label = 'Merged chats';
           delta = d.kind === 'row' ? 0 : -1;
         } else if (drop && drop.kind === 'cell') next = drop.layout;
-        done(next, label, delta, layout);
+        const landed = done(next, label, delta, layout, d.pull);
+        if (!landed || !drop || drop.kind !== 'cell') gone();
       };
       global.addEventListener('pointermove', moveFn);
       global.addEventListener('pointerup', upFn);
       global.addEventListener('pointercancel', upFn);
     }
+    // «Open as a block» (no mouse): the menu of a row, the head of a column — the thing as a tile of its own beside its
+    // tile (o.place), or the tile it stands in lit. → [] when that node carries nothing.
+    function pullItems(n) {
+      const src = n && n.closest ? n.closest(`${rowSel}, ${HPULL}`) : null;
+      const wrap = src && src.closest('.lex-board-block');
+      if (!src || !wrap || !grid.contains(wrap) || !o.place) return [];
+      const spec = specOf(src);
+      if (!spec || (!spec.wait && !pullBlock(spec))) return [];
+      const from = wrap.dataset.id;
+      const run = () => {
+        if (!spec.wait) { o.place(spec, from); return; }
+        Promise.resolve(typeof src.__boardArm === 'function' ? src.__boardArm() : null).then(() => {
+          const s = specOf(src);
+          if (s && !s.wait && pullBlock(s)) o.place(s, from);
+        }).catch(() => {});
+      };
+      return [{ label: 'Open as a block', icon: 'open', run, onSelect: run }];
+    }
+    // A right click or the key of the menu on a row or a head that has no menu of its own: «Open as a block».
+    el.addEventListener('contextmenu', (e) => {
+      if (e.defaultPrevented || busy || !o.pullMenu) return;
+      const items = pullItems(e.target);
+      if (!items.length) return;
+      e.preventDefault();
+      o.pullMenu({ x: e.clientX, y: e.clientY }, items, e.target);
+    });
+    el.addEventListener('keydown', (e) => {
+      if (e.defaultPrevented || busy || !o.pullMenu || !(e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10'))) return;
+      const items = pullItems(e.target);
+      if (!items.length) return;
+      e.preventDefault();
+      const r = e.target.getBoundingClientRect();
+      o.pullMenu({ x: r.left + 16, y: r.bottom - 6 }, items, e.target);
+    });
 
     // ── the corner: any size by cells (Gennady 29.11.2026), the usual ones stick; the others make room as the hand goes ──
     // The tile follows the hand; on every new size the plan is made anew from the layout at the start of the gesture and
@@ -1392,7 +1579,9 @@
       // The press of a line of a list (its own button) is held to pull the line out; any other control is its own.
       const nd = e.target.closest(NO_DRAG);
       const row = e.target.closest(ROWISH + ', ' + rowSel);
-      if (nd && !(row && row.contains(nd) && (nd.matches('.lex-section-row-main') || nd === row))) return;
+      // The name of a row (its main button) or of the head of an open column is held to pull it out.
+      const host = row || e.target.closest(HPULL);
+      if (nd && !(host && host.contains(nd) && (nd.matches(PULL_MAIN) || nd === host))) return;
       startDrag(e, wrap);
     });
     // A double click on the empty place of a head (not its buttons, not the name of a chat, not a one-cell icon): the
@@ -1522,6 +1711,10 @@
       carry,
       // The tile brought into view (a tile added below the screen, the catalog «Add block»).
       reveal: showTile,
+      // A tile lit for a moment (the thing asked for stands here already).
+      light: lightUp,
+      // «Open as a block» of the menu of a row or a head (the common menu of a chat asks it, lex-chat-menu.js).
+      pullItems,
     };
   }
 
@@ -1677,5 +1870,6 @@
   global.LexBoard = { COLS, ROWS, GAP, PAD, SIZES, ICON, MAX_CHAT_TILES, MAX_MEMBERS, MAX_TILES, MAX_TEXT, GRID, sizeName, sizeTitle,
     isUsual, stick, levels, minOf, fitSize, sizesFor, keyOf, planLayout, commitPlan, settle, check, textSize, sizeOf, metrics,
     normalize, place, resize, add, addFit, remove, merge, mergeRef, unmerge, take, append, compact, freeSpot, same, chatRef, refKey,
-    chatBlock, tile, blockOf, isChat, kindOf, ids, create, store, cleanPath };
+    chatBlock, tile, blockOf, isChat, kindOf, ids, create, store, cleanPath, pullBlock, descOf, pullKey, standingOf, landingOf, withPath,
+    PULL_LIST, PULL_LEAF };
 })(typeof window !== 'undefined' ? window : globalThis);

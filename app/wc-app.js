@@ -54,9 +54,25 @@
   let embedVisit = null;        // the chat whose visit waits for the tile to be on the screen
   let embedSaid = '';           // the chat last named to the host
   let embedStood = false;       // the feed of this frame stood once: the host was told 'ready' (paintConversation)
+  let embedAsked = false;       // the host asks this frame's field to take the cursor now (embedFocus, embedDraft)
+  let embedQuiet = !!embed && /[?&]quiet=1(&|$)/.test(global.location.search);   // pulled out: the cursor stays put
   if (embed) {
     document.documentElement.dataset.lexEmbed = '1';
     const tell = (word, data) => { try { embed.said(global, word, data); } catch (_) { /* the host is going */ } };
+    // A chat just pulled out onto the board (&quiet=1, wc-board-live.js): its field takes the cursor by itself only once
+    // the person is in this frame (a press or a key in it, the host opening another chat in it) or the host asks
+    // (embedFocus, embedDraft) — the keys stay on the board, ⌘Z undoes the pull there (wave 4, «Вытаскивание»). Any other
+    // frame (a chat pressed) takes the cursor as before.
+    if (global.WcComposer) {
+      for (const name of ['focus', 'focusUntilCaret']) {
+        const own = global.WcComposer[name];
+        if (typeof own !== 'function') continue;
+        global.WcComposer[name] = function (...a) { return embedAsked || !embedQuiet || document.hasFocus() ? own.apply(this, a) : null; };
+      }
+      const awake = () => { embedQuiet = false; };
+      document.addEventListener('pointerdown', awake, true);
+      document.addEventListener('keydown', awake, true);
+    }
     // The tile in use (presence, its ring): a press or the focus anywhere in the frame.
     document.addEventListener('pointerdown', () => tell('focus'), true);
     document.addEventListener('focusin', () => tell('focus'), true);
@@ -1650,11 +1666,19 @@
     newSpace: spacesReg ? (cb) => newSpace(cb) : null,
     tileItems: (t) => {
       if (global.LexBoard.isChat(t)) return boardChat && boardChat.itemsOf ? boardChat.itemsOf(t) : [];
+      // A unit: «Open as a block» of the thing open in it (wave 4, «Вытаскивание»), as its column head pulls it out.
+      const pull = boardUnit ? boardUnit.blockItems(t.id) : [];
       // Any other tile with a window of its own (blockWindowPlace) — «Open in new window».
       const win = global.LexChatWindow && !soloWin ? global.LexChatWindow.item(blockWindowPlace({ kind: 'block', id: t.id }, t)) : null;
-      return win ? [{ label: win.label, icon: win.icon, onSelect: win.run }] : [];
+      return pull.concat(win ? [{ label: win.label, icon: win.icon, onSelect: win.run }] : []);
     },
-    tileOf: (kind, id, dims, tile) => (boardDoc ? boardDoc.tile(kind, id, dims, tile) : null),
+    // A document, the pages of Docs (wc-board-doc.js); the screen of whom a chat is with, pulled out (wc-board-chat.js).
+    tileOf: (kind, id, dims, tile) => (kind === 'entity' ? (boardChat ? boardChat.entTile(id, dims, tile) : null)
+      : boardDoc ? boardDoc.tile(kind, id, dims, tile) : null),
+    // Pulled out (wave 4): a tile just made from a row or a head — its chat live at once; a chat let go over a unit that
+    // holds it — where it opens there.
+    pulled: (sp, id, on) => { if (boardChat) boardChat.pulled(sp, id, on); },
+    unitDock: (id, ref) => (boardUnit ? boardUnit.dock(id, ref) : null),
     catalog: () => { if (catalog) catalog.open(); },
     openKey: () => (sectionOn ? null : state.conversationId || null),
     // The chat a list tile holds as its own (wc-board-chat.js pickOf): the one pressed in it, whatever stands elsewhere.
@@ -1882,6 +1906,8 @@
     // A row of a unit «list + open» (wc-board-unit.js) pressed; a row of a small list — its chat as a tile beside it.
     unitPress: (blockId, row, ref) => !!(boardUnit && boardUnit.press(blockId, row, ref)),
     beside: (blockId, ref) => today.openBeside(blockId, ref),
+    // A letter pulled out of News opens (and is marked read) once its tile stands in view (wc-board-chat.js letterTile).
+    openLetter: (id) => newsRpc('open_news_item', { p_op_id: global.LexSection.newOpId(), p_item_id: String(id) }),
   }) : null;
   // ── The tiles of Docs, the catalog and the list «Chats» (29.11.2026, «Сетка плиток» of docs/PLAN-HOME-BLOCKS.md) ──
   const docsAccount = () => { try { const x = WcAuth.session(); return (x && x.user && x.user.id) || ''; } catch (_) { return ''; } };
@@ -1954,7 +1980,12 @@
     menu: (anchor, items) => WcUI.menu(anchor, items),
     tabs: (o) => WcUI.tabs(o),
     removeBlock: (id) => today.removeBlock(id),
+    // Wave 4: what stands on the board as a tile of its own («on board» of a row), «Open as a block».
+    onBoard: () => new Set(today.tiles().flatMap((t) => global.LexBoard.descOf(t))),
+    openAsBlock: (id, spec) => today.openAsBlock(id, spec),
   }) : null;
+  // «Open as a block» in the menu of a line of a tile of the board (wave 4): the line pulled out without a mouse.
+  if (global.LexChatMenu) global.LexChatMenu.more = (row) => (row && row.closest && row.closest('#wc-today') ? today.pullItems(row) : []);
   catalog = global.WcBoardCatalog ? global.WcBoardCatalog.create({
     host: () => document.querySelector('.wc-main'),
     tiles: () => today.tiles(),
@@ -7360,6 +7391,8 @@
     agentsSection: () => SECTIONS.agents.live || null,
     // The frame of a tile (wc-board-live.js), asked by the page that holds it.
     embedOpen: (place) => {
+      // The host opens another chat here: a press — the field takes the cursor as before; a drop — it stays quiet.
+      embedQuiet = !!(place && place.quiet);
       if (!embed || !place) return;
       const go = place.chatKey === EMBED_NEW ? newConversation() : openFromNotification(place);
       Promise.resolve(go).catch((e) => console.warn('[wc] tile open:', e && e.message)).then(() => embedTell());
@@ -7401,7 +7434,7 @@
     },
     embedText: () => { try { return String(global.WcComposer.text() || ''); } catch (_) { return ''; } },
     embedFind: () => { try { if (global.WcFind) { if (WcFind.isOpen()) WcFind.close(); else WcFind.open(); } } catch (_) { /* no search here */ } },
-    embedFocus: () => { try { WcComposer.focus(); } catch (_) { /* no field */ } },
+    embedFocus: () => { embedAsked = true; try { WcComposer.focus(); } catch (_) { /* no field */ } finally { embedAsked = false; } },
     embedFindable: () => { try { return !!(global.WcFind && WcFind.isAvailable()); } catch (_) { return false; } },
     // Words and files forwarded to this chat (wc-board-chat.js forwardTo): its draft, in this frame's field at once.
     // dr — the draft, or fn(the draft as the field holds it now) → the draft.
@@ -7413,7 +7446,8 @@
       D.put(fieldKey, dr);
       restoring += 1;
       try { WcAttach.detach(); fillField(D.get(fieldKey)); if (dr.attach) WcAttach.restore(dr.attach); } finally { restoring -= 1; }
-      try { WcComposer.focus(); } catch (_) { /* no field */ }
+      embedAsked = true;
+      try { WcComposer.focus(); } catch (_) { /* no field */ } finally { embedAsked = false; }
       return true;
     },
     embedKey: () => fieldKey || null,
