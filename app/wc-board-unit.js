@@ -53,7 +53,7 @@
 //                           watch(fn), log(key) — or null
 //   newAgentChat(agent)     «New chat» in the head of an agent
 //   openLog(key)            «Activity» in the head of an agent
-//   entity(who, onClose)    the passport of an agent beside its folder (WcBoardChat.entity) → { el, close() }
+//   entity(who, onClose, hold)  the passport of an agent beside its folder or in its place (WcBoardChat.entity)
 //   news                    { cards() → [card] | null, open(card) → Promise<{ chatKey, title }> }
 //   setPath(id, path)       the layout keeps the path of the tile (lex-today.js setTilePath)
 //   refresh()               the board draws its tiles again
@@ -595,18 +595,28 @@
     function closeEnt(u) {
       if (u.entNode) { try { u.entNode.close(); } catch (_) { /* gone */ } u.entNode = null; }
     }
-    function entCol(u) {
+    // The passport is no key of the path: it closes by its own ✕ («‹» when it stands alone), or a level above it picked.
+    function shutEnt(u) {
+      if (!u.agentEnt) return false;
+      u.agentEnt = null;
+      closeEnt(u);
+      return true;
+    }
+    // alone — one column, the passport stands in the place of its agent as a level of a stack: «‹ <the agent>», no ✕ (the
+    // rule of the screen of whom a chat is with, wc-board-chat.js entPlace); beside the agent — its word and ✕.
+    function entCol(u, alone) {
       const key = u.agentEnt;
       if (!key || !d.entity) return null;
       if (!u.entNode || u.entNode.key !== key) {
         closeEnt(u);
         const a = agentOf(key) || { key, name: key };
-        const e = d.entity({ screen: 'agent', agent: { key, name: a.name || key }, name: oneLine(a.name || key), chatKey: '' }, () => { u.agentEnt = null; closeEnt(u); refresh(); });
+        const e = d.entity({ screen: 'agent', agent: { key, name: a.name || key }, name: oneLine(a.name || key), chatKey: '' },
+          () => { shutEnt(u); refresh(); }, (anchor) => { if (u.lay) pathMenu(u, u.lay, anchor); });
         if (!e) return null;
         e.key = key;
-        e.place(false);
         u.entNode = e;
       }
+      u.entNode.place(alone);
       return u.entNode.el;
     }
     function treeCol(u, L, sel) {
@@ -772,12 +782,18 @@
       b.addEventListener('click', (e) => { e.stopPropagation(); if (held) { held = false; return; } backTo(u, lay); });
       return b;
     }
-    const backTo = (u, lay) => { const v = lay.vis[0]; if (v) go(u, parentOf(u.path, v.lv)); };
+    // A level picked by the head: the path that ends with it. The passport over it closes — on a path of the same keys too.
+    function goLevel(u, path) {
+      const same = cleanPath(path).join('\n') === u.path.join('\n');
+      const shut = shutEnt(u);
+      if (!same) go(u, path); else if (shut) refresh();
+    }
+    const backTo = (u, lay) => { const v = lay.vis[0]; if (v) goLevel(u, parentOf(u.path, v.lv)); };
     function pathMenu(u, lay, anchor) {
       if (!d.menu) return;
       const items = [{ head: 'Path' }];
-      for (const f of lay.folded) items.push({ label: f.title, onSelect: () => go(u, cleanPath(u.path).slice(0, f.lv)) });
-      for (const v of lay.vis) if (!v.pv) items.push({ label: v.title, checked: v === lay.vis[lay.vis.length - 1] && !v.pv, onSelect: () => go(u, cleanPath(u.path).slice(0, v.lv)) });
+      for (const f of lay.folded) items.push({ label: f.title, onSelect: () => goLevel(u, cleanPath(u.path).slice(0, f.lv)) });
+      for (const v of lay.vis) if (!v.pv) items.push({ label: v.title, checked: v === lay.vis[lay.vis.length - 1] && !v.pv, onSelect: () => { if (v.kind !== 'ent') goLevel(u, cleanPath(u.path).slice(0, v.lv)); } });
       d.menu(anchor, items);
     }
     function pathBar(u, lay) {
@@ -833,6 +849,10 @@
       for (const c of u.cols.values()) c.used = false;
       u.waitUsed = new Set();
       const cols = [];
+      // The passport moves to another column when the width changes their number: its scroll stays (a corner pulled draws
+      // the tile past the board's own keepState).
+      const entBody = u.entNode ? u.entNode.el.querySelector('.lex-board-ent-body') : null;
+      const entTop = entBody ? entBody.scrollTop : 0;
       let chatShown = false;
       let chatMissing = false;
       // The open thing: the last level really picked (not a preview, not the root, in the path) — or the passport of the
@@ -858,7 +878,7 @@
           else if (L.kind === 'agent') node = agentCol(u, L, sel, colW);
           else if (L.kind === 'tree') node = treeCol(u, L, sel);
           else if (L.kind === 'news') node = newsCol(u, L, sel);
-          else if (L.kind === 'ent') node = entCol(u);
+          else if (L.kind === 'ent') { node = entCol(u, lay.vis.length === 1); leafBack = first; }
           else if (L.pv && L.kind === 'chat') node = chatPreview(u, root, L, lay.all, block, Object.assign({}, dims, { width: colW }));
           else if (L.pv && L.kind === 'letter') node = newsPreview(u, L);
           else if (L.kind === 'page') node = pageCol(u, L, dims, colW);
@@ -889,7 +909,7 @@
         col.classList.toggle('is-preview', !!L.pv);
         col.classList.toggle('is-current', u.cur === i);
         col.style.width = ws[i] != null ? `${ws[i]}px` : '';
-        // The head of the first column: «‹ <parent>» (a chat has its own in its head) and the path folded under it.
+        // The head of the first column: «‹ <parent>» (a chat and a passport have their own) and the path folded under it.
         const head = node.querySelector ? node.querySelector('.lex-today-head') : null;
         if (head) {
           const had = head.querySelector(':scope > .lex-unit-back');
@@ -921,6 +941,7 @@
       // A column that waited and is not on the screen any more: its ladder stops (its word with it).
       for (const k of [...u.wait.keys()]) if (!u.waitUsed.has(k)) loaded(u, k);
       if (u.el.childNodes.length !== cols.length || [...u.el.childNodes].some((n, j) => n !== cols[j])) u.el.replaceChildren(...cols);
+      if (entTop && u.el.contains(entBody) && Math.abs(entBody.scrollTop - entTop) > 1) entBody.scrollTop = entTop;
       u.lay = lay;
       return u.el;
     }

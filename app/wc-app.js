@@ -1979,7 +1979,7 @@
     agents: unitAgents,
     newAgentChat: (a) => { newAgentChat(a).catch((e) => console.warn('[wc] unit new agent chat:', e && e.message)); },
     openLog: (key) => { showSection('agents', { back: true, enter: (l) => l.log(key) }).catch((e) => console.warn('[wc] unit log:', e && e.message)); },
-    entity: (who, onClose) => global.WcBoardChat.entity(whoDeps, who, { key: `agent:${who.agent.key}`, onClose }),
+    entity: (who, onClose, hold) => global.WcBoardChat.entity(whoDeps, who, { key: `agent:${who.agent.key}`, onClose, hold }),
     news: {
       cards: () => boardNewsCards(),
       open: (card) => newsRpc('open_news_item', { p_op_id: global.LexSection.newOpId(), p_item_id: String(card.id) }),

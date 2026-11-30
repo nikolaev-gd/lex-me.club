@@ -1237,6 +1237,9 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
 .lex-board-list.is-split.has-ent > .lex-board-pane-list { flex: 0 0 280px; }
 .lex-board-ent { display: flex; flex-direction: column; flex: 0 1 360px; min-width: 320px; min-height: 0; border-left: 1px solid var(--lex-section-line, rgba(127, 127, 127, .25)); }
 .lex-board-ent.is-alone { flex: 1 1 auto; min-width: 0; border-left: 0; }
+/* The passport of an agent is a column of a unit, whole: the column gives the width and the line (the 360 above is a width
+   in a row of a chat and its screen; in a column it would be a height). */
+.lex-unit-col > .lex-board-ent { flex: 1 1 auto; min-width: 0; border-left: 0; }
 .lex-board-ent > .lex-board-chat-head { padding-left: 12px; }
 .lex-board-ent.is-alone > .lex-board-chat-head { padding-left: 4px; }
 .lex-board-block:not(.is-full) .lex-board-ent > .lex-board-chat-head { padding-right: 44px; }

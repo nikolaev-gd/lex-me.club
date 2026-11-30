@@ -121,15 +121,31 @@
     if ((s === 'person' || s === 'group') && (!deps.person || !global.LexPerson || !global.LexPerson.mount)) s = null;
     return s;
   }
+  // «‹» of a head: a short press goes back; held HOLD_BACK ms (hold(anchor) given: a level of a unit, wc-board-unit.js) it
+  // opens the menu of the whole path, and let go after that nothing goes back.
+  function pressBack(b, back, hold) {
+    let held = false;
+    let timer = 0;
+    if (hold) {
+      b.addEventListener('pointerdown', () => { held = false; clearTimeout(timer); timer = setTimeout(() => { held = true; hold(b); }, HOLD_BACK); });
+      const stop = () => clearTimeout(timer);
+      b.addEventListener('pointerup', stop);
+      b.addEventListener('pointerleave', stop);
+      b.addEventListener('pointercancel', stop);
+    }
+    b.addEventListener('click', (e) => { e.stopPropagation(); if (held) { held = false; return; } back(); });
+  }
   // entity(deps, who, o) — the screen: the card of a person or a group (lex-person.js mount), the passport of an agent
   // (deps.agentCard). deps: person, personKept, fileIo, agentCard; who: { screen, chatKey, name, photo, sub, agent,
-  // folder }; o: { key, onClose() }. Gives { key, screen, el, place(alone), close() → true when the card was deleted }.
-  // place(false) — beside the chat: its word and ✕; place(true) — in the chat's place: «‹ <the chat>».
+  // folder }; o: { key, onClose(), hold(anchor)? }. Gives { key, screen, el, place(alone), close() → true when the card was
+  // deleted }.
+  // place(false) — beside the chat (the agent's column): its word and ✕; place(true) — in its place: «‹ <the chat>».
   function entity(deps, who, o) {
     const el = make('section', 'lex-board-ent');
     el.setAttribute('aria-label', `${who.name}: ${ENT_WORD[who.screen] || 'Card'}`);
     const body = make('div', 'lex-board-ent-body lex-fields');
     body.dataset.noDrag = '1';
+    body.dataset.boardScroll = '1';   // the board keeps its place when a change of width moves it to another column
     el.append(make('div'), body);
     const e = { key: o.key, screen: who.screen, who, el, alone: null, title: null, stop: null, card: null, pull: null };
     // What its head pulls out (wave 4, lex-board.js `data-board-hpull`): the screen as a tile of its own, or nothing.
@@ -141,14 +157,13 @@
     const paint = () => {
       const head = make('div', 'lex-today-head lex-board-chat-head lex-board-ent-head');
       mark(head);
-      const close = (ev) => { ev.stopPropagation(); o.onClose(); };
       if (e.alone) {
         const back = make('button', 'lex-profi-person lex-board-ent-back');
         back.type = 'button';
         back.title = `Back to ${who.name}`;
         back.setAttribute('aria-label', back.title);
         back.append(icon(BACK_D), make('span', 'lex-board-ent-back-name', who.name));
-        back.addEventListener('click', close);
+        pressBack(back, o.onClose, o.hold);
         head.appendChild(back);
         if (e.title) head.appendChild(make('h3', 'lex-today-title', e.title));
         head.appendChild(make('span', 'lex-board-head-fill'));
@@ -160,7 +175,7 @@
         x.title = `Close the ${(ENT_WORD[e.screen] || 'card').toLowerCase()}`;
         x.setAttribute('aria-label', x.title);
         x.appendChild(icon(CLOSE_D));
-        x.addEventListener('click', close);
+        x.addEventListener('click', (ev) => { ev.stopPropagation(); o.onClose(); });
         head.appendChild(x);
       }
       el.replaceChild(head, el.firstChild);
@@ -397,18 +412,7 @@
         const name = o.backTo || d.today.spaceName || 'Today';
         back.title = `Back to ${name}`;
         back.setAttribute('aria-label', `Back to ${name}`);
-        // o.hold(anchor) — «‹» held HOLD_BACK ms opens the menu of the whole path (a chat in a unit, wc-board-unit.js); let
-        // go after that, nothing goes back. A short press — back.
-        let held = false;
-        let timer = 0;
-        if (o.hold) {
-          back.addEventListener('pointerdown', () => { held = false; clearTimeout(timer); timer = setTimeout(() => { held = true; o.hold(back); }, HOLD_BACK); });
-          const stop = () => clearTimeout(timer);
-          back.addEventListener('pointerup', stop);
-          back.addEventListener('pointerleave', stop);
-          back.addEventListener('pointercancel', stop);
-        }
-        back.addEventListener('click', (e) => { e.stopPropagation(); if (held) { held = false; return; } o.back(); });
+        pressBack(back, o.back, o.hold);
         head.appendChild(back);
       }
       const chats = block && LB.isChat(block) ? block.chats : null;
