@@ -808,6 +808,122 @@ html[data-lex-mic-elsewhere] #wc-mic, html[data-lex-mic-elsewhere] #wc-talk { op
 .wc-main.is-thin .wc-section-head.is-cal { order: 2; flex: 1 0 100%; padding: 0 8px 8px; }
 .wc-main.is-thin .wc-section-head.is-cal > .wc-section-head-title { display: none; }
 .wc-main.is-thin .wc-section-host > .lex-section:not(.is-inner) > .lex-section-bar { display: none; }
+/* «Add block» and «N blocks below ↓» in the thin bar (В7.88, В7.109): the button of a message as a plate 32 with the
+ * radius 8 in a zone of 44 that overlaps the bar by 2 above and below — the bar stays 40 (it was 48 with a whole button 44). */
+.wc-main.is-thin .wc-topbar :is(.wc-add-block, .wc-blocks-below) {
+  margin-top: -2px;
+  margin-bottom: -2px;
+  border: solid transparent;
+  border-width: 6px 0;
+  border-radius: 8px / 14px;
+  background-clip: padding-box;
+}
+
+/* ── The bar of a window of the Mac app (30.11.2026, ios/Lex/STANDARD.md В7.115; macos/Sources/LexShell/TitleBar.swift) ──
+ * html[data-lex-titlebar] (the head of index.html, from the app's marker): the page's bar stands IN the strip of the
+ * title bar — one row of 40 with the three lights at its left, as in Claude for Mac. Every bar at the top of the window
+ * is the thin bar there (В7.88): 40, its buttons plates 32 in zones of 44 (they overlap the bar by 2), no glass. What
+ * stands at the left edge of the window keeps the room of the lights: --lex-titlebar-inset (their right edge, the app
+ * measures it; 0 in full screen, `bare`) and 8. A column at the left edge — the pinned rail — takes the lights over its
+ * top 40 instead. A browser has no attribute: nothing here applies. */
+html[data-lex-titlebar] .wc-main .wc-topbar {
+  flex-wrap: wrap;
+  gap: 0 8px;
+  min-height: 40px;
+  padding: 0 8px 0 calc(8px + var(--lex-titlebar-inset, 0px));
+}
+html[data-lex-titlebar] :is(.wc-root.has-rail.is-rail-pinned, .wc-root.has-flow, .wc-root.has-chats-list) .wc-main .wc-topbar {
+  padding-left: 8px;
+}
+html[data-lex-titlebar] .wc-main .wc-topbar .wc-icon-btn:not([hidden]) {
+  width: 44px;
+  height: 44px;
+  margin: -2px -6px;
+  padding: 6px;
+  border-radius: 14px;
+  background: transparent;
+  background-clip: content-box;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  transition: background-color 120ms ease;
+}
+html[data-lex-titlebar] .wc-main .wc-topbar .wc-icon-btn:is(:hover, :active) {
+  background: var(--bg-hover);
+  background-clip: content-box;
+  color: var(--fg);
+}
+html[data-lex-titlebar] .wc-main .wc-topbar .wc-icon-btn svg { width: 18px; height: 18px; }
+/* The switch «only the client's words» of an order chat (lex-profi.css): on — the plate 32 in the colour of the main
+ * button, no ring round the zone. */
+html[data-lex-titlebar] .wc-main .wc-topbar .wc-icon-btn.lex-profi-clean { border: 0; }
+html[data-lex-titlebar] .wc-main .wc-topbar .wc-icon-btn.lex-profi-clean.is-on {
+  background: var(--accent);
+  background-clip: content-box;
+  color: var(--accent-fg);
+}
+/* The person of an order chat (its photo 40 and two lines) overlaps the bar by 2 above and below, as the zones. */
+html[data-lex-titlebar] .wc-main .wc-topbar #wc-profi-person { margin-top: -2px; margin-bottom: -2px; }
+html[data-lex-titlebar] .wc-main .wc-topbar :is(.wc-add-block, .wc-blocks-below) {
+  margin-top: -2px;
+  margin-bottom: -2px;
+  border: solid transparent;
+  border-width: 6px 0;
+  border-radius: 8px / 14px;
+  background-clip: padding-box;
+}
+/* The head of a section in the bar (Calendar: the views, the arrows, «Today», «New») — the same plate 32 in a zone of 44
+ * over the bar by 2: the strip stays 40 (it was 48 with whole buttons 44). The pill of a view stays a pill (16/22), a
+ * button gets the plate's radius 8, an arrow a circle 32. */
+html[data-lex-titlebar] .wc-main .wc-topbar .wc-section-head :is(.wc-tab, .lex-btn) {
+  margin-top: -2px;
+  margin-bottom: -2px;
+  border: solid transparent;
+  border-width: 6px 0;
+  background-clip: padding-box;
+}
+html[data-lex-titlebar] .wc-main .wc-topbar .wc-section-head .wc-tab { border-radius: 16px / 22px; }
+html[data-lex-titlebar] .wc-main .wc-topbar .wc-section-head .lex-btn { border-radius: 8px / 14px; }
+html[data-lex-titlebar] .wc-main .wc-topbar .wc-section-head .lex-section-icon {
+  margin-top: -2px;
+  margin-bottom: -2px;
+  padding: 6px;
+  background-clip: content-box;
+}
+/* The line of the search in the chat (wc-find.js) covers the bar: it keeps the room of the lights too. */
+html[data-lex-titlebar] .wc-main .wc-find { padding: 0 8px 0 calc(8px + var(--lex-titlebar-inset, 0px)); }
+html[data-lex-titlebar] :is(.wc-root.has-rail.is-rail-pinned, .wc-root.has-flow, .wc-root.has-chats-list) .wc-main .wc-find {
+  padding-left: 8px;
+}
+/* Over the column «Flow» the lines stand at its left end: right of the lights. */
+html[data-lex-titlebar] .wc-root.has-flow:not(.is-rail-pinned) .wc-topbar .wc-icon-btn#wc-sidebar-open {
+  left: calc(8px + var(--lex-titlebar-inset, 0px));
+}
+html[data-lex-titlebar] .wc-root.has-flow:not(.is-rail-pinned) .lex-flow .lex-flow-head.is-thin {
+  padding-left: calc(48px + var(--lex-titlebar-inset, 0px));
+}
+/* The pinned rail stands the whole height of the window: the lights take its top 40. */
+html[data-lex-titlebar="lights"] .wc-root.has-rail.is-rail-pinned .wc-rail { padding-top: 40px; }
+/* The column of chats at the window edge (the window of a folder, no rail): its head starts under the strip, the lights
+ * stand over the empty top of the column. */
+html[data-lex-titlebar="lights"] .wc-root:not(.has-rail) .lex-chats-panel { padding-top: 40px; }
+/* «Chats» right of the rail starts under the strip: ☰ and the name stand right of the lights, over the column's place,
+ * and stay in sight and pressable while the list is open. */
+html[data-lex-titlebar] .wc-root.has-rail .lex-chats-panel { top: 40px; }
+/* The panel of the chats (a narrow window) comes out from the left edge: its head is the row of the strip. */
+html[data-lex-titlebar] .wc-sidebar-head {
+  min-height: 40px;
+  padding: 0 8px 0 calc(8px + var(--lex-titlebar-inset, 0px));
+}
+html[data-lex-titlebar] .wc-root.has-rail.is-rail-pinned .wc-sidebar-head { padding-left: 8px; }
+html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn:not([hidden]) {
+  width: 44px;
+  height: 44px;
+  margin: -2px -6px;
+  padding: 6px;
+  border-radius: 14px;
+  background-clip: content-box;
+}
+html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height: 18px; }
 /* The board «Today» (lex-today.js, layout 'board') takes the column under the bar whole: its head stands in the bar by
  * the three lines (#wc-section-head), its three columns scroll each inside itself. No list of the people, no tabs, no
  * capsule and no gear of Profi.ru under it. */
