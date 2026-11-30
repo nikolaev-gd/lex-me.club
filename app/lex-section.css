@@ -869,8 +869,9 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
 .lex-board-col > .lex-today + .lex-today { margin-top: 0; }
 
 /* ── В7.97 the grid of tiles (lex-board.js; the designer's grid, plitki-maket 29.11.2026; «Сетка — финал») ───────────
- * The board of a wide window is a grid of 16 columns and 8 rows filling the board, 8 between cells and 8 around; a tile
- * stands on whole cells at any size (1–16 wide, 1 and more high), the usual ones sticky. A tile is a card of 18 rounded corners on the
+ * The board of a wide window is a grid of cells of one size, 64 by 110, 8 between cells and 8 around, as many columns
+ * as the window has room for; a tile stands on whole cells at any size (1–16 wide, 1 and more high), the usual ones sticky,
+ * and never changes it with the window. A tile is a card of 18 rounded corners on the
  * surface; its place is a transform (the compositor moves it), and a tile moved by the board glides there in 360 ms.
  * The whole tile is its handle (what is pressed or typed into in it is not); ⋯ stands at its top right and the corner
  * at its bottom right on hover. The tile dragged follows the mouse a little larger, with the shadow of what floats; the
@@ -878,10 +879,11 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
  * board stands over the board in its place. */
 .lex-board.is-grid { position: relative; display: flex; flex-direction: column; padding: 0; overflow: hidden; grid-template-columns: none; }
 .lex-board.is-grid > .lex-board-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; box-sizing: border-box;
-  /* The place of a classic scroll bar (a Mac with a mouse) is kept always: a board that grows taller under a click does
-     not narrow every tile by the width of the bar (the live pass of 29.11.2026: «соседние плитки чуть сжимаются»). */
-  scrollbar-gutter: stable; }
-.lex-grid { position: relative; min-height: 100%; }
+  /* The place of a classic scroll bar (a Mac with a mouse) is kept always and thin: the columns are counted over the whole
+     width, the bar never takes a column (lex-board.js widthNow) — wider than the margin of the board, it lies over the last
+     points of the tiles at the right edge, and the grid is clipped there. */
+  scrollbar-gutter: stable; scrollbar-width: thin; }
+.lex-grid { position: relative; min-height: 100%; overflow-x: clip; }
 .lex-board.is-grid .lex-board-block {
   position: absolute;
   left: 0;

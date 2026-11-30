@@ -458,7 +458,7 @@
       return S.todayCard({ title: 'News', countText: `${count} new`, rows, fold: Infinity });
     }
     // ── the board of tiles (docs/PLAN-HOME-BLOCKS.md, «Сетка плиток»; lex-board.js) ──────────────────────────────
-    // A space is a grid of tiles (16 columns, 8 rows on the screen): each tile is one thing of the base — a block of the
+    // A space is a grid of tiles (cells of one size, the layout in 16 columns): each tile is one thing of the base — a block of the
     // answer of «Today» («Waiting for you», «Day», «Agents», «News», «Shopping list»), a list or a folder of chats
     // (wc-messenger.js), a chat, a document or the pages of Docs (wc-board-doc.js), a section whole (Calendar, Docs).
     // What a tile says follows its size (LexBoard.sizeOf): an icon — its mark and its number; small — a big number with
@@ -960,6 +960,9 @@
       return b;
     }
     const boardNow = () => boardOf(space);
+    // A change of a board made outside a gesture (⋯ of a tile, the catalog, a menu): on the board as this window shows it,
+    // in its columns, taken into the layout of the account (lex-board.js changeIn). fn(layout, cols, hidden) → a new one.
+    const edit = (b, fn) => LB.changeIn(b.store.layout, b.engine.cols, b.engine.hidden, (l, cols) => fn(l, cols, b.engine.hidden));
     // ── the journal of undo (zahod 4) ──
     function remember(spaces, undo, label) {
       journal.push({ spaces: spaces.slice(), undo, label: label || '' });
@@ -999,7 +1002,7 @@
       const ref = spec.ref || (block && LB.isChat(block) && block.chats.length === 1 ? block.chats[0] : null);
       const dk = ref ? deps.unitDock(targetId, ref) : null;
       if (!dk) return false;
-      let next = block ? LB.remove(b.store.layout, block.id, b.engine.hidden) : JSON.parse(JSON.stringify(LB.leaving(b.store.layout, spec.pull)));
+      let next = block ? edit(b, (l, cols, hide) => LB.remove(l, block.id, hide, cols)) : JSON.parse(JSON.stringify(LB.leaving(b.store.layout, spec.pull)));
       if (!next) return false;
       next = LB.withPath(next, targetId, dk.path);
       return record(sp, next, 'Opened in a block', block ? -1 : 0, spec.pull, [dk.go]);
@@ -1011,14 +1014,16 @@
       const b = boards.get(sp);
       if (!b || sp !== space || !boardOn() || !pull) return false;
       // A chat of a tab leaves its tile in the same change (pull.from.chat).
-      const rest = LB.leaving(b.store.layout, pull);
-      const there = LB.standingOf(rest, pull);
+      const there = LB.standingOf(LB.leaving(b.store.layout, pull), pull);
       if (there) { if (b.engine.light) b.engine.light(there.id); else lightTile(b, there.id); return true; }
       const t = LB.pullBlock(pull);
       if (!t) return false;
-      const from = LB.blockOf(b.store.layout, fromId);
-      const x = from ? (from.x + from.w + t.w <= LB.COLS ? from.x + from.w : Math.max(0, from.x - t.w)) : null;
-      const n = from ? LB.add(rest, t, x, from.y, b.engine.hidden) : LB.addFit(rest, t, b.engine.hidden);
+      const n = edit(b, (l, cols, hide) => {
+        const was = LB.leaving(l, pull);
+        const from = LB.blockOf(was, fromId);
+        const x = from ? (from.x + from.w + t.w <= cols ? from.x + from.w : Math.max(0, from.x - t.w)) : null;
+        return from ? LB.add(was, t, x, from.y, hide, cols) : LB.addFit(was, t, hide, cols);
+      });
       if (!n) return false;
       if (deps.pulled) deps.pulled(sp, t.id, true, pull);
       if (!record(sp, n, label || (pull.ref ? 'Opened beside' : 'Opened as a block'), 1, pull)) { if (deps.pulled) deps.pulled(sp, t.id, false, pull); return false; }
@@ -1048,10 +1053,9 @@
       let block = null;
       let srcNext = null;
       if (spec.kind === 'block') {
-        const t = LB.take(srcPrev, spec.id, src.engine.hidden);
-        if (!t) return false;
-        block = t.block;
-        srcNext = t.layout;
+        block = LB.blockOf(srcPrev, spec.id);
+        srcNext = block ? edit(src, (l, cols, hide) => LB.remove(l, spec.id, hide, cols)) : null;
+        if (!srcNext) return false;
       } else block = spec.block || null;
       // Pulled by the head of a unit: that unit goes to the level above — in this space's change.
       const left = spec.pull && spec.pull.from && spec.pull.from.id ? spec.pull.from : null;
@@ -1088,7 +1092,7 @@
       const shape = (w, h) => ({ w: Math.round(w * 2.5) + 2, h: Math.round(Math.min(h, 8) * 2.5) + 2 });
       const sizeItem = (z) => ({
         label: LB.sizeName(z.w, z.h), title: LB.sizeTitle(z.w, z.h), on: z.w === t.w && z.h === t.h, shape: shape(z.w, z.h),
-        onSelect: () => { const n = LB.resize(b.store.layout, id, z.w, z.h, b.engine.hidden); if (n) record(sp, n, 'Block size', 0); },
+        onSelect: () => { const n = edit(b, (l, cols, hide) => LB.resize(l, id, z.w, z.h, hide, cols)); if (n) record(sp, n, 'Block size', 0); },
       });
       const usual = LB.sizesFor(KNOWN, id);
       const own = usual.some((z) => z.w === t.w && z.h === t.h) ? [] : [sizeItem({ w: t.w, h: t.h })];
@@ -1103,7 +1107,7 @@
       items.push(...extra);
       items.push({ label: 'Open full screen', icon: 'open', onSelect: () => b.engine.focus(id) });
       items.push({ separator: true });
-      items.push({ label: `Remove from ${name}`, icon: 'trash', danger: true, onSelect: () => { const n = LB.remove(b.store.layout, id, b.engine.hidden); if (n) record(sp, n, 'Removed a block', -1); } });
+      items.push({ label: `Remove from ${name}`, icon: 'trash', danger: true, onSelect: () => { const n = edit(b, (l, cols, hide) => LB.remove(l, id, hide, cols)); if (n) record(sp, n, 'Removed a block', -1); } });
       deps.menu(anchor, items);
     }
     // The tile put into another space too, at its first free place (a chat — the same chat; a block of «Today» stands
@@ -1359,13 +1363,13 @@
       refresh() { const b = boards.get(space); if (b && boardOn()) b.engine.refresh(); },
       block(id) { const b = boards.get(space); return b ? LB.blockOf(b.store.layout, id) : null; },
       chatBlocks() { const b = boards.get(space); return b ? b.store.layout.tiles.filter(LB.isChat).map((x) => JSON.parse(JSON.stringify(x))) : []; },
-      unmerge(id) { const b = boards.get(space); const n = b && boardOn() ? LB.unmerge(b.store.layout, id, b.engine.hidden) : null; return !!(n && record(space, n, 'Unmerged chats', n.tiles.length - b.store.layout.tiles.length)); },
-      removeBlock(id) { const b = boards.get(space); const n = b && boardOn() ? LB.remove(b.store.layout, id, b.engine.hidden) : null; return !!(n && record(space, n, 'Removed a block', -1)); },
+      unmerge(id) { const b = boards.get(space); const n = b && boardOn() ? edit(b, (l, cols, hide) => LB.unmerge(l, id, hide, cols)) : null; return !!(n && record(space, n, 'Unmerged chats', n.tiles.length - b.store.layout.tiles.length)); },
+      removeBlock(id) { const b = boards.get(space); const n = b && boardOn() ? edit(b, (l, cols, hide) => LB.remove(l, id, hide, cols)) : null; return !!(n && record(space, n, 'Removed a block', -1)); },
       // A new tile on the space on the screen (the catalog «Add block», the list «Chats» put on the board): the first
       // free place, or the cell given. Its id → true.
       addTile(t, x, y) {
         const b = boardNow();
-        const n = b ? (x != null && y != null ? LB.add(b.store.layout, t, x, y, b.engine.hidden) : LB.addFit(b.store.layout, t, b.engine.hidden)) : null;
+        const n = b ? edit(b, (l, cols, hide) => (x != null && y != null ? LB.add(l, t, x, y, hide, cols) : LB.addFit(l, t, hide, cols))) : null;
         const ok = !!(n && record(space, n, 'Added a block', 1));
         // Its first free place may be below the screen: the board scrolls to it.
         if (ok && b.engine && b.engine.reveal && t && t.id && global.requestAnimationFrame) global.requestAnimationFrame(() => b.engine.reveal(t.id));
@@ -1484,7 +1488,7 @@
       // «N blocks below ↓» of the board on the screen (lex-board.js): the window draws it in its thin bar.
       get below() { const b = boards.get(space); return b && boardOn() ? b.engine.below : 0; },
       toBelow() { const b = boards.get(space); return !!(b && boardOn() && b.engine.toBelow()); },
-      cell() { const b = boards.get(space); const el = b && b.engine.el.querySelector('.lex-board-scroll'); const m = LB.metrics(el ? el.clientWidth : 1200, el ? el.clientHeight : 760); return { cw: m.cw, rh: m.rh }; },
+      cell() { const m = LB.metrics(); return { cw: m.cw, rh: m.rh }; },
       showTile(id) { const b = boards.get(space); if (!b || !boardOn()) return false; const w = b.engine.el.querySelector(`.lex-board-block[data-id="${id}"]`); if (w) w.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return !!w; },
       // Read at the start, so that the first showing of the main page has the blocks.
       warm() { return reload().catch((e) => console.warn('[today] warm:', e && e.message)); },
