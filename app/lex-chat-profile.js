@@ -113,9 +113,11 @@
   // the database of Gennady says the rest again at its door and has the last word (brain.edit_channels, its table): a
   // broadcast channel and a forum with topics are refused there.
 
-  // Profi.ru: the one switch of Edit and of reactions on the messages of its site (the bot does both there; docs/spec/26-profi.md,
-  // «Правка и реакция на Профи»). true — on, after `node dev-tools/chat-profile-sql.mjs` and chat_profile_table.sql.
-  const PROFI_ACTIONS = false;
+  // Profi.ru: the two switches of what the bot does on its site (docs/spec/26-profi.md, «Правка, реакция и цитата на
+  // Профи»): a reaction and Edit, each on only after it was proven there. After a change — `node
+  // dev-tools/chat-profile-sql.mjs` and chat_profile_table.sql.
+  const PROFI_REACT = true;
+  const PROFI_EDIT = false;
   const PROFI_UID = '^profi:profi:[0-9]+:(msg:[0-9]+|otpr:[0-9a-z]+:[0-9]+)$';
 
   const CHANNELS = {
@@ -141,8 +143,8 @@
     },
     profi: {
       prefix: 'profi:profi:',
-      edit: PROFI_ACTIONS ? { windowS: 15 * 60, max: 1000, uid: PROFI_UID } : null,
-      react: PROFI_ACTIONS ? { uid: PROFI_UID, emoji: ['👏', '🔥', '🤝', '❌', '👌', '🙂', '🙏', '👍', '✅'] } : null,
+      edit: PROFI_EDIT ? { windowS: 15 * 60, max: 1000, uid: PROFI_UID } : null,
+      react: PROFI_REACT ? { uid: PROFI_UID, emoji: ['👏', '🔥', '🤝', '❌', '👌', '🙂', '🙏', '👍', '✅'] } : null,
     },
   };
 
@@ -178,7 +180,7 @@
     ['editableUid', 'profi:telegram:-1003795116471:5', true],
     ['editableUid', 'profi:wa:120363433483810242@g.us:3EB076DB', true],
     ['editableUid', 'profi:max:-9:1', true],
-    ['editableUid', 'profi:profi:96519671:msg:2025206007', PROFI_ACTIONS],
+    ['editableUid', 'profi:profi:96519671:msg:2025206007', PROFI_EDIT],
     ['editableUid', 'profi:12345:9', false],
     ['reactableUid', 'profi:telegram:77:11', true],
     ['reactableUid', 'profi:telegram:-5431037269:55220', true],
@@ -188,7 +190,10 @@
     ['reactableUid', 'profi:wa:79001234567@s.whatsapp.net:3EB0', true],
     ['reactableUid', 'profi:wa:120363433483810242@g.us:3EB076DB', true],
     ['reactableUid', 'profi:wa:5:4', false],
-    ['reactableUid', 'profi:profi:96519671:otpr:7c9d1c35853c:1', PROFI_ACTIONS],
+    ['reactableUid', 'profi:profi:96519671:otpr:7c9d1c35853c:1', PROFI_REACT],
+    ['reactableUid', 'profi:profi:96519671:msg:2025206007', PROFI_REACT],
+    ['reactableUid', 'profi:profi:96519671:otklik', false],
+    ['reactableUid', 'profi:profi:96519671:vkladka:1:2', false],
     ['doorOfKind', 'order', 'profi'],
     ['doorOfKind', 'person', 'folder'],
     ['doorOfKind', 'group', 'folder'],

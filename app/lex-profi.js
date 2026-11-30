@@ -298,7 +298,11 @@
   // What a box says under it about where it stands: the server's state of the box in words.
   // who — whom the text went to: the client of an order, the person of a folder chat.
   // group — the title of the group of a folder chat: the lines name it («Sent to the group <title> in Telegram.»).
+  // Then the server's own line about the quote that did not go (`note`, profi_box_note.sql), word for word.
   function stateLine(win, who = 'the client', group = null) {
+    return [stateWords(win, who, group), win.note || ''].filter(Boolean).join(' ');
+  }
+  function stateWords(win, who, group) {
     const g = group != null ? `the group ${group}`.trim() : null;
     switch (win.state) {
       case 'scheduled': return global.LexSendLater.scheduledLine(win.sendAt);
@@ -1193,6 +1197,12 @@
         }
         const root = make('div', `wc-turn lex-profi-msg ${notice ? 'is-notice' : out ? 'is-sent' : 'is-client'}`);
         root.appendChild(node);
+        // His own text that went without its quote: the server's line of its box, under the message it became.
+        if (out && !still && look.sendNote) {
+          const line = make('div', 'lex-draft-box-note', String(look.sendNote));
+          line.setAttribute('role', 'status');
+          root.appendChild(line);
+        }
         // A message of someone in a group (В7.1, 28.11.2026): his photo or letter 36 at the left of the last message of
         // his run, the others of the run under the same column (lex-profi.css .is-group-in); the run is series().
         if (groupIn) {
