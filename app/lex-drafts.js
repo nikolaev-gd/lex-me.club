@@ -142,8 +142,9 @@
     const it = items.get(from);
     if (!it) return;
     items.delete(from);
-    if (it.text || it.reply) {
-      // The words were on the server under the old key: it is told they are gone there.
+    if (it.text || it.reply || it.dirty) {
+      // The words were on the server under the old key: it is told they are gone there. So it is when they have just been
+      // cleared (the message went) and the server has not been told yet: it would give them back to the next new chat.
       items.set(from, { text: '', reply: null, attach: null, at: Date.now(), dirty: ++seq });
     }
     items.set(to, Object.assign({}, it, { at: Date.now(), dirty: (it.text || it.reply) ? ++seq : 0 }));

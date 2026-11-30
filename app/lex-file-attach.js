@@ -11,9 +11,9 @@
 // (attach_to_turn) right after the press, again and again until the server has the row (attachEarly):
 // the server waits for the paths on the turn before it tells the model about the files.
 //
-// A picture picked as a file goes the old way of a picture (shrunk to 1600 px, sent to the model as a
-// picture block) when the model reads pictures and the message has no picture yet; otherwise it is a
-// file like any other.
+// A picture picked as a file goes the way of a picture (shrunk to 1600 px, sent to the model as a
+// picture block) when the model reads pictures and the message has room for one more (eight on the page,
+// one in the extension); otherwise it is a file like any other.
 //
 // The record on the turn — what the program that sends a file to a person reads:
 //   { kind: 'file', path: 'user-attachments/<account>/<chat>/file_<ts>_<rand>.<ext>',
@@ -245,9 +245,34 @@
       .map((a) => ({ kind: 'file', path: a.path, mime: a.mime || '', bytes: Number(a.bytes) || 0, name: a.name || '' }));
   }
 
+  // A message of photos or files and no words, as the model reads it later — in the history, as the question of another
+  // answer — where the surface sends the conversation itself (the main chat of the page): the mark in place of the words and
+  // the line of what is attached, its pictures beside as pictures. Word for word what the server puts into the chains it
+  // builds (turnText, supabase/functions/_shared/brain-files.ts); dev-tools/test-carry-pictures.mjs compares the two.
+  const ATTACHED = '[Приложено]';
+  function attachedLine(attachments) {
+    const list = (Array.isArray(attachments) ? attachments : []).filter((a) => a && typeof a.path === 'string'
+      && a.path.startsWith('user-attachments/') && (/^(image|file|video)$/.test(a.kind) || /^(image|video)\//.test(a.mime || '')));
+    if (!list.length) return '';
+    const name = (a) => (typeof a.name === 'string' ? a.name.trim() : '');
+    const what = list.map((a) => {
+      const k = a.kind === 'file' ? 'файл' : /^video\//.test(a.mime || '') || a.kind === 'video' ? 'видео' : 'фото';
+      return a.name ? `${k} «${String(a.name).slice(0, 120)}»` : k;
+    }).join(', ');
+    const args = list.map((a) => ({
+      path: a.path, ...(name(a) ? { name: name(a).slice(0, 200) } : {}), ...(typeof a.mime === 'string' && a.mime ? { mime: a.mime } : {}),
+      ...(Number(a.bytes) > 0 ? { bytes: Math.round(Number(a.bytes)) } : {}),
+    }));
+    return `\n\n[Приложено в Lex: ${what} — чтобы отправить человеку, send_draft files: ${JSON.stringify(args)}]`;
+  }
+  function turnText(text, attachments) {
+    const words = String(text || '');
+    return words.trim() ? words : ATTACHED + attachedLine(attachments);
+  }
+
   global.LexFileAttach = {
     MAX_BYTES, MAX_COUNT, ATTACH_WAIT_MS, TEXT,
-    isPicture, refusal, check, record, post, drop, attachEarly, filesOf,
+    isPicture, refusal, check, record, post, drop, attachEarly, filesOf, turnText,
     webPost, webCopy, webDrop, webIo,
   };
 })(typeof self !== 'undefined' ? self : globalThis);

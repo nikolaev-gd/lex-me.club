@@ -2302,14 +2302,13 @@
   // is made only when the words are sent (send → quickCommit), by the voice — when its first words went to the model
   // (quickLanded). A press on the dimming or Escape closes the field, and no chat is made (closeQuick). On every screen of
   // an agent — its folder, its journal, its passport (boards Comp2Agent, Comp2AgentOpen) — «New chat» and the microphone
-  // start a chat with that agent; the voice — with Lex (an agent takes only words). Nothing of the screen goes to the
+  // start a chat with that agent; the voice — with Lex (no live voice with an agent). Nothing of the screen goes to the
   // chat. In an open chat there is no capsule: its own field stands.
   let quick = null;   // { home, agent, section, before } while the field stands over a dimmed screen
   // A chat with no field (the bot's service chat) is out of a chat for the capsule too: it has nothing to write in.
   const outOfChat = () => !!(hasPeople() && homeOnNow()) || (!!sectionOn && !profiChat)
     || (!sectionOn && isServiceKey(state.conversationId));
-  // The field over the dimming begins a chat with an agent: what the field offers is that agent's (its model in
-  // «+ → Text model», words only — no voice, no picture, no file).
+  // The field over the dimming begins a chat with an agent: what the field offers is that agent's (profileOfAgent).
   const quickAgentOn = () => (quick && quick.agent) || null;
 
   // ── The profile of what is open (lex-chat-profile.js; docs/spec/21-chat-canvas.md, «Профиль чата») ───────────────
@@ -2323,7 +2322,7 @@
     if (!P) return null;
     const main = document.querySelector('.wc-main');
     const has = (cls) => !!(main && main.classList.contains(cls));
-    if (quickAgentOn()) return P.profileOfKind('agent');
+    if (quickAgentOn()) return P.profileOfAgent(quickAgentOn());
     if (profiChat && profiChat.data) return P.profileOf(profiChat.data.chatKey, profiChat.data);
     if (has('is-em-feed')) return P.profileOfKind(P.kindOfKey(state.conversationId) === 'questions' ? 'questions' : 'feed');
     if (has('is-service-chat') && !quick) return P.profileOfKind('service');
@@ -2358,6 +2357,8 @@
   async function openQuick(mode) {
     if (quick || !outOfChat()) return;
     const agent = mode === 'voice' ? null : quickAgent();
+    // What did not go from «New chat» of this agent stands in it: its screen opens, not the field over the dimming.
+    if (agent && mode !== 'dictate' && hasUnsent(agentDraftKey(agent.key))) { await newAgentChat(agent); return; }
     quick = { home: homeOnNow(), agent, section: sectionOn, before: null };
     if (agent) {
       takeField(agentDraftKey(agent.key));
@@ -2372,7 +2373,7 @@
     const kept = fieldKey && global.LexDrafts ? global.LexDrafts.get(fieldKey) : null;
     if (kept && (kept.text || kept.reply) && !WcComposer.text().trim()) fillField(kept);
     WcQuick.open({ to: agent ? (agent.name || agent.key) : 'Lex', agent: !!agent });
-    WcComposer.refresh();   // an agent's field: no live voice, the slot folds (wc-app.css, .is-quick-agent)
+    WcComposer.refresh();   // an agent's field: no live voice, the slot folds (LexComposer.paint)
     paintCapsule();
     if (mode === 'voice') { await toggleVoice(); return; }
     if (mode === 'dictate') { quick.before = WcComposer.text(); WcComposer.dictate(); return; }
@@ -2414,6 +2415,7 @@
       if (fieldKey && String(fieldKey) === String(state.conversationId)) {
         saveField();
         if (global.LexDrafts) global.LexDrafts.rename(fieldKey, newChatKey());
+        WcAttach.rehome(fieldKey, newChatKey());
         fieldKey = newChatKey();
       }
       await newConversation({ stay: true });
@@ -3364,8 +3366,8 @@
     const editUid = r && typeof r.editUid === 'string' && r.editUid ? r.editUid : null;
     // Edit in place of one's own word to Lex (23.11.2026): the same line; the arrow sends a new version of that message.
     const editTurn = !!(editUid && r.editTurn);
-    // A question about a line of the journal of an agent (22.11.2026, board AgAskRun): «Log · HH:MM» and the line; the first
-    // word of the new chat goes with the id of the line (sendToAgent, op chat with run).
+    // A question about a line of the journal of an agent (22.11.2026, board AgAskRun): «Log · HH:MM» and the line; the
+    // chat the first word opens is told the id of the line (openAgentTask, op open with run).
     const run = r && typeof r.run === 'string' && r.run ? r.run : null;
     // Ask Lex (29.11.2026, a chat of a person): the line is a question to the model about one message (quoteUid) or several
     // chosen ones (no quote: their words ride in the word itself, `lines`); the arrow sends a word to Lex, an empty field
@@ -3562,17 +3564,21 @@
       fieldKey = key;
       const d = key && D ? D.get(key) : null;
       fillField(d);
+      WcAttach.arrive();
       if (d && d.attach) WcAttach.restore(d.attach);
     } finally { restoring -= 1; }
     paintAddressee();
   }
   // A new chat got its key from the server (its first message, the voice, the dictation): the draft
   // typed meanwhile is that chat's.
-  function adoptFieldKey(id) {
+  // from — the draft of that new chat: the main chat's, or of «New chat» of an agent (agentDraftKey).
+  // over — a section stands over that chat: there is no field now, its draft waits under the old key.
+  function adoptFieldKey(id, from = newChatKey(), over = false) {
     const D = global.LexDrafts;
-    if (!id || fieldKey !== newChatKey()) return;
-    if (D) D.rename(newChatKey(), id);
-    fieldKey = id;
+    if (!id || (fieldKey !== from && !over)) return;
+    if (D) D.rename(from, id);
+    WcAttach.rehome(from, id);
+    if (!over) fieldKey = id;
   }
   // A draft changed — here or on another device (the signal «drafts»): the lines of the lists say so
   // in place, and the field of the open chat takes the other device's words (words typed here and not
@@ -3885,8 +3891,8 @@
     const told = chat.data && chat.data.chatKey;
     if (told) WcBus.call('WC_PROFI_CHAT', { key: told, modelId: chat.data.modelId || null }).catch(() => {});
     main.classList.add('is-profi-chat');
-    // A task chat of an agent takes only words: its field has no presets, no live voice, no picture or file in «+»
-    // (its profile: paintFieldProfile → WcComposer.setProfile). The slot of the voice folds again by what the field holds.
+    // What the field offers is the profile of the chat (paintFieldProfile → WcComposer.setProfile); the slot of the voice
+    // folds again by what the field holds. is-agent-chat — the chat of an agent on the screen (its head, its place).
     main.classList.toggle('is-agent-chat', isAgentChat(chat));
     paintFieldProfile();
     if (WcComposer.refresh) WcComposer.refresh();
@@ -3962,17 +3968,24 @@
   // недописанным»).
   // A row mac:<N> of a development task (lex_cc_row_put) is written over and over in place: its words count too, so a
   // read of the open chat draws its new step (2026-11-28; before, only a new row reached the screen).
+  const FILES_OF = 'files of ';
   const monitorWords = (turns) => new Map((turns || [])
     .filter((t) => t.uid && (/^(profi|folder)_/.test(t.origin || '') || /^mac:/.test(String(t.uid))))
     // a call (В7.42) draws from its view in the turn: a summary or a transcript that came changes the view
-    .map((t) => [String(t.uid), (t.text || '') + (t.origin === 'profi_call' ? JSON.stringify(t.attachments || null) : '')]));
+    .map((t) => [String(t.uid), (t.text || '') + (t.origin === 'profi_call' ? JSON.stringify(t.attachments || null) : '')])
+    // the pictures and the files of any turn, a key of their own: they land on its row a moment after it, so the copy this
+    // device kept, or the reading that drew it, may be older than they are (30.11.2026)
+    .concat((turns || []).filter((t) => t.uid && t.origin !== 'profi_call')
+      .map((t) => [FILES_OF + t.uid, (t.attachments || []).map((f) => f && f.path).join('\n')])));
   // The open chat stands as the server gave it (order chat, chat of a folder, the same window in a tile of the board): every
   // served turn is on screen, the words of its server turns are the same, and no server turn of the last reading is gone
   // from this one — a turn the server took off (deleted_at: the list copy of a client's message, profi_list_twin_guard.sql,
   // 29.11.2026) leaves the screen at once, not at the next new message.
+  // The files count only where that reading drew the turn: a message written here stands with its own.
+  const ofFiles = (key) => key.startsWith(FILES_OF);
   const sameFeed = (turns, shown, words, before) => turns.every((t) => !t.uid || shown.has(t.uid))
-    && [...words].every(([uid, w]) => before.get(uid) === w)
-    && [...before.keys()].every((uid) => words.has(uid));
+    && [...words].every(([uid, w]) => before.get(uid) === w || (ofFiles(uid) && !before.has(uid)))
+    && [...before.keys()].every((uid) => words.has(uid) || ofFiles(uid));
   function makeProfiChat(order, data, keep, opts) {
     const chat = global.LexProfi.createChat({
       rpc: newsRpc,
@@ -4479,14 +4492,15 @@
   // ── The section «Agents» (21.11.2026, wc-agents.js) ───────────────────────────────────────────────────
   // A folder for every agent of the base, a chat for every task of the agent. A task chat is a chat of a folder
   // (folder_item, kind 'agent'): its words are drawn as the turns of the branch (origin agent_word, before it folder_whois) — the agent's words as the
-  // word of Lex (В7.50) without buttons, Gennady's as his word «To Lex», the system's as a plate. Every word of the
-  // field goes to the agent (folder-agents, op say), nothing to a person or to the assistant; no files, presets or voice.
+  // word of Lex (В7.50) without buttons, Gennady's as his word «To Lex», the system's as a plate. The chat is an ordinary
+  // chat of Lex with that agent inside (30.11.2026): its arrow, stream, Stop, pictures and files are the common ones, and
+  // what the field offers is its profile. An agent the server has not turned yet (profile.send 'agent') takes words by
+  // the door of the agents (sendToAgent).
   // The arrow of the chat leads to the folder of its agent, the arrow of the folder to the list of the agents.
   const isAgentChat = (chat) => !!(chat && chat.folder && chat.data && global.LexChatProfile
     && global.LexChatProfile.kindOf(chat.data.chatKey, chat.data) === 'agent');
   // The agent of a task chat (folder_open `agent`: { key, name, state, opened_by, n }).
   const agentKeyOf = (chat) => (isAgentChat(chat) && chat.data.agent && chat.data.agent.key) || '';
-  const ONLY_WORDS = 'Agents take only words.';
   const agentsCall = (body) => WcBus.call('WC_FOLDER_AGENTS', { body: body || null });
   function buildAgents() {
     return global.WcAgents.createSection({
@@ -4541,6 +4555,7 @@
     const main = document.querySelector('.wc-main');
     const live = SECTIONS.agents.live;
     paintAgentsBar();
+    unsentAll();   // what did not go to this agent: its capsule opens «New chat» with it (openQuick)
     // The capsule follows the screen: on every screen of the section, for the agent of the screen.
     paintCapsule();
     if (id === 'log-aside') {
@@ -4670,18 +4685,19 @@
   }
   // A new chat with an agent (22.11.2026: a question about a line of its journal, the words sent from the capsule «New
   // chat» on its screens): an empty chat of that agent («New chat», the agent's name under it) with the field; the first
-  // word makes the chat (op chat), and this screen becomes it. Its words wait in a draft of their own.
+  // word makes the chat (openAgentTask), and this screen becomes it. Its words wait in a draft of their own.
   const agentDraftKey = (key) => `__lex_agent_new__${key}`;
   async function newAgentChat(agent) {
+    const P = global.LexChatProfile;
     const live = SECTIONS.agents.live;
     if (live) live.closeAside();
     if (WcThread.isStreaming()) leaveStream();
     await endVoiceOnLeave('open-chat');
     stopSectionOpening();
-    // profile.kind: the chat has no key yet, and a kind from a key would be the main chat — the word would not go to the
-    // agent (isAgentChat), the field would refuse it as a chat of a folder that takes no messages.
+    // The profile is the agent's own (profileOfAgent): the chat has no key yet, and a kind from a key would be the main chat.
     const chat = makeFolderChat('agents', {
-      kind: 'agent', chatKey: null, title: 'New chat', client: 'New chat', send: false, profile: { kind: 'agent' },
+      kind: 'agent', chatKey: null, title: 'New chat', client: 'New chat', send: false,
+      profile: P ? P.profileOfAgent(agent) : { kind: 'agent' },
       agent: { key: agent.key, name: agent.name || agent.key }, looks: {}, sends: [], channels: {},
     }, null);
     takeField(agentDraftKey(agent.key));
@@ -4700,16 +4716,67 @@
     paintHome();
     WcSidebar.close();
     WcComposer.focus({ raiseKeyboard: true });
+    // Its first words that did not go before.
+    restoreUnsent({ turns: [] }, chat).catch((err) => console.warn('[wc] unsent:', err && err.message));
   }
-  // A word to the agent: it stands at the end of the chat at once, «Sending…», and Lex «thinks» under it once the base
-  // took it; a refusal brings it back into the field and says why. One word at a time, a fresh number every press.
+  // The chat of an agent's task that has no key yet («New chat»): the base opens it when its first words go (folder-agents,
+  // op open; the number of the press — a repeat opens the same chat; run — the line of the journal it is about), and the
+  // screen becomes that chat, the arrow still to the folder. → its key. wanted() false by then — Stop was pressed: «New
+  // chat» stays what it was (Retry of the message opens the same chat by the same number).
+  async function openAgentTask(chat, draft, opId, run, wanted) {
+    if (chat.data.chatKey) return chat.data.chatKey;
+    const out = await agentsCall({ op: 'open', agent: chat.data.agent.key, opId, ...(run ? { run } : {}) });
+    if (wanted && !wanted()) return null;
+    const key = out && typeof out.chatKey === 'string' ? out.chatKey : '';
+    if (!key) throw new Error('The chat did not open.');
+    chat.data = Object.assign({}, chat.data, { chatKey: key, ref: out.ref || null });
+    adoptFieldKey(key, draft);
+    if (profiChat !== chat) return key;
+    state.conversationId = key;
+    folderOfChat = { key, sectionId: 'agents' };
+    // What did not go from «New chat» and stands on this screen is this chat's now.
+    adoptUnsent(draft, key);
+    // The sending side: this chat is open, and nothing is in it yet.
+    await WcBus.call('WC_PROFI_CHAT', { key, modelId: null });
+    await WcBus.call('WC_ADOPT_CONVERSATION', { id: key, conversation: { turns: [] } });
+    if (profiChat !== chat) return key;
+    splitWanted = true;
+    railRoom = 'agents';
+    if (boardChat) boardChat.adopt(key);
+    WcSidebar.setActive(key);
+    paintProfiBar();
+    paintHome();
+    agentRead(key);
+    return key;
+  }
+  // The opening of the chat for a message on its way: Stop meanwhile keeps the message from going (nothing reached the
+  // model) — it stays not sent, as a message that waits for its files. → the key, or null after Stop.
+  async function openForTurn(requestId, turn, chat, draft, opId, run) {
+    let stopped = false;
+    let wake = null;
+    const stop = new Promise((r) => { wake = r; });
+    queuedSends.set(requestId, { turn, chatKey: null, stop: () => { stopped = true; wake(); } });
+    const opening = openAgentTask(chat, draft, opId, run, () => !stopped);
+    opening.catch(() => {});   // after Stop its refusal is nobody's
+    let key = null;
+    try { key = await Promise.race([opening, stop.then(() => null)]); } finally { queuedSends.delete(requestId); }
+    if (!stopped) return key;
+    // Stop came as the chat opened: the message is not sent in it.
+    const it = outbox.get(requestId);
+    if (it && chat.data.chatKey) it[it.node ? 'homeKey' : 'chatKey'] = chat.data.chatKey;
+    notGone(requestId, turn, QUEUE_STOPPED_NOTE);
+    return null;
+  }
+  // A word to an agent whose chats the server has not turned yet (profile.send 'agent'): it stands at the end of the chat
+  // at once, «Sending…», and Lex «thinks» under it once the base took it; a refusal brings it back into the field and says
+  // why. One word at a time, a fresh number every press.
   // rep — the line over the field at the press: a question about a line of the journal ({ run }) goes with its id.
   async function sendToAgent(chat, key, text, opts, rep) {
     const words = String(text || '').trim();
     const run = !chat.data.chatKey && rep && rep.run ? String(rep.run) : null;
-    if ((opts && opts.mode) || WcAttach.count()) {
+    if (WcAttach.count()) {
       giveBack(key, text || '', rep || null);
-      toast(ONLY_WORDS, { error: true });
+      toast(global.LexComposer.NO_FILES, { error: true });
       return;
     }
     if (!words) return;
@@ -4908,13 +4975,18 @@
     const conv0 = state.conversationId;
     const reply0 = replyOfField();
     await settingsReady;
+    // A picture put a moment ago is still being read: the message goes with it.
+    if (!(opts && Array.isArray(opts.images))) await WcAttach.pictures();
     if (fieldKey !== key0 || profiChat !== chat0 || state.conversationId !== conv0) {
       giveBack(key0, text || '', reply0);
       toast('Not sent: another chat was opened. The words are in the draft of their chat.', { error: true });
       return;
     }
-    // A task chat of an agent (the section «Agents»): every word of its field goes to the agent, and nothing else does.
-    if (isAgentChat(chat0)) {
+    // Where the arrow of a chat sends is its profile: to the model by the one way below. A task chat of an agent the
+    // server has not turned yet sends its words by the door of the agents.
+    const profile0 = chat0 && chat0.data && global.LexChatProfile
+      ? global.LexChatProfile.profileOf(chat0.data.chatKey, chat0.data) : null;
+    if (profile0 && profile0.send === 'agent' && !(opts && opts.mode)) {
       await sendToAgent(chat0, key0, text, opts, reply0);
       return;
     }
@@ -4928,10 +5000,12 @@
     // chat (the text to the person or the group goes by a hold of the arrow, sendMenu, or from a box). A
     // chat in no folder or for reading only takes no text (the field is locked); a preset has no place here.
     if (profiChat && profiChat.folder && (opts && opts.mode)) {
+      giveBack(key0, text || '', reply0);
       toast('Presets are not in the chats of folders.', { error: true });
       return;
     }
-    if (profiChat && profiChat.folder && (!profiChat.data || !profiChat.data.send)) {
+    // A chat whose held arrow sends to nobody (an agent's) is not asked whether a person takes messages.
+    if (profiChat && profiChat.folder && !(profile0 && profile0.hold !== 'person') && (!profiChat.data || !profiChat.data.send)) {
       giveBack(key0, text || '', reply0);
       toast('This chat takes no messages now.', { error: true });
       return;
@@ -5040,14 +5114,20 @@
     ownOps.add(opId);
     opOfRequest.set(requestId, opId);
     const pressedAt = Date.now();
+    // The line of the journal a new chat of an agent is about (askAboutRun); Retry of its first message brings it.
+    const run = (opts && opts.run) || (reply0 && reply0.run) || null;
+    // «New chat» of an agent has no key until its first words open it: what does not go before that is under the key of
+    // its draft (agentDraftKey), and that screen shows it.
+    const freshAgent = profile0 && profile0.kind === 'agent' && !chat0.data.chatKey ? chat0.data.agent.key : null;
+    const homeKey = state.conversationId || (freshAgent ? agentDraftKey(freshAgent) : null);
     // Kept on this device from this moment, until the server has it (restoreUnsent). A message
     // with pictures is not kept: the pictures live only in this page. A message with files is (27.11.2026): the records
     // of the uploaded ones, and of one still on its way its bytes in this page's store (WcAttach.keepBlob), so it is
     // in the chat after a reload, as not sent, with Retry.
     const kept = images.length ? null : {
-      id: opId, chatKey: state.conversationId || null, text: turn.visible,
+      id: opId, chatKey: homeKey, text: turn.visible,
       at: new Date(pressedAt).toISOString(), state: waitsFiles ? 'uploading' : 'sending',
-      opts: { mode, slotId, modelId, presetMode: (mode && opts && opts.presetMode) || null },
+      opts: { mode, slotId, modelId, presetMode: (mode && opts && opts.presetMode) || null, ...(run ? { run } : {}) },
       ...(fileEnts.length ? { files: fileEnts.map(keptFile) } : {}),
     };
     if (kept) {
@@ -5056,19 +5136,23 @@
       if (kept.chatKey) unsentPut(kept);
       if (waitsFiles) keepBlobsOf(kept, fileEnts, requestId);
     }
+    // A message with a picture is not kept on the device (its pictures live only in this page), but one that did not go
+    // stands not sent with Retry while the page lives — with its number, the same pictures and files: its bubble (node) at
+    // the end of its chat (homeKey), whether that chat is on the screen when it is refused or is opened later.
+    const memo = kept ? null : {
+      id: opId, chatKey: null, homeKey, node: userNode, text: turn.visible, at: new Date(pressedAt).toISOString(), state: waitsFiles ? 'uploading' : 'sending',
+      opts: { mode, slotId, modelId, presetMode: (mode && opts && opts.presetMode) || null, ...(run ? { run } : {}) },
+      ...(fileEnts.length ? { files: fileEnts.map(keptFile) } : {}), images,
+    };
+    if (memo) {
+      outbox.set(requestId, memo);
+      if (fileEnts.length) unsentFiles.set(opId, fileEnts);
+    }
     // The answer's place is taken now (leaving the chat, Stop and the end of the request are the same as for any turn),
     // but no dots stand under the bubble until it went: it waits for its files (WcThread.unqueue).
     WcThread.beginAssistant(requestId, waitsFiles ? { queued: true } : undefined);
     WcComposer.setStreaming(true, requestId);
     if (waitsFiles) {
-      // A message with a picture is not kept on the device (its pictures live only in this page), but if its files do not
-      // go it still stands not sent with Retry while the page lives — with the same pictures and files (waitFiles).
-      const memo = kept ? null : {
-        id: opId, chatKey: null, text: turn.visible, at: new Date(pressedAt).toISOString(), state: 'uploading',
-        opts: { mode, slotId, modelId, presetMode: (mode && opts && opts.presetMode) || null },
-        files: fileEnts.map(keptFile), images,
-      };
-      if (memo) unsentFiles.set(opId, fileEnts);
       const recs = await waitFiles(requestId, userNode, fileEnts, kept, memo);
       if (!recs) return;
       files = recs;
@@ -5076,12 +5160,22 @@
     }
 
     try {
+      // The first words of a new chat of an agent: the base opens the chat, then they go as to any other.
+      const agentChat = freshAgent ? await openForTurn(requestId, userNode, chat0, key0, opId, run ? String(run) : null) : null;
+      if (freshAgent && !agentChat) return;   // Stop while it opened: not sent
+      if (agentChat) {
+        if (memo) memo.homeKey = agentChat;
+        if (kept) {
+          kept.chatKey = agentChat;
+          if (outbox.get(requestId) === kept) unsentPut(kept);
+        }
+      }
       const r = await WcBus.call('WC_SEND', {
         requestId,
         opId,
         pressedAt,
         // The chat of the press: a message that waited for its files goes to it even if the person left it meanwhile.
-        conversationId: waitsFiles ? conv0 : state.conversationId,
+        conversationId: agentChat || (waitsFiles ? conv0 : state.conversationId),
         // Со скрытой частью — учителю нужен отрывок, в котором стоят выбранные
         // слова. Она же ложится в беседу: повтор хода и следующие реплики
         // обязаны видеть ровно то, что видела модель. В ленте её не показывает
@@ -5106,13 +5200,18 @@
         quoteUid: quoteNow,
       });
       // The first message is what mints the key. Adopt it so the next message
-      // in this conversation lands in the same thread.
-      if (r && r.conversationId && !state.conversationId && (!waitsFiles || fieldKey === key0)) {
+      // in this conversation lands in the same thread — only on the screen of the press: the person may have left it for
+      // another empty chat while it went (the chat of an agent became the screen when it opened, openAgentTask). A section
+      // opened over the chat meanwhile has no field (fieldKey null): the chat under it is the same, its feed has the bubble.
+      const overIt = fieldKey === null && userNode.isConnected;
+      if (r && r.conversationId && !agentChat && !state.conversationId && (fieldKey === key0 || overIt) && profiChat === chat0
+        && !leftChats.has(requestId)) {
         state.conversationId = r.conversationId;
         if (boardChat) boardChat.adopt(r.conversationId);
         WcSidebar.setActive(r.conversationId);
-        adoptFieldKey(r.conversationId);
+        adoptFieldKey(r.conversationId, newChatKey(), overIt);
       }
+      if (memo && !memo.homeKey && r && r.conversationId) memo.homeKey = r.conversationId;
       if (kept && !kept.chatKey && r && r.conversationId) {
         kept.chatKey = r.conversationId;
         if (outbox.get(requestId) === kept) unsentPut(kept);
@@ -5443,12 +5542,17 @@
   // The number of every message this page sent, by its request: leaving its chat gives its signals back.
   const opOfRequest = new Map();
   let unsentChain = Promise.resolve();
+  let unsentKnown = [];   // as last read or written here (hasUnsent)
   async function unsentAll() {
-    try { const v = await WcStore.one(UNSENT_KEY, null); return Array.isArray(v) ? v : []; } catch (_) { return []; }
+    try { const v = await WcStore.one(UNSENT_KEY, null); return (unsentKnown = Array.isArray(v) ? v : []); } catch (_) { return []; }
   }
   function unsentEdit(fn) {
     unsentChain = unsentChain
-      .then(async () => { const next = fn(await unsentAll()); await WcStore.putQuiet({ [UNSENT_KEY]: next.slice(-50) }); })
+      .then(async () => {
+        const next = fn(await unsentAll()).slice(-50);
+        await WcStore.putQuiet({ [UNSENT_KEY]: next });
+        unsentKnown = next;
+      })
       .catch((err) => console.warn('[wc] unsent not kept:', err && err.message));
     return unsentChain;
   }
@@ -5468,9 +5572,10 @@
   });
   const unsentFiles = new Map();   // opId → the entries of its files in this page (their bytes, for Retry and Edit)
   const QUEUE_STOPPED_NOTE = 'Stopped before it went.';
-  // Messages with a picture whose files did not go while their chat was not open: the bubble, not sent, stands at the
-  // end of its chat when the person comes back (restoreUnsent). They are not kept on the device: the pictures are not.
-  const strandedTurns = [];   // { chatKey, turn }
+  // Messages with a picture that did not go while their chat was not open: the bubble, not sent, stands at the end of its
+  // chat when the person comes back (restoreUnsent). They are not kept on the device: the pictures are not. never — it did
+  // not leave this page; else the server is asked first whether it has the message after all.
+  const strandedTurns = [];   // { chatKey, turn, id, never }
   const keptFile = (e) => ({ name: e.name || '', mime: e.mime || '', bytes: e.bytes || 0, rec: e.rec || null });
   async function keepBlobsOf(kept, ents, requestId) {
     // A new chat with no key yet keeps nothing on the device (as a text does), so its bytes are not kept either.
@@ -5492,7 +5597,7 @@
   async function waitFiles(requestId, turn, ents, kept, memo) {
     let wake = null;
     const stopped = new Promise((r) => { wake = r; });
-    const q = { turn, chatKey: kept ? kept.chatKey : (state.conversationId || null), stopped: false };
+    const q = { turn, chatKey: state.conversationId || null, stopped: false };
     q.stop = () => { q.stopped = true; ents.forEach((e) => { if (e && typeof e.cancel === 'function') e.cancel(); }); wake(); };
     queuedSends.set(requestId, q);
     WcThread.markQueued(turn, true);
@@ -5516,18 +5621,18 @@
     WcThread.markQueued(turn, false);
     // Nothing is on its way any more: a file not in the bucket stands as a plain card, without the ring of work.
     WcThread.setTurnFiles(turn, ents.map((e) => (e && e.rec) || { kind: 'file', name: e.name, mime: e.mime, bytes: e.bytes, local: true }));
+    notGone(requestId, turn, q.stopped ? QUEUE_STOPPED_NOTE : global.LexFileAttach.refusal(bad && bad.reason));
+    return null;
+  }
+  // A message that never left this page (a file did not upload, Stop before it went): the place of its answer goes, the
+  // bubble is painted not sent — even while its chat is not open: a kept message comes back from the device's store, one
+  // with a picture by its node (onUnsent).
+  function notGone(requestId, turn, note) {
     WcThread.cancelLive(requestId);
     if (state.requestId === requestId) { state.requestId = null; WcComposer.setStreaming(false); }
     leftChats.delete(requestId);
     opOfRequest.delete(requestId);
-    if (memo) outbox.set(requestId, memo);
-    const away = !!(turn && !turn.isConnected);
-    // The bubble is painted not sent even while its chat is not open: a kept message comes back from the device's store,
-    // one with a picture — this very node (strandedTurns).
-    onUnsent({ requestId, turn: turn || null,
-      note: q.stopped ? QUEUE_STOPPED_NOTE : global.LexFileAttach.refusal(bad && bad.reason) });
-    if (away && memo && q.chatKey) strandedTurns.push({ chatKey: q.chatKey, turn });
-    return null;
+    onUnsent({ requestId, turn: turn || null, note, never: true });
   }
   // The files of a kept message for Retry: the ones in the bucket by their records, the others uploaded again from
   // their bytes (this page's memory, or its store after a reload). null — the bytes of one are not on this device.
@@ -5535,7 +5640,7 @@
     const list = unsentFiles.get(item.id) || item.files || [];
     const out = [];
     for (const e of list) {
-      const n = await WcAttach.uploadAgain(e, item.chatKey || null);
+      const n = await WcAttach.uploadAgain(e, isAgentDraft(item.chatKey) ? null : item.chatKey || null);
       if (!n) { out.forEach((x) => x.cancel()); return null; }
       out.push(n);
     }
@@ -5574,6 +5679,8 @@
         WcComposer.focus();
         // Its files back on the field too: uploaded ones by their records, the others upload again.
         if (list.length) WcAttach.putBack(list).then(() => dropKeptBlobs(item));
+        // And its pictures, from this page's store of pictures.
+        if (Array.isArray(item.images) && item.images.length) WcAttach.restore({ images: item.images });
       },
       onDelete: () => {
         const list = unsentFiles.get(item.id) || item.files || [];
@@ -5608,28 +5715,76 @@
       at: new Date().toISOString(),
     }, { state: 'failed', note: unsentNote(u.note), money: !!u.money, gateRaw: u.gateRaw || null });
     if (item.id && item.chatKey) unsentPut(item);
-    if (u.turn) WcThread.paintUnsent(u.turn, unsentPart(item, u.turn));
+    // A message with a picture: its own bubble, wherever the person is now.
+    const turn = u.turn || item.node || null;
+    if (turn && item.id) turn.dataset.unsent = item.id;
+    if (turn) WcThread.paintUnsent(turn, unsentPart(item, turn));
+    if (item.node && item.homeKey) strandedTurns.push({ chatKey: item.homeKey, turn: item.node, id: item.id, never: !!u.never });
+    // Its chat is on the screen again: there at once.
+    if (item.id && !(turn && turn.isConnected) && unsentHome() && unsentHome() === (item.homeKey || item.chatKey)) {
+      restoreUnsent({ turns: [] }).catch((err) => console.warn('[wc] unsent:', err && err.message));
+    }
+  }
+  // The key messages not sent of the open screen are kept under: the chat's, or of «New chat» of an agent its draft's.
+  const isAgentDraft = (key) => String(key || '').startsWith(agentDraftKey(''));
+  function unsentHome() {
+    if (state.conversationId) return state.conversationId;
+    return isAgentChat(profiChat) && !profiChat.data.chatKey ? agentDraftKey(profiChat.data.agent.key) : null;
+  }
+  // Something did not go from that place (and is not on its way again).
+  function hasUnsent(key) {
+    const going = new Set([...outbox.values()].map((i) => i.id));
+    return strandedTurns.some((st) => st.chatKey === key) || unsentKnown.some((i) => i.chatKey === key && !going.has(i.id));
+  }
+  // «New chat» of an agent became a chat: what stands in it not sent is of that chat (the ones still on their way go to
+  // chats of their own).
+  function adoptUnsent(from, to) {
+    if (!isAgentDraft(from)) return;
+    for (const st of strandedTurns) if (st.chatKey === from) st.chatKey = to;
+    const going = new Set([...outbox.values()].map((i) => i.id));
+    unsentEdit((l) => l.map((i) => (i.chatKey === from && !going.has(i.id) ? Object.assign({}, i, { chatKey: to }) : i)));
+  }
+
+  async function showStranded(key, here) {
+    for (const st of strandedTurns.filter((x) => x.chatKey === key)) {
+      if (!st.never) {
+        const fate = await WcHistory.opState(st.id).catch(() => null);
+        if (fate && fate.status === 'begun') { const i = strandedTurns.indexOf(st); if (i >= 0) strandedTurns.splice(i, 1); continue; }
+        if (fate && fate.status === 'pending') continue;
+        if (fate) st.never = true;
+      }
+      if (here() && strandedTurns.includes(st) && !st.turn.isConnected) WcThread.appendNode(st.turn);
+    }
   }
 
   // The chat painted from the server: its kept messages go back at its end. One the server has
   // leaves the store; one still on its way in this page waits for its own end.
-  async function restoreUnsent(r) {
-    const key = state.conversationId;
+  // fresh — «New chat» of an agent: what did not go from it before.
+  async function restoreUnsent(r, fresh) {
+    const key = unsentHome();
     if (!key || !r || !Array.isArray(r.turns)) return;
+    const here = () => unsentHome() === key && (!fresh || profiChat === fresh);
+    const onScreen = (id) => [...document.querySelectorAll('.wc-turn[data-unsent]')].some((n) => n.dataset.unsent === id);
     const have = new Set(r.turns.map((t) => t && t.uid).filter(Boolean));
     const going = new Set([...outbox.values()].map((i) => i.id));
     // A message of this chat still waiting for its files in this page (the person left and came back): its bubble with
     // the clock is at the end again.
     for (const q of queuedSends.values()) if (q.chatKey === key && q.turn && !q.turn.isConnected) WcThread.appendNode(q.turn);
-    // Each paint of the chat (its copy, then the server's read) puts them back: they leave the list by their own buttons.
-    for (const st of strandedTurns) if (st.chatKey === key && !st.turn.isConnected) WcThread.appendNode(st.turn);
+    // Each paint of the chat (its copy, then the server's read) puts them back: they leave the list by their own buttons,
+    // or when the server has the message.
+    for (const st of strandedTurns.slice()) {
+      if (st.chatKey !== key) continue;
+      if (st.id && have.has(global.LexTurnId.userTurnUid(st.id))) { strandedTurns.splice(strandedTurns.indexOf(st), 1); continue; }
+      if (st.never && !st.turn.isConnected) WcThread.appendNode(st.turn);
+    }
     const now = Date.now();
     const show = [];
     // What this page has just written is read back, not an older state.
     await unsentChain;
+    await showStranded(key, here);
     for (const item of (await unsentAll()).filter((i) => i.chatKey === key)) {
       if (have.has(global.LexTurnId.userTurnUid(item.id))) { unsentDrop(item.id); continue; }
-      if (going.has(item.id)) continue;
+      if (going.has(item.id) || onScreen(item.id)) continue;
       // The server's word on a message whose end this page did not hear (chat_turn_fate.sql):
       // written — it is in the chat, beyond the page read or in a conversation apart; still being
       // taken — it waits.
@@ -5643,22 +5798,25 @@
         unsentPut(item);
       }
       if (item.state !== 'failed') {
-        if (now - Date.parse(item.at) < UNSENT_LOST_MS) continue;
+        // Not on its way in this page: under the draft of «New chat» of an agent the chat was never opened.
+        if (!isAgentDraft(key) && now - Date.parse(item.at) < UNSENT_LOST_MS) continue;
         item.state = 'failed';
         item.note = UNSENT_LOST_NOTE;
         unsentPut(item);
       }
       show.push(item);
     }
-    if (state.conversationId !== key || !show.length) return;
+    if (!here() || !show.length) return;
     // A word Lex did not take stays on the screen in the clean view too, with why (lex-unsent, lex-profi.css): the view of
     // the chat is not changed for it.
     for (const item of show) {
+      if (onScreen(item.id)) continue;
       // Its files: the ones in the bucket as links, the others as cards of what this device keeps (not links).
       const fl = (Array.isArray(item.files) ? item.files : [])
         .map((f) => f && (f.rec || { kind: 'file', name: f.name, mime: f.mime, bytes: f.bytes, local: true })).filter(Boolean);
       const turn = WcThread.appendUnsent(item.text, { at: item.at, presetSlot: (item.opts && item.opts.mode) ? item.opts.slotId : null,
         ...(fl.length ? { files: fl } : {}) }, null);
+      turn.dataset.unsent = item.id;
       WcThread.paintUnsent(turn, unsentPart(item, turn));
     }
   }
@@ -5796,11 +5954,10 @@
   async function toggleVoice(opts) {
     await settingsReady;
     // A chat whose profile has no talk by voice (a person, a group, an agent) has no voice button (LexComposer.paint); a
-    // way in from elsewhere is refused with the same words: an agent takes only words, a chat of a folder is the
-    // conversation with a person. A talk going on is let end.
+    // way in from elsewhere is refused with one line. A talk going on is let end.
     const prof = openProfile();
     if (prof && !global.LexChatProfile.fieldHas(prof, 'voice') && !(global.WcVoice && (WcVoice.active || WcVoice.connecting))) {
-      toast(prof.kind === 'agent' ? ONLY_WORDS : 'Voice talk with Lex is not in the chats of folders.');
+      toast('Voice talk with Lex is not in the chats of folders.');
       return;
     }
     // Push-to-talk is not a different transport — it is the same live session
@@ -7144,6 +7301,17 @@
     WcAttach.init();
     // A picture or a file put on the field or taken off it: the draft of the chat keeps it.
     WcAttach.onChange = () => saveField();
+    WcAttach.fieldKey = () => fieldKey;
+    // What was chosen in a chat and was ready only after it was left: into its draft, beside what it holds, the pictures
+    // in the order they were chosen.
+    WcAttach.onAway = (key, more) => {
+      const D = global.LexDrafts;
+      if (!D || !key) return;
+      const d = D.get(key) || { text: '', reply: null, attach: null };
+      const was = d.attach || {};
+      const images = (was.images || []).concat(more.images || []).sort((a, b) => (a.seq || 0) - (b.seq || 0));
+      D.put(key, { text: d.text, reply: d.reply, attach: { images, files: (was.files || []).concat(more.files || []) } });
+    };
     WcAttach.readsImages = () => textModelSees;
     WcAttach.chatKey = () => state.conversationId || null;
     WcSidebar.init({
@@ -7167,8 +7335,8 @@
       // Stop of an answer, or of the agent of the open task chat: whose — by its number (LexStop.parse, stopFromField).
       onStop: stopFromField,
       onVoice: (o) => toggleVoice(o),
-      // «+» offers a picture and a file only where the profile of the chat takes them (LexComposer.plusItems: a chat
-      // with an agent takes only words; a file pasted into the field there stops at the send).
+      // «+» offers a picture and a file only where the profile of the chat takes them (LexComposer.plusItems); a paste,
+      // a drop and a choice in a chat that takes none are refused with one line (LexComposer.refuseFiles).
       onAttach: () => WcAttach.pick(),
       onAttachFile: () => WcAttach.pickFile(),
       // Первый пункт меню «+»: к чему привязана беседа. Читается синхронно —
@@ -7256,8 +7424,8 @@
           refreshAccount();
         }
       } else if (msg.type === 'WC_CONVERSATION_OPENED') {
-        // Беседа заведена до первого сообщения (диктовка): она и открыта.
-        if (!state.conversationId && msg.id) {
+        // Беседа заведена до первого сообщения (диктовка): она и открыта. «New chat» of an agent is not that conversation.
+        if (!state.conversationId && !profiChat && msg.id) {
           state.conversationId = msg.id;
           if (boardChat) boardChat.adopt(msg.id);
           WcSidebar.setActive(msg.id);
@@ -7504,7 +7672,7 @@
       if (!dr) return false;
       D.put(fieldKey, dr);
       restoring += 1;
-      try { WcAttach.detach(); fillField(D.get(fieldKey)); if (dr.attach) WcAttach.restore(dr.attach); } finally { restoring -= 1; }
+      try { WcAttach.detach(); fillField(D.get(fieldKey)); WcAttach.arrive(); if (dr.attach) WcAttach.restore(dr.attach); } finally { restoring -= 1; }
       embedAsked = true;
       try { WcComposer.focus(); } catch (_) { /* no field */ } finally { embedAsked = false; }
       return true;

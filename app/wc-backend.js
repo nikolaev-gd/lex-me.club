@@ -708,17 +708,25 @@
       if (fl.length) t.files = fl;
     }
     for (const t of turns.concat(apartTurns)) {
-      const ref = (t.uid && imgs[t.uid]) || null;
-      const srv = (t.attachments || []).find((a) => a && a.kind === 'image' && a.path) || null;
-      if (!ref && !srv) continue;
-      const url = await WcAttach.url(ref && ref.key, (ref && ref.path) || (srv && srv.path));
-      // Ни ключа, ни пути не хватило — картинки нет нигде. Реплика остаётся с
-      // текстом и молчит про картинку, которую показать нечем: это лучше
-      // сломанной рамки.
-      // With the size the server's record keeps (attach_to_turn): the picture's place is its own from the first frame.
-      const w = Number((srv && srv.width) || (ref && ref.width)) || 0;
-      const h = Number((srv && srv.height) || (ref && ref.height)) || 0;
-      if (url) t.images = [w > 0 && h > 0 ? { src: url, width: w, height: h } : url];
+      // Every picture of the message, in its order (30.11.2026: several go as pictures): the server's records, and what
+      // of them this browser keeps — matched by the path, else by the place.
+      const refs = refsOf(t.uid && imgs[t.uid]);
+      const srv = (t.attachments || []).filter((a) => a && a.kind === 'image' && a.path);
+      const n = srv.length || refs.length;
+      const shown = [];
+      for (let i = 0; i < n; i++) {
+        const rec = srv[i] || null;
+        const ref = (rec && refs.find((r) => r.path === rec.path)) || (refs[i] && (!rec || !refs[i].path) ? refs[i] : null);
+        const url = await WcAttach.url(ref && ref.key, (rec && rec.path) || (ref && ref.path));
+        // Ни ключа, ни пути не хватило — картинки нет нигде. Реплика остаётся с
+        // текстом и молчит про картинку, которую показать нечем: это лучше
+        // сломанной рамки.
+        // With the size the server's record keeps (attach_to_turn): the picture's place is its own from the first frame.
+        const w = Number((rec && rec.width) || (ref && ref.width)) || 0;
+        const h = Number((rec && rec.height) || (ref && ref.height)) || 0;
+        if (url) shown.push(w > 0 && h > 0 ? { src: url, width: w, height: h } : url);
+      }
+      if (shown.length) t.images = shown;
     }
     // Старые картинки этой переписки довозим на сервер по нескольку за
     // открытие — тем же ленивым правилом, что и расширение, и по той же
@@ -820,12 +828,17 @@
   // реплике докладывает: саму реплику пишет сервер.
   const TURN_IMAGES_KEY = 'wcTurnImages';
 
-  async function rememberTurnImage(uid, att, path) {
+  // The pictures of one turn, in their order; a record of before (one picture) is a list of one. The first one's fields
+  // stand on the record itself too: a page of before reads them.
+  const refsOf = (rec) => (!rec ? [] : Array.isArray(rec.list) && rec.list.length ? rec.list : rec.key || rec.path ? [rec] : []);
+
+  async function rememberTurnImages(uid, atts) {
+    const list = (atts || []).map((a) => ({
+      key: a.key, mime: a.mime, width: a.width, height: a.height, ...(a.path ? { path: a.path } : {}),
+    }));
+    if (!list.length) return;
     const map = await WcStore.one(TURN_IMAGES_KEY, {});
-    map[uid] = {
-      key: att.key, mime: att.mime, width: att.width, height: att.height,
-      ...(path ? { path } : {}),
-    };
+    map[uid] = list.length > 1 ? { ...list[0], list } : list[0];
     await WcStore.set({ [TURN_IMAGES_KEY]: map });
   }
 
@@ -833,26 +846,48 @@
     return WcStore.one(TURN_IMAGES_KEY, {});
   }
 
-  // The last picture of the conversation rides on its own turn when the new message has none (2026-11-23): the
-  // server's chain does the same for the iPhone and the extension (llm-proxy fetchChatChain: one picture, the latest).
-  // Without it the model on the next turn saw no picture at all and took back what it had read on it. One picture,
-  // never more: every picture of a long conversation on every turn would multiply the bill.
-  async function carryLastPicture(turns, messages) {
+  // The words of a message beside its pictures, as the first block. A message of pictures alone has none: Claude refuses an
+  // empty text block. `wanted` — the server writes into it (the prompt of a preset, the line about the files).
+  const wordsBlock = (text, wanted) => (String(text || '').trim() || wanted ? [{ type: 'text', text: String(text || '') }] : []);
+
+  // The pictures of the conversation ride on their own turns when the new message has none (2026-11-23; the server's chain
+  // does the same for the iPhone and the extension, llm-proxy fetchChatChain). Without it the model on the next turn saw no
+  // picture at all and took back what it had read on it. To a model not through Claude Code — every picture, the newest
+  // CARRY_MAX of them within the size of a request (30.11.2026: «видны все картинки истории»); Claude Code keeps its
+  // conversation with the pictures it was shown, so a Claude model is carried only the last message with pictures, for a
+  // turn by the key.
+  const CARRY_MAX = 8;
+  async function carryPictures(turns, messages, modelId, preset) {
     const imgs = await turnImages();
-    for (let i = Math.min(turns.length, messages.length) - 1; i >= 0; i--) {
+    const reg = (global.LexModelRegistry && global.LexModelRegistry.modelRegistry) || {};
+    const claude = ((reg[modelId] && reg[modelId].provider) || String(modelId || '').split(':')[0]) === 'anthropic';
+    let left = CARRY_MAX;
+    let room = WcAttach.MAX_TOTAL;
+    for (let i = Math.min(turns.length, messages.length) - 1; i >= 0 && left > 0; i--) {
       const t = turns[i];
       if (!t || t.role !== 'user' || messages[i].role !== 'user' || typeof messages[i].content !== 'string') continue;
-      const ref = (t.uid && imgs[t.uid]) || null;
-      const path = (ref && ref.path) || t.imagePath || null;
-      if (!ref && !path) continue;
-      const pic = await WcAttach.pictureData(ref && ref.key, path);
-      if (pic) messages[i] = { role: 'user', content: [{ type: 'text', text: messages[i].content }, { type: 'image', mime: pic.mime, data: pic.data }] };
-      return;
+      const refs = refsOf(t.uid && imgs[t.uid]);
+      const paths = (t.attachments || []).filter((a) => a.kind === 'image').map((a) => a.path);
+      const n = Math.max(refs.length, paths.length);
+      const pics = [];
+      for (let j = n - 1; j >= 0 && left > 0; j--) {
+        const ref = refs[j] || null;
+        const pic = await WcAttach.pictureData(ref && ref.key, (ref && ref.path) || paths[j] || null);
+        if (!pic || pic.data.length > room) continue;
+        room -= pic.data.length;
+        left -= 1;
+        pics.unshift({ type: 'image', mime: pic.mime, data: pic.data });
+      }
+      if (pics.length) messages[i] = { role: 'user', content: wordsBlock(messages[i].content, i === messages.length - 1 && preset).concat(pics) };
+      if (n && claude) return;
     }
   }
 
   const BACKFILL_PER_OPEN = 5;
   const backfillBusy = new Set();
+  // The messages of this page whose pictures and files are still being put on their rows: the list of a row is taken whole,
+  // and a chat read meanwhile knows a part of it, so the backfill leaves them alone.
+  const attaching = new Set();
 
   async function backfillTurnImages(convId, turns, imgs) {
     if (!convId || backfillBusy.has(convId)) return;
@@ -861,12 +896,19 @@
       let done = 0;
       for (const t of turns) {
         if (done >= BACKFILL_PER_OPEN) break;
-        const ref = t.uid && imgs[t.uid];
-        if (!ref || !ref.key || ref.path) continue;
+        const refs = attaching.has(t.uid) ? [] : refsOf(t.uid && imgs[t.uid]);
+        if (!refs.length || refs.every((r) => r.path) || refs.some((r) => !r.key && !r.path)) continue;
         const hasSrv = (t.attachments || []).some((a) => a && a.kind === 'image' && a.path);
         if (hasSrv) continue;
-        const up = await WcAttach.upload(ref.key, convId);
-        if (!up || !up.ok || !up.path) {
+        // Every picture of the message: attach_to_turn takes the whole list of the turn.
+        let up = null;
+        const sent = [];
+        for (const ref of refs) {
+          up = ref.path ? { ok: true, path: ref.path } : await WcAttach.upload(ref.key, convId);
+          if (!up || !up.ok || !up.path) break;
+          sent.push({ ...ref, path: up.path });
+        }
+        if (sent.length < refs.length) {
           // Место кончилось, вход протух, сети нет — дальше по этой переписке
           // упрёмся в то же самое. Следующее открытие попробует снова.
           if (up && (up.reason === 'quota' || up.reason === 'auth' || up.reason === 'offline')) break;
@@ -878,9 +920,9 @@
         // отказа, она вывела бы реплику из добора навсегда — с картинкой,
         // которой на сервере так и нет.
         const landed = await WcHistory.attach(convId, t.uid,
-          [{ kind: 'image', path: up.path, mime: ref.mime, width: ref.width, height: ref.height }]);
+          sent.map((r) => ({ kind: 'image', path: r.path, mime: r.mime, width: r.width, height: r.height })).concat(t.files || []));
         if (!landed) continue;
-        await rememberTurnImage(t.uid, ref, up.path);
+        await rememberTurnImages(t.uid, sent);
         done += 1;
       }
     } catch (_) { /* добор — не обязанность, показ уже состоялся */ }
@@ -908,9 +950,9 @@
     // teacher yet: the list goes on as it did before the read gave such answers.
     .filter((t) => !(t.role === 'assistant' && !String(t.text || '').trim()))
     .map((t) => {
-      const pic = t.role === 'user' && (t.attachments || []).find((a) => a && a.kind === 'image' && a.path);
+      const atts = t.role === 'user' ? (t.attachments || []).filter((a) => a && a.path) : [];
       return { role: t.role, text: (t.role === 'user' && t.later) || t.text, uid: t.uid || WcHistory.newUid(), model: t.model || null,
-        ...(pic ? { imagePath: pic.path } : {}) };
+        ...(atts.length ? { attachments: atts } : {}) };
     });
 
   function setOpen(id, turns, apart) {
@@ -1352,7 +1394,9 @@
     const modelId = m.modelOverride || (native && native.model) || await activeModelId();
     // An order chat of Profi.ru sends its tree and only the new message (below): 40a803474 took the model of order
     // chats away together with this name, and every send threw «inProfi is not defined».
-    const inProfi = !!(profiChat && m.conversationId === profiChat.key);
+    // By its key too: a message whose files went up while the person left its chat is still that chat's turn.
+    const inProfi = !!(profiChat && m.conversationId === profiChat.key)
+      || !!(m.conversationId && (WcHistory.isFolderKey(m.conversationId) || (global.LexProfi && global.LexProfi.isChatKey(m.conversationId))));
     // Модель хода — ленте: ею подписана кнопка модели под ответом.
     WcBus.broadcast({ type: 'WC_TURN_MODEL', requestId: m.requestId, modelId });
 
@@ -1422,9 +1466,10 @@
     WcBus.broadcast({ type: 'WC_TURN_UIDS', requestId: m.requestId, userUid: isRegen ? null : userUid, assistantUid });
     const opAt = opId ? global.LexTurnId.turnAuthoredAt(m.pressedAt) : null;
     const authoredAt = opAt ? new Date(opAt.userAt).toISOString() : new Date().toISOString();
-    const attachment = (m.images && m.images[0]) || null;
+    // The pictures of the message, all of them as pictures (WcAttach.MAX_PICTURES; the rest of the files went as files).
+    const pictures = (Array.isArray(m.images) ? m.images : []).filter((a) => a && a.base64).slice(0, WcAttach.MAX_PICTURES);
 
-    if (attachment && !global.LexModelRegistry.visionSupported(modelId)) {
+    if (pictures.length && !global.LexModelRegistry.visionSupported(modelId)) {
       // Loud, before any money moves. Sending a picture to a model that cannot
       // see it costs the same as sending it to one that can, and the answer
       // would just be about the text.
@@ -1439,7 +1484,7 @@
     // куда его положить, решает первый кадр (apartKey — в беседу заготовки,
     // без него — в урок: режим поменяли после того, как пришёл список).
     const apartPress = !isRegen && !apartOwn && m.mode === 'native' && m.presetMode === 'separate';
-    const question = { role: 'user', text: m.text, uid: userUid };
+    const question = { role: 'user', text: m.text, uid: userUid, ...(isRegen && m.attachments ? { attachments: m.attachments } : {}) };
     let placed = !apartPress;
     let editTail = null;
     if (isEdit) {
@@ -1451,52 +1496,62 @@
     // Everything the model sees, inline. There is no server-side thread to
     // chain onto — every text surface ships the whole conversation now.
     //
-    // The picture rides as a neutral block beside the text, and ONLY on the
-    // turn that carries it: the text block must come first (the server writes
-    // its prompt prefix into it), the data is bare base64 with no `data:`
-    // prefix, and one image per message. Older turns keep their text only,
-    // except the LAST picture of the conversation when this message has none
-    // (carryLastPicture) — re-sending every picture of a long conversation on
-    // every turn would multiply the bill by the number of pictures in it.
-    const messages = (placed ? buf : buf.concat([question])).map((t) => ({ role: t.role, content: t.text }));
-    // Обещание загрузки картинки в бакет; null, когда картинки нет.
-    let uploading = null;
-    if (attachment) {
+    // The pictures ride as neutral blocks beside the text: the text block must come first (the server writes its prompt
+    // prefix into it), the data is bare base64 with no `data:` prefix. Older turns keep their text only, except the
+    // pictures of the conversation when this message has none (carryPictures).
+    //
+    // A message of pictures or files alone has no words: in the history, and as the question of another answer, it stands
+    // by the mark in their place (LexFileAttach.turnText, as the server's). The new message is not marked: what the
+    // server reads of it is the words of the person.
+    const messages = (placed ? buf : buf.concat([question])).map((t) => ({
+      role: t.role, content: t.role === 'user' && (t !== question || isRegen) ? global.LexFileAttach.turnText(t.text, t.attachments) : t.text,
+    }));
+    // Обещания загрузки картинок в бакет, по картинке; пусто, когда картинок нет.
+    let uploading = [];
+    if (pictures.length) {
       messages[messages.length - 1] = {
         role: 'user',
-        content: [
-          { type: 'text', text: m.text },
-          { type: 'image', mime: attachment.mime, data: attachment.base64 },
-        ],
+        content: wordsBlock(m.text, !!m.mode || !!(Array.isArray(m.files) && m.files.length)).concat(pictures.map((a) => ({ type: 'image', mime: a.mime, data: a.base64 }))),
       };
-      await rememberTurnImage(userUid, attachment);
+      await rememberTurnImages(userUid, pictures);
       // Загрузка в бакет идёт ПАРАЛЛЕЛЬНО с запросом к учителю: ответ модели
       // всё равно дольше. Забираем её ниже, ровно в момент записи реплики.
-      uploading = WcAttach.upload(attachment.key, writeKey);
-    } else if (!isEdit && global.LexModelRegistry.visionSupported(modelId)) {
-      await carryLastPicture(placed ? buf : buf.concat([question]), messages).catch(() => {});
+      uploading = pictures.map((a) => WcAttach.upload(a.key, writeKey));
+      attaching.add(userUid);
+    } else if (!isEdit && !inProfi && !WcHistory.isEmFeedKey(writeKey) && global.LexModelRegistry.visionSupported(modelId)) {
+      // A turn of the tree (an order chat, a chat of the folders, a feed) carries its own message only: the server reads the rest.
+      await carryPictures(placed ? buf : buf.concat([question]), messages, modelId, !!m.mode).catch(() => {});
     }
 
     // Files of this message (lex-file-attach.js): uploaded when picked, their paths known. The
     // server is told HOW MANY attachments the message carries (meta.attachments) and waits for the
-    // paths on the question's row before it tells the model; so the whole list — the picture, once
-    // its upload is in, and the files — is reported right after the press, again and again until
+    // paths on the question's row before it tells the model; so the whole list — the pictures, once
+    // their uploads are in, and the files — is reported right after the press, again and again until
     // the server has written the row (attachEarly), not after the answer.
     const files = (!isRegen && Array.isArray(m.files)) ? m.files.filter((f) => f && f.path).slice(0, 10) : [];
-    const attachCount = files.length ? Math.min(10, files.length + (attachment ? 1 : 0)) : 0;
+    if (files.length) question.attachments = files;
+    const attachCount = files.length ? Math.min(10, files.length + pictures.length) : 0;
     let attachStop = false;
     let attachingFiles = null;
-    const pictureRecord = async () => {
-      if (!uploading) return null;
-      const up = await uploading.catch(() => null);
-      return (up && up.ok && up.path)
-        ? { kind: 'image', path: up.path, mime: attachment.mime, width: attachment.width, height: attachment.height }
-        : null;
+    // The records of the pictures that got into the bucket, in their order; `refs` — the same with the keys of this browser.
+    let uploadWhy = null;
+    const pictureRecords = async () => {
+      const ups = await Promise.all(uploading.map((p) => p.catch(() => null)));
+      const list = [];
+      const refs = [];
+      ups.forEach((up, i) => {
+        const a = pictures[i];
+        const ok = !!(up && up.ok && up.path);
+        if (!ok) uploadWhy = uploadWhy || (up && up.reason) || 'failed';
+        refs.push(ok ? { ...a, path: up.path } : a);
+        if (ok) list.push({ kind: 'image', path: up.path, mime: a.mime, width: a.width, height: a.height });
+      });
+      if (list.length) question.attachments = list.concat(files);
+      return { list, refs };
     };
     if (files.length) {
       attachingFiles = (async () => {
-        const pic = await pictureRecord();
-        const list = (pic ? [pic] : []).concat(files);
+        const list = (await pictureRecords()).list.concat(files);
         return global.LexFileAttach.attachEarly(() => WcHistory.attach(writeKey, userUid, list), { stop: () => attachStop });
       })();
     }
@@ -1550,6 +1605,9 @@
       pressOps.delete(m.requestId);
       ledOf.delete(m.requestId);
       unsubscribe();
+      await ended(msg).finally(() => attaching.delete(userUid));
+    });
+    const ended = async (msg) => {
       // A turn refused before its first word has no row on the server: nothing to attach to.
       if (msg.type === 'STREAM_ERROR' && !answer) attachStop = true;
       // Нажатие отдельного разговора без первого кадра: куда лёг ход, сервер
@@ -1597,21 +1655,20 @@
       if (attachingFiles) {
         const landed = await attachingFiles.catch(() => false);
         if (!landed) console.warn(TAG, 'files not attached: the server has no row for this turn');
-        const pic = await pictureRecord();
-        if (pic && landed) await rememberTurnImage(userUid, attachment, pic.path).catch(() => {});
+        const { refs } = await pictureRecords();
+        if (refs.length && landed) await rememberTurnImages(userUid, refs).catch(() => {});
         return;
       }
-      if (!uploading) return;
+      if (!uploading.length) return;
       try {
-        const up = await uploading;
-        if (!(up && up.ok && up.path)) {
-          WcUI.toast(up && up.reason === 'quota'
+        const { list, refs } = await pictureRecords();
+        if (list.length < uploading.length) {
+          WcUI.toast(uploadWhy === 'quota'
             ? 'Картинка осталась только на этом устройстве: место для файлов закончилось.'
             : 'Картинка осталась только на этом устройстве: не удалось сохранить её на сервере.');
-          return;
+          if (!list.length) return;
         }
-        const landed = await WcHistory.attach(writeKey, userUid,
-          [{ kind: 'image', path: up.path, mime: attachment.mime, width: attachment.width, height: attachment.height }]);
+        const landed = await WcHistory.attach(writeKey, userUid, list);
         if (!landed) {
           // Строки нет — сервер этот ход не завёл (ход без номера операции или
           // оборван до того, как поставщик принял запрос). Тогда и вопроса в
@@ -1619,11 +1676,11 @@
           console.warn(TAG, 'picture path not attached: the server has no row for this turn');
           return;
         }
-        await rememberTurnImage(userUid, attachment, up.path);
+        await rememberTurnImages(userUid, refs);
       } catch (err) {
         console.warn(TAG, 'picture path not reported:', err && err.message);
       }
-    });
+    };
 
     if (opId) turnFates.set(m.requestId, { opId, chatKey: writeKey, text: '' });
     core.streamExplainWord(
@@ -1943,6 +2000,7 @@
         ...(apartKey ? { threadKey: apartKey } : {}),
         text: prev.text,
         images: [],
+        attachments: prev.attachments || null,
         modelOverride,
         userUid,
         assistantUid,

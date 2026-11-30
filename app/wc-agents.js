@@ -1193,7 +1193,12 @@
       agent: (key) => byKey.get(key) || null,
       // The agent of the screen on top: its folder, its journal, its passport, its instruction or memory; null on the list.
       // The capsule «New chat» on these screens begins a chat with it (wc-app.js openQuick → newAgentChat).
-      currentAgent: () => (current ? { key: current.key, name: current.name || current.key } : null),
+      // profile, talk — where its arrow sends and what its field takes, as the server's list says (LexChatProfile.profileOfAgent).
+      currentAgent: () => {
+        if (!current) return null;
+        const a = byKey.get(current.key) || current;
+        return { key: current.key, name: current.name || current.key, profile: a.profile || null, talk: a.talk || null };
+      },
       // The screen on top: home, screen, agent, log, passport, instruction, memory.
       get screen() { return frame.screen; },
       // The passport of an agent from the head of its task chat (the chat leaves, the passport stands over its folder).

@@ -130,12 +130,14 @@
   }
 
   // The stored files of a turn (chat_files.sql): a photo, a voice message, a video, a document the
-  // client sent in a messenger or on Profi, or what went to him there. Only objects of chat-files
-  // (the server lets no other through) and the files that did not come, with their reason.
+  // client sent in a messenger or on Profi, or what went to him there — and, in a task chat of an agent, what Gennady put
+  // into the field of Lex (user-attachments). Only objects of these two stores (the server lets no other through) and the
+  // files that did not come, with their reason.
+  const STORES = ['chat-files/', 'user-attachments/'];
   function storedFilesOf(attachments) {
     return (Array.isArray(attachments) ? attachments : [])
       .filter((a) => a && typeof a === 'object'
-        && ((typeof a.path === 'string' && a.path.indexOf('chat-files/') === 0) || typeof a.missing === 'string'));
+        && ((typeof a.path === 'string' && STORES.some((b) => a.path.indexOf(b) === 0)) || typeof a.missing === 'string'));
   }
 
   // The words the database put into the text for a file the bubble now shows itself: «Голосовое, 0:26»
@@ -843,6 +845,12 @@
     return !!(data && data.kind === 'agent' && data.chatKey && data.agent && (data.agent.state || 'working') === 'working');
   }
 
+  // The agent of this chat works in the base and is stopped there (the profile's `stop`), not by the turn of the model.
+  function baseStop(data) {
+    const P = Profiles();
+    return !!(data && P) && P.profileOf(data.chatKey, data).stop === 'agent';
+  }
+
   function createChat(deps) {
     const folder = !!deps.folder;
     let data = null;
@@ -1255,7 +1263,7 @@
         if (by === 'gennady') {
           // His word to the model about this question: the bubble of the person's word to Lex, «To Lex» over it (in a task
           // chat of an agent the bubble alone: every word there goes to the agent).
-          const bubble = self.whoisWordBubble(words, t.authoredAt, { plain: agent() });
+          const bubble = self.whoisWordBubble(words, t.authoredAt, { plain: agent(), files: storedFilesOf(t.attachments) });
           row.appendChild(bubble);
           if (!still) self.attachWhoisMenu(row, bubble, t, 'out', false);
           // Lex has not answered yet: Lex «thinks» under the word (the dots of the assistant), for a minute and a half
@@ -1283,6 +1291,9 @@
           const ag = (data && data.agent) || {};
           const part = M.whois({ task: true, author: ag.name || ag.key || '', body, at: t.authoredAt, onGo });
           row.appendChild(part);
+          // What the agent brought with its word: the cards and the pictures of an answer (В7.112).
+          const brought = M.answerFiles ? M.answerFiles(storedFilesOf(t.attachments), fileIo) : null;
+          if (brought) row.appendChild(brought);
           row.dataset.in = '1';
           if (!still) self.attachWhoisMenu(row, part, t, null, false);
           return row;
@@ -1417,7 +1428,8 @@
       },
 
       // The word of Gennady to Lex: the bubble «To Lex» of the person's word, the same in the chat and at its end.
-      // o.plain — the same grey bubble without «To Lex» (a task chat of an agent, board AgChat).
+      // o.plain — the same grey bubble without «To Lex» (a task chat of an agent, board AgChat); o.files — what he put to
+      // the word, drawn as in any word to Lex: the pictures as squares, the files as cards (LexMessage.files, В7.21).
       whoisWordBubble(words, at, o) {
         const M = global.LexMessage;
         let label = null;
@@ -1426,7 +1438,10 @@
           label.append(M.sparkle(12), document.createTextNode('To Lex'));
         }
         // Seen by Gennady alone: the crossed eye 12 after the time, where the ticks stand on what went to the person.
-        return M.bubble({ side: 'out', tone: 'self', label, text: words, stamp: M.stamp({ at, tail: label ? M.eyeOff(12) : null }) });
+        const list = (o && Array.isArray(o.files)) ? o.files : [];
+        const media = list.length && M.files ? M.files(list, fileIo, { free: true, view: { who: 'You', at, caption: words } }) : null;
+        return M.bubble({ side: 'out', tone: 'self', label, text: words, ...(media ? { media } : {}),
+          stamp: M.stamp({ at, tail: label ? M.eyeOff(12) : null }) });
       },
 
       // Lex «thinks»: the assistant waiting for its first word — its head and the three dots, drawn by the rule of the
@@ -1701,7 +1716,6 @@
         sheet = deps.sheet({ title, body });
       },
 
-      // The person's word to the model: on the right, grey, «To Lex» over it, the time under it.
       // The head of a word of Lex in the chat: the sparkle, «Lex», the time, «only you see this» — one for the answer of the
       // assistant being drawn (dress) and for the assistant waiting for its first word (thinking).
       lexHead(at) {
@@ -1709,15 +1723,22 @@
         const head = make('div', 'lex-msg-head lex-profi-lex-head', '');
         const mark = make('span', 'lex-profi-lex-mark', '');
         mark.appendChild(M.sparkle(14));
-        const only = make('span', 'lex-profi-only', '');
-        only.append(M.eyeOff(12), document.createTextNode('only you see this'));
-        head.append(mark, make('span', 'lex-msg-name', 'Lex'), make('span', 'lex-msg-time', at ? M.timeOf(at) : ''), only);
+        const ag = agent() ? (data && data.agent) || {} : null;
+        head.append(mark, make('span', 'lex-msg-name', ag ? (ag.name || ag.key || 'Lex') : 'Lex'),
+          make('span', 'lex-msg-time', at ? M.timeOf(at) : ''));
+        // A chat with a person: the words to Lex and its answers are seen by Gennady alone. With an agent all of them are.
+        if (!ag) {
+          const only = make('span', 'lex-profi-only', '');
+          only.append(M.eyeOff(12), document.createTextNode('only you see this'));
+          head.append(only);
+        }
         return head;
       },
 
-      // The answer of the model: on the left in a dashed frame, «Lex · only you see this» over
-      // it, the mark of the model beside it. Both are the bubbles of lex-message.js laid over
-      // the turns the thread made; dressing twice changes nothing.
+      // The person's word to the model: on the right, grey, «To Lex» over it, the time under it (in a task chat of an agent
+      // no «To Lex»: every word there is the agent's). The answer of the model: on the left, «Lex · only you see this» over
+      // it — in a task chat of an agent the agent's name. Both are the bubbles of lex-message.js laid over the turns the
+      // thread made; dressing twice changes nothing.
       dress(thread) {
         const M = global.LexMessage;
         for (const t of thread.querySelectorAll(':scope > .wc-turn-user')) {
@@ -1725,9 +1746,11 @@
           if (!box) continue;
           if (!box.classList.contains('lex-bubble')) {
             box.classList.add('lex-bubble', 'is-out', 'is-self');
-            const label = make('div', 'lex-bubble-label', '');
-            label.append(M.sparkle(12), document.createTextNode('To Lex'));
-            box.prepend(label);
+            if (!agent()) {
+              const label = make('div', 'lex-bubble-label', '');
+              label.append(M.sparkle(12), document.createTextNode('To Lex'));
+              box.prepend(label);
+            }
           }
           // The time of the word is not in the bubble: it stands in the row of actions under it (В7.78, wc-thread.js).
         }
@@ -1973,8 +1996,9 @@
           }
           // The word to Lex of the branch «who is this» the press put here, until the chat draws it.
           if (whoisWord) items.push(self.whoisWordItem());
-          // A task chat of an agent that works (board AgChat): the last line of the feed is the live stage (В7.63).
-          else if (agent() && agentWorks(data) && global.LexSection) {
+          // A task chat of an agent that works by the base (board AgChat; its Stop is the base's): the last line of the feed is
+          // the live stage (В7.63). Where the answer is the model's own turn, its stream is in the feed: no second sign.
+          else if (agent() && agentWorks(data) && baseStop(data) && global.LexSection) {
             const live = make('div', 'wc-turn lex-profi-msg lex-agent-stage');
             // a session of Claude Code gives the step in words (stage_text, as the main chat's grey line)
             live.appendChild(global.LexSection.liveStage({ stage: data.agent.stage || null, text: data.agent.stage_text || null }));

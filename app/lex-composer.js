@@ -18,6 +18,8 @@
 //       els = { root (data-chat-kind), presets, mic, voice, newChat (an element or a list) }
 //   plusItems(parts, o) → the items of «+» in their order: o = { attached: { url, label, iconUrl } | null, image(),
 //       file(), model: { label, open(anchor) } | null, anchor, open(url) }
+//   refuseFiles(parts) → null, or the one refusal of an attachment (a choice, a paste, a drop, a send)
+//   dropWords(parts, max) → { takes, title, note } — what the zone of dragged files promises in this chat
 //   holdWays(parts, ways, o) → the ways the held arrow offers, or null: only where the profile has a hold; o.files —
 //       how many files lie in the field. A chat whose door carries them (parts.filesGo: a chat of the folders,
 //       folder-send — LexChatProfile.filesOf) sends them with the words: the head says how many go (`files: 'go'`); an
@@ -38,7 +40,8 @@
     const out = { kind: (p && p.kind) || 'main', field: !!(p && p.field) };
     for (const part of ['presets', 'mic', 'voice', 'newChat']) out[part] = has(part);
     for (const part of PLUS) out[part] = has(part);
-    // A picture and a file are one door of the field (the attachment strip): a chat that takes neither takes no file.
+    // A picture and a file are one door of the field (the attachment strip): a chat that takes neither takes no file
+    // (refuseFiles).
     out.files = out.image || out.file;
     out.hold = !!(p && p.hold);
     out.send = (p && p.send) || 'model';
@@ -72,6 +75,18 @@
     return ps;
   }
 
+  // Does the field take a file at all? The one refusal of an attachment, for every way in (a choice, a paste, a drop, a
+  // send) and every chat: null — it does; else the words. A chat takes none when its profile gives «+» neither a picture
+  // nor a file (today an agent the server has not turned yet, LexChatProfile.AGENT_DOOR). The iPhone: ComposerPlus.swift.
+  const NO_FILES = 'This chat takes only words.';
+  const refuseFiles = (ps) => (ps && !ps.files ? NO_FILES : null);
+  // What the zone over the chat promises while files are dragged: the truth of this chat.
+  function dropWords(ps, max) {
+    if (refuseFiles(ps)) return { takes: false, title: NO_FILES, note: '' };
+    const note = ps && ps.filesGo ? `Up to ${max || 10} files in one message.` : 'Lex reads them with your question.';
+    return { takes: true, title: 'Add to the message', note };
+  }
+
   function plusItems(ps, o) {
     const x = o || {};
     const items = [];
@@ -85,8 +100,8 @@
         onSelect: () => { if (typeof x.open === 'function') x.open(att.url); },
       });
     }
-    // A chat that takes only words (a chat with an agent) has no picture and no file: the items that would only refuse
-    // are not drawn (docs/spec/21-chat-canvas.md, «Виды чатов и их части»).
+    // A chat that takes no picture or no file: the items that would only refuse are not drawn (docs/spec/21-chat-canvas.md,
+    // «Виды чатов и их части»).
     if (ps.image && typeof x.image === 'function') items.push({ label: 'Attach image', icon: 'image', onSelect: () => x.image() });
     // Any file (2026-11-17): a PDF, a document, a video, an archive — to the message, so that it can go on to people.
     if (ps.file && typeof x.file === 'function') items.push({ label: 'File', icon: 'file', onSelect: () => x.file() });
@@ -126,5 +141,5 @@
 
   const folded = (ps, sending) => !sending && !ps.voice;
 
-  root.LexComposer = { PLUS, FILES_STAY, filesGoWords, parts, paint, plusItems, holdWays, sendFace, folded };
+  root.LexComposer = { PLUS, FILES_STAY, NO_FILES, filesGoWords, parts, paint, plusItems, refuseFiles, dropWords, holdWays, sendFace, folded };
 })(typeof window !== 'undefined' ? window : globalThis);
