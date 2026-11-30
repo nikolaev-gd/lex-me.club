@@ -1033,7 +1033,8 @@
     // pointer is captured once the gesture is on; and it always ends. A release, and a move with no button down (the
     // release came outside the window, unseen), call `end(event)`: the tile is put down. A cancel of the pointer, a lost
     // capture, Escape, the window losing focus or going hidden call `end(null)`: nothing changes, the board stands as it
-    // stood (the model is never touched during a gesture). → { capture(node), stop() }; stop() is safe more than once.
+    // stood (the model is never touched during a gesture). While it lasts (html.lex-board-gesture) the live chats of the
+    // tiles stay live and only take no pointer (wc-board-live.js): nothing is put in their place. → { capture(node), stop() }; stop() is safe more than once.
     function gesture(e, end) {
       const root = document.documentElement;
       const pid = e.pointerId;
@@ -1068,10 +1069,6 @@
       document.addEventListener('visibilitychange', hidden);
       global.addEventListener('pointermove', unseen, true);
       return {
-        // Something really moves (a tile carried, its size drawn, a message carried): only now do the live chats of the
-        // tiles step aside for their still copies (wc-board-live.js). A press, even held, moves nothing: the chats stay
-        // live under it (Gennady 30.11.2026: a row held swapped every chat of the board for its copy and back — «прыжки»).
-        moving() { if (!over) root.classList.add('lex-board-moving'); },
         capture(node) {
           if (over || !node || held) return;
           try { node.setPointerCapture(pid); held = node; node.addEventListener('lostpointercapture', quit); } catch (_) { /* a pointer already up */ }
@@ -1079,7 +1076,7 @@
         stop() {
           if (over) return;
           over = true;
-          root.classList.remove('lex-board-gesture', 'lex-board-moving');
+          root.classList.remove('lex-board-gesture');
           document.removeEventListener('selectstart', noSel, true);
           document.removeEventListener('dragstart', noSel, true);
           document.removeEventListener('keydown', esc, true);
@@ -1243,7 +1240,7 @@
       if (n) n.classList.add('is-dragging');
       el.classList.add('is-dragging');
       try { const s = global.getSelection && global.getSelection(); if (s) s.removeAllRanges(); } catch (_) { /* none */ }
-      if (drag.g) { drag.g.moving(); drag.g.capture(el); }
+      if (drag.g) drag.g.capture(el);
       showSlot(find(drag.base, drag.id));
       follow();
     }
@@ -1485,8 +1482,15 @@
       corner = { id, base: clone(layout), sx: e.clientX, sy: e.clientY, w0: p0.width, h0: p0.height, w: t0.w, h: t0.h, next: null, raf: 0, cx: e.clientX, cy: e.clientY };
       el.classList.add('is-corner');
       wrap.classList.add('is-resizing');
+      // The pill stands in the grid, by the corner of the tile: inside the tile its live chat would cover it.
       const label = make('span', 'lex-board-size');
-      wrap.appendChild(label);
+      grid.appendChild(label);
+      const labelAt = (t) => {
+        const p = px(t);
+        label.style.maxWidth = `${Math.max(0, p.width - 36)}px`;
+        label.style.transform = `translate(${p.left + p.width - 26}px, ${p.top + p.height - 26}px) translate(-100%, -100%)`;
+      };
+      labelAt(t0);
       // The levels: as many columns as the tile draws at that size (o.levelsAt — the owner counts them as it draws them:
       // Messengers has three levels, a folder two), else as many as the width holds.
       const levelsAt = (w, h) => {
@@ -1510,7 +1514,7 @@
         let node = null;
         try { node = o.render(id, dimsOf(t), t); } catch (_) { node = null; }
         if (!node || wrap.firstChild === node) return;
-        for (const x of [...wrap.children]) if (x !== label && !x.classList.contains('lex-grid-more') && !x.classList.contains('lex-board-grip')) x.remove();
+        for (const x of [...wrap.children]) if (!x.classList.contains('lex-grid-more') && !x.classList.contains('lex-board-grip')) x.remove();
         wrap.insertBefore(node, wrap.firstChild);
         wrap.dataset.cells = `${t.w}x${t.h}`;
         wrap.dataset.size = sizeOf(t.w, t.h);
@@ -1544,6 +1548,7 @@
         corner.next = next;
         shown = next;
         put(wrap, find(next, id));
+        labelAt(find(next, id));
         arrange();
         redraw(find(next, id));
       };
@@ -1575,7 +1580,6 @@
       global.addEventListener('pointerup', upFn);
       global.addEventListener('pointercancel', upFn);
       g = gesture(e, upFn);
-      g.moving();
       g.capture(e.target.closest('.lex-board-grip') || wrap);
     }
 
@@ -1644,7 +1648,6 @@
           try { const s = global.getSelection && global.getSelection(); if (s) s.removeAllRanges(); } catch (_) { /* none */ }
           // From here on, not before: a press on a message that never moves keeps selecting its text.
           st.g = gesture(e, () => { st.target = null; upFn(); });   // ended unseen: nothing is carried anywhere
-          st.g.moving();
           st.g.capture(el);
         }
         st.ghost.style.left = `${ev.clientX - 16}px`;

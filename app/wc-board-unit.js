@@ -812,6 +812,13 @@
       // The screen of whom a chat is with stands inside the chat's column (wc-board-chat.js leaf): it took the room of one
       // more level when the columns were counted, the chat's column holds both. The passport of an agent is a column.
       lay.vis = lay.vis.filter((L) => L.kind !== 'ent' || !!u.agentEnt);
+      // One column with that screen open: the column is the chat's (the screen stands in it), not an empty tile — an empty
+      // one let the live chat go and loaded it again when the tile was widened.
+      if (!lay.vis.length && isLeaf(leafL.kind)) {
+        const L = lay.all[leafL.lv];
+        lay.vis = [L];
+        lay.folded = lay.folded.filter((x) => x !== L);
+      }
       const ws = colWidths(lay.vis, width, { cells: dims.w, ent: lay.all.some((L) => L.kind === 'ent') && !u.agentEnt });
       const fixed = ws.reduce((a, w) => a + (w || 0), 0);
       const nFlex = ws.filter((w) => w == null).length || 1;
@@ -826,6 +833,7 @@
       u.waitUsed = new Set();
       const cols = [];
       let chatShown = false;
+      let chatMissing = false;
       // The open thing: the last level really picked (not a preview, not the root, in the path) — or the passport of the
       // agent beside it. Its head pulls it out (wave 4); «Open as a block» of ⋯ does the same.
       const picked = cleanPath(u.path).length;
@@ -856,7 +864,7 @@
           else if (L.kind === 'chat' || L.kind === 'letter') {
             const c = chatOf(u, root, L, lay.all, block);
             if (c === undefined) node = ladder(u, `leaf|${L.key}`, L.title, null);
-            else if (!c) node = gone(L.kind === 'letter' ? 'This news is gone' : 'This chat was deleted', 'It is not in this list any more.', id);
+            else if (!c) { chatMissing = true; node = gone(L.kind === 'letter' ? 'This news is gone' : 'This chat was deleted', 'It is not in this list any more.', id); }
             else {
               loaded(u, `leaf|${L.key}`);
               u.refs.set(L.key, c.ref);
@@ -903,9 +911,11 @@
         if (u.find && u.find.i === i) filterRows(node, u.find.text);
         cols.push(col);
       });
-      // The chat of a column that left (its level closed, the tile narrowed to a stack of another level): its frame goes.
-      if (!chatShown && u.leafOn && d.chat) d.chat.dropLeaf(chatSlot);
-      u.leafOn = chatShown;
+      // The chat of a column closed (its level is not in the path any more, or the chat is gone): its frame goes. A chat that
+      // only has no column now (the width, a list read again) is hidden and kept: it comes back as it stood.
+      const chatKept = chatShown || ((leafL.kind === 'chat' || leafL.kind === 'letter') && !chatMissing);
+      if (!chatKept && u.leafOn && d.chat) d.chat.dropLeaf(chatSlot);
+      u.leafOn = chatShown || (u.leafOn && chatKept);
       for (const [k, c] of [...u.cols]) if (!c.used) u.cols.delete(k);
       // A column that waited and is not on the screen any more: its ladder stops (its word with it).
       for (const k of [...u.wait.keys()]) if (!u.waitUsed.has(k)) loaded(u, k);

@@ -12,7 +12,7 @@
 //   · the pass — the page renews it, the frame asks the page (lex-web-auth.js, one refresh at a time);
 //   · presence — the page says which chat is on the screen (the tile last pressed), a frame never does;
 //   · «seen» — a frame begins its visit only while its tile is on the screen (shown), never first in a gesture (a chat
-//     held or carried is read once it stands), and ends it when hidden;
+//     carried is read once it stands), and ends it when hidden;
 //   · a new version of the page — the page takes it (all frames with it), a frame never reloads itself;
 //   · the microphone — one at a time for the whole window (the voice, a voice message, a dictation): while one
 //     records, the microphone of every other is out of reach (html[data-lex-mic-elsewhere]).
@@ -20,9 +20,18 @@
 // A frame lives in ONE layer over the board, never inside a tile: a frame taken out of the page and put back is loaded
 // again (its stream, its field and its scroll gone), and the board moves the nodes of its tiles freely (a space
 // switched, a tile on the whole board, a skeleton). The tile gives the place (`host`), the layer puts the frame over it
-// at every change (VS Code keeps its webviews so: one layer, laid over the editor's element). While the board is in a
-// gesture that moves something (a tile carried, its size drawn, a message carried) the frames step aside and each tile shows a still copy of
-// its chat (its last messages and its field), so the tile carried is never under a frame and a drop sees the tiles.
+// at every change (VS Code keeps its webviews so: one layer, laid over the editor's element).
+//
+// A chat open on the board is never shown as anything but itself (Gennady 30.11.2026: a corner drawn, a tile carried — every
+// chat of the board became «the first version of itself» until the hand let go). No gesture hides a frame or lays a copy
+// over it: the frames stay live and follow their tiles in the same frame of the screen. The two things a gesture needs:
+//   · the board must see the pointer over the chats — while html.lex-board-gesture stands the frames take no pointer
+//     (wc-app.css; VS Code's sash does the same with every iframe of the window, base/browser/ui/sash/sash.ts);
+//   · the tile carried must not lie under another chat — the layer makes no stacking context of its own, so a frame and
+//     a tile are ordered by one scale of z-index: the frames 6, the tile carried 50 (lex-section.css), the frame of that
+//     tile 51 (.is-carried here). The line of the place (7; 46 under the corner), the size of the corner (47) and the
+//     message carried (90) stand over the frames too (VS Code: a webview stands one over its anchor's z-index,
+//     base/browser/overlayLayoutElement.ts).
 //
 // create(d) — the page's side. d:
 //   layerParent           the node the layer goes into (it stays in the page for the page's life)
@@ -35,7 +44,7 @@
 //
 // embedded() — the frame's side: the page's host, or null when this page is no frame of a tile.
 (function (global) {
-  const MAX_FRAMES = 16;            // frames kept at once; past it the one hidden longest (and idle) goes
+  const MAX_FRAMES = 16;            // frames kept at once; past it the one hidden longest (idle, its tile not on the board) goes
   const IDLE_DROP_MS = 15 * 60000;  // a frame hidden this long and idle goes (its chat comes back from the server)
   const SYNC_MS = 450;              // after a change the layer follows the hosts for this long (the board's moves)
   // Frames load three at a time, the ones on the screen first: ten frames at once ask the server for ~1100 files together
@@ -130,7 +139,7 @@
     let focused = null;         // the slot whose frame was pressed last
     let raf = 0;
     let followUntil = 0;
-    let gesture = false;
+    const inGesture = () => document.documentElement.classList.contains('lex-board-gesture');
 
     const winOf = (f) => { try { return f.el.contentWindow; } catch (_) { return null; } };
     const appOf = (f) => { const w = winOf(f); try { return w && w.WcApp ? w.WcApp : null; } catch (_) { return null; } };
@@ -173,6 +182,7 @@
     global.LexLiveHost = host;
 
     function urlFor(ref) { const u = d.urlOf(ref); return u ? `${u}${u.includes('?') ? '&' : '?'}embed=1` : null; }
+    const chatOf = (ref) => (global.LexBoard && LexBoard.refKey ? LexBoard.refKey(ref) : String((ref && ref.chatKey) || ''));
     const quietUrl = (u, quiet) => (u && quiet ? `${u}&quiet=1` : u);
     // The frame of a slot, made the first time its tile shows a chat live.
     // quiet — a chat just pulled out onto the board: its field does not take the cursor by itself (&quiet=1, wc-app.js).
@@ -220,10 +230,12 @@
         const app = appOf(f);
         const quiet = !!(o && o.quiet);
         const url = quietUrl(urlFor(ref), quiet);
+        const was = f.ref;
         f.ref = ref;
         f.title = String(ref.title || f.title || 'Chat');
         f.el.title = f.title;
         if (key && f.key === key) { /* the frame already holds that chat (it was adopted) */ }
+        else if (chatOf(was) && chatOf(was) === chatOf(ref)) { /* the same chat under a new title or a fuller ref: it stays as it stands */ }
         else if (f.ready && app && typeof app.embedOpen === 'function') { f.key = key; app.embedOpen(Object.assign({}, d.placeOf(ref), quiet ? { quiet: true } : null)); }
         else if (url && url !== f.url) {
           f.key = key;
@@ -283,10 +295,13 @@
       f.loading = false;
       pump();
     }
+    // A frame whose tile stands on the board on the screen (scrolled past the edge too) is never let go: the next drawing
+    // of the board would load it again (a board of more chats than MAX_FRAMES loaded the same ones again and again).
+    const stands = (f) => !f.host || (!!d.on() && f.host.isConnected);
     // Too many frames: the one hidden longest that holds nothing (no words, no stream, no recording) goes.
     function trim() {
       if (frames.size <= MAX_FRAMES) return;
-      const idle = [...frames.values()].filter((f) => !f.shown && !busyOf(f)).sort((a, b) => a.at - b.at);
+      const idle = [...frames.values()].filter((f) => !f.shown && !stands(f) && !busyOf(f)).sort((a, b) => a.at - b.at);
       while (frames.size > MAX_FRAMES && idle.length) drop(idle.shift().slot);
     }
     function busyOf(f) {
@@ -298,9 +313,16 @@
     const seen = new WeakSet();
     const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => kick()) : null;
     function watch(el) { if (ro && !seen.has(el)) { seen.add(el); ro.observe(el); } }
-    const mo = new MutationObserver(() => kick());
+    // In a gesture the frames move in the same frame of the screen as their tiles: the board writes the place of a tile, this
+    // runs right after it, before the paint (by kick alone a chat lagged one frame behind its tile). The frames' own
+    // changes (written by sync) are no news.
+    const mo = new MutationObserver((list) => {
+      if (list.every((m) => layer.contains(m.target))) return;
+      if (inGesture()) sync();
+      kick();
+    });
     mo.observe(d.layerParent, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
-    new MutationObserver(() => kick()).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    new MutationObserver(() => { sync(); kick(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
     global.addEventListener('resize', kick);
     // A scroll moves the frames in the same event, before the frame is drawn — not one frame later (a chat lagging over
     // the tile below it while the board scrolls).
@@ -327,75 +349,65 @@
         try { app.embedShown(on); } catch (_) { /* the frame is going */ }
       }
     }
-    // A still copy of the chat in its tile while the frames step aside: its last messages and its field.
-    function still(f) {
-      const h = f.host;
-      if (!h || !h.isConnected || !global.LexTiles || !LexTiles.peek) return;
-      const app = appOf(f);
-      let turns = null;
-      try { turns = app && typeof app.embedPeek === 'function' ? app.embedPeek() : null; } catch (_) { turns = null; }
-      const old = h.querySelector(':scope > .lex-live-still');
-      const box = make('div', 'lex-live-still');
-      box.appendChild(LexTiles.peek({ turns: Array.isArray(turns) ? turns : [], hint: `Message ${String(f.title || 'chat').split(' | ')[0]}…`, onCompose: () => {} }));
-      if (old) old.replaceWith(box); else h.appendChild(box);
-    }
-
+    // The place of every frame, read first (all of them, one layout), then written.
     function sync() {
       const on = !!d.on();
-      // Only while something really moves (lex-board.js gesture().moving()): a press held on a row or a head leaves every
-      // chat live — the swap to still copies and back read as a jump of every chat on the board.
-      const g = document.documentElement.classList.contains('lex-board-moving');
-      if (g && !gesture) for (const f of frames.values()) if (f.shown) still(f);
-      // The gesture over: the frames are back, their still copies go (a frame is transparent over its tile).
-      if (!g && gesture) for (const f of frames.values()) { const c = f.host && f.host.querySelector(':scope > .lex-live-still'); if (c) c.remove(); }
-      gesture = g;
-      layer.classList.toggle('is-held', g);
+      const g = inGesture();
       const L = layer.getBoundingClientRect();
+      const rows = [];
       for (const f of frames.values()) {
         const h = f.host;
         let r = on && h && h.isConnected ? h.getBoundingClientRect() : null;
         if (r && (r.width < 60 || r.height < 60)) r = null;
-        let clip = null;
-        if (r) {
-          const c = (h.closest('.lex-board-scroll') || h.closest('#wc-today') || layer).getBoundingClientRect();
-          clip = { t: Math.max(0, c.top - r.top), l: Math.max(0, c.left - r.left), b: Math.max(0, r.bottom - c.bottom), rt: Math.max(0, r.right - c.right) };
-          if (clip.t + clip.b >= r.height || clip.l + clip.rt >= r.width) r = null;
-        }
-        if (!r) {
-          if (f.el.style.visibility !== 'hidden') f.el.style.visibility = 'hidden';
-          paintShown(f, false);
-          continue;
-        }
-        const s = f.el.style;
-        const w = `${Math.round(r.width)}px`;
-        const ht = `${Math.round(r.height)}px`;
-        const tr = `translate(${Math.round(r.left - L.left)}px, ${Math.round(r.top - L.top)}px)`;
-        if (s.width !== w) s.width = w;
-        if (s.height !== ht) s.height = ht;
-        if (s.transform !== tr) s.transform = tr;
+        if (!r) { rows.push({ f, r: null }); continue; }
+        // A tile in the hand is drawn a little larger (a scale): the frame keeps the size of its place and takes the scale,
+        // so the chat is not laid out anew when the tile is taken and when it is let go.
+        const W = h.offsetWidth || Math.round(r.width);
+        const H = h.offsetHeight || Math.round(r.height);
+        let k = r.width / W;
+        if (Math.abs(k - 1) < 0.005) k = 1;
+        const c = (h.closest('.lex-board-scroll') || h.closest('#wc-today') || layer).getBoundingClientRect();
+        const clip = { t: Math.max(0, c.top - r.top) / k, l: Math.max(0, c.left - r.left) / k, b: Math.max(0, r.bottom - c.bottom) / k, rt: Math.max(0, r.right - c.right) / k };
+        if (clip.t + clip.b >= H || clip.l + clip.rt >= W) { rows.push({ f, r: null }); continue; }
         // The grip of the tile stays the tile's (its size is drawn there): the frame leaves its square free.
         const wrap = h.closest('.lex-board-block');
         const grip = wrap && wrap.querySelector('.lex-board-grip');
         const gr = grip && grip.getClientRects().length ? grip.getBoundingClientRect() : null;
-        const gx = gr ? Math.min(80, Math.max(0, Math.ceil(r.right - gr.left) + 2)) : 0;
-        const gy = gr ? Math.min(80, Math.max(0, Math.ceil(r.bottom - gr.top) + 2)) : 0;
+        const gx = gr ? Math.min(80, Math.max(0, Math.ceil((r.right - gr.left) / k) + 2)) : 0;
+        const gy = gr ? Math.min(80, Math.max(0, Math.ceil((r.bottom - gr.top) / k) + 2)) : 0;
+        rows.push({ f, r, W, H, k, clip, wrap, gx, gy });
+      }
+      for (const { f, r, W, H, k, clip, wrap, gx, gy } of rows) {
+        const s = f.el.style;
+        if (!r) {
+          if (s.visibility !== 'hidden') s.visibility = 'hidden';
+          paintShown(f, false);
+          continue;
+        }
+        const w = `${W}px`;
+        const ht = `${H}px`;
+        const x = r.left - L.left;
+        const y = r.top - L.top;
+        const tr = k === 1 ? `translate(${Math.round(x)}px, ${Math.round(y)}px)` : `translate(${x}px, ${y}px) scale(${k})`;
+        if (s.width !== w) s.width = w;
+        if (s.height !== ht) s.height = ht;
+        if (s.transform !== tr) s.transform = tr;
         const inset = `inset(${clip.t}px ${clip.rt}px ${clip.b}px ${clip.l}px)`;
-        const notch = gx && gy && gx < r.width && gy < r.height
+        const notch = gx && gy && gx < W && gy < H
           ? `polygon(0 0, 100% 0, 100% calc(100% - ${gy}px), calc(100% - ${gx}px) calc(100% - ${gy}px), calc(100% - ${gx}px) 100%, 0 100%)` : 'none';
         // Cut by the edge of the board (scrolled) and the grip still in view: both cuts at once, or the frame covers the grip.
-        const W = Math.round(r.width);
-        const Hh = Math.round(r.height);
-        const both = gx && gy && clip.b < gy && clip.rt < gx && W - gx > clip.l && Hh - gy > clip.t
-          ? `polygon(${clip.l}px ${clip.t}px, ${W - clip.rt}px ${clip.t}px, ${W - clip.rt}px ${Hh - gy}px, ${W - gx}px ${Hh - gy}px, ${W - gx}px ${Hh - clip.b}px, ${clip.l}px ${Hh - clip.b}px)` : inset;
+        const both = gx && gy && clip.b < gy && clip.rt < gx && W - gx > clip.l && H - gy > clip.t
+          ? `polygon(${clip.l}px ${clip.t}px, ${W - clip.rt}px ${clip.t}px, ${W - clip.rt}px ${H - gy}px, ${W - gx}px ${H - gy}px, ${W - gx}px ${H - clip.b}px, ${clip.l}px ${H - clip.b}px)` : inset;
         const cp = clip.t || clip.l || clip.b || clip.rt ? both : notch;
         if (s.clipPath !== cp) s.clipPath = cp;
         if (s.visibility !== 'visible') s.visibility = 'visible';
         // The marks of the tile under it (a message carried onto it, a tile merged into it) are drawn on the frame too.
         f.el.classList.toggle('is-drop', !!(wrap && wrap.classList.contains('is-drop')));
         f.el.classList.toggle('is-merge', !!(wrap && wrap.classList.contains('is-merge')));
+        f.el.classList.toggle('is-carried', !!(wrap && wrap.classList.contains('is-dragging')));
         f.el.classList.toggle('is-focused', focused === f.slot);
-        // In a gesture the frames are hidden (is-held), only still copies show: a frame not seen before is not seen now —
-        // a chat held or carried out (a pulled row, a drop not made yet) is read once it stands on the board, not before.
+        // A chat that came on the screen in a gesture (a pulled row, a drop not made yet, a board scrolled by the hand) is
+        // read once it stands on the board, not before.
         if (!g || f.shown) paintShown(f, true);
         f.at = Date.now();
       }
@@ -404,7 +416,7 @@
     // Idle frames hidden for long go; checked when something changes on the board, never on a timer.
     function forgetOld() {
       const now = Date.now();
-      for (const f of [...frames.values()]) if (!f.shown && now - f.at > IDLE_DROP_MS && !busyOf(f)) drop(f.slot);
+      for (const f of [...frames.values()]) if (!f.shown && !stands(f) && now - f.at > IDLE_DROP_MS && !busyOf(f)) drop(f.slot);
     }
     global.addEventListener('focus', forgetOld);
 

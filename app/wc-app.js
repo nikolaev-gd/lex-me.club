@@ -7340,18 +7340,6 @@
         return !!(A && A.count());
       } catch (_) { return false; }
     },
-    // The last messages as words, for the still copy of the tile while the board is in a gesture.
-    embedPeek: () => {
-      const out = [];
-      for (const n of [...document.querySelectorAll('#wc-turns > .wc-turn')].slice(-8)) {
-        // The words of the message only (not its name, channel or time).
-        const b = n.querySelector('.lex-bubble-text, .lex-msg-text, .wc-md, .wc-text') || n.querySelector('.lex-bubble, .wc-bubble') || n;
-        const text = String(b.textContent || '').replace(/\s+/g, ' ').trim();
-        if (!text) continue;
-        out.push({ text: text.slice(0, 400), out: n.classList.contains('is-user') || n.classList.contains('lex-out') || n.classList.contains('is-out') });
-      }
-      return out;
-    },
     embedText: () => { try { return String(global.WcComposer.text() || ''); } catch (_) { return ''; } },
     embedFind: () => { try { if (global.WcFind) { if (WcFind.isOpen()) WcFind.close(); else WcFind.open(); } } catch (_) { /* no search here */ } },
     embedFocus: () => { embedAsked = true; try { WcComposer.focus(); } catch (_) { /* no field */ } finally { embedAsked = false; } },

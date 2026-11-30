@@ -481,6 +481,30 @@
     elThread.scrollTop += (node.getBoundingClientRect().top - top) - a.dy;
     return true;
   }
+  // The line at the top of the screen, for a lane whose width changes: the smallest block of the first turn there that
+  // stands at the top of the screen, and how far down that block the top is (a share — its lines break anew).
+  function placeOnScreen() {
+    const a = firstOnScreen();
+    if (!a) return null;
+    const top = elThread.getBoundingClientRect().top;
+    let node = [...elTurns.querySelectorAll('.wc-turn[data-uid]')].find((n) => n.dataset.uid === a.uid && n.getBoundingClientRect().bottom > top);
+    for (;;) {
+      const next = node && [...node.children].find((n) => { const r = n.getBoundingClientRect(); return r.height > 0 && r.bottom > top && getComputedStyle(n).display !== 'inline'; });
+      if (!next || next.getBoundingClientRect().top > top + 4) break;
+      node = next;
+    }
+    if (!node) return null;
+    const r = node.getBoundingClientRect();
+    const dy = r.top - top;
+    return { turn: a, node, dy, share: dy < 0 && r.height ? dy / r.height : 0 };
+  }
+  function placeBack(p) {
+    if (!p.node.isConnected || !elThread.contains(p.node)) return anchorBack(p.turn);
+    const r = p.node.getBoundingClientRect();
+    const by = (r.top - elThread.getBoundingClientRect().top) - (p.share ? p.share * r.height : p.dy);
+    if (Math.abs(by) > 0.5) elThread.scrollTop += by;
+    return true;
+  }
   // Something grew above the turns (the skeleton of the earlier history): the first turn on the screen does not move.
   function growAbove(add) {
     const a = firstOnScreen();
@@ -1756,11 +1780,26 @@
       };
       let lastTop = elThread.scrollTop;
       let pointerDown = false;
+      // The size of the lane changed (the window, a tile of the board drawn larger or smaller): the chat stands where it was —
+      // at the end at the end, else the first message on the screen at its place. The scrolls the new size makes are not the
+      // reader's: they neither move that place nor let the follow go or take it back.
+      let place = null;        // the first message on the screen, as the reader left it
+      let placeTimer = 0;
+      let sizedAt = 0;
+      const keepPlaceSoon = () => { clearTimeout(placeTimer); placeTimer = setTimeout(() => { placeTimer = 0; place = placeOnScreen(); }, 120); };
+      // The reader's own hand on the lane (the wheel, a finger, the scrollbar, the keys; a scroll that follows it goes on
+      // being his): his scroll counts whatever the size does meanwhile (the field grows while he scrolls up).
+      let handAt = -1e9;
+      const hand = () => { handAt = performance.now(); };
+      const handOn = () => pointerDown || performance.now() - handAt < 250;
       elThread.addEventListener('scroll', () => {
         const top = elThread.scrollTop;
         const up = top < lastTop - 0.5;
         lastTop = top;
         paintDays(true);
+        if (handOn()) hand();
+        else if (performance.now() - sizedAt < 200) { ownScroll = false; paintJump(); return; }
+        keepPlaceSoon();
         if (ownScroll) { ownScroll = false; paintJump(); return; }
         // A drag of the scrollbar is a scroll with the pointer held on the chat.
         if (up && pointerDown && !atVeryEnd()) leave();
@@ -1768,6 +1807,7 @@
         paintJump();
       }, { passive: true });
       elThread.addEventListener('wheel', (e) => {
+        hand();
         if (e.deltaY < 0) leave();
       }, { passive: true });
       let touchY = null;
@@ -1775,6 +1815,7 @@
         touchY = e.touches && e.touches[0] ? e.touches[0].clientY : null;
       }, { passive: true });
       elThread.addEventListener('touchmove', (e) => {
+        hand();
         const y = e.touches && e.touches[0] ? e.touches[0].clientY : null;
         // The finger goes down — the chat goes up, to what was written before.
         if (touchY !== null && y !== null && y > touchY + 1) leave();
@@ -1784,12 +1825,16 @@
       elThread.addEventListener('pointerdown', () => { pointerDown = true; }, { passive: true });
       window.addEventListener('pointerup', () => { pointerDown = false; }, { passive: true });
       window.addEventListener('pointercancel', () => { pointerDown = false; }, { passive: true });
+      // A message carried out of the chat of a tile: its release may be heard by the board, not by this window.
+      elThread.addEventListener('pointerenter', (e) => { if (!e.buttons) pointerDown = false; }, { passive: true });
+      elThread.addEventListener('pointermove', (e) => { if (!e.buttons) pointerDown = false; }, { passive: true });
       document.addEventListener('keydown', (e) => {
         const k = e.key;
         if (!(k === 'ArrowUp' || k === 'PageUp' || k === 'Home' || (k === ' ' && e.shiftKey))) return;
         const t = e.target;
         if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ''))) return;
         if (t && t !== document.body && t !== document.documentElement && !elThread.contains(t)) return;
+        hand();
         leave();
       });
 
@@ -1835,7 +1880,22 @@
         else if (n) toUnread(n);
       });
       // The floating date and the corner follow the size of the lane too (a picture decoded, the window resized).
-      if (typeof ResizeObserver === 'function') new ResizeObserver(() => { paintDays(false); paintJump(); }).observe(elThread);
+      let laneW = 0;
+      let laneH = 0;
+      if (typeof ResizeObserver === 'function') new ResizeObserver(() => {
+        const w = elThread.clientWidth;
+        const h = elThread.clientHeight;
+        if (w && h && laneW && (w !== laneW || h !== laneH)) {
+          sizedAt = performance.now();
+          if (stickToBottom) scrollToBottom(false);
+          else if (placeTimer) keepPlaceSoon();   // he is on the way: where he is now is his place, not the one before
+          else if (place) placeBack(place);
+          ownScroll = false;
+        }
+        if (w && h) { laneW = w; laneH = h; }
+        paintDays(false);
+        paintJump();
+      }).observe(elThread);
 
       WcBus.subscribe((msg) => {
         if (msg.type === 'STREAM_CHUNK') WcThread.chunk(msg);

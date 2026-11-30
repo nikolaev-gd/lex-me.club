@@ -906,7 +906,8 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
 /* The chat pulled out again stands here already: its tile is lit instead of a second one (B08, 29.11.2026). */
 .lex-board.is-grid .lex-board-block.is-found { animation: lex-board-found 1.2s ease-out; }
 @keyframes lex-board-found { 0%, 40% { box-shadow: 0 0 0 2.5px var(--attention, var(--line-strong)); } 100% { box-shadow: 0 0 0 0 transparent; } }
-.lex-board.is-grid .lex-board-block.is-resizing { z-index: 45; transition: none; box-shadow: 0 0 0 1.5px var(--line-strong, var(--lex-section-line)); }
+/* Under its own live chat (the frames are 6, wc-app.css): the tile stands on its cells and lies over nothing. */
+.lex-board.is-grid .lex-grid > .lex-board-block.is-resizing { z-index: 1; transition: none; box-shadow: 0 0 0 1.5px var(--line-strong, var(--lex-section-line)); }
 .lex-grid-slot {
   position: absolute;
   left: 0;
@@ -925,6 +926,8 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
    hand only the outline of the slot, over the tiles and without a fill. */
 .lex-board-gesture .lex-grid > .lex-board-block:not(.is-dragging) { transition: box-shadow 200ms ease; }
 .lex-board-gesture .lex-grid-slot { transition: none; }
+/* Over the live chats of the tiles (6), under the tile in the hand (50). */
+.lex-board.is-dragging .lex-grid-slot { z-index: 7; }
 .lex-board.is-corner .lex-grid-slot { z-index: 46; background: transparent; }
 .lex-board.is-grid:focus { outline: none; }
 .lex-board-block > .lex-today { height: 100%; box-sizing: border-box; margin: 0; border-radius: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; background: transparent; }
@@ -959,12 +962,11 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
 .lex-board-block:hover > .lex-board-grip, .lex-board-block.is-resizing > .lex-board-grip { opacity: 1; }
 .lex-board.is-still .lex-board-grip, .lex-board-block.is-full > .lex-board-grip { display: none; }
 @media (hover: none) { .lex-board-grip, .lex-grid-more { opacity: 1; } }
-.lex-board-size {
+/* In the grid, not in the tile (its live chat would cover it); its place is a transform (lex-board.js startCorner). */
+.lex-grid > .lex-board-size {
   position: absolute;
-  right: 26px;
-  bottom: 26px;
-  z-index: 4;
-  max-width: calc(100% - 36px);
+  inset: 0 auto auto 0;
+  z-index: 47;
   padding: 4px 10px;
   box-sizing: border-box;
   border-radius: 10px;
@@ -981,7 +983,7 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
 }
 /* By the corner: the size and the levels a list shows («10 × 6 · 2 levels»); yellow on a usual size, which holds the
  * corner a little; at the smallest the tile may be — why it goes no further. */
-.lex-board-size.is-stuck { background: var(--lex-section-attention, var(--attention, #f2c14b)); color: var(--lex-section-fg, currentColor); }
+.lex-grid > .lex-board-size.is-stuck { background: var(--lex-section-attention, var(--attention, #f2c14b)); color: var(--lex-section-fg, currentColor); }
 .lex-board-ghost { position: fixed; z-index: 90; margin: 0; pointer-events: none; opacity: .92; border-radius: 10px; box-shadow: var(--shadow-lg); }
 .lex-board-ghost > .lex-board-grip { display: none; }
 .lex-board.has-focus > .lex-board-scroll { visibility: hidden; }
