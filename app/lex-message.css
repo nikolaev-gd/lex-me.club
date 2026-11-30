@@ -1090,7 +1090,9 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
   font: inherit; font-size: 15px; line-height: 1.35; text-align: left;
 }
 .lex-q.has-quiet { padding-bottom: 0; }
-.lex-q .lex-q-text { white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+.lex-q .lex-q-text { overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+/* Plain words keep their lines; Markdown (`.lex-md`) is laid out by lex-markdown.css. */
+.lex-q .lex-q-text:not(.lex-md) { white-space: pre-wrap; }
 .lex-q .lex-q-choices { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
 .lex-q .lex-q-choices > .lex-btn { width: 100%; }
 .lex-q .lex-q-note { margin-top: 6px; color: var(--fg-muted); font-size: 13px; line-height: 18px; }
@@ -1114,25 +1116,15 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
 .lex-q .lex-q-quiet:disabled { opacity: .5; cursor: default; }
 /* ── A word of an agent in its task chat (В7.50) ─────────────────────────────────────────────────────────
  * The bubble of a question of the database with the mark of Lex over its words: the sparkle 14 and «Lex»
- * 12/600 `--fg-muted` through 6, 4 above the words. The words are Markdown (paragraphs through .75em, a link as every
- * link of Lex). */
+ * 12/600 `--fg-muted` through 6, 4 above the words. The words are the common text (lex-markdown.css, `.lex-md`), as in the two looks below. */
 .lex-q.lex-whois .lex-whois-head {
   display: flex; align-items: center; gap: 6px; margin-bottom: 4px;
   color: var(--fg-muted); font-size: 12px; font-weight: 600; line-height: 16px;
 }
 .lex-q.lex-whois .lex-whois-head .lex-sparkle { flex: 0 0 auto; width: 14px; height: 14px; }
-.lex-q.lex-whois .lex-q-text > :first-child,
-.lex-whois-msg .lex-q-text > :first-child, .lex-whois-agent .lex-q-text > :first-child { margin-top: 0; }
-.lex-q.lex-whois .lex-q-text > :last-child,
-.lex-whois-msg .lex-q-text > :last-child, .lex-whois-agent .lex-q-text > :last-child { margin-bottom: 0; }
-.lex-q.lex-whois .lex-q-text p, .lex-whois-msg .lex-q-text p, .lex-whois-agent .lex-q-text p { margin: 0 0 .75em; }
-.lex-q.lex-whois .lex-q-text ul, .lex-q.lex-whois .lex-q-text ol,
-.lex-whois-msg .lex-q-text ul, .lex-whois-msg .lex-q-text ol,
-.lex-whois-agent .lex-q-text ul, .lex-whois-agent .lex-q-text ol { margin: 0 0 .75em; padding-left: 1.4em; }
-.lex-q.lex-whois .lex-q-text li, .lex-whois-msg .lex-q-text li, .lex-whois-agent .lex-q-text li { margin: .2em 0; }
 /* The same word under the agent's name (`whois({ task: true, author })`, boards AgChat, AgChatWaiting, 22.11.2026): no
  * bubble and no ground, across the lane, as an answer of the model. The mark 12/600 `--fg-muted` — the sparkle 14 and
- * the name through 6, in one line; 4 below the words 15 (Markdown); 4 below them the time 12 `--fg-muted` on the left. */
+ * the name through 6, in one line; 4 below the words (`.lex-md`); 4 below them the time 12 `--fg-muted` on the left. */
 .lex-whois-agent {
   box-sizing: border-box; display: block; width: 100%; margin: 0;
   color: var(--fg, var(--lex-plain-fg)); font-size: 15px; line-height: 20px; text-align: left; overflow-wrap: anywhere;
@@ -1144,7 +1136,8 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
 /* 14 set here: the page's `svg {}` of wc-app.css makes every icon 20 over its own width. */
 .lex-whois-agent .lex-whois-agent-head .lex-sparkle { flex: 0 0 auto; width: 14px; height: 14px; stroke-width: 2; }
 .lex-whois-agent .lex-whois-agent-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.lex-whois-agent .lex-q-text { margin-top: 4px; white-space: pre-wrap; -webkit-user-select: text; user-select: text; }
+.lex-whois-agent .lex-q-text { margin-top: 4px; -webkit-user-select: text; user-select: text; }
+.lex-whois-agent .lex-q-text:not(.lex-md), .lex-whois-msg .lex-q-text:not(.lex-md) { white-space: pre-wrap; }
 .lex-whois-agent .lex-whois-agent-time {
   margin-top: 4px; color: var(--fg-muted); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums;
 }
@@ -1197,7 +1190,7 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
 .lex-whois-msg .lex-whois-row-name { font-size: 15px; font-weight: 600; line-height: 20px; }
 .lex-whois-msg .lex-whois-row-sub { color: var(--fg-muted); font-size: 13px; line-height: 18px; }
 .lex-whois-msg .lex-whois-row-go { flex: 0 0 auto; width: 16px; height: 16px; color: var(--fg-muted); }
-.lex-whois-msg .lex-q-text { margin-top: 0; white-space: pre-wrap; -webkit-user-select: text; user-select: text; }
+.lex-whois-msg .lex-q-text { margin-top: 0; -webkit-user-select: text; user-select: text; }
 .lex-whois-msg .lex-whois-headline + .lex-q-text,
 .lex-whois-msg .lex-whois-rows + .lex-q-text { margin-top: 8px; }
 .lex-whois-msg .lex-q-text.is-why { color: var(--fg-soft); }

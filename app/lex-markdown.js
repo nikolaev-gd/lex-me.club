@@ -295,7 +295,19 @@
 
   function inline(text, into) {
     let rest = chat ? escaped(String(text)) : String(text);
-    const words = (s) => document.createTextNode(chat ? unescaped(s) : s);
+    const words = (s) => {
+      if (!lexLinks || s.indexOf('\n') < 0) return document.createTextNode(chat ? unescaped(s) : s);
+      // The words of Lex and of an agent ({ lex: true }) keep every line break of a paragraph and of an item; a break
+      // the model wrote as a tag (<br>) with the line under it is one break.
+      const f = document.createDocumentFragment();
+      const lines = s.split('\n');
+      const joined = !lines[0] && !!into.lastChild && into.lastChild.nodeName === 'BR';
+      lines.forEach((line, k) => {
+        if (k && !(k === 1 && joined)) f.append(el('br'));
+        if (line) f.append(document.createTextNode(chat ? unescaped(line) : line));
+      });
+      return f;
+    };
     while (rest) {
       let best = null;
       // The rules of what a chat detects itself read the decoded text (the escapes above); it is as long as `rest`.
@@ -583,6 +595,7 @@
     const start = ordered ? parseInt(first[2], 10) : 1;
     if (start !== 1) node.setAttribute('start', String(start));
     let tasks = 0;
+    let count = 0;
     let last = null;
     let loose = false;
     while (i < lines.length) {
@@ -616,6 +629,7 @@
         i++;
       }
       const words = item.join('\n');
+      count++;
       const task = TASK.exec(words);
       if (task) {
         // A task of GFM (Б. «Задачи»): a box that is ticked or not; it is read, not pressed.
@@ -637,6 +651,9 @@
     }
     const cls = [tasks && 'lex-md-tasks', loose && 'is-loose'].filter(Boolean).join(' ');
     if (cls) node.className = cls;
+    // A number of three signs and more needs a wider indent than the common one (lex-markdown.css).
+    const signs = ordered ? String(start + count - 1).length : 0;
+    if (signs > 2) node.setAttribute('data-n', String(Math.min(signs, 5)));
     done(i);
     return node;
   }

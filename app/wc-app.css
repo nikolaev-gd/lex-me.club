@@ -124,9 +124,9 @@
    * другое — и побеждала база. */
   --wc-font-base:  15px;
   --wc-font-scale: 1;
-  /* The answer of a model is 16 here and 17 on the iPhone, as ChatGPT and Claude (the canvas «Лента Lex», «Текст»,
-     28.11.2026; lex-markdown.css). The slider grows it with the rest. */
-  --lex-md-size: calc(16px * var(--wc-font-scale));
+  /* The answer of a model and the word of an agent are 15 here, as in the app Claude (Gennady, 30.11.2026), and 17 on
+     the iPhone (lex-markdown.css). The slider grows it with the rest. */
+  --lex-md-size: calc(15px * var(--wc-font-scale));
 
   /* Меню моделей (общее с расширением, model-picker-dropdown.css) — в палитре
    * страницы. Ссылки на токены, а не значения: тёмная тема ниже переопределяет
@@ -2962,12 +2962,8 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 .lex-agents .lex-agent-name { color: var(--fg); font-size: 22px; font-weight: 650; line-height: 28px; }
 .lex-agents .lex-agent-state { color: var(--fg-muted); font-size: 15px; line-height: 20px; }
 .lex-agents .lex-agent-state.is-failed { color: var(--danger); }
-/* The instruction: text to read, the way the words of the model stand in a chat. */
-.lex-agents .lex-agent-doc { padding: 8px 0 24px; color: var(--fg); font-size: 15px; line-height: 1.45; }
-.lex-agents .lex-agent-doc :is(h1, h2, h3, h4) { margin: 16px 0 6px; font-size: 17px; font-weight: 650; line-height: 1.3; }
-.lex-agents .lex-agent-doc > :first-child { margin-top: 0; }
-.lex-agents .lex-agent-doc :is(p, ul, ol) { margin: 0 0 10px; }
-.lex-agents .lex-agent-doc :is(ul, ol) { padding-left: 22px; }
+/* The instruction: the common text of an answer (lex-markdown.css, `.lex-md`); only its place is here. */
+.lex-agents .lex-agent-doc { padding: 8px 0 24px; }
 
 /* ── One row on a screen of an agent (В7.18, boards AgF2HeadA, AgF2Log, AgF2Wide, 22.11.2026) ──
  * The centred head of the screen stands where the bar of the window is: the arrow of the window stays in its corner and
