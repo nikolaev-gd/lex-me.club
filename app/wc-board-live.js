@@ -39,15 +39,29 @@
 //   layerParent           the node the layer goes into (it stays in the page for the page's life)
 //   urlOf(ref)            the address of the embedded window of that chat, or null
 //   on()                  the board is on the screen
+//   stands(slot)          the tile of that slot is a tile of the board on the screen (scrolled past the edge, narrowed until
+//                         its chat has no room, under a tile on the whole board — all the same); such a chat never sleeps
+//   wake()                draw the tiles again: the tile of a chat asleep is on the board again
 //   said(slot, word, data)  a frame says: 'ready' {key}, 'chat' {key, title}, 'focus', 'escape', 'forward' {payload, rect},
 //                         'carry' {phase, x, y, payload}, 'act' {key} (the first action in a chat held)
 // gives: show(slot, ref, host, { now, quiet, held }) (now: a chat pressed, loaded past the queue; quiet: a chat pulled out,
 // its field leaves the cursor where it is; held: a chat nobody pressed yet, see «seen» above), drop(slot), sync(), each(fn), busy(), focusedKey(), frameOf(slot), forget(fn)
 //
+// THE SLEEP (docs/spec/20-chat.md, «Чаты на доске», «Что засыпает»). The frame of a chat whose tile is not on the board on
+// the screen goes after SLEEP_MS, by one timer set to the nearest term — nothing is polled. Not while it holds what its
+// frame alone holds or does (keepsAwake; the app of the frame says it, wc-app.js embedKeeps): 'now' — something goes on
+// in it (an answer, a recording, a sound, a request), its term begins anew; 'stay' — something stands in it (words in the
+// field, a quote, a selection, a menu, a place in the feed that is not its end): it sleeps no more until it is seen again.
+// Its tile on the board again — a frame is made anew, quiet (the field does not take the cursor from the chat the person
+// is in), under the still copy of the last messages.
+//
 // embedded() — the frame's side: the page's host, or null when this page is no frame of a tile.
 (function (global) {
   const MAX_FRAMES = 16;            // frames kept at once; past it the one hidden longest (idle, its tile not on the board) goes
-  const IDLE_DROP_MS = 15 * 60000;  // a frame hidden this long and idle goes (its chat comes back from the server)
+  // A chat whose tile is not on the board on the screen (another space, a section, a chat on the whole place) falls asleep
+  // after this: its frame goes, and with it the copy of the app it holds (Gennady 30.11.2026; it was 15 minutes, and only
+  // when the window took the focus). Long enough to look into another space and back with the chats alive.
+  const SLEEP_MS = 150000;
   const SYNC_MS = 450;              // after a change the layer follows the hosts for this long (the board's moves)
   // Frames load three at a time, the ones on the screen first: ten frames at once ask the server for ~1100 files together
   // and the browser refuses part of them (net::ERR_INSUFFICIENT_RESOURCES — measured 29.11.2026: a tile stayed empty).
@@ -142,6 +156,9 @@
     let focused = null;         // the slot whose frame was pressed last
     let raf = 0;
     let followUntil = 0;
+    const slept = new Map();    // slot → { id: the chat asleep, asked }: its tile comes back with a frame made anew
+    let sleepTimer = 0;
+    let sleepAt = 0;
     const inGesture = () => document.documentElement.classList.contains('lex-board-gesture');
 
     const winOf = (f) => { try { return f.el.contentWindow; } catch (_) { return null; } };
@@ -216,7 +233,8 @@
       el.title = String((ref && ref.title) || 'Chat');
       f = { slot, el, ref, key: String((ref && ref.chatKey) || ''), url, host: null, ready: false, shown: false, at: Date.now(), focusAt: 0, title: el.title,
         loading: false, tries: 0, waited: 0, now: !!now, held: !!held, release: '', releaseFrom: '', wantFocus: false,
-        stands: '', standsRef: idOf(ref), asking: 0 };   // what stands in the frame itself: its key as it says, the ref it opened
+        stands: '', standsRef: idOf(ref), asking: 0,
+        awayAt: 0, kept: '' };   // what stands in the frame itself: its key as it says, the ref it opened
       // Until its chat stands, a press goes to the tile under it (its still copy), not into an empty page.
       el.style.pointerEvents = 'none';
       frames.set(slot, f);
@@ -245,7 +263,9 @@
     function show(slot, ref, hostEl, o) {
       if (!ref) return null;
       const held = !!(o && o.held);
-      const quiet = held || !!(o && o.quiet);
+      const asleep = slept.get(slot);
+      if (asleep) slept.delete(slot);
+      const quiet = held || !!(o && o.quiet) || !!(asleep && asleep.id === idOf(ref));
       const key = String(ref.chatKey || '');
       // Not the ref asked of the frame: the chat that stands in it — one asked and still on its way is not there yet.
       const same = (f) => (!!key && f.stands === key) || f.standsRef === idOf(ref);
@@ -325,6 +345,7 @@
       const f = frames.get(slot);
       if (!f) return;
       frames.delete(slot);
+      slept.delete(slot);
       if (focused === slot) focused = null;
       clearTimeout(f.waited);
       f.el.remove();
@@ -368,7 +389,7 @@
     }
     // A frame whose tile stands on the board on the screen (scrolled past the edge too) is never let go: the next drawing
     // of the board would load it again (a board of more chats than MAX_FRAMES loaded the same ones again and again).
-    const stands = (f) => !f.host || (!!d.on() && f.host.isConnected);
+    const stands = (f) => !f.host || (!!d.on() && (f.host.isConnected || !!(d.stands && d.stands(f.slot))));
     // Too many frames: the one hidden longest that holds nothing (no words, no stream, no recording) goes.
     function trim() {
       if (frames.size <= MAX_FRAMES) return;
@@ -391,7 +412,7 @@
     // changes (written by sync) are no news.
     const mo = new MutationObserver((list) => {
       if (list.every((m) => layer.contains(m.target))) return;
-      if (inGesture()) sync();
+      if (inGesture() || document.hidden) sync();
       kick();
     });
     mo.observe(d.layerParent, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
@@ -403,6 +424,9 @@
     document.addEventListener('transitionrun', kick, true);
     document.addEventListener('transitionend', kick, true);
     document.addEventListener('pointermove', (e) => { if (e.buttons) kick(); }, true);
+    // A hidden window draws no frames: what changed is counted at once (the term of a chat that left the screen).
+    document.addEventListener('visibilitychange', () => sync());
+    global.addEventListener('focus', () => sync());
     function kick() {
       followUntil = Date.now() + SYNC_MS;
       if (!raf) raf = requestAnimationFrame(step);
@@ -486,14 +510,63 @@
         if (!g || f.shown) paintShown(f, true);
         f.at = Date.now();
       }
+      terms();
+      wakes();
     }
 
-    // Idle frames hidden for long go; checked when something changes on the board, never on a timer.
-    function forgetOld() {
-      const now = Date.now();
-      for (const f of [...frames.values()]) if (!f.shown && !stands(f) && now - f.at > IDLE_DROP_MS && !busyOf(f)) drop(f.slot);
+    // ── the sleep ────────────────────────────────────────────────────────────────────────────────────────────────
+    // What keeps the chat of a frame awake: '' | 'now' | 'stay' (see THE SLEEP above).
+    function keepsAwake(f) {
+      if (f.release || f.wantFocus) return 'now';
+      const lock = topOf(global).__lexMic;
+      if (lock && lock.owner && lock.owner === winOf(f)) return 'now';
+      const app = appOf(f);
+      if (!f.ready || !app || typeof app.embedKeeps !== 'function') return '';
+      try { return app.embedKeeps({ held: f.held }); } catch (_) { return 'stay'; }
     }
-    global.addEventListener('focus', forgetOld);
+    function sleep() {
+      sleepTimer = 0;
+      sleepAt = 0;
+      sync();
+      if (inGesture()) return;   // the end of the gesture is a sync: it comes back here
+      const now = Date.now();
+      for (const f of [...frames.values()]) {
+        if (!f.awayAt || f.kept === 'stay' || now - f.awayAt < SLEEP_MS) continue;
+        f.kept = keepsAwake(f);
+        if (f.kept === 'now') f.awayAt = now;
+        if (f.kept) continue;
+        drop(f.slot);
+        slept.set(f.slot, { id: idOf(f.ref), asked: false });
+      }
+      terms();
+    }
+    // Who is away and since when; the one timer — on the nearest term.
+    function terms() {
+      const now = Date.now();
+      let next = 0;
+      for (const f of frames.values()) {
+        if (f.shown || stands(f)) { f.awayAt = 0; f.kept = ''; continue; }
+        if (!f.awayAt) f.awayAt = now;
+        if (f.kept !== 'stay' && (!next || f.awayAt + SLEEP_MS < next)) next = f.awayAt + SLEEP_MS;
+      }
+      if (inGesture()) next = 0;
+      if (next === sleepAt) return;
+      clearTimeout(sleepTimer);
+      sleepAt = next;
+      sleepTimer = next ? setTimeout(sleep, Math.max(0, next - now)) : 0;
+    }
+    // The tile of a chat asleep is on the board again: the board draws it, once a return.
+    function wakes() {
+      if (!slept.size || !d.wake || !d.on()) return;
+      let ask = false;
+      for (const [slot, z] of slept) {
+        const on = !!(d.stands && d.stands(slot));
+        if (on && !z.asked) ask = true;
+        z.asked = on;
+      }
+      // Not inside the drawing of the board that asked for this sync.
+      if (ask) setTimeout(() => { if ([...slept.values()].some((z) => z.asked)) d.wake(); }, 0);
+    }
 
     return {
       layer,

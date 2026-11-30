@@ -55,11 +55,27 @@
   let embedSaid = '';           // the chat last named to the host
   let embedLater = null;        // { wanted, open }: a chat that is made by its opening (an order with no chat) waits for the press
   let embedStood = false;       // the feed of this frame stood once: the host was told 'ready' (paintConversation)
+  let embedAsks = 0;            // the requests of this frame on their way
+  const embedMedia = new Set(); // what was played in this frame
   let embedAsked = false;       // the host asks this frame's field to take the cursor now (embedFocus, embedDraft)
   let embedQuiet = !!embed && /[?&]quiet=1(&|$)/.test(global.location.search);   // pulled out: the cursor stays put
   if (embed) {
     document.documentElement.dataset.lexEmbed = '1';
     const tell = (word, data) => { try { embed.said(global, word, data); } catch (_) { /* the host is going */ } };
+    // What goes on in this frame (embedKeeps): the requests on their way and every sound and picture it plays, the ones
+    // that stand in no place of the page too (a voice message is an Audio).
+    const ownFetch = global.fetch;
+    if (typeof ownFetch === 'function') {
+      global.fetch = Object.assign(function (...a) {
+        const p = ownFetch.apply(global, a);
+        embedAsks += 1;
+        const end = () => { embedAsks -= 1; };
+        p.then(end, end);
+        return p;
+      }, ownFetch);
+    }
+    const ownPlay = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function (...a) { embedMedia.add(this); return ownPlay.apply(this, a); };
     // The first action in a chat nobody pressed yet (wc-board-live.js, `held`) is its press: told before anything else of
     // that same event, so the visit and presence are right already when the event is taken. A wheel and a hover are none.
     const acted = (e) => {
@@ -1928,6 +1944,8 @@
     urlOf: (ref) => { const p = placeOfRef(ref); return p ? global.LexChatWindow.urlFor(p) : null; },
     placeOf: placeOfRef,
     on: () => boardOn(),
+    stands: (slot) => boardOn() && slot.startsWith(`${today.space}|`) && !!today.block(slot.slice(slot.indexOf('|') + 1)),
+    wake: () => today.refresh(),
     // Escape a chat frame did not take is the page's Escape: «Add block» goes first, as with the keys on the page (a
     // chat just added from it holds the keys, and the catalog stayed over the board).
     said: (slot, word, data) => {
@@ -7428,6 +7446,37 @@
         if (C && (String(C.text() || '').trim() || C.isDictating() || C.voiceDraft())) return true;
         return !!(A && A.count());
       } catch (_) { return false; }
+    },
+    // Why this frame must not go while nobody sees it (wc-board-live.js, THE SLEEP): 'now' — something goes on, 'stay' —
+    // something stands here that only this frame holds, '' — nothing. Unlike embedBusy (the page waits for that one with
+    // its new version) a place in the feed, a selection and an open menu count here. o.held — a chat nobody pressed: the
+    // words and the files in its field are the draft of the store, not put together here.
+    embedKeeps: (o) => {
+      const C = global.WcComposer, A = global.WcAttach, WP = global.WcWordPick, F = global.WcFind;
+      const held = !!(o && o.held);
+      if (WcThread.isStreaming() || callGoes() || embedAsks > 0 || queuedSends.size || (A && A.busy()) || (C && C.isDictating())) return 'now';
+      if ([...outbox.values()].some((i) => i && i.state !== 'failed')) return 'now';
+      if (global.LexSpeak && !['idle', 'paused'].includes(LexSpeak.stateOf())) return 'now';
+      const media = [...embedMedia].filter((m) => !m.muted && !m.ended && (m.currentSrc || m.srcObject));
+      if (media.some((m) => !m.paused)) return 'now';
+      if (media.some((m) => m.currentTime > 0) || (global.LexSpeak && LexSpeak.stateOf() === 'paused')) return 'stay';
+      if (C && C.voiceDraft()) return 'stay';
+      if (!held && (reply || (C && String(C.text() || '').trim()) || (A && A.count()))) return 'stay';
+      if (reply && (reply.editUid || reply.ask)) return 'stay';
+      if ((WP && WP.count && WP.count()) || (F && F.isOpen())) return 'stay';
+      const thread = document.getElementById('wc-thread');
+      const sel = global.getSelection && global.getSelection();
+      if ((sel && !sel.isCollapsed) || (thread && global.LexMessage && LexMessage.isBusy(thread))) return 'stay';
+      const seen = (n) => n.getClientRects().length > 0 && getComputedStyle(n).visibility !== 'hidden';
+      if ([...document.querySelectorAll('[role="dialog"], [role="alertdialog"], [role="menu"], [aria-modal="true"], dialog[open]')].some(seen)) return 'stay';
+      // A field of a card being written (Edit of a box, a question's own words).
+      for (const n of document.querySelectorAll('textarea, input, [contenteditable="true"]')) {
+        if (n.id === 'wc-input' || (n.matches('input') && !/^(text|search|url|email|tel|number|)$/.test(n.getAttribute('type') || ''))) continue;
+        if (String(n.isContentEditable ? n.textContent : n.value || '').trim() && seen(n)) return 'stay';
+      }
+      // A chat opens at its end; a reader left elsewhere in the feed keeps his place by keeping his frame.
+      if (thread && thread.scrollHeight - thread.scrollTop - thread.clientHeight > 2) return 'stay';
+      return '';
     },
     embedText: () => { try { return String(global.WcComposer.text() || ''); } catch (_) { return ''; } },
     embedFind: () => { try { if (global.WcFind) { if (WcFind.isOpen()) WcFind.close(); else WcFind.open(); } } catch (_) { /* no search here */ } },
