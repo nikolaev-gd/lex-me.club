@@ -3314,6 +3314,7 @@
     const ch = await newsRpc('lex_em_feed_changes', { p_chat_key: f.key, p_after: f.rev });
     if (emOpen !== f || state.conversationId !== f.key) return;
     if (WcThread.isStreaming()) { emLookDue = true; return; }
+    WcHistory.touchPages(f.key, ch && Array.isArray(ch.turns) ? ch.turns : []);
     for (const row of (ch && Array.isArray(ch.turns)) ? ch.turns : []) WcThread.upsertEmEntry(WcHistory.turnOf(row));
     f.rev = Math.max(rev, (ch && ch.rev) || 0);
     // A new record of «Разбор» changes the numbers of its tabs.
@@ -3629,39 +3630,15 @@
   // earlierPlace, three skeletons of bubbles while it comes).
   function emEarlierOf(r) {
     const key = state.conversationId;
-    // A chat of a folder: one page more of its past.
-    if (r && r.folderMore && WcHistory.isFolderKey(key)) {
-      const more = async () => {
-        await WcBus.call('WC_FOLDER_EARLIER', { key });
-        // Read as the chat is read (folder_item): the earlier messages come with their looks — the author in a group,
-        // the messenger, the quote — which the chat draws them from; a bare page of turns would draw them without.
-        const chat = profiChat;
-        const data = chat && chat.folder ? await newsRpc('folder_item', {
-          p_chat_key: key, p_on_screen: onScreenNow(), p_take: false, p_limit: WcHistory.folderLimit(key),
-        }).catch(() => null) : null;
-        if (state.conversationId !== key) return;
-        let again = null;
-        if (data && data.chat && data.chatKey === key && profiChat === chat) {
-          learnOwnerNames(data);
-          if (chat.keep) chat.keep(data);
-          chat.data = isAgentChat(chat) ? withAgentStop(data) : data;
-          again = await WcBus.call('WC_ADOPT_CONVERSATION', { id: key, conversation: data.chat.conversation, money: data.chat.money, marks: data.chat.marks });
-        } else again = await WcBus.call('WC_LOAD_CONVERSATION', { id: key });
-        if (!again || !again.ok || state.conversationId !== key) return;
-        if (profiChat) profiChat.words = monitorWords(again.turns);
-        WcThread.renderTurns(again.turns, { newsHead, keepPlace: true, keepFirst: true, emEarlier: emEarlierOf(again), incoming: incomingOpts(), follow: true });
-        followRunning();
-      };
-      return more;
-    }
-    if (!r || !r.emMore || !WcHistory.isEmFeedKey(key)) return null;
+    const more = r && (WcHistory.isFolderKey(key) ? r.folderMore : WcHistory.isEmFeedKey(key) && r.emMore);
+    if (!more) return null;
+    // Only the page before the first message (WcHistory.earlierPage); the looks of its messages are in the chat's data
+    // already (folder_open gives them for the whole chat).
     return async () => {
-      await WcBus.call('WC_EM_EARLIER', { key });
-      const again = await WcBus.call('WC_LOAD_CONVERSATION', { id: key });
-      if (again && again.ok && state.conversationId === key) {
-        WcThread.renderTurns(again.turns, { newsHead, keepPlace: true, keepFirst: true, emEarlier: emEarlierOf(again), incoming: incomingOpts(), follow: true });
-        followRunning();
-      }
+      const page = await WcHistory.earlierPage(key);
+      if (!page || state.conversationId !== key) return;
+      if (profiChat && profiChat.words) monitorWords(page.turns).forEach((w, uid) => profiChat.words.set(uid, w));
+      WcThread.addEarlier(page.turns, { emEarlier: emEarlierOf({ folderMore: page.more, emMore: page.more }) });
     };
   }
 

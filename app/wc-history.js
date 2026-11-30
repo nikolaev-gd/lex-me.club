@@ -460,7 +460,6 @@
   // The key says the kind by the table of the profiles of chats (lex-chat-profile.js, KEYS): a feed or the questions.
   const kindOfKey = (key) => (global.LexChatProfile ? global.LexChatProfile.kindOfKey(key) : 'main');
   const EM_PAGE = 100;
-  const emLimits = new Map();
   const isEmFeedKey = (key) => typeof key === 'string' && ['feed', 'questions'].includes(kindOfKey(key));
   // Any of the database's words counts: answered, a status «answered», the time or the text
   // of the answer. The same rule as the iPhone's (EmFeed.answer).
@@ -472,17 +471,84 @@
       || (typeof d.answered_at === 'string' && !!d.answered_at) || !!answer;
     return { answered, answer };
   }
-  // The earlier history (the reader reached the top of the feed): the next reading takes one page more.
-  function emEarlier(key) { emLimits.set(key, (emLimits.get(key) || EM_PAGE) + EM_PAGE); }
 
   // ── The chats of the folders (Kolya, Other) ───────────────────────────────
   // A chat of a person holds his whole past from every messenger: its latest messages
-  // (lex_folder_turns, folder_chats.sql), and «Earlier messages» takes one page more.
+  // (lex_folder_turns, folder_chats.sql); the earlier ones come by pages (earlierPage below).
   const FOLDER_PAGE = 300;
-  const folderLimits = new Map();
   const isFolderKey = (key) => typeof key === 'string' && kindOfKey(key) === 'person';
-  const folderLimit = (key) => folderLimits.get(key) || FOLDER_PAGE;
-  function folderEarlier(key) { folderLimits.set(key, folderLimit(key) + FOLDER_PAGE); }
+  const folderLimit = () => FOLDER_PAGE;
+
+  // ── The earlier history of a chat, by pages (30.11.2026) ──────────────────
+  // The reader reached the top of a chat of a folder or of a feed: the server gives only what stands before the first
+  // message this window has (the cursor of lex_folder_turns and lex_em_feed_turns: p_before_at, p_before_uid). Until then
+  // every page read the whole chat again with a larger limit, and every signal after it too. A page is not kept on the
+  // device: the copy (lex-reads.js) is the end of the chat, as the chat opens, and a page never takes its place — so it
+  // goes by rest(), not by post().
+  // `pages` — the rows of one chat read so far (its pages and what stood under them): a chat read again gives its latest
+  // rows, and the earlier ones stay before them, whatever has slid out of its limit meanwhile. Another chat paged — the
+  // rows of the first are let go (it opens with its latest rows again).
+  let pages = null;                  // { key, rows, more }
+  const lastRead = new Map();        // key → the conversation as the server gave it last (the few last chats)
+  const rowAt = (r) => r.authored_at || r.created_at || '';
+  // Not after it (two rows of one moment: the server's order of the two is its own).
+  const before = (a, b) => Date.parse(rowAt(a)) <= Date.parse(rowAt(b));
+  // The rows of a conversation just read, with the earlier pages of that chat before them → { rows, more }.
+  function withPages(key, out) {
+    const rows = (out && Array.isArray(out.turns)) ? out.turns : [];
+    if (out && rows.length) {
+      lastRead.delete(key);
+      lastRead.set(key, out);
+      while (lastRead.size > 6) lastRead.delete(lastRead.keys().next().value);
+    }
+    if (!pages || pages.key !== key || !rows.length) return { rows, more: !!(out && out.more) };
+    const have = new Set(rows.map((r) => r && r.turn_uid));
+    // More came since than one reading holds: nothing joins the two, and what is between them was not read — the chat is
+    // its latest rows again, and the earlier ones are asked for anew.
+    if (!pages.rows.some((r) => have.has(r.turn_uid))) { pages = null; return { rows, more: !!(out && out.more) }; }
+    pages.rows = pages.rows.filter((r) => !have.has(r.turn_uid) && before(r, rows[0])).concat(rows);
+    return { rows: pages.rows, more: pages.more };
+  }
+  // Rows of a feed the server changed or took back (lex_em_feed_changes): the pages read before them say the same.
+  function touchPages(key, rows) {
+    if (!pages || pages.key !== key) return;
+    const fresh = new Map((rows || []).filter((r) => r && r.turn_uid).map((r) => [r.turn_uid, r]));
+    if (fresh.size) pages.rows = pages.rows.filter((r) => !(fresh.get(r.turn_uid) || {}).deleted).map((r) => fresh.get(r.turn_uid) || r);
+  }
+  // One page more of the chat `key` → { turns: the turns of the page, oldest first, more }; null — nothing is known of it.
+  async function earlierPage(key) {
+    const em = isEmFeedKey(key);
+    if (!em && !isFolderKey(key)) return null;
+    const read = lastRead.get(key);
+    const rows = pages && pages.key === key ? pages.rows : (read && read.turns) || [];
+    const first = rows[0];
+    if (!first || !first.turn_uid) return null;
+    const out = await rest('/rest/v1/rpc/' + (em ? 'lex_em_feed_turns' : 'lex_folder_turns'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_chat_key: key, p_before_at: rowAt(first) || null, p_before_uid: first.turn_uid, p_limit: em ? EM_PAGE : FOLDER_PAGE }),
+    });
+    // The chat was read again, or paged, while the page was on its way: its first row may be another one now.
+    const now = pages && pages.key === key ? pages.rows : ((lastRead.get(key) || {}).turns || rows);
+    const have = new Set(now.map((r) => r && r.turn_uid));
+    const got = ((out && Array.isArray(out.turns)) ? out.turns : []).filter((r) => r && !have.has(r.turn_uid));
+    const page = got.concat(rows.filter((r) => r && !have.has(r.turn_uid) && before(r, now[0])));
+    // A page with nothing new is the beginning, whatever it says: it is not asked for again and again.
+    const more = !!(out && out.more) && got.length > 0;
+    pages = { key, rows: page.concat(now), more };
+    const turns = page.filter((r) => em || r.chat_key === key).map(toTurn);
+    const editable = (out && Array.isArray(out.editable)) ? new Set(out.editable.map(String)) : null;
+    // The pictures of a page come together: one after another they hold the page for as long as all of them take.
+    await Promise.all(turns.map(async (t) => {
+      if (editable && t.role === 'user' && t.uid) t.editable = editable.has(t.uid);
+      const files = global.LexFileAttach ? global.LexFileAttach.filesOf(t.attachments) : [];
+      if (files.length) t.files = files;
+      const pic = (t.attachments || []).find((a) => a && a.kind === 'image' && a.path);
+      const url = pic && global.WcAttach ? await global.WcAttach.url(null, pic.path).catch(() => null) : null;
+      if (url) t.images = [pic.width > 0 && pic.height > 0 ? { src: url, width: Number(pic.width), height: Number(pic.height) } : url];
+    }));
+    return { turns, more };
+  }
   // A call of an edge function of the folders with the person's pass: the answer's JSON, or the error with the words of
   // the server (`status` — its HTTP code, none when the call itself failed). GET has no body.
   async function edge(name, body, method) {
@@ -737,16 +803,17 @@
   // waiting question should be on the screen to stand in its pack. The feed of requests too: a day
   // holds about a hundred records, and they gather into tasks, most of them folded (В7.30).
   const EM_MOST = new Set(['__lex_em_question__', '__lex_em_request__']);
-  const emLimit = (chatKey) => emLimits.get(chatKey) || (EM_MOST.has(chatKey) ? 200 : EM_PAGE);
+  const emLimit = (chatKey) => (EM_MOST.has(chatKey) ? 200 : EM_PAGE);
 
   // A conversation as the server gave it (list_turns, or lex_em_feed_turns for a feed),
   // whether read here or brought by the item of a section (lex_chat_open).
   function conversationOf(chatKey, out) {
     if (isEmFeedKey(chatKey)) {
-      const rows = (out && Array.isArray(out.turns)) ? out.turns : [];
-      return { lesson: rows.map(toTurn), apart: [], emMore: !!(out && out.more), emRev: (out && out.rev) || 0 };
+      const got = withPages(chatKey, out);
+      return { lesson: got.rows.map(toTurn), apart: [], emMore: got.more, emRev: (out && out.rev) || 0 };
     }
-    const rows = (out && Array.isArray(out.turns)) ? out.turns : [];
+    const got = isFolderKey(chatKey) ? withPages(chatKey, out) : null;
+    const rows = got ? got.rows : (out && Array.isArray(out.turns)) ? out.turns : [];
     const lesson = [];
     // Which messages of the owner an Edit changes in place (chat_edit_in_place.sql, `editable`): a new version of the
     // message, its answer written anew under it. A server without the list — every message keeps the old Edit.
@@ -759,7 +826,7 @@
       lesson.push(t);
     }
     // A chat of a folder: whether the server has earlier messages than these.
-    if (isFolderKey(chatKey)) return { lesson, apart: [], folderMore: !!(out && out.more) };
+    if (got) return { lesson, apart: [], folderMore: got.more };
     const apart = [];
     const A = global.LexApart;
     for (const th of ((out && Array.isArray(out.apart)) ? out.apart : [])) {
@@ -939,7 +1006,9 @@
     isEmFeedKey,
     isFolderKey,
     folderLimit,
-    folderEarlier,
+    earlierPage,
+    touchPages,
+    folderEarlier: earlierPage,
     folderSend,
     folderSendVoice,
     canSendVoice,
@@ -956,7 +1025,7 @@
     dictationAgent,
     messageEdit,
     messageReact,
-    emEarlier,
+    emEarlier: earlierPage,
     emLimit,
     money,
     moneyOf,

@@ -263,22 +263,29 @@
   // model than the answer before it (the model of an answer is on its turn, data-model).
   function paintModelLines() {
     if (!elTurns) return;
-    for (const n of elTurns.querySelectorAll(':scope > .wc-model-line')) n.remove();
-    if (profiChat || incoming || !global.LexMessage || !LexMessage.notice) return;
-    const label = (id) => (global.LexAnswerRow && LexAnswerRow.modelLabel ? LexAnswerRow.modelLabel(id) : '') || id;
-    let before = null;
-    for (const a of [...elTurns.querySelectorAll(':scope > .wc-turn-assistant[data-model]')]) {
-      const m = String(a.dataset.model || '').split(':')[0];
-      if (!m) continue;
-      if (before && m !== before) {
-        let q = a.previousElementSibling;
-        while (q && !q.classList.contains('wc-turn-user') && !q.classList.contains('wc-turn-assistant')) q = q.previousElementSibling;
-        const at = q && q.classList.contains('wc-turn-user') ? q : a;
-        const line = LexMessage.notice({ line: true, text: `Model changed to ${label(a.dataset.model)}` });
-        line.classList.add('wc-model-line');
-        elTurns.insertBefore(line, at);
+    const want = [];
+    if (!profiChat && !incoming && global.LexMessage && LexMessage.notice) {
+      const label = (id) => (global.LexAnswerRow && LexAnswerRow.modelLabel ? LexAnswerRow.modelLabel(id) : '') || id;
+      let before = null;
+      for (const a of [...elTurns.querySelectorAll(':scope > .wc-turn-assistant[data-model]')]) {
+        const m = String(a.dataset.model || '').split(':')[0];
+        if (!m) continue;
+        if (before && m !== before) {
+          let q = a.previousElementSibling;
+          while (q && !q.classList.contains('wc-turn-user') && !q.classList.contains('wc-turn-assistant')) q = q.previousElementSibling;
+          want.push({ at: q && q.classList.contains('wc-turn-user') ? q : a, text: `Model changed to ${label(a.dataset.model)}` });
+        }
+        before = m;
       }
-      before = m;
+    }
+    const stand = [...elTurns.querySelectorAll(':scope > .wc-model-line')];
+    if (stand.length === want.length && want.every((w, i) => stand[i].nextElementSibling === w.at && stand[i]._lexText === w.text)) return;
+    for (const n of stand) n.remove();
+    for (const w of want) {
+      const line = LexMessage.notice({ line: true, text: w.text });
+      line.classList.add('wc-model-line');
+      line._lexText = w.text;
+      elTurns.insertBefore(line, w.at);
     }
   }
 
@@ -478,7 +485,10 @@
     const node = [...elTurns.querySelectorAll('.wc-turn[data-uid]')].find((n) => n.dataset.uid === a.uid);
     if (!node) return false;
     const top = elThread.getBoundingClientRect().top;
-    elThread.scrollTop += (node.getBoundingClientRect().top - top) - a.dy;
+    // Nothing to put back is not written: a place written while a wheel's scroll goes on cuts its tail (WebKit).
+    const by = (node.getBoundingClientRect().top - top) - a.dy;
+    if (Math.abs(by) > 0.25) elThread.scrollTop += by;
+    seeLock();
     return true;
   }
   // The line at the top of the screen, for a lane whose width changes: the smallest block of the first turn there that
@@ -503,6 +513,7 @@
     const r = p.node.getBoundingClientRect();
     const by = (r.top - elThread.getBoundingClientRect().top) - (p.share ? p.share * r.height : p.dy);
     if (Math.abs(by) > 0.5) elThread.scrollTop += by;
+    seeLock();
     return true;
   }
   // Something grew above the turns (the skeleton of the earlier history): the first turn on the screen does not move.
@@ -511,13 +522,19 @@
     add();
     if (a) anchorBack(a);
   }
+  // How far from its top the earlier history of the server is asked for: a screen, so it stands before the reader is there.
+  const EARLIER_PX = 900;
   function earlierPlace(more) {
+    const old = elTurns.querySelector(':scope > .wc-earlier');
+    // The place that stands stays (nothing of it is drawn again by a new message); its history is the chat's as it is now.
+    if (old && !old.childElementCount) { old._lexMore = more; return old; }
     const place = el('.wc-earlier', {}, []);
     // The search in the chat reads the earlier pages itself (WcThread.loadEarlier).
     place._lexMore = more;
     let busy = false;
     const load = () => {
-      if (busy || !place.isConnected) return;
+      // What was read already is drawn first (fillAbove).
+      if (busy || !place.isConnected || held.length) return;
       busy = true;
       const K = global.LexSkeleton;
       const wait = K ? K.ladder(place, {
@@ -531,14 +548,15 @@
             action: { label: 'Retry', onClick: () => { if (wait) wait.stop(); busy = false; load(); } } });
         },
       }) : null;
-      Promise.resolve().then(() => more()).then(
+      Promise.resolve().then(() => place._lexMore()).then(
         () => { if (wait) wait.stop(); busy = false; },
         () => { if (wait) wait.fail(); });
     };
+    place._lexLoad = load;
     if (typeof IntersectionObserver === 'function') {
       const watch = new IntersectionObserver((seen) => {
         if (seen.some((x) => x.isIntersecting)) load();
-      }, { root: elThread, rootMargin: '260px 0px 0px 0px' });
+      }, { root: elThread, rootMargin: `${EARLIER_PX}px 0px 0px 0px` });
       watch.observe(place);
     }
     return place;
@@ -831,8 +849,40 @@
   // lines and the «Новые» line over the first message that came after `since` — the moment
   // the chat was last open (lex_chat_seen). null — an ordinary chat, no lines.
   let incoming = null;
+  // The lines stand already (nothing of them changed): they are not drawn again.
   function remark() {
-    if (incoming && global.LexMessage) global.LexMessage.mark(elTurns, incoming.since);
+    if (!global.LexMessage) return;
+    if (!incoming) { for (const n of elTurns.querySelectorAll(':scope > .lex-msg-day, :scope > .lex-msg-new')) n.remove(); return; }
+    if (!linesStand(incoming.since)) global.LexMessage.mark(elTurns, incoming.since);
+  }
+  // Would LexMessage.mark put the same lines at the same places? Read as it walks: a day line over the first shown message
+  // of every day, «N new messages» over the first one that came after `since`.
+  function linesStand(since) {
+    const from = since ? new Date(since) : null;
+    const fromMs = from && Number.isFinite(from.getTime()) ? from.getTime() : null;
+    let unread = 0;
+    if (fromMs !== null) for (const n of elTurns.children) if (!n.hidden && n.dataset.in === '1' && Date.parse(n.dataset.at || '') > fromMs) unread += 1;
+    let newDone = fromMs === null;
+    let day = null;
+    let dayLine = null;
+    let newLine = null;
+    for (const n of elTurns.children) {
+      if (n.classList.contains('lex-msg-day')) { if (dayLine || newLine) return false; dayLine = n; continue; }
+      if (n.classList.contains('lex-msg-new')) { if (newLine) return false; newLine = n; continue; }
+      if (n.hidden) continue;
+      const ms = Date.parse(n.dataset.at || '');
+      if (!Number.isFinite(ms)) continue;
+      const wantNew = !newDone && n.dataset.in === '1' && ms > fromMs;
+      if (wantNew) newDone = true;
+      if (!!newLine !== wantNew || (wantNew && newLine.textContent !== global.LexMessage.newLine(unread).textContent)) return false;
+      const d = new Date(ms).toDateString();
+      const wantDay = d !== day;
+      day = d;
+      if (!!dayLine !== wantDay || (wantDay && dayLine.textContent !== global.LexMessage.dayLine(n.dataset.at).textContent)) return false;
+      dayLine = null;
+      newLine = null;
+    }
+    return !dayLine && !newLine;
   }
   // ── The feed of questions (2026-11-14, supabase/migrations/em_questions_feed.sql) ──────────
   // Every question of the database is one message (LexMessage.question, ios/Lex/STANDARD.md В7.24):
@@ -1124,6 +1174,44 @@
     if (!global.WcHeader || !WcHeader.setMoney) return;
     WcHeader.setMoney(lastMoney, liveStep);
   }
+  let moneyGone = false;
+  // The price of every message as it was drawn last: the same is not drawn again.
+  const priceSigs = new WeakMap();
+  function drawMoney(money) {
+    moneyGone = false;
+    drawPrices(elTurns.querySelectorAll('.wc-turn[data-uid]'), money);
+    lastMoney = money;
+    paintTopMoney();
+    paintBrainMarks();
+    paintBranchLabels();
+  }
+  // The price under each message: whether it has one (answers[].priced), which number — the server's; one drawing
+  // for every chat of the page (LexChatMoney.drawPrice), the window of the step on hover (lex-step-popup.js).
+  function drawPrices(list, money) {
+    for (const t of list) {
+      const usd = global.LexChatMoney.answerPrice(money, t.dataset.uid, t.dataset.origin);
+      const a = usd != null && money.answers ? money.answers.get(String(t.dataset.uid)) : null;
+      const sig = usd == null ? '' : JSON.stringify([usd, !!money.stepPriced, a && a.model, a && a.effort]);
+      const stands = !!t.querySelector(':scope > .wc-turn-foot > .wc-price');
+      if ((priceSigs.get(t) || '') === sig && stands === !!sig) continue;
+      priceSigs.set(t, sig);
+      global.LexChatMoney.drawPrice(t, money, {
+        cls: 'wc-price',
+        footSel: '.wc-turn-foot',
+        getMoney: () => lastMoney,
+        // The foot of a question (its row of actions, В7.78) and of an answer — a child of the turn, under its words.
+        foot: () => {
+          let foot = t.querySelector(':scope > .wc-turn-foot');
+          if (!foot) {
+            foot = el('.wc-turn-foot');
+            if (t.classList.contains('wc-turn-user')) foot.classList.add('wc-turn-foot-question');
+            t.append(foot);
+          }
+          return foot;
+        },
+      });
+    }
+  }
   let brainHooks = null;
   // Дело над каждым ответом (LexAnswerRow.branchLabelNode): что за дело выбрал сервер и перенос в другое.
   let branchHooks = null;
@@ -1277,8 +1365,12 @@
       });
     }
     // Отбор «последний» сделан выше, по беседам; общее правило ленты — только
-    // «готовый текстовый».
-    global.LexAnswerRow.sync(entries, { everyAnswer: true });
+    // «готовый текстовый». A row whose button says the same already is not touched.
+    global.LexAnswerRow.sync(entries.filter((e) => {
+      if (!e.row) return false;
+      const btn = e.row.querySelector(':scope > .lex-answer-row-model');
+      return e.eligible ? !btn || btn.textContent !== e.model.label : !!btn;
+    }), { everyAnswer: true });
     // Retry (23.11.2026, as in claude.ai): where the model button stands — the answer asked again by its own model.
     for (const e of entries) {
       if (!e.row) continue;
@@ -1395,6 +1487,16 @@
     if (stepsCache.size > 2000) stepsCache.clear();
     stepsCache.set(uid, w.rows());
   }
+  // The steps of an answer as they were drawn last: the same are not drawn again.
+  const stepSigs = new WeakMap();
+  function setSteps(t, rows, running) {
+    const w = workOf(t);
+    if (!w) return;
+    const sig = JSON.stringify([rows, running]);
+    if (stepSigs.get(w) === sig) return;
+    stepSigs.set(w, sig);
+    w.set(rows, { running });
+  }
   let stepsAsked = 0;
   function paintSteps() {
     if (!worksHere() || !hooks.onReadSteps) return;
@@ -1409,7 +1511,7 @@
       if (run && w && !w.empty()) continue;
       if (!run && stepsCache.has(uid)) {
         const rows = stepsCache.get(uid);
-        if (rows.length) workOf(t).set(rows, { running: false });
+        if (rows.length) setSteps(t, rows, false);
         continue;
       }
       if (run) running.add(uid);
@@ -1428,7 +1530,7 @@
         const run = t.classList.contains('is-streaming');
         const w = works.get(t);
         if (run && w && !w.empty() && !running.has(uid)) continue;
-        workOf(t).set(rows, { running: run });
+        setSteps(t, rows, run);
       }
       if (ask === stepsAsked) maybeStick();
     }).catch(() => { /* the steps are a picture of the work: without them the answer stands as it is */ });
@@ -1580,6 +1682,269 @@
       'send_wait', 'send_failed', 'profi_bot', 'profi_draft', 'profi_call_draft', 'look:answer', 'look:system', 'look:own'], turnNode);
   }
 
+  // ── Only what changed is drawn (30.11.2026, docs/spec/20-chat.md, «Как лента рисует себя») ─────────────────────────
+  // A chat read again (a signal, a new message, an edit) is laid over the one on the screen: a message whose turn says
+  // the same keeps its very node — its selection, its open «Read more», its playing sound, its focus; only a message
+  // that is new, changed or gone is drawn or taken off. What a node was drawn from is its signature: the turn as the
+  // server gave it (without what is put on the node afterwards: the model, the pictures' fresh addresses, whether an Edit
+  // goes in place), the chat it belongs to and the few words of that chat its drawer reads. No signature — a node of a
+  // stream, of a press, of a voice talk: it is drawn anew from the server's turn, as before.
+  const SIGS = new WeakMap();        // node → its signature
+  let sigsOf = new Map();            // uid → the signature of the turn drawn last (the chat may put its own node in place)
+  const chatNums = new WeakMap();    // the open chat's object → its number (a chat opened again is another one)
+  let chatNum = 0;
+  const numOf = (chat) => {
+    if (!chat) return 0;
+    if (!chatNums.has(chat)) chatNums.set(chat, ++chatNum);
+    return chatNums.get(chat);
+  };
+  function sigOf(t, opts) {
+    if (!t || !t.uid || t.origin === 'news' || (t.live && t.opId)) return null;
+    const dev = !!(opts && opts.follow && global.LexMessage && LexMessage.devTaskOf && LexMessage.devTaskOf(t.uid, t.state));
+    const d = profiChat && profiChat.data;
+    const uid = String(t.uid);
+    const own = d ? [d.client || '', d.title || '', d.kind || '', (d.channels && d.channels[uid]) || ''] : [];
+    const { images, model, editable, live: _live, opId, ...said } = t;
+    return `${numOf(profiChat)}|${emLane || ''}|${JSON.stringify([said, images ? images.length : 0,
+      t.versions && t.versions.total > 1 ? editable === true : 0, dev, own])}`;
+  }
+  // The node of this turn on the screen, if it says the same and nothing else was drawn over it.
+  function keptNode(node, t, sig) {
+    if (!node || !sig) return null;
+    const uid = String(t.uid);
+    // A message of a person's chat the chat itself put in place (a reaction, a tick): drawn from the same turn.
+    const was = SIGS.get(node) || (node.classList.contains('lex-profi-msg') && node.dataset.look !== undefined ? sigsOf.get(uid) : null);
+    if (was !== sig) return null;
+    const c = node.classList;
+    if (c.contains('is-streaming') || c.contains('wc-turn-error') || c.contains('wc-turn-gate') || c.contains('lex-unsent')
+      || c.contains('is-queued')) return null;
+    if (c.contains('wc-turn-assistant') && node.dataset.raw !== String(t.text || '')) return null;
+    SIGS.set(node, sig);
+    // What is not in the signature: put on the node that stays.
+    if (c.contains('wc-turn-assistant')) { if (t.model) node.dataset.model = t.model; else delete node.dataset.model; }
+    if (c.contains('wc-turn-user')) { if (t.editable === true) node.dataset.editable = '1'; else delete node.dataset.editable; }
+    if (profiChat && profiChat.paintAnswer && c.contains('wc-turn-assistant')) {
+      // The drafts of an answer follow the server's windows (painted once per change, lex-profi.js paintAnswer).
+      const bubble = node.querySelector(':scope > .wc-bubble');
+      if (bubble && bubble.classList.contains('lex-profi-boxes')) profiChat.paintAnswer(node, bubble, node.dataset.raw, WcMarkdown, false);
+    }
+    return node;
+  }
+  // The lines among the messages their own painters keep in place (remark, paintModelLines, foldVoiceTalks, paintHidden).
+  const LANE_LINES = ['lex-msg-day', 'lex-msg-new', 'wc-model-line', 'wc-vtalk-row', 'wc-vcard-lost', 'lex-profi-fold'];
+  const isLaneLine = (n) => LANE_LINES.some((k) => n.classList && n.classList.contains(k));
+  // The list of nodes becomes what stands in the feed, in this order: what is not in it goes, a node at its place is not
+  // touched. keepLines — some of them stood there before: the lines among them stay for their painters.
+  function layOut(nodes, keepLines) {
+    const want = new Set(nodes);
+    for (const n of [...elTurns.childNodes]) {
+      if (want.has(n) || (keepLines && isLaneLine(n))) continue;
+      n.remove();
+    }
+    let at = elTurns.firstChild;
+    for (const n of nodes) {
+      while (at && at !== n && !want.has(at)) at = at.nextSibling;
+      if (at === n) { at = n.nextSibling; continue; }
+      elTurns.insertBefore(n, at);
+    }
+  }
+  // The order over an order chat: the same node while the order says the same.
+  let card = null;                   // { chat, sig, node }
+  function firstCard() {
+    if (!profiChat || !profiChat.firstMessage) { card = null; return null; }
+    const d = profiChat.data || {};
+    const sig = JSON.stringify([d.title, d.orderUrl, d.budget, d.chatUrl, d.facts, d.sections, d.foot, d.client]);
+    if (card && card.chat === profiChat && card.sig === sig && card.node.parentNode === elTurns) return card.node;
+    const node = profiChat.firstMessage();
+    card = node ? { chat: profiChat, sig, node } : null;
+    return node;
+  }
+  // The server's side of a turn on its node (renderTurns), and the signatures of the nodes the chat put in place.
+  function settleNodes(list) {
+    const byUid = new Map();
+    for (const t of list) if (t && t.uid) byUid.set(String(t.uid), t);
+    for (const node of elTurns.children) {
+      const t = node.classList.contains('wc-turn') && node.dataset.uid ? byUid.get(node.dataset.uid) : null;
+      if (!t) continue;
+      const sig = sigsOf.get(node.dataset.uid);
+      if (sig && !SIGS.has(node) && node.dataset.look !== undefined) SIGS.set(node, sig);
+      const talk = sideOf(t);
+      if (talk !== null && node.dataset.talk !== (talk ? '1' : '0')) node.dataset.talk = talk ? '1' : '0';
+    }
+  }
+  // The side every node of a turn takes (data-talk: 1 — the talk with the model, 0 — the conversation with the
+  // person), by the server's word on the turn or the list of lex-chat-money.js; the clean view of a chat of a person
+  // reads it (lex-profi.js paintHidden), one rule with the iPhone (MessageKinds.isTalk).
+  const sideOf = (t) => (global.LexChatMoney && global.LexChatMoney.kindTalk ? global.LexChatMoney.kindTalk(t.origin, t.talk) : null);
+
+  // ── Drawn in parts (30.11.2026) ───────────────────────────────────────────────────────────────────────────────────
+  // A long chat draws its end — or more, down from the place it stands on (the first unread, the entry of a tapped
+  // notification, an answer the server writes) — and keeps the turns read before it as data (`held`); they are drawn by
+  // parts over the first message as the reader comes to them, and the message under his eyes does not move. What is drawn
+  // stays drawn until another chat opens: nothing selected, found or playing is taken away. A place that needs a message
+  // not drawn yet draws up to it first (drawTo: a jump, a quote, a notification), a search in the chat, ⌘A and ⌘F — all
+  // of it (drawAll). The feeds of Extended Mind lay themselves out and stand whole (100–200 entries).
+  const PART = 60;          // the turns a chat opens with
+  const WHOLE = 80;         // a chat of so many stands whole
+  const MORE = 40;          // drawn at a time
+  const BEFORE = 12;        // the turns over the place a chat stands on
+  let held = [];            // the turns read and not drawn, oldest first: the last of them stands right over the first drawn
+  let cellCtx = { chat: null, opts: {} };
+  const msOf = (t) => Date.parse((t && t.authoredAt) || '');
+  const voiceOf = (t) => !!t && (t.origin === 'voice' || String(t.uid || '').indexOf('voice:') === 0);
+  // A voice talk is not cut by the edge of what is drawn (its row says when it began and how long it was).
+  function talkStart(list, i) {
+    let at = i;
+    for (;;) {
+      let v = at;
+      while (v < list.length && !voiceOf(list[v])) v += 1;
+      let b = at - 1;
+      while (b >= 0 && !voiceOf(list[b])) b -= 1;
+      if (v >= list.length || b < 0 || !(msOf(list[v]) - msOf(list[b]) <= VOICE_GAP_MS)) return at;
+      at = b;
+    }
+  }
+  // Where the drawn part of these turns begins. keep — the chat stays as it is drawn now (read again where it stands).
+  function startOf(list, opts, keep) {
+    if (qFeed || rFeed || emLane != null || list.length <= WHOLE) return 0;
+    let start = list.length - PART;
+    const from = (i, over) => { if (i >= 0) start = Math.min(start, Math.max(0, i - over)); };
+    const since = opts && opts.incoming && opts.incoming.since ? Date.parse(opts.incoming.since) : NaN;
+    if (Number.isFinite(since)) from(list.findIndex((t) => msOf(t) > since), BEFORE);
+    if (opts && opts.focusUid) from(list.findIndex((t) => String(t.uid) === String(opts.focusUid)), BEFORE);
+    from(list.findIndex((t) => t.live && t.opId), 1);
+    // The word of the agent «Кто это» that waits puts its line over the field (lex-profi.js whoisArm): it is drawn.
+    const looks = (profiChat && profiChat.data && profiChat.data.looks) || null;
+    if (looks) {
+      for (let i = list.length - 1; i >= 0; i -= 1) {
+        const w = list[i].origin === 'folder_whois' && (looks[String(list[i].uid)] || {}).whois;
+        if (w && w.by === 'model') { if (w.open) from(i, 1); break; }
+      }
+    }
+    if (keep) {
+      const drawn = new Set([...elTurns.children].map((n) => n.dataset && n.dataset.uid).filter(Boolean));
+      from(list.findIndex((t) => t.uid && drawn.has(String(t.uid))), 0);
+    }
+    return talkStart(list, start);
+  }
+  const heldAt = (uid) => held.findIndex((t) => String(t.uid) === String(uid));
+  // The last `count` of the held turns drawn over the first message; what the reader looks at stays.
+  function drawEarlier(count) {
+    if (!held.length || !elThread) return 0;
+    const from = talkStart(held, Math.max(0, held.length - count));
+    const part = held.slice(from);
+    held = held.slice(0, from);
+    const a = stickToBottom ? null : firstOnScreen();
+    const top = elThread.scrollTop;
+    const high = elThread.scrollHeight;
+    const bits = document.createDocumentFragment();
+    const made = [];
+    for (const t of part) {
+      const node = global.LexMessage.cell(t, cellCtx);
+      if (!node) continue;
+      const sig = t.uid ? sigOf(t, cellCtx.opts) : null;
+      if (t.uid) sigsOf.set(String(t.uid), sig);
+      if (sig) SIGS.set(node, sig);
+      const talk = sideOf(t);
+      if (talk !== null) node.dataset.talk = talk ? '1' : '0';
+      made.push(node);
+      bits.append(node);
+    }
+    const place = elTurns.querySelector(':scope > .wc-earlier');
+    if (place) place.after(bits); else elTurns.prepend(bits);
+    // The order stands over its chat once its first message does.
+    const first = held.length ? null : firstCard();
+    if (first && first.parentNode !== elTurns) elTurns.prepend(first);
+    remark();
+    paintModelLines();
+    foldVoiceTalks();
+    if (profiChat) {
+      profiChat.paintHidden(elTurns);
+      settleNodes(part);
+      if (profiChat.series) profiChat.series(elTurns);
+    }
+    syncFeet();
+    paintSteps();
+    if (lastMoney) {
+      drawPrices(elTurns.querySelectorAll('.wc-turn[data-uid]'), lastMoney);
+      paintBrainMarks();
+      paintBranchLabels();
+    }
+    if (stickToBottom) scrollToBottom(false);
+    else {
+      ownScroll = true;
+      if (!(a && anchorBack(a))) elThread.scrollTop = top + (elThread.scrollHeight - high);
+      if (backTop !== null) backTop += elThread.scrollTop - top;
+    }
+    watchGrowth(made);
+    return part.length;
+  }
+  function drawTo(uid) {
+    const i = heldAt(uid);
+    if (i >= 0) drawEarlier(held.length - i + BEFORE);
+    return i >= 0;
+  }
+  function drawAll() { return drawEarlier(held.length); }
+  // The reader comes to the first drawn message: the next part is drawn while it is still two screens away, when the
+  // scroll rests (a place put back while a wheel's scroll goes on cuts its tail, measured in WebKit) — or at once, when
+  // less than half a screen is left.
+  const SCROLL_END = 'onscrollend' in global;
+  let fillTimer = 0;
+  let filling = false;
+  function fillAbove(rest) {
+    if (filling || !elThread || !elThread.clientHeight) return;
+    clearTimeout(fillTimer);
+    const high = elThread.clientHeight;
+    if (held.length) {
+      const want = Math.max(1600, high * 2);
+      if (elThread.scrollTop >= want) return;
+      if (!rest && elThread.scrollTop > high * 0.5) { fillTimer = setTimeout(() => fillAbove(true), SCROLL_END ? 600 : 250); return; }
+      filling = true;
+      try { for (let i = 0; i < 30 && held.length && elThread.scrollTop < want; i += 1) drawEarlier(MORE); } finally { filling = false; }
+    }
+    // Everything read is drawn and the top is near: the earlier history of the server.
+    const place = held.length ? null : elTurns.querySelector(':scope > .wc-earlier');
+    if (place && typeof place._lexLoad === 'function' && place.getBoundingClientRect().bottom > elThread.getBoundingClientRect().top - EARLIER_PX) place._lexLoad();
+  }
+  // What was drawn over the screen grows after it (a picture with no size, the steps of an answer): the message at the top
+  // of the screen stays. The engine's own scroll anchoring does it where it works (Chromium: the scroll has moved and the
+  // message has not, nothing is left to put back); WebKit of 30.11.2026 has it and lets this growth through (measured), an
+  // older one has none — there the message has moved and the scroll has not: it is put back before the frame is painted.
+  let growth = null;
+  let lock = null;          // { node, dy, top } — the first thing on the screen, where it stood and the scroll then
+  function seeLock() {
+    lock = null;
+    if (!growth || stickToBottom) return;
+    const top = elThread.getBoundingClientRect().top;
+    for (const n of elTurns.children) {
+      if (n.classList.contains('lex-msg-day') || n.classList.contains('wc-earlier')) continue;
+      const r = n.getBoundingClientRect();
+      if (r.height > 0 && r.bottom > top) { lock = { node: n, dy: r.top - top, top: elThread.scrollTop }; return; }
+    }
+  }
+  // The reader scrolled: the lock is where he is now; a scroll that moved nothing (the event of a place put back) keeps it.
+  function moveLock() { if (growth && (!lock || Math.abs(elThread.scrollTop - lock.top) > 0.5)) seeLock(); }
+  function watchGrowth(list) {
+    if (typeof ResizeObserver !== 'function' || !list.length) return;
+    if (!growth) {
+      growth = new ResizeObserver(() => {
+        if (lock && !stickToBottom && lock.node.isConnected && Math.abs(elThread.scrollTop - lock.top) <= 1) {
+          const by = lock.node.getBoundingClientRect().top - elThread.getBoundingClientRect().top - lock.dy;
+          if (Math.abs(by) >= 1) { ownScroll = true; elThread.scrollTop += by; }
+        }
+        seeLock();
+      });
+    }
+    for (const n of list) growth.observe(n);
+    seeLock();
+  }
+  function forgetParts() {
+    held = [];
+    lock = null;
+    clearTimeout(fillTimer);
+    if (growth) { growth.disconnect(); growth = null; }
+  }
+
   // ── A voice talk in the feed (docs/spec/30-voice.md, «Живой разговор» и «Разговор в ленте») ──────────────────────
   // While a talk goes on, a line «Voice talk · 19:20» with a pulsing dot stands over its first turn; the person's words
   // come as they are recognised, Lex's answer word by word — faint until spoken. When it ends, its run of voice turns
@@ -1707,15 +2072,12 @@
   // Find the talks among the turns and fold each finished one under its row (again after every change of the feed).
   function foldVoiceTalks() {
     if (!elTurns) return;
-    for (const n of elTurns.querySelectorAll(':scope > .wc-vtalk-row')) n.remove();
-    if (lostCard) lostCard.node.remove();
     const runs = [];
     let run = null;
     let pending = [];
     const close = () => { if (run) runs.push(run); run = null; pending = []; };
-    for (const n of [...elTurns.children]) {
+    for (const n of elTurns.children) {
       if (!n.classList.contains('wc-turn')) continue;
-      n.classList.remove('is-vt', 'is-vt-folded', 'is-vt-text');
       if (isVoiceTurn(n)) {
         const at = Date.parse(n.dataset.at || '');
         if (run && Number.isFinite(at) && Number.isFinite(run.lastAt) && at - run.lastAt <= VOICE_GAP_MS) {
@@ -1731,15 +2093,38 @@
       } else if (run) pending.push(n);
     }
     close();
+    // What each turn of a talk carries, and the row of each talk: only what changed is touched.
+    const look = new Map();
+    const rows = [];
+    let card = null;
     for (const r of runs) {
       if (r.live) continue;
       const key = talkKey(r.first);
       const open = openTalks.has(key);
-      r.first.before(talkRow(r, key, open));
-      for (const n of r.voice) { n.classList.add('is-vt'); if (!open) n.classList.add('is-vt-folded'); }
-      for (const n of r.texts) n.classList.add('is-vt', 'is-vt-text');
-      if (lostCard && lostCard.key === key) r.voice[r.voice.length - 1].after(lostCard.node);
+      rows.push({ r, key, open, sig: JSON.stringify([key, open, lostTalks.has(key), r.firstAt, r.lastAt, r.first.dataset.at || '']) });
+      for (const n of r.voice) look.set(n, open ? 'v' : 'vf');
+      for (const n of r.texts) look.set(n, 't');
+      if (lostCard && lostCard.key === key) card = r.voice[r.voice.length - 1];
     }
+    for (const n of elTurns.children) {
+      if (!n.classList.contains('wc-turn')) continue;
+      const k = look.get(n) || '';
+      n.classList.toggle('is-vt', !!k);
+      n.classList.toggle('is-vt-folded', k === 'vf');
+      n.classList.toggle('is-vt-text', k === 't');
+    }
+    const stand = [...elTurns.querySelectorAll(':scope > .wc-vtalk-row')];
+    const same = stand.length === rows.length && rows.every((w, i) => stand[i]._lexSig === w.sig && stand[i].nextElementSibling === w.r.first);
+    if (!same) {
+      for (const n of stand) n.remove();
+      for (const w of rows) {
+        const row = talkRow(w.r, w.key, w.open);
+        row._lexSig = w.sig;
+        w.r.first.before(row);
+      }
+    }
+    if (lostCard && !card) lostCard.node.remove();
+    else if (card && lostCard.node.previousElementSibling !== card) card.after(lostCard.node);
   }
 
   const WcThread = {
@@ -1838,6 +2223,30 @@
         leave();
       });
 
+      // The next part of what was read is drawn as the reader comes to it.
+      elThread.addEventListener('scroll', () => { moveLock(); fillAbove(false); }, { passive: true });
+      if (SCROLL_END) elThread.addEventListener('scrollend', () => fillAbove(true), { passive: true });
+      // A quote leads to its message (lex-profi.js openQuote knows the messages drawn): drawn before the press is heard.
+      elTurns.addEventListener('click', (e) => {
+        const q = held.length && e.target && e.target.closest ? e.target.closest('.lex-quote') : null;
+        const turn = q && q.closest('.wc-turn[data-uid]');
+        if (!turn) return;
+        const look = profiChat && profiChat.data && profiChat.data.looks ? profiChat.data.looks[turn.dataset.uid] : null;
+        const uid = look && look.quote && look.quote.uid ? String(look.quote.uid) : null;
+        if (uid) drawTo(uid); else drawAll();
+      }, true);
+      // The whole chat before the browser selects all of it, looks in it for words or goes to its beginning.
+      document.addEventListener('keydown', (e) => {
+        if (!held.length || !elThread.clientHeight) return;
+        const t = e.target;
+        const edit = !!(t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || '')));
+        const cmd = e.metaKey || e.ctrlKey;
+        if ((cmd && e.code === 'KeyF') || (!edit && ((cmd && e.code === 'KeyA') || e.key === 'Home' || (e.metaKey && e.key === 'ArrowUp')))) drawAll();
+      }, true);
+      document.addEventListener('focusin', (e) => {
+        if (held.length && e.target && e.target.closest && e.target.closest('#wc-find')) drawAll();
+      });
+
       // A finger has no hover (23.11.2026, В7.78): a touch of a message of a talk with Lex shows its row of actions —
       // one message at a time; a touch of another moves it there, a second touch of the same one hides it. The last
       // answer shows its row anyway. A touch of a button, a link or a field is that control's own.
@@ -1893,6 +2302,8 @@
           ownScroll = false;
         }
         if (w && h) { laneW = w; laneH = h; }
+        seeLock();
+        fillAbove(true);
         paintDays(false);
         paintJump();
       }).observe(elThread);
@@ -1920,6 +2331,9 @@
       edits.clear();
       incoming = null;
       backTop = null;
+      forgetParts();
+      sigsOf = new Map();
+      card = null;
       elTurns.replaceChildren();
       stickToBottom = true;
       elJump.hidden = true;
@@ -1981,23 +2395,25 @@
 
     // Turns came while the chat is open: the screen stays where the person reads.
     repaintKeepingPlace(turns, opts) {
-      // The reader who let the follow go (a move of his own up, however small) is not at the end.
-      const atEnd = stickToBottom;
-      const top = elThread.scrollTop;
-      WcThread.renderTurns(turns, opts);
-      if (!atEnd) {
-        stickToBottom = false;
-        requestAnimationFrame(() => { elThread.scrollTop = top; });
-      }
+      // The reader who let the follow go (a move of his own up, however small) is not at the end: the message he reads
+      // stays where it stands.
+      WcThread.renderTurns(turns, Object.assign({}, opts, stickToBottom ? { keepDrawn: true } : { keepPlace: true }));
     },
 
-    shownUids() { return [...elTurns.querySelectorAll('.wc-turn[data-uid]')].map((t) => t.dataset.uid); },
+    // The turns of the chat this window has: drawn and read, not drawn yet.
+    shownUids() {
+      return held.map((t) => (t.uid ? String(t.uid) : '')).filter(Boolean)
+        .concat([...elTurns.querySelectorAll('.wc-turn[data-uid]')].map((t) => t.dataset.uid));
+    },
+    // Everything read, drawn (the search in the chat, ⌘A, ⌘F and the checks).
+    drawAll,
 
     // «Show in chat» of the sheet of a message (В7.37): the chat goes to the message — it stands in the
     // middle of the screen — and its bubble is lit for 1,5 s (a frame 2 --line-strong). The whole chat is
     // on the screen already (an order chat reads all its turns); a message it does not have — false.
     // opts.back — a press on a quote (block 2): the place the reader was is kept for the button «down».
     showTurn(uid, opts) {
+      drawTo(uid);
       const node = [...elTurns.querySelectorAll('.wc-turn[data-uid]')].find((n) => n.dataset.uid === String(uid));
       if (!node) return false;
       const was = elThread.scrollTop;
@@ -2072,7 +2488,7 @@
     },
 
     // Is this a news chat? The server wrote its first message.
-    hasNewsTurn() { return !!elTurns.querySelector('.wc-turn-news'); },
+    hasNewsTurn() { return !!elTurns.querySelector('.wc-turn-news') || held.some((t) => t.origin === 'news'); },
 
     // ⚠️ THE ONE PLACE WHERE A CHAT DECIDES WHERE IT STANDS WHEN IT IS DRAWN — every chat of the
     // page and of the Mac app comes through here, a new section's chats too. A chat with no unread
@@ -2085,51 +2501,76 @@
     // follow go (stickToBottom) stays at the end.
     renderTurns(turns, opts) {
       drawings += 1;
+      lock = null;
       // The reader stood where the chat put him (he has not let the follow go): the new line may still place him.
       const untouched = stickToBottom || !(opts && opts.keepPlace);
-      // Read before the old turns go: the frame that brings a chat just opened to its end may
+      // Read before anything changes: the frame that brings a chat just opened to its end may
       // not have run yet, and the place of that moment is not where the person reads.
       const keptTop = opts && opts.keepPlace && !stickToBottom ? elThread.scrollTop : null;
-      // The earlier history came over the first message (opts.keepFirst): that message stays where it stood on the
-      // screen — measured now, put back after the layout.
-      const anchor = opts && opts.keepFirst ? firstOnScreen() : null;
+      // The reader is not at the end, or the earlier history came over the first message (opts.keepFirst): the message
+      // at the top of the screen stays where it stood — measured now, put back after the layout.
+      const anchor = keptTop !== null || (opts && opts.keepFirst) ? firstOnScreen() : null;
       if (!(opts && opts.keepPlace)) backTop = null;
       incoming = (opts && opts.incoming) || null;
-      // Прежние пузыри сейчас исчезнут — набор выбранных слов держится за них
-      // и обязан уйти вместе с ними.
-      if (global.WcWordPick) WcWordPick.forgetAll();
+      const keptNews = elThread.scrollTop;
       live.clear();
       edits.clear();
       followedNow = null;
-      elTurns.replaceChildren();
-      // An order chat begins with its order, as the first message of the client (lex-profi.js firstMessage).
-      const first = profiChat && profiChat.firstMessage ? profiChat.firstMessage() : null;
-      if (first) elTurns.append(first);
-      // A feed shows its latest entries; the earlier ones come when the reader reaches its top (earlierPlace).
-      if (opts && opts.emEarlier) elTurns.append(earlierPlace(opts.emEarlier));
       if (qFeed) qTurns.clear();
       if (rFeed) rTurns.clear();
-      // The side every node of a turn takes (data-talk: 1 — the talk with the model, 0 — the conversation with the
-      // person), by the server's word on the turn or the list of lex-chat-money.js; the clean view of a chat of a person
-      // reads it (lex-profi.js paintHidden), one rule with the iPhone (MessageKinds.isTalk).
-      const sideOf = (t) => (global.LexChatMoney && global.LexChatMoney.kindTalk ? global.LexChatMoney.kindTalk(t.origin, t.talk) : null);
+      const stood = new Map();
+      for (const n of elTurns.children) {
+        if (n.classList.contains('wc-turn') && n.dataset.uid && !stood.has(n.dataset.uid)) stood.set(n.dataset.uid, n);
+      }
+      const nodes = [];
+      const list = turns || [];
+      // A long chat draws its end; the rest of what was read waits (drawEarlier).
+      const start = startOf(list, opts, !!(opts && (opts.keepPlace || opts.keepDrawn || opts.keepFirst)));
+      if (!(opts && (opts.keepPlace || opts.keepDrawn || opts.keepFirst))) forgetParts();
+      held = list.slice(0, start);
+      if (profiChat && profiChat.know) profiChat.know(held);
+      // An order chat begins with its order, as the first message of the client (lex-profi.js firstMessage).
+      const first = held.length ? null : firstCard();
+      if (first) nodes.push(first);
+      // A feed shows its latest entries; the earlier ones come when the reader reaches its top (earlierPlace).
+      const earlier = opts && opts.emEarlier ? earlierPlace(opts.emEarlier) : null;
+      if (earlier) nodes.push(earlier);
       // Every turn is drawn by the one cell of a message (LexMessage.cell, lex-message.js): its kind names its drawer —
       // the drawers of this file (turnNode, emNode, registered over the object), or the chat of a person, a group, an
       // order or an agent (lex-profi.js messageNode, callNode).
-      const cellCtx = { chat: profiChat, opts: opts || {} };
-      (turns || []).forEach((t) => {
+      cellCtx = { chat: profiChat, opts: opts || {} };
+      const sigs = new Map();
+      let kept = 0;
+      list.slice(start).forEach((t) => {
         // The feed of questions: a question takes its place after the loop (paintQuestions), the
         // server's line after an answer is said by the line of its question.
         if (qFeed && t.origin === 'em_question' && t.uid) { qTurns.set(String(t.uid), t); return; }
         if (qFeed && t.origin === 'em_status') return;
         // The feed of requests: a record with its task takes its place after the loop (paintRequests).
         if (rFeed && t.origin === 'em_request' && t.uid && t.emEntry && t.emEntry.task) { rTurns.set(String(t.uid), t); return; }
-        const node = global.LexMessage.cell(t, cellCtx);
+        const uid = t.uid ? String(t.uid) : '';
+        const sig = uid && !sigs.has(uid) ? sigOf(t, opts) : null;
+        if (uid && !sigs.has(uid)) sigs.set(uid, sig);
+        let node = sig ? keptNode(stood.get(uid), t, sig) : null;
+        if (node) { stood.delete(uid); kept += 1; } else {
+          node = global.LexMessage.cell(t, cellCtx);
+          if (node && sig) SIGS.set(node, sig);
+        }
         if (!node) return;
-        elTurns.append(node);
+        nodes.push(node);
         const talk = sideOf(t);
         if (talk !== null) node.dataset.talk = talk ? '1' : '0';
       });
+      sigsOf = sigs;
+      // The bubbles that go now: the words chosen in them go with them.
+      if (global.WcWordPick) {
+        if (!kept) WcWordPick.forgetAll();
+        else {
+          const stay = new Set(nodes);
+          for (const n of elTurns.children) if (!stay.has(n)) for (const x of n.querySelectorAll('.wc-bubble')) WcWordPick.forgetBubble(x);
+        }
+      }
+      layOut(nodes, kept > 0);
       paintQuestions();
       paintRequests();
       remark();
@@ -2144,6 +2585,7 @@
       if (vKey) placedKey = vKey;
       // After the day lines: the line of a hidden discussion stands right over its turns.
       if (profiChat) profiChat.paintHidden(elTurns);
+      settleNodes(list.slice(start));
       setEmpty(!elTurns.childElementCount);
       syncFeet();
       paintSteps();
@@ -2155,10 +2597,10 @@
       const focus = opts && opts.focusUid ? [...elTurns.querySelectorAll('.wc-turn[data-uid]')]
         .find((n) => n.dataset.uid === String(opts.focusUid) || (n.dataset.uids || '').split(' ').includes(String(opts.focusUid))) : null;
       const where = keptTop !== null ? keptTop
-        : (newsOnly && opts && opts.keepPlace ? elThread.scrollTop : null);
+        : (newsOnly && opts && opts.keepPlace ? keptNews : null);
       const onNew = !!newLine && !focus && !anchor && !newsOnly && where === null && untouched;
       stickToBottom = !newsOnly && where === null && !focus && !onNew;
-      elJump.hidden = true;
+      if (stickToBottom) elJump.hidden = true;
       // The first message back in its place at once (no frame shows it elsewhere), and again after the layout below.
       if (anchor && !focus && anchorBack(anchor)) stickToBottom = false;
       // After layout, not during: the images have no height yet on this frame.
@@ -2185,11 +2627,53 @@
         watchSeen();
         paintJump();
         paintDays(false);
+        seeLock();
+        fillAbove(true);
       });
     },
 
+    // A page of the earlier history came (wc-app.js emEarlierOf): its turns join what was read and are drawn as the reader
+    // comes to them; nothing of the chat on the screen is drawn again. opts.emEarlier — the page before it, or null.
+    addEarlier(turns, opts) {
+      const have = new Set(WcThread.shownUids());
+      const fresh = (turns || []).filter((t) => t && !(t.uid && have.has(String(t.uid))));
+      const own = qFeed || rFeed || emLane != null;
+      const more = opts && opts.emEarlier;
+      // A chat drawn again meanwhile (its first reading with a page before it) says itself whether it has more.
+      const a = stickToBottom ? null : firstOnScreen();
+      const old = elTurns.querySelector(':scope > .wc-earlier');
+      if (old) old.remove();
+      if (more) elTurns.prepend(earlierPlace(more));
+      if (a) { ownScroll = true; anchorBack(a); }
+      held = fresh.filter((t) => {
+        if (qFeed && t.origin === 'em_question' && t.uid) { if (!qTurns.has(String(t.uid))) qTurns.set(String(t.uid), t); return false; }
+        if (qFeed && t.origin === 'em_status') return false;
+        if (rFeed && t.origin === 'em_request' && t.uid && t.emEntry && t.emEntry.task) { if (!rTurns.has(String(t.uid))) rTurns.set(String(t.uid), t); return false; }
+        return true;
+      }).concat(held);
+      if (profiChat && profiChat.know) profiChat.know(held);
+      // The model of an answer comes with the money of the chat, not with its page.
+      for (const t of fresh) {
+        const m = t.role === 'assistant' && !t.model && t.uid && lastMoney && lastMoney.answers ? lastMoney.answers.get(String(t.uid)) : null;
+        if (m && m.model && m.anchor !== 'question') t.model = global.LexAnswerRow.modelIdOfCharge(m.model, m.effort);
+      }
+      // A feed of Extended Mind lays itself out whole.
+      if (own) {
+        growAbove(() => {
+          drawAll();
+          if (qFeed) repaintQuestions();
+          if (rFeed) repaintRequests();
+        });
+      }
+      // The order of a chat and the top of what was read: drawn as the reader comes there.
+      fillAbove(false);
+      if (stickToBottom) scrollToBottom(false);
+      paintJump();
+      paintDays(false);
+    },
+
     // The earlier history of a feed or of a chat of a folder: no button — the reader reaches the top of the feed (it comes
-    // within 200 px of the screen) and it is read. While it is on its way, the ladder of loading (lex-skeleton.js,
+    // within a screen, EARLIER_PX) and it is read. While it is on its way, the ladder of loading (lex-skeleton.js,
     // В7.87): nothing for 500 ms, then three skeletons of bubbles over the first message, which does not move — the
     // place of the screen grows above it; at 10 s or at an error the empty state with Retry. The turns that came stand
     // over it, and it stays where it was (renderTurns keepFirst).
@@ -2402,6 +2886,7 @@
       if (!last || (turn && turn !== last) || last.classList.contains('wc-turn-voice')) return false;
       const bubble = last.querySelector('.wc-bubble');
       if (!bubble) return false;
+      SIGS.delete(last);
       const retry = { raw: last.dataset.raw || '', model: last.dataset.model || '', work: works.get(last) || null };
       // The new version has its own thinking and steps; the old ones come back if it brings no word (restorePrevious).
       if (retry.work) { retry.work.node.remove(); works.delete(last); }
@@ -2548,30 +3033,15 @@
     // (show_money); своего счёта у страницы нет. money === null — беседы нет
     // или денег не показывают: все цены снимаются.
     paintMoney(money) {
-      // The price under each message: whether it has one (answers[].priced), which number — the server's; one drawing
-      // for every chat of the page (LexChatMoney.drawPrice), the window of the step on hover (lex-step-popup.js).
-      if (!money) liveStep.reset();
-      for (const t of elTurns.querySelectorAll('.wc-turn[data-uid]')) {
-        global.LexChatMoney.drawPrice(t, money, {
-          cls: 'wc-price',
-          footSel: '.wc-turn-foot',
-          getMoney: () => lastMoney,
-          // The foot of a question (its row of actions, В7.78) and of an answer — a child of the turn, under its words.
-          foot: () => {
-            let foot = t.querySelector(':scope > .wc-turn-foot');
-            if (!foot) {
-              foot = el('.wc-turn-foot');
-              if (t.classList.contains('wc-turn-user')) foot.classList.add('wc-turn-foot-question');
-              t.append(foot);
-            }
-            return foot;
-          },
-        });
+      // A repaint of the chat takes its money off and puts it back at once (wc-app.js resetMoney): the prices, the marks
+      // and the sources under the messages that stay are not taken off for that.
+      if (!money) {
+        liveStep.reset();
+        lastMoney = null;
+        if (!moneyGone) { moneyGone = true; queueMicrotask(() => { if (moneyGone) drawMoney(null); }); }
+        return;
       }
-      lastMoney = money;
-      paintTopMoney();
-      paintBrainMarks();
-      paintBranchLabels();
+      drawMoney(money);
     },
 
     // The price of a step while a Claude Code turn of this chat goes (STREAM_COST, the frame
@@ -3009,10 +3479,12 @@
     // Load one page more of the earlier history of the open chat, if it has more (the search in the chat goes to a
     // message not loaded yet): true — a page came.
     async loadEarlier() {
+      if (drawAll()) return true;
       const place = elTurns && elTurns.querySelector(':scope > .wc-earlier');
       if (!place || typeof place._lexMore !== 'function') return false;
       const before = elTurns.querySelectorAll('[data-uid]').length;
       await place._lexMore();
+      drawAll();
       return elTurns.querySelectorAll('[data-uid]').length > before;
     },
     // The thread is about to move to another place of the page (a tile of the board on the whole board and back, the
@@ -3037,7 +3509,7 @@
         requestAnimationFrame(() => { if (Math.abs(elThread.scrollTop - put) <= 1) back(); });
       };
     },
-    hasEarlier() { const place = elTurns && elTurns.querySelector(':scope > .wc-earlier'); return !!(place && place._lexMore); },
+    hasEarlier() { if (held.length) return true; const place = elTurns && elTurns.querySelector(':scope > .wc-earlier'); return !!(place && place._lexMore); },
 
     // True while any stream is open — the composer asks before deciding
     // whether its button says "send" or "stop".
@@ -3058,6 +3530,7 @@
     shownTextOf(uid) {
       const turn = [...elTurns.querySelectorAll('.wc-turn[data-uid]')].find((t) => t.dataset.uid === String(uid));
       const bubble = turn && turn.querySelector('.wc-bubble');
+      if (!turn) { const i = heldAt(uid); if (i >= 0) return String(held[i].text || ''); }
       return bubble ? (bubble.textContent || '') : null;
     },
 
@@ -3077,7 +3550,7 @@
     isEmpty() { return !elTurns || !elTurns.childElementCount; },
 
     // Сколько ответов учителя в ленте — первый ход беседы узнаётся по этому.
-    answerCount() { return elTurns.querySelectorAll('.wc-turn-assistant').length; },
+    answerCount() { return elTurns.querySelectorAll('.wc-turn-assistant').length + held.filter((t) => t.role === 'assistant').length; },
   };
 
   global.WcThread = WcThread;

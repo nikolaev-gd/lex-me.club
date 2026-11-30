@@ -1232,6 +1232,14 @@
         return root;
       },
 
+      // Messages the chat has read and not drawn yet (wc-thread.js, the feed in parts): a draft being written may answer
+      // one of them by its short number (boxQuote), and a press on its quote leads to it.
+      know(list) {
+        for (const t of list || []) {
+          if (t && ['folder_in', 'folder_out', 'folder_whois', 'agent_word', 'profi_client', 'profi_sent', 'profi_notice'].includes(t.origin)) remember(t);
+        }
+      },
+
       // The branch «who is this» (19.11.2026, В7.50; no buttons since 21.11.2026, В7.54). A turn of the model is the
       // message of the agent «Кто это»: the mark, the conclusion, the lines of who writes and whom the agent takes him
       // for (a press opens that chat or that card), the reason (Markdown with links: a site opens in a new tab, a place
