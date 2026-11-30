@@ -118,8 +118,12 @@
   }
 
   // ── the card ─────────────────────────────────────────────────────────────────
-  function cardNode(card, act, io) {
+  function cardNode(raw, act, io) {
     const M = global.LexMessage;
+    // A Profi.ru order number never shows (lex-agent-words.js, one rule): a card kept on the device before the server
+    // cleaned its name may still carry it.
+    const clean = (s) => (global.LexAgentWords && s ? global.LexAgentWords.withoutOrderNo(s) : s);
+    const card = Object.assign({}, raw, { name: clean(raw.name), who: clean(raw.who) });
     const root = make('div', 'lex-person');
     const head = make('div', 'lex-person-head');
     const photo = make('div', 'lex-person-photo');
