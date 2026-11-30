@@ -553,8 +553,11 @@
         unread: rowsOf('messenger', rowsNow(), t.id).filter((r) => unreadOf(r) > 0).length }));
     }
     // The key of the chat a list shows with nothing picked (the top of «Your move», else the first row), or null.
-    function previewKey(kind, id, o) {
-      const r = topOf(rowsOf(kind, rowsFor(kind, o), tabNow(kind, id, o), folderOf(o)));
+    // free(ref) — the chat stands on the board in no tile of its own: such a chat first, any other only when none is left.
+    function previewKey(kind, id, o, free) {
+      const all = rowsOf(kind, rowsFor(kind, o), tabNow(kind, id, o), folderOf(o));
+      const rest = free ? all.filter((x) => free(refOf(x))) : all;
+      const r = topOf(rest.length ? rest : all);
       return r ? openKeyOf(r) : null;
     }
 

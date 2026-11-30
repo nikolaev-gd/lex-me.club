@@ -302,25 +302,32 @@
     // The key a list shows with nothing picked: the first that waits for Gennady.
     function previewKey(u, root, L, block) {
       if (L.kind === 'groups') return 'all';
-      if (L.kind === 'chats') return d.lists ? d.lists.previewKey(listKind(root, u.id), u.id, listOpts(u, root, L, block)) : null;
+      // What stands on the board as a tile of its own is not shown a second time while the list has another (a chat pulled
+      // out of its column is gone from it).
+      const LB = global.LexBoard;
+      const on = d.onBoard ? d.onBoard() : null;
+      const free = (spec) => { const k = on && spec && LB && LB.pullKey ? LB.pullKey(spec) : ''; return !k || !on.has(k); };
+      const pickFree = (list, specOfOne) => { const rest = list.filter((x) => x && free(specOfOne(x))); return rest.length ? rest : list; };
+      if (L.kind === 'chats') return d.lists ? d.lists.previewKey(listKind(root, u.id), u.id, listOpts(u, root, L, block), (ref) => !!ref && free({ ref })) : null;
       if (L.kind === 'agents') {
-        const l = agentsList() || [];
+        const l = pickFree(agentsList() || [], (a) => ({ tile: { kind: 'folder', ref: { agent: a.key } }, list: true }));
         const w = l.find((a) => a && (a.state === 'waiting' || Number(a.waiting) > 0)) || l[0];
         return w ? w.key : null;
       }
       if (L.kind === 'agent') {
         const f = folderOf(L.key);
-        const list = f ? f.chats : [];
+        const list = pickFree(f ? f.chats : [], (c) => ({ ref: { kind: 'folder_message', chatKey: c.chatKey, agent: L.key } }));
         const w = list.find((c) => c && c.state === 'waiting') || dayGroups(list)[0] && dayGroups(list)[0].items[0];
         return w ? w.chatKey : null;
       }
       if (L.kind === 'tree') {
-        const top = d.doc && d.doc.known() ? d.doc.kids(null)[0] : null;
+        const top = d.doc && d.doc.known() ? pickFree(d.doc.kids(null), (x) => ({ tile: { kind: 'doc', ref: { page: x.id } } }))[0] : null;
         return top ? top.id : null;
       }
       if (L.kind === 'news') {
         const cards = d.news ? d.news.cards() : null;
-        const c = cards ? cards.find((x) => !x.read) || cards[0] : null;
+        const list = cards ? pickFree(cards, (x) => newsPull(u, x)) : null;
+        const c = list ? list.find((x) => !x.read) || list[0] : null;
         return c ? c.id : null;
       }
       return null;
@@ -473,10 +480,15 @@
         } else if (!yes && m) m.remove();
       }
     }
-    // The head of the open thing (the last level really picked, not a preview; a screen): what it carries pulled out by
+    // The head of the open thing (the last level picked, a leaf nobody pressed; a screen): what it carries pulled out by
     // its head, and the level above its unit takes then (from: the path, and the screen at once — leave()).
     function headPull(u, L, ref) {
       const up = (path) => ({ id: u.id, path, leave: () => { const was = u.path.slice(); adopt(u, path); return () => adopt(u, was); } });
+      // Nobody pressed it: the path has none of it, its unit has no level to leave.
+      if (L.pv) {
+        if (L.kind === 'page') return { tile: { kind: 'doc', ref: { page: L.key } } };
+        return isLeaf(L.kind) && ref ? { ref } : null;
+      }
       if (L.kind === 'chat' || L.kind === 'letter') return ref ? { ref, from: up(parentOf(u.path, L.lv)) } : null;
       if (L.kind === 'page') return { tile: { kind: 'doc', ref: { page: L.key } }, from: up(parentOf(u.path, L.lv)) };
       if (L.kind === 'chats' && u.root === 'messengers') return { tile: { kind: 'folder', ref: { folder: L.key || 'all' } }, list: true, from: up(parentOf(u.path, L.lv)) };
@@ -851,10 +863,12 @@
       const entTop = entBody ? entBody.scrollTop : 0;
       let chatShown = false;
       let chatMissing = false;
-      // The open thing: the last level really picked (not a preview, not the root, in the path) — or the passport of the
-      // agent beside it. Its head pulls it out (wave 4); «Open as a block» of ⋯ does the same.
+      // The open thing: the last level picked (not the root, in the path), a leaf that stands by itself (a chat, a letter, a
+      // page nobody pressed — pulled out as a pressed one, Gennady 30.11.2026) — or the passport of the agent beside it. Its
+      // head pulls it out (wave 4); «Open as a block» of ⋯ does the same.
       const picked = cleanPath(u.path).length;
-      const openL = [...lay.vis].reverse().find((L) => (L.kind === 'ent' && !!u.agentEnt) || (!L.pv && L.lv > 0 && L.lv <= picked && L.kind !== 'ent')) || null;
+      const isPicked = (L) => !L.pv && L.lv > 0 && L.lv <= picked && L.kind !== 'ent';
+      const openL = [...lay.vis].reverse().find((L) => (L.kind === 'ent' && !!u.agentEnt) || isPicked(L) || (L.pv && isLeaf(L.kind))) || null;
       const onBoard = d.onBoard ? d.onBoard() : null;
       u.openSpec = null;
       // The lists picked above the open thing (Telegram over its chat, an agent over its task chat), folded or shown: ⋯ of
@@ -875,7 +889,11 @@
           else if (L.kind === 'tree') node = treeCol(u, L, sel);
           else if (L.kind === 'news') node = newsCol(u, L, sel);
           else if (L.kind === 'ent') { node = entCol(u, lay.vis.length === 1); leafBack = first; }
-          else if (L.pv && L.kind === 'letter') node = newsPreview(u, L);
+          else if (L.pv && L.kind === 'letter') {
+            node = newsPreview(u, L);
+            const card = node ? ((d.news && d.news.cards()) || []).find((x) => x.id === L.key) : null;
+            leafRef = card ? newsPull(u, card).ref : null;
+          }
           else if (L.kind === 'page') node = pageCol(u, L, dims, colW);
           else if (L.kind === 'chat' || L.kind === 'letter') {
             const c = chatOf(u, root, L, lay.all, block);
