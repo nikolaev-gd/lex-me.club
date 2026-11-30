@@ -1275,9 +1275,10 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
  * the chat open stands picked. An empty space says so in the middle of its board (В7.61). */
 .lex-board-block > .lex-today.lex-board-list { display: flex; flex-direction: column; overflow: hidden; }
 .lex-board-block > .lex-today.lex-board-list.is-split { flex-direction: row; }
-.lex-board-list-tabs { flex: 0 0 auto; min-width: 0; padding: 0 12px 8px; }
-/* Every tab of a list stands whole and seen: the row wraps rather than hiding a messenger behind its edge. */
-.lex-board-list-tabs > .wc-tabs { flex-wrap: wrap; row-gap: 6px; overflow: visible; }
+.lex-board-list-tabs { flex: 0 0 auto; min-width: 0; padding: 0 0 8px; }
+/* The tabs of «Messengers» are the folders of Telegram (В7.27, «Вкладки папок»): one row on a hairline across the column,
+ * the first word 16 from its edge (4 + the tab's 12); too many — the row scrolls sideways. */
+.lex-board-list-tabs > .wc-tabs.is-folders { padding: 0 4px; }
 .lex-board-list-rows { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 12px 2px; scrollbar-width: thin; }
 .lex-board-list-rows .lex-section-row.is-picked { background: var(--lex-section-active, rgba(127, 127, 127, .2)); }
 .lex-board-pane-list { display: flex; flex-direction: column; flex: 0 0 clamp(260px, 50%, 560px); min-width: 0; min-height: 0; border-right: 1px solid var(--lex-section-line, rgba(127, 127, 127, .25)); }

@@ -631,8 +631,12 @@
   // 15/650, 6 apart; the chosen one is the main button (--accent, --accent-fg), the others second
   // buttons (--bg-hover). tabs({ label, items: [{ id, label, mark }], selected, onSelect(id) }) → the row;
   // row.update(items, selected) puts new words (the numbers) without a new press.
+  // look: 'folders' — the folders of Telegram (В7.27, «Вкладки папок», Gennady 30.11.2026, «Messengers»): words in a row
+  // on a line, the chosen one --fg with a bar under it, the others --fg-muted; an item's `unread` — a number in a pill
+  // after the word; an item's `pull` — what the tab is when it is pulled out onto the board (lex-board.js
+  // `__boardPull`, `data-board-pull`): pressed and moved, it comes out as a block of its own.
   function tabs(o) {
-    const root = el('div.wc-tabs', { role: 'tablist', 'aria-label': o.label || '' });
+    const root = el(o.look === 'folders' ? 'div.wc-tabs.is-folders' : 'div.wc-tabs', { role: 'tablist', 'aria-label': o.label || '' });
     let selected = o.selected;
     let items = o.items || [];
     const paint = () => {
@@ -644,7 +648,15 @@
           b.replaceChildren(global.LexSection.markSvg(it.mark, 18, 1.8));
           b.setAttribute('aria-label', it.label);
           b.title = it.label;
+        } else if (o.look === 'folders') {
+          const n = Math.max(0, Math.floor(Number(it.unread) || 0));
+          const kids = [el('span.wc-tab-word', { text: it.label })];
+          if (n) kids.push(el('span.wc-tab-count', { text: n > 999 ? '999+' : String(n) }));
+          b.replaceChildren(...kids);
+          b.setAttribute('aria-label', n ? `${it.label}, ${n} unread` : it.label);
         } else b.textContent = it.label;
+        if (it.pull) { b.dataset.boardPull = '1'; b.dataset.boardPullNow = '1'; b.__boardPull = it.pull; }
+        else if (b.__boardPull) { delete b.dataset.boardPull; delete b.dataset.boardPullNow; b.__boardPull = null; }
         b.setAttribute('aria-selected', String(it.id === selected));
         b.tabIndex = it.id === selected ? 0 : -1;
         if (!b.dataset.wired) {

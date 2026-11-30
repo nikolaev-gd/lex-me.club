@@ -2798,6 +2798,50 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 .wc-tab:hover:not([aria-selected="true"]) { background: var(--bg-active); }
 .wc-tab[aria-selected="true"] { background: var(--accent); color: var(--accent-fg); cursor: default; }
 .wc-tab:focus-visible { outline: 2px solid var(--line-strong); outline-offset: 2px; }
+/* The folders of Telegram (В7.27, «Вкладки папок»; Gennady 30.11.2026, «Messengers»): words in a row on a hairline, no
+ * pills. 44 high, 15/650, 12 inside at the sides, nothing between (the sides are the gap); the chosen word --fg with a bar
+ * of 3 under it (its ends round, the width of the word), the others --fg-muted, under the pointer --fg-soft. The number
+ * of the unread after the word, 6 from it: a pill 20 high, 12/650, --accent with --accent-fg. Too many — the row scrolls
+ * sideways, as Telegram's. */
+.wc-tabs.is-folders { gap: 0; box-shadow: inset 0 -1px 0 var(--line); }
+.wc-tabs.is-folders .wc-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  border-radius: 0;
+  background: transparent;
+  color: var(--fg-muted);
+  touch-action: pan-x;
+  transition: color 120ms ease;
+}
+.wc-tabs.is-folders .wc-tab:hover:not([aria-selected="true"]) { background: transparent; color: var(--fg-soft); }
+.wc-tabs.is-folders .wc-tab[aria-selected="true"] { background: transparent; color: var(--fg); }
+.wc-tabs.is-folders .wc-tab[aria-selected="true"]::after {
+  content: '';
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 0;
+  height: 3px;
+  border-radius: 2px 2px 0 0;
+  background: var(--accent);
+}
+.wc-tabs.is-folders .wc-tab:focus-visible { outline-offset: -2px; }
+.wc-tab-count {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 20px;
+  text-align: center;
+}
 /* The feed «Разбор» is drawn as a chat of bubbles: the day on a plate, the records 12 apart. A
  * record of the other tab is off the screen. */
 .wc-turns.lex-bubbles.is-intake > .wc-turn { margin-bottom: 12px; }

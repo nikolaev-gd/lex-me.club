@@ -262,13 +262,22 @@
       }
       return h;
     }
+    // The tabs of «Messengers» as the folders of Telegram (В7.27, «Вкладки папок»): each with how many of its chats have
+    // something unread, and a messenger's tab pulled out is its own list — a folder tile 4×8, as a group row was (wave 4).
+    // All has no number (the head says it) and is not pulled: it is this block itself.
+    function tabItems() {
+      return tabsOf(rowsNow()).map((t) => (t.id === 'all' ? { id: t.id, label: t.label } : {
+        id: t.id, label: t.label, unread: rowsOf('messenger', rowsNow(), t.id).filter((r) => unreadOf(r) > 0).length,
+        pull: { tile: { kind: 'folder', ref: { folder: t.id } }, list: true },
+      }));
+    }
     function tabsRow(kind, id, o) {
       if (kind !== 'messenger' || !d.tabs || (o && o.noTabs)) return null;
-      const items = tabsOf(rowsNow());
+      const items = tabItems();
       if (items.length < 2) return null;
       const box = make('div', 'lex-board-list-tabs');
       box.appendChild(d.tabs({
-        label: 'Messengers', items, selected: tabNow(kind, id, o),
+        label: 'Messengers', look: 'folders', items, selected: tabNow(kind, id, o),
         onSelect: (t) => { if (o && o.onTab) { o.onTab(t); return; } picked.set(id, t); if (d.onChange) d.onChange(); },
       }));
       return box;
@@ -460,8 +469,8 @@
         st.headText = hText;
       }
       // The tabs of «Messengers».
-      const tItems = kind === 'messenger' ? tabsOf(rowsNow()) : [];
-      const tText = tItems.length > 1 && !(o && o.noTabs) ? `${tItems.map((t) => t.id).join(',')}|${tabNow(kind, id, o)}` : '';
+      const tItems = kind === 'messenger' ? tabItems() : [];
+      const tText = tItems.length > 1 && !(o && o.noTabs) ? `${tItems.map((t) => `${t.id}#${t.unread || 0}`).join(',')}|${tabNow(kind, id, o)}` : '';
       if (tText !== st.tabsText) {
         const t = tText ? tabsRow(kind, id, o) : null;
         if (st.tabs) st.tabs.remove();

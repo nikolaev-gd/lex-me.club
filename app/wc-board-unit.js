@@ -16,11 +16,11 @@
 // The width — one rule, in pixels: a list column is 300 and gives way to 260, a leaf is 320 and more; k columns fit when
 // 260·(k−1) + 320 ≤ the width of the tile (LexBoard.levels when the board has it, the same formula). The levels that do not
 // fit fold into «‹ <parent>» at the left of the head of the first column; the path folded is a second line under the head;
-// holding «‹» or pressing the path opens the menu of the whole path. The groups of Messengers fold first, into a row of
-// tabs over the chats. The right side is never empty: nothing picked — the first thing that waits for Gennady, read only
-// (nothing is marked read, no frame: a chat is a still copy, a news its card), a press opens it. A tile of one column is a
-// stack: a row opens in its place, «‹» brings the list back (Gennady's choice of 29.11.2026; he widens the tile to have it
-// beside). A tile too small for a leaf (News 4×2 and the like) is no unit: its rows open a tile of their own beside it
+// holding «‹» or pressing the path opens the menu of the whole path. The groups of Messengers are never a column: they
+// stand as tabs over the chats, as the folders of Telegram (Gennady 30.11.2026), and a tab pulled out is a folder 4×8.
+// The right side is never empty: nothing picked — the first thing that waits for Gennady, read only (nothing is marked
+// read, no frame: a chat is a still copy, a news its card), a press opens it. A tile of one column is a stack: a row opens
+// in its place, «‹» brings the list back (Gennady's choice of 29.11.2026; he widens the tile to have it beside). A tile too small for a leaf (News 4×2 and the like) is no unit: its rows open a tile of their own beside it
 // (lex-today.js openBeside).
 //
 // The path is kept in the tile (`path` of the layout, lex-board.js cleanPath: up to four keys of 160) and survives a reload;
@@ -143,9 +143,13 @@
     const k = fit(width);
     const all = levels.map((L) => Object.assign({}, L));
     const last = () => all[all.length - 1];
+    // The groups of Messengers are never a column (Gennady 30.11.2026: «вкладки только наверху», as the folders of
+    // Telegram): they stand as tabs over the chats and take no room of their own.
+    const groups = all.length > 0 && all[0].kind === 'groups';
+    const room = groups ? k + 1 : k;
     if (opt.ent && all.length && (isLeaf(last().kind) || last().kind === 'agent')) all.push({ kind: 'ent', lv: all.length, of: last().lv });
     let pv = 0;
-    while (all.length < k && all.length && !isLeaf(last().kind) && last().kind !== 'ent' && opt.preview) {
+    while (all.length < room && all.length && !isLeaf(last().kind) && last().kind !== 'ent' && opt.preview) {
       const P = last();
       const key = opt.preview(P);
       const kind = CHILD[P.kind];
@@ -154,22 +158,12 @@
       all.push({ kind, lv: all.length, key, pv: true });
       pv += 1;
     }
-    // Messengers with nothing open and room for two: the groups go into tabs over the chats, and the chat waiting stands
-    // beside them, only to read — the right part is never empty (the reviewer's pass of 30.11.2026: groups | chats, and
-    // nothing on the right).
-    if (opt.preview && k >= 2 && all.length === k && all[0].kind === 'groups' && !isLeaf(last().kind) && last().kind !== 'ent') {
-      const P = last();
-      const key = opt.preview(P);
-      const kind = CHILD[P.kind];
-      if (key && kind) { P.pvKey = key; all.push({ kind, lv: all.length, key, pv: true }); pv += 1; }
-    }
-    let tabs = false;
-    let list = all;
-    if (all.length > k && all[0].kind === 'groups') { tabs = true; list = all.slice(1); }
+    const list = groups ? all.slice(1) : all;
     const start = Math.max(0, list.length - k);
-    // The chats folded too: no tabs stand on the screen, the groups are a level of the path again («Messengers › All»).
-    const folded = tabs && start > 0 ? [all[0]].concat(list.slice(0, start)) : list.slice(0, start);
-    return { all, vis: list.slice(start), folded, tabs: tabs && start === 0, k, pv };
+    // The chats folded too (one column with a chat open): no tabs stand on the screen, the groups are a level of the path
+    // again («Messengers › All»).
+    const folded = groups && start > 0 ? [all[0]].concat(list.slice(0, start)) : list.slice(0, start);
+    return { all, vis: list.slice(start), folded, tabs: groups && start === 0, k, pv };
   }
   // The widths of the visible columns: the lists 300 (down to 260), the leaf takes the rest (null — flex), the screen of
   // whom the chat is with 320 beside it; no leaf — the last list takes the rest. One column — the whole tile.
@@ -442,7 +436,8 @@
     function markBoard(node, on) {
       const LB = global.LexBoard;
       if (!node || !node.querySelectorAll || !LB || !LB.pullKey) return;
-      for (const r of node.querySelectorAll('[data-board-pull], [data-board-row], .lex-section-row[data-board-open]')) {
+      // A tab (the tabs of «Messengers») carries no mark: it is a word in a row of words, as a folder of Telegram.
+      for (const r of node.querySelectorAll('[data-board-pull]:not(.wc-tab), [data-board-row], .lex-section-row[data-board-open]')) {
         const p = specOf(r);
         const k = p && !p.wait ? LB.pullKey(p) : '';
         const yes = !!k && !!on && on.has(k);
@@ -493,19 +488,6 @@
       row.classList.toggle('is-picked', !!on);
       row.classList.toggle('is-preview-pick', !!pv && !on);
       return row;
-    }
-    function groupsCol(u, L, sel) {
-      const c = cached(u, `groups|${L.lv}`, () => listCard('Messengers'));
-      const gs = d.lists ? d.lists.groups() : [];
-      const rows = gs.map((g) => {
-        const r = S.row({ title: g.label, id: `unit:group:${g.id}`, onClick: () => pick(u, L.lv, g.id),
-          end: g.unread ? make('span', 'lex-today-count', String(g.unread)) : null });
-        // Held and moved: the group as a list of its own (a folder tile 4×8, wave 4).
-        pullable(r, { tile: { kind: 'folder', ref: { folder: g.id } }, list: true });
-        return markPicked(r, g.id === sel);
-      });
-      c.box.replaceChildren(...rows);
-      return c.el;
     }
     function chatsCol(u, root, L, block, lay, dims, sel) {
       if (d.lists && !d.lists.known()) return ladder(u, `chats|${L.lv}`, titleOf(u, root, L, [], block, lay), null);
@@ -850,8 +832,7 @@
         let leafBack = false;
         let leafRef = null;
         try {
-          if (L.kind === 'groups') node = groupsCol(u, L, sel);
-          else if (L.kind === 'chats') node = chatsCol(u, root, L, block, lay, Object.assign({}, dims, { width: colW, size: 'L' }), sel);
+          if (L.kind === 'chats') node = chatsCol(u, root, L, block, lay, Object.assign({}, dims, { width: colW, size: 'L' }), sel);
           else if (L.kind === 'agents') node = agentsCol(u, L, sel);
           else if (L.kind === 'agent') node = agentCol(u, L, sel, colW);
           else if (L.kind === 'tree') node = treeCol(u, L, sel);

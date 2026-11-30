@@ -1328,6 +1328,10 @@
       // A row held HOLD ms is only armed: it comes out (or moves its tile) on the first move past SLOP after that. Let go
       // without a move — a click, however long the press: it opens the chat (Gennady 29.11.2026, a slow click pulled a
       // chat out of Messengers). A head the same, but moved at once it moves its tile as before.
+      // A tab that is a list of its own (the tabs of «Messengers», `data-board-pull-now`) comes out at once with the first
+      // move, as a tab is torn off a browser's row (Gennady 30.11.2026: «нажал, вытащил»); a finger first holds it, so a
+      // swipe still scrolls the row.
+      if (src && !drag.touch && src.dataset && src.dataset.boardPullNow) drag.armed = true;
       if (row || src) {
         drag.timer = setTimeout(() => {
           if (!drag || drag.on) return;
