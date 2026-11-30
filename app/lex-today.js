@@ -414,21 +414,30 @@
         paint();
       });
     }
+    // What a row of the small blocks carries out, held and moved, as the rows of the units do (wc-board-unit.js): an
+    // agent's row — its task chat, an agent with none — its folder; a letter of News — the letter.
+    const pulls = (row, spec) => (global.LexTiles && global.LexTiles.pullable ? global.LexTiles.pullable(row, spec) : row);
+    function agentPull(r) {
+      if (!r || !r.key) return null;
+      return r.chatKey ? { ref: LB.chatRef({ kind: 'folder_message', chatKey: r.chatKey, agent: r.key, title: oneLine(r.title) || 'Agent' }) }
+        : { tile: { kind: 'folder', ref: { agent: r.key } }, list: true };
+    }
+    const newsPull = (r) => (deps.newsPull ? deps.newsPull(r) : null);
     function agentsCard(a) {
       const rows = [];
       for (const r of Array.isArray(a.working) ? a.working : []) {
         if (!r || !r.key) continue;
-        rows.push(S.agentRow({
+        rows.push(pulls(S.agentRow({
           key: r.key, name: r.title || r.key, time: at(r), state: 'working', stage: r.stage || null, text: oneLine(r.stageText) || null,
           id: `board:working:${r.chatKey || r.key}`, onClick: () => deps.openAgent(r.key, r.chatKey || null),
-        }));
+        }), agentPull(r)));
       }
       for (const r of Array.isArray(a.done) ? a.done : []) {
         if (!r || !r.key) continue;
-        rows.push(S.agentRow({
+        rows.push(pulls(S.agentRow({
           key: r.key, name: r.title || r.key, time: at(r), state: 'idle', text: oneLine(r.text),
           id: `board:done:${r.key}:${r.run || r.at || ''}`, onClick: () => deps.openAgent(r.key, null),
-        }));
+        }), agentPull({ key: r.key })));
       }
       return S.todayCard({
         title: 'Agents', link: { label: 'Agents', onClick: () => deps.openAgents && deps.openAgents() },
@@ -439,11 +448,11 @@
       const list = (Array.isArray(n.rows) ? n.rows : []).filter((r) => r && r.id != null);
       if (!list.length) return null;
       const count = Number(n.count) > 0 ? Math.floor(Number(n.count)) : list.length;
-      const rows = list.map((r) => S.row({
+      const rows = list.map((r) => pulls(S.row({
         lead: S.sectionFace('news', { size: 48 }),
         title: oneLine(r.title) || 'News', sub: oneLine(r.sub), time: at(r),
         id: `board:news:${r.id}`, onClick: () => deps.openNews && deps.openNews(r),
-      }));
+      }), newsPull(r)));
       return S.todayCard({ title: 'News', countText: `${count} new`, rows, fold: Infinity });
     }
     // ── the board of tiles (docs/PLAN-HOME-BLOCKS.md, «Сетка плиток»; lex-board.js) ──────────────────────────────
@@ -789,7 +798,7 @@
         if (id === 'news' && L.news && sections.news !== false) {
           const n = held.news || {};
           const rows = Array.isArray(n.rows) ? n.rows.filter((r) => r && r.id != null) : [];
-          return L.news(D, { rows, count: Number(n.count) || rows.length }, { open: (r) => deps.openNews && deps.openNews(r) });
+          return L.news(D, { rows, count: Number(n.count) || rows.length }, { open: (r) => deps.openNews && deps.openNews(r), pull: newsPull });
         }
         if (id === 'agents' && L.agents && sections.agents !== false) {
           const a = held.agents || {};
@@ -803,6 +812,7 @@
             open: (r) => (deps.openAgent ? deps.openAgent(r.key, r.chatKey || null) : deps.openAgents && deps.openAgents()),
             // «All ›» and a press on a small tile: every agent on the whole board first; from there — the section.
             openAll: () => fullOr(id, () => deps.openAgents && deps.openAgents()),
+            pull: agentPull,
           });
         }
       } catch (e) { console.warn('[today] tile:', id, e && e.message); }
@@ -962,7 +972,7 @@
       const ref = spec.ref || (block && LB.isChat(block) && block.chats.length === 1 ? block.chats[0] : null);
       const dk = ref ? deps.unitDock(targetId, ref) : null;
       if (!dk) return false;
-      let next = block ? LB.remove(b.store.layout, block.id, b.engine.hidden) : JSON.parse(JSON.stringify(b.store.layout));
+      let next = block ? LB.remove(b.store.layout, block.id, b.engine.hidden) : JSON.parse(JSON.stringify(LB.leaving(b.store.layout, spec.pull)));
       if (!next) return false;
       next = LB.withPath(next, targetId, dk.path);
       return record(sp, next, 'Opened in a block', block ? -1 : 0, spec.pull, [dk.go]);
@@ -973,13 +983,15 @@
     function placeBeside(sp, fromId, pull, label) {
       const b = boards.get(sp);
       if (!b || sp !== space || !boardOn() || !pull) return false;
-      const there = LB.standingOf(b.store.layout, pull);
+      // A chat of a tab leaves its tile in the same change (pull.from.chat).
+      const rest = LB.leaving(b.store.layout, pull);
+      const there = LB.standingOf(rest, pull);
       if (there) { if (b.engine.light) b.engine.light(there.id); else lightTile(b, there.id); return true; }
       const t = LB.pullBlock(pull);
       if (!t) return false;
       const from = LB.blockOf(b.store.layout, fromId);
       const x = from ? (from.x + from.w + t.w <= LB.COLS ? from.x + from.w : Math.max(0, from.x - t.w)) : null;
-      const n = from ? LB.add(b.store.layout, t, x, from.y, b.engine.hidden) : LB.addFit(b.store.layout, t, b.engine.hidden);
+      const n = from ? LB.add(rest, t, x, from.y, b.engine.hidden) : LB.addFit(rest, t, b.engine.hidden);
       if (!n) return false;
       if (deps.pulled) deps.pulled(sp, t.id, true, pull);
       if (!record(sp, n, label || (pull.ref ? 'Opened beside' : 'Opened as a block'), 1, pull)) { if (deps.pulled) deps.pulled(sp, t.id, false, pull); return false; }
@@ -1017,6 +1029,8 @@
       // Pulled by the head of a unit: that unit goes to the level above — in this space's change.
       const left = spec.pull && spec.pull.from && spec.pull.from.id ? spec.pull.from : null;
       if (left && !srcNext && Array.isArray(left.path)) srcNext = LB.withPath(srcPrev, left.id, left.path);
+      // A chat of a tab leaves its tile.
+      if (left && !srcNext && left.chat) { const rest = LB.leaving(srcPrev, spec.pull); if (rest !== srcPrev) srcNext = rest; }
       const tgtNext = block ? LB.append(tgt.store.layout, block, tgt.engine.hidden) : null;
       if (!tgtNext) return false;
       const to = deps.nameOf ? deps.nameOf(target) : target;

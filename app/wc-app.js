@@ -914,6 +914,7 @@
   let boardChat = null;   // the chats of the board (wc-board-chat.js): made right after the board (today)
   let boardLive = null;   // the layer of the chats live in tiles (wc-board-live.js): made with boardChat
   let boardDoc = null;    // the tiles of Docs (wc-board-doc.js), the catalog «Add block» (wc-board-catalog.js): after it too
+  const newsOpened = new Map();   // a letter opened from the small block News: its card → { chatKey, title }
   let boardUnit = null;   // the units «list + open» of the board (wc-board-unit.js): made after boardDoc
   let catalog = null;
   let chatsOpen = false;  // the column of chats of the window of a folder
@@ -1565,6 +1566,8 @@
     openAgent: (key, chatKey) => {
       // A small tile «Agents» on the board: the task chat as a tile of its own beside it (lit when it stands there already).
       if (chatKey && boardOn() && today.openBeside('agents', { kind: 'folder_message', chatKey, agent: key, title: 'Agent' })) return;
+      // An agent with no chat to show: its folder beside it, on the board too.
+      if (!chatKey && boardOn() && today.openAsBlock('agents', { tile: { kind: 'folder', ref: { agent: key } }, list: true })) return;
       const wanted = todayWanted();
       // The task chat stands in Flow, beside the list, its arrow back to Today; an agent with no chat — its folder.
       (chatKey ? openAgentBeside(key, chatKey)
@@ -1610,6 +1613,8 @@
     onShown: (on) => { const main = document.querySelector('.wc-main'); if (main) main.classList.toggle('has-today', on && today.layout === 'blocks'); },
     // The board (a wide window, the mode Today): its head in the bar, «Agents ›», a letter of News, a purchase marked.
     head: paintBoardHead,
+    // A letter of the small block News, pulled out of its row: its chat once opened here, else the letter itself.
+    newsPull: (row) => (row && row.card && boardUnit ? boardUnit.letterPull({ id: String(row.card), title: row.sub || row.title }, newsOpened.get(String(row.card))) : null),
     openAgents: () => {
       showSection('agents', { wanted: todayWanted(), from: mainTarget() })
         .catch((e) => console.warn('[wc] today agents:', e && e.message));
@@ -1618,7 +1623,8 @@
       // A small tile «News» on the board (4×2): the news as a tile of its own 4×4 beside it, or that tile lit.
       if (row && row.card && boardOn()) {
         newsRpc('open_news_item', { p_op_id: global.LexSection.newOpId(), p_item_id: String(row.card) })
-          .then((r) => { if (r && r.chatKey) today.openBeside('news', { kind: 'lex', chatKey: r.chatKey, title: r.title || row.title || 'News' }); })
+          .then((r) => { if (r && r.chatKey) newsOpened.set(String(row.card), { chatKey: r.chatKey, title: r.title || row.title || 'News' });
+            if (r && r.chatKey) today.openBeside('news', { kind: 'lex', chatKey: r.chatKey, title: r.title || row.title || 'News' }); })
           .catch((e) => toast('The news did not open. ' + ((e && e.message) || ''), { error: true }));
         return;
       }
@@ -1924,6 +1930,7 @@
     setRef: (id, ref) => today.setTileRef(id, ref),
     docTiles: () => today.tiles().filter((t) => global.LexBoard.kindOf(t.id) === 'doc'),
     openTile: (id) => today.focus(id),
+    beside: (id, pull) => boardOn() && today.openAsBlock(id, pull),
     openDocs: (pageId) => {
       showSection('docs', { from: mainTarget(), enter: (live) => { if (pageId && live._open) live._open(pageId); } })
         .catch((e) => console.warn('[wc] board docs:', e && e.message));

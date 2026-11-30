@@ -208,16 +208,21 @@
       const kids = kidsOf(parent);
       const room = dims.size === 'S' ? 3 : dims.size === 'M' ? Math.max(1, Math.floor((dims.height - 46) / 52)) : Infinity;
       for (const p of kids.slice(0, room)) {
-        box.appendChild(S.row({
+        // Held and moved, the page comes out as a document tile; pressed with no document on the board — the same beside.
+        const pull = { tile: { kind: 'doc', ref: { page: p.id } } };
+        box.appendChild(global.LexTiles.pullable(S.row({
           title: titleOf(p), sub: '', id: `board:page:${p.id}`,
           onClick: () => {
             const tiles = d.docTiles ? d.docTiles() : [];
-            if (tiles.length) setPage(tiles[0].id, p.id); else if (d.openDocs) d.openDocs(p.id);
+            if (tiles.length) { setPage(tiles[0].id, p.id); return; }
+            if (d.beside && d.beside(id, pull)) return;
+            if (d.openDocs) d.openDocs(p.id);
           },
-        }));
+        }), pull));
       }
       if (!box.childElementCount) box.appendChild(make('div', 'lex-today-empty', pages ? 'No pages yet.' : ''));
-      t.el.replaceChildren(head, box);
+      // Rows under a press stay till it ends (lex-board.js held).
+      if (!global.LexBoard.held(t.el)) t.el.replaceChildren(head, box);
       t.el.setAttribute('aria-label', 'Docs');
       return t.el;
     }

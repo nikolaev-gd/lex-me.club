@@ -438,6 +438,8 @@
       row.__boardPull = spec;
       return row;
     }
+    // The rows of a column drawn anew: under a press they wait for its end (lex-board.js putRows).
+    const putRows = (box, rows) => global.LexBoard.putRows(box, rows);
     const specOf = (n) => {
       let p = n.__boardPull;
       if (typeof p === 'function') { try { p = p(); } catch (_) { p = null; } }
@@ -529,8 +531,7 @@
         pullable(r, { tile: { kind: 'folder', ref: { agent: a.key } }, list: true });
         return markPicked(r, a.key === sel, a.key === L.pvKey);
       });
-      c.box.replaceChildren(...rows);
-      if (!rows.length) c.box.appendChild(S.emptyState({ section: 'agents', title: 'No agents yet' }));
+      putRows(c.box, rows.length ? rows : [S.emptyState({ section: 'agents', title: 'No agents yet' })]);
       return c.el;
     }
     function agentCol(u, L, sel, colW) {
@@ -571,8 +572,11 @@
       if (colW >= 300 && d.openLog) tools.appendChild(btn(CLOCK_D, 'Activity', () => d.openLog(a.key)));
       if (d.newAgentChat) tools.appendChild(btn(NEW_D, 'New chat', () => d.newAgentChat(a)));
       if (tools.childNodes.length) head.appendChild(tools);
-      c.el.replaceChild(head, c.el.firstChild);
-      c.head = head;
+      // A head under a press stays till it ends, as the rows do.
+      if (!global.LexBoard.held(c.head)) {
+        c.el.replaceChild(head, c.el.firstChild);
+        c.head = head;
+      }
       const A = d.agents();
       const rows = [];
       for (const g of dayGroups(f.chats)) {
@@ -585,8 +589,7 @@
           rows.push(markPicked(r, ch.chatKey === sel, ch.chatKey === L.pvKey));
         }
       }
-      c.box.replaceChildren(...rows);
-      if (!rows.length) c.box.appendChild(S.emptyState({ face: S.agentFace(a.key, { size: 48, quiet: true }), title: 'No chats yet', line: 'New chat in the head starts one.' }));
+      putRows(c.box, rows.length ? rows : [S.emptyState({ face: S.agentFace(a.key, { size: 48, quiet: true }), title: 'No chats yet', line: 'New chat in the head starts one.' })]);
       return c.el;
     }
     function closeEnt(u) {
@@ -639,8 +642,7 @@
         }
       };
       walk(null, 0);
-      c.box.replaceChildren(...rows);
-      if (!rows.length) c.box.appendChild(make('div', 'lex-today-empty', 'No pages yet.'));
+      putRows(c.box, rows.length ? rows : [make('div', 'lex-today-empty', 'No pages yet.')]);
       return c.el;
     }
     function pageCol(u, L, dims, colW) {
@@ -668,8 +670,7 @@
         pullable(r, () => newsPull(u, x));
         return markPicked(r, x.id === selCard, x.id === L.pvKey);
       });
-      c.box.replaceChildren(...rows);
-      if (!rows.length) c.box.appendChild(make('div', 'lex-today-empty', 'No news.'));
+      putRows(c.box, rows.length ? rows : [make('div', 'lex-today-empty', 'No news.')]);
       return c.el;
     }
     // The pull of a letter: its chat once known (opened in this window), else not yet.
@@ -1053,6 +1054,12 @@
       press,
       dock,
       blockItems,
+      // A letter of another block (the small News of «Today»), as a row of News carries it; known — its chat opened there.
+      letterPull(card, known) {
+        let n = known || null;
+        for (const u of units.values()) { const x = u.news.get(card.id); if (x && x.chatKey) n = x; }
+        return newsPull({ news: new Map(n ? [[card.id, n]] : []) }, card);
+      },
       isUnit: (id, dims, block) => { const r = rootOf(d.kindOf(id), block && block.ref); return !!r && (roomy(dims) || r === 'agent'); },
       // The columns this tile would show at these dims, counted as tile() counts them (nothing drawn): the pill of the
       // corner says this many levels while the hand goes. A list too small for a unit is one level; no list — null.

@@ -255,6 +255,21 @@
     }
 
     // ── which chat stands live in a tile ───────────────────────────────────────────────────────────────────────────
+    // A tab of a merged tile pulled out: its chat leaves the tile, the tab on the screen stays the one it was.
+    function tabPull(block, i) {
+      const c = block.chats[i];
+      return {
+        ref: c,
+        from: {
+          id: block.id, chat: LB.refKey(c),
+          leave: () => {
+            const was = tabs.get(block.id) || 0;
+            tabs.set(block.id, i < was ? was - 1 : Math.min(was, block.chats.length - 2));
+            return () => tabs.set(block.id, was);
+          },
+        },
+      };
+    }
     function pickedOf(block) {
       return Math.min(tabs.get(block.id) || 0, block.chats.length - 1);
     }
@@ -416,6 +431,8 @@
             tab.title = `${o.who.name}: ${o.on ? 'close' : 'open'} ${what}`;
             tab.setAttribute('aria-pressed', String(!!o.on));
           }
+          // Held and moved, its chat comes out of this tile as a tile of its own (moved at once it carries the tile).
+          global.LexTiles.pullable(tab, () => tabPull(block, i));
           tab.addEventListener('click', (e) => {
             if (i === picked && opens) { e.stopPropagation(); o.onWho(); } else pickTab(block, i);
           });
@@ -585,7 +602,8 @@
         on: !!ents.get(slot),
         onWho: who.screen ? () => { if (!entClose(slot)) entOpen(slot, ref, who); d.today.refresh(); } : null,
       });
-      n.chat.replaceChild(head, n.chat.firstChild);
+      // A tab or the name under a press stays till it ends (lex-board.js held).
+      if (!LB.held(n.chat.firstChild)) n.chat.replaceChild(head, n.chat.firstChild);
       if (split) n.el.replaceChild(pane, n.el.firstChild);
       n.chat.setAttribute('aria-label', oneLine(ref.title) || 'Chat');
       n.ref = ref;

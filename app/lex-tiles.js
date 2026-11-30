@@ -16,8 +16,8 @@
 //   LexTiles.day(dims, { day, events, shopping }, { openCalendar, openShopping })
 //   LexTiles.meeting(dims, { title, at, end, person, place, link, deal } | null, { join, brief, propose, open })
 //   LexTiles.shopping(dims, { items, count }, { check, open })
-//   LexTiles.news(dims, { rows, count }, { open })
-//   LexTiles.agents(dims, { rows }, { open, openAll })
+//   LexTiles.news(dims, { rows, count }, { open, pull })
+//   LexTiles.agents(dims, { rows }, { open, openAll, pull })   pull(r) — what its row carries out (LexBoard.pullBlock)
 //   LexTiles.folder(dims, { title, unread, faces, rows }, { open, openRow })
 //   LexTiles.chat(dims, { title, sub, letter, channel, unread, last, yourMove }, { open })
 //   LexTiles.doc(dims, { title, snippet, edited }, { open })
@@ -221,7 +221,12 @@
     if (ref) { el.dataset.boardRow = '1'; el.__boardRef = ref; }
     // A row whose press stays its own (an agent's: its task chat beside the tile) is only pulled out by a hold (wave 4).
     const only = !ref && act.pullOnly ? act.pullOnly(r) : null;
-    if (only) { el.dataset.boardPull = '1'; el.__boardPull = { ref: only }; }
+    if (only) pullable(el, { ref: only });
+    return el;
+  }
+  // A row that comes out as a block of its own, held and moved (lex-board.js pullBlock); its press stays its own.
+  function pullable(el, spec) {
+    if (el && spec) { el.dataset.boardPull = '1'; el.__boardPull = spec; }
     return el;
   }
   function question(q, act) {
@@ -543,7 +548,7 @@
     const c = M().newsCard({ source: oneLine(r.title), title: oneLine(r.sub) || oneLine(r.title), at: r.at,
       onOpen: act.open ? (e) => { if (e) e.stopPropagation(); act.open(r); } : null });
     if (act.open) c.setAttribute('data-board-open', '');
-    return c;
+    return pullable(c, act.pull ? act.pull(r) : null);
   }
   function news(dims, d, act) {
     const z = sizeOf(dims);
@@ -629,7 +634,7 @@
         text: oneLine(r.text) || null, onClick: act.open ? () => act.open(r) : null });
       el.classList.add('lex-tile-row');
       if (r.state !== 'run') el.appendChild(stateMark(r.state));
-      return el;
+      return pullable(el, act.pull ? act.pull(r) : null);
     };
     const b = body(c, z.wide ? 'is-cols' : '');
     const l = list(b);
@@ -873,5 +878,5 @@
     return blank(card('empty', dims, { label: o.title || '' }), z, o);
   }
 
-  global.LexTiles = { waiting, day, meeting, shopping, news, agents, folder, chat, doc, empty, peek, peekTurns, TILE_CSS_VERSION };
+  global.LexTiles = { waiting, day, meeting, shopping, news, agents, folder, chat, doc, empty, peek, peekTurns, TILE_CSS_VERSION, pullable };
 })(typeof window !== 'undefined' ? window : globalThis);

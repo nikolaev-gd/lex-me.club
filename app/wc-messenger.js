@@ -222,6 +222,14 @@
     }
     // The line of a row, by the part that draws it in Flow; a person's carries its ref (a press opens it inside the block,
     // a pull takes it onto the board), a task chat — only the press.
+    // A task chat of an agent, as the unit Agents names it (wc-board-unit.js agentCol): the chat's own name (`sub` of the
+    // row — its title is the agent's), its agent with it. No agent known — the line of old (the window opens it).
+    function agentRef(r) {
+      const agent = String((r.agent && r.agent.key) || (r.face && r.face.agent) || '');
+      const title = oneLine(r.sub) || oneLine(r.title) || 'Chat';
+      return agent ? { kind: 'folder_message', chatKey: String(r.key), agent, title }
+        : { kind: 'agent', chatKey: String(r.key), agent, title: oneLine(r.title) || 'Agent' };
+    }
     function lineOf(r, open) {
       try {
         if (r.kind !== 'agent' && r.kind !== 'person') {
@@ -233,8 +241,7 @@
         if (r.kind === 'agent') {
           const n = d.agentLine ? d.agentLine(r) : null;
           // Its agent goes with it: a press opens the task chat live in the tile (wc-board-chat.js), as a notification does.
-          const agent = (r.agent && r.agent.key) || (r.face && r.face.agent) || '';
-          if (n) { n.dataset.boardOpen = '1'; n.__boardRef = { chatKey: String(r.key), title: oneLine(r.title) || 'Agent', kind: 'agent', agent: String(agent) }; }
+          if (n) { n.dataset.boardOpen = '1'; n.__boardRef = agentRef(r); }
           if (n) n.classList.toggle('is-picked', !!open && open === String(r.key));
           return n;
         }
@@ -458,6 +465,8 @@
         host.__lexList = st;
       }
       st.card.setAttribute('aria-label', titleOf(kind, o));
+      // A row, a tab or the head under a press: the list is patched once the press ends (lex-board.js held).
+      if (LB && LB.held && LB.held(st.card)) return;
       const all = rowsOf(kind, rowsFor(kind, o), 'all', folderOf(o));
       const rows = rowsOf(kind, rowsFor(kind, o), tabNow(kind, id, o), folderOf(o));
       // The head: drawn again only when its words changed.
@@ -514,10 +523,7 @@
     // The ref a row opens (what its line carries as __boardRef), without drawing the line.
     function refOf(r) {
       if (!r) return null;
-      if (r.kind === 'agent') {
-        const agent = (r.agent && r.agent.key) || (r.face && r.face.agent) || '';
-        return { chatKey: String(r.key), title: oneLine(r.title) || 'Agent', kind: 'agent', agent: String(agent) };
-      }
+      if (r.kind === 'agent') return agentRef(r);
       if (r.kind === 'lex') return { chatKey: String(r.key), title: oneLine(r.title) || 'Chat', kind: 'lex' };
       return r.line && LB ? LB.chatRef(r.line) : null;
     }
