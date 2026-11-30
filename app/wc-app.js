@@ -1992,7 +1992,11 @@
     unitPress: (blockId, row, ref) => !!(boardUnit && boardUnit.press(blockId, row, ref)),
     beside: (blockId, ref) => today.openBeside(blockId, ref),
     // A letter pulled out of News opens (and is marked read) once its tile stands in view (wc-board-chat.js letterTile).
-    openLetter: (id) => newsRpc('open_news_item', { p_op_id: global.LexSection.newOpId(), p_item_id: String(id) }),
+    // The unit of News knows its letter by the chat the tile holds from now on (newsPull).
+    openLetter: (id) => newsRpc('open_news_item', { p_op_id: global.LexSection.newOpId(), p_item_id: String(id) }).then((r) => {
+      if (r && r.chatKey) newsOpened.set(String(id), { chatKey: String(r.chatKey), title: r.title || '' });
+      return r;
+    }),
   }) : null;
   // ── The tiles of Docs, the catalog and the list «Chats» (29.11.2026, «Сетка плиток» of docs/PLAN-HOME-BLOCKS.md) ──
   const docsAccount = () => { try { const x = WcAuth.session(); return (x && x.user && x.user.id) || ''; } catch (_) { return ''; } };
@@ -2060,6 +2064,7 @@
     news: {
       cards: () => boardNewsCards(),
       open: (card) => newsRpc('open_news_item', { p_op_id: global.LexSection.newOpId(), p_item_id: String(card.id) }),
+      opened: (id) => newsOpened.get(String(id)) || null,
     },
     setPath: (id, path) => today.setTilePath(id, path),
     refresh: () => today.refresh(),

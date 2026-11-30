@@ -56,7 +56,7 @@
 //   newAgentChat(agent)     «New chat» in the head of an agent
 //   openLog(key)            «Activity» in the head of an agent
 //   entity(who, onClose, hold)  the passport of an agent beside its folder or in its place (WcBoardChat.entity)
-//   news                    { cards() → [card] | null, open(card) → Promise<{ chatKey, title }> }
+//   news                    { cards() → [card] | null, open(card) → Promise<{ chatKey, title }>, opened(id) — the chat of a letter opened elsewhere on the board }
 //   setPath(id, path)       the layout keeps the path of the tile (lex-today.js setTilePath)
 //   refresh()               the board draws its tiles again
 //   menu(anchor, items)     a menu (WcUI.menu); tabs(o) — the common tabs (WcUI.tabs)
@@ -708,7 +708,7 @@
     // A letter pulled out: its chat when it was opened here, else the letter itself (a chat tile that opens it once it stands
     // on the board in view — wc-board-chat.js letter; holding the row opens nothing and marks nothing read).
     function newsPull(u, card) {
-      const n = u.news.get(card.id);
+      const n = u.news.get(card.id) || (d.news && d.news.opened ? d.news.opened(card.id) : null);
       const title = oneLine((n && n.title) || card.title) || 'News';
       return n && n.chatKey ? { ref: { kind: 'lex', chatKey: n.chatKey, title } }
         : { ref: { kind: 'news', chatKey: `${LETTER}${card.id}`, title } };
@@ -869,6 +869,8 @@
       const picked = cleanPath(u.path).length;
       const isPicked = (L) => !L.pv && L.lv > 0 && L.lv <= picked && L.kind !== 'ent';
       const openL = [...lay.vis].reverse().find((L) => (L.kind === 'ent' && !!u.agentEnt) || isPicked(L) || (L.pv && isLeaf(L.kind))) || null;
+      // The list picked last beside a leaf nobody pressed: its head pulls it too.
+      const listL = openL && openL.pv ? [...lay.vis].reverse().find(isPicked) || null : null;
       const onBoard = d.onBoard ? d.onBoard() : null;
       u.openSpec = null;
       // The lists picked above the open thing (Telegram over its chat, an agent over its task chat), folded or shown: ⋯ of
@@ -934,7 +936,7 @@
         }
         // The head of the open thing pulls it out; the passport column — by its own head (the whole screen is marked:
         // its body is no place to start a gesture). The rows of a list say «on board» for what stands as a tile.
-        const hp = L === openL && (L.kind !== 'chat' && L.kind !== 'letter' ? true : !!leafRef) ? headPull(u, L, leafRef) : null;
+        const hp = (L === openL || (listL && L === listL)) && (L.kind !== 'chat' && L.kind !== 'letter' ? true : !!leafRef) ? headPull(u, L, leafRef) : null;
         if (L === openL) u.openSpec = hp;
         if (L.kind === 'ent') setPull(node, hp);
         else if (head) setPull(head, hp);

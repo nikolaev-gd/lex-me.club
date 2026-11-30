@@ -677,7 +677,8 @@
         onWho: who.screen ? () => { acted(); if (!entClose(slot)) entOpen(slot, ref, who); d.today.refresh(); } : null,
       });
       head.addEventListener('click', acted);
-      n.chat.replaceChild(head, n.chat.firstChild);
+      // «‹», the name or the magnifier under a press stays till it ends (lex-board.js held).
+      if (!LB.held(n.chat.firstChild)) n.chat.replaceChild(head, n.chat.firstChild);
       // An archived chat says so under its head.
       let note = n.chat.querySelector(':scope > .lex-unit-note');
       if (o.archived && !note) { note = make('div', 'lex-unit-note', 'Archived'); n.chat.insertBefore(note, n.host); }
