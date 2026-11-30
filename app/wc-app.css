@@ -704,7 +704,7 @@ html[data-lex-mic-elsewhere] #wc-mic, html[data-lex-mic-elsewhere] #wc-talk { op
  * rail stands on the left, 74, the whole height, and everything else right of it: the panel of the chats of Lex comes out
  * right of the rail and slides out under it, its dimming leaves the rail free, and the entries of the sections are not
  * in the panel (they are on the rail). Narrower — as without the rail: the blocks over the list, the panel by ≡. */
-.wc-rail { flex: 0 0 74px; position: relative; z-index: 31; box-sizing: border-box; height: 100%; padding-top: env(safe-area-inset-top); }
+.wc-rail { flex: 0 0 74px; position: relative; z-index: 31; box-sizing: border-box; height: 100%; padding-top: calc(10px + env(safe-area-inset-top)); }
 .wc-rail[hidden] { display: none; }
 .wc-root.has-rail.is-rail-pinned .wc-sidebar { left: 74px; width: min(calc(84vw - 74px), var(--sidebar-w)); }
 .wc-root.has-rail.is-rail-pinned.is-sidebar-collapsed .wc-sidebar { transform: translateX(calc(-100% - 96px)); }
@@ -905,10 +905,7 @@ html[data-lex-titlebar] .wc-root.has-flow:not(.is-rail-pinned) .lex-flow .lex-fl
 html[data-lex-titlebar="lights"] .wc-root.has-rail.is-rail-pinned .wc-rail { padding-top: 40px; }
 /* The column of chats at the window edge (the window of a folder, no rail): its head starts under the strip, the lights
  * stand over the empty top of the column. */
-html[data-lex-titlebar="lights"] .wc-root:not(.has-rail) .lex-chats-panel { padding-top: 40px; }
-/* «Chats» right of the rail starts under the strip: ☰ and the name stand right of the lights, over the column's place,
- * and stay in sight and pressable while the list is open. */
-html[data-lex-titlebar] .wc-root.has-rail .lex-chats-panel { top: 40px; }
+html[data-lex-titlebar="lights"] .lex-chats-panel { padding-top: 40px; }
 /* The panel of the chats (a narrow window) comes out from the left edge: its head is the row of the strip. */
 html[data-lex-titlebar] .wc-sidebar-head {
   min-height: 40px;
@@ -931,11 +928,8 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 .wc-today.is-board > * { flex: 1 1 auto; max-width: none; margin: 0; }
 /* The catalog «Add block» (В7.109) stands OVER the right of the board (the live pass of 29.11.2026): the board keeps its
  * width, no tile is laid again or drawn narrower while it is open. */
-/* В7.110 «Chats» under the mark of the rail (29.11.2026): the chats of Lex with «New chat» in a column 300 right of the rail,
- * the whole height, a line on its right. It stands OVER the board (the live review of 29.11.2026, §0а): nothing under it
- * moves or is drawn again. With the rail it stands right of it — the rail is held out while the list is open
- * (wc-app.js holdRail), pinned or not, so neither covers the other. The window of a folder (.has-chats-list) keeps the
- * column beside its chats: the chat stands right of it. */
+/* В7.110 the column of chats in the window of a folder: 300 on the left, the whole height, a line on its right; the chat
+ * stands right of it (.has-chats-list). */
 .lex-chats-panel {
   position: fixed;
   top: 0;
@@ -950,11 +944,8 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   border-right: 1px solid var(--line);
   background: var(--bg-surface);
 }
-.lex-chats-panel[hidden] { display: none; }
-.wc-root.has-rail .lex-chats-panel { left: 74px; box-shadow: var(--shadow-lg); }
 .wc-root.has-chats-list .wc-main { margin-left: 300px; }
 .lex-chats-panel-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-.lex-chats-panel-foot { flex: 0 0 auto; display: flex; padding: 8px 12px 12px; border-top: 1px solid var(--line); }
 
 .wc-convs-group {
   padding: 12px 8px 4px;

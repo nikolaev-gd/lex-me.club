@@ -849,7 +849,7 @@
       if (!head || had) return;
       const btn = S.make('button', 'wc-icon-btn lex-board-chat-btn lex-board-back lex-board-full-back');
       btn.type = 'button';
-      const name = (deps.nameOf && deps.nameOf(sp)) || 'Today';
+      const name = (deps.nameOf && deps.nameOf(sp)) || 'Lex';
       btn.title = `Back to ${name}`;
       btn.setAttribute('aria-label', `Back to ${name}`);
       btn.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${BACK_D}"/></svg>`;
@@ -1149,7 +1149,7 @@
         return;
       }
       const now = new Date();
-      if (deps.head) deps.head(S.boardHead({ date: dayWords(now), title: (deps.nameOf && deps.nameOf(space)) || 'Today' }));
+      if (deps.head) deps.head(S.boardHead({ date: dayWords(now), title: (deps.nameOf && deps.nameOf(space)) || 'Lex' }));
       const b = boardNow();
       if (b) {
         // The skeleton of the ladder stands until something is known; then the board takes its place. A space that holds
@@ -1390,7 +1390,7 @@
       get busy() { const b = boards.get(space); return !!(b && b.engine.busy); },
       // ── the spaces (zahod 4) ──
       get space() { return space; },
-      get spaceName() { return (deps.nameOf && deps.nameOf(space)) || 'Today'; },
+      get spaceName() { return (deps.nameOf && deps.nameOf(space)) || 'Lex'; },
       // Another space on the screen: the layout of the one left stops being watched, the new one's is read.
       setSpace(id) {
         const next = id && (!deps.nameOf || deps.nameOf(id)) ? String(id) : 'today';

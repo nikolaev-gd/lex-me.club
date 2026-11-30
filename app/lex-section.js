@@ -1368,7 +1368,8 @@
   // The page and the Mac app in a window from 900: the rail on the left (the modes Today and Flow, the entries of the
   // sections, Settings) and the board «Today» on the whole window. The iPhone has neither: its screen is never that wide.
 
-  // The marks of the rail that are not marks of a section (viewBox 24, a line): Today — the sun, Flow — the tray, Settings
+  // The marks of the rail that are not marks of a section (viewBox 24, a line): Today — the sun (the tile «Today» of the
+  // drawer of a narrow window), Flow — the tray, Settings
   // — the gear of the panel's footer. Not in MARKS: the iPhone draws no rail, and MARKS is compared path by path with it.
   const RAIL_MARKS = {
     today: ['M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0', 'M12 2v2', 'M12 20v2', 'M2 12h2', 'M20 12h2', 'M5 5l1.4 1.4', 'M17.6 17.6L19 19', 'M5 19l1.4-1.4', 'M17.6 6.4L19 5'],
@@ -1380,9 +1381,8 @@
     // The spaces of the main page (zahod 4 of docs/PLAN-HOME-BLOCKS.md): Messengers — the bubble, an own space — four
     // tiles, «New space» — the plus. Agents has the mark of its section.
     messengers: ['M21 12a8 8 0 0 1-11.8 7L4 20l1.1-4.6A8 8 0 1 1 21 12z'],
-    // People (29.11.2026): two faces — the chats of the people; Chats — two bubbles, the chats of Lex.
+    // People (29.11.2026): two faces — the chats of the people.
     people: ['M9 11a4 4 0 1 0 0-8a4 4 0 0 0 0 8z', 'M3 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2', 'M16 3.13a4 4 0 0 1 0 7.75', 'M21 21v-2a4 4 0 0 0-3-3.85'],
-    chats: ['M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z', 'M18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1'],
     space: ['M4 4h7v7H4z', 'M13 4h7v7h-7z', 'M4 13h7v7H4z', 'M13 13h7v7h-7z'],
     // The marks Gennady picks for a space of his own in «New space» (29.11.2026, the designer's dialog): the four tiles,
     // the star, the book, the heart, the case; the calendar, the people and the page are the marks of their sections.
@@ -1409,21 +1409,23 @@
     : (SPACE_ICONS.includes(icon) && RAIL_MARKS[icon]) || RAIL_MARKS.space);
 
   // ── В7.88 the rail ───────────────────────────────────────────────────────────
-  // 74 wide, the whole height of the window, the ground of the window. From the top: the mark of Lex (a button 44: it
-  // shows «Flow», the list of the chats — the role of the three lines on a wide window, В7.76, since 28.11.2026); Today
-  // and Flow — the switch of the modes; a line 34; the entries of the sections in the order and with the titles of В7.62
-  // (the same sections the server names), a yellow dot 8 at an entry with something unread, no number (В7.48);
-  // Settings at the bottom, Top up under it. An item: 62 wide, at least 44 high, radius 10, the mark 19 by a line 1.8 and the word 9.5/600
-  // under it, 3 between, the word in two lines at most, by the middle («Shopping list», «Extended Mind» — the titles of
-  // В7.62 are not shortened); at rest --fg-muted, under the cursor --bg-hover, the chosen one --bg-active and --fg.
-  // rail(host, o) — o: { mark (the node of the mark of Lex), onLex(), onMode('today' | 'flow'), onPick(id), onSettings(),
+  // 74 wide, the whole height of the window, the ground of the window. From the top: the mark of Lex (a button 44) — the
+  // entry of the main board, the space 'today', whose name is «Lex» (30.11.2026, Gennady: «кнопочка Lex — главное, просто
+  // переносит на первое главное полотно»); Flow — only on a rail with no spaces; a line 34; the entries of the sections in
+  // the order and with the titles of В7.62 (the same sections the server names), a yellow dot 8 at an entry with something
+  // unread, no number (В7.48); Settings at the bottom, Top up under it. An item: 62 wide, at least 44 high, radius 10, the
+  // mark 19 by a line 1.8 and the word 9.5/600 under it, 3 between, the word in two lines at most, by the middle («Shopping
+  // list», «Extended Mind» — the titles of В7.62 are not shortened); at rest --fg-muted, under the cursor --bg-hover, the
+  // chosen one --bg-active and --fg; the mark of Lex is lit the same way.
+  // rail(host, o) — o: { mark (the node of the mark of Lex), onLex(), onMode('flow'), onPick(id), onSettings(),
   // onTopup() — «Top up» under Settings, when given; the spaces (zahod 4 of docs/PLAN-HOME-BLOCKS.md, В7.102):
-  // onSpace(id), onNewSpace(), onSpaceMenu(id, item) — the entry's own menu (a right click) }
-  // onChats() — «Chats» under the mark (29.11.2026: the chats of Lex beside the rail)
-  // → { setSections([{ id, title }]), setSpaces([{ id, name, icon, own }]), setActive({ mode, section, space }), setFlowDot(on),
-  //     setChatsOpen(on), lex (the button of the mark) }.
-  // The spaces stand under the mark of Lex: Today (the mode Today on the space Today), the other spaces, «New space»; then
-  // Flow. An entry of a space is a place to drop a block on (`data-space`, lit `is-drop` while a block is over it).
+  // onSpace(id), onNewSpace(), onSpaceMenu(id, item) — the menu of an entry (a right click): a space, the mark of Lex
+  // ('today'), the section Calendar ('calendar') }
+  // → { setSections([{ id, title }]), setSpaces([{ id, name, icon, own }], { hidden: [id] }), setActive({ mode, section,
+  //     space }), setFlowDot(on), lex (the button of the mark) }.
+  // setSpaces: hidden — the sections taken off the rail by Gennady (the spaces taken off are not in the list at all).
+  // An entry of a space, the mark of Lex among them, is a place to drop a block on (`data-space`, lit `is-drop` while a
+  // block is over it).
   // The section that stands on the rail among the spaces: Calendar, its own screen (29.11.2026). Docs is a space since the
   // designer's model (29.11.2026); the section Docs, like the others, opens from its tiles and ⋯.
   const RAIL_SECTIONS = ['calendar'];
@@ -1443,16 +1445,9 @@
       return b;
     };
     const lex = button('lex-rail-lex', null, () => o.onLex && o.onLex());
-    lex.setAttribute('aria-label', 'Flow');
-    lex.title = 'Flow';
+    lex.setAttribute('aria-label', 'Lex');
+    lex.title = 'Lex';
     if (o.mark) lex.appendChild(o.mark);
-    // «Chats» (29.11.2026, Gennady: «обычно это делается слева: нажал на кнопочку, и появляется список»): the chats of Lex
-    // with «New chat», as in Claude and ChatGPT — a press opens and closes the list beside the rail.
-    const chats = item('is-chats', RAIL_MARKS.chats, 'Chats', 'Chats', () => o.onChats && o.onChats());
-    chats.hidden = !o.onChats;
-    chats.setAttribute('aria-haspopup', 'true');
-    const today = item('is-mode', RAIL_MARKS.today, 'Today', 'Today', () => (o.onSpace ? o.onSpace('today') : o.onMode && o.onMode('today')));
-    today.dataset.mode = 'today';
     // The other spaces and «New space» (zahod 4): only when the page gives the spaces (setSpaces). The built in ones first,
     // Calendar (a section, standing among the spaces) after them, Gennady's own after those.
     const spacesBox = make('div', 'lex-rail-entries lex-rail-spaces');
@@ -1464,7 +1459,7 @@
       e.preventDefault();
       o.onSpaceMenu(id, b);
     });
-    spaceMenu(today, 'today');
+    spaceMenu(lex, 'today');
     const flow = item('is-mode', RAIL_MARKS.flow, 'Flow', 'Flow', () => o.onMode && o.onMode('flow'));
     flow.dataset.mode = 'flow';
     // The dot of Flow: something unread in the chats of the people (В7.48: a waiting chat that is read gives none).
@@ -1478,12 +1473,13 @@
     const box = make('div', 'lex-rail-entries');
     const gap = make('span', 'lex-rail-gap');
     const settings = item('is-settings', RAIL_MARKS.settings, 'Settings', 'Settings', () => o.onSettings && o.onSettings());
-    host.append(lex, chats, today, spacesBox, flow, sep, box, ownBox, newSpace, gap, settings);
+    host.append(lex, spacesBox, flow, sep, box, ownBox, newSpace, gap, settings);
     // Top up balance under Settings (28.11.2026, zahod 3: the panel with its footer is gone on a wide window).
     if (o.onTopup) host.appendChild(item('is-settings is-topup', RAIL_MARKS.topup, 'Top up', 'Top up balance', () => o.onTopup()));
     let now = { mode: null, section: null, space: null };
     let spaced = false;
     let sectionsNow = [];
+    let hiddenNow = [];
     // The space «Agents» stands for the section «Agents» on the rail (zahod 4, the coordinator's word 28.11.2026: one
     // entry, not two): the section has no entry of its own there, its unread dot moves onto the space's entry, and the
     // section open lights that entry. The section stays reachable from its block («Agents ›»), from agent links and from
@@ -1492,11 +1488,12 @@
     const newsSpace = () => (spaced ? spacesBox.querySelector('.lex-rail-item[data-space="news"]') : null);
     const api = {
       lex,
-      setSpaces(list) {
+      setSpaces(list, opts) {
         spaced = true;
+        hiddenNow = (opts && Array.isArray(opts.hidden) && opts.hidden) || [];
         spacesBox.replaceChildren();
         ownBox.replaceChildren();
-        today.dataset.space = 'today';
+        lex.dataset.space = 'today';
         for (const s of (Array.isArray(list) ? list : []).filter((x) => x && x.id && x.id !== 'today')) {
           const paths = s.id === 'people' ? RAIL_MARKS.people : s.id === 'agents' || s.id === 'docs' || s.id === 'news' ? MARKS.section[s.id] : spaceMark(s.icon);
           const b = item(`is-space${s.own ? ' is-own' : ''}`, paths, s.name || 'Space', s.name || 'Space', () => o.onSpace && o.onSpace(s.id));
@@ -1543,12 +1540,13 @@
             nw.classList.toggle('has-dot', !num.hidden);
           }
         }
-        const list = sectionsNow.filter((s) => s && s.id && !(ag && s.id === 'agents') && (!spaced || RAIL_SECTIONS.includes(s.id)));
+        const list = sectionsNow.filter((s) => s && s.id && !(ag && s.id === 'agents') && (!spaced || (RAIL_SECTIONS.includes(s.id) && !hiddenNow.includes(s.id))));
         const place = (s) => { const i = ENTRY_ORDER.indexOf(s.id); return i < 0 ? ENTRY_ORDER.length : i; };
         list.map((s, i) => ({ s, i })).sort((a, b) => place(a.s) - place(b.s) || a.i - b.i).forEach(({ s }) => {
           const title = ENTRY_TITLES[s.id] || s.title || s.id;
           const b = item('is-entry', MARKS.section[s.id] || RAIL_MARKS[s.id] || MARKS.section.agents, title, title, () => o.onPick && o.onPick(s.id));
           b.dataset.section = s.id;
+          if (spaced) spaceMenu(b, s.id);
           b.dataset.unreadHost = '';
           const num = count({ section: s.id });
           b.appendChild(num);
@@ -1570,20 +1568,13 @@
         const ag = agentsSpace();
         const agentsOpen = !!ag && now.section === 'agents';
         const entry = agentsOpen || (!!now.section && !!box.querySelector(`[data-section="${String(now.section).replace(/"/g, '')}"]`));
-        // The mode Today: the entry of the space on the screen (Today's own when the page gives no spaces).
+        // The board: the entry of the space on the screen; the main one — the mark of Lex.
         const sp = spaced ? (now.space || 'today') : 'today';
-        mark(today, !entry && now.mode === 'today' && sp === 'today');
+        mark(lex, !entry && now.mode === 'today' && sp === 'today');
         spacesBox.querySelectorAll('.lex-rail-item[data-space]').forEach((b) => mark(b, (agentsOpen && b === ag) || (!entry && now.mode === 'today' && b.dataset.space === sp)));
         mark(flow, !entry && now.mode === 'flow');
         // The chats of People's board stand in Flow too: a chat open from People lights People.
         ownBox.querySelectorAll('.lex-rail-item[data-space]').forEach((b) => mark(b, !entry && now.mode === 'today' && b.dataset.space === sp));
-      },
-      // The list «Chats» beside the rail is open (its entry lit).
-      setChatsOpen(on) {
-        chats.classList.toggle('is-active', !!on);
-        // One entry lit at a time (the live review, 29.11.2026): while the list «Chats» is open, only Chats.
-        host.classList.toggle('has-chats-open', !!on);
-        chats.setAttribute('aria-expanded', String(!!on));
       },
       // Something unread in the chats of the people: on Flow, and on People while Flow is off the rail (29.11.2026).
       setFlowDot(on) {

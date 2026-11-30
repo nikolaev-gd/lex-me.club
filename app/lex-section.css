@@ -780,6 +780,7 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
   transition: background-color 120ms ease;
 }
 .lex-rail-lex:hover { background: var(--lex-section-hover, rgba(127, 127, 127, .14)); }
+.lex-rail-lex.is-active { background: var(--lex-section-active, rgba(127, 127, 127, .2)); }
 .lex-rail-lex svg { display: block; width: 28px; height: 28px; }
 .lex-rail-item {
   -webkit-appearance: none;
@@ -810,9 +811,6 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
 }
 .lex-rail-item:hover { background: var(--lex-section-hover, rgba(127, 127, 127, .14)); }
 .lex-rail-item.is-active { background: var(--lex-section-active, rgba(127, 127, 127, .2)); color: var(--lex-section-fg, inherit); }
-/* The list «Chats» open: only its entry is lit (the place under it stays as it is). */
-.has-chats-open .lex-rail-item.is-active:not(.is-chats) { background: transparent; color: var(--lex-section-muted, rgba(127, 127, 127, .95)); }
-.has-chats-open .lex-rail-item.is-active:not(.is-chats):hover { background: var(--lex-section-hover, rgba(127, 127, 127, .14)); }
 .lex-rail-icon { display: flex; }
 .lex-rail-icon .lex-mark { width: 19px; height: 19px; }
 .lex-rail-word {
@@ -836,7 +834,7 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
 /* The spaces on the rail (zahod 4 of docs/PLAN-HOME-BLOCKS.md, В7.102): their entries are items as any other; the one a
  * dragged block is over is lit with the yellow frame of a place to drop (is-drop), as a chat block is (В7.101). */
 .lex-rail-item[hidden] { display: none; }
-.lex-rail-item.is-drop { box-shadow: inset 0 0 0 2px var(--lex-section-attention, var(--attention, #f2c14b)); color: var(--lex-section-fg, inherit); }
+:is(.lex-rail-item, .lex-rail-lex).is-drop { box-shadow: inset 0 0 0 2px var(--lex-section-attention, var(--attention, #f2c14b)); color: var(--lex-section-fg, inherit); }
 .lex-rail-sep[hidden] { display: none; }
 .lex-rail-entries { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .lex-rail-gap { flex: 1 1 auto; min-height: 8px; }
@@ -1056,7 +1054,7 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
 /* The title of the page in a tile: as wide as the tile allows, a word whole on its line (the live review: «При / вет»). */
 .lex-board-doc-sheet .lx-title { font-size: clamp(20px, 10cqi, 40px); overflow-wrap: normal; word-break: normal; hyphens: manual; }
 
-/* В7.110 the list «Chats» beside the rail (wc-app.js, 29.11.2026): the block «Chats» on the whole height of its column, no card. */
+/* В7.110 the column of chats in the window of a folder (wc-app.js): the block of the list on the whole height of its column, no card. */
 .lex-chats-panel-body > .lex-today { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; border-radius: 0; background: transparent; }
 
 /* ── В7.109 the catalog «Add block» (webchat/wc-board-catalog.js, 29.11.2026) ─────────────────────────────────────────
