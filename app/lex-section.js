@@ -1006,6 +1006,9 @@
   //   Alarm      = mode 'banner' and breakthrough on — rings even in silent mode and focus;
   //   Banner     = mode 'banner' and breakthrough off;
   //   Count only = mode 'count';  Off = mode 'none'.
+  // A row of the agents (`agent` of the server: the two kinds of their words, an agent or its task chat set apart) calls
+  // «count» Never: no banner and no number on the icon, a dot inside Lex (agent_never_no_number.sql, 01.12.2026) — the
+  // word of «Notify me» in the passport of an agent.
   // A row of one switch (`switch_only`, «Important chats», alarm_loud.sql) has Alarm and Banner only.
   const KIND_POSITIONS = [
     { id: 'alarm', label: 'Alarm', note: 'Rings even in silent mode and focus', icon: 'bellRing', tone: 'attention' },
@@ -1013,6 +1016,9 @@
     { id: 'count', label: 'Count only', note: 'No notification, the number in Lex and on its icon', icon: 'countOne' },
     { id: 'none', label: 'Off', note: 'Neither', icon: 'bellOff', tone: 'faint' },
   ];
+  const DOT_MARK = ['M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0'];
+  const AGENT_NEVER = { id: 'count', label: 'Never', note: 'No banner, no number on the icon. A dot in Lex stays', mark: DOT_MARK };
+  const kindPositionsOf = (k) => (k.agent === true ? KIND_POSITIONS.map((p) => (p.id === 'count' ? AGENT_NEVER : p)) : KIND_POSITIONS);
   // A row of one chat or one agent set apart (`level`, chat_read_one.sql: the levels below the kinds — the agent, the
   // chat): Banner, Count only, Off, and «As the rest» — the own position goes, the one above holds (its note says which).
   const LEVEL_INHERIT = { id: 'inherit', label: 'As the rest', icon: 'bell' };
@@ -1024,13 +1030,13 @@
     if (mode === 'banner') return loud ? 'alarm' : 'banner';
     return mode === 'count' || mode === 'none' ? mode : 'banner';
   };
-  const positionWord = (m) => (m === 'count' ? 'Count only' : m === 'none' ? 'Off' : 'Banner');
+  const positionWord = (m, agent) => (m === 'count' ? (agent ? AGENT_NEVER.label : 'Count only') : m === 'none' ? 'Off' : 'Banner');
   const kindChoicesOf = (k) => {
     if (k.level === true) {
-      return [...KIND_POSITIONS.filter((p) => p.id !== 'alarm'),
-        { ...LEVEL_INHERIT, note: `Its own position goes: ${positionWord(k.above)}, as the rest` }];
+      return [...kindPositionsOf(k).filter((p) => p.id !== 'alarm'),
+        { ...LEVEL_INHERIT, note: `Its own position goes: ${positionWord(k.above, k.agent === true)}, as the rest` }];
     }
-    return k.switch_only === true ? KIND_POSITIONS.filter((p) => p.id === 'alarm' || p.id === 'banner') : KIND_POSITIONS;
+    return k.switch_only === true ? KIND_POSITIONS.filter((p) => p.id === 'alarm' || p.id === 'banner') : kindPositionsOf(k);
   };
   // The calls that bring a kind to a position, in their order (each waits for the one before): the mode first, then the
   // switch. A switch left on under Count only or Off is cleared too, so that a later Banner is not secretly Alarm.
@@ -1105,7 +1111,8 @@
         menu: {
           value: pos.label, tone: pos.tone,
           onOpen: (anchor) => o.menu(anchor, kindChoicesOf(k).map((p) => ({
-            label: p.label, note: p.note, icon: p.icon, checked: p.id === pos.id,
+            label: p.label, note: p.note, checked: p.id === pos.id,
+            ...(p.mark ? { svg: markSvg(p.mark, 18, 2) } : { icon: p.icon }),
             onSelect: () => choose(k, row, pos, p),
           }))),
         },

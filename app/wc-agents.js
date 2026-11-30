@@ -65,9 +65,9 @@
   const engineLabel = (e) => (ENGINES.find((x) => x.value === e) || ENGINES[0]).label;
 
   const NOTIFY = [
-    { value: 'all', label: 'Waits or fails', note: 'When it waits for you and when it fails' },
-    { value: 'waiting', label: 'When it waits for me', note: 'Only when it needs your word' },
-    { value: 'none', label: 'Never', note: 'No notifications from this agent' },
+    { value: 'all', label: 'All messages', note: 'A banner and a number for every message' },
+    { value: 'waiting', label: 'Only questions', note: 'A banner and a number only when it asks you' },
+    { value: 'none', label: 'Never', note: 'No banner, no number on the icon. A dot in Lex stays' },
   ];
   // What the pause stops (pause_main of the base): the Profi agent, the teacher, the assistant go on with their main work.
   const PAUSE_NOTE = {
