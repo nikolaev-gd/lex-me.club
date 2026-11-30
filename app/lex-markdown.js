@@ -216,7 +216,7 @@
       } },
       make: (m) => (m[1] ? el('span', null, 'lex-md-img is-loading') : el('span', m[2], 'lex-link is-pending')),
     },
-    // A bare address («https://…», «www.site.tld»): a link shown as it is written. The rule of where it starts
+    // A bare address («https://…», «www.site.tld») or a phone («+7 999 003-41-11»): a link shown as it is written. The rule of where it starts
     // and ends is lex-links.js, one for every text of Lex; it stands after the code and «[caption](address)»
     // and before the emphasis, so an underscore inside an address is no italic.
     {
@@ -248,13 +248,13 @@
     { re: /~~([^~\n]+)~~/, make: (m) => nest('del', m[1]) },
     // A formula in a line: $…$ (no space inside its edges, no digit right after: «$5 and $10» is money) or \( … \).
     { re: { exec: (rest) => (chat ? null : FORMULA.exec(rest)) }, make: (m) => formula(m[1] || m[2], 'lex-md-math') },
-    // The names of Telegram in a text (А. «Упоминание», «Теги и номера»): @name, #tag, $TICKER, /command@bot and a
-    // phone in the world's form. They are marked, not linked: Lex has no place they would open.
+    // The names of Telegram in a text (А. «Упоминание», «Теги и номера»): @name, #tag, $TICKER, /command@bot. They
+    // are marked, not linked: Lex has no place they would open. A phone is a link that calls (lex-links.js).
     // A time with its day, «16:00 по Москве, 3 декабря» (Telegram's date): a dashed line under it (А. «Дата и время»).
     // The same rule as the iPhone's (LexMarkdownInline.swift).
     { plain: true, re: /(?<![\d:])\d{1,2}:\d{2}(?: по [А-ЯЁ][а-яё]+)?(?:,? \d{1,2} (?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря))?(?![\d:])/,
       make: (m) => el('span', m[0], 'lex-md-date') },
-    { plain: true, re: /(?<![\p{L}\p{N}_@.\/-])(?:@[A-Za-z][A-Za-z0-9_]{3,31}|#[\p{L}_][\p{L}\p{N}_]{1,63}|\$[A-Z]{3,8}(?![A-Za-z0-9])|\/[a-z][a-z0-9_]{1,31}(?:@[A-Za-z][A-Za-z0-9_]{3,31})?(?=$|[\s,.!?;:)])|\+\d[\d\s()-]{8,16}\d)(?![\p{L}\p{N}_])/u,
+    { plain: true, re: /(?<![\p{L}\p{N}_@.\/-])(?:@[A-Za-z][A-Za-z0-9_]{3,31}|#[\p{L}_][\p{L}\p{N}_]{1,63}|\$[A-Z]{3,8}(?![A-Za-z0-9])|\/[a-z][a-z0-9_]{1,31}(?:@[A-Za-z][A-Za-z0-9_]{3,31})?(?=$|[\s,.!?;:)]))(?![\p{L}\p{N}_])/u,
       make: (m) => el('span', m[0], 'lex-md-tag') },
   ];
 

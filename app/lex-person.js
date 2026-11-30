@@ -189,12 +189,17 @@
       root.appendChild(wrap);
     }
 
-    // The phone, with a button that copies it.
+    // The phone, with a button that copies it. The number itself calls (a link of Lex, lex-links.js): on the Mac —
+    // through the iPhone, as a phone in a chat does.
     if (card.phone) {
       const block = make('div', 'lex-person-block');
       const row = make('div', 'lex-person-row lex-person-phone');
       const words = make('span', 'lex-person-words');
-      words.append(make('span', 'lex-person-label', 'Phone'), make('span', 'lex-person-value', card.phone));
+      const value = make('span', 'lex-person-value');
+      const L = global.LexLinks;
+      const tel = L && (L.telOf(card.phone) || (/\d/.test(card.phone) ? 'tel:' + card.phone.replace(/[^\d+]/g, '') : null));
+      value.appendChild(tel ? L.anchor(card.phone, tel) : document.createTextNode(card.phone));
+      words.append(make('span', 'lex-person-label', 'Phone'), value);
       const copy = make('button', 'wc-icon-btn is-44 lex-person-copy');
       copy.type = 'button';
       copy.setAttribute('aria-label', 'Copy the phone');

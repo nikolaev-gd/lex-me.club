@@ -1,13 +1,26 @@
-// lex-links.js — the addresses in a text of Lex become links. ONE module for every surface that
+// lex-links.js — the addresses and the phones in a text of Lex become links. ONE module for every surface that
 // draws words: a bubble of a message and a notice (lex-message.js), a chat of an order and of a
 // person (lex-profi.js), a news (lex-news.js), an answer of the teacher on the page and in the
 // extension (lex-markdown.js). The look of a link is
 // lex-links.css; the iPhone has the same rules in `LexLinks.swift`.
 //
-// Two things are a link:
+// Three things are a link:
 //   «[caption](https://…)»  — the caption opens the address (the Profi agent and the models write so);
 //   a bare address          — «https://…», «http://…» or «www.site.tld…», as a person pastes it in
-//                             Telegram. It is shown as it is written and opens itself.
+//                             Telegram. It is shown as it is written and opens itself;
+//   a phone                 — «+7 999 003-41-11», «+373 69 123 456», «8 (999) 003-41-11», «89990034111».
+//                             It is shown as it is written and calls: «tel:+79990034111» (RFC 3966, the
+//                             world's form, digits only). A press on the Mac calls through the iPhone
+//                             (FaceTime), on the iPhone — the call itself, in a browser — what the system
+//                             has for «tel:».
+//
+// What a phone is (Gennady's decision 30.11.2026: a phone in a chat calls, as in Telegram):
+//   «+» and 10–15 digits (E.164), split by one space, a hyphen or brackets around a group — any country;
+//   no «+» — only the Russian form: «8» or «7», then a code from 3, 4, 8 or 9 and 11 digits in all, written
+//   together or in the groups of a phone (3-3-2-2, 3-3-4; the code may stand in brackets). «8…» calls as
+//   «+7…», so it works from abroad too. Not after or before a letter, a digit or one of «_ @ . / : + -»:
+//   a sum («15 000», «84 000 000 000», «+15 000 000 ₽»), a date («30.11.2026»), a time, a number of an order and a piece of
+//   an address stay text. A dot is no separator: «8.999.003.41.11» stays text, as a date would.
 //
 // Where a bare address ends is the rule of GitHub's Markdown (GFM, «Autolinks (extension)»): it runs
 // to a space or «<», then the punctuation of the sentence is taken off its end («.», «,», «?», «!»,
@@ -25,8 +38,14 @@
   // Not after a letter, a digit or one of «_ @ . / : -»: «mail@www.site.ru» and «xhttps://» are no start.
   const BARE_SRC = `(?<![${LETTER}_@./:\\-])(?:https?:\\/\\/(?=[${LETTER}\\[])|www\\.(?=[${LETTER}\\-]+\\.[${LETTER}]))[^\\s<>]+`;
   const MD_SRC = '\\[([^\\]\\n]+)\\]\\((https?:\\/\\/[^\\s)]+)\\)';
+  // A phone as it may be written: «+» or «7»/«8», then digits, one space (a no-break one too) or a hyphen
+  // between them, a group in brackets. Whether it is a phone the digits decide (phoneAt).
+  const PHONE_SRC = `(?<![${LETTER}_@./:+\\-])(?:\\+\\d|[78])(?:\\d|[ \\u00A0\\-]?\\(\\d{1,5}\\)|[ \\u00A0\\-](?=[\\d(]))*(?![${LETTER}_@/+%₽$€]|[.,\\-]\\d| ?[%₽$€])`;
   const BARE = new RegExp(BARE_SRC, 'u');
-  const BOTH = new RegExp(`${MD_SRC}|${BARE_SRC}`, 'gu');
+  const PHONE = new RegExp(PHONE_SRC, 'u');
+  const BOTH = new RegExp(`${MD_SRC}|${BARE_SRC}|(${PHONE_SRC})`, 'gu');
+  // The Russian form without «+»: the groups of a phone, not of a sum.
+  const RU_LOCAL = /^[78][ \u00A0-]?(?:\(\d{3}\)|\d{3})[ \u00A0-]?\d{3}(?:[ \u00A0-]?\d{2}[ \u00A0-]?\d{2}|[ \u00A0-]?\d{4})$/;
 
   const TAIL = /[?!.,:;*_~'"«»“”‘’…]$/;
   const ENTITY = /&[A-Za-z0-9]+;$/;
@@ -60,18 +79,43 @@
     return { index: m.index, text, href: hrefOf(text) };
   }
 
-  // The first bare address of the text: { index, text, href } or null.
-  function bare(text) {
-    const src = String(text == null ? '' : text);
+  // Where a phone calls: «tel:» and the world's form, digits only; null when the text is no phone.
+  function telOf(shown) {
+    const s = String(shown == null ? '' : shown).trim();
+    const digits = s.replace(/\D/g, '');
+    if (s[0] === '+') return digits.length >= 10 && digits.length <= 15 ? `tel:+${digits}` : null;
+    if (digits.length === 11 && /^[78][3489]/.test(digits) && RU_LOCAL.test(s)) return `tel:+7${digits.slice(1)}`;
+    return null;
+  }
+
+  function phoneAt(m) {
+    // A bracket of the sentence after the number is not the number: «(+7 999 003-41-11)».
+    let text = m[0];
+    while (text.endsWith(')') && count(text, ')') > count(text, '(')) text = text.slice(0, -1);
+    const href = telOf(text);
+    return href ? { index: m.index, text, href } : null;
+  }
+
+  // The first match of `re` in src the check takes, as { index, text, href }, or null.
+  function first(re, check, src) {
     let from = 0;
     while (from < src.length) {
-      const m = BARE.exec(src.slice(from));
+      const m = re.exec(src.slice(from));
       if (!m) return null;
-      const hit = bareAt(m);
+      const hit = check(m);
       if (hit) return { index: from + hit.index, text: hit.text, href: hit.href };
-      from += m.index + m[0].length;
+      from += m.index + Math.max(m[0].length, 1);
     }
     return null;
+  }
+
+  // The first bare address or phone of the text: { index, text, href } or null.
+  function bare(text) {
+    const src = String(text == null ? '' : text);
+    const a = first(BARE, bareAt, src);
+    const p = first(PHONE, phoneAt, src);
+    if (!a || !p) return a || p;
+    return p.index < a.index ? p : a;
   }
 
   // The text as pieces in their order: { text } is words, { text, href } is a link.
@@ -88,7 +132,7 @@
         at = m.index + m[0].length;
         continue;
       }
-      const hit = bareAt(m);
+      const hit = m[3] !== undefined ? phoneAt(m) : bareAt(m);
       if (!hit) continue;
       words(m.index);
       out.push({ text: hit.text, href: hit.href });
@@ -99,13 +143,17 @@
     return out;
   }
 
-  // A link of Lex: opens in a new tab, the opened page gets no handle on ours.
+  // A link of Lex: a page opens in a new tab, the opened page gets no handle on ours. A phone has no tab:
+  // «tel:» goes to the system (a new tab would stay empty in Chrome), on the Mac app — to FaceTime.
   function anchor(text, href) {
     const a = document.createElement('a');
     a.className = 'lex-link';
     a.href = href;
-    a.target = '_blank';
-    a.rel = 'noopener noreferrer';
+    if (/^tel:/i.test(href)) a.classList.add('is-phone');
+    else {
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+    }
     a.textContent = text;
     return a;
   }
@@ -120,5 +168,5 @@
     return node;
   }
 
-  global.LexLinks = { bare, pieces, anchor, into, trim };
+  global.LexLinks = { bare, pieces, anchor, into, trim, telOf };
 })(typeof window !== 'undefined' ? window : globalThis);
