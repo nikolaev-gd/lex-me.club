@@ -2588,7 +2588,8 @@
   }
   // A button on a notification of the Mac app (PushNotifications.swift): the same calls as the same buttons of this
   // page, with its sign-in — Cancel and Send of a new order (profi_command, as New orders), Cancel of the bot's short
-  // message while he is busy (profi_busy_command, as the card in the order chat), «Send to <name>» of a
+  // message while he is busy (profi_busy_command, as the card in the order chat), «Don't send» of a message of the calendar
+  // (calendar/unsend, as the sheet of the meeting), «Send to <name>» of a
   // draft after a call (profi_send, as holding the button under the draft), and the words typed into the field of a
   // message a person wrote (profi_send_text in an order chat, folder-send in a chat of a folder, as Send of the chat).
   // Pressing Send there is Gennady's «yes» to that text, as in the chat; the text goes through the queue of actions of
@@ -2611,6 +2612,13 @@
         if (!a.order) return { ok: false };
         const r = await global.LexProfi.busyCommand(newsRpc, a.order, 'cancel', String(a.job || ''));
         return r.ok ? { ok: true } : { ok: false, why: String(r.error || '').slice(0, 200) };
+      }
+      if (what === 'calendar_unsend') {
+        // «Don't send» of a message the calendar is about to send to a person: the base takes it off its queue, or says it
+        // is too late (calendar/unsend).
+        if (!a.action) return { ok: false };
+        const r = await WcBus.call('WC_CALENDAR', { sub: '/unsend', query: null, body: { action: String(a.action), item: a.item ? String(a.item) : undefined } });
+        return r && r.state === 'cancelled' ? { ok: true } : { ok: false, late: !!r && r.state === 'late', why: String((r && r.text) || '').slice(0, 200) };
       }
       // A box sent and a reply written from a notification go by the one door of a message to a person
       // (LexDraftBox.door) of the chat they belong to: an order chat — profi_*, a chat of the folders — folder-send.

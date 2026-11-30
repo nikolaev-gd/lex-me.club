@@ -108,7 +108,8 @@
   }
   function stepOf(j) {
     if (!j || typeof j !== 'object') return null;
-    return { at: dateOf(j.at), state: String(j.state || ''), reason: j.reason || null };
+    // `action` — the task of the base's queue of actions: «Don't send» takes it off; none — not queued yet.
+    return { at: dateOf(j.at), state: String(j.state || ''), reason: j.reason || null, action: str(j.action) };
   }
   function eventOf(j) {
     if (!j || typeof j !== 'object') return null;
@@ -179,12 +180,24 @@
     test: 'a check, and you have no test chat in this channel',
   };
   const whyNot = (w) => WHY_NOT[w] || 'the base does not send';
-  function stepWords(name, s, channel) {
+  // The message stands in the queue and has not gone: «Don't send» can take it off.
+  const waits = (s) => !!(s && s.state === 'queued' && s.action && s.at);
+  // «4:32» of a time that is ahead; null — it has come.
+  function leftWords(at, now) {
+    const n = Math.round((at.getTime() - now.getTime()) / 1000);
+    if (n <= 0) return null;
+    const ss = String(n % 60).padStart(2, '0');
+    return n >= 3600 ? `${Math.floor(n / 3600)}:${String(Math.floor(n / 60) % 60).padStart(2, '0')}:${ss}` : `${Math.floor(n / 60)}:${ss}`;
+  }
+  function stepWords(name, s, channel, now) {
     const at = s.at ? hm(s.at) : '';
     const via = channel ? ` · ${channel}` : '';
     switch (s.state) {
       case 'planned': return `${name} — goes${at ? ` at ${at}` : ''}${via}`;
-      case 'queued': return `${name} — queued`;
+      case 'queued': {
+        const left = s.at && leftWords(s.at, now || new Date());
+        return `${name} — ${!s.at ? 'queued' : left ? `goes in ${left}` : 'goes now'}${via}`;
+      }
       case 'sending': return `${name} — sending now`;
       case 'sent': return `${name} — sent${at ? ` at ${at}` : ''}${via}`;
       case 'failed': return `${name} — not sent${s.reason ? `: ${s.reason}` : ''}`;
@@ -239,6 +252,8 @@
     repeat: ['M17 2l4 4-4 4', 'M3 11V9a3 3 0 0 1 3-3h15', 'M7 22l-4-4 4-4', 'M21 13v2a3 3 0 0 1-3 3H3'],
     deal: ['M4 8h16v11H4z', 'M9 8V5h6v3'],
     open: ['M7 17L17 7', 'M8 7h9v9'],
+    cross: ['M6 6l12 12', 'M18 6L6 18'],
+    minus: ['M5 12h14'],
   };
   const mark = (name, size) => S().markSvg(PATHS[name] || PATHS.calendar, size || 16, 2);
   const svgText = (name) => mark(name, 20).outerHTML;
@@ -592,6 +607,7 @@
         readSpan = want;
         sampleLine();
         paint();
+        refreshSheet();
       };
       // The copy of these days this device kept draws them at once (lex-reads.js, `calendar`), and the update after it is
       // never a wait (LexBusy.settle); no copy — the grid stands empty in its first frame and the ladder of loading gives
@@ -914,11 +930,7 @@
         else if (!ms.willSend) block.appendChild(make('div', 'wc-cal-step is-quiet', `Not sent: ${whyNot(ms.whyNot)}`));
         else {
           for (const [name, s] of [['Reminder', ms.reminder], ['Link', ms.link]]) {
-            if (!s) continue;
-            const bad = s.state === 'failed';
-            const n = make('div', `wc-cal-step${bad ? ' is-bad' : ''}`);
-            n.append(mark(bad ? 'alert' : 'check', 16), make('span', '', stepWords(name, s, ch)));
-            block.appendChild(n);
+            if (s) block.appendChild(stepRow(e, name, s, ch));
           }
         }
         out.push(block);
@@ -948,10 +960,87 @@
       }
       return out;
     }
+    // One step of the messages to the person. A message that waits in the queue counts down, with «Don't send» under it
+    // (30.11.2026): the second it goes at is the base's, the seconds are drawn by the clock of this page.
+    const STEP_MARKS = { failed: 'alert', sent: 'check', cancelled: 'minus', skipped: 'minus' };
+    function stepRow(e, name, s, ch) {
+      const bad = s.state === 'failed';
+      const n = make('div', `wc-cal-step${bad ? ' is-bad' : ''}`);
+      const words = make('span', '', stepWords(name, s, ch));
+      const line = make('div', 'wc-cal-step-line');
+      line.append(mark(STEP_MARKS[s.state] || 'clock', 16), words);
+      n.appendChild(line);
+      // Pressed too late: the row says what became of it, and why.
+      const late = !waits(s) && ['sending', 'sent'].includes(s.state) && refusals.get(s.action);
+      if (late) n.appendChild(make('div', 'wc-cal-step-refused', late));
+      if (!waits(s)) return n;
+      const stop = M().button({ label: 'Don\'t send', icon: mark('cross', 16) });
+      stop.classList.add('wc-cal-danger', 'wc-cal-unsend');
+      stop.addEventListener('click', () => unsend(e, s.action));
+      const refused = make('div', 'wc-cal-step-refused');
+      n.append(stop, refused);
+      n.__lexTick = () => {
+        const now = new Date();
+        words.textContent = stepWords(name, s, ch, now);
+        stop.hidden = now >= s.at;
+        stop.disabled = unsending === s.action;
+        refused.textContent = refusals.get(s.action) || '';
+        refused.hidden = !refused.textContent;
+      };
+      n.__lexTick();
+      return n;
+    }
+    // «Don't send»: the base takes the task off its queue, or says it is too late. Whatever it came to, the calendar is
+    // read again: the row says what the base says.
+    let unsending = null;
+    const refusals = new Map();
+    async function unsend(e, action) {
+      if (unsending) return;
+      unsending = action;
+      refusals.delete(action);
+      tickSteps();
+      try {
+        const r = await deps.call('/unsend', null, { action, item: e.item || undefined });
+        if (!r || r.state !== 'cancelled') refusals.set(action, (r && r.text) || 'It was not cancelled. Try again.');
+      } catch (err) {
+        refusals.set(action, refusalWords(err));
+      }
+      unsending = null;
+      await read(true).catch(() => {});
+      tickSteps();
+    }
+    function tickSteps() {
+      if (!sheet) return;
+      for (const n of sheet.body.querySelectorAll('.wc-cal-step')) if (n.__lexTick) n.__lexTick();
+    }
     const DELETE = { meeting: ['Delete meeting', 'Delete the meeting?'], reminder: ['Delete reminder', 'Delete the reminder?'], alarm: ['Delete alarm', 'Delete the alarm?'] };
     function openEvent(e, opts) {
       opts = opts || {};
       closeSheet();
+      let clock = null;
+      const s = UI().sheet(SHEET, kindTitle(e), sheetNodes(e, opts), () => { clearInterval(clock); if (sheet === s) sheet = null; });
+      s.body.classList.add('wc-cal-sheet');
+      sheet = s;
+      // The open sheet shows what the base says now: a message of it has gone, was cancelled, was put off. A check of the
+      // seconds of this page while a message counts down, one read after its second (the base's signal may be late).
+      s.shown = { event: e, opts };
+      let asked = null;
+      clock = setInterval(() => {
+        tickSteps();
+        const m = s.shown.event.messages;
+        const over = m && [m.reminder, m.link].find((x) => waits(x) && Date.now() > x.at.getTime() + 10000);
+        if (over && asked !== over.action) { asked = over.action; read(true).catch(() => {}); }
+      }, 1000);
+    }
+    // After a read: the record open in the sheet, drawn again when what the base says about it changed.
+    function refreshSheet() {
+      const was = sheet && sheet.shown;
+      const now = was && data && data.events.find((x) => x.id === was.event.id);
+      if (!now || JSON.stringify(now) === JSON.stringify(was.event)) return;
+      was.event = now;
+      sheet.body.replaceChildren(...sheetNodes(now, was.opts));
+    }
+    function sheetNodes(e, opts) {
       const nodes = eventBody(e, opts.cancelled);
       const error = make('div', 'wc-cal-error');
       error.hidden = true;
@@ -980,9 +1069,7 @@
         foot.append(edit, del);
         nodes.push(foot);
       }
-      const s = UI().sheet(SHEET, kindTitle(e), nodes, () => { if (sheet === s) sheet = null; });
-      s.body.classList.add('wc-cal-sheet');
-      sheet = s;
+      return nodes;
     }
     async function remove(e, occurrence, error) {
       const body = { op: 'delete', item: e.item, lex: { command: S().newOpId() } };

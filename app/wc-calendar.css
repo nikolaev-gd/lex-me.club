@@ -443,11 +443,17 @@
 .wc-cal-origin { color: var(--fg-muted); font-size: 13px; line-height: 18px; }
 .wc-cal-quote { color: var(--fg); font-size: 15px; line-height: 20px; white-space: pre-wrap; user-select: text; }
 .wc-cal-steps { border-radius: 10px; background: var(--bg-bubble); }
-.wc-cal-step { display: flex; align-items: center; gap: 10px; box-sizing: border-box; min-height: 44px; padding: 12px 14px; color: var(--fg); font-size: 15px; line-height: 20px; }
+.wc-cal-step { box-sizing: border-box; min-height: 44px; padding: 12px 14px; color: var(--fg); font-size: 15px; line-height: 20px; font-variant-numeric: tabular-nums; }
+.wc-cal-step-line { display: flex; align-items: center; gap: 10px; }
 .wc-cal-step + .wc-cal-step { border-top: 1px solid var(--line); }
-.wc-cal-step > .lex-mark { color: var(--fg-muted); }
+.wc-cal-step-line > .lex-mark { color: var(--fg-muted); }
 .wc-cal-step.is-bad { color: var(--danger); }
-.wc-cal-step.is-bad > .lex-mark { color: var(--danger); }
+.wc-cal-step.is-bad > .wc-cal-step-line > .lex-mark { color: var(--danger); }
+.wc-cal-step > .lex-btn { width: 100%; margin-top: 12px; }
+.wc-cal-step > .lex-btn:disabled { opacity: 0.5; }
+.wc-cal-step > .lex-btn[hidden] { display: none; }
+.wc-cal-step-refused { margin-top: 8px; color: var(--danger); font-size: 13px; line-height: 18px; }
+.wc-cal-step-refused[hidden] { display: none; }
 .wc-cal-step.is-quiet { color: var(--fg-muted); }
 .wc-cal-error { margin-top: 12px; color: var(--danger); font-size: 14px; line-height: 20px; }
 .wc-cal-error[hidden] { display: none; }
