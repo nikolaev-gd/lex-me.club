@@ -1068,6 +1068,10 @@
       document.addEventListener('visibilitychange', hidden);
       global.addEventListener('pointermove', unseen, true);
       return {
+        // Something really moves (a tile carried, its size drawn, a message carried): only now do the live chats of the
+        // tiles step aside for their still copies (wc-board-live.js). A press, even held, moves nothing: the chats stay
+        // live under it (Gennady 30.11.2026: a row held swapped every chat of the board for its copy and back — «прыжки»).
+        moving() { if (!over) root.classList.add('lex-board-moving'); },
         capture(node) {
           if (over || !node || held) return;
           try { node.setPointerCapture(pid); held = node; node.addEventListener('lostpointercapture', quit); } catch (_) { /* a pointer already up */ }
@@ -1075,7 +1079,7 @@
         stop() {
           if (over) return;
           over = true;
-          root.classList.remove('lex-board-gesture');
+          root.classList.remove('lex-board-gesture', 'lex-board-moving');
           document.removeEventListener('selectstart', noSel, true);
           document.removeEventListener('dragstart', noSel, true);
           document.removeEventListener('keydown', esc, true);
@@ -1239,7 +1243,7 @@
       if (n) n.classList.add('is-dragging');
       el.classList.add('is-dragging');
       try { const s = global.getSelection && global.getSelection(); if (s) s.removeAllRanges(); } catch (_) { /* none */ }
-      if (drag.g) drag.g.capture(el);
+      if (drag.g) { drag.g.moving(); drag.g.capture(el); }
       showSlot(find(drag.base, drag.id));
       follow();
     }
@@ -1571,6 +1575,7 @@
       global.addEventListener('pointerup', upFn);
       global.addEventListener('pointercancel', upFn);
       g = gesture(e, upFn);
+      g.moving();
       g.capture(e.target.closest('.lex-board-grip') || wrap);
     }
 
@@ -1639,6 +1644,7 @@
           try { const s = global.getSelection && global.getSelection(); if (s) s.removeAllRanges(); } catch (_) { /* none */ }
           // From here on, not before: a press on a message that never moves keeps selecting its text.
           st.g = gesture(e, () => { st.target = null; upFn(); });   // ended unseen: nothing is carried anywhere
+          st.g.moving();
           st.g.capture(el);
         }
         st.ghost.style.left = `${ev.clientX - 16}px`;

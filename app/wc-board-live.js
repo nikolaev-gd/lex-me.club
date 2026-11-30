@@ -21,7 +21,7 @@
 // again (its stream, its field and its scroll gone), and the board moves the nodes of its tiles freely (a space
 // switched, a tile on the whole board, a skeleton). The tile gives the place (`host`), the layer puts the frame over it
 // at every change (VS Code keeps its webviews so: one layer, laid over the editor's element). While the board is in a
-// gesture (a tile carried, its size drawn, a message carried) the frames step aside and each tile shows a still copy of
+// gesture that moves something (a tile carried, its size drawn, a message carried) the frames step aside and each tile shows a still copy of
 // its chat (its last messages and its field), so the tile carried is never under a frame and a drop sees the tiles.
 //
 // create(d) — the page's side. d:
@@ -342,7 +342,9 @@
 
     function sync() {
       const on = !!d.on();
-      const g = document.documentElement.classList.contains('lex-board-gesture');
+      // Only while something really moves (lex-board.js gesture().moving()): a press held on a row or a head leaves every
+      // chat live — the swap to still copies and back read as a jump of every chat on the board.
+      const g = document.documentElement.classList.contains('lex-board-moving');
       if (g && !gesture) for (const f of frames.values()) if (f.shown) still(f);
       // The gesture over: the frames are back, their still copies go (a frame is transparent over its tile).
       if (!g && gesture) for (const f of frames.values()) { const c = f.host && f.host.querySelector(':scope > .lex-live-still'); if (c) c.remove(); }
