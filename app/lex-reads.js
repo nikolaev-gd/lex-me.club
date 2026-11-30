@@ -98,6 +98,12 @@
     page_chat: { by: ['url'], limit: 60 },  // the extension: which chat a page (or a video) opens on
   };
 
+  // An answer asked for fewer than this is the end of a chat, not the chat (the tile of the board asks the last 12
+  // messages): it never takes the place of the copy of the chat. With every signal the tile wrote its 12 messages over the
+  // copy and the chat of the tile wrote the whole again (30.11.2026).
+  const SHORT = { folder_item: { p_limit: 40 } };
+  const isShort = (name, args) => Object.entries(SHORT[name] || {}).some(([k, n]) => args && args[k] != null && Number(args[k]) < n);
+
   // The server functions that are asked and not kept: commands, writes, stamps of change, and
   // the reads that a window keeps by its own rule (settings into its storage, News into
   // news_feed above, with the place in it).
@@ -332,8 +338,8 @@
     const listOf = (x) => (Array.isArray(x) ? x : []);
 
     // true — something was written.
-    async function write(key, who, p, indexKey, limit) {
-      const isThere = (rec) => !!rec && rec.account === who && rec.sum === p.sum;
+    async function write(key, who, p, indexKey, limit, short) {
+      const isThere = (rec) => !!rec && rec.account === who && (rec.sum === p.sum || (!!short && !rec.short));
       let there = false;
       let placed = !indexKey;
       await run('readonly', (st) => {
@@ -357,6 +363,7 @@
       });
       function lay(st) {
         const head = { account: who, at: Date.now(), sum: p.sum };
+        if (short) head.short = true;
         head[p.parts ? 'tree' : 'value'] = JSON.parse(p.text);
         // Which parts lie there the store itself says, whatever the head before this one said.
         st.getAllKeys(span(key)).onsuccess = (e) => {
@@ -426,7 +433,7 @@
       const run = (chains.get(key) || Promise.resolve()).then(async () => {
         const who = await whoNow;
         const p = await packed;
-        if (who) await store.write(key, who, p, limit > 1 ? INDEX + name : null, limit);
+        if (who) await store.write(key, who, p, limit > 1 ? INDEX + name : null, limit, isShort(name, args));
       }).catch(warn).then(() => { if (chains.get(key) === run) chains.delete(key); });
       chains.set(key, run);
       return run;
