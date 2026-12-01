@@ -4211,6 +4211,7 @@
   //   isBusy(host)        a selection, a held mouse, an open menu or Select in the list: it is not drawn again
   //                       now (wc-thread.js waits for the end — a redraw would take the selection away)
   //   setSelfName(name)   the person's own name in a copy of several
+  //   selectionReply(toolbar)   Reply over the words selected with a mouse in one message (the page gives WcUI.toolbar)
   const MENU = new WeakMap();
   // The element → its «⋯» and how to put it back in place (attachMenu, placeMore, openMenu).
   const MORE = new WeakMap();
@@ -4301,6 +4302,78 @@
     if (!range.intersectsNode(body)) return null;
     r.setEnd(range.startContainer, range.startOffset);
     return wordsOfFragment(r.cloneContents()).length;
+  }
+
+  // Reply over the words selected with a mouse in one message (Gennady, 01.12.2026): the same Reply as in its menu, with
+  // the same piece, one press away. The look is the bar over a selection (В7.91), given by the window: toolbar(rect, items)
+  // → { el, close() } (WcUI.toolbar); without it there is no button (the extension). It comes when the mouse is let go over
+  // a selection inside ONE message that has Reply — not over several, not in Select, not while a menu is open — and goes
+  // with the selection, a scroll, a resize, Escape, a press elsewhere. A press on it keeps the selection.
+  function selectionReply(toolbar) {
+    if (typeof toolbar !== 'function' || !global.document) return;
+    let bar = null;
+    let mine = null;
+    let words = '';
+    const close = () => {
+      const b = bar;
+      const own = mine;
+      bar = null;
+      mine = null;
+      // The host of the bar is one for the window: another's bar drawn in it meanwhile stays.
+      if (b && own && own.isConnected) b.close();
+    };
+    // The message the selection lies in and its piece; null — none, several, or one without Reply.
+    const target = () => {
+      const sel = global.getSelection && global.getSelection();
+      if (!sel || sel.isCollapsed || !sel.rangeCount || !String(sel).trim()) return null;
+      const range = sel.getRangeAt(0);
+      const hit = [];
+      for (const el of document.querySelectorAll('[data-lex-menu]')) {
+        if (!MENU.has(el) || !range.intersectsNode(el)) continue;
+        if (partIn(range, el)) hit.push(el);
+        if (hit.length > 1) return null;
+      }
+      const el = hit[0];
+      const o = el && MENU.get(el);
+      if (!o || !o.reply || el.closest('.lex-selecting') || document.querySelector('[data-lex-menu].is-menu')) return null;
+      return { el, o, range, part: partIn(range, el), at: selectedAt(el) };
+    };
+    // Over the selection; one that begins above what is seen — over the line the mouse was let go at.
+    const rectOf = (range, y) => {
+      const all = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
+      if (!all.length) return null;
+      const whole = range.getBoundingClientRect();
+      if (whole.top >= 48) return { left: all[0].left, top: whole.top, bottom: whole.bottom };
+      const line = all.reduce((a, b) => (Math.abs((b.top + b.bottom) / 2 - y) < Math.abs((a.top + a.bottom) / 2 - y) ? b : a));
+      return { left: line.left, top: line.top, bottom: line.bottom };
+    };
+    const show = (y) => {
+      const t = target();
+      const rect = t && rectOf(t.range, y);
+      if (!rect) { close(); return; }
+      words = String(global.getSelection());
+      bar = toolbar(rect, [{ svg: messageIcon('reply', 16), label: 'Reply', title: 'Reply', onSelect: () => {
+        close();
+        if (t.el.isConnected && t.o.reply) t.o.reply(t.part, t.at);
+      } }]);
+      mine = bar.el.firstElementChild;
+    };
+    document.addEventListener('pointerdown', (e) => { if (bar && !bar.el.contains(e.target)) close(); }, true);
+    document.addEventListener('pointerup', (e) => {
+      if (e.button !== 0 || (e.pointerType && e.pointerType !== 'mouse') || coarse() || (bar && bar.el.contains(e.target))) return;
+      // After the browser settled the selection (a click on a selection takes it away only now).
+      setTimeout(() => show(e.clientY), 0);
+    }, true);
+    document.addEventListener('selectionchange', () => { if (bar && String(global.getSelection()) !== words) close(); });
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || !bar) return;
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    }, true);
+    global.addEventListener('scroll', close, true);
+    global.addEventListener('resize', close);
+    global.addEventListener('blur', close);
   }
 
   // Onto the clipboard. Both kinds (the formatted text pastes as it looks, the plain one without the marks of
@@ -4861,7 +4934,7 @@
     CHANNELS, channel, channelName, stamp, bubble, digest, digestFold, photos, album, tiles, viewer, fileKind, fileRing, answerFiles, dropZone, files, fileChip, sizeText, durationText, notice, fold, discussionFold, eyeOff, sparkle,
     sendHold, editField, avatar, nameTint, memberName, authorName, avatarMark, avatarBrand, button, brief, readMore, FOLD_CHARS, unsent, taskStop, devTaskOf, devTaskRunning, question, whois, questionPack, packTitle, packRows, replyBar, replyIcon, order, orderWords, countdown,
     quote, quoteName, quoteWords, emojiOnly, reactions, reactBar, forwarded, earlier, sticker, ticks, setTicks, tickStatus, messageSheet, messageIcon,
-    flash, attachMenu, placeMore, openMenu, copyText, plainOf, htmlOf, selectMode, isBusy, setSelfName, selectedIn, menuRetry };
+    flash, attachMenu, placeMore, openMenu, copyText, plainOf, htmlOf, selectMode, isBusy, setSelfName, selectedIn, selectionReply, menuRetry };
   // The words of a day (Today, Yesterday, a weekday, «November 20») — on a line of its own, apart from the list above.
   global['LexMessage'].dayName = dayName;
 })(typeof window !== 'undefined' ? window : globalThis);

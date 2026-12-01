@@ -7606,6 +7606,8 @@
     });
     // The menu of an answer repeats Retry of its row (29.11.2026): the page asks for it; the extension does not.
     if (global.LexMessage && typeof global.LexMessage.menuRetry === 'function') global.LexMessage.menuRetry(true);
+    // Reply over the words selected in a message (В7.91).
+    if (global.LexMessage && typeof global.LexMessage.selectionReply === 'function') global.LexMessage.selectionReply(WcUI.toolbar);
     await WcComposer.init({
       onSend: send,
       // Every change of the field is the draft of its chat (lex-drafts.js).
