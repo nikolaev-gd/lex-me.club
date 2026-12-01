@@ -1159,23 +1159,6 @@
   }
 
   let lastMoney = null;
-  // The live step of a Claude Code turn of this chat (the stream frame lex_proxy_cost) and its final
-  // number until the door has the answer (lex-chat-money.js, createLiveStep).
-  const liveStep = global.LexChatMoney && global.LexChatMoney.createLiveStep
-    ? global.LexChatMoney.createLiveStep() : { onFrame() {}, onDone() {}, top: () => ({ usd: 0 }), reset() {}, live: () => null };
-  // A turn ended without its final frame (a break, a refusal): the last live number holds until
-  // the door has the step, as a final one would.
-  function endLiveStep(requestId, entry) {
-    if (!liveStep.live()) return;
-    liveStep.onDone({ requestId, apiUsd: null, uid: (entry && entry.turn && entry.turn.dataset.uid) || null });
-    paintTopMoney();
-  }
-  // The number on top of the chat (WcHeader.setMoney): whether there is one and which step it is, the server says
-  // (list_chat_money `top`); live while a turn of this chat goes. The drawing is LexChatMoney.drawTop.
-  function paintTopMoney() {
-    if (!global.WcHeader || !WcHeader.setMoney) return;
-    WcHeader.setMoney(lastMoney, liveStep);
-  }
   let moneyGone = false;
   // The price of every message as it was drawn last: the same is not drawn again.
   const priceSigs = new WeakMap();
@@ -1183,35 +1166,41 @@
     moneyGone = false;
     drawPrices(elTurns.querySelectorAll('.wc-turn[data-uid]'), money);
     lastMoney = money;
-    paintTopMoney();
     paintBrainMarks();
     paintBranchLabels();
   }
-  // The price under each message: whether it has one (answers[].priced), which number — the server's; one drawing
-  // for every chat of the page (LexChatMoney.drawPrice), the window of the step on hover (lex-step-popup.js).
+  // The price under each message: whether it has one (answers[].priced), which number — the server's; one drawing for
+  // every chat of the page (LexChatMoney.drawPrice), the window of the step on hover (lex-step-popup.js). It stands in the
+  // row of actions of the message (В7.78) — the window's (.wc-turn-foot) or the common part's own (.lex-msg-foot) — and
+  // shows and hides with it; a message with no row (a voice answer) — in the foot of its turn.
   function drawPrices(list, money) {
     for (const t of list) {
       const usd = global.LexChatMoney.answerPrice(money, t.dataset.uid, t.dataset.origin);
       const a = usd != null && money.answers ? money.answers.get(String(t.dataset.uid)) : null;
       const sig = usd == null ? '' : JSON.stringify([usd, !!money.stepPriced, a && a.model, a && a.effort]);
-      const stands = !!t.querySelector(':scope > .wc-turn-foot > .wc-price');
+      const node = t.querySelector('.lex-answer-row-price');
+      const row = global.LexAnswerRow.rowOf(t);
+      const was = node ? node.parentElement : null;
+      const stands = !!node && was === (row || t.querySelector(':scope > .wc-turn-foot'));
       if ((priceSigs.get(t) || '') === sig && stands === !!sig) continue;
       priceSigs.set(t, sig);
+      const own = t.classList.contains('wc-turn-user');
       global.LexChatMoney.drawPrice(t, money, {
-        cls: 'wc-price',
-        footSel: '.wc-turn-foot',
+        side: own || (row && row.closest('[data-lex-side="out"]')) ? 'start' : 'end',
         getMoney: () => lastMoney,
-        // The foot of a question (its row of actions, В7.78) and of an answer — a child of the turn, under its words.
-        foot: () => {
+        host: () => {
+          if (row) return row;
           let foot = t.querySelector(':scope > .wc-turn-foot');
           if (!foot) {
             foot = el('.wc-turn-foot');
-            if (t.classList.contains('wc-turn-user')) foot.classList.add('wc-turn-foot-question');
+            if (own) foot.classList.add('wc-turn-foot-question');
             t.append(foot);
           }
           return foot;
         },
       });
+      // A foot made for the price alone goes when the price moved into the row that came.
+      if (was && was !== row && was.classList.contains('wc-turn-foot') && !was.childElementCount && row) was.remove();
     }
   }
   let brainHooks = null;
@@ -1342,6 +1331,8 @@
         // Строки с моделью и копированием под голосовым ответом нет; цена хода
         // (разработчику) встаёт в свой подвал — paintMoney.
         const row = foot ? foot.querySelector('.lex-answer-row') : null;
+        const price = row && row.querySelector(':scope > .lex-answer-row-price');
+        if (price) foot.append(price);
         if (row) row.remove();
         entries.push({ row: null, eligible: false });
         continue;
@@ -2268,7 +2259,7 @@
         const t = e.target;
         if (t && t.closest && t.closest('button, a[href], input, textarea, select, [contenteditable="true"]')) return;
         const turn = t && t.closest ? t.closest('#wc-turns > .wc-turn') : null;
-        const on = turn && turn.querySelector(':scope > .wc-turn-foot > .lex-answer-row') ? turn : null;
+        const on = turn && turn.querySelector(':scope > .wc-turn-foot > .lex-answer-row, .lex-answer-row-price') ? turn : null;
         for (const n of elTurns.querySelectorAll(':scope > .wc-turn.is-touched')) if (n !== on) n.classList.remove('is-touched');
         if (on) on.classList.toggle('is-touched');
       });
@@ -2324,7 +2315,6 @@
         else if (msg.type === 'STREAM_ERROR') WcThread.error(msg);
         else if (msg.type === 'STREAM_TOOL') WcThread.tool(msg);
         else if (msg.type === 'STREAM_THINK') WcThread.think(msg);
-        else if (msg.type === 'STREAM_COST') WcThread.stepCost(msg);
         else if (msg.type === 'WC_TURN_MODEL') WcThread.setTurnModel(msg);
         else if (msg.type === 'WC_TURN_UIDS') WcThread.setTurnUids(msg);
         else if (msg.type === 'STREAM_USER_TEXT' && msg.bubblePick) WcThread.setLastUserPick(msg.bubblePick, msg.bubbleRest || '');
@@ -2707,6 +2697,7 @@
       old.replaceWith(node);
       carryApart(old, node);
       paintQuestionTime(node);
+      if (lastMoney && node.dataset.uid) drawPrices([node], lastMoney);
     },
 
     // Пузырь «translate» из выбранного материала — материалом и допечатанным:
@@ -2723,6 +2714,7 @@
       old.replaceWith(node);
       carryApart(old, node);
       paintQuestionTime(node);
+      if (lastMoney && node.dataset.uid) drawPrices([node], lastMoney);
     },
 
     // Отдельный разговор заготовки. При нажатии пилюли (режим из списка) —
@@ -2781,7 +2773,8 @@
       if (!mark) {
         mark = global.LexMessage.ticks('queued');
         const time = row.querySelector(':scope > .lex-answer-row-time');
-        if (time) time.after(mark); else row.prepend(mark);
+        const price = row.querySelector(':scope > .lex-answer-row-price.is-start');
+        if (time || price) (time || price).after(mark); else row.prepend(mark);
       } else global.LexMessage.setTicks(mark, 'queued');
     },
     // The files of that bubble are in the bucket: their cards become links, in the same place and size.
@@ -3038,15 +3031,13 @@
     },
 
     // Деньги беседы на экране: цена под репликой — по готовому уиду, который
-    // отдал сервер (list_chat_money, разбор — lex-chat-money.js), и итог
-    // беседы в шапке (WcHeader.setMoney). Что показывать и кому, решил сервер
+    // отдал сервер (list_chat_money, разбор — lex-chat-money.js). Что показывать и кому, решил сервер
     // (show_money); своего счёта у страницы нет. money === null — беседы нет
     // или денег не показывают: все цены снимаются.
     paintMoney(money) {
       // A repaint of the chat takes its money off and puts it back at once (wc-app.js resetMoney): the prices, the marks
       // and the sources under the messages that stay are not taken off for that.
       if (!money) {
-        liveStep.reset();
         lastMoney = null;
         if (!moneyGone) { moneyGone = true; queueMicrotask(() => { if (moneyGone) drawMoney(null); }); }
         return;
@@ -3054,16 +3045,8 @@
       drawMoney(money);
     },
 
-    // The price of a step while a Claude Code turn of this chat goes (STREAM_COST, the frame
-    // lex_proxy_cost of the stream) and its final number (final: apiUsd of lex_proxy_done). Only a
-    // turn of the open chat counts: a turn of a chat the person left is no longer in `live`.
-    stepCost(msg) {
-      const entry = live.get(msg.requestId);
-      if (!entry) return;
-      if (msg.final) liveStep.onDone({ requestId: msg.requestId, apiUsd: msg.apiUsd, uid: entry.turn.dataset.uid || null });
-      else liveStep.onFrame({ requestId: msg.requestId, usd: msg.usd, calls: msg.calls });
-      paintTopMoney();
-    },
+    // A message was drawn again in its place (lex-profi.js): the price of the money known stands under it again.
+    paintPrice(turn) { if (lastMoney && turn && turn.dataset.uid) drawPrices([turn], lastMoney); },
 
     // Пометки под ответами в чатах с базой (lex-answer-row.js, brainMarksNode): «Да» под
     // последним дописанным ответом, сообщения в очереди базы с «Отменить». hooks:
@@ -3091,7 +3074,6 @@
       if (!entry) return;
       const w = works.get(entry.turn);
       if (w) { if (msg.stopped || msg.lost) w.stop(); else w.finish(); }
-      endLiveStep(msg.requestId, entry);
       live.delete(msg.requestId);
       clearBrainWork(entry);
       const ed = edits.get(msg.requestId);
@@ -3206,7 +3188,6 @@
       const ed = edits.get(msg.requestId);
       edits.delete(msg.requestId);
       if (ed && entry && !entry.text) {
-        endLiveStep(msg.requestId, entry);
         live.delete(msg.requestId);
         undoEdit(ed, entry);
         if (hooks.onEditBack) hooks.onEditBack(gate ? global.LexBillingGate.message(text) : shown);
@@ -3243,7 +3224,6 @@
       };
 
       if (entry) {
-        endLiveStep(msg.requestId, entry);
         live.delete(msg.requestId);
         entry.turn.classList.remove('is-streaming');
         if (entry.retry && !entry.text) {

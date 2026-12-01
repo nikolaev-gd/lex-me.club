@@ -21,20 +21,20 @@
 //                        the price under a message, how the balance is written:
 //                        the rules are the server's (list_chat_money: top,
 //                        answers[].priced), these only read them;
-//   drawTop(), drawPrice() — the one drawing of the number on top and of the
-//                        price under a message for the page and the Mac (DOM
-//                        only when called);
+//   drawPrice()        — the one drawing of the price under a message for the
+//                        page and the Mac (DOM only when called);
 //   createRefresher()  — когда перечитывать деньги беседы после платного
 //                        события: строка расхода появляется на сервере не сразу
 //                        (ответ дочитывается, слушатель голоса пишет после хода,
 //                        название беседы считается позже), поэтому перечитываем
 //                        по сигналу базы, пока не пришло ожидаемое или не вышел
 //                        срок; без канала сигналов — по расписанию.
-// Ленту страница рисует сама; число над чатом и цену под сообщением — drawTop и
-// drawPrice отсюда (расширение отложено и рисует своё, chat-surface.js).
+// Ленту страница рисует сама, цену под сообщением — drawPrice отсюда. Числа над
+// чатом у страницы нет (01.12.2026); у расширения, оно отложено, — своё
+// (chat-surface.js): для него topNumber, lastStep и createLiveStep.
 //
 // Без chrome.* и без DOM при загрузке — файл грузят и контент-скрипты
-// расширения, и обычная страница; DOM трогают только drawTop и drawPrice.
+// расширения, и обычная страница; DOM трогает только drawPrice.
 (function (root) {
   'use strict';
 
@@ -673,43 +673,19 @@
     return CONVERSATION.indexOf(origin == null || origin === '' ? 'text' : String(origin)) < 0;
   }
 
-  // ── The drawing of the page and the Mac: the number on top and the price under a message ────────────────────────────
+  // ── The drawing of the page and the Mac: the price under a message ──────────────────────────────────────────────────
   //
-  // One drawing for every chat of the page — the main chat, a person, a group, an order, an agent, Claude Code: the
-  // header calls drawTop, the feed calls drawPrice; what is drawn is what the server said (topNumber, answerPrice).
-  // The window of a step on hover is lex-step-popup.js.
+  // One drawing for every chat of the page — the main chat, a person, a group, an order, an agent, Claude Code: the feed
+  // calls drawPrice; what is drawn is what the server said (answerPrice). The place is the row of actions of the message
+  // (LexAnswerRow.setPrice, В7.78), the window of a step on hover is lex-step-popup.js. The server gives the money only to
+  // the developer (show_money), so there is nothing to switch (Gennady, 01.12.2026: «под каждым сообщением была стоимость»).
 
-  // The number on top: el — its button (hidden when there is no number), sum — the place of the digits (el itself when
-  // absent). money — normalize(), live — createLiveStep() or null. → what is shown (topNumber).
-  function drawTop(el, sum, money, live) {
-    if (!el) return null;
-    const t = topNumber(money, live);
-    const usd = t ? t.usd : 0;
-    el.hidden = !t;
-    (sum || el).textContent = format(usd);
-    el.dataset.lexUsd = String(usd);
-    el.classList.toggle('is-live', !!(t && t.live));
-    el._lexTop = { money, live };
-    const popup = root.LexStepPopup;
-    if (popup) {
-      popup.attach(el, () => {
-        const s = el._lexTop;
-        const now = !el.hidden && s ? topNumber(s.money, s.live) : null;
-        if (!now || now.old) return null;
-        return stepView(now.answer || { api_usd: now.usd }, s.money, now.live);
-      });
-      popup.refresh(el);
-    }
-    return t;
-  }
-
-  // The price under a message: turn — the element of the message (data-uid, data-origin); foot() — the row under its
-  // words to put the price in (made when needed); cls — the class of the price («wc-price»). getMoney() — the money of
-  // the chat now (the window of the step reads it on hover). No price → its node goes. → usd or null.
+  // turn — the element of the message (data-uid, data-origin). opts: host() — the row of the message, or its foot when it
+  // has none (asked only when there is a price); side — 'start' at one's own message, else 'end'; getMoney() — the money
+  // of the chat now (the window of the step reads it on hover). No price → its node goes. → usd or null.
   function drawPrice(turn, money, opts) {
     const o = opts || {};
-    const cls = o.cls || 'lex-price';
-    const old = turn.querySelector(':scope > ' + (o.footSel || '*') + ' > .' + cls);
+    const old = turn.querySelector('.lex-answer-row-price');
     const uid = turn.dataset.uid;
     const usd = answerPrice(money, uid, turn.dataset.origin);
     const popup = root.LexStepPopup;
@@ -717,8 +693,8 @@
       if (old) { if (popup) popup.detach(old); old.remove(); }
       return null;
     }
-    const node = old || (() => { const n = turn.ownerDocument.createElement('span'); n.className = cls; return n; })();
-    node.textContent = format(usd);
+    const node = root.LexAnswerRow.setPrice(o.host(), { text: format(usd), side: o.side, node: old });
+    if (!node) return null;
     node.dataset.lexUsd = String(usd);
     if (money.stepPriced && popup) {
       node.removeAttribute('title');
@@ -733,12 +709,11 @@
       const a = money.answers.get(String(uid));
       node.title = [a && a.model, a && a.effort].filter(Boolean).join(' · ');
     }
-    if (!old) (typeof o.foot === 'function' ? o.foot() : turn).append(node);
     return usd;
   }
 
   root.LexChatMoney = {
-    MESSAGE_KINDS, CONVERSATION, kindPriced, kindLook, kindReasks, kindTalk, answerPriced, answerPrice, hasNumber, topNumber, drawTop, drawPrice, formatBalance,
+    MESSAGE_KINDS, CONVERSATION, kindPriced, kindLook, kindReasks, kindTalk, answerPriced, answerPrice, hasNumber, topNumber, drawPrice, formatBalance,
     format, normalize, breakdown, createRefresher, KIND_ORDER,
     stepUsd, lastStep, formatTokens, formatMarkup, payLine, statsLine, formatPause, moscowDay,
     weekLine, stepView, createLiveStep,

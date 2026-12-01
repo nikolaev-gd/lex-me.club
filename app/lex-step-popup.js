@@ -11,10 +11,9 @@
 //   LexStepPopup.build(view, { dark }) → Node — the card alone (dark: the extension's windows,
 //     which have no light theme; the page takes the tokens of its theme);
 //   LexStepPopup.attach(anchor, getView, { dark }) — the card opens when the mouse comes onto
-//     the anchor (the number on top, the price under a step) and closes a moment after it
-//     leaves the anchor and the card; getView() is asked at every opening, so the card is
-//     always of the newest money. A finger does not open it: a tap on the number on top
-//     shows and hides the prices, as before;
+//     the anchor (the price under a step; in the extension the number on top too) and closes a
+//     moment after it leaves the anchor and the card; getView() is asked at every opening, so the
+//     card is always of the newest money. A finger does not open it;
 //   LexStepPopup.refresh(anchor) — the card is open on this anchor: draw it anew (the live
 //     number of a step that goes).
 //
@@ -146,6 +145,14 @@
     host.style.top = Math.round(top) + 'px';
   }
 
+  // The number the card is open on carries .is-step-open: a price under a message shows with its row (В7.78), and the row
+  // stays while the mouse reads the card.
+  function mark(anchor) {
+    if (anchorEl && anchorEl !== anchor && anchorEl.classList) anchorEl.classList.remove('is-step-open');
+    anchorEl = anchor;
+    if (anchorEl && anchorEl.classList) anchorEl.classList.add('is-step-open');
+  }
+
   function show(anchor) {
     const spec = anchor && anchor._lexStepPopup;
     if (!spec) return;
@@ -155,13 +162,13 @@
     const h = hostNode();
     h.replaceChildren(build(view, spec.opts));
     h.hidden = false;
-    anchorEl = anchor;
+    mark(anchor);
     place();
   }
 
   function hide() {
     clearTimeout(hideTimer); hideTimer = null;
-    anchorEl = null;
+    mark(null);
     if (host) { host.hidden = true; host.replaceChildren(); }
   }
 

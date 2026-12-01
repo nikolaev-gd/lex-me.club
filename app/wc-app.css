@@ -1215,22 +1215,6 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 
 .wc-topbar-right { display: flex; align-items: center; gap: 4px; margin-left: auto; }
 
-/* Цена последнего шага по ценам API — разработчику (с 21.11.2026; прежде — списанное по беседе).
-   Та же пилюля, что в окне расширения; наведение открывает окно разбивки шага (lex-step-popup.js,
-   его вид — lex-message.css, В7.54). */
-.wc-money {
-  position: relative;
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--fg-muted);
-  font: 12px/26px ui-monospace, SFMono-Regular, Menlo, monospace;
-  cursor: pointer;
-}
-.wc-money:hover { color: var(--fg); background: var(--bg-hover); }
-
 /* During a call the gear takes the new-chat spot rather than sitting next to
  * it — starting a second chat mid-call makes no sense, and the top bar stays
  * at exactly two controls either way (owner's count, 2026-08-17). Visibility
@@ -1637,25 +1621,30 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 .wc-turn-foot[hidden] { display: none; }
 /* The place of an answer whose message still waits for its files (wc-thread.js beginAssistant, queued). */
 .wc-turn[hidden] { display: none; }
-/* A foot without a row (a voice answer: only the developer's price, or nothing) keeps no room for one. */
-.wc-turn-foot:not(:has(> .lex-answer-row)) { min-height: 0; }
+/* A foot without a row (a voice answer: only the developer's price, or nothing) keeps no room for one, and the price
+   stands level with the words. */
+.wc-turn-foot:not(:has(> .lex-answer-row)) { min-height: 0; margin-left: 0; margin-right: 0; }
+.wc-turn-foot > .lex-answer-row-price { margin-left: 0; margin-right: 0; }
 /* Where the row shows. The last answer of the lane — always (Copy and Retry at hand, as in claude.ai). Every other
    message — while the mouse is over it or its row, while a button of the row has the focus, while its menu is open;
    with a finger — after a touch of the message (wc-thread.js, .is-touched). One's own message with versions (an edit
    in place) — always: ‹ 1 / 2 › in its row says there is another one. Hidden, it keeps its place and takes no
-   press. The developer's price stays seen. */
-.wc-turn > .wc-turn-foot > .lex-answer-row {
+   press. The developer's price is a part of the row (LexAnswerRow.setPrice) and shows with it; under a voice answer, which
+   has no row, it shows by the same rule. While the window of the step is open on the price (.is-step-open), it stays. */
+.wc-turn > .wc-turn-foot > :is(.lex-answer-row, .lex-answer-row-price) {
   visibility: hidden;
   opacity: 0;
   transition: opacity 0.12s ease, visibility 0s linear 0.12s;
 }
-.wc-turn > .wc-turn-foot.is-last > .lex-answer-row,
+.wc-turn > .wc-turn-foot.is-last > :is(.lex-answer-row, .lex-answer-row-price),
 .wc-turn-user > .wc-turn-foot > .lex-answer-row.has-flip,
 .wc-turn-assistant > .wc-turn-foot > .lex-answer-row.has-flip,
-.wc-turn.is-touched > .wc-turn-foot > .lex-answer-row,
+.wc-turn.is-touched > .wc-turn-foot > :is(.lex-answer-row, .lex-answer-row-price),
 .wc-turn > .wc-turn-foot > .lex-answer-row:focus-within,
 .wc-turn > .wc-turn-foot > .lex-answer-row:has(> .lex-msg-more.is-open),
 .wc-turn > .wc-turn-foot > .lex-answer-row:has(> .is-copied),
+.wc-turn > .wc-turn-foot > .lex-answer-row:has(> .is-step-open),
+.wc-turn > .wc-turn-foot > .lex-answer-row-price.is-step-open,
 /* An answer being read aloud (lex-speak.js): its pause and time stay at hand while the mouse is elsewhere. */
 .wc-turn > .wc-turn-foot > .lex-answer-row:has(> .lex-answer-row-listen.is-active),
 /* A message that waits for its files (wc-thread.js markQueued): the clock «In the queue» where the time is — seen without
@@ -1666,30 +1655,15 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   transition: opacity 0.12s ease, visibility 0s;
 }
 @media (hover: hover) and (pointer: fine) {
-  .wc-turn:hover > .wc-turn-foot > .lex-answer-row {
+  .wc-turn:hover > .wc-turn-foot > :is(.lex-answer-row, .lex-answer-row-price) {
     visibility: visible;
     opacity: 1;
     transition: opacity 0.12s ease, visibility 0s;
   }
 }
 
-/* Цена хода — только разработчику (сервер отдаёт её лишь ему): одно число
-   правее строки под ответом, тем же видом, что в окне расширения. Прячется и
-   показывается нажатием на итог в шапке (wc-header.js). */
-.wc-price {
-  align-self: center;
-  margin-left: 6px;
-  padding: 1px 7px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  color: var(--fg-muted);
-  font: 11px/18px ui-monospace, SFMono-Regular, Menlo, monospace;
-  white-space: nowrap;
-}
-.wc-prices-hidden .wc-price { display: none; }
-/* Цена пустого ответа — под вопросом, у правого края, как сам вопрос. */
+/* Строка под своим сообщением — у правого края, как сам вопрос; вид цены в строке — lex-message.css. */
 .wc-turn-foot-question { justify-content: flex-end; }
-.wc-turn-foot-question .wc-price { margin-left: 0; }
 
 /* Заметка под ответом, который переспросить не удалось (отказ сервера,
    «пополните»): не ответ и не конец беседы — кнопка модели остаётся у ответа

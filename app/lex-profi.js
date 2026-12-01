@@ -1019,11 +1019,14 @@
     const sigOf = (uid) => JSON.stringify([lookOf(uid), earlierOpen.has(uid), ((data && data.readTurns) || []).includes(uid),
       WHOIS_UID.test(uid)
         ? [lastWhois(), lastOfCase((whoisOf(uid) || {}).case), whoisNote.get(uid) || null] : null]);
+    // A message drawn again in its place: what the feed itself puts into its row (the price of the step) is put again
+    // (deps.redrawn).
+    const again = (n, node) => { n.replaceWith(node); if (typeof deps.redrawn === 'function') deps.redrawn(node); };
     // One message drawn again where it stands (a reaction put or taken off before the server has it).
     const redraw = (uid) => {
       const t = drawn.get(uid);
       const n = lane && lane.isConnected ? [...lane.querySelectorAll(':scope > .lex-profi-msg[data-uid]')].find((x) => x.dataset.uid === uid) : null;
-      if (t && n) n.replaceWith(self.messageNode(t));
+      if (t && n) again(n, self.messageNode(t));
     };
     // The uids of the words of Gennady to Lex the chat has (his turns of the branch), to know which one is new.
     const whoisHisWords = () => Object.entries((data && data.looks) || {})
@@ -1456,7 +1459,7 @@
       // The turn `uid` of the branch drawn again in its place (a refused word under it).
       redrawWhois(uid) {
         const n = lane ? [...lane.querySelectorAll(':scope > .lex-profi-msg[data-uid]')].find((x) => x.dataset.uid === uid) : null;
-        if (n && drawn.has(uid)) n.replaceWith(self.whoisNode(drawn.get(uid)));
+        if (n && drawn.has(uid)) again(n, self.whoisNode(drawn.get(uid)));
       },
 
       // The word of Gennady to Lex: the bubble «To Lex» of the person's word, the same in the chat and at its end.
@@ -1622,7 +1625,7 @@
               open: earlierOpen.has(uid),
               toggle: () => {
                 if (earlierOpen.has(uid)) earlierOpen.delete(uid); else earlierOpen.add(uid);
-                if (root.isConnected) root.replaceWith(self.messageNode(t));
+                if (root.isConnected) again(root, self.messageNode(t));
               },
             };
           },
@@ -2368,7 +2371,7 @@
         for (const n of thread.querySelectorAll(':scope > .lex-profi-msg[data-uid]')) {
           const t = drawn.get(n.dataset.uid);
           if (!t) continue;
-          if (n.dataset.look !== sigOf(n.dataset.uid)) n.replaceWith(self.messageNode(t));
+          if (n.dataset.look !== sigOf(n.dataset.uid)) again(n, self.messageNode(t));
         }
       },
 

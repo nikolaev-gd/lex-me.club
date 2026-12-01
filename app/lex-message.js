@@ -4594,7 +4594,9 @@
     const keepMore = () => {
       const h = home();
       if (!h) { if (more.parentNode) more.remove(); return; }
-      if (more.parentNode !== h || h.lastElementChild !== more) h.appendChild(more);
+      // The price of the step (LexAnswerRow.setPrice) is the one thing after «⋯».
+      const price = h.querySelector(':scope > .lex-answer-row-price:not(.is-start)');
+      if (more.parentNode !== h || more.nextElementSibling !== price) h.insertBefore(more, price);
     };
     keepMore();
     MORE.set(el, { keep: keepMore, more });

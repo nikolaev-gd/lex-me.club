@@ -1707,8 +1707,23 @@ a.lex-order-title:hover { text-decoration: underline; }
   .lex-msg > .lex-msg-foot, .lex-whois-agent > .lex-msg-foot, [data-lex-foot]:has(> .lex-whois-agent) > .lex-msg-foot,
   .lex-unit-read-card > .lex-msg-foot { left: -8px; }
   [data-lex-foot]:hover > .lex-msg-foot, .lex-msg-foot:focus-within,
-  .lex-msg-foot:has(.lex-msg-more.is-open), .lex-msg-foot:has(.is-copied) { opacity: 1; pointer-events: auto; }
+  .lex-msg-foot:has(.lex-msg-more.is-open), .lex-msg-foot:has(.is-copied), .lex-msg-foot:has(.is-step-open) { opacity: 1; pointer-events: auto; }
   .lex-selecting .lex-msg-foot { display: none; }
+}
+/* A finger has no such row, so the price of the step (the developer's, LexAnswerRow.setPrice) is all that stands in it: 24
+   under the message are kept for it, and a touch of the message shows it (wc-thread.js, .is-touched), as any row (В7.78). */
+@media (hover: none), (pointer: coarse) {
+  [data-lex-foot]:has(> .lex-msg-foot .lex-answer-row-price) { position: relative; margin-bottom: 24px; }
+  .lex-msg-foot:has(.lex-answer-row-price) {
+    --lex-answer-row-fg: var(--fg-muted, var(--lex-section-muted));
+    display: flex; position: absolute; top: 100%; left: 0; height: 24px;
+    opacity: 0; pointer-events: none; transition: opacity 120ms ease;
+    -webkit-user-select: none; user-select: none;
+  }
+  [data-lex-side="out"] > .lex-msg-foot:has(.lex-answer-row-price) { left: auto; right: 0; }
+  .lex-msg-foot > .lex-answer-row > .lex-answer-row-btn { display: none; }
+  .lex-msg-foot .lex-answer-row-price { margin: 0; }
+  .wc-turn.is-touched .lex-msg-foot:has(.lex-answer-row-price) { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) { .lex-msg-foot { transition: none; } }
 /* The row of actions under a message (23.11.2026, as in claude.ai; ios/Lex/STANDARD.md В7.78). Retry — a button-mark
@@ -1727,6 +1742,22 @@ a.lex-order-title:hover { text-decoration: underline; }
   -webkit-user-select: none;
   user-select: none;
 }
+/* The price of the step (LexAnswerRow.setPrice): as the time of the row — 12 in the muted colour, digits of one width — at
+ * the end of the row, 4 after «⋯»; under one's own message at its start, 4 before the time. */
+.lex-answer-row-price {
+  flex: 0 0 auto;
+  margin-left: 4px;
+  color: var(--lex-answer-row-fg, rgba(127, 127, 127, 0.9));
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.lex-answer-row-price.is-start { margin-left: 0; margin-right: 4px; }
+.lex-answer-row-price:hover, .lex-answer-row-price.is-step-open { color: var(--lex-answer-row-fg-hover, currentColor); }
 /* A word to Lex in a chat of a person (wc-thread.js paintQuestionTime): the crossed eye 12 right before its time — only
  * Gennady sees it, where the ticks stand on what went to the person. */
 .lex-answer-row > .lex-answer-row-eye {
@@ -1901,7 +1932,7 @@ a.lex-order-title:hover { text-decoration: underline; }
 }
 
 /* ── The window of the price of a step (В7.55, 2026-11-21) ────────────────────────────────────────
- * lex-step-popup.js: opens on the number on top of a chat and on the price under a step, for a
+ * lex-step-popup.js: opens on the price under a message (the extension: on the number on top of a chat too), for a
  * mouse. A floating card like a menu (В7.8): radius 12, 1 px --line, --bg-raised, --shadow-lg; inside
  * 10 on top and bottom, 12 on the sides. On top the price 15/600 (a live step: «идёт шаг…» by it,
  * 13 --fg-muted), the model and the way of paying 13, the tokens and requests 12 --fg-muted; the

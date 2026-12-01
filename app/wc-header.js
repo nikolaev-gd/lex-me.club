@@ -33,7 +33,7 @@
 
   const { fmtMoney } = WcUI;
 
-  let elBalance, elSettings, elTopup, elNewChat, elVoiceGear, elMoney, elMoneySum;
+  let elBalance, elSettings, elTopup, elNewChat, elVoiceGear;
   let hooks = {};
   let account = { signedIn: false };
   let hasContent = false;
@@ -66,16 +66,6 @@
     elTopup.title = account.signedIn ? ('Top up balance · ' + fmtMoney(bal)) : 'Top up balance';
   }
 
-  // Цены под ответами прячутся и показываются нажатием на итог — как в
-  // расширении; по умолчанию спрятаны. Положение помнит этот браузер.
-  const PRICES_KEY = 'lexShowPrices';
-  function pricesShown() {
-    try { return localStorage.getItem(PRICES_KEY) === '1'; } catch (_) { return false; }
-  }
-  function paintPricesShown() {
-    document.body.classList.toggle('wc-prices-hidden', !pricesShown());
-  }
-
   const WcHeader = {
     init(h) {
       hooks = h;
@@ -84,15 +74,6 @@
       elBalance = document.getElementById('wc-account-balance');
       elNewChat = document.getElementById('wc-new-chat');
       elVoiceGear = document.getElementById('wc-voice-gear');
-      elMoney = document.getElementById('wc-money');
-      elMoneySum = document.getElementById('wc-money-sum');
-      if (elMoney) {
-        elMoney.addEventListener('click', () => {
-          try { localStorage.setItem(PRICES_KEY, pricesShown() ? '0' : '1'); } catch (_) {}
-          paintPricesShown();
-        });
-      }
-      paintPricesShown();
 
       // Две кнопки — два действия, и каждое ведёт ровно в одно место.
       elSettings.addEventListener('click', () => hooks.onSettings());
@@ -133,15 +114,6 @@
     // а на её месте встаёт шестерёнка. Дёргается из wc-app.js рядом с
     // WcComposer.setVoiceActive — тем же событием, что открывает и закрывает
     // сам звонок.
-    // Число над чатом: the price of the last step by the API prices (while Claude Code works — the growing price of
-    // the step that goes on); hover opens the window of the step (lex-step-popup.js, В7.55). Whether there is a number
-    // and which step it is, the server says (list_chat_money `top`); the drawing is one for every chat
-    // (LexChatMoney.drawTop). money — LexChatMoney.normalize of the open chat or null (no number); live — its live step.
-    setMoney(money, live) {
-      if (!elMoney) return;
-      global.LexChatMoney.drawTop(elMoney, elMoneySum, money, live || null);
-    },
-
     setVoiceActive(on) {
       voiceActive = !!on;
       paintTopbarRight();

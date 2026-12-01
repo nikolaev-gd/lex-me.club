@@ -18,8 +18,9 @@
 // копирование, «⋯». Где строка видна (последний ответ — всегда, остальные — по наведению или касанию),
 // решает окно своими стилями; «⋯» в строку ставит LexMessage.attachMenu({ row }).
 //
-// Цены в строке нет: цена под ответом — прибор разработчика, её ставит само
-// окно правее строки (расширение, shared.js pricePill).
+// The price of the step (only the developer: the server's show_money) is the last of the row, after «⋯»; in the row of
+// one's own message, at the right, — the first (setPrice, 01.12.2026). The extension draws its own beside the row
+// (shared.js pricePill).
 //
 // Правило «какой ответ последний» — здесь же (sync), чтобы окна не решали его
 // каждое по-своему: кнопка модели стоит под последним ответом ленты, и только
@@ -167,8 +168,8 @@
         e.stopPropagation();
         if (typeof btn._lexOnClick === 'function') btn._lexOnClick(btn);
       });
-      // Модель — за копированием и переключателем версий; «⋯» меню сообщения (если он в строке) — после неё.
-      row.insertBefore(btn, row.querySelector(':scope > .lex-msg-more'));
+      // Модель — за копированием и переключателем версий; «⋯» меню сообщения (если он в строке) и цена — после неё.
+      row.insertBefore(btn, tailOf(row));
     }
     if (spec.title) {
       btn.title = spec.title;
@@ -203,7 +204,7 @@
       });
       // First of the buttons; the time of the message, when it is there, stays before it.
       const time = row.querySelector(':scope > .lex-answer-row-time');
-      row.insertBefore(btn, time ? time.nextSibling : row.firstChild);
+      row.insertBefore(btn, time ? time.nextSibling : headOf(row));
     }
     if (spec.title) {
       btn.title = spec.title;
@@ -239,7 +240,7 @@
       });
       // After Copy and Listen.
       const before = row.querySelector(':scope > .lex-answer-row-listen') || row.querySelector(':scope > .lex-answer-row-copy');
-      row.insertBefore(btn, before ? before.nextSibling : row.firstChild);
+      row.insertBefore(btn, before ? before.nextSibling : headOf(row));
     }
     if (spec.title) {
       btn.title = spec.title;
@@ -274,7 +275,7 @@
         if (typeof btn._lexOnClick === 'function') btn._lexOnClick(btn);
       });
       const copy = row.querySelector(':scope > .lex-answer-row-copy');
-      row.insertBefore(btn, copy ? copy.nextSibling : row.firstChild);
+      row.insertBefore(btn, copy ? copy.nextSibling : headOf(row));
     }
     if (spec.title && spec.title !== btn._lexLabel) {
       btn._lexLabel = spec.title;
@@ -344,10 +345,62 @@
       node = document.createElement('span');
       node.className = 'lex-answer-row-time';
       node.setAttribute('data-lex-skip', '');
-      row.insertBefore(node, row.firstChild);
+      row.insertBefore(node, headOf(row));
     }
     if (node.textContent !== text) node.textContent = text;
     if (title) node.title = title; else node.removeAttribute('title');
+    return node;
+  }
+
+  // The price keeps its edge of the row: what comes first in the row comes after a price at the start, what comes last —
+  // before «⋯» and before a price at the end.
+  const PRICE = ':scope > .lex-answer-row-price';
+  function headOf(row) {
+    const price = row.querySelector(PRICE + '.is-start');
+    return price ? price.nextSibling : row.firstChild;
+  }
+  function tailOf(row) {
+    return row.querySelector(':scope > .lex-msg-more') || row.querySelector(PRICE + ':not(.is-start)');
+  }
+
+  /**
+   * The row of actions under a message: the one the window gives a turn of the talk with Lex (.wc-turn-foot), else the
+   * common part's own (LexMessage.attachMenu, .lex-msg-foot). null — the message has none (a voice answer).
+   * @param {HTMLElement} turn
+   * @returns {HTMLElement|null}
+   */
+  function rowOf(turn) {
+    if (!turn) return null;
+    return turn.querySelector(':scope > .wc-turn-foot > .lex-answer-row') || turn.querySelector('.lex-msg-foot > .lex-answer-row');
+  }
+
+  /**
+   * The price of the step in the row (01.12.2026, ios/Lex/STANDARD.md В7.78): at the end, after «⋯», under what stands at
+   * the left; at the start, before the time, under one's own message at the right — so its buttons stay level with the
+   * bubble. It shows and hides with the row, and is never copied or selected. Whether there is a price, and which number,
+   * the server says (LexChatMoney.drawPrice).
+   * @param {HTMLElement} row a row of create; a message with no row (a voice answer) — the foot of its turn
+   * @param {{text: string, side?: 'start'|'end', node?: HTMLElement}|null} spec null — no price here; node — the price
+   *   of this message drawn before (it may stand elsewhere: its row came later)
+   * @returns {HTMLElement|null}
+   */
+  function setPrice(row, spec) {
+    if (!row) return null;
+    let node = (spec && spec.node) || row.querySelector(PRICE);
+    if (!spec) {
+      if (node) node.remove();
+      return null;
+    }
+    if (!node) {
+      node = document.createElement('span');
+      node.className = 'lex-answer-row-price';
+      node.setAttribute('data-lex-skip', '');
+    }
+    const start = spec.side === 'start';
+    node.classList.toggle('is-start', start);
+    if (node.textContent !== spec.text) node.textContent = spec.text;
+    const stands = node.parentNode === row && (start ? row.firstElementChild : row.lastElementChild) === node;
+    if (!stands) row.insertBefore(node, start ? row.firstChild : null);
     return node;
   }
 
@@ -402,8 +455,8 @@
       box.appendChild(prev);
       box.appendChild(count);
       box.appendChild(next);
-      // Перед кнопкой модели, если она уже стоит: модель всегда последняя.
-      row.insertBefore(box, row.querySelector(':scope > .lex-answer-row-model'));
+      // Перед кнопкой модели, если она уже стоит: правее модели — только «⋯» и цена.
+      row.insertBefore(box, row.querySelector(':scope > .lex-answer-row-model') || tailOf(row));
     }
     row.classList.add('has-flip');
     box.querySelector('.lex-answer-row-count').textContent = idx + ' / ' + total;
@@ -686,5 +739,5 @@
     return box;
   }
 
-  global.LexAnswerRow = { create, setModel, setEdit, setRetry, setListen, paintListen, setTime, setVersions, sync, modelLabel, modelIdOfCharge, copyText, brainMarksNode, branchLabelNode, branchTitleOf };
+  global.LexAnswerRow = { create, setModel, setEdit, setRetry, setListen, paintListen, setTime, setPrice, rowOf, setVersions, sync, modelLabel, modelIdOfCharge, copyText, brainMarksNode, branchLabelNode, branchTitleOf };
 })(typeof window !== 'undefined' ? window : globalThis);

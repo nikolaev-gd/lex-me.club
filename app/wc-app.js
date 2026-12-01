@@ -4302,6 +4302,7 @@
     const chat = global.LexProfi.createChat({
       rpc: newsRpc,
       copy: copyText,
+      redrawn: (node) => WcThread.paintPrice(node),
       putBack: putBackIntoField,
       onClean: (on) => profiCleanChanged(chat, on),
       // Reply yourself, and a notification of a draft after a call: the chat opens with the draft and the
@@ -4462,6 +4463,7 @@
       folder: true,
       rpc: newsRpc,
       copy: copyText,
+      redrawn: (node) => WcThread.paintPrice(node),
       putBack: putBackIntoField,
       // The chat of a person or a group talks with the assistant in correspondence: it opens in the view the server keeps
       // for it (`view` of folder_item; never touched — clean, as an order chat).
@@ -7988,9 +7990,6 @@
       }
       const gear = document.getElementById('wc-voice-gear');
       if (gear && !gear.hidden) items.push({ label: 'Live conversation or push to talk', icon: 'gear', onSelect: () => WcComposer.openVoiceModeMenu(document.getElementById('wc-talk') || gear) });
-      const money = document.getElementById('wc-money');
-      const sum = document.getElementById('wc-money-sum');
-      if (money && !money.hidden && sum) items.push({ label: `Prices · ${sum.textContent.trim()}`, icon: 'wallet', onSelect: () => money.click() });
       return items;
     },
   };
