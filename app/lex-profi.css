@@ -35,6 +35,8 @@
 .lex-order-out > .lex-profi-box-foot { margin-top: 10px; }
 
 .lex-profi-block { padding: 14px 0; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+/* The rows of settings are as wide as their place, not as their longest line (a narrow tile cut them). */
+.lex-profi-block[data-block="notifications"] { align-items: stretch; }
 .lex-profi-block-title { color: var(--fg-muted); font-size: 13px; font-weight: 600; }
 .lex-profi-line { font-size: 14px; }
 .lex-profi-line.is-error { color: var(--danger); }
