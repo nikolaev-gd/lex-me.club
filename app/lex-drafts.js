@@ -58,8 +58,12 @@
 
   const account = () => { try { return (cfg && cfg.account && cfg.account()) || ''; } catch (_) { return ''; } };
   const str = (v) => (typeof v === 'string' ? v : '');
+  // A message of the agent «Кто это». Its line «Reply to Lex» comes back only when Gennady put it himself (`own`): until
+  // 01.12.2026 a waiting word put that line by itself, and such a line of an old draft does not stand up again.
+  const WHOIS_TURN = /^profi:whois:[0-9]{1,18}$/;
   const cleanReply = (r) => (r && typeof r === 'object' && !Array.isArray(r)
-    && ((typeof r.quoteUid === 'string' && r.quoteUid) || (Array.isArray(r.uids) && r.uids.length)) ? r : null);
+    && ((typeof r.quoteUid === 'string' && r.quoteUid) || (Array.isArray(r.uids) && r.uids.length))
+    && !(WHOIS_TURN.test(r.quoteUid || '') && r.own !== true) ? r : null);
   const hasAttach = (a) => !!(a && typeof a === 'object'
     && ((Array.isArray(a.images) && a.images.length) || (Array.isArray(a.files) && a.files.length)));
   const sameJson = (a, b) => JSON.stringify(a || null) === JSON.stringify(b || null);

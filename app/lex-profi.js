@@ -851,9 +851,9 @@
   // of a reply answers now, or null; replyDone() — the text left with it, the line goes; ask({ quoteUid, n, head, text,
   // lines }) — the line of Ask Lex over the field (29.11.2026): the arrow sends a word to Lex about those messages.
   // the agent «Кто это» (В7.50, В7.54) — deps also gives: go(place) — a press on a link of Lex inside its words or on a
-  // line of its message («chat/p:<person>», «order/<number>»): the screen opens that chat; armReply({ quoteUid, head,
-  // text }) — the line «Reply to Lex» over the field put by the chat itself, only where no line stands. A word of Gennady
-  // with that line goes to the agent (the page: wc-app.js sendWhois); there are no buttons. whoScreen() — the window's own
+  // line of its message («chat/p:<person>», «order/<number>»): the screen opens that chat. A word of the field goes to
+  // the agent (the page: wc-app.js send, sendWhois) with the line «Reply to Lex» Gennady put by Reply in its menu, and with
+  // no line at all while a word of the agent waits (whoisWaiting); there are no buttons. whoScreen() — the window's own
   // chat: the press of the head that opens the screen of whom the chat is with right of it (wc-app.js), or null (a frame
   // of a tile: the sheet of the card, the section Agents).
 // folder — the chat of a person or a group of a folder of chats (Kolya, Other; folder_chats.sql): the same
@@ -951,9 +951,9 @@
     };
     // The branch «who is this» (19.11.2026, В7.50; no buttons since 21.11.2026, В7.54): a turn of it is drawn from its
     // look {case, turn, by, kind, headline, writer, rows, ask, open} and from which word of the model is the one that
-    // waits for a word of Gennady — that word says «нужен твой ответ», and the line «Reply to Lex» stands over the field
-    // by itself (whoisArm). A task chat of an agent of the base (a:, the section «Agents», 21.11.2026) is made of such
-    // turns alone (`editor:<n>`): the agent's words, Gennady's, the system's; Gennady just writes words.
+    // waits for a word of Gennady — that word says «нужен твой ответ», and the arrow of the field answers it (whoisWaiting).
+    // A task chat of an agent of the base (a:, the section «Agents», 21.11.2026) is made of such turns alone
+    // (`editor:<n>`): the agent's words, Gennady's, the system's; Gennady just writes words.
     const WHOIS_UID = /^profi:(?:whois|editor):[0-9]{1,18}$/;
     const agent = () => !!(data && data.kind === 'agent');
     const whoisOf = (uid) => {
@@ -1002,11 +1002,8 @@
     // A word of Gennady the server refused, by the uid of the turn it answered: { error } — «Не отправлено: …» stands in
     // red under that message until the next word goes.
     const whoisNote = new Map();
-    // The waits whose line «Reply to Lex» this chat put over the field by itself (whoisArm), `<uid>@<last turn of the
-    // case>`: once each — × keeps it off until a newer word of the agent waits, or the same word waits anew.
-    const whoisArmed = new Set();
-    // The word of Gennady to Lex that the database has not shown yet (a press of Send with the line «Reply to Lex», the
-    // page: wc-app.js sendWhois). At the press it stands at the end of the chat «Sending…»; once the server took it Lex
+    // The word of Gennady to Lex that the database has not shown yet (a press of Send that answers the agent, the page:
+    // wc-app.js sendWhois). At the press it stands at the end of the chat «Sending…»; once the server took it Lex
     // «thinks» under it; it goes the moment the chat draws the word itself, or in 8 s if that does not come.
     // { text, at, state: 'sending' | 'taken', before: the uids of his words the chat had, quoteUid }.
     let whoisWord = null;
@@ -1276,10 +1273,10 @@
       // The branch «who is this» (19.11.2026, В7.50; no buttons since 21.11.2026, В7.54). A turn of the model is the
       // message of the agent «Кто это»: the mark, the conclusion, the lines of who writes and whom the agent takes him
       // for (a press opens that chat or that card), the reason (Markdown with links: a site opens in a new tab, a place
-      // of Lex — in Lex), what the agent waits for under a line. Gennady answers in words: the line «Reply to Lex» over
-      // the field (whoisArm for a waiting word, Reply in the menu for an attach). A word of Gennady in the branch is his
-      // bubble to Lex; a line of the system («Отменено: …») is a plate. The look of a turn is `look.whois`; the person
-      // never gets any of it, and the assistant in correspondence never reads it.
+      // of Lex — in Lex), what the agent waits for under a line. Gennady answers in words: the arrow of the field for a
+      // word that waits (whoisWaiting), Reply in the menu for an attach. A word of Gennady in the branch is his bubble to
+      // Lex; a line of the system («Отменено: …») is a plate. The look of a turn is `look.whois`; the person never gets
+      // any of it, and the assistant in correspondence never reads it.
       whoisNode(t, o) {
         const M = global.LexMessage;
         const uid = String(t.uid || '');
@@ -1449,24 +1446,11 @@
         if (line && typeof deps.reply === 'function') deps.reply(line);
       },
 
-      // The word of the agent that waits for Gennady puts the line «Reply to Lex» over the field by itself, once per word:
-      // never over a line that stands (a Reply, an edit), and × keeps it off until a newer word waits. The line it put goes
-      // when that word stops waiting (Gennady answered it, the case closed).
-      whoisArm() {
-        if (agent() || !data) return;
-        const quote = typeof deps.replyQuote === 'function' ? deps.replyQuote() : null;
-        const armedQuote = quote && [...whoisArmed].some((k) => k.split('@')[0] === quote);
-        if (armedQuote && !whoisWaits(quote) && typeof deps.replyDone === 'function') deps.replyDone();
-        if (typeof deps.armReply !== 'function') return;
-        const uid = Object.keys(data.looks || {}).find((u) => WHOIS_UID.test(u) && whoisWaits(u));
-        if (!uid || !drawn.has(uid)) return;
-        // Once per wait: the word and the last turn of its case (a failed «да» makes the same word wait anew).
-        const w = whoisOf(uid) || {};
-        const key = `${uid}@${lastOfCase(w.case)}`;
-        if (whoisArmed.has(key)) return;
-        whoisArmed.add(key);
-        const line = self.whoisLine(uid);
-        if (line) deps.armReply(line);
+      // The word of the agent in this chat that waits for a word of Gennady now, or null: with no line over the field the
+      // arrow answers it (the page: wc-app.js send). No line stands over the field by itself (Gennady, 01.12.2026).
+      whoisWaiting() {
+        if (agent() || !data) return null;
+        return Object.keys(data.looks || {}).find((u) => WHOIS_UID.test(u) && whoisWaits(u) && drawn.has(u)) || null;
       },
 
       // The turn `uid` of the branch drawn again in its place (a refused word under it).
@@ -1502,7 +1486,7 @@
         return box;
       },
 
-      // A press of Send with the line «Reply to Lex» over the field (the page: wc-app.js sendWhois). false — a word of this
+      // A press of Send that answers the agent (the page: wc-app.js sendWhois). false — a word of this
       // chat is on its way: the second press does nothing, the caller keeps the words in the field. Otherwise the word
       // stands at the end of the chat at once, «Sending…», and an earlier refusal under a message goes.
       whoisSending(text, quoteUid) {
@@ -2125,8 +2109,8 @@
         // the line leaves with it. Without a line the call is as it was. opts.plain — the text of a message
         // already in the chat (sendNow): the line over the field is not its business, no quote.
         const quoteUid = !(opts && opts.plain) && typeof deps.replyQuote === 'function' ? deps.replyQuote() : null;
-        // A word in the branch «who is this» goes to the model of that question and nowhere else: no way to send it
-        // to the person (the line «Reply to Lex» is over the field).
+        // With the line «Reply to Lex» over the field its words go to the agent and nowhere else: no way to send them to
+        // the person. With no line the held arrow has its ways, whatever waits: a press is to the agent, a hold to the person.
         if (quoteUid && WHOIS_UID.test(quoteUid)) return null;
         const piece = quoteUid && typeof deps.replyPiece === 'function' ? deps.replyPiece() : null;
         // A chat of a folder: the text goes to the person without the assistant, where he wrote last, or to the
@@ -2386,8 +2370,6 @@
           if (!t) continue;
           if (n.dataset.look !== sigOf(n.dataset.uid)) n.replaceWith(self.messageNode(t));
         }
-        // The word of the agent «Кто это» that waits for Gennady puts the line «Reply to Lex» over the field (В7.54).
-        self.whoisArm();
       },
 
       // The bar over the chat: the client's photo or letter (В7.12), name and channel, and on the right the

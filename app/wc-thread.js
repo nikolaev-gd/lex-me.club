@@ -1823,7 +1823,7 @@
     if (Number.isFinite(since)) from(list.findIndex((t) => msOf(t) > since), BEFORE);
     if (opts && opts.focusUid) from(list.findIndex((t) => String(t.uid) === String(opts.focusUid)), BEFORE);
     from(list.findIndex((t) => t.live && t.opId), 1);
-    // The word of the agent «Кто это» that waits puts its line over the field (lex-profi.js whoisArm): it is drawn.
+    // The word of the agent «Кто это» that waits is what the arrow answers (lex-profi.js whoisWaiting): it is drawn.
     const looks = (profiChat && profiChat.data && profiChat.data.looks) || null;
     if (looks) {
       for (let i = list.length - 1; i >= 0; i -= 1) {
