@@ -1323,15 +1323,19 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
 .lex-board-block > .lex-today.lex-board-list { display: flex; flex-direction: column; overflow: hidden; }
 .lex-board-block > .lex-today.lex-board-list.is-split { flex-direction: row; }
 .lex-board-list-tabs { flex: 0 0 auto; min-width: 0; padding: 0 0 8px; }
-/* The tabs of «Messengers» are the folders of Telegram (В7.27, «Вкладки папок»): one row on a hairline across the column,
- * the first word 16 from its edge (4 + the tab's 12); too many — the row scrolls sideways. */
-.lex-board-list-tabs > .wc-tabs.is-folders { padding: 0 4px; }
+/* The tabs of «Messengers»: the row of tabs with «+» (В7.27, webchat/wc-tab-row.js; wc-app.css, .lex-folder-row). An empty
+ * folder of his says so in the middle of the list. */
+.lex-board-list-rows > .lex-empty { min-height: 100%; }
 .lex-board-list-rows { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 12px 2px; scrollbar-width: thin; }
 /* «Messengers»: the search in the head (lex-search.css, В7.116) — the field, and 24 of empty place right of it (the tile is
  * carried by it, a double click there puts the tile on the whole board); what is found stands in the place of the list. */
 .lex-search-head { gap: 0; }
 .lex-search-state .lex-empty, .lex-search-tail .lex-empty { min-height: 0; padding: 24px; }
 .lex-unit-col:not(:last-child) .lex-search-head { padding-right: 0; }
+/* …and the search of the chats of a folder in its window (В7.117): the list of the window wears the same labels. */
+.wc-modal-card .lex-search { flex: none; }
+.wc-folder-list .lex-search-rows > .lex-section-row:first-child { border-top: 0; }
+.wc-folder-list .lex-search-group.is-first { padding-top: 8px; }
 .lex-search-head > .lex-board-back { margin: 0 2px 0 -8px; }
 .lex-search-head > .lex-board-head-fill { flex: 0 0 24px; }
 .lex-board-list.is-search > .lex-board-list-tabs, .lex-board-list.is-search > .lex-board-list-rows:not(.lex-search-found) { display: none; }

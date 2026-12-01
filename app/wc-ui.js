@@ -138,6 +138,11 @@
   // caller above the field (the marks of «New space»). Resolves to the string
   // (prompt), true (confirm) or null (cancelled). opts.signal (AbortSignal)
   // closes it from the caller's side, resolving null.
+  // A window with more in it (the window of a folder, webchat/wc-folders.js): opts.after — nodes of the caller under
+  // the field (their keys are theirs: Enter there accepts nothing), opts.check(value) → the word of the error under the
+  // field, or '' (an accept it refuses does not close), opts.error — the word it opens with, opts.left — { label, onClick }
+  // a red press at the left of the buttons (it closes the window, as a cancel), opts.onEscape() → true when the Escape was
+  // the caller's, opts.cls — a class of the card.
   function modal(opts) {
     const host = document.getElementById('wc-modal');
     const returnFocus = document.activeElement;
@@ -150,6 +155,7 @@
         document.removeEventListener('keydown', onKey, true);
         host.hidden = true;
         host.replaceChildren();
+        host.removeAttribute('aria-label');
         try { if (returnFocus && returnFocus.focus) returnFocus.focus(); } catch (_) {}
         resolve(value);
       }
@@ -162,15 +168,45 @@
         type: 'button',
         text: opts.okText || 'OK',
         style: opts.danger ? { borderColor: 'var(--danger)', color: 'var(--danger)' } : null,
-        onclick: () => close(input ? input.value.trim() : true),
+        onclick: () => accept(),
       });
 
-      const card = el('.wc-modal-card', { role: 'document' }, [
+      // The line of the error under the field: said from the first accept on, and gone with the first right letter.
+      const err = input && opts.check ? el('.wc-modal-error', { role: 'alert', id: 'wc-modal-error' }) : null;
+      let checked = false;
+      const say = (word) => {
+        err.textContent = word;
+        input.classList.toggle('is-bad', !!word);
+        input.setAttribute('aria-invalid', String(!!word));
+      };
+      function accept() {
+        const value = input ? input.value.trim() : true;
+        if (err) {
+          checked = true;
+          const word = opts.check(value);
+          say(word);
+          if (word) { input.focus(); return; }
+        }
+        close(value);
+      }
+      if (err) {
+        input.setAttribute('aria-describedby', err.id);
+        input.setAttribute('aria-label', opts.placeholder || opts.title || '');
+        input.addEventListener('input', () => { if (checked) say(opts.check(input.value.trim())); });
+        if (opts.error) { checked = true; say(opts.error); }
+      }
+
+      const card = el('.wc-modal-card' + (opts.cls ? '.' + opts.cls : ''), { role: 'document' }, [
         el('h3', { text: opts.title || '' }),
         opts.body ? el('p', { text: opts.body }) : null,
         opts.before || null,
         input,
+        err,
+        ...(opts.after || []),
         el('.wc-modal-actions', {}, [
+          opts.left ? el('button.wc-btn.wc-btn-ghost.is-left', {
+            type: 'button', text: opts.left.label, onclick: () => { opts.left.onClick(); close(null); },
+          }) : null,
           el('button.wc-btn.wc-btn-ghost', {
             type: 'button', text: opts.cancelText || 'Cancel', onclick: () => close(null),
           }),
@@ -179,15 +215,24 @@
       ]);
 
       function onKey(e) {
-        if (e.key === 'Escape') { e.stopPropagation(); close(null); }
+        if (e.key === 'Escape') { e.stopPropagation(); if (!(opts.onEscape && opts.onEscape())) close(null); }
         else if (e.key === 'Enter' && (input || !opts.prompt)) {
           if (e.target && e.target.tagName === 'BUTTON') return;
+          if (e.isComposing || (opts.after && e.target !== input && card.contains(e.target))) return;
           e.preventDefault(); e.stopPropagation();
-          close(input ? input.value.trim() : true);
+          accept();
+        } else if (e.key === 'Tab') {
+          // The keyboard goes round inside the window.
+          const all = [...card.querySelectorAll('input, button, textarea, select, a[href]')].filter((n) => n.getClientRects().length && !n.disabled && n.tabIndex >= 0);
+          const i = all.indexOf(document.activeElement);
+          if (!all.length || (e.shiftKey ? i > 0 : i >= 0 && i < all.length - 1)) return;
+          e.preventDefault();
+          all[e.shiftKey ? all.length - 1 : 0].focus();
         }
       }
 
       host.replaceChildren(card);
+      host.setAttribute('aria-label', opts.title || '');
       host.hidden = false;
       // signal — the caller closes the question itself (as a cancel): the thing it
       // asked about is gone (the dictation bar: the recording ended by itself).
@@ -641,7 +686,7 @@
     let items = o.items || [];
     const paint = () => {
       const kept = new Map([...root.children].map((b) => [b.dataset.id, b]));
-      root.replaceChildren(...items.map((it) => {
+      const next = items.map((it) => {
         const b = kept.get(it.id) || el('button.wc-tab', { type: 'button', role: 'tab', dataset: { id: it.id } });
         // it.mark — the paths of a mark (24 box): the pill shows the mark, the label is its name for the reader.
         if (it.mark && global.LexSection) {
@@ -669,7 +714,11 @@
           });
         }
         return b;
-      }));
+      });
+      // In place: a tab that stays keeps its node where it is (its focus, its press, the scroll of the row).
+      const stay = new Set(next);
+      for (const n of [...root.children]) if (!stay.has(n)) n.remove();
+      next.forEach((n, i) => { if (root.children[i] !== n) root.insertBefore(n, root.children[i] || null); });
     };
     // The arrows move along the row, as in any row of tabs.
     root.addEventListener('keydown', (e) => {

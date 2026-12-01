@@ -33,6 +33,10 @@
 //                         point (the pointer of a right click), not over the anchor. danger — the item
 //                         is red (Delete chat). plain without lit is the menu of «⋯» by the button that sends to the client
 //                         (В7.23): nothing leaves by opening it. onClose() — the menu went, by any way
+//                         an item { label, icon, items: [...] | () => [...] } opens a card at its side (В7.33, «Add to folder»):
+//                         by the pointer over it (60 ms), a press or → (then on its first item); ← and Escape go back. An
+//                         item of it with `checked: () => boolean` is a tick: a press puts or takes it and the card stays;
+//                         { separator: true } — a line
 //   pick(o)               the sheet of the time: { text, client, at } → Promise<Date|null>; at — the
 //                         time a waiting box already has: «Other time» opens on it
 (function (global) {
@@ -116,6 +120,8 @@
     unarchive: ['M3 4h18v4H3z', 'M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8', 'M12 18v-6', 'M9.5 14.5L12 12l2.5 2.5'],
     // Open in new window (В7.79): a window, an arrow out of its corner.
     window: ['M10 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4', 'M14 4h6v6', 'M20 4l-9 9'],
+    // An item that opens a card at its side.
+    more: ['M9 6l6 6-6 6'],
     // Open as a block (wave 4): an arrow up out of the corner, as WcUI's «open».
     open: ['M7 17L17 7', 'M8 7h9v9'],
   };
@@ -147,6 +153,7 @@
   function menu(o) {
     if (closeOpen) closeOpen();
     const host = document.body;
+    let sub = null;           // the card at the side of an item: { el, host, timer }
     const catcher = make('div', 'lex-sl-catcher');
     // A menu of choice dims nothing: nothing of the chat will leave by it. Nor does a plain menu: the
     // menu of a chat in a list, whose line only lights up, and «⋯» under a draft (В7.23), which only
@@ -190,6 +197,8 @@
         // A short note on the right of the item (why it is grey: «WhatsApp: 15 min»).
         if (it.note) b.appendChild(make('small', 'lex-sl-menu-note', it.note));
       }
+      if (it.items) { box.appendChild(subHost(b, it)); return; }
+      b.addEventListener('mouseenter', () => { if (sub) { clearTimeout(sub.timer); sub.timer = setTimeout(closeSub, 120); } });
       // An item that confirms (Copy): its mark turns into a tick and its words into `confirm` for a moment at
       // the item itself, then the menu goes; nothing else on the screen says it.
       b.addEventListener('click', async () => {
@@ -246,11 +255,85 @@
     }
     left = Math.max(pad, Math.min(left, window.innerWidth - m.width - pad));
     Object.assign(box.style, { left: `${left}px`, top: `${top}px` });
+    // ── the card at the side of an item ──
+    function closeSub() {
+      if (!sub) return;
+      clearTimeout(sub.timer);
+      sub.el.remove();
+      sub.host.classList.remove('is-open');
+      sub.host.setAttribute('aria-expanded', 'false');
+      sub = null;
+    }
+    function subHost(b, it) {
+      b.setAttribute('aria-haspopup', 'menu');
+      b.setAttribute('aria-expanded', 'false');
+      const more = make('span', 'lex-sl-menu-more');
+      more.appendChild(icon('more', 16));
+      b.appendChild(more);
+      let t = 0;
+      b.addEventListener('mouseenter', () => { clearTimeout(t); if (sub) clearTimeout(sub.timer); t = setTimeout(() => openSub(b, it, false), 60); });
+      b.addEventListener('mouseleave', () => clearTimeout(t));
+      b.addEventListener('click', (e) => openSub(b, it, e.detail === 0));
+      return b;
+    }
+    function openSub(b, it, focus) {
+      if (closeOpen !== close || !b.isConnected) return;
+      if (sub && sub.host === b) { if (focus) sub.el.querySelector('.lex-sl-menu-item').focus({ preventScroll: true }); return; }
+      closeSub();
+      const card = make('div', 'lex-sl-menu is-sub');
+      card.setAttribute('role', 'menu');
+      card.setAttribute('aria-label', it.label);
+      const marks = [];
+      for (const x of (typeof it.items === 'function' ? it.items() : it.items) || []) {
+        if (x.separator) { const l = make('div', 'lex-sl-menu-sep'); l.setAttribute('role', 'separator'); card.appendChild(l); continue; }
+        const n = make('button', `lex-sl-menu-item${x.danger ? ' is-danger' : ''}`);
+        n.type = 'button';
+        const ic = make('span', 'lex-sl-menu-icon');
+        ic.appendChild(typeof x.icon === 'string' ? icon(x.icon, 16) : (x.icon || icon('send', 16)));
+        n.append(ic, make('span', 'lex-sl-menu-label', x.label));
+        if (typeof x.checked === 'function') {
+          n.setAttribute('role', 'menuitemcheckbox');
+          const ck = make('span', 'lex-sl-menu-check');
+          n.appendChild(ck);
+          const mark = () => { const on = !!x.checked(); n.setAttribute('aria-checked', String(on)); ck.replaceChildren(...(on ? [icon('check', 16)] : [])); };
+          marks.push(mark);
+          n.addEventListener('click', () => { x.run(); marks.forEach((m1) => m1()); });
+        } else {
+          n.setAttribute('role', 'menuitem');
+          n.addEventListener('click', () => { close(); x.run(); });
+        }
+        card.appendChild(n);
+      }
+      marks.forEach((m1) => m1());
+      if (o.layer) card.classList.add(o.layer);
+      host.appendChild(card);
+      const r = b.getBoundingClientRect();
+      const main = box.getBoundingClientRect();
+      const c = card.getBoundingClientRect();
+      let x = main.right + 6;
+      if (x + c.width > window.innerWidth - pad) x = Math.max(pad, main.left - c.width - 6);
+      card.style.left = `${x}px`;
+      card.style.top = `${Math.max(pad, Math.min(r.top - 7, window.innerHeight - pad - c.height))}px`;
+      b.classList.add('is-open');
+      b.setAttribute('aria-expanded', 'true');
+      sub = { el: card, host: b, timer: 0 };
+      card.addEventListener('mouseenter', () => clearTimeout(sub && sub.timer));
+      if (focus) card.querySelector('.lex-sl-menu-item').focus({ preventScroll: true });
+    }
+    const subBack = () => { const b = sub.host; closeSub(); b.focus({ preventScroll: true }); };
     // The keyboard: Escape closes, the arrows go along the items (the focus stays in the menu).
     const onKey = (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); close(); return; }
+      if (e.key === 'Escape') { e.preventDefault(); if (sub) { e.stopPropagation(); subBack(); } else close(); return; }
+      const inSub = !!sub && sub.el.contains(document.activeElement);
+      if (e.key === 'ArrowLeft' && inSub) { e.preventDefault(); e.stopPropagation(); subBack(); return; }
+      if (e.key === 'ArrowRight' && !inSub && box.contains(document.activeElement) && document.activeElement.getAttribute('aria-haspopup') === 'menu') {
+        e.preventDefault();
+        e.stopPropagation();
+        document.activeElement.click();
+        return;
+      }
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-      const list = [...box.querySelectorAll('.lex-sl-menu-item:not(:disabled)')];
+      const list = [...(inSub ? sub.el : box).querySelectorAll('.lex-sl-menu-item:not(:disabled)')];
       if (!list.length) return;
       e.preventDefault();
       const at = list.indexOf(document.activeElement);
@@ -260,6 +343,7 @@
     function close() {
       if (closeOpen !== close) return;
       closeOpen = null;
+      closeSub();
       catcher.remove();
       if (hole) hole.remove();
       box.remove();
@@ -267,15 +351,17 @@
       if (plain && o.lit) o.lit.classList.remove('lex-sl-lit');
       document.removeEventListener('keydown', onKey, true);
       window.removeEventListener('resize', close);
-      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('scroll', onScroll, true);
       if (typeof o.onClose === 'function') o.onClose();
     }
+    // A long card at the side scrolls inside: that is not a scroll of the page.
+    const onScroll = (e) => { if (sub && e && sub.el.contains(e.target)) return; close(); };
     closeOpen = close;
     catcher.addEventListener('pointerdown', (e) => { e.preventDefault(); close(); });
     setTimeout(() => {
       document.addEventListener('keydown', onKey, true);
       window.addEventListener('resize', close);
-      window.addEventListener('scroll', close, true);
+      window.addEventListener('scroll', onScroll, true);
     }, 0);
     const first = box.querySelector('.lex-sl-menu-item.is-checked') || box.querySelector('.lex-sl-menu-item:not(:disabled)');
     if (first) first.focus({ preventScroll: true });

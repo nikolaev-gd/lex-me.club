@@ -428,7 +428,7 @@
     function chatsCol(u, root, L, block, lay, dims, sel) {
       if (d.lists && !d.lists.known()) return ladder(u, `chats|${L.lv}`, titleOf(u, root, L, [], block, lay), null);
       loaded(u, `chats|${L.lv}`);
-      const c = cached(u, `chats|${L.lv}|${L.key || ''}`, () => ({ el: make('div', 'lex-unit-host') }));
+      const c = cached(u, `chats|${L.lv}|${root === 'messengers' ? '' : L.key || ''}`, () => ({ el: make('div', 'lex-unit-host') }));
       const o = Object.assign(listOpts(u, root, L, block, lay), { picked: sel });
       d.lists.patch(c.el, listKind(root, u.id), u.id, dims, o);
       // The host stays the list's parent (wc-messenger.js patch keeps its rows while the card stands in it).
@@ -761,6 +761,8 @@
     // (stale — the screen open stood over a level that is gone).
     function look(u, root, block, width) {
       let full = levelsOf(root, u.path, u.rootKey);
+      // A tab that is not in the row any more (a folder of his deleted, a built-in one taken off): All, the chat under it stays.
+      if (root === 'messengers' && full[1] && d.lists && d.lists.known()) full[1].key = d.lists.tabIn(full[1].key);
       // An agent removed: its level says so and nothing stands after it (its chats are gone with it).
       if (root === 'agents' && full[1] && agentsList() && !agentOf(full[1].key)) full = full.slice(0, 2);
       if (root === 'agent' && agentsList() && !agentOf(u.rootKey)) full = full.slice(0, 1);

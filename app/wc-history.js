@@ -124,7 +124,10 @@
     }));
     if (!resp.ok) {
       const body = await resp.text().catch(() => '');
-      throw new Error('HTTP ' + resp.status + ' ' + path.split('?')[0] + ' ' + body.slice(0, 160));
+      // status — the HTTP word; hint — the base's own word of a refusal (PostgREST, `hint`).
+      let hint = '';
+      try { hint = String((JSON.parse(body) || {}).hint || ''); } catch (_) { hint = ''; }
+      throw Object.assign(new Error('HTTP ' + resp.status + ' ' + path.split('?')[0] + ' ' + body.slice(0, 160)), { status: resp.status, hint });
     }
     if (resp.status === 204) return null;
     const text = await resp.text();

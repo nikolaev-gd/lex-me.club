@@ -72,11 +72,12 @@
 //                          drawn first, past memo (its columns change on their own)
 //   pulled(space, id, on, pull)  a tile of a thing pulled out came (on) or did not land (off): its live chat loads at once /
 //                          goes (wc-board-chat.js pulled)
+//   after(ms, fn)          fn once, that much later (a layout that was not read, what a deleted folder left: dropTiles, sweep)
 //   unitDock(id, ref)      the unit of that tile holds that chat → { path, go() → undo } (wc-board-unit.js dock), or null
 // create(deps) gives: setActive(on), setLayout('blocks' | 'board'), warm(), lookNow(), shown, answer, layout, and for the
 // board: boardOn(), undo(), canUndo, versions(), pickVersion(i), resetLayout(), isDefaultLayout, unfocus(), focused, busy,
 // for its chats (zahod 3): refresh(), block(id), chatBlocks(), unmerge(id), removeBlock(id), carry(event, spec), and for
-// the spaces (zahod 4): space, spaceName, setSpace(id), carryTo(spec, space), remember(spaces, undo, label), paneOf(id,
+// the spaces (zahod 4): space, spaceName, setSpace(id), carryTo(spec, space), remember(spaces, undo, label) → what forgets the step, dropTiles(match) → undo, sweep(), paneOf(id,
 // dims, block), and for the grid: addTile(tile, x, y), tiles(), tileMenu(id, anchor), setTileRef(id, ref), and for the unit:
 // setTilePath(id, path) (the path a press picked, no step of undo), rekeyChat(id, fromKey, ref) (a letter's chat in its place), openBeside(fromId, ref) (a chat as a 4×4 tile beside
 // a small one, or the tile already there lit).
@@ -908,6 +909,8 @@
         rowSel: '[data-board-row], [data-board-pull], .lex-section-row[data-board-open]:not(.lex-board-chat-peek *)',
         render: (id, dims, block) => {
           try {
+            // A folder of chats that is not there any more: its tile takes no cells (a signal before the layout's).
+            if (block && block.ref && block.ref.folder && deps.lists && deps.lists.gone && deps.lists.gone(block.ref.folder)) { memo.delete(id); return null; }
             // A section open over the tile (wc-board-section.js): its whole place, whatever the tile is.
             const over = deps.over ? deps.over(id, dims, block) : null;
             if (over) { memo.delete(id); return over; }
@@ -956,7 +959,7 @@
         read: (show, key) => (deps.layout ? deps.layout.read(show, key || sp) : Promise.resolve()),
         hidden: () => engine.hidden,
         put: (body) => (deps.layout ? deps.layout.put(body) : Promise.resolve(null)),
-        onLayout: (l) => { engine.setLayout(l); if (sp === space) { paintEmpty(); if (deps.onLayout) deps.onLayout(); } },
+        onLayout: (l) => { engine.setLayout(l); if (sp === space) { paintEmpty(); if (deps.onLayout) deps.onLayout(); sweep(); } },
         // Nothing can be moved before the layout of the account is known: a move would write the default over it.
         onReady: () => { engine.setLocked(false); if (sp === space) { readSide(); if (boardOn()) paint(); } },
       });
@@ -971,9 +974,12 @@
     // in its columns, taken into the layout of the account (lex-board.js changeIn). fn(layout, cols, hidden) → a new one.
     const edit = (b, fn) => LB.changeIn(b.store.layout, b.engine.cols, b.engine.hidden, (l, cols) => fn(l, cols, b.engine.hidden));
     // ── the journal of undo (zahod 4) ──
+    // → what takes the step back out (a change the server refused).
     function remember(spaces, undo, label) {
-      journal.push({ spaces: spaces.slice(), undo, label: label || '' });
+      const e = { spaces: spaces.slice(), undo, label: label || '' };
+      journal.push(e);
       if (journal.length > JOURNAL_MAX) journal.shift();
+      return () => { const i = journal.indexOf(e); if (i >= 0) journal.splice(i, 1); };
     }
     const touches = (e) => e.spaces.includes(space) || e.spaces.includes('*');
     // A change of the layout of a space: written, and the layout before it is what undo brings back.
@@ -1072,6 +1078,87 @@
         return true;
       }
       return false;
+    }
+    // The tiles match(tile) says, off every space (a folder of chats deleted: webchat/wc-folders.js) — no step of undo of its
+    // own → what puts them back, for the step of whoever asked. The space on the screen at once (it follows its layout); any
+    // other one is read first, both times: what another window did there meanwhile stays.
+    const cutOf = (l, hit, hide) => { const out = JSON.parse(JSON.stringify(l)); out.tiles = out.tiles.filter((t) => !hit.some((x) => x.id === t.id)); return LB.settle(out, {}, hide, LB.COLS); };
+    const DROP_AGAIN = [2000, 8000, 30000];
+    const followed = (sp, b) => sp === space && layoutWatched && b.store.ready;
+    // fn() on the layout of that space as the account has it; not read — again, while live().
+    function onFresh(sp, b, live, fn, i) {
+      if (!live()) return;
+      if (followed(sp, b)) { fn(); return; }
+      b.store.load().then(() => { if (live()) fn(); }, () => {
+        const ms = DROP_AGAIN[i || 0];
+        if (ms && deps.after) deps.after(ms, () => onFresh(sp, b, live, fn, (i || 0) + 1));
+      });
+    }
+    function dropTiles(match) {
+      const done = [];
+      let off = false;
+      const ids = new Set((deps.spaces ? deps.spaces() : []).map((x) => x.id).concat([space], [...boards.keys()]));
+      for (const sp of ids) {
+        const b = boardOf(sp);
+        if (!b) continue;
+        onFresh(sp, b, () => !off, () => {
+          const prev = b.store.layout;
+          const hit = prev.tiles.filter(match);
+          if (!hit.length) return;
+          if (hit.some((t) => t.id === b.engine.focused)) b.engine.unfocus();
+          const next = sp === space ? edit(b, (l, cols, hide) => hit.reduce((x, t) => LB.remove(x, t.id, hide, cols) || x, l)) : cutOf(prev, hit, b.engine.hidden);
+          if (next && b.store.change(next, 'Removed a folder')) done.push({ sp, b, prev, next: b.store.layout, hit });
+        });
+      }
+      return () => {
+        off = true;
+        for (const x of done.splice(0)) onFresh(x.sp, x.b, () => true, () => x.b.store.change(tilesBack(x.b.store.layout, x, x.b.engine.hidden), 'Undo'));
+      };
+    }
+    // The layout as it is now with the tiles of x back. Nobody moved anything since — every tile where it stood; else theirs
+    // stay where they are, and each comes to its own place, or the free one nearest to it: nothing steps aside.
+    function tilesBack(now, x, hide) {
+      const geom = (l) => JSON.stringify([l.tiles.map((t) => [t.id, t.x, t.y, t.w, t.h]).sort(), l.views || null]);
+      const out = JSON.parse(JSON.stringify(now));
+      if (geom(now) === geom(x.next)) {
+        out.tiles = x.prev.tiles.map((p) => {
+          const t = out.tiles.find((q) => q.id === p.id);
+          if (!t) return JSON.parse(JSON.stringify(p));
+          const r = Object.assign({}, t, { x: p.x, y: p.y });
+          if (p.home) r.home = p.home; else delete r.home;
+          return r;
+        });
+        if (x.prev.views) { out.views = x.prev.views; out.viewed = x.prev.viewed; } else { delete out.views; delete out.viewed; }
+        return out;
+      }
+      let l = out;
+      for (const t of x.hit) {
+        if (LB.blockOf(l, t.id)) continue;
+        const at = LB.freeNear(l, t.w, t.h, t, hide);
+        l = LB.add(l, t, at.x, at.y, hide) || l;
+      }
+      return l;
+    }
+    // The tiles of folders the server said are deleted leave the layout of the space on the screen: their window could not
+    // (the space was not read), or a step of undo brought one back. Not drawn already, so no tile moves. A moment later: the
+    // window that deleted takes its own off, and its ⌘Z may come; the layout is read first, and no hand holds a tile.
+    const SWEEP_MS = 3000;
+    let sweeping = false;
+    const ghost = (t) => !!(t.ref && t.ref.folder && deps.lists && deps.lists.deleted && deps.lists.deleted(t.ref.folder));
+    function sweep() {
+      const b = boards.get(space);
+      if (sweeping || !deps.after || !b || !layoutWatched || !b.store.layout.tiles.some(ghost)) return;
+      const sp = space;
+      sweeping = true;
+      deps.after(SWEEP_MS, () => {
+        sweeping = false;
+        if (sp !== space || !followed(sp, b) || b.engine.busy) { sweep(); return; }
+        b.store.load().then(() => {
+          if (sp !== space || b.engine.busy) { sweep(); return; }
+          const hit = b.store.layout.tiles.filter(ghost);
+          if (hit.length) b.store.change(cutOf(b.store.layout, hit, b.engine.hidden), 'Removed a folder');
+        }, () => {});
+      });
     }
     // A block (or a row pulled out of a list: a new chat block) dropped on the entry of another space: it leaves this
     // board and stands at the end of the first column of that one; one entry of undo takes back both. The layout of the
@@ -1327,7 +1414,7 @@
       const b = on ? boardNow() : boards.get(space);
       if (!b || layoutWatched === on) return;
       layoutWatched = on;
-      if (on) { b.store.watch(); b.store.load().catch(() => {}); } else b.store.unwatch();
+      if (on) { b.store.watch(); b.store.load().then(() => sweep(), () => {}); } else b.store.unwatch();
     }
 
     // The frame of a section is the watch: a signal of a source — a look; the channel back after a break — a look; a
@@ -1505,6 +1592,8 @@
       },
       carryTo,
       remember,
+      dropTiles,
+      sweep,
       // A list tile («Messengers», «Pinned», «Agent chats», «Chats», a folder): its row opens a chat inside it.
       // «Your move» too: the chat of a person waiting stands in it.
       isList(id) { return LISTS.has(id) || LB.kindOf(id) === 'folder' || id === 'waiting'; },

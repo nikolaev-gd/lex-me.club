@@ -80,6 +80,8 @@
 //            withPath(l, id, path) — what a row or a head pulled out becomes, what stands once, where it lands
 //   LexBoard.held(node) — the press of a row stands in that node now; putRows(box, nodes) — the rows of a list drawn anew:
 //            under a press they wait for its end (the board is drawn again then), else they stand at once;
+//            pullFrom(node, ev) — a node of a tile carried out by a gesture of its own (a tab of a row of tabs): the pull
+//            begins under the hand → { cancel() }, or null;
 //            leaving(l, pull) — the layout without the chat a tab of a chat tile carries out (pull.from.chat)
 //   LexBoard.create({ render(id, dims, tile), onChange(layout, label, delta, pull), more(id, anchor), known, onBelow(), levelsAt(id, dims, tile), rowSel, outside,
 //            pulled(id, on, pull), dockable(id, ref), dock(id, spec), place(pull, fromId), pullMenu(at, items, node) })
@@ -858,6 +860,11 @@
     pressed.late = true;
     return true;
   };
+  // A node of a tile carried out onto its board by another's gesture → { cancel() }, or null (startDrag, from).
+  function pullFrom(node, ev) {
+    const b = node && node.closest ? node.closest('.lex-board') : null;
+    return b && b.__boardPullFrom ? b.__boardPullFrom(node, ev) : null;
+  }
   function putRows(box, nodes) {
     if (held(box)) return false;
     box.replaceChildren(...nodes);
@@ -1526,20 +1533,22 @@
       drag.oy = block.h > PULL_H ? Math.min(hh, 40) : hh;
       beginDrag();
     }
-    function startDrag(e, wrap) {
+    // from — the node pulled, when the press was another's (pullFrom): armed at once. → { move(ev), cancel() }, or null.
+    function startDrag(e, wrap, from) {
       const t = find(view, wrap.dataset.id);
-      if (!t) return;
+      if (!t) return null;
       e.preventDefault();   // no text selection starts from the press
       const r = wrap.getBoundingClientRect();
-      const row = e.target.closest(ROWISH + ', ' + rowSel);
-      const pull = e.target.closest(rowSel);
+      const target = from || e.target;
+      const row = target.closest(ROWISH + ', ' + rowSel);
+      const pull = target.closest(rowSel);
       // The head of an open column (a leaf, the right level, a screen): its thing comes out by a hold and a move.
-      const head = !pull ? e.target.closest(HPULL) : null;
+      const head = !pull ? target.closest(HPULL) : null;
       const src = pull || (head && wrap.contains(head) ? head : null);
       // What it carries is known from the press: the row may be drawn anew before the hand moves.
       const carried = src ? specOf(src) : null;
       // The name of a head held: as a row (moved at once — nothing, it is a button; held — the pull).
-      const onName = !!(head && e.target.closest('.lex-board-who, [data-board-main]'));
+      const onName = !!(head && target.closest('.lex-board-who, [data-board-main]'));
       drag = {
         kind: 'block', id: t.id, ref: null, pull: null, sx: e.clientX, sy: e.clientY, cx: e.clientX, cy: e.clientY,
         ox: e.clientX - r.left, oy: e.clientY - r.top, on: false, onRow: !!row || onName, touch: e.pointerType === 'touch', base: clone(view),
@@ -1554,7 +1563,7 @@
       // A tab that is a list of its own (the tabs of «Messengers», `data-board-pull-now`) comes out at once with the first
       // move, as a tab is torn off a browser's row (Gennady 30.11.2026: «нажал, вытащил»); a finger first holds it, so a
       // swipe still scrolls the row.
-      if (src && !drag.touch && src.dataset && src.dataset.boardPullNow) drag.armed = true;
+      if (src && (from || (!drag.touch && src.dataset && src.dataset.boardPullNow))) drag.armed = true;
       if (row || src) {
         drag.timer = setTimeout(() => {
           if (!drag || drag.on) return;
@@ -1650,7 +1659,20 @@
       global.addEventListener('pointermove', moveFn);
       global.addEventListener('pointerup', upFn);
       global.addEventListener('pointercancel', upFn);
+      return { move: moveFn, cancel: () => { if (drag && drag.g === g) upFn(null); } };
     }
+    // A thing carried to the board by a gesture of another (a tab out of its row, webchat/wc-tab-row.js): it comes out now,
+    // under the hand, and goes on as any pull. → { cancel() }, or null — the board takes none now.
+    el.__boardPullFrom = (node, ev) => {
+      const wrap = node.closest('.lex-board-block');
+      if (busy || focusId || locked || !wrap || !grid.contains(wrap)) return null;
+      const c = startDrag(ev, wrap, node);
+      if (!c) return null;
+      // The hand has gone far enough already.
+      if (drag) drag.sx -= 4 * SLOP;
+      c.move(ev);
+      return { cancel: c.cancel };
+    };
     // «Open as a block» (no mouse): the menu of a row, the head of a column — the thing as a tile of its own beside its
     // tile (o.place), or the tile it stands in lit. → [] when that node carries nothing.
     function pullItems(n) {
@@ -2158,5 +2180,5 @@
     isUsual, stick, LIST_MIN, LEAF_MIN, LEVELS_MAX, levels, minOf, fitSize, sizesFor, keyOf, planLayout, commitPlan, settle, check, textSize, sizeOf, metrics, viewOf, changeIn,
     normalize, place, resize, add, addFit, remove, merge, mergeRef, unmerge, take, append, compact, freeSpot, freeNear, same, chatRef, refKey,
     chatBlock, tile, blockOf, isChat, kindOf, ids, create, store, cleanPath, pullBlock, descOf, pullKey, standingOf, landingOf, withPath,
-    PULL_LIST, PULL_LEAF, held, putRows, leaving };
+    PULL_LIST, PULL_LEAF, held, putRows, leaving, pullFrom };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -23,6 +23,10 @@
 // on Windows and Linux) and, in the Mac app and the extension, by dragging it out. A list whose lines have no
 // actions of the server (the task chats of an agent) gives only `window`: its menu is that one item.
 //
+// «Add to folder ›» (2026-12-01, the folders of «Messengers», webchat/wc-folders.js) stands after Archive for a chat of a person,
+// a group or an order: a card at its side with Gennady's folders, each a tick (a press puts the chat in or takes it out and
+// the card stays), and «Create new folder». The page gives it (`folders`); the extension and the iPhone have none.
+//
 // Gives global.LexChatMenu:
 //   items(o)            the items: o = { window, pinned, unread, archived, important, muted, act(name), mute(on),
 //                       rename(), remove() }; muted true or false — Unmute or Mute (act 'mute' / 'unmute', or mute(on)
@@ -41,8 +45,22 @@
 //   remove(o)           asks «Delete this chat?» and acts: o = { confirm, text, act } → Promise<boolean>
 //   more                null, or (row) → more items for the menu of that line, right after «Open in new window»: the page
 //                       sets it — «Open as a block» for a line inside a tile of the board (wave 4, lex-today.js pullItems)
+//   folders             null, or (key, row) → the item «Add to folder» of that chat, or null; key — the key of its row of
+//                       lex_flow: the chatKey of a person or a group, 'profi:<order>'
 (function (global) {
   'use strict';
+
+  // The key of a chat of a person, a group or an order by its place (lex-chat-window.js); a chat of Lex or of an agent has none.
+  function folderKey(p) {
+    if (!p || p.agent) return null;
+    if (p.kind === 'profi_message') return p.order ? `profi:${p.order}` : null;
+    return p.kind === 'folder_message' && p.chatKey ? String(p.chatKey) : null;
+  }
+  function folderItem(o) {
+    const key = typeof api.folders === 'function' ? folderKey(o.window) : null;
+    if (!key) return null;
+    try { return api.folders(key, o.row || null) || null; } catch (_) { return null; }
+  }
 
   function items(o) {
     const out = [];
@@ -65,6 +83,8 @@
           ? { label: 'Unarchive', icon: 'unarchive', run: () => o.act('unarchive') }
           : { label: 'Archive', icon: 'archive', run: () => o.act('archive') });
       }
+      const folder = folderItem(o);
+      if (folder) out.push(folder);
     }
     if (acts && typeof o.important === 'boolean') {
       out.push(o.important
@@ -144,6 +164,6 @@
     return !!ok;
   }
 
-  const api = { items, open, attach, remove, more: null };
+  const api = { items, open, attach, remove, more: null, folders: null };
   global.LexChatMenu = api;
 })(typeof self !== 'undefined' ? self : globalThis);

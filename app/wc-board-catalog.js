@@ -15,6 +15,7 @@
 //   LB                LexBoard
 //   people()          the rows of lex_flow (wc-messenger answer): [{ kind, key, title, line, chat }]
 //   chips()           the people's sections with a chip: [{ id, title }]
+//   folders()         the folders of Messengers Gennady made: [{ id: 'own:<n>', title }]
 //   pages()           the pages of Docs: [{ id, title, icon, parent_id }] (wc-board-doc.js), or null while not read
 //   spaceName()       the name of the space on the screen
 //   onShown(on)       the panel came or went (the window makes room)
@@ -103,6 +104,7 @@
         builtin('pinned', 'Pinned chats', 'pin', 4, 4),
       ];
       for (const c of (d.chips ? d.chips() : [])) if (c && c.id) lists.push(folder(`tab:${c.id}`, `Folder · ${oneLine(c.title) || c.id}`, oneLine(c.title)));
+      for (const f of (d.folders ? d.folders() : [])) lists.push(folder(f.id, `Folder · ${oneLine(f.title)}`));
       for (const [f, n] of [['telegram', 'Telegram'], ['whatsapp', 'WhatsApp'], ['max', 'Max'], ['profi', 'Profi.ru'], ['archive', 'Archive']]) lists.push(folder(f, `Folder · ${n}`));
       if (has('profi')) lists.push(section('profi', 'New orders · Profi.ru', 'profi', 4, 8));
       out.push({ title: 'Lists', items: lists });

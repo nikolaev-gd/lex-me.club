@@ -1558,9 +1558,21 @@
   // as the column right of the rail (#wc-flow), a narrow one in the drawer of ≡ (#wc-flow-drawer). Each line is the line
   // of its own section (the folder's, the order's, the agent's, the panel's of the chats of Lex) and opens its chat the way
   // that section does, with no arrow: the list stands beside the chat. The sections of the people have no button.
+  // The row of «Messengers» and the folders he made (wc-folders.js): the account's; a frame of a tile has no list of chats.
+  const foldersAt = (id) => (t) => global.LexBoard.kindOf(t.id) === 'folder' && !!t.ref && t.ref.folder === id;
+  const folders = global.WcFolders && !embed ? global.WcFolders.create({
+    rpc: newsRpc,
+    follow: (run) => { const f = signals.follow(['messengers'], run, {}); return () => f.stop(); },
+    opId: () => global.LexSection.newOpId(),
+    remember: (undo, label) => today.remember(['*'], undo, label),
+    blocks: (id) => today.dropTiles(foldersAt(id)),
+    say: (text) => toast(text, { error: true }),
+    onChange: () => { if (lists) lists.foldersChanged(); if (catalog) catalog.refresh(); today.sweep(); },
+  }) : null;
   const flow = global.LexFlow.create({
     read,
     rpc: newsRpc,
+    messengers: (v, fresh) => { if (folders) folders.take(v, fresh); },
     signals: quietSignals,
     tabs: (o) => WcUI.tabs(o),
     live: (id) => (SECTIONS[id] && SECTIONS[id].build ? ensureSection(id) : null),
@@ -1669,8 +1681,44 @@
     if (!k || !key) return;
     try { global.localStorage.setItem(k, JSON.stringify([String(key)].concat(openedChats().filter((x) => x !== String(key))).slice(0, OPENED_MAX))); } catch (_) { /* not kept */ }
   }
+  // The windows and the menus of the folders: the chats they take are the lists', archived ones too.
+  const chatMark = (id) => {
+    const M = global.LexMessage;
+    const n = M && M.avatarMark && M.CHANNELS && M.CHANNELS[id] ? M.avatarMark(id, 48).querySelector('svg') : null;
+    return n ? n.cloneNode(true) : global.LexSection.markSvg(global.LexSection.RAIL_MARKS.people, 16, 2);
+  };
+  const CHANNEL_WORD = { telegram: 'Telegram', whatsapp: 'WhatsApp', max: 'Max', profi: 'Profi.ru' };
+  const folderUi = folders ? global.WcFolders.ui({
+    folders,
+    chats: () => (lists ? lists.members() : []).map((c) => ({
+      key: c.key, title: c.title, sub: `${CHANNEL_WORD[c.channel] || 'Chat'}${c.archived ? ' · Archived' : ''}`,
+      face: () => global.LexMessage.avatar((c.row.line && c.row.line.client) || c.title || '?', { size: 48, photo: (c.row.line && c.row.line.photo) || (c.row.face && c.row.face.photo) || null, io: global.LexFileAttach && global.LexFileAttach.webIo }),
+    })),
+    ready: () => { if (lists) lists.readArchive(); },
+    unreadIn: (tab) => (lists ? lists.unreadRows(tab).length : 0),
+    markRead: (tab) => markTabRead(tab),
+    mark: chatMark,
+  }) : null;
+  // «Mark as read» of a tab: each of its chats by the one door of every list (chat_act); the numbers go at once.
+  async function markTabRead(tab) {
+    const keys = lists.unreadRows(tab).map((r) => r.line && r.line.chatKey).filter(Boolean);
+    const orders = lists.unreadRows(tab).map((r) => r.line && r.line.order).filter(Boolean);
+    const u = global.LexSection.unread();
+    const without = (m, list) => { const out = Object.assign({}, m); for (const k of list) delete out[k]; return out; };
+    global.LexSection.setUnread(Object.assign({}, u, { chats: without(u.chats, keys), orders: without(u.orders, orders) }));
+    flow.repaintChips();
+    lists.numbers();
+    let bad = false;
+    for (const k of keys) {
+      try { await newsRpc('chat_act', { p_op_id: global.LexSection.newOpId(), p_chat_key: k, p_act: 'read' }); } catch (e) { bad = true; console.warn('[wc] mark a tab read:', e && e.message); }
+    }
+    readUnread();
+    if (bad) toast('Not all chats were marked.', { error: true });
+  }
   const lists = global.WcMessenger ? global.WcMessenger.create({
     read,
+    folders,
+    ui: folderUi,
     signals: quietSignals,
     // The one read of lex_flow on the page is Flow's (lex-flow.js feed): the lists take its answer.
     feed: flow.feed || null,
@@ -1862,6 +1910,7 @@
     // The grid of tiles (29.11.2026, «Сетка плиток»): ⋯ of a tile, the spaces to copy a tile to, a chat tile's own lines,
     // the tiles of Docs, the catalog «Add block».
     menu: (anchor, items) => WcUI.menu(anchor, items),
+    after: (ms, fn) => setTimeout(fn, ms),
     spaces: () => (spacesReg ? spacesReg.list : []),
     newSpace: spacesReg ? (cb) => newSpace(cb) : null,
     tileItems: (t) => {
@@ -1877,7 +1926,7 @@
       : boardDoc ? boardDoc.tile(kind, id, dims, tile) : null),
     // Pulled out (wave 4): a tile just made from a row or a head — its chat live at once; a chat let go over a unit that
     // holds it — where it opens there.
-    pulled: (sp, id, on, pull) => { if (boardChat) boardChat.pulled(sp, id, on, !!(pull && pull.loud)); },
+    pulled: (sp, id, on, pull) => { WcUI.closeMenu(); if (boardChat) boardChat.pulled(sp, id, on, !!(pull && pull.loud)); },
     unitDock: (id, ref) => (boardUnit ? boardUnit.dock(id, ref) : null),
     catalog: () => { if (catalog) catalog.open(); },
     openKey: () => (sectionOn ? null : state.conversationId || null),
@@ -2320,6 +2369,8 @@
     if (t.id === 'shopping' && hasSection('shopping') && dims.h >= 4 && dims.width >= global.LexBoard.LIST_MIN) return boardSection.preview({ section: 'shopping' });
     return undefined;
   }
+  // «Add to folder ›» of the menu of a chat: a folder made there is picked in the tile of the row of tabs the line stands in.
+  if (global.LexChatMenu && folderUi) global.LexChatMenu.folders = (key, row) => folderUi.chatItem(key, lists.tabOf(row) || (() => {}));
   // «Open as a block» in the menu of a line of a tile of the board (wave 4): the line pulled out without a mouse.
   if (global.LexChatMenu) global.LexChatMenu.more = (row) => (row && row.closest && row.closest('#wc-today') ? today.pullItems(row) : []);
   catalog = global.WcBoardCatalog ? global.WcBoardCatalog.create({
@@ -2330,6 +2381,7 @@
     sizesFor: (id) => today.sizesFor(id),
     people: () => (lists && lists.answer && Array.isArray(lists.answer.rows) ? lists.answer.rows : []),
     chips: () => (flow.chips || []),
+    folders: () => (folders ? folders.folders.filter((f) => !folders.isNew(f.id)) : []),
     pages: () => (boardDoc ? boardDoc.pages() : null),
     spaceName: () => today.spaceName,
     // The designer's catalog (29.11.2026): a tile as it would stand, the cell of the board, a block shown, a new page.
@@ -7578,7 +7630,14 @@
     // A folder has no screen of its own (its chats stand on the main page): its chats in the column beside, a chat
     // pressed opens on the right of it, as the folder tile of the board shows them.
     // The key is a folder of people (its section 'folder:<key>') or a folder of the list (all, waiting, telegram, …).
-    const listFolder = SECTIONS[id] ? id : (LIST_FOLDERS.has(w.chatKey) ? w.chatKey : null);
+    // …or a folder he made (own:<n>): once the folders of the account are known.
+    const own = /^own:\d+$/.test(String(w.chatKey || ''));
+    if (own && lists && folders) {
+      lists.setActive(true);
+      for (let i = 0; i < 30 && !folders.known; i++) await new Promise((resolve) => setTimeout(resolve, 200));
+      if (!folders.has(w.chatKey)) lists.setActive(false);
+    }
+    const listFolder = SECTIONS[id] ? id : (LIST_FOLDERS.has(w.chatKey) || (own && folders && folders.has(w.chatKey)) ? w.chatKey : null);
     if (w.view === 'folder' && listFolder) {
       openChatsPanel({ kind: 'folder', id: `folder-window-${w.chatKey}`, ref: { folder: listFolder } });
       return;

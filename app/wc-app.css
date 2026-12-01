@@ -2333,6 +2333,18 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   font: inherit;
   font-size: 16px;
 }
+/* The window of a folder (В7.117): the field, the word of its error under it, the search and the chats with their circles; a
+ * red press at the left of the buttons. */
+.wc-modal-card.is-folder > input { margin-bottom: 0; }
+.wc-modal-card > input.is-bad { border-color: var(--danger); }
+.wc-modal-error { min-height: 16px; margin: 4px 0; color: var(--danger); font-size: 13px; line-height: 16px; }
+.wc-folder-list { position: relative; height: min(352px, calc(100vh - 320px)); margin: 0 -8px 16px; }
+.wc-folder-list > .lex-section-list { box-sizing: border-box; height: 100%; overflow-y: auto; overscroll-behavior: contain; padding: 0 8px; scrollbar-width: thin; }
+.wc-folder-list > [hidden] { display: none; }
+.wc-folder-list .lex-section-row-main { align-items: center; }
+.wc-folder-list .lex-section-row-words { flex: 1 1 auto; min-width: 0; }
+.wc-folder-list .lex-folder-check { flex: none; display: flex; color: var(--fg-muted); }
+.wc-modal-actions > .is-left { margin-right: auto; color: var(--danger); }
 /* ── Пополнение ─────────────────────────────────────────────────────────── */
 .wc-topup-row {
   display: flex;
@@ -2810,6 +2822,28 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   background: var(--accent);
 }
 .wc-tabs.is-folders .wc-tab:focus-visible { outline-offset: -2px; }
+/* The row of tabs with «+» (В7.27, «Ряд вкладок папок»; webchat/wc-tab-row.js): the line across the whole row, the tabs
+ * scroll, «+» stands at the right. A tab carried along the row goes after the hand lifted, the others step aside in 120 ms;
+ * carried out as a block its word stands at half strength. */
+.lex-folder-row { display: flex; min-width: 0; box-shadow: inset 0 -1px 0 var(--line); }
+.lex-folder-row > .wc-tabs.is-folders { flex: 0 1 auto; padding: 0 0 0 4px; box-shadow: none; }
+.lex-folder-row > .wc-icon-btn { flex: none; }
+.lex-folder-row > .wc-icon-btn[hidden] { display: none; }
+.lex-folder-row > .wc-icon-btn svg { width: 20px; height: 20px; }
+.lex-folder-row.is-moving .wc-tab { cursor: grabbing; }
+.lex-folder-row.is-moving .wc-tab:not(.is-lifted) { transition: transform 120ms ease; }
+.wc-tabs.is-folders .wc-tab.is-lifted,
+.wc-tabs.is-folders .wc-tab.is-lifted:hover:not([aria-selected="true"]) {
+  z-index: 1;
+  border-radius: 8px;
+  background: var(--bg-raised);
+  color: var(--fg);
+  box-shadow: var(--shadow-sm);
+  transition: none;
+  opacity: 1 !important;   /* in the hand it is no pressed button (lex-busy.css) */
+}
+.wc-tabs.is-folders .wc-tab.is-out { opacity: .5; }
+@media (prefers-reduced-motion: reduce) { .lex-folder-row.is-moving .wc-tab:not(.is-lifted) { transition: none; } }
 .wc-tab-count {
   min-width: 20px;
   height: 20px;

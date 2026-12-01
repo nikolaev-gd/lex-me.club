@@ -9,6 +9,8 @@
 .lex-search-input { flex: 1 1 auto; min-width: 0; height: 34px; margin: 0; padding: 0; border: 0; outline: none; background: transparent; color: var(--fg); font: inherit; font-size: 14px; line-height: 20px;
   -webkit-appearance: none; appearance: none; }
 .lex-search > .lex-search-input:focus-visible { outline: none; box-shadow: none; }
+/* In a window (В7.16) the field is this one, not the field of the window. */
+.wc-modal-card .lex-search > .lex-search-input { width: auto; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; font-size: 14px; }
 .lex-search-input::placeholder { color: var(--fg-faint); opacity: 1; }
 .lex-search-input::-webkit-search-cancel-button, .lex-search-input::-webkit-search-decoration { display: none; -webkit-appearance: none; }
 /* × — the common button-mark, its zone 44, its ground under the pointer 24: the frame of the field is not covered. */

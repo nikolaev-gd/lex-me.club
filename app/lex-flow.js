@@ -40,6 +40,8 @@
 //   showFeed(order)          the chat of new orders, at that order or at its top
 //   showBot()                the bot's service chat
 //   openQuestions()          the feed of questions
+//   messengers(v, fresh)     the field `messengers` of every first portion (own_folders.sql; absent — an older server);
+//                            fresh — the server's answer, not the copy of this device
 //   openAgent(agent, chatKey)  a task chat of an agent, beside the list
 //   onNew()                  the pencil of the head, the tile «New chat»
 //   onToday()                the tile «Today» (the drawer)
@@ -436,6 +438,8 @@
 
     function commit(first, extra, cur, leftAt) {
       epoch += 1;
+      // The row of tabs of «Messengers» and the folders of the account come with the first portion (webchat/wc-folders.js).
+      if (deps.messengers) deps.messengers(first.messengers, leftAt > 0);
       answer = first;
       more = extra;
       cursor = cur || null;

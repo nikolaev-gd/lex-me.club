@@ -52,6 +52,14 @@
    window narrower — the row goes sideways); «+» puts the grid of emoji in the place of the items. */
 .lex-sl-menu.has-react { width: min(366px, calc(100vw - 16px)); }
 .lex-sl-menu.is-react-grid > .lex-sl-menu-item { display: none; }
+/* The card at the side of an item (В7.33, «Add to folder»): 220 wide, as high as 320, then it scrolls; its item stands lit
+   while the card is open, a chevron 16 --fg-faint at its right; the ticks 16 stand at the right of the words. */
+.lex-sl-menu.is-sub { width: 220px; max-height: 320px; overflow-y: auto; overscroll-behavior: contain; }
+.lex-sl-menu-item > .lex-sl-menu-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lex-sl-menu-item.is-open { background: var(--bg-hover); }
+.lex-sl-menu-more { flex: none; display: flex; width: 16px; height: 16px; margin-left: auto; color: var(--fg-faint); }
+.lex-sl-menu-more svg { width: 16px; height: 16px; }
+.lex-sl-menu-sep { height: 1px; margin: 4px 6px; background: var(--line); }
 
 /* ── the sheet of the time (В7.10 = В7.15) ─────────────────────────────── */
 .lex-sl-scrim { position: fixed; inset: 0; z-index: 93; background: var(--scrim); }

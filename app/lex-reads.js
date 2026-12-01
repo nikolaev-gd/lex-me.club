@@ -111,6 +111,10 @@
     // commands and writes
     'profi_command', 'profi_command_result', 'profi_busy_command', 'profi_send', 'profi_send_text', 'profi_send_at',
     'profi_send_cancel', 'profi_box_text', 'profi_box_channel', 'folder_send_drop', 'folder_send_cancel', 'open_news_item', 'save_news_position',
+    // the row of «Messengers» and the owner's folders (own_folders.sql): commands, and the read of a signal — the first
+    // frame has it from the copy of lex_flow
+    'lex_messengers', 'lex_own_folder_create', 'lex_own_folder_edit', 'lex_own_folder_delete', 'lex_own_folder_restore',
+    'lex_messengers_tab_put', 'lex_messengers_tab_off',
     'save_news_settings', 'rename_chat', 'set_chat_hidden', 'chat_act', 'lex_turn_stopped', 'attach_to_turn',
     'lex_push_register', 'lex_push_unregister', 'lex_push_badge_on', 'lex_chat_presence',
     'lex_live_register', 'lex_notification_set', 'lex_notification_mode_set', 'lex_notification_breakthrough_set',
