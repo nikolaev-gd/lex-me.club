@@ -1428,7 +1428,6 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
   box-sizing: border-box;
   display: block;
   width: 100%;
-  overflow: hidden;
   border-radius: 18px 18px 18px 6px;
   background: var(--lex-bubble-in);
   color: var(--fg, var(--lex-plain-fg));
@@ -1437,6 +1436,9 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
   text-align: left;
 }
 .lex-order svg { display: block; flex: none; fill: none; stroke: currentColor; }
+/* Its grounds follow its corners; it cuts nothing: the row of actions stands under it (.lex-msg-foot). */
+.lex-order > :first-child { border-top-left-radius: 18px; border-top-right-radius: 18px; }
+.lex-order > :nth-last-child(1 of :not(.lex-msg-foot)) { border-bottom-right-radius: 18px; border-bottom-left-radius: 6px; }
 .lex-order-ask {
   display: flex;
   align-items: flex-start;
@@ -1674,38 +1676,34 @@ a.lex-order-title:hover { text-decoration: underline; }
 .lex-stamp, .lex-bubble-foot, .lex-reactions, .lex-bubble-copy, .lex-msg-head .lex-msg-time, .lex-msg-more,
 .lex-intake-time, .lex-profi-lex-head { -webkit-user-select: none; user-select: none; }
 [data-lex-menu] { position: relative; }
-/* «⋯» — for a mouse only, over the message it belongs to: a zone 44 (the standard's button), in it a round plate 28
-   and three dots 18 in the muted colour. The zone stands 8 out of the plate on every side. */
-.lex-msg-more { display: none; }
+/* The row of actions of a message that has no row of its window (LexMessage.attachMenu without `row`; В7.78, 01.12.2026):
+   Copy and «⋯» right under it, at the left of what came and at the right of what went, the marks level with the words.
+   Its place — 24 under the message — is kept always, so nothing moves and nothing stands over another message. A mouse
+   only: a finger has the hold and the place is not kept. */
+.lex-msg-foot { display: none; }
 @media (hover: hover) and (pointer: fine) {
-  [data-lex-menu] > .lex-msg-more {
-    -webkit-appearance: none; appearance: none;
-    display: grid; place-items: center; position: absolute; z-index: 2; top: -8px;
-    width: 44px; height: 44px; padding: 0; border: 0; border-radius: 22px; background: transparent;
-    color: var(--fg-muted, var(--lex-section-muted));
-    cursor: pointer; opacity: 0; pointer-events: none; transition: opacity 120ms ease;
+  [data-lex-foot] { position: relative; }
+  [data-lex-foot][data-lex-foot] { margin-bottom: 24px; }
+  .lex-msg-foot {
+    --lex-answer-row-fg: var(--fg-muted, var(--lex-section-muted));
+    --lex-answer-row-fg-hover: var(--fg, var(--lex-plain-fg));
+    --lex-answer-row-bg-hover: var(--bg-hover, var(--lex-plate));
+    --lex-answer-row-size: 24px;
+    --lex-answer-row-icon: 16px;
+    display: flex; position: absolute; top: 100%; left: 0; height: 24px; margin: 0; padding: 0;
+    cursor: default; opacity: 0; pointer-events: none; transition: opacity 120ms ease;
+    -webkit-user-select: none; user-select: none;
   }
-  [data-lex-menu] > .lex-msg-more::before {
-    content: ''; position: absolute; z-index: -1; inset: 8px; box-sizing: border-box; border-radius: 50%;
-    background: var(--bg-raised, var(--lex-plate)); border: 1px solid var(--line, transparent);
-  }
-  /* A bubble on the left: «⋯» right of it; on the right: left of it; a message across the lane: in its corner. */
-  [data-lex-menu][data-lex-side="in"] > .lex-msg-more { left: calc(100% - 2px); }
-  [data-lex-menu][data-lex-side="out"] > .lex-msg-more { right: calc(100% - 2px); }
-  /* A message across the lane without a row of its own (a record of a feed, a letter of News): at its right, level with
-     its first line — the line of its name and time. Never over the edge of the message above it: it read as that
-     message's «⋯» (Gennady, 23.11.2026). The messages of a talk with Lex carry «⋯» in their row (В7.78). The zone
-     stays inside the lane (a lane scrolls sideways when something stands out of it). */
-  [data-lex-menu]:not([data-lex-side]) > .lex-msg-more { right: 0; top: -12px; }
-  [data-lex-menu]:hover > .lex-msg-more, [data-lex-menu] > .lex-msg-more:focus-visible, [data-lex-menu] > .lex-msg-more.is-open {
-    opacity: 1; pointer-events: auto;
-  }
-  [data-lex-menu] > .lex-msg-more:hover, [data-lex-menu] > .lex-msg-more.is-open { color: var(--fg, var(--lex-plain-fg)); }
-  [data-lex-menu] > .lex-msg-more:hover::before, [data-lex-menu] > .lex-msg-more.is-open::before { background: var(--bg-active, var(--lex-plate)); }
-  [data-lex-menu] > .lex-msg-more:focus-visible { outline: none; }
-  [data-lex-menu] > .lex-msg-more:focus-visible::before { outline: 2px solid var(--line-focus, var(--line-strong)); outline-offset: 1px; }
-  .lex-selecting [data-lex-menu] > .lex-msg-more { display: none; }
+  .lex-msg-foot .lex-answer-row-btn { min-width: 32px; }
+  [data-lex-side="out"] > .lex-msg-foot { left: auto; right: 0; }
+  /* A message without a bubble: the mark level with its words, the zone 8 to the left of them. */
+  .lex-msg > .lex-msg-foot, .lex-whois-agent > .lex-msg-foot, [data-lex-foot]:has(> .lex-whois-agent) > .lex-msg-foot,
+  .lex-unit-read-card > .lex-msg-foot { left: -8px; }
+  [data-lex-foot]:hover > .lex-msg-foot, .lex-msg-foot:focus-within,
+  .lex-msg-foot:has(.lex-msg-more.is-open), .lex-msg-foot:has(.is-copied) { opacity: 1; pointer-events: auto; }
+  .lex-selecting .lex-msg-foot { display: none; }
 }
+@media (prefers-reduced-motion: reduce) { .lex-msg-foot { transition: none; } }
 /* The row of actions under a message (23.11.2026, as in claude.ai; ios/Lex/STANDARD.md В7.78). Retry — a button-mark
  * like Copy. The time of one's own message — 12 in the muted colour, digits of one width, 4 before the first button;
  * it is not copied and not selected. «⋯» of the message menu (LexMessage.attachMenu({ row })) — the last button of the

@@ -4182,7 +4182,8 @@
   //   attachMenu(el, o)   the menu of the message `el` (a bubble, an answer, a record, a card). It opens by the
   //                       right button of a mouse (over a link, a picture or a video — the browser's own menu),
   //                       by a finger held 480 ms (lex-long-press.js), by the key of the menu or Shift+F10, and by
-  //                       «⋯», which a mouse sees when it is over the message. A mouse held on the text selects.
+  //                       «⋯» of the row under the message, which a mouse sees when it is over the message. A mouse
+  //                       held on the text selects.
   //     o = { text() — the plain text of the whole message; html() — its formatted text (a model's answer:
   //           Copy puts both kinds on the clipboard); body — the node of its text (default el); who(), at() —
   //           the name and the moment for a copy of several («Name, [17.11.2026 10:12]»); host — the list it
@@ -4196,8 +4197,9 @@
   //           the bar of Select; Retry — where the row (o.row) has its Retry, on a surface that called menuRetry(true);
   //           a given `reply` also swipes: a finger
   //           drawn right across the message replies to it; row — the row of
-  //           actions under the message (В7.78, an element or a function that finds it): «⋯» is its last button,
-  //           not a circle over the message }
+  //           actions under the message (В7.78, an element or a function that finds it): «⋯» is its last button;
+  //           without it the part draws the row itself — Copy and «⋯» under the message; foot — the element the row
+  //           stands under when the message is more than `el` (an agent's word with its files) }
   //   placeMore(el)       «⋯» of `el` back to the end of its row (after the window painted or changed the row)
   //   copyText(plain, html)   onto the clipboard: both kinds when html is given → Promise<bool>
   //   plainOf(node)       the words of a formatted text without its marks: lists with «• » and «1. »
@@ -4213,7 +4215,7 @@
   // What is not the words of a message: the line of the channel and the time, Copy, reactions, the head of a
   // record, the quote of another message, «Forwarded from», «⋯» and the rings of Select, the row under an answer.
   const SKIP = '.lex-stamp, .lex-bubble-copy, .lex-reactions, .lex-bubble-foot, .lex-msg-head, .lex-msg-more, '
-    + '.lex-quote, .lex-forwarded, .lex-bubble-label, .lex-answer-row, .wc-turn-foot, .lex-intake-head, .lex-intake-time, '
+    + '.lex-quote, .lex-forwarded, .lex-bubble-label, .lex-answer-row, .lex-msg-foot, .wc-turn-foot, .lex-intake-head, .lex-intake-time, '
     + '.lex-intake-act, .lex-profi-lex-head, .lex-talk-line, button, [data-lex-skip]';
   const SELECT_D = ['M9 12l2 2 4-4', 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z'];
   const LINK_D = ['M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5', 'M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5'];
@@ -4410,8 +4412,8 @@
     if (!o || !global.LexSendLater || !el.isConnected) return;
     const part = selectedIn(el);
     const items = menuItems(el, o, part);
-    // «⋯» over the message or in its row (В7.78): it stays lit, and its row seen, while the menu is open.
-    const more = (MORE.get(el) || {}).more || el.querySelector(':scope > .lex-msg-more');
+    // «⋯» in the row under the message (В7.78): it stays lit, and its row seen, while the menu is open.
+    const more = (MORE.get(el) || {}).more;
     if (more) more.classList.add('is-open');
     if (el.tabIndex < 0 && !el.hasAttribute('tabindex') && how && how.anchor === el) el.setAttribute('tabindex', '-1');
     el.classList.add('is-menu');
@@ -4457,8 +4459,8 @@
     el.setAttribute('data-lex-menu', '');
     if (o.side) el.setAttribute('data-lex-side', o.side);
     let finger = false;
-    // «⋯» over the message for a mouse (hidden for a finger: its menu is the hold), in the order of Tab.
-    const more = make('button', 'lex-msg-more');
+    // «⋯» — the last button of the row of actions under the message (В7.78); a finger has the hold instead.
+    const more = make('button', 'lex-msg-more lex-answer-row-btn is-in-row');
     more.type = 'button';
     more.title = 'More';
     more.setAttribute('aria-label', 'Message actions');
@@ -4469,17 +4471,34 @@
     more.appendChild(dots);
     more.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); openMenu(el, { anchor: more }); });
     more.addEventListener('pointerdown', (e) => e.stopPropagation());
-    // o.row (23.11.2026, the row of actions under a message, В7.78): «⋯» is the last button of the message's own row
-    // under it — an element or a function that finds it (null — no row yet: no «⋯» until it comes; the menu still
-    // opens by the right button, a hold and the key). Without o.row — over the message, as before.
+    // Where the row is. o.row — the window's own row (the talk with Lex): an element or a function that finds it (null —
+    // no row yet: no «⋯» until it comes; the menu still opens by the right button, a hold and the key). Without o.row
+    // the row is this part's own, so no message of any chat stands without one (01.12.2026, Gennady: «Такое везде должно
+    // быть… а остальное удали»): Copy and «⋯» under the message, in a place kept for them (.lex-msg-foot).
+    let foot = null;
+    const footHost = o.foot || el;
+    const ownRow = () => {
+      if (!foot) {
+        foot = make('div', 'lex-msg-foot');
+        foot.setAttribute('data-lex-skip', '');
+        const A = global.LexAnswerRow;
+        const r = A && A.create ? A.create({ copyLabel: 'Copy',
+          copy: () => copyText(wholeText(o, el), o.html ? o.html() : '') }) : make('div', 'lex-answer-row');
+        foot.appendChild(r);
+        // A press in the row is never a press on the message (a card that opens, a bubble that is carried).
+        for (const type of ['click', 'pointerdown']) foot.addEventListener(type, (e) => e.stopPropagation());
+        footHost.setAttribute('data-lex-foot', '');
+      }
+      if (foot.parentNode !== footHost || footHost.lastElementChild !== foot) footHost.appendChild(foot);
+      return foot.firstElementChild;
+    };
     const home = () => {
-      if (!o.row) return el;
+      if (!o.row) return ownRow();
       const r = typeof o.row === 'function' ? o.row() : o.row;
       return r && r.isConnected !== false ? r : null;
     };
-    if (o.row) more.classList.add('lex-answer-row-btn', 'is-in-row');
-    // A message drawn again in place (a frame of an answer, the slicing into words) loses «⋯»: it comes back
-    // when the mouse or the focus comes. In a row it stays the last button.
+    // A message drawn again in place (a frame of an answer, the slicing into words) loses its row: it comes back when
+    // the mouse or the focus comes. «⋯» stays the last button.
     const keepMore = () => {
       const h = home();
       if (!h) { if (more.parentNode) more.remove(); return; }
@@ -4525,7 +4544,7 @@
     // A double tap of a finger — 👍 (29.11.2026): a message that has the bar of reactions (`react`).
     if ('react' in o) doubleTapThumb(el, o, () => finger);
     return { open: (how) => openMenu(el, how || { anchor: more }), more,
-      detach: () => { if (hold) hold.detach(); if (swipe) swipe.detach(); MENU.delete(el); more.remove(); } };
+      detach: () => { if (hold) hold.detach(); if (swipe) swipe.detach(); MENU.delete(el); more.remove(); if (foot) { foot.remove(); footHost.removeAttribute('data-lex-foot'); } } };
   }
 
   // What a touch or a press on it is not a gesture of the message: a link, a picture, a video, a field, a button, a quote.

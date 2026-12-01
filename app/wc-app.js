@@ -117,7 +117,7 @@
       if (e.button !== 0 || !profiChat || typeof profiChat.forwardOf !== 'function') return;
       const t = e.target && e.target.closest ? e.target : null;
       const turn = t && t.closest('#wc-thread .wc-turn.lex-profi-msg[data-uid]');
-      if (!turn || t.closest('.lex-msg-more, input, textarea, [contenteditable="true"]')) return;
+      if (!turn || t.closest('.lex-msg-foot, input, textarea, [contenteditable="true"]')) return;
       const file = t.closest('.lex-file, .lex-photo, .lex-voice, .lex-video');
       if (!file && (t.closest('.lex-more-text') || !t.closest('.lex-bubble'))) return;
       const whole = profiChat.forwardOf(turn.dataset.uid);

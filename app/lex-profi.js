@@ -1079,7 +1079,6 @@
         // The message of the order, not an answer of a model (docs/spec/21-chat-canvas.md, «Виды чатов и их части»): the
         // common menu — Copy (the words of the order) and Select, as an order of New orders.
         if (M.attachMenu) {
-          // No side: the order cuts what stands out of it, so «⋯» stands in its top right corner, as on a record of a feed.
           M.attachMenu(node, {
             text: () => M.orderWords({ title: data.title, budget: data.budget, facts: (data.facts || []).join(' · '),
               sections, note: (data.foot || []).join(' · ') }),
@@ -1301,9 +1300,15 @@
           row.appendChild(part);
           // What the agent brought with its word: the cards and the pictures of an answer (В7.112).
           const brought = M.answerFiles ? M.answerFiles(storedFilesOf(t.attachments), fileIo) : null;
-          if (brought) row.appendChild(brought);
+          // The row of actions stands under all of it: the word and its files are one.
+          let whole = null;
+          if (brought) {
+            whole = make('div', '');
+            row.appendChild(whole);
+            whole.append(part, brought);
+          }
           row.dataset.in = '1';
-          if (!still) self.attachWhoisMenu(row, part, t, null, false);
+          if (!still) self.attachWhoisMenu(row, part, t, null, false, whole);
           return row;
         }
         const wait = whoisWaits(uid);
@@ -1382,12 +1387,13 @@
 
       // The menu of a turn of the branch: Copy and Select as of every message; Reply on a word the agent waits an answer to
       // or on an attach of it.
-      attachWhoisMenu(row, face, t, side, canReply) {
+      attachWhoisMenu(row, face, t, side, canReply, whole) {
         const M = global.LexMessage;
         if (!M || !M.attachMenu) return;
         const uid = String(t.uid || '');
         M.attachMenu(face, {
           ...(side ? { side } : {}),
+          ...(whole ? { foot: whole } : {}),
           body: face.querySelector('.lex-q-text, .lex-bubble-text') || face,
           who: () => (side === 'out' ? '' : 'Lex'),
           at: () => t.authoredAt || null,
@@ -1549,7 +1555,7 @@
 
       // The menu of a message (В7.36): the common menu of a message (LexMessage.attachMenu, block 2 of 2026-11-18)
       // — Reply (with the words selected in it, if any), Copy, Select, Show the earlier text of an edited one. The
-      // right button of a mouse, a finger held 480 ms, the key of the menu, «⋯» over the bubble for a mouse; over
+      // right button of a mouse, a finger held 480 ms, the key of the menu, «⋯» of the row under it for a mouse; over
       // a photo, a link or a file the right button gives the browser's own menu.
       attachMenu(root, face, t) {
         const M = global.LexMessage;
@@ -2827,7 +2833,6 @@
       // A message of the monitor, not an answer of a model (docs/spec/21-chat-canvas.md, «Виды чатов и их части»): the
       // common menu — Copy (the title, the client, the text of the order) and Select; its buttons stay its own.
       if (M.attachMenu) {
-        // No side: the order is across the lane and cuts what stands out of it — «⋯» in its top right corner.
         M.attachMenu(node, {
           text: () => M.orderWords({ ...base, text: it.description, reply: it.draft }),
           body: node.querySelector('.lex-order-in') || node,

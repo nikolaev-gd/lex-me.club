@@ -355,7 +355,7 @@
 
   // ── The menu of a message ────────────────────────────────────────────────
   // One for every chat and every surface (lex-message.js, attachMenu, block 2 of 2026-11-18): the right
-  // button of a mouse, a finger held 480 ms, the key of the menu, «⋯» over the message for a mouse. A mouse
+  // button of a mouse, a finger held 480 ms, the key of the menu, «⋯» of the row under the message for a mouse. A mouse
   // held on the words selects them — in one's own message too.
 
   // Текст ЭТОГО хода как его написал человек. Нарезка на слова кладёт на
@@ -750,18 +750,20 @@
   }
 
   // The first message of a news chat: words of the letter, not a teacher's
-  // answer. No Markdown (it would restyle them) and no row under it: no model
-  // wrote it, so there is nothing to copy-and-repeat with another model. Under it
+  // answer. No Markdown (it would restyle them); the row under it — Copy and «⋯» only: no model
+  // wrote it, so there is nothing to repeat with another model. Under it
   // «Обсуждение с Lex»: the talk with the model starts there (ios/Lex/STANDARD.md В7.32).
   function newsTurn(text, head) {
     const bubble = el('.wc-bubble');
     global.LexNews.renderText(bubble, text);
     const talk = global.LexNews.talkLine ? global.LexNews.talkLine() : null;
-    const turn = el('.wc-turn.wc-turn-assistant.wc-turn-news', {}, [head, bubble, talk]);
+    const foot = el('.wc-turn-foot', {}, [answerRow(() => text || '', () => bubble)]);
+    const turn = el('.wc-turn.wc-turn-assistant.wc-turn-news', {}, [head, bubble, foot, talk]);
     turn.dataset.raw = text || '';
     // A news: its words without the line of its source; Copy link — the address of the source.
     const source = /\[Source\]\((https?:[^)\s]+)\)/.exec(text || '');
-    answerMenu(turn, bubble, { html: null, who: () => 'News', link: source ? () => source[1] : null });
+    answerMenu(turn, bubble, { html: null, who: () => 'News', link: source ? () => source[1] : null,
+      row: () => foot.querySelector(':scope > .lex-answer-row') });
     if (text && global.WcWordPick) WcWordPick.ready(bubble, text, 'news');
     return { turn, bubble };
   }

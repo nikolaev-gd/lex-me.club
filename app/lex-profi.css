@@ -62,6 +62,12 @@
 .lex-bubbles > .wc-turn.lex-profi-msg.is-group-in { position: relative; padding-left: 44px; }
 .lex-profi-msg.is-group-in > .lex-profi-face { position: absolute; left: 0; bottom: 0; }
 .lex-profi-msg.is-group-in.is-joined-next > .lex-profi-face { display: none; }
+/* A mouse: 24 under every bubble is the place of its row of actions (В7.78, lex-message.css .lex-msg-foot) — the photo stays
+ * at the bubble's bottom, the line of a send under the row. */
+@media (hover: hover) and (pointer: fine) {
+  .lex-profi-msg.is-group-in:has(> [data-lex-foot]) > .lex-profi-face { bottom: 24px; }
+  .lex-profi-msg.is-sent > [data-lex-foot] ~ .lex-draft-box-note { margin-top: 0; }
+}
 
 /* What the person wrote to the model: the bubble of the thread, grey, «To Lex» over it. No time inside (23.11.2026):
  * the time stands in the row of actions under it, with the mouse over it (В7.78), as under one's own message to Lex
