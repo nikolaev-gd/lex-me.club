@@ -701,7 +701,7 @@
     if (!mode || !global.LexDirectMode) return null;
     if (!directCallsObj) {
       directCallsObj = global.LexDirectMode.createVoiceCalls({
-        direct: mode, promptMeta, sessionFor: (ctx) => Promise.resolve(ctx && ctx.sessionId != null ? ctx.sessionId : null),
+        direct: mode, asks: 1, promptMeta, sessionFor: (ctx) => Promise.resolve(ctx && ctx.sessionId != null ? ctx.sessionId : null),
         store: (global.WcDirect && global.WcDirect.store) || null, log,
       });
     }
@@ -1374,6 +1374,7 @@
               videoId: meta0.videoId || null,
               surface: meta0.surface || 'standalone',
               pageType: 'text',
+              asks: 1,
               ...(newsChat ? { newsChat: true } : {}),
               ...promptMeta(msg.promptRefs),
             },

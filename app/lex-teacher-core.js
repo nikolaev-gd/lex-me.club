@@ -2408,6 +2408,8 @@
             ? { quoteUid: chatOptions.quoteUid,
               // the piece of that message the word answers (the words selected before Reply)
               ...(typeof chatOptions.quoteText === 'string' && chatOptions.quoteText ? { quoteText: chatOptions.quoteText } : {}) } : {}),
+          // The page draws the window of a button (ask:<n>, consent_windows.sql); a build that does not say so gets no button.
+          ...(chatOptions && chatOptions.asks === 1 ? { asks: 1 } : {}),
           // How many attachments this message carries, when a file (not a picture) is among them
           // (lex-file-attach.js): the server waits for their paths on the turn and tells the model.
           ...(chatOptions && Number.isInteger(chatOptions.attachments) && chatOptions.attachments > 0

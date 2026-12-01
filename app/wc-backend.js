@@ -1718,6 +1718,7 @@
         ...(!m.picks && m.pickFrom ? { pickBlockFrom: String(m.pickFrom) } : {}),
         surface: 'standalone',
         source: 'webchat',
+        asks: 1,   // this build draws the window of a button (ask:<n>, lex-draft-box.js): the base may put one
         turnIndex: buf.length - 1,
         // An order chat is built by the server: the monitor writes turns into it too. So is
         // a feed of Extended Mind: the database writes its entries into it.

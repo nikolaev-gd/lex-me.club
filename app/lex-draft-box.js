@@ -74,7 +74,8 @@
   const CANCELLED = 'отменено';
   const NOT_SENT = 'не отправлено';
   const KNOWN = new Set([DRAFT, SENDING, WAITS, RUNNING, CANCELLED, NOT_SENT, ...SENT]);
-  const BOX_KIND = /^box:\d+$/;
+  const BOX_KIND = /^(box|ask):\d+$/;   // ask — the window of a button (viewOfConsent): a build of before draws none of it
+  const isAsk = (m) => !!m && /^ask:\d+$/.test(String(m.kind || ''));
   const ALIVE_BOX = new Set([SENDING, WAITS, RUNNING]);
   const ALIVE_OLD = new Set([WAITS, RUNNING]);
 
@@ -507,7 +508,7 @@
       function cardHead() {
         const c = view.card;
         const head = make('div', 'lex-draft-card-head');
-        head.append(cardMark(), make('span', 'lex-draft-card-kind', 'Сообщение'));
+        head.append(cardMark(), make('span', 'lex-draft-card-kind', c.kind || 'Сообщение'));
         if (c.who) head.append(make('b', 'lex-draft-card-who', c.who));
         if (c.messenger) head.append(make('span', 'lex-draft-card-where', c.messenger));
         if (c.ask) head.append(make('span', 'lex-draft-card-wait', 'Ждёт тебя'));
@@ -528,7 +529,7 @@
           const { send } = holdOf(view.hold, null);
           send.disabled = !!held;
           send.addEventListener('click', () => {
-            if (!send.disabled && !u.busy) putNote(note, { text: 'Удерживай «Да», чтобы отправить.' });
+            if (!send.disabled && !u.busy) putNote(note, { text: view.hold.tip || 'Удерживай «Да», чтобы отправить.' });
           });
           foot.append(send);
           if (editable) {
@@ -658,6 +659,33 @@
   }
 
   // The view of a mark `box:<n>` (the states of the table at the top of this file).
+  // A window of a button (a mark ask:<n>, brain-boxes.ts): the same window asks «Да» to what its text says — the right to write
+  // to a person by an assignment, what the calendar sends to people. No messenger, no Edit; «разрешено», «не разрешено».
+  const ALLOWED = 'разрешено';
+  const REFUSED = 'не разрешено';
+  function viewOfConsent(m) {
+    const d = m.data || {};
+    const s = String(m.state || DRAFT);
+    const note = String(m.note || '').trim();
+    const name = String(d.name || '').trim();
+    const line = s === DRAFT ? (note ? { text: note, error: true } : null)
+      : s === SENDING ? { text: 'Секунду…' }
+        : s === CANCELLED ? { text: 'Отказано — не действует.' }
+          : s === REFUSED ? { text: note || 'Не вышло.', error: true } : s === ALLOWED ? { text: 'Разрешено.' } : { text: `Состояние: ${s}` };
+    return {
+      key: `${m.uid}|${m.kind}`, data: { kind: m.kind, state: s },
+      label: `Разрешение${name ? ` · ${name}` : ''}`, words: typeof d.text === 'string' ? d.text : '', files: [],
+      faded: s === CANCELLED || s === REFUSED,
+      info: s === DRAFT && d.until ? [`Кнопка ждёт до ${d.until}.`] : [], editable: false,
+      hold: s === DRAFT ? {
+        main: true, fit: true, words: 'Да', label: 'Да — разрешить. Удерживай', tip: 'Удерживай «Да», чтобы разрешить.', busy: 'Секунду…',
+      } : null,
+      taps: s === DRAFT ? [{ label: 'Нет', role: 'cancel', act: 'cancel', busy: 'Секунду…' }] : [],
+      line: s === ALLOWED || s === CANCELLED ? null : line,
+      card: { kind: 'Разрешение', who: name, messenger: '', ask: s === DRAFT, result: s === ALLOWED || s === CANCELLED ? { ok: s === ALLOWED, text: line.text } : null },
+    };
+  }
+
   function viewOfMark(m) {
     const d = m.data || {};
     const s = String(m.state || DRAFT);
@@ -756,8 +784,9 @@
     const ctl = windows({ apply: o.apply, copy: o.copy, layer: o.layer });
     return {
       node(m) {
-        const v = viewOfMark(m);
-        return ctl.draw(o.card ? cardOfMark(m, v) : v, {
+        const asked = isAsk(m);
+        const v = asked ? viewOfConsent(m) : viewOfMark(m);
+        return ctl.draw(asked ? v : o.card ? cardOfMark(m, v) : v, {
           send: () => o.send(m),
           text: (words) => o.text(m, words),
           cancel: () => o.cancel(m),

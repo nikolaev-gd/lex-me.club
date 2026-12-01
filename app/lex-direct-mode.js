@@ -1037,7 +1037,7 @@
       const question = String((m && m.question) || '').trim();
       if (!c || !c.tools) return { text: 'Lex cannot be asked from this conversation.', isError: true };
       if (!question) return { text: 'The question is empty: ask again with the question in words.', isError: true };
-      const body = { question, callId: m.callId, id: (typeof m.id === 'string' && m.id) ? m.id : uuid(), chatKey: c.start.chatKey || '' };
+      const body = { question, callId: m.callId, id: (typeof m.id === 'string' && m.id) ? m.id : uuid(), chatKey: c.start.chatKey || '', ...(o.asks === 1 ? { asks: 1 } : {}) };
       try {
         const sid = await o.sessionFor(ctx || c.ctx, c.surface);
         if (Number.isSafeInteger(Number(sid)) && Number(sid) > 0) body.sessionId = Number(sid);
