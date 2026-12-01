@@ -140,7 +140,8 @@
       const top = frame.body.scrollTop;
       const list = S.make('div', 'lex-section-list');
       list.append(...rows);
-      frame.body.replaceChildren(rows.length ? list : S.make('div', 'lex-section-empty', d.what === 'archived' ? 'No archived chats.' : 'Nothing is waiting for you.'));
+      frame.body.replaceChildren(rows.length ? list : d.what === 'archived'
+        ? S.emptyState({ section: 'archive', title: 'No archived chats.' }) : S.emptyState({ section: 'flow', title: 'Nothing is waiting for you.' }));
       frame.body.scrollTop = top;
     }
     return {

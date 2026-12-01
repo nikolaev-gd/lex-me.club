@@ -2083,7 +2083,8 @@
     placeOpen: () => openPlace(),
     boardMode: () => railOn() && mode === 'today',
     openKey: () => (sectionOn ? null : state.conversationId || null),
-    line: (ref) => flow.line(ref),
+    line: (ref) => flow.line(Object.assign({}, ref, { photo: listedPhoto(ref) })),
+    photo: (ref) => listedPhoto(ref),
     keptTurnsOf: (ref) => boardKeptTurnsOf(ref),
     turnsOf: (ref) => boardTurnsOf(ref),
     forwardOf: (uid) => (profiChat && typeof profiChat.forwardOf === 'function' ? profiChat.forwardOf(uid) : null),
@@ -3004,6 +3005,14 @@
     const open = all.find((x) => x.s === 'open');
     const has = all.filter((x) => x.s === 'has').sort((a, b) => rank(a.t) - rank(b.t))[0];
     return open ? open.t.id : has ? has.t.id : null;
+  }
+  // The photo of the person of a chat as the list of chats holds it (lex_flow: the path of its stored file), or null: what a
+  // tile of the board keeps of a chat (LexBoard.chatRef) has none.
+  function listedPhoto(ref) {
+    const a = (lists && lists.answer) || (flow.feed && flow.feed.answer);
+    const is = sameChat(ref);
+    const r = (a && Array.isArray(a.rows) ? a.rows : []).find((x) => x && x.kind === 'person' && x.line && is(x.line));
+    return (r && ((r.face && r.face.photo) || r.line.photo)) || null;
   }
   // The chat as the lists of the board name it (its title, its real key), else as it came.
   function listedRef(ref) {

@@ -204,6 +204,9 @@
       return M().avatar(f.letter || r.title || '', { size: size || 40, photo: f.photo });
     } catch (_) { return null; }
   }
+  // The face of a chat by its name: an agent's chat — the face of the agent, a square (В7.56), a person's — the photo or
+  // the letter (В7.12). f — { agent, photo }.
+  const chatFace = (f, name, size) => (f.agent ? S().agentFace(f.agent, { size: 40 }) : M().avatar(name, { size, photo: f.photo }));
 
   // ── Your move ──────────────────────────────────────────────────────────────
   function waitRow(r, act) {
@@ -651,7 +654,7 @@
       const f = faces[i];
       const cell = make('span', 'lex-tile-fcell');
       if (f) {
-        cell.appendChild(M().avatar(oneLine(f.title) || f.letter || '', { size, photo: f.photo }));
+        cell.appendChild(chatFace(f, oneLine(f.title) || f.letter || '', size));
         if (badges && num(f.unread, 0) > 0) cell.appendChild(badge(num(f.unread, 0)));
       } else cell.classList.add('is-blank');
       g.appendChild(cell);
@@ -686,7 +689,7 @@
     if (rows.length && !z.strip) {
       const l = list(b);
       rows.forEach((r) => {
-        const el = S().row({ lead: M().avatar(oneLine(r.title) || r.letter || '', { size: 40, photo: r.photo }), title: oneLine(r.title),
+        const el = S().row({ lead: chatFace(r, oneLine(r.title) || r.letter || '', 40), title: oneLine(r.title),
           sub: oneLine(r.sub), time: time(r.at), strong: num(r.unread, 0) > 0, end: num(r.unread, 0) > 0 ? badge(num(r.unread, 0)) : null,
           onClick: act.openRow ? () => act.openRow(r) : null });
         el.classList.add('lex-tile-row');
@@ -699,7 +702,7 @@
     const strip = make('div', 'lex-tile-faces');
     faces.forEach((f) => {
       const one = make('span', 'lex-tile-face');
-      one.appendChild(M().avatar(oneLine(f.title) || f.letter || '', { size: 40, photo: f.photo }));
+      one.appendChild(chatFace(f, oneLine(f.title) || f.letter || '', 40));
       if (num(f.unread, 0) > 0) one.appendChild(badge(num(f.unread, 0)));
       one.appendChild(make('span', 'lex-tile-label', firstName(f.title || f.letter)));
       strip.appendChild(one);
@@ -716,7 +719,7 @@
     const name = oneLine(d.title) || '?';
     const unread = num(d.unread, 0);
     const open = act.open ? () => act.open() : null;
-    const face = (size) => M().avatar(d.letter || name, { size, photo: d.photo });
+    const face = (size) => chatFace(d, d.letter || name, size);
     const last = d.last && typeof d.last === 'object' ? d.last : null;
     if (z.one) {
       const c = card('chat', dims, { label: `${name}${unread ? `: ${unread} unread` : ''}`, center: true, onOpen: open });

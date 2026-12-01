@@ -341,6 +341,7 @@
         const unreadRows = all.filter((r) => unreadOf(r) > 0);
         const faces = (unreadRows.length ? unreadRows : all).slice(0, 4).map((r) => ({
           title: (r.face && r.face.letter) || r.title || '', photo: (r.face && r.face.photo) || r.photo || null, unread: unreadOf(r),
+          agent: r.kind === 'agent' ? (r.agent && r.agent.key) || (r.face && r.face.agent) || 'agent' : null,
         }));
         return global.LexTiles.folder({ w: 1, h: 1, key: '1x1', width: dims.width, height: dims.height },
           { title: titleOf(kind, o), unread: unreadRows.length, faces }, { open: d.openTile ? () => d.openTile(id) : null });
@@ -364,7 +365,7 @@
         const face = (r) => {
           try {
             if (r.kind === 'agent') return S.agentFace((r.agent && r.agent.key) || (r.face && r.face.agent) || '', { size: 40 });
-            return M ? M.avatar((r.face && r.face.letter) || r.title || '', { size: 40 }) : null;
+            return M ? M.avatar((r.face && r.face.letter) || r.title || '', { size: 40, photo: r.face && r.face.photo }) : null;
           } catch (_) { return null; }
         };
         const box = make('div', 'lex-board-big');

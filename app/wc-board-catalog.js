@@ -159,7 +159,7 @@
           f.replaceChildren(m);
           return f;
         }
-        if (it.face && M) return M.avatar((it.face.face && it.face.face.letter) || it.label || '', { size: 28 });
+        if (it.face && M) return M.avatar((it.face.face && it.face.face.letter) || it.label || '', { size: 28, photo: it.face.face && it.face.face.photo });
         return S.sectionFace(it.mark || 'chat', { size: 28 });
       } catch (_) { return null; }
     }

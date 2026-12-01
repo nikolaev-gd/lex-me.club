@@ -65,6 +65,7 @@
 //   unitOpen(blockId, ref), unitNamed(blockId, ref)  a chat opened in a unit not by its row (wc-board-unit.js openIn, named)
 //   beside(blockId, ref)  a chat of a small list as a 4×4 tile beside it (lex-today.js openBeside)
 //   person(body)          the door of the card of a person or a group (person-card); personKept(chatKey) — its copy here
+//   photo(ref)            the path of the photo of the person of a chat (chat-files/…), as the lists of the board hold it, or null
 //   fileIo()              the files of the chats (the photo of a card), or null
 //   agentPlace(who, o)    a screen of an agent in a tile: the section Agents at it (wc-board-section.js screen)
 //   kept                  what stands open over a reload (webchat/wc-board-kept.js): the tab of a merged tile, a chat pressed
@@ -608,7 +609,7 @@
       return {
         kind, screen, chatKey: key, agent, person: (who && who.person) || null, fromFrame: !!who, folder: kind !== 'order',
         name: oneLine((who && who.name) || (ref && (ref.client || ref.title))) || 'Chat',
-        photo: (who && who.photo) || null,
+        photo: (who && who.photo) || photoOf(ref),
         sub: oneLine(who && who.sub) || (isNewRef(ref) && ref.name ? oneLine(ref.name) : ''),
       };
     }
@@ -1086,15 +1087,26 @@
       }
       return p.turns;
     }
+    // The face of a chat on the board: of Lex — its mark, of an agent — the face of the agent, a square (В7.56), of a person —
+    // the photo (the path of the stored file, chat-files/…: the line's own, else the list's) or the letter (В7.12).
+    function faceOf(ref, lead) {
+      const M = global.LexMessage;
+      try {
+        if (!M) return null;
+        if (ref.kind === 'lex') return M.avatarBrand(36);
+        if (ref.agent || ref.kind === 'agent' || ref.kind === 'agent-task') return LexSection.agentFace(ref.agent || '', { size: 40 });
+        return M.avatar(ref.client || ref.title || '', { size: 36, photo: (lead && lead.dataset.photo) || photoOf(ref) });
+      } catch (_) { return null; }
+    }
+    const photoOf = (ref) => (ref && d.photo ? d.photo(ref) : null);
     // The widget of a small chat tile from the chat's line (lex-section.js row): its face, its number, its title, its sub.
     function widgetOf(row, ref) {
       const w = make('div', 'lex-board-chat-w');
       const top = make('div', 'lex-board-chat-w-top');
       const main = row && row.querySelector('.lex-section-row-main');
       const lead = row && row.classList.contains('has-lead') && main ? main.firstElementChild : null;
-      const photo = lead && lead.querySelector('img') ? lead.querySelector('img').src : '';
-      const M = global.LexMessage;
-      try { if (M) top.appendChild(ref.kind === 'lex' ? M.avatarBrand(36) : M.avatar(ref.client || ref.title || '', { size: 36, photo })); } catch (_) { /* no face */ }
+      const face = faceOf(ref, lead);
+      if (face) top.appendChild(face);
       top.appendChild(make('span', 'lex-board-chat-w-gap'));
       const num = row && row.querySelector('.lex-section-count');
       if (num) { top.appendChild(num); w.dataset.unreadHost = ''; }
@@ -1126,8 +1138,8 @@
         ic.setAttribute('aria-label', oneLine(ref.title) || 'Chat');
         const h = make('div', 'lex-today-head lex-board-icon-head');
         h.title = oneLine(ref.title) || 'Chat';
-        const M = global.LexMessage;
-        try { if (M) h.appendChild(ref.kind === 'lex' ? M.avatarBrand(36) : M.avatar(ref.client || ref.title || '', { size: 36 })); } catch (_) { /* no face */ }
+        const face = faceOf(ref, null);
+        if (face) h.appendChild(face);
         ic.appendChild(h);
         ic.addEventListener('click', () => openRef(ref, block.id));
         return ic;

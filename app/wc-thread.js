@@ -1467,18 +1467,26 @@
   // The thinking and the steps of the work over an answer (lex-turn-work.js; ios/Lex/STANDARD.md В7.98, В7.99): one
   // block per answer, first in its turn (over the grey line and the words). Live from the stream (think, tool), for an
   // answer read from the chat — the server's steps of the visible answers in one call (paintSteps,
-  // lex_turn_steps_of). A chat of a person, an order or a feed has none.
+  // lex_turn_steps_of). A chat of a person, a group, an order or a feed has none; a chat of an agent is an ordinary chat of
+  // Lex (30.11.2026) and has them: its words go to the model and no talk with a person lies around them (its profile).
   const works = new WeakMap();
   // uid of an answer → its rows as lex_turn_steps_of gives them ([] — none): an answer read once is not asked again.
   const stepsCache = new Map();
-  const worksHere = () => !!global.LexTurnWork && !profiChat && !qFeed && !rFeed && emLane == null;
+  const modelChat = () => {
+    if (!profiChat) return true;
+    const p = typeof profiChat.profile === 'function' ? profiChat.profile() : null;
+    return !!p && p.send === 'model' && !p.talk;
+  };
+  const worksHere = () => !!global.LexTurnWork && modelChat() && !qFeed && !rFeed && emLane == null;
   function workOf(turn, make) {
     if (!turn) return null;
     let w = works.get(turn) || null;
     if (!w && make !== false && worksHere()) {
       w = global.LexTurnWork.create();
       works.set(turn, w);
-      turn.insertBefore(w.node, turn.firstChild);
+      // Under the head of the answer in a chat of an agent (its name and time, lex-profi.js dress).
+      const head = turn.querySelector(':scope > .lex-profi-lex-head');
+      turn.insertBefore(w.node, head ? head.nextSibling : turn.firstChild);
     }
     return w;
   }

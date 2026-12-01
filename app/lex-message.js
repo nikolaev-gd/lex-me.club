@@ -2966,7 +2966,9 @@
     return n;
   }
   function avatar(name, o) {
-    const opt = o || {};
+    // The photo is fetched with the person's own pass; a caller with no io of its own has the page's (LexFileAttach.webIo).
+    const opt = { ...o };
+    if (!opt.io && global.LexFileAttach) opt.io = global.LexFileAttach.webIo;
     const s = String(name || '').trim();
     const n = make('span', 'lex-avatar', s ? [...s][0].toUpperCase() : '?');
     n.style.background = AVATAR_COLORS[avatarIndex(s)];

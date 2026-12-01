@@ -244,7 +244,11 @@
 
   function renderArchive() {
     const nodes = [quietRow('back', 'Archived', 0, () => setArchiveOpen(false), 'Back to the chats')];
-    if (!archived.length) nodes.push(el('.wc-convs-empty', { text: 'No archived chats.' }));
+    if (!archived.length) {
+      const empty = global.LexSection.emptyState({ section: 'archive', title: 'No archived chats.' });
+      empty.style.minHeight = '0';   // under the row «‹ Archived»: the two stand in the panel without a scroll
+      nodes.push(empty);
+    }
     for (const it of archived) nodes.push(row(it));
     elList.replaceChildren(...nodes);
   }

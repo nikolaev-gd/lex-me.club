@@ -1848,10 +1848,14 @@
         if (sig && painted.get(bubble) === sig) return;
         if (sig) painted.set(bubble, sig); else painted.delete(bubble);
         let i = 0;
+        // While it streams only the last part grows: its words take the markdown of a stream and its caret (В7.92). Each
+        // words keep their node over the frames: the node holds what of them is already shown (the fade of the new piece).
+        const last = streaming ? parts[parts.length - 1] : null;
+        const kept = streaming ? [...bubble.querySelectorAll(':scope > .lex-profi-words')] : [];
         bubble.replaceChildren(...parts.map((p) => {
           if (p.kind === 'text') {
-            const words = make('div', 'lex-profi-words', '');
-            md.into(words, p.text.trim());
+            const words = kept.shift() || make('div', 'lex-profi-words', '');
+            md.into(words, p.text.trim(), { streaming: p === last });
             return words;
           }
           const idx = i++;

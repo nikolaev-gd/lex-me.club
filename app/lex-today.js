@@ -505,7 +505,7 @@
         if (r.kind === 'agent') return S.agentFace((f.agent) || r.key, { size: 40 });
         if (r.kind === 'questions') return S.sectionFace('questions', { size: 40 });
         if (r.kind === 'orders') return M ? M.avatarMark('profi', 40) : null;
-        return M ? M.avatar(f.letter || r.title || '', { size: 40 }) : null;
+        return M ? M.avatar(f.letter || r.title || '', { size: 40, photo: f.photo }) : null;
       } catch (_) { return null; }
     }
     function waitingBlock(dims) {

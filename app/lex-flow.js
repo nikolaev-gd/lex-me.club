@@ -391,7 +391,7 @@
         if (line) list.appendChild(line);
       }
       if (list.children.length) body.appendChild(list);
-      else if (archived) body.appendChild(make('div', 'lex-section-empty', 'No archived chats.'));
+      else if (archived) body.appendChild(S.emptyState({ section: 'archive', title: 'No archived chats.' }));
     }
 
     // ── the list ────────────────────────────────────────────────────────────────
@@ -413,7 +413,7 @@
         if (line) list.appendChild(line);
       }
       if (list.children.length) body.appendChild(list);
-      else body.appendChild(make('div', 'lex-section-empty', 'No chats here yet.'));
+      else body.appendChild(S.emptyState({ section: 'flow', title: 'No chats here yet.' }));
       body.scrollTop = top;
       markPicked(false);
       // A portion came and the list is still shorter than its place: no scroll will ask for the next one.

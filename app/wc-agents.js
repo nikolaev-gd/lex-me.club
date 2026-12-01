@@ -821,7 +821,7 @@
       if (frame.screen !== 'archived' || !current) return;
       if (!archivedChats) { frame.body.replaceChildren(); return; }
       if (!archivedChats.length) {
-        frame.body.replaceChildren(make('div', 'lex-section-empty', 'No archived chats.'));
+        frame.body.replaceChildren(S.emptyState({ section: 'archive', title: 'No archived chats.' }));
         return;
       }
       const list = make('div', 'lex-section-list');
