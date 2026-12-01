@@ -45,6 +45,7 @@
   --lex-composer-multi-top: 12px;    /* текст от верхней рамки в несколько строк */
   --lex-composer-multi-x: 12px;      /* текст от боковой рамки сверх pad в несколько строк */
   --lex-composer-row-gap: 6px;       /* текст до ряда кнопок в несколько строк */
+  --lex-composer-reply: 48px;        /* строка ответа (В7.26) — верхняя строка внутри окошка */
   --lex-composer-font: 16px;         /* кегль поля и подсказки */
   --lex-composer-line-k: 1.4;        /* высота строки в кеглях */
   --lex-composer-max-lines: 15;      /* дальше текст листается внутри поля */
@@ -106,7 +107,7 @@
 :is(.ytvocab-explain-panel, .ytvocab-pron-mini-chat) .ytvocab-chat-actions-left,
 .wc-composer-left {
   grid-column: 1;
-  grid-row: 1;
+  grid-row: var(--lex-composer-row, 1);
   display: flex;
   align-items: center;
   gap: 0;
@@ -115,7 +116,7 @@
 :is(.ytvocab-explain-panel, .ytvocab-pron-mini-chat) .ytvocab-chat-actions-right,
 .wc-composer-right {
   grid-column: 3;
-  grid-row: 1;
+  grid-row: var(--lex-composer-row, 1);
   display: flex;
   align-items: center;
   gap: 0;
@@ -127,7 +128,7 @@
 :is(.ytvocab-explain-panel, .ytvocab-pron-mini-chat) .ytvocab-chat-textarea,
 .wc-composer #wc-input {
   grid-column: 2;
-  grid-row: 1;
+  grid-row: var(--lex-composer-row, 1);
   box-sizing: border-box;
   min-height: var(--lex-composer-line);
   max-height: none;
@@ -176,20 +177,41 @@
 :is(.ytvocab-explain-panel, .ytvocab-pron-mini-chat) .ytvocab-chat-input-wrapper.is-multiline .ytvocab-chat-textarea,
 .wc-composer.is-multiline #wc-input {
   grid-column: 1 / -1;
-  grid-row: 1;
+  grid-row: var(--lex-composer-row, 1);
   padding: 0 var(--lex-composer-multi-x);
 }
 :is(.ytvocab-explain-panel, .ytvocab-pron-mini-chat) .ytvocab-chat-input-wrapper.is-multiline .ytvocab-chat-actions-left,
 .wc-composer.is-multiline .wc-composer-left {
   grid-column: 1;
-  grid-row: 2;
+  grid-row: calc(var(--lex-composer-row, 1) + 1);
   gap: 6px;
 }
 :is(.ytvocab-explain-panel, .ytvocab-pron-mini-chat) .ytvocab-chat-input-wrapper.is-multiline .ytvocab-chat-actions-right,
 .wc-composer.is-multiline .wc-composer-right {
   grid-column: 2;
-  grid-row: 2;
+  grid-row: calc(var(--lex-composer-row, 1) + 1);
 }
+
+/* ── Строка ответа внутри окошка (В7.26, 01.12.2026) ─────────────────────────
+ * Верхняя строка сетки во всю ширину, в обеих раскладках; остальное сдвигается на
+ * строку ниже (--lex-composer-row) и стоит как без неё. Колонка значка меряется от
+ * внутреннего края рамки, поэтому строка выходит влево на поле окошка. Ask Lex —
+ * рамка окошка --attention 45 %. Своей раскладки у расширения нет: строки ответа
+ * в его окнах нет. */
+.wc-composer:has(> .wc-reply:not([hidden])) {
+  --lex-composer-row: 2;
+  grid-template-rows: var(--lex-composer-reply);
+  min-height: calc(var(--lex-composer-height) + var(--lex-composer-reply));
+}
+.wc-composer.is-multiline:has(> .wc-reply:not([hidden])) { padding-top: 0; }
+.wc-composer:has(> .wc-reply:not([hidden]) > .lex-reply.is-ask) { border-color: color-mix(in srgb, var(--attention) 45%, transparent); }
+.wc-reply {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  min-width: 0;
+  margin-left: calc(0px - var(--lex-composer-pad));
+}
+.wc-reply[hidden] { display: none !important; }
 
 /* ── Отступы снаружи ──────────────────────────────────────────────────────────
  * Расширение: ряд с окошком стоит внутри рамки окна (её поля и линия —

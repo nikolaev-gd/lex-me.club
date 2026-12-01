@@ -25,12 +25,12 @@
   display: flex;
   align-items: center;
   grid-column: 1 / -1;
-  grid-row: 1;
+  grid-row: var(--lex-composer-row, 1);
   min-width: 0;
   /* The field under the wave takes a press: only the buttons catch one. */
   pointer-events: none;
 }
-.lex-dictation-box.is-dictating.is-multiline > .lex-dictation-bar { grid-row: 2; }
+.lex-dictation-box.is-dictating.is-multiline > .lex-dictation-bar { grid-row: calc(var(--lex-composer-row, 1) + 1); }
 
 /* An empty field under the wave shows no caret and no words; the first key
    pressed opens the text above the bar and its caret (LexComposerBox.fit). */
@@ -187,7 +187,7 @@
  * its caret and selection stay. */
 .lex-dictation-box.lex-dictation-tail > .lex-dictation-mirror {
   display: block;
-  grid-row: 1;
+  grid-row: var(--lex-composer-row, 1);
   grid-column: 2;
   justify-self: start;
   align-self: center;

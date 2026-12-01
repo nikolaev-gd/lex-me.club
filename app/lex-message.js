@@ -146,8 +146,8 @@
 //                       and the time under them. o = { kind, source, at | timeText }; newsWhen(at) — the
 //                       words of that date
 //   talkLine(text)      a line with words in the middle — «Обсуждение с Lex» under the text of a news
-//   replyBar({ head, text, onClose })   the line over the message box: the message the next one
-//                       answers (Reply)
+//   replyBar({ head, text, edit, ask, onClose })   the line of a reply, the top row inside the message box: the
+//                       message the next one answers (Reply), the one being edited, the one Lex is asked about
 //
 // The look of a message as in Telegram (2026-11-16, ios/Lex/STANDARD.md В7.35–В7.40; what a message
 // carries is `looks` of profi_open):
@@ -3522,15 +3522,15 @@
     return root;
   }
 
-  // ── The line over the message box (В7.26) ───────────────────────────────────
+  // ── The line of a reply, the top row inside the message box (В7.26) ──────────
   // Reply on a message: the next message answers it. The arrow of a reply, «Reply to …» and one line
   // of the message, the cross that takes the line away. o.edit — the line of Edit (19.11.2026): the message being
   // edited, the pencil instead of the arrow, the cross cancels the edit. o.ask — the line of Ask Lex (29.11.2026): a
-  // question to the model about one message or several, seen by Gennady alone — the sparkle and the head in --attention,
-  // the rim of the pill in --attention too.
+  // question to the model about one message or several, seen by Gennady alone — the sparkle, the bar and the head in --attention,
+  // the frame of the box in --attention too (lex-composer-box.css).
   function replyBar(o) {
     const root = make('div', o.edit ? 'lex-reply is-edit' : o.ask ? 'lex-reply is-ask' : 'lex-reply');
-    const icon = o.ask ? sparkle(16) : strokes(o.edit ? EDIT_D : REPLY_D, 16);
+    const icon = o.ask ? sparkle(20) : strokes(o.edit ? EDIT_D : REPLY_D, 20);
     icon.classList.add('lex-reply-icon');
     const words = make('span', 'lex-reply-words');
     words.append(make('span', 'lex-reply-head', o.head || (o.edit ? 'Edit message' : o.ask ? 'Ask Lex about this message · only you see it' : 'Reply')), make('span', 'lex-reply-text', String(o.text || '').split('\n')[0]));
@@ -3539,9 +3539,9 @@
     const cancel = o.edit ? 'Cancel the edit' : o.ask ? 'Cancel the question' : 'Cancel the reply';
     close.title = cancel;
     close.setAttribute('aria-label', cancel);
-    close.appendChild(strokes(CLOSE_D, 16));
+    close.appendChild(strokes(CLOSE_D, 20));
     close.addEventListener('click', () => o.onClose && o.onClose());
-    root.append(icon, words, close);
+    root.append(icon, make('span', 'lex-reply-bar'), words, close);
     return root;
   }
 

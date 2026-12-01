@@ -68,6 +68,10 @@
    * 9.1:1 on the base. The light themes keep their own #1A7F45. */
   --lex-dark-go:            #57C98A;
 
+  /* The line of a reply inside the message box (В7.26, 01.12.2026, as Telegram's accent): its icon, its bar and «Reply to …»;
+   * 5.3:1 on the box (bubble), 6.7:1 on the base. The light themes keep their own #2B5FD9 (4.9:1 on their box). */
+  --lex-dark-reply:         #6F95FF;
+
   /* The name of who wrote in a group (В7.1, 28.11.2026): a light tint of his letter's colour (the seven of the
    * avatar, lex-message.js AVATAR_COLORS, by the same index), so it reads on a dark bubble. The light themes write
    * the name in the letter's colour itself. */
