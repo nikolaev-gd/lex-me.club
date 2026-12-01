@@ -58,6 +58,15 @@
   // An order chat of Profi.ru, by the key (the fallback of the table: the chat's own kind comes with it).
   const isChatKey = (key) => !!Profiles() && typeof key === 'string' && Profiles().kindOfKey(key) === 'order';
 
+  // The name of a chat as its row in the list says it, for the head of the chat. A chat of the folders — its title («Евгений |
+  // настройка Claude», folder_chat_title.sql). An order chat — «client | order», as the server makes the row of it (profi_home,
+  // `title`): profi_open gives the same two by themselves. The person's own name stays `client`.
+  function chatName(data, folder) {
+    const d = data || {};
+    if (folder) return d.title || d.client || 'Chat';
+    return [d.client, d.title].filter(Boolean).join(' | ') || 'Client';
+  }
+
   // ── a box with text for the client inside an answer ─────────────────────────
   // What the model marked: <client_text>…</client_text>. An answer still being written has
   // an opening tag and no end: its text is already the box, and it has no buttons yet. A box that
@@ -2231,6 +2240,9 @@
       // The door of this chat (LexDraftBox.door): where its boxes and its held arrow send to the person.
       door() { return door(); },
 
+      // The name of this chat, as its row in the list (chatName).
+      name() { return chatName(data, folder); },
+
       profile() {
         const P = Profiles();
         return P && data ? P.profileOf(data.chatKey, data) : null;
@@ -2403,7 +2415,7 @@
         }
       },
 
-      // The bar over the chat: the client's photo or letter (В7.12), name and channel, and on the right the
+      // The bar over the chat: the client's photo or letter (В7.12), the name of the chat as in the list and the channel, and on the right the
       // button of the clean view (2026-11-14): pressed, only the conversation with the client
       // stays on the screen — the card of the order, the client's messages, what went to him and
       // the notices of Profi. The order on the site of Profi is the title of the card now.
@@ -2438,7 +2450,7 @@
         // the agent (deps.agentPassport); no clean view.
         if (folder && agent() && global.LexSection && global.LexSection.agentFace) {
           const ag = (data && data.agent) || {};
-          const name = (data && (data.title || data.client)) || 'Chat';
+          const name = self.name();
           const STATE = { waiting: 'Waiting for you', working: 'Working', closed: 'Closed' };
           const words = make('div', 'lex-profi-person-words', '');
           const line = make('div', 'lex-profi-person-channel', '');
@@ -2454,7 +2466,7 @@
         }
         if (folder) {
           // The name of the chat («Евгений | настройка Claude», folder_chat_title.sql); the card has the person's own (`client`).
-          const name = (data && (data.title || data.client)) || 'Chat';
+          const name = self.name();
           const where = data && data.replyTo && M.CHANNELS[data.replyTo] ? M.CHANNELS[data.replyTo].name : '';
           const line = agent() ? ((data.agent && data.agent.name) || '')
             : data && data.kind === 'group' ? (where ? `Group · ${where}` : 'Group') : where;
@@ -2470,7 +2482,7 @@
         }
         const who = (data && data.client) || 'Client';
         const words = make('div', 'lex-profi-person-words', '');
-        words.append(make('div', 'lex-profi-person-name', who), make('div', 'lex-profi-person-channel', M.CHANNELS[CHANNEL].name));
+        words.append(make('div', 'lex-profi-person-name', self.name()), make('div', 'lex-profi-person-channel', M.CHANNELS[CHANNEL].name));
         person.append(M.avatar(who, { photo: data && data.photo, io: fileIo }), words);
         // The photo and the name are one button of the window: it opens the card of the person
         // (lex-person.js, В7.41). null — the window gives no door of the card.
@@ -3332,6 +3344,6 @@
   }
 
   // boxNode — also for the check of a box on a page of its own (dev-tools/check-profi-box.mjs).
-  global.LexProfi = { isChatKey, splitAnswer, createSection, createChat, newOpId, boxNode, outboxNode, busyNode, busyCommand,
+  global.LexProfi = { isChatKey, splitAnswer, createSection, createChat, chatName, newOpId, boxNode, outboxNode, busyNode, busyCommand,
     storedFilesOf, withoutFileMarks, digestOf, voiceTextOf, digestStateOf, ownWords, agentWorks };
 })(typeof window !== 'undefined' ? window : globalThis);

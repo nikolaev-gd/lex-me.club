@@ -567,7 +567,7 @@
       b.type = 'button';
       b.setAttribute('aria-pressed', String(on));
       const what = who.screen === 'agent' ? 'the passport' : who.screen === 'group' ? 'the group' : 'the card';
-      b.title = `${who.name}: ${on ? 'close' : 'open'} ${what}`;
+      b.title = `${who.title || who.name}: ${on ? 'close' : 'open'} ${what}`;
       b.setAttribute('aria-label', b.title);
       const M = global.LexMessage;
       let face = null;
@@ -577,7 +577,7 @@
       } catch (_) { face = null; }
       if (face) b.appendChild(face);
       const words = make('div', 'lex-profi-person-words');
-      words.appendChild(make('div', 'lex-profi-person-name', who.name));
+      words.appendChild(make('div', 'lex-profi-person-name', who.title || who.name));
       if (who.sub) words.appendChild(make('div', 'lex-profi-person-channel', who.sub));
       b.appendChild(words);
       b.addEventListener('click', (e) => { e.stopPropagation(); press(); });
@@ -606,9 +606,13 @@
       }
       const agent = (who && who.agent) || (ref && ref.agent ? { key: String(ref.agent), name: ref.name || String(ref.agent) } : null);
       const screen = screenOf(kind, agent, d);
+      const name = oneLine((who && who.name) || (ref && (ref.client || ref.title))) || 'Chat';
+      // The head says what the row of the list says; the person's own name (`name`) stays in the card and «‹ <name>».
+      const live = who && L.chatNameOf ? L.chatNameOf(f) : null;
+      const listed = kind === 'person' || kind === 'group' || kind === 'order';
       return {
         kind, screen, chatKey: key, agent, person: (who && who.person) || null, fromFrame: !!who, folder: kind !== 'order',
-        name: oneLine((who && who.name) || (ref && (ref.client || ref.title))) || 'Chat',
+        name, title: (listed && oneLine((live && live.key === key && live.name) || (ref && ref.title !== 'Chat' && ref.title))) || name,
         photo: (who && who.photo) || photoOf(ref),
         sub: oneLine(who && who.sub) || (isNewRef(ref) && ref.name ? oneLine(ref.name) : ''),
       };

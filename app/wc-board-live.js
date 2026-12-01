@@ -618,6 +618,8 @@
       frameOf: (slot) => frames.get(slot) || null,
       each: (fn) => { for (const f of [...frames.values()]) fn(f); },
       appOf,
+      // The name of the chat of people in a frame, as in the list ({ key, name }); null — none.
+      chatNameOf: (f) => { try { return winOf(f).WcThread.profiChatName(); } catch (_) { return null; } },
       // Something is put together or going on in a frame (words, a file, a recording, a stream): the page waits for it.
       busy: () => [...frames.values()].some(busyOf),
       // The chat of the tile in use: the frame pressed last while it is on the screen.

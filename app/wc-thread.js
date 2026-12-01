@@ -2350,6 +2350,10 @@
 
     // The order chat that is open, or null (lex-profi.js createChat). Its turns are bubbles,
     // as in Telegram: the list carries the class of the common parts (lex-message.css).
+    // The chat of a person, a group or an order on the screen and its name as in the list (lex-profi.js chatName); null — none.
+    profiChatName() {
+      return profiChat && profiChat.data && profiChat.name ? { key: String(profiChat.data.chatKey || ''), name: profiChat.name() } : null;
+    },
     setProfiChat(chat) {
       profiChat = chat;
       elTurns.classList.toggle('lex-bubbles', bubblesOn());

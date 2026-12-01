@@ -1213,7 +1213,9 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   background: linear-gradient(var(--bg-active), var(--bg-active)), var(--glass);
 }
 
-.wc-topbar-right { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+/* A long name of a chat gives way alone (it ends in «…»): the buttons beside it keep their size and place. */
+.wc-topbar > .wc-icon-btn { flex: none; }
+.wc-topbar-right { display: flex; flex: none; align-items: center; gap: 4px; margin-left: auto; }
 
 /* During a call the gear takes the new-chat spot rather than sitting next to
  * it — starting a second chat mid-call makes no sense, and the top bar stays
