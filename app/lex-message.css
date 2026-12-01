@@ -1172,6 +1172,7 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
 .lex-whois-msg.is-plain .lex-whois-mark { color: var(--fg-muted); }
 .lex-whois-msg .lex-whois-mark .lex-sparkle { flex: 0 0 auto; width: 14px; height: 14px; }
 .lex-whois-msg .lex-whois-headline { font-size: 16px; font-weight: 650; line-height: 22px; }
+.lex-whois-msg .lex-whois-headline a { font-weight: inherit; }
 .lex-whois-msg .lex-whois-rows { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .lex-whois-msg .lex-whois-row {
   box-sizing: border-box; display: flex; align-items: center; gap: 10px; min-height: 52px;

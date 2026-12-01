@@ -852,8 +852,8 @@
   // lines }) — the line of Ask Lex over the field (29.11.2026): the arrow sends a word to Lex about those messages.
   // the agent «Кто это» (В7.50, В7.54) — deps also gives: go(place) — a press on a link of Lex inside its words or on a
   // line of its message («chat/p:<person>», «order/<number>»): the screen opens that chat. A word of the field goes to
-  // the agent (the page: wc-app.js send, sendWhois) with the line «Reply to Lex» Gennady put by Reply in its menu, and with
-  // no line at all while a word of the agent waits (whoisWaiting); there are no buttons. whoScreen() — the window's own
+  // the agent (the page: wc-app.js send, sendWhois) with the line «Reply to Lex» Gennady put by Reply in its menu; in a group
+  // also with no line while a word of the agent waits (whoisWaiting); there are no buttons. whoScreen() — the window's own
   // chat: the press of the head that opens the screen of whom the chat is with right of it (wc-app.js), or null (a frame
   // of a tile: the sheet of the card, the section Agents).
 // folder — the chat of a person or a group of a folder of chats (Kolya, Other; folder_chats.sql): the same
@@ -951,8 +951,8 @@
     };
     // The branch «who is this» (19.11.2026, В7.50; no buttons since 21.11.2026, В7.54): a turn of it is drawn from its
     // look {case, turn, by, kind, headline, writer, rows, ask, open} and from which word of the model is the one that
-    // waits for a word of Gennady — that word says «нужен твой ответ», and the arrow of the field answers it (whoisWaiting).
-    // A task chat of an agent of the base (a:, the section «Agents», 21.11.2026) is made of such turns alone
+    // waits for a word of Gennady — in a group that word says «нужен твой ответ», and the arrow of the field answers it
+    // (whoisWaiting); in a chat of one person nothing waits. A task chat of an agent of the base (a:, the section «Agents», 21.11.2026) is made of such turns alone
     // (`editor:<n>`): the agent's words, Gennady's, the system's; Gennady just writes words.
     const WHOIS_UID = /^profi:(?:whois|editor):[0-9]{1,18}$/;
     const agent = () => !!(data && data.kind === 'agent');
@@ -985,13 +985,14 @@
       }
       return null;
     };
-    // The word of the model that waits for Gennady: the last open word of the model, the last turn of its case, not an
+    // The word of the model that waits for Gennady, only in the chat of a group (Gennady, 01.12.2026: in the chat of a person
+    // the answer is not needed, the arrow is the assistant's): the last open word of the model, the last turn of its case, not an
     // attach the agent made by itself (it asks nothing), never in a task chat of an agent. A line of the system without
     // a kind after it («Не получилось применить решение: … Напиши ещё раз, кто это.») changed nothing: the case is still
     // open, so that word waits again.
     const whoisWaits = (uid) => {
       const w = whoisOf(uid);
-      if (!w || agent() || w.by !== 'model' || !w.open || w.kind === 'attached' || w.kind === 'undone') return false;
+      if (!w || !data || data.kind !== 'group' || w.by !== 'model' || !w.open || w.kind === 'attached' || w.kind === 'undone') return false;
       const n = Number(w.turn);
       if (!(n > 0) || lastWhois() !== n) return false;
       const last = lastOfCase(w.case);
@@ -1276,8 +1277,8 @@
       // The branch «who is this» (19.11.2026, В7.50; no buttons since 21.11.2026, В7.54). A turn of the model is the
       // message of the agent «Кто это»: the mark, the conclusion, the lines of who writes and whom the agent takes him
       // for (a press opens that chat or that card), the reason (Markdown with links: a site opens in a new tab, a place
-      // of Lex — in Lex), what the agent waits for under a line. Gennady answers in words: the arrow of the field for a
-      // word that waits (whoisWaiting), Reply in the menu for an attach. A word of Gennady in the branch is his bubble to
+      // of Lex — in Lex), what the agent waits for under a line. Gennady answers in words: Reply in the menu of the message; in a
+      // group the arrow of the field too, for a word that waits (whoisWaiting). A word of Gennady in the branch is his bubble to
       // Lex; a line of the system («Отменено: …») is a plate. The look of a turn is `look.whois`; the person never gets
       // any of it, and the assistant in correspondence never reads it.
       whoisNode(t, o) {
@@ -1347,20 +1348,27 @@
         }
         const wait = whoisWaits(uid);
         const rows = self.whoisRows(w);
+        // The conclusion may hold a link (who wrote: his Telegram): an inline link, as in the words.
+        let headlineBody = null;
+        if (headline && /\]\(|:\/\//.test(headline) && md && typeof md.into === 'function') {
+          headlineBody = make('div', '', '');
+          md.into(headlineBody, headline, { lex: true });
+        }
         const tied = (w.writer && w.writer.kind === 'group') || (Array.isArray(w.rows) && w.rows.some((r) => r && r.kind === 'deal'));
         const mark = wait ? 'нужен твой ответ' : kind === 'attached' ? (tied ? 'привязал сам' : 'присоединил сам') : '';
         // An attach of the agent that still stands (`undo`: the database can still undo it; an undone one loses it) is
         // yellow, «look here» (25.11.2026: Gennady sees at once whom the agent joined here, and says «не он» if not).
         const attention = kind === 'attached' && w.undo === true;
         const part = M.whois({
-          message: true, mark, wait, headline, rows, body, ask, at: t.authoredAt, onGo,
+          message: true, mark, wait, headline, rows, body, ask, headlineBody, at: t.authoredAt, onGo,
           note: whoisNote.get(uid) || null, attention,
         });
         row.appendChild(part);
         // The message comes without the person: it can be new (the «Новые» line, the unread of the chat).
         row.dataset.in = '1';
-        // Reply in its menu: on a word that waits and on an attach (a word about it goes to the agent with its turn).
-        if (!still) self.attachWhoisMenu(row, part, t, null, wait || kind === 'attached' || !!w.open);
+        // Reply in its menu: the only way to the agent in the chat of a person, so on every message of it («Записал: …» too); in
+        // a group on a word that waits and on an attach (a word about it goes to the agent with its turn).
+        if (!still) self.attachWhoisMenu(row, part, t, null, wait || kind === 'attached' || !!w.open || !data || data.kind !== 'group');
         return row;
       },
 
@@ -1368,6 +1376,7 @@
       // members), then whom the agent takes him for (`rows`: «Это», «Дело», «Думаю, это»). A line opens what Lex can open:
       // the person's chat (`chat/p:<id>`), the order chat (`order/<n>`), the card of the person when it is this order
       // chat; a writer with a site (`url`) opens it in a new tab. The chat on the screen itself is no link.
+      // «Пишет» stands over an attach only: in the chat of one person the chat itself says who writes (Gennady, 01.12.2026).
       whoisRows(w) {
         const out = [];
         const M = global.LexMessage;
@@ -1378,7 +1387,7 @@
           return (known && known.name) || word;
         };
         const wr = w.writer && typeof w.writer === 'object' ? w.writer : null;
-        if (wr && String(wr.name || '').trim()) {
+        if (wr && String(wr.name || '').trim() && (wr.kind === 'group' || w.kind === 'attached' || (data && data.kind === 'group'))) {
           const group = wr.kind === 'group';
           const n = Number(wr.members);
           const members = Number.isFinite(n) && n > 0 ? `${n} ${plural(n, 'участник', 'участника', 'участников')}`
@@ -1419,8 +1428,7 @@
         return typeof deps.go === 'function' ? () => deps.go(place) : null;
       },
 
-      // The menu of a turn of the branch: Copy and Select as of every message; Reply on a word the agent waits an answer to
-      // or on an attach of it.
+      // The menu of a turn of the branch: Copy and Select as of every message; Reply where `canReply` (whoisNode).
       attachWhoisMenu(row, face, t, side, canReply, whole) {
         const M = global.LexMessage;
         if (!M || !M.attachMenu) return;
@@ -1449,7 +1457,7 @@
         if (line && typeof deps.reply === 'function') deps.reply(line);
       },
 
-      // The word of the agent in this chat that waits for a word of Gennady now, or null: with no line over the field the
+      // The word of the agent in this group that waits for a word of Gennady now, or null: with no line over the field the
       // arrow answers it (the page: wc-app.js send). No line stands over the field by itself (Gennady, 01.12.2026).
       whoisWaiting() {
         if (agent() || !data) return null;
@@ -2425,7 +2433,8 @@
           return { person, link: null, open, who: ag.name || name, brief: null };
         }
         if (folder) {
-          const name = (data && (data.client || data.title)) || 'Chat';
+          // The name of the chat («Евгений | настройка Claude», folder_chat_title.sql); the card has the person's own (`client`).
+          const name = (data && (data.title || data.client)) || 'Chat';
           const where = data && data.replyTo && M.CHANNELS[data.replyTo] ? M.CHANNELS[data.replyTo].name : '';
           const line = agent() ? ((data.agent && data.agent.name) || '')
             : data && data.kind === 'group' ? (where ? `Group · ${where}` : 'Group') : where;
@@ -2435,7 +2444,7 @@
           // «Who is this» (В7.52): the words the entry of the database brought (folder_open `brief`); a press opens the
           // card, as the name. A server that does not know the card of a chat of the folders yet (before
           // person_card_folder.sql) refuses: the card shows what the chat itself knows, with nothing to press (`bare`).
-          const open = self.personOpen(name, { name, photo: (data && data.photo) || null, who: line || null });
+          const open = self.personOpen((data && data.client) || name, { name: (data && data.client) || name, photo: (data && data.photo) || null, who: line || null });
           return { person, link: data && (data.kind === 'person' || data.kind === 'group') ? cleanButton() : null, open, who: name,
             brief: M.brief(data && data.brief, { onOpen: open }) };
         }

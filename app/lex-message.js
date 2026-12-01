@@ -3395,7 +3395,12 @@
     if (o.mark) mark.append(make('span', '', '·'), make('span', '', String(o.mark)));
     root.appendChild(mark);
     const headline = String(o.headline || '').trim();
-    if (headline) root.appendChild(make('div', 'lex-whois-headline', headline));
+    if (headline && o.headlineBody) {
+      // a conclusion with a link in it, drawn by the caller (`headlineBody`)
+      o.headlineBody.classList.add('lex-whois-headline');
+      whoisGo(o.headlineBody, o.onGo);
+      root.appendChild(o.headlineBody);
+    } else if (headline) root.appendChild(make('div', 'lex-whois-headline', headline));
     const rows = (o.rows || []).filter((r) => r && r.name);
     if (rows.length) {
       const box = make('div', 'lex-whois-rows');

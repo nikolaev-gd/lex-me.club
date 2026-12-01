@@ -83,8 +83,9 @@
         // The ticks under Gennady's last message, as in the lines of Profi.ru: the step of the ladder `status`
         // (message_status_ladder.sql), a server before it — `tick`.
         end: M.tickStatus(c, c.tick) ? M.ticks(M.tickStatus(c, c.tick)) : null,
-        // what the agent «Кто это» waits for here (В7.54): «Lex: <its headline>» in place of the last message
-        lex: c.whois && c.whois.wait ? c.whois.wait : null,
+        // what the agent «Кто это» waits for here (В7.54): «Lex: <its headline>» in place of the last message — an attach, or
+        // a question in a group; in the chat of a person nothing waits (Gennady, 01.12.2026), the last message stands
+        lex: c.whois && c.whois.wait && (c.kind === 'group' || c.whois.wait.kind === 'attached') ? c.whois.wait : null,
         time: global.LexSection.listTime(c.at), pinned: !!c.pinned,
         unread: { chat: c.chatKey, number: true },
         // The draft of the chat, while it has one: «Draft: …» in place of the last message.
