@@ -840,6 +840,9 @@
     }
     const closed = () => (typeof o.closed === 'function' ? String(o.closed() || '') : '');
     const refused = (text) => ({ ok: false, text });
+    // The piece of a quoted message an own text answers: { text, offset } → the same, checked; none → null.
+    const pieceOf = (p) => (p && typeof p.text === 'string' && p.text
+      ? { text: p.text, offset: Number.isInteger(p.offset) && p.offset >= 0 ? p.offset : null } : null);
     const answered = (r, extra) => Object.assign({ ok: true }, r && typeof r === 'object' ? r : {}, extra || {});
 
     if (kind === 'brain') {
@@ -913,6 +916,7 @@
       };
       // The person's own text, now or at a time (sendAt: the row waits in Lex, its watchman sends it then), with the
       // files of the field (opts.files — [{path, name, mime, bytes, kind}], uploaded already; LexChatProfile.filesOf):
+      // opts.piece — { text, offset }: the words of the quoted message (opts.quote) the text answers, raw (quote_piece.sql);
       // one number for these words, this quote, this time and these files until the server answered them — the same
       // words sent now after they were scheduled are another press, never «send the scheduled one now».
       const direct = async (words, opts) => {
@@ -920,12 +924,14 @@
         if (why) return refused(why);
         const t = String(words || '').trim();
         const quote = (opts && opts.quote) || null;
+        const piece = quote ? pieceOf(opts && opts.piece) : null;
         const at = (opts && opts.at) || null;
         const list = files && opts && Array.isArray(opts.files) ? opts.files.filter((f) => f && f.path) : [];
         if (!t) return refused('Nothing to send.');
         const paths = list.map((f) => f.path).join(',');
-        return numbered(`direct|${o.chatKey()}|${quote || ''}|${at ? at.toISOString() : ''}|${paths}|${t}`, async (op) => {
+        return numbered(`direct|${o.chatKey()}|${quote || ''}${piece ? `#${piece.text}` : ''}|${at ? at.toISOString() : ''}|${paths}|${t}`, async (op) => {
           const out = await o.folderSend({ chatKey: o.chatKey(), text: t, opId: op, ...(quote ? { quoteUid: quote } : {}),
+            ...(piece ? { quoteText: piece.text, ...(piece.offset != null ? { quoteOffset: piece.offset } : {}) } : {}),
             ...(at ? { sendAt: at.toISOString() } : {}), ...(list.length ? { files: list } : {}) });
           const s = out && out.send ? out.send : { state: 'queued' };
           return answered(s, { test: !!s.test });
@@ -975,10 +981,12 @@
       direct: (words, opts) => {
         const t = String(words || '');
         const quote = (opts && opts.quote) || null;
+        const piece = quote ? pieceOf(opts && opts.piece) : null;
         const at = (opts && opts.at) || null;
-        return numbered(`direct|${o.order()}|${quote || ''}|${at ? at.toISOString() : ''}|${t}`, async (op) => answered(await o.rpc('profi_send_text', {
+        return numbered(`direct|${o.order()}|${quote || ''}${piece ? `#${piece.text}` : ''}|${at ? at.toISOString() : ''}|${t}`, async (op) => answered(await o.rpc('profi_send_text', {
           p_op_id: op, p_order: o.order(), p_text: t, p_at: at ? at.toISOString() : null,
           ...(quote ? { p_quote_uid: quote } : {}),
+          ...(piece ? { p_quote_text: piece.text, ...(piece.offset != null ? { p_quote_offset: piece.offset } : {}) } : {}),
         })));
       },
     };

@@ -629,7 +629,7 @@
   // folderSendVoice(chatKey, blob, durationSec, opts?) → { send, opId, file } — the answer of folder-send and what to
   // keep for Retry. The recording goes into the person's attachments (attach-upload, kind file: the type of the
   // recording stays), then folder-send gets it as the one file of the message: {kind: 'voice', path, mime, bytes, name,
-  // duration}. opts: { opId, quoteUid, sendAt, text, file } — Retry passes the opId and the file of the failed try back
+  // duration}. opts: { opId, quoteUid, quoteText, quoteOffset, sendAt, text, file } — Retry passes the opId and the file of the failed try back
   // (the error carries them: err.opId, err.file), so the recording is not uploaded again and the press does not go
   // twice (one send per opId). A refusal comes as the error with the server's words («Voice messages can't be sent to
   // WhatsApp yet…»); a recording that did not upload — err.upload = true. Call it only on Gennady's own press of Send.
@@ -658,7 +658,9 @@
     try {
       const out = await folderSend({
         chatKey, text: String(o.text || ''), opId, files: [file],
-        ...(o.quoteUid ? { quoteUid: o.quoteUid } : {}), ...(o.sendAt ? { sendAt: o.sendAt } : {}),
+        ...(o.quoteUid ? { quoteUid: o.quoteUid } : {}),
+        ...(o.quoteUid && o.quoteText ? { quoteText: o.quoteText, ...(Number.isInteger(o.quoteOffset) ? { quoteOffset: o.quoteOffset } : {}) } : {}),
+        ...(o.sendAt ? { sendAt: o.sendAt } : {}),
       });
       return { ...out, opId, file };
     } catch (err) {

@@ -473,6 +473,8 @@
   function outboxNode(win, deps0) {
     const M = global.LexMessage;
     const deps = withWindows(deps0);
+    // The message it answers, or the piece of it (`quote` of the window, quote_piece.sql), as on the message it becomes.
+    const quote = () => (win.quote && M.quote ? M.quote(win.quote, { io: fileIo, onPress: deps.openQuote || null }) : null);
     // Not sent (17.11.2026): the common part of a message that did not go (LexMessage.unsent, the same as
     // under a word to Lex in the main chat) — «Not sent» and why, «Hold to retry» (a tap sends nothing to
     // the client, В7.23) when the monitor said a second sending is safe, «⋯» with Edit and Delete. It
@@ -482,7 +484,7 @@
       root.dataset.window = String(win.id);
       const body = make('div', '', '');
       body.textContent = win.text;
-      root.appendChild(M.bubble({ side: 'out', body }));
+      root.appendChild(M.bubble({ side: 'out', body, quote: quote() }));
       const door = deps.door();
       const cancel = async () => {
         try { await door.cancel(win); } catch (e) {
@@ -534,7 +536,7 @@
       // message stands in the chat with its tick.
       stamp = M.stamp({ timeText: '', tail: M.ticks('queued') });
     }
-    const bubble = M.bubble({ side: 'out', body, stamp });
+    const bubble = M.bubble({ side: 'out', body, quote: quote(), stamp });
     if (win.state === 'scheduled') bubble.classList.add('is-scheduled');
     const view = boxView(win, deps);
     view.root = 'lex-profi-msg is-sent lex-profi-outbox-item';
@@ -807,6 +809,28 @@
     };
   }
 
+  // The piece of a message an answer is to, for the line of a reply and for what goes with it (quote_piece.sql): the words
+  // as selected, and about where they start in the message — the place of the same words nearest to `at` (the selection
+  // itself), in UTF-16 units; a formatted text may not have them word for word, then `at` itself. The line is the draft of
+  // the chat, so the piece is no longer than PIECE_MAX. null — nothing selected.
+  const PIECE_MAX = 2000;
+  function pieceFrom(part, whole, at) {
+    let words = String(part || '').trim();
+    if (!words) return null;
+    if (words.length > PIECE_MAX) words = words.slice(0, PIECE_MAX).replace(/[\uD800-\uDBFF]$/, '').trimEnd();
+    const near = Number.isInteger(at) && at >= 0 ? at : null;
+    const text = String(whole || '');
+    let best = -1;
+    for (let i = text.indexOf(words); i >= 0; i = text.indexOf(words, i + 1)) {
+      if (best < 0 || (near !== null && Math.abs(i - near) < Math.abs(best - near))) best = i;
+      if (near === null) break;
+    }
+    const offset = best >= 0 ? best : near;
+    return { quoteText: words, ...(offset === null ? {} : { quoteOffset: offset }) };
+  }
+  // A quote of a piece shows its words, not the start of the message (the server's own does: lex_quote_piece).
+  const pieceQuote = (q, words) => (q && words ? Object.assign({}, q, { text: words, kind: 'text', piece: true }) : q);
+
   // The short number of a message in what the model reads (profi_message_looks.sql): the first 6 hex of
   // SHA-256 of its uid. The page counts it for the messages it shows, to find the one a draft answers.
   function shortNumber(uid) {
@@ -822,7 +846,8 @@
   // changed; clean — false: the chat opens with the discussion shown (Reply yourself);
   // the look of a message (В7.35–В7.40): sheet({ title, body, onClose }) → { close } — the common sheet
   // of the window; showInChat(uid) — the chat goes to a message and lights it; reply({ quoteUid, head,
-  // text }) — the line of a reply over the field (В7.26); replyQuote() — the uid of the message the line
+  // quoteText?, quoteOffset?, text }) — the line of a reply over the field (В7.26), to the whole message or to the piece
+  // quoteText of it; replyPiece() — that piece, { text, offset } or null; replyQuote() — the uid of the message the line
   // of a reply answers now, or null; replyDone() — the text left with it, the line goes; ask({ quoteUid, n, head, text,
   // lines }) — the line of Ask Lex over the field (29.11.2026): the arrow sends a word to Lex about those messages.
   // the agent «Кто это» (В7.50, В7.54) — deps also gives: go(place) — a press on a link of Lex inside its words or on a
@@ -835,7 +860,7 @@
   // messages, with no order over them. The person's chat has the model, the assistant in correspondence
   // (assistant_folder_chats.sql): a tap gives the text to the model, its boxes go by the door of the chat
   // (LexDraftBox.door, deps.folderSend(body) — the edge function folder-send); holding the arrow, sendText(text,
-  // quoteUid) → true once the server took the text for the person (the page sends it by the same door). The chat of a group is the same in everything (Gennady, 30.11.2026): the menu, the
+  // quoteUid, opts) → true once the server took the text for the person (the page sends it by the same door). The chat of a group is the same in everything (Gennady, 30.11.2026): the menu, the
   // box and the lines under the text name the group, for every member of it reads the text (Gennady, 20.11.2026). A chat
   // for reading only (data.send false, a person's or a group's) answers why (the door's closed()).
   // A task chat of an agent works now (its mirror says so; a mark without a state is a working one, as its head says
@@ -905,6 +930,7 @@
     const counted = new Set();
     const earlierOpen = new Set();
     let sentQuote = null;
+    let sentPiece = null;
     // What each answer with drafts was drawn from (paintAnswer): the same is not drawn again.
     const painted = new WeakMap();
     let lane = null;
@@ -1014,6 +1040,14 @@
       shortNumber(uid).then((n) => { if (n) numbers.set(n, uid); });
     };
     // Who said a message, for the line of a reply: the client by his first name, mine «You».
+    // The quote over a text of his own that has not become a message yet: the message it answers, or the piece of it.
+    const pendingQuote = (uid, piece) => {
+      const t = uid ? drawn.get(String(uid)) : null;
+      if (!t) return uid && piece ? { uid: String(uid), who: 'client', text: piece, kind: 'text', piece: true } : null;
+      return pieceQuote(quoteOfTurn(t, lookOf(String(uid)), data && data.client), piece);
+    };
+    const quoteNodeOf = (q) => (q && global.LexMessage.quote
+      ? global.LexMessage.quote(q, { io: fileIo, onPress: (x) => self.openQuote(x) }) : null);
     const replyHead = (q) => `Reply to ${q.who === 'client' ? (firstName(q.name) || 'the client') : global.LexMessage.quoteName(q)}`;
     // A chat with the clean view: an order chat, a chat of a person or a group; a task chat of an agent has none.
     const cleanable = () => !folder || !!(data && (data.kind === 'person' || data.kind === 'group'));
@@ -1578,7 +1612,7 @@
           host: () => root.parentElement,
           // Reply where the profile of the chat offers it (`menu`: reply — a person, a group, an order chat; not a task
           // chat of an agent).
-          get reply() { return self.offersItem('reply') ? (part) => self.replyTo(uid, part) : null; },
+          get reply() { return self.offersItem('reply') ? (part, at) => self.replyTo(uid, part, at) : null; },
           // Edit of a message that went to a person (19.11.2026): read when the menu opens, as the window of WhatsApp
           // for editing closes 15 minutes after the send.
           // Past the window of the messenger the item stands grey with its term ({ note }, 29.11.2026).
@@ -1659,19 +1693,24 @@
 
       // Reply to a message (В7.26): the line of a reply over the field; the next word to Lex, or one's own
       // text to the client, goes as the answer to it (`quoteUid`).
-      // part — the words selected in the message (block 2): the line shows them. The messenger gets the answer to
-      // the whole message: the door of the base (/folders/send) takes no quote of a part yet.
-      replyTo(uid, part) {
+      // part — the words selected in the message (block 2): the line shows them, and they go with the answer as they are
+      // (quoteText) — the messenger quotes the piece, not the whole message (quote_piece.sql, 01.12.2026). at — about where
+      // they start in the message: of the same words met several times the nearest one is meant.
+      replyTo(uid, part, at) {
         const t = drawn.get(uid);
         if (!t || typeof deps.reply !== 'function') return;
         const q = quoteOfTurn(t, lookOf(uid), data && data.client);
-        const words = String(part || '').replace(/\s+/g, ' ').trim();
-        deps.reply({ quoteUid: uid, head: replyHead(q), text: words ? `«${words}»` : global.LexMessage.quoteWords(q) });
+        const piece = pieceFrom(part, shownWords(t, lookOf(uid)), at);
+        deps.reply({ quoteUid: uid, head: replyHead(q), ...(piece || {}),
+          text: piece ? `«${piece.quoteText.replace(/\s+/g, ' ').trim()}»` : global.LexMessage.quoteWords(q) });
       },
 
       // A word to Lex went with the line of a reply: the draft being written for it carries the quote of
       // that message until the server's window brings its own (see boxQuote).
-      quoteSent(uid) { sentQuote = uid || null; },
+      quoteSent(uid, piece) {
+        sentQuote = uid || null;
+        sentPiece = (uid && piece && piece.text) || null;
+      },
 
       // The quote over a draft (В7.35): the server's (`quote` of its window), or, while the answer is
       // being written, the message its tag names (`reply_to`, a short number) or the one the word to Lex
@@ -1681,7 +1720,7 @@
         if (part.replyTo === '') return null;
         const uid = part.replyTo ? numbers.get(part.replyTo) : sentQuote;
         const t = uid ? drawn.get(uid) : null;
-        return t ? quoteOfTurn(t, lookOf(uid), data && data.client) : null;
+        return t ? pieceQuote(quoteOfTurn(t, lookOf(uid), data && data.client), part.replyTo ? null : sentPiece) : null;
       },
 
       // A press on a quote (В7.37): the sheet of that message over the chat, which does not move — when it
@@ -1925,6 +1964,7 @@
               return outboxNode({
                 id: s.id, op: s.op || null, text: s.text || '', state: 'scheduled', sendAt: s.sendAt || null,
                 direct: true, outbox: true, to: s.channel || (data && data.replyTo) || null, quoteUid: s.quoteUid || null,
+                quote: pendingQuote(s.quoteUid, s.quoteText),
                 files: Array.isArray(s.files) ? s.files : null,
               }, boxDeps());
             }
@@ -1935,7 +1975,8 @@
             if (fl) body.appendChild(fl);
             // In the queue, not gone yet (В7.2): the clock where the ticks will stand; gone — the message with its tick.
             const going = (s.state === 'queued' || s.state === 'sending') && M.ticks;
-            root.appendChild(M.bubble({ side: 'out', body, stamp: going ? M.stamp({ timeText: '', tail: M.ticks('queued') }) : null }));
+            root.appendChild(M.bubble({ side: 'out', body, quote: quoteNodeOf(pendingQuote(s.quoteUid, s.quoteText)),
+              stamp: going ? M.stamp({ timeText: '', tail: M.ticks('queued') }) : null }));
             // Not sent (17.11.2026): the common part, the same as under a word to Lex in the main chat. It
             // stands until the person sends it again (Retry — the same words anew, then the failed one goes
             // from the chat) or deletes it (folder_send_drop); before, it went ten minutes after the failure.
@@ -1956,6 +1997,7 @@
                   part.update({ sending: true });
                   // the same words with the same files (the row keeps them, folder_send_files.sql)
                   const ok = await deps.sendText(s.text || '', s.quoteUid || null, { again: true,
+                    piece: s.quoteText ? { text: s.quoteText, offset: s.quoteOffset } : null,
                     files: Array.isArray(s.files) && s.files.length ? s.files : null });
                   if (!ok) { part.update({ sending: false }); return; }
                   await drop();
@@ -1991,7 +2033,8 @@
             const fl = outboxFiles(l.files, { busy: l.state === 'queued' });
             if (fl) body.appendChild(fl);
             const going = l.state !== 'failed' && M.ticks;
-            root.appendChild(M.bubble({ side: 'out', body, stamp: going ? M.stamp({ timeText: '', tail: M.ticks('queued') }) : null }));
+            root.appendChild(M.bubble({ side: 'out', body, quote: quoteNodeOf(pendingQuote(l.quoteUid, l.quoteText)),
+              stamp: going ? M.stamp({ timeText: '', tail: M.ticks('queued') }) : null }));
             if (l.state === 'failed' && M.unsent) {
               root.classList.add('lex-unsent');
               let part = null;
@@ -2085,6 +2128,7 @@
         // A word in the branch «who is this» goes to the model of that question and nowhere else: no way to send it
         // to the person (the line «Reply to Lex» is over the field).
         if (quoteUid && WHOIS_UID.test(quoteUid)) return null;
+        const piece = quoteUid && typeof deps.replyPiece === 'function' ? deps.replyPiece() : null;
         // A chat of a folder: the text goes to the person without the assistant, where he wrote last, or to the
         // messenger of the message it answers — now, or at a time (folder-send with sendAt: the row waits in Lex and
         // leaves by itself; where it goes is decided when it leaves). Into a group: the head and the item name it, for
@@ -2102,7 +2146,7 @@
             icon: 'clock',
             run: async (_t, extra) => {
               const at = await global.LexSendLater.pick({ text, client: data.client || data.title || null });
-              return at ? deps.sendText(text, quoteUid, { at, files: filesOf(extra) }) : false;
+              return at ? deps.sendText(text, quoteUid, { piece, at, files: filesOf(extra) }) : false;
             },
           }] : [];
           if (data.kind === 'group') {
@@ -2110,14 +2154,14 @@
               group: true,
               head: `To the group ${data.title || data.client || ''}`.trim() + ': everyone in it will read this',
               items: [{ label: `Send to the ${where ? placeName(where) + ' ' : ''}group now`, icon: sign || 'send',
-                now: true, run: (_t, extra) => deps.sendText(text, quoteUid, { files: filesOf(extra), pending: (extra && extra.pending) || null }) }].concat(later),
+                now: true, run: (_t, extra) => deps.sendText(text, quoteUid, { piece, files: filesOf(extra), pending: (extra && extra.pending) || null }) }].concat(later),
             };
           }
           const at = self.attachedAddress(where);
           return {
             head: `To ${data.client || data.title || 'the person'}, without Lex`,
             items: [{ label: `Send to ${at || (where ? placeName(where) : 'the person')} now`, icon: sign || 'send',
-              now: true, run: (_t, extra) => deps.sendText(text, quoteUid, { files: filesOf(extra), pending: (extra && extra.pending) || null }) }].concat(later),
+              now: true, run: (_t, extra) => deps.sendText(text, quoteUid, { piece, files: filesOf(extra), pending: (extra && extra.pending) || null }) }].concat(later),
           };
         }
         // The person's own text goes by the door of the chat (profi_send_text), as its boxes do; a refusal or no
@@ -2125,7 +2169,7 @@
         const send = async (at) => {
           let r = null;
           try {
-            r = await door().direct(text, { quote: quoteUid, at });
+            r = await door().direct(text, { quote: quoteUid, piece, at });
           } catch (e) {
             if (deps.notify) deps.notify('Not sent. ' + ((e && e.message) || ''));
             return false;

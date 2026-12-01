@@ -3683,6 +3683,10 @@
     const quiet = !!(opts && opts.quiet);
     const uids = r && Array.isArray(r.uids) ? r.uids.slice(0, 30) : [];
     const quoteUid = r && typeof r.quoteUid === 'string' && r.quoteUid ? r.quoteUid : null;
+    // The piece of that message the answer is to (the words selected before Reply, 01.12.2026), raw: it goes with the text
+    // and the word to Lex as it is; `text` — what the line shows — is never sent.
+    const quoteText = quoteUid && typeof r.quoteText === 'string' && r.quoteText ? r.quoteText : null;
+    const quoteOffset = quoteText && Number.isInteger(r.quoteOffset) && r.quoteOffset >= 0 ? r.quoteOffset : null;
     // Edit of a message that went to a person (19.11.2026): the same line over the field, with the pencil; it is no draft.
     const editUid = r && typeof r.editUid === 'string' && r.editUid ? r.editUid : null;
     // Edit in place of one's own word to Lex (23.11.2026): the same line; the arrow sends a new version of that message.
@@ -3696,7 +3700,7 @@
     const ask = !editUid && r && r.ask && typeof r.ask === 'object'
       ? { n: Math.max(1, Number(r.ask.n) || 1), lines: Array.isArray(r.ask.lines) ? r.ask.lines.map(String).slice(0, 30) : [] } : null;
     reply = uids.length || quoteUid || editUid || run || ask
-      ? { uids, quoteUid, editUid, editTurn, run, ask, text: r.text || '', head: r.head || 'Reply to Extended Mind' } : null;
+      ? { uids, quoteUid, quoteText, quoteOffset, editUid, editTurn, run, ask, text: r.text || '', head: r.head || 'Reply to Extended Mind' } : null;
     const slot = document.getElementById('wc-reply');
     if (slot) {
       slot.hidden = !reply;
@@ -3712,6 +3716,10 @@
     // A Reply in a chat of a folder goes to the messenger of the message it answers: the hint says it.
     paintAddressee();
   }
+
+  // The piece of the message the line over the field answers: { text, offset } or null — the whole message, or no line.
+  const pieceOf = (r) => (r && r.quoteUid && r.quoteText
+    ? { text: r.quoteText, offset: Number.isInteger(r.quoteOffset) ? r.quoteOffset : null } : null);
 
   // Ask Lex (29.11.2026): an edit that stands ends first (its field comes back), then the line of the question goes over the
   // field. r: { quoteUid, n, head, text, lines } from lex-profi.js (askLex, askLexMany).
@@ -3858,6 +3866,7 @@
   const newChatKey = () => (global.LexDrafts && global.LexDrafts.NEW_CHAT) || '__lex_new_chat__';
   function replyOfField() {
     return reply && !reply.editUid && !reply.ask ? { uids: reply.uids, quoteUid: reply.quoteUid, text: reply.text, head: reply.head,
+      ...(reply.quoteText ? { quoteText: reply.quoteText, ...(reply.quoteOffset !== null ? { quoteOffset: reply.quoteOffset } : {}) } : {}),
       ...(reply.run ? { run: reply.run } : {}) } : null;
   }
   function saveField() {
@@ -4307,6 +4316,7 @@
       // «Forward to…» of a message (zahod 3): its words and files into the draft of another chat, nothing sent.
       forward: (p, at) => forwardOut(p, at),
       replyQuote: () => (reply && reply.quoteUid) || null,
+      replyPiece: () => pieceOf(reply),
       replyDone: () => { if (reply && reply.quoteUid) setReply(null); },
       edit: (e) => startEdit(e),
       editText: (uid, text) => editSentText(uid, text),
@@ -4464,13 +4474,14 @@
       // «Forward to…» of a message (zahod 3): its words and files into the draft of another chat, nothing sent.
       forward: (p, at) => forwardOut(p, at),
       replyQuote: () => (reply && reply.quoteUid) || null,
+      replyPiece: () => pieceOf(reply),
       replyDone: () => { if (reply && reply.quoteUid) setReply(null); },
       edit: (e) => startEdit(e),
       editText: (uid, text) => editSentText(uid, text),
       react: (uid, emoji) => reactSent(uid, emoji),
       notify: (text) => toast(text, { error: true }),
       reload: () => refreshFolderChat().catch((e) => console.warn('[wc] folder chat:', e && e.message)),
-      sendText: (text, quoteUid, opts) => sendToFolder(chat, text, quoteUid, opts && opts.at, opts && opts.files, opts && opts.pending),
+      sendText: (text, quoteUid, opts) => sendToFolder(chat, text, quoteUid, opts && opts.at, opts && opts.files, opts && opts.pending, opts && opts.piece),
       // The door of the chat (LexDraftBox.door): its boxes and the held arrow go to the person by folder-send.
       folderSend: (body) => WcBus.call('WC_FOLDER_SEND', { body }),
       // The agent «Кто это» (В7.50, В7.54): a link of Lex in its words or a line of its message opens that chat; the
@@ -4593,13 +4604,14 @@
   // pending — the text and its files taken off the field at the press (WcAttach.takeForPerson, 27.11.2026): it stands
   // at the end of the chat at once (chat.localSend: the clock «In the queue»), its files upload, then it goes as any
   // text; a file that did not upload or a refusal of the server — not sent, under it Retry, Edit and Delete (В7.47).
-  async function sendToFolder(chat, text, quoteUid, at, files, pending) {
+  // piece — { text, offset }: the words of the quoted message the text answers (pieceOf); the messenger quotes them.
+  async function sendToFolder(chat, text, quoteUid, at, files, pending, piece) {
     const words = String(text || '').trim();
     if (!words || !chat || !chat.data) return false;
-    if (pending && typeof chat.localSend === 'function') return sendToFolderNow(chat, words, quoteUid, pending);
+    if (pending && typeof chat.localSend === 'function') return sendToFolderNow(chat, words, quoteUid, pending, piece);
     let out;
     try {
-      out = await chat.door().direct(words, { quote: quoteUid || null, at: at || null,
+      out = await chat.door().direct(words, { quote: quoteUid || null, piece: piece || null, at: at || null,
         ...(Array.isArray(files) && files.length ? { files } : {}) });
     } catch (err) {
       toast('Not sent. ' + ((err && err.message) || ''), { error: true });
@@ -4615,8 +4627,8 @@
     return true;
   }
 
-  async function sendToFolderNow(chat, words, quoteUid, pending) {
-    const local = chat.localSend({ text: words, files: pending.list });
+  async function sendToFolderNow(chat, words, quoteUid, pending, piece) {
+    const local = chat.localSend({ text: words, files: pending.list, quoteUid: quoteUid || null, quoteText: (piece && piece.text) || null });
     if (quoteUid && reply && reply.quoteUid === quoteUid) setReply(null);
     WcThread.scrollToEnd();
     const failed = (note) => chat.localSet(local, {
@@ -4638,7 +4650,7 @@
       try { recs = await pending.done(); } catch (err) { failed((err && err.message) || 'The file did not upload.'); return false; }
       let out;
       try {
-        out = await chat.door().direct(words, { quote: quoteUid || null, ...(recs.length ? { files: recs } : {}) });
+        out = await chat.door().direct(words, { quote: quoteUid || null, piece: piece || null, ...(recs.length ? { files: recs } : {}) });
       } catch (err) {
         failed((err && err.message) || 'Try again.');
         return false;
@@ -4675,11 +4687,12 @@
   // sent now), goes through folder-send (WcHistory.folderSendVoice: the upload, then the send), and the server's own row
   // takes its place. Not sent — the common part of a text not sent (В7.47): Retry sends the same press again (the opId and
   // the uploaded file of the failed try: no second upload, never twice), Delete drops it and its file.
-  async function sendVoiceToFolder(chat, rec, quoteUid) {
+  async function sendVoiceToFolder(chat, rec, quoteUid, piece) {
     if (!chat || !chat.data || !chat.data.chatKey || !rec || !rec.blob) return false;
     const key = chat.data.chatKey;
     const chip = { kind: 'voice', name: 'Voice message', mime: rec.blob.type || 'audio/webm', bytes: rec.blob.size, local: true };
-    const local = typeof chat.localSend === 'function' ? chat.localSend({ text: '', files: [chip] }) : null;
+    const local = typeof chat.localSend === 'function' ? chat.localSend({ text: '', files: [chip],
+      quoteUid: quoteUid || null, quoteText: (piece && piece.text) || null }) : null;
     if (quoteUid && reply && reply.quoteUid === quoteUid) setReply(null);
     WcThread.scrollToEnd();
     let opId = null;
@@ -4700,7 +4713,8 @@
       try {
         out = await WcBus.call('WC_FOLDER_SEND_VOICE', {
           chatKey: key, blob: rec.blob, duration: rec.duration,
-          opts: { ...(opId ? { opId } : {}), ...(file ? { file } : {}), ...(quoteUid ? { quoteUid } : {}) },
+          opts: { ...(opId ? { opId } : {}), ...(file ? { file } : {}), ...(quoteUid ? { quoteUid } : {}),
+            ...(quoteUid && piece ? { quoteText: piece.text, ...(piece.offset !== null ? { quoteOffset: piece.offset } : {}) } : {}) },
         });
       } catch (err) {
         if (err && err.opId) opId = err.opId;
@@ -5379,8 +5393,12 @@
     // The line of a reply goes with this message and leaves the box.
     const replyNow = state.conversationId === EM_QUESTIONS_KEY ? reply : null;
     // In an order chat — the message this word answers: its draft carries the quote while it is written.
-    const quoteNow = profiChat && reply && reply.quoteUid ? reply.quoteUid : null;
-    if (profiChat) profiChat.quoteSent(quoteNow);
+    // Retry of a word that did not go answers the same message (opts.quote), whatever line stands over the field now.
+    const kept0 = profiChat && opts && opts.quote && opts.quote.quoteUid ? opts.quote : null;
+    const quoteNow = kept0 ? kept0.quoteUid : profiChat && reply && reply.quoteUid ? reply.quoteUid : null;
+    const pieceNow = quoteNow ? pieceOf(kept0 || reply) : null;
+    const quoteKept = quoteNow ? { quote: { quoteUid: quoteNow, ...(pieceNow ? { quoteText: pieceNow.text } : {}) } } : {};
+    if (profiChat) profiChat.quoteSent(quoteNow, pieceNow);
     if (reply) setReply(null);
     // Номер операции — метка ОДНОГО нажатия. Из него считаются уиды обеих
     // реплик, и ровно то же правило применяет сервер: потому в базе на пузырь
@@ -5405,7 +5423,7 @@
     const kept = images.length ? null : {
       id: opId, chatKey: homeKey, text: turn.visible,
       at: new Date(pressedAt).toISOString(), state: waitsFiles ? 'uploading' : 'sending',
-      opts: { mode, slotId, modelId, presetMode: (mode && opts && opts.presetMode) || null, ...(run ? { run } : {}) },
+      opts: { mode, slotId, modelId, presetMode: (mode && opts && opts.presetMode) || null, ...(run ? { run } : {}), ...quoteKept },
       ...(fileEnts.length ? { files: fileEnts.map(keptFile) } : {}),
     };
     if (kept) {
@@ -5419,7 +5437,7 @@
     // the end of its chat (homeKey), whether that chat is on the screen when it is refused or is opened later.
     const memo = kept ? null : {
       id: opId, chatKey: null, homeKey, node: userNode, text: turn.visible, at: new Date(pressedAt).toISOString(), state: waitsFiles ? 'uploading' : 'sending',
-      opts: { mode, slotId, modelId, presetMode: (mode && opts && opts.presetMode) || null, ...(run ? { run } : {}) },
+      opts: { mode, slotId, modelId, presetMode: (mode && opts && opts.presetMode) || null, ...(run ? { run } : {}), ...quoteKept },
       ...(fileEnts.length ? { files: fileEnts.map(keptFile) } : {}), images,
     };
     if (memo) {
@@ -5476,6 +5494,7 @@
         emReply: (replyNow && replyNow.uids) || null,
         // Reply in an order chat: the message this word to Lex answers (В7.26).
         quoteUid: quoteNow,
+        quoteText: pieceNow ? pieceNow.text : null,
       });
       // The first message is what mints the key. Adopt it so the next message
       // in this conversation lands in the same thread — only on the screen of the press: the person may have left it for
@@ -7613,7 +7632,7 @@
       // held arrow that sends it (wc-composer.js). Only where the answer goes to Telegram (WcHistory.canSendVoice, with the
       // messenger of the reply line); not while a sent text is edited or a word answers the agent «Кто это».
       voice: () => voiceOfChat(),
-      sendVoice: (rec) => sendVoiceToFolder(profiChat, rec, (reply && reply.quoteUid) || null),
+      sendVoice: (rec) => sendVoiceToFolder(profiChat, rec, (reply && reply.quoteUid) || null, pieceOf(reply)),
     });
     watchFieldProfile();
     WcQuick.init({

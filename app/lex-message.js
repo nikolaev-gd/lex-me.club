@@ -4288,6 +4288,21 @@
     return partIn(sel.getRangeAt(0), el);
   }
 
+  // About where the selected words start in the words of the message, in UTF-16 units (the words before the selection, as
+  // they read): of the same words met several times in it the answer means the selected ones. null — nothing selected.
+  function selectedAt(el) {
+    const sel = global.getSelection && global.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+    const range = sel.getRangeAt(0);
+    const body = (MENU.get(el) && MENU.get(el).body) || el;
+    const r = document.createRange();
+    r.selectNodeContents(body);
+    if (range.compareBoundaryPoints(Range.START_TO_START, r) <= 0) return 0;
+    if (!range.intersectsNode(body)) return null;
+    r.setEnd(range.startContainer, range.startOffset);
+    return wordsOfFragment(r.cloneContents()).length;
+  }
+
   // Onto the clipboard. Both kinds (the formatted text pastes as it looks, the plain one without the marks of
   // Markdown) in one item; a browser without ClipboardItem, or a refusal — the command copy with its own
   // handler, which needs no permission inside a press.
@@ -4363,13 +4378,14 @@
   // The items of the menu, in the one order of every chat (docs/spec/20-chat.md, «Меню сообщения»; the canvas «Действия с
   // сообщением», 29.11.2026): the bar of reactions, Reply, Copy, Listen, Ask Lex, Retry, Edit, the earlier text, Forward, Copy
   // link, the kind's own items, Select, Select text, Delete. Each item is there only where its place is filled.
-  function menuItems(el, o, part) {
+  // part — the words selected in the message; at — about where they start in it (selectedAt): Reply takes both.
+  function menuItems(el, o, part, at) {
     const items = [];
     // The bar of reactions (В7.38) stands first, over the items; the channel of the message sets its emoji.
     const react = o.react ? o.react() : null;
     const bar = react ? reactBar(react) : null;
     if (bar) items.push({ bar });
-    if (o.reply) items.push({ label: 'Reply', icon: messageIcon('reply', 16), run: () => o.reply(part || null) });
+    if (o.reply) items.push({ label: 'Reply', icon: messageIcon('reply', 16), run: () => o.reply(part || null, at) });
     items.push({
       label: 'Copy', icon: messageIcon('copy', 16), confirm: 'Copied',
       run: () => (part ? copyText(part) : copyText(wholeText(o, el), o.html ? o.html() : '')),
@@ -4413,7 +4429,7 @@
     const o = MENU.get(el);
     if (!o || !global.LexSendLater || !el.isConnected) return;
     const part = selectedIn(el);
-    const items = menuItems(el, o, part);
+    const items = menuItems(el, o, part, part ? selectedAt(el) : null);
     // «⋯» in the row under the message (В7.78): it stays lit, and its row seen, while the menu is open.
     const more = (MORE.get(el) || {}).more;
     if (more) more.classList.add('is-open');

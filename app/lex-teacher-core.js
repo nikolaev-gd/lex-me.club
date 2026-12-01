@@ -2405,7 +2405,9 @@
           // An order chat of Profi.ru: the message this word to Lex answers (Reply, В7.26), by its turn;
           // the server tells the model and keeps it on the turn (profi_message_looks.sql).
           ...(chatOptions && typeof chatOptions.quoteUid === 'string' && chatOptions.quoteUid
-            ? { quoteUid: chatOptions.quoteUid } : {}),
+            ? { quoteUid: chatOptions.quoteUid,
+              // the piece of that message the word answers (the words selected before Reply)
+              ...(typeof chatOptions.quoteText === 'string' && chatOptions.quoteText ? { quoteText: chatOptions.quoteText } : {}) } : {}),
           // How many attachments this message carries, when a file (not a picture) is among them
           // (lex-file-attach.js): the server waits for their paths on the turn and tells the model.
           ...(chatOptions && Number.isInteger(chatOptions.attachments) && chatOptions.attachments > 0

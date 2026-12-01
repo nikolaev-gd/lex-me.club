@@ -1725,8 +1725,9 @@
         ...((inProfi || isEdit || WcHistory.isEmFeedKey(writeKey)) ? { tree: true, messages: messages.slice(-1) } : {}),
         // Reply in the feed of questions: the turns of the questions this message is about.
         ...(Array.isArray(m.emReply) && m.emReply.length ? { emReply: m.emReply.slice(0, 30) } : {}),
-        // Reply in an order chat: the message this word to Lex answers, by its turn (В7.26).
-        ...(typeof m.quoteUid === 'string' && m.quoteUid ? { quoteUid: m.quoteUid } : {}),
+        // Reply in an order chat: the message this word to Lex answers, by its turn (В7.26); quoteText — the piece of it.
+        ...(typeof m.quoteUid === 'string' && m.quoteUid ? { quoteUid: m.quoteUid,
+          ...(typeof m.quoteText === 'string' && m.quoteText ? { quoteText: m.quoteText } : {}) } : {}),
         // How many attachments the message carries, when a file is among them, and the records of the
         // files (lex-file-attach.js): the server names them to the model before it speaks.
         ...(attachCount ? { attachments: attachCount, files } : {}),
