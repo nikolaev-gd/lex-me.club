@@ -1824,7 +1824,7 @@
   }
   // The talk with Lex of one message that went is not cut either (its mark says how many, a press shows them all).
   const SENT_ORIGINS = ['folder_out', 'profi_sent'];
-  const TALK_REACH = 60;
+  const TALK_REACH = 300;
   function partStart(list, i) {
     const at = talkStart(list, i);
     if (!profiChat || at <= 0) return at;

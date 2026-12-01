@@ -2398,7 +2398,7 @@
 
       // The talk with Lex off the screen (docs/spec/21-chat-canvas.md, «Разговор с моделью в чате человека»). Every run of the
       // talk — what is not the conversation with the person (the side of the turn, data-talk) and not a word Lex did not take
-      // (lex-unsent: it stays with why) — belongs to the next message after it that went to the person; the runs with only
+      // (lex-unsent: it stays with why) nor the answer being written — belongs to the next message after it that went to the person; the runs with only
       // messages of the person between them, to one. Off the screen is what the server keeps off (hiddenDiscussion: before
       // the last message that went, a late one left out) with that message drawn; after «hide all» (clean) — all of it, the
       // tail too. The sign is the mark in the line of the time of that message, of the tail — of the last message of the
@@ -2419,15 +2419,30 @@
           : !n.classList.contains('lex-profi-msg'));
         const said = (n, what) => !!n.dataset.uid && n.classList.contains('lex-profi-msg') && n.classList.contains(what)
           && !n.classList.contains('is-whois') && !n.classList.contains('is-pending') && !!M.stampOf(n);
+        // A turn the server says stood before a message that the feed shows over it (`view.before`: the messenger's time is a
+        // whole second, the answer and the Send after it may share it) belongs to that message.
+        const before = (on && data && data.view && data.view.before) || {};
+        const told = new Map();
         const groups = [];
         let run = [];
         let last = null;
         for (const n of on ? thread.children : []) {
-          if (n.hidden || !n.classList.contains('wc-turn') || n.classList.contains('lex-profi-keep')) continue;
-          if (isTalk(n)) { run.push(n); continue; }
+          if (n.hidden || !n.classList.contains('wc-turn') || n.classList.contains('lex-profi-keep') || n.classList.contains('is-streaming')) continue;
+          if (isTalk(n)) {
+            const to = n.dataset.uid && Object.prototype.hasOwnProperty.call(before, n.dataset.uid) ? before[n.dataset.uid] : null;
+            if (to) { if (!told.has(to)) told.set(to, []); told.get(to).push(n); } else run.push(n);
+            continue;
+          }
           const sent = said(n, 'is-sent');
           if (sent || said(n, 'is-client')) last = n;
           if (sent && run.length) { groups.push({ nodes: run, at: n, tail: false }); run = []; }
+        }
+        for (const [uid, nodes] of told) {
+          const n = [...thread.querySelectorAll(':scope > .lex-profi-msg[data-uid]')].find((x) => x.dataset.uid === uid && said(x, 'is-sent'));
+          const g = n && groups.find((x) => x.at === n);
+          if (g) g.nodes.push(...nodes);
+          else if (n) groups.push({ nodes, at: n, tail: false });
+          else run.push(...nodes);
         }
         if (run.length) groups.push({ nodes: run, at: last, tail: true });
         const off = new Set();
