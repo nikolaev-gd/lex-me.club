@@ -2017,7 +2017,8 @@
               let part = null;
               part = M.unsent({
                 note: [sendPlace(s) ? `to ${sendPlace(s)}` : '', s.error || ''].filter(Boolean).join(' · '),
-                onRetry: typeof deps.sendText === 'function' ? async () => {
+                // its «yes» was to the chat it moved from (chat_moves.sql): nothing goes elsewhere by one press, Edit puts the words back
+                onRetry: typeof deps.sendText === 'function' && !s.moved ? async () => {
                   part.update({ sending: true });
                   // the same words with the same files (the row keeps them, folder_send_files.sql)
                   const ok = await deps.sendText(s.text || '', s.quoteUid || null, { again: true,

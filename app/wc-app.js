@@ -3116,7 +3116,41 @@
     if (lex.whois !== true || !WcHistory.isFolderKey(key)) return null;
     const live = await Promise.race([newsRpc('folder_chat_live', { p_chat_key: key }).catch(() => null),
       new Promise((resolve) => setTimeout(() => resolve(null), 2500))]);
-    return wanted() && live && live.chatKey && live.folder ? { kind: 'folder_message', chatKey: live.chatKey, folder: live.folder } : null;
+    return wanted() ? placeOfMoved(live) : null;
+  }
+  // Where a chat of a person not recognized yet is now (lex_chat_home of the server): the chat of the person or of the order.
+  function placeOfMoved(at) {
+    if (!at || !at.chatKey) return null;
+    if (at.order) return { kind: 'profi_message', chatKey: at.chatKey, order: String(at.order) };
+    return at.folder ? { kind: 'folder_message', chatKey: at.chatKey, folder: at.folder } : null;
+  }
+  // The chat on the screen was one of a person not recognized, and he is recognized (chat_moves.sql): the screen goes to his
+  // chat with the field. An answer being written or a conversation by voice ends here first (the server moves that turn at its end and
+  // signals again). false — nothing moved, or not now.
+  function followMoved(chat) {
+    const to = placeOfMoved(chat.data && chat.data.movedTo);
+    if (!to || chat.followed || profiChat !== chat) return false;
+    if (WcThread.isStreaming() || (global.WcVoice && (WcVoice.active || WcVoice.connecting))) return false;
+    chat.followed = true;
+    const from = chat.data.chatKey;
+    const D = global.LexDrafts;
+    saveField();
+    // The words of the old field go to the server under the old key, and it puts them into the new chat (lex_draft_put): one
+    // place joins two drafts. What this device alone has (a picture, a file) goes with the field.
+    (async () => {
+      if (D) {
+        const mine = D.get(from);
+        await Promise.resolve(D.flush()).catch(() => {});
+        await Promise.resolve(D.pull()).catch(() => {});
+        const there = D.get(to.chatKey);
+        if (mine && mine.attach && !(there && there.attach)) {
+          D.put(to.chatKey, { text: (there && there.text) || '', reply: (there && there.reply) || null, attach: mine.attach });
+          WcAttach.rehome(from, to.chatKey);
+        }
+      }
+      await openFromNotificationTo(to);
+    })().catch((e) => console.warn('[wc] the chat moved:', e && e.message));
+    return true;
   }
   // → true: the board took it, or another press came meanwhile.
   async function openOnBoard(lex) {
@@ -4580,6 +4614,7 @@
       moved = true;
     }
     chat.data = isAgentChat(chat) ? withAgentStop(data) : data;
+    if (followMoved(chat)) return;
     paintFieldProfile();
     paintProfiBar();
     paintProfiOutbox(chat);
