@@ -4501,8 +4501,9 @@
   function openMenu(el, how) {
     const o = MENU.get(el);
     if (!o || !global.LexSendLater || !el.isConnected) return;
-    const part = selectedIn(el);
-    const items = menuItems(el, o, part, part ? selectedAt(el) : null);
+    // how.chosen — what was selected before the press of the right button (attachMenu).
+    const part = how && how.chosen ? how.chosen.part : selectedIn(el);
+    const items = menuItems(el, o, part, how && how.chosen ? how.chosen.at : part ? selectedAt(el) : null);
     // «⋯» in the row under the message (В7.78): it stays lit, and its row seen, while the menu is open.
     const more = (MORE.get(el) || {}).more;
     if (more) more.classList.add('is-open');
@@ -4599,7 +4600,16 @@
     MORE.set(el, { keep: keepMore, more });
     el.addEventListener('pointerenter', keepMore);
     el.addEventListener('focusin', keepMore);
-    el.addEventListener('pointerdown', (e) => { finger = e.pointerType === 'touch' || e.pointerType === 'pen'; }, true);
+    // What was selected in the message when the right button (or Ctrl and the left one) was pressed: the program for the
+    // Mac selects the word under the pointer between the press and `contextmenu`, and that word is nobody's choice — Reply
+    // would quote it and Copy would copy it alone (seen in the program, 01.12.2026).
+    let pressed = null;
+    el.addEventListener('pointerdown', (e) => {
+      finger = e.pointerType === 'touch' || e.pointerType === 'pen';
+      const sel = global.getSelection && global.getSelection();
+      const part = selectedIn(el);
+      pressed = e.button === 2 || (e.button === 0 && e.ctrlKey) ? { part, at: part ? selectedAt(el) : null, none: !sel || sel.isCollapsed } : null;
+    }, true);
     el.addEventListener('contextmenu', (e) => {
       if (e.defaultPrevented) return;
       const host = el.closest('.lex-selecting');
@@ -4613,7 +4623,12 @@
       e.stopPropagation();
       // The key of the menu (no pointer under it): by the message itself.
       if (!e.clientX && !e.clientY) openMenu(el, { anchor: more });
-      else openMenu(el, { at: { x: e.clientX, y: e.clientY } });
+      else {
+        const chosen = pressed;
+        pressed = null;
+        if (chosen && chosen.none && global.getSelection) global.getSelection().removeAllRanges();
+        openMenu(el, { at: { x: e.clientX, y: e.clientY }, chosen });
+      }
     });
     el.addEventListener('keydown', (e) => {
       if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
