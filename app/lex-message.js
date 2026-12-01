@@ -34,8 +34,8 @@
 //                       left (the other person), 'out' on the right (what went to them); tone
 //                       'self' (a word of the person to the model) and 'bot' (the model's
 //                       answer, a dashed frame) change only the colour
-//   stamp({ channel, at | timeText, tail })   the line under the text: the icon and the name
-//                       of the channel the message came by, «·», the time, then `tail` (ticks)
+//   stamp({ channel, at | timeText, tail })   the line under the text: the icon of the
+//                       channel the message came by (its name on hover), the time, then `tail` (ticks)
 //   channel(id)         the icon of a channel, 14 px: profi, max, telegram, whatsapp,
 //                       instagram, facebook, threads, linkedin, x (CHANNELS has their names)
 //   photos(list)        the photos of a message (2026-11-14, a photo the client sent on Profi.ru):
@@ -680,10 +680,14 @@
   function stamp(o) {
     const root = make('div', 'lex-stamp');
     if (o.channel && CHANNELS[o.channel]) {
-      // `label` — the place with its own words: «WhatsApp call» of a call (В7.42).
-      const name = channelName(o.channel);
-      if (o.label) name.textContent = o.label;
-      root.append(channel(o.channel), name, make('span', 'lex-stamp-dot', '·'));
+      // The icon alone (Gennady, 01.12.2026); the name is its words for a screen reader and for the pointer.
+      const words = o.label || CHANNELS[o.channel].name;
+      const mark = make('span', 'lex-stamp-channel');
+      mark.setAttribute('role', 'img');
+      mark.setAttribute('aria-label', words);
+      mark.title = words;
+      mark.appendChild(channel(o.channel));
+      root.appendChild(mark);
     } else if (o.label) {
       root.append(make('span', 'lex-channel-name is-plain', o.label), make('span', 'lex-stamp-dot', '·'));
     }

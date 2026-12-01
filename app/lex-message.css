@@ -675,6 +675,7 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
  * marks into white contours (2026-11-13): here the stroke is off, the faint rim of a dark square
  * keeps its own. */
 .lex-channel-icon { flex: 0 0 auto; display: block; width: 14px; height: 14px; fill: none; stroke: none; }
+.lex-stamp-channel { flex: 0 0 auto; display: inline-flex; }
 .lex-channel-name { font-weight: 600; }
 .lex-channel-name.is-plain { color: var(--lex-plain-fg); }
 .lex-channel-name.is-max {
