@@ -26,6 +26,7 @@
  *   await s.open(id)            read the page and put it in: { ok: true, page } | { gone: true }; throws on a failure
  *   s.mount(j)                  put a read page in (the answer of `/page`)
  *   await s.leave()             send what waits, take the editor away
+ *   await s.destroy()           the same, and the session's listeners go from the window
  *   s.flush(), s.sendNow(closing), s.onSignal(payload), s.readAgain(force), s.current(), s.focusTitle(), s.state()
  *   s.undo(), s.redo()          one step back or forward: the editor's history, then the server's (see below)
  *
@@ -416,8 +417,10 @@
       }
       return Promise.resolve();
     }
-    global.addEventListener('pagehide', () => sendNow(true));
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') sendNow(false); });
+    const onHide = () => sendNow(true);
+    const onHidden = () => { if (document.visibilityState === 'hidden') sendNow(false); };
+    global.addEventListener('pagehide', onHide);
+    document.addEventListener('visibilitychange', onHidden);
 
     // ── another device ──────────────────────────────────────────────────────────────────────────────────────────────
     // The blocks as the editor would hold them (its defaults filled in): two copies of a page compare by these.
@@ -521,7 +524,7 @@
     }
 
     // ── undo after a reload ─────────────────────────────────────────────────────────────────────────────────────────
-    document.addEventListener('keydown', (e) => {
+    const onKey = (e) => {
       const c = cur;
       if (!c || !c.ed || c.trashed || (deps.isShown && !deps.isShown()) || !(e.metaKey || e.ctrlKey) || e.altKey || (e.key || '').toLowerCase() !== 'z') return;
       const dom = c.ed.editor.view.dom;
@@ -533,7 +536,8 @@
       const ed = c.ed.editor;
       if (!e.shiftKey && !ed.can().undo()) { e.preventDefault(); e.stopPropagation(); undo(c); }
       else if (e.shiftKey && !ed.can().redo() && c.redo.length) { e.preventDefault(); e.stopPropagation(); redo(c); }
-    }, true);
+    };
+    document.addEventListener('keydown', onKey, true);
     // One step back: the editor's own history first, then the server (the phone's bar over the keyboard calls these,
     // ⌘Z and ⌘⇧Z reach them when the editor has nothing left). 'editor' | 'server' | false — nothing to do.
     function undo(c) {
@@ -633,6 +637,14 @@
       open,
       mount,
       leave,
+      // The session goes for good: what waits is sent, then nothing of it is left on the window.
+      async destroy() {
+        try { await sendNow(false); await leave(); } finally {
+          global.removeEventListener('pagehide', onHide);
+          document.removeEventListener('visibilitychange', onHidden);
+          document.removeEventListener('keydown', onKey, true);
+        }
+      },
       flush: (c) => flush(c),
       sendNow,
       onSignal,

@@ -2478,7 +2478,15 @@
   }
 
   // ── the section ─────────────────────────────────────────────────────────────
+  // The sections of this window: a press on an order in one is on the screen of the others at once.
+  const MATES = global.LexSection.peers ? global.LexSection.peers() : null;
+  const cancels = new Map();   // order → { at, view: the monitor's view of the order or null }
+  const replied = new Map();   // order → the server's word at the press of Reply yourself
+
+  // deps.place — the section stands in a place of its own (webchat/wc-section-make.js): the head of New orders and the gear
+  // of the settings are in its own bar.
   function createSection(deps) {
+    const mates = MATES && MATES.join((what, order) => { repaintOrder(order); });
     // What a screen of the section shows is read the window's way (lex-reads.js): the copy first.
     // A window that gives no such way reads the server alone.
     const readKept = deps.read || ((name, args, show) => deps.rpc(name, args).then((v) => { show(v, true, false); return v; }));
@@ -2487,6 +2495,7 @@
       cls: 'lex-profi',
       back: deps.back,
       root: deps.root,
+      out: deps.out,
       signals: deps.signals,
       events: ['profi'],
       check: (signal) => poll(signal),
@@ -2569,6 +2578,12 @@
     // opts.from — where the press came from: the tabs of the people open the chat with no way back to this
     // section's list (wc-app.js, the arrow stays out). fail(text) — where a failure is told then (the status line of
     // the section is not on the screen).
+    // Inside its own screen alone: scrollIntoView moves the board under a tile with it.
+    function intoBody(body, n, middle) {
+      const r = n.getBoundingClientRect();
+      const b = body.getBoundingClientRect();
+      body.scrollTop += r.top - b.top - (middle ? Math.max(0, (b.height - r.height) / 2) : 0);
+    }
     const openOrder = (order, opts, fail) => frame.open(
       (wanted) => deps.openOrder(order, wanted, held.get(order), keepOf(order), opts), 'The chat did not open.', fail);
 
@@ -2582,17 +2597,16 @@
     // stops a reply either. The feed is a screen of this section: while the section is on the
     // screen it is pushed in place, otherwise the window shows the section on it (deps.showFeed).
     let focusOrder = null;
+    async function orderWaits(order) {
+      try {
+        const r = await deps.rpc('profi_feed', { p_limit: 60 });
+        const it = (r.items || []).find((x) => x.order === order);
+        return !!it && (it.actions || []).some((a) => a === 'cancel' || a === 'send');
+      } catch (_) { return true; }
+    }
     async function openOrderOrFeed(order, opts, fail) {
       const line = opts && opts.fresh ? null : ((home && home.chats) || []).find((c) => c.order === order);
-      let waits = true;
-      if (line && typeof line.feed === 'boolean') waits = line.feed;
-      else {
-        try {
-          const r = await deps.rpc('profi_feed', { p_limit: 60 });
-          const it = (r.items || []).find((x) => x.order === order);
-          waits = !!it && (it.actions || []).some((a) => a === 'cancel' || a === 'send');
-        } catch (_) { waits = true; }
-      }
+      const waits = line && typeof line.feed === 'boolean' ? line.feed : await orderWaits(order);
       if (!waits) { openOrder(order, opts, fail); return; }
       if (!frame.isShown() && typeof deps.showFeed === 'function') { await deps.showFeed(order); return; }
       focusOrder = order;
@@ -2672,7 +2686,6 @@
     // the screen waited for that copy: 1.4–3.1 s after the press, while the sending was off in 0.4 s.
     // «Cancelled» stands only by the monitor's word: a reply already gone is said so. A cancelled order
     // then folds as every done one (В7.29).
-    const cancels = new Map();   // order → { at, view: the monitor's view of the order or null }
 
     function shown(it) {
       const c = cancels.get(it.order);
@@ -2689,7 +2702,7 @@
     async function cancelOrder(order) {
       cancels.set(order, { at: Date.now(), view: null });
       say('');   // a line left by an earlier press is not about this one
-      repaintOrder(order);
+      repaintPressed(order);
       let res;
       try {
         const r = await command('cancel', order, { pressed_at: Date.now() / 1000 });
@@ -2708,7 +2721,7 @@
       }
       // An answer with nothing to show yet (a sending being cut off, a monitor without the view):
       // «Cancelling…» stays until the server's copy of the order moves on.
-      repaintOrder(order);
+      repaintPressed(order);
     }
 
     // Every order one message (В7.29, the design Gennady chose on 14.11.2026): what waits for a
@@ -2720,8 +2733,7 @@
     const opened = new Set();
     // Reply yourself pressed: the order folds at once, «Stopped: you reply yourself.», until the
     // server says anything else of it than it said at the press (the monitor took the command, or the
-    // reply had gone already). order → the server's word at the press.
-    const replied = new Map();
+    // reply had gone already) — `replied`, over the section.
     // How long a countdown runs, when the server does not say when it began (a server before
     // countdown_at): the seconds left when the screen first saw it.
     const spans = new Map();
@@ -2842,6 +2854,11 @@
       return { node, cd };
     }
 
+    // A press on an order: drawn again here and in every other section of the window.
+    function repaintPressed(order) {
+      repaintOrder(order);
+      if (mates) mates.tell('order', order);
+    }
     // One order drawn again in its place: opened, folded, pressed.
     function repaintOrder(order) {
       const el = feedEls.get(order);
@@ -2859,7 +2876,7 @@
     function replySelf(it) {
       replied.set(it.order, wordOf(it));
       opened.delete(it.order);
-      repaintOrder(it.order);
+      repaintPressed(it.order);
       const going = command('reply_self', it.order, { pressed_at: Date.now() / 1000 });
       frame.open(async (wanted) => {
         let r;
@@ -2867,7 +2884,7 @@
           r = await going;
         } catch (e) {
           replied.delete(it.order);
-          repaintOrder(it.order);
+          repaintPressed(it.order);
           throw e;
         }
         const item = r && r.item;
@@ -2885,6 +2902,7 @@
     // answer comes after and takes its place.
     let lastFeed = null;
     let feedWaits = false;
+    const onFree = () => { feedWaits = false; if (lastFeed) drawFeed(lastFeed, false); };
     async function paintFeed() {
       if (frame.screen !== 'feed') return;
       // A feed screen just opened is empty: what this window read the last time goes on it at
@@ -2909,7 +2927,7 @@
       if (old && LM.isBusy && LM.isBusy(old)) {
         if (!feedWaits) {
           feedWaits = true;
-          document.addEventListener('lexmessagefree', () => { feedWaits = false; if (lastFeed) drawFeed(lastFeed, false); }, { once: true });
+          document.addEventListener('lexmessagefree', onFree, { once: true });
         }
         return;
       }
@@ -2935,7 +2953,7 @@
       body.appendChild(lane);
       const focus = focusOrder && feedEls.get(focusOrder);
       if (focus || fresh) focusOrder = null;
-      if (focus) focus.n.scrollIntoView({ block: 'center' });
+      if (focus) intoBody(body, focus.n, true);
       else if (stick) body.scrollTop = body.scrollHeight;
     }
 
@@ -2964,7 +2982,10 @@
         make('div', 'lex-profi-person-channel', M.CHANNELS.profi.name));
       return [mark, words];
     }
+    // The gear of New orders in a place of its own.
+    const gearBtn = deps.place ? global.LexSection.gearButton(() => { kinds = null; go('settings', 'Settings'); }) : null;
     function syncHead() {
+      if (deps.place && frame.screen === 'feed') frame.setHead({ title: feedTitle(), sub: global.LexMessage.CHANNELS.profi.name, tail: gearBtn });
       if (deps.head) deps.head(frame.isShown() && frame.screen === 'feed' ? feedHead() : null);
     }
 
@@ -3044,7 +3065,7 @@
       if (focusBlock) {
         const b = body.querySelector(`[data-block="${focusBlock}"]`);
         focusBlock = null;
-        if (b && b.scrollIntoView) b.scrollIntoView({ block: 'start' });
+        if (b) intoBody(body, b, false);
       }
     }
 
@@ -3190,14 +3211,33 @@
         this.unwatch();
         if (deps.head) deps.head(null);
       },
+      destroy() {
+        this.hide();
+        held.unwatch();
+        document.removeEventListener('lexmessagefree', onFree);
+        if (mates) mates.leave();
+        frame.destroy();
+      },
       // The screen of the section now ('feed', 'settings', …): the page tells the server which screen is open, the list of
       // new orders has a number of unread of its own (webchat/wc-app.js, presenceKey). The bot's service chat is no screen
       // of the section since 26.11.2026: an ordinary chat of the one feed (webchat/wc-app.js, openBotChat).
       get screen() { return frame.screen; },
+      // The screen in its place of its own (a tile after a reload): the settings, else New orders; a report is not kept.
+      where: () => { const s = frame.ids.slice(1).filter((x) => x === 'feed' || x === 'settings'); return s.length > 1 || s[0] === 'settings' ? { ids: s } : null; },
+      restore(w) {
+        const ids = (Array.isArray(w.ids) ? w.ids : []).filter((x) => x === 'feed' || x === 'settings');
+        if (!ids.length) return;
+        frame.reset();
+        for (const id of ids) { if (id === 'settings') { kinds = null; focusBlock = null; } frame.push({ id, title: id === 'feed' ? feedTitle() : 'Settings' }); }
+        syncHead();
+        paint();
+      },
       // A press on an order outside the feed, or a notification about a message of an order chat (opts.fresh): the chat of
       // the order, or New orders at it while its reply waits there. The chat opens over the main page when opts.from is
       // 'people'.
       openOrder: openOrderOrFeed,
+      // Its reply waits in New orders (asked of the feed itself): the board opens it there, else its chat.
+      orderWaits,
       // The line of an order chat as the main page of the people draws it.
       line: chatLine,
       // The ways in from outside (the line of New orders on the main page, its gear, a notification): the screens of the

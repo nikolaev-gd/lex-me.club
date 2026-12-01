@@ -38,6 +38,7 @@
 //   openTile(id)            open the tile on the whole board (LexToday focus) → true when it opened there
 //   feed                    the one read of lex_flow on the page (lex-flow.js feed: want(who, on), answer, onAnswer(fn)),
 //                           or nothing — then the blocks read and follow on their own (read, signals)
+//   kept                    { take(id), write(id, v) } — the tab picked in a small Messengers, over a reload
 //   turnsOf(ref)            → Promise of the last turns of a chat (folder_item / profi_item, read only, nothing taken), or
 //                           null: the chat pane of a wide block with no chat open shows them (read again after PREVIEW_MS)
 //   rev()                   a number that changes when the lines change without the answer (names of conversations
@@ -133,7 +134,10 @@
   // The row of «Your move» on top, else the first row: what the chat pane of a wide block shows with no chat open.
   const topOf = (rows) => rows.find((r) => inFilter(r, 'waiting') && r.waiting) || rows[0] || null;
 
-  function create(d) {
+  function create(d0) {
+    // Who else draws the rows (the screens «Archived» and «Waiting» of a list, screenRows): told with the board.
+    const screens = new Set();
+    const d = Object.assign({}, d0, { onChange: () => { if (d0.onChange) d0.onChange(); for (const x of [...screens]) x.fn(); } });
     const S = global.LexSection;
     const LB = global.LexBoard;
     const make = (tag, cls, text) => S.make(tag, cls, text);
@@ -142,6 +146,7 @@
     let active = false;
     let reading = null;
     const picked = new Map();   // block id → the tab picked (this window's)
+    const tabKept = new Set();  // the blocks whose tab kept on this device is read
 
     // An answer of lex_flow: taken when it differs from the one drawn.
     function take(v) {
@@ -217,6 +222,10 @@
     // The tab of «Messengers»: this window's for the block, or the group a unit gives (o.tab, wc-board-unit.js).
     function tabNow(kind, id, o) {
       if (kind !== 'messenger') return 'all';
+      if (d.kept && !(o && o.tab) && !tabKept.has(id)) {
+        const v = d.kept.take(id);
+        if (v !== undefined) { tabKept.add(id); if (v && v.tab && !picked.has(id)) picked.set(id, String(v.tab)); }
+      }
       const t = (o && o.tab) || picked.get(id) || 'all';
       return tabsOf(rowsNow()).some((x) => x.id === t) ? t : 'all';
     }
@@ -285,7 +294,7 @@
       const box = make('div', 'lex-board-list-tabs');
       box.appendChild(d.tabs({
         label: 'Messengers', look: 'folders', items, selected: tabNow(kind, id, o),
-        onSelect: (t) => { if (o && o.onTab) { o.onTab(t); return; } picked.set(id, t); if (d.onChange) d.onChange(); },
+        onSelect: (t) => { if (o && o.onTab) { o.onTab(t); return; } picked.set(id, t); if (d.kept) d.kept.write(id, t === 'all' ? null : { tab: t }); if (d.onChange) d.onChange(); },
       }));
       return box;
     }
@@ -561,8 +570,40 @@
       return r ? openKeyOf(r) : null;
     }
 
+    // ── «Archived» and «Waiting» of a list (⋯ of its tile, wc-section-make.js createChats) ──
+    // The rows of a list — its kind and its ref — that wait for Gennady, or that are archived, drawn as its own lines; a
+    // press gives the ref to open(). null — not read yet.
+    function screenRows(what, kind, ref, open) {
+      const folder = folderOf({ ref });
+      if (what === 'archived' ? !archived : !answer) return null;
+      const live = (r) => (what === 'archived' ? Object.assign({}, r, { archived: false, line: r.line ? Object.assign({}, r.line, { archived: false }) : r.line }) : r);
+      const all = (what === 'archived' ? archived : rowsNow()).filter((r) => r && typeof r === 'object');
+      const back = new Map(all.map((r) => [live(r), r]));
+      const rows = rowsOf(kind, [...back.keys()], 'all', folder).filter((r) => what === 'archived' || inFilter(r, 'waiting'));
+      return rows.map((x) => {
+        const r = back.get(x);
+        const n = lineOf(r, null);
+        const to = refOf(r);
+        if (n && to) n.addEventListener('click', (e) => {
+          if (e.target.closest('.lex-section-more')) return;
+          e.preventDefault();
+          e.stopPropagation();
+          open(to);
+        }, true);
+        return n;
+      }).filter(Boolean);
+    }
+    function screenOpen(what, fn) {
+      const x = { fn };
+      screens.add(x);
+      if (what === 'archived') { archiveWanted = true; readArchive(); }
+      return () => { screens.delete(x); };
+    }
+
     return {
       KINDS,
+      screenRows,
+      screenOpen,
       title: (kind, o) => titleOf(kind, o),
       known: () => !!answer,
       refOf,

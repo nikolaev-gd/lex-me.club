@@ -9,7 +9,7 @@
 
 /* ── The head in the bar of the window (wc-app.js paintCalendarHead) ───────────────────────────────────────── */
 /* The head stands by the three stripes, as the head of News: the section's own bar steps aside meanwhile. */
-.wc-main.is-cal-head .wc-cal .lex-section-bar,
+.wc-main.is-cal-head .wc-cal:where(:not(.lex-section-place *)) .lex-section-bar,
 .wc-main.is-cal-head .wc-topbar-right { display: none; }
 .wc-section-head.is-cal {
   --lex-section-fg: var(--fg);
@@ -35,6 +35,11 @@
 .wc-cal-head-tools { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; }
 .wc-cal-head-tools > .lex-btn { padding: 0 16px; }
 .wc-cal-head-tools > .lex-btn.is-main { margin-left: 4px; }
+
+/* The same nodes in the section's own bar (a wide place of its own). */
+.wc-cal.is-wide-head > .lex-section-bar > .lex-section-title { flex: 0 0 auto; }
+.wc-cal.is-wide-head > .lex-section-bar > .lex-section-tools { flex: 1 1 auto; min-width: 0; gap: 8px; margin-right: 0; }
+.wc-cal.is-wide-head > .lex-section-bar .wc-cal-tabs { flex: 0 1 auto; min-width: 0; margin: 0 auto; }
 
 /* ── The frame of the section ──────────────────────────────────────────────────────────────────────────── */
 .wc-cal .lex-section-body { display: flex; padding: 0; overflow: hidden; }

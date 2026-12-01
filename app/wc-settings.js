@@ -90,6 +90,19 @@
     return s;
   }
 
+  // The screen of notifications: its words, the line of what it says and the rows of the kinds (the sheet, the tile).
+  // The list stands from the copy this device kept (lex-reads.js, `lex_notification_modes`); no copy — the ladder
+  // of loading with the skeleton of its rows (lex-skeleton.js), never a word of its own.
+  function kindsScreen(ctx) {
+    const say = el('.wc-notify-say', { text: '' });
+    const tell = (text, error) => { say.textContent = text || ''; say.classList.toggle('is-error', !!error); };
+    const list = LexSection.kindsList({
+      rpc: ctx.rpc, menu: (anchor, items) => WcUI.menu(anchor, items), tell,
+      kept: ctx.kept ? () => ctx.kept('lex_notification_modes', {}) : null,
+    });
+    return { nodes: [el('.wc-notify-intro', { text: 'For each kind: how Lex tells you.' }), say, list.node], load: () => list.load() };
+  }
+
   const WcSettings = {
     // Read and applied before the first paint, so nothing flashes in the wrong
     // theme on the way in.
@@ -105,7 +118,9 @@
       applyTextScale(s.wcTextScale || 100);
     },
 
-    async open(ctx) {
+    // The rows of the settings, the same in the sheet and in a tile of the board (createSection). on — what leads out of
+    // them: { notifications(), signOut() }.
+    async fields(ctx, on) {
       const stored = await WcStore.get(['wcTheme', 'wcTextScale', WcWordPick.STORAGE_KEY]);
       const account = (ctx && ctx.account) || {};
 
@@ -177,13 +192,13 @@
         body.push(field('Notifications', 'For each kind: alarm, banner, count only or off',
           el('button.lex-field-btn', {
             type: 'button', text: 'Open',
-            onclick: () => { handle.close(); WcSettings.openNotifications(ctx); },
+            onclick: () => on.notifications(),
           })));
       }
 
       const signOutBtn = el('button.lex-field-btn.lex-field-btn--danger', {
         type: 'button', text: 'Sign out',
-        onclick: () => { handle.close(); ctx.onSignOut(); },
+        onclick: () => on.signOut(),
       });
       body.push(LexSettingsFields.fieldNode({
         label: 'Sign out',
@@ -195,13 +210,65 @@
       // не крутят; он нужен ровно в тот момент, когда спрашивают «а у тебя
       // какая версия», и тогда его надо найти, а не искать.
       const buildField = LexSettingsFields.fieldNode({ hint: 'Build', value: buildLine() });
-      buildField.id = 'wc-build';
-      const buildValue = buildField.querySelector('.lex-field-value');
-      if (buildValue) buildValue.id = 'wc-build-value';
+      buildField.classList.add('wc-build');
       body.push(buildField);
+      return body;
+    },
 
-      const handle = sheet('wc-settings', 'Settings', body);
+    async open(ctx) {
+      let handle = null;
+      const body = await WcSettings.fields(ctx, {
+        notifications: () => { handle.close(); WcSettings.openNotifications(ctx); },
+        signOut: () => { handle.close(); ctx.onSignOut(); },
+      });
+      handle = sheet('wc-settings', 'Settings', body);
+      // The number of the build in the sheet, by its id (the checks of the page).
+      const build = handle.body.querySelector('.wc-build');
+      const value = build && build.querySelector('.lex-field-value');
+      if (build) build.id = 'wc-build';
+      if (value) value.id = 'wc-build-value';
       return handle;
+    },
+
+    // The settings as a section in a place of its own: a tile of the board (wc-section-make.js, docs/spec/20-chat.md,
+    // «Каталог «Add block»»). The rows are the sheet's; «Notifications» is a screen inside it, «‹» back to the rows.
+    createSection(deps) {
+      const S = global.LexSection;
+      let dead = false;
+      const frame = S.createFrame({ title: 'Settings', cls: 'lex-settings-sec', back: deps.back, out: deps.out });
+      const bodyOf = (nodes) => el('.wc-sheet-body.lex-fields', {}, nodes);
+      async function notifications() {
+        const host = frame.push({ id: 'notifications', title: 'Notifications' });
+        const list = kindsScreen(deps.ctx());
+        host.appendChild(bodyOf(list.nodes));
+        await list.load();
+      }
+      async function paint() {
+        const host = frame.screen === 'home' ? frame.body : null;
+        const ctx = deps.ctx();
+        const nodes = await WcSettings.fields(ctx, {
+          notifications: () => { notifications().catch((e) => console.warn('[settings] notifications:', e && e.message)); },
+          signOut: () => ctx.onSignOut(),
+        });
+        // A control under the hand stays: drawn again at the next showing.
+        if (dead || !host || (host.contains(document.activeElement) && document.activeElement !== document.body)) return;
+        const top = host.scrollTop;
+        host.replaceChildren(bodyOf(nodes));
+        host.scrollTop = top;
+      }
+      return {
+        el: frame.el,
+        stopOpening: frame.stopOpening,
+        async show() {
+          frame.enter();
+          if (frame.screen === 'home') await paint();
+        },
+        hide() {},
+        // What is open over its rows (the place of its tile after a reload).
+        where: () => (frame.screen === 'home' ? null : { at: frame.screen }),
+        restore: (w) => (w.at === 'notifications' && frame.screen === 'home' ? notifications() : null),
+        destroy() { dead = true; frame.destroy(); },
+      };
     },
 
     // The screen of notifications in one list (chat_read_one.sql, 25.11.2026): the kinds of messages by the sections of
@@ -211,17 +278,8 @@
     // back. The rows are LexSection.kindsList, the same as in the settings of Profi.ru. The sections and kinds come from
     // the server (`lex_notification_modes`), the same screen as the iPhone's.
     async openNotifications(ctx) {
-      // The list stands from the copy this device kept (lex-reads.js, `lex_notification_modes`); no copy — the ladder
-      // of loading with the skeleton of its rows (lex-skeleton.js), never a word of its own.
-      const say = el('.wc-notify-say', { text: '' });
-      const tell = (text, error) => { say.textContent = text || ''; say.classList.toggle('is-error', !!error); };
-      let handle = null;
-      const list = LexSection.kindsList({
-        rpc: ctx.rpc, menu: (anchor, items) => WcUI.menu(anchor, items), tell,
-        kept: ctx.kept ? () => ctx.kept('lex_notification_modes', {}) : null,
-      });
-      handle = sheet('wc-settings', 'Notifications', [
-        el('.wc-notify-intro', { text: 'For each kind: how Lex tells you.' }), say, list.node]);
+      const list = kindsScreen(ctx);
+      const handle = sheet('wc-settings', 'Notifications', list.nodes);
       await list.load();
       return handle;
     },

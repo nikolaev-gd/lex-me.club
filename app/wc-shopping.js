@@ -17,7 +17,7 @@
 // comes back instead of it.
 //
 // createSection(deps) — deps:
-//   back                 the arrow of the window (lex-back.js)
+//   back, out            the arrow of the window (lex-back.js), or 'own' and the way out of its place (lex-section.js)
 //   signals              the channel of the database's signals (lex-account-events.js)
 //   call(body)           the edge function shopping: null — read the list, { op, … } — a change
 //   kept()               the copy of the list this device kept (lex-reads.js, `shopping`), or null
@@ -123,14 +123,23 @@
     return b;
   }
 
+  // The lists of this window: the server's answer to a change made in one is drawn in the others.
+  const MATES = global.LexSection.peers();
+
   function createSection(deps) {
     const S = global.LexSection;
     const C = global.LexChecklist;
+    const mates = MATES.join((what, l) => {
+      if (server && l.version < server.version) return;
+      server = l;
+      paint();
+    });
 
     const frame = S.createFrame({
       title: 'Shopping list',
       cls: 'lex-shopping',
       back: deps.back,
+      out: deps.out,
       signals: deps.signals,
       // Words in a chat, the widget, the iPhone changed the list.
       events: ['shopping'],
@@ -263,7 +272,10 @@
           const o = ops[0];
           try {
             const j = await deps.call(bodyOf(o));
-            if (j && j.list) server = Object.assign(listOf(j.list), { mode: j.mode || (server && server.mode) || 'base' });
+            if (j && j.list) {
+              server = Object.assign(listOf(j.list), { mode: j.mode || (server && server.mode) || 'base' });
+              mates.tell('list', server);
+            }
           } catch (e) {
             if (!(e && e.status && [400, 403, 404, 422].includes(e.status))) {
               offline = true;
@@ -279,6 +291,7 @@
         }
       } finally {
         sending = false;
+        dropOnline();
       }
     }
 
@@ -441,7 +454,11 @@
     }
 
     // The network came back: what waits goes.
-    global.addEventListener('online', () => { if (ops.length) send(); });
+    // Destroyed with changes on their way, the section keeps this until they went.
+    let gone = false;
+    const onOnline = () => { if (ops.length) send(); };
+    function dropOnline() { if (gone && !ops.length) global.removeEventListener('online', onOnline); }
+    global.addEventListener('online', onOnline);
 
     paint();
     let first = null;
@@ -467,6 +484,14 @@
         frame.unwatch();
       },
       stopOpening() { frame.stopOpening(); },
+      destroy() {
+        this.hide();
+        gone = true;
+        mates.leave();
+        frame.destroy();
+        send();
+        dropOnline();
+      },
       focusNew() { fresh.focus(); },
       // The board «Today» (lex-today.js) marks a purchase bought, or takes the mark back: the same change as the circle
       // of its row here, in the same queue, with the number of its command. The section need not be on the screen nor

@@ -523,12 +523,12 @@
       return c;
     }
     if (!items.length) {
-      const c = card('shopping', dims, { title: z.two ? 'Shopping' : 'Shopping list', icon: z.two ? null : mark('shopping', 16) });
+      const c = card('shopping', dims, { title: z.two ? 'Shopping' : 'Shopping list', icon: z.two ? null : mark('shopping', 16), onOpen: open });
       body(c, 'is-fill').appendChild(S().emptyState({ face: S().sectionFace('shopping', { size: 48 }), title: 'Nothing to buy' }));
       return c;
     }
     if (z.two) {
-      const c = card('shopping', dims, { title: 'Shopping', count: n });
+      const c = card('shopping', dims, { title: 'Shopping', count: n, onOpen: open });
       checks(body(c), left.slice(0, fit(z, 44)));
       return c;
     }
@@ -559,12 +559,12 @@
     const n = num(d.count, rows.length);
     const open = act.open && rows[0] ? () => act.open(rows[0]) : null;
     if (z.one) {
-      const c = card('news', dims, { label: `News: ${n} new`, onOpen: open });
+      const c = card('news', dims, { label: `News: ${n} new`, onOpen: act.openAll || open });
       w1(c, mark('news', 18), n, 'New today');
       return c;
     }
     if (!rows.length) {
-      const c = card('news', dims, { title: 'News', icon: z.two ? null : mark('news', 16) });
+      const c = card('news', dims, { title: 'News', icon: z.two ? null : mark('news', 16), onOpen: act.openAll || null });
       body(c, 'is-fill').appendChild(S().emptyState({ face: S().sectionFace('news', { size: 48 }), title: 'No unread letters' }));
       return c;
     }
@@ -611,7 +611,7 @@
       return c;
     }
     if (!rows.length) {
-      const c = card('agents', dims, { title: 'Agents', icon: z.two ? null : mark('agents', 16) });
+      const c = card('agents', dims, { title: 'Agents', icon: z.two ? null : mark('agents', 16), onOpen: openAll });
       body(c, 'is-fill').appendChild(S().emptyState({ face: S().sectionFace('agents', { size: 48 }), title: 'No agents at work today' }));
       return c;
     }

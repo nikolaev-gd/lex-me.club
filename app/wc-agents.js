@@ -28,8 +28,16 @@
 // the right, in a frame of its own (aside), in the place of the chat.
 // The extension has no such section: this file is the page's only (webchat/index.html).
 //
+// The section stands any number of times (webchat/wc-section-make.js): the data is one store of the window (createStore),
+// each instance has its own frame, its own agent open and its own place in the lists.
+//
 // createSection(deps) — deps:
-//   back                 the arrow of the window (lex-back.js)
+//   store                what the window holds of the agents (createStore); none — a store of its own
+//   back, out            the arrow of the window (lex-back.js), or 'own' and the way out of its place (lex-section.js)
+//   root()               a place that holds the screens of one agent: what stands outside it, or null (lex-section.js) — the list
+//                        of the agents is no stop on the way
+//   openFolder(agent)    «Chats» on the agent's own screen: its chats stand outside → true; none — its folder here
+//   newChat(agent)       a new chat with the agent from the head of its screens; none — the window's capsule does it
 //   signals              the channel of the database's signals (lex-account-events.js)
 //   rpc(name, args)      a function of the database (lex_agent_chats, lex_agent_archived, chat_act)
 //   call(body)           the edge function folder-agents: null — the list of the agents, { op, … } — the rest
@@ -78,6 +86,7 @@
   const STATES = new Set(['waiting', 'working', 'failed', 'paused', 'idle']);
   // The marks of the head and of a line of the journal: the clock of Activity, the bubble of a question.
   const CLOCK = ['M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0', 'M12 7v5l3 2'];
+  const PENCIL = ['M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7', 'M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4Z'];
   const BUBBLE = ['M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z'];
 
   // The model of an agent as the menus of the models name it: «Opus 5.5 · high» (the registry: anthropic:<model>:<effort>).
@@ -134,16 +143,24 @@
     return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   };
 
-  function createSection(deps) {
+  const RUNS_PAGE = 30;
+  // ── what the agents of the base say, one for the window ──────────────────────────────────────────────────────
+  // The list of the agents, the folders, the settings, the first pages of the journals and the own screens of the agents,
+  // with the moment of every read: every instance of the section (the page's, a tile's) draws from the same answers, and a
+  // change of one is on the screens of all. createStore(deps) — deps: signals, rpc, call, kept, toast (as createSection);
+  // join(view) → leave(): a view is told of what came — list(), folder(key, newWord), about(key, set), runs(key, got),
+  // screen(key), order(key); isHome() — its list is on the screen now.
+  // The channel and the window are listened to while a view stands; the first one to come back after that holds every
+  // copy for old.
+  function createStore(deps) {
     const S = global.LexSection;
-    const make = S.make;
-    // The agents of the base by key, as the last reading of the list brought them; the agent whose folder is open.
+    const views = new Set();
+    const each = (name, ...a) => {
+      for (const v of [...views]) { try { if (v[name]) v[name](...a); } catch (e) { console.warn('[agents] view:', e && e.message); } }
+    };
+    // The agents of the base by key, as the last reading of the list brought them.
     let agents = [];
     const byKey = new Map();
-    let current = null;
-    let chats = [];
-    // The archived task chats of the open folder (lex_agent_archived); null — not read yet.
-    let archivedChats = null;
     // Every folder read so far, by the agent's key: { chats, archived, raw } — the folder opens again from here at once.
     const folders = new Map();
     // What the list says under a waiting agent: the last word of its waiting chat (its folder, read ahead or opened).
@@ -202,43 +219,43 @@
     const asked = (call, n) => (...a) => { stats.net += n || 1; return call(...a); };
     const sameAs = (raw, v) => { try { return raw === JSON.stringify(v); } catch (_) { return false; } };
     const rawOf = (v) => { try { return JSON.stringify(v); } catch (_) { return null; } };
-    // A list drawn anew under the eyes (a quiet answer of the server, 27.11.2026): what is on the screen stays where it
-    // was — the first line seen keeps its height in the scroller (WebKit has no scroll anchoring, and a list replaced as a
-    // whole leaves Chrome's nothing to hold). At the very top nothing is held: a new line on top comes into view.
-    function keepPlace(scroller, draw) {
-      if (!scroller || !(scroller.scrollTop > 0) || !scroller.isConnected) { draw(); return; }
-      const ROW = '.lex-section-row-main[data-id]';
-      const top = scroller.getBoundingClientRect().top;
-      let id = null;
-      let off = 0;
-      for (const el of scroller.querySelectorAll(ROW)) {
-        const r = el.getBoundingClientRect();
-        if (r.bottom > top) { id = el.dataset.id; off = r.top - top; break; }
+    let stopHearing = null;
+    function hear() {
+      if (stopHearing) return;
+      const offs = [];
+      if (deps.signals && typeof deps.signals.on === 'function') {
+        const bump = () => { signalled += 1; stats.signals += 1; };
+        offs.push(deps.signals.on('folders', bump), deps.signals.on('unread', bump), deps.signals.on('agent_screen', (p) => {
+          const k = p && p.agent;
+          if (k) screenSignals.set(k, (screenSignals.get(k) || 0) + 1);
+        }));
+        if (typeof deps.signals.onLive === 'function') {
+          offs.push(deps.signals.onLive((live, info) => { if (live && !(info && info.caughtUp)) { woken += 1; stats.wakes += 1; } }));
+        }
       }
-      draw();
-      if (id == null) return;
-      const el = Array.from(scroller.querySelectorAll(ROW)).find((x) => x.dataset.id === id);
-      if (!el) return;
-      const moved = el.getBoundingClientRect().top - top - off;
-      if (Math.abs(moved) >= 1) scroller.scrollTop += moved;
-    }
-    if (deps.signals && typeof deps.signals.on === 'function') {
-      const bump = () => { signalled += 1; stats.signals += 1; };
-      deps.signals.on('folders', bump);
-      deps.signals.on('unread', bump);
-      deps.signals.on('agent_screen', (p) => {
-        const k = p && p.agent;
-        if (k) screenSignals.set(k, (screenSignals.get(k) || 0) + 1);
-      });
-      if (typeof deps.signals.onLive === 'function') {
-        deps.signals.onLive((live, info) => { if (live && !(info && info.caughtUp)) { woken += 1; stats.wakes += 1; } });
+      const doc = global.document;
+      if (doc && doc.addEventListener && global.addEventListener) {
+        const seen = () => { if (doc.visibilityState === 'visible') { woken += 1; stats.wakes += 1; } };
+        const online = () => { woken += 1; stats.wakes += 1; };
+        doc.addEventListener('visibilitychange', seen);
+        global.addEventListener('online', online);
+        offs.push(() => { doc.removeEventListener('visibilitychange', seen); global.removeEventListener('online', online); });
       }
+      stopHearing = () => { for (const off of offs) if (typeof off === 'function') off(); };
     }
-    if (global.document && global.addEventListener) {
-      global.document.addEventListener('visibilitychange', () => {
-        if (global.document.visibilityState === 'visible') { woken += 1; stats.wakes += 1; }
-      });
-      global.addEventListener('online', () => { woken += 1; stats.wakes += 1; });
+    function join(view) {
+      if (!views.size && listRaw != null) woken += 1;
+      views.add(view);
+      hear();
+      return () => {
+        views.delete(view);
+        if (views.size || !stopHearing) return;
+        stopHearing();
+        stopHearing = null;
+        queue.length = 0;
+        queued.clear();
+        aboutWant.length = 0;
+      };
     }
 
     // Read ahead (27.11.2026): while the list is on the screen, the folder and the own screen of every agent whose copy is
@@ -268,7 +285,7 @@
       pump();
     }
     function ahead(keys) {
-      if (!frame.isShown() || frame.screen !== 'home') return;
+      if (![...views].some((v) => v.isHome())) return;
       if (!keys) {
         const e = epochOf('list');
         if (aheadEpoch === e) return;
@@ -277,8 +294,7 @@
       for (const a of agents) {
         if (keys && !keys.has(a.key)) continue;
         if (!folders.has(a.key) || lineAtRead.get(a.key) !== rawOf(a)) later(`folder:${a.key}`, () => readFolderOf(a.key, { one: true }));
-        const ctl = a.screen && global.LexAgentScreen && !screenRefused ? screenOf(a) : null;
-        if (ctl) later(`screen:${a.key}`, () => aheadScreen(a.key));
+        if (a.screen && global.LexAgentScreen && !screenRefused) later(`screen:${a.key}`, () => aheadScreen(a.key));
         aheadAbout(a);
       }
     }
@@ -320,17 +336,237 @@
         try { got = await keptOf('folder_agents_about', { agent: key }); } catch (_) { got = null; }
         if (!about.has(key)) {
           if (got && typeof got === 'object') takeAbout(key, got);
-          else later(`about:${key}`, () => readAbout(byKey.get(key) || { key }, { quiet: true }));
+          else later(`about:${key}`, () => readAbout(byKey.get(key) || { key }));
         }
       }
       setTimeout(nextAbout, 20);
     }
-    // The agent's own screen (wc-agent-screen.js), by key: read when its main screen or its passport opens.
+    // The agents' own screens: the answer of the base as it came last, by key; the controllers that draw it (one for each
+    // instance of the section) take it, and a press in one is heard by the others.
+    const screenGot = new Map();
+    const ctls = new Map();
+    function addScreen(key, ctl) {
+      if (!ctls.has(key)) ctls.set(key, new Set());
+      ctls.get(key).add(ctl);
+      if (screenGot.has(key)) ctl.take(screenGot.get(key));
+      return () => { const s = ctls.get(key); if (s) s.delete(ctl); };
+    }
+    function screenActed(key, from, got) {
+      for (const c of ctls.get(key) || []) if (c !== from) c.heard(got);
+      each('screen', key);
+    }
+    // The own screen of an agent: the copy at once (when the window holds nothing of it), the server after it — only when
+    // what is held may be old. Taken anew, it stands in place on the main screen and in the passport of every instance.
+    function readScreenOf(key, opts) {
+      if (!(opts && opts.force) && screenGot.has(key) && fresh(`screen:${key}`)) { stats.skipped += 1; return Promise.resolve(); }
+      const copy = () => (screenGot.has(key) ? null : keptOf('folder_agents_screen', { agent: key }));
+      return once(`screen:${key}`, () => twice(copy, asked(() => deps.call({ op: 'screen', agent: key })), (got) => {
+        if (!got || !Array.isArray(got.blocks)) return;
+        screenGot.set(key, got);
+        let changed = false;
+        for (const c of ctls.get(key) || []) if (c.take(got)) { c.repaint(); changed = true; }
+        if (changed) each('screen', key);
+      }));
+    }
+
+    async function muteAgent(a, on) {
+      S.markAgentMuted(a.key, on);
+      try {
+        await deps.rpc('lex_notification_mode_set', { p_kind: 'agent', p_mode: on ? 'none' : 'inherit', p_scope: a.key });
+      } catch (e) {
+        S.markAgentMuted(a.key, !on);
+        if (deps.toast) deps.toast((e && e.message) || 'It did not work.', true);
+      }
+    }
+    // The last word of the waiting chat of a folder: what the list says under its waiting agent.
+    function waitWord(list) {
+      const w = (Array.isArray(list) ? list : []).find((c) => c && c.state === 'waiting' && c.last);
+      return w ? oneLine(w.last) : null;
+    }
+    // The list from the copy of this device: the words of its waiting agents come from the copies of their folders before
+    // the list is drawn (27.11.2026), so its first frame says what it will say after the server's answer — not the name of
+    // the task first and the agent's last word a second later. Only the words: the folders themselves are read as before.
+    async function primeWords(got) {
+      const list = Array.isArray(got && got.agents) ? got.agents.filter((a) => a && a.key && stateOf(a) === 'waiting') : [];
+      await Promise.all(list.filter((a) => !waitWords.has(a.key)).map(async (a) => {
+        let chatsKept = null;
+        try { chatsKept = await keptOf('lex_agent_chats', { p_agent: a.key }); } catch (_) { chatsKept = null; }
+        const word = waitWord(chatsKept);
+        if (word && !waitWords.has(a.key)) waitWords.set(a.key, word);
+      }));
+    }
+    // The list as it came (the copy of this device, then the server): the agents whose line changed are read ahead.
+    function takeList(got) {
+      if (sameAs(listRaw, got)) return;
+      const before = new Map(agents.map((a) => [a.key, rawOf(a)]));
+      const had = listRaw != null;
+      listRaw = rawOf(got);
+      agents = sortAgents(Array.isArray(got && got.agents) ? got.agents.filter((a) => a && a.key) : []);
+      byKey.clear();
+      for (const a of agents) byKey.set(a.key, a);
+      each('list');
+      if (had) ahead(new Set(agents.filter((a) => before.get(a.key) !== rawOf(a)).map((a) => a.key)));
+    }
+    async function readList(opts) {
+      if (!(opts && opts.force) && listRaw != null && fresh('list')) { stats.skipped += 1; return; }
+      const copy = async () => {
+        if (listRaw != null) return null;
+        const got = await keptOf('folder_agents', {});
+        if (got) await primeWords(got);
+        return got;
+      };
+      await once('list', () => twice(copy, asked(() => deps.call(null)), (got) => takeList(got)), opts && opts.force);
+    }
+    // A folder as it came, [chats, archived]: what the window holds of it, and the screens on top that show it.
+    function takeFolder(key, pair) {
+      const [got, arch] = pair || [];
+      const old = folders.get(key);
+      const list = Array.isArray(got) ? got.filter((c) => c && c.chatKey) : [];
+      // A base without the archive answers nothing, and the folder has no row «Archived».
+      const off = Array.isArray(arch) ? arch.filter((c) => c && c.chatKey) : (old ? old.archived : []);
+      const raw = rawOf([list, off]);
+      if (old && old.raw === raw) return;
+      folders.set(key, { chats: list, archived: off, raw });
+      const word = waitWord(list);
+      const wordWas = waitWords.get(key) || null;
+      if (word) waitWords.set(key, word); else waitWords.delete(key);
+      each('folder', key, word !== wordWas);
+    }
+    // The folder of an agent: the copy at once (when the window holds nothing of it), the server after it — only when what
+    // is held may be old. one — the two functions one after the other (reading ahead: one request of it at a time).
+    function readFolderOf(key, opts) {
+      const o = opts || {};
+      if (!o.force && folders.has(key) && fresh(`folder:${key}`)) { stats.skipped += 1; return Promise.resolve(); }
+      const args = { p_agent: key };
+      lineAtRead.set(key, rawOf(byKey.get(key)));
+      const both = asked(async () => {
+        const archived = () => deps.rpc('lex_agent_archived', args).catch(() => null);
+        if (o.one) { const got = await deps.rpc('lex_agent_chats', args); return [got, await archived()]; }
+        return Promise.all([deps.rpc('lex_agent_chats', args), archived()]);
+      }, 2);
+      const copy = async () => {
+        if (folders.has(key)) return null;
+        const [got, arch] = await Promise.all([keptOf('lex_agent_chats', args), keptOf('lex_agent_archived', args)]);
+        return got == null ? null : [got, arch];
+      };
+      return once(`folder:${key}`, () => twice(copy, both, (pair) => takeFolder(key, pair)), o.force);
+    }
+    // The first page of the journal of an agent: the copy at once (when the window holds nothing of it), the server after
+    // it — only when what is held may be old. The journal on the screen takes a page that is not what it drew.
+    function readRunsOf(key, opts) {
+      if (!(opts && opts.force) && runsFirst.has(key) && fresh(`runs:${key}`)) { stats.skipped += 1; return Promise.resolve(); }
+      const copy = () => (runsFirst.has(key) ? null : keptOf('folder_agents_runs', { agent: key }));
+      return once(`runs:${key}`, () => twice(copy, asked(() => deps.call({ op: 'runs', agent: key, limit: RUNS_PAGE })), (got) => {
+        if (!got || typeof got !== 'object') return;
+        const old = runsFirst.get(key);
+        if (old && sameAs(old.raw, got)) return;
+        runsFirst.set(key, { got, raw: rawOf(got) });
+        each('runs', key, got);
+      }));
+    }
+    // The settings of an agent: the copy at once (when the window holds nothing of them), the server after it — only when
+    // what is held may be old.
+    function takeAbout(key, got) {
+      if (!got || typeof got !== 'object' || sameAs(aboutRaw.get(key), got)) return;
+      aboutRaw.set(key, rawOf(got));
+      about.set(key, got);
+      each('about', key);
+    }
+    async function readAbout(a, opts) {
+      const key = a.key;
+      if (!(opts && opts.force) && about.has(key) && fresh(`about:${key}`)) { stats.skipped += 1; return; }
+      const copy = () => (about.has(key) ? null : keptOf('folder_agents_about', { agent: key }));
+      await once(`about:${key}`, () => twice(copy, asked(() => deps.call({ op: 'about', agent: key })), (got) => takeAbout(key, got)));
+    }
+    // A setting to the base: true — the base took it, and the passport and the list show what it answered.
+    async function save(key, patch) {
+      let got;
+      try {
+        got = await deps.call({ op: 'settings', agent: key, ...patch });
+      } catch (e) {
+        deps.toast(`Not saved. ${(e && e.message) || ''}`.trim(), true);
+        each('about', key);
+        return false;
+      }
+      const set = {};
+      for (const k of ['model', 'effort', 'engine', 'paused', 'paused_at', 'notify', 'can_pause', 'pause_main']) if (got && got[k] !== undefined) set[k] = got[k];
+      const a = byKey.get(key);
+      if (a) Object.assign(a, set);
+      if (about.has(key)) Object.assign(about.get(key), set);
+      each('about', key, set);
+      await readList({ force: true }).catch((e) => console.warn('[agents] list:', e && e.message));
+      return true;
+    }
+    // The engine of an agent whose task chat is a session of Claude Code (26.11.2026; the base gives `engine` only then):
+    // the subscription (the API key when its windows run out) or the API key alone. Only this screen of Gennady changes it.
+    function saveEngine(key, engine) {
+      const a = byKey.get(key);
+      if (!ENGINES.some((x) => x.value === engine) || (a && a.engine === engine)) return Promise.resolve(false);
+      return save(key, { engine }).then((ok) => {
+        const b = byKey.get(key);
+        if (ok && b) deps.toast(`${b.name || key}: ${engineLabel(b.engine)}`);
+        return ok;
+      });
+    }
+    function saveModel(key, model, effort) {
+      if (!model) return Promise.resolve(false);
+      return save(key, { model, ...(effort ? { effort } : {}) }).then((ok) => {
+        const a = byKey.get(key);
+        if (ok && a) deps.toast(`${a.name || key}: ${modelLabel(a)}`);
+        return ok;
+      });
+    }
+
+    return {
+      join, each, byKey, folders, waitWords, about, runsFirst, twice, fresh, rawOf, sameAs, ahead, aheadRuns, aheadAbout,
+      readList, readFolderOf, readScreenOf, readRunsOf, readAbout, addScreen, screenActed, muteAgent, saveEngine, saveModel, save,
+      get agents() { return agents; },
+      get known() { return listRaw != null; },
+      stats: () => Object.assign({}, stats, { reading: reading.size, queued: queue.length }),
+    };
+  }
+
+  // The agent of Profi.ru (brain.agents): its passport leads to the settings of the section Profi.ru.
+  const PROFI_AGENT = 'profi-marketer';
+
+  function createSection(deps) {
+    const S = global.LexSection;
+    const make = S.make;
+    const store = deps.store || createStore(deps);
+    const { byKey, folders, waitWords, about, runsFirst, fresh, aheadRuns, aheadAbout } = store;
+    // A section in a place of its own (webchat/wc-section-make.js), not on the page.
+    const placed = deps.back === 'own';
+    // The agent whose folder is open, its chats and its archived chats (null — not read yet).
+    let current = null;
+    let chats = [];
+    let archivedChats = null;
+    // A list drawn anew under the eyes (a quiet answer of the server, 27.11.2026): what is on the screen stays where it
+    // was — the first line seen keeps its height in the scroller (WebKit has no scroll anchoring, and a list replaced as a
+    // whole leaves Chrome's nothing to hold). At the very top nothing is held: a new line on top comes into view.
+    function keepPlace(scroller, draw) {
+      if (!scroller || !(scroller.scrollTop > 0) || !scroller.isConnected) { draw(); return; }
+      const ROW = '.lex-section-row-main[data-id]';
+      const top = scroller.getBoundingClientRect().top;
+      let id = null;
+      let off = 0;
+      for (const el of scroller.querySelectorAll(ROW)) {
+        const r = el.getBoundingClientRect();
+        if (r.bottom > top) { id = el.dataset.id; off = r.top - top; break; }
+      }
+      draw();
+      if (id == null) return;
+      const el = Array.from(scroller.querySelectorAll(ROW)).find((x) => x.dataset.id === id);
+      if (!el) return;
+      const moved = el.getBoundingClientRect().top - top - off;
+      if (Math.abs(moved) >= 1) scroller.scrollTop += moved;
+    }
+    // The agent's own screen (wc-agent-screen.js) as this instance draws it, by key: its searches, its further pages, its
+    // player; the answer of the base is the store's.
     const screens = new Map();
     function screenOf(a) {
       if (!a || !a.screen || !global.LexAgentScreen) return null;
       if (!screens.has(a.key)) {
-        screens.set(a.key, global.LexAgentScreen.create({
+        const ctl = global.LexAgentScreen.create({
           agent: a.key,
           call: deps.call,
           menu: deps.menu,
@@ -338,16 +574,20 @@
           confirm: deps.confirm,
           prompt: deps.prompt,
           money: deps.money,
+          onAct: (got) => store.screenActed(a.key, ctl, got),
           onChange: () => { if (frame.screen === 'passport' && current && current.key === a.key) paintPassport(); else paintCards(a.key); },
-        }));
+        });
+        screens.set(a.key, { ctl, leave: store.addScreen(a.key, ctl) });
       }
-      return screens.get(a.key);
+      return screens.get(a.key).ctl;
     }
 
     const frame = S.createFrame({
       title: 'Agents',
       cls: 'lex-agents',
       back: deps.back,
+      out: deps.out,
+      root: deps.root || null,
       signals: deps.signals,
       // A task chat got a word, moved or was read (lex_folder_touch → «folders»); the numbers of the unread changed;
       // an agent's own screen changed (agent_screen {agent}: a dictation, its price, a press elsewhere).
@@ -357,7 +597,7 @@
         if (id === 'home') {
           current = null;
           if (listStale) paintList();
-          readList().then(() => ahead()).catch((e) => console.warn('[agents] back:', e && e.message));
+          readList().then(() => store.ahead()).catch((e) => console.warn('[agents] back:', e && e.message));
         }
         if (id === 'agent') {
           paintHead();
@@ -410,16 +650,7 @@
     function menuOf(a, own) {
       const muted = S.isAgentMuted ? S.isAgentMuted(a.key) : null;
       if (typeof muted !== 'boolean') return own ? null : { title: a.name || a.key };
-      return { title: a.name || a.key, muted, mute: (on) => muteAgent(a, on) };
-    }
-    async function muteAgent(a, on) {
-      S.markAgentMuted(a.key, on);
-      try {
-        await deps.rpc('lex_notification_mode_set', { p_kind: 'agent', p_mode: on ? 'none' : 'inherit', p_scope: a.key });
-      } catch (e) {
-        S.markAgentMuted(a.key, !on);
-        if (deps.toast) deps.toast((e && e.message) || 'It did not work.', true);
-      }
+      return { title: a.name || a.key, muted, mute: (on) => store.muteAgent(a, on) };
     }
     // A list or a folder taken while another screen stands on top is painted when it comes back (listStale, folderStale):
     // what did not change is not painted again, and the place in it stays.
@@ -430,67 +661,57 @@
       listStale = !body;
       if (!body) return;
       const list = make('div', 'lex-section-list');
-      for (const a of agents) {
+      for (const a of store.agents) {
         const row = S.agentRow(lineOf(a));
         agentMenu(row, a);
         list.appendChild(row);
       }
       keepPlace(body, () => {
         body.replaceChildren(list);
-        if (!agents.length) body.replaceChildren(S.emptyState({ section: 'agents', title: 'No agents yet' }));
+        if (!store.agents.length) body.replaceChildren(S.emptyState({ section: 'agents', title: 'No agents yet' }));
       });
       say('');
     }
-    // The last word of the waiting chat of a folder: what the list says under its waiting agent.
-    function waitWord(list) {
-      const w = (Array.isArray(list) ? list : []).find((c) => c && c.state === 'waiting' && c.last);
-      return w ? oneLine(w.last) : null;
-    }
-    // The list from the copy of this device: the words of its waiting agents come from the copies of their folders before
-    // the list is drawn (27.11.2026), so its first frame says what it will say after the server's answer — not the name of
-    // the task first and the agent's last word a second later. Only the words: the folders themselves are read as before.
-    async function primeWords(got) {
-      const list = Array.isArray(got && got.agents) ? got.agents.filter((a) => a && a.key && stateOf(a) === 'waiting') : [];
-      await Promise.all(list.filter((a) => !waitWords.has(a.key)).map(async (a) => {
-        let chatsKept = null;
-        try { chatsKept = await keptOf('lex_agent_chats', { p_agent: a.key }); } catch (_) { chatsKept = null; }
-        const word = waitWord(chatsKept);
-        if (word && !waitWords.has(a.key)) waitWords.set(a.key, word);
-      }));
-    }
-    // The list as it came (the copy of this device, then the server): the agents whose line changed are read ahead.
     // Who else draws the agents (the unit «list + open» of the board, wc-board-unit.js): told after a new list or folder.
     const watchers = new Set();
     const tell = () => { for (const fn of [...watchers]) { try { fn(); } catch (e) { console.warn('[agents] watcher:', e && e.message); } } };
-    function takeList(got) {
-      if (sameAs(listRaw, got)) return;
-      setTimeout(tell, 0);
-      const before = new Map(agents.map((a) => [a.key, rawOf(a)]));
-      const had = listRaw != null;
-      listRaw = rawOf(got);
-      agents = sortAgents(Array.isArray(got && got.agents) ? got.agents.filter((a) => a && a.key) : []);
-      byKey.clear();
-      for (const a of agents) byKey.set(a.key, a);
-      if (current && byKey.has(current.key)) current = byKey.get(current.key);
-      paintList();
-      if (frame.screen === 'agent') paintHead();
-      if (frame.screen === 'screen') paintMainHead();
-      if (frame.screen === 'passport') paintPassport();
-      if (had) ahead(new Set(agents.filter((a) => before.get(a.key) !== rawOf(a)).map((a) => a.key)));
-    }
-    async function readList(opts) {
-      if (!(opts && opts.force) && listRaw != null && fresh('list')) { stats.skipped += 1; return; }
-      try {
-        const copy = async () => {
-          if (listRaw != null) return null;
-          const got = await keptOf('folder_agents', {});
-          if (got) await primeWords(got);
-          return got;
-        };
-        await once('list', () => twice(copy, asked(() => deps.call(null)),
-          (got) => takeList(got)), opts && opts.force);
-      } catch (e) { refused(e); }
-    }
+    let logView = null;
+    const leaveStore = store.join({
+      isHome: () => frame.isShown() && frame.screen === 'home',
+      list() {
+        setTimeout(tell, 0);
+        if (current && byKey.has(current.key)) current = byKey.get(current.key);
+        paintList();
+        if (frame.screen === 'agent') paintHead();
+        if (frame.screen === 'screen') paintMainHead();
+        if (frame.screen === 'passport') paintPassport();
+      },
+      folder(key, newWord) {
+        setTimeout(tell, 0);
+        if (current && current.key === key) {
+          const f = folders.get(key);
+          chats = f.chats;
+          archivedChats = f.archived;
+          paintFolder();
+          paintArchived();
+        }
+        if (newWord) paintList();
+      },
+      about(key, set) {
+        if (set && current && current.key === key && current !== byKey.get(key)) Object.assign(current, set);
+        if (current && current.key === key) paintPassport(key); else paintCards(key);
+      },
+      screen(key) { if (frame.screen === 'passport' && current && current.key === key) paintPassport(); },
+      runs(key, got) { if (logView && logView.key === key) logView.first(got); },
+      order(key) {
+        if (!current || current.key !== key) return;
+        order = L.load(orderKey(current));
+        paintHead();
+        paintFolder();
+      },
+    });
+    const readList = (opts) => store.readList(opts).catch(refused);
+    const readAbout = (a, opts) => store.readAbout(a, opts).catch(refused);
 
     // ── the head of the screen of an agent (board AgF2HeadA) ─────────────────────────────────────────────────
     // In the middle the name with the chevron (a press — the passport), under it only what is wrong with the agent as a
@@ -513,7 +734,17 @@
         onTitle: () => openPassport(a),
         titleLabel: `${a.name || a.key}: the passport`,
         action: { icon: (S.MARKS.tool && S.MARKS.tool.activity) || CLOCK, label: 'Activity', ariaLabel: 'Activity: what the agent did', onClick: () => openLog(a) },
+        tail: newChatButton(a),
       }, stateLine(a));
+    }
+    // «New chat» with the agent in the head: a section in a place of its own has no capsule of the window.
+    function newChatButton(a) {
+      if (!deps.newChat) return null;
+      const b = S.button('lex-section-icon', null, () => deps.newChat({ key: a.key, name: a.name || a.key }));
+      b.appendChild(S.markSvg(PENCIL, 20, 2));
+      b.title = 'New chat';
+      b.setAttribute('aria-label', 'New chat');
+      return b;
     }
     function paintHead() {
       if (frame.screen !== 'agent' || !current || typeof frame.setHead !== 'function') return;
@@ -577,8 +808,8 @@
       readFolder({ force: true }).catch((e) => console.warn('[agents] folder:', e && e.message));
     }
     // The row «Archived» at the top of the folder: the face of the archive, the gray number of the archived chats.
-    function archivedRow(n) {
-      return S.row({ lead: S.sectionFace('archive', { size: 48 }), title: 'Archived', time: String(n), onClick: () => openArchived() });
+    function archivedRow(n, open) {
+      return S.row({ lead: S.sectionFace('archive', { size: 48 }), title: 'Archived', time: String(n), onClick: () => (open ? open() : openArchived()) });
     }
     function openArchived() {
       if (!current) return;
@@ -607,9 +838,9 @@
     function orderButton() {
       return S.orderButton({ prefs: order, onClick: (anchor) => deps.menu(anchor, L.menuItems(order, (next) => {
         order = next;
-        if (current) L.save(orderKey(current), order);
-        paintHead();
-        paintFolder();
+        if (!current) return;
+        L.save(orderKey(current), order);
+        store.each('order', current.key);
       })) });
     }
     function chatGroups() {
@@ -627,7 +858,7 @@
       }
       if (!chats.length && !(archivedChats && archivedChats.length)) {
         frame.body.replaceChildren(S.emptyState({ face: S.agentFace(current.key, { size: 48, quiet: true }), title: 'No chats yet',
-          line: 'New chat below starts one.' }));
+          line: deps.newChat ? 'New chat above starts one.' : 'New chat below starts one.' }));
         return;
       }
       keepPlace(frame.body, () => frame.body.replaceChildren(list));
@@ -640,48 +871,7 @@
         r.classList.toggle('is-picked', !!chatKey && !!main && main.dataset.id === chatKey);
       }
     }
-    // A folder as it came, [chats, archived]: what the window holds of it, and the screen on top when it is this folder.
-    function takeFolder(key, pair) {
-      const [got, arch] = pair || [];
-      const old = folders.get(key);
-      const list = Array.isArray(got) ? got.filter((c) => c && c.chatKey) : [];
-      // A base without the archive answers nothing, and the folder has no row «Archived».
-      const off = Array.isArray(arch) ? arch.filter((c) => c && c.chatKey) : (old ? old.archived : []);
-      const raw = rawOf([list, off]);
-      if (old && old.raw === raw) return;
-      folders.set(key, { chats: list, archived: off, raw });
-      setTimeout(tell, 0);
-      const word = waitWord(list);
-      const wordWas = waitWords.get(key) || null;
-      if (word) waitWords.set(key, word); else waitWords.delete(key);
-      if (current && current.key === key) {
-        chats = list;
-        archivedChats = off;
-        paintFolder();
-        paintArchived();
-      }
-      if (word !== wordWas) paintList();
-    }
-    // The folder of an agent: the copy at once (when the window holds nothing of it), the server after it — only when what
-    // is held may be old. one — the two functions one after the other (reading ahead: one request of it at a time).
-    function readFolderOf(key, opts) {
-      const o = opts || {};
-      if (!o.force && folders.has(key) && fresh(`folder:${key}`)) { stats.skipped += 1; return Promise.resolve(); }
-      const args = { p_agent: key };
-      lineAtRead.set(key, rawOf(byKey.get(key)));
-      const both = asked(async () => {
-        const archived = () => deps.rpc('lex_agent_archived', args).catch(() => null);
-        if (o.one) { const got = await deps.rpc('lex_agent_chats', args); return [got, await archived()]; }
-        return Promise.all([deps.rpc('lex_agent_chats', args), archived()]);
-      }, 2);
-      const copy = async () => {
-        if (folders.has(key)) return null;
-        const [got, arch] = await Promise.all([keptOf('lex_agent_chats', args), keptOf('lex_agent_archived', args)]);
-        return got == null ? null : [got, arch];
-      };
-      return once(`folder:${key}`, () => twice(copy, both, (pair) => takeFolder(key, pair)), o.force);
-    }
-    function readFolder(opts) { return current ? readFolderOf(current.key, opts) : Promise.resolve(); }
+    function readFolder(opts) { return current ? store.readFolderOf(current.key, opts) : Promise.resolve(); }
     // ── the agent's own main screen (the contract «Scribe в Lex», p. 1) ─────────────────────────────────────────
     // The head: the name in the middle (the passport), Activity at the left, «Chats» at the right — the folder of its
     // task chats. The body: the blocks of place «main» (Scribe: the totals and the history), read from the base.
@@ -698,7 +888,8 @@
         lead: activityButton(a),
         onTitle: () => openPassport(a),
         titleLabel: `${a.name || a.key}: the passport`,
-        action: { icon: BUBBLE, label: 'Chats', ariaLabel: 'Chats with the agent', onClick: () => openFolder(a) },
+        action: { icon: BUBBLE, label: 'Chats', ariaLabel: 'Chats with the agent', onClick: () => { if (!deps.openFolder || !deps.openFolder(a)) openFolder(a); } },
+        tail: newChatButton(a),
       }, stateLine(a));
     }
     function paintMainHead() {
@@ -711,20 +902,7 @@
       if (!ctl) return;
       ctl.paintMain(frame.body);
     }
-    // The own screen of an agent: the copy at once (when the window holds nothing of it), the server after it — only when
-    // what is held may be old. Taken anew, it stands in place on the main screen and in the passport.
-    function readScreenOf(key, opts) {
-      const a = byKey.get(key) || (current && current.key === key ? current : { key, screen: true });
-      const ctl = screenOf(a);
-      if (!ctl) return Promise.resolve();
-      if (!(opts && opts.force) && ctl.has() && fresh(`screen:${key}`)) { stats.skipped += 1; return Promise.resolve(); }
-      const copy = () => (ctl.has() ? null : keptOf('folder_agents_screen', { agent: key }));
-      return once(`screen:${key}`, () => twice(copy, asked(() => ctl.fetch()), (got) => {
-        if (!ctl.take(got)) return;
-        ctl.repaint();
-        if (frame.screen === 'passport' && current && current.key === key) paintPassport();
-      }));
-    }
+    const readScreenOf = (key, opts) => store.readScreenOf(key, opts);
     function openMain(a) {
       current = a;
       push({ id: 'screen', title: a.name || a.key, head: mainHead(a) });
@@ -739,12 +917,17 @@
       aheadAbout(a, true);
     }
 
-    function openFolder(a) {
+    // The agent of the screen: its chats as the window holds them.
+    function take(a) {
       current = a;
       order = L.load(orderKey(a));
       const f = folders.get(a.key);
       chats = f ? f.chats : [];
       archivedChats = f ? f.archived : null;
+      return f;
+    }
+    function openFolder(a) {
+      const f = take(a);
       push({ id: 'agent', title: a.name || a.key, head: folderHead(a) });
       if (f) paintFolder(); else frame.body.replaceChildren();
       readFolder().catch((e) => say(`The chats did not come. ${(e && e.message) || ''}`.trim(), true));
@@ -784,21 +967,12 @@
       row.appendChild(ask);
       return row;
     }
-    // The first page of the journal of an agent: the copy at once (when the window holds nothing of it), the server after
-    // it — only when what is held may be old. The journal on the screen takes a page that is not what it drew.
-    const RUNS_PAGE = 30;
-    let logView = null;
-    function readRunsOf(key, opts) {
-      if (!(opts && opts.force) && runsFirst.has(key) && fresh(`runs:${key}`)) { stats.skipped += 1; return Promise.resolve(); }
-      const copy = () => (runsFirst.has(key) ? null : keptOf('folder_agents_runs', { agent: key }));
-      return once(`runs:${key}`, () => twice(copy, asked(() => deps.call({ op: 'runs', agent: key, limit: RUNS_PAGE })), (got) => {
-        if (!got || typeof got !== 'object') return;
-        const old = runsFirst.get(key);
-        if (old && sameAs(old.raw, got)) return;
-        runsFirst.set(key, { got, raw: rawOf(got) });
-        if (logView && logView.key === key) logView.first(got);
-      }));
-    }
+    // The bottom of what is seen of a list: of its own scroller, or of the window.
+    const floorOf = (el) => {
+      const body = el.closest('.lex-section-body');
+      return Math.min(window.innerHeight, body ? body.getBoundingClientRect().bottom : Infinity);
+    };
+    let seenEnd = null;
     // The journal painted into a body: a screen of the frame (a narrow window) or the frame beside the folder (aside).
     // The lines drawn are held (`held`, newest first): a quiet first page from the server takes the place of the first
     // page only — the pages read further down stay, and so does the place on the screen (27.11.2026).
@@ -864,7 +1038,7 @@
       }
       // The end still on the screen (a short page): one more. A hidden journal (a screen over it) has no client rects —
       // its rect's top 0 is not «on the screen» (29.11.2026, the same loop as Scribe's history in wc-agent-screen.js).
-      function tail() { if (!done && end.isConnected && end.getClientRects().length && end.getBoundingClientRect().top < window.innerHeight) more(); }
+      function tail() { if (!done && end.isConnected && end.getClientRects().length && end.getBoundingClientRect().top < floorOf(end)) more(); }
       async function more() {
         if (paging || done || !drawn || !before || !host.isConnected) return;
         paging = true;
@@ -879,10 +1053,11 @@
       logView = { key: a.key, first };
       if (runsFirst.has(a.key)) first(runsFirst.get(a.key).got);
       if (typeof IntersectionObserver !== 'undefined') {
-        const seen = new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) more(); }, { root: null, rootMargin: '400px' });
-        seen.observe(end);
+        if (seenEnd) seenEnd.disconnect();
+        seenEnd = new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) more(); }, { root: null, rootMargin: '400px' });
+        seenEnd.observe(end);
       }
-      return readRunsOf(a.key).catch((e) => {
+      return store.readRunsOf(a.key).catch((e) => {
         if (e && e.status) say(String(e.message || ''));
         else console.warn('[agents] runs:', e && e.message);
       });
@@ -890,7 +1065,7 @@
     // A press on «Activity»: a narrow window — a screen over the folder; a wide one — the frame beside it, in the place of
     // the chat (the window shows it: deps.onScreen('log-aside')).
     function openLog(a) {
-      if (deps.wide && deps.wide()) {
+      if (aside && deps.wide()) {
         aside.setHead({ title: 'Activity', sub: a.name || a.key });
         aside.el.hidden = false;
         if (deps.onScreen) deps.onScreen('log-aside', a);
@@ -901,10 +1076,10 @@
       logInto(frame.body, a);
     }
     // The journal beside the folder on a wide window: a frame of its own, without an arrow (the folder is on the left).
-    const aside = S.createFrame({ title: 'Activity', cls: 'lex-agents lex-agents-log' });
-    aside.el.hidden = true;
+    const aside = deps.wide ? S.createFrame({ title: 'Activity', cls: 'lex-agents lex-agents-log' }) : null;
+    if (aside) aside.el.hidden = true;
     function closeAside() {
-      if (aside.el.hidden) return false;
+      if (!aside || aside.el.hidden) return false;
       aside.el.hidden = true;
       aside.body.replaceChildren();
       return true;
@@ -962,25 +1137,29 @@
         textModel ? S.settingRow({ id: 'model', title: 'Text model', note: 'Its own work. Chats with you use your model.', menu: { value: modelLabel(model),
           onOpen: (anchor) => deps.pickModel(anchor, modelId(model), (id) => {
             const [, m, effort] = String(id).split(':');
-            saveModel(a.key, m, effort);
+            store.saveModel(a.key, m, effort);
           }) } }) : null,
         ...(engine ? [S.settingRow({ id: 'engine', title: 'Engine', menu: { value: engineLabel(engine),
           onOpen: (anchor) => deps.menu(anchor, ENGINES.map((x) => ({ label: x.label, checked: x.value === engine,
-            onSelect: () => { saveEngine(a.key, x.value); } }))) } })] : []),
+            onSelect: () => { store.saveEngine(a.key, x.value); } }))) } })] : []),
         S.settingRow({ id: 'notify', title: 'Notify me', note: 'What this agent may notify about', menu: {
           value: (NOTIFY.find((x) => x.value === notify) || NOTIFY[0]).label,
           onOpen: (anchor) => deps.menu(anchor, NOTIFY.map((x) => ({ label: x.label, note: x.note, checked: x.value === notify,
-            onSelect: () => { if (x.value !== notify) save(a.key, { notify: x.value }); } }))),
+            onSelect: () => { if (x.value !== notify) store.save(a.key, { notify: x.value }); } }))),
         } }),
         S.settingRow({ id: 'paused', title: 'Paused', note: PAUSE_NOTE[pauseMain] || PAUSE_NOTE.queue, toggle: { on: paused,
-          onChange: (on, input) => save(a.key, { paused: on }).then((ok) => { if (!ok && input) input.checked = !on; }) } }),
+          onChange: (on, input) => store.save(a.key, { paused: on }).then((ok) => { if (!ok && input) input.checked = !on; }) } }),
       ]));
       root.appendChild(S.settingsBlock([
         S.settingRow({ id: 'instruction', title: 'Instruction', go: { value: ins && ins.updated_at ? `Updated ${enDate(ins.updated_at)}` : (p.instruction === undefined ? '' : 'None'),
           onClick: () => (go ? go('instruction') : openInstruction(a)) } }),
         S.settingRow({ id: 'memory', title: 'Memory', go: { value: mem ? (mem.length ? `${mem.length} ${mem.length === 1 ? 'note' : 'notes'}` : 'No notes') : '',
           onClick: () => (go ? go('memory') : openMemory(a)) } }),
-      ]));
+        // The agent of Profi.ru, an account with that section: its settings, the screen of the section itself (deps.profi —
+        // where it opens, or none).
+        a.key === PROFI_AGENT && deps.profi && deps.profi() ? S.settingRow({ id: 'profi', title: 'Profi.ru settings', go: { value: '',
+          onClick: () => (go ? go('profi') : deps.profi()()) } }) : null,
+      ].filter(Boolean)));
       return root;
     }
     // key — the agent whose settings changed (its passports on the board paint too); none — the agent on the screen.
@@ -1017,74 +1196,13 @@
       else readList().then(() => { if (!cards.has(c)) return; paintCard(c); read(byKey.get(key) || c.agent); }).catch((e) => console.warn('[agents] list:', e && e.message));
       return { el: c.host, release: () => { cards.delete(c); } };
     }
-    // The settings of an agent: the copy at once (when the window holds nothing of them), the server after it — only when
-    // what is held may be old.
-    // quiet — a read ahead: a refusal does not stand in the status line of whatever screen is on top.
-    function takeAbout(key, got) {
-      if (!got || typeof got !== 'object' || sameAs(aboutRaw.get(key), got)) return;
-      aboutRaw.set(key, rawOf(got));
-      about.set(key, got);
-      if (current && current.key === key) paintPassport();
-      else paintCards(key);
-    }
-    async function readAbout(a, opts) {
-      const key = a.key;
-      if (!(opts && opts.force) && about.has(key) && fresh(`about:${key}`)) { stats.skipped += 1; return; }
-      const copy = () => (about.has(key) ? null : keptOf('folder_agents_about', { agent: key }));
-      try {
-        await once(`about:${key}`, () => twice(copy, asked(() => deps.call({ op: 'about', agent: key })), (got) => takeAbout(key, got)));
-      } catch (e) {
-        if (opts && opts.quiet) throw e;
-        refused(e);
-      }
-    }
     function openPassport(a) {
       current = byKey.get(a.key) || a;
-      push({ id: 'passport', title: a.name || a.key, head: { title: '' } });
+      push({ id: 'passport', title: a.name || a.key, head: { title: placed ? 'Agent' : '' } });
       paintPassport();
       readAbout(current).catch((e) => console.warn('[agents] about:', e && e.message));
       if (screenOf(current)) readScreenOf(current.key).catch((e) => console.warn('[agents] screen:', e && e.message));
     }
-    // A setting to the base: true — the base took it, and the passport and the list show what it answered.
-    async function save(key, patch) {
-      let got;
-      try {
-        got = await deps.call({ op: 'settings', agent: key, ...patch });
-      } catch (e) {
-        deps.toast(`Not saved. ${(e && e.message) || ''}`.trim(), true);
-        paintPassport(key);
-        return false;
-      }
-      const fresh = {};
-      for (const k of ['model', 'effort', 'engine', 'paused', 'paused_at', 'notify', 'can_pause', 'pause_main']) if (got && got[k] !== undefined) fresh[k] = got[k];
-      const a = byKey.get(key);
-      if (a) Object.assign(a, fresh);
-      if (current && current.key === key && current !== a) Object.assign(current, fresh);
-      if (about.has(key)) Object.assign(about.get(key), fresh);
-      paintPassport(key);
-      await readList({ force: true }).catch((e) => console.warn('[agents] list:', e && e.message));
-      return true;
-    }
-    // The engine of an agent whose task chat is a session of Claude Code (26.11.2026; the base gives `engine` only then):
-    // the subscription (the API key when its windows run out) or the API key alone. Only this screen of Gennady changes it.
-    function saveEngine(key, engine) {
-      const a = byKey.get(key);
-      if (!ENGINES.some((x) => x.value === engine) || (a && a.engine === engine)) return Promise.resolve(false);
-      return save(key, { engine }).then((ok) => {
-        const b = byKey.get(key);
-        if (ok && b) deps.toast(`${b.name || key}: ${engineLabel(b.engine)}`);
-        return ok;
-      });
-    }
-    function saveModel(key, model, effort) {
-      if (!model) return Promise.resolve(false);
-      return save(key, { model, ...(effort ? { effort } : {}) }).then((ok) => {
-        const a = byKey.get(key);
-        if (ok && a) deps.toast(`${a.name || key}: ${modelLabel(a)}`);
-        return ok;
-      });
-    }
-
     // ── the instruction and the memory (boards AgInstruction, AgMemory): read only ────────────────────────────
     async function ensureAbout(a) {
       if (about.has(a.key)) readAbout(a).catch((e) => console.warn('[agents] about:', e && e.message));
@@ -1143,7 +1261,7 @@
         }
         return;
       }
-      if (deps.chatOpen()) {
+      if (deps.chatOpen && deps.chatOpen()) {
         const ev = signal && signal.event;
         await deps.onChange(ev === 'folders' ? (signal.payload || null) : null);
       }
@@ -1153,7 +1271,7 @@
     return {
       el: frame.el,
       // The frame of the journal beside the folder (a wide window): the window puts it in the place of the chat.
-      aside: aside.el,
+      aside: aside && aside.el,
       closeAside,
       stopOpening: frame.stopOpening,
       // The section entered from its button: the list; back from a task chat (opts.back) — the screen it was left on.
@@ -1161,9 +1279,9 @@
         if (!(opts && opts.back)) { frame.reset(); current = null; }
         frame.enter();
         told();
-        if (frame.screen === 'home' && listRaw != null) paintList();
+        if (frame.screen === 'home' && store.known) paintList();
         try { await readScreen(); } catch (e) { console.warn('[agents] show:', e && e.message); }
-        if (frame.isShown()) { frame.watch(); ahead(); }
+        if (frame.isShown()) { frame.watch(); store.ahead(); }
       },
       // The server names the section: its list is read before it is shown (and the model of an agent is known in its chats).
       async warm() { if (!frame.isShown()) await readList(); },
@@ -1179,6 +1297,22 @@
         const a = byKey.get(key) || { key, name: key };
         frame.reset();
         if (a.screen && global.LexAgentScreen) openMain(a); else openFolder(a);
+        return a;
+      },
+      // One screen of an agent as the lowest one of this section (a tile of the board): 'passport' | 'log' | 'archived' |
+      // 'instruction' | 'memory' | 'screen' | 'folder'; none — its own main screen, else its folder. → the agent.
+      async at(key, what) {
+        if (!byKey.has(key)) await readList().catch((e) => console.warn('[agents] list:', e && e.message));
+        const a = byKey.get(key) || { key, name: key };
+        frame.reset();
+        const own = !!(a.screen && global.LexAgentScreen);
+        if (what === 'passport') openPassport(a);
+        else if (what === 'log') { take(a); openLog(a); }
+        else if (what === 'archived') { take(a); openArchived(); }
+        else if (what === 'instruction') openInstruction(a).catch((e) => console.warn('[agents] instruction:', e && e.message));
+        else if (what === 'memory') openMemory(a).catch((e) => console.warn('[agents] memory:', e && e.message));
+        else if (own && what !== 'folder') openMain(a);
+        else openFolder(a);
         return a;
       },
       // The agent's own main screen (right Cmd+H of Scribe, `agent_screen` of a notification): an agent without one —
@@ -1216,10 +1350,10 @@
       // reads them (the copy first, the server when what is held may be old) ──
       // agents() → the list in the section's order, or null before the first reading (one is asked for then);
       // folderOf(key) → { chats, archived } or null (read then); line(a, open) — the agent's line; onList(fn) → stop() — the list read again.
-      agents() { if (listRaw == null) readList().catch(() => {}); else if (!fresh('list')) readList().catch(() => {}); return listRaw == null ? null : agents.slice(); },
+      agents() { if (!store.known || !fresh('list')) readList().catch(() => {}); return store.known ? store.agents.slice() : null; },
       folderOf(key) {
         if (!key) return null;
-        if (!folders.has(key) || !fresh(`folder:${key}`)) readFolderOf(key).catch(() => {});
+        if (!folders.has(key) || !fresh(`folder:${key}`)) store.readFolderOf(key).catch(() => {});
         const f = folders.get(key);
         return f ? { chats: f.chats.slice(), archived: (f.archived || []).slice() } : null;
       },
@@ -1231,7 +1365,48 @@
       },
       // The menu of an agent's line, for a row of it another block draws («Your move», the small tile «Agents»).
       menuOf: (a) => menuOf(a),
+      // The row «Archived» of a folder of n chats, and whether the agent has a screen of its own.
+      archivedLine: (n, open) => archivedRow(n, open),
+      hasScreen: (key) => { const a = byKey.get(key); return !!(a && a.screen && global.LexAgentScreen); },
+      // What the head and the order button of its folder say, for a column of the board: the line under the name («Paused»,
+      // «Failed: …») and its chats as the folder arranges them — null while the order is the default (the board's own days).
+      stateLine: (key) => { const a = byKey.get(key); return a ? stateLine(a) : {}; },
+      groupsOf(key, list) {
+        const p = L.load(orderKey({ key }));
+        return L.isDefault(p) ? null : L.arrange(list, p, { at: (c) => c.at, created: (c) => c.created, name: (c) => c.title || 'Chat' });
+      },
+      // ⋯ of a tile that shows this agent: what its line and the head of its folder have — Mute, the order.
+      items(key) {
+        const a = byKey.get(key) || { key };
+        const m = menuOf(a);
+        const p = L.load(orderKey(a));
+        return [
+          m && typeof m.muted === 'boolean' ? { label: m.muted ? 'Unmute' : 'Mute', icon: m.muted ? 'bell' : 'bellOff', onSelect: () => m.mute(!m.muted) } : null,
+          { label: 'Group and sort', svg: S.markSvg(S.MARKS.tool.order, 18, 2), items: L.menuItems(p, (next) => { L.save(orderKey(a), next); store.each('order', key); setTimeout(tell, 0); }) },
+        ].filter(Boolean);
+      },
       onList(fn) { watchers.add(fn); return () => watchers.delete(fn); },
+      // The screens over the list of the agents and whose they are (the place of a tile after a reload); restore — the same
+      // screens again, one over another.
+      where: () => (frame.ids.length > 1 && current ? { agent: current.key, ids: frame.ids.slice(1) } : null),
+      async restore(w) {
+        const ids = Array.isArray(w.ids) ? w.ids : [];
+        if (!w.agent || !ids.length) return;
+        if (!byKey.has(w.agent)) await readList().catch((e) => console.warn('[agents] list:', e && e.message));
+        const a = byKey.get(w.agent);
+        if (!a) return;
+        frame.reset();
+        take(a);
+        for (const id of ids) {
+          if (id === 'agent') openFolder(a);
+          else if (id === 'screen') openMain(a);
+          else if (id === 'passport') openPassport(a);
+          else if (id === 'log') openLog(a);
+          else if (id === 'archived') openArchived();
+          else if (id === 'instruction') openInstruction(a).catch((e) => console.warn('[agents] instruction:', e && e.message));
+          else if (id === 'memory') openMemory(a).catch((e) => console.warn('[agents] memory:', e && e.message));
+        }
+      },
       // The journal «Activity» of an agent (its head on the board): the section on that screen.
       log(key) {
         const a = byKey.get(key) || { key, name: key };
@@ -1245,6 +1420,7 @@
         const a = current;
         if (what === 'instruction') openInstruction(a).catch((e) => console.warn('[agents] instruction:', e && e.message));
         if (what === 'memory') openMemory(a).catch((e) => console.warn('[agents] memory:', e && e.message));
+        if (what === 'profi' && deps.profi && deps.profi()) deps.profi()();
       },
       // The open chat changed (a wide window): its line in the folder stands picked.
       pick,
@@ -1253,13 +1429,24 @@
       // The arrow of the window as the screens of the section want it (a wide window: the folder beside the chat).
       arrow: () => frame.enter(),
       // The agent's model (the passport, «+ → Text model» in its chats): to the base, the list and the passport show it.
-      saveModel,
-      saveEngine,
+      saveModel: store.saveModel,
+      saveEngine: store.saveEngine,
       readList,
       // What the reads did so far (the checks of the section: dev-tools, a press that changes nothing asks nothing).
-      stats: () => Object.assign({}, stats, { reading: reading.size, queued: queue.length }),
+      stats: store.stats,
+      destroy() {
+        leaveStore();
+        watchers.clear();
+        cards.clear();
+        logView = null;
+        if (seenEnd) seenEnd.disconnect();
+        for (const x of screens.values()) { x.leave(); x.ctl.destroy(); }
+        screens.clear();
+        if (aside) aside.destroy();
+        frame.destroy();
+      },
     };
   }
 
-  global.WcAgents = { createSection, modelId, modelLabel, stateOf, sortAgents, KIND_WORDS, NOTIFY, PAUSE_NOTE, ENGINES };
+  global.WcAgents = { createSection, createStore, modelId, modelLabel, stateOf, sortAgents, KIND_WORDS, NOTIFY, PAUSE_NOTE, ENGINES };
 })(typeof window !== 'undefined' ? window : globalThis);

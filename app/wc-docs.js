@@ -20,7 +20,10 @@
 // to the other by the signal «docs», as from another device.
 //
 // createSection(deps) — deps:
-//   back                  the arrow of the window (lex-back.js)
+//   back, out             the arrow of the window (lex-back.js), or 'own' and the way out of its place (lex-section.js)
+//   place                 the section stands in a place of its own (webchat/wc-section-make.js): the name of its slot on
+//                         this device — its last page, its open branches, its unsaved page and its client are not the
+//                         page's. The same page open here and there is two clients of it, as in two windows
 //   signals               the channel of the database's signals (lex-account-events.js)
 //   call(sub, query, body)  the edge function docs: GET `/docs<sub>?<query>`, or POST `/docs` with the body
 //   beacon(body)          the same POST that outlives the tab (fetch keepalive, the pass read at once); false — not sent
@@ -91,8 +94,25 @@
     before_replace: 'Before a rewrite', before_restore: 'Before a restore',
   };
 
+  // The sections of this window: what one changed the others read at once (the signal «docs» brings the same later).
+  const MATES = global.LexSection.peers();
+  const LOCAL = new Set();   // the clients of this window
+
   function createSection(deps) {
     const S = global.LexSection;
+    const client = deps.place ? `${CLIENT}-${deps.place}` : CLIENT;
+    LOCAL.add(client);
+    const heard = new Map();   // page → the newest rev heard of it from a section of this window
+    const mates = MATES.join((what, p) => {
+      if (p.page_id && p.rev) heard.set(p.page_id, p.rev);
+      onSignal({ payload: p });
+    });
+    // Every write of this section is told to the others of the window.
+    async function call(sub, query, body) {
+      const j = await deps.call(sub, query, body);
+      if (body && body.op) mates.tell('docs', { page_id: body.page_id || null, rev: (j && j.rev) || null, op: body.op, client });
+      return j;
+    }
     const UI = () => global.WcUI;
     const E = () => global.LexDocEditor;
 
@@ -102,6 +122,7 @@
       title: 'Docs',
       cls: 'lex-docs',
       back: deps.back,
+      out: deps.out,
       signals: deps.signals,
       events: ['docs'],
       check: (signal) => onSignal(signal),
@@ -163,7 +184,7 @@
     async function readTree() {
       let j;
       try {
-        j = await deps.call('', null, null);
+        j = await call('', null, null);
       } catch (e) {
         if (e && e.status === 403) { noRight = true; paintTree(); paintBlank(); return; }
         throw e;
@@ -263,6 +284,7 @@
     // ── a drag of a row: before a page, after it, or inside it (В7.96) ───────────────────────────────────────────────
     let dragged = false;
     let drag = null;
+    let stopDrag = null;
     const dropLine = make('div', 'lex-docs-drop');
     function startDrag(e, row, id) {
       if (e.button !== 0 || e.target.closest('.lex-docs-fold, .lex-docs-act')) return;
@@ -284,6 +306,7 @@
         global.removeEventListener('pointermove', move);
         global.removeEventListener('pointerup', up);
         global.removeEventListener('pointercancel', up);
+        stopDrag = null;
         const d = drag;
         drag = null;
         dropLine.remove();
@@ -302,6 +325,7 @@
       global.addEventListener('pointermove', move);
       global.addEventListener('pointerup', up);
       global.addEventListener('pointercancel', up);
+      stopDrag = () => up(null);
     }
     function inside(id, of) {
       for (let p = pages.get(id); p; p = p.parent_id ? pages.get(p.parent_id) : null) if (p.id === of) return true;
@@ -313,7 +337,7 @@
       drag.target = null;
       const hit = document.elementFromPoint(x, y);
       const row = hit && hit.closest ? hit.closest('.lex-docs-list .lex-docs-row') : null;
-      if (!row || !row.dataset.id) return;
+      if (!row || !row.dataset.id || !list.contains(row)) return;
       const id = row.dataset.id;
       if (inside(id, drag.id)) return;
       const r = row.getBoundingClientRect();
@@ -357,12 +381,12 @@
     const session = DS().create({
       sheet,
       scope: frame.el,
-      call: deps.call,
+      call,
       beacon: deps.beacon,
       upload: deps.upload,
       picture: deps.picture,
       account: deps.account,
-      client: CLIENT,
+      client,
       say: (text, isError) => say(text, isError),
       page: (p) => notePage(p),
       subpage: (page, parentId) => {
@@ -374,12 +398,13 @@
       restore: (id) => { restorePage(id); },
       treeStale: () => { readTree().catch(() => {}); },
       gone: () => { readTree().catch(() => {}); },
-      isShown: () => frame.isShown(),
+      // ⌘Z of a place of its own is the page's only from inside it.
+      isShown: () => frame.isShown() && (!deps.place || frame.el.contains(document.activeElement)),
     });
     const now = () => session.current();
 
     function post(body) {
-      return deps.call('', null, Object.assign({ command: uuid(), client: CLIENT }, body));
+      return call('', null, Object.assign({ command: uuid(), client }, body));
     }
 
     function fallbackPage(goneId) {
@@ -399,7 +424,7 @@
       if (!id) { paintBlank(); paintTree(); return; }
       let j;
       try {
-        j = await deps.call('/page', { id }, null);
+        j = await call('/page', { id }, null);
       } catch (e) {
         if (mine !== opening) return;
         if (e && e.status === 404 && soloId) { pages.delete(id); paintTree(); paintGone(); return; }
@@ -458,6 +483,7 @@
         if (on) r.setAttribute('aria-current', 'page'); else r.removeAttribute('aria-current');
       }
       if (deps.paintBar) deps.paintBar();
+      if (deps.place) frame.setTitle(barName());
     }
 
     // The word in the corner (Saving…, Saved, a refusal): the session's, and the section's own refusals.
@@ -471,6 +497,8 @@
     let treeTimer = null;
     async function onSignal(signal) {
       const p = signal && signal.payload;
+      // Heard already from the section of this window that made it.
+      if (p && p.rev && signal.event && LOCAL.has(p.client) && heard.get(p.page_id) >= p.rev) return;
       if (!session.onSignal(p)) return;
       clearTimeout(treeTimer);
       treeTimer = setTimeout(() => { readTree().catch((e) => console.warn('[docs] tree:', e && e.message)); }, 150);
@@ -556,7 +584,7 @@
     async function copyMarkdown(id) {
       try {
         if (now() && now().id === id) await session.flush();
-        const j = await deps.call('/markdown', { id }, null);
+        const j = await call('/markdown', { id }, null);
         await navigator.clipboard.writeText((j && j.markdown) || '');
       } catch (e) {
         say(`Not copied. ${(e && e.message) || ''}`.trim(), true);
@@ -575,7 +603,7 @@
       const box = make('div', 'lex-section-list');
       body.appendChild(box);
       let j;
-      try { j = await deps.call('/versions', { page_id: id }, null); } catch (e) {
+      try { j = await call('/versions', { page_id: id }, null); } catch (e) {
         frame.say(`The versions did not open. ${(e && e.message) || ''}`.trim(), true);
         return;
       }
@@ -593,7 +621,7 @@
       // The page as it was; a version the server does not show can still be restored (its head keeps Restore).
       let j = null;
       let failed = '';
-      try { j = await deps.call('/version', { id: v.id }, null); } catch (e) { failed = (e && e.message) || ''; }
+      try { j = await call('/version', { id: v.id }, null); } catch (e) { failed = (e && e.message) || ''; }
       const body = frame.push({ id: 'version', title: when(v.at) });
       frame.setHead({
         title: when(v.at),
@@ -636,7 +664,7 @@
     }
     async function paintTrash(body) {
       let j;
-      try { j = await deps.call('/trash', null, null); } catch (e) {
+      try { j = await call('/trash', null, null); } catch (e) {
         frame.say(`Trash did not open. ${(e && e.message) || ''}`.trim(), true);
         return;
       }
@@ -685,22 +713,29 @@
 
     // ── a narrow window: the tree or the page ───────────────────────────────────────────────────────────────────────
     const narrow = () => split.getBoundingClientRect().width > 0 && split.getBoundingClientRect().width < 720;
-    let arrow = false;   // the arrow «Pages» of a narrow window stands (ours to take off)
     function narrowPage(on) {
       split.classList.toggle('is-page', !!on);
-      if (!frame.isShown() || frame.screen !== 'home') return;
-      if (on && narrow() && !soloId) { deps.back.cameFrom({ title: 'Pages', go: () => narrowPage(false) }); arrow = true; }
-      else if (arrow) { deps.back.clear(); arrow = false; }
+      frame.setStep(on && narrow() && !soloId ? { title: 'Pages', go: () => narrowPage(false) } : null);
     }
     // The window grows or shrinks past 720: the arrow comes or goes with it.
+    let sized = null;
     if (typeof global.ResizeObserver === 'function') {
       let was = null;
-      new global.ResizeObserver(() => {
+      sized = new global.ResizeObserver(() => {
         const n = narrow();
         if (n === was) return;
         was = n;
         if (frame.isShown()) narrowPage(split.classList.contains('is-page'));
-      }).observe(split);
+      });
+      sized.observe(split);
+    }
+
+    // The thin bar of the window: «Docs / a page / its page».
+    function barName() {
+      const c = now();
+      if (!c || frame.screen !== 'home') return 'Docs';
+      if (soloId) return pathOf(c.id).map(titleOf).join(' / ') || titleOf(c);
+      return ['Docs', ...pathOf(c.id).map(titleOf)].join(' / ');
     }
 
     let first = null;
@@ -742,14 +777,35 @@
         soloId = String(id);
         split.classList.add('is-solo', 'is-page');
       },
-      // The thin bar of the window: «Docs / a page / its page».
-      barName() {
-        const c = now();
-        if (!c || frame.screen !== 'home') return 'Docs';
-        if (soloId) return pathOf(c.id).map(titleOf).join(' / ') || titleOf(c);
-        return ['Docs', ...pathOf(c.id).map(titleOf)].join(' / ');
-      },
+      barName,
       menu: menuItems,
+      // The items of one page (⋯ of a tile that shows it, wc-app.js docItems) and the screens they open.
+      screenAt: (at, id) => (at === 'trash' ? showTrash() : at === 'versions' && id ? showVersions(id) : null),
+      addInside: (id) => createPage(id),
+      // What is open over the page (the place of a tile after a reload); a version is not kept, its list is.
+      where: () => {
+        const at = frame.ids[1] === 'trash' || (frame.ids[1] === 'versions' && now()) ? frame.ids[1] : null;
+        const page = now() && (at || split.classList.contains('is-page')) ? now().id : null;
+        return at || page ? { at, page } : null;
+      },
+      async restore(w) {
+        if (w.page && pages.has(w.page)) await openPage(w.page);
+        if (w.at) await live.screenAt(w.at, w.page);
+      },
+      // The page shown in a place of its own.
+      open: (id) => openPage(id),
+      // → a promise: what waits is sent (what did not go stays in this device's copy under the place's slot).
+      async destroy() {
+        opening += 1;
+        mates.leave();
+        LOCAL.delete(client);
+        clearTimeout(treeTimer);
+        if (stopDrag) stopDrag();
+        if (sized) sized.disconnect();
+        closePreview();
+        frame.destroy();
+        await session.destroy();
+      },
       // For the live checks: the open page and what waits.
       _state: () => Object.assign(session.state(), { pages: pages.size }),
       _editor: () => now() && now().ed,
@@ -758,7 +814,7 @@
       _cur: () => now(),
     };
     // The live checks reach the section through here (dev-tools: the stand drives the page by CDP).
-    global.WcDocs._live = live;
+    if (!deps.place) global.WcDocs._live = live;
     return live;
   }
 

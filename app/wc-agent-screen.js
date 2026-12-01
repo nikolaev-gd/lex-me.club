@@ -32,6 +32,7 @@
 //   deps.confirm(title, body, opts) → Promise<true|null>;  deps.prompt(title, value, opts) → Promise<string|null>
 //   deps.money(usd)       the money as the page writes it (WcUI.fmtMoney)
 //   deps.onChange()       the blocks changed (the passport paints itself again)
+//   deps.onAct(got)       the base took a press ({ block, removed }): another place that draws this screen hears it (heard)
 (function (global) {
   'use strict';
 
@@ -43,8 +44,13 @@
   // The Mac program's part of the agent (wc-mac-dictation.js): its device and its presses; null elsewhere.
   const shell = () => global.LexMacDictation || null;
   const canShell = (name) => { const s = shell(); return !!(s && typeof s.can === 'function' && s.can(name)); };
-  // A node laid out and with its top above the bottom of the window; a hidden or detached one has no client rects.
-  const onScreen = (el) => !!(el && el.isConnected && el.getClientRects().length && el.getBoundingClientRect().top < global.innerHeight);
+  // A node laid out and with its top above the bottom of its scroller (of the window); a hidden or detached one has no
+  // client rects.
+  function onScreen(el) {
+    if (!el || !el.isConnected || !el.getClientRects().length) return false;
+    const body = el.closest('.lex-section-body');
+    return el.getBoundingClientRect().top < Math.min(global.innerHeight, body ? body.getBoundingClientRect().bottom : Infinity);
+  }
 
   function duration(ms) {
     const n = Math.round(Number(ms) / 1000);
@@ -84,6 +90,11 @@
     const make = S.make;
     let screen = null;            // the last answer of op «screen» without a block
     let hosts = [];               // where the main blocks stand now
+    // The ends of the lists drawn: one observer, what each end asks for when it comes on the screen.
+    const ends = new WeakMap();
+    const seenEnds = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver((es) => {
+      for (const x of es) if (x.isIntersecting && ends.has(x.target)) ends.get(x.target)();
+    }, { root: null, rootMargin: '400px' });
     const lists = new Map();      // the state of a list block: { items, next, q, reading, done }
 
     const money = (usd) => (usd == null || usd === '' ? '' : (deps.money ? deps.money(usd) : `$${Number(usd).toFixed(2)}`));
@@ -93,7 +104,6 @@
 
     // The whole screen from the base (the first page of every list) — or from the copy of this device (wc-agents.js
     // reads it through LexReads.twice): take(got) puts it in place, true when it is not what the screen held.
-    const fetchScreen = () => deps.call({ op: 'screen', agent: deps.agent });
     let taken = null;
     function take(got) {
       if (!got || !Array.isArray(got.blocks)) return false;
@@ -105,10 +115,6 @@
       // A list keeps its search and its further pages; its first page is the fresh one.
       for (const b of blocks()) if (b.kind === 'list') mergeFirst(b);
       return true;
-    }
-    async function read() {
-      take(await fetchScreen());
-      return screen;
     }
 
     // ── kind «settings» ─────────────────────────────────────────────────────────────────────────────────────────
@@ -128,13 +134,24 @@
         say(`${waitText || 'Not saved.'} ${(e && e.message) || ''}`.trim(), true);
         return null;
       }
-      if (got && got.block && got.block.id) {
-        taken = null;
-        const i = screen.blocks.findIndex((x) => x && x.id === got.block.id);
-        if (i >= 0) screen.blocks[i] = got.block; else screen.blocks.push(got.block);
-        if (got.block.kind === 'list') mergeFirst(got.block);
-      }
+      putBlock(got);
+      if (got && deps.onAct) deps.onAct(Object.assign({ of: b.id }, got));
       return got || {};
+    }
+    function putBlock(got) {
+      if (!got || !got.block || !got.block.id || !screen) return;
+      taken = null;
+      const i = screen.blocks.findIndex((x) => x && x.id === got.block.id);
+      if (i >= 0) screen.blocks[i] = got.block; else screen.blocks.push(got.block);
+      if (got.block.kind === 'list') mergeFirst(got.block);
+    }
+    // A press the base took in another place that draws this screen.
+    function heard(got) {
+      if (!screen) return;
+      putBlock(got);
+      const st = got.removed ? lists.get(got.of) : null;
+      if (st) st.items = st.items.filter((x) => x.id !== got.removed);
+      repaint();
     }
     function settingRow(b, r) {
       if (!r || !r.id || !shown(b, r)) return null;
@@ -468,7 +485,7 @@
       return row;
     }
     // The Mac's word that a «Recognize again» ended (wc-mac-dictation.js): the line stops saying «Recognizing…».
-    global.addEventListener('lex-mac-dictation', (e) => {
+    const onDictation = (e) => {
       const id = e && e.detail && e.detail.id;
       if (!id || !busy.has(id)) return;
       busy.delete(id);
@@ -479,13 +496,14 @@
           if (node) paintList(b, node);
         }
       }
-    });
+    };
+    global.addEventListener('lex-mac-dictation', onDictation);
 
     function searchBox(b, host) {
       const st = stateOf(b);
       const box = S.settingsBlock([]);
       box.classList.add('lex-agent-screen-search');
-      const input = make('input', 'lex-check-input');
+      const input = make('input', 'lex-check-input is-block');
       input.type = 'search';
       input.placeholder = 'Search';
       input.autocomplete = 'off';
@@ -549,9 +567,9 @@
       host.appendChild(make('div', 'lex-section-list lex-agent-screen-items'));
       const end = make('div', 'lex-agents-runs-end');
       host.appendChild(end);
-      if (typeof IntersectionObserver !== 'undefined') {
-        const seen = new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) page(stateOf(b).block || b, host, false); }, { root: null, rootMargin: '400px' });
-        seen.observe(end);
+      if (seenEnds) {
+        ends.set(end, () => page(stateOf(b).block || b, host, false));
+        seenEnds.observe(end);
       }
       // Drawn once it stands in the document (the end of the list is measured).
       requestAnimationFrame(() => paintList(stateOf(b).block || b, host));
@@ -577,11 +595,6 @@
       for (const h of hosts) if (h.isConnected) paintMain(h);
       if (deps.onChange) deps.onChange();
     }
-    // A signal or a press elsewhere: the screen once more (the first page and the totals); a search reads itself.
-    async function refresh() {
-      await read();
-      repaint();
-    }
     // The blocks taken anew stand in every place they are drawn: the main screen in place, the passport by onChange.
     function repaint() {
       for (const h of hosts) {
@@ -603,9 +616,16 @@
     }
     // The Mac's switch changed (`__lexShell.dictation.keysHere`): the card draws itself again.
     const sh = shell();
-    if (sh && typeof sh.onShell === 'function') sh.onShell(() => { if (deps.onChange) deps.onChange(); });
+    const offShell = sh && typeof sh.onShell === 'function' ? sh.onShell(() => { if (deps.onChange) deps.onChange(); }) : null;
+    function destroy() {
+      stopPlaying();
+      global.removeEventListener('lex-mac-dictation', onDictation);
+      if (typeof offShell === 'function') offShell();
+      if (seenEnds) seenEnds.disconnect();
+      hosts = [];
+    }
 
-    return { read, fetch: fetchScreen, take, repaint, cardBlocks, paintMain, refresh, blocks, has: () => !!screen,
+    return { take, heard, repaint, cardBlocks, paintMain, destroy, blocks, has: () => !!screen,
       get rev() { return screen ? screen.rev : null; } };
   }
 

@@ -7,13 +7,19 @@
 // What is open in a place — { path, screen }:
 //   path    the keys picked, level by level (a unit «list + open», wc-board-unit.js; a tile of one chat has none). The
 //           layout keeps it (`keep`), and only a press writes it.
-//   screen  the screen of whom the open thing is with, one level more: { kind, key, lv?, who } — kind 'chat' (a card of a
-//           person or a group, a passport, by the chat `key`) or 'agent' (the passport of the agent `key` of a unit, at the
-//           level `lv`: a chat open under that agent stays in the path and comes back when the passport closes). It is this
-//           window's only: never in the layout, closed after a reload.
-// The only ways to change it: pick, open, toggle, close, up, to; seed (the path of the layout), save and restore (a head
-// pulled out, a chat docked, ⌘Z). Every press of «‹», ✕, the name of whom a chat is with, the menu and the line of the path
-// and every pull goes through them. up() takes away the last level on the screen — the screen first. An operation that
+//   screen  the screen over it, one level more: { kind, key, at?, lv?, who } — kind 'chat' (a card of a person or a group, a
+//           passport, by the chat `key`), 'agent' (a screen of the agent `key` of a unit — at: 'passport' (none), 'log',
+//           'archived', 'screen' —, at the level `lv`: a chat open under that agent stays in the path and comes back when it
+//           closes) or 'section' (a section over the whole tile, webchat/wc-board-section.js). It is never in
+//           the layout: this device keeps it over a reload (webchat/wc-board-kept.js, stand).
+//   inside  a screen that is a section of the page (webchat/wc-section-make.js) has levels of its own, and a chat opened from
+//           it is one more: its node says them — node.levels() → [{ title, go }] from the lowest one (the screen itself),
+//           node.up() → true when it stepped back inside. up() asks it before the screen closes; levels() gives them to the
+//           path and its menu; moved() — they changed. Nothing else reads what is inside.
+// The only ways to change it: pick, open, toggle, close, up, to; seed (the path of the layout), stand (after a reload), save and restore (a head
+// pulled out, a chat docked, ⌘Z). Every press of «‹», ✕, the name of whom a chat is with, the menu and the line of the path,
+// Escape and every pull go through them. up() takes away the last level on the screen — what is inside the screen first,
+// then the screen. An operation that
 // changes nothing gives false, and its button is not drawn (canUp).
 //
 // The widths — one rule and one pair of numbers (LexBoard: a list 260 and more, what stands open 320 and more): the columns
@@ -37,7 +43,8 @@
   const KEY_MAX = 160;
   const HOLD_MS = 500;      // «‹» held: the menu of the whole path
   // The word over a screen, and its name in the path.
-  const WORD = { person: 'Contact', group: 'Group', agent: 'Agent' };
+  const WORD = { person: 'Contact', group: 'Group', agent: 'Agent', log: 'Activity', archived: 'Archived', screen: 'Agent' };
+  const wordOf = (s) => (s ? WORD[s.at] || WORD[s.who && s.who.screen] || 'Card' : '');
 
   // ── pure: the levels ─────────────────────────────────────────────────────────────────────────────────────────────
   const FIRST = { messengers: 'groups', chats: 'chats', agents: 'agents', agent: 'agent', docs: 'tree', news: 'news' };
@@ -183,12 +190,14 @@
       s.node = null;
       return gone;
     }
-    const spec = (s) => (s ? { kind: s.kind, key: s.key, lv: s.lv, who: s.who } : null);
+    const spec = (s) => (s ? { kind: s.kind, key: s.key, at: s.at, lv: s.lv, who: s.who } : null);
+    const sameScreen = (a, b) => (a && a.key) === (b && b.key) && (a && a.kind) === (b && b.kind) && ((a && a.at) || '') === ((b && b.at) || '');
+    const inner = () => (screen && screen.node && typeof screen.node.up === 'function' ? screen.node : null);
     // The one change: the path and the screen that stand after it. press — the layout keeps the path.
     function put(nextPath, nextScreen, press, quiet) {
       const p = cleanPath(nextPath);
       const moved = !same(p, path);
-      const other = (nextScreen && nextScreen.key) !== (screen && screen.key) || (nextScreen && nextScreen.kind) !== (screen && screen.kind);
+      const other = !sameScreen(nextScreen, screen);
       if (!moved && !other) return false;
       path = p;
       let gone = false;
@@ -202,17 +211,23 @@
       refs,
       get path() { return path.slice(); },
       get screen() { return screen; },
-      isOpen: (kind, key) => !!screen && screen.kind === kind && screen.key === key,
+      isOpen: (kind, key, at) => sameScreen(screen, { kind, key, at }),
       // The keys picked by a press: what stood open over the old ones closes.
       pick: (p) => put(p, null, true),
       // The screen opens; p — the path it stands over, when it is another (a level only shown is picked by it).
       open: (s, p) => put(p || path, s, true),
-      toggle: (s, p) => (nav.isOpen(s.kind, s.key) ? nav.close() : nav.open(s, p)),
+      // The screen kept from before a reload, while the tile is being drawn: no press, no drawing is asked for.
+      stand: (s) => put(path, s, false, true),
+      toggle: (s, p) => (nav.isOpen(s.kind, s.key, s.at) ? nav.close() : nav.open(s, p)),
       // quiet — the board is being drawn: no drawing is asked for.
       close: (quiet) => !!screen && put(path, null, true, quiet),
-      // The last level on the screen goes: the screen, else the level `lv` (the last of the path).
-      up: (lv) => (screen ? nav.close() : put(path.slice(0, Math.max(0, (lv == null ? path.length : lv) - 1)), null, true)),
+      // The last level on the screen goes: a level inside the screen, the screen, else the level `lv` (the last of the path).
+      up: (lv) => (inner() && inner().up() ? (nav.moved(), true) : screen ? nav.close() : put(path.slice(0, Math.max(0, (lv == null ? path.length : lv) - 1)), null, true)),
       canUp: () => !!screen || path.length > 0,
+      // What is inside the screen, from the screen itself up: [{ title, go }]; none — [].
+      levels: () => (inner() && inner().levels ? inner().levels() : []),
+      // A level inside the screen came or went: the path is drawn again.
+      moved: () => { if (screen) tell(); },
       // The level `lv` is the last one: the path that ends with it, no screen over it.
       to: (lv) => put(path.slice(0, Math.max(0, lv)), null, true),
       // The path the layout gives (the first drawing, a reload): no press, nothing is written or drawn by it.
@@ -238,7 +253,7 @@
   function pullOf(nav, id) {
     const w = nav.screen && nav.screen.who;
     if (!w || !w.screen) return null;
-    const ref = { screen: w.screen, chatKey: w.chatKey, name: w.name, agent: w.agent && w.agent.key, sub: w.sub, folder: w.folder ? '1' : '' };
+    const ref = { screen: w.screen, at: nav.screen.at, chatKey: w.chatKey, name: w.name, agent: w.agent && w.agent.key, sub: w.sub, folder: w.folder ? '1' : '' };
     for (const k of Object.keys(ref)) if (!ref[k]) delete ref[k];
     return { tile: { kind: 'entity', ref }, from: { id, leave: nav.leave } };
   }
@@ -248,16 +263,22 @@
   // whole path, and let go after that nothing goes back. `lex-press`: the head it stands in is not drawn anew under the
   // press (lex-board.js held), so a board drawn again meanwhile does not lose it.
   function pressBack(b, back, hold) {
-    let held = false;
+    const held = holdBack(b, hold);
+    b.addEventListener('click', (e) => { e.stopPropagation(); if (!held()) back(); });
+  }
+  // The hold alone, for a button with a press of its own (the arrow of a section in a tile) → held(): asked at the click,
+  // true when it ends a hold.
+  function holdBack(b, hold) {
+    let was = false;
     let timer = 0;
     b.classList.add('lex-press');
     if (hold) {
-      b.addEventListener('pointerdown', () => { held = false; clearTimeout(timer); timer = setTimeout(() => { held = true; hold(b); }, HOLD_MS); });
+      b.addEventListener('pointerdown', () => { was = false; clearTimeout(timer); timer = setTimeout(() => { was = true; hold(b); }, HOLD_MS); });
       const stop = () => clearTimeout(timer);
       for (const t of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(t, stop);
     }
-    b.addEventListener('click', (e) => { e.stopPropagation(); if (held) { held = false; return; } back(); });
+    return () => { const h = was; was = false; return h; };
   }
 
-  global.WcBoardNav = { create, fit, columns, place, screenWidth, colWidths, levelsOf, layoutOf, cleanPath, isLeaf, pullOf, pressBack, WORD };
+  global.WcBoardNav = { create, fit, columns, place, screenWidth, colWidths, levelsOf, layoutOf, cleanPath, isLeaf, pullOf, pressBack, holdBack, wordOf, WORD };
 })(typeof window !== 'undefined' ? window : globalThis);

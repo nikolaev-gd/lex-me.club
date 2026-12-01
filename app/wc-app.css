@@ -609,7 +609,7 @@ html.lex-board-gesture .lex-live-frame { pointer-events: none; }
 }
 /* A card is on screen before its chat is ready: the field comes when it can be used. */
 .wc-main.is-news-opening .wc-composer-wrap { visibility: hidden; }
-.wc-sections, .wc-rail, .wc-section-head, .wc-today, .wc-flow, .wc-flow-drawer, .wc-flow-blank, .wc-sidebar-new, .wc-section-host, .lex-agents-log, .wc-turn-news, .wc-sheet {
+.wc-sections, .wc-rail, .wc-section-head, .wc-today, .wc-flow, .wc-flow-drawer, .wc-flow-blank, .wc-sidebar-new, .wc-section-host, .lex-section-place, .lex-agents-log, .wc-turn-news, .wc-sheet {
   --lex-section-menu:   var(--bg-raised);
   --lex-section-surface: var(--bg-surface);
   --lex-section-bubble: var(--bg-bubble);
@@ -1754,7 +1754,7 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
  * paint, its rule in lex-composer-box.css); «+» offers what the profile gives (LexComposer.plusItems). With the voice
  * button gone the slot folds while the field is empty (wc-composer.js syncButton, LexComposer.folded). */
 /* The list under the capsule ends above it: 16 + 52 + 16. */
-.wc-main.is-section .lex-section-body { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+.wc-main.is-section .lex-section-body:where(:not(.lex-section-place *)) { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
 .wc-quick-scrim {
   position: fixed;
   inset: 0;
@@ -2888,6 +2888,7 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 .lex-agents .lex-agent-run.has-lead > .lex-section-row-main { align-items: flex-start; }
 .lex-agents .lex-agent-run-time { flex: 0 0 40px; padding-top: 2px; color: var(--fg-muted); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; }
 .lex-agents .lex-agent-run-failed { color: var(--danger); }
+.lex-unit-agent-head .lex-profi-person-channel.is-danger { color: var(--danger); }
 .lex-agents .lex-agent-run-skipped { color: var(--fg-muted); }
 .lex-agents .lex-agent-run-ask { flex: 0 0 auto; color: var(--fg-muted); }
 .lex-agents .lex-agents-runs > .lex-msg-day { margin: 12px auto 4px; }
@@ -2970,7 +2971,7 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
  * falls in the empty left slot 108 of the head; the bar of the window lets the presses through to the head. The pencil of
  * a new chat is not on the screens of the agents (the folder begins a chat from its field). */
 .wc-main.is-agents-head .wc-section-host { padding-top: 0; }
-.wc-main.is-agents-head .lex-agents > .lex-section-bar.is-center { box-sizing: border-box; min-height: var(--wc-topbar-h, 60px); padding-top: env(safe-area-inset-top); }
+.wc-main.is-agents-head .lex-agents:where(:not(.lex-section-place *)) > .lex-section-bar.is-center { box-sizing: border-box; min-height: var(--wc-topbar-h, 60px); padding-top: env(safe-area-inset-top); }
 .wc-main.is-agents-head .wc-topbar { box-sizing: border-box; min-height: calc(60px + env(safe-area-inset-top)); pointer-events: none; background: none; }
 .wc-main.is-agents-head .wc-topbar > * { pointer-events: auto; }
 .wc-main.is-agents-head:not(.is-agents-split) .wc-topbar-right { display: none; }
@@ -2978,8 +2979,8 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 /* The corner of the window (the lines 44, 8, the arrow 44, from 12) lies over the left slot of the head: the button of
  * the order of the list stands right of it, as on the iPhone (SectionCenterBar: the corner, then the lead). Both slots
  * take the width alike, so the name stays in the middle. */
-.wc-main.is-agents-head .lex-section-slot.has-lead { box-sizing: border-box; padding-left: 114px; }
-.wc-main.is-agents-head .lex-section-center:has(.has-lead) > .lex-section-slot { min-width: 164px; }
+.wc-main.is-agents-head .lex-section-slot.has-lead:where(:not(.lex-section-place *)) { box-sizing: border-box; padding-left: 114px; }
+.wc-main.is-agents-head .lex-section-center:where(:not(.lex-section-place *)):has(.has-lead) > .lex-section-slot { min-width: 164px; }
 /* Wide: the bar of the window keeps its ground over the chat on the right only. */
 .wc-main.is-agents-split.is-agents-head .wc-topbar {
   background: linear-gradient(to bottom, var(--bg) calc(100% - 10px), transparent) right top / calc(100% - 440px) 100% no-repeat;

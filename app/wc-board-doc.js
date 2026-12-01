@@ -11,7 +11,7 @@
 //
 // The page of a tile is its `ref.page`; a tile without one (the default of People) shows the page opened last in Docs on
 // this device, else the first page of the tree — it never makes a page. The title in the head opens the list of pages:
-// the one picked becomes the tile's page (setRef). «Docs ›» opens the section at that page.
+// the one picked becomes the tile's page (setRef). «Docs ›» opens the section at that page, in this tile.
 //
 // A tile of the pages (kind 'pages') is the list of the pages of Docs (`ref.parent` — those inside one page, else the
 // top ones): a press opens the page in the first document tile of the board, or in the section when there is none.
@@ -22,10 +22,10 @@
 //   menu(anchor, items)  a menu (WcUI.menu)
 //   setRef(id, ref)    the tile's page changed: the layout keeps it
 //   docTiles()         the document tiles of the board on the screen: [{ id, ref }]
-//   openDocs(pageId)   the section Docs at that page
-//   openTile(id)       open the tile on the whole board (LexToday focus) → true when it opened there
+//   openDocs(pageId, from)  the section Docs at that page, in the tile pressed (wc-board-section.js)
 //   onChange()         a tile has something new to draw: the board draws it again
-// gives: tile(kind, id, dims, tile) → the node (the same node for a tile every time), watch(on), pages(), newPage(title) → id.
+// gives: tile(kind, id, dims, tile) → the node (the same node for a tile every time), watch(on), pages(), newPage(title) → id,
+// shownPage(id), setPage(id, pageId), flush(), trash(pageId) — ⋯ of a tile.
 (function (global) {
   'use strict';
 
@@ -89,7 +89,7 @@
         state.setAttribute('role', 'status');
         const open = make('button', 'lex-today-link lex-board-doc-open', 'Docs ›');
         open.type = 'button';
-        open.addEventListener('click', () => { const x = docs.get(id); if (d.openDocs) d.openDocs(x && x.page); });
+        open.addEventListener('click', () => { const x = docs.get(id); if (d.openDocs) d.openDocs(x && x.page, id.split('~')[0]); });
         head.append(title, state, open);
         const sheet = make('div', 'lex-board-doc-sheet');
         sheet.dataset.boardScroll = '1';
@@ -137,7 +137,12 @@
         },
         subpage: (page) => { if (pages && page && page.id) pages.set(page.id, page); },
         openPage: (pid) => { setPage(id, pid); },
-        restore: () => {},
+        // «Restore» of a page in the trash: the page stands again in this tile.
+        restore: (pid) => {
+          Promise.resolve(d.call('', null, { command: uuid(), client: `board-${TAB}`, op: 'page_restore', page_id: pid }))
+            .then(() => { readTree(); open(id, pid); })
+            .catch((e) => { t.state.textContent = `Not restored. ${(e && e.message) || ''}`.trim(); t.state.classList.add('is-error'); });
+        },
         treeStale: () => { readTree(); },
         gone: () => { t.page = null; readTree(); },
         // ⌘Z reaches the page only from inside the tile: the board's own undo is the board's.
@@ -216,7 +221,7 @@
             const tiles = d.docTiles ? d.docTiles() : [];
             if (tiles.length) { setPage(tiles[0].id, p.id); return; }
             if (d.beside && d.beside(id, pull)) return;
-            if (d.openDocs) d.openDocs(p.id);
+            if (d.openDocs) d.openDocs(p.id, id);
           },
         }), pull));
       }
@@ -253,7 +258,7 @@
             const key = `${dims.w}x${dims.h}|${title}`;
             const kept = smalls.get(id);
             if (kept && kept.key === key) return kept.node;
-            const node = global.LexTiles.doc({ w: dims.w, h: dims.h, key: `${dims.w}x${dims.h}`, width: dims.width, height: dims.height }, { title, snippet: '', edited: '' }, { open: () => { if (d.openTile && d.openTile(id)) return; if (d.openDocs) d.openDocs(pid); } });
+            const node = global.LexTiles.doc({ w: dims.w, h: dims.h, key: `${dims.w}x${dims.h}`, width: dims.width, height: dims.height }, { title, snippet: '', edited: '' }, { open: () => { if (d.openDocs) d.openDocs(pid, id); } });
             smalls.set(id, { key, node });
             return node;
           }
@@ -283,6 +288,17 @@
         if (pages) pages.set(id, Object.assign({ position: Number.MAX_SAFE_INTEGER, has_children: false }, page));
         readTree().catch(() => {});
         return id;
+      },
+      // ── ⋯ of a tile (wc-app.js docItems) ──
+      shownPage: (id) => { const t = docs.get(id); return (t && t.page) || null; },
+      setPage,
+      flush: () => Promise.all([...docs.values()].map((t) => (t.session ? t.session.flush() : null))),
+      async trash(pid) {
+        for (const t of docs.values()) if (t.session && t.page === pid) await t.session.flush();
+        await d.call('', null, { command: uuid(), client: `board-${TAB}`, op: 'page_delete', page_id: pid });
+        if (pages) pages.delete(pid);
+        readTree().catch(() => {});
+        for (const [id, t] of docs) if (t.page === pid && t.session) t.session.readAgain();
       },
       // ── for the unit «list + open» (wc-board-unit.js): the tree of the pages and the page of a column ──
       known: () => !!pages,

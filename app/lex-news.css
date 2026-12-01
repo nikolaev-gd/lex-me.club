@@ -306,6 +306,6 @@
    stands in the bar of the window by the three stripes (deps.head), and the section's own bar steps
    aside on that screen. A news opened from the feed has the arrow back right of the three stripes
    (the corner, В7.76) and its source in the bar; a news has no «New chat» (one news — one chat). */
-.wc-main.is-news-feed .lex-news .lex-section-bar,
+.wc-main.is-news-feed .lex-news:where(:not(.lex-section-place *)) .lex-section-bar,
 .wc-main.is-news-feed .wc-topbar-right { display: none; }
 /* No «new chat» over a news: its profile (lex-chat-profile.js, data-profile-off of lex-composer.js). */

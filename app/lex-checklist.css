@@ -35,6 +35,8 @@
   color: var(--fg); font: inherit; font-size: 16px; line-height: 22px; caret-color: var(--fg);
 }
 .lex-check-input::placeholder { color: var(--fg-faint); opacity: 1; }
+/* The field alone in a block of settings (the search of an agent's screen): its words stand where the words of a row do. */
+.lex-check-input.is-block { box-sizing: border-box; padding: 0 14px; }
 /* The cursor is the only mark of the field: no frame of the focus (the page's :focus-visible draws one). */
 .lex-check-input:focus, .lex-check-input:focus-visible { outline: none; }
 

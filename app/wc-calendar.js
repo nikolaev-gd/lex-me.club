@@ -498,6 +498,8 @@
   const SAMPLE_WORDS = 'Test data: the base does not give the calendar yet.';
   const SHOWN_KEY = 'lexCalendarShown';
   const SHEET = 'wc-cal-sheet';
+  // The calendars of this window: a record changed in one, the kinds shown in one — the others show them.
+  const MATES = global.LexSection.peers();
 
   function createSection(deps) {
     let view = 'day';
@@ -512,6 +514,10 @@
     const manual = new Map(); // «Send it yourself»: the text of a notification, by meeting (memory only)
     let shown = { meeting: true, reminder: true, alarm: true, google: true };
     try { shown = Object.assign(shown, JSON.parse(localStorage.getItem(SHOWN_KEY) || '{}')); } catch (_) { /* defaults */ }
+
+    const mates = MATES.join((what, v) => {
+      if (what === 'shown') { shown = Object.assign({}, v); if (frame.isShown()) paint(); } else if (frame.isShown()) frame.lookNow();
+    });
 
     // The tools of the head: «+» on a narrow window; the words of the period, the views, the arrows, «Today» and «New» on
     // the Mac's (CalV27). They stand in the bar of the window (deps.head), else in the frame's own bar.
@@ -532,6 +538,7 @@
       title: 'Calendar',
       cls: 'wc-cal',
       back: deps.back,
+      out: deps.out,
       signals: deps.signals,
       // The base (or another device) changed the calendar: calendar.sql gives the open Lex its signal «calendar».
       events: ['calendar'],
@@ -565,8 +572,11 @@
     let headSaid = null;
     function syncHead() {
       if (!deps.head) {
-        if (wide) top.replaceChildren(headWords, tabs, headTools);
-        else top.replaceChildren(tabs);
+        if (headSaid === wide) return;
+        headSaid = wide;
+        frame.el.classList.toggle('is-wide-head', wide);
+        frame.setTools(wide ? [headWords, tabs, headTools] : [plus]);
+        top.replaceChildren(...(wide ? [] : [tabs]));
         return;
       }
       const on = frame.isShown();
@@ -656,6 +666,7 @@
       view = id;
       scrollAt = null;
       changed();
+      if (deps.changed) deps.changed();
     }
     function step() {
       if (view === 'day') return { days: 1 };
@@ -839,6 +850,7 @@
         toggle: { on: shown[key] !== false, onChange: (on) => {
           shown[key] = on;
           try { localStorage.setItem(SHOWN_KEY, JSON.stringify(shown)); } catch (_) { /* this device only */ }
+          mates.tell('shown', shown);
           paint();
         } },
       });
@@ -853,7 +865,8 @@
 
     // ── the sheet of a record (CalEvent) ──────────────────────────────────────────────────────────────────────
     let sheet = null;
-    const closeSheet = () => { if (sheet) { const s = sheet; sheet = null; s.close(); } };
+    // Its own sheet only: the window has one place for a sheet, another calendar may hold it now.
+    const closeSheet = () => { if (sheet) { const s = sheet; sheet = null; if (s.body.isConnected) s.close(); } };
     function copyButton(label, text, icon) {
       const b = M().button({ label, icon: mark(icon || 'copy', 16) });
       b.addEventListener('click', async () => {
@@ -1076,6 +1089,7 @@
       if (occurrence && occurrence !== 'once') body.occurrence = occurrence;
       try {
         await deps.call('', null, body);
+        mates.tell('changed');
       } catch (err) {
         error.textContent = refusalWords(err);
         error.hidden = false;
@@ -1394,6 +1408,7 @@
         go.disabled = true;
         try {
           await deps.call('', null, body2);
+          mates.tell('changed');
         } catch (err) {
           // The same press again is the same command: a second meeting does not come of it.
           error.textContent = refusalWords(err);
@@ -1507,6 +1522,17 @@
         if (clock) { clearInterval(clock); clock = null; }
         if (deps.head && headSaid) { headSaid = null; deps.head(null); }
       },
+      destroy() {
+        this.hide();
+        mates.leave();
+        ro.disconnect();
+        frame.destroy();
+      },
+      // «New» from ⋯ of a tile (wc-app.js): the form of a new record over the section.
+      add() { openForm(newDraft('meeting'), true); },
+      // The view picked (the place of a tile after a reload); the day is always today's.
+      where: () => (view === 'day' ? null : { view }),
+      restore(w) { if (VIEWS_NARROW.some(([id]) => id === w.view)) { view = wide && w.view === 'three' ? 'week' : w.view; changed(); } },
       // A notification of the calendar: its day, the record open on it. Said before the section is on the screen (the page
       // enters the section with it), it waits for show().
       reveal(lex) {

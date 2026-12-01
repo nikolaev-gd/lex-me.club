@@ -22,6 +22,8 @@
 //   cell()            { cw, rh } — the cell of the board on the screen (for the preview's true proportions)
 //   show(id)          a block that stands once per space and is here already: show it (focus on the board)
 //   newPage(title)    a new page of Docs by that name, put on the space as a document tile
+//   has(id)           the account has that section; agents() — its agents [{ key, name }]
+//   previewOff()      the section drawn for a preview is let go
 // gives: open(), close(), toggle(), isOpen, refresh().
 (function (global) {
   'use strict';
@@ -65,11 +67,21 @@
       make: (sw, sh) => LB.tile('folder', title ? { folder: f, title } : { folder: f }, sw, sh),
       here: (ts) => ts.some((t) => LB.kindOf(t.id) === 'folder' && t.ref && t.ref.folder === f),
     });
-    const chat = (ref, label, face) => ({
-      key: `chat:${LB.refKey(ref)}`, label, face, lex: ref.kind === 'lex', w: 4, h: 4,
+    const chat = (ref, label, face, mark) => ({
+      key: `chat:${LB.refKey(ref)}`, label, face, mark, lex: ref.kind === 'lex' && !mark, w: 4, h: 4,
       make: (sw, sh) => LB.chatBlock([ref], sw, sh),
       here: (ts) => ts.some((t) => LB.isChat(t) && t.chats.some((c) => LB.refKey(c) === LB.refKey(ref))),
     });
+    // A section whole, any number of times (kind «section», webchat/wc-board-section.js); an agent — its unit; the journal of
+    // an agent — its screen as a tile (the one «Activity» gives pulled out of it).
+    const desc = (d0, ts) => ts.some((t) => LB.descOf(t).includes(d0));
+    const section = (id, label, mark, w, h) => ({ key: `section:${id}`, label, mark, w, h,
+      make: (sw, sh) => LB.tile('section', { section: id }, sw, sh), here: (ts) => desc(`section:${id}`, ts) });
+    const agent = (a) => ({ key: `agent:${a.key}`, label: oneLine(a.name || a.key), agent: a.key, w: 4, h: 8,
+      make: (sw, sh) => LB.tile('folder', { agent: a.key }, sw, sh), here: (ts) => desc(`agent:${a.key}`, ts) });
+    const activity = (a) => ({ key: `activity:${a.key}`, label: `Activity · ${oneLine(a.name || a.key)}`, agent: a.key, w: 4, h: 8,
+      make: (sw, sh) => LB.tile('entity', { screen: 'agent', agent: a.key, name: oneLine(a.name || a.key), at: 'log' }, sw, sh), here: (ts) => desc(`ent:agent:${a.key}:log`, ts) });
+    const has = (id) => !!(d.has && d.has(id));
     function groups() {
       const out = [];
       const rows = d.people ? d.people() : [];
@@ -92,17 +104,20 @@
       ];
       for (const c of (d.chips ? d.chips() : [])) if (c && c.id) lists.push(folder(`tab:${c.id}`, `Folder · ${oneLine(c.title) || c.id}`, oneLine(c.title)));
       for (const [f, n] of [['telegram', 'Telegram'], ['whatsapp', 'WhatsApp'], ['max', 'Max'], ['profi', 'Profi.ru'], ['archive', 'Archive']]) lists.push(folder(f, `Folder · ${n}`));
+      if (has('profi')) lists.push(section('profi', 'New orders · Profi.ru', 'profi', 4, 8));
       out.push({ title: 'Lists', items: lists });
       out.push({ title: 'Calendar', items: [
         builtin('day', 'Today', 'calendar', 2, 2),
         builtin('meeting', 'Next meeting', 'video', 4, 2),
+        has('calendar') ? section('calendar', 'Calendar', 'calendar', 8, 8) : null,
         builtin('shopping', 'Shopping list', 'shopping', 2, 2),
-      ] });
+      ].filter(Boolean) });
       const docs = [{
         key: 'pages', label: 'All pages', mark: 'docs', w: 4, h: 4,
         make: (sw, sh) => LB.tile('pages', {}, sw, sh),
         here: (ts) => ts.some((t) => LB.kindOf(t.id) === 'pages' && !(t.ref && t.ref.parent)),
       }];
+      if (has('docs')) docs.push(section('docs', 'Docs', 'docs', 8, 8));
       for (const p of (d.pages ? d.pages() || [] : [])) {
         if (!p || !p.id || p.deleted_at) continue;
         docs.push({
@@ -112,11 +127,16 @@
         });
       }
       out.push({ title: 'Docs', items: docs, cut: 12 });
+      const agents = d.agents ? d.agents() : [];
       out.push({ title: 'Agents', items: [
         builtin('agents', 'All agents', 'agents', 4, 4),
         builtin('agentchats', 'Agent chats', 'agents', 4, 8),
-      ] });
-      out.push({ title: 'Lex', items: [builtin('lexchats', 'Chats with Lex', 'spark', 4, 4)].concat(lex.slice(0, 8), [builtin('news', 'News', 'news', 4, 2)]) });
+      ].concat(agents.map(agent), agents.map(activity)) });
+      out.push({ title: 'Lex', items: [builtin('lexchats', 'Chats with Lex', 'spark', 4, 4)].concat(lex.slice(0, 8), [builtin('news', 'News', 'news', 4, 2)],
+        // Questions is a chat (its feed), Extended Mind and Settings are sections.
+        has('questions') ? [chat({ kind: 'lex', chatKey: '__lex_em_question__', title: 'Questions' }, 'Questions', null, 'questions')] : [],
+        has('em') ? [section('em', 'Extended Mind', 'em', 4, 8)] : [],
+        [section('settings', 'Settings', 'settings', 4, 8)]) });
       return out;
     }
 
@@ -124,6 +144,21 @@
       try {
         const M = global.LexMessage;
         if (it.lex && M && M.avatarBrand) return M.avatarBrand(28);
+        if (it.agent) {
+          const f = S.agentFace(it.agent, { size: 40 });
+          const svg = f.firstElementChild;
+          if (svg && f.classList.contains('is-service')) svg.setAttribute('style', 'width:20px;height:20px');
+          else if (svg) { svg.setAttribute('width', '14'); svg.setAttribute('height', '14'); }
+          f.className = 'lex-face is-28 is-quiet';
+          return f;
+        }
+        if (it.mark === 'profi' && M && M.channel) {
+          const f = S.sectionFace('profi', { size: 28 });
+          const m = M.channel('profi');
+          m.setAttribute('style', 'width:20px;height:20px');
+          f.replaceChildren(m);
+          return f;
+        }
         if (it.face && M) return M.avatar((it.face.face && it.face.face.letter) || it.label || '', { size: 28 });
         return S.sectionFace(it.mark || 'chat', { size: 28 });
       } catch (_) { return null; }
@@ -251,6 +286,7 @@
         body.appendChild(st);
       }
       body.scrollTop = keep;
+      if (d.previewOff && !body.querySelector('.lex-section-place')) d.previewOff();
     }
 
     const api = {

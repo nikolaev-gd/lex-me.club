@@ -28,6 +28,8 @@
 //                       the Mac app, where the three stripes stand): { title, busy, refresh(),
 //                       settings() } while the feed is on the screen, null — the bar as it was. A window
 //                       without it shows the section's own bar (the extension, whose bar is full)
+//   place               optional: the feed stands in a place of its own (webchat/wc-section-make.js), not on the page: its
+//                       place in the feed is not the account's (nothing of it is saved)
 //   tabs(o)             optional: the common tabs (В7.27, WcUI.tabs on the page) for the row of kinds of
 //                       source over the feed; it shows only when the feed holds two kinds or more
 //
@@ -164,8 +166,12 @@
 
   // ── the feed ────────────────────────────────────────────────────────────────
   const KEPT_LETTERS = 50;
+  const PAGE_MAX = 50;   // the most letters list_news gives at once
+  // The feeds of this window: a card read, a letter processed, a setting saved in one is seen in the others.
+  const FEEDS = global.LexSection.peers ? global.LexSection.peers() : null;
 
   function createFeed(deps) {
+    let dead = false;
     // The bar of the section: «News», Refresh and the gear as buttons with an icon, a zone of 44
     // (В7.11). A window with a bar of its own (deps.head) shows them there instead.
     const refreshBtn = global.LexSection.iconButton('lex-news-refresh lex-section-icon', REFRESH_ICON, 'Refresh', null);
@@ -173,6 +179,7 @@
       title: 'News',
       cls: 'lex-news',
       back: deps.back,
+      out: deps.out,
       tools: [refreshBtn],
       gear: () => openSettings(),
       // A letter came or changed its state: the database's signal «news» (account_signals.sql).
@@ -203,6 +210,16 @@
     // The kind of source the row of tabs shows, 'all' — every kind.
     let kind = 'all';
     let kindsRow = null;
+    let settings = null;   // the block of the settings while its screen is open
+    const mates = FEEDS && FEEDS.join((what, data) => {
+      if (what === 'read') {
+        const node = cardNodeOf(data);
+        if (node) M().newsCardRead(node);
+      } else if (what === 'letters') {
+        if (opened && frame.isShown() && frame.screen === 'home') reread();
+      } else if (what === 'settings' && settings) settings.take(data);
+    });
+    const tell = (what, data) => { if (mates) mates.tell(what, data); };
 
     const setStatus = (text, isError) => frame.say(text, isError, busy);
 
@@ -300,7 +317,7 @@
       if (kindsRow) { kindsRow.update(items, kind); return; }
       kindsRow = deps.tabs({
         label: 'Kind of source', items, selected: kind,
-        onSelect: (id) => { kind = id; showKind(); scroller.scrollTop = 0; },
+        onSelect: (id) => { kind = id; showKind(); scroller.scrollTop = 0; if (deps.changed) deps.changed(); },
       });
       kindsRow.classList.add('lex-news-kinds');
       frame.el.insertBefore(kindsRow, frame.el.querySelector('.lex-section-body'));
@@ -323,10 +340,19 @@
     }
 
     async function load(opts) {
+      const stand = !!(opts && opts.toAnchor);
+      // The anchor is the page's. A feed in a place of its own reads again as many letters as it shows.
+      const shows = deps.place && stand ? blocksEl.querySelectorAll('.lex-news-block').length : 0;
       const r = await deps.rpc('list_news', {
-        p_limit: 20,
-        p_to_anchor: !!(opts && opts.toAnchor),
+        p_limit: Math.max(20, Math.min(PAGE_MAX, shows)),
+        p_to_anchor: stand && !deps.place,
       });
+      while (r.more && (r.blocks || []).length < shows) {
+        const next = await deps.rpc('list_news', { p_limit: PAGE_MAX, p_before_at: r.more.beforeAt, p_before_id: r.more.beforeId });
+        r.blocks.push(...(next.blocks || []));
+        r.more = next.more || null;
+      }
+      if (dead) return r;
       // The ladder of a first opening without the copy (lex-skeleton.js): the cards come when the skeleton has stood.
       if (opts && opts.wait) await new Promise((resolve) => opts.wait.done(resolve));
       paint(r.blocks || [], false);
@@ -391,7 +417,7 @@
       clearTimeout(saveTimer);
       saveTimer = setTimeout(() => {
         const id = topCard();
-        if (!id || id === lastSaved) return;
+        if (!id || id === lastSaved || deps.place) return;
         lastSaved = id;
         keep(id);
         deps.rpc('save_news_position', { p_item_id: id }).catch((e) => console.warn('[news] position:', e && e.message));
@@ -405,6 +431,7 @@
       savedTop = scroller.scrollTop;
       M().newsCardRead(node);
       card.read = true;
+      tell('read', card.id);
       lastSaved = card.id;
       return frame.open(async (wanted) => {
         const head = {
@@ -442,6 +469,7 @@
         await load({ toAnchor: true });
         const now = letter();
         if (was && now) scroller.scrollTop += now.getBoundingClientRect().top - top;
+        tell('letters');
       } catch (e) {
         end = ['Process again failed. ' + ((e && e.message) || ''), true];
       }
@@ -460,7 +488,7 @@
       let stopped = null;
       let end;
       try {
-        for (let i = 0; i < 300; i++) {
+        for (let i = 0; i < 300 && !dead; i++) {
           const r = await deps.post('news-refresh', { round });
           if (r.mailError && !i) console.warn('[news] mail:', r.mailError);
           if (r.status === 'processed' || r.status === 'failed') {
@@ -475,6 +503,7 @@
           setStatus(r.remaining > 0 ? `Processing… ${r.remaining} left` : 'Processing…');
         }
         await load();
+        tell('letters');
         if (stopped) end = [stopped, true];
         else if (failed.length) end = [`Not processed: ${[...new Set(failed)].join(', ')}.`, true];
         else end = [''];
@@ -490,7 +519,8 @@
     // The settings are a screen of the section: the arrow leads back to the feed.
     async function openSettings() {
       savedTop = scroller.scrollTop;
-      const block = createSettings(deps);
+      const block = createSettings(deps, (v) => tell('settings', v));
+      settings = block;
       const body = frame.push({ id: 'settings', title: 'Settings' });
       syncHead();
       body.appendChild(block.el);
@@ -504,8 +534,12 @@
     // Letters come by themselves, so the way back reads the feed again, and what was on
     // screen stays where it was even when new cards came above it.
     async function backToFeed() {
+      settings = null;
       syncHead();
       scroller.scrollTop = savedTop;
+      await reread();
+    }
+    async function reread() {
       if (busy) return;
       const keep = cardNodeOf(topCard());
       const id = keep && keep.dataset.id;
@@ -514,7 +548,7 @@
         const r = await load({ toAnchor: true });
         const now = cardNodeOf(id);
         if (now) scroller.scrollTop += now.getBoundingClientRect().top - was;
-        else standOn(r.anchor); // Process again gave the cards new numbers
+        else if (!deps.place) standOn(r.anchor); // Process again gave the cards new numbers
       } catch (e) {
         console.warn('[news] feed:', e && e.message);
       }
@@ -523,6 +557,13 @@
     const feed = {
       el: frame.el,
       refresh,
+      openSettings: () => { if (frame.screen === 'home') openSettings(); },
+      // What is open over the feed (the place of a tile after a reload).
+      where: () => (frame.screen === 'settings' || kind !== 'all' ? { at: frame.screen === 'settings' ? 'settings' : null, kind } : null),
+      restore: (w) => {
+        if (w.kind && w.kind !== kind) { kind = w.kind; syncKinds(); showKind(); }
+        if (w.at === 'settings' && frame.screen === 'home') openSettings();
+      },
       // The person went to another chat: the card being opened stays marked, nothing moves.
       stopOpening: frame.stopOpening,
       // Show the feed. Entering the section (its line, a notification) reads the feed anew
@@ -581,6 +622,13 @@
         if (!scroller.hidden) savedTop = scroller.scrollTop;
         frame.unwatch();
         if (deps.head) deps.head(null);
+      },
+      destroy() {
+        dead = true;
+        this.hide();
+        clearTimeout(saveTimer);
+        if (mates) mates.leave();
+        frame.destroy();
       },
     };
     return feed;
@@ -693,12 +741,13 @@
   // ── settings ────────────────────────────────────────────────────────────────
   // Everything is on the server and the same on every device; this block only
   // shows it and sends what changed. It stands behind the gear of the feed.
-  function createSettings(deps) {
+  function createSettings(deps, onSaved) {
     const root = make('div', 'lex-news-settings');
     let state = null;
 
     const save = async (patch) => {
       state = await deps.rpc('save_news_settings', { p_op_id: newOpId(), p_patch: patch });
+      if (onSaved) onSaved(state);
       return state;
     };
     const field = (label) => {
@@ -809,6 +858,8 @@
 
     return {
       el: root,
+      // Saved in another place of this window; what is being typed here stays.
+      take(v) { if (v && state && !root.contains(document.activeElement)) { state = v; paint(); } },
       async load() {
         await readOf(deps)('news_settings', {}, (v, fresh, same) => {
           if (!v || same) return;
@@ -820,6 +871,6 @@
     };
   }
 
-  const api = { createFeed, createChatHead, renderEntries, renderNewChat, renderText, plainText, newOpId, talkLine, readLine, longLine, minutesWord };
+  const api = { processLetter, createFeed, createChatHead, renderEntries, renderNewChat, renderText, plainText, newOpId, talkLine, readLine, longLine, minutesWord };
   global.LexNews = api;
 })(typeof window !== 'undefined' ? window : globalThis);

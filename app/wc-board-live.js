@@ -44,7 +44,8 @@
 //   wake()                draw the tiles again: the tile of a chat asleep is on the board again
 //   said(slot, word, data)  a frame says: 'ready' {key}, 'chat' {key, title}, 'focus', 'escape', 'forward' {payload, rect},
 //                         'carry' {phase, x, y, payload}, 'act' {key} (the first action in a chat held)
-// gives: show(slot, ref, host, { now, quiet, held }) (now: a chat pressed, loaded past the queue; quiet: a chat pulled out,
+//   link(place)           a link lex:// pressed in a tile: the board opens it → true
+// gives: tell(slot, place), show(slot, ref, host, { now, quiet, held }) (now: a chat pressed, loaded past the queue; quiet: a chat pulled out,
 // its field leaves the cursor where it is; held: a chat nobody pressed yet, see «seen» above), drop(slot), sync(), each(fn), busy(), focusedKey(), frameOf(slot), forget(fn)
 //
 // THE SLEEP (docs/spec/20-chat.md, «Чаты на доске», «Что засыпает»). The frame of a chat whose tile is not on the board on
@@ -156,6 +157,7 @@
     let focused = null;         // the slot whose frame was pressed last
     let raf = 0;
     let followUntil = 0;
+    const later = new Map();    // slot → the place its chat is asked for once its frame is up (tell)
     const slept = new Map();    // slot → { id: the chat asleep, asked }: its tile comes back with a frame made anew
     let sleepTimer = 0;
     let sleepAt = 0;
@@ -185,6 +187,8 @@
           return { close };
         };
       },
+      // The chat this frame holds, as the board names it (a new chat with an agent: the line of the journal it is about).
+      refOf(win) { const f = slotOfWin(win); return f ? f.ref : null; },
       auth: () => global.LexWebAuth || null,
       shown(win) { const f = slotOfWin(win); return !!(f && f.shown && !f.held); },
       said(win, word, data) {
@@ -196,6 +200,8 @@
           if (data && data.key) f.stands = String(data.key);
           f.ready = true; f.el.classList.add('is-ready'); f.el.style.pointerEvents = ''; loaded(f); f.__said = undefined; paintShown(f, !!f.shown); kick();
           if (f.wantFocus) { f.wantFocus = false; focusIn(f); }
+          const w = later.get(f.slot);
+          if (w) { later.delete(f.slot); tell(f.slot, w); }
         }
         if (word === 'chat' && data && data.key) {
           f.key = String(data.key);
@@ -214,6 +220,8 @@
         if (d.said) { try { d.said(f.slot, word, data || {}); } catch (e) { console.warn('[live] said:', e && e.message); } }
       },
       guard: (win) => guardMicrophone(win),
+      // A link of Lex pressed in a tile is the board's (wc-app.js openLexLink) → whether it took it.
+      link(win, place) { return !!(slotOfWin(win) && d.link && d.link(place)); },
     };
     global.LexLiveHost = host;
 
@@ -322,6 +330,14 @@
         settle(f);
       });
     }
+    // A chat that stands (or is on its way) is asked for its place in it — a record of a feed, the discussion of an order —
+    // as a notification asks the window: once its frame is up.
+    function tell(slot, place) {
+      const f = frames.get(slot);
+      const app = f && f.ready ? appOf(f) : null;
+      if (!app || typeof app.embedOpen !== 'function') { later.set(slot, place); return; }
+      try { Promise.resolve(app.embedOpen(place)).catch(() => {}); } catch (e) { console.warn('[live] tell:', e && e.message); }
+    }
     // The chat pressed stands in place of the one nobody pressed (or waits for the press to be made): its visit begins.
     function settle(f) {
       if (!f.release) return;
@@ -345,6 +361,7 @@
       const f = frames.get(slot);
       if (!f) return;
       frames.delete(slot);
+      later.delete(slot);
       slept.delete(slot);
       if (focused === slot) focused = null;
       clearTimeout(f.waited);
@@ -571,6 +588,7 @@
     return {
       layer,
       show,
+      tell,
       drop,
       sync: kick,
       frameOf: (slot) => frames.get(slot) || null,

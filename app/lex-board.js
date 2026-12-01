@@ -88,7 +88,7 @@
 //        outside — { over(x, y, el, kind) → a key or null, clear(), drop({ kind, id, block }, key) }
 //        window — a block or a row let go beyond the edge of the window (docs/spec/20-chat.md, «Отдельное окно блока»): window({ kind, id,
 //          block, ref }, { x, y } on the screen) → true when it opened a window of its own (the board does not change)
-//        → { el, layout, setLayout(l, still), refresh(), still(render), focus(id), unfocus(), focused, busy, carry(e, spec),
+//        → { el, layout, topRow, setLayout(l, still), refresh(), still(render), focus(id), unfocus(), focused, busy, carry(e, spec),
 //            dropAt(block, x, y), setLocked(on), hidden, cols, below, toBelow() }
 //   LexBoard.store({ space, def, known, read(show, key), put(body), hidden(), signals, onLayout(layout) })
 //        → { layout, def, key, legacy, watch(), unwatch(), load(), change(l, label, delta), undo(), canUndo, versions(), pick(i),
@@ -311,7 +311,8 @@
     const r = t.ref && typeof t.ref === 'object' ? t.ref : {};
     if (k === 'folder') return [r.agent ? `agent:${r.agent}` : `folder:${String(r.folder || 'all').replace(/^folder:/, '')}`];
     if (k === 'doc') return r.page ? [`page:${r.page}`] : [];
-    if (k === 'entity') return r.screen && (r.agent || r.chatKey) ? [`ent:${r.screen}:${r.agent || r.chatKey}`] : [];
+    if (k === 'entity') return r.screen && (r.agent || r.chatKey) ? [`ent:${r.screen}:${r.agent || r.chatKey}${r.at ? `:${r.at}` : ''}`] : [];
+    if (k === 'section') return r.section ? [`section:${r.section}`] : [];
     if (!MANY_ID.test(t.id)) return [`id:${t.id}`];
     return [];
   }
@@ -953,7 +954,8 @@
       };
     }
     function chrome(wrap, t, dims) {
-      wrap.className = 'lex-board-block';
+      // A tile lit (lightUp) stays lit when the board is drawn again meanwhile.
+      wrap.className = wrap.classList.contains('is-found') ? 'lex-board-block is-found' : 'lex-board-block';
       wrap.dataset.id = t.id;
       wrap.dataset.size = dims.size;
       wrap.dataset.cells = dims.key;
@@ -1992,6 +1994,8 @@
       get below() { return belowN; },
       toBelow,
       carry,
+      // The first row of cells in view (a tile put by a press is not put above it).
+      get topRow() { return Math.max(0, Math.round((scroll.scrollTop - PAD) / m.sy)); },
       // The tile brought into view (a tile added below the screen, the catalog «Add block»).
       reveal: showTile,
       // A tile lit for a moment (the thing asked for stands here already).

@@ -12,7 +12,9 @@
 // createFrame takes:
 //   title          the name of the section
 //   cls            one more class on the root, the section's own styles hang on it
-//   back           the arrow of the window, see lex-back.js
+//   back           the arrow of the window, see lex-back.js; 'own' — the section stands in a place of its own (not the
+//                  page): the arrow is a button of its own bar and leads only inside this frame
+//   out()          { title, go } of what stands outside the place, for the arrow on the first screen; null — none
 //   root()         { title, go } of the screen outside the section the person comes from (the main page of the
 //                  people), or null: the arrow of the section's first two screens leads there at once, and the
 //                  section's own first screen is no stop on the way: with a root it is never shown, the screen the
@@ -63,6 +65,8 @@
     b.setAttribute('aria-label', title);
     return b;
   }
+
+  const gearButton = (onClick) => iconButton('lex-section-gear lex-section-icon', GEAR, 'Settings', onClick);
 
   function newOpId() {
     if (global.crypto && global.crypto.randomUUID) return global.crypto.randomUUID();
@@ -389,6 +393,7 @@
   // .ahead(id, s)     read the item unless it is held under this stamp already
   // .watch(el, id, s) read it ahead once its line el comes on the screen
   // .unwatch()        the lines watched so far are gone (a list painted anew)
+  // .watcher()        → { watch, unwatch } of its own lines: a second list of the same items
   const AHEAD_AT_ONCE = 2;
   const HELD = 80;
 
@@ -398,9 +403,7 @@
     const waiting = new Map();  // id → stamp, the ones to read, in the order they came
     const busy = new Map();     // id → stamp, the ones being read now
     const again = new Map();    // id → stamp, asked again while being read: once more after it
-    const lines = new WeakMap();
     let reading = 0;
-    let observer = null;
 
     function hold(id, entry) {
       items.delete(id);
@@ -462,30 +465,60 @@
       pump();
     }
 
-    function watch(el, id, stamp) {
-      if (!el || id == null) return;
-      if (typeof IntersectionObserver === 'undefined') { ahead(id, stamp); return; }
-      if (!observer) {
-        observer = new IntersectionObserver((entries) => {
-          for (const en of entries) {
-            if (!en.isIntersecting) continue;
-            observer.unobserve(en.target);
-            const line = lines.get(en.target);
-            if (line) ahead(line.id, line.stamp);
-          }
-        });
+    function watcher() {
+      const lines = new WeakMap();
+      let observer = null;
+      function watch(el, id, stamp) {
+        if (!el || id == null) return;
+        if (typeof IntersectionObserver === 'undefined') { ahead(id, stamp); return; }
+        if (!observer) {
+          observer = new IntersectionObserver((entries) => {
+            for (const en of entries) {
+              if (!en.isIntersecting) continue;
+              observer.unobserve(en.target);
+              const line = lines.get(en.target);
+              if (line) ahead(line.id, line.stamp);
+            }
+          });
+        }
+        lines.set(el, { id, stamp });
+        observer.observe(el);
       }
-      lines.set(el, { id, stamp });
-      observer.observe(el);
+      function unwatch() {
+        if (observer) observer.disconnect();
+      }
+      return { watch, unwatch };
     }
-    function unwatch() {
-      if (observer) observer.disconnect();
-    }
+    const { watch, unwatch } = watcher();
 
-    return { get, put, ahead, watch, unwatch, forget: (id) => items.delete(id) };
+    return { get, put, ahead, watch, unwatch, watcher, forget: (id) => items.delete(id) };
+  }
+
+  // ── several instances of one section ────────────────────────────────────────
+  // A section stands any number of times on the page: in the page's own place and in a tile. What one instance changed the
+  // others hear at once: join(hear) → { tell(what, data), leave() }; tell reaches every instance but the one that spoke.
+  // The data stays the server's — an instance told reads it again or marks what stands on its screen.
+  function peers() {
+    const all = new Set();
+    return {
+      join(hear) {
+        const me = { hear };
+        all.add(me);
+        return {
+          tell(what, data) {
+            for (const p of [...all]) {
+              if (p === me) continue;
+              try { p.hear(what, data); } catch (e) { console.warn('[section] peer:', e && e.message); }
+            }
+          },
+          leave() { all.delete(me); },
+        };
+      },
+    };
   }
 
   // ── the frame ───────────────────────────────────────────────────────────────
+  const BACK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
   function createFrame(opts) {
     const root = make('section', `lex-section${opts.cls ? ` ${opts.cls}` : ''}`);
     const bar = make('header', 'lex-section-bar');
@@ -493,7 +526,7 @@
     const tools = make('div', 'lex-section-tools');
     tools.append(...(opts.tools || []));
     // The gear is a button with an icon of the bar, a zone of 44 (В7.11), as every tool of the bar.
-    if (opts.gear) tools.appendChild(iconButton('lex-section-gear lex-section-icon', GEAR, 'Settings', opts.gear));
+    if (opts.gear) tools.appendChild(gearButton(opts.gear));
     // The centred head of a screen (В7.18, 22.11.2026, board AgF2HeadA): a slot 108 on each side, in the middle a button
     // 44 — the name 16/650 with a chevron 16 when it opens something, under it a line 13 (`--fg-muted`; `--attention` or
     // `--danger` by its tone — an agent's screens: «Paused» grey, «Failed: <reason>» red);
@@ -501,7 +534,11 @@
     // (the bar of the window, lex-back.js): the left slot only keeps the name in the middle.
     const center = make('div', 'lex-section-center');
     center.hidden = true;
+    // The arrow: the window's, or a button of this bar (a section in a place of its own).
+    const arrow = opts.back === 'own' ? iconButton('lex-section-back lex-section-icon', BACK, 'Back', () => { if (!api.arrowHeld || !api.arrowHeld()) back.go(); }) : null;
+    const back = arrow ? global.LexBack.createBack(() => arrow) : opts.back;
     bar.append(titleEl, tools, center);
+    if (arrow) { arrow.hidden = true; bar.prepend(arrow); }
     const status = make('div', 'lex-section-status');
     status.setAttribute('role', 'status');
     status.hidden = true;
@@ -512,6 +549,10 @@
     const waitWord = make('div', 'lex-section-wait');
     const first = { id: 'home', title: opts.title, body: make('div', 'lex-section-body'), top: 0, head: opts.head || null };
     root.append(bar, status, first.body, waitWord);
+    // In a place of its own the text of a screen is read and selected: a press there is no start of a move of the place
+    // (lex-board.js), and the place keeps its scroll when it stands elsewhere.
+    const own = (body) => { if (arrow) { body.dataset.noDrag = '1'; body.dataset.boardScroll = '1'; } return body; };
+    own(first.body);
     const stack = [first];
     // A section entered from outside (opts.root) is never on its first screen: it stays under the others, hidden, and the
     // arrow does not stop there (paintScreen).
@@ -519,8 +560,10 @@
     first.body.hidden = stays(first);
     const top = () => stack[stack.length - 1];
     const isShown = () => root.isConnected && !root.closest('[hidden]');
+    let dropWord = null;
+    let dead = false;
     if (global.LexBusy && global.LexBusy.wordPlace) {
-      global.LexBusy.wordPlace(waitWord, () => isShown() && bar.offsetParent !== null && getComputedStyle(bar).display !== 'none');
+      dropWord = global.LexBusy.wordPlace(waitWord, () => isShown() && bar.offsetParent !== null && getComputedStyle(bar).display !== 'none');
     }
 
     // What the section says. The watch says nothing here: a lost connection is no red line (Gennady, 20.11.2026).
@@ -548,6 +591,7 @@
       bar.classList.toggle('is-center', !!h);
       center.hidden = !h;
       titleEl.hidden = !!h;
+      if (arrow) bar.prepend(arrow);
       if (!h) { if (headPainted) { center.replaceChildren(); headPainted = false; } return; }
       headPainted = true;
       const name = make('span', 'lex-section-head-name', h.title || top().title || '');
@@ -572,23 +616,33 @@
         b.addEventListener('click', a.onClick);
         right.appendChild(b);
       }
+      if (h.tail) right.appendChild(h.tail);
       const left = make('div', 'lex-section-slot');
+      if (arrow) left.appendChild(arrow);
       // The left slot keeps one icon button of 44 (h.lead): the order of the list (В7.73). The arrow back is the window's.
       if (h.lead) { left.appendChild(h.lead); left.classList.add('has-lead'); }
       center.replaceChildren(left, mid, right);
       // The second button shows its word whole: when it is wider than 108, both slots take its width, so the name
       // stays in the middle and is the one to give way (its lines cut themselves).
-      const btn = right.firstChild;
-      if (btn && typeof global.ResizeObserver === 'function') {
+      const btns = [...right.children];
+      if (btns.length && typeof global.ResizeObserver === 'function') {
         headSides = new global.ResizeObserver(() => {
-          const w = `${Math.max(108, Math.ceil(btn.getBoundingClientRect().width))}px`;
+          const w = `${Math.max(108, Math.ceil(btns.reduce((n, b) => n + b.getBoundingClientRect().width, 0)))}px`;
           left.style.flexBasis = w;
           right.style.flexBasis = w;
         });
-        headSides.observe(btn);
+        for (const b of btns) headSides.observe(b);
       }
     }
+    let step = null;        // a step inside the first screen (Docs: the list over its page): { title, go }
+    // The lowest screen the arrow stops on: the first one, or the one over it in a section entered from outside (opts.root).
+    const floor = () => (opts.root && stack.length > 1 ? 1 : 0);
+    const moved = new Set();
     function paintScreen() {
+      paintArrow();
+      for (const fn of [...moved]) { try { fn(); } catch (e) { console.warn('[section] moved:', e && e.message); } }
+    }
+    function paintArrow() {
       titleEl.textContent = top().title;
       paintHead(top().head);
       tools.hidden = stack.length > 1 || !!top().head;
@@ -598,13 +652,16 @@
       // answering late at the start of the Mac app, a model chosen in the chat) once put the section's own «back» there
       // — the press took the hidden section to its list, the arrow went, the chat stayed (27.11.2026). The section
       // writes the arrow when it comes on the screen (enter).
-      if (!opts.back || !isShown()) return;
+      if (!back || dead || (!arrow && !isShown())) return;
       const out = opts.root ? opts.root() : null;
+      const away = opts.out ? opts.out() : null;
       // A root that names no way out (null: the screen was opened from the list «Flow» beside it) gives no arrow on the
       // first screen over the section's own: the list it came from stands on the screen.
-      if (stack.length > 2 || (stack.length === 2 && !out && !opts.root)) opts.back.cameFrom({ title: stack[stack.length - 2].title, go: pop });
-      else if (out) opts.back.cameFrom({ title: out.title, go: () => { reset(); return out.go(); } });
-      else opts.back.clear();
+      if (stack.length > 2 || (stack.length === 2 && !out && !opts.root)) back.cameFrom({ title: stack[stack.length - 2].title, go: pop });
+      else if (out) back.cameFrom({ title: out.title, go: () => { reset(); return out.go(); } });
+      else if (step && stack.length === 1) back.cameFrom(step);
+      else if (away) back.cameFrom(away);
+      else back.clear();
     }
 
     // Every screen over the first is taken off, at once: the section is entered afresh.
@@ -623,7 +680,7 @@
       const from = top();
       from.top = from.body.scrollTop;
       from.body.hidden = true;
-      const body = make('div', 'lex-section-body');
+      const body = own(make('div', 'lex-section-body'));
       root.appendChild(body);
       stack.push({ id: screen.id, title: screen.title, body, head: screen.head || null });
       say('');
@@ -678,6 +735,14 @@
       }
     }
 
+    function unwatch() {
+      if (follower) follower.stop();
+      follower = null;
+      if (againTimer) { clearTimeout(againTimer); againTimer = null; }
+      looking = 0;
+      fails = 0;
+    }
+
     // A press on an item. run(wanted) is the section's: wanted() turns false when the person
     // went elsewhere meanwhile, and then nothing moves. What failed goes to the status line, or
     // to onFail(text) when the item is opened from a screen that is not this section's (the tabs of the people).
@@ -695,8 +760,13 @@
       }
     }
 
-    return {
+    const api = {
       el: root,
+      // Of a section in a place of its own: its bar and its arrow (null on the page); arrowHeld() — the press of the arrow
+      // that ends now was a hold (the place showed its menu), it leads nowhere.
+      bar,
+      arrow,
+      arrowHeld: null,
       say,
       push,
       pop,
@@ -704,6 +774,24 @@
       open,
       isShown,
       get screen() { return top().id; },
+      // The screens from the first one up, by their ids (the place of a tile after a reload, webchat/wc-board-section.js).
+      get ids() { return stack.map((x) => x.id); },
+      // ── a section in a place of its own: its screens as levels of that place (webchat/wc-board-nav.js) ──
+      // The screens from the lowest one up: [{ title, go }] — go(): that screen on top. At least one.
+      levels() {
+        const out = stack.slice(floor()).map((x) => ({ title: (x.head && x.head.title) || x.title || opts.title,
+          go: () => { while (stack.length > 1 && top() !== x) pop(); } }));
+        if (step && stack.length === 1) out.unshift({ title: step.title, go: step.go });
+        return out;
+      },
+      // One step back inside the section: the screen on top goes, else the step of the first screen. → true when it did.
+      up() {
+        if (stack.length > floor() + 1) { pop(); return true; }
+        if (step && stack.length === 1) { step.go(); return true; }
+        return false;
+      },
+      // fn() after the screen on top, its head or the way back changed. → stop().
+      onMoved(fn) { moved.add(fn); return () => moved.delete(fn); },
       // The head of the screen on top: { title, sub, subTone: 'attention' | 'danger' | 'muted', onTitle, titleLabel,
       // action: { icon: [paths], label, ariaLabel, onClick }, lead: an icon button of 44 in the left slot (orderButton) }
       // — the centred head (В7.18); null — the title on the left.
@@ -712,21 +800,38 @@
       // The section came on screen: the arrow stands as its screen needs it.
       enter: paintScreen,
       stopOpening() { opening += 1; },
+      // A step inside the first screen: the arrow leads where `s` says; null — no step.
+      setStep(s) { if (!s && !step) return; step = s || null; paintScreen(); },
+      // Other tools in the bar of the first screen.
+      setTools(nodes) { tools.replaceChildren(...nodes); },
+      // The name over the first screen of a section in a place of its own.
+      setTitle(text) { first.title = text; if (top() === first) titleEl.textContent = text; },
       watch() {
-        if (follower || !opts.check || !opts.signals) return;
+        if (dead || follower || !opts.check || !opts.signals) return;
         follower = opts.signals.follow(opts.events || [], look, {});
       },
-      unwatch() {
-        if (follower) follower.stop();
-        follower = null;
-        if (againTimer) { clearTimeout(againTimer); againTimer = null; }
-        looking = 0;
-        fails = 0;
+      unwatch,
+      // The section goes for good: nothing of this frame is left on the page, and nothing it began moves the screen.
+      destroy() {
+        if (dead) return;
+        dead = true;
+        moved.clear();
+        unwatch();
+        opening += 1;
+        if (headSides) { headSides.disconnect(); headSides = null; }
+        if (dropWord) dropWord();
+        if (closeMenu && root.contains(closeMenu.anchor)) closeMenu();
+        root.remove();
       },
       // A look now, as after a signal: the section knows something changed by itself.
       lookNow() { if (follower) follower.now(); },
     };
+    frames.set(root, api);
+    return api;
   }
+  // The frame of a section by its element (the factory of sections asks it of what it built).
+  const frames = new WeakMap();
+  const frameOf = (el) => frames.get(el) || null;
 
   // ══ The parts of the sections of 21.11.2026 (ios/Lex/STANDARD.md, В7.56–В7.63) ══════════════════════════════
   // One drawing for every section that shows agents, settings, an empty screen or the menu of the sections: the
@@ -1621,7 +1726,7 @@
   }
 
   // AGAIN_MS is the pauses of a failed read: «Flow» (lex-flow.js) tries again by the same ladder.
-  global.LexSection = { createFrame, row, listTime, markRead, moreButton, openMenu, iconButton, make, button, newOpId, keep,
+  global.LexSection = { createFrame, frameOf, peers, row, listTime, markRead, moreButton, openMenu, iconButton, gearButton, make, button, newOpId, keep,
     count, setUnread, setSectionUnread, unread, isImportant, markImportant, chatUnread, isMuted, markMuted, isAgentMuted, markAgentMuted,
     draft, setDrafts, paintDrafts, AGAIN_MS,
     MARKS, markSvg, sectionMark, agentFace, sectionFace, agentState, agentRow, STAGES, stageWords, liveStage,

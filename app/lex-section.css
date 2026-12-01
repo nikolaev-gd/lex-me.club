@@ -584,6 +584,48 @@ button.lex-section-head { cursor: pointer; }
 .lex-section .lex-section-head-action { flex: none; flex-direction: row; gap: 6px; white-space: nowrap; }
 .lex-section .lex-section-head-action > svg { color: var(--fg-soft, var(--fg-muted)); }
 
+/* ── A section in a place of its own (webchat/wc-section-make.js): a tile, a column ──
+   It fills its place and measures only it (a container, not the window). Its arrow is a button of its own bar: at the left
+   of the title, or in the left slot of the centred head. In a narrow place the second button of the head keeps its mark
+   alone, and the slots take what their buttons need, so the name has the rest. */
+.lex-section-place { container: lex-section-place / inline-size; position: relative; box-sizing: border-box; width: 100%; height: 100%; min-height: 0; overflow: hidden; }
+.lex-section-place[hidden] { display: none; }
+.lex-section .lex-section-back { flex: 0 0 auto; margin-left: -10px; }
+.lex-section .lex-section-back[hidden] { display: none; }
+.lex-section .lex-section-slot > .lex-section-back { margin-left: 0; }
+.lex-section .lex-section-bar > .lex-section-back:not([hidden]) + .lex-section-title { margin-left: -6px; }
+/* A section in a tile of the board (webchat/wc-board-section.js): its bar is the head of the tile — as high as any head of a
+   tile, with the room of ⋯ at its right when nothing stands right of it; the path of a unit stands under it. */
+.lex-board-ent > .lex-board-sec-body { display: flex; flex-direction: column; padding: 0; overflow: hidden; user-select: auto; -webkit-user-select: auto; }
+.lex-board-ent > .lex-board-sec-body[hidden] { display: none; }
+.lex-board-sec-body > .lex-section-place { flex: 1 1 auto; }
+.lex-board-sec .lex-section > .lex-section-bar.lex-today-head { min-height: 44px; padding: 0 12px; }
+.lex-board-sec .lex-section > .lex-section-bar.lex-today-head.is-center { min-height: 48px; padding: 0 4px 0 2px; }
+.lex-board-block:not(.is-full) .lex-board-sec .lex-section > .lex-section-bar.lex-today-head { padding-right: 44px; }
+.lex-board-block .lex-unit-col:not(:last-child) .lex-board-sec .lex-section > .lex-section-bar.lex-today-head { padding-right: 12px; }
+.lex-board-sec .lex-section-bar > .lex-board-ent-close { flex: 0 0 auto; }
+.lex-board-sec .lex-section > .lex-section-bar:has(+ .lex-unit-path) { border-bottom-color: transparent; }
+.lex-board-sec .lex-section > .lex-unit-path { order: -2; border-bottom: 1px solid var(--lex-section-line, rgba(127, 127, 127, .25)); }
+/* «‹» stands where it stood on the column of the agent: at the left of its 44 with a word beside it there (from 400). */
+.lex-unit-col .lex-board-sec .lex-section-bar:has(+ .lex-unit-path) .lex-section-slot > .lex-section-back { padding: 0 0 0 4px; }
+@container lex-section-place (min-width: 400px) {
+  .lex-unit-col .lex-board-sec .lex-section-bar:has(+ .lex-unit-path) .lex-section-slot > .lex-section-back { justify-content: flex-start; padding: 0 0 0 2px; }
+}
+/* One ⋯ in the head of a tile: the section's own is the tile's (lex-today.js tileMenu); on the whole board the tile has none. */
+.lex-board-block:not(.is-full) .lex-board-sec .lex-docs-more { display: none; }
+.lex-board-sec > .lex-unit-leaf { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden; }
+@container lex-section-place (max-width: 479px) {
+  .lex-section .lex-section-bar.is-center .lex-section-slot { flex-basis: auto !important; min-width: 44px; }
+  .lex-section .lex-section-head-action .lex-btn-words { display: none; }
+  .lex-section .lex-section-head-action { min-width: 44px; padding: 0; justify-content: center; }
+  .lex-section .lex-section-head-action > * { flex: none; }
+}
+
+/* The settings in a narrow tile: the slider gives its words their line. */
+@container lex-section-place (max-width: 359px) {
+  .lex-section-place .lex-field input[type="range"] { width: 84px; }
+}
+
 /* ── The block «About» (В7.59, board AgPassport): read only, the caption over the value ── */
 .lex-about { padding: 12px 14px; border-radius: 10px; background: var(--lex-section-bubble, var(--bg-bubble)); }
 .lex-about-head { font-size: 13px; font-weight: 600; line-height: 16px; color: var(--fg-muted, var(--lex-section-muted)); }
@@ -901,7 +943,7 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
 .lex-board.is-still .lex-board-block { position: absolute; left: 0; top: 0; border-radius: 18px; overflow: hidden; }
 .lex-board.is-grid .lex-board-block.is-dragging { z-index: 50; transition: box-shadow 200ms ease; box-shadow: var(--shadow-lg); cursor: grabbing; }
 /* A tile taller than the visible board, scrolled past its top: its heads and ⋯ ride down with the view (lex-board.js lift). */
-.lex-board-block.is-lifted > .lex-grid-more { transform: translateY(var(--lex-lift, 0px)); }
+.lex-board-block.is-lifted > .lex-grid-more { z-index: 4; transform: translateY(var(--lex-lift, 0px)); }
 .lex-board-block.is-lifted .lex-today-head, .lex-board-block.is-lifted .lex-board-chat-head {
   position: relative; z-index: 3; transform: translateY(var(--lex-lift, 0px));
   background: var(--lex-section-surface-solid, var(--bg)); }
@@ -1360,13 +1402,12 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
 .lex-unit-find-input { box-sizing: border-box; width: 100%; min-height: 32px; padding: 0 10px; border: 1px solid var(--lex-section-line, rgba(127, 127, 127, .25));
   border-radius: 8px; background: transparent; color: var(--fg); font: inherit; font-size: 14px; }
 .lex-unit-agent-head { gap: 4px; padding-left: 4px; }
-/* The name of the agent before its buttons (the check of 30.11.2026: «Маркето…» under the clock and the pencil): the row of
-   the buttons gives way first — its buttons that do not fit wrap onto a second line it never shows, Activity first (New
-   chat stands right of it, order -1 in a row from the right) — then the name down to 80 (2 + 36 + 8 + 80 + 10); the empty
-   place takes only the room left over. */
-.lex-unit-agent-head > .lex-unit-who { flex: 0 1 auto; min-width: 136px; }
+/* The head of an agent's column: «New chat» always stands (Gennady 30.11.2026); Activity gives way first — a button that does
+   not fit wraps onto a second line the row never shows —, then the name down to 60 (2 + 36 + 8 + 60 + 10), as in the head of
+   a chat; the empty place takes only the room left over. */
+.lex-unit-agent-head > .lex-unit-who { flex: 0 1 auto; min-width: 116px; }
+.lex-unit-agent-head > .lex-board-chat-btn { flex: 0 0 44px; }
 .lex-unit-agent-tools { display: flex; flex: 0 1000 auto; flex-direction: row-reverse; flex-wrap: wrap; align-self: center;
   min-width: 0; height: 44px; overflow: hidden; }
 .lex-unit-agent-tools > .lex-board-chat-btn { flex: 0 0 44px; }
-.lex-unit-agent-tools > .lex-board-chat-btn:last-child { order: -1; }
 .lex-unit-agent-head > .lex-board-head-fill { flex: 1 1 0; }

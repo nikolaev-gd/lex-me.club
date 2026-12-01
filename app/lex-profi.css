@@ -98,6 +98,11 @@
   white-space: nowrap; overflow: hidden;
 }
 .lex-profi-box-foot .lex-profi-btn.is-main { background: var(--fg); color: var(--bg); }
+/* Three buttons do not fit a narrow place (a tile): the row wraps there. */
+@container lex-section-place (max-width: 419px) {
+  .lex-profi-box-foot { flex-wrap: wrap; }
+  .lex-profi-box-foot .lex-profi-btn { flex: 1 1 auto; }
+}
 .lex-profi-box-note { margin-top: 6px; color: var(--fg-muted); font-size: 13px; }
 .lex-profi-box-note:empty { display: none; }
 .lex-profi-box-foot[hidden] { display: none; }
@@ -132,7 +137,7 @@
 /* The bar over an order chat: the client's letter, name and channel; the arrow to the order on
  * Profi. The corner holds the three lines and the arrow back right of them (В7.76). New orders has the same bar (lex-profi.js feedHead): the mark of Профи.ру 40 in place
  * of the letter, «New orders» and «Профи.ру» under it; the section's own bar steps aside on that screen. */
-.wc-main.is-profi-feed .lex-profi .lex-section-bar,
+.wc-main.is-profi-feed .lex-profi:where(:not(.lex-section-place *)) .lex-section-bar,
 .wc-main.is-profi-feed .wc-topbar-right { display: none; }
 .lex-profi-person .lex-profi-mark { width: 40px; height: 40px; }
 .lex-profi-person { display: flex; align-items: center; gap: 8px; min-width: 0; }
