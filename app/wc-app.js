@@ -2934,6 +2934,16 @@
         const r = await WcBus.call('WC_CALENDAR', { sub: '/unsend', query: null, body: { action: String(a.action), item: a.item ? String(a.item) : undefined } });
         return r && r.state === 'cancelled' ? { ok: true } : { ok: false, late: !!r && r.state === 'late', why: String((r && r.text) || '').slice(0, 200) };
       }
+      if (what === 'shown') {
+        // What hangs in Notification Center of this Mac: the server says which of it is over (lex_push_shown,
+        // push_gone.sql), the shell takes those off. The list of a visible notification the Mac does not lean on:
+        // the running app gets every silent push.
+        const r = await newsRpc('lex_push_shown', {
+          p_shown: (Array.isArray(a.ids) ? a.ids : []).slice(0, 300).map(String), p_cards: [], p_token: String(a.token || '') || null,
+          p_device: null, p_why: 'mac ' + String(a.why || ''), p_takes: false,
+        });
+        return { ok: true, dead: Array.isArray(r && r.dead) ? r.dead : [], at: r && r.at };
+      }
       // A box sent and a reply written from a notification go by the one door of a message to a person
       // (LexDraftBox.door) of the chat they belong to: an order chat — profi_*, a chat of the folders — folder-send.
       const doorFor = (kind, key, order) => global.LexDraftBox.door({
