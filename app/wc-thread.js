@@ -477,13 +477,30 @@
   // The first turn of the feed seen on the screen and how far below the top of the screen it stands.
   function firstOnScreen() {
     const top = elThread.getBoundingClientRect().top;
-    const node = [...elTurns.querySelectorAll('.wc-turn[data-uid]')].find((n) => n.getBoundingClientRect().bottom > top);
-    return node ? { uid: node.dataset.uid, dy: node.getBoundingClientRect().top - top } : null;
+    const list = [...elTurns.querySelectorAll('.wc-turn[data-uid]')];
+    const from = list.findIndex((n) => n.getClientRects().length && n.getBoundingClientRect().bottom > top);
+    if (from < 0) return null;
+    const place = (n) => ({ uid: n.dataset.uid, dy: n.getBoundingClientRect().top - top });
+    // The ones after it too: the first may be a word of the talk with Lex that goes off the screen (a message went).
+    return Object.assign(place(list[from]), profiChat ? { next: list.slice(from + 1, from + 40).filter((n) => n.getClientRects().length).map(place) } : {});
+  }
+  // A blank of so many pixels under the end of the chat (still), gone with the next drawing.
+  function tailRoom(px) {
+    const tail = document.getElementById('wc-thread-tail');
+    if (tail) tail.style.marginTop = px > 0.5 ? `${Math.ceil(px)}px` : '';
   }
   // That turn back at the same place on the screen; false — it is not in the feed any more.
   function anchorBack(a) {
-    const node = [...elTurns.querySelectorAll('.wc-turn[data-uid]')].find((n) => n.dataset.uid === a.uid);
-    if (!node) return false;
+    const here = new Map();
+    for (const n of elTurns.querySelectorAll('.wc-turn[data-uid]')) if (!here.has(n.dataset.uid)) here.set(n.dataset.uid, n);
+    const node0 = here.get(a.uid);
+    if (!node0) return false;
+    if (!node0.getClientRects().length && a.next) {
+      const other = a.next.find((x) => here.has(x.uid) && here.get(x.uid).getClientRects().length);
+      if (!other) return false;
+      a = other;
+    }
+    const node = here.get(a.uid);
     const top = elThread.getBoundingClientRect().top;
     // Nothing to put back is not written: a place written while a wheel's scroll goes on cuts its tail (WebKit).
     const by = (node.getBoundingClientRect().top - top) - a.dy;
@@ -1731,8 +1748,8 @@
     }
     return node;
   }
-  // The lines among the messages their own painters keep in place (remark, paintModelLines, foldVoiceTalks, paintHidden).
-  const LANE_LINES = ['lex-msg-day', 'lex-msg-new', 'wc-model-line', 'wc-vtalk-row', 'wc-vcard-lost', 'lex-profi-fold'];
+  // The lines among the messages their own painters keep in place (remark, paintModelLines, foldVoiceTalks).
+  const LANE_LINES = ['lex-msg-day', 'lex-msg-new', 'wc-model-line', 'wc-vtalk-row', 'wc-vcard-lost'];
   const isLaneLine = (n) => LANE_LINES.some((k) => n.classList && n.classList.contains(k));
   // The list of nodes becomes what stands in the feed, in this order: what is not in it goes, a node at its place is not
   // touched. keepLines — some of them stood there before: the lines among them stay for their painters.
@@ -1805,6 +1822,17 @@
       at = b;
     }
   }
+  // The talk with Lex of one message that went is not cut either (its mark says how many, a press shows them all).
+  const SENT_ORIGINS = ['folder_out', 'profi_sent'];
+  const TALK_REACH = 60;
+  function partStart(list, i) {
+    const at = talkStart(list, i);
+    if (!profiChat || at <= 0) return at;
+    let b = at;
+    let seen = false;
+    while (b > 0 && at - b < TALK_REACH && SENT_ORIGINS.indexOf(list[b - 1].origin) < 0) { b -= 1; seen = seen || sideOf(list[b]) === true; }
+    return seen ? talkStart(list, b) : at;
+  }
   // Where the drawn part of these turns begins. keep — the chat stays as it is drawn now (read again where it stands).
   function startOf(list, opts, keep) {
     if (qFeed || rFeed || emLane != null || list.length <= WHOLE) return 0;
@@ -1826,13 +1854,13 @@
       const drawn = new Set([...elTurns.children].map((n) => n.dataset && n.dataset.uid).filter(Boolean));
       from(list.findIndex((t) => t.uid && drawn.has(String(t.uid))), 0);
     }
-    return talkStart(list, start);
+    return partStart(list, start);
   }
   const heldAt = (uid) => held.findIndex((t) => String(t.uid) === String(uid));
   // The last `count` of the held turns drawn over the first message; what the reader looks at stays.
   function drawEarlier(count) {
     if (!held.length || !elThread) return 0;
-    const from = talkStart(held, Math.max(0, held.length - count));
+    const from = partStart(held, Math.max(0, held.length - count));
     const part = held.slice(from);
     held = held.slice(0, from);
     const a = stickToBottom ? null : firstOnScreen();
@@ -2121,6 +2149,7 @@
       for (const w of rows) {
         const row = talkRow(w.r, w.key, w.open);
         row._lexSig = w.sig;
+        row.classList.toggle('lex-profi-hidden', w.r.first.classList.contains('lex-profi-hidden'));
         w.r.first.before(row);
       }
     }
@@ -2128,8 +2157,11 @@
     else if (card && lostCard.node.previousElementSibling !== card) card.after(lostCard.node);
   }
 
+  // A message of the talk with Lex off the screen, led to by the search, a link or a quote: its talk is shown.
+  function revealTalk(node) {
+    if (node && node.classList.contains('lex-profi-hidden') && profiChat && profiChat.reveal) profiChat.reveal(node);
+  }
   function reveal(node) {
-    if (node.classList.contains('lex-profi-hidden') && profiChat && profiChat.setView) profiChat.setView({ clean: false, shown: true, peek: true });
     if (node.classList.contains('is-vt-folded')) {
       let row = node.previousElementSibling;
       while (row && !row.classList.contains('wc-vtalk-row')) row = row.previousElementSibling;
@@ -2401,9 +2433,9 @@
         const bubble = t.querySelector('.wc-bubble');
         if (bubble && t.querySelector('.lex-profi-boxes')) profiChat.paintAnswer(t, bubble, t.dataset.raw, WcMarkdown, false);
       }
-      profiChat.paintHidden(elTurns);
-      // The time under a finished answer and a line of a hidden discussion change the height:
-      // a reader at the end stays at the end.
+      const chat = profiChat;
+      WcThread.still(() => { chat.paintHidden(elTurns); if (chat.series) chat.series(elTurns); }, null);
+      // The time under a finished answer and a talk gone off the screen change the height: a reader at the end stays there.
       if (stickToBottom) requestAnimationFrame(() => scrollToBottom(false));
     },
 
@@ -2413,6 +2445,37 @@
       // The reader who let the follow go (a move of his own up, however small) is not at the end: the message he reads
       // stays where it stands.
       WcThread.renderTurns(turns, Object.assign({}, opts, stickToBottom ? { keepDrawn: true } : { keepPlace: true }));
+    },
+
+    // The feed changes by fn (the talk with Lex shown or hidden, lex-profi.js): the turn `node` — the message pressed —
+    // stays where it stands on the screen; none — a reader at the end stays at the end, else the first message seen stays.
+    still(fn, node) {
+      if (!elThread) { fn(); return; }
+      const top = () => node.getBoundingClientRect().top;
+      const held0 = node && node.isConnected ? { was: top() } : null;
+      const a = held0 || stickToBottom ? null : firstOnScreen();
+      fn();
+      // A chat shorter than the screen has nowhere to scroll: the blank it had under its end stays under it.
+      if (held0) {
+        tailRoom(0);
+        const want = elThread.scrollTop + top() - held0.was;
+        tailRoom(want - (elThread.scrollHeight - elThread.clientHeight));
+      }
+      const back = () => {
+        if (held0) {
+          if (!node.isConnected) return;
+          const by = top() - held0.was;
+          if (Math.abs(by) > 0.25) { ownScroll = true; elThread.scrollTop += by; }
+        } else if (a) { ownScroll = true; anchorBack(a); } else scrollToBottom(false);
+      };
+      back();
+      if (held0) stickToBottom = atVeryEnd();
+      seeLock();
+      elJump.hidden = nearBottom() && backTop === null;
+      paintDays(false);
+      // The engine's own anchoring moves the scroll at the layout of the frame: what is left of it is put back.
+      const at = elThread.scrollTop;
+      requestAnimationFrame(() => { if (Math.abs(elThread.scrollTop - at) > 0.5 && held0) back(); seeLock(); watchSeen(); paintJump(); fillAbove(true); });
     },
 
     // The turns of the chat this window has: drawn and read, not drawn yet.
@@ -2433,6 +2496,7 @@
       drawTo(uid);
       const node = [...elTurns.querySelectorAll('.wc-turn[data-uid]')].find((n) => n.dataset.uid === String(uid));
       if (!node) return false;
+      revealTalk(node);
       if (opts && opts.reveal) reveal(node);
       const was = elThread.scrollTop;
       elThread.scrollTop = Math.max(0, node.offsetTop - (elThread.clientHeight - node.offsetHeight) / 2);
@@ -2520,6 +2584,7 @@
     // follow go (stickToBottom) stays at the end.
     renderTurns(turns, opts) {
       drawings += 1;
+      tailRoom(0);
       lock = null;
       // The reader stood where the chat put him (he has not let the follow go): the new line may still place him.
       const untouched = stickToBottom || !(opts && opts.keepPlace);
@@ -2602,7 +2667,7 @@
       if (vKey !== visitKey) { visitKey = vKey; seenIds.clear(); placedKey = null; }
       const newLine = vKey && placedKey !== vKey ? elTurns.querySelector(':scope > .lex-msg-new') : null;
       if (vKey) placedKey = vKey;
-      // After the day lines: the line of a hidden discussion stands right over its turns.
+      // After the day lines and the rows of the voice talks: what is off the screen takes them with it.
       if (profiChat) profiChat.paintHidden(elTurns);
       settleNodes(list.slice(start));
       setEmpty(!elTurns.childElementCount);
@@ -2622,6 +2687,7 @@
       if (stickToBottom) elJump.hidden = true;
       // The first message back in its place at once (no frame shows it elsewhere), and again after the layout below.
       if (anchor && !focus && anchorBack(anchor)) stickToBottom = false;
+      revealTalk(focus);
       // After layout, not during: the images have no height yet on this frame.
       requestAnimationFrame(() => {
         if (focus) {
@@ -2760,6 +2826,7 @@
       setEmpty(false);
       const node = userTurn(text, images, opts);
       node.dataset.at = new Date().toISOString();
+      tailRoom(0);
       elTurns.append(node);
       paintQuestionTime(node);
       remark();

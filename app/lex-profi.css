@@ -164,15 +164,10 @@
 .wc-icon-btn.lex-profi-clean.is-on,
 .wc-topbar .wc-icon-btn.lex-profi-clean.is-on,
 .wc-topbar .wc-icon-btn.lex-profi-clean.is-on:hover { border-color: var(--accent); background: var(--accent); color: var(--accent-fg); }
-/* The clean view: the discussion with Lex leaves the screen, the conversation with the client
- * stays (the card, the client's messages, what went to him, the notices of Profi, own texts on
- * their way), and so does a word Lex did not take, with why (lex-profi-keep: paintHidden marks it).
- * Where the discussion was stands its line «Discussion with Lex · N · Show» (lex-profi.js
- * paintHidden): never nothing. */
-.wc-main.is-profi-clean #wc-turns > .wc-turn:not(.lex-profi-msg):not(.lex-profi-keep) { display: none !important; }
-
-/* The discussion before the last message to the client: off the screen, the model still reads it. */
-.wc-turn.lex-profi-hidden { display: none; }
+/* The talk with Lex off the screen (lex-profi.js paintHidden): what stood before a message that went to the person, and the
+ * rest when Gennady hid all of it; the model still reads it. Its sign is the mark in the line of the time (В7.4). A day line
+ * or a row of a voice talk with nothing but that under it goes with it. A word Lex did not take stays (lex-profi-keep). */
+.wc-turn.lex-profi-hidden, .lex-msg-day.lex-profi-hidden, .wc-vtalk-row.lex-profi-hidden, .wc-vcard-lost.lex-profi-hidden { display: none !important; }
 
 /* One message box in every chat (2026-11-13): what the box of an order chat or a chat of a person has — no row of
  * presets, no new chat, the voice only in an order chat — is the profile of the chat (lex-chat-profile.js, the classes

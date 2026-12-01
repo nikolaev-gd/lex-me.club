@@ -4340,7 +4340,7 @@
     main.classList.toggle('is-agent-chat', isAgentChat(chat));
     paintFieldProfile();
     if (WcComposer.refresh) WcComposer.refresh();
-    // The clean view the chat starts with (on, lex-profi.js createChat).
+    // «Hide all» of the talk with Lex, as the server keeps it (lex-profi.js createChat).
     main.classList.toggle('is-profi-clean', !!chat.clean);
     paintProfiBar();
     paintProfiOutbox(chat);
@@ -4354,8 +4354,9 @@
     // this chat by default — known once WC_PROFI_CHAT told it.
     refreshTextModelLabel();
   }
-  // The clean view of the open chat changed — by its button, by Show on a line of the talk with Lex, by a word to Lex, or
-  // by the server (another device): the page follows, the button in the bar too. A chat not open yet changes nothing.
+  // The talk with Lex of the open chat went off the screen or came back — by the button, by a mark in the line of the time, by
+  // a word to Lex, or by the server (another device, a message went): the button in the bar follows. A chat not open yet
+  // changes nothing.
   function profiCleanChanged(chat, on) {
     if (!chat || profiChat !== chat) return;
     profiEls().main.classList.toggle('is-profi-clean', !!on);
@@ -4437,6 +4438,7 @@
       redrawn: (node) => WcThread.paintPrice(node),
       putBack: putBackIntoField,
       onClean: (on) => profiCleanChanged(chat, on),
+      still: (fn, node) => (profiChat === chat ? WcThread.still(fn, node) : fn()),
       // Reply yourself, and a notification of a draft after a call: the chat opens with the draft and the
       // discussion shown (and tells the server so: the chat's view, lex-profi.js setView).
       clean: !(opts && (opts.replySelf || opts.showLex)),
@@ -4598,8 +4600,9 @@
       redrawn: (node) => WcThread.paintPrice(node),
       putBack: putBackIntoField,
       // The chat of a person or a group talks with the assistant in correspondence: it opens in the view the server keeps
-      // for it (`view` of folder_item; never touched — clean, as an order chat).
+      // for it (`view` of folder_item).
       onClean: (on) => profiCleanChanged(chat, on),
+      still: (fn, node) => (profiChat === chat ? WcThread.still(fn, node) : fn()),
       clean: !!(data && global.LexChatProfile && global.LexChatProfile.profileOf(data.chatKey, data).talk),
       sheet: (o) => WcUI.sheet('wc-msg-sheet', o.title, [o.body], o.onClose),
       showInChat: (uid, o) => WcThread.showTurn(uid, o),
@@ -8206,7 +8209,7 @@
     embedMenu: () => {
       const items = [];
       const link = profiChat && typeof profiChat.bar === 'function' && profiChat.data && profiChat.data.kind !== 'agent' ? (profiChat.bar() || {}).link : null;
-      if (link) items.push({ label: profiChat.clean ? 'Show the discussion with Lex' : 'Hide the discussion with Lex', icon: 'spark', onSelect: () => profiChat.setClean(!profiChat.clean) });
+      if (link) items.push({ label: profiChat.hides ? 'Show the discussion with Lex' : 'Hide the discussion with Lex', icon: 'spark', onSelect: () => profiChat.toggleAll() });
       if (newsBar && newsBar.x) {
         const x = newsBar.x;
         if (x.head && x.head.webUrl) items.push({ label: 'Open in the browser', icon: 'open', onSelect: () => global.open(x.head.webUrl, '_blank', 'noopener') });

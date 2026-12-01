@@ -81,8 +81,8 @@
 //                       changed to Opus 5.5», the chat with the model)
 //   fold({ text, action, onClick, icon })   one line in the middle for what is kept off the screen;
 //                       icon 'check' — a tick in place of the eye (tasks without remarks, В7.30)
-//   discussionFold({ count, shown, onClick })   the line of the talk with Lex in a chat of a person (В7.4,
-//                       25.11.2026): «Discussion with Lex · N · Show», shown — «… · Hide»; the same words on the iPhone
+//   talkMark({ count, open, onClick }), setTalkMark(node, o | null)   the mark of the talk with Lex in the line of the time
+//                       of a message that went to the person (В7.4, 02.12.2026): a press shows and hides that talk
 //                       (FoldLine.discussion)
 //   avatar(name, { photo, io, size })   the photo or the letter of a person (В7.12): the stored
 //                       photo (chat-files/…) in a circle, the letter on a colour from the name until it
@@ -2370,11 +2370,53 @@
     return b;
   }
 
-  // The talk with Lex in a chat of a person, an order or a group (docs/spec/21-chat-canvas.md, «Разговор с моделью в чате
-  // человека»): where its turns are off the screen, one quiet line with how many — never nothing.
-  function discussionFold(o) {
+  // The mark of the talk with Lex in the line of the time (В7.4, 02.12.2026; docs/spec/21-chat-canvas.md, «Разговор с моделью
+  // в чате человека»): the talk that stood before a message which went to the person is off the screen, and the mark of Lex
+  // 12 stands first in the line of the time of that message, before the channel. It takes the colour of the line, shown —
+  // the colour of the text. A press shows the talk of this one message where it was said, and hides it again.
+  //   talkMark({ count, open, onClick }) → button;   setTalkMark(node, o) — put on, changed or (null) taken off the message
+  // that stands: the bubble or the sticker keeps its node, its focus and its sound. The unseen copy of the line in the last
+  // line of the words (stampRoom) keeps the room of the mark.
+  function talkMark(o) {
+    const b = make('button', 'lex-talk-mark');
+    b.type = 'button';
+    b.appendChild(sparkle(12));
+    b.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (b._lexTalk && b._lexTalk.onClick) b._lexTalk.onClick(b);
+    });
+    // A press on the mark is not a press on the message: no hold menu, no selection.
+    for (const k of ['pointerdown', 'mousedown', 'touchstart', 'dblclick']) b.addEventListener(k, (e) => e.stopPropagation(), { passive: true });
+    tellTalkMark(b, o);
+    return b;
+  }
+  function tellTalkMark(b, o) {
+    b._lexTalk = o;
     const n = Math.max(0, Number(o && o.count) || 0);
-    return fold({ text: `Discussion with Lex · ${n}`, action: o && o.shown ? 'Hide' : 'Show', onClick: o && o.onClick });
+    const words = `Discussion with Lex, ${n} ${n === 1 ? 'message' : 'messages'}`;
+    if (b.getAttribute('aria-label') !== words) { b.setAttribute('aria-label', words); b.title = words; }
+    b.setAttribute('aria-expanded', o && o.open ? 'true' : 'false');
+  }
+  // The line of the time of a message: its own, not the one of a message quoted or nested in it.
+  function stampOf(node) {
+    return node && node.querySelector ? node.querySelector('.lex-stamp, .lex-sticker-stamp') : null;
+  }
+  function setTalkMark(node, o) {
+    const line = stampOf(node);
+    if (!line) return null;
+    let b = line.querySelector(':scope > .lex-talk-mark');
+    const room = node.querySelector('.lex-stamp-room');
+    const kept = room && room.querySelector(':scope > .lex-talk-mark-room');
+    if (!o) {
+      if (b) b.remove();
+      if (kept) kept.remove();
+      return null;
+    }
+    if (b) tellTalkMark(b, o);
+    else { b = talkMark(o); line.prepend(b); }
+    if (room && !kept) room.prepend(make('span', 'lex-talk-mark-room'));
+    return b;
   }
 
   // ── Read more (В7.82, 25.11.2026; the look of 27.11.2026) ───────────────────
@@ -4958,7 +5000,7 @@
 
   global.LexMessage = { cells, cell: drawCell, message, entry, intake, task, taskWords, dayLine, newLine, mark, timeOf, dayOf, call, callLength,
     NEWS_KINDS, newsKind, newsKindName, newsCard, newsCardRead, newsWhen, newsSource, talkLine,
-    CHANNELS, channel, channelName, stamp, bubble, digest, digestFold, photos, album, tiles, viewer, fileKind, fileRing, answerFiles, dropZone, files, fileChip, sizeText, durationText, notice, fold, discussionFold, eyeOff, sparkle,
+    CHANNELS, channel, channelName, stamp, bubble, digest, digestFold, photos, album, tiles, viewer, fileKind, fileRing, answerFiles, dropZone, files, fileChip, sizeText, durationText, notice, fold, talkMark, setTalkMark, stampOf, eyeOff, sparkle,
     sendHold, editField, avatar, nameTint, memberName, authorName, avatarMark, avatarBrand, button, brief, readMore, FOLD_CHARS, unsent, taskStop, devTaskOf, devTaskRunning, question, whois, questionPack, packTitle, packRows, replyBar, replyIcon, order, orderWords, countdown,
     quote, quoteName, quoteWords, emojiOnly, reactions, reactBar, forwarded, earlier, sticker, ticks, setTicks, tickStatus, messageSheet, messageIcon,
     flash, attachMenu, placeMore, openMenu, copyText, plainOf, htmlOf, selectMode, isBusy, setSelfName, selectedIn, selectionReply, menuRetry };

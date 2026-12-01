@@ -889,18 +889,26 @@
     const folder = !!deps.folder;
     let data = null;
     // The view of the talk with Lex (docs/spec/21-chat-canvas.md, «Разговор с моделью в чате человека», 25.11.2026): the
-    // chat's own, kept on the server for every device (chat_view_set, `view` of profi_item / folder_item). clean — the
-    // button in the bar: only the conversation with the person, the talk with Lex is one line «Discussion with Lex · N ·
-    // Show» per run; shown — Show on the line over the discussion the server keeps off the screen. A chat never touched
-    // opens clean (Gennady, 2026-11-14: an order chat is first of all the conversation with the client); a word to Lex
-    // from the field turns it off, so that the answer is seen. A chat opened by Reply yourself opens with it off: the
-    // person came for the bot's draft in its box and the talk with the model about it. A task chat of an agent has no
-    // clean view.
-    let clean = deps.clean !== false;
-    let shown = false;
+    // chat's own). What stood before a message that went to the person is off the screen, its sign is the mark in the line
+    // of the time of that message (LexMessage.talkMark); what nothing went after — the tail — is in sight, in a chat never
+    // touched too (Gennady, 02.12.2026). Kept on the server for every device (chat_view_set, `view` of profi_item /
+    // folder_item) is one word: clean — «hide all», the tail too; a word to Lex from the field takes it off, so that the
+    // answer is seen, and so does a chat opened by Reply yourself. What is shown over that is this screen's alone and
+    // lives until the chat is left or a message goes: all — the button in the bar, open — the messages whose mark is
+    // pressed ('tail' — the talk after the last of them). A task chat of an agent has none of it.
+    let clean = false;
+    let all = false;
+    const open = new Set();
+    // The last message that went to the person, as the server says (`view.sent`, late ones left out): a new one puts what
+    // was shown away. undefined — not said yet.
+    let sentUid;
+    // What the last painting put: the marks by the uid of their message, the place of every turn of the talk, and whether
+    // none of the talk is on the screen (the button in the bar, its words).
+    let marks = new Map();
+    let placeOf = new Map();
+    let hides = false;
     // The words to the server on their way: an answer read meanwhile says the view of before, and is not taken.
     let viewWrites = 0;
-    let peeked = false;   // the talk shown for a message the search found: this screen's alone, no word to the server
     // The first view the server gave this chat is taken as it is, or — opened by Reply yourself — told the server.
     let viewTaken = false;
     // The boxes of the chat are the one window of Lex (LexDraftBox.windows): it keeps the words being typed into a box
@@ -1032,7 +1040,12 @@
         ? [lastWhois(), lastOfCase((whoisOf(uid) || {}).case), whoisNote.get(uid) || null] : null]);
     // A message drawn again in its place: what the feed itself puts into its row (the price of the step) is put again
     // (deps.redrawn).
-    const again = (n, node) => { n.replaceWith(node); if (typeof deps.redrawn === 'function') deps.redrawn(node); };
+    const again = (n, node) => {
+      n.replaceWith(node);
+      const mark = node.dataset && marks.get(node.dataset.uid);
+      if (mark) global.LexMessage.setTalkMark(node, mark);
+      if (typeof deps.redrawn === 'function') deps.redrawn(node);
+    };
     // One message drawn again where it stands (a reaction put or taken off before the server has it).
     const redraw = (uid) => {
       const t = drawn.get(uid);
@@ -1078,21 +1091,42 @@
     // The first reading of a chat opened with the talk shown (Reply yourself, a draft after a call) tells the server so.
     function takeView(v) {
       const view = v && v.view;
-      if (!view || typeof view !== 'object' || viewWrites || peeked) return;
+      if (!view || typeof view !== 'object') return;
+      // A message went to the person since: what was shown on this screen is put away.
+      if (view.sent !== undefined) {
+        if (sentUid !== undefined && view.sent !== sentUid) { all = false; open.clear(); }
+        sentUid = view.sent;
+      }
+      if (viewWrites) return;
+      // `clean` of a server or of a device's copy that does not say `sent` is the clean view of before 02.12.2026: not «hide all».
+      const on = view.sent !== undefined && view.clean === true;
       if (!viewTaken) {
         viewTaken = true;
-        if (deps.clean === false && cleanable() && view.clean !== false) {
-          shown = !!view.shown;
+        if (deps.clean === false && cleanable() && on) {
           clean = true;
-          self.setView({ clean: false });
+          self.setClean(false);
           return;
         }
       }
-      const was = self.clean;
-      clean = view.clean !== false;
-      shown = !!view.shown;
-      if (self.clean !== was && deps.onClean) deps.onClean(self.clean);
+      if (on === clean) return;
+      clean = on;
+      if (on) { all = false; open.clear(); }
+      if (deps.onClean) deps.onClean(self.clean);
     }
+    // The screen changed by a press: the message pressed (none — the first one seen) stays where it stands (wc-thread.js still).
+    const still = (fn, node) => (typeof deps.still === 'function' ? deps.still(fn, node || null) : fn());
+    const repaint = () => { if (lane && lane.isConnected) { self.paintHidden(lane); self.series(lane); } };
+    // A press on the mark of a message: its talk alone, shown or hidden.
+    const toggleTalk = (key, node) => {
+      const m = marks.get(key);
+      if (!m) return;
+      const on = !m.open;
+      // Over «show all» one press hides one: the rest stay shown by their own marks.
+      if (all) { all = false; for (const [k, x] of marks) { open.add(k); if (x.tail) open.add('tail'); } }
+      if (on) open.add(key); else open.delete(key);
+      if (m.tail) { if (on) open.add('tail'); else open.delete('tail'); }
+      still(repaint, node);
+    };
     const self = {
       order: deps.order,
       get data() { return data; },
@@ -2362,59 +2396,105 @@
         });
       },
 
-      // The talk with Lex off the screen, one line over every run of it (docs/spec/21-chat-canvas.md, «Разговор с моделью
-      // в чате человека»): in the clean view — the whole talk, everything that is not the conversation with the person
-      // (the side of the turn, data-talk) and not a word Lex did not take (lex-unsent: it stays with why); else — what the server keeps off
-      // the screen (profi_discussion_hides_itself.sql: the talk up to the last message that went to the person), unless
-      // Show brought it back. The line is «Discussion with Lex · N · Show»: Show in the clean view leaves it and shows the
-      // whole talk; over the server's runs Show and Hide bring them back and fold them again. The model still reads it all.
-      // The marks of Profi follow the server with it: what the client has read turns blue.
+      // The talk with Lex off the screen (docs/spec/21-chat-canvas.md, «Разговор с моделью в чате человека»). Every run of the
+      // talk — what is not the conversation with the person (the side of the turn, data-talk) and not a word Lex did not take
+      // (lex-unsent: it stays with why) — belongs to the next message after it that went to the person; the runs with only
+      // messages of the person between them, to one. Off the screen is what the server keeps off (hiddenDiscussion: before
+      // the last message that went, a late one left out) with that message drawn; after «hide all» (clean) — all of it, the
+      // tail too. The sign is the mark in the line of the time of that message, of the tail — of the last message of the
+      // conversation that has such a line; no such message — the button in the bar alone. A press on a mark shows its talk
+      // where it was said (toggleTalk). The model still reads it all. The marks of Profi follow the server with it: what
+      // the client has read turns blue.
       paintHidden(thread) {
         self.dress(thread);
-        const isClean = self.clean;
-        const hidden = new Set((data && data.hiddenDiscussion) || []);
-        for (const f of thread.querySelectorAll(':scope > .lex-fold.lex-profi-fold')) f.remove();
-        // A word Lex did not take (wc-thread.js paintUnsent) is kept on the screen: lex-profi-keep (lex-profi.css).
+        lane = thread;
+        const M = global.LexMessage;
+        const on = cleanable();
+        const hidden = new Set((on && data && data.hiddenDiscussion) || []);
+        // A word Lex did not take (wc-thread.js paintUnsent) is kept on the screen: lex-profi-keep.
         for (const t of thread.querySelectorAll(':scope > .wc-turn')) t.classList.toggle('lex-profi-keep', t.classList.contains('lex-unsent'));
         // The side of a message is the server's (data-talk of the turn, wc-thread.js renderTurns: lex_turn_talk, one rule
         // with the iPhone); a node drawn without a turn behind it (the stage of an agent, a plate) is the conversation.
         const isTalk = (n) => (n.dataset.talk === '1' || n.dataset.talk === '0' ? n.dataset.talk === '1'
           : !n.classList.contains('lex-profi-msg'));
-        const talk = (n) => n.classList.contains('wc-turn') && (isClean
-          ? isTalk(n) && !n.classList.contains('lex-profi-keep')
-          : !!(n.dataset.uid && hidden.has(n.dataset.uid)));
+        const said = (n, what) => !!n.dataset.uid && n.classList.contains('lex-profi-msg') && n.classList.contains(what)
+          && !n.classList.contains('is-whois') && !n.classList.contains('is-pending') && !!M.stampOf(n);
+        const groups = [];
         let run = [];
-        const flush = () => {
-          if (!run.length) return;
-          const off = isClean || !shown;
-          for (const t of run) t.classList.toggle('lex-profi-hidden', off);
-          const line = global.LexMessage.discussionFold({
-            count: run.length,
-            shown: !off,
-            onClick: () => {
-              if (isClean) self.setView({ clean: false, shown: true });
-              else self.setView({ shown: !shown });
-            },
-          });
-          line.classList.add('lex-profi-fold');
-          run[0].before(line);
-          run = [];
-        };
-        for (const n of [...thread.children]) {
-          if (n.classList.contains('lex-fold') || n.hidden) continue;
-          if (talk(n)) { run.push(n); continue; }
-          flush();
-          if (n.classList.contains('lex-profi-hidden')) n.classList.remove('lex-profi-hidden');
+        let last = null;
+        for (const n of on ? thread.children : []) {
+          if (n.hidden || !n.classList.contains('wc-turn') || n.classList.contains('lex-profi-keep')) continue;
+          if (isTalk(n)) { run.push(n); continue; }
+          const sent = said(n, 'is-sent');
+          if (sent || said(n, 'is-client')) last = n;
+          if (sent && run.length) { groups.push({ nodes: run, at: n, tail: false }); run = []; }
         }
-        flush();
+        if (run.length) groups.push({ nodes: run, at: last, tail: true });
+        const off = new Set();
+        const next = new Map();
+        placeOf = new Map();
+        let seen = 0;
+        for (const g of groups) {
+          const key = g.at ? g.at.dataset.uid : '';
+          const away = g.nodes.filter((n) => clean || (!g.tail && !!n.dataset.uid && hidden.has(n.dataset.uid)));
+          const shown = all || (g.tail ? open.has('tail') : open.has(key));
+          for (const n of g.nodes) placeOf.set(n, { key, tail: g.tail });
+          if (!shown) for (const n of away) off.add(n);
+          seen += shown ? g.nodes.length : g.nodes.length - away.length;
+          if (!away.length || !key) continue;
+          const m = next.get(key) || { count: 0, open: true, tail: false, node: g.at };
+          m.count += away.length;
+          m.open = m.open && shown;
+          m.tail = m.tail || g.tail;
+          next.set(key, m);
+        }
+        marks = next;
+        for (const n of thread.children) {
+          if (n.classList.contains('wc-turn')) n.classList.toggle('lex-profi-hidden', off.has(n));
+        }
+        // A row of a voice talk and the line of a day with nothing on the screen under them go with the talk.
+        let row = null;
+        let day = null;
+        for (const n of thread.children) {
+          if (n.classList.contains('lex-msg-day')) {
+            if (day) day.classList.add('lex-profi-hidden');
+            day = n;
+            continue;
+          }
+          if (n.classList.contains('wc-vtalk-row')) { row = n; continue; }
+          if (n.classList.contains('wc-vcard-lost')) {
+            const p = n.previousElementSibling;
+            n.classList.toggle('lex-profi-hidden', !!p && p.classList.contains('lex-profi-hidden'));
+            continue;
+          }
+          if (!n.classList.contains('wc-turn') || n.hidden) continue;
+          const gone = n.classList.contains('lex-profi-hidden');
+          if (row) {
+            row.classList.toggle('lex-profi-hidden', gone);
+            row = null;
+          }
+          if (!gone && day) { day.classList.remove('lex-profi-hidden'); day = null; }
+        }
+        if (day) day.classList.toggle('lex-profi-hidden', off.size > 0);
         // A message whose look the fresh reading says otherwise — a reaction, an edit, a deletion, the
         // client read it — is drawn again in its place (the ticks turn blue so too).
-        lane = thread;
         for (const n of thread.querySelectorAll(':scope > .lex-profi-msg[data-uid]')) {
           const t = drawn.get(n.dataset.uid);
           if (!t) continue;
           if (n.dataset.look !== sigOf(n.dataset.uid)) again(n, self.messageNode(t));
         }
+        for (const [key, m] of marks) m.onClick = (b) => toggleTalk(key, b.closest('.wc-turn'));
+        for (const n of thread.querySelectorAll(':scope > .lex-profi-msg[data-uid]')) M.setTalkMark(n, marks.get(n.dataset.uid) || null);
+        const was = hides;
+        hides = on && !all && !seen;
+        if (hides !== was && deps.onClean) deps.onClean(self.clean);
+      },
+      // A message of the talk the search, a link or a quote leads to: its talk is shown (this screen's alone).
+      reveal(node) {
+        const p = placeOf.get(node);
+        if (!p || !node.classList.contains('lex-profi-hidden')) return;
+        open.add(p.tail ? 'tail' : p.key);
+        repaint();
       },
 
       // The bar over the chat: the client's photo or letter (В7.12), the name of the chat as in the list and the channel, and on the right the
@@ -2424,24 +2504,24 @@
       bar() {
         const M = global.LexMessage;
         const person = make('div', 'lex-profi-person', '');
-        // The button of the clean view: pressed, the discussion with Lex up to the last message that went is
-        // off the screen (the server says which, hiddenDiscussion).
+        // The button of the talk with Lex: some of it on the screen — a press hides all, the tail too (kept on the
+        // server); none — it shows all (this screen's, until the chat is left or a message goes).
         const cleanButton = () => {
           const link = make('button', 'wc-icon-btn lex-profi-clean', '');
           link.type = 'button';
           const paint = () => {
-            const clean = self.clean;
-            link.classList.toggle('is-on', clean);
-            link.setAttribute('aria-pressed', clean ? 'true' : 'false');
-            link.title = clean ? 'Show the discussion with Lex' : 'Hide the discussion with Lex';
+            const off = self.hides;
+            link.classList.toggle('is-on', off);
+            link.setAttribute('aria-pressed', off ? 'true' : 'false');
+            link.title = off ? 'Show the discussion with Lex' : 'Hide the discussion with Lex';
             link.setAttribute('aria-label', link.title);
             const paths = [['path', { d: 'M11 3l1.9 5.1L18 10l-5.1 1.9L11 17l-1.9-5.1L4 10l5.1-1.9z' }],
               ['path', { d: 'M19 14l.8 2.2L22 17l-2.2.8L19 20l-.8-2.2L16 17l2.2-.8z' }]];
-            if (clean) paths.push(['path', { d: 'M3 3l18 18' }]);
+            if (off) paths.push(['path', { d: 'M3 3l18 18' }]);
             link.replaceChildren(strokeIcon(paths, 20));
           };
           paint();
-          link.addEventListener('click', () => { self.setClean(!self.clean); paint(); });
+          link.addEventListener('click', () => { self.toggleAll(); paint(); });
           return link;
         };
         // A chat of a folder: the person (his photo, folder_photos.sql) or the group, and the messenger he
@@ -2529,25 +2609,31 @@
 
       // The view of the talk with Lex: only the screen — the model reads the whole chat — kept on the server for the chat,
       // so another device and the next opening show the same. A task chat of an agent has no clean view.
+      // clean — «hide all»; hides — none of the talk is on the screen (the button in the bar, the menu of a tile).
       get clean() { return clean && cleanable(); },
-      get shown() { return shown; },
-      setClean(on) { self.setView({ clean: !!on }); },
-      // { clean, shown }: what changes; the screen at once, the server after it (chat_view_set). A refusal (the server
-      // before chat_discussion_view.sql, no network) leaves the view on this screen only.
-      // peek — shown for a message found by the search: nothing is written, and a reading of the chat does not fold it back.
-      setView(v) {
-        const was = { clean, shown };
-        peeked = !!v.peek;
-        if (v.clean != null) clean = !!v.clean;
-        if (v.shown != null) shown = !!v.shown;
-        if (clean !== was.clean && deps.onClean) deps.onClean(self.clean);
-        if (lane && lane.isConnected) self.paintHidden(lane);
-        if (v.peek || (clean === was.clean && shown === was.shown)) return;
+      get hides() { return hides; },
+      // The button in the bar and the menu: some of the talk on the screen — hide all of it, the tail too; none — show all.
+      toggleAll() {
+        if (!self.hides) { self.setClean(true); return; }
+        all = true;
+        open.clear();
+        still(repaint);
+        if (deps.onClean) deps.onClean(self.clean);
+      },
+      // «Hide all» put on or taken off: the screen at once, the server after it (chat_view_set). A refusal (no network)
+      // leaves the view on this screen only.
+      setClean(value) {
+        const was = clean;
+        clean = !!value;
+        if (clean) { all = false; open.clear(); }
+        still(repaint);
+        if (deps.onClean) deps.onClean(self.clean);
+        if (clean === was) return;
         const key = data && data.chatKey;
         if (!key || !deps.rpc || !cleanable()) return;
         viewWrites += 1;
         Promise.resolve().then(() => deps.rpc('chat_view_set', {
-          p_chat_key: key, p_clean: v.clean != null ? clean : null, p_shown: v.shown != null ? shown : null,
+          p_chat_key: key, p_clean: clean, p_shown: null,
         })).then((view) => {
           // The copy this device keeps of the chat says the new view: the next opening shows it at once.
           if (view && typeof view === 'object' && data && data.chatKey === key) {

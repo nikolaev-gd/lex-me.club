@@ -268,6 +268,7 @@
   background: var(--lex-dark-veil); color: var(--lex-dark-fg); pointer-events: none;
 }
 .lex-photos.lex-album > .lex-stamp.is-over * { color: inherit; }
+.lex-stamp.is-over > .lex-talk-mark[aria-expanded="false"] { opacity: .75; }
 /* The pictures one sends to the model (В7.21): squares 96 radius 12 with a hairline, over one's bubble at the right. */
 .lex-tiles { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 400px; }
 .lex-tile {
@@ -676,6 +677,23 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
  * keeps its own. */
 .lex-channel-icon { flex: 0 0 auto; display: block; width: 14px; height: 14px; fill: none; stroke: none; }
 .lex-stamp-channel { flex: 0 0 auto; display: inline-flex; }
+/* The mark of the talk with Lex (В7.4; lex-message.js talkMark): the sparkle 12 first in the line of the time, in the colour
+ * of the line; its talk on the screen — the colour of the text. Always seen, with no pointer too. The zone of the press 24 × 24
+ * is unseen: 8 to the left (the room before the line), 4 to the right (the gap), so it lies on no word and on no tick; a
+ * finger gets 12 more under the bubble. */
+.lex-talk-mark {
+  -webkit-appearance: none; appearance: none; position: relative; flex: 0 0 auto; box-sizing: border-box;
+  display: inline-flex; align-items: center; justify-content: center; width: 12px; margin: 0; padding: 2px 0;
+  border: 0; background: none; color: inherit; font: inherit; cursor: pointer; pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+}
+.lex-talk-mark > svg { display: block; width: 12px; height: 12px; }
+.lex-talk-mark::after { content: ''; position: absolute; inset: -4px -4px -4px -8px; }
+.lex-talk-mark[aria-expanded="true"] { color: var(--fg, var(--lex-plain-fg)); }
+.lex-talk-mark:active { opacity: .6; }
+.lex-talk-mark:focus-visible { outline: 2px solid var(--line-strong); outline-offset: 2px; border-radius: 4px; }
+.lex-talk-mark-room { flex: 0 0 auto; width: 12px; }
+@media (pointer: coarse) { .lex-talk-mark::after { inset: -4px -4px -16px -8px; } }
 .lex-channel-name { font-weight: 600; }
 .lex-channel-name.is-plain { color: var(--lex-plain-fg); }
 .lex-channel-name.is-max {
