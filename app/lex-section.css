@@ -1252,10 +1252,10 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
 /* A tile on the whole board: the tiles under it are hidden, and so are the places of their live chats (wc-board-live.js
  * hides a frame whose place is display: none; a place under visibility: hidden would keep its frame over the tile). */
 .lex-board.has-focus > .lex-board-scroll .lex-board-live-host { display: none; }
-/* The same screen over the window's own chat (wc-app.js whoToggle; «Open the chat in full»): right of the chat, 360 wide,
+/* The same screen over the window's own chat (wc-app.js whoPlace; «Open the chat in full»): right of the chat, 360 wide (320 in a window of 640),
    its head as high as the bar of the window; a window narrower than a chat and a screen (640) puts it in the chat's place,
    its head «‹ <the chat>». The bar and the field of the chat end at its edge (wc-app.css .wc-main.has-ent). */
-.wc-main > .lex-board-ent.wc-ent { position: absolute; top: 0; right: 0; bottom: 0; width: 360px; z-index: 14; background: var(--bg); }
+.wc-main > .lex-board-ent.wc-ent { position: absolute; top: 0; right: 0; bottom: 0; width: var(--wc-ent-w, 360px); z-index: 14; background: var(--bg); }
 .wc-main > .wc-ent > .lex-board-ent-head { box-sizing: border-box; min-height: 62px; }
 .wc-main.is-ent-alone > .lex-board-ent.wc-ent { left: 0; width: auto; border-left: 0; }
 .lex-board-block.is-merge > .lex-today,

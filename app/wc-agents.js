@@ -1215,7 +1215,7 @@
       // ── for the unit «list + open» of the board (wc-board-unit.js): the agents and their folders, read as the section
       // reads them (the copy first, the server when what is held may be old) ──
       // agents() → the list in the section's order, or null before the first reading (one is asked for then);
-      // folderOf(key) → { chats, archived } or null (read then); line(a, open) — the agent's line; watch(fn) → stop().
+      // folderOf(key) → { chats, archived } or null (read then); line(a, open) — the agent's line; onList(fn) → stop() — the list read again.
       agents() { if (listRaw == null) readList().catch(() => {}); else if (!fresh('list')) readList().catch(() => {}); return listRaw == null ? null : agents.slice(); },
       folderOf(key) {
         if (!key) return null;
@@ -1231,7 +1231,7 @@
       },
       // The menu of an agent's line, for a row of it another block draws («Your move», the small tile «Agents»).
       menuOf: (a) => menuOf(a),
-      watch(fn) { watchers.add(fn); return () => watchers.delete(fn); },
+      onList(fn) { watchers.add(fn); return () => watchers.delete(fn); },
       // The journal «Activity» of an agent (its head on the board): the section on that screen.
       log(key) {
         const a = byKey.get(key) || { key, name: key };

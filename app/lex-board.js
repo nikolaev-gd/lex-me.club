@@ -154,8 +154,12 @@
   // their own: a client of before them reads and writes `<space>` (and would snap every size back to its seven on its
   // next change), so it can never touch this one; the first reading takes the old key once (store, `legacy`).
   const keyOf = (space) => `${space || 'today'}-g${GRID}`;
-  // The levels (columns) a list of this width shows: k fit when 260·(k−1) + 320 ≤ width (the designer's one rule).
-  const levels = (width) => Math.max(1, Math.min(4, Math.floor((Number(width) - 320) / 260) + 1 || 1));
+  // The levels (columns) a list of this width shows: k fit when 260·(k−1) + 320 ≤ width (the designer's one rule). The one
+  // pair of numbers of the app: a list is 260 and more, what stands open 320 (webchat/wc-board-nav.js lays the columns by it).
+  const LIST_MIN = 260;
+  const LEAF_MIN = 320;
+  const LEVELS_MAX = 4;
+  const levels = (width) => Math.max(1, Math.min(LEVELS_MAX, Math.floor((Number(width) - LEAF_MIN) / LIST_MIN) + 1 || 1));
   // The smallest a tile may be, by what it is (`known`: { id or kind: true | { min: [w, h], why, icon, list } }).
   function minOf(known, id) {
     const k = known && typeof known === 'object' ? (Object.prototype.hasOwnProperty.call(known, id) ? known[id] : known[kindOf(id)]) : null;
@@ -981,7 +985,13 @@
       const nodes = [];
       const came = [];
       let turned = false;
+      // Nothing to draw on the whole board any more (a list switched off): it goes back to its cells, asked as the others.
+      const fullNode = focusId && focusEl && wraps.has(focusId) && !hidden.has(focusId) && find(layout, focusId) ? focusNode() : null;
+      if (focusId && focusEl && !fullNode && !hidden.has(focusId) && wraps.has(focusId)) focusId = null;
       for (const t of (shown || viewOf(layout, m.cols, hidden)).tiles) {
+        // The tile that stands on the whole board is drawn there (paintFocus), not in its cells too: one node, and it would
+        // leave the place it stands in (and a press in it would be lost) at every drawing.
+        if (fullNode && t.id === focusId) { nodes.push([t.id, null]); continue; }
         const node = o.render(t.id, dimsOf(t), t);
         if (!node) { if (!hidden.has(t.id)) { hidden.add(t.id); turned = true; } continue; }
         if (hidden.has(t.id)) { hidden.delete(t.id); came.push(t.id); turned = true; }
@@ -1012,7 +1022,9 @@
         const dims = dimsOf(t);
         let wrap = wraps.get(t.id);
         const fresh = !wrap;
-        if (wrap && wrap.firstChild === node) {
+        if (!node) {
+          // On the whole board now: its cells keep what they hold.
+        } else if (wrap && wrap.firstChild === node) {
           for (const x of [...wrap.children]) if (x !== node && !x.classList.contains('lex-grid-more') && !x.classList.contains('lex-board-grip')) x.remove();
         } else if (wrap && held(wrap.firstChild)) {
           // The tile under a press is drawn anew once the press ends.
@@ -1033,7 +1045,7 @@
       landing = null;
       snap = false;
       grid.style.height = `${PAD * 2 + rows * m.sy - GAP}px`;
-      paintFocus();
+      paintFocus(fullNode);
       restore();
       recheck();
       liftSoon();
@@ -1118,17 +1130,23 @@
       grid.style.height = `${PAD * 2 + rows * m.sy - GAP}px`;
       tellBelow();
     }
-    function paintFocus() {
+    function focusNode() {
+      const height = Math.max(200, el.clientHeight - 2 * GAP);
+      const width = el.clientWidth - 2 * GAP;
+      return o.render(focusId, { w: COLS, h: ROWS, key: 'full', wide: true, size: 'L', width, height, full: true, cols: COLS }, find(layout, focusId));
+    }
+    // given — its node when the drawing of the board asked for it already.
+    function paintFocus(given) {
       el.classList.toggle('has-focus', !!focusId);
       if (!focusId) { if (focusEl) { focusEl.remove(); focusEl = null; } tellBelow(); return; }
       const t = find(layout, focusId);
       if (!t) { focusId = null; paintFocus(); return; }
-      const height = Math.max(200, el.clientHeight - 2 * GAP);
-      const width = el.clientWidth - 2 * GAP;
-      const node = o.render(focusId, { w: COLS, h: ROWS, key: 'full', wide: true, size: 'L', width, height, full: true, cols: COLS }, t);
+      const node = given || focusNode();
       if (!node) { focusId = null; paintFocus(); return; }
       // A row under a press stays where it is: the tile is drawn anew once the press ends (held).
       if (focusEl && focusEl.firstChild && focusEl.firstChild.dataset.id === focusId && held(focusEl.firstChild)) { tellBelow(); return; }
+      // The same node, standing there already: nothing to move.
+      if (focusEl && focusEl.firstChild && focusEl.firstChild.dataset.id === focusId && focusEl.firstChild.firstChild === node) { tellBelow(); return; }
       if (!focusEl) focusEl = make('div', 'lex-board-focus');
       const wrap = make('div', 'lex-board-block is-full');
       wrap.dataset.id = focusId;
@@ -2133,7 +2151,7 @@
   }
 
   global.LexBoard = { COLS, ROWS, GAP, PAD, SIZES, ICON, MAX_CHAT_TILES, MAX_MEMBERS, MAX_TILES, MAX_TEXT, GRID, sizeName, sizeTitle,
-    isUsual, stick, levels, minOf, fitSize, sizesFor, keyOf, planLayout, commitPlan, settle, check, textSize, sizeOf, metrics, viewOf, changeIn,
+    isUsual, stick, LIST_MIN, LEAF_MIN, LEVELS_MAX, levels, minOf, fitSize, sizesFor, keyOf, planLayout, commitPlan, settle, check, textSize, sizeOf, metrics, viewOf, changeIn,
     normalize, place, resize, add, addFit, remove, merge, mergeRef, unmerge, take, append, compact, freeSpot, freeNear, same, chatRef, refKey,
     chatBlock, tile, blockOf, isChat, kindOf, ids, create, store, cleanPath, pullBlock, descOf, pullKey, standingOf, landingOf, withPath,
     PULL_LIST, PULL_LEAF, held, putRows, leaving };

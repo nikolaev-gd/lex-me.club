@@ -3150,9 +3150,9 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 
 /* ── The screen of whom the window's own chat is with (wc-app.js whoToggle; docs/spec/20-chat.md, «Шапка чата на доске»).
  * The screen itself is the one of a tile of the board (wc-board-chat.js entity), its place here — lex-section.css (.wc-ent):
- * right of the chat, 360 wide, the bar and the field of the chat end at its left edge. */
-.wc-main.has-ent:not(.is-ent-alone) { padding-right: 360px; }
-.wc-main.has-ent:not(.is-ent-alone) > :is(.wc-topbar, .wc-composer-wrap, .wc-find) { right: 360px; }
+ * right of the chat, 360 wide (--wc-ent-w), the bar and the field of the chat end at its left edge. */
+.wc-main.has-ent:not(.is-ent-alone) { padding-right: var(--wc-ent-w, 360px); }
+.wc-main.has-ent:not(.is-ent-alone) > :is(.wc-topbar, .wc-composer-wrap, .wc-find) { right: var(--wc-ent-w, 360px); }
 .wc-profi-person[aria-pressed="true"] { background: var(--bg-active); }
 /* «‹» is a zone of its own, 44, and 6 to the name (the head of a chat of the board, lex-section.css .lex-board-back). */
 .wc-topbar > #wc-news-back:not([hidden]) + .wc-profi-person { margin-left: -2px; }

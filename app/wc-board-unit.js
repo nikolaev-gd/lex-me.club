@@ -15,8 +15,8 @@
 //
 // The width — one rule: the columns of a tile share it evenly, by the cells of the board, the odd cells going to the open
 // thing (6 cells — 3 + 3, 7 — 3 + 4, 8 — 4 + 4; Gennady 30.11.2026: the list grows with the chat); a list column is 260 to
-// 560, a leaf 320 and more; k columns fit when 260·(k−1) + 320 ≤ the width of the tile (LexBoard.levels when the board has it, the same formula). The levels that do not
-// fit fold into «‹ <parent>» at the left of the head of the first column; the path folded is a second line under the head;
+// 560, a leaf 320 and more; how many stand, what is open, «‹», ✕ and the ways back — wc-board-nav.js, one place for every
+// tile and the window's chat. The levels that do not fit fold into «‹ <parent>» at the left of the head of the first column; the path folded is a second line under the head;
 // holding «‹» or pressing the path opens the menu of the whole path. The groups of Messengers are never a column: they
 // stand as tabs over the chats, as the folders of Telegram (Gennady 30.11.2026), and a tab pulled out is a folder 4×8.
 // The right side is never empty: nothing picked — the first thing that waits for Gennady. A chat stands there as the same
@@ -44,18 +44,18 @@
 // board as a tile of its own says «on board». dock(id, ref) — a chat let go over this unit opens here when its lists hold
 // it; blockItems(id) — «Open as a block» for ⋯ of the tile.
 //
-// Pure (node, dev-tools/test-lex-today.mjs): fit, colWidths, levelsOf, layoutOf, cleanPath, rootOf, dayGroups, parentOf.
+// Pure (node, dev-tools/test-lex-today.mjs): rootOf, dayGroups.
 // create(d) — d:
 //   space()                 the space on the screen
 //   kindOf(id)              the kind of a tile (LexBoard.kindOf)
 //   lists                   the lists of chats (wc-messenger.js create): patch, find, groups, previewKey, title, known
-//   chat                    the chats of the board (wc-board-chat.js create): leaf, dropLeaf, entOn, findIn, taskRef
+//   chat                    the chats of the board (wc-board-chat.js create): leaf, dropLeaf, findIn, taskRef
 //   doc                     the tiles of Docs (wc-board-doc.js create): kids, hasKids, pageOf, titleOf, known, read, page
 //   agents()                the section Agents (wc-agents.js): agents(), folderOf(key), agentLine(a, open), line(c, o),
-//                           watch(fn), log(key) — or null
+//                           log(key) — or null
 //   newAgentChat(agent)     «New chat» in the head of an agent
 //   openLog(key)            «Activity» in the head of an agent
-//   entity(who, onClose, hold)  the passport of an agent beside its folder or in its place (WcBoardChat.entity)
+//   entity(who, o)          the passport of an agent beside its folder or in its place (WcBoardChat.entity)
 //   news                    { cards() → [card] | null, open(card) → Promise<{ chatKey, title }>, opened(id) — the chat of a letter opened elsewhere on the board }
 //   setPath(id, path)       the layout keeps the path of the tile (lex-today.js setTilePath)
 //   refresh()               the board draws its tiles again
@@ -64,46 +64,21 @@
 //   onBoard()               the things that stand on the board as tiles of their own (LexBoard.descOf of each tile): a Set
 //   openAsBlock(id, pull)   «Open as a block» (lex-today.js openAsBlock)
 // gives: tile(id, dims, block) → the node of the unit, or null (no unit: the tile draws itself); press(blockId, row, ref)
-// → true when a row of a unit took the press; isUnit(id, dims).
+// → true when a row of a unit took the press; openIn(id, ref), named(id, ref) — a chat opened not by its row; isUnit(id, dims).
 (function (global) {
   'use strict';
 
-  const LIST_MIN = 260;
-  const LIST_MAX = 560;   // wider, a row only stretches: the rest goes to the open thing
-  const GAP = 8;          // between the tiles of the board (LexBoard.GAP)
-  const LEAF_MIN = 320;
-  const MAX_LEVELS = 4;
-  const PATH_MAX = 4;
-  const KEY_MAX = 160;
+  const N = global.WcBoardNav;   // what is open, the widths, the levels (wc-board-nav.js)
+  const { colWidths, levelsOf, layoutOf, cleanPath, isLeaf } = N;
   // A column holds a chat when its height keeps the thread between the head and the field (wc-board-chat.js roomy).
   const ROOM_H = 44 + 70 + 120;
   const NAME_W = 400;     // a column narrower: «‹» without the parent's name
-  const HOLD_MS = 500;    // «‹» held: the menu of the whole path
   const SKELETON_MS = 500;
   const WORD_MS = 3000;
   const FAIL_MS = 10000;
   const DAY_MS = 86400000;
 
   // ── pure ─────────────────────────────────────────────────────────────────────────────────────────────────────────
-  // The columns a tile of this width shows: k fit when 260·(k−1) + 320 ≤ width (four at most, as the board says).
-  function fit(width) {
-    const LB = global.LexBoard;
-    if (LB && typeof LB.levels === 'function') return LB.levels(width);
-    const w = Number(width) || 0;
-    return Math.max(1, Math.min(MAX_LEVELS, Math.floor((w - LEAF_MIN) / LIST_MIN) + 1 || 1));
-  }
-  // The path as the layout keeps it: up to four keys, each a short string.
-  function cleanPath(p) {
-    if (!Array.isArray(p)) return [];
-    const out = [];
-    for (const v of p) {
-      if (out.length >= PATH_MAX) break;
-      const s = typeof v === 'number' && Number.isFinite(v) ? String(v) : (typeof v === 'string' ? v.trim() : '');
-      if (!s) break;
-      out.push(s.slice(0, KEY_MAX));
-    }
-    return out;
-  }
   // The root of a tile by its kind (LexBoard.kindOf of its id) and its ref, or null — no unit. A folder tile of one agent
   // (`ref.agent`: an agent pulled out of Agents, wave 4) is the unit «agent → chat».
   function rootOf(kind, ref) {
@@ -116,89 +91,6 @@
     return null;
   }
   const LETTER = '__lex_news__';   // the key of a letter pulled out whose chat is not opened yet (wc-board-chat.js)
-  const FIRST = { messengers: 'groups', chats: 'chats', agents: 'agents', agent: 'agent', docs: 'tree', news: 'news' };
-  const CHILD = { groups: 'chats', chats: 'chat', agents: 'agent', agent: 'chat', tree: 'page', news: 'letter' };
-  const LEAF = { chat: true, page: true, letter: true };
-  const isLeaf = (kind) => !!LEAF[kind];
-  // The levels of a root and a path: [{ kind, lv, key }] — the root's first (no key, but the agent of a root «agent»:
-  // rootKey), each next one the key picked in the level before it; nothing after a leaf. Messengers with nothing picked
-  // stand on All.
-  function levelsOf(root, path, rootKey) {
-    const first = FIRST[root];
-    if (!first) return [];
-    const p = cleanPath(path);
-    if (root === 'messengers' && !p.length) p.push('all');
-    const out = [{ kind: first, lv: 0, key: rootKey || null }];
-    for (const key of p) {
-      const kind = CHILD[out[out.length - 1].kind];
-      if (!kind) break;
-      out.push({ kind, lv: out.length, key });
-      if (isLeaf(kind)) break;
-    }
-    return out;
-  }
-  // The path that makes level `lv` the last one.
-  const parentOf = (path, lv) => cleanPath(path).slice(0, Math.max(0, lv - 1));
-  // What the tile shows at width W: the visible columns, the levels folded into «‹», the groups folded into tabs.
-  // o.preview(level) → the key a list shows with nothing picked (the right side is never empty), or null; o.ent — the
-  // screen of whom the leaf is with stands open (one more level).
-  function layoutOf(levels, width, o) {
-    const opt = o || {};
-    const k = fit(width);
-    const all = levels.map((L) => Object.assign({}, L));
-    const last = () => all[all.length - 1];
-    // The groups of Messengers are never a column (Gennady 30.11.2026: «вкладки только наверху», as the folders of
-    // Telegram): they stand as tabs over the chats and take no room of their own.
-    const groups = all.length > 0 && all[0].kind === 'groups';
-    const room = groups ? k + 1 : k;
-    if (opt.ent && all.length && (isLeaf(last().kind) || last().kind === 'agent')) all.push({ kind: 'ent', lv: all.length, of: last().lv });
-    let pv = 0;
-    while (all.length < room && all.length && !isLeaf(last().kind) && last().kind !== 'ent' && opt.preview) {
-      const P = last();
-      const key = opt.preview(P);
-      const kind = CHILD[P.kind];
-      if (!key || !kind) break;
-      P.pvKey = key;
-      all.push({ kind, lv: all.length, key, pv: true });
-      pv += 1;
-    }
-    const list = groups ? all.slice(1) : all;
-    const start = Math.max(0, list.length - k);
-    // The chats folded too (one column with a chat open): no tabs stand on the screen, the groups are a level of the path
-    // again («Messengers › All»).
-    const folded = groups && start > 0 ? [all[0]].concat(list.slice(0, start)) : list.slice(0, start);
-    return { all, vis: list.slice(start), folded, tabs: groups && start === 0, k, pv };
-  }
-  // The widths of the visible columns: an even share each, the lists by whole cells of the board (the odd cells go to the
-  // leaf), 260 to 560; the leaf takes the rest (null — flex) and keeps 320, the screen of whom the chat is with 320 beside
-  // it; no leaf — the last list takes the rest. One column — the whole tile. o.cells — the cells of the tile across
-  // (none — the share is not rounded); o.ent — that screen stands inside the leaf (one more share, the leaf keeps 640).
-  function colWidths(vis, width, o) {
-    if (vis.length <= 1) return vis.map(() => null);
-    const opt = o || {};
-    const W = Number(width) || 0;
-    const leafI = vis.findIndex((L) => isLeaf(L.kind));
-    const entI = vis.findIndex((L) => L.kind === 'ent');
-    const ws = vis.map(() => null);
-    let rest = W;
-    if (entI >= 0) {
-      ws[entI] = Math.max(LIST_MIN, Math.min(LEAF_MIN, W - LEAF_MIN - LIST_MIN * (vis.length - 2)));
-      rest -= ws[entI];
-    }
-    const flexI = leafI >= 0 ? leafI : (entI >= 0 ? entI - 1 : vis.length - 1);
-    const lists = vis.map((L, i) => i).filter((i) => i !== flexI && i !== entI);
-    if (!lists.length) return ws;
-    const inside = opt.ent && entI < 0 && leafI >= 0 ? 1 : 0;
-    const cells = Number(opt.cells) || 0;
-    const step = cells > 0 ? (W + GAP) / cells : 0;
-    let share = rest / (lists.length + 1 + inside);
-    // A share of whole cells ends in the middle of a gap of the board: c cells are c·step − GAP / 2.
-    if (step) share = Math.max(1, Math.floor((share + GAP / 2 + 1) / step)) * step - GAP / 2;
-    const most = Math.floor((rest - LEAF_MIN * (1 + inside)) / lists.length);
-    const lw = Math.max(LIST_MIN, Math.min(LIST_MAX, Math.round(share), most));
-    for (const i of lists) ws[i] = lw;
-    return ws;
-  }
   // The chats of an agent by their day: Today, Previous 7 days, Older (the groups with none are left out).
   function dayGroups(chats, now) {
     const t = new Date(now == null ? Date.now() : now);
@@ -232,6 +124,7 @@
     return s;
   }
   // The words shown, in one line and without a Profi.ru order number (lex-agent-words.js, one rule for every screen).
+  const isNew = (ref) => !!ref && ref.chatKey === global.WcBoardChat.NEW;
   const oneLine = (s) => (global.LexAgentWords ? global.LexAgentWords.shown(s || '') : String(s || '').replace(/\s+/g, ' ').trim());
   // A unit by cells, at any width of the window (Gennady 30.11.2026: «хочет рядом — сам увеличивает плитку»): a list at
   // least as big as a leaf may be (4×3) opens in place, a stack when one column fits. Smaller (News 4×2, a strip) is no
@@ -253,45 +146,43 @@
       const slot = slotOf(id);
       let u = units.get(slot);
       if (!u) {
-        u = { slot, id, path: [], seeded: false, refs: new Map(), news: new Map(), open: new Set(), cols: new Map(),
-          pvPaths: new Map(), el: null, wait: new Map(), cur: -1, find: null, leafOn: false, agentEnt: null, entNode: null, pressed: false,
-          root: null, rootKey: null, ref: null, openSpec: null };
+        const made = { slot, id, nav: null, seeded: false, news: new Map(), open: new Set(), cols: new Map(), pvPaths: new Map(),
+          el: null, wait: new Map(), cur: -1, find: null, leafOn: false, pressed: false, back: null, bar: null,
+          root: null, rootKey: null, ref: null, openSpec: null,
+          // What is open here (wc-board-nav.js); the path set from outside is the layout's (the live checks set it so).
+          get path() { return this.nav.path; }, set path(p) { this.nav.seed(p); } };
+        // A press moved the path: kept in the tile (no step of undo), this window's own path wins from now on.
+        made.nav = N.create({ keep: (path) => { made.pressed = true; made.find = null; if (d.setPath) d.setPath(id, path); }, changed: refresh });
+        u = made;
         units.set(slot, u);
       }
       // The layout's path is the seed (the first drawing, a reload) and stays it until this window presses: a board whose
       // default holds the tile (People) is drawn before its layout is known, the path comes with the layout after it.
       // After a press this window's own path stands.
       const seed = block ? cleanPath(block.path) : null;
-      if (!u.seeded || (!u.pressed && seed && seed.join('\n') !== u.path.join('\n'))) { u.path = seed || []; u.seeded = true; u.find = null; }
+      if (!u.seeded || (!u.pressed && seed && seed.join('\n') !== u.path.join('\n'))) { u.nav.seed(seed || []); u.seeded = true; u.find = null; }
       return u;
     }
-    // The path of a unit set on the screen only — the layout gets it in the board's own change (a head pulled out: the
-    // level above; a chat docked: it opens). pressed — a chat opened so loads at once.
-    function adopt(u, path, pressed) {
-      u.path = cleanPath(path);
+    // What is open set on the screen only — the layout gets its path in the board's own change (a head pulled out: the
+    // level above; a chat docked: it opens). pressed — a chat opened so loads at once. Gives what undoes it.
+    function adopt(u, state, pressed) {
+      const was = u.nav.save();
       u.pressed = !!pressed;
       u.find = null;
-      refresh();
+      if (!u.nav.restore(state)) refresh();
+      return () => adopt(u, was);
     }
-    // A press moved the path: kept in the tile (no step of undo), the board drawn again.
-    function go(u, path) {
-      const next = cleanPath(path);
-      if (next.join('\n') === u.path.join('\n')) return;
-      u.path = next;
-      u.pressed = true;
-      u.find = null;
-      if (d.setPath) d.setPath(u.id, next);
-      refresh();
-    }
-    // The key picked in level lv: the path up to it as it stands on the screen (a level previewed gives its key too: a
-    // chat pressed in an agent previewed keeps that agent), then the key.
-    const pick = (u, lv, key) => go(u, (u.lay ? u.lay.all.slice(1, lv + 1).map((L) => L.key) : cleanPath(u.path).slice(0, lv)).concat([key]));
+    // The path of the level lv as it stands on the screen (a level previewed gives its key too: a chat pressed in an agent
+    // previewed keeps that agent).
+    const pathTo = (u, lv) => (u.lay ? u.lay.all.slice(1, lv + 1).map((L) => L.key) : u.path.slice(0, lv));
+    // The key picked in level lv.
+    const pick = (u, lv, key) => u.nav.pick(pathTo(u, lv).concat([key]));
     // The first action in a chat that stands by itself (L.pv): the path takes the chat its frame shows — the one the hand
     // is in, also when the list names another by now.
     function actOf(u, L, lay) {
       if (u.pvPaths.size > 24) u.pvPaths.clear();
       u.pvPaths.set(L.key, lay.all.slice(1, L.lv + 1).map((x) => x.key));
-      return (key) => { const path = u.pvPaths.get(key) || u.pvPaths.get(L.key); if (path) { active = u.slot; go(u, path); } };
+      return (key) => { const path = u.pvPaths.get(key) || u.pvPaths.get(L.key); if (path) { active = u.slot; u.nav.pick(path); } };
     }
     const listKind = (root, id) => (root === 'messengers' ? 'messenger' : (d.kindOf(id) === 'folder' ? 'folder' : d.kindOf(id)));
 
@@ -340,7 +231,7 @@
         // Over the tabs the head names the group picked (All — the tile's own name «Messengers»).
         o.title = lay && lay.tabs ? (g && o.tab !== 'all' ? g.label : 'Messengers') : (g ? g.label : 'All');
         o.noTabs = !(lay && lay.tabs);
-        o.onTab = (t) => go(u, [t]);
+        o.onTab = (t) => u.nav.pick([t]);
       }
       return o;
     }
@@ -351,7 +242,7 @@
       if (root === 'agents' || root === 'agent') {
         const agent = levels[L.lv - 1] && levels[L.lv - 1].key;
         const f = folderOf(agent);
-        const kept = u.refs.get(key);
+        const kept = u.nav.refs.get(key);
         if (!f) return kept ? { ref: kept, archived: false } : undefined;
         const c = f.chats.find((x) => x.chatKey === key);
         const off = !c && f.archived.find((x) => x.chatKey === key);
@@ -370,7 +261,7 @@
       const kind = listKind(root, u.id);
       const hit = d.lists ? d.lists.find(kind, u.id, listOpts(u, root, levels[L.lv - 1] || L, block), key) : null;
       if (hit && hit.ref) return { ref: d.chat && d.chat.taskRef ? d.chat.taskRef(hit.ref) : hit.ref, archived: hit.archived };
-      const kept = u.refs.get(key);
+      const kept = u.nav.refs.get(key);
       if (kept) return { ref: kept, archived: false };
       return d.lists && d.lists.known() ? null : undefined;
     }
@@ -398,7 +289,7 @@
           const c = (d.news && d.news.cards() || []).find((x) => x.id === card);
           return oneLine(c && (c.source || c.title)) || 'News';
         }
-        case 'ent': return 'Agent';
+        case 'ent': return N.WORD[u.nav.screen && u.nav.screen.who.screen] || 'Card';
         default: return '';
       }
     }
@@ -483,22 +374,19 @@
     // The head of the open thing (the last level picked, a leaf nobody pressed; a screen): what it carries pulled out by
     // its head, and the level above its unit takes then (from: the path, and the screen at once — leave()).
     function headPull(u, L, ref) {
-      const up = (path) => ({ id: u.id, path, leave: () => { const was = u.path.slice(); adopt(u, path); return () => adopt(u, was); } });
+      const path = u.path.slice(0, Math.max(0, L.lv - 1));
+      const from = { id: u.id, path, leave: () => adopt(u, { path, screen: null }) };
       // Nobody pressed it: the path has none of it, its unit has no level to leave.
       if (L.pv) {
         if (L.kind === 'page') return { tile: { kind: 'doc', ref: { page: L.key } } };
         return isLeaf(L.kind) && ref ? { ref } : null;
       }
-      if (L.kind === 'chat' || L.kind === 'letter') return ref ? { ref, from: up(parentOf(u.path, L.lv)) } : null;
-      if (L.kind === 'page') return { tile: { kind: 'doc', ref: { page: L.key } }, from: up(parentOf(u.path, L.lv)) };
-      if (L.kind === 'chats' && u.root === 'messengers') return { tile: { kind: 'folder', ref: { folder: L.key || 'all' } }, list: true, from: up(parentOf(u.path, L.lv)) };
-      if (L.kind === 'agent' && L.lv > 0) return { tile: { kind: 'folder', ref: { agent: L.key } }, list: true, from: up(parentOf(u.path, L.lv)) };
-      if (L.kind === 'ent' && u.agentEnt) {
-        const key = u.agentEnt;
-        const a = agentOf(key) || { key, name: key };
-        return { tile: { kind: 'entity', ref: { screen: 'agent', agent: key, name: oneLine(a.name || key) } },
-          from: { id: u.id, leave: () => { u.agentEnt = null; closeEnt(u); refresh(); return () => { u.agentEnt = key; refresh(); }; } } };
-      }
+      if (L.kind === 'chat' || L.kind === 'letter') return ref ? { ref, from } : null;
+      if (L.kind === 'page') return { tile: { kind: 'doc', ref: { page: L.key } }, from };
+      if (L.kind === 'chats' && u.root === 'messengers') return { tile: { kind: 'folder', ref: { folder: L.key || 'all' } }, list: true, from };
+      if (L.kind === 'agent' && L.lv > 0) return { tile: { kind: 'folder', ref: { agent: L.key } }, list: true, from };
+      // The passport of an agent (the screen of a chat: wc-board-chat.js entPlace, the same pull of its own head).
+      if (L.kind === 'ent') return N.pullOf(u.nav, u.id);
       return null;
     }
     function setPull(n, spec) {
@@ -567,7 +455,7 @@
       const head = make('div', 'lex-today-head lex-unit-agent-head');
       const who = make('button', 'lex-profi-person lex-board-who lex-unit-who');
       who.type = 'button';
-      const on = u.agentEnt === a.key;
+      const on = u.nav.isOpen('agent', a.key);
       who.setAttribute('aria-pressed', String(on));
       who.title = `${oneLine(a.name || a.key)}: ${on ? 'close' : 'open'} the passport`;
       who.setAttribute('aria-label', who.title);
@@ -575,7 +463,14 @@
       const words = make('div', 'lex-profi-person-words');
       words.appendChild(make('div', 'lex-profi-person-name', `${oneLine(a.name || a.key)} ›`));
       who.appendChild(words);
-      who.addEventListener('click', (e) => { e.stopPropagation(); u.agentEnt = on ? null : a.key; if (on) closeEnt(u); refresh(); });
+      // The passport of an agent only shown picks that agent; a chat open under it stays in the path and is back when it closes.
+      who.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const over = pathTo(u, L.lv);
+        const kept = u.path;
+        u.nav.toggle({ kind: 'agent', key: a.key, lv: L.lv, who: { screen: 'agent', agent: { key: a.key, name: a.name || a.key }, name: oneLine(a.name || a.key), chatKey: '' } },
+          over.every((k, i) => k === kept[i]) ? kept : over);
+      });
       head.appendChild(who);
       head.appendChild(make('span', 'lex-board-head-fill'));
       const btn = (d0, label, fn) => {
@@ -604,7 +499,7 @@
         rows.push(S.groupLabel(g.title));
         for (const ch of g.items) {
           const ref = { kind: 'folder_message', chatKey: ch.chatKey, agent: a.key, title: oneLine(ch.title) || 'Chat' };
-          const r = A.line(ch, { agent: { key: a.key, name: a.name || a.key }, open: () => { u.refs.set(ch.chatKey, ref); pick(u, L.lv, ch.chatKey); } });
+          const r = A.line(ch, { agent: { key: a.key, name: a.name || a.key }, open: () => { u.nav.refs.set(ch.chatKey, ref); pick(u, L.lv, ch.chatKey); } });
           // Held and moved: the task chat as a chat tile 4×4 (its press stays the unit's).
           pullable(r, { ref });
           rows.push(markPicked(r, ch.chatKey === sel, ch.chatKey === L.pvKey));
@@ -613,32 +508,14 @@
       putRows(c.box, rows.length ? rows : [S.emptyState({ face: S.agentFace(a.key, { size: 48, quiet: true }), title: 'No chats yet', line: 'New chat in the head starts one.' })]);
       return c.el;
     }
-    function closeEnt(u) {
-      if (u.entNode) { try { u.entNode.close(); } catch (_) { /* gone */ } u.entNode = null; }
-    }
-    // The passport is no key of the path: it closes by its own ✕ («‹» when it stands alone), or a level above it picked.
-    function shutEnt(u) {
-      if (!u.agentEnt) return false;
-      u.agentEnt = null;
-      closeEnt(u);
-      return true;
-    }
-    // alone — one column, the passport stands in the place of its agent as a level of a stack: «‹ <the agent>», no ✕ (the
-    // rule of the screen of whom a chat is with, wc-board-chat.js entPlace); beside the agent — its word and ✕.
+    // The screen of a unit closed with nothing drawn by it (a level it stood over is gone).
+    function closeEnt(u) { u.nav.close(true); }
+    // The passport of an agent, a column of its own; alone — one column, in the place of its agent (wc-board-nav.js place).
     function entCol(u, alone) {
-      const key = u.agentEnt;
-      if (!key || !d.entity) return null;
-      if (!u.entNode || u.entNode.key !== key) {
-        closeEnt(u);
-        const a = agentOf(key) || { key, name: key };
-        const e = d.entity({ screen: 'agent', agent: { key, name: a.name || key }, name: oneLine(a.name || key), chatKey: '' },
-          () => { shutEnt(u); refresh(); }, (anchor) => { if (u.lay) pathMenu(u, u.lay, anchor); });
-        if (!e) return null;
-        e.key = key;
-        u.entNode = e;
-      }
-      u.entNode.place(alone);
-      return u.entNode.el;
+      const e = d.entity ? u.nav.entity((s) => d.entity(s.who, { key: s.key, close: () => u.nav.close(), up: () => u.nav.up(), hold: (b) => pathMenu(u, b) })) : null;
+      if (!e) return null;
+      e.place(alone);
+      return e.el;
     }
     function treeCol(u, L, sel) {
       if (!d.doc || !d.doc.known()) { if (d.doc) d.doc.read(); return ladder(u, 'tree', 'Docs', () => d.doc && d.doc.read()); }
@@ -723,11 +600,11 @@
         if (!r || !r.chatKey) throw new Error('no chat');
         u.news.set(card.id, { chatKey: r.chatKey, title: r.title || card.title });
         card.read = true;
-        if (u.path[lv] === card.id) go(u, u.path.slice(0, lv).concat([`${card.id}|${r.chatKey}`]));
+        if (u.path[lv] === card.id) u.nav.pick(u.path.slice(0, lv).concat([`${card.id}|${r.chatKey}`]));
       }).catch((e) => {
         console.warn('[unit] news:', e && e.message);
         u.news.delete(card.id);
-        if (u.path[lv] === card.id) go(u, u.path.slice(0, lv));
+        if (u.path[lv] === card.id) u.nav.to(lv);
       });
     }
     // A news nobody pressed: its letter as the feed draws it — its words to select, its links, its menu (nothing is marked
@@ -772,48 +649,71 @@
       return c.el;
     }
     // ── the head of the first column: «‹ <parent>» and the path ──
-    function backButton(u, lay, colW) {
-      const parent = lay.folded[lay.folded.length - 1];
-      const name = parent.title;
-      const b = make('button', 'wc-icon-btn lex-board-chat-btn lex-board-back lex-unit-back');
-      b.type = 'button';
+    // One node per unit, the same at every drawing: a board drawn again under the press does not take it away.
+    function backButton(u, name, colW) {
+      let b = u.back;
+      if (!b) {
+        b = make('button', 'wc-icon-btn lex-board-chat-btn lex-board-back lex-unit-back');
+        b.type = 'button';
+        b.append(icon(BACK_D), make('span', 'lex-unit-back-name'));
+        N.pressBack(b, () => backTo(u), (anchor) => pathMenu(u, anchor));
+        u.back = b;
+      }
       b.title = `Back to ${name}`;
-      b.setAttribute('aria-label', `Back to ${name}`);
-      b.appendChild(icon(BACK_D));
-      if (colW >= NAME_W) { b.classList.add('has-name'); b.appendChild(make('span', 'lex-unit-back-name', name)); }
-      let held = false;
-      let timer = 0;
-      b.addEventListener('pointerdown', () => { held = false; clearTimeout(timer); timer = setTimeout(() => { held = true; pathMenu(u, lay, b); }, HOLD_MS); });
-      const stop = () => clearTimeout(timer);
-      b.addEventListener('pointerup', stop);
-      b.addEventListener('pointerleave', stop);
-      b.addEventListener('click', (e) => { e.stopPropagation(); if (held) { held = false; return; } backTo(u, lay); });
+      b.setAttribute('aria-label', b.title);
+      b.classList.toggle('has-name', colW >= NAME_W);
+      b.lastChild.hidden = colW < NAME_W;
+      if (b.lastChild.textContent !== name) b.lastChild.textContent = name;
       return b;
     }
-    // A level picked by the head: the path that ends with it. The passport over it closes — on a path of the same keys too.
-    function goLevel(u, path) {
-      const same = cleanPath(path).join('\n') === u.path.join('\n');
-      const shut = shutEnt(u);
-      if (!same) go(u, path); else if (shut) refresh();
-    }
-    const backTo = (u, lay) => { const v = lay.vis[0]; if (v) goLevel(u, parentOf(u.path, v.lv)); };
-    function pathMenu(u, lay, anchor) {
-      if (!d.menu) return;
-      const items = [{ head: 'Path' }];
-      for (const f of lay.folded) items.push({ label: f.title, onSelect: () => goLevel(u, cleanPath(u.path).slice(0, f.lv)) });
-      for (const v of lay.vis) if (!v.pv) items.push({ label: v.title, checked: v === lay.vis[lay.vis.length - 1] && !v.pv, onSelect: () => { if (v.kind !== 'ent') goLevel(u, cleanPath(u.path).slice(0, v.lv)); } });
-      d.menu(anchor, items);
+    // «‹»: the last level on the screen goes, the level it names comes back at the left.
+    const backTo = (u) => { const L = u.lay && [...u.lay.all].reverse().find((x) => !x.pv && x.kind !== 'ent'); if (L) u.nav.up(L.lv); };
+    // The whole path, the level that stands last checked: an item makes its level the last one.
+    function pathMenu(u, anchor) {
+      if (!d.menu || !u.lay) return;
+      const stand = u.lay.all.filter((L) => !L.pv);
+      const last = stand[stand.length - 1];
+      d.menu(anchor, [{ head: 'Path' }].concat(stand.map((L) => ({ label: L.title, checked: L === last, onSelect: () => { if (L !== last) u.nav.to(L.lv); } }))));
     }
     function pathBar(u, lay) {
-      const bar = make('button', 'lex-unit-path');
-      bar.type = 'button';
-      bar.textContent = lay.folded.map((f) => f.title).join(' › ');
-      bar.title = 'The whole path';
-      bar.addEventListener('click', (e) => { e.stopPropagation(); pathMenu(u, lay, bar); });
+      let bar = u.bar;
+      if (!bar) {
+        bar = make('button', 'lex-unit-path lex-press');
+        bar.type = 'button';
+        bar.title = 'The whole path';
+        bar.addEventListener('click', (e) => { e.stopPropagation(); pathMenu(u, bar); });
+        u.bar = bar;
+      }
+      const words = lay.crumbs.map((L) => L.title).join(' › ');
+      if (bar.textContent !== words) bar.textContent = words;
       return bar;
     }
 
     // ── the unit ──
+    // What the unit shows at a width: its levels, the screen open over them, the columns. Nothing is changed by looking
+    // (stale — the screen open stood over a level that is gone).
+    function look(u, root, block, width) {
+      let full = levelsOf(root, u.path, u.rootKey);
+      // An agent removed: its level says so and nothing stands after it (its chats are gone with it).
+      if (root === 'agents' && full[1] && agentsList() && !agentOf(full[1].key)) full = full.slice(0, 2);
+      if (root === 'agent' && agentsList() && !agentOf(u.rootKey)) full = full.slice(0, 1);
+      // A leaf whose thing is not there any more keeps its level (the empty state says so); nothing to cut here.
+      const leafL = full[full.length - 1];
+      const s = u.nav.screen;
+      let levels = full;
+      let ent = null;
+      if (s && s.kind === 'agent') {
+        const host = full.find((L) => L.kind === 'agent' && L.key === s.key && L.lv === s.lv);
+        // Over its agent: a chat open under it waits in the path.
+        if (host) { ent = 'agent'; levels = full.slice(0, host.lv + 1); }
+      } else if (s && (leafL.kind === 'chat' || leafL.kind === 'letter')) {
+        const c = chatOf(u, root, leafL, full, block);
+        if (c === undefined || (c && c.ref && global.LexBoard.refKey(c.ref) === s.key)) ent = 'chat';
+      }
+      const lay = layoutOf(levels, width, { preview: (L) => previewKey(u, root, L, block), ent });
+      for (const L of lay.all) L.title = titleOf(u, root, L, lay.all, block, lay);
+      return { lay, leafL, stale: !!s && !ent };
+    }
     function tile(id, dims, block) {
       const root = rootOf(d.kindOf(id), block && block.ref);
       // The unit of one agent has no list of rows of its own to fall back to: it stands at any size, one column (a stack).
@@ -823,28 +723,10 @@
       u.rootKey = root === 'agent' ? String(block.ref.agent) : null;
       u.ref = (block && block.ref) || null;
       const width = Math.max(0, Number(dims.width) || 0);
-      let levels = levelsOf(root, u.path, u.rootKey);
-      // An agent removed: its level says so and nothing stands after it (its chats are gone with it).
-      if (root === 'agents' && levels[1] && agentsList() && !agentOf(levels[1].key)) levels = levels.slice(0, 2);
-      if (root === 'agent' && agentsList() && !agentOf(u.rootKey)) levels = levels.slice(0, 1);
-      // A leaf whose thing is not there any more keeps its level (the empty state says so); nothing to cut here.
-      if (u.agentEnt && !(levels[levels.length - 1].kind === 'agent' && levels[levels.length - 1].key === u.agentEnt)) { u.agentEnt = null; closeEnt(u); }
-      const leafL = levels[levels.length - 1];
+      const { lay, leafL, stale } = look(u, root, block, width);
+      if (stale) closeEnt(u);
+      const ws = colWidths(lay.vis, width, { cells: dims.w, ent: lay.inside && lay.screen === 'beside' });
       const chatSlot = u.slot;
-      const entOn = (isLeaf(leafL.kind) && leafL.kind !== 'page' && d.chat && d.chat.entOn(chatSlot)) || !!u.agentEnt;
-      const lay = layoutOf(levels, width, { preview: (L) => previewKey(u, root, L, block), ent: entOn });
-      for (const L of lay.all) L.title = titleOf(u, root, L, lay.all, block, lay);
-      // The screen of whom a chat is with stands inside the chat's column (wc-board-chat.js leaf): it took the room of one
-      // more level when the columns were counted, the chat's column holds both. The passport of an agent is a column.
-      lay.vis = lay.vis.filter((L) => L.kind !== 'ent' || !!u.agentEnt);
-      // One column with that screen open: the column is the chat's (the screen stands in it), not an empty tile — an empty
-      // one let the live chat go and loaded it again when the tile was widened.
-      if (!lay.vis.length && isLeaf(leafL.kind)) {
-        const L = lay.all[leafL.lv];
-        lay.vis = [L];
-        lay.folded = lay.folded.filter((x) => x !== L);
-      }
-      const ws = colWidths(lay.vis, width, { cells: dims.w, ent: lay.all.some((L) => L.kind === 'ent') && !u.agentEnt });
       const fixed = ws.reduce((a, w) => a + (w || 0), 0);
       const nFlex = ws.filter((w) => w == null).length || 1;
       if (!u.el) {
@@ -859,16 +741,17 @@
       const cols = [];
       // The passport moves to another column when the width changes their number: its scroll stays (a corner pulled draws
       // the tile past the board's own keepState).
-      const entBody = u.entNode ? u.entNode.el.querySelector('.lex-board-ent-body') : null;
+      const scr = u.nav.screen;
+      const entBody = scr && scr.node ? scr.node.el.querySelector('.lex-board-ent-body') : null;
       const entTop = entBody ? entBody.scrollTop : 0;
       let chatShown = false;
       let chatMissing = false;
       // The open thing: the last level picked (not the root, in the path), a leaf that stands by itself (a chat, a letter, a
       // page nobody pressed — pulled out as a pressed one, Gennady 30.11.2026) — or the passport of the agent beside it. Its
       // head pulls it out (wave 4); «Open as a block» of ⋯ does the same.
-      const picked = cleanPath(u.path).length;
+      const picked = u.path.length;
       const isPicked = (L) => !L.pv && L.lv > 0 && L.lv <= picked && L.kind !== 'ent';
-      const openL = [...lay.vis].reverse().find((L) => (L.kind === 'ent' && !!u.agentEnt) || isPicked(L) || (L.pv && isLeaf(L.kind))) || null;
+      const openL = [...lay.vis].reverse().find((L) => L.kind === 'ent' || isPicked(L) || (L.pv && isLeaf(L.kind))) || null;
       // The list picked last beside a leaf nobody pressed: its head pulls it too.
       const listL = openL && openL.pv ? [...lay.vis].reverse().find(isPicked) || null : null;
       const onBoard = d.onBoard ? d.onBoard() : null;
@@ -890,7 +773,7 @@
           else if (L.kind === 'agent') node = agentCol(u, L, sel, colW);
           else if (L.kind === 'tree') node = treeCol(u, L, sel);
           else if (L.kind === 'news') node = newsCol(u, L, sel);
-          else if (L.kind === 'ent') { node = entCol(u, lay.vis.length === 1); leafBack = first; }
+          else if (L.kind === 'ent') { node = entCol(u, lay.screen === 'alone'); leafBack = first; }
           else if (L.pv && L.kind === 'letter') {
             node = newsPreview(u, L);
             const card = node ? ((d.news && d.news.cards()) || []).find((x) => x.id === L.key) : null;
@@ -903,12 +786,12 @@
             else if (!c) { chatMissing = true; node = gone(L.kind === 'letter' ? 'This news is gone' : 'This chat was deleted', 'It is not in this list any more.', id); }
             else {
               loaded(u, `leaf|${L.key}`);
-              u.refs.set(L.key, c.ref);
-              leafRef = c.ref;
+              u.nav.refs.set(L.key, c.ref);
+              leafRef = isNew(c.ref) ? null : c.ref;
               node = d.chat.leaf(chatSlot, c.ref, {
-                width: colW, now: u.pressed, archived: c.archived, onAct: L.pv ? actOf(u, L, lay) : null,
-                back: first ? () => backTo(u, lay) : null, backTo: first ? lay.folded[lay.folded.length - 1].title : null,
-                hold: first ? (anchor) => pathMenu(u, lay, anchor) : null,
+                nav: u.nav, place: lay.inside && !L.pv ? lay.screen : null, now: u.pressed, archived: c.archived, onAct: L.pv ? actOf(u, L, lay) : null,
+                back: first ? () => backTo(u) : null, backTo: first ? lay.folded[lay.folded.length - 1].title : null,
+                hold: first ? (anchor) => pathMenu(u, anchor) : null,
               });
               chatShown = true;
               leafBack = first;
@@ -925,21 +808,24 @@
         col.classList.toggle('is-current', u.cur === i);
         col.style.width = ws[i] != null ? `${ws[i]}px` : '';
         // The head of the first column: «‹ <parent>» (a chat and a passport have their own) and the path folded under it.
-        const head = node.querySelector ? node.querySelector('.lex-today-head') : null;
+        // The screen of a chat alone in its column has the head: «‹ <the chat>», the path under it.
+        const head = node.querySelector ? (lay.inside && lay.screen === 'alone' && node.querySelector('.lex-board-ent > .lex-today-head')) || node.querySelector('.lex-today-head') : null;
         if (head) {
-          const had = head.querySelector(':scope > .lex-unit-back');
-          if (had) had.remove();
-          if (first && !leafBack) head.insertBefore(backButton(u, lay, colW), head.firstChild);
-          const bar = head.parentNode && head.parentNode.querySelector(':scope > .lex-unit-path');
-          if (bar) bar.remove();
-          if (first) head.after(pathBar(u, lay));
+          if (first && !leafBack) {
+            const b = backButton(u, lay.folded[lay.folded.length - 1].title, colW);
+            if (head.firstChild !== b) head.insertBefore(b, head.firstChild);
+          } else if (u.back && node.contains(u.back)) u.back.remove();
+          if (first) {
+            const bar = pathBar(u, lay);
+            if (bar.previousSibling !== head) head.after(bar);
+          } else if (u.bar && node.contains(u.bar)) u.bar.remove();
         }
         // The head of the open thing pulls it out; the passport column — by its own head (the whole screen is marked:
         // its body is no place to start a gesture). The rows of a list say «on board» for what stands as a tile.
         const hp = (L === openL || (listL && L === listL)) && (L.kind !== 'chat' && L.kind !== 'letter' ? true : !!leafRef) ? headPull(u, L, leafRef) : null;
         if (L === openL) u.openSpec = hp;
         if (L.kind === 'ent') setPull(node, hp);
-        else if (head) setPull(head, hp);
+        else if (head && !(head.parentNode && head.parentNode.classList.contains('lex-board-ent'))) setPull(head, hp);
         if (!isLeaf(L.kind) && L.kind !== 'ent') markBoard(node, onBoard);
         const parts = [node];
         if (u.find && u.find.i === i) parts.unshift(findBar(u, node));
@@ -1029,7 +915,7 @@
       if (!Number.isFinite(lv)) return false;
       const key = ref.chatKey || (ref.order ? `__lex_profi__${ref.order}` : '');
       if (!key) return false;
-      u.refs.set(key, ref);
+      u.nav.refs.set(key, ref);
       active = slot;
       pick(u, lv, key);
       return true;
@@ -1050,7 +936,7 @@
       else if (u.root === 'agent') { if (agentish && String(ref.agent || '') === u.rootKey) path = [key]; }
       else if (u.root === 'messengers') {
         if (!agentish && ref.kind !== 'lex') {
-          const cur = cleanPath(u.path)[0] || 'all';
+          const cur = u.path[0] || 'all';
           if (has('messenger', { tab: cur })) path = [cur, key];
           else if (cur !== 'all' && has('messenger', { tab: 'all' })) path = ['all', key];
         }
@@ -1061,13 +947,43 @@
       }
       if (!path) return null;
       return { path, go: () => {
-        const was = u.path.slice();
-        u.refs.set(key, ref);
+        u.nav.refs.set(key, ref);
         // Opened by a drop, not a press: its field leaves the cursor on the board (⌘Z undoes the drop there).
         if (d.chat && d.chat.quiet) d.chat.quiet(u.slot);
-        adopt(u, path, true);
-        return () => adopt(u, was);
+        return adopt(u, { path, screen: null }, true);
       } };
+    }
+    // A chat opened here not by its row: the pencil «New chat» of «Chats» (not kept in the layout till it has a key —
+    // named), a chat opened from outside. true — it opens here; false — this unit does not hold it; null — no unit stands.
+    // block — its tile goes on the whole board next (a small list is no unit yet): a new chat is taken by its path ahead.
+    function openIn(id, ref, block) {
+      if (block) {
+        if (!isNew(ref) || rootOf(d.kindOf(id), block.ref) !== 'chats') return null;
+        const made = unitOf(id, block);
+        made.root = 'chats';
+        made.nav.refs.set(ref.chatKey, ref);
+        active = made.slot;
+        adopt(made, { path: [ref.chatKey], screen: null }, true);
+        return true;
+      }
+      const u = units.get(slotOf(id));
+      if (!u || !u.el || !u.el.isConnected || !u.root || !ref) return null;
+      const fresh = isNew(ref) && u.root === 'chats';
+      const place = fresh ? { path: [ref.chatKey] } : dock(id, ref);
+      if (!place) return false;
+      u.nav.refs.set(place.path[place.path.length - 1], ref);
+      active = u.slot;
+      if (fresh) adopt(u, { path: place.path, screen: null }, true);
+      else if (!u.nav.pick(place.path)) refresh();
+      return true;
+    }
+    // The new chat open here got its key: the path takes it, the frame stays as it is.
+    function named(id, ref) {
+      const u = units.get(slotOf(id));
+      const last = u ? u.path.length - 1 : -1;
+      if (last < 0 || !isNew({ chatKey: u.path[last] })) return;
+      u.nav.refs.set(ref.chatKey, ref);
+      u.nav.pick(u.path.slice(0, last).concat([ref.chatKey]));
     }
     // «Open as a block» of ⋯ of the tile: the open thing of the unit (as its head pulls it), or nothing.
     // And the lists picked above it, by name, nearest first («Open Telegram as a block»).
@@ -1085,6 +1001,8 @@
     return {
       tile,
       press,
+      openIn,
+      named,
       dock,
       blockItems,
       // A letter of another block (the small News of «Today»), as a row of News carries it; known — its chat opened there.
@@ -1101,18 +1019,13 @@
         if (!root) return null;
         if (!roomy(dims)) return 1;
         const u = unitOf(id, block);
-        let levels = levelsOf(root, u.path, root === 'agent' ? String(block.ref.agent) : null);
-        if (root === 'agents' && levels[1] && agentsList() && !agentOf(levels[1].key)) levels = levels.slice(0, 2);
-        const leafL = levels[levels.length - 1];
-        const agentEnt = u.agentEnt && leafL.kind === 'agent' && leafL.key === u.agentEnt ? u.agentEnt : null;
-        const entOn = (isLeaf(leafL.kind) && leafL.kind !== 'page' && d.chat && d.chat.entOn(u.slot)) || !!agentEnt;
-        const lay = layoutOf(levels, Math.max(0, Number(dims.width) || 0), { preview: (L) => previewKey(u, root, L, block), ent: entOn });
-        return lay.vis.filter((L) => L.kind !== 'ent' || !!agentEnt).length;
+        u.rootKey = root === 'agent' ? String(block.ref.agent) : null;
+        return look(u, root, block, Math.max(0, Number(dims.width) || 0)).lay.vis.length;
       },
       // For the live checks: the path of a tile on the screen and what it shows.
-      _unit: (id) => { const u = units.get(slotOf(id)); return u ? { path: u.path.slice(), cols: u.lay ? u.lay.vis.map((L) => ({ kind: L.kind, key: L.key, pv: !!L.pv, title: L.title })) : [], folded: u.lay ? u.lay.folded.map((L) => L.title) : [], tabs: !!(u.lay && u.lay.tabs) } : null; },
+      _unit: (id) => { const u = units.get(slotOf(id)); return u ? { path: u.path, cols: u.lay ? u.lay.vis.map((L) => ({ kind: L.kind, key: L.key, pv: !!L.pv, title: L.title })) : [], folded: u.lay ? u.lay.folded.map((L) => L.title) : [], tabs: !!(u.lay && u.lay.tabs) } : null; },
     };
   }
 
-  global.WcBoardUnit = { create, fit, colWidths, levelsOf, layoutOf, cleanPath, rootOf, dayGroups, parentOf, isLeaf, LIST_MIN, LIST_MAX, LEAF_MIN };
+  global.WcBoardUnit = { create, rootOf, dayGroups };
 })(typeof window !== 'undefined' ? window : globalThis);

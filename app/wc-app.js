@@ -1990,6 +1990,8 @@
     ...whoDeps,
     // A row of a unit «list + open» (wc-board-unit.js) pressed; a row of a small list — its chat as a tile beside it.
     unitPress: (blockId, row, ref) => !!(boardUnit && boardUnit.press(blockId, row, ref)),
+    unitOpen: (blockId, ref, block) => (boardUnit ? boardUnit.openIn(blockId, ref, block) : null),
+    unitNamed: (blockId, ref) => { if (boardUnit) boardUnit.named(blockId, ref); },
     beside: (blockId, ref) => today.openBeside(blockId, ref),
     // A letter pulled out of News opens (and is marked read) once its tile stands in view (wc-board-chat.js letterTile).
     // The unit of News knows its letter by the chat the tile holds from now on (newsPull).
@@ -2048,7 +2050,7 @@
     if (!(SECTIONS.agents && SECTIONS.agents.build)) return null;
     const live = ensureSection('agents');
     if (!live || !live.agents) return null;
-    if (!unitAgentsWatched) { unitAgentsWatched = true; live.watch(() => today.refresh()); }
+    if (!unitAgentsWatched) { unitAgentsWatched = true; live.onList(() => today.refresh()); }
     return live;
   };
   boardUnit = global.WcBoardUnit && boardChat ? global.WcBoardUnit.create({
@@ -2060,7 +2062,7 @@
     agents: unitAgents,
     newAgentChat: (a) => { newAgentChat(a).catch((e) => console.warn('[wc] unit new agent chat:', e && e.message)); },
     openLog: (key) => { showSection('agents', { back: true, enter: (l) => l.log(key) }).catch((e) => console.warn('[wc] unit log:', e && e.message)); },
-    entity: (who, onClose, hold) => global.WcBoardChat.entity(whoDeps, who, { key: `agent:${who.agent.key}`, onClose, hold }),
+    entity: (who, o) => global.WcBoardChat.entity(whoDeps, who, o),
     news: {
       cards: () => boardNewsCards(),
       open: (card) => newsRpc('open_news_item', { p_op_id: global.LexSection.newOpId(), p_item_id: String(card.id) }),
@@ -2210,6 +2212,8 @@
   // The main page is on the screen: an account that has chats with people, a new empty chat of Lex, no section, no chat of
   // a person. The first message sent takes the page away (the thread is not empty then, WcThread.onEmpty).
   function homeOn() {
+    // The frame of a tile has no main page under it: its new chat is an empty chat with its field.
+    if (embed) return false;
     // The field over a dimmed screen (В7.64) holds the screen it was opened on: a voice or a dictation that made the new
     // chat on the server before a word was sent does not take the main page away from under the dimming.
     if (quick) return quick.home;
@@ -2342,7 +2346,7 @@
     paintFieldProfile();
   }
   function homeOnNow() {
-    return hasPeople() && !sectionOn && !state.conversationId && !profiChat && WcThread.isEmpty();
+    return !embed && hasPeople() && !sectionOn && !state.conversationId && !profiChat && WcThread.isEmpty();
   }
   function quickAgent() {
     // The agent whose screens are open — `currentAgent()` of the section Agents ({ key, name } | null on the list).
@@ -3719,7 +3723,7 @@
     if (!(o && o.bot)) delete person.dataset.bot;
     person.replaceChildren(...(nodes || []));
     person.hidden = !nodes;
-    if (open && whoEnt) person.setAttribute('aria-pressed', 'true');
+    if (open && whoNav && whoNav.screen) person.setAttribute('aria-pressed', 'true');
     else person.removeAttribute('aria-pressed');
     // The second line of the head takes the live words — the network, «typing…» (wc-header.js).
     if (global.WcHeader && WcHeader.headPainted) WcHeader.headPainted(person);
@@ -3727,10 +3731,14 @@
   // ── The screen of whom the window's own chat is with (docs/spec/20-chat.md, «Шапка чата на доске»): the head of a chat of
   // a person, a group, an order or an agent opens it one level right of the chat (wc-board-chat.js entity, the same as in
   // a tile of the board) — in the chat's place, «‹ <the chat>» back, when the window holds no chat and screen of 320 each.
+  // What is open, its width and its ways back — wc-board-nav.js, as in a tile.
   // The name again, ✕ or «‹» close it; another chat, a section or the board close it too. The frame of a tile has no
   // screen of its own: the head of its tile opens the tile's (whoScreen gives null there, the chat keeps its old door).
-  let whoEnt = null;
-  const WHO_PAIR = 640;
+  const whoNav = global.WcBoardNav ? global.WcBoardNav.create({
+    changed: () => whoPlace(),
+    // A person or a group deleted from Lex in the card: his chat is off the list — the main page is shown.
+    gone: () => newConversation(),
+  }) : null;
   // Who the open chat is with: the kind of its profile, the name, the photo, the line under the name, the agent of a task
   // chat. null — no chat of a person, a group or an agent is open.
   function whoOfWindow() {
@@ -3747,41 +3755,46 @@
   }
   // The press of the head of the open chat (lex-profi.js personOpen, bar): the screen opens or closes. null in a frame.
   function whoScreen() {
-    return embed || !global.WcBoardChat || !global.WcBoardChat.entity ? null : () => whoToggle();
+    return embed || !whoNav || !global.WcBoardChat || !global.WcBoardChat.entity ? null : () => whoToggle();
   }
   function whoToggle() {
-    if (whoClose()) return;
     const w = whoOfWindow();
     const screen = w ? global.WcBoardChat.screenOf(w.kind, w.agent, whoDeps) : null;
-    if (!screen) return;
-    whoEnt = global.WcBoardChat.entity(whoDeps, Object.assign({}, w, { screen, folder: w.kind !== 'order' }),
-      { key: w.chatKey, onClose: () => whoClose() });
-    whoEnt.el.classList.add('wc-ent');
-    profiEls().main.appendChild(whoEnt.el);
-    whoPlace();
+    if (!whoNav) return;
+    if (whoNav.screen) { whoNav.close(); return; }
+    if (screen) whoNav.open({ kind: 'chat', key: w.chatKey, who: Object.assign({}, w, { screen, folder: w.kind !== 'order' }) });
   }
+  // The place is counted by the width of the chat itself: the column of the rail and the list comes and goes over a moment
+  // with the window, and by a press with no window changing at all. The classes set change nothing of that width.
+  let whoSize = null;
   function whoPlace() {
     const { main, person } = profiEls();
-    if (person && !person.disabled) person.setAttribute('aria-pressed', String(!!whoEnt));
-    main.classList.toggle('has-ent', !!whoEnt);
-    const alone = !!whoEnt && main.clientWidth < WHO_PAIR;
+    if (!whoSize && whoNav.screen && global.ResizeObserver) {
+      let w = 0;
+      whoSize = new ResizeObserver(() => global.requestAnimationFrame(() => {
+        if (main.clientWidth === w) return;
+        w = main.clientWidth;
+        if (whoNav.screen) whoPlace();
+      }));
+      whoSize.observe(main);
+    }
+    const e = whoNav.entity((s) => {
+      const made = global.WcBoardChat.entity(whoDeps, s.who, { key: s.key, close: () => whoNav.close(), up: () => whoNav.up() });
+      made.el.classList.add('wc-ent');
+      main.appendChild(made.el);
+      return made;
+    });
+    if (person && !person.disabled) person.setAttribute('aria-pressed', String(!!e));
+    main.classList.toggle('has-ent', !!e);
+    const alone = !!e && global.WcBoardNav.place(main.clientWidth) === 'alone';
     main.classList.toggle('is-ent-alone', alone);
-    if (whoEnt) whoEnt.place(alone);
+    if (!e) { main.style.removeProperty('--wc-ent-w'); return; }
+    main.style.setProperty('--wc-ent-w', `${global.WcBoardNav.screenWidth(main.clientWidth)}px`);
+    e.place(alone);
   }
-  function whoClose() {
-    if (!whoEnt) return false;
-    const e = whoEnt;
-    whoEnt = null;
-    const gone = e.close();
-    whoPlace();
-    // A person or a group deleted from Lex in the card: his chat is off the list — the main page is shown.
-    if (gone) newConversation();
-    return true;
-  }
-  global.addEventListener('resize', () => { if (whoEnt) whoPlace(); });
   function leaveProfiChat() {
     const { main, link, who } = profiEls();
-    whoClose();
+    if (whoNav) whoNav.close();
     paintPersonHead(null);
     if (global.WcFind) WcFind.setAvailable(false);
     link.replaceChildren();
@@ -3856,7 +3869,7 @@
   }
   function enterProfiChat(chat) {
     const { main } = profiEls();
-    if (whoEnt && whoEnt.key !== String((chat && chat.data && chat.data.chatKey) || '')) whoClose();
+    if (whoNav && whoNav.screen && whoNav.screen.key !== String((chat && chat.data && chat.data.chatKey) || '')) whoNav.close();
     if (isAgentChat(chat)) chat.data = withAgentStop(chat.data);
     profiChat = chat;
     WcThread.setProfiChat(chat);
@@ -4867,7 +4880,7 @@
   async function newConversation(opts) {
     // opts.stay — the field over a dimmed screen makes the new chat ready under it: the section on the screen stays.
     const stay = !!(opts && opts.stay);
-    if (opts && opts.typing && !stay) homeToAll();
+    if (opts && opts.typing && !stay && !embed) homeToAll();
     // A new chat of Lex stands in Flow: a section of the rail gives the place back.
     if (!stay) { railRoom = null; splitWanted = false; }
     if (WcThread.isStreaming()) leaveStream();
@@ -4891,9 +4904,10 @@
     paintHome();
     WcBus.call('WC_NEW_CONVERSATION').catch((err) => console.warn('[wc] new:', err && err.message));
     // «New chat» and the pencil: where the main page has no field of its own (the chats of the people stand on it), the
-    // field rises over it dimmed, as from the capsule (В7.64); elsewhere the empty chat takes the cursor.
+    // field rises over it dimmed, as from the capsule (В7.64); elsewhere (the frame of a tile too) the empty chat takes
+    // the cursor.
     if (opts && opts.typing && !stay) {
-      if (flow.hasPeople) openQuick('type').catch((e) => console.warn('[wc] quick:', e && e.message));
+      if (flow.hasPeople && !embed) openQuick('type').catch((e) => console.warn('[wc] quick:', e && e.message));
       else WcComposer.focus({ raiseKeyboard: true });
     }
   }
@@ -7560,7 +7574,9 @@
       embedQuiet = !!(place && place.quiet);
       if (!embed || !place) return;
       embedWait(null);
-      const go = place.chatKey === EMBED_NEW ? newConversation() : openFromNotification(place);
+      // A chat still on its way here does not come over the new one.
+      if (place.chatKey === EMBED_NEW) { notificationOpens += 1; openSeq += 1; }
+      const go = place.chatKey === EMBED_NEW ? newConversation({ typing: true }) : openFromNotification(place);
       return Promise.resolve(go).catch((e) => console.warn('[wc] tile open:', e && e.message)).then(() => embedTell());
     },
     embedWaits: () => !!embedLater,
