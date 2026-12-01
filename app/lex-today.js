@@ -672,10 +672,10 @@
       const b = boards.get(space);
       return !!(b && b.store.layout.tiles.some((t) => t.id === id));
     }
-    function blockOf(id, dims, tile) {
+    function blockOf(id, dims, tile, preview) {
       const kind = LB.kindOf(id);
       // The lists and the folders of chats read on their own (wc-messenger.js), not from the answer of «Today».
-      if (LISTS.has(id) || kind === 'folder') return deps.lists ? deps.lists.block(kind === 'folder' ? 'folder' : id, id, dims, { picked: pickedFor(id), ref: tile && tile.ref }) : null;
+      if (LISTS.has(id) || kind === 'folder') return deps.lists ? deps.lists.block(kind === 'folder' ? 'folder' : id, id, dims, { picked: pickedFor(id), ref: tile && tile.ref, preview }) : null;
       // A document, the pages of Docs, a section whole: the window's (wc-board-doc.js, the sections of wc-app.js).
       if (kind === 'doc' || kind === 'pages' || kind === 'entity' || kind === 'section') return deps.tileOf ? deps.tileOf(kind, id, dims, tile) : null;
       if (!settled || !held) return S.todayPlace(dims.height);
@@ -873,7 +873,7 @@
         // A section, an agent, a screen of one: drawn once for the catalog, not as a tile (webchat/wc-board-section.js preview).
         const own = deps.preview ? deps.preview(tile, dims) : undefined;
         if (own !== undefined) return own;
-        return blockOf(tile.id, dims, tile);
+        return blockOf(tile.id, dims, tile, true);
       } catch (e) { console.warn('[today] preview:', e && e.message); return null; }
     }
     // ‹ in the head of a tile on the whole board: back to the board (a chat open there has its own ‹, wc-board-chat.js).

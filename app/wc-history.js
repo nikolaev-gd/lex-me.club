@@ -141,9 +141,10 @@
     account: accountId,
   });
 
-  async function post(path, body, prefer) {
+  async function post(path, body, prefer, signal) {
     const out = await rest(path, {
       method: 'POST',
+      ...(signal ? { signal } : {}),
       headers: Object.assign({ 'Content-Type': 'application/json' }, prefer ? { Prefer: prefer } : {}),
       body: JSON.stringify(body),
     });
@@ -153,7 +154,7 @@
   }
 
   // News: its database functions and its one server call (lex-news.js).
-  const rpc = (name, args) => post('/rest/v1/rpc/' + name, args || {});
+  const rpc = (name, args, signal) => post('/rest/v1/rpc/' + name, args || {}, null, signal);
 
   async function newsPost(kind, body) {
     const token = await A().validToken();
@@ -516,26 +517,80 @@
     if (fresh.size) pages.rows = pages.rows.filter((r) => !(fresh.get(r.turn_uid) || {}).deleted).map((r) => fresh.get(r.turn_uid) || r);
   }
   // One page more of the chat `key` → { turns: the turns of the page, oldest first, more }; null — nothing is known of it.
-  async function earlierPage(key) {
+  // The pages of one chat come one after another: each is asked from the first message the one before it brought, so
+  // nothing is left between two of them and none brings what the other has. A second call while a page of the scroll waits
+  // or is on its way gets that page.
+  const PAGE_WAIT_MS = 30000;   // a page that does not come lets the next one go
+  const lines = new Map();      // key → the last page asked for
+  const asked = new Map();      // key → the earlier page waiting or on its way
+  function inLine(key, run) {
+    const p = (lines.get(key) || Promise.resolve()).then(run);
+    const tail = p.then(() => {}, () => {}).then(() => { if (lines.get(key) === tail) lines.delete(key); });
+    lines.set(key, tail);
+    return p;
+  }
+  const inTime = () => (typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? { signal: AbortSignal.timeout(PAGE_WAIT_MS) } : {});
+  function earlierPage(key) {
+    if (!isEmFeedKey(key) && !isFolderKey(key)) return Promise.resolve(null);
+    if (asked.has(key)) return asked.get(key);
+    const p = inLine(key, () => readEarlier(key)).finally(() => { asked.delete(key); });
+    asked.set(key, p);
+    return p;
+  }
+  async function readEarlier(key) {
     const em = isEmFeedKey(key);
-    if (!em && !isFolderKey(key)) return null;
     const read = lastRead.get(key);
+    const at = pages;
     const rows = pages && pages.key === key ? pages.rows : (read && read.turns) || [];
     const first = rows[0];
     if (!first || !first.turn_uid) return null;
     const out = await rest('/rest/v1/rpc/' + (em ? 'lex_em_feed_turns' : 'lex_folder_turns'), {
       method: 'POST',
+      ...inTime(),
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ p_chat_key: key, p_before_at: rowAt(first) || null, p_before_uid: first.turn_uid, p_limit: em ? EM_PAGE : FOLDER_PAGE }),
     });
+    return joinPage(key, em, rows, out, at);
+  }
+  // The turns from a message of a chat of a folder (found by the search) to the first one this window has, in one answer
+  // (lex_folder_turns_to, chat_search.sql): the feed stays in one piece → { turns, more, found }; null — nothing is known
+  // of the chat; lost — another chat was paged meanwhile, its rows are the ones kept.
+  function pageTo(key, uid) {
+    return isFolderKey(key) ? inLine(key, () => readTo(key, String(uid))) : Promise.resolve(null);
+  }
+  async function readTo(key, uid) {
+    const read = lastRead.get(key);
+    const at = pages;
+    const rows = pages && pages.key === key ? pages.rows : (read && read.turns) || [];
+    const first = rows[0];
+    if (!first || !first.turn_uid) return null;
+    // A page asked before this one brought it.
+    if (pages && pages.key === key && rows.some((r) => r && r.turn_uid === uid)) return { turns: [], more: pages.more, found: true };
+    const out = await rest('/rest/v1/rpc/lex_folder_turns_to', {
+      method: 'POST',
+      ...inTime(),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_chat_key: key, p_to_uid: uid, p_before_at: rowAt(first) || null, p_before_uid: first.turn_uid }),
+    });
+    if (!out || !out.found) return { turns: [], more: !!(out && out.more), found: false };
+    const page = await joinPage(key, false, rows, out, at);
+    return Object.assign(page, { found: !page.lost });
+  }
+  // The answer of an earlier page joined to the rows of the chat read so far → { turns: of the page, oldest first, more }.
+  async function joinPage(key, em, rows, out, at) {
+    // Another chat was paged while this page was on its way: the rows kept are its (the open chat's pages stay whole).
+    if (pages && pages.key !== key && pages !== at) return { turns: [], more: !!(out && out.more), lost: true };
     // The chat was read again, or paged, while the page was on its way: its first row may be another one now.
     const now = pages && pages.key === key ? pages.rows : ((lastRead.get(key) || {}).turns || rows);
     const have = new Set(now.map((r) => r && r.turn_uid));
     const got = ((out && Array.isArray(out.turns)) ? out.turns : []).filter((r) => r && !have.has(r.turn_uid));
     const page = got.concat(rows.filter((r) => r && !have.has(r.turn_uid) && before(r, now[0])));
-    // A page with nothing new is the beginning, whatever it says: it is not asked for again and again.
-    const more = !!(out && out.more) && got.length > 0;
-    pages = { key, rows: page.concat(now), more };
+    // A page with nothing new, asked from the first message there still is, is the beginning, whatever it says: it is not
+    // asked for again and again. Asked from another one, it says nothing of what is before the first.
+    const was = pages && pages.key === key ? pages.more : !!(lastRead.get(key) || {}).more;
+    const stale = !now[0] || !rows[0] || now[0].turn_uid !== rows[0].turn_uid;
+    const more = got.length ? !!(out && out.more) : stale ? was : false;
+    pages = { key, rows: page.concat(now), more, built: (pages && pages.key === key && pages.built) || [] };
     const turns = page.filter((r) => em || r.chat_key === key).map(toTurn);
     const editable = (out && Array.isArray(out.editable)) ? new Set(out.editable.map(String)) : null;
     // The pictures of a page come together: one after another they hold the page for as long as all of them take.
@@ -547,7 +602,21 @@
       const url = pic && global.WcAttach ? await global.WcAttach.url(null, pic.path).catch(() => null) : null;
       if (url) t.images = [pic.width > 0 && pic.height > 0 ? { src: url, width: Number(pic.width), height: Number(pic.height) } : url];
     }));
+    if (!em && pages && pages.key === key) pages.built = turns.concat(pages.built || []);
     return { turns, more };
+  }
+  // The turns of the pages read so far of this chat, oldest first → { turns, more }.
+  const pageTurns = (key) => (pages && pages.key === key ? { turns: pages.built || [], more: pages.more } : { turns: [], more: false });
+  // The turns of a reading that began before a page came, with that page before them (the feed is drawn once the reading
+  // is in: without it the page would go from the screen and come back).
+  function earlierOf(key, turns) {
+    const built = pages && pages.key === key ? pages.built : null;
+    if (!built || !built.length || !turns || !turns.length) return turns;
+    const have = new Set(turns.map((t) => t.uid));
+    const first = turns[0].uid;
+    // Not joined: what stands between the two was not read.
+    if (have.has(built[0].uid) || !pages.rows.some((r) => r && r.turn_uid === first)) return turns;
+    return built.filter((t) => t.uid && !have.has(t.uid)).concat(turns);
   }
   // A call of an edge function of the folders with the person's pass: the answer's JSON, or the error with the words of
   // the server (`status` — its HTTP code, none when the call itself failed). GET has no body.
@@ -1011,6 +1080,9 @@
     earlierPage,
     touchPages,
     folderEarlier: earlierPage,
+    pageTo,
+    pageTurns,
+    earlierOf,
     folderSend,
     folderSendVoice,
     canSendVoice,

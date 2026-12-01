@@ -41,6 +41,11 @@
 //   kept                    { take(id), write(id, v) } — the tab picked in a small Messengers, over a reload
 //   turnsOf(ref)            → Promise of the last turns of a chat (folder_item / profi_item, read only, nothing taken), or
 //                           null: the chat pane of a wide block with no chat open shows them (read again after PREVIEW_MS)
+//   space()                 the space on the screen: every tile of «Messengers» has its own search, by `<space>|<id>`
+//   search                  the search in the head of «Messengers» (lex-search.js, В7.116), or nothing: { ask(q, cursor,
+//                           signal) → the answer of lex_search, recent() → the keys of the chats opened last, opened(key),
+//                           pick(id, ref, found) a row pressed — found: { key, uid, talk, words } of a message, or null —,
+//                           changed(slot, words) the words changed or it closed (null), keep { take(slot), write(slot, v) } }
 //   rev()                   a number that changes when the lines change without the answer (names of conversations
 //                           filled in later, lex-flow.js titlesRev)
 // The kinds «Chats» (lexchats — the chats of Lex, 29.11.2026) and «folder» (a tile of a folder: its `ref.folder` — FOLDERS,
@@ -70,6 +75,7 @@
   const HEAD = 44;
   const TABS_H = 52;
   const LINE = 68;
+  const RECENT = 6;           // the chats an empty search shows
   const PREVIEW_MS = 60000;   // the last messages of the chat a wide block shows with no chat open are read again after this
   // The words shown, in one line and without a Profi.ru order number (lex-agent-words.js, one rule for every screen).
   const oneLine = (s) => (global.LexAgentWords ? global.LexAgentWords.shown(s || '') : String(s || '').replace(/\s+/g, ' ').trim());
@@ -229,6 +235,103 @@
       const t = (o && o.tab) || picked.get(id) || 'all';
       return tabsOf(rowsNow()).some((x) => x.id === t) ? t : 'all';
     }
+    // ── the search in the head of «Messengers» (lex-search.js; the server — lex_search, chat_search.sql) ──
+    // One per tile (its slot), for as long as the window lives: its field and its results are put into whatever card the
+    // tile is drawn as, never made anew.
+    const searches = new Map();   // slot → { id, search, head, card, picked, taken, recent }
+    const slotOf = (id, o) => (o && o.slot) || `${d.space ? d.space() : 'today'}|${id}`;
+    const searchable = (kind, o) => kind === 'messenger' && !!d.search && !!global.LexSearch && !!global.LexNameMatch && !(o && o.preview);
+    const SEARCH_LABEL = 'Search chats and messages';
+    const atOf = (r) => Date.parse(r.at || '') || 0;
+    const nameOf = (r) => oneLine((r.line && r.line.title) || r.title) || 'Chat';
+    function chatItem(r) {
+      return { id: `c-${keyOf(r)}`, key: keyOf(r), title: nameOf(r), marks: 'title', sig: `${textOf(r)}#${unreadOf(r)}`,
+        ref: refOf(r), row: () => lineOf(r, null) };
+    }
+    function messageItem(m) {
+      const key = String(m.chatKey || (m.line && m.line.chatKey) || '');
+      const ref = m.line && LB ? LB.chatRef(m.line) : null;
+      return { id: `m-${m.uid}`, key, title: oneLine(m.title), marks: 'piece', sig: textOf(m), piece: m.piece || [], ref,
+        found: { key, uid: String(m.uid), talk: !!m.talk },
+        row: () => {
+          const n = global.LexSearch.messageRow(m);
+          if (ref) { n.dataset.boardRow = '1'; n.__boardRef = ref; }
+          return n;
+        } };
+    }
+    // Every row of a person known here: the list's, then the archived ones once they are read.
+    function peopleRows() {
+      const seen = new Set();
+      return rowsNow().filter(isPerson).concat((archived || []).filter((r) => r && r.kind === 'person' && r.line))
+        .filter((r) => { const k = keyOf(r); return k && !seen.has(k) && seen.add(k); });
+    }
+    function searchOf(id, o) {
+      const slot = slotOf(id, o);
+      let x = searches.get(slot);
+      if (x) return x;
+      x = { id, slot, search: null, head: null, card: null, picked: null, taken: false, recent: [] };
+      searches.set(slot, x);
+      const M = global.LexNameMatch;
+      x.search = global.LexSearch.create({
+        label: SEARCH_LABEL,
+        listClass: 'lex-board-list-rows',
+        nothing: (q) => `No chat or message with “${q}”.`,
+        // Recent: the chats opened last on this device, then the freshest ones; their order stands while it is shown.
+        recent: (anew) => {
+          const list = peopleRows();
+          if (anew) {
+            const fresh = list.slice().sort((a, b) => atOf(b) - atOf(a)).map(keyOf);
+            const have = new Set(fresh);
+            x.recent = [...new Set(d.search.recent().filter((k) => have.has(k)).concat(fresh))].slice(0, RECENT);
+          }
+          const by = new Map(list.map((r) => [keyOf(r), r]));
+          return x.recent.map((k) => by.get(k)).filter(Boolean).map((r) => Object.assign(chatItem(r), { id: `r-${keyOf(r)}`, marks: '' }));
+        },
+        names: (q) => peopleRows().filter((r) => M.match(nameOf(r), q) || (r.line && r.line.client && M.match(r.line.client, q)))
+          .sort((a, b) => atOf(b) - atOf(a)).map(chatItem),
+        ask: (q, cursor, signal) => Promise.resolve(d.search.ask(q, cursor, signal)).then((v) => (v && typeof v === 'object' ? {
+          // A chat the list has stands by its own row (its numbers are live there).
+          chats: (Array.isArray(v.chats) ? v.chats : []).filter((r) => r && r.line).map((r) => peopleRows().find((y) => keyOf(y) === keyOf(r)) || r).map(chatItem),
+          chatsTotal: v.chatsTotal, total: v.total, cursor: v.cursor || null,
+          messages: (Array.isArray(v.messages) ? v.messages : []).map(messageItem),
+        } : null)),
+        isPicked: (item) => !!x.picked && x.picked === item.key && (item.found ? x.search.at === item.id : !x.search.at),
+        onPick: (item) => {
+          if (!item.ref) return;
+          d.search.opened(item.key);
+          d.search.pick(id, item.ref, item.found ? Object.assign({ words: x.search.words() }, item.found) : null);
+        },
+        inside: (n) => !!(x.card && n && x.card.contains(n)),
+        held: (n) => !!(LB && LB.held && LB.held(n)),
+        onChange: (s) => {
+          if (d.search.keep) d.search.keep.write(slot, s.isOpen && s.query ? { q: s.query } : null);
+          d.search.changed(slot, s.isOpen && s.at && s.query ? s.words() : null);
+          lay(x);
+        },
+      });
+      x.head = make('div', 'lex-today-head lex-search-head');
+      x.head.append(x.search.field, make('span', 'lex-board-head-fill'));
+      return x;
+    }
+    // The list or what is found in its place: the search never touches the rows of the list, they are hidden under it.
+    function lay(x) {
+      if (!x.card) return;
+      x.card.classList.toggle('is-search', x.search.isOpen);
+    }
+    // The search stands in this card: its head first, its results last. The nodes are moved only when they stand elsewhere.
+    function seat(x, card, box, picked) {
+      x.card = card;
+      x.picked = picked || null;
+      if (card.firstChild !== x.head) card.insertBefore(x.head, card.firstChild);
+      if (x.search.found.parentNode !== card || x.search.found.previousSibling !== box) box.after(x.search.found);
+      x.search.found.dataset.boardScroll = '1';
+      if (!x.taken && d.search.keep) {
+        const v = d.search.keep.take(x.slot);
+        if (v !== undefined) { x.taken = true; if (v && v.q) x.search.restore(v.q); }
+      }
+      lay(x);
+      x.search.refresh();
+    }
     // The line of a row, by the part that draws it in Flow; a person's carries its ref (a press opens it inside the block,
     // a pull takes it onto the board), a task chat — only the press.
     // A task chat of an agent, as the unit Agents names it (wc-board-unit.js agentCol): the chat's own name (`sub` of the
@@ -265,6 +368,16 @@
       }
     }
     function head(kind, rows, o) {
+      // «Messengers»: the field stands in the place of the name and of «N unread» (Gennady 01.12.2026; patch, seat); a
+      // preview has a field that does nothing.
+      if (kind === 'messenger' && o && o.preview && global.LexSearch) {
+        const f = make('div', 'lex-today-head lex-search-head');
+        f.append(global.LexSearch.still({ label: SEARCH_LABEL }), make('span', 'lex-board-head-fill'));
+        return f;
+      }
+      return plainHead(kind, rows, o);
+    }
+    function plainHead(kind, rows, o) {
       const h = make('div', 'lex-today-head');
       // A unit names the level its own way (the group of Messengers, wc-board-unit.js): o.title.
       h.appendChild(make('h3', 'lex-today-title', (o && o.title) || titleOf(kind, o)));
@@ -280,11 +393,12 @@
     }
     // The tabs of «Messengers» as the folders of Telegram (В7.27, «Вкладки папок»): each with how many of its chats have
     // something unread, and a messenger's tab pulled out is its own list — a folder tile 4×8, as a group row was (wave 4).
-    // All has no number (the head says it) and is not pulled: it is this block itself.
+    // All has the number of them all (the field took the place of «N unread» in the head: Gennady 01.12.2026) and is not
+    // pulled: it is this block itself.
     function tabItems() {
-      return tabsOf(rowsNow()).map((t) => (t.id === 'all' ? { id: t.id, label: t.label } : {
+      return tabsOf(rowsNow()).map((t) => ({
         id: t.id, label: t.label, unread: rowsOf('messenger', rowsNow(), t.id).filter((r) => unreadOf(r) > 0).length,
-        pull: { tile: { kind: 'folder', ref: { folder: t.id } }, list: true },
+        pull: t.id === 'all' ? null : { tile: { kind: 'folder', ref: { folder: t.id } }, list: true },
       }));
     }
     function tabsRow(kind, id, o) {
@@ -359,7 +473,7 @@
         return card;
       }
       if (dims.size === 'S') {
-        card.appendChild(head(kind, all, o));
+        card.appendChild(plainHead(kind, all, o));
         const waiting = all.filter((r) => unreadOf(r) > 0);
         const M = global.LexMessage;
         const face = (r) => {
@@ -392,8 +506,35 @@
       }
       const tabsH = kind === 'messenger' && tabsOf(rowsNow()).length > 1 ? TABS_H : 0;
       const room = dims.size === 'M' ? Math.max(1, Math.floor((dims.height - HEAD - tabsH - 2) / LINE)) : Infinity;
+      // «Messengers» with its search: one card for the life of the tile, patched in place — the field, the words typed and
+      // the caret stay through every drawing.
+      if (searchable(kind, o)) {
+        const slot = slotOf(id, o);
+        let host = cards.get(slot);
+        if (!host) { host = make('div'); cards.set(slot, host); }
+        patch(host, kind, id, dims, Object.assign({}, o, { room }));
+        return host.__lexList.card;
+      }
       card.append(...listParts(kind, id, room, o));
       return card;
+    }
+
+    const cards = new Map();   // slot → the host of the card of a small «Messengers» (block)
+    // ⌘F over it, when it was pressed last: the cursor in its field (the unit has its own: wc-board-unit.js).
+    let small = null;
+    if (d.search && typeof document !== 'undefined') {
+      const cardOf = (n) => { for (const h of cards.values()) { const c = h.__lexList && h.__lexList.card; if (c && c.isConnected && n && c.contains(n)) return c; } return null; };
+      document.addEventListener('pointerdown', (e) => { small = cardOf(e.target); }, true);
+      document.addEventListener('keydown', (e) => {
+        if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || String(e.key).toLowerCase() !== 'f') return;
+        const f = document.activeElement;
+        const card = cardOf(f) || (small && small.isConnected && (!f || f === document.body || f.contains(small)) ? small : null);
+        const x = card ? [...searches.values()].find((y) => y.card === card) : null;
+        if (!x) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        x.search.focus();
+      }, true);
     }
 
     // The row the chat pane of a wide block shows with no chat open in it.
@@ -464,7 +605,7 @@
       if (!host || !KINDS[kind]) return;
       const what = `${kind}|${id}|${folderOf(o)}|${o && o.tab ? o.tab : ''}`;
       let st = host.__lexList;
-      if (!st || st.what !== what || st.card.parentNode !== host) {
+      if (!st || st.what !== what || (st.card.parentNode !== host && cards.get(slotOf(id, o)) !== host)) {
         const card = make('section', 'lex-today lex-board-list');
         card.dataset.kind = kind;
         const box = make('div', 'lex-section-list lex-board-list-rows');
@@ -480,13 +621,16 @@
       const all = rowsOf(kind, rowsFor(kind, o), 'all', folderOf(o));
       const rows = rowsOf(kind, rowsFor(kind, o), tabNow(kind, id, o), folderOf(o));
       // The head: drawn again only when its words changed.
-      const h = head(kind, all, o);
-      const hText = `${h.textContent}|${h.childElementCount}`;
-      if (hText !== st.headText) {
+      // The head of «Messengers» is its search: one node for the life of the tile, only put in its place (seat, below).
+      const searched = searchable(kind, o) ? searchOf(id, o) : null;
+      const h = searched ? null : head(kind, all, o);
+      const hText = h ? `${h.textContent}|${h.childElementCount}` : null;
+      if (h && hText !== st.headText) {
         if (st.head) st.card.replaceChild(h, st.head); else st.card.insertBefore(h, st.card.firstChild);
         st.head = h;
         st.headText = hText;
       }
+      if (searched) seat(searched, st.card, st.box, o && o.picked);
       // The tabs of «Messengers».
       const tItems = kind === 'messenger' ? tabItems() : [];
       const tText = tItems.length > 1 && !(o && o.noTabs) ? `${tItems.map((t) => `${t.id}#${t.unread || 0}`).join(',')}|${tabNow(kind, id, o)}` : '';
@@ -502,7 +646,7 @@
       const rev = d.rev ? d.rev() : 0;
       const next = new Map();
       const order = [];
-      for (const r of rows) {
+      for (const r of (o && o.room ? rows.slice(0, o.room) : rows)) {
         const k = `${r.kind}|${keyOf(r)}`;
         if (next.has(k)) continue;
         const rowSig = `${textOf(r)}#${unreadOf(r)}#${r.kind === 'lex' ? rev : ''}`;
@@ -601,8 +745,23 @@
       return () => { screens.delete(x); };
     }
 
+    // The numbers of the unread came: the numbers of the tabs are drawn anew when one of them changed.
+    let numbersDrawn = '';
+    function numbers() {
+      if (!active || !answer) return;
+      const t = groups().map((g) => `${g.id}#${g.unread}`).join(',');
+      if (t === numbersDrawn) return;
+      numbersDrawn = t;
+      if (d.onChange) d.onChange();
+    }
+    // The search of the tile of «Messengers» of this slot, or null (⌘F and Esc of the unit, wc-board-unit.js).
+    const searchAt = (slot) => { const x = searches.get(slot); return x ? x.search : null; };
+
     return {
       KINDS,
+      numbers,
+      searchAt,
+      opened: (key) => { if (d.search && key) d.search.opened(key); },
       screenRows,
       screenOpen,
       title: (kind, o) => titleOf(kind, o),

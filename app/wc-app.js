@@ -58,6 +58,8 @@
   let embedSaid = '';           // the chat last named to the host
   let embedLater = null;        // { wanted, open }: a chat that is made by its opening (an order with no chat) waits for the press
   let embedStood = false;       // the feed of this frame stood once: the host was told 'ready' (paintConversation)
+  const FOUND_WATCH_MS = 8000;
+  let foundSeq = 0;             // the last message asked for by the search of the board (embedFound)
   let embedAsks = 0;            // the requests of this frame on their way
   const embedMedia = new Set(); // what was played in this frame
   let embedAsked = false;       // the host asks this frame's field to take the cursor now (embedFocus, embedDraft)
@@ -464,7 +466,8 @@
     paintNewsBar(null);
     // The feed «Разбор» stands under its tabs from its first frame (syncIntakeTabs below).
     syncIntakeTabs(state.conversationId === INTAKE_KEY);
-    WcThread.renderTurns(r.turns, {
+    // A chat read again gets the earlier page that came while it was on its way (WcHistory.earlierOf).
+    WcThread.renderTurns(opts && opts.keepPlace ? WcHistory.earlierOf(state.conversationId, r.turns) : r.turns, {
       newsHead, keepPlace: !!(opts && opts.keepPlace), emEarlier: emEarlierOf(r), incoming: incomingOpts(),
       // A tapped notification of an entry of a feed: the chat stands on that entry.
       focusUid: (opts && !opts.keepPlace && opts.focusUid) || null,
@@ -1655,6 +1658,17 @@
       else goSpace('today');
     },
   }) : null;
+  // The chats opened last from «Messengers» on this device, newest first: «Recent» of its search.
+  const OPENED_MAX = 12;
+  const openedKey = () => { try { const x = WcAuth.session(); return x && x.user && x.user.id ? `lexChatsOpened:${x.user.id}` : ''; } catch (_) { return ''; } };
+  function openedChats() {
+    try { const v = JSON.parse(global.localStorage.getItem(openedKey()) || '[]'); return Array.isArray(v) ? v.map(String) : []; } catch (_) { return []; }
+  }
+  function chatOpened(key) {
+    const k = openedKey();
+    if (!k || !key) return;
+    try { global.localStorage.setItem(k, JSON.stringify([String(key)].concat(openedChats().filter((x) => x !== String(key))).slice(0, OPENED_MAX))); } catch (_) { /* not kept */ }
+  }
   const lists = global.WcMessenger ? global.WcMessenger.create({
     read,
     signals: quietSignals,
@@ -1666,6 +1680,16 @@
     kept: { take: (id) => (boardKept ? boardKept.take(`${today.space}|${id}`, 'list') : null), write: (id, v) => { if (boardKept) boardKept.write(`${today.space}|${id}`, 'list', v); } },
     agentLine: (r) => (flow.agentLine ? flow.agentLine(r) : null),
     openTile: (id) => openSmall(id),
+    space: () => today.space,
+    // The search in the head of «Messengers» (lex-search.js; lex_search of the server).
+    search: {
+      ask: (q, cursor, signal) => WcBus.call('WC_NEWS_RPC', { name: 'lex_search', signal, args: Object.assign({ p_query: q, p_scope: 'people' }, cursor ? { p_cursor_at: cursor.at, p_cursor_id: cursor.id } : {}) }),
+      recent: () => openedChats(),
+      opened: (key) => chatOpened(key),
+      pick: (id, ref, found) => !!(boardChat && boardChat.openFound(id, ref, found)),
+      changed: (slot, words) => { if (boardChat) boardChat.light(slot, words); },
+      keep: { take: (slot) => (boardKept ? boardKept.take(slot, 'search') : null), write: (slot, v) => { if (boardKept) boardKept.write(slot, 'search', v); } },
+    },
     tabs: (o) => WcUI.tabs(o),
     onChange: () => { today.refresh(); paintChatsPanel(); },
     // The grid of tiles (29.11.2026): the line of a chat of Lex as Flow draws it, the archive, the chips of the people's
@@ -2108,6 +2132,8 @@
     // The screen of whom a chat of the board is with («Экран сущности из шапки»): boardWho.
     ...boardWho,
     // A row of a unit «list + open» (wc-board-unit.js) pressed; a row of a small list — its chat as a tile beside it.
+    unitFound: (blockId, ref) => !!(boardUnit && boardUnit.found(blockId, ref)),
+    unitBack: (blockId) => !!(boardUnit && boardUnit.searchBack(blockId)),
     unitPress: (blockId, row, ref) => !!(boardUnit && boardUnit.press(blockId, row, ref)),
     unitOpen: (blockId, ref, block) => (boardUnit ? boardUnit.openIn(blockId, ref, block) : null),
     unitNamed: (blockId, ref) => { if (boardUnit) boardUnit.named(blockId, ref); },
@@ -2752,6 +2778,7 @@
     if (global.LexSection) global.LexSection.setUnread(u);
     flow.repaintChips();
     paintFlowDot();
+    if (lists) lists.numbers();
     const n = macBadgeOf(u);
     if (n != null) shellBadge(Number(n) || 0);
   }
@@ -3164,6 +3191,7 @@
     if (!wanted()) return true;
     return thing ? showThing(thing, wanted) : false;
   }
+  let opening = null;   // the opening of a chat on its way (a message found waits for its readings, embedFound)
   async function openFromNotification(lex) {
     if (!lex) return;
     if (!embed && !soloWin && railMq.matches
@@ -3171,7 +3199,9 @@
     const was = hereTarget();
     const wasKey = state.conversationId;
     const wasSection = sectionOn;
-    await openFromNotificationTo(lex);
+    const going = openFromNotificationTo(lex);
+    opening = going;
+    await going;
     // Opened something else than what stood: the arrow leads back there.
     if (was && (state.conversationId !== wasKey || sectionOn !== wasSection)) sectionBack.cameFrom(was);
   }
@@ -4639,7 +4669,7 @@
     WcThread.whenFree('profi-chat', () => {
       if (profiChat !== chat || state.conversationId !== data.chatKey) return;
       chat.words = words;
-      WcThread.repaintKeepingPlace(r.turns, { newsHead, incoming: incomingOpts(), emEarlier: emEarlierOf(r), follow: true });
+      WcThread.repaintKeepingPlace(WcHistory.earlierOf(data.chatKey, r.turns), { newsHead, incoming: incomingOpts(), emEarlier: emEarlierOf(r), follow: true });
       followRunning();
       paintFolderMoney();
     });
@@ -7935,6 +7965,89 @@
         : isAgentNew(place.chatKey) ? newAgentTile(place.chatKey.slice(EMBED_AGENT_NEW.length)) : openFromNotification(place);
       return Promise.resolve(go).catch((e) => console.warn('[wc] tile open:', e && e.message)).then(() => embedTell());
     },
+    // A message the search of the board found (wc-board-live.js find): this chat stands on it, lit as the search in the
+    // chat lights, the words found yellow. job: { key, uid, talk, words }; null — the words are lit no more. Nothing is
+    // marked read by it: the chat is opened by its press, as any other.
+    embedFound: async (job) => {
+      const mine = ++foundSeq;
+      if (!embed || !global.WcFind) return;
+      WcFind.mark(null);
+      if (!job) return;
+      // same — that chat stands; here — and this message is still the one asked for. A page that came is joined to the chat
+      // whoever is asked for by then (its rows are the chat's already); only the jump and the light are this message's.
+      const same = () => state.conversationId === job.key;
+      const here = () => mine === foundSeq && same();
+      const has = () => WcThread.shownUids().includes(job.uid);
+      const frames = () => new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(r)); });
+      const go = () => {
+        const ok = WcThread.showTurn(job.uid, { reveal: true });
+        if (ok) WcFind.mark(job);
+        return ok;
+      };
+      // The feed of this chat stands (its copy, or the answer), after the frame that places it.
+      for (let i = 0; i < 200 && !(here() && WcThread.shownUids().length); i += 1) {
+        if (mine !== foundSeq) return;
+        await new Promise((r) => { setTimeout(r, 50); });
+      }
+      await frames();
+      if (mine !== foundSeq) return;
+      if (!same() || !WcThread.shownUids().length) { toast('The chat did not load', { error: true }); return; }
+      const asked = opening;
+      const put = () => {
+        const pages = WcHistory.pageTurns(job.key);
+        if (!pages.turns.length) return;
+        if (profiChat && profiChat.words) monitorWords(pages.turns).forEach((w, uid) => profiChat.words.set(uid, w));
+        WcThread.addEarlier(pages.turns, { emEarlier: emEarlierOf({ folderMore: pages.more }) });
+      };
+      let paged = false;
+      if (!has()) {
+        let failed = false;
+        try {
+          if (WcHistory.isFolderKey(job.key)) {
+            let page = await WcHistory.pageTo(job.key, job.uid);
+            if (page && page.lost && here()) page = await WcHistory.pageTo(job.key, job.uid);
+            paged = !!(page && page.found);
+            if (paged && same()) put();
+          // An order comes whole with its opening.
+          } else await Promise.resolve(asked).catch(() => {});
+        } catch (e) {
+          console.warn('[wc] found:', e && e.message);
+          failed = true;
+        }
+        if (!here()) return;
+        if (failed) { toast('The message did not load', { error: true }); return; }
+      }
+      if (!has()) { toast('This message is not in the chat'); return; }
+      let hand = false;
+      const ears = new AbortController();
+      const touched = () => { hand = true; ears.abort(); };
+      for (const name of ['wheel', 'pointerdown', 'keydown', 'touchstart']) document.addEventListener(name, touched, { capture: true, passive: true, signal: ears.signal });
+      go();
+      // The readings that go with the opening (the chat's own, the tile coming on the screen) draw the feed again for a
+      // while — one that began before the page came, without it: the message stands where it was put, unless the reader
+      // moved it himself.
+      const turns = document.getElementById('wc-turns');
+      let tries = 0;
+      let busy = false;
+      const over = () => { watch.disconnect(); ears.abort(); };
+      const check = async () => {
+        if (busy) return;
+        busy = true;
+        await frames();
+        busy = false;
+        if (!here()) { over(); return; }
+        if (!has() && paged) put();
+        if (hand || tries > 5 || !has()) return;
+        const th = document.getElementById('wc-thread').getBoundingClientRect();
+        const n = [...turns.querySelectorAll(':scope > .wc-turn[data-uid]')].find((x) => x.dataset.uid === job.uid);
+        const b = n && n.getBoundingClientRect();
+        if (!b || !b.height || b.bottom < th.top + 20 || b.top > th.bottom - 20) { tries += 1; go(); }
+      };
+      const watch = new MutationObserver(check);
+      watch.observe(turns, { childList: true });
+      setTimeout(over, FOUND_WATCH_MS);
+    },
+    embedLight: (job) => { if (global.WcFind && job) WcFind.mark(job); },
     embedWaits: () => !!embedLater,
     embedShown: (on) => {
       if (!embed) return;

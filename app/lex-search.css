@@ -1,0 +1,36 @@
+/* lex-search.css — the search in a list (STANDARD.md В7.116); the part is lex-search.js next door. The place around it (the
+ * head of «Messengers» on the board) is in lex-section.css. */
+
+/* The field of the catalog (В7.109): 36, a hairline, 8. */
+.lex-search { position: relative; display: flex; align-items: center; flex: 1 1 auto; min-width: 0; height: 36px; box-sizing: border-box; padding: 0 12px; gap: 8px;
+  border: 1px solid var(--line); border-radius: 8px; background: transparent; cursor: text; transition: border-color 120ms ease; }
+.lex-search.is-focus { border-color: var(--line-strong); }
+.lex-search > svg { flex: none; width: 16px; height: 16px; color: var(--fg-muted); }
+.lex-search-input { flex: 1 1 auto; min-width: 0; height: 34px; margin: 0; padding: 0; border: 0; outline: none; background: transparent; color: var(--fg); font: inherit; font-size: 14px; line-height: 20px;
+  -webkit-appearance: none; appearance: none; }
+.lex-search > .lex-search-input:focus-visible { outline: none; box-shadow: none; }
+.lex-search-input::placeholder { color: var(--fg-faint); opacity: 1; }
+.lex-search-input::-webkit-search-cancel-button, .lex-search-input::-webkit-search-decoration { display: none; -webkit-appearance: none; }
+/* × — the common button-mark, its zone 44, its ground under the pointer 24: the frame of the field is not covered. */
+.lex-search-clear.wc-icon-btn.is-44 { flex: none; margin: 0 -12px 0 -10px; border: 10px solid transparent; background-clip: padding-box; }
+.lex-search-clear svg { flex: none; width: 16px; height: 16px; }
+.lex-search-clear[hidden] { display: none; }
+.lex-search-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* The label of a section (В7.58) with its number at the right. */
+.lex-search-found[hidden] { display: none; }
+.lex-search-group { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.lex-search-group.is-first { padding-top: 8px; }
+.lex-search-count { font-weight: 400; font-variant-numeric: tabular-nums; }
+.lex-search-found .lex-search-rows > .lex-section-row:first-child { border-top: 0; }
+/* The row the arrows stand on: the ground of a row under the pointer. */
+.lex-section .lex-section-row.is-cursor { background: var(--lex-section-hover); }
+.lex-section .lex-section-row.is-cursor.is-picked { background: var(--lex-section-active); }
+/* The words found in the rows: the ground of wc-find, the letters in the colour of the text (the line is grey). */
+::highlight(lex-found) { background-color: var(--attention-wash); color: var(--fg); }
+/* The skeleton of a row is exactly a row: 10 over and under, the line 1, the circle where the photo stands. */
+.lex-search-rows .lex-skel-row { margin: 0 2px; padding: 10px 0; border-top: 1px solid transparent; }
+.lex-search-rows .lex-skel-row:first-child { border-top: 0; }
+.lex-search-swap { animation: lex-search-swap 120ms ease both; }
+@keyframes lex-search-swap { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .lex-search-swap { animation-duration: 1ms; } }

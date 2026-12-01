@@ -2065,7 +2065,7 @@
   });
 
   // News (lex-news.js): database functions and the one server call.
-  WcBus.on('WC_NEWS_RPC', (m) => WcHistory.rpc(m.name, m.args));
+  WcBus.on('WC_NEWS_RPC', (m) => WcHistory.rpc(m.name, m.args, m.signal));
   WcBus.on('WC_NEWS_POST', (m) => WcHistory.newsPost(m.kind, m.body));
   // The card of a person (lex-person.js, В7.41): one door of the server for the card, Edit and the marks.
   WcBus.on('WC_PERSON', (m) => WcHistory.personCard(m.body));

@@ -380,6 +380,25 @@
       return true;
     }
 
+    // A row of the search of a list pressed (lex-search.js), or Enter on it: the chat opens as a press of its row in the
+    // list opens it — in the column of its unit, in the tile, beside a small one —, the cursor stays in the search; found —
+    // the message its chat stands on (wc-board-live.js find).
+    function openFound(blockId, ref0, found) {
+      const ref = taskRef(ref0);
+      if (!ref || !(ref.chatKey || ref.order) || !d.placeOf(ref)) return false;
+      const is = (r) => LB.refKey(r) === LB.refKey(ref);
+      let slot = slotOf(blockId);
+      tapped = { blockId, at: Date.now() };
+      if (d.unitFound && d.unitFound(blockId, ref)) { /* its column has it */ } else if (d.beside && d.isList && d.isList(blockId) && !holds(blockId)) {
+        if (!d.beside(blockId, ref)) return false;
+        const t = tileOf(is);
+        if (!t) return false;
+        slot = showIn(t, is) || slotOf(t);
+        fresh.add(slot);
+      } else { hush.add(slot); if (!openIn(blockId, ref)) { hush.delete(slot); return false; } }
+      if (L) L.find(slot, found ? Object.assign({}, found) : null);
+      return true;
+    }
     // A chat a row of that tile names, opened there: a list that holds a chat — in it, else as a tile beside it.
     function openHere(blockId, ref) {
       if (d.isList && d.isList(blockId) && holds(blockId)) return openIn(blockId, ref);
@@ -438,6 +457,8 @@
       if (t.closest('.lex-board-tabs, .lex-board-chat-btn, .lex-board-who, .lex-board-ent, .lex-section-place, .lex-grid-more, .lex-board-grip, .lex-today-link, .lex-section-more, .lex-tile-btns, .lex-live-host')) return;
       const row = t.closest('[data-board-row], [data-board-open], .lex-section-row, .lex-tile.is-open, .lex-board-icon');
       if (!row) return;
+      // A row of a search is the search's press (lex-search.js, openFound).
+      if (row.closest('.lex-search-found')) return;
       // A chat the line names (a person, an order, a chat of Lex): it opens in this tile, the window's own place is not
       // touched (its chat, its field, its presence stay as they were).
       const ref = taskRef(row.__boardRef);
@@ -801,7 +822,13 @@
       });
       head.addEventListener('click', acted);
       // «‹», the name or the magnifier under a press stays till it ends (lex-board.js held).
-      if (!LB.held(n.chat.firstChild)) n.chat.replaceChild(head, n.chat.firstChild);
+      if (!LB.held(n.chat.firstChild)) {
+        // The keys stood on «‹» (a chat opened from the search of a stack): they stand on the new one.
+        const onBack = !!(document.activeElement && document.activeElement.classList.contains('lex-board-back') && n.chat.firstChild.contains(document.activeElement));
+        n.chat.replaceChild(head, n.chat.firstChild);
+        const b = onBack ? head.querySelector('.lex-board-back') : null;
+        if (b) b.focus({ preventScroll: true });
+      }
       // An archived chat says so under its head.
       let note = n.chat.querySelector(':scope > .lex-unit-note');
       if (o.archived && !note) { note = make('div', 'lex-unit-note', 'Archived'); n.chat.insertBefore(note, n.host); }
@@ -978,6 +1005,8 @@
       }
       // Escape nothing in the chat took: its tile on the whole board goes back — put there for a chat pressed in it, or by a
       // double click on the empty place of its head (the keys are in the chat then: its field holds the cursor).
+      // Escape in a chat opened from the search in the place of the list: the results again.
+      if (word === 'escape' && sp === space() && d.unitBack && d.unitBack(blockId)) return;
       if (word === 'escape' && sp === space() && ((focus && focus.slot === slot) || d.today.focused === blockId)) { focus = null; d.today.unfocus(); }
       if (word === 'forward' && data.payload) {
         const f = L.frameOf(slot);
@@ -1292,6 +1321,9 @@
       tileOf, showIn, openedIn,
       // What the chat of that slot is asked for once it stands (wc-board-live.js tell).
       tell: (slot, place) => { if (L && L.tell) L.tell(slot, place); },
+      openFound,
+      // The words of the search lit in the chat of that slot changed; none — they are lit no more.
+      light: (slot, words) => { if (L && L.light) L.light(slot, words); },
       // The next chat of this slot opens without taking the cursor (a chat docked into a unit, wc-board-unit.js dock).
       quiet: (slot) => { hush.add(slot); },
       get inside() { return null; },

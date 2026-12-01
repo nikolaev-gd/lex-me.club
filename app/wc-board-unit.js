@@ -36,6 +36,9 @@
 // under its head. Keys: ← and → step between the columns of the unit last pressed, ⌘F searches in the column on the
 // screen (the chat's own search in a chat).
 //
+// «Messengers»: its list has the search of its head (lex-search.js): ⌘F puts the cursor there, a row found opens as a row
+// of the list does and the results stay beside the chat; in a stack «‹» and Escape bring them back where they were.
+//
 // Pulling out (wave 4, «Вытаскивание»; lex-board.js does the gesture): every row of every level carries what it is
 // (`__boardPull`: a group → a folder 4×8, an agent → its unit 4×8, a task chat → a chat 4×4, a page → a document 4×4, a
 // letter → a chat tile 4×4 that opens it once it stands in view; the rows of chats carry their `__boardRef`), and so does the head
@@ -227,7 +230,7 @@
       return null;
     }
     function listOpts(u, root, L, block, lay) {
-      const o = { ref: block && block.ref, picked: null };
+      const o = { ref: block && block.ref, picked: null, slot: u.slot };
       if (root === 'messengers') {
         o.tab = L.key || 'all';
         const g = (d.lists ? d.lists.groups() : []).find((x) => x.id === o.tab);
@@ -431,7 +434,7 @@
       // The host stays the list's parent (wc-messenger.js patch keeps its rows while the card stands in it).
       const card = c.el.firstChild;
       // The row of the chat a column on the right shows stands picked; the one previewed is only outlined.
-      if (card) for (const r of card.querySelectorAll('.lex-section-row')) {
+      if (card) for (const r of card.querySelectorAll('.lex-board-list-rows:not(.lex-search-found) > .lex-section-row')) {
         const main = r.querySelector('.lex-section-row-main');
         const key = r.__boardRef ? (r.__boardRef.chatKey || (r.__boardRef.order ? `__lex_profi__${r.__boardRef.order}` : '')) : (main && main.dataset.id);
         r.classList.toggle('is-preview-pick', !!L.pvKey && key === L.pvKey && key !== sel);
@@ -720,7 +723,9 @@
       return b;
     }
     // «‹»: the last level on the screen goes, the level it names comes back at the left.
-    const backTo = (u) => { const L = u.lay && [...u.lay.all].reverse().find((x) => !x.pv && x.kind !== 'ent'); if (L) u.nav.up(L.lv); };
+    const searchOf = (u) => (u.root === 'messengers' && d.lists && d.lists.searchAt ? d.lists.searchAt(u.slot) : null);
+    const backTo = (u) => { up(u); const s = searchOf(u); if (s && s.isOpen) setTimeout(() => { if (s.field.isConnected) s.focus(false); }, 0); };
+    const up = (u) => { const L = u.lay && [...u.lay.all].reverse().find((x) => !x.pv && x.kind !== 'ent'); if (L) u.nav.up(L.lv); };
     // The levels with what is inside the screen of an agent in the place of its one (wc-board-nav.js levels).
     function levelsIn(u, list) {
       const s = u.nav.screen;
@@ -873,7 +878,7 @@
               leafRef = isNew(c.ref) ? null : c.ref;
               node = d.chat.leaf(chatSlot, c.ref, {
                 nav: u.nav, place: lay.inside && !L.pv ? lay.screen : null, now: u.pressed, archived: c.archived, onAct: L.pv ? actOf(u, L, lay) : null,
-                back: first ? () => backTo(u) : null, backTo: first ? lay.folded[lay.folded.length - 1].title : null,
+                back: first ? () => backTo(u) : null, backTo: first ? (searchOf(u) && searchOf(u).isOpen ? 'Search' : lay.folded[lay.folded.length - 1].title) : null,
                 hold: first ? (anchor) => pathMenu(u, anchor) : null,
                 newChat: root === 'agents' || root === 'agent' ? (a) => newChat(u, a) : (a) => newChatHere(u, L, a),
               });
@@ -972,6 +977,9 @@
         e.preventDefault();
         e.stopPropagation();
         if (L && (L.kind === 'chat' || (L.kind === 'letter' && !L.pv)) && d.chat && d.chat.findIn(u.slot)) return;
+        // The list of «Messengers» has a search of its own, by the server: the cursor in its field.
+        const s = L && L.kind === 'chats' ? searchOf(u) : null;
+        if (s && s.field.isConnected) { s.focus(); return; }
         u.find = { i, text: '' };
         refresh();
         return;
@@ -1003,7 +1011,40 @@
       if (!key) return false;
       u.nav.refs.set(key, ref);
       active = slot;
+      if (u.root === 'messengers' && d.lists.opened) d.lists.opened(key);
       pick(u, lv, key);
+      return true;
+    }
+    // A chat picked in the search of the list (lex-search.js): the path takes it as a press of its row does, the cursor stays
+    // in the search; a stack of one column — on «‹» of the chat.
+    function found(blockId, ref) {
+      const slot = slotOf(blockId);
+      const u = units.get(slot);
+      const L = u && u.el && u.el.isConnected && u.lay ? u.lay.all.find((x) => x.kind === 'chats') : null;
+      const key = String(ref.chatKey || (ref.order ? `__lex_profi__${ref.order}` : ''));
+      if (!L || !key) return false;
+      u.nav.refs.set(key, ref);
+      active = slot;
+      u.pressed = true;
+      const path = pathTo(u, L.lv).concat([key]);
+      if (path.join('\n') !== u.path.join('\n')) {
+        if (d.chat && d.chat.quiet) d.chat.quiet(slot);
+        u.nav.pick(path);
+      }
+      setTimeout(() => {
+        const s = searchOf(u);
+        if (s && s.field.isConnected && s.found.clientHeight) return;
+        const b = u.el.isConnected ? u.el.querySelector('.lex-board-back') : null;
+        if (b) b.focus({ preventScroll: true });
+      }, 0);
+      return true;
+    }
+    // Escape in the chat of a stack opened over the search: the results again. → true when it went back.
+    function searchBack(id) {
+      const u = units.get(slotOf(id));
+      const s = u ? searchOf(u) : null;
+      if (!s || !s.isOpen || s.field.isConnected || !u.el || !u.el.isConnected) return false;
+      backTo(u);
       return true;
     }
 
@@ -1129,7 +1170,13 @@
     // Escape in a unit: what is inside the screen open in it, then the screen. → true when something went.
     function escape(id) {
       const u = units.get(slotOf(id));
-      return !!(u && u.nav.screen && u.nav.up());
+      if (u && u.nav.screen && u.nav.up()) return true;
+      // Then the search of «Messengers»: the results again from a chat over them, its words, the search itself.
+      if (searchBack(id)) return true;
+      const s = u ? searchOf(u) : null;
+      if (!s || !s.isOpen || !s.field.isConnected) return false;
+      s.step();
+      return true;
     }
     // The units of tiles off the board (removed, a layout of another window): the screen open in one goes, its waits stop.
     function sync(has) {
@@ -1149,6 +1196,8 @@
       sync,
       tile,
       press,
+      found,
+      searchBack,
       openIn,
       // This tile is drawn as a unit now.
       stands: (id) => { const u = units.get(slotOf(id)); return !!(u && u.el && u.el.isConnected && u.root); },

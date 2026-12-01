@@ -11,6 +11,8 @@
 //   WcFind.init()                 the button and the line (index.html: #wc-find-open, #wc-find)
 //   WcFind.setAvailable(on)       the open chat is a chat of people (wc-app.js paintProfiBar); off — the line closes
 //   WcFind.close()
+//   WcFind.mark(m)                the words of a search outside the chat (lex-search.js) lit in it: m — { uid, words: { tokens,
+//                                 forms } }, the message found brighter; null — off. The search in the chat goes before it.
 (function (global) {
   'use strict';
 
@@ -25,6 +27,9 @@
   let seq = 0;
   let watch = null;
   let again = null;
+  let marked = null;        // { uid, words } — lit for a search outside the chat (mark)
+  let markWatch = null;
+  let markAgain = 0;
 
   const highlights = () => (global.CSS && CSS.highlights && typeof global.Highlight === 'function' ? CSS.highlights : null);
 
@@ -61,11 +66,43 @@
     if (!H) return;
     H.delete('lex-find');
     H.delete('lex-find-now');
+    if (!on && marked) { paintMarked(H); return; }
     if (!on || !hits.length) return;
     const all = [];
     hits.forEach((h, i) => { if (i !== at) all.push(...h.ranges); });
     if (all.length) H.set('lex-find', new Highlight(...all));
     if (hits[at]) H.set('lex-find-now', new Highlight(...hits[at].ranges));
+  }
+
+  // A word of a message answers when it begins with a word of the query, or is a form of one the server found; the text of
+  // a voice message counts too.
+  function paintMarked(H) {
+    const turns = document.getElementById('wc-turns');
+    const M = global.LexNameMatch;
+    if (!turns || !M) return;
+    const tokens = marked.words.tokens || [];
+    const forms = new Set(marked.words.forms || []);
+    const now = [];
+    const rest = [];
+    for (const turn of turns.querySelectorAll(':scope > [data-uid]')) {
+      if (turn.hidden) continue;
+      for (const b of turn.querySelectorAll('.lex-bubble-text, .lex-voice-text, .wc-bubble')) {
+        if (b.parentElement.closest('.lex-bubble-text, .wc-bubble')) continue;
+        const walk = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+          for (const x of M.words(n.nodeValue || '')) {
+            const w = M.fold(x.w);
+            if (!forms.has(w) && !tokens.some((t) => w.startsWith(t))) continue;
+            const r = document.createRange();
+            r.setStart(n, x.i);
+            r.setEnd(n, x.i + x.w.length);
+            (turn.dataset.uid === marked.uid ? now : rest).push(r);
+          }
+        }
+      }
+    }
+    if (rest.length) H.set('lex-find', new Highlight(...rest));
+    if (now.length) H.set('lex-find-now', new Highlight(...now));
   }
 
   function paintBar() {
@@ -205,6 +242,16 @@
     },
     open,
     close,
+    mark(m) {
+      marked = m && m.uid && m.words ? { uid: String(m.uid), words: m.words } : null;
+      if (markWatch) { markWatch.disconnect(); markWatch = null; }
+      const turns = document.getElementById('wc-turns');
+      if (marked && turns && typeof MutationObserver === 'function') {
+        markWatch = new MutationObserver(() => { clearTimeout(markAgain); markAgain = setTimeout(paintLight, 60); });
+        markWatch.observe(turns, { childList: true, subtree: true, characterData: true });
+      }
+      paintLight();
+    },
     isOpen: () => on,
     // The search fits the chat open (a chat of people): the magnifier of a tile asks it (wc-board-chat.js).
     isAvailable: () => available,

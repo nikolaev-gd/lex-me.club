@@ -45,7 +45,8 @@
 //   said(slot, word, data)  a frame says: 'ready' {key}, 'chat' {key, title}, 'focus', 'escape', 'forward' {payload, rect},
 //                         'carry' {phase, x, y, payload}, 'act' {key} (the first action in a chat held)
 //   link(place)           a link lex:// pressed in a tile: the board opens it → true
-// gives: tell(slot, place), show(slot, ref, host, { now, quiet, held }) (now: a chat pressed, loaded past the queue; quiet: a chat pulled out,
+// gives: tell(slot, place), find(slot, job) (a message the search found: the frame goes to it once its chat stands; job —
+// { key, uid, talk, words }, null — its words are lit no more), light(slot, words), show(slot, ref, host, { now, quiet, held }) (now: a chat pressed, loaded past the queue; quiet: a chat pulled out,
 // its field leaves the cursor where it is; held: a chat nobody pressed yet, see «seen» above), drop(slot), sync(), each(fn), busy(), focusedKey(), frameOf(slot), forget(fn)
 //
 // THE SLEEP (docs/spec/20-chat.md, «Чаты на доске», «Что засыпает»). The frame of a chat whose tile is not on the board on
@@ -158,6 +159,7 @@
     let raf = 0;
     let followUntil = 0;
     const later = new Map();    // slot → the place its chat is asked for once its frame is up (tell)
+    const seeks = new Map();    // slot → the message its chat is asked to stand on (find)
     const slept = new Map();    // slot → { id: the chat asleep, asked }: its tile comes back with a frame made anew
     let sleepTimer = 0;
     let sleepAt = 0;
@@ -202,6 +204,7 @@
           if (f.wantFocus) { f.wantFocus = false; focusIn(f); }
           const w = later.get(f.slot);
           if (w) { later.delete(f.slot); tell(f.slot, w); }
+          seek(f.slot);
         }
         if (word === 'chat' && data && data.key) {
           f.key = String(data.key);
@@ -209,6 +212,7 @@
           if (data.title) f.title = String(data.title);
           // The chat pressed stands in the frame in place of the one nobody pressed: its visit begins now.
           settle(f);
+          seek(f.slot);
         }
         if (word === 'act') {
           if (!f.held) return;
@@ -275,6 +279,9 @@
       if (asleep) slept.delete(slot);
       const quiet = held || !!(o && o.quiet) || !!(asleep && asleep.id === idOf(ref));
       const key = String(ref.chatKey || '');
+      // Another chat than the one the search found something in: nothing of it is looked for or lit any more.
+      const sought = seeks.get(slot);
+      if (sought && key && sought.key !== key) find(slot, null);
       // Not the ref asked of the frame: the chat that stands in it — one asked and still on its way is not there yet.
       const same = (f) => (!!key && f.stands === key) || f.standsRef === idOf(ref);
       // A chat nobody pressed, not up yet, and another one pressed in its place: a frame of its own — the first is never read.
@@ -328,7 +335,36 @@
         if (frames.get(f.slot) !== f || n !== f.asking) return;
         f.standsRef = idOf(ref);
         settle(f);
+        seek(f.slot);
       });
+    }
+    // A message found by the search: its chat goes to it as soon as it stands in the frame (a frame not up yet, a chat on
+    // its way — later, by `seek`). The words stay lit until the search lets them go.
+    function find(slot, job) {
+      const was = seeks.get(slot);
+      if (job) seeks.set(slot, Object.assign({}, job)); else seeks.delete(slot);
+      if (job) { seek(slot); return; }
+      const f = frames.get(slot);
+      const app = was && f && f.ready ? appOf(f) : null;
+      if (app && app.embedFound) { try { app.embedFound(null); } catch (_) { /* the frame is going */ } }
+    }
+    function seek(slot) {
+      const job = seeks.get(slot);
+      const f = frames.get(slot);
+      if (!job || job.sent || !f || !f.ready || f.stands !== job.key) return;
+      const app = appOf(f);
+      if (!app || typeof app.embedFound !== 'function') return;
+      job.sent = true;
+      try { Promise.resolve(app.embedFound(job)).catch(() => {}); } catch (e) { console.warn('[live] found:', e && e.message); }
+    }
+    function light(slot, words) {
+      const job = seeks.get(slot);
+      if (!job) return;
+      if (!words) { find(slot, null); return; }
+      job.words = words;
+      const f = frames.get(slot);
+      const app = job.sent && f && f.ready && f.stands === job.key ? appOf(f) : null;
+      if (app && app.embedLight) { try { app.embedLight(job); } catch (_) { /* the frame is going */ } }
     }
     // A chat that stands (or is on its way) is asked for its place in it — a record of a feed, the discussion of an order —
     // as a notification asks the window: once its frame is up.
@@ -362,6 +398,7 @@
       if (!f) return;
       frames.delete(slot);
       later.delete(slot);
+      seeks.delete(slot);
       slept.delete(slot);
       if (focused === slot) focused = null;
       clearTimeout(f.waited);
@@ -613,6 +650,8 @@
       layer,
       show,
       tell,
+      find,
+      light,
       drop,
       sync: kick,
       frameOf: (slot) => frames.get(slot) || null,

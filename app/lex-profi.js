@@ -900,6 +900,7 @@
     let shown = false;
     // The words to the server on their way: an answer read meanwhile says the view of before, and is not taken.
     let viewWrites = 0;
+    let peeked = false;   // the talk shown for a message the search found: this screen's alone, no word to the server
     // The first view the server gave this chat is taken as it is, or — opened by Reply yourself — told the server.
     let viewTaken = false;
     // The boxes of the chat are the one window of Lex (LexDraftBox.windows): it keeps the words being typed into a box
@@ -1077,7 +1078,7 @@
     // The first reading of a chat opened with the talk shown (Reply yourself, a draft after a call) tells the server so.
     function takeView(v) {
       const view = v && v.view;
-      if (!view || typeof view !== 'object' || viewWrites) return;
+      if (!view || typeof view !== 'object' || viewWrites || peeked) return;
       if (!viewTaken) {
         viewTaken = true;
         if (deps.clean === false && cleanable() && view.clean !== false) {
@@ -2533,13 +2534,15 @@
       setClean(on) { self.setView({ clean: !!on }); },
       // { clean, shown }: what changes; the screen at once, the server after it (chat_view_set). A refusal (the server
       // before chat_discussion_view.sql, no network) leaves the view on this screen only.
+      // peek — shown for a message found by the search: nothing is written, and a reading of the chat does not fold it back.
       setView(v) {
         const was = { clean, shown };
+        peeked = !!v.peek;
         if (v.clean != null) clean = !!v.clean;
         if (v.shown != null) shown = !!v.shown;
         if (clean !== was.clean && deps.onClean) deps.onClean(self.clean);
         if (lane && lane.isConnected) self.paintHidden(lane);
-        if (clean === was.clean && shown === was.shown) return;
+        if (v.peek || (clean === was.clean && shown === was.shown)) return;
         const key = data && data.chatKey;
         if (!key || !deps.rpc || !cleanable()) return;
         viewWrites += 1;

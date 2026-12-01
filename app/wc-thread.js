@@ -2128,6 +2128,17 @@
     else if (card && lostCard.node.previousElementSibling !== card) card.after(lostCard.node);
   }
 
+  function reveal(node) {
+    if (node.classList.contains('lex-profi-hidden') && profiChat && profiChat.setView) profiChat.setView({ clean: false, shown: true, peek: true });
+    if (node.classList.contains('is-vt-folded')) {
+      let row = node.previousElementSibling;
+      while (row && !row.classList.contains('wc-vtalk-row')) row = row.previousElementSibling;
+      if (row && row.getAttribute('aria-expanded') === 'false') row.click();
+    }
+    for (const b of node.querySelectorAll('.lex-more')) if (b.lexMore && b.lexMore.over && b.classList.contains('is-folded')) b.lexMore.btn.click();
+    for (const b of node.querySelectorAll('.lex-voice-tr[aria-expanded="false"]')) b.click();
+  }
+
   const WcThread = {
     init(h) {
       hooks = h || {};
@@ -2416,17 +2427,21 @@
     // middle of the screen — and its bubble is lit for 1,5 s (a frame 2 --line-strong). The whole chat is
     // on the screen already (an order chat reads all its turns); a message it does not have — false.
     // opts.back — a press on a quote (block 2): the place the reader was is kept for the button «down».
+    // opts.reveal — a message found by the search: what hides its words is opened first — the talk with Lex folded or
+    // off the screen, a voice talk folded, a long text, the text of a voice message.
     showTurn(uid, opts) {
       drawTo(uid);
       const node = [...elTurns.querySelectorAll('.wc-turn[data-uid]')].find((n) => n.dataset.uid === String(uid));
       if (!node) return false;
+      if (opts && opts.reveal) reveal(node);
       const was = elThread.scrollTop;
       elThread.scrollTop = Math.max(0, node.offsetTop - (elThread.clientHeight - node.offsetHeight) / 2);
       // The chat did not move (the message was on the screen): there is no place to come back to.
       const moved = Math.abs(elThread.scrollTop - was) > 8;
       if (opts && opts.back && moved) backTop = was;
-      stickToBottom = nearBottom();
-      elJump.hidden = stickToBottom && backTop === null;
+      // A message found by the search stays where it was put, however near the end: a chat read again does not follow the end.
+      stickToBottom = opts && opts.reveal ? atVeryEnd() : nearBottom();
+      elJump.hidden = nearBottom() && backTop === null;
       const lit = node.querySelector('.lex-bubble, .lex-sticker-pic') || node;
       lit.classList.add('is-focus');
       setTimeout(() => lit.classList.remove('is-focus'), 1500);

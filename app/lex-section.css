@@ -1327,6 +1327,14 @@ html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none
  * the first word 16 from its edge (4 + the tab's 12); too many — the row scrolls sideways. */
 .lex-board-list-tabs > .wc-tabs.is-folders { padding: 0 4px; }
 .lex-board-list-rows { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 12px 2px; scrollbar-width: thin; }
+/* «Messengers»: the search in the head (lex-search.css, В7.116) — the field, and 24 of empty place right of it (the tile is
+ * carried by it, a double click there puts the tile on the whole board); what is found stands in the place of the list. */
+.lex-search-head { gap: 0; }
+.lex-search-state .lex-empty, .lex-search-tail .lex-empty { min-height: 0; padding: 24px; }
+.lex-unit-col:not(:last-child) .lex-search-head { padding-right: 0; }
+.lex-search-head > .lex-board-back { margin: 0 2px 0 -8px; }
+.lex-search-head > .lex-board-head-fill { flex: 0 0 24px; }
+.lex-board-list.is-search > .lex-board-list-tabs, .lex-board-list.is-search > .lex-board-list-rows:not(.lex-search-found) { display: none; }
 .lex-board-list-rows .lex-section-row.is-picked { background: var(--lex-section-active, rgba(127, 127, 127, .2)); }
 .lex-board-pane-list { display: flex; flex-direction: column; flex: 0 0 clamp(260px, 50%, 560px); min-width: 0; min-height: 0; border-right: 1px solid var(--lex-section-line, rgba(127, 127, 127, .25)); }
 .lex-board-pane-chat { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; }
