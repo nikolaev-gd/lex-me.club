@@ -1042,7 +1042,19 @@
     };
     // Who said a message, for the line of a reply: the client by his first name, mine «You».
     // The quote over a text of his own that has not become a message yet: the message it answers, or the piece of it.
-    const pendingQuote = (uid, piece) => {
+    // Does the messenger of this chat quote a piece of a message (LexChatProfile.quotesPart: what the base said with the
+    // chat, else the table)? The messenger an answer to a message goes to: the message's own.
+    const quotesPart = (ch) => {
+      const P = Profiles();
+      const profile = P && self.profile();
+      return !P || typeof P.quotesPart !== 'function' ? true : P.quotesPart(ch, data && data.quotePart, profile && profile.channels);
+    };
+    const channelOfAnswer = (uid) => {
+      const P = Profiles();
+      return (data && data.channels && data.channels[uid]) || (P && P.channelOfUid(uid)) || (folder ? (data && data.replyTo) : null) || 'profi';
+    };
+    const pendingQuote = (uid, piece0) => {
+      const piece = piece0 && uid && quotesPart(channelOfAnswer(String(uid))) ? piece0 : null;
       const t = uid ? drawn.get(String(uid)) : null;
       if (!t) return uid && piece ? { uid: String(uid), who: 'client', text: piece, kind: 'text', piece: true } : null;
       return pieceQuote(quoteOfTurn(t, lookOf(String(uid)), data && data.client), piece);
@@ -1697,7 +1709,15 @@
         const q = quoteOfTurn(t, lookOf(uid), data && data.client);
         const piece = pieceFrom(part, shownWords(t, lookOf(uid)), at);
         deps.reply({ quoteUid: uid, head: replyHead(q), ...(piece || {}),
-          text: piece ? `«${piece.quoteText.replace(/\s+/g, ' ').trim()}»` : global.LexMessage.quoteWords(q) });
+          text: piece ? `«${piece.quoteText.replace(/\s+/g, ' ').trim()}»` : global.LexMessage.quoteWords(q),
+          ...(piece ? { quoteWhole: global.LexMessage.quoteWords(q).slice(0, 200) } : {}) });
+      },
+
+      // The line of a reply to a piece of the message (the page: wc-app.js paintReply): what the messenger quotes the piece
+      // of — null; one that quotes the whole message — the words that say so. The word to Lex carries the piece all the same.
+      quotesWhole(uid) {
+        const ch = uid ? channelOfAnswer(String(uid)) : null;
+        return !ch || quotesPart(ch) ? null : `${placeName(ch)} quotes the whole message`;
       },
 
       // A word to Lex went with the line of a reply: the draft being written for it carries the quote of
@@ -1715,7 +1735,7 @@
         if (part.replyTo === '') return null;
         const uid = part.replyTo ? numbers.get(part.replyTo) : sentQuote;
         const t = uid ? drawn.get(uid) : null;
-        return t ? pieceQuote(quoteOfTurn(t, lookOf(uid), data && data.client), part.replyTo ? null : sentPiece) : null;
+        return t ? pieceQuote(quoteOfTurn(t, lookOf(uid), data && data.client), !part.replyTo && quotesPart(channelOfAnswer(uid)) ? sentPiece : null) : null;
       },
 
       // A press on a quote (В7.37): the sheet of that message over the chat, which does not move — when it

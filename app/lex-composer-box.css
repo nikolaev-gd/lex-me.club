@@ -204,6 +204,11 @@
   min-height: calc(var(--lex-composer-height) + var(--lex-composer-reply));
 }
 .wc-composer.is-multiline:has(> .wc-reply:not([hidden])) { padding-top: 0; }
+/* Третья строка — пометка (LexMessage.replyBar, note): строка ответа выше на 16. */
+.wc-composer:has(> .wc-reply:not([hidden]) > .lex-reply.has-note) {
+  grid-template-rows: calc(var(--lex-composer-reply) + 16px);
+  min-height: calc(var(--lex-composer-height) + var(--lex-composer-reply) + 16px);
+}
 .wc-composer:has(> .wc-reply:not([hidden]) > .lex-reply.is-ask) { border-color: color-mix(in srgb, var(--attention) 45%, transparent); }
 .wc-reply {
   grid-column: 1 / -1;

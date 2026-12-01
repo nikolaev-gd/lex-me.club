@@ -1270,6 +1270,11 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
 }
 .lex-reply .lex-reply-head { color: var(--lex-reply); font-weight: 600; line-height: 18px; }
 .lex-reply .lex-reply-text { line-height: 20px; }
+/* The note of the line (01.12.2026: «WhatsApp quotes the whole message» under a piece that messenger does not quote): a third
+ * line 12 (line 16) --fg-muted; the row is 64 then and the bar 52. */
+.lex-reply.has-note { height: 64px; }
+.lex-reply.has-note .lex-reply-bar { height: 52px; }
+.lex-reply .lex-reply-note { overflow: hidden; font-size: 12px; line-height: 16px; color: var(--fg-muted); white-space: nowrap; text-overflow: ellipsis; }
 .lex-reply .lex-reply-close {
   -webkit-appearance: none; appearance: none; flex: 0 0 auto; display: grid; place-items: center;
   width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: transparent;

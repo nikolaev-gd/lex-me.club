@@ -3534,11 +3534,12 @@
   // question to the model about one message or several, seen by Gennady alone — the sparkle, the bar and the head in --attention,
   // the frame of the box in --attention too (lex-composer-box.css).
   function replyBar(o) {
-    const root = make('div', o.edit ? 'lex-reply is-edit' : o.ask ? 'lex-reply is-ask' : 'lex-reply');
+    const root = make('div', `lex-reply${o.edit ? ' is-edit' : o.ask ? ' is-ask' : ''}${o.note ? ' has-note' : ''}`);
     const icon = o.ask ? sparkle(20) : strokes(o.edit ? EDIT_D : REPLY_D, 20);
     icon.classList.add('lex-reply-icon');
     const words = make('span', 'lex-reply-words');
     words.append(make('span', 'lex-reply-head', o.head || (o.edit ? 'Edit message' : o.ask ? 'Ask Lex about this message · only you see it' : 'Reply')), make('span', 'lex-reply-text', String(o.text || '').split('\n')[0]));
+    if (o.note) words.appendChild(make('span', 'lex-reply-note', o.note));
     const close = make('button', 'lex-reply-close');
     close.type = 'button';
     const cancel = o.edit ? 'Cancel the edit' : o.ask ? 'Cancel the question' : 'Cancel the reply';

@@ -3700,14 +3700,10 @@
     const ask = !editUid && r && r.ask && typeof r.ask === 'object'
       ? { n: Math.max(1, Number(r.ask.n) || 1), lines: Array.isArray(r.ask.lines) ? r.ask.lines.map(String).slice(0, 30) : [] } : null;
     reply = uids.length || quoteUid || editUid || run || ask
-      ? { uids, quoteUid, quoteText, quoteOffset, editUid, editTurn, run, ask, text: r.text || '', head: r.head || 'Reply to Extended Mind' } : null;
+      ? { uids, quoteUid, quoteText, quoteOffset, quoteWhole: quoteText && typeof r.quoteWhole === 'string' ? r.quoteWhole.slice(0, 200) : null, editUid, editTurn, run, ask, text: r.text || '', head: r.head || 'Reply to Extended Mind' } : null;
     const slot = document.getElementById('wc-reply');
     if (slot) {
-      slot.hidden = !reply;
-      slot.replaceChildren(...(reply ? [global.LexMessage.replyBar({
-        head: reply.head, text: reply.text, edit: !!reply.editUid, ask: !!reply.ask,
-        onClose: () => (reply && reply.editUid ? endEdit() : setReply(null)),
-      })] : []));
+      paintReply();
       if (reply && !quiet) WcComposer.focus();
     }
     // The arrow may send an empty field under the line of Ask Lex (WcComposer canSend → emptySend).
@@ -3715,6 +3711,24 @@
     if (!quiet) saveField();
     // A Reply in a chat of a folder goes to the messenger of the message it answers: the hint says it.
     paintAddressee();
+  }
+
+  // The line itself. A piece of a message whose messenger quotes the whole message only (Telegram alone quotes a piece): the
+  // start of the message, as an ordinary Reply, and a note under it; drawn again when the chat says another messenger.
+  let replyNote = null;
+  function paintReply() {
+    const slot = document.getElementById('wc-reply');
+    if (!slot) return;
+    replyNote = noteOfReply();
+    slot.hidden = !reply;
+    slot.replaceChildren(...(reply ? [global.LexMessage.replyBar({
+      head: reply.head, text: replyNote && reply.quoteWhole ? reply.quoteWhole : reply.text, note: replyNote, edit: !!reply.editUid, ask: !!reply.ask,
+      onClose: () => (reply && reply.editUid ? endEdit() : setReply(null)),
+    })] : []));
+  }
+  function noteOfReply() {
+    if (!reply || !reply.quoteText || reply.editUid || reply.ask || !profiChat || typeof profiChat.quotesWhole !== 'function') return null;
+    try { return profiChat.quotesWhole(reply.quoteUid); } catch (e) { console.warn('[wc] quotesWhole:', e && e.message); return null; }
   }
 
   // The piece of the message the line over the field answers: { text, offset } or null — the whole message, or no line.
@@ -3866,7 +3880,8 @@
   const newChatKey = () => (global.LexDrafts && global.LexDrafts.NEW_CHAT) || '__lex_new_chat__';
   function replyOfField() {
     return reply && !reply.editUid && !reply.ask ? { uids: reply.uids, quoteUid: reply.quoteUid, text: reply.text, head: reply.head,
-      ...(reply.quoteText ? { quoteText: reply.quoteText, ...(reply.quoteOffset !== null ? { quoteOffset: reply.quoteOffset } : {}) } : {}),
+      ...(reply.quoteText ? { quoteText: reply.quoteText, ...(reply.quoteOffset !== null ? { quoteOffset: reply.quoteOffset } : {}),
+        ...(reply.quoteWhole ? { quoteWhole: reply.quoteWhole } : {}) } : {}),
       ...(reply.run ? { run: reply.run } : {}),
       // Gennady put «Reply to Lex» himself: only such a line of the agent comes back with the draft (lex-drafts.js cleanReply).
       ...(reply.quoteUid && WHOIS_TURN.test(reply.quoteUid) ? { own: true } : {}) } : null;
@@ -3934,6 +3949,7 @@
   // The empty field has no words (LexComposerBox.hint), except where it takes no text: a chat in no folder
   // says so and takes no typing.
   function paintAddressee() {
+    if (reply && noteOfReply() !== replyNote) paintReply();
     const B = global.LexComposerBox;
     if (!B || typeof WcComposer.setHint !== 'function') return;
     let to = { to: 'lex' };

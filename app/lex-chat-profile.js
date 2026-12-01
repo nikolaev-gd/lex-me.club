@@ -118,6 +118,9 @@
   //          of an edit), a chat of one person and of a group alike; null — no Edit here.
   // react  — a reaction on a message: uid — the pattern of a message that takes one, emoji — the emoji the channel takes
   //          (the bar, «+» and the double tap give these only); null — the common set. react null — none here.
+  // quotePart — the messenger quotes a piece of a message (01.12.2026): the words selected before Reply; elsewhere the
+  //          answer quotes the whole message. The base says it too, with the chat (`quotePart` of folder_open), and has the
+  //          last word (quotesPart below).
   // A channel gets Edit or a reaction only when its executor is proven on the live messenger (the lesson of 2026-11-19);
   // the database of Gennady says the rest again at its door and has the last word (brain.edit_channels, its table): a
   // broadcast channel and a forum with topics are refused there.
@@ -134,11 +137,13 @@
       prefix: 'profi:wa:',
       edit: { windowS: 15 * 60, max: 4096, uid: '^profi:wa:([0-9]+@(s\\.whatsapp\\.net|lid)|[0-9-]+@g\\.us):[A-Za-z0-9]+$' },
       react: { uid: '^profi:wa:([0-9]+@(s\\.whatsapp\\.net|lid)|[0-9-]+@g\\.us):[A-Za-z0-9]+$', emoji: null },
+      quotePart: false,
     },
     telegram: {
       prefix: 'profi:telegram:',
       edit: { windowS: 48 * 60 * 60, max: 4096, uid: '^profi:telegram:-?[0-9]+:[0-9]+$' },
       react: { uid: '^profi:telegram:-?[0-9]+:[0-9]+$', emoji: null },
+      quotePart: true,
     },
     // Max takes these 23 (tried live in «Избранное», 30.11.2026): the common set without 🤗; ❤️ only with U+FE0F.
     max: {
@@ -149,11 +154,13 @@
         emoji: ['👍', '❤️', '🔥', '🤣', '😱', '😢', '🙏', '👎', '🥰', '👏', '😁', '🤔',
           '🤯', '🎉', '🤩', '👌', '😍', '💯', '👀', '🤝', '😎', '😭', '😡'],
       },
+      quotePart: false,
     },
     profi: {
       prefix: 'profi:profi:',
       edit: PROFI_EDIT ? { windowS: 15 * 60, max: 1000, uid: PROFI_UID } : null,
       react: PROFI_REACT ? { uid: PROFI_UID, emoji: ['👏', '🔥', '🤝', '❌', '👌', '🙂', '🙏', '👍', '✅'] } : null,
+      quotePart: false,
     },
   };
 
@@ -203,6 +210,11 @@
     ['reactableUid', 'profi:profi:96519671:msg:2025206007', PROFI_REACT],
     ['reactableUid', 'profi:profi:96519671:otklik', false],
     ['reactableUid', 'profi:profi:96519671:vkladka:1:2', false],
+    ['quotesPart', 'telegram', true],
+    ['quotesPart', 'whatsapp', false],
+    ['quotesPart', 'max', false],
+    ['quotesPart', 'profi', false],
+    ['quotesPart', 'sms', false],
     ['doorOfKind', 'order', 'profi'],
     ['doorOfKind', 'person', 'folder'],
     ['doorOfKind', 'group', 'folder'],
@@ -310,6 +322,15 @@
     return !emoji || !Array.isArray(r.emoji) || r.emoji.some((e) => sameEmoji(e, emoji));
   }
 
+  // Does a messenger quote a piece of a message: what the base said of it with the chat (said — {channel: bool}), else the
+  // channels of the chat's profile, else the table. The database: lex_channel_quotes_piece (quote_piece_channels.sql).
+  function quotesPart(channel, said, channels) {
+    const name = String(channel || 'profi');
+    if (said && typeof said === 'object' && typeof said[name] === 'boolean') return said[name];
+    const c = (channels && channels[name]) || CHANNELS[name];
+    return !!c && (typeof c.quotePart === 'boolean' ? c.quotePart : !!(CHANNELS[name] && CHANNELS[name].quotePart));
+  }
+
   // Does a chat of this profile offer this item of the menu of a message (reply, edit, react, sendNow)?
   const offers = (profile, item) => !!(profile && Array.isArray(profile.menu) && profile.menu.indexOf(item) >= 0);
   // Does its field have this part (presets, mic, voice, newChat) or this item of «+» (material, image, file, model)?
@@ -352,7 +373,7 @@
 
   root.LexChatProfile = {
     KINDS, CHANNELS, KEYS, EXAMPLES, TABLE,
-    kindOfKey, kindOf, profileOf, profileOfKind, profileOfAgent, channelOfUid, editOf, editableUid, reactOf, reactableUid,
+    kindOfKey, kindOf, profileOf, profileOfKind, profileOfAgent, channelOfUid, editOf, editableUid, reactOf, reactableUid, quotesPart,
     serverEditable, serverReactable, offers, fieldHas, doorOf, doorOfKind, laterOf, laterOfKind, filesOf, filesOfKind,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
