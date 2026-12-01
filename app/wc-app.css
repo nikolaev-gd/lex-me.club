@@ -557,6 +557,14 @@ html[data-lex-mic-elsewhere] #wc-mic, html[data-lex-mic-elsewhere] #wc-talk { op
 .lex-live-frame.is-ready { opacity: 1; }
 .lex-live-frame.is-carried { z-index: 51; }
 html.lex-board-gesture .lex-live-frame { pointer-events: none; }
+/* The corner of a tile over its live chat (wc-board-live.js gripAt): see-through, the mark of .lex-board-grip on hover.
+ * Smaller than the grip (22), so it keeps off the microphone of the field. */
+.lex-live-grip { position: absolute; left: 0; top: 0; z-index: 7; width: 16px; height: 16px; pointer-events: auto; cursor: nwse-resize; touch-action: none; opacity: 0; transition: opacity 150ms ease; }
+.lex-live-grip[hidden] { display: none; }
+.lex-live-grip::before { content: ""; position: absolute; right: 3px; bottom: 3px; width: 9px; height: 9px; box-sizing: border-box; border-right: 2px solid var(--lex-section-faint, rgba(127, 127, 127, .8)); border-bottom: 2px solid var(--lex-section-faint, rgba(127, 127, 127, .8)); border-bottom-right-radius: 6px; }
+.lex-live-grip:hover, .lex-live-grip.is-on { opacity: 1; }
+@media (hover: none) { .lex-live-grip { opacity: 1; } }
+html.lex-board-gesture .lex-live-grip { pointer-events: none; }
 .lex-live-frame.is-drop, .lex-live-frame.is-merge { box-shadow: inset 0 0 0 2px var(--lex-section-attention, var(--attention, #f2c14b)); }
 /* The preview of a live chat while its frame loads for the first time; never over a chat that is up. */
 .lex-live-wait { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 0 12px 10px; }
