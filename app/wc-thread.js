@@ -1,12 +1,7 @@
-// webchat/wc-thread.js — the message list.
-//
-// Two jobs that pull against each other: render Markdown as it arrives, and
-// keep the scroll where the reader wants it. The second is the one that is
-// easy to get wrong — a list that force-scrolls on every token makes it
-// impossible to read back over an answer while it is still being written. So
-// autoscroll is a mode, not an action: it stays on while the reader is at the
-// bottom and switches off the moment they scroll away from it, and the jump
-// button is how they opt back in.
+// webchat/wc-thread.js — the message list: what stands in it and how it is drawn. Where the lane stands on the screen is
+// wc-lane.js alone (WcLane): this file never writes a scroll (dev-tools/test-lane-scroll.mjs). A change of the lane goes
+// through WcLane.change(why, fn); what grows by itself — the words of a stream, a late picture — is heard there, and
+// WcLane.why(…) only says whose growth it was.
 (function (global) {
   'use strict';
 
@@ -36,7 +31,6 @@
   document.addEventListener('selectionchange', () => { if (waiting.size) flushWaiting(); });
   document.addEventListener('lexmessagefree', () => { if (waiting.size) flushWaiting(); });
   let hooks = {};
-  let stickToBottom = true;
   // The order chat of the Profi.ru section that is open, or null (lex-profi.js).
   let profiChat = null;
   // Who keeps a message Lex did not take (wc-app.js): called with the person's turn and why.
@@ -58,55 +52,15 @@
   // server's item_id. A Map and not two variables — see the Voice section.
   const voiceBubbles = new Map();
 
-  function nearBottom() {
-    return elThread.scrollHeight - elThread.scrollTop - elThread.clientHeight < 60;
-  }
-
-  // The very end of the chat: only here does a reader who left the end take the follow back.
-  // nearBottom's 60 px is for the button «down» and the repaints, not for the follow: a reader who
-  // moved the chat a few pixels up while the answer was printing stayed «near the end», the next
-  // frame pulled him back, his next wheel step moved him up again — the chat shook and went down all
-  // the same (Gennady, 23.11.2026). Now any move of his own up lets the follow go at once.
-  const END_PX = 2;
-  function atVeryEnd() {
-    return elThread.scrollHeight - elThread.scrollTop - elThread.clientHeight <= END_PX;
-  }
-
-  // The follow's own scroll: its 'scroll' event comes a frame later and is not the reader's — a move
-  // of his in between (leave) must not be taken back by it.
-  let ownScroll = false;
-  function scrollToBottom(smooth) {
-    // A frame asked for while the chat followed may run after the reader let it go: it stays put.
-    if (!smooth && !stickToBottom) return;
-    if (!smooth && elThread.scrollHeight - elThread.clientHeight - elThread.scrollTop > 0.5) ownScroll = true;
-    elThread.scrollTo({ top: elThread.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
-  }
-
-  // Прилипание к низу — НЕ на каждый токен.
-  //
-  // Было: `scrollTo` прямо в обработчике каждого куска потока. Быстрая модель
-  // шлёт куски десятками в секунду, и каждый вызов — это принудительный расчёт
-  // раскладки плюс прокрутка, то есть ровно то, что на телефоне ощущается как
-  // дёрганье. Сводим к одному разу за кадр: чаще кадра экран всё равно не
-  // обновляется, а лишние расчёты между кадрами не видны никому, кроме
-  // расходуемой батареи.
-  let stickRaf = 0;
-  function maybeStick() {
-    if (!stickToBottom || stickRaf) return;
-    stickRaf = requestAnimationFrame(() => {
-      stickRaf = 0;
-      if (stickToBottom) scrollToBottom(false);
-    });
-  }
+  const nearBottom = () => WcLane.dist() < 60;
 
   // ── The service of the lane (the canvas «Служебное ленты», Gennady 29.11.2026) ──────────────────────────────────
   // docs/spec/20-chat.md, «Сообщения»: the floating date, the line «N new messages» where a chat with unread opens, the
   // button «down» with the count of the unread and «@» over it, the bubble «typing», the empty chats of people.
   let elCorner = null, elAt = null, elAtCount = null, elCount = null, elTyping = null;
   // The button «down» stands when the end is farther than this (or there is a place to come back to after a quote).
-  // The follow of a printing answer is not this number: it lets go only by a move of the hand (leave, END_PX).
+  // The follow of a printing answer is not this number: it lets go only by a move of the hand (wc-lane.js).
   const DOWN_FAR_PX = 150;
-  function distEnd() { return elThread.scrollHeight - elThread.scrollTop - elThread.clientHeight; }
   // The glass bars the lane scrolls under: what is under them is not on the screen.
   function lanePad() {
     const cs = getComputedStyle(elThread);
@@ -169,7 +123,7 @@
   function paintJump() {
     if (!elJump || !elThread) return;
     const un = unreadTurns();
-    elJump.hidden = !(backTop !== null || distEnd() > DOWN_FAR_PX);
+    elJump.hidden = !(backTop !== null || WcLane.dist() > DOWN_FAR_PX);
     if (elCount) {
       elCount.hidden = !un.length;
       elCount.textContent = un.length > 99 ? '99+' : String(un.length);
@@ -184,18 +138,12 @@
     }
   }
   // Down, or to the first unread below the screen; it stands a little under the top, as a chat opens on it.
-  function toUnread(n) {
-    const pad = lanePad();
-    const y = elThread.scrollTop + n.getBoundingClientRect().top - elThread.getBoundingClientRect().top - pad.top - 56;
-    stickToBottom = false;
-    elThread.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
-  }
+  function toUnread(n) { WcLane.toNode(n, { under: 56, smooth: true }); }
 
   // The floating date: the day line of the day at the top of the screen sticks under the bar (wc-app.css) and goes
   // out (0.2 s) 1 s after the scroll stops; a line that is not stuck stands always. The day lines are siblings in one
   // list, so the stuck ones of the days above stand under it, hidden.
   let daysTimer = null;
-  let drawings = 0;         // how many times the chat was drawn (renderTurns): WcThread.holdPlace puts back only its own
   // The next node after a day line that takes a place on the screen (a hidden message has no box).
   function shownAfter(d) {
     let n = d.nextElementSibling;
@@ -244,7 +192,9 @@
   function paintTyping() {
     const group = !!(profiChat && profiChat.data && profiChat.data.kind === 'group');
     if (global.WcHeader && WcHeader.setLive) WcHeader.setLive(typingWords(typing, group));
-    if (!elTyping) return;
+    if (elTyping) WcLane.change('typing', () => drawTyping(group));
+  }
+  function drawTyping(group) {
     elTyping.replaceChildren();
     elTyping.hidden = !typing.length;
     if (!typing.length) return;
@@ -256,7 +206,6 @@
     elTyping.appendChild(bub);
     if (group) elTyping.appendChild(el('small.wc-typing-names', {}, [typing.map((x) => x.name).join(', ')]));
     elTyping.setAttribute('aria-label', typingWords(typing, group));
-    if (stickToBottom) maybeStick();
   }
 
   // A change of the model in the chat with the model: a thin line before the question whose answer came from another
@@ -474,71 +423,6 @@
   }
 
   // ── The earlier history (the system of loading, 27.11.2026) ──────────────────────────────────────────────────
-  // The first turn of the feed seen on the screen and how far below the top of the screen it stands.
-  function firstOnScreen() {
-    const top = elThread.getBoundingClientRect().top;
-    const list = [...elTurns.querySelectorAll('.wc-turn[data-uid]')];
-    const from = list.findIndex((n) => n.getClientRects().length && n.getBoundingClientRect().bottom > top);
-    if (from < 0) return null;
-    const place = (n) => ({ uid: n.dataset.uid, dy: n.getBoundingClientRect().top - top });
-    // The ones after it too: the first may be a word of the talk with Lex that goes off the screen (a message went).
-    return Object.assign(place(list[from]), profiChat ? { next: list.slice(from + 1, from + 40).filter((n) => n.getClientRects().length).map(place) } : {});
-  }
-  // A blank of so many pixels under the end of the chat (still), gone with the next drawing.
-  function tailRoom(px) {
-    const tail = document.getElementById('wc-thread-tail');
-    if (tail) tail.style.marginTop = px > 0.5 ? `${Math.ceil(px)}px` : '';
-  }
-  // That turn back at the same place on the screen; false — it is not in the feed any more.
-  function anchorBack(a) {
-    const here = new Map();
-    for (const n of elTurns.querySelectorAll('.wc-turn[data-uid]')) if (!here.has(n.dataset.uid)) here.set(n.dataset.uid, n);
-    const node0 = here.get(a.uid);
-    if (!node0) return false;
-    if (!node0.getClientRects().length && a.next) {
-      const other = a.next.find((x) => here.has(x.uid) && here.get(x.uid).getClientRects().length);
-      if (!other) return false;
-      a = other;
-    }
-    const node = here.get(a.uid);
-    const top = elThread.getBoundingClientRect().top;
-    // Nothing to put back is not written: a place written while a wheel's scroll goes on cuts its tail (WebKit).
-    const by = (node.getBoundingClientRect().top - top) - a.dy;
-    if (Math.abs(by) > 0.25) elThread.scrollTop += by;
-    seeLock();
-    return true;
-  }
-  // The line at the top of the screen, for a lane whose width changes: the smallest block of the first turn there that
-  // stands at the top of the screen, and how far down that block the top is (a share — its lines break anew).
-  function placeOnScreen() {
-    const a = firstOnScreen();
-    if (!a) return null;
-    const top = elThread.getBoundingClientRect().top;
-    let node = [...elTurns.querySelectorAll('.wc-turn[data-uid]')].find((n) => n.dataset.uid === a.uid && n.getBoundingClientRect().bottom > top);
-    for (;;) {
-      const next = node && [...node.children].find((n) => { const r = n.getBoundingClientRect(); return r.height > 0 && r.bottom > top && getComputedStyle(n).display !== 'inline'; });
-      if (!next || next.getBoundingClientRect().top > top + 4) break;
-      node = next;
-    }
-    if (!node) return null;
-    const r = node.getBoundingClientRect();
-    const dy = r.top - top;
-    return { turn: a, node, dy, share: dy < 0 && r.height ? dy / r.height : 0 };
-  }
-  function placeBack(p) {
-    if (!p.node.isConnected || !elThread.contains(p.node)) return anchorBack(p.turn);
-    const r = p.node.getBoundingClientRect();
-    const by = (r.top - elThread.getBoundingClientRect().top) - (p.share ? p.share * r.height : p.dy);
-    if (Math.abs(by) > 0.5) elThread.scrollTop += by;
-    seeLock();
-    return true;
-  }
-  // Something grew above the turns (the skeleton of the earlier history): the first turn on the screen does not move.
-  function growAbove(add) {
-    const a = firstOnScreen();
-    add();
-    if (a) anchorBack(a);
-  }
   // How far from its top the earlier history of the server is asked for: a screen, so it stands before the reader is there.
   const EARLIER_PX = 900;
   function earlierPlace(more) {
@@ -556,7 +440,7 @@
       const K = global.LexSkeleton;
       const wait = K ? K.ladder(place, {
         skeleton: () => K.bubbles(3),
-        put: (n) => growAbove(() => place.append(n)),
+        put: (n) => WcLane.change('earlier', () => place.append(n)),
         empty: (why) => {
           const S = global.LexSection;
           if (!S || !S.emptyState) return null;
@@ -1022,9 +906,7 @@
     if (next) elTurns.insertBefore(node, next); else elTurns.append(node);
   }
   function repaintQuestions() {
-    paintQuestions();
-    remark();
-    if (stickToBottom) requestAnimationFrame(() => scrollToBottom(false));
+    WcLane.change('questions', () => { paintQuestions(); remark(); });
   }
 
   async function answerOne(uid, i) {
@@ -1169,10 +1051,11 @@
     }
   }
   function repaintRequests() {
-    paintRequests();
-    remark();
-    setEmpty(!elTurns.childElementCount);
-    if (stickToBottom) requestAnimationFrame(() => scrollToBottom(false));
+    WcLane.change('requests', () => {
+      paintRequests();
+      remark();
+      setEmpty(!elTurns.childElementCount);
+    });
   }
 
   let lastMoney = null;
@@ -1433,7 +1316,6 @@
     elTurns.append(...ed.cut.nodes);
     if (profiChat) profiChat.paintHidden(elTurns);
     syncFeet();
-    maybeStick();
   }
 
   function restorePrevious(entry) {
@@ -1550,7 +1432,7 @@
         if (run && w && !w.empty() && !running.has(uid)) continue;
         setSteps(t, rows, run);
       }
-      if (ask === stepsAsked) maybeStick();
+      WcLane.why('steps');
     }).catch(() => { /* the steps are a picture of the work: without them the answer stands as it is */ });
   }
 
@@ -1578,6 +1460,28 @@
   // ── The drawers of the one cell of a message (LexMessage.cells; docs/spec/21-chat-canvas.md, «Одна ячейка сообщения») ──
   // A turn of the main chat — a word of Gennady to a model, an answer of a model, a word of the system, a news — in any
   // chat. ctx.opts — the options of renderTurns. → its node, or null when it shows nothing.
+  const isRunning = (t, opts) => !!(opts && opts.follow && t.live && t.opId) && t.origin !== 'news' && t.origin !== 'voice';
+  // An answer of the model stopped by the person, with words: «Stopped» under them — by the state of the turn, the same
+  // whether the stream of this page ended so or the chat was read (docs/spec/20-chat.md, «Остановка хода»).
+  const isStopped = (t) => t.state === 'stopped' && (!t.origin || t.origin === 'text') && !!String(t.text || '').trim();
+  function markStopped(turn, on) {
+    const line = turn.querySelector(':scope > .wc-turn-stopped');
+    if (!on) { if (line) line.remove(); return; }
+    if (line) return;
+    const bubble = turn.querySelector(':scope > .wc-bubble');
+    if (bubble) bubble.after(el('.wc-turn-stopped', { text: 'Stopped' }));
+  }
+  // What this page knows of an answer better than a reading made a moment before: one stopped here is not written any more
+  // and has the words that were seen; one that has just ended here is not running (lex-stop.js, turns).
+  function asKnown(t) {
+    const S = global.LexStop && global.LexStop.turns;
+    if (!S || !t || !t.opId || t.role !== 'assistant') return t;
+    const said = S.asStopped(t);
+    if (said !== t || !t.live || !S.ended(t.opId)) return said;
+    const node = t.uid ? [...elTurns.querySelectorAll(':scope > .wc-turn-assistant[data-uid]')].find((n) => n.dataset.uid === String(t.uid)) : null;
+    const raw = node ? String(node.dataset.raw || '') : '';
+    return Object.assign({}, t, { live: null, state: 'done', text: raw.startsWith(String(t.text || '')) ? raw : t.text });
+  }
   function turnNode(t, ctx) {
     const opts = ctx && ctx.opts;
     // t.images is a list of ready object URLs — the backend resolved them
@@ -1626,7 +1530,7 @@
       // stream — the dots or the words so far, the grey line of the current step — and followed to
       // its end (wc-app.js followRunning). Only from the server's answer (opts.follow), never from
       // this device's copy: a copy may keep as running an answer that ended long ago.
-      const running = !!(opts && opts.follow && t.live && t.opId) && t.origin !== 'news' && t.origin !== 'voice';
+      const running = isRunning(t, opts);
       // An answer with no word (stopped before the first one, the model said nothing) is not drawn: the
       // question stands alone (docs/spec/20-chat.md, «Остановка хода»).
       if (!running && !String(t.text || '').trim() && t.origin !== 'news' && t.origin !== 'voice') return null;
@@ -1660,7 +1564,9 @@
       if (t.authoredAt) turn.dataset.at = t.authoredAt;
       if (t.threadKey) markApart(turn, t.threadKey);
       if (!running && t.origin !== 'news' && t.origin !== 'voice') paintAnswerVersions(turn, t);
-      if (profiChat) profiChat.paintAnswer(turn, turn.querySelector('.wc-bubble'), t.text, WcMarkdown, false);
+      // An answer with no word yet is its dots (wc-app.css): nothing is drawn over them.
+      if (profiChat && !(running && !String(t.text || ''))) profiChat.paintAnswer(turn, turn.querySelector('.wc-bubble'), t.text, WcMarkdown, running);
+      if (!running) markStopped(turn, isStopped(t));
       // Files of the answer (В7.112): a card with «Open» and download, a picture with its buttons over it, under the
       // words. The model gives none yet; the part stands for the day it does.
       const given = t.origin === 'news' || t.origin === 'voice' ? [] : [].concat(Array.isArray(t.files) ? t.files : [],
@@ -1747,6 +1653,68 @@
       if (bubble && bubble.classList.contains('lex-profi-boxes')) profiChat.paintAnswer(node, bubble, node.dataset.raw, WcMarkdown, false);
     }
     return node;
+  }
+  // A node this page drew itself — the bubble of a word just sent, the answer its stream wrote — that says what the server's
+  // turn says: it stays, and takes of the turn what it did not know. Not a word of it is drawn again.
+  function adopted(node, t, sig) {
+    if (!node || !sig || SIGS.has(node)) return null;
+    const c = node.classList;
+    if (['is-streaming', 'wc-turn-error', 'wc-turn-gate', 'lex-unsent', 'is-queued', 'wc-turn-news', 'wc-turn-voice', 'lex-profi-msg']
+      .some((k) => c.contains(k)) || t.origin === 'voice' || t.origin === 'news') return null;
+    const list = (x) => (Array.isArray(x) ? x.length : 0);
+    const pictures = list(t.images);
+    const files = list(t.files);
+    if (t.role === 'assistant') {
+      if (!c.contains('wc-turn-assistant') || pictures || files || String(t.uid || '').startsWith('mac:')) return null;
+      if ((t.threadKey || '') !== (node.dataset.threadKey || '')) return null;
+      if (String(node.dataset.raw || '').trim() !== String(t.text || '').trim()) return null;
+      node.dataset.raw = String(t.text || '');
+      if (t.model) node.dataset.model = t.model;
+      if (t.origin) node.dataset.origin = String(t.origin);
+      markStopped(node, isStopped(t));
+      paintAnswerVersions(node, t);
+    } else {
+      if (!c.contains('wc-turn-user') || t.bubble || t.presetSlot || node.dataset.presetSlot || t.threadKey) return null;
+      const bubble = node.querySelector('.wc-bubble');
+      const said = global.WcWordPick ? WcWordPick.visibleText(t.text) : t.text;
+      if ((bubble ? userText(bubble) : '').trim() !== String(said || '').trim()) return null;
+      const own = node.querySelectorAll('.wc-turn-images img').length;
+      const cards = filesOfNode(node);
+      if (pictures > own || files > list(cards) || (cards || []).some((f) => f && f.busy)) return null;
+      if (t.editable === true) node.dataset.editable = '1'; else delete node.dataset.editable;
+      paintVersions(node, t);
+      ownTurns.delete(node);
+      // Its pictures and files are this page's: the server's record of them comes a moment later, the bubble stays as it is.
+      if (own || list(cards)) { if (t.authoredAt) node.dataset.at = t.authoredAt; return node; }
+    }
+    if (t.authoredAt) node.dataset.at = t.authoredAt;
+    SIGS.set(node, sig);
+    return keptNode(node, t, sig);
+  }
+  // The bubbles sent from this page that the server does not have yet, and the words Lex did not take: a chat read before
+  // the server wrote the question must not take them off. Each stays after the message it stood under.
+  const ownTurns = new Set();
+  function keepOwn(nodes, sigs) {
+    const here = new Set(nodes);
+    for (const n of elTurns.children) {
+      if (here.has(n) || !(ownTurns.has(n) || n.classList.contains('lex-unsent'))) continue;
+      const uid = n.dataset.uid || (n.dataset.unsent && global.LexTurnId ? global.LexTurnId.userTurnUid(n.dataset.unsent) : '');
+      if (uid && sigs.has(uid)) { ownTurns.delete(n); continue; }
+      let prev = n.previousElementSibling;
+      while (prev && !here.has(prev)) prev = prev.previousElementSibling;
+      nodes.splice(prev ? nodes.indexOf(prev) + 1 : (n.previousElementSibling ? nodes.length : 0), 0, n);
+      here.add(n);
+    }
+  }
+  // What the recorder of jumps says of the chat: its kind and the surface — no names, no keys.
+  function laneInfo() {
+    const d = profiChat && profiChat.data;
+    const root = document.documentElement;
+    const inMac = !!(global.webkit && global.webkit.messageHandlers && global.webkit.messageHandlers.lexshell);
+    const on = [root.hasAttribute('data-lex-embed') ? 'tile' : /[?&]window=/.test(location.search) ? 'window' : 'page',
+      ...(inMac ? ['mac'] : []), ...(elThread.clientWidth <= 720 ? ['narrow'] : [])].join(' ');
+    return { chat: d ? (d.kind || 'order') : qFeed || rFeed || emLane != null ? 'feed' : 'lex', on,
+      v: (global.WC_BUILD && global.WC_BUILD.version) || '' };
   }
   // The lines among the messages their own painters keep in place (remark, paintModelLines, foldVoiceTalks).
   const LANE_LINES = ['lex-msg-day', 'lex-msg-new', 'wc-model-line', 'wc-vtalk-row', 'wc-vcard-lost'];
@@ -1863,11 +1831,13 @@
     const from = partStart(held, Math.max(0, held.length - count));
     const part = held.slice(from);
     held = held.slice(0, from);
-    const a = stickToBottom ? null : firstOnScreen();
-    const top = elThread.scrollTop;
     const high = elThread.scrollHeight;
+    WcLane.change('earlier', () => drawPart(part));
+    if (backTop !== null) backTop += elThread.scrollHeight - high;
+    return part.length;
+  }
+  function drawPart(part) {
     const bits = document.createDocumentFragment();
-    const made = [];
     for (const t of part) {
       const node = global.LexMessage.cell(t, cellCtx);
       if (!node) continue;
@@ -1876,7 +1846,6 @@
       if (sig) SIGS.set(node, sig);
       const talk = sideOf(t);
       if (talk !== null) node.dataset.talk = talk ? '1' : '0';
-      made.push(node);
       bits.append(node);
     }
     const place = elTurns.querySelector(':scope > .wc-earlier');
@@ -1899,14 +1868,6 @@
       paintBrainMarks();
       paintBranchLabels();
     }
-    if (stickToBottom) scrollToBottom(false);
-    else {
-      ownScroll = true;
-      if (!(a && anchorBack(a))) elThread.scrollTop = top + (elThread.scrollHeight - high);
-      if (backTop !== null) backTop += elThread.scrollTop - top;
-    }
-    watchGrowth(made);
-    return part.length;
   }
   function drawTo(uid) {
     const i = heldAt(uid);
@@ -1935,43 +1896,9 @@
     const place = held.length ? null : elTurns.querySelector(':scope > .wc-earlier');
     if (place && typeof place._lexLoad === 'function' && place.getBoundingClientRect().bottom > elThread.getBoundingClientRect().top - EARLIER_PX) place._lexLoad();
   }
-  // What was drawn over the screen grows after it (a picture with no size, the steps of an answer): the message at the top
-  // of the screen stays. The engine's own scroll anchoring does it where it works (Chromium: the scroll has moved and the
-  // message has not, nothing is left to put back); WebKit of 30.11.2026 has it and lets this growth through (measured), an
-  // older one has none — there the message has moved and the scroll has not: it is put back before the frame is painted.
-  let growth = null;
-  let lock = null;          // { node, dy, top } — the first thing on the screen, where it stood and the scroll then
-  function seeLock() {
-    lock = null;
-    if (!growth || stickToBottom) return;
-    const top = elThread.getBoundingClientRect().top;
-    for (const n of elTurns.children) {
-      if (n.classList.contains('lex-msg-day') || n.classList.contains('wc-earlier')) continue;
-      const r = n.getBoundingClientRect();
-      if (r.height > 0 && r.bottom > top) { lock = { node: n, dy: r.top - top, top: elThread.scrollTop }; return; }
-    }
-  }
-  // The reader scrolled: the lock is where he is now; a scroll that moved nothing (the event of a place put back) keeps it.
-  function moveLock() { if (growth && (!lock || Math.abs(elThread.scrollTop - lock.top) > 0.5)) seeLock(); }
-  function watchGrowth(list) {
-    if (typeof ResizeObserver !== 'function' || !list.length) return;
-    if (!growth) {
-      growth = new ResizeObserver(() => {
-        if (lock && !stickToBottom && lock.node.isConnected && Math.abs(elThread.scrollTop - lock.top) <= 1) {
-          const by = lock.node.getBoundingClientRect().top - elThread.getBoundingClientRect().top - lock.dy;
-          if (Math.abs(by) >= 1) { ownScroll = true; elThread.scrollTop += by; }
-        }
-        seeLock();
-      });
-    }
-    for (const n of list) growth.observe(n);
-    seeLock();
-  }
   function forgetParts() {
     held = [];
-    lock = null;
     clearTimeout(fillTimer);
-    if (growth) { growth.disconnect(); growth = null; }
   }
 
   // ── A voice talk in the feed (docs/spec/30-voice.md, «Живой разговор» и «Разговор в ленте») ──────────────────────
@@ -2064,7 +1991,7 @@
       lostCard = { key, node: lostCardNode(opts) };
     }
     foldVoiceTalks();
-    maybeStick();
+    WcLane.why('voice');
   }
   function lostCardNode(opts) {
     // The second button of the standard (LexMessage.button, В7.7) with the wave of a voice talk.
@@ -2157,6 +2084,114 @@
     else if (card && lostCard.node.previousElementSibling !== card) card.after(lostCard.node);
   }
 
+  // The drawing of renderTurns: what stands in the lane and, at the end, where the chat stands. again — the chat is read
+  // again where it stands.
+  function drawTurns(turns, opts, again) {
+    // The reader stood where the chat put him (he has not let the follow go): the new line may still place him.
+    const untouched = WcLane.following || !(opts && opts.keepPlace);
+    const reading = again && !WcLane.following;
+    if (!(opts && opts.keepPlace)) backTop = null;
+    incoming = (opts && opts.incoming) || null;
+    const keptNews = elThread.scrollTop;
+    live.clear();
+    edits.clear();
+    followedNow = null;
+    if (qFeed) qTurns.clear();
+    if (rFeed) rTurns.clear();
+    const stood = new Map();
+    for (const n of elTurns.children) {
+      if (n.classList.contains('wc-turn') && n.dataset.uid && !stood.has(n.dataset.uid)) stood.set(n.dataset.uid, n);
+    }
+    const nodes = [];
+    const list = turns;
+    // A long chat draws its end; the rest of what was read waits (drawEarlier).
+    const start = startOf(list, opts, again);
+    if (!again) forgetParts();
+    held = list.slice(0, start);
+    if (profiChat && profiChat.know) profiChat.know(held);
+    // An order chat begins with its order, as the first message of the client (lex-profi.js firstMessage).
+    const first = held.length ? null : firstCard();
+    if (first) nodes.push(first);
+    // A feed shows its latest entries; the earlier ones come when the reader reaches its top (earlierPlace).
+    const earlier = opts && opts.emEarlier ? earlierPlace(opts.emEarlier) : null;
+    if (earlier) nodes.push(earlier);
+    // Every turn is drawn by the one cell of a message (LexMessage.cell, lex-message.js): its kind names its drawer —
+    // the drawers of this file (turnNode, emNode, registered over the object), or the chat of a person, a group, an
+    // order or an agent (lex-profi.js messageNode, callNode).
+    cellCtx = { chat: profiChat, opts: opts || {} };
+    const sigs = new Map();
+    let kept = 0;
+    list.slice(start).forEach((t) => {
+      // The feed of questions: a question takes its place after the loop (paintQuestions), the
+      // server's line after an answer is said by the line of its question.
+      if (qFeed && t.origin === 'em_question' && t.uid) { qTurns.set(String(t.uid), t); return; }
+      if (qFeed && t.origin === 'em_status') return;
+      // The feed of requests: a record with its task takes its place after the loop (paintRequests).
+      if (rFeed && t.origin === 'em_request' && t.uid && t.emEntry && t.emEntry.task) { rTurns.set(String(t.uid), t); return; }
+      const uid = t.uid ? String(t.uid) : '';
+      const sig = uid && !sigs.has(uid) ? sigOf(t, opts) : null;
+      if (uid && !sigs.has(uid)) sigs.set(uid, sig);
+      let node = sig ? (keptNode(stood.get(uid), t, sig) || adopted(stood.get(uid), t, sig)) : null;
+      if (node) { stood.delete(uid); kept += 1; } else {
+        node = global.LexMessage.cell(t, cellCtx);
+        if (node && sig) SIGS.set(node, sig);
+      }
+      if (!node) return;
+      nodes.push(node);
+      const talk = sideOf(t);
+      if (talk !== null) node.dataset.talk = talk ? '1' : '0';
+    });
+    sigsOf = sigs;
+    keepOwn(nodes, sigs);
+    // The bubbles that go now: the words chosen in them go with them.
+    if (global.WcWordPick) {
+      if (!kept) WcWordPick.forgetAll();
+      else {
+        const stay = new Set(nodes);
+        for (const n of elTurns.children) if (!stay.has(n)) for (const x of n.querySelectorAll('.wc-bubble')) WcWordPick.forgetBubble(x);
+      }
+    }
+    layOut(nodes, kept > 0);
+    paintQuestions();
+    paintRequests();
+    remark();
+    paintModelLines();
+    // The finished voice talks fold under their rows (after the day lines: a row takes the day line of its talk).
+    foldVoiceTalks();
+    // The visit of this drawing (wc-app.js incomingOpts: the chat and the moment it was last open): what was read
+    // in it stays read through a repaint; a new visit counts anew and is placed on its new line once.
+    const vKey = incoming && incoming.since ? `${incoming.key || ''}|${incoming.since}` : null;
+    if (vKey !== visitKey) { visitKey = vKey; seenIds.clear(); placedKey = null; }
+    const newLine = vKey && placedKey !== vKey ? elTurns.querySelector(':scope > .lex-msg-new') : null;
+    if (vKey) placedKey = vKey;
+    // After the day lines and the rows of the voice talks: what is off the screen takes them with it.
+    if (profiChat) profiChat.paintHidden(elTurns);
+    settleNodes(list.slice(start));
+    // The runs of messages are told here, not only by their observer: the place is put right by the final heights.
+    if (profiChat && profiChat.series) profiChat.series(elTurns);
+    setEmpty(!elTurns.childElementCount);
+    syncFeet();
+    paintSteps();
+    // A chat that is only the news starts at its first line. A card that was on
+    // screen before its chat came stays where the person is reading.
+    const newsOnly = list.length === 1 && list[0].origin === 'news';
+    // The third exception: a tapped notification of an entry of a feed leads to that entry — a
+    // question, or the pack that holds it.
+    const focus = opts && opts.focusUid ? [...elTurns.querySelectorAll('.wc-turn[data-uid]')]
+      .find((n) => n.dataset.uid === String(opts.focusUid) || (n.dataset.uids || '').split(' ').includes(String(opts.focusUid))) : null;
+    const onNew = !!newLine && !focus && !newsOnly && !reading && untouched;
+    if (focus) {
+      revealTalk(focus);
+      WcLane.toNode(focus, { where: 'middle' });
+      const lit = focus.querySelector('.lex-q') || focus;
+      lit.classList.add('is-focus');
+      setTimeout(() => lit.classList.remove('is-focus'), 1200);
+    } else if (newsOnly) WcLane.toTop(opts && opts.keepPlace ? keptNews : 0);
+    // The line «N new messages» a little under the top: room for the floating date over it.
+    else if (onNew) WcLane.toNode(newLine, { under: 44, take: 'end' });
+    if (WcLane.following) elJump.hidden = true;
+  }
+
   // A message of the talk with Lex off the screen, led to by the search, a link or a quote: its talk is shown.
   function revealTalk(node) {
     if (node && node.classList.contains('lex-profi-hidden') && profiChat && profiChat.reveal) profiChat.reveal(node);
@@ -2197,78 +2232,20 @@
       const logo = document.getElementById('wc-empty-logo');
       if (logo && global.LexBrandMark) logo.innerHTML = LexBrandMark.svgMarkup(48);
 
-      // The follow (stickToBottom) is let go by the reader's own move up — the wheel or the trackpad,
-      // a finger, a key, the scrollbar — not by where the chat stands: the follow's own scroll lands a
-      // frame after the answer has grown, and by position it looks like a step away from the end.
-      // It is taken back only at the very end (atVeryEnd), or by a send and the button «down».
-      const leave = () => {
-        if (!stickToBottom) return;
-        stickToBottom = false;
-        if (stickRaf) { cancelAnimationFrame(stickRaf); stickRaf = 0; }
-        paintJump();
-      };
-      let lastTop = elThread.scrollTop;
-      let pointerDown = false;
-      // The size of the lane changed (the window, a tile of the board drawn larger or smaller): the chat stands where it was —
-      // at the end at the end, else the first message on the screen at its place. The scrolls the new size makes are not the
-      // reader's: they neither move that place nor let the follow go or take it back.
-      let place = null;        // the first message on the screen, as the reader left it
-      let placeTimer = 0;
-      let sizedAt = 0;
-      const keepPlaceSoon = () => { clearTimeout(placeTimer); placeTimer = setTimeout(() => { placeTimer = 0; place = placeOnScreen(); }, 120); };
-      // The reader's own hand on the lane (the wheel, a finger, the scrollbar, the keys; a scroll that follows it goes on
-      // being his): his scroll counts whatever the size does meanwhile (the field grows while he scrolls up).
-      let handAt = -1e9;
-      const hand = () => { handAt = performance.now(); };
-      const handOn = () => pointerDown || performance.now() - handAt < 250;
-      elThread.addEventListener('scroll', () => {
-        const top = elThread.scrollTop;
-        const up = top < lastTop - 0.5;
-        lastTop = top;
-        paintDays(true);
-        if (handOn()) hand();
-        else if (performance.now() - sizedAt < 200) { ownScroll = false; paintJump(); return; }
-        keepPlaceSoon();
-        if (ownScroll) { ownScroll = false; paintJump(); return; }
-        // A drag of the scrollbar is a scroll with the pointer held on the chat.
-        if (up && pointerDown && !atVeryEnd()) leave();
-        else if (!up && !stickToBottom && atVeryEnd()) stickToBottom = true;
-        paintJump();
-      }, { passive: true });
-      elThread.addEventListener('wheel', (e) => {
-        hand();
-        if (e.deltaY < 0) leave();
-      }, { passive: true });
-      let touchY = null;
-      elThread.addEventListener('touchstart', (e) => {
-        touchY = e.touches && e.touches[0] ? e.touches[0].clientY : null;
-      }, { passive: true });
-      elThread.addEventListener('touchmove', (e) => {
-        hand();
-        const y = e.touches && e.touches[0] ? e.touches[0].clientY : null;
-        // The finger goes down — the chat goes up, to what was written before.
-        if (touchY !== null && y !== null && y > touchY + 1) leave();
-        touchY = y;
-      }, { passive: true });
-      elThread.addEventListener('touchend', () => { touchY = null; }, { passive: true });
-      elThread.addEventListener('pointerdown', () => { pointerDown = true; }, { passive: true });
-      window.addEventListener('pointerup', () => { pointerDown = false; }, { passive: true });
-      window.addEventListener('pointercancel', () => { pointerDown = false; }, { passive: true });
-      // A message carried out of the chat of a tile: its release may be heard by the board, not by this window.
-      elThread.addEventListener('pointerenter', (e) => { if (!e.buttons) pointerDown = false; }, { passive: true });
-      elThread.addEventListener('pointermove', (e) => { if (!e.buttons) pointerDown = false; }, { passive: true });
-      document.addEventListener('keydown', (e) => {
-        const k = e.key;
-        if (!(k === 'ArrowUp' || k === 'PageUp' || k === 'Home' || (k === ' ' && e.shiftKey))) return;
-        const t = e.target;
-        if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ''))) return;
-        if (t && t !== document.body && t !== document.documentElement && !elThread.contains(t)) return;
-        hand();
-        leave();
+      // Where the lane stands: its one owner (wc-lane.js).
+      WcLane.init({
+        bars: () => { if (hooks.bars) hooks.bars(); },
+        // A scroll, the reader's or its own: the floating date and the corner; the next part of what was read is drawn as
+        // the reader comes to it.
+        scrolled: () => { paintDays(true); paintJump(); fillAbove(false); },
+        left: () => paintJump(),
+        // The size of the lane (laned) or of what is in it: a picture decoded, the window resized.
+        sized: (laned) => {
+          if (laned) { fillAbove(true); paintDays(false); }
+          paintJump();
+        },
+        info: laneInfo,
       });
-
-      // The next part of what was read is drawn as the reader comes to it.
-      elThread.addEventListener('scroll', () => { moveLock(); fillAbove(false); }, { passive: true });
       if (SCROLL_END) elThread.addEventListener('scrollend', () => fillAbove(true), { passive: true });
       // A quote leads to its message (lex-profi.js openQuote knows the messages drawn): drawn before the press is heard.
       elTurns.addEventListener('click', (e) => {
@@ -2315,16 +2292,14 @@
         if (backTop !== null) {
           const top = backTop;
           backTop = null;
-          stickToBottom = false;
-          elThread.scrollTo({ top, behavior: 'smooth' });
+          WcLane.toTop(top, { smooth: true });
           paintJump();
           return;
         }
         const below = firstUnreadBelow();
         if (below) { toUnread(below); return; }
-        stickToBottom = true;
         elJump.hidden = true;
-        scrollToBottom(true);
+        WcLane.toEnd({ smooth: true });
       });
       // «@»: to the first unread message that mentions the owner — the jump of the chat to a message (showTurn).
       if (elAt) elAt.addEventListener('click', () => {
@@ -2332,26 +2307,6 @@
         if (n && n.dataset.uid) WcThread.showTurn(n.dataset.uid);
         else if (n) toUnread(n);
       });
-      // The floating date and the corner follow the size of the lane too (a picture decoded, the window resized).
-      let laneW = 0;
-      let laneH = 0;
-      if (typeof ResizeObserver === 'function') new ResizeObserver(() => {
-        const w = elThread.clientWidth;
-        const h = elThread.clientHeight;
-        if (w && h && laneW && (w !== laneW || h !== laneH)) {
-          sizedAt = performance.now();
-          if (stickToBottom) scrollToBottom(false);
-          else if (placeTimer) keepPlaceSoon();   // he is on the way: where he is now is his place, not the one before
-          else if (place) placeBack(place);
-          ownScroll = false;
-        }
-        if (w && h) { laneW = w; laneH = h; }
-        seeLock();
-        fillAbove(true);
-        paintDays(false);
-        paintJump();
-      }).observe(elThread);
-
       WcBus.subscribe((msg) => {
         if (msg.type === 'STREAM_CHUNK') WcThread.chunk(msg);
         else if (msg.type === 'STREAM_DONE') WcThread.done(msg);
@@ -2377,8 +2332,9 @@
       forgetParts();
       sigsOf = new Map();
       card = null;
-      elTurns.replaceChildren();
-      stickToBottom = true;
+      WcLane.fresh();
+      WcLane.change('clear', () => elTurns.replaceChildren());
+      ownTurns.clear();
       elJump.hidden = true;
       // Another chat: its unread, its typing, its place on the new line are its own.
       visitKey = null;
@@ -2415,9 +2371,9 @@
       for (const n of elTurns.querySelectorAll('.wc-turn-em[data-lane]')) n.hidden = !laneShows(n.dataset.lane);
       remark();
       if (emLane != null && was != null && was !== emLane) {
-        stickToBottom = true;
         elJump.hidden = true;
-        requestAnimationFrame(() => scrollToBottom(false));
+        WcLane.fresh();
+        WcLane.settle('tab');
       }
     },
 
@@ -2434,9 +2390,8 @@
         if (bubble && t.querySelector('.lex-profi-boxes')) profiChat.paintAnswer(t, bubble, t.dataset.raw, WcMarkdown, false);
       }
       const chat = profiChat;
-      WcThread.still(() => { chat.paintHidden(elTurns); if (chat.series) chat.series(elTurns); }, null);
       // The time under a finished answer and a talk gone off the screen change the height: a reader at the end stays there.
-      if (stickToBottom) requestAnimationFrame(() => scrollToBottom(false));
+      WcThread.still(() => { chat.paintHidden(elTurns); if (chat.series) chat.series(elTurns); }, null, true);
     },
 
 
@@ -2444,40 +2399,18 @@
     repaintKeepingPlace(turns, opts) {
       // The reader who let the follow go (a move of his own up, however small) is not at the end: the message he reads
       // stays where it stands.
-      WcThread.renderTurns(turns, Object.assign({}, opts, stickToBottom ? { keepDrawn: true } : { keepPlace: true }));
+      WcThread.renderTurns(turns, Object.assign({}, opts, WcLane.following ? { keepDrawn: true } : { keepPlace: true }));
     },
 
     // The feed changes by fn (the talk with Lex shown or hidden, lex-profi.js): the turn `node` — the message pressed —
     // stays where it stands on the screen; none — a reader at the end stays at the end, else the first message seen stays.
-    still(fn, node) {
+    still(fn, node, keep) {
       if (!elThread) { fn(); return; }
-      const top = () => node.getBoundingClientRect().top;
-      const held0 = node && node.isConnected ? { was: top() } : null;
-      const a = held0 || stickToBottom ? null : firstOnScreen();
-      fn();
-      // A chat shorter than the screen has nowhere to scroll: the blank it had under its end stays under it.
-      if (held0) {
-        tailRoom(0);
-        const want = elThread.scrollTop + top() - held0.was;
-        tailRoom(want - (elThread.scrollHeight - elThread.clientHeight));
-      }
-      const back = () => {
-        if (held0) {
-          if (!node.isConnected) return;
-          const by = top() - held0.was;
-          if (Math.abs(by) > 0.25) { ownScroll = true; elThread.scrollTop += by; }
-        } else if (a) { ownScroll = true; anchorBack(a); } else scrollToBottom(false);
-      };
-      back();
-      if (held0) stickToBottom = atVeryEnd();
-      seeLock();
+      WcLane.change('view', fn, { node, loose: !node && !keep });
       elJump.hidden = nearBottom() && backTop === null;
       paintDays(false);
-      // The engine's own anchoring moves the scroll at the layout of the frame: what is left of it is put back.
-      const at = elThread.scrollTop;
-      requestAnimationFrame(() => { if (Math.abs(elThread.scrollTop - at) > 0.5 && held0) back(); seeLock(); watchSeen(); paintJump(); fillAbove(true); });
+      requestAnimationFrame(() => { watchSeen(); paintJump(); fillAbove(true); });
     },
-
     // The turns of the chat this window has: drawn and read, not drawn yet.
     shownUids() {
       return held.map((t) => (t.uid ? String(t.uid) : '')).filter(Boolean)
@@ -2499,12 +2432,11 @@
       revealTalk(node);
       if (opts && opts.reveal) reveal(node);
       const was = elThread.scrollTop;
-      elThread.scrollTop = Math.max(0, node.offsetTop - (elThread.clientHeight - node.offsetHeight) / 2);
+      // A message found by the search stays where it was put, however near the end: a chat read again does not follow the end.
+      WcLane.toNode(node, { where: 'middle', take: opts && opts.reveal ? 'end' : 'near' });
       // The chat did not move (the message was on the screen): there is no place to come back to.
       const moved = Math.abs(elThread.scrollTop - was) > 8;
       if (opts && opts.back && moved) backTop = was;
-      // A message found by the search stays where it was put, however near the end: a chat read again does not follow the end.
-      stickToBottom = opts && opts.reveal ? atVeryEnd() : nearBottom();
       elJump.hidden = nearBottom() && backTop === null;
       const lit = node.querySelector('.lex-bubble, .lex-sticker-pic') || node;
       lit.classList.add('is-focus');
@@ -2545,13 +2477,14 @@
         if (!t.deleted && t.emEntry && t.emEntry.task) { rTurns.set(uid, t); repaintRequests(); return; }
         if (rTurns.delete(uid)) { repaintRequests(); if (t.deleted) return; }
       }
-      const old = [...elTurns.querySelectorAll('.wc-turn-em[data-uid]')].find((n) => n.dataset.uid === String(t.uid));
-      if (t.deleted) { if (old) old.remove(); }
-      else if (old) old.replaceWith(global.LexMessage.cell(t, { chat: profiChat }));
-      else elTurns.append(global.LexMessage.cell(t, { chat: profiChat }));
-      remark();
-      setEmpty(!elTurns.childElementCount);
-      if (stickToBottom) requestAnimationFrame(() => scrollToBottom(false));
+      WcLane.change('entry', () => {
+        const old = [...elTurns.querySelectorAll('.wc-turn-em[data-uid]')].find((n) => n.dataset.uid === String(t.uid));
+        if (t.deleted) { if (old) old.remove(); }
+        else if (old) old.replaceWith(global.LexMessage.cell(t, { chat: profiChat }));
+        else elTurns.append(global.LexMessage.cell(t, { chat: profiChat }));
+        remark();
+        setEmpty(!elTurns.childElementCount);
+      });
     },
 
     // The feed of questions is open: { onAnswer(uid, choice), onReply({ uids, text }) }; null — it is
@@ -2580,139 +2513,17 @@
     // drawing that knows the moment, and only while the reader has not moved it himself (Gennady,
     // 29.11.2026, the canvas «Служебное ленты»; the line lives until the chat is opened again).
     // The other exceptions: a chat that is only the news starts at its first line, and a repaint
-    // (keepPlace) keeps the place of a reader who is not at the end — a reader who has not let the
-    // follow go (stickToBottom) stays at the end.
+    // (keepPlace, keepDrawn) keeps the place of the reader as any change of the lane does (wc-lane.js): the end at the
+    // end, else the message under his eyes where it stood. The place is set in this very call: no frame shows another.
     renderTurns(turns, opts) {
-      drawings += 1;
-      tailRoom(0);
-      lock = null;
-      // The reader stood where the chat put him (he has not let the follow go): the new line may still place him.
-      const untouched = stickToBottom || !(opts && opts.keepPlace);
-      // Read before anything changes: the frame that brings a chat just opened to its end may
-      // not have run yet, and the place of that moment is not where the person reads.
-      const keptTop = opts && opts.keepPlace && !stickToBottom ? elThread.scrollTop : null;
-      // The reader is not at the end, or the earlier history came over the first message (opts.keepFirst): the message
-      // at the top of the screen stays where it stood — measured now, put back after the layout.
-      const anchor = keptTop !== null || (opts && opts.keepFirst) ? firstOnScreen() : null;
-      if (!(opts && opts.keepPlace)) backTop = null;
-      incoming = (opts && opts.incoming) || null;
-      const keptNews = elThread.scrollTop;
-      live.clear();
-      edits.clear();
-      followedNow = null;
-      if (qFeed) qTurns.clear();
-      if (rFeed) rTurns.clear();
-      const stood = new Map();
-      for (const n of elTurns.children) {
-        if (n.classList.contains('wc-turn') && n.dataset.uid && !stood.has(n.dataset.uid)) stood.set(n.dataset.uid, n);
-      }
-      const nodes = [];
-      const list = turns || [];
-      // A long chat draws its end; the rest of what was read waits (drawEarlier).
-      const start = startOf(list, opts, !!(opts && (opts.keepPlace || opts.keepDrawn || opts.keepFirst)));
-      if (!(opts && (opts.keepPlace || opts.keepDrawn || opts.keepFirst))) forgetParts();
-      held = list.slice(0, start);
-      if (profiChat && profiChat.know) profiChat.know(held);
-      // An order chat begins with its order, as the first message of the client (lex-profi.js firstMessage).
-      const first = held.length ? null : firstCard();
-      if (first) nodes.push(first);
-      // A feed shows its latest entries; the earlier ones come when the reader reaches its top (earlierPlace).
-      const earlier = opts && opts.emEarlier ? earlierPlace(opts.emEarlier) : null;
-      if (earlier) nodes.push(earlier);
-      // Every turn is drawn by the one cell of a message (LexMessage.cell, lex-message.js): its kind names its drawer —
-      // the drawers of this file (turnNode, emNode, registered over the object), or the chat of a person, a group, an
-      // order or an agent (lex-profi.js messageNode, callNode).
-      cellCtx = { chat: profiChat, opts: opts || {} };
-      const sigs = new Map();
-      let kept = 0;
-      list.slice(start).forEach((t) => {
-        // The feed of questions: a question takes its place after the loop (paintQuestions), the
-        // server's line after an answer is said by the line of its question.
-        if (qFeed && t.origin === 'em_question' && t.uid) { qTurns.set(String(t.uid), t); return; }
-        if (qFeed && t.origin === 'em_status') return;
-        // The feed of requests: a record with its task takes its place after the loop (paintRequests).
-        if (rFeed && t.origin === 'em_request' && t.uid && t.emEntry && t.emEntry.task) { rTurns.set(String(t.uid), t); return; }
-        const uid = t.uid ? String(t.uid) : '';
-        const sig = uid && !sigs.has(uid) ? sigOf(t, opts) : null;
-        if (uid && !sigs.has(uid)) sigs.set(uid, sig);
-        let node = sig ? keptNode(stood.get(uid), t, sig) : null;
-        if (node) { stood.delete(uid); kept += 1; } else {
-          node = global.LexMessage.cell(t, cellCtx);
-          if (node && sig) SIGS.set(node, sig);
-        }
-        if (!node) return;
-        nodes.push(node);
-        const talk = sideOf(t);
-        if (talk !== null) node.dataset.talk = talk ? '1' : '0';
-      });
-      sigsOf = sigs;
-      // The bubbles that go now: the words chosen in them go with them.
-      if (global.WcWordPick) {
-        if (!kept) WcWordPick.forgetAll();
-        else {
-          const stay = new Set(nodes);
-          for (const n of elTurns.children) if (!stay.has(n)) for (const x of n.querySelectorAll('.wc-bubble')) WcWordPick.forgetBubble(x);
-        }
-      }
-      layOut(nodes, kept > 0);
-      paintQuestions();
-      paintRequests();
-      remark();
-      paintModelLines();
-      // The finished voice talks fold under their rows (after the day lines: a row takes the day line of its talk).
-      foldVoiceTalks();
-      // The visit of this drawing (wc-app.js incomingOpts: the chat and the moment it was last open): what was read
-      // in it stays read through a repaint; a new visit counts anew and is placed on its new line once.
-      const vKey = incoming && incoming.since ? `${incoming.key || ''}|${incoming.since}` : null;
-      if (vKey !== visitKey) { visitKey = vKey; seenIds.clear(); placedKey = null; }
-      const newLine = vKey && placedKey !== vKey ? elTurns.querySelector(':scope > .lex-msg-new') : null;
-      if (vKey) placedKey = vKey;
-      // After the day lines and the rows of the voice talks: what is off the screen takes them with it.
-      if (profiChat) profiChat.paintHidden(elTurns);
-      settleNodes(list.slice(start));
-      setEmpty(!elTurns.childElementCount);
-      syncFeet();
-      paintSteps();
-      // A chat that is only the news starts at its first line. A card that was on
-      // screen before its chat came stays where the person is reading.
-      const newsOnly = !!(turns && turns.length === 1 && turns[0].origin === 'news');
-      // The third exception: a tapped notification of an entry of a feed leads to that entry — a
-      // question, or the pack that holds it.
-      const focus = opts && opts.focusUid ? [...elTurns.querySelectorAll('.wc-turn[data-uid]')]
-        .find((n) => n.dataset.uid === String(opts.focusUid) || (n.dataset.uids || '').split(' ').includes(String(opts.focusUid))) : null;
-      const where = keptTop !== null ? keptTop
-        : (newsOnly && opts && opts.keepPlace ? keptNews : null);
-      const onNew = !!newLine && !focus && !anchor && !newsOnly && where === null && untouched;
-      stickToBottom = !newsOnly && where === null && !focus && !onNew;
-      if (stickToBottom) elJump.hidden = true;
-      // The first message back in its place at once (no frame shows it elsewhere), and again after the layout below.
-      if (anchor && !focus && anchorBack(anchor)) stickToBottom = false;
-      revealTalk(focus);
-      // After layout, not during: the images have no height yet on this frame.
+      // A chat opened, not read again: nothing of the place before is kept.
+      const again = !!(opts && (opts.keepPlace || opts.keepDrawn || opts.keepFirst));
+      if (!again) { WcLane.fresh(); ownTurns.clear(); }
+      WcLane.change(again ? 'read' : 'open', () => drawTurns((turns || []).map(asKnown), opts, again));
       requestAnimationFrame(() => {
-        if (focus) {
-          elThread.scrollTop = Math.max(0, focus.offsetTop - (elThread.clientHeight - focus.offsetHeight) / 2);
-          const lit = focus.querySelector('.lex-q') || focus;
-          lit.classList.add('is-focus');
-          setTimeout(() => lit.classList.remove('is-focus'), 1200);
-          elJump.hidden = nearBottom();
-        } else if (anchor && anchorBack(anchor)) {
-          stickToBottom = false;
-        } else if (onNew && newLine.isConnected && !stickToBottom) {
-          // The line «N new messages» a little under the top: room for the floating date over it. The chat's own
-          // scroll, not the reader's.
-          const y = elThread.scrollTop + newLine.getBoundingClientRect().top - elThread.getBoundingClientRect().top
-            - lanePad().top - 44;
-          ownScroll = true;
-          elThread.scrollTop = Math.max(0, y);
-          stickToBottom = atVeryEnd();
-        } else if (where !== null) elThread.scrollTop = where;
-        else if (newsOnly) elThread.scrollTop = 0;
-        else scrollToBottom(false);
         watchSeen();
         paintJump();
         paintDays(false);
-        seeLock();
         fillAbove(true);
       });
     },
@@ -2725,11 +2536,11 @@
       const own = qFeed || rFeed || emLane != null;
       const more = opts && opts.emEarlier;
       // A chat drawn again meanwhile (its first reading with a page before it) says itself whether it has more.
-      const a = stickToBottom ? null : firstOnScreen();
-      const old = elTurns.querySelector(':scope > .wc-earlier');
-      if (old) old.remove();
-      if (more) elTurns.prepend(earlierPlace(more));
-      if (a) { ownScroll = true; anchorBack(a); }
+      WcLane.change('earlier', () => {
+        const old = elTurns.querySelector(':scope > .wc-earlier');
+        if (old) old.remove();
+        if (more) elTurns.prepend(earlierPlace(more));
+      });
       held = fresh.filter((t) => {
         if (qFeed && t.origin === 'em_question' && t.uid) { if (!qTurns.has(String(t.uid))) qTurns.set(String(t.uid), t); return false; }
         if (qFeed && t.origin === 'em_status') return false;
@@ -2744,7 +2555,7 @@
       }
       // A feed of Extended Mind lays itself out whole.
       if (own) {
-        growAbove(() => {
+        WcLane.change('earlier', () => {
           drawAll();
           if (qFeed) repaintQuestions();
           if (rFeed) repaintRequests();
@@ -2752,7 +2563,6 @@
       }
       // The order of a chat and the top of what was read: drawn as the reader comes there.
       fillAbove(false);
-      if (stickToBottom) scrollToBottom(false);
       paintJump();
       paintDays(false);
     },
@@ -2762,9 +2572,7 @@
     // В7.87): nothing for 500 ms, then three skeletons of bubbles over the first message, which does not move — the
     // place of the screen grows above it; at 10 s or at an error the empty state with Retry. The turns that came stand
     // over it, and it stays where it was (renderTurns keepFirst).
-    keepAtBottom() {
-      if (stickToBottom) scrollToBottom(false);
-    },
+    keepAtBottom() { WcLane.settle('field'); },
 
     // Замена хода заготовки пришла первым кадром — последний свой пузырь
     // заготовки перерисовывается строкой и фразой, до первого слова учителя.
@@ -2822,19 +2630,25 @@
       }
     },
 
+    // opts.opId — the number of the press: the uid of its turn on the server. The bubble stays on the screen until the
+    // server has it, whatever is read meanwhile (keepOwn).
     appendUser(text, images, opts) {
-      setEmpty(false);
-      const node = userTurn(text, images, opts);
-      node.dataset.at = new Date().toISOString();
-      tailRoom(0);
-      elTurns.append(node);
-      paintQuestionTime(node);
-      remark();
-      if (profiChat) profiChat.paintHidden(elTurns);
-      stickToBottom = true;
-      elJump.hidden = true;
-      scrollToBottom(false);
-      return node;
+      return WcLane.change('send', () => {
+        setEmpty(false);
+        const node = userTurn(text, images, opts);
+        node.dataset.at = new Date().toISOString();
+        if (opts && opts.opId && global.LexTurnId) {
+          node.dataset.uid = global.LexTurnId.userTurnUid(opts.opId);
+          ownTurns.add(node);
+        }
+        elTurns.append(node);
+        paintQuestionTime(node);
+        remark();
+        if (profiChat) profiChat.paintHidden(elTurns);
+        elJump.hidden = true;
+        WcLane.toEnd();
+        return node;
+      });
     },
 
     // ── A message that waits for its files (27.11.2026) ──────────────────────
@@ -2879,7 +2693,7 @@
       elTurns.append(turn);
       paintQuestionTime(turn);
       if (profiChat) profiChat.paintHidden(elTurns);
-      maybeStick();
+      WcLane.why('own');
     },
 
     // ── A message Lex did not take ──────────────────────────────────────────
@@ -2921,7 +2735,7 @@
       }
       if (kept.step && (entry.cc || !entry.text)) paintWork(entry, kept.step);
       live.set(requestId, entry);
-      maybeStick();
+      WcLane.why('reattach');
       return true;
     },
 
@@ -2988,7 +2802,7 @@
       last.classList.add('is-streaming');
       live.set(requestId, { turn: last, bubble, text: '', retry });
       syncFeet();
-      maybeStick();
+      WcLane.why('beginRetry');
       // Сам узел ответа (истинное значение): по его ключу беседы «заново»
       // отдельного разговора заготовки уходит в её беседу.
       return last;
@@ -3033,7 +2847,7 @@
       // Пока ответ пишется, «заново» под ним не место — и под предыдущим тоже,
       // он больше не последний.
       syncFeet();
-      maybeStick();
+      WcLane.why('beginAssistant');
     },
 
     // The message of this answer went (its files are in the bucket): the dots stand under it now.
@@ -3041,7 +2855,7 @@
       const entry = live.get(requestId);
       if (!entry || !entry.turn.hidden) return;
       entry.turn.hidden = false;
-      maybeStick();
+      WcLane.why('unqueue');
     },
     // It did not go (a file did not upload, Stop while it waited): the place of its answer goes, nothing else.
     cancelLive(requestId) {
@@ -3062,7 +2876,7 @@
       if (w) w.step(msg);
       if (msg.phase === 'start') {
         paintWork(entry, msg);
-        maybeStick();
+        WcLane.why('tool');
       }
     },
 
@@ -3073,7 +2887,7 @@
       const w = workOf(entry.turn);
       if (!w) return;
       w.think(msg.phase, msg.ms);
-      maybeStick();
+      WcLane.why('think');
     },
 
     chunk(msg) {
@@ -3091,7 +2905,7 @@
       entry.turn.dataset.raw = entry.text;
       if (profiChat) profiChat.paintAnswer(entry.turn, entry.bubble, entry.text, WcMarkdown, true);
       else WcMarkdown.into(entry.bubble, entry.text, { streaming: true });
-      maybeStick();
+      WcLane.why('chunk');
     },
 
     // Модель хода — от серверной части в начале хода (WC_TURN_MODEL).
@@ -3173,7 +2987,7 @@
       if (entry.retry && !entry.text) {
         restorePrevious(entry);
         syncFeet();
-        maybeStick();
+        WcLane.why('done');
         return;
       }
       entry.turn.classList.remove('is-streaming');
@@ -3185,9 +2999,7 @@
         else WcMarkdown.into(entry.bubble, entry.text);
       }
       // Stopped by the person with words already on the screen: a quiet «Stopped» under them (Е. «Остановлен»).
-      if (entry.text && msg.stopped && !entry.turn.querySelector(':scope > .wc-turn-stopped')) {
-        entry.bubble.after(el('.wc-turn-stopped', { text: 'Stopped' }));
-      }
+      if (entry.text) markStopped(entry.turn, !!msg.stopped);
       syncFeet();
       // Ответ дописан — вот теперь его можно резать на слова. Раньше нельзя:
       // каждый кадр потока перерисовывает пузырь целиком.
@@ -3199,9 +3011,7 @@
       // A followed answer the server no longer writes (msg.lost: it died mid-turn, or no word from it
       // for long) ends the same quiet way: no dots and no Stop left, and no red frame for a loss.
       if (!entry.text && (msg.stopped || msg.lost)) {
-        entry.turn.remove();
-        syncFeet();
-        maybeStick();
+        WcLane.change('stop', () => { entry.turn.remove(); syncFeet(); });
         return;
       }
       // An answer that ended without a single token is a failure the reader
@@ -3210,7 +3020,7 @@
         entry.turn.classList.add('wc-turn-error');
         entry.bubble.textContent = 'The teacher sent no answer.';
       }
-      maybeStick();
+      WcLane.why('done');
     },
 
     error(msg) {
@@ -3322,7 +3132,7 @@
           paint(note, note.firstChild, entry.turn);
           entry.turn.after(note);
           syncFeet();
-          maybeStick();
+          WcLane.why('error');
           return;
         }
         if (!entry.text) {
@@ -3342,12 +3152,12 @@
               gateRaw: gate ? text : null,
             });
             syncFeet();
-            maybeStick();
+            WcLane.why('error');
             return;
           }
           paint(entry.turn, entry.bubble);
           syncFeet();
-          maybeStick();
+          WcLane.why('error');
           return;
         }
         // Partial answer already on screen — keep it (it was paid for) and put
@@ -3361,7 +3171,7 @@
       // A partial answer stands over the box: Retry asks that answer again.
       paint(turn, turn.firstChild, entry && entry.text ? entry.turn : null);
       elTurns.append(turn);
-      maybeStick();
+      WcLane.why('error');
     },
 
     // ── Voice ────────────────────────────────────────────────────────────
@@ -3397,7 +3207,7 @@
       voiceTalkOpen(turn);
       elTurns.append(turn);
       voiceBubbles.set(itemId, { turn, bubble, role: 'user' });
-      maybeStick();
+      WcLane.why('beginVoiceUser');
     },
 
     // The person's words as they are recognised: the last word stays muted until the recogniser settles on it
@@ -3422,7 +3232,7 @@
       // The dots are a placeholder for "heard you, still transcribing"; the
       // moment there are words, it is no longer waiting.
       entry.bubble.classList.remove('is-awaiting');
-      maybeStick();
+      WcLane.why('voiceUserText');
     },
 
     // The person spoke and nothing recognisable came of it (the transcription failed or came back empty): the turn
@@ -3436,7 +3246,7 @@
       entry.bubble.classList.remove('is-awaiting');
       entry.bubble.classList.add('is-miss');
       entry.bubble.replaceChildren(voiceIcon('ear'), document.createTextNode('Didn\u2019t catch that'));
-      maybeStick();
+      WcLane.why('voiceUserMiss');
     },
 
     // A transcription that failed leaves nothing to show, and an empty bubble
@@ -3470,7 +3280,7 @@
       entry.words = voiceWords(entry.bubble, String(text || ''), entry.words);
       voiceSaid(entry);
       syncFeet();
-      maybeStick();
+      WcLane.why('voiceAssistantText');
     },
 
     // How many characters of the answer have been heard (LexVoiceSpokenClock): the words up to there turn from
@@ -3493,7 +3303,7 @@
       entry.cut = true;
       entry.said = heard;
       voiceLabel(entry.turn, opts && opts.label, opts && opts.bad);
-      maybeStick();
+      WcLane.why('voiceCut');
       return heard;
     },
 
@@ -3537,7 +3347,7 @@
     },
 
     // Used when the keyboard opens: the last thing said must stay in view.
-    scrollToEnd() { stickToBottom = true; elJump.hidden = true; scrollToBottom(false); },
+    scrollToEnd() { elJump.hidden = true; WcLane.toEnd(); },
 
     // Who of the open chat writes or records a voice message now (a signal of the messengers; wc-app.js
     // onTyping): [{ name, act: 'typing' | 'voice' }]; [] or null — nobody. The bubble with the dots under the last
@@ -3567,23 +3377,7 @@
     // chat out of its tile): a scrolling node taken out and put back starts at its top. → a function that puts the
     // reader back: at the end when he followed it, else the first message on the screen where it stood.
     holdPlace() {
-      if (!elThread || !elThread.isConnected) return () => {};
-      const atEnd = stickToBottom;
-      const a = atEnd ? null : firstOnScreen();
-      const top = elThread.scrollTop;
-      const gen = drawings;
-      // A chat drawn since (another chat opened) places itself: nothing of this one is put back over it.
-      const back = () => {
-        if (!elThread.isConnected || gen !== drawings) return;
-        if (atEnd) { stickToBottom = true; scrollToBottom(false); return; }
-        if (!(a && anchorBack(a))) { ownScroll = true; elThread.scrollTop = top; }
-      };
-      // Once more after the layout (pictures, the width of the new place), unless the reader moved meanwhile.
-      return () => {
-        back();
-        const put = elThread.scrollTop;
-        requestAnimationFrame(() => { if (Math.abs(elThread.scrollTop - put) <= 1) back(); });
-      };
+      return WcLane.hold();
     },
     hasEarlier() { if (held.length) return true; const place = elTurns && elTurns.querySelector(':scope > .wc-earlier'); return !!(place && place._lexMore); },
 
@@ -3607,7 +3401,10 @@
       const turn = [...elTurns.querySelectorAll('.wc-turn[data-uid]')].find((t) => t.dataset.uid === String(uid));
       const bubble = turn && turn.querySelector('.wc-bubble');
       if (!turn) { const i = heldAt(uid); if (i >= 0) return String(held[i].text || ''); }
-      return bubble ? (bubble.textContent || '') : null;
+      if (bubble) return bubble.textContent || '';
+      // A message of a person, of a group or a card has no bubble of the talk with Lex: what it says.
+      if (turn) return (turn.querySelector('.lex-bubble-text') || turn).textContent || '';
+      return null;
     },
 
     // Сколько знаков ответа человек УЖЕ ВИДИТ на экране. Печатающего буфера у

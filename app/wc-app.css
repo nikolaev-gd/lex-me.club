@@ -1252,6 +1252,9 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  /* Where the lane stands has one owner (wc-lane.js); the browser's own anchoring would be a second one, and the Macs
+     before Safari 27 have none. */
+  overflow-anchor: none;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;

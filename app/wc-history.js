@@ -116,12 +116,16 @@
   async function rest(path, init) {
     const token = await A().validToken();
     if (!token) throw new Error('no valid session');
-    const resp = await fetch(A().supabaseUrl() + path, Object.assign({}, init, {
+    const { sent, ...opts } = init || {};
+    const going = fetch(A().supabaseUrl() + path, Object.assign(opts, {
       headers: Object.assign({
         apikey: A().anonKey(),
         Authorization: 'Bearer ' + token,
-      }, (init && init.headers) || {}),
+      }, opts.headers || {}),
     }));
+    // The request has left the page.
+    if (sent) sent();
+    const resp = await going;
     if (!resp.ok) {
       const body = await resp.text().catch(() => '');
       // status — the HTTP word; hint — the base's own word of a refusal (PostgREST, `hint`).
@@ -397,8 +401,22 @@
   // команд (docs/PLAN-SERVER-HISTORY.md §3). Уезжает ОДНО ЧИСЛО и номер
   // операции; текста не шлём — ответ у сервера уже есть. Ход, который сервер не
   // вёл, строки операции не имеет, и вызов молча ничего не делает.
-  const reportStopped = (opId, seenChars) =>
-    post('/rest/v1/rpc/lex_turn_stopped', { p_op_id: opId, p_seen_chars: seenChars });
+  // sent() — the request has left the page (the stream is cut only after it). It outlives the page (keepalive); no answer in
+  // ms (LexStop.deliver gives it) is no answer.
+  async function reportStopped(opId, seenChars, sent, ms) {
+    const cut = new AbortController();
+    const timer = setTimeout(() => cut.abort(new DOMException('timed out', 'TimeoutError')), ms || 4000);
+    try {
+      return await rest('/rest/v1/rpc/lex_turn_stopped', {
+        method: 'POST',
+        keepalive: true,
+        signal: cut.signal,
+        sent,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ p_op_id: opId, p_seen_chars: seenChars }),
+      });
+    } finally { clearTimeout(timer); }
+  }
 
   // What became of a message by its number (lex_op_state, chat_turn_fate.sql): {status: 'none'}
   // — the server does not have it; 'pending' — still being taken; 'begun' — written, with the

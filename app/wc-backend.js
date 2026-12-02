@@ -113,6 +113,8 @@
         WcBus.broadcast({ type: 'STREAM_DONE', requestId: msg.requestId, stopped: true });
         return;
       }
+      // Stopped a moment ago, the record of it just leaving the page: what still comes is not seen.
+      if (msg && msg.type === 'STREAM_CHUNK' && stoppedByUser.has(msg.requestId)) return;
       const fate = msg && turnFates.get(msg.requestId);
       if (fate && msg.type === 'STREAM_CHUNK' && msg.text) fate.text += msg.text;
       // A break is no refusal: the server writes the answer to its end on its own. Its word on the
@@ -126,6 +128,8 @@
         return;
       }
       if (msg && (msg.type === 'STREAM_DONE' || msg.type === 'STREAM_ERROR')) {
+        // The answer ended here: a reading of the chat made a moment before its end does not draw it as going on.
+        if (msg.type === 'STREAM_DONE' && global.LexStop) global.LexStop.turns.end(serverOps.get(msg.requestId) || pressOps.get(msg.requestId));
         stoppedByUser.delete(msg.requestId);
         turnFates.delete(msg.requestId);
       }
@@ -1817,7 +1821,7 @@
       onBegun: () => serverOps.set(requestId, fate.opId),
       // The words that came and the step of the work it is at (the grey line, as the stream draws
       // it — WcThread.tool).
-      onText: (text) => { fate.text += text; WcBus.broadcast({ type: 'STREAM_CHUNK', requestId, text }); },
+      onText: (text) => { if (fate.stopping) return; fate.text += text; WcBus.broadcast({ type: 'STREAM_CHUNK', requestId, text }); },
       onStep: (step) => {
         fate.stepSeq = step.seq;
         WcBus.broadcast({ type: 'STREAM_TOOL', requestId, phase: 'start', id: step.id || '', name: step.name, label: step.label, line: step.line, cc: step.cc });
@@ -1864,6 +1868,8 @@
   WcBus.on('WC_FOLLOW', (m) => {
     if (!m || !m.requestId || !m.opId) return { ok: false };
     const opId = String(m.opId);
+    // Stopped on this page: nothing of it is followed.
+    if (global.LexStop && global.LexStop.turns.stopped(opId) === true) return { ok: false };
     const text = String(m.text || '');
     for (const [rid, f] of turnFates) {
       if (!f.follow || f.opId !== opId) continue;
@@ -2098,49 +2104,54 @@
   // A reaction on a message at a person (message-react).
   WcBus.on('WC_MESSAGE_REACT', (m) => WcHistory.messageReact(m.body));
 
+  // Stop of an answer. The record of it goes to the server first and is asked again till the server took it (LexStop.deliver);
+  // the stream is cut right after the record has left the page; from the press on the answer is stopped for every reading of
+  // the chat (LexStop.turns). → { ok, accepted } — accepted ends when the server took the Stop, or rejects with why not.
   WcBus.on('WC_STOP', async (m) => {
-    // Stop while the page waits for the server's word after a break: the seen length goes to the
-    // server, and the wait ends as a stopped answer.
-    const fate = turnFates.get(m.requestId);
-    if (fate && fate.following) {
-      const opId = serverOps.get(m.requestId) || null;
-      if (opId && Number.isFinite(Number(m.seenChars))) {
-        WcHistory.reportStopped(opId, Math.max(0, Math.round(Number(m.seenChars))))
-          .catch((err) => console.warn(TAG, 'stop not reported:', err && err.message));
-      }
-      fate.stop();
-      return { ok: true };
-    }
-    const entry = inflightStreams.get(m.requestId);
-    const early = !entry && pressOps.has(m.requestId);
-    if (!early && (!entry || !entry.abort)) return { ok: false, error: 'nothing to stop' };
-    // Marked BEFORE the abort: the abort is what produces the error, and a
-    // mark set afterwards would lose the race with it.
-    stoppedByUser.add(m.requestId);
+    const id = m.requestId;
+    const S = global.LexStop;
+    const seen = Math.max(0, Math.round(Number(m.seenChars)) || 0);
+    const fate = turnFates.get(id);
+    const following = !!(fate && fate.following);
+    const going = following || inflightStreams.has(id) || pressOps.has(id);
     // СКОЛЬКО ЗНАКОВ ЧЕЛОВЕК УСПЕЛ УВИДЕТЬ — отдельным стуком, до обрыва.
     // Текста не шлём: ответ у сервера уже есть, мы сообщаем только длину. У
     // страницы печатающего буфера нет, поэтому увиденное — это весь пришедший
     // текст, и его длину считает лента (WcThread.seenChars).
     //
     // По номеру хода ВСЕГДА, кроме хода, о котором заголовок ответа прямо сказал
-    // «не сервер»: стоп, нажатый раньше заголовка, уходит по номеру нажатия, и
-    // сервер, ещё не занявший номер, модель не зовёт (LexTurnId.stopOp,
-    // chat_stop_before_start.sql). До 23.11.2026 такой стоп не уходил никуда.
-    const stopOpId = global.LexTurnId.stopOp(
+    // «не сервер»: стоп, нажатый раньше заголовка или после обрыва до заголовка,
+    // уходит по номеру нажатия, и сервер, ещё не занявший номер, модель не зовёт
+    // (LexTurnId.stopOp, chat_stop_before_start.sql).
+    const op = global.LexTurnId.stopOp(
       ledOf.has(m.requestId) ? ledOf.get(m.requestId) : null,
-      serverOps.get(m.requestId) || pressOps.get(m.requestId) || null);
-    if (stopOpId && Number.isFinite(Number(m.seenChars))) {
-      WcHistory.reportStopped(stopOpId, Math.max(0, Math.round(Number(m.seenChars))))
-        .catch((err) => console.warn(TAG, 'stop not reported:', err && err.message));
+      serverOps.get(m.requestId) || pressOps.get(m.requestId) || (fate && fate.opId) || m.opId || null);
+    if (!going && !op) return { ok: false, error: 'There is nothing to stop.' };
+    // Marked BEFORE the abort: the abort is what produces the error, and a
+    // mark set afterwards would lose the race with it.
+    if (going && !following) stoppedByUser.add(id);
+    if (following) fate.stopping = true;
+    let accepted = Promise.resolve(null);
+    if (op) {
+      S.turns.stop(op, seen);
+      let left;
+      const issued = new Promise((done) => { left = done; });
+      accepted = S.deliver((ms) => WcHistory.reportStopped(op, seen, () => left(), ms));
+      accepted.catch((err) => console.warn(TAG, 'stop not taken:', err && err.message));
+      // A few microtasks: the pass is in memory. One that is being renewed does not hold the screen.
+      await Promise.race([issued, accepted.catch(() => {}), new Promise((done) => setTimeout(done, 300))]);
     }
-    if (early) {
-      // The core has not registered the request yet (the page still prepares it): the mark makes it abort the
-      // request before the fetch (lex-teacher-core.js, stopBeforeStart), and the turn ends as stopped.
-      inflightStreams.set(m.requestId, { stopBeforeStart: true, requestId: m.requestId });
-      return { ok: true };
-    }
-    entry.abort(new DOMException('Stopped by user', 'AbortError'));
-    return { ok: true };
+    // What it was may have ended meanwhile.
+    const now = turnFates.get(id);
+    const entry = inflightStreams.get(id);
+    if (now && now.following) now.stop();
+    else if (entry && entry.abort) entry.abort(new DOMException('Stopped by user', 'AbortError'));
+    // The core has not registered the request yet (the page still prepares it): the mark makes it abort the
+    // request before the fetch (lex-teacher-core.js, stopBeforeStart), and the turn ends as stopped.
+    else if (pressOps.has(id)) inflightStreams.set(id, { stopBeforeStart: true, requestId: id });
+    // Nothing of it is read by this page any more: the screen ends as stopped.
+    else WcBus.broadcast({ type: 'STREAM_DONE', requestId: id, stopped: true });
+    return { ok: true, accepted };
   });
 
   WcBus.on('WC_MODELS', async () => {

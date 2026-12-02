@@ -489,7 +489,9 @@
       c.lit = Number(n) || 0;
       paint(c);
       const row = c.node.querySelector(`.lex-src-item[data-n="${c.lit}"]`);
-      if (row && row.scrollIntoView) row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      const lane = global.WcLane && row && row.closest ? row.closest('#wc-thread') : null;
+      if (lane && global.WcLane.owns(lane)) global.WcLane.reveal(row);
+      else if (row && row.scrollIntoView) row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       return true;
     }
     const root = deps && deps.root;

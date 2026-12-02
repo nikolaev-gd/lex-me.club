@@ -2493,6 +2493,8 @@
       if ((oy === 'auto' || oy === 'scroll') && scroller.scrollHeight > scroller.clientHeight) break;
       scroller = scroller.parentElement;
     }
+    // The lane of a chat has an owner of its scroll (webchat/wc-lane.js): it holds the node.
+    if (global.WcLane && global.WcLane.owns(scroller)) { global.WcLane.change('fold', change, { node: box }); return; }
     const before = box.getBoundingClientRect().top;
     change();
     if (!box.isConnected) return;

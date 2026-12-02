@@ -5475,8 +5475,6 @@
       }
     }
     if (openWait === w) openWait = null;
-    // A word to Lex in an order chat brings the discussion back: its answer must be seen.
-    if (profiChat && profiChat.clean) { profiChat.setClean(false); paintProfiBar(); }
     // Retry of a message with a picture that waited for its files brings its pictures (unsentPart, waitFiles).
     const images = (opts && Array.isArray(opts.images)) ? opts.images : WcAttach.take();
     // Files of this message (lex-file-attach.js): uploaded or still on their way — the bubble does not wait for them
@@ -5522,9 +5520,18 @@
     // below); the picture with its size, so its place is its own from the first frame.
     const shownFiles = fileEnts.map((e) => e.rec || { kind: 'file', name: e.name, mime: e.mime, bytes: e.bytes, busy: true,
       progress: typeof e.progress === 'function' ? (cb) => e.progress(cb) : undefined });
+    // Номер операции — метка ОДНОГО нажатия. Из него считаются уиды обеих
+    // реплик, и ровно то же правило применяет сервер: потому в базе на пузырь
+    // одна строка, а не две. requestId на эту роль не годится — он живёт
+    // только внутри страницы и до сервера не доезжает вовсе.
+    // Retry of a message that did not go keeps its number (opts.opId): a message that did reach
+    // the server gets its answer, not a second one (lex_op_claim, chat_turn_fate.sql).
+    const opId = (opts && typeof opts.opId === 'string' && opts.opId) || global.LexTurnId.newOpId();
+    // In the clean view of a chat of a person this turn is seen, what was hidden stays hidden (lex-profi.js, fresh).
+    if (profiChat && profiChat.newTalk) profiChat.newTalk([global.LexTurnId.userTurnUid(opId), global.LexTurnId.assistantTurnUid(opId)]);
     const userNode = WcThread.appendUser(turn.visible,
       images.filter((i) => i.previewUrl).map((i) => ({ src: i.previewUrl, width: i.width, height: i.height })),
-      { presetSlot: mode ? slotId : null, files: shownFiles });
+      { presetSlot: mode ? slotId : null, files: shownFiles, opId });
     // Заготовка в режиме «отдельный разговор» — подпись «учитель этого не
     // видит» сразу; кадр сервера её подтвердит или снимет (WcThread.settleApart).
     if (mode && opts && opts.presetMode === 'separate') WcThread.markLastUserApart(null);
@@ -5556,13 +5563,6 @@
     const quoteKept = quoteNow ? { quote: { quoteUid: quoteNow, ...(pieceNow ? { quoteText: pieceNow.text } : {}) } } : {};
     if (profiChat) profiChat.quoteSent(quoteNow, pieceNow);
     if (reply) setReply(null);
-    // Номер операции — метка ОДНОГО нажатия. Из него считаются уиды обеих
-    // реплик, и ровно то же правило применяет сервер: потому в базе на пузырь
-    // одна строка, а не две. requestId рядом на эту роль не годится — он живёт
-    // только внутри страницы и до сервера не доезжает вовсе.
-    // Retry of a message that did not go keeps its number (opts.opId): a message that did reach
-    // the server gets its answer, not a second one (lex_op_claim, chat_turn_fate.sql).
-    const opId = (opts && typeof opts.opId === 'string' && opts.opId) || global.LexTurnId.newOpId();
     ownOps.add(opId);
     opOfRequest.set(requestId, opId);
     const pressedAt = Date.now();
@@ -5875,17 +5875,43 @@
     WcComposer.focus();
   }
 
-  function stopStream() {
+  async function stopStream() {
     if (!state.requestId) return;
+    const id = state.requestId;
+    const chat = state.conversationId;
     // A message still waiting for its files: Stop keeps it from going (nothing reached the model) — it stays not sent.
-    const q = queuedSends.get(state.requestId);
+    const q = queuedSends.get(id);
     if (q) { q.stop(); return; }
     // Вместе с «стопом» уезжает ЧИСЛО: сколько знаков ответа человек успел
     // увидеть. Считается ДО обрыва — после него лента уже закрыта и спрашивать
     // будет не у чего.
-    const seenChars = WcThread.seenChars(state.requestId);
-    WcBus.call('WC_STOP', { requestId: state.requestId, seenChars })
-      .catch((err) => console.warn('[wc] stop:', err && err.message));
+    const seenChars = WcThread.seenChars(id);
+    const op = opOfRequest.get(id) || (isFollow(id) ? id.slice('follow:'.length) : null);
+    const r = await WcBus.call('WC_STOP', { requestId: id, opId: op, seenChars });
+    if (!r || !r.ok) {
+      // Nothing of it is going: the button does not stay Stop.
+      if (state.requestId === id) { state.requestId = null; WcComposer.setStreaming(false); }
+      throw new Error((r && r.error) || '');
+    }
+    try { await r.accepted; } catch (err) {
+      // The server did not take it: the answer is written on, and the chat read anew shows it so, with its Stop.
+      global.LexStop.turns.release(op);
+      refusedChat = chat;
+      readRefused();
+      throw err;
+    }
+  }
+  // The chat of a Stop the server did not take is read anew — at once, or the moment the answer going on now ends (its
+  // STREAM_DONE): a reading during an answer draws nothing, and the stopped one would stand cut.
+  let refusedChat = null;
+  function readRefused() {
+    const chat = refusedChat;
+    if (!chat) return;
+    if (state.conversationId !== chat) { refusedChat = null; return; }
+    if (WcThread.isStreaming()) return;
+    refusedChat = null;
+    if (profiChat) refreshProfiChat({ force: true }).catch(() => {});
+    else reloadOpenChat(chat, { force: true });
   }
 
   // The person left the chat mid-answer: another chat, a new one, a section. Leaving is not
@@ -6828,27 +6854,25 @@
     const composer = document.querySelector('.wc-composer-wrap');
     if (!topbar || !composer) return;
     const root = document.documentElement;
-    let raf = 0;
     // Same guard as the keyboard watcher: writing an unchanged value still
     // makes the browser lay the page out again, and ResizeObserver fires in
     // bursts while the textarea grows.
     let lastTop = -1;
     let lastBottom = -1;
     const apply = () => {
-      raf = 0;
       const t = Math.round(topbar.getBoundingClientRect().height);
       const c = Math.round(composer.getBoundingClientRect().height);
       if (t !== lastTop) { lastTop = t; root.style.setProperty('--wc-topbar-h', t + 'px'); }
       // The box grew or shrank (lines of text, the line of a reply): a reader at the end stays at the end.
       if (c !== lastBottom) { lastBottom = c; root.style.setProperty('--wc-composer-h', c + 'px'); WcThread.keepAtBottom(); }
     };
-    const schedule = () => { if (!raf) raf = requestAnimationFrame(apply); };
+    // In the same frame, before it is painted: a frame later the lane stood by the old height (the field after a send).
     if (global.ResizeObserver) {
-      const ro = new ResizeObserver(schedule);
+      const ro = new ResizeObserver(apply);
       ro.observe(topbar);
       ro.observe(composer);
     }
-    global.addEventListener('resize', schedule);
+    global.addEventListener('resize', apply);
     apply();
     measureBars = apply;
   }
@@ -7694,6 +7718,8 @@
 
     WcThread.setUnsentHook(onUnsent);
     WcThread.init({
+      // The heights of the bars over the lane, taken at once (watchBarHeights).
+      bars: () => { if (measureBars) measureBars(); },
       onPickModel: pickModelForAnswer,
       // Retry under the last answer (23.11.2026, as in claude.ai): the same answer asked again by the model that wrote
       // it — no model given, the backend takes the one of that answer (wc-backend.js, WC_REGENERATE).
@@ -7711,7 +7737,7 @@
       // An edit in place that brought not a word: the old message is back on the screen; why — in a line.
       onEditBack: (why) => { if (why) toast(why, { error: true }); },
       // «Send to … now» in the menu of a word to Lex: the answer still being written to it stops.
-      onStopCurrent: () => { stops.stop('turn', state.requestId); },
+      onStopCurrent: () => { stopFromField(state.requestId); },
       // The thread got its first word or was cleared: the main page gives way or comes back.
       onEmpty: paintHome,
       // The name of the owner of the account: the greeting of the empty chat with the model, the mentions of him in a
@@ -7914,7 +7940,9 @@
         // An answer followed on the server after a break (wc-backend.js followAfterBreak): what the
         // screen lacks of it comes from the chat as the server wrote it.
         if (msg.type === 'STREAM_DONE' && msg.followed && state.conversationId) catchUpOpenChat(state.conversationId);
-        if (msg.type === 'STREAM_DONE' && profiChat) refreshProfiChat().catch(() => {});
+        if (msg.type === 'STREAM_DONE' && profiChat && !refusedChat) refreshProfiChat().catch(() => {});
+        // After every listener of this end: the thread has let the answer go.
+        if (refusedChat) queueMicrotask(readRefused);
         // A feed's entries that came while the answer was written go in now.
         setTimeout(lookEmFeedIfDue, 0);
         // Цена хода встанет, когда сервер запишет строку расхода: под ответом,

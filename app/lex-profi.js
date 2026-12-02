@@ -885,6 +885,7 @@
     return !!(data && P) && P.profileOf(data.chatKey, data).stop === 'agent';
   }
 
+  const FRESH = new Map();   // chatKey → { sent, uids } — the talk written on this page since it was hidden (createChat, fresh)
   function createChat(deps) {
     const folder = !!deps.folder;
     let data = null;
@@ -1094,7 +1095,7 @@
       if (!view || typeof view !== 'object') return;
       // A message went to the person since: what was shown on this screen is put away.
       if (view.sent !== undefined) {
-        if (sentUid !== undefined && view.sent !== sentUid) { all = false; open.clear(); }
+        if (sentUid !== undefined && view.sent !== sentUid) { all = false; open.clear(); fresh().uids.clear(); }
         sentUid = view.sent;
       }
       if (viewWrites) return;
@@ -1115,6 +1116,18 @@
     }
     // The screen changed by a press: the message pressed (none — the first one seen) stays where it stands (wc-thread.js still).
     const still = (fn, node) => (typeof deps.still === 'function' ? deps.still(fn, node || null) : fn());
+    // The turns with Lex written on this page in this chat since its talk was hidden, by uid: in the clean view they alone
+    // are seen (Gennady 02.12.2026: «показывается только новый ход»), till the next «hide all» or message that goes to the
+    // person. Kept by the chat, not by its object: leaving the chat mid-answer and coming back shows the answer.
+    function fresh() {
+      const key = (data && data.chatKey) || '';
+      let f = FRESH.get(key);
+      if (!f) { f = { sent: sentUid, uids: new Set() }; FRESH.set(key, f); }
+      // A message went to the person while this chat was not on the screen.
+      if (sentUid !== undefined && f.sent !== undefined && f.sent !== sentUid) f.uids.clear();
+      if (sentUid !== undefined) f.sent = sentUid;
+      return f;
+    }
     const repaint = () => { if (lane && lane.isConnected) { self.paintHidden(lane); self.series(lane); } };
     // A press on the mark of a message: its talk alone, shown or hidden.
     const toggleTalk = (key, node) => {
@@ -1933,7 +1946,8 @@
         if (!boxes.length) {
           bubble.classList.remove('lex-profi-boxes');
           md.into(bubble, parts.map((p) => p.text.trim()).join('\n\n'), { streaming: !!streaming });
-          bubble.hidden = !parts.length;
+          // No word yet: the dots of the stream stand in it (wc-app.css).
+          bubble.hidden = !parts.length && !streaming;
           return;
         }
         bubble.classList.add('lex-profi-boxes');
@@ -2445,13 +2459,15 @@
           else run.push(...nodes);
         }
         if (run.length) groups.push({ nodes: run, at: last, tail: true });
+        // A word to Lex written here after «hide all» and its answer are seen; what was hidden stays hidden.
+        const said0 = fresh().uids;
         const off = new Set();
         const next = new Map();
         placeOf = new Map();
         let seen = 0;
         for (const g of groups) {
           const key = g.at ? g.at.dataset.uid : '';
-          const away = g.nodes.filter((n) => clean || (!g.tail && !!n.dataset.uid && hidden.has(n.dataset.uid)));
+          const away = g.nodes.filter((n) => (clean && !said0.has(n.dataset.uid)) || (!g.tail && !!n.dataset.uid && hidden.has(n.dataset.uid)));
           const shown = all || (g.tail ? open.has('tail') : open.has(key));
           for (const n of g.nodes) placeOf.set(n, { key, tail: g.tail });
           if (!shown) for (const n of away) off.add(n);
@@ -2635,12 +2651,13 @@
         still(repaint);
         if (deps.onClean) deps.onClean(self.clean);
       },
+      newTalk(uids) { for (const uid of uids || []) if (uid) fresh().uids.add(String(uid)); },
       // «Hide all» put on or taken off: the screen at once, the server after it (chat_view_set). A refusal (no network)
       // leaves the view on this screen only.
       setClean(value) {
         const was = clean;
         clean = !!value;
-        if (clean) { all = false; open.clear(); }
+        if (clean) { all = false; open.clear(); fresh().uids.clear(); }
         still(repaint);
         if (deps.onClean) deps.onClean(self.clean);
         if (clean === was) return;
