@@ -271,10 +271,13 @@
     // The levels submenu ticks a level only at the selected model; another model's levels are
     // bare (Gennady, 23.11.2026). A press on the row itself: the selected model keeps its level,
     // another model takes «low» (its lowest level when it has no «low»).
+    // opts.levels === false — the models alone, no levels (the screen of a job of an agent, 02.12.2026: its level is a
+    // row of its own): no submenu, onPick gets the effort ''.
     function modelRow(parent, provider, m, level) {
       let selected = false;
       try { selected = !!(opts.selected && opts.selected.provider === provider && opts.selected.apiModel === m.apiModel); } catch (_) { /* noop */ }
-      const supported = ModelRegistry.effortSupport[m.apiModel] || ['none'];
+      const noLevels = opts.levels === false;
+      const supported = noLevels ? ['none'] : (ModelRegistry.effortSupport[m.apiModel] || ['none']);
       const row = rowWith('ytvocab-model-picker-row', m.label, selected, supported.length > 1);
       let resolvedEffort = null;
       async function effortOfRow() {
@@ -296,7 +299,7 @@
       if (level > 0) row.addEventListener('mousedown', (e) => e.stopPropagation());
       row.addEventListener('click', async (e) => {
         e.stopPropagation();
-        const eff = await effortOfRow();
+        const eff = noLevels ? '' : await effortOfRow();
         closeSubmenu();
         opts.onPick(provider, m.apiModel, eff);
       });
@@ -450,6 +453,7 @@
     const rows = populateModelRows(panel, {
       selected: opts.selected,
       provider: opts.provider,
+      levels: opts.levels,
       leadRow: opts.leadRow
         ? { ...opts.leadRow, onPick: () => { closeActive(); opts.leadRow.onPick(); } }
         : null,
@@ -500,6 +504,8 @@
   // opts.choiceRow: {label, get(): Promise<{options:[{value,label}], current}|null>, onChoose(value)}
   //   — optional row below the models with a submenu of choices, e.g. «Подписка или токены API»;
   //   get() is asked on every open, null — no row.
+  // opts.levels: false — the models without their levels: no submenu, onPick(provider, apiModel, '') (the screen of a
+  //   job of an agent, where the level is a row of its own); none — the levels as always.
   function mount(trigger, config) {
     trigger.classList.add('ytvocab-model-picker-trigger');
     trigger.addEventListener('click', async (e) => {
@@ -561,6 +567,7 @@
         choiceRow,
         getEffort: config.getEffort,
         onPick: config.onPick,
+        levels: config.levels,
         side: !!(openOpts && openOpts.side),
       });
   }

@@ -82,10 +82,11 @@
     person_card: { by: ['p_chat_key'], limit: 60 },       // the card of a person: the edge function person-card, op card
     folder_item: { by: ['p_chat_key'], limit: 60 },       //   a chat of it with its messages
     // Agents (27.11.2026): every screen of the section draws its first frame from its copy; the edge function
-    // folder-agents is kept by its call in wc-history.js (the list, op about, op screen, the first page of op runs)
+    // folder-agents is kept by its call in wc-history.js (the list, op about, op jobs, op screen, the first page of op runs)
     folder_agents: {},                                    //   the list of the agents
     folder_agents_about: { by: ['agent'], limit: 40 },    //   the settings of an agent
     folder_agents_screen: { by: ['agent'], first: ['block', 'before', 'q'], limit: 10 }, //   its own screen, all its blocks
+    folder_agents_jobs: { by: ['agent'], first: ['job'], limit: 40 },    //   its jobs (the list; one job with its text is not kept)
     folder_agents_runs: { by: ['agent'], first: ['before'], limit: 40 },  //   its journal «Activity», the first page
     lex_agent_chats: { by: ['p_agent'], limit: 40 },      //   the folder of an agent: its task chats
     lex_agent_archived: { by: ['p_agent'], limit: 40 },   //   the archived ones of the folder

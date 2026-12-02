@@ -767,7 +767,7 @@
   // The answers its screens show are kept here for their first frame (LexReads.KEPT, 27.11.2026), as `today` below: the
   // list, the settings (about), the own screen (screen: a block's further page or search is not kept) and the first page
   // of the journal (runs without `before`).
-  const AGENT_KEPT = { about: 'folder_agents_about', screen: 'folder_agents_screen', runs: 'folder_agents_runs' };
+  const AGENT_KEPT = { about: 'folder_agents_about', jobs: 'folder_agents_jobs', screen: 'folder_agents_screen', runs: 'folder_agents_runs' };
   async function folderAgents(body) {
     const out = await edge('folder-agents', body, body ? 'POST' : 'GET');
     const name = body ? AGENT_KEPT[body.op] : 'folder_agents';

@@ -2982,6 +2982,13 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 .lex-agents .lex-agent-name { color: var(--fg); font-size: 22px; font-weight: 650; line-height: 28px; }
 .lex-agents .lex-agent-state { color: var(--fg-muted); font-size: 15px; line-height: 20px; }
 .lex-agents .lex-agent-state.is-failed { color: var(--danger); }
+/* What the agent is for, under its state: 15 soft, two lines at most (variant A of the settings, 02.12.2026). */
+.lex-agents .lex-agent-for {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  max-width: 360px; margin-top: 4px; color: var(--fg-soft); font-size: 15px; line-height: 20px;
+}
+/* The rows of the actions of the Profi agent stand in the list of its chats: 12 at the sides, as its rows. */
+.lex-agents .lex-agent-actions { padding: 0 12px; }
 /* The instruction: the common text of an answer (lex-markdown.css, `.lex-md`); only its place is here. */
 .lex-agents .lex-agent-doc { padding: 8px 0 24px; }
 

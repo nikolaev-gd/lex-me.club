@@ -2688,6 +2688,64 @@
   const cancels = new Map();   // order → { at, view: the monitor's view of the order or null }
   const replied = new Map();   // order → the server's word at the press of Reply yourself
 
+  // ── the commands to the monitor (profi_command → the signal «profi_cmd» → profi_command_result) ──────────────
+  // One for the section and for the screens of the Profi agent (wc-agents.js: Auto-send, Working Mac, Monitor; 02.12.2026,
+  // variant A of the agent's settings). deps: rpc, signals. → { command(kind, order, args), waitResult(id, waitS),
+  // run(kind, args) → the result ({ ok: false, error } — it did not work), status() → what the monitor says of itself
+  // (profi_home().status: macs, auto, switching, noMoney, stopped) }.
+  function monitorOf(deps) {
+    async function command(kind, order, args) {
+      return deps.rpc('profi_command', { p_op_id: newOpId(), p_kind: kind, p_order: order || null, p_args: args || {} });
+    }
+    // The answer of a command comes with the signal «profi_cmd»: one look at once, in case it
+    // came before the signal was followed, then a look at every signal of this command and
+    // after the channel opens again. waitS (twenty seconds by default) without an answer — one
+    // last look, since the channel may have been down, and then the monitor is away.
+    function waitResult(id, waitS = COMMAND_WAIT_S) {
+      return new Promise((resolve) => {
+        let over = false;
+        let follower = null;
+        const finish = (v) => {
+          if (over) return;
+          over = true;
+          clearTimeout(timer);
+          if (follower) follower.stop();
+          resolve(v);
+        };
+        const timer = setTimeout(async () => {
+          try {
+            const r = await deps.rpc('profi_command_result', { p_id: id });
+            if (r && r.done) { finish(r.result || {}); return; }
+          } catch (_) { /* the answer below */ }
+          finish({ ok: false, error: 'The monitor did not answer. Is the working Mac awake?' });
+        }, waitS * 1000);
+        const look = async (signal) => {
+          if (over || (signal && signal.payload && String(signal.payload.id) !== String(id))) return;
+          const r = await deps.rpc('profi_command_result', { p_id: id });
+          if (r && r.done) finish(r.result || {});
+        };
+        if (deps.signals) follower = deps.signals.follow(['profi_cmd'], look);
+        if (follower) follower.now(); else look(null).catch(() => {});
+      });
+    }
+    async function run(kind, args) {
+      try {
+        const r = await command(kind, null, args);
+        return await waitResult(r.id);
+      } catch (e) {
+        return { ok: false, error: (e && e.message) || 'The command did not go.' };
+      }
+    }
+    async function status() {
+      const h = await deps.rpc('profi_home', {});
+      return (h && h.status) || {};
+    }
+    return { command, waitResult, run, status };
+  }
+  // The reports of the day the monitor gives (the menu Today of the Profi agent's main screen, the screen «report» here).
+  const REPORTS = [['answered', 'Answered today'], ['unanswered', 'Unanswered today'], ['question', 'In question today'],
+    ['summary', 'Summary of the day'], ['stats', 'Statistics']];
+
   // deps.place — the section stands in a place of its own (webchat/wc-section-make.js): the head of New orders and the gear
   // of the settings are in its own bar.
   function createSection(deps) {
@@ -2726,42 +2784,8 @@
       paint();
     }
 
-    async function command(kind, order, args) {
-      const r = await deps.rpc('profi_command', { p_op_id: newOpId(), p_kind: kind, p_order: order || null, p_args: args || {} });
-      return r;
-    }
-
-    // The answer of a command comes with the signal «profi_cmd»: one look at once, in case it
-    // came before the signal was followed, then a look at every signal of this command and
-    // after the channel opens again. waitS (twenty seconds by default) without an answer — one
-    // last look, since the channel may have been down, and then the monitor is away.
-    function waitResult(id, waitS = COMMAND_WAIT_S) {
-      return new Promise((resolve) => {
-        let over = false;
-        let follower = null;
-        const finish = (v) => {
-          if (over) return;
-          over = true;
-          clearTimeout(timer);
-          if (follower) follower.stop();
-          resolve(v);
-        };
-        const timer = setTimeout(async () => {
-          try {
-            const r = await deps.rpc('profi_command_result', { p_id: id });
-            if (r && r.done) { finish(r.result || {}); return; }
-          } catch (_) { /* the answer below */ }
-          finish({ ok: false, error: 'The monitor did not answer. Is the working Mac awake?' });
-        }, waitS * 1000);
-        const look = async (signal) => {
-          if (over || (signal && signal.payload && String(signal.payload.id) !== String(id))) return;
-          const r = await deps.rpc('profi_command_result', { p_id: id });
-          if (r && r.done) finish(r.result || {});
-        };
-        if (deps.signals) follower = deps.signals.follow(['profi_cmd'], look);
-        if (follower) follower.now(); else look(null).catch(() => {});
-      });
-    }
+    const monitor = monitorOf(deps);
+    const { command, waitResult } = monitor;
 
     // The order chats the window holds (the frame's keep): every chat whose line comes on the
     // screen is read ahead, one answer each (profi_item, nothing read or written by it), and a
@@ -3187,7 +3211,12 @@
       return [mark, words];
     }
     // The gear of New orders in a place of its own.
-    const gearBtn = deps.place ? global.LexSection.gearButton(() => { kinds = null; go('settings', 'Settings'); }) : null;
+    // The settings of New orders are the Profi agent's own screen (02.12.2026): deps.settings opens it; a window without
+    // the section Agents keeps the old screen of the section.
+    const gearBtn = deps.place ? global.LexSection.gearButton(() => {
+      if (deps.settings && deps.settings()) return;
+      kinds = null; go('settings', 'Settings');
+    }) : null;
     function syncHead() {
       if (deps.place && frame.screen === 'feed') frame.setHead({ title: feedTitle(), sub: global.LexMessage.CHANNELS.profi.name, tail: gearBtn });
       if (deps.head) deps.head(frame.isShown() && frame.screen === 'feed' ? feedHead() : null);
@@ -3262,8 +3291,7 @@
       all.appendChild(button('lex-profi-btn', 'Update both Macs', run('update_macs', {}, 'The Macs are updating.')));
 
       const rep = block('Today');
-      for (const [name, label] of [['answered', 'Answered today'], ['unanswered', 'Unanswered today'], ['question', 'In question today'],
-        ['summary', 'Summary of the day'], ['stats', 'Statistics']]) {
+      for (const [name, label] of REPORTS) {
         rep.appendChild(button('lex-profi-btn', label, () => { report = { name, label }; go('report', label); }));
       }
       if (focusBlock) {
@@ -3452,6 +3480,11 @@
         if (screen === 'feed') {
           focusOrder = order || null;
           frame.push({ id: 'feed', title: feedTitle() });
+        } else if (screen === 'report') {
+          // a report of the day (the menu Today of the Profi agent's main screen): order — its name
+          const r = REPORTS.find((x) => x[0] === order) || REPORTS[0];
+          report = { name: r[0], label: r[1] };
+          frame.push({ id: 'report', title: r[1] });
         } else {
           // order — here the block to stand at («notifications»: the row Profi.ru of Settings → Notifications).
           kinds = null;
@@ -3469,6 +3502,6 @@
   }
 
   // boxNode — also for the check of a box on a page of its own (dev-tools/check-profi-box.mjs).
-  global.LexProfi = { isChatKey, splitAnswer, createSection, createChat, chatName, newOpId, boxNode, outboxNode, busyNode, busyCommand,
+  global.LexProfi = { isChatKey, splitAnswer, createSection, monitorOf, REPORTS, createChat, chatName, newOpId, boxNode, outboxNode, busyNode, busyCommand,
     storedFilesOf, withoutFileMarks, digestOf, voiceTextOf, digestStateOf, ownWords, agentWorks };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -453,6 +453,17 @@
 .lex-setting-menu.is-faint > .lex-setting-value-words { color: var(--lex-section-faint, rgba(127, 127, 127, .8)); }
 .lex-setting-menu .lex-mark, .lex-setting-value .lex-mark { width: 16px; height: 16px; stroke-width: 2; color: var(--lex-section-muted, rgba(127, 127, 127, .95)); }
 
+/* В7.118 a group of settings: the label over its blocks, 6 under it (none over it: the screen's gap is over it); the foot
+ * under a block 13 muted, 6 over it; the lead of a screen 15 soft; 14 at the sides, as the words of a row. */
+.lex-settings-group > .lex-group-label { padding: 0 14px 6px; }
+.lex-settings-foot { padding: 6px 14px 0; color: var(--lex-section-muted, rgba(127, 127, 127, .95)); font-size: 13px; line-height: 16px; }
+.lex-settings-lead { padding: 0 14px; color: var(--lex-section-soft, inherit); font-size: 15px; line-height: 20px; }
+
+/* В7.119 a row of actions over a list: second buttons (В7.7) sharing the width, 8 apart. */
+.lex-actions-row { display: flex; gap: 8px; padding: 8px 0; }
+.lex-actions-row > .lex-action-btn { flex: 1 1 0; flex-direction: row; gap: 4px; }
+.lex-actions-row > .lex-action-btn .lex-mark { width: 16px; height: 16px; stroke-width: 2; color: var(--lex-section-muted, rgba(127, 127, 127, .95)); }
+
 /* The switch, 52 × 32 in a zone of 44: the native checkbox under its look. */
 .lex-switch {
   position: relative;

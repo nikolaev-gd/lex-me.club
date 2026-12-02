@@ -104,7 +104,10 @@
         key: o.slot,
         chats: spec.chats || null,
         changed: () => note(),
-        openProfi: o.child ? null : () => openSub({ section: 'profi', at: 'settings' }),
+        // A report of Today from the main screen of Агент Профи (at 'report', name), and the gear of New orders — the
+        // screen of Агент Профи, its settings (02.12.2026).
+        openProfi: o.child ? null : (at, name) => openSub({ section: 'profi', at: at || 'feed', order: name || null }),
+        openAgentSettings: o.child ? null : () => { openSub({ section: 'agents', agent: 'profi-marketer', at: 'passport' }); return true; },
         one: !!spec.agent,
         out: () => (alone && o.up ? { title: o.back || 'the board', go: () => o.up() } : null),
         openChat: (x) => { if (dead || (x.wanted && !x.wanted())) return; const ref = refOf(x); if (!o.openChat || !o.openChat(ref)) openChat(ref); },

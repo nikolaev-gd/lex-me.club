@@ -36,7 +36,9 @@
 //   newChat(x)          a new chat with an agent: { agent, run? } — run: the line of the journal the question is about
 //   out()               { title, go } of what stands outside the place, for the arrow of the first screen; null — none
 //   changed()           what where() says may be another now
-//   openProfi()         the settings of Profi.ru asked for in the passport of its agent (Agents)
+//   openProfi(at, name) a screen of Profi.ru asked for on a screen of its agent (Agents): a report of Today — 'report' and
+//                       its name
+//   openAgentSettings() the gear of New orders (Profi.ru): the screen of Агент Профи, its settings → true
 //   one                 the section is a screen of one agent: its list is no stop on the way back (Agents)
 //   openFolder(agent)   «Chats» of an agent's own screen pressed where its chats stand outside the place → true (Agents)
 //   openKey(), chatOpen()   the key of the chat of the section open beside it, and whether one is
@@ -218,6 +220,8 @@
         head: p.head,
         // Delete chat asks first (the dialog В7.16).
         confirm: ui.confirm,
+        // The gear of New orders in a place of its own: the screen of Агент Профи (its settings since 02.12.2026).
+        settings: p.openAgentSettings || null,
       }),
       agents: (p, place) => {
         if (!agents) {
@@ -306,7 +310,7 @@
           el.hidden = false;
           started = true;
           // Profi.ru has no first screen of its own: New orders is the one it is entered on.
-          if (id === 'profi' && (!back || o.order || o.at)) live.enter(o.at === 'settings' ? 'settings' : 'feed', o.order || null);
+          if (id === 'profi' && (!back || o.order || o.at)) live.enter(o.at === 'settings' || o.at === 'report' ? o.at : 'feed', o.order || null);
           if (id === 'agents' && o.agent) {
             await live.at(o.agent, o.at);
             if (dead) return;

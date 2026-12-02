@@ -1103,6 +1103,39 @@
     return n;
   }
 
+  // ── В7.118 a group of settings, its foot and the lead of a screen of settings (02.12.2026) ─────────────────────
+  // The screens of an agent's settings (variant A): a group — the label of a group (В7.58) over its blocks, 6 under it;
+  // the foot — a line 13 in the muted grey under a block («Chats with you use your model.», «Used about 180 times a
+  // day.»); the lead — what the screen is about, 15 in the soft grey over its first block. Inside both 14 at the sides,
+  // as the words of a row of a setting.
+  function settingsGroup(title, nodes) {
+    const n = make('div', 'lex-settings-group');
+    if (title) n.appendChild(groupLabel(title));
+    for (const x of nodes || []) if (x) n.appendChild(x);
+    return n;
+  }
+  function settingsFoot(text) { return make('div', 'lex-settings-foot', String(text || '')); }
+  function settingsLead(text) { return make('div', 'lex-settings-lead', String(text || '')); }
+
+  // ── В7.119 a row of actions over a list (02.12.2026) ───────────────────────────────────────────────────────────
+  // Second buttons (В7.7) side by side over the list of a screen, each opening its menu (В7.8, В7.60): Monitor and
+  // Today over the chats of the Profi agent. actionButton(label, onClick(button)) — the button with the chevron down;
+  // actionsRow(buttons) — the row, the buttons share its width, 8 apart, 8 over and under it.
+  const CHEVRON_DOWN = ['M6 9l6 6 6-6'];
+  function actionButton(label, onClick) {
+    const M = global.LexMessage;
+    const b = M && M.button ? M.button({ label, trail: markSvg(CHEVRON_DOWN, 16, 2) }) : button('lex-btn', label, null);
+    b.classList.add('lex-action-btn');
+    b.setAttribute('aria-haspopup', 'menu');
+    b.addEventListener('click', (e) => { e.stopPropagation(); onClick(b); });
+    return b;
+  }
+  function actionsRow(buttons) {
+    const n = make('div', 'lex-actions-row');
+    for (const b of buttons || []) if (b) n.appendChild(b);
+    return n;
+  }
+
   // ── В7.59 the rows of the kinds of notifications (24.11.2026) ───────────────────────────────────────────────
   // One row per kind of notification with one menu of four positions (В7.60; the board NotifMenu), the same where the
   // kinds are shown: the screen Settings → Notifications and the block «Notifications» of the settings of Profi.ru
@@ -1730,7 +1763,7 @@
     count, setUnread, setSectionUnread, unread, isImportant, markImportant, chatUnread, isMuted, markMuted, isAgentMuted, markAgentMuted,
     draft, setDrafts, paintDrafts, AGAIN_MS,
     MARKS, markSvg, sectionMark, agentFace, sectionFace, agentState, agentRow, STAGES, stageWords, liveStage,
-    groupLabel, orderButton, toggle, settingRow, settingsBlock, kindsList, kindsSummary,
+    groupLabel, orderButton, toggle, settingRow, settingsBlock, settingsGroup, settingsFoot, settingsLead, actionButton, actionsRow, kindsList, kindsSummary,
     kindPositions: { POSITIONS: KIND_POSITIONS, positionOf: kindPositionOf, choicesOf: kindChoicesOf, planOf: kindPlanOf },
     aboutBlock, emptyState, entries, ENTRY_ORDER, ENTRY_TITLES, todayCard, todayPlace, dayLine, shoppingLine, TODAY_FOLD, TODAY_PLACE,
     rail, RAIL_MARKS, SPACE_ICONS, spaceMark, board, boardHead };

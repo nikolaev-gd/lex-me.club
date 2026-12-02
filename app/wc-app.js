@@ -985,7 +985,9 @@
       copy: copyText,
       modelLabel: (id) => global.LexAnswerRow.modelLabel(id),
       pickModel: (anchor, id, onPick) => openModelMenu(anchor, id, null, onPick),
-      pickAgentModel: (anchor, id, onPick) => openModelMenu(anchor, id, {}, onPick, null, 'anthropic'),
+      // o (the screen of a job of an agent, 02.12.2026): { levels: false — the models alone, lead: { label, selected,
+      // onPick() } — the row «Same as the agent» over them }.
+      pickAgentModel: (anchor, id, onPick, o) => openModelMenu(anchor, id, {}, onPick, null, 'anthropic', o),
       markdown: (host, text) => {
         if (global.WcMarkdown && typeof global.WcMarkdown.into === 'function') global.WcMarkdown.into(host, text);
         else host.textContent = text;
@@ -1606,7 +1608,8 @@
     },
     onNew: () => { WcSidebar.close(); newConversation({ typing: true }).catch((e) => console.warn('[wc] new:', e && e.message)); },
     onToday: () => goMode('today'),
-    gear: () => boardFirst({ section: 'profi', at: 'settings' }, () => showProfi('settings').catch((e) => console.warn('[wc] flow gear:', e && e.message))),
+    // The settings of Profi.ru are the screen of Агент Профи (variant A, 02.12.2026).
+    gear: () => boardFirst({ section: 'agents', agent: 'profi-marketer', at: 'passport' }, () => openAgentPassport('profi-marketer')),
     // The column's head is the thin bar: ⋯ with «New chat», the settings of Profi.ru and the pin of the sidebar.
     // An item of this menu is a press in Flow (the menu itself stands outside .lex-flow): what it opens has no arrow.
     more: (anchor, items) => openScreenMenu(anchor, items.map((it) => (it.onSelect
@@ -2345,7 +2348,7 @@
     items.push(open('archived', 'Archived'));
     if (/^(tab:)?profi$/.test(folder) && hasSection('profi')) {
       items.push({ label: 'New orders', icon: 'open', onSelect: () => tileOpen(id, { section: 'profi', at: 'feed' }) },
-        { label: 'Profi.ru settings', icon: 'gear', onSelect: () => tileOpen(id, { section: 'profi', at: 'settings' }) });
+        { label: 'Profi.ru settings', icon: 'gear', onSelect: () => tileOpen(id, { section: 'agents', agent: 'profi-marketer', at: 'passport' }) });
     }
     return items;
   }
@@ -5039,8 +5042,9 @@
       newChat: ({ agent, run }) => { askAboutRun(agent, run).catch((e) => console.warn('[wc] ask about a run:', e && e.message)); },
       chatOpen: () => !!(profiChat && profiChat.sectionId === 'agents'),
       openKey: () => (isAgentChat(profiChat) && profiChat.data.chatKey) || null,
-      // Its settings from the passport of Агент Профи: the section Profi.ru at them, the arrow back to the passport.
-      openProfi: () => { profiOut = sectionTarget('agents'); showSection('profi', { enter: (l) => l.enter('settings', null) }).catch((e) => console.warn('[wc] profi:', e && e.message)); },
+      // A screen of the section Profi.ru from the screens of Агент Профи (a report of Today: at 'report', name — which),
+      // the arrow back to the agent.
+      openProfi: (at, name) => { profiOut = sectionTarget('agents'); showSection('profi', { enter: (l) => l.enter(at || 'feed', name || null) }).catch((e) => console.warn('[wc] profi:', e && e.message)); },
       onScreen: (id, agent) => agentsScreen(id, agent),
       wide: () => splitOn,
       onChange: (payload) => refreshFolderChat({ payload }),
@@ -5793,12 +5797,17 @@
   // choiceRow — строка под моделями с подменю выбора (у меню «Text model» — «Подписка или
   // токены API»), формат — model-picker-dropdown.js. provider — the models of one provider only (the model of an
   // agent of the base: Anthropic).
-  function openModelMenu(anchor, selectedId, efforts, onPick, choiceRow, provider) {
+  // o — { levels: false (the models without their levels), lead: { label, selected, onPick() } (a row over the models) }.
+  function openModelMenu(anchor, selectedId, efforts, onPick, choiceRow, provider, o) {
     const D = global.LexModelPickerDropdown;
     if (!D) return;
     const parts = String(selectedId || '').split(':');
+    const lead = o && o.lead;
     D.open(anchor, {
-      getSelected: async () => (parts.length >= 2 && parts[1] ? { provider: parts[0], apiModel: parts[1] } : null),
+      levels: o && o.levels === false ? false : undefined,
+      leadRow: lead ? { label: lead.label, isSelected: async () => !!lead.selected, onPick: () => lead.onPick() } : null,
+      // the lead row ticked: no model row is ticked
+      getSelected: async () => (!(lead && lead.selected) && parts.length >= 2 && parts[1] ? { provider: parts[0], apiModel: parts[1] } : null),
       getEffort: async (apiModel) => {
         // У выбранной модели — её уровень; у остальных — тот, что помнит
         // модель по умолчанию, иначе уровень реестра.

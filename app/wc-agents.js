@@ -168,6 +168,12 @@
     // The passport of an agent as the base gave it (op about), by key; aboutRaw — the answer as it came, to compare.
     const about = new Map();
     const aboutRaw = new Map();
+    // The jobs of an agent as the base gave them (op jobs, 02.12.2026), by key; jobsRaw — the answer as it came.
+    const jobs = new Map();
+    const jobsRaw = new Map();
+    // The kinds of notifications of the account (lex_notification_modes) as they came last: the summary of the row
+    // Notifications of the Profi agent («7 on · 2 off»).
+    let kinds = null;
     // The first page of the journal of each agent read so far: { got, raw }.
     const runsFirst = new Map();
     // The list of the agents as it came last, to compare.
@@ -478,6 +484,57 @@
       const copy = () => (about.has(key) ? null : keptOf('folder_agents_about', { agent: key }));
       await once(`about:${key}`, () => twice(copy, asked(() => deps.call({ op: 'about', agent: key })), (got) => takeAbout(key, got)));
     }
+    // The jobs of an agent (op jobs): the copy at once, the server after it — only when what is held may be old. A base
+    // before the jobs (404) leaves them unknown: the passport keeps its one row «Text model» then.
+    function takeJobs(key, got) {
+      if (!got || !Array.isArray(got.jobs) || sameAs(jobsRaw.get(key), got)) return;
+      jobsRaw.set(key, rawOf(got));
+      jobs.set(key, got.jobs);
+      each('jobs', key);
+    }
+    async function readJobs(a, opts) {
+      const key = a.key;
+      if (!(opts && opts.force) && jobs.has(key) && fresh(`jobs:${key}`)) { stats.skipped += 1; return; }
+      const copy = () => (jobs.has(key) ? null : keptOf('folder_agents_jobs', { agent: key }));
+      await once(`jobs:${key}`, () => twice(copy, asked(() => deps.call({ op: 'jobs', agent: key })), (got) => takeJobs(key, got)), opts && opts.force);
+    }
+    // One job with the text of its instruction (its sections), for the screen Instruction of the job: not kept.
+    async function readJobText(key, job) {
+      stats.net += 1;
+      const got = await deps.call({ op: 'jobs', agent: key, job });
+      return (got && Array.isArray(got.jobs) && got.jobs[0]) || null;
+    }
+    // A value of a job to the base (op job): a key with a value sets it, null — «as the agent» again. The job's row shows
+    // what the base answered; a job on the agent's own row changes the agent too (its list line, its passport).
+    async function saveJob(key, job, patch) {
+      let got;
+      try {
+        got = await deps.call({ op: 'job', agent: key, job, ...patch });
+      } catch (e) {
+        deps.toast(`Not saved. ${(e && e.message) || ''}`.trim(), true);
+        each('jobs', key);
+        return false;
+      }
+      const list = (jobs.get(key) || []).map((j) => (j.job === job && got && got.job === job ? { ...j, ...got } : j));
+      jobs.set(key, list);
+      jobsRaw.delete(key);
+      each('jobs', key);
+      const j = list.find((x) => x.job === job);
+      if (j && j.on_agent) {
+        readAbout(byKey.get(key) || { key }, { force: true }).catch((e) => console.warn('[agents] about:', e && e.message));
+        readList({ force: true }).catch((e) => console.warn('[agents] list:', e && e.message));
+      }
+      return true;
+    }
+    // The kinds of notifications: the copy, then the server (the summary of the Profi agent's row Notifications).
+    async function readKinds() {
+      await once('kinds', () => twice(() => (kinds ? null : keptOf('lex_notification_modes', {})),
+        asked(() => deps.rpc('lex_notification_modes', {})), (got) => {
+          if (!Array.isArray(got) || sameAs(rawOf(kinds), got)) return;
+          kinds = got;
+          each('kinds');
+        }));
+    }
     // A setting to the base: true — the base took it, and the passport and the list show what it answered.
     async function save(key, patch) {
       let got;
@@ -520,6 +577,7 @@
     return {
       join, each, byKey, folders, waitWords, about, runsFirst, twice, fresh, rawOf, sameAs, ahead, aheadRuns, aheadAbout,
       readList, readFolderOf, readScreenOf, readRunsOf, readAbout, addScreen, screenActed, muteAgent, saveEngine, saveModel, save,
+      jobs, readJobs, readJobText, saveJob, readKinds, get kinds() { return kinds; },
       get agents() { return agents; },
       get known() { return listRaw != null; },
       stats: () => Object.assign({}, stats, { reading: reading.size, queued: queue.length }),
@@ -606,7 +664,9 @@
           aheadRuns(current);
         }
         if (id === 'archived') { paintArchived(); readFolder().catch((e) => console.warn('[agents] archive:', e && e.message)); }
-        if (id === 'passport') paintPassport();
+        if (id === 'passport') { paintPassport(); if (current) readMore(current); }
+        if (id === 'job') paintJob();
+        if (id === 'notifications') paintNotifications(false);
         if (id === 'screen') { paintMain(); if (current) readScreenOf(current.key).catch((e) => console.warn('[agents] screen:', e && e.message)); }
         told();
       },
@@ -699,9 +759,24 @@
       },
       about(key, set) {
         if (set && current && current.key === key && current !== byKey.get(key)) Object.assign(current, set);
-        if (current && current.key === key) paintPassport(key); else paintCards(key);
+        if (current && current.key === key) {
+          paintPassport(key);
+          if (frame.screen === 'about') paintAbout();
+          if (frame.screen === 'job') paintJob();
+          if (frame.screen === 'notifications') paintNotifications(false);
+        } else paintCards(key);
       },
       screen(key) { if (frame.screen === 'passport' && current && current.key === key) paintPassport(); },
+      jobs(key) {
+        if (current && current.key === key) {
+          if (frame.screen === 'passport') paintPassport(key);
+          else { paintCards(key); if (frame.screen === 'job') paintJob(); }
+        } else paintCards(key);
+      },
+      kinds() {
+        if (frame.screen === 'passport') paintPassport(PROFI_AGENT); else paintCards(PROFI_AGENT);
+        if (frame.screen === 'notifications') paintNotifications(false);
+      },
       runs(key, got) { if (logView && logView.key === key) logView.first(got); },
       order(key) {
         if (!current || current.key !== key) return;
@@ -846,17 +921,40 @@
     function chatGroups() {
       return L.arrange(chats, order, { at: (c) => c.at, created: (c) => c.created, name: (c) => c.title || 'Chat' });
     }
+    // The actions of the Profi agent over its chats (02.12.2026: from the old «Profi.ru settings» — they are actions, not
+    // settings): Monitor — Stop everything, Start everything, Update both Macs (Card topped up while paid replies wait for
+    // money); Today — the reports of the day, each on the screen «report» of the section Profi.ru.
+    function profiActions() {
+      if (!current || current.key !== PROFI_AGENT || !deps.profi || !deps.profi() || !monitor()) return null;
+      const st = profiStatus || {};
+      const monitorItems = () => [
+        { label: 'Stop everything', note: st.stopped ? oneLine(st.stopped) : 'The agent stops on both Macs', icon: 'pause', onSelect: () => profiRun('stop_all', {}, 'Stopped.') },
+        { label: 'Start everything', note: 'The agent starts again on the working Mac', icon: 'play', onSelect: () => profiRun('start_all', {}, 'Started.') },
+        { label: 'Update both Macs', note: 'The program of the agent updates on both Macs', icon: 'refresh', onSelect: () => profiRun('update_macs', {}, 'The Macs are updating.') },
+        ...(st.noMoney ? [{ label: 'Card topped up', note: 'Paid replies are on pause: the card has no money', onSelect: () => profiRun('card_topped_up', {}, 'Paid replies go again.') }] : []),
+      ];
+      const reports = (global.LexProfi && global.LexProfi.REPORTS) || [];
+      const todayItems = () => reports.map(([name, label]) => ({ label, onSelect: () => { const open = deps.profi(); if (open) open('report', name); } }));
+      const monitorBtn = S.actionButton('Monitor', (b) => deps.menu(b, monitorItems()));
+      const todayBtn = S.actionButton('Today', (b) => deps.menu(b, todayItems()));
+      const box = document.createElement('div');
+      box.className = 'lex-agent-actions';
+      box.append(S.actionsRow([monitorBtn, todayBtn]));
+      return box;
+    }
     function paintFolder() {
       folderStale = frame.screen !== 'agent';
       if (frame.screen !== 'agent' || !current) return;
+      const actions = profiActions();
       const list = make('div', 'lex-section-list');
+      if (actions) list.appendChild(actions);
       if (archivedChats && archivedChats.length) list.appendChild(archivedRow(archivedChats.length));
       for (const g of chatGroups()) {
         if (!g.items.length) continue;
         if (g.title) list.appendChild(S.groupLabel(g.title, g.count));
         for (const c of g.items) list.appendChild(chatLine(c));
       }
-      if (!chats.length && !(archivedChats && archivedChats.length)) {
+      if (!chats.length && !(archivedChats && archivedChats.length) && !actions) {
         frame.body.replaceChildren(S.emptyState({ face: S.agentFace(current.key, { size: 48, quiet: true }), title: 'No chats yet',
           line: deps.newChat ? 'New chat above starts one.' : 'New chat below starts one.' }));
         return;
@@ -928,6 +1026,7 @@
     }
     function openFolder(a) {
       const f = take(a);
+      if (a.key === PROFI_AGENT) readProfiStatus();
       push({ id: 'agent', title: a.name || a.key, head: folderHead(a) });
       if (f) paintFolder(); else frame.body.replaceChildren();
       readFolder().catch((e) => say(`The chats did not come. ${(e && e.message) || ''}`.trim(), true));
@@ -1085,9 +1184,12 @@
       return true;
     }
 
-    // ── the passport (board AgPassport) ───────────────────────────────────────────────────────────────────────
-    // The face 96, the name, the state; About (For, Wakes on, Reads, Writes); the settings: Text model, Notify me, Paused;
-    // the ways to the Instruction and the Memory. A setting goes to the base (op settings) and the row shows what the base
+    // ── the passport: the screen of the agent's settings (variant A, Gennady's choice 02.12.2026) ───────────────
+    // One list, as iOS Settings: the face 96, the name, the state, what it is for in a line or two; About › (For, Wakes on,
+    // Reads, Writes on a screen of its own); the agent's own blocks of the card (Scribe: Model, Recording description, Keys
+    // on this Mac); Jobs — a row per job of the base (its words, «Sonnet 5.5 · high», ›) and under them «Chats with you use
+    // your model.»; Behaviour — Paused, Engine, the Profi agent's Auto-send and Working Mac; Notifications › with its
+    // summary and Memory ›. The instruction is inside each job. A setting goes to the base and the row shows what the base
     // answered; a refusal pops up with the base's words, the value stays as it was.
     function aboutOf(a) { return about.get(a.key) || {}; }
     // The state of the agent itself (27.11.2026): Working, Paused, Failed or Idle — no «Waiting for you», that is a chat's.
@@ -1108,9 +1210,87 @@
       ];
       return S.aboutBlock('About', rows);
     }
+    // The words of a job's model and level: «Sonnet 5.5», «high» (a job without thinking: «off»).
+    const modelWord = (model) => runModel(model) || 'Not set';
+    const levelWord = (j) => (j.thinking === 'off' ? 'off' : String(j.effort || ''));
+    const jobValue = (j) => [modelWord(j.model), levelWord(j)].filter(Boolean).join(' · ');
+    const LEVEL_WORDS = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max', off: 'Off' };
+    const levelLabel = (v) => LEVEL_WORDS[v] || String(v || '');
+    // The jobs of the agent as the window holds them: null — not read yet (or a base before the jobs).
+    const jobsOf = (a) => (store.jobs.has(a.key) ? store.jobs.get(a.key) : null);
+    const topJobs = (list) => list.filter((j) => !j.inside);
+    // The agents whose server answered 404 or 400 to the jobs (a server before them): the passport keeps «Text model» for them.
+    const noJobs = new Set();
+    // The summary of the row Notifications: the Profi agent — its kinds («7 on · 2 off»); another — what its chats may
+    // notify about.
+    function profiKinds() {
+      const g = (store.kinds || []).find((x) => x && x.group === 'profi');
+      return g && Array.isArray(g.kinds) ? g.kinds : null;
+    }
+    function notifySummary(a, notify) {
+      const k = a.key === PROFI_AGENT ? profiKinds() : null;
+      if (k && k.length) return S.kindsSummary(k);
+      return (NOTIFY.find((x) => x.value === notify) || NOTIFY[0]).label;
+    }
+    // What the monitor of Profi.ru says of itself (profi_home().status), for Auto-send, Working Mac and Monitor; one read
+    // per opening of the agent's screens, painted when it comes.
+    let profiStatus = null;
+    let profiMonitor = null;
+    function monitor() {
+      if (!profiMonitor && global.LexProfi && global.LexProfi.monitorOf) profiMonitor = global.LexProfi.monitorOf({ rpc: deps.rpc, signals: deps.signals });
+      return profiMonitor;
+    }
+    function readProfiStatus() {
+      const m = monitor();
+      if (!m || !deps.profi || !deps.profi()) return;
+      m.status().then((st) => {
+        profiStatus = st || {};
+        if (frame.screen === 'passport') paintPassport(PROFI_AGENT); else paintCards(PROFI_AGENT);
+        if (frame.screen === 'agent' && current && current.key === PROFI_AGENT) paintFolder();
+      }).catch((e) => console.warn('[agents] profi status:', e && e.message));
+    }
+    // A command to the monitor from a screen of the agent: the line says it goes, then what came of it.
+    async function profiRun(kind, args, done) {
+      const m = monitor();
+      if (!m) return false;
+      deps.toast('Going to the monitor…');
+      const res = await m.run(kind, args);
+      if (res && res.ok === false) { deps.toast(res.error || 'It did not work.', true); return false; }
+      deps.toast(done);
+      readProfiStatus();
+      return true;
+    }
+    // The Profi agent's own rows of Behaviour: Auto-send (the monitor's «Sending») and Working Mac (the Mac that keeps
+    // Profi.ru open: a choice of the Macs the monitor knows).
+    function profiRows() {
+      const st = profiStatus;
+      if (!st) return [];
+      const macs = Array.isArray(st.macs) ? st.macs : [];
+      const working = macs.find((m) => m.working);
+      return [
+        S.settingRow({ id: 'auto', title: 'Auto-send', note: st.noMoney ? 'Paid replies are on pause: the card has no money.' : 'Sends a reply by itself when it is sure.',
+          toggle: { on: !!st.auto, onChange: (on, input) => {
+            if (input) input.disabled = true;
+            profiRun(on ? 'auto_on' : 'auto_off', {}, on ? 'Auto-send is on.' : 'Auto-send is off.').then((ok) => {
+              if (input) { input.disabled = false; if (!ok) input.checked = !on; }
+            });
+          } } }),
+        S.settingRow({ id: 'mac', title: 'Working Mac', note: st.switching ? 'A switch is going on.' : 'The Mac that keeps Profi.ru open', menu: {
+          value: working ? working.name : (macs.length ? 'None' : '—'),
+          onOpen: (anchor) => deps.menu(anchor, macs.map((m) => ({ label: m.name, checked: !!m.working,
+            note: m.working ? 'Working now' : 'Switches here: about a minute',
+            onSelect: () => { if (!m.working) profiRun('switch_mac', { mac: m.id }, 'Switching: it takes about a minute.'); } }))),
+        } }),
+      ];
+    }
+    // The row of a job: its name, what it does, «Sonnet 5.5 · high» and ›.
+    function jobRow(a, j, go) {
+      return S.settingRow({ id: `job|${j.job}`, title: j.name || j.job, note: oneLine(j.description), go: { value: jobValue(j),
+        onClick: () => (go ? go(`job:${j.job}`) : openJob(a, j.job)) } });
+    }
     // The passport of an agent as a node: the screen «passport» of the section, and the screen of the agent beside its
-    // task chat on the board (passportCard, webchat/wc-board-chat.js). go(what) — where Instruction and Memory lead
-    // ('instruction' | 'memory'); none — their screens of this section.
+    // task chat on the board (passportCard, webchat/wc-board-chat.js). go(what) — where its rows lead ('about',
+    // 'job:<job>', 'notifications', 'memory'); none — the screens of this section.
     function passportRoot(a, go) {
       const p = aboutOf(a);
       const merged = Object.assign({}, a, p.state ? { state: p.state } : {});
@@ -1119,48 +1299,185 @@
       const top = make('div', 'lex-agent-top');
       top.append(S.agentFace(a.key, { size: 96, name: a.name || a.key }), make('div', 'lex-agent-name', a.name || a.key),
         make('div', `lex-agent-state${st.tone ? ` ${st.tone}` : ''}`, st.text));
-      root.append(top, aboutBlock(a, p));
+      const goal = oneLine(p.goal || a.goal);
+      if (goal) top.appendChild(make('div', 'lex-agent-for', goal));
+      root.appendChild(top);
+      root.appendChild(S.settingsBlock([S.settingRow({ id: 'about', title: 'About', note: 'For · Wakes on · Reads · Writes',
+        go: { value: '', onClick: () => (go ? go('about') : openAbout(a)) } })]));
       // The agent's own blocks of the card (Scribe: Model, Recording description, Keys on this Mac), after About.
       const ctl = screenOf(a);
       if (ctl) for (const n of ctl.cardBlocks()) root.appendChild(n);
       const model = { model: p.model || a.model, effort: p.effort || a.effort };
-      // «Text model» only for an agent that has one (model_kind «none» gives model null: Scribe has recognizers).
+      // An agent with a text model has jobs (model_kind «none» gives model null and no jobs: Scribe has recognizers).
       const textModel = !!model.model;
+      const list = jobsOf(a);
+      if (list && topJobs(list).length) {
+        root.appendChild(S.settingsGroup('Jobs', [S.settingsBlock(topJobs(list).map((j) => jobRow(a, j, go))),
+          S.settingsFoot('Chats with you use your model.')]));
+      } else if (textModel && !list && !noJobs.has(a.key)) {
+        // The jobs not held yet (no copy on this device): the skeleton of their rows holds their place (В7.87).
+        const K = global.LexSkeleton;
+        if (K && K.list && K.settingRow) root.appendChild(S.settingsGroup('Jobs', [K.list(K.settingRow, 2)]));
+      } else if (textModel && !list) {
+        // A base before the jobs (404): the agent's one model, as before them.
+        root.appendChild(S.settingsBlock([S.settingRow({ id: 'model', title: 'Text model', note: 'Its own work. Chats with you use your model.', menu: { value: modelLabel(model),
+          onOpen: (anchor) => deps.pickModel(anchor, modelId(model), (id) => {
+            const [, m, effort] = String(id).split(':');
+            store.saveModel(a.key, m, effort);
+          }) } })]));
+      }
       const engine = p.engine || a.engine || null;
       const notify = p.notify || a.notify || 'all';
       const paused = p.paused != null ? !!p.paused : !!a.paused;
       const pauseMain = p.pause_main || a.pause_main || 'queue';
-      const ins = p.instruction || null;
       const mem = Array.isArray(p.memory) ? p.memory : null;
-      root.appendChild(S.settingsBlock([
-        // The agent's own model — for its work without Gennady; a chat with him goes by his one «Text model» (27.11.2026).
-        textModel ? S.settingRow({ id: 'model', title: 'Text model', note: 'Its own work. Chats with you use your model.', menu: { value: modelLabel(model),
-          onOpen: (anchor) => deps.pickModel(anchor, modelId(model), (id) => {
-            const [, m, effort] = String(id).split(':');
-            store.saveModel(a.key, m, effort);
-          }) } }) : null,
+      root.appendChild(S.settingsGroup('Behaviour', [S.settingsBlock([
+        S.settingRow({ id: 'paused', title: 'Paused', note: PAUSE_NOTE[pauseMain] || PAUSE_NOTE.queue, toggle: { on: paused,
+          onChange: (on, input) => store.save(a.key, { paused: on }).then((ok) => { if (!ok && input) input.checked = !on; }) } }),
         ...(engine ? [S.settingRow({ id: 'engine', title: 'Engine', menu: { value: engineLabel(engine),
           onOpen: (anchor) => deps.menu(anchor, ENGINES.map((x) => ({ label: x.label, checked: x.value === engine,
             onSelect: () => { store.saveEngine(a.key, x.value); } }))) } })] : []),
-        S.settingRow({ id: 'notify', title: 'Notify me', note: 'What this agent may notify about', menu: {
-          value: (NOTIFY.find((x) => x.value === notify) || NOTIFY[0]).label,
-          onOpen: (anchor) => deps.menu(anchor, NOTIFY.map((x) => ({ label: x.label, note: x.note, checked: x.value === notify,
-            onSelect: () => { if (x.value !== notify) store.save(a.key, { notify: x.value }); } }))),
-        } }),
-        S.settingRow({ id: 'paused', title: 'Paused', note: PAUSE_NOTE[pauseMain] || PAUSE_NOTE.queue, toggle: { on: paused,
-          onChange: (on, input) => store.save(a.key, { paused: on }).then((ok) => { if (!ok && input) input.checked = !on; }) } }),
-      ]));
+        ...(a.key === PROFI_AGENT ? profiRows() : []),
+      ])]));
       root.appendChild(S.settingsBlock([
-        S.settingRow({ id: 'instruction', title: 'Instruction', go: { value: ins && ins.updated_at ? `Updated ${enDate(ins.updated_at)}` : (p.instruction === undefined ? '' : 'None'),
-          onClick: () => (go ? go('instruction') : openInstruction(a)) } }),
+        S.settingRow({ id: 'notify', title: 'Notifications', go: { value: notifySummary(a, notify),
+          onClick: () => (go ? go('notifications') : openNotifications(a)) } }),
         S.settingRow({ id: 'memory', title: 'Memory', go: { value: mem ? (mem.length ? `${mem.length} ${mem.length === 1 ? 'note' : 'notes'}` : 'No notes') : '',
           onClick: () => (go ? go('memory') : openMemory(a)) } }),
-        // The agent of Profi.ru, an account with that section: its settings, the screen of the section itself (deps.profi —
-        // where it opens, or none).
-        a.key === PROFI_AGENT && deps.profi && deps.profi() ? S.settingRow({ id: 'profi', title: 'Profi.ru settings', go: { value: '',
-          onClick: () => (go ? go('profi') : deps.profi()()) } }) : null,
-      ].filter(Boolean)));
+      ]));
       return root;
+    }
+    // ── About: what the agent is for, what wakes it, what it reads and writes ─────────────────────────────────
+    function openAbout(a) {
+      push({ id: 'about', title: 'About', head: { title: 'About', sub: a.name || a.key } });
+      paintAbout();
+      readAbout(a).catch((e) => console.warn('[agents] about:', e && e.message));
+    }
+    function paintAbout() {
+      if (frame.screen !== 'about' || !current) return;
+      const root = make('div', 'lex-agent-passport');
+      root.appendChild(aboutBlock(current, aboutOf(current)));
+      frame.body.replaceChildren(root);
+    }
+    // ── a job: what it does, its instruction, its model, level and fallback, how often it runs ─────────────────────
+    // A value set on the job itself is the job's own; an empty one is the agent's («Same as the agent» under the row),
+    // and every menu of a job not on the agent's own row has «Same as the agent» to give its own value back.
+    let openJobKey = null;
+    function jobOf(a, key) { return (jobsOf(a) || []).find((j) => j.job === key) || null; }
+    function openJob(a, key) {
+      openJobKey = key;
+      const j = jobOf(a, key);
+      push({ id: 'job', title: (j && j.name) || key, head: { title: (j && j.name) || key, sub: a.name || a.key } });
+      paintJob();
+      store.readJobs(a).catch(refused);
+    }
+    // «Used about 180 times a day.» — the mean of the last 7 days; no count — no line.
+    function usedLine(n) {
+      if (n == null || !Number.isFinite(Number(n))) return '';
+      const v = Number(n);
+      if (v <= 0) return 'Not used in the last 7 days.';
+      if (v < 1) return 'Used less than once a day.';
+      return `Used about ${Math.round(v)} ${Math.round(v) === 1 ? 'time' : 'times'} a day.`;
+    }
+    const levelsOf = (model) => {
+      const R = global.LexModelRegistry;
+      const all = (R && R.effortSupport && R.effortSupport[model]) || ['low', 'medium', 'high', 'xhigh', 'max'];
+      return all.filter((x) => LEVEL_WORDS[x] && x !== 'off');
+    };
+    function jobRoot(a, j) {
+      const root = make('div', 'lex-agent-passport lex-agent-job');
+      const p = aboutOf(a);
+      const agentModel = p.model || a.model;
+      const agentEffort = p.effort || a.effort;
+      const own = !j.on_agent;
+      const save = (patch) => store.saveJob(a.key, j.job, patch);
+      const same = 'Same as the agent';
+      if (j.description) root.appendChild(S.settingsLead(oneLine(j.description)));
+      // Instruction: the one of the base — its name, the date of its last edit, › to its text (the job's sections);
+      // a file beside the program's code — its name, no way in (Lex does not read the Macs' files).
+      const ins = j.instruction;
+      const insRow = ins ? S.settingRow({ id: 'instruction', title: ins.name, note: ins.updated_at ? `Updated ${enDate(ins.updated_at)}` : '',
+        go: { value: '', onClick: () => openInstruction(a, j.job) } })
+        : S.settingRow({ id: 'instruction', title: j.instruction_file ? String(j.instruction_file).split('/').pop() : 'None',
+          note: j.instruction_file ? 'A file of its program on the Macs' : 'This job has no instruction' });
+      root.appendChild(S.settingsGroup('Instruction', [S.settingsBlock([insRow])]));
+      const rows = [
+        S.settingRow({ id: 'model', title: 'Model', note: own && !j.model_own ? same : '', menu: { value: modelWord(j.model),
+          onOpen: (anchor) => deps.pickModel(anchor, j.model ? `anthropic:${j.model}:` : '', (id) => {
+            const m = String(id).split(':')[1];
+            if (m && (m !== j.model || !j.model_own)) save({ model: m });
+          }, { levels: false, lead: own ? { label: `${same} · ${modelWord(agentModel)}`, selected: !j.model_own,
+            onPick: () => { if (j.model_own) save({ model: null }); } } : null }) } }),
+        S.settingRow({ id: 'thinking', title: 'Thinking', note: own && !j.effort_own && !j.thinking_own ? same : 'How long it thinks before it answers',
+          menu: { value: levelLabel(levelWord(j)), onOpen: (anchor) => deps.menu(anchor, [
+            ...(own ? [{ label: same, note: levelLabel(agentEffort), checked: !j.effort_own && !j.thinking_own,
+              onSelect: () => { if (j.effort_own || j.thinking_own) save({ effort: null, thinking: null }); } }] : []),
+            ...(own ? [{ label: 'Off', note: 'Answers at once, without thinking', checked: j.thinking === 'off' && j.thinking_own,
+              onSelect: () => { if (j.thinking !== 'off') save({ thinking: 'off' }); } }] : []),
+            ...levelsOf(j.model).map((v) => ({ label: levelLabel(v), checked: j.thinking !== 'off' && j.effort === v && (j.effort_own || !own),
+              onSelect: () => { if (j.effort !== v || j.thinking === 'off' || !j.effort_own) save({ effort: v, ...(j.thinking_own ? { thinking: null } : {}) }); } })),
+          ]) } }),
+      ];
+      // Fallback: only a job whose program can go to a fallback model (uses_fallback).
+      if (j.uses_fallback) {
+        rows.push(S.settingRow({ id: 'fallback', title: 'Fallback', note: own && !j.fallback_own ? same : 'When the model does not answer',
+          menu: { value: j.fallback_model ? modelWord(j.fallback_model) : 'None',
+            onOpen: (anchor) => deps.pickModel(anchor, j.fallback_model ? `anthropic:${j.fallback_model}:` : '', (id) => {
+              const m = String(id).split(':')[1];
+              if (m && (m !== j.fallback_model || !j.fallback_own)) save({ fallback_model: m });
+            }, { levels: false, lead: own ? { label: `${same} · ${p.fallback_model ? modelWord(p.fallback_model) : 'its fallback'}`, selected: !j.fallback_own,
+              onPick: () => { if (j.fallback_own) save({ fallback_model: null }); } } : null }) } }));
+      }
+      const used = usedLine(j.calls_per_day);
+      root.appendChild(S.settingsGroup('Model', [S.settingsBlock(rows), used ? S.settingsFoot(used) : null]));
+      // A job shown inside this one (Edit on request: the button Rewrite under old messages).
+      const inner = (jobsOf(a) || []).filter((x) => x.inside === j.job);
+      if (inner.length) {
+        root.appendChild(S.settingsGroup('Inside this job', [S.settingsBlock(inner.map((x) => jobRow(a, x)))]));
+      }
+      return root;
+    }
+    function paintJob() {
+      if (frame.screen !== 'job' || !current || !openJobKey) return;
+      const j = jobOf(current, openJobKey);
+      if (!j) { frame.body.replaceChildren(); return; }
+      if (typeof frame.setHead === 'function') frame.setHead({ title: j.name || j.job, sub: current.name || current.key });
+      const keep = frame.body.scrollTop;
+      frame.body.replaceChildren(jobRoot(current, j));
+      frame.body.scrollTop = keep;
+    }
+    // ── Notifications: what the chats with the agent may notify about, then the kinds of the agent's own messages ──
+    // (the Profi agent: the kinds of the group Profi.ru, the same rows as Settings → Notifications — LexSection.kindsList).
+    function openNotifications(a) {
+      push({ id: 'notifications', title: 'Notifications', head: { title: 'Notifications', sub: a.name || a.key } });
+      paintNotifications(true);
+    }
+    let kindsView = null;
+    function paintNotifications(fresh) {
+      if (frame.screen !== 'notifications' || !current) return;
+      const a = current;
+      const p = aboutOf(a);
+      const notify = p.notify || a.notify || 'all';
+      const now = NOTIFY.find((x) => x.value === notify) || NOTIFY[0];
+      const root = make('div', 'lex-agent-passport');
+      root.appendChild(S.settingsGroup('From chats with the agent', [S.settingsBlock([
+        S.settingRow({ id: 'notify', title: 'Chats', note: now.note, menu: { value: now.label,
+          onOpen: (anchor) => deps.menu(anchor, NOTIFY.map((x) => ({ label: x.label, note: x.note, checked: x.value === notify,
+            onSelect: () => { if (x.value !== notify) store.save(a.key, { notify: x.value }); } }))) } }),
+      ])]));
+      if (a.key === PROFI_AGENT) {
+        if (fresh || !kindsView) {
+          kindsView = S.kindsList({ rpc: deps.rpc, only: 'profi', menu: deps.menu, tell: (text, error) => say(text, error),
+            kept: deps.kept ? () => deps.kept('lex_notification_modes', {}) : null });
+          kindsView.load();
+        }
+        const k = profiKinds();
+        root.appendChild(S.settingsGroup(k && k.length ? `What it tells you · ${S.kindsSummary(k)}` : 'What it tells you',
+          [kindsView.node, S.settingsFoot('Alarm rings even in silent mode and focus.')]));
+      }
+      const keep = frame.body.scrollTop;
+      frame.body.replaceChildren(root);
+      frame.body.scrollTop = keep;
     }
     // key — the agent whose settings changed (its passports on the board paint too); none — the agent on the screen.
     function paintPassport(key) {
@@ -1190,17 +1507,30 @@
       paintCard(c);
       const read = (a) => {
         readAbout(a).catch((e) => console.warn('[agents] about:', e && e.message));
+        readMore(a);
         if (screenOf(a)) readScreenOf(a.key).catch((e) => console.warn('[agents] screen:', e && e.message));
       };
       if (byKey.has(key)) read(byKey.get(key));
       else readList().then(() => { if (!cards.has(c)) return; paintCard(c); read(byKey.get(key) || c.agent); }).catch((e) => console.warn('[agents] list:', e && e.message));
       return { el: c.host, release: () => { cards.delete(c); } };
     }
+    // What the passport holds besides About: the jobs, the kinds of notifications and the monitor of the Profi agent.
+    function readMore(a) {
+      store.readJobs(a).catch((e) => {
+        if (e && (e.status === 404 || e.status === 400) && !store.jobs.has(a.key)) { noJobs.add(a.key); paintPassport(a.key); return; }
+        console.warn('[agents] jobs:', e && e.message);
+      });
+      if (a.key === PROFI_AGENT) {
+        store.readKinds().catch((e) => console.warn('[agents] kinds:', e && e.message));
+        readProfiStatus();
+      }
+    }
     function openPassport(a) {
       current = byKey.get(a.key) || a;
       push({ id: 'passport', title: a.name || a.key, head: { title: placed ? 'Agent' : '' } });
       paintPassport();
       readAbout(current).catch((e) => console.warn('[agents] about:', e && e.message));
+      readMore(current);
       if (screenOf(current)) readScreenOf(current.key).catch((e) => console.warn('[agents] screen:', e && e.message));
     }
     // ── the instruction and the memory (boards AgInstruction, AgMemory): read only ────────────────────────────
@@ -1209,15 +1539,25 @@
       else await readAbout(a);
       return aboutOf(a);
     }
-    async function openInstruction(a) {
-      const p0 = aboutOf(a);
-      // Under «Instruction» (board AgInstruction, as the iPhone): the agent's name and the time of the last edit.
-      const sub = (p) => [a.name || a.key, p.instruction && p.instruction.updated_at ? `updated ${enDate(p.instruction.updated_at, true)}` : ''].filter(Boolean).join(' · ');
-      const body = push({ id: 'instruction', title: 'Instruction', head: { title: 'Instruction', sub: sub(p0) } });
-      const p = await ensureAbout(a);
+    // The instruction of a job (its sections of the base's instruction, as the job takes them): under «Instruction» its
+    // name and the time of its last edit (board AgInstruction). No job — the agent's own instruction (About).
+    let openInstructionJob = null;
+    async function openInstruction(a, job) {
+      openInstructionJob = job || null;
+      const j = job ? jobOf(a, job) : null;
+      const sub = (ins) => [ins && ins.name ? ins.name : (a.name || a.key), ins && ins.updated_at ? `updated ${enDate(ins.updated_at, true)}` : ''].filter(Boolean).join(' · ');
+      const body = push({ id: 'instruction', title: 'Instruction', head: { title: 'Instruction', sub: sub(j ? j.instruction : aboutOf(a).instruction) } });
+      let ins = null;
+      try {
+        if (job) ins = ((await store.readJobText(a.key, job)) || {}).instruction || null;
+        else ins = (await ensureAbout(a)).instruction || null;
+      } catch (e) {
+        if (frame.body === body) say(`The instruction did not come. ${(e && e.message) || ''}`.trim(), true);
+        return;
+      }
       if (frame.body !== body) return;
-      if (typeof frame.setHead === 'function') frame.setHead({ title: 'Instruction', sub: sub(p) });
-      const text = p.instruction && p.instruction.text ? String(p.instruction.text) : '';
+      if (typeof frame.setHead === 'function') frame.setHead({ title: 'Instruction', sub: sub(ins) });
+      const text = ins && ins.text ? String(ins.text) : '';
       if (!text) { body.replaceChildren(S.emptyState({ section: 'agents', title: 'No instruction' })); return; }
       const box = make('div', 'lex-agent-doc');
       deps.markdown(box, text);
@@ -1243,6 +1583,16 @@
           wrap: true, subLines: 3, cls: 'lex-agent-note' }));
       }
       body.replaceChildren(list);
+    }
+
+    // The screens of the passport by their names in a place kept or asked for: 'about', 'notifications', 'job:<job>',
+    // 'instruction:<job>'.
+    const deeper = (what) => what === 'about' || what === 'notifications' || /^(job|instruction):[a-z][a-z0-9-]{1,40}$/.test(String(what || ''));
+    function into(a, what) {
+      if (what === 'about') openAbout(a);
+      else if (what === 'notifications') openNotifications(a);
+      else if (String(what).startsWith('job:')) openJob(a, String(what).slice(4));
+      else if (String(what).startsWith('instruction:')) openInstruction(a, String(what).slice(12)).catch((e) => console.warn('[agents] instruction:', e && e.message));
     }
 
     // The screen on top read again (a signal, the section shown again); a task chat on the screen reads itself.
@@ -1300,13 +1650,15 @@
         return a;
       },
       // One screen of an agent as the lowest one of this section (a tile of the board): 'passport' | 'log' | 'archived' |
-      // 'instruction' | 'memory' | 'screen' | 'folder'; none — its own main screen, else its folder. → the agent.
+      // 'instruction' | 'memory' | 'screen' | 'folder'; a screen of the passport ('about', 'notifications', 'job:<job>',
+      // 'instruction:<job>') stands over the passport; none — its own main screen, else its folder. → the agent.
       async at(key, what) {
         if (!byKey.has(key)) await readList().catch((e) => console.warn('[agents] list:', e && e.message));
         const a = byKey.get(key) || { key, name: key };
         frame.reset();
         const own = !!(a.screen && global.LexAgentScreen);
         if (what === 'passport') openPassport(a);
+        else if (deeper(what)) { openPassport(a); into(a, what); }
         else if (what === 'log') { take(a); openLog(a); }
         else if (what === 'archived') { take(a); openArchived(); }
         else if (what === 'instruction') openInstruction(a).catch((e) => console.warn('[agents] instruction:', e && e.message));
@@ -1388,7 +1740,8 @@
       onList(fn) { watchers.add(fn); return () => watchers.delete(fn); },
       // The screens over the list of the agents and whose they are (the place of a tile after a reload); restore — the same
       // screens again, one over another.
-      where: () => (frame.ids.length > 1 && current ? { agent: current.key, ids: frame.ids.slice(1) } : null),
+      where: () => (frame.ids.length > 1 && current ? { agent: current.key, ids: frame.ids.slice(1).map((id) => (id === 'job' && openJobKey ? `job:${openJobKey}`
+        : id === 'instruction' && openInstructionJob ? `instruction:${openInstructionJob}` : id)) } : null),
       async restore(w) {
         const ids = Array.isArray(w.ids) ? w.ids : [];
         if (!w.agent || !ids.length) return;
@@ -1401,6 +1754,7 @@
           if (id === 'agent') openFolder(a);
           else if (id === 'screen') openMain(a);
           else if (id === 'passport') openPassport(a);
+          else if (deeper(id)) into(a, id);
           else if (id === 'log') openLog(a);
           else if (id === 'archived') openArchived();
           else if (id === 'instruction') openInstruction(a).catch((e) => console.warn('[agents] instruction:', e && e.message));
@@ -1414,13 +1768,14 @@
         if (a.screen && global.LexAgentScreen) openMain(a); else openFolder(a);
         openLog(a);
       },
-      // Instruction or Memory of an agent pressed in its passport on the board: the section on that screen.
+      // A row pressed in the passport of an agent on the board (About, a job, Notifications, Memory): the section on
+      // that screen, over the passport.
       go(key, what) {
         this.passport(key);
         const a = current;
         if (what === 'instruction') openInstruction(a).catch((e) => console.warn('[agents] instruction:', e && e.message));
-        if (what === 'memory') openMemory(a).catch((e) => console.warn('[agents] memory:', e && e.message));
-        if (what === 'profi' && deps.profi && deps.profi()) deps.profi()();
+        else if (what === 'memory') openMemory(a).catch((e) => console.warn('[agents] memory:', e && e.message));
+        else if (deeper(what)) into(a, what);
       },
       // The open chat changed (a wide window): its line in the folder stands picked.
       pick,
