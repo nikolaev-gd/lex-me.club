@@ -928,7 +928,7 @@ html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) 
 
 /* ── В7.97 the grid of tiles (lex-board.js; the designer's grid, plitki-maket 29.11.2026; «Сетка — финал») ───────────
  * The board of a wide window is a grid of cells of one size, 64 by 110, 8 between cells and 8 around, as many columns
- * as the window has room for; a tile stands on whole cells at any size (1–16 wide, 1 and more high), the usual ones sticky,
+ * as the window has room for; a tile stands on whole cells at any size (1 to all the columns wide, 1 and more high), the usual ones sticky,
  * and never changes it with the window. A tile is a card of 18 rounded corners on the
  * surface; its place is a transform (the compositor moves it), and a tile moved by the board glides there in 360 ms.
  * The whole tile is its handle (what is pressed or typed into in it is not); ⋯ stands at its top right and the corner
@@ -1295,7 +1295,7 @@ html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) 
 .lex-board-chat-head > .lex-board-tabs { flex: 0 1 auto; }
 .lex-board-block .lex-board-pane-chat:not(:last-child) > .lex-board-chat-head { padding-right: 6px; }
 .lex-board-list.is-split.has-ent > .lex-board-pane-list { flex: 0 0 280px; }
-.lex-board-ent { display: flex; flex-direction: column; flex: 0 1 360px; min-width: 320px; min-height: 0; border-left: 1px solid var(--lex-section-line, rgba(127, 127, 127, .25)); }
+.lex-board-ent { display: flex; flex-direction: column; flex: 0 1 var(--lex-ent-w, 360px); min-width: 320px; min-height: 0; border-left: 1px solid var(--lex-section-line, rgba(127, 127, 127, .25)); }
 .lex-board-ent.is-alone { flex: 1 1 auto; min-width: 0; border-left: 0; }
 /* The passport of an agent is a column of a unit, whole: the column gives the width and the line (the 360 above is a width
    in a row of a chat and its screen; in a column it would be a height). */
@@ -1371,6 +1371,17 @@ html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) 
   border-right: 1px solid var(--lex-section-line, rgba(127, 127, 127, .25)); outline: none; }
 .lex-unit-col:last-child { border-right: 0; }
 .lex-unit-col.is-flex { flex: 1 1 auto; }
+/* The border of two columns (wc-board-nav.js splitter; Gennady 02.12.2026, «Границы колонок»): it takes no room — the line
+ * is the column's own 1 px; the hand takes it in a zone of 8 px over the column it widens (never over a chat: its live frame
+ * would take the pointer), the line under the hand and in the hand is the strong line, 2 px. */
+.lex-split { position: relative; z-index: 3; flex: 0 0 0; width: 0; align-self: stretch; outline: none; touch-action: none; cursor: col-resize; }
+.lex-split::before { content: ""; position: absolute; top: 0; bottom: 0; width: 8px; cursor: col-resize; touch-action: none; }
+.lex-split.is-left::before { right: 0; }
+.lex-split.is-right::before { left: 0; }
+.lex-split::after { content: ""; position: absolute; top: 0; bottom: 0; left: -1px; width: 2px; background: transparent; pointer-events: none; transition: background-color 120ms ease; }
+.lex-split.is-left::after { left: -2px; }
+.lex-split:hover::after, .lex-split.is-dragging::after, .lex-split:focus-visible::after { background: var(--lex-section-line-strong, rgba(127, 127, 127, .5)); }
+html.lex-split-drag, html.lex-split-drag * { cursor: col-resize !important; }
 .lex-unit-col.is-current:focus-visible, .lex-unit-col.is-current:focus { box-shadow: inset 0 0 0 1px var(--line-strong, var(--lex-section-line)); }
 .lex-unit-col > .lex-today, .lex-unit-col > .lex-unit-host, .lex-unit-col > .lex-unit-leaf, .lex-unit-col > .lex-unit-empty {
   display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden; margin: 0; border-radius: 0; background: transparent; }

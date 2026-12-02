@@ -2295,6 +2295,7 @@
     },
     kept: boardKept,
     setPath: (id, path) => today.setTilePath(id, path),
+    setSplit: (id, split) => today.setTileSplit(id, split),
     refresh: () => today.refresh(),
     menu: (anchor, items) => WcUI.menu(anchor, items),
     tabs: (o) => WcUI.tabs(o),

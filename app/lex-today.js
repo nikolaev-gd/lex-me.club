@@ -1210,13 +1210,16 @@
       // The designer's menu (29.11.2026): «Size» — the usual sizes this block may take (none under its smallest), drawn
       // small, four in a row, and its own size first when it is none of them («10 × 6», ticked); «Full» (full screen, for a
       // while); «Open full screen»; «Remove from <space>». Any other size — the corner.
-      const shape = (w, h) => ({ w: Math.round(w * 2.5) + 2, h: Math.round(Math.min(h, 8) * 2.5) + 2 });
+      // «Whole board» is all the columns of this window; a block wider than the 16 of the layout keeps its width in `wide`.
+      const cols = b.engine.cols || LB.COLS;
+      const tw = LB.wideOf(t);
+      const shape = (w, h) => ({ w: Math.round(Math.min(w, 16) * 2.5) + 2, h: Math.round(Math.min(h, 8) * 2.5) + 2 });
       const sizeItem = (z) => ({
-        label: LB.sizeName(z.w, z.h), title: LB.sizeTitle(z.w, z.h), on: z.w === t.w && z.h === t.h, shape: shape(z.w, z.h),
-        onSelect: () => { const n = edit(b, (l, cols, hide) => LB.resize(l, id, z.w, z.h, hide, cols)); if (n) record(sp, n, 'Block size', 0); },
+        label: LB.sizeName(z.w, z.h, cols), title: LB.sizeTitle(z.w, z.h, cols), on: z.w === tw && z.h === t.h, shape: shape(z.w, z.h),
+        onSelect: () => { const n = edit(b, (l, c, hide) => LB.resize(l, id, z.w, z.h, hide, c)); if (n) record(sp, n, 'Block size', 0); },
       });
-      const usual = LB.sizesFor(KNOWN, id);
-      const own = usual.some((z) => z.w === t.w && z.h === t.h) ? [] : [sizeItem({ w: t.w, h: t.h })];
+      const usual = LB.sizesFor(KNOWN, id, cols);
+      const own = usual.some((z) => z.w === tw && z.h === t.h) ? [] : [sizeItem({ w: tw, h: t.h })];
       const sizes = own.concat(usual.map(sizeItem))
         .concat([{ label: 'Full', title: 'Full screen', shape: { w: 24, h: 16 }, onSelect: () => b.engine.focus(id) }]);
       const others = (deps.spaces ? deps.spaces() : []).filter((x) => x && x.id !== sp);
@@ -1542,6 +1545,20 @@
         // (LexBoard.check, size — counted as the server counts) refuses a path that would pass it, and the tile keeps it
         // in the window only. Written past `record`: a path is no step of undo.
         return b.store.change(l, 'Opened', 0);
+      },
+      // The widths Gennady set by the borders of the columns of a tile (webchat/wc-board-nav.js, «Границы колонок»): kept in
+      // the tile (`split`: the kind of a column → px), read again after a reload; one drag — one step of undo.
+      // split — the whole new set (null — every column at its default).
+      setTileSplit(id, split) {
+        const b = boards.get(space);
+        if (!b) return false;
+        const l = JSON.parse(JSON.stringify(b.store.layout));
+        const t = l.tiles.find((x) => x.id === id);
+        if (!t) return false;
+        const v = LB.cleanSplit(split);
+        if (JSON.stringify(t.split || null) === JSON.stringify(v)) return true;
+        if (v) t.split = v; else delete t.split;
+        return record(space, l, 'Column width', 0);
       },
       // A row of a small tile (no room for a chat in it: News 4×2, a list of one row): its chat as a tile of its own 4×4
       // beside it; the chat stands on the board already — that tile is lit for a moment, no second one (the designer's).

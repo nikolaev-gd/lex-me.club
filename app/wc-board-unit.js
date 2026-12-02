@@ -13,9 +13,10 @@
 //   docs        the tree of the pages in one level (opened as in Notion) → page
 //   news        the news → the chat of a news (its card and the talk with Lex)
 //
-// The width — one rule: the columns of a tile share it evenly, by the cells of the board, the odd cells going to the open
-// thing (6 cells — 3 + 3, 7 — 3 + 4, 8 — 4 + 4; Gennady 30.11.2026: the list grows with the chat); a list column is 260 to
-// 560, a leaf 320 and more; how many stand, what is open, «‹», ✕ and the ways back — wc-board-nav.js, one place for every
+// The width — one rule (Gennady 02.12.2026, «Границы колонок»): the open thing flexes and takes every change of the tile's
+// width; a list keeps its own px — 300, or what its border set (the tile's `split`); a list is never under 260, a leaf
+// under 320; the borders between the columns move by the hand and the keys (wc-board-nav.js splitter), a double click
+// gives the default back. How many stand, what is open, «‹», ✕ and the ways back — wc-board-nav.js, one place for every
 // tile and the window's chat. The levels that do not fit fold into «‹ <parent>» at the left of the head of the first column; the path folded is a second line under the head;
 // holding «‹» or pressing the path opens the menu of the whole path. The groups of Messengers are never a column: they
 // stand as tabs over the chats, as the folders of Telegram (Gennady 30.11.2026), and a tab pulled out is a folder 4×8.
@@ -60,6 +61,7 @@
 //                           place (WcBoardChat.entity: the section Agents at that screen, wc-board-section.js)
 //   news                    { cards() → [card] | null, open(card) → Promise<{ chatKey, title }>, opened(id) — the chat of a letter opened elsewhere on the board }
 //   setPath(id, path)       the layout keeps the path of the tile (lex-today.js setTilePath)
+//   setSplit(id, split)     the layout keeps the widths set by the borders of its columns (lex-today.js setTileSplit)
 //   refresh()               the board draws its tiles again
 //   menu(anchor, items)     a menu (WcUI.menu); tabs(o) — the common tabs (WcUI.tabs)
 //   removeBlock(id)         «Remove from board»
@@ -75,7 +77,7 @@
   'use strict';
 
   const N = global.WcBoardNav;   // what is open, the widths, the levels (wc-board-nav.js)
-  const { colWidths, levelsOf, layoutOf, cleanPath, isLeaf } = N;
+  const { levelsOf, layoutOf, cleanPath, isLeaf } = N;
   // A column holds a chat when its height keeps the thread between the head and the field (wc-board-chat.js roomy).
   const ROOM_H = 44 + 70 + 120;
   const NAME_W = 400;     // a column narrower: «‹» without the parent's name
@@ -803,6 +805,41 @@
       if (v.find && v.find.text) u.find = { i: Number(v.find.i) || 0, text: String(v.find.text), still: true };
       if (v.screen && v.screen.who && !u.nav.screen) { if (v.screen.kind === 'chat') v.screen.who.p0 = v.p || null; else u.back0 = v.p || null; u.nav.stand(v.screen); }
     }
+    // ── the borders of the columns (Gennady 02.12.2026, «Границы колонок»; wc-board-nav.js splitter) ──
+    // The width of a side column of the unit by its border: `key` — its kind ('ent' — the screen of whom a chat is with).
+    // While the hand goes the column follows it (u.liveSplit — a drawing of the board meanwhile keeps it); released, the
+    // tile keeps it (d.setSplit: the layout, one step of undo). The columns that gave way for lack of room keep what they
+    // show (else the column let go would jump when the others take their own back).
+    function sashSpec(u, key, sign, zone, label) {
+      const col = (k) => {
+        const x = u.wd && u.wd.sides.find((s) => s.key === k);
+        if (!x || !u.el) return null;
+        if (x.i === 'ent') return { x, el: u.el.querySelectorAll(':scope > .lex-unit-col')[u.wd.flex] || null };
+        return { x, el: u.el.querySelectorAll(':scope > .lex-unit-col')[x.i] || null };
+      };
+      return {
+        label, sign, zone,
+        range: () => (u.wd ? N.sideRange(u.wd, key, u.width) : null),
+        set(px) {
+          u.liveSplit = Object.assign({}, u.liveSplit || {}, { [key]: px });
+          const c = col(key);
+          if (!c || !c.el) return;
+          if (c.x.i === 'ent') c.el.style.setProperty('--lex-ent-w', `${px}px`); else c.el.style.width = `${px}px`;
+        },
+        clear() { if (u.liveSplit) delete u.liveSplit[key]; },
+        done(px) {
+          const next = Object.assign({}, u.split || {});
+          if (px == null) delete next[key];
+          else {
+            next[key] = px;
+            for (const x of (u.wd ? u.wd.sides : [])) if (x.key !== key && x.px < x.want) next[x.key] = x.px;
+          }
+          if (u.liveSplit) delete u.liveSplit[key];
+          const ok = d.setSplit ? d.setSplit(u.id, Object.keys(next).length ? next : null) : false;
+          if (!ok) refresh();
+        },
+      };
+    }
     function tile(id, dims, block) {
       const root = rootOf(d.kindOf(id), block && block.ref);
       // The unit of one agent has no list of rows of its own to fall back to: it stands at any size, one column (a stack).
@@ -815,7 +852,13 @@
       const width = Math.max(0, Number(dims.width) || 0);
       const { lay, leafL, stale } = look(u, root, block, width);
       if (stale) closeEnt(u);
-      const ws = colWidths(lay.vis, width, { cells: dims.w, ent: lay.inside && lay.screen === 'beside' });
+      // The widths: the open thing flexes, the others keep what Gennady set by their borders (the tile's `split`; while a
+      // border is in the hand — what it says now), wc-board-nav.js widthsOf.
+      u.split = (block && block.split) || null;
+      const wd = N.widthsOf(lay.vis, width, { ent: lay.inside && lay.screen === 'beside', split: Object.assign({}, u.split || {}, u.liveSplit || {}) });
+      u.wd = wd;
+      u.width = width;
+      const ws = wd.ws;
       const chatSlot = u.slot;
       const fixed = ws.reduce((a, w) => a + (w || 0), 0);
       const nFlex = ws.filter((w) => w == null).length || 1;
@@ -881,6 +924,7 @@
               node = d.chat.leaf(chatSlot, c.ref, {
                 nav: u.nav, place: lay.inside && !L.pv ? lay.screen : null, now: u.pressed, archived: c.archived, onAct: L.pv ? actOf(u, L, lay) : null,
                 back: first ? () => backTo(u) : null, backTo: first ? (searchOf(u) && searchOf(u).isOpen ? 'Search' : lay.folded[lay.folded.length - 1].title) : null,
+                sash: wd.ent != null ? sashSpec(u, 'ent', -1, 'right', 'Resize the card') : null,
                 hold: first ? (anchor) => pathMenu(u, anchor) : null,
                 newChat: root === 'agents' || root === 'agent' ? (a) => newChat(u, a) : (a) => newChatHere(u, L, a),
               });
@@ -898,6 +942,7 @@
         col.classList.toggle('is-preview', !!L.pv);
         col.classList.toggle('is-current', u.cur === i);
         col.style.width = ws[i] != null ? `${ws[i]}px` : '';
+        if (wd.ent != null && i === wd.flex) col.style.setProperty('--lex-ent-w', `${wd.ent}px`); else col.style.removeProperty('--lex-ent-w');
         // The head of the first column: «‹ <parent>» (a chat and a passport have their own) and the path folded under it.
         // The screen of a chat alone in its column has the head: «‹ <the chat>», the path under it.
         const head = node.querySelector ? (lay.inside && lay.screen === 'alone' && node.querySelector('.lex-board-ent > .lex-today-head')) || node.querySelector('.lex-board-sec.is-sub .lex-today-head') || node.querySelector('.lex-today-head') : null;
@@ -924,6 +969,25 @@
         if (u.find && u.find.i === i) filterRows(node, u.find.text);
         cols.push(col);
       });
+      // The borders between the columns (wc-board-nav.js splitter): each widens the column on the side away from the one that
+      // flexes; its zone lies over that column.
+      const row = [];
+      cols.forEach((c, i) => {
+        if (i > 0) {
+          const left = wd.flex > i - 1;
+          const side = wd.sides.find((x) => x.i === (left ? i - 1 : i));
+          if (side) {
+            const what = side.key === 'ent' ? 'the card' : 'the list';
+            const sp = sashSpec(u, side.key, left ? 1 : -1, left ? 'left' : 'right', `Resize ${what}`);
+            const h = cached(u, `sash|${i}`, () => ({ sash: N.splitter(sp) }));
+            h.sash.update(sp);
+            h.el = h.sash.el;
+            row.push(h.el);
+          }
+        }
+        row.push(c);
+      });
+      if (u.el.childNodes.length !== row.length || [...u.el.childNodes].some((n, j) => n !== row[j])) u.el.replaceChildren(...row);
       // The chat of a column closed (its level is not in the path any more, or the chat is gone): its frame goes. A chat that
       // only has no column now (the width, a list read again) is hidden and kept: it comes back as it stood.
       const chatKept = chatShown || ((leafL.kind === 'chat' || leafL.kind === 'letter') && !chatMissing);
@@ -932,7 +996,6 @@
       for (const [k, c] of [...u.cols]) if (!c.used) u.cols.delete(k);
       // A column that waited and is not on the screen any more: its ladder stops (its word with it).
       for (const k of [...u.wait.keys()]) if (!u.waitUsed.has(k)) loaded(u, k);
-      if (u.el.childNodes.length !== cols.length || [...u.el.childNodes].some((n, j) => n !== cols[j])) u.el.replaceChildren(...cols);
       if (entTop && entBody && u.el.contains(entBody) && Math.abs(entBody.scrollTop - entTop) > 1) entBody.scrollTop = entTop;
       u.lay = lay;
       save(u);
@@ -966,6 +1029,8 @@
       const u = units.get(active);
       if (!u || !u.el || !u.el.isConnected || !u.lay) return;
       const t = e.target;
+      // A border of the columns in the keys (wc-board-nav.js splitter): ← and → move it, not the column.
+      if (t && t.classList && t.classList.contains('lex-split')) return;
       const typing = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ''));
       // The keyboard is the unit's where the hand worked last: inside it, on nothing, or on the board around it — a press
       // on the board hands the keys to the board (lex-board.js gesture: Escape must reach it), and the unit is still there.

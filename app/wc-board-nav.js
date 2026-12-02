@@ -26,8 +26,10 @@
 // on the screen are the last levels that fit, each list 260, each open thing (a chat, a page, a screen) 320, the last one
 // 320 whatever it is; four at most. So the place of a screen follows: every level that stands — all; no room for the list —
 // the chat and the screen; no room for both — the screen alone in the chat's place. Alone it has «‹» and no ✕, beside — ✕.
+// How wide each column that stands is — widthsOf (the open thing flexes, the others keep the px set by their border);
+// the border itself — splitter, one part for every tile.
 //
-// Pure (node, dev-tools/test-lex-today.mjs): fit, columns, place, screenWidth, colWidths, levelsOf, layoutOf, cleanPath,
+// Pure (node, dev-tools/test-lex-today.mjs): fit, columns, place, screenWidth, colWidths, widthsOf, sideRange, levelsOf, layoutOf, cleanPath,
 // isLeaf, pullOf, create.
 // create(o) — o: keep(path) a press moved the path; changed() something of it changed (the board draws again); gone() the
 // card of the screen was deleted in it. gives { path, screen, refs, ops above }; entity(make) → the screen's own node, made
@@ -36,8 +38,7 @@
 (function (global) {
   'use strict';
 
-  const { LIST_MIN, LEAF_MIN, LEVELS_MAX, GAP } = global.LexBoard;
-  const LIST_MAX = 560;     // a list wider only stretches its rows: the rest goes to the open thing
+  const { LIST_MIN, LEAF_MIN, LEVELS_MAX } = global.LexBoard;
   const SCREEN_W = 360;     // a screen beside a chat takes this much when the chat keeps its own minimum
   const PATH_MAX = 4;
   const KEY_MAX = 160;
@@ -145,32 +146,172 @@
     }
     return { all, vis, folded, crumbs, tabs: groups && start === 0, k, pv, screen, inside };
   }
-  // The widths of the visible columns: an even share each, the lists by whole cells of the board (the odd cells go to the
-  // leaf), 260 to 560; the leaf takes the rest (null — flex) and keeps 320, a passport 320 beside its agent; no leaf — the
-  // last list takes the rest. One column — the whole tile. o.cells — the cells of the tile across (none — the share is not
-  // rounded); o.ent — a screen stands beside the chat inside the leaf (one more share, the leaf keeps 640).
-  function colWidths(vis, width, o) {
-    if (vis.length <= 1) return vis.map(() => null);
+  // The widths of the visible columns (Gennady 02.12.2026, «Границы колонок»; the model of Telegram Desktop and of the
+  // window splitter of WAI-ARIA): the open thing (a chat, a page, the chat of a letter) flexes — it takes what is left and
+  // every change of the tile's width goes to it alone; the columns beside it (the lists, the screen of whom a chat is with)
+  // keep their own width in px: what Gennady set by their border (o.split: the kind of a column → px; the screen — 'ent'),
+  // else the default — a list 300, a screen 360 beside its chat inside the chat's column, 320 as a column of its own. No
+  // leaf — the last list flexes (a passport beside its agent: the agent's list). Never under the minimums the columns
+  // came by (levels(): a list 260, the open thing 320): when the tile cannot hold what is set, the side columns give way
+  // toward their minimums together, each by its share of what it has over its minimum; a column goes only by levels().
+  // o.ent — a screen stands beside the chat inside the leaf (its width is `ent` of the result).
+  // → { ws: [px | null (flex)], ent: px | null, flex: the index of the column that flexes, sides: [{ i, key, px, min, want }],
+  //     room: the least the flexing column keeps (320; a list — 260) } — sides: the columns of px in order, the screen inside
+  // the leaf last (i: 'ent').
+  const LIST_DEF = 300;
+  function widthsOf(vis, width, o) {
     const opt = o || {};
-    const W = Number(width) || 0;
+    const W = Math.max(0, Number(width) || 0);
+    const ws = vis.map(() => null);
     const leafI = vis.findIndex((L) => isLeaf(L.kind));
     const entI = vis.findIndex((L) => L.kind === 'ent');
-    const ws = vis.map(() => null);
-    let rest = W;
-    if (entI >= 0) { ws[entI] = LEAF_MIN; rest -= LEAF_MIN; }
-    const flexI = leafI >= 0 ? leafI : (entI >= 0 ? entI - 1 : vis.length - 1);
-    const lists = vis.map((L, i) => i).filter((i) => i !== flexI && i !== entI);
-    if (!lists.length) return ws;
-    const inside = opt.ent && entI < 0 && leafI >= 0 ? 1 : 0;
-    const cells = Number(opt.cells) || 0;
-    const step = cells > 0 ? (W + GAP) / cells : 0;
-    let share = rest / (lists.length + 1 + inside);
-    // A share of whole cells ends in the middle of a gap of the board: c cells are c·step − GAP / 2.
-    if (step) share = Math.max(1, Math.floor((share + GAP / 2 + 1) / step)) * step - GAP / 2;
-    const most = Math.floor((rest - LEAF_MIN * (1 + inside)) / lists.length);
-    const lw = Math.max(LIST_MIN, Math.min(LIST_MAX, Math.round(share), most));
-    for (const i of lists) ws[i] = lw;
-    return ws;
+    const inside = !!opt.ent && entI < 0 && leafI >= 0;
+    const flex = !vis.length ? -1 : leafI >= 0 ? leafI : (entI > 0 ? entI - 1 : vis.length - 1);
+    const out = { ws, ent: null, flex, sides: [], room: flex >= 0 && !isLeaf(vis[flex].kind) && vis[flex].kind !== 'ent' ? LIST_MIN : LEAF_MIN };
+    if (flex < 0) return out;
+    const set = opt.split && typeof opt.split === 'object' ? opt.split : {};
+    const own = (key, def, min) => { const v = Math.round(Number(set[key])); return Math.max(min, Number.isFinite(v) && v > 0 ? v : def); };
+    vis.forEach((L, i) => {
+      if (i === flex) return;
+      const ent = L.kind === 'ent';
+      const min = ent ? LEAF_MIN : LIST_MIN;
+      const key = ent ? 'ent' : L.kind;
+      const px = own(key, ent ? LEAF_MIN : LIST_DEF, min);
+      out.sides.push({ i, key, min, px, want: px });
+    });
+    if (inside) { const px = own('ent', SCREEN_W, LEAF_MIN); out.sides.push({ i: 'ent', key: 'ent', min: LEAF_MIN, px, want: px }); }
+    const over = out.sides.reduce((a, x) => a + x.px, 0) + out.room - W;
+    const slack = out.sides.reduce((a, x) => a + x.px - x.min, 0);
+    if (over > 0 && slack > 0) {
+      const k = Math.min(1, over / slack);
+      for (const x of out.sides) x.px = x.min + (x.px - x.min) * (1 - k);
+    }
+    for (const x of out.sides) {
+      x.px = Math.floor(x.px);
+      if (x.i === 'ent') out.ent = x.px; else ws[x.i] = x.px;
+    }
+    return out;
+  }
+  // The widths alone: [px | null (flex)] (the screen inside the leaf — widthsOf(…).ent).
+  const colWidths = (vis, width, o) => widthsOf(vis, width, o).ws;
+  // The px a side column may take by its border now: its minimum, and what leaves the others where they stand and the
+  // flexing column its least (so a border never takes a column away).
+  function sideRange(w, key, width) {
+    const x = w.sides.find((s) => s.key === key);
+    if (!x) return null;
+    const others = w.sides.reduce((a, s) => a + (s === x ? 0 : s.px), 0);
+    return { px: x.px, min: x.min, max: Math.max(x.min, Math.floor((Number(width) || 0) - others - w.room)) };
+  }
+
+  // ── the border of two columns (Gennady 02.12.2026: «двигать границы колонок внутри блока») ─────────────────────────
+  // One part for every border of every tile: between a list and the column right of it, between a chat and the screen of
+  // whom it is with. A line of 1 px (the line of the columns), lit under the hand; the hand takes it in a zone of 8 px that
+  // lies over the column it widens (never over a chat: the live chat is a frame over its column and would take the
+  // pointer). Dragged — the column follows the hand live (o.set), the board is written once, on release (o.done); a
+  // double click — the default width back (o.done(null)); the keys of the window splitter of WAI-ARIA: ← → by 10 px (with
+  // ⇧ by 50), Home and End — the least and the most, written 600 ms after the last key. Escape, a cancel of the pointer, a
+  // lost capture, the window left — the width it had before the hand. While it is dragged the board's gesture stands
+  // (html.lex-board-gesture: no text is selected, the frames of the chats take no pointer) and no tile moves under it
+  // (data-no-drag).
+  //   splitter(o) → { el, update(o) }; o: { label, zone: 'left' | 'right' — the side the zone lies on (the column it
+  //   widens), sign: +1 — dragged right the column grows (it stands left of the border), −1 — dragged left;
+  //   range() → { px, min, max }, set(px) — the width while the hand goes, done(px | null) — the width taken (null — the
+  //   default), clear() — nothing taken: what set() kept for the drawings meanwhile goes }
+  const SASH_KEY = 600;
+  function splitter(o0) {
+    let o = o0;
+    const el = document.createElement('div');
+    el.className = 'lex-split';
+    el.setAttribute('role', 'separator');
+    el.setAttribute('aria-orientation', 'vertical');
+    el.tabIndex = 0;
+    el.dataset.noDrag = '1';
+    let drag = null;          // { pid, x0, px0, px }
+    let keyTimer = 0;
+    let keyPx = null;
+    const root = () => document.documentElement;
+    function paint() {
+      const r = o.range ? o.range() : null;
+      el.classList.toggle('is-left', o.zone !== 'right');
+      el.classList.toggle('is-right', o.zone === 'right');
+      el.setAttribute('aria-label', o.label || 'Resize the column');
+      el.title = 'Drag to resize · double-click to reset';
+      if (!r) return;
+      el.setAttribute('aria-valuenow', String(Math.round(keyPx != null ? keyPx : r.px)));
+      el.setAttribute('aria-valuemin', String(Math.round(r.min)));
+      el.setAttribute('aria-valuemax', String(Math.round(r.max)));
+    }
+    const clamp = (px, r) => Math.round(Math.max(r.min, Math.min(r.max, px)));
+    function end(take) {
+      const d = drag;
+      if (!d) return;
+      drag = null;
+      try { if (el.hasPointerCapture && el.hasPointerCapture(d.pid)) el.releasePointerCapture(d.pid); } catch (_) { /* gone */ }
+      el.classList.remove('is-dragging');
+      root().classList.remove('lex-board-gesture', 'lex-split-drag');
+      global.removeEventListener('blur', quit);
+      document.removeEventListener('keydown', esc, true);
+      if (take && d.px !== d.px0) o.done(d.px);
+      else { o.set(d.px0); if (o.clear) o.clear(); }
+      paint();
+    }
+    const quit = () => end(false);
+    const esc = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); quit(); } };
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || drag) return;
+      const r = o.range ? o.range() : null;
+      if (!r) return;
+      e.preventDefault();
+      e.stopPropagation();
+      drag = { pid: e.pointerId, x0: e.clientX, px0: r.px, px: r.px, r };
+      try { el.setPointerCapture(e.pointerId); } catch (_) { /* a pointer already up */ }
+      el.classList.add('is-dragging');
+      root().classList.add('lex-board-gesture', 'lex-split-drag');
+      try { const sel = global.getSelection && global.getSelection(); if (sel && sel.rangeCount) sel.removeAllRanges(); } catch (_) { /* none */ }
+      global.addEventListener('blur', quit);
+      document.addEventListener('keydown', esc, true);
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerId !== drag.pid) return;
+      if (e.buttons === 0) { end(true); return; }
+      const px = clamp(drag.px0 + (o.sign < 0 ? -1 : 1) * (e.clientX - drag.x0), drag.r);
+      if (px === drag.px) return;
+      drag.px = px;
+      o.set(px);
+      el.setAttribute('aria-valuenow', String(px));
+    });
+    el.addEventListener('pointerup', (e) => { if (drag && e.pointerId === drag.pid) end(true); });
+    el.addEventListener('pointercancel', quit);
+    el.addEventListener('lostpointercapture', () => { if (drag) end(true); });
+    // A double click on the border (not on the head of the tile: that puts the tile on the whole board).
+    el.addEventListener('dblclick', (e) => { e.preventDefault(); e.stopPropagation(); clearTimeout(keyTimer); keyPx = null; o.done(null); });
+    el.addEventListener('click', (e) => e.stopPropagation());
+    el.addEventListener('keydown', (e) => {
+      const r = o.range ? o.range() : null;
+      if (!r || drag) return;
+      const was = keyPx != null ? keyPx : r.px;
+      const step = e.shiftKey ? 50 : 10;
+      const dir = o.sign < 0 ? -1 : 1;
+      let px = null;
+      if (e.key === 'ArrowRight') px = was + dir * step;
+      else if (e.key === 'ArrowLeft') px = was - dir * step;
+      else if (e.key === 'Home') px = r.min;
+      else if (e.key === 'End') px = r.max;
+      if (px == null) return;
+      e.preventDefault();
+      e.stopPropagation();
+      keyPx = clamp(px, r);
+      o.set(keyPx);
+      el.setAttribute('aria-valuenow', String(keyPx));
+      clearTimeout(keyTimer);
+      keyTimer = setTimeout(() => { const v = keyPx; keyPx = null; if (v != null && v !== r.px) o.done(v); else { o.set(r.px); if (o.clear) o.clear(); } }, SASH_KEY);
+    });
+    paint();
+    return {
+      el,
+      get dragging() { return !!drag || keyPx != null; },
+      update(next) { o = next; paint(); },
+    };
   }
 
   // ── what is open in one place ────────────────────────────────────────────────────────────────────────────────────
@@ -280,5 +421,5 @@
     return () => { const h = was; was = false; return h; };
   }
 
-  global.WcBoardNav = { create, fit, columns, place, screenWidth, colWidths, levelsOf, layoutOf, cleanPath, isLeaf, pullOf, pressBack, holdBack, wordOf, WORD };
+  global.WcBoardNav = { create, fit, columns, place, screenWidth, colWidths, widthsOf, sideRange, splitter, LIST_DEF, levelsOf, layoutOf, cleanPath, isLeaf, pullOf, pressBack, holdBack, wordOf, WORD };
 })(typeof window !== 'undefined' ? window : globalThis);

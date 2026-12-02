@@ -8,9 +8,12 @@
 // columns; a window shows as many as fit — fewer (the tiles that do not fit go down) or more (free cells on the right) —
 // and that view is always made from the layout, never written by the window (viewOf, below). A tile stands on whole
 // cells: { id, x, y, w, h } — ANY size by cells (Gennady 29.11.2026, the third
-// of three: «размер любой по клеткам, привычные прилипают»): width 1–16, height from 1 down, never under the smallest its
+// of three: «размер любой по клеткам, привычные прилипают»): width from 1 to all the columns of the window (Gennady
+// 02.12.2026: a block as wide as the board — one wider than the 16 of the layout stands 16 there and keeps its own width in
+// `wide`), height from 1 down, never under the smallest its
 // kind may be (`known`, lex-today.js: a chat 4×3, a list 4×2, Day 2×2, an icon 1×1). The usual sizes (SIZES: 4×2, 4×4,
-// 8×4, 4×8, 8×8, 12×4, 12×8 and the whole board 16×8) stick to the corner and are what ⋯ → Size offers.
+// 8×4, 4×8, 8×8, 12×4, 12×8 and the whole board — all the columns × 8, sizesAt) stick to the corner and are what ⋯ → Size
+// offers.
 // Nothing stands over anything and nothing is lost: every change goes through ONE function (planLayout, the designer's
 // «Сетка — финал»): the tile placed stands, who it covers moves right then down, the ones it pushed before go back, the
 // whole board rises (gravity), the guard. Every frame of a gesture is planned from the layout at its start and only
@@ -47,7 +50,10 @@
 //
 // The layout (the account keeps it, user_settings.data.homeLayout.<space>-g4, supabase/migrations/home_layout.sql — the
 // door wants an object with `cols`, so `cols: []` is written beside):
-//   { v: 2, cols: [], g: 4, tiles: [{ id, x, y, w, h, home?: { x, y, by }, chats?: [ref], ref?: { … } }],
+//   { v: 2, cols: [], g: 4, tiles: [{ id, x, y, w, h, wide?, home?: { x, y, by }, chats?: [ref], ref?: { … }, path?: [key],
+//     split?: { <kind of a column>: px } }],
+// `wide` — the own width of a block wider than 16 (w is then 16); `split` — the widths set by the borders of its columns
+// (webchat/wc-board-nav.js widthsOf, cleanSplit).
 //     views?: { '<columns>': { '<id>': [x, y] } }, viewed?: [columns, …] }
 // `views` — the places Gennady gave the tiles in a window of another number of columns than 16, at most 6 of them, the
 // newest first in `viewed` (jsonb keeps no order of keys); the sizes are common, x and y of the tiles are of 16 always. A
@@ -116,7 +122,8 @@
   const UNDO_MAX = 50;
   const STICK = 8;          // px of travel a usual size holds the corner for (the designer's)
   const MAX_TEXT = 20000;   // the door of the server: length(p_layout::text) (home_layout.sql)
-  // Any size by cells (Gennady 29.11.2026: «размер любой по клеткам», the third of three): width 1–16, height from 1 down;
+  // Any size by cells (Gennady 29.11.2026: «размер любой по клеткам», the third of three): width from 1 to all the columns
+  // of the board (02.12.2026), height from 1 down;
   // the usual sizes stick (the corner holds them for STICK px more) and are the ones ⋯ → Size offers. The whole board is
   // a size like the others; «Full screen» of ⋯ stays apart (for a while, Escape back).
   const SIZES = Object.freeze([
@@ -148,10 +155,18 @@
   };
   const clone = (l) => JSON.parse(JSON.stringify(l));
   const same = (a, b) => { try { return JSON.stringify(a) === JSON.stringify(b); } catch (_) { return false; } };
-  const isUsual = (w, h) => SIZES.some((s) => s.w === w && s.h === h);
-  // «10 × 6», «Whole board».
-  const sizeName = (w, h) => (w === COLS && h === ROWS ? 'Whole board' : `${w} × ${h}`);
-  const sizeTitle = (w, h) => { const s = SIZES.find((x) => x.w === w && x.h === h) || (w === 1 && h === 1 ? ICON : null); return s && s.name !== 'Whole board' ? `${s.name} ${w} × ${h}` : sizeName(w, h); };
+  // The usual sizes of a board of `cols` columns: «Whole board» is all of its columns (Gennady 02.12.2026: a block as wide
+  // as the window), the others as they are while they fit (12 × 8 of a board of 12 is its whole board).
+  function sizesAt(cols = COLS) {
+    const n = Math.max(1, Math.min(MAX_COLS, Math.round(Number(cols)) || COLS));
+    const out = SIZES.filter((s) => s.name !== 'Whole board' && s.w <= n && !(s.w === n && s.h === ROWS));
+    out.push(Object.freeze({ w: n, h: ROWS, name: 'Whole board' }));
+    return out;
+  }
+  const isUsual = (w, h, cols = COLS) => sizesAt(cols).some((s) => s.w === w && s.h === h);
+  // «10 × 6», «Whole board» (all the columns of the board, as tall as «Tall»).
+  const sizeName = (w, h, cols = COLS) => (w === cols && h === ROWS ? 'Whole board' : `${w} × ${h}`);
+  const sizeTitle = (w, h, cols = COLS) => { const s = sizesAt(cols).find((x) => x.w === w && x.h === h) || (w === 1 && h === 1 ? ICON : null); return s && s.name !== 'Whole board' ? `${s.name} ${w} × ${h}` : sizeName(w, h, cols); };
   // The key of a space's layout in the account (homeLayout.<key>, home_layout.sql). The free sizes live under a key of
   // their own: a client of before them reads and writes `<space>` (and would snap every size back to its seven on its
   // next change), so it can never touch this one; the first reading takes the old key once (store, `legacy`).
@@ -172,29 +187,29 @@
   // icon when it draws one, and no tile is wider than the board.
   function fitSize(known, id, w, h, cols = COLS) {
     const m = minOf(known, id);
-    let W = int(w, 1, COLS, CHAT_W);
+    let W = int(w, 1, MAX_COLS, CHAT_W);
     let H = int(h, 1, MAX_H, CHAT_H);
     if (m.icon && W === 1 && H === 1) return { w: 1, h: 1 };
     W = Math.min(Math.max(W, m.w), cols);
     H = Math.max(H, m.h);
     return { w: W, h: H };
   }
-  // The usual sizes a tile of that kind may take (⋯ → Size, the catalog): not under its minimum; the icon when it has one.
-  function sizesFor(known, id) {
+  // The usual sizes a tile of that kind may take on a board of `cols` columns (⋯ → Size, the catalog): not under its
+  // minimum; the icon when it has one; «Whole board» — all the columns.
+  function sizesFor(known, id, cols = COLS) {
     const m = minOf(known, id);
-    const out = SIZES.filter((s) => s.w >= m.w && s.h >= m.h);
+    const out = sizesAt(cols).filter((s) => s.w >= m.w && s.h >= m.h);
     return (m.icon ? [ICON] : []).concat(out);
   }
   // The size the corner draws: the cells nearest to the hand; a usual size within STICK px more holds it.
   // fw, fh — the cells the hand covers (fractions); sx, sy — the step of a cell in px; cols — the columns of the board
-  // (a tile is never wider than them, nor than 16). → { w, h, stuck }
+  // (a tile is never wider than them; «Whole board» is all of them). → { w, h, stuck }
   function stick(fw, fh, sx, sy, cols = COLS) {
     let best = null;
     let bd = Infinity;
     const ex = 0.5 + STICK / (sx || 80);
     const ey = 0.5 + STICK / (sy || 90);
-    for (const s of SIZES) {
-      if (s.w > cols) continue;
+    for (const s of sizesAt(cols)) {
       const dx = Math.abs(fw - s.w);
       const dy = Math.abs(fh - s.h);
       if (dx > ex || dy > ey) continue;
@@ -202,9 +217,9 @@
       if (d < bd) { bd = d; best = s; }
     }
     if (best) return { w: best.w, h: best.h, stuck: true };
-    const w = Math.max(1, Math.min(COLS, cols, Math.round(fw)));
+    const w = Math.max(1, Math.min(cols, MAX_COLS, Math.round(fw)));
     const h = Math.max(1, Math.min(MAX_H, Math.round(fh)));
-    return { w, h, stuck: isUsual(w, h) };
+    return { w, h, stuck: isUsual(w, h, cols) };
   }
   // What a tile says by its size: an icon — its mark and a number; small — a big number or one line; medium — the lines
   // that fit; large — everything, scrolling inside.
@@ -274,6 +289,21 @@
       if (typeof v === 'string' && /^[a-zA-Z]{1,16}$/.test(k)) out[k] = v.trim().slice(0, 120);
     }
     return out;
+  }
+  // The widths of the columns of a unit Gennady set by their borders (webchat/wc-board-nav.js, «Границы колонок»): the kind
+  // of a column → px. A few short keys, whole px of 200–4000; nothing set — none.
+  const SPLIT_KEYS = /^[a-z]{1,12}$/;
+  function cleanSplit(v) {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+    const out = {};
+    let n = 0;
+    for (const k of Object.keys(v)) {
+      const px = Math.round(Number(v[k]));
+      if (n >= 8 || !SPLIT_KEYS.test(k) || !Number.isFinite(px) || px < 200 || px > 4000) continue;
+      out[k] = px;
+      n += 1;
+    }
+    return n ? out : null;
   }
   // The path of a unit «list + open» (webchat/wc-board-unit.js): what is picked, level by level — up to four keys of 160.
   function cleanPath(p) {
@@ -387,7 +417,7 @@
   const byPlace = (a, b) => a.y - b.y || a.x - b.x;
   const rectOf = (t) => ({ x: t.x, y: t.y, w: t.w, h: t.h });
   function clampRect(r, cols = COLS) {
-    const w = int(r.w, 1, Math.min(COLS, cols), 1);
+    const w = int(r.w, 1, cols, 1);
     const h = int(r.h, 1, MAX_H, 1);
     return { x: int(r.x, 0, cols - w, 0), y: int(r.y, 0, MAX_Y, 0), w, h };
   }
@@ -561,13 +591,15 @@
     return same(out, l) ? null : out;
   }
   // A new size (⋯ → Size): the top left kept, moved left only as far as the right edge asks; the whole board from 0, 0.
+  // A tile wider than the columns (a block made as wide as a wider window) is drawn as wide as they are and keeps its own
+  // width in `wide` (widen).
   function resize(l, id, w, h, hide, cols = COLS) {
     const t = find(l, id);
     if (!t) return null;
-    const full = int(w, 1, COLS, t.w);
+    const full = int(w, 1, MAX_COLS, wideOf(t));
     const W = Math.min(full, cols);
     const H = int(h, 1, MAX_H, t.h);
-    const whole = full === COLS && H >= ROWS;
+    const whole = W === cols && H >= ROWS;
     const out = widen(settle(l, { id, rect: { x: whole ? 0 : Math.min(t.x, cols - W), y: whole ? 0 : t.y, w: W, h: H } }, hide, cols), id, full);
     return same(out, l) ? null : out;
   }
@@ -578,7 +610,7 @@
     if (isChat(t) && chatCount(l) >= MAX_CHAT_TILES) return null;
     const out = clone(l);
     const n = clone(t);
-    const full = int(wideOf(n), 1, COLS, 1);
+    const full = int(wideOf(n), 1, MAX_COLS, 1);
     const r = clampRect(n, cols);
     n.w = Math.min(full, cols);
     n.h = r.h;
@@ -665,7 +697,9 @@
     if (cols === COLS) return l;
     const from = sourceOf(l, cols);
     const places = from === COLS ? null : viewsOf(l)[from];
-    const bare = (t) => { const n = clone(t); delete n.home; return n; };
+    // Every tile laid at its own width (a block wider than 16 keeps it in `wide`), as wide as the columns let it.
+    const bare = (t) => { const n = clone(t); delete n.home; n.w = wideOf(t); return n; };
+    const own = (x, n) => { for (const t of x.tiles) { const b = find(l, t.id); if (b) t.w = Math.min(wideOf(b), n); } return x; };
     let v = { v: 2, cols: [], g: GRID, tiles: l.tiles.filter((t) => !places || places[t.id]).map((t) => {
       const n = bare(t);
       if (places) [n.x, n.y] = places[t.id];
@@ -676,9 +710,9 @@
       // A tile that came after these places were given: the first free place.
       for (const t of l.tiles) if (!places[t.id]) v = add(v, bare(t), null, null, hide, from) || v;
     }
-    if (from !== cols || !places) v = settle(v, {}, hide, cols);
+    if (from !== cols || !places) v = settle(own(v, cols), {}, hide, cols);
     v.tiles = l.tiles.map((t) => find(v, t.id)).filter(Boolean);
-    for (const t of l.tiles) widen(v, t.id, t.w);
+    for (const t of l.tiles) widen(v, t.id, wideOf(t));
     return v;
   }
   // The places of a view kept for its width — the newest of VIEWS_MAX.
@@ -739,7 +773,7 @@
         continue;
       }
       if (t.chats) b.chats = clone(t.chats);
-      if (b.w !== wideOf(t) || b.h !== t.h) out = resize(out, t.id, wideOf(t), t.h, hide) || out;
+      if (wideOf(b) !== wideOf(t) || b.h !== t.h) out = resize(out, t.id, wideOf(t), t.h, hide) || out;
     }
     return withView(out, v, cols);
   }
@@ -775,10 +809,14 @@
         n.ref = cleanRef(t.ref);
       } else if (!knows(known, n)) continue;
       if (!n.chats && Array.isArray(t.path) && t.path.length) n.path = cleanPath(t.path);
+      const split = cleanSplit(t.split);
+      if (split) n.split = split;
       seen.add(id);
-      const z = fitSize(known, id, t.w, t.h);
+      // Its own width: a block wider than the 16 columns of the layout stands 16 here and keeps the rest in `wide`.
+      const z = fitSize(known, id, Math.max(int(t.w, 1, MAX_COLS, 1), int(t.wide, 1, MAX_COLS, 1)), t.h, MAX_COLS);
       const r = clampRect({ x: t.x, y: t.y, w: z.w, h: z.h });
       Object.assign(n, r);
+      if (z.w > r.w) n.wide = z.w;
       const home = homeOf(t.home);
       if (home) n.home = home;
       tiles.push(n);
@@ -1142,7 +1180,7 @@
     function focusNode() {
       const height = Math.max(200, el.clientHeight - 2 * GAP);
       const width = el.clientWidth - 2 * GAP;
-      return o.render(focusId, { w: COLS, h: ROWS, key: 'full', wide: true, size: 'L', width, height, full: true, cols: COLS }, find(layout, focusId));
+      return o.render(focusId, { w: m.cols, h: ROWS, key: 'full', wide: true, size: 'L', width, height, full: true, cols: m.cols }, find(layout, focusId));
     }
     // given — its node when the drawing of the board asked for it already.
     function paintFocus(given) {
@@ -1749,8 +1787,8 @@
         // At the smallest a list says its levels too, then why it stops («4 × 6 · 1 level · a list can’t be smaller»).
         const n = least.list ? levelsAt(w, h) : 0;
         const lv = n ? ` · ${n} level${n === 1 ? '' : 's'}` : '';
-        label.textContent = `${sizeName(w, h)}${lv}${low ? ` · ${least.why || 'it can’t be smaller'}` : ''}`;
-        label.classList.toggle('is-stuck', !low && isUsual(w, h));
+        label.textContent = `${sizeName(w, h, m.cols)}${lv}${low ? ` · ${least.why || 'it can’t be smaller'}` : ''}`;
+        label.classList.toggle('is-stuck', !low && isUsual(w, h, m.cols));
         label.classList.toggle('is-least', !!low);
       };
       tell(t0.w, t0.h, false);
@@ -1784,14 +1822,17 @@
           if (w < least.w) { w = least.w; low = true; }
           if (h < least.h) { h = least.h; low = true; }
         }
-        w = Math.min(w, m.cols - t0.x);
+        // As wide as the board, no wider (Gennady 02.12.2026: «блок шириной во всю доску»): grown past its right edge, the
+        // tile moves left as far as it must, so the hand can make it as wide as all the columns from any place.
+        w = Math.min(w, m.cols);
         h = Math.min(h, MAX_H);
+        const x = Math.max(0, Math.min(t0.x, m.cols - w));
         tell(w, h, low);
         if (w === corner.w && h === corner.h && corner.next) return;
         corner.w = w;
         corner.h = h;
         // A tile drawn narrower than it is (wider than the columns) keeps its own width until the hand changes it.
-        const next = widen(settle(corner.base, { id, rect: { x: t0.x, y: t0.y, w, h } }, hidden, m.cols), id, w === t0.w ? wideOf(t0) : w);
+        const next = widen(settle(corner.base, { id, rect: { x, y: t0.y, w, h } }, hidden, m.cols), id, w === t0.w ? wideOf(t0) : w);
         corner.next = next;
         shown = next;
         put(wrap, find(next, id));
@@ -1812,7 +1853,17 @@
         global.removeEventListener('pointercancel', upFn);
         if (g) g.stop();
         if (!corner) return;
-        if (corner.raf && global.cancelAnimationFrame) global.cancelAnimationFrame(corner.raf);
+        // The size is where the hand lets go, not where the last frame drew it. WebKit (the Mac app) holds frames back for
+        // up to half a second after the first step of a gesture, the tile redrawn at its new size: a hand let go in that
+        // time took the size of that one frame (the stand 03.12.2026: carried to 25 columns, put down at 12).
+        const take = !!ev && ev.type !== 'pointercancel';
+        if (take && Number.isFinite(ev.clientX) && (ev.clientX !== corner.cx || ev.clientY !== corner.cy)) {
+          corner.cx = ev.clientX;
+          corner.cy = ev.clientY;
+          if (!corner.raf) corner.raf = -1;
+        }
+        if (corner.raf && corner.raf !== -1 && global.cancelAnimationFrame) global.cancelAnimationFrame(corner.raf);
+        if (take && corner.raf) step();
         el.classList.remove('is-corner');
         wrap.classList.remove('is-resizing');
         label.remove();
@@ -2177,7 +2228,7 @@
   }
 
   global.LexBoard = { COLS, ROWS, GAP, PAD, SIZES, ICON, MAX_CHAT_TILES, MAX_MEMBERS, MAX_TILES, MAX_TEXT, GRID, sizeName, sizeTitle,
-    isUsual, stick, LIST_MIN, LEAF_MIN, LEVELS_MAX, levels, minOf, fitSize, sizesFor, keyOf, planLayout, commitPlan, settle, check, textSize, sizeOf, metrics, viewOf, changeIn,
+    isUsual, sizesAt, cleanSplit, wideOf, stick, LIST_MIN, LEAF_MIN, LEVELS_MAX, levels, minOf, fitSize, sizesFor, keyOf, planLayout, commitPlan, settle, check, textSize, sizeOf, metrics, viewOf, changeIn,
     normalize, place, resize, add, addFit, remove, merge, mergeRef, unmerge, take, append, compact, freeSpot, freeNear, same, chatRef, refKey,
     chatBlock, tile, blockOf, isChat, kindOf, ids, create, store, cleanPath, pullBlock, descOf, pullKey, standingOf, landingOf, withPath,
     PULL_LIST, PULL_LEAF, held, putRows, leaving, pullFrom };

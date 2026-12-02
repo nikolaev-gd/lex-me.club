@@ -662,7 +662,8 @@
     // What was open inside it before a reload (`who.p0`, kept with the screen) stands in it again.
     function stood(s, e) { const p = s.who.p0; delete s.who.p0; if (p && e && e.restore) e.restore(p); return e; }
     const cardOf = (nav) => { const c = nav.save().screen; const p = c && nav.screen.node && nav.screen.node.position ? nav.screen.node.position() : null; return c && c.who ? Object.assign({}, c, { who: Object.assign({}, c.who, p ? { p0: p } : null) }) : null; };
-    function entPlace(n, nav, mode, hold) {
+    // sash — the border between the chat and the screen (wc-board-nav.js splitter spec), when the screen stands beside it.
+    function entPlace(n, nav, mode, hold, sash) {
       const e = nav.entity((s) => stood(s, entity(d, s.who, {
         key: s.key, id: n.slot.slice(n.slot.indexOf('|') + 1).split('~')[0], slot: `${n.slot}~ent`, close: () => nav.close(), up: () => nav.up(), hold: hold || null,
         back: s.who.name, moved: () => nav.moved(),
@@ -671,9 +672,14 @@
       if (n.split && n.el.firstChild) n.el.firstChild.hidden = !!e && mode !== 'all';
       n.chat.hidden = alone;
       n.el.classList.toggle('has-ent', !!e);
+      if (!e || alone || !sash) { if (n.sash && n.sash.el.parentNode) n.sash.el.remove(); }
       if (!e) return;
       e.place(alone);
       if (e.el.parentNode !== n.el || n.el.lastChild !== e.el) n.el.appendChild(e.el);
+      if (!alone && sash) {
+        if (n.sash) n.sash.update(sash); else n.sash = N.splitter(sash);
+        if (n.sash.el.parentNode !== n.el || n.sash.el.nextSibling !== e.el) n.el.insertBefore(n.sash.el, e.el);
+      }
       // Its head pulls it out (wave 4): the screen moves into a tile of its own, the chat stays without it; ⌘Z puts it back.
       e.pullBy(N.pullOf(nav, n.slot.slice(n.slot.indexOf('|') + 1).split('~')[0]));
     }
@@ -722,6 +728,29 @@
       d.kept.write(slot, 'chat', Object.keys(v).length ? v : null);
     }
     const peopleChat = (ref) => !!ref && ref.kind !== 'lex' && !ref.agent && !isNewRef(ref);
+    // The border between the chat of a chat tile and the screen of whom it is with (wc-board-nav.js splitter): the screen
+    // keeps the width set by it (the tile's `split.ent`), the chat flexes and keeps its 320; a wide list beside them keeps
+    // its 280. While the hand goes — what it says now (liveSplit).
+    const liveSplit = new Map();
+    const PANE_W = 280;
+    function tileSash(id, n, block, dims, split) {
+      const width = Math.max(0, (Number(dims.width) || 0) - (split ? PANE_W : 0));
+      const set = Object.assign({}, (block && block.split) || {}, liveSplit.get(n.slot) || {});
+      const wd = N.widthsOf([{ kind: 'chat' }], width, { ent: true, split: set });
+      if (wd.ent != null) n.el.style.setProperty('--lex-ent-w', `${wd.ent}px`);
+      return {
+        label: 'Resize the card', sign: -1, zone: 'right',
+        range: () => N.sideRange(wd, 'ent', width),
+        set(px) { liveSplit.set(n.slot, { ent: px }); n.el.style.setProperty('--lex-ent-w', `${px}px`); },
+        clear() { liveSplit.delete(n.slot); },
+        done(px) {
+          liveSplit.delete(n.slot);
+          const next = Object.assign({}, (block && block.split) || {});
+          if (px == null) delete next.ent; else next.ent = px;
+          if (!d.today.setTileSplit || !d.today.setTileSplit(id, Object.keys(next).length ? next : null)) d.today.refresh();
+        },
+      };
+    }
     function live(id, dims, block) {
       if (!L || !d.boardMode()) return null;
       if (LB.isChat(block) && isLetter(block.chats[pickedOf(block)])) return letterTile(id, block.chats[pickedOf(block)]);
@@ -770,7 +799,7 @@
       if (split) n.el.replaceChild(pane, n.el.firstChild);
       n.chat.setAttribute('aria-label', oneLine(ref.title) || 'Chat');
       n.ref = ref;
-      entPlace(n, nav, N.place(dims.width, split));
+      entPlace(n, nav, N.place(dims.width, split), null, tileSash(id, n, block, dims, split));
       const f = L.show(slot, d.placeOf(ref) ? Object.assign({}, ref) : ref, n.host, { now: !!lv.pressed, quiet: hushed(slot) });
       // Until the frame is up: the chat's last messages and its field (read only), the frame covers them when it comes.
       // Drawn again when the last messages come (the device's copy, then the server's answer).
@@ -851,7 +880,7 @@
       else if (!o.archived && note) note.remove();
       n.chat.setAttribute('aria-label', oneLine(ref.title) || 'Chat');
       n.ref = ref;
-      if (open || !nav.screen) entPlace(n, nav, o.place, o.hold);
+      if (open || !nav.screen) entPlace(n, nav, o.place, o.hold, o.sash || null);
       const f = L.show(slot, d.placeOf(ref) ? Object.assign({}, ref) : ref, n.host, o.onAct ? { held: true } : { now: !!o.now, quiet: hushed(slot) });
       let wait = n.host.querySelector(':scope > .lex-live-wait');
       if (f && !f.ready && global.LexTiles && LexTiles.peek) {
