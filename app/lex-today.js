@@ -1638,6 +1638,15 @@
       showTile(id) { const b = boards.get(space); if (!b || !boardOn()) return false; const w = b.engine.el.querySelector(`.lex-board-block[data-id="${id}"]`); if (w) w.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return !!w; },
       // Read at the start, so that the first showing of the main page has the blocks.
       warm() { return reload().catch((e) => console.warn('[today] warm:', e && e.message)); },
+      // A chat read in this window (its own «seen», 02.12.2026): its line waiting for Gennady is not bold any more, at
+      // once — the echo of that write wakes no read of the blocks (wc-app.js, «Своё эхо»).
+      markRead(key) {
+        const rows = held && held.waiting && Array.isArray(held.waiting.rows) ? held.waiting.rows : null;
+        if (!rows || !rows.some((r) => r && r.chatKey === key && Number(r.unread) > 0)) return;
+        held = Object.assign({}, held, { waiting: Object.assign({}, held.waiting, {
+          rows: rows.map((r) => (r && r.chatKey === key ? Object.assign({}, r, { unread: 0 }) : r)) }) });
+        paint();
+      },
       lookNow() { if (active) frame.lookNow(); },
       get shown() { return shown; },
       get answer() { return held; },

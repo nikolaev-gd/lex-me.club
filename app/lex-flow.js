@@ -194,6 +194,38 @@
       return Object.assign({}, r, { pinned: o.on, chat: r.chat ? Object.assign({}, r.chat, { pinned: o.on }) : r.chat });
     }));
     const mergePinned = () => merge({ rows: withPins((answer && answer.rows) || []) }, withPins(more));
+    // What this window did to a chat of a person and shows at once (02.12.2026, «Своё эхо»): read here, or a text sent
+    // to the client. key (the chat's key) → { read, sent: { text, at }, until }. The echo of that write reads no list
+    // (wc-app.js), so the line takes it here; a later answer of the server that has it already takes the mark off.
+    const locals = new Map();
+    const LOCAL_MS = 60000;
+    function withLocal(a) {
+      if (!locals.size || !a || !Array.isArray(a.rows)) return a;
+      const now = Date.now();
+      for (const [k, o] of locals) if (o.until < now) locals.delete(k);
+      if (!locals.size) return a;
+      const rows = a.rows.map((r) => {
+        const l = r && r.line;
+        const key = l && l.chatKey ? String(l.chatKey) : '';
+        const o = key ? locals.get(key) : null;
+        if (!o) return r;
+        let out = r;
+        if (o.read) {
+          if (!Number(r.unread) && !l.unread) o.read = false;
+          else out = Object.assign({}, out, { unread: 0, line: Object.assign({}, out.line, { unread: false }) });
+        }
+        if (o.sent) {
+          if (l.at && Date.parse(l.at) >= o.sent.at) o.sent = null;
+          else {
+            const at = new Date(o.sent.at).toISOString();
+            out = Object.assign({}, out, { sub: o.sent.text, at, line: Object.assign({}, out.line, { last: o.sent.text, at, by: 'owner' }) });
+          }
+        }
+        if (!o.read && !o.sent) locals.delete(key);
+        return out;
+      });
+      return Object.assign({}, a, { rows });
+    }
     const drawnText = () => textOf([answer, more, cursor, [...pins]]);
     let picked = null;       // the key of the row of the chat open beside the list
     const titled = new Map();   // the names the server gave the conversations since the read
@@ -440,7 +472,7 @@
       epoch += 1;
       // The row of tabs of «Messengers» and the folders of the account come with the first portion (webchat/wc-folders.js).
       if (deps.messengers) deps.messengers(first.messengers, leftAt > 0);
-      answer = first;
+      answer = withLocal(first);
       more = extra;
       cursor = cur || null;
       moreFailed = false;
@@ -662,6 +694,23 @@
       // The read of the start: a read in flight (the list came on the screen first) answers it.
       warm() { return reload(true); },
       reload,
+      // A chat of a person read here, or a text sent to it from here (wc-app.js, «Своё эхо»): its line shows it at once.
+      // o: { read: true } | { sent: text }.
+      markLocal(key, o) {
+        const k = String(key || '');
+        if (!k || !o) return;
+        const was = locals.get(k) || { read: false, sent: null };
+        const next = { read: was.read || !!o.read, sent: o.sent ? { text: String(o.sent), at: Date.now() } : was.sent, until: Date.now() + LOCAL_MS };
+        locals.set(k, next);
+        if (!answer) return;
+        const before = answer;
+        answer = withLocal(answer);
+        if (answer === before) return;
+        rows = mergePinned();
+        drawn = drawnText();
+        repaint();
+        tellAnswer();
+      },
       // Pin or Unpin of a chat of Lex from its menu, at once: on — true or false while the press is on its way; 'sent' —
       // the server took it (the next read confirms it); null — the server refused, the server's state again.
       markPinned(key, on) {

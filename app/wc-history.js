@@ -160,8 +160,105 @@
     return out;
   }
 
+  // The writes whose signals are this window's own echo (02.12.2026, docs/spec/20-chat.md «Чаты на доске», «Своё эхо»): the
+  // base puts the header into every signal the write gives (lex_signal, chat_open_fast.sql), and the lists of the window
+  // do not read themselves again for it — the window shows what it did by itself (the line read, the text sent). One mark
+  // for the page and its frames of the board: a frame takes the page's.
+  const ECHO = new Set(['lex_chat_seen', 'profi_send_text']);
+  function echoId() {
+    try { if (global.parent && global.parent !== global && global.parent.WcHistory) return global.parent.WcHistory.echoId(); } catch (_) { /* another origin */ }
+    if (!global.__lexEcho) global.__lexEcho = `w${Math.random().toString(36).slice(2, 12)}${Date.now().toString(36)}`;
+    return global.__lexEcho;
+  }
+
   // News: its database functions and its one server call (lex-news.js).
-  const rpc = (name, args, signal) => post('/rest/v1/rpc/' + name, args || {}, null, signal);
+  const rpc = (name, args, signal) => (ECHO.has(name)
+    ? rest('/rest/v1/rpc/' + name, { method: 'POST', ...(signal ? { signal } : {}), headers: { 'Content-Type': 'application/json', 'x-lex-echo': echoId() }, body: JSON.stringify(args || {}) })
+    : name === 'lex_flow' && flowFirstAsk(args) ? flowFirst(args, signal)
+    : post('/rest/v1/rpc/' + name, args || {}, null, signal));
+
+  // «Flow» by its changes (supabase/migrations/flow_changes.sql, 03.12.2026; docs/spec/20-chat.md, «Поток»): the first
+  // portion of lex_flow is asked as lex_flow_changes with the marks of the rows this window holds, and the server answers
+  // whole only the rows that changed (Gennady's list: 352 KB at every read → 1.5 KB when nothing changed, ~9 KB for one
+  // row). The rows come lean (lex_flow_lean) and are put back here (flowExpand), so every part of the page — Flow, the
+  // lists of the board, the copy on the device — takes the rows of lex_flow as before. The next portions (a cursor) are
+  // lex_flow itself. A base without lex_flow_changes (the standby side, one of before) answers 404: lex_flow, as before.
+  const flowFirstAsk = (args) => !args || Object.keys(args).every((k) => k === 'p_filter');
+  const FLOW_MARK = /^[0-9a-f]{12}$/;
+  let flowHeld = null;   // { account, filter, rows }: the rows of the last answer, put back, each with its mark h
+  let flowOld = false;
+  const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  // A lean row back to the row of lex_flow (what lex_flow_lean took because it repeats another field, not null).
+  function flowExpand(x) {
+    const r = Object.assign({}, x);
+    if (r.kind === 'person' && r.line && typeof r.line === 'object') {
+      const l = Object.assign({}, r.line);
+      if (!own(l, 'at') && r.at != null) l.at = r.at;
+      if (!own(l, 'title') && r.title != null) l.title = r.title;
+      if (!own(l, 'last') && r.sub != null) l.last = r.sub;
+      if (!own(l, 'photo') && r.face && r.face.photo != null) l.photo = r.face.photo;
+      r.line = l;
+    } else if (r.kind === 'agent' && r.agent && typeof r.agent === 'object') {
+      const a = Object.assign({}, r.agent);
+      if (!own(a, 'name') && r.title != null) a.name = r.title;
+      if (!own(a, 'chatKey') && r.key != null) a.chatKey = r.key;
+      if (!own(r, 'face') && typeof a.key === 'string') r.face = { agent: a.key };
+      r.agent = a;
+    } else if (r.kind === 'lex' && r.chat && typeof r.chat === 'object') {
+      const c = Object.assign({}, r.chat);
+      if (!own(c, 'chat_key') && r.key != null) c.chat_key = r.key;
+      if (!own(c, 'last_at') && r.at != null) c.last_at = r.at;
+      if (!own(c, 'pinned') && r.pinned != null) c.pinned = r.pinned;
+      if (!own(r, 'face') && typeof c.kind === 'string') r.face = { chat: c.kind };
+      r.chat = c;
+    }
+    return r;
+  }
+  async function flowFirst(args, signal, whole) {
+    const filter = (args && args.p_filter) || 'all';
+    if (flowOld) return post('/rest/v1/rpc/lex_flow', args || {}, null, signal);
+    const who = accountId();
+    let rows = null;
+    if (!whole) {
+      rows = flowHeld && flowHeld.account === who && flowHeld.filter === filter ? flowHeld.rows : null;
+      if (!rows) {
+        // After a restart: the copy on the device, when it was written from these marks (a copy of before has none).
+        const copy = await copies.kept('lex_flow', { p_filter: filter }).catch(() => null);
+        const list = copy && Array.isArray(copy.rows) ? copy.rows : [];
+        if (list.length && list.every((x) => x && FLOW_MARK.test(String(x.h || '')))) rows = list;
+      }
+    }
+    let out;
+    try {
+      out = await rest('/rest/v1/rpc/lex_flow_changes', {
+        method: 'POST', ...(signal ? { signal } : {}), headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ p_filter: filter, p_have: rows ? rows.map((x) => x.h).join('') : '' }),
+      });
+    } catch (e) {
+      if (e && e.status === 404) { flowOld = true; return post('/rest/v1/rpc/lex_flow', args || {}, null, signal); }
+      throw e;
+    }
+    if (!out || typeof out !== 'object') return out;
+    let next;
+    if (out.same === true) next = rows || [];
+    else {
+      const byMark = new Map((rows || []).map((x) => [x.h, x]));
+      next = [];
+      for (const x of Array.isArray(out.rows) ? out.rows : []) {
+        if (typeof x !== 'string') { next.push(flowExpand(x)); continue; }
+        const r = byMark.get(x);
+        // A mark this window does not hold (the held rows changed while the read was on its way): the whole list again.
+        if (!r) { if (whole) throw new Error('lex_flow_changes: a mark nobody sent'); flowHeld = null; return flowFirst(args, signal, true); }
+        next.push(r);
+      }
+    }
+    const answer = Object.assign({}, out, { rows: next });
+    delete answer.same;
+    flowHeld = { account: who, filter, rows: next };
+    copies.keep('lex_flow', { p_filter: filter }, answer);
+    // Each asker its own: a list drawn may be changed by its window, the rows held here may not.
+    return JSON.parse(JSON.stringify(answer));
+  }
 
   async function newsPost(kind, body) {
     const token = await A().validToken();
@@ -1078,6 +1175,8 @@
 
   global.WcHistory = {
     STANDALONE_PREFIX,
+    // the mark of this window's own writes in the signals they give (ECHO above)
+    echoId,
     keyForSession,
     sessionIdOfKey,
     attachmentOf,

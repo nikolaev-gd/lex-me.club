@@ -275,9 +275,16 @@
   // Walk the turns in order. A day line goes over the first turn of every day; the «Новые»
   // line over the first turn that came without the person after `since`. Lines from an
   // earlier pass go first, so the pass is safe to repeat after every change of the chat.
+  // A day line that stands already stays the same node where it stands (03.12.2026: a chat opened from its copy marks its
+  // turns again when its «seen» comes, and the line «Today» was taken out and put back in one frame — the motion check).
   function mark(host, since) {
     if (!host) return;
-    for (const n of host.querySelectorAll(':scope > .lex-msg-day, :scope > .lex-msg-new')) n.remove();
+    const old = new Map();
+    for (const n of host.querySelectorAll(':scope > .lex-msg-day')) {
+      const k = `${n.dataset.day || ''}|${n.textContent}`;
+      if (old.has(k)) n.remove(); else old.set(k, n);
+    }
+    for (const n of host.querySelectorAll(':scope > .lex-msg-new')) n.remove();
     const from = toDate(since);
     let day = null;
     let newDone = !from;
@@ -295,11 +302,16 @@
       }
       const k = dayKey(at);
       if (k !== day) {
-        host.insertBefore(dayLine(at), t.previousElementSibling && t.previousElementSibling.classList.contains('lex-msg-new')
-          ? t.previousElementSibling : t);
+        const before = t.previousElementSibling && t.previousElementSibling.classList.contains('lex-msg-new') ? t.previousElementSibling : t;
+        const was = old.get(`${k}|${dayName(at)}`);
+        if (was) {
+          old.delete(`${k}|${dayName(at)}`);
+          if (was.nextSibling !== before) host.insertBefore(was, before);
+        } else host.insertBefore(dayLine(at), before);
         day = k;
       }
     }
+    for (const n of old.values()) n.remove();
   }
 
   // ── a record of the database as a message ──────────────────────────────────

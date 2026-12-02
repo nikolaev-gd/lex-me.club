@@ -988,10 +988,14 @@
         row.push(c);
       });
       if (u.el.childNodes.length !== row.length || [...u.el.childNodes].some((n, j) => n !== row[j])) u.el.replaceChildren(...row);
-      // The chat of a column closed (its level is not in the path any more, or the chat is gone): its frame goes. A chat that
+      // The chat of a column closed (its level is not in the path any more, or the chat is gone). Gone — its frame goes. Closed
+      // by «‹» — its frame stays parked for the next chat pressed in this column (02.12.2026: in a stack every press loaded the
+      // whole page anew in a new frame, 0.3–0.9 s; the parked one takes the next chat as a press, from its copy). A chat that
       // only has no column now (the width, a list read again) is hidden and kept: it comes back as it stood.
       const chatKept = chatShown || ((leafL.kind === 'chat' || leafL.kind === 'letter') && !chatMissing);
-      if (!chatKept && u.leafOn && d.chat) d.chat.dropLeaf(chatSlot);
+      if (!chatKept && u.leafOn && d.chat) {
+        if (!chatMissing && d.chat.parkLeaf) d.chat.parkLeaf(chatSlot); else d.chat.dropLeaf(chatSlot);
+      }
       u.leafOn = chatShown || (u.leafOn && chatKept);
       for (const [k, c] of [...u.cols]) if (!c.used) u.cols.delete(k);
       // A column that waited and is not on the screen any more: its ladder stops (its word with it).

@@ -137,6 +137,9 @@
     'people_archived', 'list_archived_chats',
     // the archive of «Flow» (flow_feed.sql): its three archives in one list, asked live when its row is pressed
     'lex_flow_archived',
+    // «Flow» by its changes (flow_changes.sql): the page asks it for the first portion of lex_flow and keeps what it puts
+    // together as the copy of lex_flow (wc-history.js flowFirst)
+    'lex_flow_changes',
     // the search over the chats of people and the turns from a message found to the window (chat_search.sql): asked live
     'lex_search', 'lex_folder_turns_to',
     // the layout of the board written (home_layout.sql): a press, never kept; its answer becomes the copy of lex_home_layout

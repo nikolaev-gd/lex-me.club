@@ -902,6 +902,12 @@
       if (n && n.leaf) nodes.delete(slot);
       if (L) L.drop(slot);
     }
+    // The chat of a column closed by «‹» (wc-board-unit.js): its node and its frame stay, off the board — hidden, its visit
+    // ended, as a tile scrolled away — and the next chat pressed in the column is asked of that frame (a press, not a load).
+    function parkLeaf(slot) {
+      whoWait.delete(slot);
+      if (L) L.sync();
+    }
     // The frame of a column's chat (⌘F of the unit asks it for its search).
     const findIn = (slot) => { const f = L && L.frameOf(slot); const app = f && f.ready ? L.appOf(f) : null; if (app && app.embedFind) { app.embedFind(); return true; } return false; };
 
@@ -913,7 +919,7 @@
       const slots = [];
       const fs = L.focusedSlot();
       if (fs && fs.startsWith(`${sp}|`)) slots.push(fs);
-      for (const t of d.today.tiles ? d.today.tiles() : []) { const n = nodes.get(`${sp}|${t.id}`); if (n && n.leaf && !slots.includes(n.slot)) slots.push(n.slot); }
+      for (const t of d.today.tiles ? d.today.tiles() : []) { const n = nodes.get(`${sp}|${t.id}`); if (n && n.leaf && n.el.isConnected && !slots.includes(n.slot)) slots.push(n.slot); }
       const out = [];
       for (const slot of slots) {
         const f = L.frameOf(slot);
@@ -1369,7 +1375,7 @@
 
     return {
       noteClick, took, on, live, chatBlock, sync, leave, forwardMenu, forwardTo, itemsOf, openRef, openNew, openHere, menuItems, newAgentIn, newAgentRef, escape, get tapped() { return tapped && tapped.blockId; }, adopt,
-      pickOf, said, leaf, dropLeaf, findIn, openChats, taskRef, focusField, pulled, entTile,
+      pickOf, said, leaf, dropLeaf, parkLeaf, findIn, openChats, taskRef, focusField, pulled, entTile,
       tileOf, showIn, openedIn,
       // What the chat of that slot is asked for once it stands (wc-board-live.js tell).
       tell: (slot, place) => { if (L && L.tell) L.tell(slot, place); },

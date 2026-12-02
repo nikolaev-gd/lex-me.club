@@ -45,6 +45,8 @@
 //   said(slot, word, data)  a frame says: 'ready' {key}, 'chat' {key, title}, 'focus', 'escape', 'forward' {payload, rect},
 //                         'carry' {phase, x, y, payload}, 'act' {key} (the first action in a chat held)
 //   link(place)           a link lex:// pressed in a tile: the board opens it → true
+//   pressOf(ref)          what the board knows of a chat pressed: { feed } — the reply of the order waits in New orders
+//                         (the line of lex_flow), or {}
 // gives: tell(slot, place), find(slot, job) (a message the search found: the frame goes to it once its chat stands; job —
 // { key, uid, talk, words }, null — its words are lit no more), light(slot, words), show(slot, ref, host, { now, quiet, held }) (now: a chat pressed, loaded past the queue; quiet: a chat pulled out,
 // its field leaves the cursor where it is; held: a chat nobody pressed yet, see «seen» above), drop(slot), sync(), each(fn), busy(), focusedKey(), frameOf(slot), forget(fn)
@@ -191,6 +193,8 @@
       },
       // The chat this frame holds, as the board names it (a new chat with an agent: the line of the journal it is about).
       refOf(win) { const f = slotOfWin(win); return f ? f.ref : null; },
+      // The chat a frame starts with is the board's press too (ask, pressOf): { press, feed }.
+      pressOf(win) { const f = slotOfWin(win); return pressOf(f ? f.ref : null); },
       auth: () => global.LexWebAuth || null,
       shown(win) { const f = slotOfWin(win); return !!(f && f.shown && !f.held); },
       said(win, word, data) {
@@ -325,12 +329,16 @@
       kick();
       return f;
     }
+    // What a chat asked of a frame by the board is (02.12.2026): a press, not a notification — the frame opens it from
+    // its copy at once, asks the server nothing first, and an order goes to New orders only when its line says its reply
+    // waits there (`feed` of the line of lex_flow; d.pressOf). A place a notification asks for (tell) is no press.
+    const pressOf = (ref) => Object.assign({}, (d.pressOf && d.pressOf(ref)) || null, { press: true });
     // Another chat asked of a frame that is up.
     function ask(f, app, ref, quiet) {
       const n = ++f.asking;
       f.standsRef = '';
       let went = null;
-      try { went = app.embedOpen(Object.assign({}, d.placeOf(ref), quiet ? { quiet: true } : null)); } catch (e) { console.warn('[live] open:', e && e.message); }
+      try { went = app.embedOpen(Object.assign({}, d.placeOf(ref), quiet ? { quiet: true } : null, pressOf(ref))); } catch (e) { console.warn('[live] open:', e && e.message); }
       Promise.resolve(went).catch(() => {}).then(() => {
         if (frames.get(f.slot) !== f || n !== f.asking) return;
         f.standsRef = idOf(ref);

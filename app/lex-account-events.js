@@ -441,9 +441,18 @@
   // the latest signal; its `all` lists every signal of the run, in order (a follower that looks at the payload — the
   // key of a chat — looks at each). One new message gives several signals (chats, unread, folders) within a moment,
   // and a heavy reader reads once for them, not once each. A catch-up (null), now() and a stop do not wait.
+  // settle may be a function (asked at each signal): the window makes it longer for a while (wc-app.js, after its own
+  // write). opts.trail (a function or a boolean) — each signal held moves the run to `settle` after IT, never later than
+  // opts.maxWait after the first one held: the waves of one change, a second apart, make one run (02.12.2026: after one
+  // send to a client the lists were read four times, 1.2 s apart). opts.drop(signal) → true: the signal is not this
+  // follower's (the echo of the window's own write, which the window shows by itself).
   function followOver(src, events, run, opts, t) {
     const fo = opts || {};
-    const settle = Number(fo.settle) > 0 ? Number(fo.settle) : 0;
+    const settleNow = () => {
+      const v = typeof fo.settle === 'function' ? Number(fo.settle()) : Number(fo.settle);
+      return v > 0 ? v : 0;
+    };
+    let heldSince = 0;      // when the first signal held now came
     let over = false;
     let running = false;
     let again;
@@ -476,16 +485,26 @@
     };
     const flush = () => {
       if (settleTimer) { t.cancel(settleTimer); settleTimer = null; }
+      heldSince = 0;
       if (!held.length) return undefined;
       const list = held;
       held = [];
       return list.length === 1 ? list[0] : Object.assign({}, list[list.length - 1], { all: list });
     };
+    const fire = () => { settleTimer = null; const s = flush(); if (s !== undefined) go(s); };
     const hear = (sig) => {
       if (over) return;
-      if (!settle) { go(sig); return; }
+      if (fo.drop && sig) { try { if (fo.drop(sig)) return; } catch (_) { /* a broken filter drops nothing */ } }
+      const settle = settleNow();
+      if (!settle && !held.length) { go(sig); return; }
       held.push(sig);
-      if (!settleTimer) settleTimer = t.later(() => { settleTimer = null; const s = flush(); if (s !== undefined) go(s); }, settle);
+      const now = Date.now();
+      if (!heldSince) heldSince = now;
+      const trail = typeof fo.trail === 'function' ? !!fo.trail() : !!fo.trail;
+      if (settleTimer && !trail) return;
+      if (settleTimer) t.cancel(settleTimer);
+      const max = Number(fo.maxWait) > 0 ? Number(fo.maxWait) : 0;
+      settleTimer = t.later(fire, trail && max ? Math.max(0, Math.min(settle, heldSince + max - now)) : settle);
     };
     // A catch-up or now(): what was held goes with it, at once.
     const goNow = () => { flush(); go(null); };

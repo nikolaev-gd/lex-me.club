@@ -217,6 +217,8 @@
         openOrder: (order, wanted, held, keep, opts) => p.openChat({ section: 'profi', order, wanted, held, keep, opts }),
         notify: (text) => ui.toast(text, true),
         onChange: p.onChange,
+        // A signal «profi» about another chat than the one open reads nothing (lex-profi.js poll, profi_signal_chat.sql).
+        openKey: p.openKey,
         head: p.head,
         // Delete chat asks first (the dialog В7.16).
         confirm: ui.confirm,

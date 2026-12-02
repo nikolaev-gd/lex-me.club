@@ -31,6 +31,8 @@
 //   copy(text)             put text on the clipboard, returns true when it worked
 //   notify(text)           a failed press the person has to see
 //   onChange()             the server changed something: read the open order chat, a promise
+//   openKey()              the key of the chat open in the window (an order chat, a person's), or null: a signal
+//                          «profi» about another chat reads nothing (poll)
 //   head(nodes)            what the bar of the window shows in place of the section's own bar: the
 //                          head of New orders (the mark of Профи.ру and its words), null — the bar
 //                          as it was
@@ -2257,6 +2259,9 @@
             return false;
           }
           if (quoteUid && typeof deps.replyDone === 'function') deps.replyDone();
+          // The window shows the text in the line of the chat at once and the other tiles of the chat read it (its echo
+          // reads nothing, 02.12.2026); a text at a time is no line yet — only the tiles read it.
+          if (typeof deps.sent === 'function') deps.sent(at ? null : text);
           return true;
         };
         // A reply goes to the channel of the message it answers (profi_message_looks.sql); without a line of
@@ -2833,9 +2838,13 @@
         return !!it && (it.actions || []).some((a) => a === 'cancel' || a === 'send');
       } catch (_) { return true; }
     }
+    // opts.press — a press on the board (a frame of a tile, wc-board-live.js): opts.feed is what its line says. «Does not
+    // wait» is taken as it is (the chat opens at once from its copy); «waits» is asked of the feed, which has the last word
+    // on a reply; no word of the line — the feed is asked, as before.
     async function openOrderOrFeed(order, opts, fail) {
       const line = opts && opts.fresh ? null : ((home && home.chats) || []).find((c) => c.order === order);
-      const waits = line && typeof line.feed === 'boolean' ? line.feed : await orderWaits(order);
+      const said = opts && opts.press && typeof opts.feed === 'boolean' ? opts.feed : line && typeof line.feed === 'boolean' ? line.feed : null;
+      const waits = said === false ? false : said === true && !(opts && opts.press) ? true : await orderWaits(order);
       if (!waits) { openOrder(order, opts, fail); return; }
       if (!frame.isShown() && typeof deps.showFeed === 'function') { await deps.showFeed(order); return; }
       focusOrder = order;
@@ -3366,6 +3375,18 @@
     async function poll(signal) {
       const told = signal && signal.payload && signal.payload.rev != null ? Number(signal.payload.rev) : null;
       if (told != null && rev != null && told <= rev) return;
+      // Signals about other chats only (profi_signal_chat.sql: a write about one order chat says it, `chat`), with no
+      // number of the account missed between (they go one by one): the open chat has nothing new, the section is not on
+      // the screen — nothing to read (03.12.2026: every order chat of the board read itself at every change of another).
+      // No number yet (a frame of a tile reads no list of the section): the reading of the chat when it opened is the
+      // last one read.
+      if (told != null && !frame.isShown() && typeof deps.openKey === 'function') {
+        const all = (signal.all || [signal]).map((s) => (s && s.payload) || {}).sort((a, b) => Number(a.rev) - Number(b.rev));
+        const open = deps.openKey();
+        const from = rev != null ? rev + 1 : Number(all[0].rev);
+        const others = all.every((p, i) => Number(p.rev) === from + i && typeof p.chat === 'string' && p.chat !== open);
+        if (others) { rev = told; return; }
+      }
       const r = told != null ? told : await deps.rpc('profi_rev', {});
       if (r === rev) return;
       const seen = rev;
