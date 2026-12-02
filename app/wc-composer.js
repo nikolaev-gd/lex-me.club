@@ -1175,9 +1175,19 @@
       // where the door carries them (a chat of the folders: `files: 'go'` — the item gets them, uploaded, as
       // run(text, { files }), and they leave the field kept in the bucket); in an order chat they do not go without the
       // model — the head of the menu says so, and they leave the field with the words.
-      const textWays = (text) => (hooks.sendMenu && text
-        ? global.LexComposer.holdWays(partsNow(), hooks.sendMenu(text), { files: global.WcAttach ? WcAttach.count() : 0 })
-        : null);
+      // Files with no words (Gennady 02.12.2026): in a chat of the folders the hold sends them alone, as a message without
+      // a caption; the menu names what goes («Photo», the file's name) instead of the empty text. An order chat: no words —
+      // no hold, as before (lex-profi.js sendMenu).
+      const textWays = (text) => {
+        if (!hooks.sendMenu) return null;
+        const ps = partsNow();
+        const n = global.WcAttach ? WcAttach.count() : 0;
+        const alone = global.LexComposer.filesAlone(ps, text, n);
+        if (!text && !alone) return null;
+        const what = alone && typeof WcAttach.what === 'function' ? global.LexComposer.filesAloneWords(WcAttach.what()) : '';
+        return global.LexComposer.holdWays(ps, hooks.sendMenu(text, alone ? { filesAlone: true, what } : undefined),
+          { files: n, words: !!text, what });
+      };
       // The voice draft adds its own item first («Send voice to … now»), with or without words in the field.
       const waysOf = (text) => {
         const ways = textWays(text);

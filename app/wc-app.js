@@ -4755,7 +4755,9 @@
   // piece — { text, offset }: the words of the quoted message the text answers (pieceOf); the messenger quotes them.
   async function sendToFolder(chat, text, quoteUid, at, files, pending, piece) {
     const words = String(text || '').trim();
-    if (!words || !chat || !chat.data) return false;
+    // Files with no words go too (Gennady 02.12.2026): a message without a caption.
+    const hasFiles = (Array.isArray(files) && files.length > 0) || !!(pending && Array.isArray(pending.list) && pending.list.length);
+    if ((!words && !hasFiles) || !chat || !chat.data) return false;
     if (pending && typeof chat.localSend === 'function') return sendToFolderNow(chat, words, quoteUid, pending, piece);
     let out;
     try {
@@ -7817,7 +7819,7 @@
       textModel: () => ({ label: textModelLabelNow(), open: pickDefaultModel }),
       // Holding the arrow: in an order chat the text goes to the client at once, without the
       // model, or at a time (lex-profi.js sendMenu); other chats have no such ways.
-      sendMenu: (text) => (profiChat && !(reply && (reply.editUid || reply.ask)) ? profiChat.sendMenu(text) : null),
+      sendMenu: (text, opts) => (profiChat && !(reply && (reply.editUid || reply.ask)) ? profiChat.sendMenu(text, opts) : null),
       // Under the line of Ask Lex the arrow sends an empty field too: the default question goes (send above).
       emptySend: () => !!(reply && reply.ask),
       // The voice message to a person (29.11.2026): whether the dictation of this chat is kept as one, and the item of the

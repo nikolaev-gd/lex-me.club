@@ -24,7 +24,10 @@
 //       how many files lie in the field. A chat whose door carries them (parts.filesGo: a chat of the folders,
 //       folder-send — LexChatProfile.filesOf) sends them with the words: the head says how many go (`files: 'go'`); an
 //       order chat sends the words only (profi_send_text: the site of Profi.ru takes words), and the head says so
-//       (FILES_STAY, `files: 'stay'`)
+//       (FILES_STAY, `files: 'stay'`); o.words false — the field has files alone, and o.what (filesAloneWords) names what
+//       goes in the head instead of «with N files»
+//   filesAlone(parts, words, files) → does the held arrow open on files with no words: only where the door carries them
+//   filesAloneWords(list) → «Photo», the name of the one file, «N files»: what goes when the field has no words
 //   sendFace(el, { streaming, can }) → the round button: an arrow (Send) or a square (Stop), its title and its words
 //   folded(parts, sending) → the slot of the voice folds: nothing to send and no voice button in this chat
 (function (root) {
@@ -116,11 +119,24 @@
   // in a chat of the folders the files go with it.
   const FILES_STAY = 'only the words go: a file goes with Lex';
   const filesGoWords = (n) => (n === 1 ? 'with 1 file' : `with ${n} files`);
+  // The files of the field alone, with no words (Gennady 02.12.2026): what goes is named instead of the empty text — the
+  // one file by its name, the one picture «Photo», more — «N files». list — [{kind: 'image' | 'file', name}].
+  function filesAloneWords(list) {
+    const l = Array.isArray(list) ? list.filter(Boolean) : [];
+    if (!l.length) return '';
+    if (l.length > 1) return l.every((f) => f.kind === 'image') ? `${l.length} photos` : `${l.length} files`;
+    return l[0].kind === 'image' ? 'Photo' : String(l[0].name || 'File');
+  }
+  // Does the held arrow open on the files alone (no words in the field)? Only where the door carries them (a chat of the
+  // folders); an order chat sends words only, and there a hold with no words stays a plain press.
+  const filesAlone = (ps, words, files) => !String(words || '').trim() && !!(ps && ps.hold && ps.filesGo) && (Number(files) || 0) > 0;
   function holdWays(ps, ways, o) {
     if (!ps.hold || !ways || !Array.isArray(ways.items) || !ways.items.length) return null;
     const files = Number(o && o.files) || 0;
     if (!files) return ways;
-    const words = ps.filesGo ? filesGoWords(files) : FILES_STAY;
+    // No words: the head names what goes (o.what — filesAloneWords), not «with N files».
+    const alone = ps.filesGo && o && o.words === false && o.what;
+    const words = alone ? String(o.what) : ps.filesGo ? filesGoWords(files) : FILES_STAY;
     return Object.assign({}, ways, { head: `${ways.head || ''}`.trim() ? `${ways.head} · ${words}` : words,
       files: ps.filesGo ? 'go' : 'stay' });
   }
@@ -141,5 +157,5 @@
 
   const folded = (ps, sending) => !sending && !ps.voice;
 
-  root.LexComposer = { PLUS, FILES_STAY, NO_FILES, filesGoWords, parts, paint, plusItems, refuseFiles, dropWords, holdWays, sendFace, folded };
+  root.LexComposer = { PLUS, FILES_STAY, NO_FILES, filesGoWords, filesAloneWords, filesAlone, parts, paint, plusItems, refuseFiles, dropWords, holdWays, sendFace, folded };
 })(typeof window !== 'undefined' ? window : globalThis);

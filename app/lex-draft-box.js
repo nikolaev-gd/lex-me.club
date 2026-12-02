@@ -956,7 +956,7 @@
         const piece = quote ? pieceOf(opts && opts.piece) : null;
         const at = (opts && opts.at) || null;
         const list = files && opts && Array.isArray(opts.files) ? opts.files.filter((f) => f && f.path) : [];
-        if (!t) return refused('Nothing to send.');
+        if (!t && !list.length) return refused('Nothing to send.');   // files alone go as a message without a caption
         const paths = list.map((f) => f.path).join(',');
         return numbered(`direct|${o.chatKey()}|${quote || ''}${piece ? `#${piece.text}` : ''}|${at ? at.toISOString() : ''}|${paths}|${t}`, async (op) => {
           const out = await o.folderSend({ chatKey: o.chatKey(), text: t, opId: op, ...(quote ? { quoteUid: quote } : {}),

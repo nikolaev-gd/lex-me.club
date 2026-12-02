@@ -702,6 +702,13 @@
 
     // Pictures and files together: what the composer counts as «something to send».
     count() { return pending.length + coming.length + readingHere().length + files.length; },
+    // The same as a list of what it is — [{kind: 'image' | 'file', name}] — for the words of a held send with no text
+    // (LexComposer.filesAloneWords: «Photo», the file's name, «N files»).
+    what() {
+      const pics = pending.length + coming.length + readingHere().length;
+      return Array.from({ length: pics }, () => ({ kind: 'image', name: 'Photo' }))
+        .concat(files.map((f) => ({ kind: 'file', name: (f.rec && f.rec.name) || f.name || 'File' })));
+    },
     // A file still uploading, a picture still being read — the message waits.
     busy() { return waiting(); },
     // Resolves once every picture of the field is read (a message leaves with all of them), those of its draft too; at

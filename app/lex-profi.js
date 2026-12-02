@@ -2194,7 +2194,10 @@
       },
 
       sendMenu(text, opts) {
-        if (!data || !data.chatKey || !String(text || '').trim()) return null;
+        // opts.filesAlone — the field has files and no words (wc-composer.js): only a chat of the folders sends them so,
+        // as a message without a caption (Gennady 02.12.2026); opts.what names what goes («Photo», the file's name).
+        const alone = !String(text || '').trim() && !!(opts && opts.filesAlone) && !!folder;
+        if (!data || !data.chatKey || (!String(text || '').trim() && !alone)) return null;
         // The line of a reply over the field (В7.26): the text goes as the answer to that message, and
         // the line leaves with it. Without a line the call is as it was. opts.plain — the text of a message
         // already in the chat (sendNow): the line over the field is not its business, no quote.
@@ -2219,7 +2222,7 @@
             label: 'Schedule…',
             icon: 'clock',
             run: async (_t, extra) => {
-              const at = await global.LexSendLater.pick({ text, client: data.client || data.title || null });
+              const at = await global.LexSendLater.pick({ text: text || (opts && opts.what) || '', client: data.client || data.title || null });
               return at ? deps.sendText(text, quoteUid, { piece, at, files: filesOf(extra) }) : false;
             },
           }] : [];
