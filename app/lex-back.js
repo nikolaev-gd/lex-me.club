@@ -13,15 +13,20 @@
   'use strict';
 
   // `button` gives the arrow; it may not exist yet, then there is nothing to paint.
-  function createBack(button) {
+  // `floor()` — the way back when nothing named one ({ title, go } or null): the window of the page with a board gives
+  // its board while something stands over it in the whole place (docs/spec/20-chat.md, «Чаты на доске»; Gennady
+  // 02.12.2026: «Если такое всё же случилось, сразу должно быть видно, как вернуться на доску»).
+  function createBack(button, floor) {
     let target = null;
+    const now = () => target || (floor ? floor() : null);
 
     function paint() {
       const arrow = button();
       if (!arrow) return;
-      arrow.hidden = !target;
-      if (!target) return;
-      arrow.title = `Back to ${target.title}`;
+      const t = now();
+      arrow.hidden = !t;
+      if (!t) return;
+      arrow.title = `Back to ${t.title}`;
       arrow.setAttribute('aria-label', arrow.title);
     }
 
@@ -30,8 +35,11 @@
       cameFrom(section) { target = section; paint(); },
       // The person stands in the section itself, or went somewhere else.
       clear() { target = null; paint(); },
+      // What the screen holds changed: the floor may have come or gone.
+      paint,
+      // What was named (the floor is not a target: a screen that keeps «where it came from» keeps only a named one).
       get target() { return target; },
-      go() { return target ? target.go() : undefined; },
+      go() { const t = now(); return t ? t.go() : undefined; },
     };
   }
 

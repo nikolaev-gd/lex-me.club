@@ -643,10 +643,15 @@ button.lex-section-head { cursor: pointer; }
  *
  * THE SOLO WINDOW CONTRACT: a view that shows one chat by itself (its head, the thread and the field,
  * nothing else) sets `data-lex-solo="1"` on <html> (document.documentElement); there the panel has no
- * place, and neither the lines nor the arrow are shown. This rule is the only place that hides them. */
+ * place, and neither the lines nor the arrow are shown. This rule is the only place that hides them; the window of a
+ * space keeps the arrow (below). */
 button.lex-corner-lines,
 button.lex-corner-back { flex: none; width: 44px; height: 44px; }
 html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none !important; }
+/* …but the window of a space (?window=space) holds a board, not one chat: whatever stands over its board in the whole
+ * window shows the arrow back to it, whenever the arrow is not hidden (wc-app.js boardFloor; docs/spec/20-chat.md, «Отдельное
+ * окно блока»). The three lines stay hidden there: the window has no panel. */
+html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) { display: inline-flex !important; }
 
 /* ── The parts of «Today» (ios/Lex/STANDARD.md В7.84–В7.86, 27.11.2026) ─────────────────────────
  * The card of a block of «Today» — the head 44 (the title 13/600 grey, the number or a link with a zone of 44 on the

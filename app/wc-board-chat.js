@@ -57,7 +57,9 @@
 //   paint()               the window paints what it shows again (paintHome)
 //   menu(anchor, items)   a menu (WcUI.menu)
 //   lexLine(ref)          the line of a chat of Lex (Flow's line of the conversation), or null
-//   openLex(chatKey)      a chat of Lex opened the window's own way (no tile to stand in)
+//   openLex(chatKey)      a chat of Lex opened the window's own way (no tile to stand in, the board cannot take it)
+//   onBoard(ref, full)    a chat with no tile to stand in, put on the board as a thing from outside → false: the window
+//                         has no board on the screen (full — the window's own way, when the board is full)
 //   windowOf(ref)         the item «Open in new window» for that chat (LexChatWindow.item), or null
 //   paneOf(id, dims, block)  the list pane of a WIDE list block (wc-messenger.js: «Messengers», «Agent chats»), or null
 //   isList(id)            a list tile (its row opens a chat inside it, lex-today.js isList)
@@ -252,6 +254,9 @@
     const whoWait = new Map(); // slot → how many times its head waited for its frame to name whom the chat is with
     let inUse = null;          // the slot of the chat in use (pressed last), for the tile «Next meeting»
     let opening = false;       // openRef is clicking a section's line
+    let rowAt = null;          // { blockId, at }: a row of a tile pressed last (the second click of a double click is swallowed)
+    // What a press in a tile opens: a row of a list, a line that names a chat, the icon of a chat.
+    const ROW = '[data-board-row], [data-board-open], .lex-section-row, .lex-tile.is-open, .lex-board-icon';
 
     const space = () => { try { return d.today.space || 'today'; } catch (_) { return 'today'; } };
     const slotOf = (blockId) => `${space()}|${blockId}`;
@@ -451,12 +456,23 @@
       const blk = t && t.closest('#wc-today .lex-board-block');
       if (!blk) return;
       const blockId = blk.dataset.id;
-      // The second click of a double click is no press of its own: a double click opens no chat and closes none.
-      if (e.detail >= 2) return;
+      // The second click of a double click is no press of its own: a double click opens no chat and closes none. It is
+      // swallowed here, not only let by: on a row (or wherever it lands right after a row was pressed — the first click
+      // has put a chat there) the row's own handler of the section would open the chat in the whole place of the window,
+      // over the board (Gennady 01.12–02.12.2026: «Из блока People чат вообще не должен уходить на весь экран»).
+      if (e.detail >= 2) {
+        const on = t.closest(ROW);
+        if ((on && !on.closest('.lex-search-found')) || (rowAt && rowAt.blockId === blockId && Date.now() - rowAt.at < 900)) {
+          e.stopPropagation();
+          e.preventDefault();
+        }
+        return;
+      }
       tapped = { blockId, at: Date.now() };
       if (t.closest('.lex-board-tabs, .lex-board-chat-btn, .lex-board-who, .lex-board-ent, .lex-section-place, .lex-grid-more, .lex-board-grip, .lex-today-link, .lex-section-more, .lex-tile-btns, .lex-live-host')) return;
-      const row = t.closest('[data-board-row], [data-board-open], .lex-section-row, .lex-tile.is-open, .lex-board-icon');
+      const row = t.closest(ROW);
       if (!row) return;
+      rowAt = { blockId, at: Date.now() };
       // A row of a search is the search's press (lex-search.js, openFound).
       if (row.closest('.lex-search-found')) return;
       // A chat the line names (a person, an order, a chat of Lex): it opens in this tile, the window's own place is not
@@ -920,8 +936,15 @@
 
     // A tile chat opened from outside the board (the panel «Chats», a place brought back at the start, a forward):
     // in that tile (on the whole board when it has no room).
+    // No tile to stand in (a forward to a person who waits, a tile with no room): the board takes it as a thing from
+    // outside (wc-app.js showThing: the tile that holds it lit, else a tile of its own); only a board that cannot — the
+    // window's own way, the whole place (02.12.2026: before it this went to the whole place at once).
     function openRef(ref, blockId) {
       if (blockId && d.boardMode() && ref && d.placeOf(ref) && openIn(blockId, ref)) return true;
+      if (ref && d.onBoard && d.onBoard(ref, () => openFull(ref))) return true;
+      return openFull(ref);
+    }
+    function openFull(ref) {
       if (ref && ref.kind === 'lex' && d.openLex) { d.openLex(ref.chatKey); return true; }
       const row = ref ? lineOf(ref) : null;
       const btn = row && (row.querySelector('.lex-section-row-main') || row);

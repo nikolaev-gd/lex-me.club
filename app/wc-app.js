@@ -48,6 +48,8 @@
   // The window of one chat inside a tile of the board (wc-board-live.js, &embed=1): the page that holds it is its host —
   // the channel of signals, the pass, presence, the new version of the page are the host's; the head is the tile's.
   const embed = soloChat && global.LexBoardLive ? global.LexBoardLive.embedded() : null;
+  // A window that holds a board: the main one and the window of a space (not a frame of a tile, not a window of one block).
+  const boardWindow = !embed && (!soloWin || !!soloSpace);
   // A new chat of Lex in a tile (the pencil of «Chats»): no key until its first message (LexChatWindow needs one).
   const EMBED_NEW = '__lex_new_chat__';
   // …and a new chat with an agent in a tile: its draft's key (agentDraftKey), the agent's after it.
@@ -602,8 +604,6 @@
       if (framed) return;
       framed = true;
       if (!reread) {
-        // Pressed in a block of the board a moment ago: the chat stands inside that block (wc-board-chat.js).
-        if (boardChat) boardChat.took(id);
         // The field is this chat's from now: the last chat's words go to its draft, this one's come.
         takeField(id);
         leaveSection();
@@ -615,6 +615,10 @@
         if (opts && opts.back) sectionBack.cameFrom(opts.back);
       }
       if (opts && opts.profi) enterProfiChat(opts.profi);
+      // Pressed in a block of the board a moment ago: the chat stands inside that block (wc-board-chat.js took). Asked once
+      // the chat is the window's own (its key, its order or agent: openPlace reads them) — asked before, as till 02.12.2026,
+      // it found no place and the chat stayed in the whole window.
+      if (!reread && boardChat) boardChat.took(id);
       WcSidebar.setActive(id);
       WcSidebar.close();
       // The launch waits for this frame (placeFirstFrame): the skeleton of the launch goes over the chat itself.
@@ -941,7 +945,8 @@
     () => WcBus.call(type, Object.assign({}, msg, { kept: true })).catch(() => null),
     () => WcBus.call(type, msg), show, empty);
   // The arrow in the top bar: one rule for every section, see lex-back.js.
-  const sectionBack = global.LexBack.createBack(() => document.getElementById('wc-news-back'));
+  // Its floor: the board of the window, while something stands over it in the whole place (boardFloor).
+  const sectionBack = global.LexBack.createBack(() => document.getElementById('wc-news-back'), () => boardFloor());
   // The corner of the bar (В7.76): the three lines, the arrow right of them.
   global.LexBack.corner(document.getElementById('wc-sidebar-open'), document.getElementById('wc-news-back'));
   // The line of waiting of the head (lex-busy.js, В7.74): the word stands in the bar of the window, a section with a bar
@@ -1048,7 +1053,8 @@
   }, true);
   // Back to the board the chat was opened from: the space on the screen (zahod 4), the main one by default.
   // On a narrow window there are no spaces: the main page is «Today» (its blocks).
-  const boardTitle = () => { try { return railOn() ? today.spaceName : 'Today'; } catch (_) { return 'Today'; } };
+  // The window of a space is that space at any width (narrow, its page of blocks; wide again, its board): its name.
+  const boardTitle = () => { try { return railOn() ? today.spaceName : soloSpace ? spaceNameOf(soloSpace) : 'Today'; } catch (_) { return 'Today'; } };
   const todayTarget = () => ({ title: boardTitle(), go: () => goMode('today') });
   // «Flow» with no chat open beside it (the arrow after a notification that came while the person stood there).
   const flowTarget = () => ({ title: 'Flow', go: () => { mode = 'flow'; railRoom = null; return newConversation(); } });
@@ -1447,7 +1453,8 @@
           return;
         }
       }
-      if (today.focused && !quick) { e.preventDefault(); today.unfocus(); }
+      // Over the board (overBoard) the tile on the whole board is not on the screen: this Escape is the board's way back.
+      if (today.focused && !quick && !overBoard()) { e.preventDefault(); today.unfocus(); }
       return;
     }
     if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || String(e.key).toLowerCase() !== 'z') return;
@@ -2175,7 +2182,13 @@
       const r = rows.find((x) => x && x.kind === 'lex' && String(x.key) === String(ref.chatKey));
       return r && flow.rowOf ? flow.rowOf(r) : null;
     },
-    openLex: (key) => { openConversation(key).catch((e) => console.warn('[wc] board lex:', e && e.message)); },
+    openLex: (key) => { openConversation(key, { back: boardWindow ? todayTarget() : undefined }).catch((e) => console.warn('[wc] board lex:', e && e.message)); },
+    // A chat with no tile to stand in: on the board, as a notification puts it (showThing); full — the board is full.
+    onBoard: (ref, full) => {
+      if (!boardMay() || !boardOn()) return false;
+      boardFirst({ ref }, () => { full(); }).catch((e) => console.warn('[wc] board ref:', e && e.message));
+      return true;
+    },
     // The new chat of Lex is open: no conversation yet, no section, no chat of a folder.
     newOpen: () => !sectionOn && !state.conversationId && !profiChat,
     // The screen of whom a chat of the board is with («Экран сущности из шапки»): boardWho.
@@ -2533,6 +2546,8 @@
   }
   function applyHome() {
     embedTell();
+    // The arrow back: its floor (the board) comes and goes with what the screen holds.
+    sectionBack.paint();
     paintSplit();
     const root = document.getElementById('wc-root');
     const main = document.querySelector('.wc-main');
@@ -3024,8 +3039,50 @@
   // A wide window with the board: a notification, a link lex://, the place the window was left at, Cmd+H of Scribe, ⌘2,
   // «Sections» and an entry of the rail open no full screen — the tile that holds the thing is brought into view and lit,
   // the thing opened in it; none — a new tile at the top of what is seen. The board full — the full screen as before, and
-  // the window says so. A narrow window and a window of one block (?window=) go by openFromNotificationTo, as before.
-  const boardMay = () => !embed && !soloWin && railOn();
+  // the window says so. A narrow window and a window of one block (?window=doc, chat, chats, folder, calendar) go by
+  // openFromNotificationTo, as before. The window of a space (?window=space) holds the board as the main window does and goes
+  // the same way (02.12.2026: before it a link, «Sections ▸», a notification there opened in the whole window with no way
+  // back to its board).
+  const boardMay = () => boardWindow && railOn();
+  // ── The way back to the board is always seen (Gennady 02.12.2026: «Из блока People чат вообще не должен уходить на весь
+  // экран. Если такое всё же случилось, сразу должно быть видно, как вернуться на доску»; docs/spec/20-chat.md, «Чаты на
+  // доске») ──
+  // Everything above puts a thing on the board. Whatever still takes the whole place of a window that holds a board (the
+  // main one and the window of a space; wide, or the window of a space below 900, where neither the rail nor ☰ stand) — a
+  // chat, a section, a screen — has «‹ Back to <the space>» in its bar when nothing named another way back, and Escape that
+  // nothing in it took brings the board back. One rule for every way in, so that a way not thought of is no trap.
+  function overBoard() {
+    if (!boardWindow || quick) return false;
+    try {
+      if (!hasPeople() || homeOn()) return false;
+      const wide = railOn();
+      if (!wide && !soloSpace) return false;
+      // Flow of the main window (⌘2 where the board could not take Messengers): the column and its chat are a mode of
+      // their own, the rail leads back.
+      if (wide && !soloSpace && mode === 'flow') return false;
+      return true;
+    } catch (_) { return false; }
+  }
+  function boardFloor() {
+    if (!overBoard()) return null;
+    let title = 'Lex';
+    try { title = today.spaceName || (soloSpace ? spaceNameOf(soloSpace) : 'Lex'); } catch (_) { /* the board is not made yet */ }
+    return { title, go: () => backToBoard() };
+  }
+  function backToBoard() {
+    WcSidebar.close();
+    goMode('today');
+  }
+  // Escape nothing took (a menu, a dialog, the search in the chat, the bar over a selection take theirs first — they stop it
+  // or mark it done): over the board — the board.
+  global.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || menuOpen() || (catalog && catalog.isOpen)) return;
+    if (!overBoard()) return;
+    // A live conversation or a dictation in this chat is not ended by a key: «‹» does it, pressed on purpose.
+    if ((global.WcVoice && (WcVoice.active || WcVoice.connecting)) || (WcComposer.isDictating && WcComposer.isDictating())) return;
+    e.preventDefault();
+    backToBoard();
+  });
   const QUESTIONS_REF = () => ({ kind: 'lex', chatKey: EM_QUESTIONS_KEY, title: 'Questions' });
   const BOT_REF = () => ({ kind: 'lex', chatKey: BOT_KEY, title: 'Агент Профи' });
   // The same chat: an order by its number (its key may be another: the session's), else by the key.
@@ -3256,7 +3313,7 @@
   let opening = null;   // the opening of a chat on its way (a message found waits for its readings, embedFound)
   async function openFromNotification(lex) {
     if (!lex) return;
-    if (!embed && !soloWin && railMq.matches
+    if (boardWindow && railMq.matches
       && await openOnBoard(lex).catch((e) => { console.warn('[wc] on the board:', e && e.message); return false; })) return;
     const was = hereTarget();
     const wasKey = state.conversationId;
