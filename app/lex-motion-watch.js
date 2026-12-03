@@ -1,0 +1,351 @@
+// lex-motion-watch.js — LexMotionWatch: the quiet watcher of jumps of the live app (03.12.2026; docs/spec/80-devtools.md,
+// «Тихий наблюдатель скачков»). The page lex-me.club/app and the Mac app (one build of webchat/) load it in every frame
+// (the board and each chat in it). It does not measure all the time: it opens a short window (WINDOW_MS) around an act —
+// a message sent, an answer begun or ended, a chat opened or switched, Stop, a main part that changed size (ResizeObserver
+// on the field, the thread, the row under the answer, the head) — and in the window it measures with the very recorder of
+// the stand (lex-motion-recorder.js, an instance of its own: trace off, keepEl on). What jumped goes, as a few fields
+// and no text at all, to the base in rare batches (lex_motion_report, motion_jolts.sql); it never writes to a person.
+//
+// A jump is (each finding of the recorder, then these rules):
+//   shift     a visible element moved more than MIN_PX, not declared (LIVE_EXPECT: the motion the product means — the same
+//             declarations as the stand's scenarios), and not in the part the user acted in just before (INPUT_QUIET_MS:
+//             a key, a press, a wheel there — the field that grows as one types is not a jump); while the window of the
+//             app is resized or a border dragged (pointermove with a button) nothing is a jump and no resize opens a window;
+//   scroll    the thread (or any scroll container) moved against the user: not after a wheel, a touch, a key or a press on
+//             it (those are «commanded» to the recorder), not the declared follow of the end; more than MIN_PX;
+//   recreate  a visible element was removed and put back as a new node WITH THE SAME CONTENT (new content is a change,
+//             not a jump);
+//   rerender  a list emptied and filled again (blank for a frame and more), or most of it replaced at once by the same
+//             children;
+//   layout-shift (Chromium only) the Layout Instability API's own entries with hadRecentInput false, by their largest
+//             source move, more than MIN_PX.
+// flicker is not reported (the stand tells it; the live record keeps to what the task names).
+//
+// A record: { kind, action, sel, px, n, surface, engine, chat, version, width, frame } — the signature is action · sel ·
+// kind (the server makes it); repeats inside a tab are summed (n). No text, no key of a chat, no uid: the selector is a
+// path of tags, ids and classes with digit runs cut to #.
+//
+// Sending: the top frame of the tab is the hub (a chat frame hands its records up); a batch goes at most once a minute
+// while something waits, and at once with keepalive when the tab hides or closes. At most `session_max` records a tab
+// (the server says how many; 200 until it says). The switch: the server answers { on } to every report and to the
+// question at the start (an empty report); off — the watcher stops in every frame and stays off for OFF_TTL_MS (the
+// answer is kept in localStorage); no answer (no account, no network, the stand) — it keeps watching and keeps at most
+// QUEUE_MAX records waiting.
+//
+//   LexMotionWatch.configure({ send(rows, { keepalive }) → Promise<{ on, taken, session_max }>, chat() → kind,
+//                              surface?, version? })   the page's wiring (wc-app.js); only the hub sends
+//   LexMotionWatch.act(name)      a window around an act the page knows (answer-start, answer-end, open-chat …)
+//   LexMotionWatch.records()      what this frame found and handed on (for the checks), LexMotionWatch.cost()
+//   LexMotionWatch.off(why)       stop watching in this frame
+// The stand turns it off by `window.__lexMotionWatch = { off: true }` before the page; `{ keep: true }` keeps every record
+// in this frame (records()) and sends nothing.
+(function (global) {
+  'use strict';
+  if (global.LexMotionWatch) return;
+
+  const WINDOW_MS = 2000;
+  const WINDOW_MAX_MS = 8000;
+  const MIN_PX = 3;
+  const INPUT_QUIET_MS = 600;
+  const FLUSH_MS = 60000;
+  const QUEUE_MAX = 60;
+  const BATCH_MAX = 40;
+  const ASK_TTL_MS = 6 * 3600 * 1000;
+  const OFF_TTL_MS = 3600 * 1000;
+  const STORE = 'lexMotionWatch';
+  // the main parts: their size changes open a window; an act inside one quiets the findings in it
+  const PARTS = [
+    ['composer', '#wc-composer, .wc-bottom, .lex-composer'],
+    ['thread', '#wc-thread'],
+    ['answer-row', '.lex-answer-row'],
+    ['header', '.wc-topbar, .lex-board-chat-head'],
+    ['list', '.lex-section-list, .lex-section-row'],
+  ];
+  const RESIZE_PARTS = ['#wc-composer', '#wc-thread', '.wc-topbar', '.lex-board-chat-head'];
+  // the motion the product means: the same declarations as the stand's scenarios (motion-scenarios.mjs, FOLLOW, SENT,
+  // the field that grows, SWITCH_DAY)
+  const LIVE_EXPECT = [
+    { sel: '#wc-thread', kind: 'scroll', dir: 'up', maxPx: 400, why: 'the thread follows a new message to its end' },
+    { sel: '.lex-md-caret', kind: 'shift', why: 'the caret goes along the line after the words being written' },
+    { sel: '#wc-composer, .wc-composer-wrap, .wc-bottom', kind: 'shift', dir: 'down', maxPx: 120, why: 'the field shrinks back to one line' },
+    { sel: '#wc-composer, .wc-composer-wrap, .wc-bottom', kind: 'shift', dir: 'up', maxPx: 120, why: 'the field grows upward by its new lines' },
+    { sel: '.lex-msg-day', kind: 'recreate', why: 'the chat pressed takes the place of the open one in one frame' },
+  ];
+
+  const stand = global.__lexMotionWatch || {};
+  const isTop = (() => { try { return global.top === global; } catch (_) { return false; } })();
+  const hub = () => {
+    if (isTop) return null;
+    try { return global.top.LexMotionWatch && global.top.LexMotionWatch.hub ? global.top.LexMotionWatch : null; } catch (_) { return null; }
+  };
+
+  let deps = null;
+  let off = !!stand.off || !global.LexMotionRecorder || typeof requestAnimationFrame !== 'function';
+  let rec = null;
+  let win = null;              // { t0, until, hard, acts: [{ name, t }] }
+  let timer = 0;
+  const inputs = [];           // { t, part }
+  let userScrollUntil = 0;     // the user scrolls till then: a window opened meanwhile takes it as commanded
+  const wholes = [];           // times of acts on the whole window: its resize, a drag (a border of the board, a split)
+  const mine = [];             // the records this frame made (records())
+  const queue = new Map();     // hub: id → record
+  let sent = 0;
+  let sessionMax = 200;
+  let flushTimer = 0;
+  const cost = { windows: 0, frames: 0, ms: 0, maxMs: 0, primeMs: 0 };
+
+  function stored() { try { return JSON.parse(localStorage.getItem(STORE) || 'null'); } catch (_) { return null; } }
+  function store(v) { try { localStorage.setItem(STORE, JSON.stringify(v)); } catch (_) { /* private mode */ } }
+  { const s = stored(); if (s && s.on === false && Date.now() - (s.at || 0) < OFF_TTL_MS) off = true; }
+
+  const now = () => performance.now();
+  function partOf(el) {
+    const e = el && el.nodeType === 1 ? el : el && el.parentElement;
+    if (!e || !e.closest) return 'other';
+    for (const [name, sel] of PARTS) if (e.closest(sel)) return name;
+    return 'other';
+  }
+  const engine = () => {
+    const ua = navigator.userAgent || '';
+    if (/Firefox\//.test(ua)) return 'gecko';
+    if (/Chrome\/|Chromium\//.test(ua) || (global.PerformanceObserver && (PerformanceObserver.supportedEntryTypes || []).includes('layout-shift'))) return 'chromium';
+    return /AppleWebKit\//.test(ua) ? 'webkit' : 'other';
+  };
+  const surface = () => {
+    if (deps && deps.surface) return deps.surface;
+    let shell = global.__lexShell;
+    try { shell = shell || (global.top && global.top.__lexShell); } catch (_) { /* another origin */ }
+    const p = shell && shell.platform;
+    return p === 'macos' ? 'mac' : p === 'ios' ? 'iphone' : 'page';
+  };
+  const version = () => String((deps && deps.version) || (global.WC_BUILD && global.WC_BUILD.version) || 'dev').slice(0, 24);
+  // the path of the recorder, made safe: no words, no digits of two and more, no attribute values
+  const scrub = (what) => String(what || '').replace(/\[[^\]]*\]/g, '').replace(/\d{2,}/g, '#').replace(/[^A-Za-z0-9#._ >:()=-]/g, '').slice(0, 200);
+
+  // ── the window ──
+  // An act opens a window in every frame of the tab that has the watcher (the board and the chats on it): a send in a chat
+  // moves the row of the list on the board too.
+  function spread(name) {
+    let frames = [];
+    try { frames = [global.top].concat(Array.from(global.top.frames || [])); } catch (_) { frames = [global]; }
+    for (const f of frames) {
+      // the first look at once only here, where the act happened; the other frames look at their next frame (an act of
+      // the user is not made slower by every frame of the board)
+      try { if (f === global) open(name, true); else if (f.LexMotionWatch && f.LexMotionWatch.openHere) f.LexMotionWatch.openHere(name, false); } catch (_) { /* another origin */ }
+    }
+  }
+  function open(name, prime) {
+    if (off) return;
+    const h = hub();
+    if (h && h.isOff()) { stop('the hub is off'); return; }
+    const t = now();
+    if (!win) {
+      if (!rec) rec = global.LexMotionRecorder.create({ trace: false, keepEl: true, prime: true });
+      win = { t0: t, until: t + WINDOW_MS, hard: t + WINDOW_MAX_MS, acts: [] };
+      rec.start({ minPx: 1, prime: prime !== false });
+      rec.expect(LIVE_EXPECT);
+      if (userScrollUntil > t) rec.command(userScrollUntil - t, 'the user scrolls');
+      cost.windows += 1;
+    }
+    win.acts.push({ name, t });
+    win.until = Math.min(win.hard, Math.max(win.until, t + WINDOW_MS));
+    clearTimeout(timer);
+    timer = setTimeout(close, Math.max(50, win.until - t));
+  }
+  function close() {
+    if (!win || !rec) return;
+    if (now() < win.until - 30) { timer = setTimeout(close, win.until - now()); return; }
+    const w = win; win = null;
+    const before = rec.cost;
+    const r = rec.stop();
+    cost.frames = before.frames; cost.ms = before.ms; cost.maxMs = before.maxMs; cost.primeMs = Math.max(cost.primeMs || 0, before.primeMs || 0);
+    judge(w, r);
+    watchParts();
+  }
+  function actAt(w, ms) {
+    const t = w.t0 + ms;
+    let a = w.acts[0].name;
+    for (const x of w.acts) if (x.t <= t + 16) a = x.name;
+    return a;
+  }
+  function quietAt(el, t) {
+    if (wholes.some((x) => t - x >= -50 && t - x <= INPUT_QUIET_MS)) return true;
+    const p = partOf(el);
+    if (p === 'other') return false;
+    return inputs.some((i) => i.part === p && t - i.t >= -50 && t - i.t <= INPUT_QUIET_MS);
+  }
+  function judge(w, r) {
+    const out = [];
+    for (const f of r.findings) {
+      const t = w.t0 + f.ms;
+      let ok = false;
+      if (f.kind === 'shift' || f.kind === 'scroll') ok = Math.abs(f.px) > MIN_PX;
+      else if (f.kind === 'recreate') ok = /the same content/.test(f.note || '');
+      else if (f.kind === 'rerender') ok = /the same as before|^emptied/.test(f.note || '');
+      if (!ok || (f.el && quietAt(f.el, t))) continue;
+      // a send goes to the end of the thread, from wherever it was read (DESIGN-RULES.md, «Где встаёт чат»): a scroll of the
+      // thread after a send that leaves it at its end is that rule, not a jump
+      if (f.kind === 'scroll' && f.el && f.el.id === 'wc-thread' && w.acts.some((a) => a.name === 'send' && a.t <= t + 16)
+        && f.el.scrollHeight - f.el.scrollTop - f.el.clientHeight < 8) continue;
+      out.push({ kind: f.kind, action: actAt(w, f.ms), sel: scrub(f.what), px: Math.round(Math.abs(f.px)) });
+    }
+    for (const x of r.witness || []) {
+      if (x.kind !== 'layout-shift' || x.hadRecentInput) continue;
+      let px = 0; let what = '';
+      for (const s of x.sources || []) {
+        // a source that is declared motion (the caret, the field that grows or shrinks) or in a part just acted in is not one
+        // the thread is judged by the frame measure, which knows its scroll: the API counts the follow of the end as a shift
+        if (s.el && s.el.closest && s.el.closest('#wc-thread')) continue;
+        if (s.el && (LIVE_EXPECT.some((d) => d.kind === 'shift' && s.el.closest && s.el.closest(d.sel)) || quietAt(s.el, w.t0 + Math.max(0, x.ms)))) continue;
+        const d = Math.max(Math.abs(s.to[0] - s.from[0]), Math.abs(s.to[1] - s.from[1]));
+        if (d > px) { px = d; what = s.what; }
+      }
+      if (px > MIN_PX && what && what !== '?') out.push({ kind: 'layout-shift', action: actAt(w, Math.max(0, x.ms)), sel: scrub(what), px });
+    }
+    const ctx = { surface: surface(), engine: engine(), chat: chatKind(), version: version(), width: Math.round(global.innerWidth || 0), frame: isTop ? 'page' : 'chat' };
+    for (const o of out) {
+      const one = Object.assign(o, ctx, { n: 1 });
+      if (!one.sel) continue;
+      mine.push(one);
+      if (mine.length > 500) mine.shift();
+      if (stand.keep) continue;
+      const h = hub();
+      if (h) h.take([one]); else take([one]);
+    }
+  }
+  function chatKind() {
+    let k = '';
+    try { k = deps && deps.chat ? String(deps.chat() || '') : ''; } catch (_) { k = ''; }
+    return /^[a-z][a-z:-]{0,23}$/.test(k) ? k : 'main';
+  }
+
+  // ── what opens a window by itself: the send, Stop, a row of a list, a part that changed size ──
+  function onWhole() {
+    wholes.push(now());
+    if (wholes.length > 40) wholes.splice(0, wholes.length - 40);
+  }
+  function onInput(e) {
+    const t = now();
+    if (e.type === 'pointermove') { if (e.buttons) onWhole(); return; }
+    const part = partOf(e.target);
+    inputs.push({ t, part });
+    if (inputs.length > 30) inputs.splice(0, inputs.length - 30);
+    // the user scrolls: the scrolls of the next moment are his, not a jump
+    if (e.type === 'wheel' || e.type === 'touchmove' || (e.type === 'pointerdown' && part === 'thread')
+      || (e.type === 'keydown' && /^(PageUp|PageDown|Home|End|ArrowUp|ArrowDown| )$/.test(e.key) && !/^(INPUT|TEXTAREA)$/.test((e.target && e.target.tagName) || ''))) {
+      userScrollUntil = t + 700;
+      if (rec && win) rec.command(700, 'the user scrolls');
+    }
+    if (e.type === 'keydown' && e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target && e.target.id === 'wc-input') spread('send');
+    if (e.type === 'pointerdown' || e.type === 'click') {
+      const b = e.target && e.target.closest && e.target.closest('#wc-send');
+      if (b) { if (e.type === 'click') spread(b.classList.contains('is-stop') ? 'stop' : 'send'); return; }
+      const row = e.target && e.target.closest && e.target.closest('.lex-section-row, [data-chat-key], [data-unread-chat]');
+      if (row && e.type === 'click') spread('open-chat');
+    }
+  }
+  const seen = new WeakSet();
+  const first = new WeakSet();
+  let ro = null;
+  function watchParts() {
+    if (off || typeof ResizeObserver !== 'function') return;
+    if (!ro) {
+      ro = new ResizeObserver((list) => {
+        for (const e of list) {
+          // the first call of an element is its size as it came, not a change
+          if (!first.has(e.target)) { first.add(e.target); continue; }
+          // the window resized or a border dragged: every part changes size by the user's hand, no window opens
+          if (wholes.length && now() - wholes[wholes.length - 1] <= INPUT_QUIET_MS) continue;
+          open(`resize:${partOf(e.target)}`);
+        }
+      });
+    }
+    const els = [];
+    for (const sel of RESIZE_PARTS) document.querySelectorAll(sel).forEach((el) => els.push(el));
+    const rows = document.querySelectorAll('#wc-thread .lex-answer-row');
+    if (rows.length) els.push(rows[rows.length - 1]);
+    for (const el of els) if (!seen.has(el)) { seen.add(el); ro.observe(el); }
+  }
+
+  // ── the hub: the queue, the switch, the sending ──
+  function idOf(r) { return [r.kind, r.action, r.sel, r.surface, r.engine, r.chat, r.version].join('|'); }
+  function take(rows) {
+    if (off) return;
+    for (const r of rows) {
+      if (sent >= sessionMax) return;
+      const id = idOf(r);
+      const q = queue.get(id);
+      if (q) { q.n += r.n || 1; q.px = Math.max(q.px, r.px); q.width = r.width; continue; }
+      if (queue.size >= QUEUE_MAX) return;
+      queue.set(id, Object.assign({}, r));
+      sent += 1;
+    }
+    if (queue.size && !flushTimer) flushTimer = setTimeout(() => { flushTimer = 0; flush(false); }, FLUSH_MS);
+  }
+  let flying = false;
+  async function flush(keepalive) {
+    if (!queue.size || flying || !deps || !deps.send) return;
+    const rows = [...queue.values()].slice(0, BATCH_MAX).map(({ frame, ...r }) => r);
+    const ids = [...queue.keys()].slice(0, BATCH_MAX);
+    flying = true;
+    try {
+      const a = await deps.send(rows, { keepalive: !!keepalive });
+      ids.forEach((id) => queue.delete(id));
+      heard(a);
+    } catch (_) { /* no answer: they wait for the next time (at most QUEUE_MAX) */ } finally { flying = false; }
+    if (queue.size && !flushTimer) flushTimer = setTimeout(() => { flushTimer = 0; flush(false); }, FLUSH_MS);
+  }
+  function heard(a) {
+    if (!a || typeof a !== 'object' || typeof a.on !== 'boolean') return;
+    if (Number.isFinite(a.session_max)) sessionMax = a.session_max;
+    store({ on: a.on, at: Date.now() });
+    if (!a.on) stop('switched off on the server');
+  }
+  function ask() {
+    const s = stored();
+    if (s && s.on === true && Date.now() - (s.at || 0) < ASK_TTL_MS) return;
+    if (!deps || !deps.send) return;
+    Promise.resolve().then(() => deps.send([], { keepalive: false })).then(heard, () => {});
+  }
+
+  function stop(why) {
+    off = true;
+    clearTimeout(timer);
+    if (rec && win) { try { rec.stop(); } catch (_) { /* gone */ } }
+    win = null;
+    if (ro) { ro.disconnect(); ro = null; }
+    queue.clear();
+    return why || 'off';
+  }
+
+  if (!off) {
+    global.addEventListener('resize', onWhole, { passive: true });
+    for (const t of ['pointerdown', 'pointermove', 'click', 'keydown', 'input', 'wheel', 'touchstart', 'touchmove']) {
+      document.addEventListener(t, onInput, { capture: true, passive: true });
+    }
+    const boot = () => watchParts();
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot, { once: true }); else boot();
+    if (isTop) {
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(true); });
+      global.addEventListener('pagehide', () => flush(true));
+    }
+  }
+
+  global.LexMotionWatch = {
+    hub: isTop,
+    configure(d) { deps = Object.assign({}, deps || {}, d || {}); if (isTop && !off && !stand.keep) ask(); return !off; },
+    act(name) { spread(String(name || 'act')); },
+    openHere(name, prime) { open(String(name || 'act'), prime); },
+    take,
+    isOff: () => off,
+    off: stop,
+    records: () => mine.slice(),
+    pending: () => [...queue.values()],
+    cost: () => Object.assign({ perFrameMs: cost.frames ? Math.round((cost.ms / cost.frames) * 1000) / 1000 : 0 }, cost),
+    flush: () => flush(false),
+    // the checks: close an open window now (the stand stops its own recording at the same moment)
+    settle() { if (win) { win.until = 0; close(); } return mine.length; },
+    reset() { mine.length = 0; cost.windows = 0; cost.frames = 0; cost.ms = 0; cost.maxMs = 0; cost.primeMs = 0; if (rec) rec.resetCost(); return true; },
+    get on() { return !off; },
+  };
+}(typeof window !== 'undefined' ? window : globalThis));

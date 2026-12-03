@@ -515,6 +515,26 @@
     } finally { clearTimeout(timer); }
   }
 
+  // The quiet watcher of jumps (lex-motion-watch.js, motion_jolts.sql): a batch of jumps, no text — or, empty, only the
+  // question whether it is on. keepalive — a tab that hides or closes. → { ok, on, taken, session_max }.
+  // The keepalive one starts at once with the pass as it is now (a closing tab has no time to await a fresh pass), as
+  // docsBeacon does.
+  function motionReport(rows, o) {
+    const body = JSON.stringify({ p_rows: Array.isArray(rows) ? rows : [] });
+    if (o && o.keepalive) {
+      const s = A().session();
+      const token = s && s.access_token;
+      if (!token) return Promise.reject(new Error('no session'));
+      return fetch(A().supabaseUrl() + '/rest/v1/rpc/lex_motion_report', {
+        method: 'POST',
+        keepalive: true,
+        headers: { 'Content-Type': 'application/json', apikey: A().anonKey(), Authorization: 'Bearer ' + token },
+        body,
+      }).then((r) => (r.ok ? r.json() : null));
+    }
+    return rest('/rest/v1/rpc/lex_motion_report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+  }
+
   // What became of a message by its number (lex_op_state, chat_turn_fate.sql): {status: 'none'}
   // — the server does not have it; 'pending' — still being taken; 'begun' — written, with the
   // answer's text and state (streaming, done, stopped).
@@ -1228,6 +1248,7 @@
     newsPost,
     personCard,
     reportStopped,
+    motionReport,
     opState,
     turnStepsOf,
     attach,

@@ -507,6 +507,7 @@
   // Прочитанную беседу — на экран. Общий у открытия беседы и у сверки ленты
   // после голосового разговора.
   function paintConversation(r, opts) {
+    if (global.LexMotionWatch) global.LexMotionWatch.act('open-chat');
     resetMoney();
     // A news paints its source into the bar again as it is drawn (newsHead); any other chat has none.
     paintNewsBar(null);
@@ -3976,6 +3977,7 @@
     await openEmChat(info, wanted, false, focusUid, back);
   }
   async function openEmChat(info, wanted, fromHeld, focusUid, back) {
+    if (global.LexMotionWatch) global.LexMotionWatch.act('open-chat');
     const key = info.chatKey;
     // The feed that was open is left here, before the hooks of this one are set: leaving the section
     // on the way (leaveSection) would otherwise take them off after they are set.
@@ -4788,6 +4790,7 @@
   // chat stands painted (takeVisitSoon — one write, 02.12.2026). Without it one answer brings
   // everything (profi_item), the place of the chat empty with the ladder of loading meanwhile.
   async function openProfiOrder(order, wanted, heldNow, keep, opts) {
+    if (global.LexMotionWatch) global.LexMotionWatch.act('open-chat');
     // Nothing held — after a restart: the copy this device kept of the order (lex-reads.js) is
     // held and shown the same way, and the press reads the order at once, as with what was held.
     let held = heldNow;
@@ -8189,6 +8192,19 @@
     watchKeyboard();
     watchBarHeights();
 
+    // The quiet watcher of jumps (lex-motion-watch.js; docs/spec/80-devtools.md, «Тихий наблюдатель скачков»): its windows open
+    // around the beginning and the end of an answer; it sends its batches through the base's door of this page.
+    if (global.LexMotionWatch) {
+      const begun = new Set();
+      WcBus.subscribe((msg) => {
+        if (msg.type === 'STREAM_CHUNK' && !begun.has(msg.requestId)) { begun.add(msg.requestId); global.LexMotionWatch.act('answer-start'); }
+        else if (msg.type === 'STREAM_DONE' || msg.type === 'STREAM_ERROR') { begun.delete(msg.requestId); global.LexMotionWatch.act('answer-end'); }
+      });
+      global.LexMotionWatch.configure({
+        send: (rows, o) => WcHistory.motionReport(rows, o),
+        chat: () => { const p = openProfile(); return p && p.kind ? p.kind : 'main'; },
+      });
+    }
     WcBus.subscribe((msg) => {
       if (msg.type === 'WC_TURN_UIDS') {
         turnUids.set(msg.requestId, { userUid: msg.userUid, assistantUid: msg.assistantUid });

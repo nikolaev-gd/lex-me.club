@@ -122,6 +122,8 @@
     'lex_patch_user_settings', 'lex_chat_branch_set', 'lex_chat_branch_labels', 'lex_chat_branches',
     // the view of the discussion in a chat of a person or an order (chat_discussion_view.sql): a press, never kept
     'chat_view_set',
+    // the quiet watcher of jumps (lex-motion-watch.js, motion_jolts.sql): a batch of jumps, or the question of its switch
+    'lex_motion_report',
     // subscription or API tokens of Claude (claude_route.sql): asked at the «+», never kept
     'lex_claude_route',
     // Stop under a running development task of Lex (dev_tasks.sql): a press, never kept
