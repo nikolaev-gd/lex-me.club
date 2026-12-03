@@ -422,6 +422,17 @@
   function carryApart(from, to) {
     if (from && to && from.classList.contains('wc-turn-apart')) markApart(to, from.dataset.threadKey || null);
   }
+  // A bubble of one's own the server says otherwise (the version of a preset, of «translate»; 03.12.2026, wave 2 item 2): the
+  // node on the screen takes the fresh drawing in place (LexMessage.morph) — its place, its time and price stay.
+  function intoUserTurn(old, node) {
+    if (old.dataset.uid) node.dataset.uid = old.dataset.uid;
+    if (old.dataset.at) node.dataset.at = old.dataset.at;
+    carryApart(old, node);
+    const M = global.LexMessage;
+    const n = M && M.morph ? M.morph(old, node, { own: ['wc-turn-apart'] }) : (old.replaceWith(node), node);
+    paintQuestionTime(n);
+    if (lastMoney && n.dataset.uid) drawPrices([n], lastMoney);
+  }
 
   // The files a drawn turn carries (userTurn keeps them on its node).
   function filesOfNode(node) {
@@ -2574,7 +2585,13 @@
       // A chat opened, not read again: nothing of the place before is kept.
       const again = !!(opts && (opts.keepPlace || opts.keepDrawn || opts.keepFirst));
       if (!again) { WcLane.fresh(); ownTurns.clear(); }
-      WcLane.change(again ? 'read' : 'open', () => drawTurns((turns || []).map(asKnown), opts, again));
+      let list = (turns || []).map(asKnown);
+      // The albums of a person's chat and the second a fresh photo waits for the rest of its album (lex-profi.js albums).
+      if (profiChat && typeof profiChat.albums === 'function') {
+        list = profiChat.albums(list, { again, shown: new Set(WcThread.shownUids()),
+          rerun: () => WcThread.renderTurns(turns, Object.assign({}, opts, WcLane.following ? { keepDrawn: true } : { keepPlace: true })) });
+      }
+      WcLane.change(again ? 'read' : 'open', () => drawTurns(list, opts, again));
       requestAnimationFrame(() => {
         watchSeen();
         paintJump();
@@ -2640,12 +2657,7 @@
       const imgs = imagesOfNode(old);
       const node = userTurn(global.LexWordPick.presetBubbleText(pp), imgs,
         { presetSlot: old.dataset.presetSlot, editText: pp.phrase, files: filesOfNode(old) });
-      if (old.dataset.uid) node.dataset.uid = old.dataset.uid;
-      if (old.dataset.at) node.dataset.at = old.dataset.at;
-      old.replaceWith(node);
-      carryApart(old, node);
-      paintQuestionTime(node);
-      if (lastMoney && node.dataset.uid) drawPrices([node], lastMoney);
+      intoUserTurn(old, node);
     },
 
     // Пузырь «translate» из выбранного материала — материалом и допечатанным:
@@ -2655,14 +2667,12 @@
       const old = all.pop();
       if (!old || !old.dataset.presetSlot || !pick) return;
       const imgs = imagesOfNode(old);
+      // The server says what the press drew already: nothing to change.
+      const b0 = old.querySelector('.wc-bubble');
+      if (b0 && b0.dataset.lexPick === pick && (b0.dataset.lexRest || '') === String(rest || '')) return;
       const node = userTurn(global.LexWordPick.pickBubbleText(pick, rest), imgs,
         { presetSlot: old.dataset.presetSlot, editText: rest, pick, rest, files: filesOfNode(old) });
-      if (old.dataset.uid) node.dataset.uid = old.dataset.uid;
-      if (old.dataset.at) node.dataset.at = old.dataset.at;
-      old.replaceWith(node);
-      carryApart(old, node);
-      paintQuestionTime(node);
-      if (lastMoney && node.dataset.uid) drawPrices([node], lastMoney);
+      intoUserTurn(old, node);
     },
 
     // Отдельный разговор заготовки. При нажатии пилюли (режим из списка) —

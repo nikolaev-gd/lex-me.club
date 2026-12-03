@@ -612,10 +612,15 @@
   function outboxFiles(list, o) {
     const M = global.LexMessage;
     const busy = !!(o && o.busy);
-    const items = (Array.isArray(list) ? list : []).filter((f) => f && (f.path || busy || f.local));
+    const items = (Array.isArray(list) ? list : []).filter((f) => f && (f.path || busy || f.local || f.src));
     if (!items.length || !M || typeof M.fileChip !== 'function') return null;
     const root = make('div', 'lex-profi-outbox-files');
+    // The photos of a press (03.12.2026): one album in the one 3:4 shape from the press, the pictures of this page
+    // (src — the field's preview); the message the server makes of it keeps these very pictures (LexMessage.morph).
+    const pics = M.album ? items.filter((f) => f.kind === 'image' && f.src) : [];
+    if (pics.length) root.appendChild(M.album(pics.map((f) => ({ src: f.src, name: f.name || '' })), { who: 'You' }));
     for (const f of items) {
+      if (pics.includes(f)) continue;
       root.appendChild(M.fileChip({ name: f.name || (f.kind === 'image' ? 'Photo' : ''), mime: f.mime || '', bytes: f.bytes || 0 },
         busy ? { busy: true } : undefined));
     }
@@ -996,6 +1001,28 @@
     // ones whose earlier text is open; the message the last word to Lex answered (its draft carries its
     // quote while it is being written); the list of turns the screen draws into.
     const drawn = new Map();
+    // Albums (folder_turn_albums.sql, 03.12.2026): the server says which turns are one album — `album` {id, idx, size}
+    // on each part (wc-history.js toTurn). The first part draws them all in its one 3:4 shape; the others stand hidden in
+    // their places. A part that came is first seen at `firstSeen`: a fresh photo of the person at the end of the chat waits
+    // up to a second after the latest of its parts (HOLD_MS), so an album is drawn whole from its first frame.
+    const firstSeen = new Map();
+    let holdTimer = null;
+    const HOLD_MS = 1000;
+    const mediaTurn = (t) => (Array.isArray(t.attachments) && t.attachments.some((a) => a && (a.kind === 'image' || a.kind === 'video')))
+      || /^\s*\[(фото|видео)/.test(String(t.text || ''));
+    // The album as one turn: its first part with the files of every part in order and the words of the one part that has
+    // words of its own (the caption); a part whose file has not come is its empty cell (albumComing).
+    const albumTurnOf = (t) => {
+      const parts = t.albumParts;
+      const cap = parts.find((p) => withoutFileMarks(p.text, [{ kind: 'image' }, { kind: 'video' }]).trim()) || parts[0];
+      const attachments = [];
+      let coming = 0;
+      for (const p of parts) {
+        const files = (Array.isArray(p.attachments) ? p.attachments : []);
+        if (files.length) attachments.push(...files); else if (/\[фото/.test(p.text)) coming += 1;
+      }
+      return Object.assign({}, t, { text: cap.text, attachments, albumComing: coming });
+    };
     const numbers = new Map();
     const counted = new Set();
     const earlierOpen = new Set();
@@ -1313,6 +1340,18 @@
         // a turn of a task chat of an agent (agent_word.sql) is drawn as the branch was before it, by its agent branch
         if (t.origin === 'folder_whois' || t.origin === 'agent_word') return self.whoisNode(t, o);
         const M = global.LexMessage;
+        // A part of an album other than its first (folder_turn_albums.sql): its photo stands in the first part's bubble;
+        // the part keeps its place in the feed, hidden, so a reading that has it again changes nothing.
+        if (t.albumOf && !(o && (o.press || o.still))) {
+          const part = make('div', 'wc-turn lex-profi-msg lex-album-part');
+          part.hidden = true;
+          if (t.uid) { part.dataset.uid = String(t.uid); remember(t); part.dataset.look = sigOf(String(t.uid)); }
+          if (t.origin) part.dataset.origin = String(t.origin);
+          if (t.authoredAt) part.dataset.at = t.authoredAt;
+          if (t.origin !== 'folder_out') part.dataset.in = '1';
+          return part;
+        }
+        if (t.albumParts && !(o && o.press)) t = albumTurnOf(t);
         // A chat of a folder: what the person wrote on the left (folder_in), Gennady's on the right
         // (folder_out), whichever messenger it went by.
         const out = t.origin === 'profi_sent' || t.origin === 'folder_out';
@@ -1357,7 +1396,10 @@
             // A fresh photo the message names («[фото]») stands as its cell of the one shape of a photo (3:4) until its file
             // comes into that very cell: nothing changes its size under the reader.
             const freshNow = Date.now() - (Date.parse(t.authoredAt || '') || 0) < 10 * 60 * 1000;
-            const stored = stored0.length || shots.length || press ? stored0 : comingFilesOf(t.text, { photos: !out && freshNow });
+            // An album: the files of its parts, and the parts whose files have not come yet as their empty cells.
+            const stored = t.albumComing != null
+              ? stored0.concat(Array.from({ length: !out && freshNow ? t.albumComing : 0 }, () => ({ kind: 'image', coming: true })))
+              : stored0.length || shots.length || press ? stored0 : comingFilesOf(t.text, { photos: !out && freshNow });
 
             // The digest of the file (look.attachment, digestOf): under the file the person's own words, then the
             // digest in Markdown, instead of what the database read off the file.
@@ -1464,6 +1506,46 @@
 
       // Messages the chat has read and not drawn yet (wc-thread.js, the feed in parts): a draft being written may answer
       // one of them by its short number (boxQuote), and a press on its quote leads to it.
+      // The albums of the turns a reading brought (wc-thread.js renderTurns, before the drawing): the first part of each
+      // album gets the parts (albumParts), the others the album they belong to (albumOf) — the signature of a turn is
+      // what it is drawn from, so a part that changes draws its album again. o.again — the chat read again where it stands:
+      // a fresh photo or video of the person at the end that is not on the screen waits up to HOLD_MS after the latest
+      // part came (o.rerun draws it then); o.shown — the uids on the screen. → the turns to draw now.
+      albums(list, o) {
+        const byId = new Map();
+        for (const t of list) {
+          const a = t && t.album;
+          if (!a || !a.id) continue;
+          if (!byId.has(a.id)) byId.set(a.id, []);
+          byId.get(a.id).push(t);
+        }
+        for (const [id, parts] of byId) {
+          parts.sort((p, q) => p.album.idx - q.album.idx);
+          const lead = parts.find((p) => String(p.uid) === id);
+          if (!lead || parts.length < 2) continue;
+          lead.albumParts = parts.map((p) => ({ uid: String(p.uid), text: String(p.text || ''),
+            attachments: Array.isArray(p.attachments) ? p.attachments : null, sendOp: p.sendOp || null }));
+          for (const p of parts) if (p !== lead) p.albumOf = id;
+        }
+        if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+        const now = Date.now();
+        for (const t of list) if (t && t.uid && !firstSeen.has(String(t.uid))) firstSeen.set(String(t.uid), o && o.again ? now : 0);
+        if (!o || !o.again || typeof o.rerun !== 'function') return list;
+        const shown = o.shown || new Set();
+        let cut = list.length;
+        let latest = 0;
+        for (let i = list.length - 1; i >= 0; i--) {
+          const t = list[i];
+          if (!t || !t.uid || t.origin !== 'folder_in' || shown.has(String(t.uid)) || !mediaTurn(t)) break;
+          latest = Math.max(latest, firstSeen.get(String(t.uid)) || 0);
+          cut = i;
+        }
+        const wait = latest + HOLD_MS - now;
+        if (cut === list.length || wait <= 0) return list;
+        holdTimer = setTimeout(() => { holdTimer = null; o.rerun(); }, wait);
+        return list.slice(0, cut);
+      },
+
       know(list) {
         for (const t of list || []) {
           if (t && ['folder_in', 'folder_out', 'folder_whois', 'agent_word', 'profi_client', 'profi_sent', 'profi_notice'].includes(t.origin)) remember(t);
@@ -1934,11 +2016,17 @@
       // The bubble of a press the message t of the feed is (wc-thread.js morphed): by its number — the look's `op`, the
       // turn's `send_op`, the row's `turn` — or, a server that names none, by its words. The press is that message from now.
       pressNode(t) {
-        if (!t || t.origin !== 'folder_out' || !pressNodes.size) return null;
+        if (!t || t.origin !== 'folder_out' || !pressNodes.size || t.albumOf) return null;
         const uid = String(t.uid || '');
-        const look = lookOf(uid);
+        // an album of his: the press of any of its parts is the album's bubble (the press drew all its photos)
+        const opOf = (u, own) => {
+          const lk = lookOf(u);
+          const rw = ((data && data.sends) || []).find((s) => s && s.turn === u);
+          return own || (lk && lk.op) || (rw && rw.op) || null;
+        };
         const row = ((data && data.sends) || []).find((s) => s && s.turn === uid);
-        const op = t.sendOp || t.send_op || (look && look.op) || (row && row.op) || null;
+        const op = opOf(uid, t.sendOp || t.send_op)
+          || (t.albumParts ? t.albumParts.map((p) => opOf(p.uid, p.sendOp)).find(Boolean) : null) || null;
         const twin = twinOf(op);
         let key = twin ? twin.press : op ? `op:${op}` : row ? pressKey(row) : '';
         let node = key ? pressNodes.get(key) : null;

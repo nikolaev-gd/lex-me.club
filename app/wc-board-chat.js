@@ -527,7 +527,16 @@
       for (const x of a.querySelectorAll('.lex-unit-back')) x.remove();
       // the pull the unit put on the head (setPull) is the unit's too
       if (!head.hasAttribute('data-board-hpull')) a.removeAttribute('data-board-hpull');
-      return a.outerHTML === head.outerHTML;
+      // The photo of whom the chat is with comes a moment after the head is drawn (LexMessage.avatar: the picture, then
+      // `has-photo` once it loaded, or no picture at all once it failed): the head on the screen has its outcome, a fresh
+      // drawing not yet — the same head, its photo named by `data-photo` (03.12.2026: the live watcher saw the head of a
+      // person's chat drawn anew at every paint of the board, 41 and 47 times a day).
+      const bare = (x) => {
+        for (const img of x.querySelectorAll('.lex-avatar > img')) img.remove();
+        for (const f of x.querySelectorAll('.has-photo')) f.classList.remove('has-photo');
+        return x.outerHTML;
+      };
+      return bare(a) === bare(head.cloneNode(true));
     }
     function headOf(block, ref, o) {
       const head = make('div', 'lex-today-head lex-board-chat-head');

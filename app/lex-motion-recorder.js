@@ -333,6 +333,9 @@
       for (const m of moved) {
         if (m.skip || spinning.some((s) => s === m.el || s.contains(m.el))) continue;
         if (!m.with && !paints(m.el) && !String(m.el.textContent || '').trim()) continue;
+        // an empty box that moved as its content came (nothing of it painted, nothing inside it measured before): nothing
+        // seen moved (03.12.2026: the empty list of messages of a chat, then its 300 messages at its end in one frame)
+        if (!m.with && !paints(m.el) && ![...prev.keys()].some((e) => e !== m.el && m.el.contains(e))) continue;
         put({ kind: 'shift', el: m.el, frame, ms, dx: Math.round(m.dx), dy: Math.round(m.dy), px: Math.round(Math.max(Math.abs(m.dx), Math.abs(m.dy))), with: m.with || 0 });
       }
       // the innermost of what changed size: a cause
@@ -369,7 +372,9 @@
           // A jump so far that nothing seen in the frame before is on the screen now (03.12.2026: the thread scrolled up,
           // a send — 1400 px in one frame, and no anchor to measure it by): the scroll itself is the jump, when what was
           // seen is still in the page (not a content put anew, as when another chat opens).
-          const stayed = [...prev.entries()].some(([el, b]) => b.c === c && el !== c && el.isConnected && paints(el));
+          // Still in the page and still shown: the logo of an empty chat hidden as its messages come (a live frame of a tile
+          // opening its long chat at its end, 03.12.2026: 13300 px recorded) was put away, not scrolled away.
+          const stayed = [...prev.entries()].some(([el, b]) => b.c === c && el !== c && el.isConnected && paints(el) && visible(el));
           if (stayed && Math.abs(d[1]) > viewH / 3) put({ kind: 'scroll', el: c, frame, ms, dy: -Math.round(d[1]), px: Math.round(Math.abs(d[1])), scrolled: Math.round(d[1]), note: 'nothing seen before stayed on the screen' });
           continue;
         }

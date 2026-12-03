@@ -117,7 +117,9 @@
     const p = shell && shell.platform;
     return p === 'macos' ? 'mac' : p === 'ios' ? 'iphone' : 'page';
   };
-  const version = () => String((deps && deps.version) || (global.WC_BUILD && global.WC_BUILD.version) || 'dev').slice(0, 24);
+  // The release of Lex the page is (WC_BUILD.release, from manifest.json at the build), not the version of the shell or
+  // of the page's own frame (1.11.0 for every release): a jump is known before and after a release (03.12.2026).
+  const version = () => String((deps && deps.version) || (global.WC_BUILD && (global.WC_BUILD.release || global.WC_BUILD.version)) || 'dev').slice(0, 24);
   // the path of the recorder, made safe: no words, no digits of two and more, no attribute values
   const scrub = (what) => String(what || '').replace(/\[[^\]]*\]/g, '').replace(/\d{2,}/g, '#').replace(/[^A-Za-z0-9#._ >:()=-]/g, '').slice(0, 200);
 

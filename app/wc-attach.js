@@ -917,7 +917,8 @@
       files.length = 0;
       pending.length = 0;
       paint();
-      const list = pics.map((a) => ({ kind: 'image', name: 'Photo', mime: a.mime || 'image/jpeg', bytes: 0 }))
+      // the picture itself (its preview on this page): the bubble of the press shows the photos as their album at once
+      const list = pics.map((a) => ({ kind: 'image', name: 'Photo', mime: a.mime || 'image/jpeg', bytes: 0, ...(a.previewUrl ? { src: a.previewUrl } : {}) }))
         .concat(ents.map((e) => ({ kind: 'file', name: e.name, mime: e.mime, bytes: e.bytes })));
       const done = async () => {
         const out = [];
