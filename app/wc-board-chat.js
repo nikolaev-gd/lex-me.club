@@ -132,10 +132,12 @@
     return s;
   }
   // entity(deps, who, o) — the screen: the card of a person or a group (lex-person.js mount), the passport of an agent
-  // (deps.agentCard). deps: person, personKept, fileIo, agentCard; who: { screen, chatKey, name, photo, sub, agent,
+  // (deps.agentCard). deps: person, personKept, personChanged, fileIo, agentCard; who: { screen, chatKey, name, photo, sub, agent,
   // folder }; o: { key, close(), up(), hold(anchor)? } — ✕ and «‹» (the place's own, wc-board-nav.js). Gives { key, screen,
   // el, place(alone), close() → true when the card was deleted }.
   // place(false) — beside the chat (the agent's column): its word and ✕; place(true) — in its place: «‹ <the chat>».
+  // A screen opened inside the card (the page of a person's card, lex-person.js `title(words, back)`): the head says its
+  // words and ✕ goes back to the card, in either place.
   // deps.agentPlace(who, o) — the board: the screens of an agent are the section Agents itself, entered at that agent
   // (wc-board-section.js screen); the window's own chat has the passport alone (agentCard).
   function entity(deps, who, o) {
@@ -146,7 +148,7 @@
     body.dataset.noDrag = '1';
     body.dataset.boardScroll = '1';   // the board keeps its place when a change of width moves it to another column
     el.append(make('div'), body);
-    const e = { key: o.key, screen: who.screen, who, el, alone: null, inFull: false, title: null, stop: null, card: null, pull: null };
+    const e = { key: o.key, screen: who.screen, who, el, alone: null, inFull: false, title: null, back: null, stop: null, card: null, pull: null };
     e.whole = (on) => { if (e.inFull === !!on) return; e.inFull = !!on; if (e.alone != null) paint(); };
     // What its head pulls out (wave 4, lex-board.js `data-board-hpull`): the screen as a tile of its own, or nothing.
     const mark = (head) => {
@@ -157,7 +159,7 @@
     const paint = () => {
       const head = make('div', 'lex-today-head lex-board-chat-head lex-board-ent-head');
       mark(head);
-      if (e.alone) {
+      if (e.alone && !e.back) {
         const back = make('button', 'lex-profi-person lex-board-ent-back');
         back.type = 'button';
         back.title = `Back to ${who.name}`;
@@ -168,16 +170,17 @@
         if (e.title) head.appendChild(make('h3', 'lex-today-title', e.title));
         head.appendChild(make('span', 'lex-board-head-fill'));
       } else {
+        if (e.back) head.classList.add('is-over');   // a screen over the card: its name and ✕ that returns to the card
         head.appendChild(make('h3', 'lex-today-title', e.title || N.WORD[e.screen] || 'Card'));
         head.appendChild(make('span', 'lex-board-head-fill'));
         // Alone on the whole board — «‹» of the board alone (e.whole): the rule of ‹ and ✕.
         const x = make('button', 'wc-icon-btn is-44 lex-board-chat-btn lex-board-ent-close lex-press');
-        x.hidden = e.inFull;
+        x.hidden = e.inFull && !e.back;
         x.type = 'button';
-        x.title = `Close the ${(N.WORD[e.screen] || 'card').toLowerCase()}`;
+        x.title = e.back ? `Back to ${N.WORD[e.screen] || 'the card'}` : `Close the ${(N.WORD[e.screen] || 'card').toLowerCase()}`;
         x.setAttribute('aria-label', x.title);
         x.appendChild(icon(CLOSE_D));
-        x.addEventListener('click', (ev) => { ev.stopPropagation(); o.close(); });
+        x.addEventListener('click', (ev) => { ev.stopPropagation(); if (e.back) e.back(); else o.close(); });
         head.appendChild(x);
       }
       el.replaceChild(head, el.firstChild);
@@ -210,10 +213,11 @@
       if (c && c.el) { body.appendChild(c.el); e.stop = c.release || null; }
     } else {
       const m = global.LexPerson.mount(body, {
-        chatKey: who.chatKey, name: who.name, call: deps.person, kept: deps.personKept, io: deps.fileIo ? deps.fileIo() : null,
+        chatKey: who.chatKey, name: who.name, call: deps.person, kept: deps.personKept, changed: deps.personChanged || null,
+        io: deps.fileIo ? deps.fileIo() : null,
         // A chat of a messenger whose card the server does not know shows what the chat knows; an order — the words.
         bare: who.folder ? { name: who.name, photo: who.photo, who: who.sub || null } : null,
-        title: (t) => { e.title = t; if (e.alone != null) paint(); },
+        title: (t, back) => { e.title = t; e.back = back || null; if (e.alone != null) paint(); },
       });
       e.card = m;
       e.stop = () => m.stop();

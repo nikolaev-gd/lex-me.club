@@ -1302,6 +1302,8 @@ html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) 
 .lex-unit-col > .lex-board-ent { flex: 1 1 auto; min-width: 0; border-left: 0; }
 .lex-board-ent > .lex-board-chat-head { padding-left: 12px; }
 .lex-board-ent.is-alone > .lex-board-chat-head { padding-left: 4px; }
+/* A screen opened over the card (the page of a person's card): its name and ✕ that returns, as in the column. */
+.lex-board-ent.is-alone > .lex-board-chat-head.is-over { padding-left: 12px; }
 .lex-board-block:not(.is-full) .lex-board-ent > .lex-board-chat-head { padding-right: 44px; }
 .lex-board-ent-back { flex: 0 1 auto; min-width: 0; gap: 4px; }
 .lex-board-ent-back svg { flex: none; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }

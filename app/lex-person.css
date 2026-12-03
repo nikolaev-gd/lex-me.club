@@ -61,6 +61,43 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* «In brief» with the card of the person behind it: the head of the card in four lines, the chevron 16 of a row that
+   opens a screen of Lex (В7.59), the whole block is the button. */
+.lex-person-brief.is-link {
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+.lex-person-brief.is-link:hover { background: var(--bg-hover); }
+.lex-person-brief.is-link:active { background: var(--bg-active); }
+.lex-person-brief.is-link:focus-visible { outline: 2px solid var(--line-strong); outline-offset: -2px; border-radius: 10px; }
+.lex-person-brief.is-link .lex-person-text-body {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  overflow: hidden;
+  white-space: normal;
+}
+.lex-person-brief .lex-person-icon { width: 16px; height: 16px; color: var(--fg-muted); }
+
+/* The page of the card: when the database changed it 13, its head 15/22 in 600, the whole page by the common
+   Markdown (lex-markdown.css). Read only. */
+.lex-person-page { padding: 4px 0 8px; }
+.lex-person-page-when {
+  font-size: 13px;
+  line-height: 16px;
+  color: var(--fg-muted);
+}
+.lex-person-page-lead {
+  margin-top: 12px;
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+.lex-person-page-text { margin-top: 16px; overflow-wrap: anywhere; }
+
 .lex-person-text + .lex-person-notes { margin-top: -4px; }
 .lex-person-notes { padding: 0 4px 12px 14px; }
 .lex-person-notes .lex-person-text-head { min-height: 44px; }
@@ -253,6 +290,7 @@ button.lex-profi-person:focus-visible { outline: 2px solid var(--line-strong); o
 
 @media (prefers-reduced-motion: reduce) {
   .lex-person-row.is-link,
+  .lex-person-brief.is-link,
   .lex-person-act,
   .lex-person-edit-btn { transition: none; }
 }

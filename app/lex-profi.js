@@ -1686,7 +1686,7 @@
           // This very order chat: the line opens the card of the person, as the bar over the chat does (В7.41).
           return global.LexPerson && deps.person && data && data.chatKey
             ? () => global.LexPerson.open({ chatKey: data.chatKey, name: (data && data.client) || 'Client', call: deps.person,
-              kept: deps.personKept, onGone: deps.onPersonGone, io: fileIo })
+              kept: deps.personKept, changed: deps.personChanged, onGone: deps.onPersonGone, io: fileIo })
             : null;
         }
         return typeof deps.go === 'function' ? () => deps.go(place) : null;
@@ -3056,7 +3056,7 @@
         if (here) return here;
         if (!profile || profile.card !== 'person' || !global.LexPerson || !deps.person || !data || !data.chatKey) return null;
         const key = data.chatKey;
-        return () => global.LexPerson.open({ chatKey: key, name, call: deps.person, kept: deps.personKept, onGone: deps.onPersonGone, io: fileIo, bare });
+        return () => global.LexPerson.open({ chatKey: key, name, call: deps.person, kept: deps.personKept, changed: deps.personChanged, onGone: deps.onPersonGone, io: fileIo, bare });
       },
 
       // «Who is this» of an order chat comes with the card of the person (the server asks the database and keeps

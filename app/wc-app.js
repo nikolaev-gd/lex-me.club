@@ -2318,9 +2318,18 @@
   // The screen of whom a chat is with — of a tile of the board and of the window's own chat (wc-board-chat.js entity): the
   // card of a person, of an order's client or of a group (lex-person.js mount; person-card), the passport of an agent
   // (wc-agents.js passportCard; Instruction and Memory open the section Agents at them).
+  // The card of a person changed in the database of Gennady (the signal `person_card`, its `id` — the number of the
+  // person there): an open Contact or page of his card reads it again (lex-person.js `changed`): run(ids) — the people
+  // whose cards changed; null — the channel came back and could not say what was missed: read anyway.
+  const personChanged = (run) => {
+    const f = signals.follow(['person_card'], (signal) => run(signal
+      ? (signal.all || [signal]).map((x) => x && x.payload && x.payload.id).filter(Boolean) : null));
+    return () => f.stop();
+  };
   const whoDeps = {
     person: (body) => WcBus.call('WC_PERSON', { body }),
     personKept: (key) => kept('person_card', { p_chat_key: key }),
+    personChanged,
     fileIo: () => (global.LexFileAttach ? global.LexFileAttach.webIo : null),
     agentCard: (key) => {
       const live = ensureSection('agents');
@@ -4759,6 +4768,7 @@
       person: (body) => WcBus.call('WC_PERSON', { body }),
       // The card this device kept (lex-reads.js, `person_card`): it stands at once, the server's card takes its place.
       personKept: (key) => kept('person_card', { p_chat_key: key }),
+      personChanged,
       onPersonGone: () => newConversation(),
       // The window's own chat: the head opens the screen of whom the chat is with right of it (whoScreen).
       whoScreen: () => whoScreen(),
@@ -4932,6 +4942,7 @@
       person: (body) => WcBus.call('WC_PERSON', { body }),
       // The card this device kept (lex-reads.js, `person_card`): it stands at once, the server's card takes its place.
       personKept: (key) => kept('person_card', { p_chat_key: key }),
+      personChanged,
       onPersonGone: () => newConversation(),
       whoScreen: () => whoScreen(),
     });

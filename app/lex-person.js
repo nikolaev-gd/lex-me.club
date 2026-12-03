@@ -10,15 +10,24 @@
 // phone with a button that copies it; Mute with a switch and Delete contact in `--danger`. The iPhone
 // draws the same card in PersonCard.swift by the same numbers.
 //
+// «In brief» is the head of the card the database keeps about the person (Gennady, 03.12.2026): four lines, a chevron,
+// the whole block is the button. A press opens the page of the card in the same place — the name of the person and ✕ in
+// the head of the box (✕ goes back to Contact), then «Updated today at 15:12» 13 `--fg-muted`, the head of the card
+// 15/22 in 600, and the whole page drawn by the common Markdown (`LexMarkdown.render` in `.lex-md`): read only. A person
+// with no card in the database keeps the words «who is this» there, with nothing to press. While Contact or the page is
+// open, a change of the card in the database is drawn by itself (`changed`, the signal `person_card`).
+//
 // Everything the card shows comes from the server (supabase/functions/person-card): the server asks
 // the database of Gennady who the person is and puts the card together. `extra` — the blocks the server
 // adds later — is drawn as it comes, with no change here. Three questions go to the server: the card,
 // the notes, Mute/Delete/Restore.
 //
-//   LexPerson.open({ chatKey, name, call, kept, onGone, io, bare })
+//   LexPerson.open({ chatKey, name, call, kept, changed, onGone, io, bare })
 //     call(body) → Promise<{ card }>, refuses with Error(<words of the server>)
 //     kept(chatKey) → Promise of the answer this device kept (lex-reads.js, `person_card`), or null: the card stands
 //                  from it at once and the server's card takes its place; none — the ladder of loading
+//     changed(run) → stop()  cards of people changed in the database: run(ids) with their numbers there, run(null) —
+//                  read anyway (the channel came back and could not say what was missed). None — no following.
 //     io         — the files of the person's chats ({ blob(path) }, fileIo of lex-profi.js): the photo
 //                  the server keeps (`card.photo`) comes through it; none — the letter alone
 //     onGone()   — the sheet closed on a person deleted from Lex: his chat is off the list now
@@ -38,6 +47,7 @@
     undo: ['M9 14L4 9l5-5', 'M4 9h10.5a5.5 5.5 0 0 1 0 11H11'],
     copy: ['M9 9h10v10H9z', 'M5 15V5h10'],
     check: ['M4 12l5 5L20 6'],
+    chevron: ['M9 6l6 6-6 6'],
   };
 
   function make(tag, cls, text) {
@@ -92,6 +102,23 @@
     return n;
   }
 
+  // When the database changed the card last: «Updated today at 15:12», «Updated yesterday at 09:40», «Updated 26 Nov
+  // at 18:00», another year — «Updated 26 Nov 2025 at 18:00». The iPhone says the same (PersonCardPage.swift).
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function updatedWords(at, now) {
+    const d = new Date(at);
+    if (!at || Number.isNaN(d.getTime())) return '';
+    const n = now ? new Date(now) : new Date();
+    const dayOf = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+    const back = Math.round((dayOf(n) - dayOf(d)) / 86400000);
+    const pad = (x) => String(x).padStart(2, '0');
+    const day = back === 0 ? 'today' : back === 1 ? 'yesterday'
+      : `${d.getDate()} ${MONTHS[d.getMonth()]}${d.getFullYear() === n.getFullYear() ? '' : ` ${d.getFullYear()}`}`;
+    return `Updated ${day} at ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+  // The page of the card the server gave, or null: nothing to open behind «In brief».
+  const pageOf = (card) => (card && card.page && (card.page.summary || card.page.markdown) ? card.page : null);
+
   // The common switch (В7.59, LexSection.toggle), the same as in the settings.
   function toggle(on, onChange) {
     const label = global.LexSection.toggle(!!on, onChange, 'Mute');
@@ -132,12 +159,28 @@
     if (card.who) head.appendChild(make('div', 'lex-person-who', card.who));
     root.appendChild(head);
 
-    // «Who is this» (В7.52): the words of the database about the person, whole, the first block; read only.
+    // «In brief», the first block: the head of the card the database keeps about the person — four lines, a chevron,
+    // the whole block opens the page of the card. A person with no card there: the words «who is this» (В7.52), whole,
+    // read only, nothing to press.
     if (card.brief && card.brief.text) {
+      const title = card.brief.title || 'In brief';
       const brief = make('div', 'lex-person-block lex-person-text lex-person-brief');
       const top = make('div', 'lex-person-text-head');
-      top.appendChild(make('span', 'lex-person-text-title', card.brief.title || 'In brief'));
+      top.appendChild(make('span', 'lex-person-text-title', title));
       brief.append(top, make('div', 'lex-person-text-body', card.brief.text));
+      if (pageOf(card)) {
+        brief.classList.add('is-link');
+        brief.setAttribute('role', 'button');
+        brief.tabIndex = 0;
+        brief.setAttribute('aria-label', `${title}: ${card.brief.text}. Open the card`);
+        top.appendChild(icon('chevron', 16));
+        brief.addEventListener('click', () => act('page'));
+        brief.addEventListener('keydown', (e) => {
+          if (e.key !== 'Enter' && e.key !== ' ') return;
+          e.preventDefault();
+          act('page');
+        });
+      }
       root.appendChild(brief);
     }
 
@@ -234,6 +277,22 @@
     return root;
   }
 
+  // The page of the card: when the database changed it, its head, and the whole page as the common Markdown draws it —
+  // the names of the sections are headings, the lines of a list are a list. Read only.
+  function pageNode(card) {
+    const p = pageOf(card) || {};
+    const root = make('div', 'lex-person-page');
+    const when = updatedWords(p.updatedAt);
+    if (when) root.appendChild(make('div', 'lex-person-page-when', when));
+    if (p.summary) root.appendChild(make('div', 'lex-person-page-lead', p.summary));
+    if (p.markdown && global.LexMarkdown) {
+      const text = make('div', 'lex-md lex-person-page-text');
+      text.appendChild(global.LexMarkdown.render(p.markdown, { lex: false }));
+      root.appendChild(text);
+    }
+    return root;
+  }
+
   // Your notes: a field of many lines, the words under it from the server, Cancel and Save.
   function notesNode(card, onSave, onCancel) {
     const form = make('form', 'lex-person-edit');
@@ -271,12 +330,16 @@
 
   // The card in a box of the page: the sheet of open(), or the screen of the person beside a chat on the board
   // (webchat/wc-board-chat.js, «Экран сущности из шапки»). The load ladder, the notes, Mute, Delete and Restore are the same
-  // in both. o — as open(), and title(words) — the head of the box says «Your notes» while they are edited (null — back).
+  // in both. o — as open(), and title(words, back) — the head of the box says «Your notes» while they are edited and the
+  // name of the person while the page of his card is open (null — back to its own word); `back` — what the ✕ of the box
+  // does meanwhile instead of closing it (the page of the card goes back to Contact).
   // → { card (the card on the screen now, or null), stop() — the box is gone: nothing paints into it any more }.
   function mount(box, o) {
     const UI = global.WcUI;
     let card = null;
     let editing = false;
+    let paged = false;      // the page of the card stands in the box
+    let cardTop = 0;        // where Contact was scrolled to when the page was opened
     let gone = false;
     // The card is read at the press: until it comes, the ladder of loading (lex-skeleton.js, В7.87) — nothing for
     // 500 ms, then the skeleton of its lines; never a word of its own.
@@ -285,11 +348,34 @@
     const S = global.LexSkeleton;
     let wait = null;
 
+    const leavePage = () => {
+      if (!paged) return;
+      paged = false;
+      if (o.title) o.title(null);
+      paint();
+      box.scrollTop = cardTop;
+    };
     const paint = () => {
       if (gone || editing) return;
+      if (paged && !pageOf(card)) { leavePage(); return; }   // the database has no card of him any more
+      if (paged) {
+        // a card that changed while it is read: the new words in the same place of the page
+        const top = box.scrollTop;
+        box.replaceChildren(pageNode(card));
+        box.scrollTop = top;
+        return;
+      }
       box.replaceChildren(cardNode(card, act, o.io));
     };
     const fail = (e) => UI.toast((e && e.message) || 'The server of Lex did not answer.', { error: true });
+    // The server's card over the one on the screen: the same card is not drawn again (what is on the screen — the tick
+    // of a copied phone, the place read — stays as it is).
+    const same = (a, b) => { try { return JSON.stringify(a) === JSON.stringify(b); } catch (_) { return false; } };
+    const take = (next) => {
+      const was = card;
+      card = next;
+      return !(was && same(was, next));
+    };
 
     async function mark(what, input) {
       try {
@@ -303,6 +389,15 @@
     }
 
     async function act(what, input) {
+      if (what === 'page') {
+        if (!pageOf(card) || paged) return;
+        cardTop = box.scrollTop;
+        paged = true;
+        if (o.title) o.title(card.name || o.name || 'Card', leavePage);
+        paint();
+        box.scrollTop = 0;
+        return;
+      }
       if (what === 'notes') {
         editing = true;
         if (o.title) o.title('Your notes');
@@ -341,8 +436,7 @@
       return o.call({ op: 'card', chatKey: o.chatKey });
     }).then((r) => {
       if (!r || !r.card) throw new Error('The server of Lex sent no card.');
-      card = r.card;
-      shown(paint);
+      if (take(r.card)) shown(paint);
     }).catch((e) => {
       // The kept card stands: the server's word does not take it off the screen.
       if (fromCopy) { console.warn('[person] the card of', o.chatKey, 'stays from the copy:', e && e.message); return; }
@@ -355,26 +449,63 @@
       if (wait) wait.stop();
       busy.textContent = (e && e.message) || 'The server of Lex did not answer.';
     });
+    // The card changed in the database while Contact or its page is open: read again and draw, with no word and no
+    // ladder; the device keeps the new card (the caller's `call`). The notes being edited are not touched.
+    const reread = () => o.call({ op: 'card', chatKey: o.chatKey }).then((r) => {
+      if (gone || !r || !r.card) return;
+      if (take(r.card)) paint();
+    }).catch((e) => console.warn('[person] the card of', o.chatKey, 'was not read again:', e && e.message));
+    const unfollow = o.changed ? o.changed((ids) => {
+      if (gone || !card || card.bare) return null;
+      const me = String(card.person || '').toLowerCase();
+      if (ids && !ids.some((id) => String(id).toLowerCase() === me)) return null;
+      return reread();
+    }) : null;
     return {
       get card() { return card; },
-      stop() { gone = true; if (wait) wait.stop(); },
+      stop() { gone = true; if (wait) wait.stop(); if (unfollow) unfollow(); },
     };
   }
 
   function open(o) {
     const UI = global.WcUI;
     let m = null;
+    let back = null;
+    // The page of the card stands in the sheet: Escape goes back to Contact instead of closing the sheet.
+    const onKey = (e) => {
+      if (e.key !== 'Escape' || !back) return;
+      e.stopPropagation();
+      back();
+    };
     const sheet = UI.sheet(HOST, 'Contact', [], () => {
+      global.removeEventListener('keydown', onKey, true);
       const card = m && m.card;
+      if (m) m.stop();
       if (card && card.deleted && o.onGone) o.onGone(card);
     });
-    const head = () => {
-      const c = sheet.body.closest('.wc-sheet-card');
-      return c ? c.querySelector('.wc-sheet-head h2') : null;
-    };
-    m = mount(sheet.body, Object.assign({}, o, { title: (t) => { const h = head(); if (h) h.textContent = t || 'Contact'; } }));
+    const frame = sheet.body.closest('.wc-sheet-card');
+    const head = () => (frame ? frame.querySelector('.wc-sheet-head h2') : null);
+    // …and so does its ✕.
+    const x = frame ? frame.querySelector('.wc-sheet-head .wc-icon-btn') : null;
+    if (x) {
+      x.addEventListener('click', (e) => {
+        if (!back) return;
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        back();
+      }, true);
+    }
+    global.addEventListener('keydown', onKey, true);
+    m = mount(sheet.body, Object.assign({}, o, {
+      title: (t, goBack) => {
+        back = goBack || null;
+        const h = head();
+        if (h) h.textContent = t || 'Contact';
+        if (x) { x.title = back ? 'Back to Contact' : 'Close'; x.setAttribute('aria-label', x.title); }
+      },
+    }));
     return sheet;
   }
 
-  global.LexPerson = { open, mount, cardNode, notesNode, firstWord };
+  global.LexPerson = { open, mount, cardNode, pageNode, notesNode, firstWord, updatedWords };
 })(typeof window !== 'undefined' ? window : globalThis);
