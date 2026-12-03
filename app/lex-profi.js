@@ -210,27 +210,28 @@
   }
 
   // The text of a voice message or an audio for the button under its row (LexMessage.files, В7.21, 29.11.2026):
-  // `look.attachment` of a message with such a file, in a state the button shows — working, ready, failed —
-  // → { state, text } or null (silent, merged, no field, another kind of file: the message as before). With it the
+  // `look.attachment` of a message with such a file, in a state its line shows — working, ready, failed, silent —
+  // → { state, text, reason } or null (merged, no field, another kind of file: the message as before). With it the
   // bubble has no words of its own and no digest under the file: all its text is what was said, under the button.
   function voiceTextOf(look, files) {
     const a = look && typeof look.attachment === 'object' ? look.attachment : null;
-    if (!a || !/^(working|ready|failed)$/.test(a.state)) return null;
+    if (!a || !/^(working|ready|failed|silent)$/.test(a.state)) return null;
     if (a.media && !/^(voice|audio)$/.test(a.media)) return null;
     if (!files.some((f) => (f.kind === 'voice' || f.kind === 'audio') && f.path)) return null;
-    return { state: a.state, text: typeof a.text === 'string' ? a.text : '' };
+    return { state: a.state, text: typeof a.text === 'string' ? a.text : '', reason: typeof a.reason === 'string' ? a.reason : '' };
   }
 
   // The state of the digest of a photo, a video or a document (look.attachment), for its folded line «Lex digest»
-  // under the file (LexMessage.digestFold): { state: working|failed|ready, media, reason, at } or null. A voice message
+  // under the file (LexMessage.digestFold): { state: working|failed|ready|silent, media, reason, at } or null. A voice message
   // and an audio file are not here: their words stand in the voice part's own Transcribe.
   function digestStateOf(look) {
     const a = look && typeof look.attachment === 'object' ? look.attachment : null;
-    if (!a || !/^(working|failed|ready)$/.test(String(a.state || ''))) return null;
+    if (!a || !/^(working|failed|ready|silent)$/.test(String(a.state || ''))) return null;
     const media = typeof a.media === 'string' ? a.media : '';
     if (media === 'voice' || media === 'audio') return null;
-    if (a.state === 'ready' && !(typeof a.text === 'string' && a.text.trim())) return null;
-    return { state: a.state, media, reason: typeof a.reason === 'string' ? a.reason : '', at: a.at || null };
+    // Nothing to say of the file (03.12.2026): the line stays, «Nothing to read in the photo», of its one height.
+    const silent = a.state === 'silent' || (a.state === 'ready' && !(typeof a.text === 'string' && a.text.trim()));
+    return { state: silent ? 'silent' : a.state, media, reason: typeof a.reason === 'string' ? a.reason : '', at: a.at || null };
   }
 
   // The person's own words of a message whose file the digest reads (as `ownWords` in ProfiView.swift): what the
@@ -1408,7 +1409,10 @@
             if (coming) said.own = withoutFileMarks(said.own, stored);
             // A voice message or an audio the database heard (voiceTextOf): its text stands under its own button in the
             // row of the sound, not as the words of the bubble; the row also knows whether it came to Gennady and when.
-            const voiceText = voiceTextOf(look, stored);
+            // A fresh voice message of the person the base has not heard yet: its line «Lex is listening…» stands from the
+            // first frame, of the one height of the line its words take (03.12.2026).
+            const voiceText = voiceTextOf(look, stored) || (!out && !look.attachment && stored.some((f) => (f.kind === 'voice' || f.kind === 'audio') && f.path)
+              && Date.now() - (Date.parse(t.authoredAt || '') || 0) < 10 * 60 * 1000 ? { state: 'working', text: '', reason: '' } : null);
             const words = voiceText ? '' : said.own;
             // The viewer of a photo (В7.107) names who sent it, when, and the caption.
             const view = { who: out ? 'You' : author || (data && data.client) || '', at: t.authoredAt, caption: words };

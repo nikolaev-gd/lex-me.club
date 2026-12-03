@@ -1780,55 +1780,19 @@
     } catch (_) { /* heard for this page only */ }
   }
 
-  // ── The text of a voice message (В7.21) ──
+  // ── The text of a voice message (В7.21; one look with the digest of a file since 03.12.2026) ──
   // What the agent «Разбор вложений» of the database heard in it (`look.attachment` of the message, the page passes it as
-  // `f.transcript` = { state, text }): under the row a quiet pill 32 in a button of 44 — `working` «Transcribing…»
-  // shimmering, not pressed; `ready` «Transcribe», a press opens the text (Markdown, the size of the bubble) under it and
-  // the button says «Hide text», then «Show text»; `failed` (or ready with no words) «No text», muted, not pressed; any
-  // other state — no button. Open or closed is kept by the path while the page lives: a row drawn again stays as it was.
-  const trOpen = new Map();
-  const TEXT_ICON = 'M4 6h10M9 6v12M14 12h6M17 12v6';
+  // `f.transcript` = { state, text, reason }): under the row the folded line of the digest (digestLine), one height in every
+  // state — `working` «Lex is listening to the voice message…» shimmering; `ready` «Voice text», the start of the words
+  // and the chevron, a press opens the text (Markdown); `failed` the alert and «Could not hear the voice message»;
+  // `silent` (or ready with no words) «No words in the voice message». Open or closed is kept by the path while the page
+  // lives: a row drawn again stays as it was.
   function transcriptPart(f, box) {
     const t = f.transcript && typeof f.transcript === 'object' ? f.transcript : null;
     const words = t && typeof t.text === 'string' ? t.text.trim() : '';
-    const state = !t ? '' : t.state === 'ready' ? (words ? 'ready' : 'failed') : /^(working|failed)$/.test(t.state) ? t.state : '';
+    const state = !t ? '' : t.state === 'ready' ? (words ? 'ready' : 'silent') : /^(working|failed|silent)$/.test(t.state) ? t.state : '';
     if (!state) return;
-    const b = make('button', `lex-voice-tr is-${state}`);
-    b.type = 'button';
-    const label = make('span', state === 'working' ? 'lex-voice-tr-label lex-think-words is-shimmer' : 'lex-voice-tr-label');
-    // A zone of 44 with the pill of 32 inside, as the speed (В5).
-    const pill = make('span', 'lex-voice-tr-pill');
-    if (state !== 'working') {
-      const icon = svg('0 0 24 24', 16);
-      icon.appendChild(shape('path', { d: TEXT_ICON, fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round' }));
-      pill.appendChild(icon);
-    }
-    pill.appendChild(label);
-    b.appendChild(pill);
-    box.appendChild(b);
-    if (state !== 'ready') {
-      b.disabled = true;
-      label.textContent = state === 'working' ? 'Transcribing…' : 'No text';
-      if (state === 'working') b.setAttribute('aria-busy', 'true');
-      return;
-    }
-    const text = make('div', 'lex-voice-text');
-    text.lang = 'ru';
-    let drawn = false;
-    const show = () => {
-      const open = trOpen.get(f.path) === true;
-      if (open && !drawn) {
-        drawn = true;
-        const W = global.WcMarkdown;
-        if (W && typeof W.into === 'function') W.into(text, words); else text.textContent = words;
-      }
-      text.hidden = !open;
-      label.textContent = !trOpen.has(f.path) ? 'Transcribe' : open ? 'Hide text' : 'Show text';
-      b.setAttribute('aria-expanded', String(open));
-    };
-    show();
-    box.appendChild(text);
-    b.addEventListener('click', () => { trOpen.set(f.path, trOpen.get(f.path) !== true); show(); });
+    box.appendChild(digestLine(words, { state, media: 'voice', reason: t.reason || '', at: f.at || null, key: `voice:${f.path}`, first: true }));
   }
 
   // A voice message or an audio (В7.21): the round play button 44, the wave of 34 bars (a press or a drag moves the
@@ -3843,28 +3807,42 @@
     return plain.length > 140 ? `${plain.slice(0, 140)}…` : plain;
   }
   function digestFold(words, markdown, o) {
-    const opt = o || {};
-    const state = opt.state === 'working' || opt.state === 'failed' ? opt.state : 'ready';
-    const what = opt.many ? 'album' : (DIGEST_WHAT[opt.media] || 'file');
     const body = make('div', 'lex-bubble-text has-digest');
     if (words) body.appendChild(global.LexLinks.into(make('div', 'lex-digest-words'), words));
-    const fold = make('div', `lex-dg is-${state}${words ? '' : ' is-first'}`);
+    body.appendChild(digestLine(markdown, Object.assign({}, o || {}, { first: !words })));
+    return body;
+  }
+  // The folded line itself (03.12.2026: one look for the digest of a file and the text of a voice message, one height in
+  // every state): `working` — «Lex is reading the photo…» shimmering; `failed` — the alert and why; `silent` — the base
+  // has nothing to say of the file, «Nothing to read in the photo», still (why — its hint); `ready` — the line that opens.
+  // o: { state, media, many, reason, at, key, first } — media 'voice' is the text of a voice message or an audio.
+  const VOICE_LINES = { label: 'Voice text', working: 'Lex is listening to the voice message…', failed: 'Could not hear the voice message', silent: 'No words in the voice message' };
+  function digestLine(markdown, o) {
+    const opt = o || {};
+    const state = /^(working|failed|silent)$/.test(opt.state) ? opt.state : 'ready';
+    const voice = opt.media === 'voice' || opt.media === 'audio';
+    const what = opt.many ? 'album' : (DIGEST_WHAT[opt.media] || 'file');
+    const fold = make('div', `lex-dg is-${state}${opt.first ? ' is-first' : ''}`);
     fold.dataset.lexSkip = '';
     const mark = (ds) => { const m = make('span', 'lex-dg-mark'); m.appendChild(ds ? strokes(ds, 16) : sparkle(16)); return m; };
     if (state === 'working') {
-      fold.append(mark(null), make('span', 'lex-dg-shim', `Lex is reading the ${what}…`));
-      body.appendChild(fold);
-      return body;
+      fold.append(mark(null), make('span', 'lex-dg-shim', voice ? VOICE_LINES.working : `Lex is reading the ${what}…`));
+      return fold;
     }
+    const why = String(opt.reason || '').trim();
     if (state === 'failed') {
-      const why = String(opt.reason || '').trim();
-      fold.append(mark(ALERT_MARK), make('span', 'lex-dg-lead', `Could not read the ${what}${why ? `: ${why}` : ''}`));
-      body.appendChild(fold);
-      return body;
+      fold.append(mark(ALERT_MARK), make('span', 'lex-dg-lead', `${voice ? VOICE_LINES.failed : `Could not read the ${what}`}${why ? `: ${why}` : ''}`));
+      return fold;
+    }
+    if (state === 'silent') {
+      const line = make('span', 'lex-dg-lead', voice ? VOICE_LINES.silent : `Nothing to read in the ${what}`);
+      if (why) line.title = why;
+      fold.append(mark(null), line);
+      return fold;
     }
     const head = make('button', 'lex-dg-head');
     head.type = 'button';
-    const label = opt.media === 'video' ? 'Video and words' : 'Lex digest';
+    const label = voice ? VOICE_LINES.label : opt.media === 'video' ? 'Video and words' : 'Lex digest';
     const lead = make('span', 'lex-dg-lead', digestLead(markdown));
     const chev = strokes(DOWN_D, 14);
     chev.setAttribute('class', 'lex-dg-chev');
@@ -3900,8 +3878,7 @@
       if (key) { if (open) digestOpen.add(key); else digestOpen.delete(key); }
       paint(open);
     });
-    body.appendChild(fold);
-    return body;
+    return fold;
   }
 
   function emojiOnly(text) {
@@ -5123,7 +5100,7 @@
 
   global.LexMessage = { grow, cells, cell: drawCell, message, entry, intake, task, taskWords, dayLine, newLine, mark, timeOf, dayOf, call, callLength,
     NEWS_KINDS, newsKind, newsKindName, newsCard, newsCardRead, newsWhen, newsSource, talkLine,
-    CHANNELS, channel, channelName, stamp, bubble, digest, digestFold, photos, album, tiles, viewer, fileKind, fileRing, answerFiles, dropZone, files, fileChip, sizeText, durationText, notice, fold, talkMark, setTalkMark, stampOf, eyeOff, sparkle,
+    CHANNELS, channel, channelName, stamp, bubble, digest, digestFold, digestLine, photos, album, tiles, viewer, fileKind, fileRing, answerFiles, dropZone, files, fileChip, sizeText, durationText, notice, fold, talkMark, setTalkMark, stampOf, eyeOff, sparkle,
     sendHold, editField, avatar, nameTint, memberName, authorName, avatarMark, avatarBrand, button, brief, readMore, FOLD_CHARS, unsent, taskStop, devTaskOf, devTaskRunning, question, whois, questionPack, packTitle, packRows, replyBar, replyIcon, order, orderWords, countdown,
     quote, quoteName, quoteWords, emojiOnly, reactions, reactBar, forwarded, earlier, sticker, ticks, setTicks, tickStatus, messageSheet, messageIcon,
     flash, attachMenu, placeMore, openMenu, copyText, plainOf, htmlOf, selectMode, isBusy, setSelfName, selectedIn, selectionReply, menuRetry, morph };

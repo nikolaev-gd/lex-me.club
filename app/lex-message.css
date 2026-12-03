@@ -285,7 +285,7 @@
 .lex-tile img:not([src]) { visibility: hidden; }
 .lex-tile:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 /* A voice message (the canvas «Лента Lex: голос», «Чат с Лизой», 29.11.2026): the round play button (44, В5), the wave
-   of 34 bars, the time and under it the dot of a message not heard yet, the speed; under the row the button of its text. */
+   of 34 bars, the time and under it the dot of a message not heard yet, the speed; under the row the line of its text. */
 .lex-bubble .lex-voice-box { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
 .lex-bubble .lex-voice-box > .lex-voice { align-self: stretch; }
 .lex-bubble .lex-voice { display: flex; align-items: center; gap: 10px; min-width: 0; }
@@ -314,31 +314,6 @@
 .lex-bubble.is-out .lex-voice-time { color: var(--lex-bubble-out-meta); }
 .lex-bubble .lex-voice-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--attention); visibility: hidden; }
 .lex-bubble .lex-voice.is-unplayed .lex-voice-dot { visibility: visible; }
-/* The button of the text: a zone of 44 (В5) that stands 6 past the pill over and under it, the pill 32 inside —
-   radius 12, 0 10 inside, the mark 16 and 13 `--fg-soft` on `--lex-plate`; under the cursor `--lex-plain-fg` on
-   `--bg-active`. «Transcribing…» shimmers (the common shimmer of «Thinking…», lex-turn-work.css); «No text» is muted
-   and not pressed. The text under it — Markdown at the size of the bubble. */
-.lex-bubble .lex-voice-tr {
-  -webkit-appearance: none; appearance: none;
-  display: grid; place-items: center start; height: 44px; margin: -4px 0 -6px 2px; padding: 0;
-  border: 0; background: transparent; color: var(--fg-soft, var(--lex-plate-fg));
-  font: inherit; font-size: 13px; line-height: 16px; cursor: pointer; touch-action: manipulation;
-}
-.lex-bubble .lex-voice-tr-pill {
-  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border-radius: 12px;
-  background: var(--lex-plate); transition: background-color 120ms ease, color 120ms ease;
-}
-.lex-bubble .lex-voice-tr svg { flex: none; }
-.lex-bubble .lex-voice-tr:not(:disabled):hover, .lex-bubble .lex-voice-tr:not(:disabled):active { color: var(--lex-plain-fg); }
-.lex-bubble .lex-voice-tr:not(:disabled):hover .lex-voice-tr-pill, .lex-bubble .lex-voice-tr:not(:disabled):active .lex-voice-tr-pill {
-  background: var(--bg-active, var(--lex-plate));
-}
-.lex-bubble .lex-voice-tr:focus-visible { outline: none; }
-.lex-bubble .lex-voice-tr:focus-visible .lex-voice-tr-pill { box-shadow: 0 0 0 2px var(--line-strong, var(--lex-track)); }
-.lex-bubble .lex-voice-tr:disabled { cursor: default; }
-.lex-bubble .lex-voice-tr.is-failed { color: var(--fg-muted, var(--lex-plate-fg)); }
-.lex-bubble .lex-voice-text { align-self: stretch; padding: 6px 4px 0; color: var(--lex-plain-fg); overflow-wrap: anywhere; }
-.lex-bubble .lex-voice-text[hidden] { display: none; }
 /* The speed of the sound, right of the time: a zone of 44 (В5) that stands 4 past its neighbours on each
    side, a pill 24 high inside — radius 12, 0 8 inside, 12/650 in figures of one width. The same tokens in
    a bubble that went to the client. Under the cursor, pressed or with its menu open — --bg-active. */
@@ -607,7 +582,8 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
 /* The digest of a photo, a video or a document folded (В7.21, the board «Вложения», 29.11.2026): under the file and the
    person's words a hairline, then one line 44 — the sparkle, «Lex digest», the start of the text, a chevron; the press
    opens the Markdown of the digest under it and «Only you see this · Lex, 14:32» 12 --fg-faint at its bottom. While the
-   agent reads it — the sparkle and «Lex is reading the photo…» shimmering; failed — the alert and why. */
+   agent reads it — the sparkle and «Lex is reading the photo…» shimmering; failed — the alert and why; nothing to say
+   (silent) — «Nothing to read in the photo», still. The text of a voice message is the same line («Transcript»). */
 .lex-bubble .lex-dg { margin: 6px -8px 0; padding: 0 8px; border-top: 1px solid var(--line, var(--lex-plate)); }
 .lex-bubble .lex-dg.is-first { margin-top: 0; border-top: 0; }
 /* Under a photo or a file the folded line takes the width of what is over it and never widens the bubble past it (its
@@ -617,12 +593,14 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
 .lex-bubble .lex-dg-shim { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lex-bubble .lex-dg-mark { flex: none; display: grid; place-items: center; width: 16px; height: 16px; color: var(--fg-muted); }
 .lex-bubble .lex-dg-mark svg { display: block; }
-.lex-bubble .lex-dg.is-working, .lex-bubble .lex-dg.is-failed {
+.lex-bubble .lex-dg.is-working, .lex-bubble .lex-dg.is-failed, .lex-bubble .lex-dg.is-silent {
   display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; line-height: 18px; color: var(--fg-muted);
 }
 .lex-bubble .lex-dg.is-failed .lex-dg-mark { color: var(--danger); }
+/* Under the row of a voice message the same line, across the bubble (03.12.2026: one look with the digest). */
+.lex-bubble .lex-voice-box > .lex-dg { align-self: stretch; }
 .lex-bubble .lex-dg-shim {
-  background: linear-gradient(90deg, var(--fg-faint) 0%, var(--fg) 50%, var(--fg-faint) 100%) 0 0 / 200% 100%;
+  background: linear-gradient(90deg, var(--fg-faint, var(--fg-muted)) 0%, var(--fg) 50%, var(--fg-faint, var(--fg-muted)) 100%) 0 0 / 200% 100%;
   -webkit-background-clip: text; background-clip: text; color: transparent; animation: lex-dg-shim 1.6s linear infinite;
 }
 @keyframes lex-dg-shim { from { background-position: 100% 0; } to { background-position: -100% 0; } }
