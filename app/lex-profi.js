@@ -1148,10 +1148,11 @@
       return !P || typeof P.quotesPart !== 'function' ? true : P.quotesPart(ch, data && data.quotePart, profile && profile.channels);
     };
     // The price a draft of an order chat will have (the window takes the order's price, the tag's own sum over it,
-    // profi_box_at.sql): the price of a window the chat has, with the tag's sum. None known — none drawn.
+    // profi_box_at.sql): the price of a window the chat has, else the order's own (profi_open_price.sql: the first reply
+    // has no window yet, and its line stands from the first word), with the tag's sum. None known — none drawn.
     const draftPrice = (p) => {
       const ws = ((data && data.windows) || []).filter((w) => w && !w.direct && w.price);
-      const base = ws.length ? ws[ws.length - 1].price : null;
+      const base = ws.length ? ws[ws.length - 1].price : (data && data.price) || null;
       if (!p.price) return base;
       return Object.assign({}, base || {}, p.price);
     };
