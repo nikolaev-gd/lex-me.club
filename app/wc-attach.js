@@ -818,10 +818,25 @@
     // The draft of a chat (lex-drafts.js `attach`): what the field holds, as words a store can keep — a
     // picture by its key in this page's store of pictures (the pixels stay there), a file by its record
     // (it is in the bucket already). A file still uploading is not kept: it has no record yet.
-    snapshot() {
-      const images = pending.concat(coming).sort((a, b) => a.seq - b.seq).map(pictureRef);
+    // o.paths — a press that takes the field and may give it back (a refusal, 04.12.2026): a picture keeps the path it
+    // was uploaded to, so it is not uploaded again; a draft keeps no path. The press's snapshot is there whenever the
+    // field holds anything: a file still uploading is added to it once the press holds the field (holdBusy).
+    snapshot(o) {
+      const ref = o && o.paths ? (a) => Object.assign(pictureRef(a), a.path ? { path: a.path } : {}) : pictureRef;
+      const images = pending.concat(coming).sort((a, b) => a.seq - b.seq).map(ref);
       const kept = files.filter((f) => f.rec).map(fileRef);
+      if (o && o.paths) return this.count() ? { images, files: kept, entries: [] } : null;
       return images.length || kept.length ? { images, files: kept } : null;
+    },
+    // The press holds the field (wc-composer.js 'held'): the snapshot it was given is made again as the field stands
+    // now (a file may have uploaded while the sheet of the time was open); a file still uploading goes on uploading,
+    // kept as an entry (its upload's promise) — restore() gives it back, dropHeld() takes it off the bucket.
+    holdBusy(snap) {
+      if (!snap) return;
+      const now = this.snapshot({ paths: true }) || { images: [], files: [] };
+      snap.images = now.images;
+      snap.files = now.files;
+      snap.entries = files.filter((f) => !f.rec).map(entryOf);
     },
 
     // Off the field, as the chat is left: the picture stays in the store and the file in the bucket —
@@ -862,6 +877,13 @@
         if (!f || !f.rec || !f.rec.path) continue;
         files.push({ id: ++fileSeq, name: f.name || f.rec.name || 'file', mime: f.mime || f.rec.mime || '', bytes: f.bytes || 0, busy: false, rec: f.rec });
       }
+      // a file the press held while it uploaded: by its record once there, else its bytes once more
+      for (const e of Array.isArray(snap.entries) ? snap.entries : []) {
+        const rec = e && e.wait ? await e.wait.catch(() => null) : (e && e.rec);
+        if (mine !== restoreSeq) return;
+        if (rec && rec.path) files.push({ id: ++fileSeq, name: e.name || rec.name || 'file', mime: rec.mime || e.mime || '', bytes: rec.bytes || e.bytes || 0, busy: false, rec });
+        else if (e && e.file) acceptFile(e.file);
+      }
       if (files.length) paint();
       for (const im of list) {
         let row = null;
@@ -875,7 +897,7 @@
         if (!base64 || pending.some((a) => a.key === im.key)) { paint(); continue; }
         place({
           key: im.key, seq: im.seq, name: im.name || '', mime: row.mime || im.mime, width: row.width || im.width, height: row.height || im.height,
-          base64, previewUrl: URL.createObjectURL(row.blob),
+          base64, previewUrl: URL.createObjectURL(row.blob), ...(im.path ? { path: im.path } : {}),
         });
         paint();
       }
@@ -943,7 +965,16 @@
         }
         return out;
       };
-      return { list, done, files: ents, images: pics };
+      // pictures — the same pictures as the field's snapshot keeps them: Edit puts them back as they were (restore).
+      return { list, done, files: ents, images: pics, pictures: pics.map((a) => Object.assign(pictureRef(a), a.path ? { path: a.path } : {})) };
+    },
+
+    // A field the press held (snapshot with paths) is over — the text went, or was deleted: its files that went nowhere
+    // (an order chat) leave the bucket; its pictures stay in this page's store, as any picture that was sent.
+    dropHeld(snap) {
+      const drop = (rec) => { if (rec && rec.path && global.LexFileAttach) LexFileAttach.webDrop(rec.path).catch(() => {}); };
+      for (const f of (snap && Array.isArray(snap.files)) ? snap.files : []) if (f) drop(f.rec);
+      for (const e of (snap && Array.isArray(snap.entries)) ? snap.entries : []) if (e && e.wait) e.wait.then(drop, () => {});
     },
 
     // The field's pictures and files went to a person (forPerson): off the field, kept in the bucket — the program that

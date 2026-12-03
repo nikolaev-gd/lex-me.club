@@ -1902,8 +1902,9 @@
       // its place (laterOfChat) — a chat of the folders by `sends[].op`, an order chat by the window's turn
       // 'profi:direct:<op>'; a reading before the answer finds no row and keeps the press. Refused or no answer — the
       // window goes and deps.laterBack gives the words, the line and the files back (wc-app.js).
-      //   o = { text, at (Date), quoteUid, piece, files (the records of the bucket), call(op) → the door's answer,
-      //         taken(r) — the server took it }
+      //   o = { text, at (Date), quoteUid, piece, files (the records of the bucket), field (the field as it stood,
+      //         WcAttach.snapshot: it comes back as it was on a refusal), call(op) → the door's answer, taken(r) — the
+      //         server took it }
       laterPress(o) {
         const line = typeof deps.replyNow === 'function' ? deps.replyNow() : null;
         const files = Array.isArray(o.files) ? o.files : [];
@@ -1917,7 +1918,7 @@
           if (why === null && r && r.ok === false) why = r.text || '';
           if (why !== null) {
             self.localDrop(local);
-            if (typeof deps.laterBack === 'function') deps.laterBack({ text: o.text, line, files, why });
+            if (typeof deps.laterBack === 'function') deps.laterBack({ text: o.text, line, field: o.field || null, why });
             else if (deps.notify) deps.notify(`Not sent. ${why}`.trim());
             return;
           }
@@ -2729,7 +2730,7 @@
             icon: 'clock',
             run: async (_t, extra) => {
               const at = await global.LexSendLater.pick({ text: text || (opts && opts.what) || '', client: data.client || data.title || null });
-              return at ? deps.sendText(text, quoteUid, { piece, at, files: filesOf(extra) }) : false;
+              return at ? deps.sendText(text, quoteUid, { piece, at, files: filesOf(extra), field: (extra && extra.field) || null }) : false;
             },
           }] : [];
           if (data.kind === 'group') {
@@ -2753,7 +2754,10 @@
         // feed at once, with the number of its press (the window's turn 'profi:direct:<op>', the message's send_op), and
         // leaves the field at once; the server is waited for by the bubble. No answer — the same number again (the server
         // keeps one window per number); a refusal — the bubble says why, Retry by a hold, Edit, Delete.
-        const sendNow = () => {
+        // field — the pictures and files of the field as they stood (wc-composer.js: they went nowhere, the head said so):
+        // held off the field until the server took the text, then dropped; a refusal gives them back with the words (Edit).
+        const fieldDone = (field) => { if (field && typeof deps.fieldDone === 'function') deps.fieldDone(field); };
+        const sendNow = (field) => {
           const op = opKey(newOpId());   // a UUID, as profi_send_text checks (lex_profi_check_op)
           const local = self.localSend({ op, text, quoteUid: quoteUid || null, quoteText: (piece && piece.text) || null });
           if (quoteUid && typeof deps.replyDone === 'function') deps.replyDone();
@@ -2765,8 +2769,9 @@
             onEdit: () => {
               if (typeof deps.putBack === 'function' && !deps.putBack(text)) return;
               self.localDrop(local);
+              if (field && typeof deps.fieldBack === 'function') deps.fieldBack(field);
             },
-            onDelete: () => self.localDrop(local),
+            onDelete: () => { self.localDrop(local); fieldDone(field); },
           });
           const go = async () => {
             let r = null;
@@ -2778,16 +2783,22 @@
             }
             if (r && r.ok === false) { failed(r.text || 'Try again.'); return false; }
             self.localSet(local, { state: 'taken' });
+            fieldDone(field);
+            field = null;
             deps.reload();
             return true;
           };
           go();
-          return true;
+          return 'held';
         };
-        const send = async (at) => {
-          if (!at && typeof self.localSend === 'function') return sendNow();
+        const send = async (at, field) => {
+          if (!at && typeof self.localSend === 'function') return sendNow(field);
           // At a time (03.12.2026): the window of the scheduled text stands at the press, the field is cleared at once.
-          if (at) return !!self.laterPress({ text, at, quoteUid, piece, call: (op) => door().direct(text, { op, quote: quoteUid, piece, at }) });
+          if (at) {
+            self.laterPress({ text, at, quoteUid, piece, field, taken: () => fieldDone(field),
+              call: (op) => door().direct(text, { op, quote: quoteUid, piece, at }) });
+            return 'held';
+          }
           let r = null;
           try {
             r = await door().direct(text, { quote: quoteUid, piece, at });
@@ -2814,13 +2825,13 @@
           head: `To ${data.client || 'the client'}, without Lex`,
           // «Schedule…» — where the door of the chat has a time for the text (an order chat: profi_send_text with p_at).
           items: [
-            { label: `Send to ${self.attachedAddress(place) || placeName(place)} now`, icon: mark || 'send', run: () => send(null) },
+            { label: `Send to ${self.attachedAddress(place) || placeName(place)} now`, icon: mark || 'send', run: (_t, extra) => send(null, extra && extra.field) },
           ].concat(door().later ? [{
             label: 'Schedule…',
             icon: 'clock',
-            run: async () => {
+            run: async (_t, extra) => {
               const at = await global.LexSendLater.pick({ text, client: data.client });
-              return at ? send(at) : false;
+              return at ? send(at, extra && extra.field) : false;
             },
           }] : []),
         };

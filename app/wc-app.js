@@ -4781,6 +4781,10 @@
       // «Schedule…» pressed (lex-profi.js laterPress): the line over the field as it stood, and — refused — the words back.
       replyNow: () => reply,
       laterBack: (o) => laterBack(chat, o),
+      // The field a press held (wc-composer.js 'held'): back on the field as it was (Edit of a text that did not go), or
+      // its files out of the bucket once the text went without them (an order chat).
+      fieldBack: (f) => { if (global.WcAttach) WcAttach.restore(f); },
+      fieldDone: (f) => { if (global.WcAttach && typeof WcAttach.dropHeld === 'function') WcAttach.dropHeld(f); },
       edit: (e) => startEdit(e),
       editText: (uid, text, op) => editSentText(uid, text, op),
       react: (uid, emoji) => reactSent(uid, emoji),
@@ -4953,12 +4957,17 @@
       // «Schedule…» pressed (lex-profi.js laterPress): the line over the field as it stood, and — refused — the words back.
       replyNow: () => reply,
       laterBack: (o) => laterBack(chat, o),
+      // The field a press held (wc-composer.js 'held'): back on the field as it was (Edit of a text that did not go), or
+      // its files out of the bucket once the text went without them (an order chat).
+      fieldBack: (f) => { if (global.WcAttach) WcAttach.restore(f); },
+      fieldDone: (f) => { if (global.WcAttach && typeof WcAttach.dropHeld === 'function') WcAttach.dropHeld(f); },
       edit: (e) => startEdit(e),
       editText: (uid, text, op) => editSentText(uid, text, op),
       react: (uid, emoji) => reactSent(uid, emoji),
       notify: (text) => toast(text, { error: true }),
       reload: () => refreshFolderChat().catch((e) => console.warn('[wc] folder chat:', e && e.message)),
-      sendText: (text, quoteUid, opts) => sendToFolder(chat, text, quoteUid, opts && opts.at, opts && opts.files, opts && opts.pending, opts && opts.piece),
+      sendText: (text, quoteUid, opts) => sendToFolder(chat, text, quoteUid, opts && opts.at, opts && opts.files, opts && opts.pending, opts && opts.piece,
+        opts && opts.field),
       // The door of the chat (LexDraftBox.door): its boxes and the held arrow go to the person by folder-send.
       folderSend: (body) => WcBus.call('WC_FOLDER_SEND', { body }),
       // The agent «Кто это» (В7.50, В7.54): a link of Lex in its words or a line of its message opens that chat; a word
@@ -5088,23 +5097,22 @@
   // text; a file that did not upload or a refusal of the server — not sent, under it Retry, Edit and Delete (В7.47).
   // piece — { text, offset }: the words of the quoted message the text answers (pieceOf); the messenger quotes them.
   // A text at a time the server refused or did not answer (lex-profi.js laterPress, 03.12.2026): its window has gone; the
-  // same chat with an empty field and no line over it takes the words, the line of the Reply and the files back, to be
-  // changed or scheduled again; anything typed since is never touched — then only the words why.
+  // same chat with an empty field and no line over it takes the words, the line of the Reply and the field's pictures and
+  // files back as they stood at the press (o.field, WcAttach.snapshot: a picture as its preview, 04.12.2026), to be
+  // changed or scheduled again; anything typed or attached since is never touched — then only the words why.
   function laterBack(chat, o) {
     const why = `Not sent. ${(o && o.why) || ''}`.trim();
-    if (profiChat !== chat || reply || WcComposer.text().trim()) { toast(why, { error: true }); return; }
+    const attached = global.WcAttach && typeof WcAttach.count === 'function' ? WcAttach.count() : 0;
+    // Nothing of the field is dropped here: no answer may still be a text the server took, with these files.
+    if (profiChat !== chat || reply || WcComposer.text().trim() || attached) { toast(why, { error: true }); return; }
     WcComposer.setText(o.text || '');
     if (o.line) setReply(o.line);
-    const recs = Array.isArray(o.files) ? o.files : [];
-    if (recs.length && global.WcAttach && typeof WcAttach.putBack === 'function') {
-      WcAttach.putBack(recs.map((r) => ({ name: r.name, mime: r.mime, bytes: r.bytes, rec: r })))
-        .catch((e) => console.warn('[wc] files back:', e && e.message));
-    }
+    if (o.field && global.WcAttach) WcAttach.restore(o.field);
     WcComposer.focus();
     toast(why, { error: true });
   }
 
-  async function sendToFolder(chat, text, quoteUid, at, files, pending, piece) {
+  async function sendToFolder(chat, text, quoteUid, at, files, pending, piece, field) {
     const words = String(text || '').trim();
     // Files with no words go too (Gennady 02.12.2026): a message without a caption.
     const hasFiles = (Array.isArray(files) && files.length > 0) || !!(pending && Array.isArray(pending.list) && pending.list.length);
@@ -5122,10 +5130,10 @@
     // by the window.
     if (at && typeof chat.laterPress === 'function') {
       const recs = Array.isArray(files) ? files : [];
-      chat.laterPress({ text: words, at, quoteUid, piece, files: recs,
+      chat.laterPress({ text: words, at, quoteUid, piece, files: recs, field: field || null,
         call: (op) => chat.door().direct(words, { op, quote: quoteUid || null, piece: piece || null, at, ...(recs.length ? { files: recs } : {}) }),
         taken: (r) => { if (r && r.test) toast('The folder is in the test mode: the text went to your test chat.'); } });
-      return true;
+      return 'held';
     }
     let out;
     try {
@@ -5163,6 +5171,8 @@
         WcComposer.setText(words);
         WcComposer.focus();
         WcAttach.putBack(pending.files);
+        // its pictures too, as they stood in the field (their previews; 04.12.2026)
+        if (Array.isArray(pending.pictures) && pending.pictures.length) WcAttach.restore({ images: pending.pictures });
       },
       onDelete: () => {
         chat.localDrop(local);
@@ -8445,6 +8455,8 @@
     toggleVoice,
     // The page's own piece for the live checks of dev-tools (check-message-edit.mjs, check-message-react.mjs): a chat of a person made as the page makes it.
     makeFolderChat,
+    // The same for an order chat of Profi.ru (check-schedule-now.mjs: what the field held comes back on a refusal).
+    makeProfiChat,
     // The open chat of a person read again as a signal of the server reads it (check-message-edit.mjs: a reading that
     // comes while an edit is on its way).
     readChatAgain: (opts) => refreshProfiChat(opts || {}),

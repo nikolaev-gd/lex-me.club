@@ -1175,6 +1175,10 @@
       // where the door carries them (a chat of the folders: `files: 'go'` — the item gets them, uploaded, as
       // run(text, { files }), and they leave the field kept in the bucket); in an order chat they do not go without the
       // model — the head of the menu says so, and they leave the field with the words.
+      // An item that stands its text in the chat at the press («Schedule…», the order chat's «Send now») gets the field as
+      // it stood, run(text, { field }) (WcAttach.snapshot with paths), and answers 'held': the field's pictures and files
+      // leave it kept — the item gives them back on a refusal (Edit) as they were, or drops the ones that went nowhere once
+      // its text went (WcAttach.dropHeld; 04.12.2026).
       // Files with no words (Gennady 02.12.2026): in a chat of the folders the hold sends them alone, as a message without
       // a caption; the menu names what goes («Photo», the file's name) instead of the empty text. An order chat: no words —
       // no hold, as before (lex-profi.js sendMenu).
@@ -1245,18 +1249,23 @@
                 try { await it.run(text, { pending }); } catch (err) { toast((err && err.message) || 'Not sent.', { error: true }); }
                 return;
               }
+              let field = null;   // the field as it stood at the press (WcAttach.snapshot with paths)
               try {
                 const key = go && typeof WcAttach.chatKey === 'function' ? WcAttach.chatKey() : null;   // set by wc-app.js
                 const files = go ? await WcAttach.forPerson(key) : null;
-                ok = await it.run(text, files && files.length ? { files } : {});
+                field = global.WcAttach && typeof WcAttach.snapshot === 'function' ? WcAttach.snapshot({ paths: true }) : null;
+                ok = await it.run(text, Object.assign(files && files.length ? { files } : {}, field ? { field } : {}));
               } catch (err) {
                 toast((err && err.message) || 'Not sent.', { error: true });
               }
-              if (ok && go) WcAttach.sent();   // they went with the words: kept in the bucket for the sender
+              // they went with the words, or the press holds them: kept in the bucket for the sender or for a refusal (a
+              // file still uploading goes on, held by the press's snapshot)
+              if (ok === 'held' && field && typeof WcAttach.holdBusy === 'function') WcAttach.holdBusy(field);
+              if (ok === 'held' || (ok && go)) WcAttach.sent();
               if (ok && elInput.value.trim() === text) {
                 // The field is cleared whole: in an order chat its files went nowhere and are not left behind (the head
-                // said so).
-                clearHeld(ways.files === 'stay');
+                // said so) — unless the press holds them until the server answers.
+                clearHeld(ways.files === 'stay' && ok !== 'held');
               }
             },
           })),
