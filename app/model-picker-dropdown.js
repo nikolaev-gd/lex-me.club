@@ -62,6 +62,23 @@
     return supported.includes('low') ? 'low' : (supported[0] || 'none');
   }
 
+  // A model of a job that is not in the registry (03.12.2026): `extra_models` of a job of an agent — a model its program
+  // calls itself, outside Anthropic («Microsoft-Decision-1.1» of the Person agent's Deadline check). Its id names the
+  // maker first: «Microsoft-Decision-1.1» → provider «microsoft», group «Microsoft», label «Decision 1.1». It has no
+  // levels and no fallback. The same rule on the iPhone: `ModelCatalog.extra`.
+  function extraModel(id) {
+    const api = String(id || '');
+    const cut = api.indexOf('-');
+    const maker = cut > 0 ? api.slice(0, cut) : '';
+    const rest = cut > 0 ? api.slice(cut + 1) : api;
+    return {
+      provider: maker ? maker.toLowerCase() : 'other',
+      apiModel: api,
+      group: maker || 'Other',
+      label: rest.replace(/-/g, ' ') || api,
+    };
+  }
+
   // The provider shown open: the selected model's, else Claude, else the first.
   function openProvider(selected, ids) {
     if (selected && ids.includes(selected)) return selected;
@@ -183,6 +200,8 @@
   //   decides what happens next (see tailRow in open()).
   // opts.getEffort(apiModel): () => Promise<string|null> — persisted effort.
   // opts.onPick(provider, apiModel, effort): called on a committed choice.
+  // opts.extra: [model id] | null — models outside the registry (`extraModel`), each a row without levels under the
+  //   models, past a line, under its maker's name; onPick(provider, apiModel, '').
   function populateModelRows(container, opts) {
     // Open submenus, by level: 0 — beside a row of `container` (a folded provider, a model's
     // levels, a choice), 1 — beside a row of a level-0 submenu (the levels of a model of a
@@ -273,10 +292,11 @@
     // another model takes «low» (its lowest level when it has no «low»).
     // opts.levels === false — the models alone, no levels (the screen of a job of an agent, 02.12.2026: its level is a
     // row of its own): no submenu, onPick gets the effort ''.
-    function modelRow(parent, provider, m, level) {
+    // bare — a model outside the registry (opts.extra): no levels whatever opts.levels says.
+    function modelRow(parent, provider, m, level, bare) {
       let selected = false;
       try { selected = !!(opts.selected && opts.selected.provider === provider && opts.selected.apiModel === m.apiModel); } catch (_) { /* noop */ }
-      const noLevels = opts.levels === false;
+      const noLevels = opts.levels === false || !!bare;
       const supported = noLevels ? ['none'] : (ModelRegistry.effortSupport[m.apiModel] || ['none']);
       const row = rowWith('ytvocab-model-picker-row', m.label, selected, supported.length > 1);
       let resolvedEffort = null;
@@ -338,6 +358,22 @@
         container.appendChild(groupEl);
       }
       for (const m of group.models) modelRow(container, group.provider, m, 0);
+    }
+    // opts.extra — the job's own models outside the registry: past a line, under the maker's name, without levels.
+    const extra = (Array.isArray(opts.extra) ? opts.extra : []).filter(Boolean).map(extraModel);
+    if (extra.length) {
+      const sep = document.createElement('div');
+      sep.className = 'ytvocab-model-picker-sep';
+      container.appendChild(sep);
+      for (const group of [...new Set(extra.map((m) => m.group))]) {
+        const groupEl = document.createElement('div');
+        groupEl.className = 'ytvocab-model-picker-group-label';
+        groupEl.textContent = group;
+        container.appendChild(groupEl);
+        for (const m of extra.filter((x) => x.group === group)) {
+          modelRow(container, m.provider, m, 0, true);
+        }
+      }
     }
     const folded = only ? [] : groups.filter((g) => g.provider !== openId);
     if (folded.length) {
@@ -454,6 +490,7 @@
       selected: opts.selected,
       provider: opts.provider,
       levels: opts.levels,
+      extra: opts.extra || null,
       leadRow: opts.leadRow
         ? { ...opts.leadRow, onPick: () => { closeActive(); opts.leadRow.onPick(); } }
         : null,
@@ -506,6 +543,7 @@
   //   get() is asked on every open, null — no row.
   // opts.levels: false — the models without their levels: no submenu, onPick(provider, apiModel, '') (the screen of a
   //   job of an agent, where the level is a row of its own); none — the levels as always.
+  // opts.extra: [model id] — the job's own models outside the registry, rows past a line (populateModelRows).
   function mount(trigger, config) {
     trigger.classList.add('ytvocab-model-picker-trigger');
     trigger.addEventListener('click', async (e) => {
@@ -568,12 +606,13 @@
         getEffort: config.getEffort,
         onPick: config.onPick,
         levels: config.levels,
+        extra: config.extra || null,
         side: !!(openOpts && openOpts.side),
       });
   }
 
   global.LexModelPickerDropdown = {
     mount, open, close: closeActive, closeIfInside, populateModelRows,
-    scrollClosesMenu, takeEscapeForMenu,
+    scrollClosesMenu, takeEscapeForMenu, extraModel,
   };
 })(typeof self !== 'undefined' ? self : globalThis);

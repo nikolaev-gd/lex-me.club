@@ -45,7 +45,8 @@
 //                        lex_agent_chats, lex_agent_archived and folder-agents — the list, about, screen, the first runs)
 //   openChat(agent, chatKey, wanted)   a press on a task chat
 //   ask(agent, run)      a press on the bubble of a line of the journal: a new chat with the quote of the line
-//   pickModel(anchor, modelId, onPick(modelId))   the common menu of the models, Anthropic only
+//   pickModel(anchor, modelId, onPick(modelId), o)   the common menu of the models, Anthropic only; o.extra — a job's own
+//                        models that are not Anthropic's (its extra_models), rows past a line
 //   menu(anchor, items)  the menu with notes (WcUI.menu, В7.60)
 //   confirm(title, body, opts), prompt(title, value, opts)   the page's question (WcUI.confirm, WcUI.prompt): the
 //                        agent's own screen asks with them (Delete, Recording description)
@@ -100,9 +101,17 @@
   // The model of a line of the journal, without its level: «Opus 5.5».
   function runModel(model) {
     if (!model) return '';
+    // A job's own model outside Anthropic (extra_models: «Microsoft-Decision-1.1» → «Decision 1.1»).
+    if (!isAnthropic(model)) {
+      const D = global.LexModelPickerDropdown;
+      return (D && D.extraModel && D.extraModel(model).label) || String(model);
+    }
     const R = global.LexAnswerRow;
     return (R && R.modelLabel(`anthropic:${model}:`)) || String(model);
   }
+
+  // A model of Anthropic (claude-…). Any other is a job's own model (extra_models): no levels, no fallback.
+  function isAnthropic(model) { return /^claude-/.test(String(model || '')); }
 
   // The state of an agent: the base's word; an older base without it — from the numbers of the mirror.
   function stateOf(a) {
@@ -1212,7 +1221,8 @@
     }
     // The words of a job's model and level: «Sonnet 5.5», «high» (a job without thinking: «off»).
     const modelWord = (model) => runModel(model) || 'Not set';
-    const levelWord = (j) => (j.thinking === 'off' ? 'off' : String(j.effort || ''));
+    // A job on its own model outside Anthropic has no level: the model alone («Decision 1.1»).
+    const levelWord = (j) => (j.model && !isAnthropic(j.model) ? '' : j.thinking === 'off' ? 'off' : String(j.effort || ''));
     const jobValue = (j) => [modelWord(j.model), levelWord(j)].filter(Boolean).join(' · ');
     const LEVEL_WORDS = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max', off: 'Off' };
     const levelLabel = (v) => LEVEL_WORDS[v] || String(v || '');
@@ -1401,25 +1411,37 @@
         : S.settingRow({ id: 'instruction', title: j.instruction_file ? String(j.instruction_file).split('/').pop() : 'None',
           note: j.instruction_file ? 'A file of its program on the Macs' : 'This job has no instruction' });
       root.appendChild(S.settingsGroup('Instruction', [S.settingsBlock([insRow])]));
+      // The job's own models outside Anthropic (extra_models, 03.12.2026: the Person agent's Deadline check on
+      // Microsoft-Decision-1.1) stand in its menu past a line; on such a model Thinking and Fallback are rows without a
+      // choice, and a pick of the model sends the model alone.
+      const extra = (Array.isArray(j.extra_models) ? j.extra_models : []).filter((m) => typeof m === 'string' && m && !isAnthropic(m));
+      const onExtra = !!j.model && !isAnthropic(j.model);
+      const D = global.LexModelPickerDropdown;
+      const idOf = (m) => (!m ? '' : isAnthropic(m) ? `anthropic:${m}:` : `${(D && D.extraModel ? D.extraModel(m).provider : 'other')}:${m}:`);
       const rows = [
         S.settingRow({ id: 'model', title: 'Model', note: own && !j.model_own ? same : '', menu: { value: modelWord(j.model),
-          onOpen: (anchor) => deps.pickModel(anchor, j.model ? `anthropic:${j.model}:` : '', (id) => {
+          onOpen: (anchor) => deps.pickModel(anchor, idOf(j.model), (id) => {
             const m = String(id).split(':')[1];
             if (m && (m !== j.model || !j.model_own)) save({ model: m });
-          }, { levels: false, lead: own ? { label: `${same} · ${modelWord(agentModel)}`, selected: !j.model_own,
+          }, { levels: false, extra, lead: own ? { label: `${same} · ${modelWord(agentModel)}`, selected: !j.model_own,
             onPick: () => { if (j.model_own) save({ model: null }); } } : null }) } }),
-        S.settingRow({ id: 'thinking', title: 'Thinking', note: own && !j.effort_own && !j.thinking_own ? same : 'How long it thinks before it answers',
-          menu: { value: levelLabel(levelWord(j)), onOpen: (anchor) => deps.menu(anchor, [
-            ...(own ? [{ label: same, note: levelLabel(agentEffort), checked: !j.effort_own && !j.thinking_own,
-              onSelect: () => { if (j.effort_own || j.thinking_own) save({ effort: null, thinking: null }); } }] : []),
-            ...(own ? [{ label: 'Off', note: 'Answers at once, without thinking', checked: j.thinking === 'off' && j.thinking_own,
-              onSelect: () => { if (j.thinking !== 'off') save({ thinking: 'off' }); } }] : []),
-            ...levelsOf(j.model).map((v) => ({ label: levelLabel(v), checked: j.thinking !== 'off' && j.effort === v && (j.effort_own || !own),
-              onSelect: () => { if (j.effort !== v || j.thinking === 'off' || !j.effort_own) save({ effort: v, ...(j.thinking_own ? { thinking: null } : {}) }); } })),
-          ]) } }),
+        onExtra
+          ? S.settingRow({ id: 'thinking', title: 'Thinking', note: `${modelWord(j.model)} answers without thinking` })
+          : S.settingRow({ id: 'thinking', title: 'Thinking', note: own && !j.effort_own && !j.thinking_own ? same : 'How long it thinks before it answers',
+            menu: { value: levelLabel(levelWord(j)), onOpen: (anchor) => deps.menu(anchor, [
+              ...(own ? [{ label: same, note: levelLabel(agentEffort), checked: !j.effort_own && !j.thinking_own,
+                onSelect: () => { if (j.effort_own || j.thinking_own) save({ effort: null, thinking: null }); } }] : []),
+              ...(own ? [{ label: 'Off', note: 'Answers at once, without thinking', checked: j.thinking === 'off' && j.thinking_own,
+                onSelect: () => { if (j.thinking !== 'off') save({ thinking: 'off' }); } }] : []),
+              ...levelsOf(j.model).map((v) => ({ label: levelLabel(v), checked: j.thinking !== 'off' && j.effort === v && (j.effort_own || !own),
+                onSelect: () => { if (j.effort !== v || j.thinking === 'off' || !j.effort_own) save({ effort: v, ...(j.thinking_own ? { thinking: null } : {}) }); } })),
+            ]) } }),
       ];
-      // Fallback: only a job whose program can go to a fallback model (uses_fallback).
-      if (j.uses_fallback) {
+      // Fallback: only a job whose program can go to a fallback model (uses_fallback); on a model outside Anthropic —
+      // a row without a choice.
+      if (j.uses_fallback && onExtra) {
+        rows.push(S.settingRow({ id: 'fallback', title: 'Fallback', note: `${modelWord(j.model)} has no fallback` }));
+      } else if (j.uses_fallback) {
         rows.push(S.settingRow({ id: 'fallback', title: 'Fallback', note: own && !j.fallback_own ? same : 'When the model does not answer',
           menu: { value: j.fallback_model ? modelWord(j.fallback_model) : 'None',
             onOpen: (anchor) => deps.pickModel(anchor, j.fallback_model ? `anthropic:${j.fallback_model}:` : '', (id) => {

@@ -1198,7 +1198,8 @@
       modelLabel: (id) => global.LexAnswerRow.modelLabel(id),
       pickModel: (anchor, id, onPick) => openModelMenu(anchor, id, null, onPick),
       // o (the screen of a job of an agent, 02.12.2026): { levels: false — the models alone, lead: { label, selected,
-      // onPick() } — the row «Same as the agent» over them }.
+      // onPick() } — the row «Same as the agent» over them, extra: [model id] — the job's own models that are not
+      // Anthropic's (its extra_models, 03.12.2026), rows past a line under the Claude models }.
       pickAgentModel: (anchor, id, onPick, o) => openModelMenu(anchor, id, {}, onPick, null, 'anthropic', o),
       markdown: (host, text) => {
         if (global.WcMarkdown && typeof global.WcMarkdown.into === 'function') global.WcMarkdown.into(host, text);
@@ -6050,6 +6051,7 @@
     const lead = o && o.lead;
     D.open(anchor, {
       levels: o && o.levels === false ? false : undefined,
+      extra: (o && o.extra) || null,
       leadRow: lead ? { label: lead.label, isSelected: async () => !!lead.selected, onPick: () => lead.onPick() } : null,
       // the lead row ticked: no model row is ticked
       getSelected: async () => (!(lead && lead.selected) && parts.length >= 2 && parts[1] ? { provider: parts[0], apiModel: parts[1] } : null),
