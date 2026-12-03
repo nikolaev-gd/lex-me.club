@@ -1949,8 +1949,11 @@
       if (e.target.closest(NO_DRAG) || e.target.closest(ROWISH)) return;
       focus(wrap.dataset.id);
     });
+    // The whole board laid anew by the user's own move (the live watcher of jumps hears it as a resize of the window).
+    const moved = () => { if (global.LexMotionWatch && global.LexMotionWatch.whole) global.LexMotionWatch.whole(); };
     function focus(id) {
       if (!find(layout, id)) return;
+      moved();
       focusId = id;
       // The tile's node moves onto the whole board: what scrolls in it keeps its place (a chat stays where it was read).
       const restore = keepState();
@@ -1959,6 +1962,7 @@
     }
     function unfocus() {
       if (!focusId) return false;
+      moved();
       focusId = null;
       paint();
       return true;

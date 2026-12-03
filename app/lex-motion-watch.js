@@ -336,6 +336,14 @@
     hub: isTop,
     configure(d) { deps = Object.assign({}, deps || {}, d || {}); if (isTop && !off && !stand.keep) ask(); return !off; },
     act(name) { spread(String(name || 'act')); },
+    // a change of the whole page the user commanded where this frame does not see the input (a tile put on the whole board
+    // or back — a double click, Escape or «‹» inside a chat's own frame): as a resize of the window, nothing moves by itself
+    whole() {
+      let frames = [];
+      try { frames = [global.top].concat(Array.from(global.top.frames || [])); } catch (_) { frames = [global]; }
+      for (const f of frames) { try { if (f === global) onWhole(); else if (f.LexMotionWatch && f.LexMotionWatch.wholeHere) f.LexMotionWatch.wholeHere(); } catch (_) { /* another origin */ } }
+    },
+    wholeHere() { onWhole(); },
     openHere(name, prime) { open(String(name || 'act'), prime); },
     take,
     isOff: () => off,

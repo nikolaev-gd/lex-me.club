@@ -521,7 +521,8 @@
     // (the screen of who.screen); on — that screen is open.
     // The head drawn again says the same (a send in the chat, a new message: the board is drawn again): the one on the
     // screen stays (03.12.2026, «сообщение целиком»). The «‹» of a unit's first column (wc-board-unit.js) is the unit's.
-    function sameHead(old, head) {
+    // noBack — the «‹» of the board is left out of both: the tile put on the whole board (or back) gains or loses only it.
+    function sameHead(old, head, noBack) {
       if (!old || !head || !old.classList || !old.classList.contains('lex-board-chat-head')) return false;
       const a = old.cloneNode(true);
       for (const x of a.querySelectorAll('.lex-unit-back')) x.remove();
@@ -532,11 +533,29 @@
       // drawing not yet — the same head, its photo named by `data-photo` (03.12.2026: the live watcher saw the head of a
       // person's chat drawn anew at every paint of the board, 41 and 47 times a day).
       const bare = (x) => {
+        if (noBack) for (const b of x.querySelectorAll(':scope > .lex-board-back:not(.lex-unit-back)')) b.remove();
         for (const img of x.querySelectorAll('.lex-avatar > img')) img.remove();
         for (const f of x.querySelectorAll('.has-photo')) f.classList.remove('has-photo');
         return x.outerHTML;
       };
       return bare(a) === bare(head.cloneNode(true));
+    }
+    // The head on the screen stays when the fresh drawing says the same; the tile put on the whole board or back (a double
+    // click on the head, Escape, «‹») changes only its «‹»: that button alone comes or goes, the rest — the face, the name,
+    // the photo already shown — stays (03.12.2026: the live watcher saw the head drawn anew at each such move, 44 a day).
+    function keepHead(old, head) {
+      if (!sameHead(old, head)) {
+        if (!sameHead(old, head, true)) return false;
+        const mine = (x) => x.querySelector(':scope > .lex-board-back:not(.lex-unit-back)');
+        const was = mine(old);
+        const now = mine(head);
+        if (was && now) was.replaceWith(now);
+        else if (was) was.remove();
+        else if (now) { const unit = old.querySelector(':scope > .lex-unit-back'); old.insertBefore(now, unit ? unit.nextSibling : old.firstChild); }
+      }
+      old.__o = head.__o;
+      old.__block = head.__block;
+      return true;
     }
     function headOf(block, ref, o) {
       const head = make('div', 'lex-today-head lex-board-chat-head');
@@ -818,7 +837,7 @@
         newChat: agentNew(ref, who, (a) => newAgentIn(id, a)),
       });
       // A tab or the name under a press stays till it ends (lex-board.js held).
-      if (sameHead(n.chat.firstChild, head)) { n.chat.firstChild.__o = head.__o; n.chat.firstChild.__block = head.__block; } else if (!LB.held(n.chat.firstChild)) n.chat.replaceChild(head, n.chat.firstChild);
+      if (keepHead(n.chat.firstChild, head)) { /* the head on the screen stays */ } else if (!LB.held(n.chat.firstChild)) n.chat.replaceChild(head, n.chat.firstChild);
       if (split) n.el.replaceChild(pane, n.el.firstChild);
       n.chat.setAttribute('aria-label', oneLine(ref.title) || 'Chat');
       n.ref = ref;
@@ -889,7 +908,7 @@
         newChat: agentNew(ref, who, o.newChat),
       });
       head.addEventListener('click', acted);
-      if (sameHead(n.chat.firstChild, head)) { n.chat.firstChild.__o = head.__o; n.chat.firstChild.__block = head.__block; }
+      if (keepHead(n.chat.firstChild, head)) { /* the head on the screen stays */ }
       // «‹», the name or the magnifier under a press stays till it ends (lex-board.js held).
       else if (!LB.held(n.chat.firstChild)) {
         // The keys stood on «‹» (a chat opened from the search of a stack): they stand on the new one.
