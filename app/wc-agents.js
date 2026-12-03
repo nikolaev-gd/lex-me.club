@@ -101,12 +101,14 @@
   // The model of a line of the journal, without its level: «Opus 5.5».
   function runModel(model) {
     if (!model) return '';
-    // A job's own model outside Anthropic (extra_models: «Microsoft-Decision-1.1» → «Decision 1.1»).
-    if (!isAnthropic(model)) {
+    const R = global.LexAnswerRow;
+    // A model the registry does not know and not Anthropic's — a job's own model (extra_models: «Microsoft-Decision-1.1»
+    // → «Decision 1.1»). A known one (a line of the journal on gpt-… or gemini-…) keeps its registry label.
+    const known = R && R.modelIdOfCharge && String(R.modelIdOfCharge(model) || '').includes(':');
+    if (!isAnthropic(model) && !known) {
       const D = global.LexModelPickerDropdown;
       return (D && D.extraModel && D.extraModel(model).label) || String(model);
     }
-    const R = global.LexAnswerRow;
     return (R && R.modelLabel(`anthropic:${model}:`)) || String(model);
   }
 
