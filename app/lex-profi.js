@@ -432,6 +432,13 @@
     if (win.direct && (win.state === 'failed' || win.state === 'ready')) {
       view.taps.push({ label: 'Delete', role: 'delete', act: 'cancel', busy: 'Deleting…', last: true });
     }
+    // A press of «Schedule…» the server has no row of yet (laterPress, 03.12.2026): the same window, its row drawn off
+    // (as a draft that waits for its window, hold.wait) and the line of a press on its way — nothing to cancel or send yet.
+    if (win.pressing) {
+      if (view.hold) view.hold.wait = true;
+      view.taps = [];
+      view.line = { text: 'Scheduling…' };
+    }
     return view;
   }
 
@@ -1132,7 +1139,7 @@
     // The press of this page a number of the server belongs to (its first number or a Retry's).
     const twinOf = (op) => {
       const k = opKey(op);
-      return k ? localSends.find((l) => Array.isArray(l.ops) && l.ops.some((o) => opKey(o) === k)) || null : null;
+      return k ? localSends.find((l) => !l.sendAt && Array.isArray(l.ops) && l.ops.some((o) => opKey(o) === k)) || null : null;
     };
     // The rows of the presses of this chat as the server has them. A chat of the folders: its sends (lex_folder_sends; `turn`
     // — the message the row became). An order chat (03.12.2026, profi_send_link.sql): the person's own texts sent now — the
@@ -1877,12 +1884,67 @@
         item.ops = item.op ? [item.op] : [];
         localSends.push(item);
         // What went to the person puts the talk with Lex away (takeView, view.sent): at the press, while the feed goes to
-        // its end anyway — not when the server says so a moment later under the reader (03.12.2026).
-        all = false;
-        open.clear();
-        fresh().uids.clear();
+        // its end anyway — not when the server says so a moment later under the reader (03.12.2026). A text at a time
+        // (sendAt, laterPress) has not gone: nothing changes.
+        if (!item.sendAt) {
+          all = false;
+          open.clear();
+          fresh().uids.clear();
+        }
         self.repaintOutbox();
         return item;
+      },
+
+      // «Schedule…» of the held arrow (03.12.2026, «отложенная сразу»): the text waits for its time from the press on —
+      // the window of a scheduled text stands at the end of the chat at once, as the server draws it (outboxNode), its row
+      // off and «Scheduling…» under it until the server has its row; the field and the line of a Reply are cleared by the
+      // caller at once. One press, one number (the number of «Send now», v1.531.14): the server's row of this number takes
+      // its place (laterOfChat) — a chat of the folders by `sends[].op`, an order chat by the window's turn
+      // 'profi:direct:<op>'; a reading before the answer finds no row and keeps the press. Refused or no answer — the
+      // window goes and deps.laterBack gives the words, the line and the files back (wc-app.js).
+      //   o = { text, at (Date), quoteUid, piece, files (the records of the bucket), call(op) → the door's answer,
+      //         taken(r) — the server took it }
+      laterPress(o) {
+        const line = typeof deps.replyNow === 'function' ? deps.replyNow() : null;
+        const files = Array.isArray(o.files) ? o.files : [];
+        const local = self.localSend({ op: opKey(newOpId()), text: o.text, sendAt: o.at.toISOString(),
+          quoteUid: o.quoteUid || null, quoteText: (o.piece && o.piece.text) || null, files });
+        if (o.quoteUid && typeof deps.replyDone === 'function') deps.replyDone();
+        (async () => {
+          let r = null;
+          let why = null;
+          try { r = await o.call(local.op); } catch (e) { why = (e && e.message) || ''; }
+          if (why === null && r && r.ok === false) why = r.text || '';
+          if (why !== null) {
+            self.localDrop(local);
+            if (typeof deps.laterBack === 'function') deps.laterBack({ text: o.text, line, files, why });
+            else if (deps.notify) deps.notify(`Not sent. ${why}`.trim());
+            return;
+          }
+          self.localSet(local, { state: 'taken', takenAt: new Date().toISOString() });
+          if (typeof o.taken === 'function') o.taken(r);
+          deps.reload();
+        })();
+        return local;
+      },
+
+      // The presses of «Schedule…» of this chat the server has no row of yet, as windows of a scheduled text; a press
+      // whose row the server has (any state: it may have gone or been cancelled since) is over. Taken and no row in ten
+      // minutes — over too, as a press of «Send now».
+      laterOfChat() {
+        const have = new Set(folder ? ((data && data.sends) || []).map((s) => opKey(s.op))
+          : ((data && data.windows) || []).map((w) => String((w && w.turn) || ''))
+            .filter((t) => t.startsWith(DIRECT_TURN)).map((t) => opKey(t.slice(DIRECT_TURN.length))));
+        const out = [];
+        for (let i = localSends.length - 1; i >= 0; i--) {
+          const l = localSends[i];
+          if (!l.sendAt) continue;
+          if (have.has(opKey(l.op)) || (l.state === 'taken' && Date.parse(l.takenAt) < Date.now() - 600000)) { localSends.splice(i, 1); continue; }
+          out.unshift({ id: l.press, op: l.op, text: l.text, state: 'scheduled', sendAt: l.sendAt, direct: true, outbox: true,
+            pressing: true, to: (data && data.replyTo) || null, quoteUid: l.quoteUid || null,
+            quote: pendingQuote(l.quoteUid, l.quoteText), files: l.files && l.files.length ? l.files : null });
+        }
+        return out;
       },
       localSet(item, patch) {
         if (!item) return;
@@ -1935,6 +1997,7 @@
         }
         for (let i = localSends.length - 1; i >= 0; i--) {
           const l = localSends[i];
+          if (l.sendAt) continue;   // a press of «Schedule…» stands in the outbox (laterOfChat)
           const key = l.press;
           const g = groups.get(key);
           const gone = pressTaken.has(key) || (l.ops || []).some((op) => onFeed(opTurn.get(opKey(op))))
@@ -2559,7 +2622,7 @@
             direct: true, outbox: true, to: s.channel || (data && data.replyTo) || null, quoteUid: s.quoteUid || null,
             quote: pendingQuote(s.quoteUid, s.quoteText),
             files: Array.isArray(s.files) ? s.files : null,
-          }, boxDeps()));
+          }, boxDeps())).concat(self.laterOfChat().map((w) => outboxNode(w, boxDeps())));
           self.paintPresses(sends, sendPlace);
           // The word to Lex of the branch «who is this» the press put here, until the chat draws it.
           if (whoisWord) items.push(self.whoisWordItem());
@@ -2598,7 +2661,7 @@
         const pressIds = new Set(pressRows().map((r) => r.id));
         const wins = ((data && data.windows) || []).filter((w) => w.outbox && !pressIds.has(w.id));
         self.paintPresses(presses, (s) => (s && s.channel ? placeName(s.channel) : ''));
-        const nodes = wins.map((w) => outboxNode(w, boxDeps()));
+        const nodes = wins.concat(self.laterOfChat()).map((w) => outboxNode(w, boxDeps()));
         // The bot's short message while Gennady is busy (busyNode) comes last: it is the newest.
         const busy = data && data.busy && typeof data.busy === 'object' ? data.busy : null;
         if (busy) {
@@ -2723,6 +2786,8 @@
         };
         const send = async (at) => {
           if (!at && typeof self.localSend === 'function') return sendNow();
+          // At a time (03.12.2026): the window of the scheduled text stands at the press, the field is cleared at once.
+          if (at) return !!self.laterPress({ text, at, quoteUid, piece, call: (op) => door().direct(text, { op, quote: quoteUid, piece, at }) });
           let r = null;
           try {
             r = await door().direct(text, { quote: quoteUid, piece, at });

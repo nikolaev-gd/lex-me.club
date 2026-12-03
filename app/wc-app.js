@@ -4778,6 +4778,9 @@
       replyQuote: () => (reply && reply.quoteUid) || null,
       replyPiece: () => pieceOf(reply),
       replyDone: () => { if (reply && reply.quoteUid) setReply(null); },
+      // «Schedule…» pressed (lex-profi.js laterPress): the line over the field as it stood, and — refused — the words back.
+      replyNow: () => reply,
+      laterBack: (o) => laterBack(chat, o),
       edit: (e) => startEdit(e),
       editText: (uid, text, op) => editSentText(uid, text, op),
       react: (uid, emoji) => reactSent(uid, emoji),
@@ -4947,6 +4950,9 @@
       replyQuote: () => (reply && reply.quoteUid) || null,
       replyPiece: () => pieceOf(reply),
       replyDone: () => { if (reply && reply.quoteUid) setReply(null); },
+      // «Schedule…» pressed (lex-profi.js laterPress): the line over the field as it stood, and — refused — the words back.
+      replyNow: () => reply,
+      laterBack: (o) => laterBack(chat, o),
       edit: (e) => startEdit(e),
       editText: (uid, text, op) => editSentText(uid, text, op),
       react: (uid, emoji) => reactSent(uid, emoji),
@@ -5081,6 +5087,23 @@
   // at the end of the chat at once (chat.localSend: the clock «In the queue»), its files upload, then it goes as any
   // text; a file that did not upload or a refusal of the server — not sent, under it Retry, Edit and Delete (В7.47).
   // piece — { text, offset }: the words of the quoted message the text answers (pieceOf); the messenger quotes them.
+  // A text at a time the server refused or did not answer (lex-profi.js laterPress, 03.12.2026): its window has gone; the
+  // same chat with an empty field and no line over it takes the words, the line of the Reply and the files back, to be
+  // changed or scheduled again; anything typed since is never touched — then only the words why.
+  function laterBack(chat, o) {
+    const why = `Not sent. ${(o && o.why) || ''}`.trim();
+    if (profiChat !== chat || reply || WcComposer.text().trim()) { toast(why, { error: true }); return; }
+    WcComposer.setText(o.text || '');
+    if (o.line) setReply(o.line);
+    const recs = Array.isArray(o.files) ? o.files : [];
+    if (recs.length && global.WcAttach && typeof WcAttach.putBack === 'function') {
+      WcAttach.putBack(recs.map((r) => ({ name: r.name, mime: r.mime, bytes: r.bytes, rec: r })))
+        .catch((e) => console.warn('[wc] files back:', e && e.message));
+    }
+    WcComposer.focus();
+    toast(why, { error: true });
+  }
+
   async function sendToFolder(chat, text, quoteUid, at, files, pending, piece) {
     const words = String(text || '').trim();
     // Files with no words go too (Gennady 02.12.2026): a message without a caption.
@@ -5092,6 +5115,16 @@
     if (!at && typeof chat.localSend === 'function') {
       const p = pending || { list: Array.isArray(files) ? files : [], files: [], done: async () => (Array.isArray(files) ? files : []) };
       sendToFolderNow(chat, words, quoteUid, p, piece).catch((e) => console.warn('[wc] folder send:', e && e.message));
+      return true;
+    }
+    // At a time (03.12.2026, «отложенная сразу»): the window of the scheduled text stands at the end of the chat at the
+    // press, the words leave the field and the line its place at once (lex-profi.js laterPress); the server is waited for
+    // by the window.
+    if (at && typeof chat.laterPress === 'function') {
+      const recs = Array.isArray(files) ? files : [];
+      chat.laterPress({ text: words, at, quoteUid, piece, files: recs,
+        call: (op) => chat.door().direct(words, { op, quote: quoteUid || null, piece: piece || null, at, ...(recs.length ? { files: recs } : {}) }),
+        taken: (r) => { if (r && r.test) toast('The folder is in the test mode: the text went to your test chat.'); } });
       return true;
     }
     let out;
