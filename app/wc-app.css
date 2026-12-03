@@ -1435,27 +1435,14 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
  * человеком. Пузырь только у реплики человека. */
 .wc-turn-assistant .wc-bubble { overflow-wrap: break-word; }
 
-.wc-turn-assistant.is-streaming .wc-bubble:not(.lex-md)::after,
-.lex-whois-thinking .wc-bubble:empty::after {
-  content: "";
-  display: inline-block;
-  width: 7px;
-  height: 15px;
-  margin-left: 3px;
-  vertical-align: -2px;
-  background: var(--fg);
-  border-radius: 1px;
-  animation: wc-caret 1s steps(2) infinite;
-}
-@keyframes wc-caret { 0%, 50% { opacity: 1; } 50.01%, 100% { opacity: 0; } }
-
 /* Ожидание ПЕРВОГО слова — отдельное состояние, и оно ощущается дольше всех
- * остальных: до него на экране не было вообще ничего, только мигающая палочка
- * там, где ещё нет текста. Три точки честно говорят «думает», палочка — «пишет
- * прямо сейчас», и путать их не надо. */
+ * остальных: до него на экране не было вообще ничего. Три точки честно говорят
+ * «думает». Мигающей палочки после слов нет с 03.12.2026 (Геннадий, «черновик
+ * без шума»): слова сами показывают, что ответ пишется. */
 .wc-turn-assistant.is-streaming .wc-bubble:empty::after,
 .lex-whois-thinking .wc-bubble:empty::after {
   content: "";
+  display: inline-block;
   width: 42px;
   height: 9px;
   margin: 4px 0 0;
@@ -2715,7 +2702,6 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
  * пропадает только путь между ними. */
 @media (prefers-reduced-motion: reduce) {
   .wc-sidebar { transition: none; }
-  .wc-turn-assistant.is-streaming .wc-bubble::after { animation: none; }
   .wc-round { transition: opacity .01s linear; }
   .wc-mode-pill { transition: none; }
   .wc-mode-pill:active { transform: none; }

@@ -66,7 +66,6 @@
   // the field that grows, SWITCH_DAY)
   const LIVE_EXPECT = [
     { sel: '#wc-thread', kind: 'scroll', dir: 'up', maxPx: 400, why: 'the thread follows a new message to its end' },
-    { sel: '.lex-md-caret', kind: 'shift', why: 'the caret goes along the line after the words being written' },
     { sel: '#wc-composer, .wc-composer-wrap, .wc-bottom', kind: 'shift', dir: 'down', maxPx: 120, why: 'the field shrinks back to one line' },
     { sel: '#wc-composer, .wc-composer-wrap, .wc-bottom', kind: 'shift', dir: 'up', maxPx: 120, why: 'the field grows upward by its new lines' },
     { sel: '.lex-msg-day', kind: 'recreate', why: 'the chat pressed takes the place of the open one in one frame' },

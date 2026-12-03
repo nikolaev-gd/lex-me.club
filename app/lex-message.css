@@ -1886,22 +1886,20 @@ a.lex-order-title:hover { text-decoration: underline; }
 .lex-draft-box { display: flex; flex-direction: column; align-items: flex-end; box-sizing: border-box; width: 100%; text-align: left; }
 .lex-draft-box > .lex-bubble { max-width: 86%; }
 .lex-draft-box.is-cancelled > .lex-bubble { opacity: .6; }
-/* No window yet (the answer is being written, lex-profi.js boxNode): paler, no Copy, no row. */
-.lex-draft-box.is-writing > .lex-bubble { opacity: .75; }
+/* No window yet (the answer is being written, lex-profi.js boxNode; 03.12.2026, «черновик без шума»): the bubble as it
+   will stand, Copy in its corner, the row «Hold to send to …» + «⋯» already there, off (0.5, the look of a disabled
+   button); the window that comes turns the same row on — nothing changes its size. */
 .lex-draft-box > .lex-draft-box-info { width: 86%; margin-top: 6px; color: var(--fg-muted); font-size: 13px; text-align: right; }
 .lex-draft-box > .lex-draft-box-info + .lex-draft-box-info { margin-top: 2px; }
-/* Where it goes and why (lex-draft-box.js reachNode, В7.103 since 28.11.2026): over the row of the send, 86 % of the
-   lane at the right — «Уйдёт в <b>Telegram</b> · why» 13 --fg-muted (the channel --fg 600); the other channels
-   second buttons (В7.7) in a row through 6 at the right, the recommended «… · рекомендую»; a channel this chat
-   cannot send to from here — a quiet line. A doubt: the band «посмотри сюда» (as «Не уверен», В7.29) — --attention-wash,
-   radius 12, 10 12 inside, «Сомнение: куда писать» 13/650 --attention, the doubt 13 --fg. In the card — the whole width,
-   at the left. */
+/* The channel (lex-draft-box.js reachNode, В7.103 since 28.11.2026): over the row of the send, 86 % of the lane at the
+   right — the other channels second buttons (В7.7) in a row through 6 at the right, the recommended «… · рекомендую»;
+   a channel this chat cannot send to from here — a quiet line. The line «Уйдёт в <канал> · why» is not drawn since
+   03.12.2026. A doubt: the band «посмотри сюда» (as «Не уверен», В7.29) — --attention-wash, radius 12, 10 12 inside,
+   «Сомнение: куда писать» 13/650 --attention, the doubt 13 --fg. In the card — the whole width, at the left. */
 .lex-draft-box > .lex-draft-reach {
   display: flex; flex-direction: column; align-items: flex-end; gap: 4px; box-sizing: border-box; width: 86%;
   margin-top: 6px; font-size: 13px; line-height: 18px; text-align: right;
 }
-.lex-draft-reach-where { color: var(--fg-muted); overflow-wrap: anywhere; }
-.lex-draft-reach-where > b { color: var(--fg); font-weight: 600; }
 .lex-draft-reach-title { color: var(--attention); font-weight: 650; }
 .lex-draft-reach-doubt { color: var(--fg); overflow-wrap: anywhere; }
 .lex-draft-reach-other { color: var(--fg-muted); overflow-wrap: anywhere; }
@@ -1916,6 +1914,9 @@ a.lex-order-title:hover { text-decoration: underline; }
 .lex-draft-box > .lex-draft-box-note { width: 86%; margin-top: 6px; color: var(--fg-muted); font-size: 13px; text-align: right; overflow-wrap: anywhere; }
 .lex-draft-box > .lex-draft-box-note.is-error { color: var(--danger); }
 .lex-draft-box > .lex-draft-box-note:empty { display: none; }
+/* A box of the model with its row (ready, scheduled, failed, and the draft waiting for its window): the line keeps its
+   room empty, so «Scheduled for …», «Sending…» or a failure come into it and the box stays the height it had. */
+.lex-draft-box.has-line > .lex-draft-box-note:empty { display: block; min-height: 1lh; }
 /* The card of the page (lex-draft-box.js create({ card: true }), В7.51 since 28.11.2026): a card --bg-surface with a
    frame --line, radius 14, 12 14 inside, its parts 10 apart, on the whole width of the answer. While it waits for the
    person (черновик) the frame is the colour «посмотри сюда» at 45 %. The head 13 --fg-muted: the mark of a message 16,
@@ -2037,17 +2038,6 @@ a.lex-order-title:hover { text-decoration: underline; }
 .lex-step-popup.is-dark .lex-step-popup-foot { border-top-color: var(--lex-dark-line); }
 .lex-step-popup-week { margin-top: 2px; font-size: 12px; line-height: 16px; }
 
-/* Дело ответа (lex-answer-row.js, branchLabelNode): строка над ответом, нажатие — перенести в другое дело. */
-.lex-branch-label { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 0 0 4px; max-width: 100%; }
-.lex-branch-label-head { appearance: none; border: 0; background: none; padding: 0; min-height: 24px; color: var(--fg-muted); font: inherit; font-size: 13px; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
-.lex-branch-label-head:disabled { cursor: default; }
-.lex-branch-label-head::before { content: '▸ '; }
-.lex-branch-label[data-label="unclear"]:not(.is-corrected) > .lex-branch-label-head { color: var(--fg); }
-.lex-branch-label-choices { display: flex; flex-wrap: wrap; gap: 6px; }
-.lex-branch-label-choices.is-busy { opacity: .6; pointer-events: none; }
-.lex-branch-label-new { display: flex; gap: 6px; flex: 1 1 100%; }
-.lex-branch-label-input { flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--lex-bubble-in); color: var(--fg); font: inherit; }
-.lex-branch-label-note { flex: 1 1 100%; color: var(--danger); font-size: 13px; }
 
 /* ── Read more (В7.82; the look of 27.11.2026) ───────────────────────────────────
  * A long text folded as in WhatsApp, by characters (FOLD_CHARS of lex-message.js): the first 800 cut at the end of a

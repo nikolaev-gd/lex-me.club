@@ -13,7 +13,7 @@
 // renders as a code block in progress, an unterminated ** as literal asterisks. While the text is still coming
 // (`{ streaming: true }`) its LAST line is mended first, as Vercel's Streamdown does: a marker that already has a word
 // after it is closed («**Предлагаю нач» is bold at once), a marker with nothing after it is not shown («- **» is an
-// empty item with the caret): raw marks are never seen in any frame. A link without its address is underlined words
+// empty item): raw marks are never seen in any frame. A link without its address is underlined words
 // that press nowhere. The finished text is never mended.
 //
 // The global is `LexMarkdown`; `WcMarkdown` is the same object under its earlier name (the page calls it so).
@@ -668,10 +668,10 @@
   // stays the very node it was, and only what changed — as a rule the last, open block — is touched. The words of a
   // finished frame are exactly a full rendering of the text: the same nodes, attributes and words.
   //
-  // While a text is coming ({ streaming: true }) two things more (Е. «Печать»): the caret ▋ stands at the end of its
-  // last line of words (not in a block of code or a table: there the words themselves move), and what came in the
-  // last 150 ms shows from 0,4 to full — each piece with its own age, so the fade does not start over on every frame.
-  // Both are put on the fresh rendering before it is laid on, so a caret that stays in its line stays its node.
+  // While a text is coming ({ streaming: true }) one thing more (Е. «Печать»): what came in the last 150 ms shows from
+  // 0,4 to full — each piece with its own age, so the fade does not start over on every frame. It is put on the fresh
+  // rendering before it is laid on. No caret: the blinking ▋ at the end of the words is gone since 03.12.2026 (Gennady,
+  // «черновик без шума»); the three dots of an answer with no word yet stay (wc-app.css).
   const FADE_MS = 150;
   function into(node, src, opts) {
     // The sources of the bubble: given — kept on it; a frame of a stream — a text being written anew, the old numbers go;
@@ -702,14 +702,7 @@
     state.shown = total;
     state.marks = state.marks.filter((m) => now - m.t < FADE_MS);
     if (state.marks.length) fade(frag, state.marks, now);
-    caret(frag);
     if (onto) morphOnto(node, frag); else node.replaceChildren(frag);
-    // The caret is solid while words come and blinks only when they stop (as when it was made anew on every frame): new
-    // words start its blink over.
-    if (grew && node.querySelector) {
-      const c = node.querySelector('.lex-md-caret');
-      if (c && typeof c.getAnimations === 'function') c.getAnimations().forEach((a) => { a.currentTime = 0; });
-    }
   }
 
   // Lay `next` (a fresh rendering, not on the page) onto the children of `cur`: equal nodes stay, a node of the same tag
@@ -718,49 +711,31 @@
   const HTML_NS = 'http://www.w3.org/1999/xhtml';
   const canMorph = (n) => !!(n && n.childNodes && typeof n.replaceChild === 'function' && typeof n.isEqualNode === 'function');
   // The Copy buttons of the blocks get the words of this frame (a button that stayed has the words it was made with).
-  // The caret ▋ is one node for the whole stream: it goes to its new place (a new line of words, a new block) as it is.
   function morphOnto(cur, next) {
     const words = next.querySelectorAll ? Array.from(next.querySelectorAll('.lex-code-copy'), (b) => b.__lexWords) : [];
-    const caretNow = cur.querySelector ? cur.querySelector('.lex-md-caret') : null;
-    morphKids(cur, next, caretNow);
+    morphKids(cur, next);
     if (words.length) cur.querySelectorAll('.lex-code-copy').forEach((b, i) => { if (words[i]) b.__lexWords = words[i]; });
   }
-  const isCaret = (n) => n.nodeType === 1 && n.classList.contains('lex-md-caret');
   const isFading = (n) => n.nodeType === 1 && n.classList.contains('lex-md-new');
-  function morphKids(cur, next, caretNow) {
+  function morphKids(cur, next) {
     const want = Array.from(next.childNodes);
-    // The caret that stays at the end of this line of words stays put: the words before it are laid on, it is not moved.
-    const tail = !!caretNow && cur.lastChild === caretNow && want.length > 0 && isCaret(want[want.length - 1]);
-    if (tail) want.pop();
-    const end = tail ? caretNow : null;
-    const kept = () => cur.childNodes.length - (tail ? 1 : 0);
     for (let i = 0; i < want.length; i++) {
-      let have = i < kept() ? cur.childNodes[i] : null;
+      let have = i < cur.childNodes.length ? cur.childNodes[i] : null;
       const w = want[i];
       // A piece that finished fading is words of the text before it now (fade): it goes, and what follows it is matched.
-      while (have && isFading(have) && isFading(w) && have.textContent !== w.textContent && have.nextSibling && have.nextSibling !== end && isFading(have.nextSibling) && have.nextSibling.textContent === w.textContent) {
+      while (have && isFading(have) && isFading(w) && have.textContent !== w.textContent && have.nextSibling && isFading(have.nextSibling) && have.nextSibling.textContent === w.textContent) {
         const nx = have.nextSibling; cur.removeChild(have); have = nx;
       }
-      if (caretNow && have !== caretNow && isCaret(w)) cur.insertBefore(caretNow, have || end);
-      else if (!have) cur.insertBefore(adopt(w, caretNow), end);
-      else if (!morph(have, w, caretNow)) cur.replaceChild(adopt(w, caretNow), have);
+      if (!have) cur.appendChild(w);
+      else if (!morph(have, w)) cur.replaceChild(w, have);
     }
-    while (kept() > want.length) cur.removeChild(cur.childNodes[want.length]);
+    while (cur.childNodes.length > want.length) cur.removeChild(cur.childNodes[want.length]);
   }
-  // A block that comes in new (a new paragraph, a new item) takes the caret that stands, in place of its own.
-  function adopt(w, caretNow) {
-    if (!caretNow || w.nodeType !== 1 || w === caretNow) return w;
-    const c = w.querySelector('.lex-md-caret');
-    if (c) c.replaceWith(caretNow);
-    return w;
-  }
-  function morph(have, want, caretNow) {
+  function morph(have, want) {
     if (have.nodeType !== want.nodeType) return false;
     if (have.nodeType === 3) { if (have.data !== want.data) have.data = want.data; return true; }
     if (have.nodeType !== 1 || have.nodeName !== want.nodeName) return have.isEqualNode(want);
     if (have.isEqualNode(want)) return true;
-    // The caret is only ever the caret (morphKids carries it to its place): words never go into it.
-    if (have === caretNow || want.classList.contains('lex-md-caret')) return false;
     // A piece still fading in (fade) stays only as the same piece: its animation runs from its own birth, and a new
     // delay on a running one would count its age twice. Other words in its place — a new piece, a new animation.
     if (have.classList && have.classList.contains('lex-md-new')) return want.classList.contains('lex-md-new') && have.textContent === want.textContent;
@@ -771,7 +746,7 @@
     for (const a of Array.from(have.attributes)) if (!want.hasAttribute(a.name)) have.removeAttribute(a.name);
     for (const a of Array.from(want.attributes)) if (have.getAttribute(a.name) !== a.value) have.setAttribute(a.name, a.value);
     if (copy) { have.disabled = want.disabled; return true; }
-    morphKids(have, want, caretNow);
+    morphKids(have, want);
     return true;
   }
 
@@ -806,20 +781,6 @@
       if (at < len) parts.push(document.createTextNode(t.data.slice(at)));
       t.replaceWith(...parts);
     }
-  }
-
-  function caret(node) {
-    let block = node.lastElementChild;
-    if (!block) return;
-    if (block.matches('.lex-md-code, .lex-md-table, .lex-md-math.is-block, hr')) return;
-    // Down to the last line of words: the last item of the last list, the last paragraph of a quote.
-    for (;;) {
-      const inner = block.lastElementChild;
-      if (block.matches('ul, ol, blockquote') && inner) { block = inner; continue; }
-      if (block.matches('li') && inner && inner.matches('ul, ol')) { block = inner; continue; }
-      break;
-    }
-    block.append(el('span', '▋', 'lex-md-caret'));
   }
 
   // A press on a hidden text shows it; a press on a link whose words are not its address asks first (А. «Вопрос у

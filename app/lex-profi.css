@@ -79,16 +79,14 @@
 .lex-bubbles > .wc-turn-user > .lex-bubble > .wc-bubble { padding: 0; border-radius: 0; background: none; }
 
 /* The model's word: a message without a bubble (В7.13) across the whole lane — no ground, no frame,
- * no avatar. The head: the sparkle 14 (--fg-soft), «Lex» 15/650, the time 12, the crossed eye 12
- * and «only you see this» 12 (--fg-muted), gaps 6; the text 2 under it. */
+ * no avatar, no head (since 03.12.2026). In a task chat of an agent the head: the sparkle 14 (--fg-soft), the agent's
+ * name 15/650, the time 12, gaps 6; the text 2 under it. */
 .lex-bubbles > .wc-turn-assistant.lex-profi-answer { max-width: none; margin-top: 4px; padding: 0 2px; }
 .lex-profi-answer > .lex-msg-head { align-items: center; gap: 6px; margin: 0 0 2px; line-height: 20px; }
 .lex-profi-answer .lex-profi-lex-mark { display: flex; color: var(--fg-soft, var(--fg-muted)); }
 .lex-profi-answer .lex-profi-lex-mark svg { width: 14px; height: 14px; }
 .lex-profi-answer .lex-msg-name { font-size: 15px; }
 .lex-profi-answer .lex-msg-time { font-size: 12px; }
-.lex-profi-only { display: inline-flex; align-items: center; gap: 4px; color: var(--fg-muted); font-size: 12px; font-weight: 400; }
-.lex-profi-only svg { width: 12px; height: 12px; }
 .lex-bubbles > .lex-profi-answer > .wc-turn-foot { margin-top: 4px; }
 .lex-profi-boxes { display: flex; flex-direction: column; gap: 6px; }
 .lex-profi-words > :first-child { margin-top: 0; }

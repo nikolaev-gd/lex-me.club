@@ -191,6 +191,8 @@
   //   options  [{ channel, title, why, recommended, sendable }] — the other channels, recommended first; a sendable one
   //            is a button (a tap: acts.channel(channel), nothing goes to a person by it), the rest a quiet line
   // }. Old marks and a base without the decision give no reach: nothing is drawn.
+  // Since 03.12.2026 (Gennady, «черновик без шума») the line «Уйдёт в <канал> · <почему>» is not drawn: where it goes is the
+  // mark of the channel on the row; the doubt band and the buttons of the other channels stay.
   const PICK_ORDER = (a, b) => Number(!!b.recommended) - Number(!!a.recommended);
   function reachNode(r, held, onPick) {
     if (!r || !r.where) return null;
@@ -200,15 +202,9 @@
     const root = make('div', `lex-draft-reach${doubts.length ? ' is-doubt' : ''}`);
     root.setAttribute('role', 'group');
     root.setAttribute('aria-label', 'Куда уйдёт сообщение');
-    const where = make('div', 'lex-draft-reach-where');
-    where.append('Уйдёт в ', make('b', '', r.where));
-    if (r.why) where.append(` · ${r.why}`);
     if (doubts.length) {
       root.append(make('div', 'lex-draft-reach-title', 'Сомнение: куда писать'));
-      root.append(where);
       for (const d of doubts) root.append(make('div', 'lex-draft-reach-doubt', d));
-    } else {
-      root.append(where);
     }
     const buttons = options.filter((o) => o.sendable && typeof onPick === 'function');
     if (buttons.length) {
@@ -217,10 +213,12 @@
         const b = M.button({ label: o.recommended ? `${o.title} · рекомендую` : o.title });
         b.dataset.role = 'channel';
         b.dataset.channel = o.channel;
+        b.dataset.title = o.title;
         b.title = o.why || '';
         b.setAttribute('aria-label', `Перевести в ${o.title}${o.recommended ? ', рекомендую' : ''}${o.why ? `: ${o.why}` : ''}`);
         b.disabled = !!held;
-        b.addEventListener('click', () => onPick(o));
+        // the channel is read off the button at the press: a button laid over by a later drawing names its own
+        b.addEventListener('click', () => onPick({ channel: b.dataset.channel, title: b.dataset.title }));
         row.append(b);
       }
       root.append(row);
@@ -229,7 +227,7 @@
     for (const o of rest) {
       root.append(make('div', 'lex-draft-reach-other', `${o.title}${o.why ? ` — ${o.why}` : ''}${o.sendable ? '' : ' · отсюда не отправить'}`));
     }
-    return root;
+    return root.childElementCount ? root : null;
   }
 
   // ── one window, whatever it holds ───────────────────────────────────────────
@@ -252,11 +250,17 @@
   //     words, quote() → node | null, files — the bubble: the words (the names of the files when no words go), the
   //               message it answers; body — a node of the caller's own in place of the draft bubble (the person's
   //               own text on its way), none — no bubble at all (a box that went: only its line)
-  //     writing   no window yet (the answer is being written): paler, no Copy, no row
+  //     writing   no window yet, one is to come (the answer is being written, or it ended and the server has not made
+  //               the window yet): the bubble with Copy as it will stand, the row of `hold` (with `wait`) off; the
+  //               window that comes is drawn onto this drawing — the same node, the same button turned on
+  //     from      the key of the waiting drawing this window takes over (a box of a chat: its place under the answer)
+  //     lineRoom  the line under the row keeps its room empty (a box of the model with its row: ready and scheduled are
+  //               one height)
   //     faded     the bubble paler (cancelled)
   //     info      small lines over the row (when it goes, a new person, the files); price — «Price: …» under the bubble
   //     hold      the row that sends: { channel, words, label, fit, busy (the words while the press is on its way),
-  //               items(press) → the items of «⋯» beyond Edit } | null — no row
+  //               items(press) → the items of «⋯» beyond Edit, wait — drawn off (no window yet), more — «⋯» stands
+  //               (off) though nothing is in it yet } | null — no row
   //     editable  «Edit» in «⋯» (and the words of the bubble become a field, Save, Cancel); editLabel — its name
   //     taps      buttons a tap presses, nothing goes to a person by them: [{ label, role, act, busy, before }] —
   //               act names a call of acts; before — left of the hold
@@ -279,7 +283,7 @@
     const ui = new Map();
     const drawn = new Map();
     const uiOf = (k) => {
-      if (!ui.has(k)) ui.set(k, { edit: null, line: null, busy: null, after: null });
+      if (!ui.has(k)) ui.set(k, { edit: null, line: null, busy: null, after: null, live: {} });
       return ui.get(k);
     };
     const sigOf = (view) => JSON.stringify([(view.data && view.data.state) || '', view.line ? view.line.text : '']);
@@ -366,6 +370,14 @@
     function build(view, acts) {
       const M = global.LexMessage;
       const k = view.key;
+      // The window the server made of a draft that stood waiting under the answer (view.from — the place of that draft):
+      // it takes the waiting drawing over, its node and what the person did in it (03.12.2026, «черновик без шума»).
+      if (view.from && view.from !== k && !drawn.has(k) && drawn.has(view.from)) {
+        drawn.set(k, drawn.get(view.from));
+        drawn.delete(view.from);
+        if (ui.has(view.from) && !ui.has(k)) ui.set(k, ui.get(view.from));
+        ui.delete(view.from);
+      }
       const u = uiOf(k);
       const sig = drawSig(view, acts, u);
       const was = drawn.get(k);
@@ -375,11 +387,18 @@
         was.acts = acts;
         return was.node;
       }
+      // A draft that waited for its window (view.writing: the answer is being written, or it ended and the server has not
+      // made the window yet) is drawn again ONTO itself: the same node, the same bubble, the same row — the row that stood
+      // off and pale becomes the one that sends, nothing is made anew and nothing moves (03.12.2026, «черновик без шума»).
+      const prev = was && was.pending && was.node.isConnected && !u.edit && !view.card && !view.body ? was : null;
       // A window the server moved on by itself (no press of the person: its last drawing was a still one) keeps the
       // height it stood with — a button row that goes leaves its place, nothing under the window moves.
-      const floor = was && was.sig && was.node.isConnected ? was.node.getBoundingClientRect().height : 0;
+      const floor = !prev && was && was.sig && was.node.isConnected ? was.node.getBoundingClientRect().height : 0;
       // The calls of the window go through its entry: a window kept by a later drawing calls that drawing's acts.
-      const entry = { view, acts, node: null, busy: !!u.busy, sig };
+      const entry = { view, acts, node: null, busy: !!u.busy, sig, pending: !!view.writing };
+      // What the buttons of the window do is asked of `live` at the press, not kept in them: a button laid over by a later
+      // drawing (prev) does what that drawing says.
+      const live = u.live || (u.live = {});
       const a = {};
       for (const name of Object.keys(acts || {})) a[name] = (...x) => entry.acts[name](...x);
       const words = typeof view.words === 'string' ? view.words : '';
@@ -391,9 +410,17 @@
       else if (u.line && u.line.sig !== sigOf(view)) u.line = null;
       if (u.after && u.after.sig !== sigOf(view)) u.after = null;
 
-      const root = make('div', view.root || 'lex-draft-box');
+      const root = prev ? prev.node : make('div', view.root || 'lex-draft-box');
+      if (prev) {
+        root.className = view.root || 'lex-draft-box';
+        for (const name of Object.keys(root.dataset)) delete root.dataset[name];
+        root.removeAttribute('role');
+        root.removeAttribute('aria-label');
+      }
       if (view.faded) root.classList.add('is-cancelled');
       if (view.writing) root.classList.add('is-writing');
+      // The line under the row keeps its room while it says nothing: «Scheduled for …», «Sending…», a failure come into it.
+      if (view.lineRoom) root.classList.add('has-line');
       for (const [name, value] of Object.entries(view.data || {})) if (value != null) root.dataset[name] = String(value);
       if (view.label) {
         root.setAttribute('role', 'group');
@@ -408,13 +435,15 @@
       // menu, a right button or the menu key asks for the «⋯» of the window or the browser's own, not the answer's.
       // What the window does not fill (its empty side) stays the turn's.
       const own = (e) => e.target !== root;
-      root.addEventListener('pointerdown', (e) => {
-        if (own(e) && (e.pointerType === 'touch' || e.pointerType === 'pen')) e.stopPropagation();
-      });
-      root.addEventListener('contextmenu', (e) => { if (own(e)) e.stopPropagation(); });
-      root.addEventListener('keydown', (e) => {
-        if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) e.stopPropagation();
-      });
+      if (!prev) {
+        root.addEventListener('pointerdown', (e) => {
+          if (own(e) && (e.pointerType === 'touch' || e.pointerType === 'pen')) e.stopPropagation();
+        });
+        root.addEventListener('contextmenu', (e) => { if (own(e)) e.stopPropagation(); });
+        root.addEventListener('keydown', (e) => {
+          if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) e.stopPropagation();
+        });
+      }
 
       const putNote = (note, line) => {
         note.textContent = line ? line.text : '';
@@ -440,9 +469,11 @@
         act(view, saving, call);
       };
 
-      // Where it goes and why, with the buttons of the other channels (a tap: acts.channel; nothing goes to a person).
-      const reachOf = (held) => reachNode(view.reach, held,
-        typeof a.channel === 'function' ? (o) => press(`Перевожу в ${o.title}…`, false, () => a.channel(o.channel)) : null);
+      // The doubt about the channel, with the buttons of the other channels (a tap: acts.channel; nothing goes to a
+      // person). A draft that waits for its window has them already, off.
+      live.pick = typeof a.channel === 'function' ? (o) => press(`Перевожу в ${o.title}…`, false, () => a.channel(o.channel)) : null;
+      const reachOf = (held) => reachNode(view.reach, held || !!view.writing,
+        typeof a.channel === 'function' || view.writing ? (o) => { if (live.pick) live.pick(o); } : null);
 
       // Edit opens on the window as it stands now (an item of a menu opened before the window was drawn again).
       const startEdit = () => {
@@ -453,18 +484,24 @@
       };
       // The one hold of a window — the only press that sends (LexMessage.sendHold → acts.send), for the row of the
       // window and for «Да» of the card alike.
+      // A draft that waits for its window (h.wait) has the row already — the same words, the same «⋯» — off: a hold sends
+      // nothing until the window comes and the same button turns on.
       const holdOf = (h, items) => {
+        live.items = items || null;
         const { send, more } = M.sendHold({
           channel: h.channel,
           words: h.words,
           label: h.label,
           fit: !!h.fit,
           main: !!h.main,
-          items,
-          onSend: () => press(h.busy || 'Sending…', false, () => a.send()),
+          items: items ? () => (live.items ? live.items() : []) : null,
+          // the hold sends by the drawing that stands now: a button laid over by a later drawing sends by that one
+          onSend: () => { if (live.send) live.send(); },
         });
+        live.send = h.wait || typeof a.send !== 'function' ? null : () => press(h.busy || 'Sending…', false, () => a.send());
         send.dataset.role = 'hold';
         if (more) more.dataset.role = 'more';
+        if (h.wait) { send.disabled = true; if (more) more.disabled = true; }
         return { send, more };
       };
 
@@ -476,11 +513,16 @@
         if (view.body) {
           kids.push(view.body);
         } else if (!view.none) {
-          const copy = copyFn && words && !view.writing ? async () => {
+          // Copy stands from the first word of a draft (its corner is in the text: coming later it would move the lines);
+          // it copies the words of the latest drawing.
+          live.copy = async () => {
+            if (!words) return false;
             const ok = await copyFn(words);
-            if (!ok) putNote(note, { text: 'The browser refused the clipboard.', error: true });
+            const n = root.querySelector(':scope > .lex-draft-box-note');
+            if (!ok && n) putNote(n, { text: 'The browser refused the clipboard.', error: true });
             return ok;
-          } : undefined;
+          };
+          const copy = copyFn && (words || view.writing) ? () => live.copy() : undefined;
           // With no words (only files go) the bubble names the files, so that it is not an empty one.
           kids.push(M.bubble({ side: 'out', tone: 'draft', text: words || files.join('\n'), copy, quote: quoteNode() }));
         }
@@ -500,13 +542,13 @@
         };
         const taps = Array.isArray(view.taps) ? view.taps.filter((t) => typeof a[t.act] === 'function') : [];
         for (const t of taps) if (t.before) foot.append(tap(t));
-        if (view.hold && typeof a.send === 'function') {
+        if (view.hold && (typeof a.send === 'function' || view.hold.wait)) {
           const h = view.hold;
           const items = () => {
             const list = typeof h.items === 'function' ? (h.items((busy, call) => press(busy, false, call)) || []) : [];
             return editable ? list.concat([{ label: 'Edit', icon: 'pencil', run: startEdit }]) : list;
           };
-          const hasItems = editable || typeof h.items === 'function';
+          const hasItems = editable || typeof h.items === 'function' || !!h.more;
           const { send, more } = holdOf(h, hasItems ? items : null);
           if (held) { send.disabled = true; if (more) more.disabled = true; }
           // The menu of «⋯» opens in the <body> of the page: a window of the extension asks for its layer there,
@@ -531,7 +573,7 @@
         if (foot.childElementCount) kids.push(foot);
         if (!view.noteFirst) kids.push(note);
         root.classList.remove('is-editing');
-        root.replaceChildren(...kids);
+        if (prev) layOnto(root, kids); else root.replaceChildren(...kids);
       }
 
       // The card of the page (view.card, В7.51 since 28.11.2026, Gennady's mockup «Лента Lex: особое для ИИ»): a head —
@@ -665,6 +707,28 @@
 
       if (u.edit && editable) paintEdit(); else if (view.card) paintCard(); else paintView();
       return root;
+    }
+
+    // The fresh parts of a window laid onto the ones that stand (prev in build): a part of the same kind (its first class)
+    // becomes what the fresh one says where it stands (LexMessage.morph: the same node, its listeners — which ask `live`),
+    // a part that came is put in its place, a part that went is taken out.
+    function layOnto(root, kids) {
+      const M = global.LexMessage;
+      const used = new Set();
+      const want = kids.map((f) => {
+        const kind = f.classList && f.classList[0];
+        const old = kind ? [...root.children].find((x) => !used.has(x) && x.classList[0] === kind) : null;
+        if (!old || !M || !M.morph) return f;
+        used.add(old);
+        return M.morph(old, f, { own: [...old.classList] });
+      });
+      const keep = new Set(want);
+      for (const n of [...root.childNodes]) if (!keep.has(n)) n.remove();
+      let at = root.firstChild;
+      for (const n of want) {
+        if (at === n) { at = n.nextSibling; continue; }
+        root.insertBefore(n, at);
+      }
     }
 
     return {

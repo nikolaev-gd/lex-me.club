@@ -71,13 +71,18 @@
 
   // ── a box with text for the client inside an answer ─────────────────────────
   // What the model marked: <client_text>…</client_text>. An answer still being written has
-  // an opening tag and no end: its text is already the box, and it has no buttons yet. A box that
+  // an opening tag and no end: its text is already the box, its row stands off until the window comes (paintAnswer). A box that
   // answers one message of the client names it in its tag, <client_text reply_to="3fa9c1"> (the short
   // number of the message, profi_message_looks.sql): `replyTo` of the part — the number, '' — no quote,
   // undefined — the tag says nothing.
   function replyAttr(tag) {
     const m = /\breply_to\s*=\s*"([^"]*)"/.exec(tag || '');
     return m ? m[1].trim().toLowerCase() : undefined;
+  }
+  // The price the tag names (<client_text price="от 2 000">, profi_box_at.sql reads it the same way): { summa, ot } or null.
+  function priceAttr(tag) {
+    const m = /\bprice="\s*(от\s*)?([0-9][0-9 ]*)[^"]*"/i.exec(tag || '');
+    return m ? { summa: Number(m[2].replace(/ /g, '')), ot: !!m[1] } : null;
   }
   function splitAnswer(text) {
     const parts = [];
@@ -89,10 +94,11 @@
       const gt = rest.indexOf('>', at);
       if (gt < 0) { rest = ''; parts.push({ kind: 'box', text: '', open: true }); break; }
       const replyTo = replyAttr(rest.slice(at, gt));
+      const price = priceAttr(rest.slice(at, gt));
       const after = rest.slice(gt + 1);
       const end = after.indexOf('</client_text>');
-      if (end < 0) { parts.push({ kind: 'box', text: after, open: true, replyTo }); rest = ''; break; }
-      parts.push({ kind: 'box', text: after.slice(0, end).trim(), open: false, replyTo });
+      if (end < 0) { parts.push({ kind: 'box', text: after, open: true, replyTo, price }); rest = ''; break; }
+      parts.push({ kind: 'box', text: after.slice(0, end).trim(), open: false, replyTo, price });
       rest = after.slice(end + '</client_text>'.length);
     }
     if (rest) {
@@ -305,14 +311,30 @@
     return deps;
   }
 
-  function boxNode(text, win, deps0, quote) {
+  // o (paintAnswer): slot — the place of the draft under its answer (the key it is drawn by until its window comes, and
+  // the window takes that drawing over: LexDraftBox.windows, view.from); wait — no window yet, one is to come: the row
+  // stands already, off and pale (03.12.2026, Gennady: «черновик без шума» — the row and its size from the first word, the
+  // window turns the same row on); to — the channel the draft will go to as far as the chat knows; price — the line of the
+  // price the window will have (an order chat).
+  function boxNode(text, win, deps0, quote, o = {}) {
     const M = global.LexMessage;
     const deps = withWindows(deps0);
     const quoteNode = () => (quote && M.quote ? M.quote(quote, { io: fileIo, onPress: deps.openQuote || null }) : null);
     if (!win) {
-      return deps.windows.draw({ key: `writing:${text}`, root: 'lex-draft-box lex-profi-box', writing: true, words: text, quote: quoteNode }, {});
+      const view = { key: o.slot || `writing:${text}`, root: 'lex-draft-box lex-profi-box', words: text, quote: quoteNode, price: o.price || null };
+      if (o.wait) {
+        const to = o.to || deps.replyTo || null;
+        const w = holdWords(deps, to, false, false);
+        view.writing = true;
+        view.hold = { channel: to || 'profi', words: w.words, label: w.label, wait: true, more: true };
+        view.reach = reachOfBox({ direct: false }, deps, to);
+        view.lineRoom = true;
+      }
+      // No window will come (the tag did not close, the text is empty, the turn on the server has none): the draft alone.
+      return deps.windows.draw(view, {});
     }
     const view = boxView(win, deps);
+    view.from = o.slot || null;
     view.root = 'lex-draft-box lex-profi-box';
     view.words = win.text != null ? win.text : text;
     view.quote = quoteNode;
@@ -384,12 +406,10 @@
       // Where it goes: the window says (`to`, a reply goes to the channel of the message it quotes);
       // an older server — the place of the client's latest message.
       const to = win.to || deps.replyTo || null;
-      const name = firstName(deps.client);
       const again = open && win.state === 'failed';
-      // The chat of a group names the whole group, the same words as the menu of the held arrow (2026-11-21).
-      const group = deps.group != null ? `the group ${deps.group}`.trim() : null;
-      const words = scheduled ? 'Hold to send now' : again ? 'Hold to send again' : group ? `Hold to send to ${group}` : name ? `Hold to send to ${name}` : 'Hold to send';
-      const label = `Send${scheduled ? ' now' : again ? ' again' : ''} to ${group || name || (deps.folder ? 'the person' : 'the client')} on ${placeName(to)}. Hold to send`;
+      const { words, label } = holdWords(deps, to, scheduled, again);
+      // A box of the model keeps the room of its line: ready and scheduled are one height (03.12.2026).
+      if (!win.direct) view.lineRoom = true;
       view.hold = {
         channel: to || 'profi', words, label, fit: !!win.direct,
         busy: door.kind === 'profi' ? 'Going to the monitor…' : 'Sending…',
@@ -414,6 +434,16 @@
       view.taps.push({ label: 'Delete', role: 'delete', act: 'cancel', busy: 'Deleting…', last: true });
     }
     return view;
+  }
+
+  // The words of the row that sends a box, and what a screen reader names it.
+  function holdWords(deps, to, scheduled, again) {
+    const name = firstName(deps.client);
+    // The chat of a group names the whole group, the same words as the menu of the held arrow (2026-11-21).
+    const group = deps.group != null ? `the group ${deps.group}`.trim() : null;
+    const words = scheduled ? 'Hold to send now' : again ? 'Hold to send again' : group ? `Hold to send to ${group}` : name ? `Hold to send to ${name}` : 'Hold to send';
+    const label = `Send${scheduled ? ' now' : again ? ' again' : ''} to ${group || name || (deps.folder ? 'the person' : 'the client')} on ${placeName(to)}. Hold to send`;
+    return { words, label };
   }
 
   // Where a box goes and why, with the other channels as buttons (send_box_reach.sql) — the block of the one window
@@ -973,6 +1003,19 @@
     let sentPiece = null;
     // What each answer with drafts was drawn from (paintAnswer): the same is not drawn again.
     const painted = new WeakMap();
+    // The answers this page streamed (their drafts wait for the windows the server makes when the turn ends), and the
+    // number of each answer's node: the place of a draft under it is `slot:<n>:<i>` (paintAnswer).
+    const streamed = new WeakSet();
+    const answerNo = new WeakMap();
+    let answers = 0;
+    // The server's turn of an answer is done in what the chat read last: its windows came with it (the base makes them in
+    // the same write that ends the turn, lex_profi_turn_closed) — a draft with none of them will get none.
+    const turnDone = (uid) => {
+      const c = data && data.chat && data.chat.conversation;
+      const rows = c && Array.isArray(c.turns) ? c.turns : [];
+      const r = uid ? rows.find((x) => x && x.turn_uid === uid) : null;
+      return !!r && !(r.live && typeof r.live === 'object') && r.state !== 'running';
+    };
     let lane = null;
     // My reactions the chat shows before the server has them (the press is Gennady's «yes»): uid → { emoji | null (taken
     // off), at }. They are mixed into the look of the message (lookOf) and into what the message is drawn from (sigOf);
@@ -1122,6 +1165,14 @@
       const P = Profiles();
       const profile = P && self.profile();
       return !P || typeof P.quotesPart !== 'function' ? true : P.quotesPart(ch, data && data.quotePart, profile && profile.channels);
+    };
+    // The price a draft of an order chat will have (the window takes the order's price, the tag's own sum over it,
+    // profi_box_at.sql): the price of a window the chat has, with the tag's sum. None known — none drawn.
+    const draftPrice = (p) => {
+      const ws = ((data && data.windows) || []).filter((w) => w && !w.direct && w.price);
+      const base = ws.length ? ws[ws.length - 1].price : null;
+      if (!p.price) return base;
+      return Object.assign({}, base || {}, p.price);
     };
     const channelOfAnswer = (uid) => {
       const P = Profiles();
@@ -1638,7 +1689,9 @@
         const box = make('div', 'lex-msg lex-profi-answer lex-whois-thinking', '');
         box.setAttribute('role', 'status');
         box.setAttribute('aria-label', 'Lex is thinking');
-        box.append(self.lexHead(new Date().toISOString()), make('div', 'wc-bubble', ''));
+        // The head only in a task chat of an agent (its name): a chat with a person has none since 03.12.2026 (dress).
+        if (agent()) box.append(self.lexHead(new Date().toISOString()));
+        box.append(make('div', 'wc-bubble', ''));
         return box;
       },
 
@@ -2100,29 +2153,25 @@
         sheet = deps.sheet({ title, body });
       },
 
-      // The head of a word of Lex in the chat: the sparkle, «Lex», the time, «only you see this» — one for the answer of the
-      // assistant being drawn (dress) and for the assistant waiting for its first word (thinking).
+      // The head of a word of the agent in its task chat: the sparkle, the agent's name, the time — one for the answer being
+      // drawn (dress) and for the answer waiting for its first word (thinking). A chat with a person, a group or an order
+      // has no head over Lex's answers since 03.12.2026 (Gennady, «черновик без шума»: no «✦ Lex · 17:34 · only you see
+      // this»).
       lexHead(at) {
         const M = global.LexMessage;
         const head = make('div', 'lex-msg-head lex-profi-lex-head', '');
         const mark = make('span', 'lex-profi-lex-mark', '');
         mark.appendChild(M.sparkle(14));
-        const ag = agent() ? (data && data.agent) || {} : null;
-        head.append(mark, make('span', 'lex-msg-name', ag ? (ag.name || ag.key || 'Lex') : 'Lex'),
+        const ag = (data && data.agent) || {};
+        head.append(mark, make('span', 'lex-msg-name', ag.name || ag.key || 'Lex'),
           make('span', 'lex-msg-time', at ? M.timeOf(at) : ''));
-        // A chat with a person: the words to Lex and its answers are seen by Gennady alone. With an agent all of them are.
-        if (!ag) {
-          const only = make('span', 'lex-profi-only', '');
-          only.append(M.eyeOff(12), document.createTextNode('only you see this'));
-          head.append(only);
-        }
         return head;
       },
 
       // The person's word to the model: on the right, grey, «To Lex» over it, the time under it (in a task chat of an agent
-      // no «To Lex»: every word there is the agent's). The answer of the model: on the left, «Lex · only you see this» over
-      // it — in a task chat of an agent the agent's name. Both are the bubbles of lex-message.js laid over the turns the
-      // thread made; dressing twice changes nothing.
+      // no «To Lex»: every word there is the agent's). The answer of the model: on the left, without a head (03.12.2026:
+      // the head «✦ Lex · 17:34 · only you see this» is gone) — in a task chat of an agent its name and time over it. Both
+      // are the bubbles of lex-message.js laid over the turns the thread made; dressing twice changes nothing.
       dress(thread) {
         const M = global.LexMessage;
         for (const t of thread.querySelectorAll(':scope > .wc-turn-user')) {
@@ -2138,13 +2187,15 @@
           }
           // The time of the word is not in the bubble: it stands in the row of actions under it (В7.78, wc-thread.js).
         }
-        // The model's word: a message without a bubble (В7.13) across the whole lane — the sparkle
-        // of Lex, «Lex», the time, «only you see this»; its text under it, its drafts on the right.
+        // The model's word: a message without a bubble (В7.13) across the whole lane, its drafts on the right; in a task
+        // chat of an agent the agent's sparkle, name and time over it.
+        const named = agent();
         for (const t of thread.querySelectorAll(':scope > .wc-turn-assistant')) {
           if (t.classList.contains('wc-turn-news') || t.classList.contains('wc-turn-error')) continue;
+          if (!t.classList.contains('lex-profi-answer')) t.classList.add('lex-msg', 'lex-profi-answer');
           let head = t.querySelector(':scope > .lex-profi-lex-head');
+          if (!named) { if (head) head.remove(); continue; }
           if (!head) {
-            t.classList.add('lex-msg', 'lex-profi-answer');
             head = self.lexHead();
             t.prepend(head);
           }
@@ -2213,9 +2264,14 @@
         bubble.hidden = false;
         const uid = turn.dataset.uid || '';
         const wins = ((data && data.windows) || []).filter((w) => w.turn === uid);
+        if (streaming) streamed.add(turn);
+        if (!answerNo.has(turn)) answerNo.set(turn, ++answers);
+        // A draft of an answer streamed here waits for its window until the chat read has the turn done (end states,
+        // 03.12.2026): an answer of the history, or one whose done turn brought no window, draws its drafts without a row.
+        const waits = streamed.has(turn) && !turnDone(uid);
         // The same answer with the same windows is not drawn again (block 2, 2026-11-18): a signal of any
         // order came here every 1–3 s and took away what the person was selecting in it.
-        const sig = streaming ? null : JSON.stringify([raw, wins, sentQuote, data && data.client]);
+        const sig = streaming ? null : JSON.stringify([raw, wins, sentQuote, data && data.client, waits]);
         if (sig && painted.get(bubble) === sig) return;
         if (sig) painted.set(bubble, sig); else painted.delete(bubble);
         let i = 0;
@@ -2236,7 +2292,16 @@
           }
           const idx = i++;
           const win = streaming || p.open ? null : wins.find((w) => w.idx === idx) || null;
-          return boxNode(p.text, win, boxDeps(), self.boxQuote(p, win));
+          // No window yet: the row stands, off, while one is to come — the answer is being written, or it ended here and
+          // its tag closed on words (the server makes no window of an open tag or an empty one: Stop in the middle of a
+          // draft leaves the draft alone, without a row).
+          const wait = !win && (streaming || (waits && !p.open && !!p.text.trim()));
+          const q = p.replyTo === '' ? null : p.replyTo ? numbers.get(p.replyTo) : sentQuote;
+          return boxNode(p.text, win, boxDeps(), self.boxQuote(p, win), {
+            slot: `slot:${answerNo.get(turn)}:${idx}`, wait,
+            to: q ? channelOfAnswer(String(q)) : null,
+            price: wait && !folder ? priceLine(draftPrice(p)) || null : null,
+          });
         });
         if (want.length !== bubble.children.length || want.some((n, j) => bubble.children[j] !== n)) bubble.replaceChildren(...want);
       },

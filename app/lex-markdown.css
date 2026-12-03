@@ -218,17 +218,12 @@
   white-space: nowrap;
 }
 
-/* Е. A text coming: the caret ▋ at the end of its last line; what came in the last 150 ms shows from 0,4.
-   The caret is out of the flow (absolute at its own place, right after the last letter): it never breaks a line of its
-   own. In the flow, a word that just fitted went to the next line with it, and the answer lost that line the moment the
-   caret went at the end — the text, the row under it and the thread jumped 21 px (03.12.2026). */
-.lex-md .lex-md-caret { position: absolute; margin-left: 2px; color: var(--md-fg); animation: lex-md-caret 1s steps(2) infinite; }
+/* Е. A text coming: what came in the last 150 ms shows from 0,4. No caret at the end of the words since 03.12.2026. */
 .lex-md .lex-md-new { animation: lex-md-new 150ms linear both; }
 .lex-md .lex-md-img.is-loading { display: block; width: 192px; height: 96px; border-radius: 8px; background: var(--md-plate); }
-@keyframes lex-md-caret { 0%, 50% { opacity: 1; } 50.01%, 100% { opacity: 0; } }
 @keyframes lex-md-new { from { opacity: .4; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
-  .lex-md .lex-md-new, .lex-md .lex-md-caret { animation: none; }
+  .lex-md .lex-md-new { animation: none; }
 }
 
 /* ── The same text in a bubble (Telegram) ──────────────────────────────────────────────────────────────────────────
