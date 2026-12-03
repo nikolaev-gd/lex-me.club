@@ -1016,6 +1016,8 @@
       send: (w) => numbered(`send|${w.id}`, async (op) => answered(await o.rpc('profi_send', { p_op_id: op, p_window: w.id }))),
       at: (w, when) => numbered(`at|${w.id}|${when.toISOString()}`, async (op) =>
         answered(await o.rpc('profi_send_at', { p_op_id: op, p_window: w.id, p_at: when.toISOString() }))),
+      // opts.op — the number the press made itself (03.12.2026, profi_send_link.sql): the window's turn is
+      // 'profi:direct:<op>' and the message it becomes carries it back (send_op), so the bubble of the press is found by it.
       direct: (words, opts) => {
         const t = String(words || '');
         const quote = (opts && opts.quote) || null;
@@ -1025,7 +1027,7 @@
           p_op_id: op, p_order: o.order(), p_text: t, p_at: at ? at.toISOString() : null,
           ...(quote ? { p_quote_uid: quote } : {}),
           ...(piece ? { p_quote_text: piece.text, ...(piece.offset != null ? { p_quote_offset: piece.offset } : {}) } : {}),
-        })));
+        }), { op }), (opts && opts.op) || null);
       },
     };
   }

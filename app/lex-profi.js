@@ -1083,10 +1083,38 @@
     const pressNodes = new Map();
     const pressWords = new WeakMap();
     const pressTaken = new Set();
-    const pressKey = (x) => (x && x.press ? x.press : x && x.op ? `op:${x.op}` : x && x.id != null ? `id:${x.id}` : '');
+    // The moment of a press, by its node: a server that names no number finds the message by its words, never an older one.
+    const pressWhen = new WeakMap();
+    // A number of a press, as the server keeps it: lower case (the window of an order chat, 'profi:direct:' || lower(op)).
+    const opKey = (op) => (op ? String(op).toLowerCase() : '');
+    const pressKey = (x) => (x && x.press ? x.press : x && x.op ? `op:${opKey(x.op)}` : x && x.id != null ? `id:${x.id}` : '');
     let pressSeq = 0;
     // The press of this page a number of the server belongs to (its first number or a Retry's).
-    const twinOf = (op) => (op ? localSends.find((l) => Array.isArray(l.ops) && l.ops.includes(op)) || null : null);
+    const twinOf = (op) => {
+      const k = opKey(op);
+      return k ? localSends.find((l) => Array.isArray(l.ops) && l.ops.some((o) => opKey(o) === k)) || null : null;
+    };
+    // The rows of the presses of this chat as the server has them. A chat of the folders: its sends (lex_folder_sends; `turn`
+    // — the message the row became). An order chat (03.12.2026, profi_send_link.sql): the person's own texts sent now — the
+    // direct windows, their number in their turn ('profi:direct:<op>'), the messages they became in `turns` (the first is the
+    // message the bubble becomes; a long text goes in pieces, the rest are new messages). A text that waits for its time, or a
+    // window that may still leave by a hold (ready), stands in the outbox (outboxNode).
+    const DIRECT_TURN = 'profi:direct:';
+    const PRESS_STATES = new Set(['queued', 'sending', 'sent', 'failed', 'unknown']);
+    const winRow = (w) => {
+      const turn = String(w.turn || '');
+      const turns = Array.isArray(w.turns) ? w.turns.map(String) : [];
+      return { id: w.id, op: turn.startsWith(DIRECT_TURN) ? opKey(turn.slice(DIRECT_TURN.length)) || null : null,
+        turn: turns[0] || null, turns, state: w.state, text: w.text || '', channel: w.to || w.channel || null,
+        quote: w.quote && typeof w.quote === 'object' ? w.quote : null, quoteUid: (w.quote && w.quote.uid) || null,
+        error: w.error || null, retry: !!w.retry, sentAt: w.sentAt || null, outbox: !!w.outbox, win: w };
+    };
+    const pressRows = () => (folder ? ((data && data.sends) || []).filter((s) => s && s.state !== 'dropped')
+      : ((data && data.windows) || []).filter((w) => w && w.direct && PRESS_STATES.has(w.state)).map(winRow).filter((r) => r.op));
+    // Is the message of this uid drawn in the feed.
+    const onFeed = (uid) => !!uid && !!lane && lane.isConnected
+      && [...lane.querySelectorAll(':scope > .lex-profi-msg[data-uid]')].some((x) => x.dataset.uid === uid);
+    const recent = (at, ms) => Date.parse(at || '') > Date.now() - ms;
     // The host of the outbox the chat painted last (the timer and the word repaint it themselves).
     let outboxHost = null;
     // What a message is drawn from: its look, its open earlier text, what Profi said the client read. A turn of the branch
@@ -1838,12 +1866,14 @@
         const T = global.WcThread;
         const M = global.LexMessage;
         if (!T || typeof T.pressPut !== 'function' || !M) return;
-        const onFeed = (uid) => !!uid && !!lane && lane.isConnected
-          && [...lane.querySelectorAll(':scope > .lex-profi-msg[data-uid]')].some((x) => x.dataset.uid === uid);
         // The message each number became: the look of a message (`op`), the turn (`send_op`), the row (`turn`).
         const opTurn = new Map();
-        for (const [u, l] of Object.entries((data && data.looks) || {})) if (l && typeof l === 'object' && l.op) opTurn.set(String(l.op), u);
-        for (const s of sends) if (s.op && s.turn) opTurn.set(String(s.op), String(s.turn));
+        for (const [u, l] of Object.entries((data && data.looks) || {})) if (l && typeof l === 'object' && l.op) opTurn.set(opKey(l.op), u);
+        for (const s of sends.concat(pressRows())) if (s.op && s.turn) opTurn.set(opKey(s.op), String(s.turn));
+        // The numbers of every window of an order chat: a press of this page whose window does not stand as a press (a
+        // window that waits for a hold, or left the outbox long ago) is not drawn by the page any more.
+        const winOps = new Set(folder ? [] : pressRows().map((r) => r.op).concat(((data && data.windows) || [])
+          .filter((w) => w && w.direct && String(w.turn || '').startsWith(DIRECT_TURN)).map((w) => opKey(String(w.turn).slice(DIRECT_TURN.length)))));
         // A press of this page and the server's rows of it are one bubble (its key: the press; a Retry is a new number of
         // the same press): the row of its current number once the server has it, else the press itself.
         const groups = new Map();
@@ -1852,7 +1882,7 @@
           const local = twinOf(s.op);
           const key = local ? local.press : pressKey(s);
           if (!key || pressTaken.has(key)) continue;
-          if (onFeed(s.turn || (s.op && opTurn.get(String(s.op))))) continue;
+          if (onFeed(s.turn || (s.op && opTurn.get(opKey(s.op))))) continue;
           const g = groups.get(key) || { key, rows: [], local };
           g.rows.push(s);
           groups.set(key, g);
@@ -1861,57 +1891,70 @@
           const l = localSends[i];
           const key = l.press;
           const g = groups.get(key);
-          const gone = pressTaken.has(key) || (l.ops || []).some((op) => onFeed(opTurn.get(String(op))))
+          const gone = pressTaken.has(key) || (l.ops || []).some((op) => onFeed(opTurn.get(opKey(op))))
+            // an order chat: the server has its window, and the window stands elsewhere or is over
+            || (!folder && l.state === 'taken' && !g && winOps.has(opKey(l.op)))
             // a server that names no number: taken, and no message in ten minutes — as before, it goes
             || (l.state === 'taken' && !g && Date.parse(l.at) < Date.now() - 600000);
           if (gone) { localSends.splice(i, 1); groups.delete(key); continue; }
           if (g) g.local = l; else groups.set(key, { key, rows: [], local: l });
         }
         const list = [...groups.values()].map((g) => {
-          const cur = g.local ? g.rows.find((r) => r.op === g.local.op) : null;
+          const cur = g.local ? g.rows.find((r) => opKey(r.op) === opKey(g.local.op)) : null;
           const x = g.local ? (g.local.state === 'taken' && cur ? cur : g.local) : g.rows[g.rows.length - 1];
           return { key: g.key, x, local: g.local || null };
         });
-        // The order of the presses: the order of their time.
-        list.sort((p, q) => (Date.parse(p.x.at || '') || 0) - (Date.parse(q.x.at || '') || 0));
+        // The order of the presses: the order of their time (a window of an order chat has none of its own: its press's).
+        const when = (p) => Date.parse(p.x.at || (p.local && p.local.at) || p.x.sentAt || '') || 0;
+        list.sort((p, q) => when(p) - when(q));
         const want = new Set();
         for (const { key, x, local } of list) {
           want.add(key);
           const st = x.state;
           const failed = st === 'failed';
+          // An order chat: the site did not confirm it (unknown) — it may have gone, Lex will not send it again: the mark of
+          // the bubble and the line of the window under it, no Retry, no Delete (as the outbox drew it).
+          const unknown = st === 'unknown';
           const files = local && Array.isArray(local.files) && local.files.length ? local.files : x.files;
-          const quote = pendingQuote(x.quoteUid, x.quoteText);
+          const quote = x.quote || pendingQuote(x.quoteUid, x.quoteText);
           const ch = x.channel || (x.quoteUid ? channelOfAnswer(String(x.quoteUid)) : null) || (data && data.replyTo) || null;
           const place = sendPlace({ channel: ch });
-          const t = { uid: '', origin: 'folder_out', text: x.text || '', authoredAt: x.at || (local && local.at) || null };
+          const at = x.at || (local && local.at) || null;
+          const t = { uid: '', origin: folder ? 'folder_out' : 'profi_sent', text: x.text || '', authoredAt: at };
           const fresh = self.messageNode(t, { press: {
             key,
-            look: Object.assign({ status: failed ? 'failed' : st === 'sent' ? 'sent' : 'queued' }, quote ? { quote } : {}),
+            look: Object.assign({ status: failed || unknown ? 'failed' : st === 'sent' ? 'sent' : 'queued' }, quote ? { quote } : {}),
             channel: ch,
             media: outboxFiles(files, { busy: !!local && local.state === 'queued' }),
             place: st === 'stand' ? 'A stand account: this text goes to nobody.'
-              : failed ? '' : `${place ? `Sending to ${place}` : 'Sending'}${x.test ? ' (test chat)' : ''}`,
+              : failed || unknown ? '' : `${place ? `Sending to ${place}` : 'Sending'}${x.test ? ' (test chat)' : ''}`,
           } });
           if (failed && M.unsent) {
             fresh.classList.add('lex-unsent');
             fresh.appendChild(self.unsentPart(x, local, sendPlace));
+          } else if (unknown && x.win) {
+            const line = make('div', 'lex-draft-box-note', stateLine(x.win, firstName(data && data.client) || 'the client'));
+            line.setAttribute('role', 'status');
+            fresh.appendChild(line);
           }
           const was = pressNodes.get(key);
           if (was && was.isConnected && was.classList.contains('lex-press')) {
             pressWords.set(was, String(x.text || '').trim());
+            if (at) pressWhen.set(was, Date.parse(at) || 0);
             was.__pressOps = local ? local.ops.slice() : [];
             again(was, fresh);
             continue;
           }
           fresh.__pressOps = local ? local.ops.slice() : [];
           pressWords.set(fresh, String(x.text || '').trim());
+          if (at) pressWhen.set(fresh, Date.parse(at) || 0);
           pressNodes.set(key, fresh);
           T.pressPut(fresh);
         }
         for (const [key, n] of pressNodes) {
           if (want.has(key)) continue;
           // A press whose message the server has and the feed has not drawn yet stays for it.
-          const ops = key.startsWith('op:') ? [key.slice(3)] : (n.__pressOps || []);
+          const ops = (key.startsWith('op:') ? [key.slice(3)] : (n.__pressOps || [])).map(opKey);
           if (ops.some((op) => opTurn.has(op) && !onFeed(opTurn.get(op))) && n.isConnected) continue;
           pressNodes.delete(key);
           if (n.classList.contains('lex-press')) T.pressDrop(n);
@@ -1925,6 +1968,8 @@
         if (local && local === x) {
           part = M.unsent({
             note: [sendPlace({ channel: (data && data.replyTo) || null }) ? `to ${sendPlace({ channel: (data && data.replyTo) || null })}` : '', local.note || ''].filter(Boolean).join(' · '),
+            // an order chat: a tap sends nothing to the client (В7.23) — «Hold to retry»
+            retryHold: !folder,
             onRetry: typeof local.onRetry === 'function' ? async () => { part.update({ sending: true }); await local.onRetry(); } : null,
             onEdit: typeof local.onEdit === 'function' ? () => local.onEdit() : null,
             copy: () => local.text || '',
@@ -1932,6 +1977,7 @@
           });
           return part;
         }
+        if (!folder && x.win) return self.orderUnsent(x.win, local);
         const s = x;
         const drop = async () => {
           try { await deps.rpc('folder_send_drop', { p_id: s.id }); } catch (e) {
@@ -1973,24 +2019,77 @@
       },
       // The bubble of a press the message t of the feed is (wc-thread.js morphed): by its number — the look's `op`, the
       // turn's `send_op`, the row's `turn` — or, a server that names none, by its words. The press is that message from now.
+      // The part of the person's own text of an order chat the monitor did not send (В7.47, as outboxNode drew it): «Hold to
+      // retry» when the monitor said a second sending is safe (the same window, the same press — its message still takes
+      // this bubble), Edit (the words back into the field, the window goes), Delete. local — the press of this page.
+      orderUnsent(win, local) {
+        const M = global.LexMessage;
+        const d = door();
+        const cancel = async () => {
+          try { await d.cancel(win); } catch (e) {
+            if (deps.notify) deps.notify('Not done. ' + ((e && e.message) || ''));
+            return false;
+          }
+          if (local) self.localDrop(local);
+          if (deps.reload) deps.reload();
+          return true;
+        };
+        let part = null;
+        part = M.unsent({
+          note: [win.channel ? `to ${placeName(win.channel)}` : '', win.error || ''].filter(Boolean).join(' · '),
+          retryHold: true,
+          // The hold goes at once (as a press of a chat of the folders): the bubble is on its way again — its clock, the part
+          // goes — while the monitor is asked; a refusal brings the part back with why.
+          onRetry: win.retry ? async () => {
+            const was = { state: win.state, error: win.error, retry: win.retry };
+            Object.assign(win, { state: 'queued', error: null, retry: false });
+            self.repaintOutbox();
+            try {
+              const r = await d.send(win);
+              if (r && r.ok === false) throw new Error(r.text || '');
+            } catch (e) {
+              Object.assign(win, was, { error: 'Not sent again. ' + ((e && e.message) || '') });
+              self.repaintOutbox();
+              return;
+            }
+            if (deps.reload) deps.reload();
+          } : null,
+          onEdit: deps.putBack ? async () => {
+            if (!deps.putBack(win.text)) return;
+            await cancel();
+          } : null,
+          copy: () => win.text || '',
+          onDelete: () => { cancel(); },
+        });
+        return part;
+      },
       pressNode(t) {
-        if (!t || t.origin !== 'folder_out' || !pressNodes.size || t.albumOf) return null;
+        if (!t || t.origin !== (folder ? 'folder_out' : 'profi_sent') || !pressNodes.size || t.albumOf) return null;
         const uid = String(t.uid || '');
+        const rows = pressRows();
+        // A long text of an order chat went in pieces: only the first message of its window takes the bubble, the others
+        // are new messages under it.
+        if (!folder && rows.some((r) => Array.isArray(r.turns) && r.turns.indexOf(uid) > 0)) return null;
         // an album of his: the press of any of its parts is the album's bubble (the press drew all its photos)
         const opOf = (u, own) => {
           const lk = lookOf(u);
-          const rw = ((data && data.sends) || []).find((s) => s && s.turn === u);
-          return own || (lk && lk.op) || (rw && rw.op) || null;
+          const rw = rows.find((s) => s && s.turn === u);
+          return opKey(own || (lk && lk.op) || (rw && rw.op) || '') || null;
         };
-        const row = ((data && data.sends) || []).find((s) => s && s.turn === uid);
+        const row = rows.find((s) => s && s.turn === uid);
         const op = opOf(uid, t.sendOp || t.send_op)
           || (t.albumParts ? t.albumParts.map((p) => opOf(p.uid, p.sendOp)).find(Boolean) : null) || null;
         const twin = twinOf(op);
         let key = twin ? twin.press : op ? `op:${op}` : row ? pressKey(row) : '';
         let node = key ? pressNodes.get(key) : null;
         if (!node && !op) {
+          // No number (an old monitor, a server before send_turn_link.sql): its words, and never a message older than the
+          // press (the site gives the minute of a message: two minutes of slack).
           const words = String(t.text || '').trim();
+          const at = Date.parse(t.authoredAt || '') || 0;
           for (const [k, n] of pressNodes) {
+            const pressed = pressWhen.get(n) || 0;
+            if (at && pressed && at < pressed - 120000) continue;
             if (n.isConnected && !n.classList.contains('lex-unsent') && pressWords.get(n) === words) { key = k; node = n; break; }
           }
         }
@@ -2442,7 +2541,17 @@
           host.hidden = !items.length;
           return;
         }
-        const wins = ((data && data.windows) || []).filter((w) => w.outbox);
+        // An order chat (03.12.2026, profi_send_link.sql): the person's own text sent now is a bubble at the end of the feed
+        // from the press (paintPresses), and the message `profi_sent` the monitor made of it takes that node by its number
+        // (pressNode). A window stands as a press while it is in the outbox, while the message it named is not drawn yet
+        // (ten minutes at most), or — a monitor that names none — for two minutes after it went, for the press of this page
+        // (its message is then found by its words). What waits for its time or for a hold stays here.
+        const presses = pressRows().filter((r) => r.outbox
+          || (r.turns.length && !onFeed(r.turns[0]) && recent(r.sentAt, 600000))
+          || (!r.turns.length && r.state === 'sent' && twinOf(r.op) && recent(r.sentAt, 120000)));
+        const pressIds = new Set(pressRows().map((r) => r.id));
+        const wins = ((data && data.windows) || []).filter((w) => w.outbox && !pressIds.has(w.id));
+        self.paintPresses(presses, (s) => (s && s.channel ? placeName(s.channel) : ''));
         const nodes = wins.map((w) => outboxNode(w, boxDeps()));
         // The bot's short message while Gennady is busy (busyNode) comes last: it is the newest.
         const busy = data && data.busy && typeof data.busy === 'object' ? data.busy : null;
@@ -2531,7 +2640,43 @@
         }
         // The person's own text goes by the door of the chat (profi_send_text), as its boxes do; a refusal or no
         // answer leaves the field as it is and says why.
+        // Now (03.12.2026, as a chat of the folders — wc-app.js sendToFolderNow): the text is its bubble at the end of the
+        // feed at once, with the number of its press (the window's turn 'profi:direct:<op>', the message's send_op), and
+        // leaves the field at once; the server is waited for by the bubble. No answer — the same number again (the server
+        // keeps one window per number); a refusal — the bubble says why, Retry by a hold, Edit, Delete.
+        const sendNow = () => {
+          const op = opKey(newOpId());   // a UUID, as profi_send_text checks (lex_profi_check_op)
+          const local = self.localSend({ op, text, quoteUid: quoteUid || null, quoteText: (piece && piece.text) || null });
+          if (quoteUid && typeof deps.replyDone === 'function') deps.replyDone();
+          if (global.WcThread && typeof global.WcThread.scrollToEnd === 'function') global.WcThread.scrollToEnd();
+          if (typeof deps.sent === 'function') deps.sent(text);
+          const failed = (note) => self.localSet(local, {
+            state: 'failed', note,
+            onRetry: () => { self.localSet(local, { state: 'queued' }); return go(); },
+            onEdit: () => {
+              if (typeof deps.putBack === 'function' && !deps.putBack(text)) return;
+              self.localDrop(local);
+            },
+            onDelete: () => self.localDrop(local),
+          });
+          const go = async () => {
+            let r = null;
+            try {
+              r = await door().direct(text, { op: local.op, quote: quoteUid, piece });
+            } catch (e) {
+              failed((e && e.message) || 'Try again.');
+              return false;
+            }
+            if (r && r.ok === false) { failed(r.text || 'Try again.'); return false; }
+            self.localSet(local, { state: 'taken' });
+            deps.reload();
+            return true;
+          };
+          go();
+          return true;
+        };
         const send = async (at) => {
+          if (!at && typeof self.localSend === 'function') return sendNow();
           let r = null;
           try {
             r = await door().direct(text, { quote: quoteUid, piece, at });
