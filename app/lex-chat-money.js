@@ -277,25 +277,6 @@
     return bits.join(', ');
   }
 
-  // The day a week of the subscription is reset, by the Moscow clock (UTC+3 all year since 2014):
-  // «26 ноября».
-  const MONTHS_GEN = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа',
-    'сентября', 'октября', 'ноября', 'декабря'];
-  function moscowDay(iso) {
-    const ms = typeof iso === 'number' ? iso : Date.parse(iso || '');
-    if (!Number.isFinite(ms)) return '';
-    const d = new Date(ms + 3 * 3600 * 1000);
-    return d.getUTCDate() + ' ' + MONTHS_GEN[d.getUTCMonth()];
-  }
-  // «Неделя подписки: 55%, обнулится 26 ноября»; no week — ''.
-  function weekLine(week) {
-    if (!week) return '';
-    const used = num(week.used);
-    if (used == null) return '';
-    const day = moscowDay(week.resetsAt != null ? week.resetsAt : week.resets_at);
-    return 'Неделя подписки: ' + Math.round(used * 100) + '%' + (day ? ', обнулится ' + day : '');
-  }
-
   const CACHE_LOST_LABEL = 'Кэш пропал: переписка записана в кэш заново';
   const TOOLS_TITLE = 'Ответы инструментов';
   const OLD_NOTE = 'Разбивки нет: шаг до 21.11.2026';
@@ -316,13 +297,18 @@
   // rules in Swift) the iPhone. Nothing here is counted: every number comes from the server.
   //
   //   a     — the answer of the door (api_usd, step, model, effort) or null;
-  //   money — LexChatMoney.normalize (the whole chat, the week) or null;
+  //   money — LexChatMoney.normalize or null (not read now: the window shows the step alone);
   //   live  — { usd, calls } while the step goes (the stream frame lex_proxy_cost) or null.
   //
-  // → { live, price, model, pay, stats, note, items, chat, week }; items — in the order of the
+  // → { live, price, model, pay, meta, stats, note, items }. The head is one line (decision of
+  //   Gennady 03.12.2026): price, then meta — the model, its effort and the way of paying (a live
+  //   step: «идёт шаг…»), each a piece of its own, the window puts « · » between them. stats —
+  //   the tokens and the requests, the bottom line under the parts. items — in the order of the
   //   server: { kind: 'row', row } and one { kind: 'group', title, rows } at the place of the
   //   first part of the tools, with every part of the tools in it. row — { key, label, tokens,
-  //   usd, note }; tokens '' — a part of no tokens: only its dollars are shown.
+  //   usd, note }; tokens '' — a part of no tokens: only its dollars are shown. The whole chat by
+  //   the API prices and the week of the subscription are no longer in the window (03.12.2026):
+  //   normalize still keeps total.apiUsd (stepPriced reads it) and week.
   function stepView(a, money, live) {
     const step = (a && a.step && typeof a.step === 'object') ? a.step : null;
     const items = [];
@@ -360,19 +346,18 @@
     const usd = live ? liveUsd : (step && num(step.usd) != null ? num(step.usd) : stepUsd(a));
     const modelName = (step && step.model) || (a && a.model) || '';
     const effort = step ? (step.effort || null) : ((a && a.effort) || null);
-    const chatUsd = money && money.total ? money.total.apiUsd : null;
+    const pay = live ? '' : payLine(step);
     return {
       live: !!live,
       price: format(usd),
       model: [modelName, effort].filter(Boolean).join(' · '),
-      pay: live ? '' : payLine(step),
+      pay,
+      meta: [modelName, effort, live ? LIVE_NOTE : pay].filter(Boolean),
       stats: live
         ? (num(live.calls) ? 'Обращений к модели ' + formatTokens(live.calls) : '')
         : statsLine(step),
       note,
       items,
-      chat: chatUsd != null ? 'Весь чат по ценам API: ' + format(chatUsd) : '',
-      week: weekLine(money ? money.week : null),
     };
   }
 
@@ -707,7 +692,7 @@
   root.LexChatMoney = {
     MESSAGE_KINDS, CONVERSATION, kindPriced, kindLook, kindReasks, kindTalk, answerPriced, answerPrice, hasNumber, topNumber, drawPrice, formatBalance,
     format, normalize, breakdown, createRefresher, KIND_ORDER,
-    stepUsd, lastStep, formatTokens, formatMarkup, payLine, statsLine, formatPause, moscowDay,
-    weekLine, stepView, createLiveStep,
+    stepUsd, lastStep, formatTokens, formatMarkup, payLine, statsLine, formatPause,
+    stepView, createLiveStep,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

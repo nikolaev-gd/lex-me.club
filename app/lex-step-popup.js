@@ -2,11 +2,11 @@
 // for the page lex-me.club/app (the Mac app shows the same page) and every window of the
 // extension. The iPhone draws the same words as a sheet (ios/Lex/Lex/Parts/StepCostSheet.swift).
 //
-// What it shows comes ready from LexChatMoney.stepView (lex-chat-money.js): on top the price of
-// the step, the model with its effort and the way of paying; under it the tokens read and
-// written and the requests to the model; then the parts of the step, a row each with tokens
-// and dollars, the parts of the tools under one small heading; at the bottom the whole chat by
-// the API prices and the week of the subscription. Nothing is counted here.
+// What it shows comes ready from LexChatMoney.stepView (lex-chat-money.js): on top one line — the
+// price of the step, then « · » and the model, its effort and the way of paying (03.12.2026); then
+// the parts of the step, a row each with tokens and dollars, the parts of the tools under one small
+// heading; at the bottom, over a line, the tokens read and written and the requests to the model.
+// Nothing is counted here.
 //
 //   LexStepPopup.build(view, { dark }) → Node — the card alone (dark: the extension's windows,
 //     which have no light theme; the page takes the tokens of its theme);
@@ -51,20 +51,18 @@
     const card = el('div', 'lex-step-popup' + (o.dark ? ' is-dark' : '') + (v.live ? ' is-live' : ''));
     card.setAttribute('role', 'tooltip');
 
+    // The head is one line that wraps as text: the price, then each piece of meta after « · ». The space before the dot
+    // does not break (no line starts with «·»); a piece without spaces (a model, an effort) is not broken inside.
     const head = el('div', 'lex-step-popup-head');
-    const top = el('div', 'lex-step-popup-top');
-    top.appendChild(el('span', 'lex-step-popup-price', v.price || '$?'));
-    if (v.live && v.note) top.appendChild(el('span', 'lex-step-popup-live', v.note));
-    head.appendChild(top);
-    if (v.model) head.appendChild(el('div', 'lex-step-popup-model', v.model));
-    if (v.pay) head.appendChild(el('div', 'lex-step-popup-pay', v.pay));
-    if (v.stats) head.appendChild(el('div', 'lex-step-popup-stats', v.stats));
-    // The time of the answer (the extension's windows: the shared timing chip of «Как замеряется время ответа»),
-    // which the old tip of the price carried: a node the window builds, put under the numbers as it is.
-    if (typeof v.timing === 'function') {
-      let t = null;
-      try { t = v.timing(); } catch (_) { t = null; }
-      if (t && t.nodeType === 1) { const row = el('div', 'lex-step-popup-stats'); row.appendChild(t); head.appendChild(row); }
+    head.appendChild(el('span', 'lex-step-popup-price', v.price || '$?'));
+    const meta = Array.isArray(v.meta) ? v.meta.filter(Boolean) : [];
+    if (meta.length) {
+      const rest = el('span', 'lex-step-popup-meta');
+      for (const m of meta) {
+        rest.appendChild(document.createTextNode('\u00a0· '));
+        rest.appendChild(el('span', /\s/.test(m) ? 'lex-step-popup-seg' : 'lex-step-popup-seg is-whole', m));
+      }
+      head.appendChild(rest);
     }
     card.appendChild(head);
 
@@ -88,10 +86,17 @@
       card.appendChild(el('div', 'lex-step-popup-empty', v.note));
     }
 
-    if (v.chat || v.week) {
+    // The bottom, over a line: the tokens and the requests; in the extension's windows the time of the answer under them
+    // (the shared timing chip of «Как замеряется время ответа», which the old tip of the price carried).
+    let timing = null;
+    if (typeof v.timing === 'function') {
+      try { timing = v.timing(); } catch (_) { timing = null; }
+      if (!timing || timing.nodeType !== 1) timing = null;
+    }
+    if (v.stats || timing) {
       const foot = el('div', 'lex-step-popup-foot');
-      if (v.chat) foot.appendChild(el('div', 'lex-step-popup-chat', v.chat));
-      if (v.week) foot.appendChild(el('div', 'lex-step-popup-week', v.week));
+      if (v.stats) foot.appendChild(el('div', 'lex-step-popup-stats', v.stats));
+      if (timing) { const row = el('div', 'lex-step-popup-timing'); row.appendChild(timing); foot.appendChild(row); }
       card.appendChild(foot);
     }
     return card;
