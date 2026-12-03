@@ -29,7 +29,8 @@
 //   filesAlone(parts, words, files) → does the held arrow open on files with no words: only where the door carries them
 //   filesAloneWords(list) → «Photo», the name of the one file, «N files»: what goes when the field has no words
 //   sendFace(el, { streaming, can }) → the round button: an arrow (Send) or a square (Stop), its title and its words
-//   folded(parts, sending) → the slot of the voice folds: nothing to send and no voice button in this chat
+//   folded(parts, sending) → the slot of the voice is empty: nothing to send and no voice button in this chat (its place
+//       stays — the slot never changes its size, so the field does not move)
 (function (root) {
   'use strict';
 

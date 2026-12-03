@@ -57,7 +57,8 @@
     try { await global.navigator.clipboard.writeText(words); return true; } catch (_) { return false; }
   }
   // Copy of a block of code or of a table (В7.81): a bare mark 14 in the top right corner of the block, a tick for 1,5 s
-  // once it copied. The words are taken at the press (a stream redraws the block on every frame). While the block is
+  // once it copied. The words are taken at the press, from the button (`__lexWords`): a stream lays every frame onto the
+  // button that stands (into → morph), and the frame gives it the words of the block as they are now. While the block is
   // still being written the button is off (0,5) — a half block is no code to copy.
   function copyButton(label, words, off) {
     const b = el('button', null, 'lex-code-copy');
@@ -65,13 +66,14 @@
     b.title = 'Copy';
     b.setAttribute('aria-label', label);
     b.append(mark(COPY_MARK));
-    if (off) { b.disabled = true; return b; }
+    b.__lexWords = words;
+    if (off) b.disabled = true;
     if (typeof b.addEventListener !== 'function') return b;
     let timer = null;
     b.addEventListener('click', async (e) => {
       e.preventDefault();
       e.stopPropagation();
-      if (!(await toClipboard(words()))) return;
+      if (!(await toClipboard((b.__lexWords || words)()))) return;
       b.replaceChildren(mark(TICK_MARK));
       b.classList.add('is-copied');
       clearTimeout(timer);
@@ -659,13 +661,17 @@
   }
 
   // ── On a page ─────────────────────────────────────────────────────────────
-  // Replace a node's children with the rendering of `src`. Used on every stream frame, so it is deliberately a full
-  // re-render: patching a partially written document in place is where a diffing renderer goes wrong (a fence that
-  // opens on frame 40 changes the meaning of frames 1–39).
+  // Replace a node's children with the rendering of `src`. Every frame of a stream renders the WHOLE text again —
+  // patching a partially written document by parsing only its tail is where a renderer goes wrong (a fence that opens on
+  // frame 40 changes the meaning of frames 1–39) — but the page is not rebuilt from it (03.12.2026, Gennady: «пока модель
+  // отвечает, что-то скачет»): the fresh rendering is laid onto what stands (`morph`), so a block that renders the same
+  // stays the very node it was, and only what changed — as a rule the last, open block — is touched. The words of a
+  // finished frame are exactly a full rendering of the text: the same nodes, attributes and words.
   //
   // While a text is coming ({ streaming: true }) two things more (Е. «Печать»): the caret ▋ stands at the end of its
   // last line of words (not in a block of code or a table: there the words themselves move), and what came in the
   // last 150 ms shows from 0,4 to full — each piece with its own age, so the fade does not start over on every frame.
+  // Both are put on the fresh rendering before it is laid on, so a caret that stays in its line stays its node.
   const FADE_MS = 150;
   function into(node, src, opts) {
     // The sources of the bubble: given — kept on it; a frame of a stream — a text being written anew, the old numbers go;
@@ -673,20 +679,99 @@
     if (opts && 'cites' in opts) node.__lexCites = opts.cites instanceof Map ? opts.cites : null;
     else if (opts && opts.streaming) node.__lexCites = null;
     if (node.__lexCites) opts = Object.assign({}, opts, { cites: node.__lexCites });
-    node.replaceChildren(render(src, opts));
+    const frag = render(src, opts);
     if (node.classList && !node.classList.contains('lex-md')) node.classList.add('lex-md');
     if (node.classList) node.classList.toggle('is-chat', !!(opts && opts.chat));
     const live = !!(opts && opts.streaming);
-    const state = node.__lexMd || (node.__lexMd = { shown: 0, marks: [] });
-    if (!live) { state.shown = 0; state.marks = []; return; }
+    const state = node.__lexMd || (node.__lexMd = { shown: 0, marks: [], live: false });
+    // Laid on in place: a frame of a stream, and the finished text right after one (its blocks are the stream's). Any
+    // other drawing (history, a repaint, the words of a sheet) builds anew, as always.
+    const onto = (live || state.live) && canMorph(node);
+    state.live = live;
+    if (!live) {
+      state.shown = 0; state.marks = [];
+      if (onto) morphOnto(node, frag); else node.replaceChildren(frag);
+      return;
+    }
     const now = (global.performance && performance.now) ? performance.now() : Date.now();
-    const total = (node.textContent || '').length;
+    const total = (frag.textContent || '').length;
     if (total < state.shown) state.marks = [];
-    else if (total > state.shown) state.marks.push({ from: state.shown, t: now });
+    const grew = total > state.shown;
+    if (grew) state.marks.push({ from: state.shown, t: now });
     state.shown = total;
     state.marks = state.marks.filter((m) => now - m.t < FADE_MS);
-    if (state.marks.length) fade(node, state.marks, now);
-    caret(node);
+    if (state.marks.length) fade(frag, state.marks, now);
+    caret(frag);
+    if (onto) morphOnto(node, frag); else node.replaceChildren(frag);
+    // The caret is solid while words come and blinks only when they stop (as when it was made anew on every frame): new
+    // words start its blink over.
+    if (grew && node.querySelector) {
+      const c = node.querySelector('.lex-md-caret');
+      if (c && typeof c.getAnimations === 'function') c.getAnimations().forEach((a) => { a.currentTime = 0; });
+    }
+  }
+
+  // Lay `next` (a fresh rendering, not on the page) onto the children of `cur`: equal nodes stay, a node of the same tag
+  // takes the other's attributes and children, the rest is replaced. A text node takes the new words. The result is
+  // node for node what `next` was.
+  const HTML_NS = 'http://www.w3.org/1999/xhtml';
+  const canMorph = (n) => !!(n && n.childNodes && typeof n.replaceChild === 'function' && typeof n.isEqualNode === 'function');
+  // The Copy buttons of the blocks get the words of this frame (a button that stayed has the words it was made with).
+  // The caret ▋ is one node for the whole stream: it goes to its new place (a new line of words, a new block) as it is.
+  function morphOnto(cur, next) {
+    const words = next.querySelectorAll ? Array.from(next.querySelectorAll('.lex-code-copy'), (b) => b.__lexWords) : [];
+    const caretNow = cur.querySelector ? cur.querySelector('.lex-md-caret') : null;
+    morphKids(cur, next, caretNow);
+    if (words.length) cur.querySelectorAll('.lex-code-copy').forEach((b, i) => { if (words[i]) b.__lexWords = words[i]; });
+  }
+  const isCaret = (n) => n.nodeType === 1 && n.classList.contains('lex-md-caret');
+  const isFading = (n) => n.nodeType === 1 && n.classList.contains('lex-md-new');
+  function morphKids(cur, next, caretNow) {
+    const want = Array.from(next.childNodes);
+    // The caret that stays at the end of this line of words stays put: the words before it are laid on, it is not moved.
+    const tail = !!caretNow && cur.lastChild === caretNow && want.length > 0 && isCaret(want[want.length - 1]);
+    if (tail) want.pop();
+    const end = tail ? caretNow : null;
+    const kept = () => cur.childNodes.length - (tail ? 1 : 0);
+    for (let i = 0; i < want.length; i++) {
+      let have = i < kept() ? cur.childNodes[i] : null;
+      const w = want[i];
+      // A piece that finished fading is words of the text before it now (fade): it goes, and what follows it is matched.
+      while (have && isFading(have) && isFading(w) && have.textContent !== w.textContent && have.nextSibling && have.nextSibling !== end && isFading(have.nextSibling) && have.nextSibling.textContent === w.textContent) {
+        const nx = have.nextSibling; cur.removeChild(have); have = nx;
+      }
+      if (caretNow && have !== caretNow && isCaret(w)) cur.insertBefore(caretNow, have || end);
+      else if (!have) cur.insertBefore(adopt(w, caretNow), end);
+      else if (!morph(have, w, caretNow)) cur.replaceChild(adopt(w, caretNow), have);
+    }
+    while (kept() > want.length) cur.removeChild(cur.childNodes[want.length]);
+  }
+  // A block that comes in new (a new paragraph, a new item) takes the caret that stands, in place of its own.
+  function adopt(w, caretNow) {
+    if (!caretNow || w.nodeType !== 1 || w === caretNow) return w;
+    const c = w.querySelector('.lex-md-caret');
+    if (c) c.replaceWith(caretNow);
+    return w;
+  }
+  function morph(have, want, caretNow) {
+    if (have.nodeType !== want.nodeType) return false;
+    if (have.nodeType === 3) { if (have.data !== want.data) have.data = want.data; return true; }
+    if (have.nodeType !== 1 || have.nodeName !== want.nodeName) return have.isEqualNode(want);
+    if (have.isEqualNode(want)) return true;
+    // The caret is only ever the caret (morphKids carries it to its place): words never go into it.
+    if (have === caretNow || want.classList.contains('lex-md-caret')) return false;
+    // A piece still fading in (fade) stays only as the same piece: its animation runs from its own birth, and a new
+    // delay on a running one would count its age twice. Other words in its place — a new piece, a new animation.
+    if (have.classList && have.classList.contains('lex-md-new')) return want.classList.contains('lex-md-new') && have.textContent === want.textContent;
+    // Copy of a block (copyButton) stays: it takes the words from itself, given on every frame (morphOnto), and goes from
+    // off to on when its block is written. Another button, a box, a drawing — taken new.
+    const copy = have.classList && have.classList.contains('lex-code-copy') && want.classList.contains('lex-code-copy');
+    if (want.namespaceURI !== HTML_NS || (!copy && (want.nodeName === 'BUTTON' || want.nodeName === 'INPUT'))) return false;
+    for (const a of Array.from(have.attributes)) if (!want.hasAttribute(a.name)) have.removeAttribute(a.name);
+    for (const a of Array.from(want.attributes)) if (have.getAttribute(a.name) !== a.value) have.setAttribute(a.name, a.value);
+    if (copy) { have.disabled = want.disabled; return true; }
+    morphKids(have, want, caretNow);
+    return true;
   }
 
   function fade(node, marks, now) {

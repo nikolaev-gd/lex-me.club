@@ -1575,8 +1575,19 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 }
 .ytvocab-billing-gate-btn:hover { background: var(--accent-hover); }
 
-/* An answer the person stopped with words on the screen: «Stopped» 12 under them (canvas «Лента Lex», «Текст», Е). */
-.wc-turn-stopped { margin-top: 8px; color: var(--fg-muted); font-size: 12px; line-height: 16px; }
+/* An answer the person stopped with words on the screen: «Stopped» 12 (canvas «Лента Lex», «Текст», Е) at the right end of
+   the line of actions under it (wc-thread.js markStopped; 03.12.2026). That line keeps its place from the first word, so
+   the press moves nothing; under the words it added 24 px at the press, and the answer, its row and the thread went down. */
+.wc-turn-stopped { color: var(--fg-muted); font-size: 12px; line-height: 16px; }
+.wc-turn-foot > .wc-turn-stopped {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: auto;
+  padding-left: 8px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 
 /* Markdown inside an answer: the common look of the text (lex-markdown.css, `.lex-md`). Only what is the page's own
  * stays here: a turn of the teacher holds nothing over or under its words. */
@@ -1659,6 +1670,9 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   opacity: 1;
   transition: opacity 0.12s ease, visibility 0s;
 }
+/* A row that stops being the last one (a send puts a new answer under it) goes at once: it loses Listen, Retry and the
+   model button in the same moment, and while it faded its «⋯» was seen jumping 108 px to the left (03.12.2026). */
+.wc-turn > .wc-turn-foot:not(.is-last) > :is(.lex-answer-row, .lex-answer-row-price) { transition: none; }
 @media (hover: hover) and (pointer: fine) {
   .wc-turn:hover > .wc-turn-foot > :is(.lex-answer-row, .lex-answer-row-price) {
     visibility: visible;
@@ -1739,7 +1753,7 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 /* What the profile of the open chat does not give is not drawn (lex-chat-profile.js; docs/spec/21-chat-canvas.md,
  * «Поле ввода и отправка»): the row of presets, the voice button, «new chat» carry data-profile-off (lex-composer.js
  * paint, its rule in lex-composer-box.css); «+» offers what the profile gives (LexComposer.plusItems). With the voice
- * button gone the slot folds while the field is empty (wc-composer.js syncButton, LexComposer.folded). */
+ * button gone the slot is empty while the field is empty, its place kept (wc-composer.js syncButton, LexComposer.folded). */
 /* The list under the capsule ends above it: 16 + 52 + 16. */
 .wc-main.is-section .lex-section-body:where(:not(.lex-section-place *)) { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
 .wc-quick-scrim {
@@ -1970,25 +1984,28 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 /* Взведена правкой вопроса заготовки: обычная отправка уйдёт через неё. */
 .wc-mode-pill.is-armed { border-color: var(--accent); color: var(--fg); background: var(--pill-hover); }
 
-/* ── Live ⇄ send ──────────────────────────────────────────────────────────
+/* ── Live ⇄ send ⇄ stop ───────────────────────────────────────────────────
  * One slot, two occupants, stacked. The extension hides one and shows the
  * other (display:none), which is right for a mouse and wrong for a thumb: the
  * control under the finger changes identity between one frame and the next.
- * Here they cross-fade and turn, so the change is something you can watch
- * happen — the owner's rule that every change on screen needs a duration and
- * a curve. */
+ * Here they cross-fade, so the change is something you can watch happen — the
+ * owner's rule that every change on screen needs a duration and a curve.
+ *
+ * The slot never changes its size (03.12.2026, Gennady: «тык-тык, скачет»): it
+ * is one button 44 wide in every chat and every state, and only what is drawn
+ * in it changes. A chat with no voice conversation (an agent, a person, an
+ * order of Profi.ru, the feeds of Extended Mind) has nothing in it while the
+ * field is empty — the place stays, empty (.is-folded), so the field, its text
+ * and the microphone stand still when send comes with the first letter and
+ * goes with the last; before, the slot folded to 0 and the field jumped 44 px
+ * sideways. The cross-fade is opacity alone: a scale or a turn of the round
+ * changes its box on every frame of the swap. */
 .wc-send-slot {
   position: relative;
   width: var(--lex-composer-btn);
   height: var(--lex-composer-btn);
   flex: none;
-  transition: width .18s cubic-bezier(.32, .72, 0, 1);
 }
-/* A chat with no voice conversation (an order chat of Profi.ru, the feeds of
-   Extended Mind) has nothing in the slot while the field is empty, so the slot
-   folds and the microphone is the last thing in the box; send unfolds it the
-   moment there is text (wc-composer.js syncButton). */
-.wc-send-slot.is-folded { width: 0; }
 .wc-round {
   position: absolute;
   inset: 0;
@@ -2001,7 +2018,7 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   border-radius: 999px;
   background-clip: content-box;
   cursor: pointer;
-  transition: opacity .18s ease, transform .18s cubic-bezier(.32, .72, 0, 1), background .12s;
+  transition: opacity .18s ease, background .12s;
 }
 .wc-round svg { width: 18px; height: 18px; }
 
@@ -2020,17 +2037,15 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 .wc-send:hover { background-color: var(--accent-hover); }
 .wc-send.is-stop { background-color: var(--accent); color: var(--accent-fg); }
 
-/* Which one is showing. The hidden one is scaled down and turned slightly, so
- * the swap reads as one control changing rather than two trading places.
- * pointer-events, not display: a display swap would cancel the transition. */
+/* Which one is showing: the other one is transparent in the same place, so the
+ * swap reads as one control changing its face. pointer-events, not display: a
+ * display swap would cancel the transition. */
 .wc-send-slot .wc-round[data-off="1"] {
   opacity: 0;
-  transform: scale(.6) rotate(-30deg);
   pointer-events: none;
 }
 .wc-send-slot .wc-round[data-off="0"] {
   opacity: 1;
-  transform: none;
   pointer-events: auto;
 }
 
@@ -2702,7 +2717,6 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   .wc-sidebar { transition: none; }
   .wc-turn-assistant.is-streaming .wc-bubble::after { animation: none; }
   .wc-round { transition: opacity .01s linear; }
-  .wc-send-slot .wc-round[data-off="1"] { transform: none; }
   .wc-mode-pill { transition: none; }
   .wc-mode-pill:active { transform: none; }
   .wc-scrim { transition: none; }

@@ -426,9 +426,9 @@
     elVoice.setAttribute('aria-label', elVoice.title);
 
     // A chat whose profile has no voice button has nothing in the slot while there
-    // is nothing to send — the slot folds and the microphone ends the box; send
-    // unfolds it (wc-app.css, .wc-send-slot.is-folded). What the chat has is its
-    // profile (LexComposer.folded), not a style of the page.
+    // is nothing to send — the slot stays empty, its place kept (wc-app.css,
+    // .wc-send-slot): the field never moves when send comes and goes. What the
+    // chat has is its profile (LexComposer.folded), not a style of the page.
     const slot = elSend.parentElement;
     if (slot) slot.classList.toggle('is-folded', global.LexComposer.folded(partsNow(), sending));
     // What can be sent decides the layout too (presets live in the row under
@@ -1472,7 +1472,7 @@
       if (!elInput) return;
       const next = words || '';
       if (elInput.placeholder !== next) elInput.placeholder = next;
-      elInput.setAttribute('aria-label', next || 'Message');
+      if (elInput.getAttribute('aria-label') !== (next || 'Message')) elInput.setAttribute('aria-label', next || 'Message');
       const was = locked;
       locked = !!lock;
       elInput.disabled = locked;

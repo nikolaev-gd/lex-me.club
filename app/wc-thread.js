@@ -679,8 +679,8 @@
     answerMenu(turn, bubble, { row: () => turn.querySelector(':scope > .wc-turn-foot > .lex-answer-row') });
     // Готовый ответ (история, реплей) режется сразу; пустой — это открытый
     // поток, его режет done() по концу. Резать во время потока бессмысленно по
-    // построению: WcMarkdown.into на каждом кадре делает replaceChildren, то
-    // есть стирает нарезку предыдущего кадра вместе со всей разметкой.
+    // построению: WcMarkdown.into на каждом кадре кладёт новую отрисовку поверх
+    // пузыря (lex-markdown.js morph) и снимает нарезку предыдущего кадра.
     if (text && global.WcWordPick && !profiChat) WcWordPick.ready(bubble, text, 'markdown');
     return { turn, bubble, foot };
   }
@@ -1464,12 +1464,16 @@
   // An answer of the model stopped by the person, with words: «Stopped» under them — by the state of the turn, the same
   // whether the stream of this page ended so or the chat was read (docs/spec/20-chat.md, «Остановка хода»).
   const isStopped = (t) => t.state === 'stopped' && (!t.origin || t.origin === 'text') && !!String(t.text || '').trim();
+  // «Stopped» stands at the right end of the line of actions under the answer (wc-app.css): that line is there from the
+  // first word, so the press moves nothing. A turn with no such line (none is drawn so) has it under its words.
   function markStopped(turn, on) {
-    const line = turn.querySelector(':scope > .wc-turn-stopped');
+    const line = turn.querySelector(':scope > .wc-turn-stopped, :scope > .wc-turn-foot > .wc-turn-stopped');
     if (!on) { if (line) line.remove(); return; }
     if (line) return;
+    const foot = turn.querySelector(':scope > .wc-turn-foot');
     const bubble = turn.querySelector(':scope > .wc-bubble');
-    if (bubble) bubble.after(el('.wc-turn-stopped', { text: 'Stopped' }));
+    if (foot && foot.querySelector(':scope > .lex-answer-row')) foot.append(el('.wc-turn-stopped', { text: 'Stopped' }));
+    else if (bubble) bubble.after(el('.wc-turn-stopped', { text: 'Stopped' }));
   }
   // What this page knows of an answer better than a reading made a moment before: one stopped here is not written any more
   // and has the words that were seen; one that has just ended here is not running (lex-stop.js, turns).
@@ -3002,7 +3006,7 @@
       if (entry.text) markStopped(entry.turn, !!msg.stopped);
       syncFeet();
       // Ответ дописан — вот теперь его можно резать на слова. Раньше нельзя:
-      // каждый кадр потока перерисовывает пузырь целиком.
+      // каждый кадр потока кладёт отрисовку текста поверх пузыря и снимает нарезку.
       if (entry.text && global.WcWordPick && !profiChat) WcWordPick.ready(entry.bubble, entry.text, 'markdown');
       // The person pressed «stop» before the first word: the question stays, the empty answer goes and no
       // plaque comes in its place — the press is the explanation (19.11.2026: a red frame with «Stopped
