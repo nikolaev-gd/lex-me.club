@@ -1063,8 +1063,6 @@
     send: (m) => brainDoor.send(m),
     text: (m, text) => brainDoor.text(m, text),
     cancel: (m) => brainDoor.cancel(m),
-    // a button of another channel (2026-11-28): the base moves its draft, the window is rebuilt from its answer
-    channel: (m, ch) => brainDoor.channel(m, ch),
     apply: applyBrainMarks,
     copy: (text) => copyText(text),
     // The card of the page (В7.51): «Да» to hold, «Править», «Нет».

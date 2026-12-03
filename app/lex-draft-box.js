@@ -179,57 +179,6 @@
     return out;
   }
 
-  // ── where it goes and why (2026-11-28) ──────────────────────────────────────
-  // Gennady, 28.11.2026: the window says where the message goes and why; a doubtful case stands out with its
-  // recommendation; another channel is one press away. The decision is the base's one decision «куда писать»
-  // (modules/actions/reach.sql of the base): a window of the base reads it from the send_draft answer (data.reach,
-  // brain-boxes.ts reachOf), a box of an order chat from profi_reach, a box of a person's chat from folder_reach
-  // (lex-profi.js). view.reach = {
-  //   where    the title of the channel it goes to now («Telegram»)
-  //   why      the reason in words («живая переписка в WhatsApp: …»), or null
-  //   doubts   the doubts in the base's words: the band «Сомнение» (--attention-wash) instead of the quiet line
-  //   options  [{ channel, title, why, recommended, sendable }] — the other channels, recommended first; a sendable one
-  //            is a button (a tap: acts.channel(channel), nothing goes to a person by it), the rest a quiet line
-  // }. Old marks and a base without the decision give no reach: nothing is drawn.
-  // Since 03.12.2026 (Gennady, «черновик без шума») the line «Уйдёт в <канал> · <почему>» is not drawn: where it goes is the
-  // mark of the channel on the row; the doubt band and the buttons of the other channels stay.
-  const PICK_ORDER = (a, b) => Number(!!b.recommended) - Number(!!a.recommended);
-  function reachNode(r, held, onPick) {
-    if (!r || !r.where) return null;
-    const M = global.LexMessage;
-    const doubts = (Array.isArray(r.doubts) ? r.doubts : []).map((x) => String(x || '').trim()).filter(Boolean);
-    const options = (Array.isArray(r.options) ? r.options : []).filter((o) => o && o.channel && o.title).slice().sort(PICK_ORDER);
-    const root = make('div', `lex-draft-reach${doubts.length ? ' is-doubt' : ''}`);
-    root.setAttribute('role', 'group');
-    root.setAttribute('aria-label', 'Куда уйдёт сообщение');
-    if (doubts.length) {
-      root.append(make('div', 'lex-draft-reach-title', 'Сомнение: куда писать'));
-      for (const d of doubts) root.append(make('div', 'lex-draft-reach-doubt', d));
-    }
-    const buttons = options.filter((o) => o.sendable && typeof onPick === 'function');
-    if (buttons.length) {
-      const row = make('div', 'lex-draft-reach-pick');
-      for (const o of buttons) {
-        const b = M.button({ label: o.recommended ? `${o.title} · рекомендую` : o.title });
-        b.dataset.role = 'channel';
-        b.dataset.channel = o.channel;
-        b.dataset.title = o.title;
-        b.title = o.why || '';
-        b.setAttribute('aria-label', `Перевести в ${o.title}${o.recommended ? ', рекомендую' : ''}${o.why ? `: ${o.why}` : ''}`);
-        b.disabled = !!held;
-        // the channel is read off the button at the press: a button laid over by a later drawing names its own
-        b.addEventListener('click', () => onPick({ channel: b.dataset.channel, title: b.dataset.title }));
-        row.append(b);
-      }
-      root.append(row);
-    }
-    const rest = options.filter((o) => !buttons.includes(o));
-    for (const o of rest) {
-      root.append(make('div', 'lex-draft-reach-other', `${o.title}${o.why ? ` — ${o.why}` : ''}${o.sendable ? '' : ' · отсюда не отправить'}`));
-    }
-    return root.childElementCount ? root : null;
-  }
-
   // ── one window, whatever it holds ───────────────────────────────────────────
   // windows(deps) → { draw(view, acts), reset() } — the one drawing of a window with a message to a person, for every
   // chat that has one: a box of an order chat of Profi.ru and of a chat of the folders (lex-profi.js boxNode, the
@@ -469,12 +418,6 @@
         act(view, saving, call);
       };
 
-      // The doubt about the channel, with the buttons of the other channels (a tap: acts.channel; nothing goes to a
-      // person). A draft that waits for its window has them already, off.
-      live.pick = typeof a.channel === 'function' ? (o) => press(`Перевожу в ${o.title}…`, false, () => a.channel(o.channel)) : null;
-      const reachOf = (held) => reachNode(view.reach, held || !!view.writing,
-        typeof a.channel === 'function' || view.writing ? (o) => { if (live.pick) live.pick(o); } : null);
-
       // Edit opens on the window as it stands now (an item of a menu opened before the window was drawn again).
       const startEdit = () => {
         u.edit = { text: words, field: null, fresh: true };
@@ -529,8 +472,6 @@
         const price = priceNode();
         if (price) kids.push(price);
         for (const text of view.info || []) kids.push(make('div', 'lex-draft-box-info', text));
-        const reach = reachOf(held);
-        if (reach) kids.push(reach);
 
         const foot = make('div', 'lex-draft-box-foot');
         const tap = (t) => {
@@ -598,8 +539,6 @@
         root.classList.toggle('is-ask', !!c.ask);
         const kids = [cardHead(), make('div', 'lex-draft-card-text', words || files.join('\n'))];
         for (const text of view.info || []) kids.push(make('div', 'lex-draft-box-info', text));
-        const reach = reachOf(held);
-        if (reach) kids.push(reach);
         const foot = make('div', 'lex-draft-box-foot');
         if (view.hold && typeof a.send === 'function') {
           const { send } = holdOf(view.hold, null);
@@ -738,24 +677,6 @@
   }
 
   // ── a window of the base under an answer ────────────────────────────────────
-  // Where a window of the base goes and why (data.reach, brain-boxes.ts BoxReach): the model's reason, else the base's
-  // decision; the doubts; the other channels — buttons only while the window waits for the hold (черновик). An old
-  // list of words (alternatives as strings) is no option: no button.
-  function reachOfMark(d, s) {
-    const r = d && d.reach;
-    if (!r || typeof r !== 'object' || (s !== DRAFT && s !== NOT_SENT)) return null;
-    const where = messengerOf(d.channel);
-    if (!where) return null;
-    const options = s === DRAFT && Array.isArray(r.alternatives)
-      ? r.alternatives.filter((o) => o && typeof o === 'object' && o.channel !== d.channel) : [];
-    return {
-      where,
-      why: r.why || (r.decision ? `решение базы: ${r.decision}` : null),
-      doubts: Array.isArray(r.doubts) ? r.doubts : [],
-      options,
-    };
-  }
-
   // The view of a mark `box:<n>` (the states of the table at the top of this file).
   // A window of a button (a mark ask:<n>, brain-boxes.ts): the same window asks «Да» to what its text says — the right to write
   // to a person by an assignment, what the calendar sends to people. No messenger, no Edit; «разрешено», «не разрешено».
@@ -801,7 +722,6 @@
       files: (Array.isArray(d.files) ? d.files : []).map((f) => String((f && f.name) || '')).filter(Boolean),
       faded: s === CANCELLED,
       info: s === DRAFT || !known ? infoOf(m) : [],
-      reach: reachOfMark(d, s),
       editable,
       editLabel: `Message to ${name || 'the person'}`,
       hold: editable ? {
@@ -888,7 +808,6 @@
           send: () => o.send(m),
           text: (words) => o.text(m, words),
           cancel: () => o.cancel(m),
-          ...(typeof o.channel === 'function' ? { channel: (ch) => o.channel(m, ch) } : {}),
         });
       },
       reset: ctl.reset,
@@ -988,7 +907,6 @@
         send: (m) => call({ op: 'send', turnUid: m.uid, kind: m.kind }),
         text: (m, words) => call({ op: 'text', turnUid: m.uid, kind: m.kind, text: words }),
         cancel: (m) => call({ op: 'cancel', turnUid: m.uid, kind: m.kind }),
-        channel: (m, ch) => call({ op: 'channel', turnUid: m.uid, kind: m.kind, channel: ch }),
         at: async () => refused('This window has no time to pick: the base knows when it goes.'),
         direct: async () => refused('This chat sends to nobody without Lex.'),
       };
@@ -1009,14 +927,6 @@
       const back = r && r.state === 'removed' && r.text ? r.text : null;
       return answered(r, { putBack: back, taken: !!back });
     };
-    // The button of a channel (send_box_reach.sql): the box goes to that channel when it is sent; nothing goes now. A box
-    // that is going or has gone says its state and is not moved.
-    const channel = async (w, ch) => {
-      const r = await again(() => o.rpc('profi_box_channel', { p_window: w.id, p_channel: ch }));
-      if (r && r.to && r.to !== ch) return refused(r.state === 'queued' || r.state === 'sending' ? 'It is on its way already: the channel did not change.' : 'The channel did not change.');
-      return answered(r);
-    };
-
     if (kind === 'folder') {
       // A box of the assistant: its text word for word, with the number of the press that ties the send to the box
       // (the box shows the state of its send, lex_folder_windows_json). A box that waits for its time goes now by the
@@ -1091,7 +1001,7 @@
         if (r && r.state !== 'dropped') return refused('It is on its way already: it cannot be taken back.');
         return answered(r, { putBack: back, taken: !!back });
       };
-      return { kind, schedules: true, later, files, send, text, cancel: cancelSend, direct, at, channel };
+      return { kind, schedules: true, later, files, send, text, cancel: cancelSend, direct, at };
     }
 
     // An order chat of Profi.ru: the box goes to the monitor, which sends it where the window says. The site takes words
@@ -1103,7 +1013,6 @@
       files: false,
       text,
       cancel,
-      channel,
       send: (w) => numbered(`send|${w.id}`, async (op) => answered(await o.rpc('profi_send', { p_op_id: op, p_window: w.id }))),
       at: (w, when) => numbered(`at|${w.id}|${when.toISOString()}`, async (op) =>
         answered(await o.rpc('profi_send_at', { p_op_id: op, p_window: w.id, p_at: when.toISOString() }))),

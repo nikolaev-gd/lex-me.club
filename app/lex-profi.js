@@ -328,7 +328,6 @@
         const w = holdWords(deps, to, false, false);
         view.writing = true;
         view.hold = { channel: to || 'profi', words: w.words, label: w.label, wait: true, more: true };
-        view.reach = reachOfBox({ direct: false }, deps, to);
         view.lineRoom = true;
       }
       // No window will come (the tag did not close, the text is empty, the turn on the server has none): the draft alone.
@@ -429,7 +428,6 @@
       // The person's own text waiting for its time: «Cancel», then «Hold to send now» (the design); a waiting box of the
       // model: «Hold to send now», «Cancel», then «⋯» at the edge, where it stands by any box.
       if (scheduled) view.taps.push({ label: 'Cancel', role: 'cancel', act: 'cancel', busy: 'Cancelling…', before: !!win.direct });
-      view.reach = reachOfBox(win, deps, to);
     }
     if (win.direct && (win.state === 'failed' || win.state === 'ready')) {
       view.taps.push({ label: 'Delete', role: 'delete', act: 'cancel', busy: 'Deleting…', last: true });
@@ -445,48 +443,6 @@
     const words = scheduled ? 'Hold to send now' : again ? 'Hold to send again' : group ? `Hold to send to ${group}` : name ? `Hold to send to ${name}` : 'Hold to send';
     const label = `Send${scheduled ? ' now' : again ? ' again' : ''} to ${group || name || (deps.folder ? 'the person' : 'the client')} on ${placeName(to)}. Hold to send`;
     return { words, label };
-  }
-
-  // Where a box goes and why, with the other channels as buttons (send_box_reach.sql) — the block of the one window
-  // (LexDraftBox reachNode). deps.reach is what the chat brought with itself (profi_item / folder_item `reach`):
-  //   an order chat — profi_reach: {replyTo (null — Profi), reason, doubt {kind, text}, recommend, alternatives
-  //     [{channel, title, chat, why}]}: every channel takes the box (a messenger without a chat — by the client's
-  //     number, profi_write_first.sql), Profi too;
-  //   a person's chat — folder_reach: {replyTo, reach {channel, reason, doubt, recommend, alternatives, pick}, here}:
-  //     only a messenger this chat has a chat in, and only when the base takes the choice (reach.pick).
-  // Only a box of the model that has not gone; the person's own text goes where the chat sends.
-  const REACH_TITLE = { telegram: 'Telegram', whatsapp: 'WhatsApp', max: 'Max', profi: 'Профи' };
-  function reachOfBox(win, deps, to) {
-    const R = deps.reach;
-    if (!R || typeof R !== 'object' || win.direct) return null;
-    const r = deps.folder ? R.reach : R;
-    if (!r || typeof r !== 'object') return null;
-    const now = String(to || 'profi');
-    const decided = deps.folder ? (r.channel || null) : (R.replyTo || 'profi');
-    const here = deps.folder ? new Set(Array.isArray(R.here) ? R.here : []) : null;
-    const takes = (ch) => (deps.folder ? !!r.pick && here.has(ch) && ch !== 'profi' : !!REACH_TITLE[ch]);
-    const recommend = String(r.recommend || '').toLowerCase() || null;
-    const doubt = r.doubt && typeof r.doubt === 'object' && r.doubt.text ? String(r.doubt.text) : '';
-    const options = [];
-    const seen = new Set([now]);
-    const add = (ch, why) => {
-      ch = String(ch || '').toLowerCase();
-      if (!REACH_TITLE[ch] || seen.has(ch)) return;
-      seen.add(ch);
-      options.push({ channel: ch, title: REACH_TITLE[ch], why: why || '', recommended: ch === recommend, sendable: takes(ch) });
-    };
-    if (decided) add(decided, r.reason ? `решение базы: ${r.reason}` : 'решение базы');
-    if (recommend) add(recommend, '');
-    for (const a of (Array.isArray(r.alternatives) ? r.alternatives : [])) if (a && typeof a === 'object') add(a.channel, a.why);
-    return {
-      where: REACH_TITLE[now] || placeName(now),
-      // the reason is the decision's: the box goes where the base says; elsewhere (a quote of a message there, a button,
-      // the model's tag) — no reason of the base
-      why: now === decided ? (r.reason || null) : null,
-      // the box goes where the base recommends already (a button moved it there): the doubt is answered
-      doubts: doubt && now !== recommend ? [doubt] : [],
-      options,
-    };
   }
 
   // The presses of a box, by the door of its chat.
@@ -506,8 +462,6 @@
         return r;
       },
       cancel: () => door.cancel(win),
-      // the button of a channel: only a door that moves a box (an order chat, a chat of the folders)
-      channel: typeof door.channel === 'function' ? (ch) => door.channel(win, ch) : undefined,
     };
   }
 
@@ -993,7 +947,6 @@
     };
     const boxDeps = () => ({ rpc: deps.rpc, copy: deps.copy, refresh: deps.reload, notify: deps.notify,
       putBack: deps.putBack, replyTo: (data && data.replyTo) || null, client: (data && data.client) || null,
-      reach: (data && data.reach) || null,
       openQuote: (q) => self.openQuote(q), folder, windows, door,
       // the chat of a group: its whole title names where a box goes (every member reads it)
       group: folder && data && data.kind === 'group' ? String(data.title || data.client || '').trim() : null });
