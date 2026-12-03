@@ -4178,8 +4178,8 @@
     setReply((was && was.reply) || null, { quiet: true });
     WcComposer.setText((was && was.text) || '');
   }
-  async function editSentText(uid, text) {
-    const out = await WcBus.call('WC_MESSAGE_EDIT', { body: { uid, text, opId: global.LexFolders.newOpId() } });
+  async function editSentText(uid, text, opId) {
+    const out = await WcBus.call('WC_MESSAGE_EDIT', { body: { uid, text, opId: opId || global.LexFolders.newOpId() } });
     return (out && out.edit) || null;
   }
   // A reaction on a message at a person (Gennady, 2026-11-24): the press on an emoji of the bar in the menu of a message is his
@@ -4257,29 +4257,52 @@
     } catch (err) { console.warn('[wc] chat again:', err && err.message); }
   }
 
+  // The arrow under the line «Edit message» of a message that went to a person (03.12.2026, Gennady: «всё сразу по нажатию»;
+  // as Stream Chat applies an edit in the list before the server answers). At the press, all at once: the line leaves the
+  // field and what stood in it comes back (endEdit), the bubble has the new words with «edited» and the clock of «on its
+  // way» (editNow — the same mark of the press as a reaction, lex-profi.js pressMine), and the edit goes to the server in
+  // the background with the number of the press. A reading that comes first never draws the old words (the mark holds
+  // until a reading brings the edit). The server took it — the chat is read again; «waiting» — the clock stays until the
+  // messenger's edit comes into the chat. Refused (too late, not a text, the server did not answer) or a stand — the
+  // bubble has its old words again and the reason is said; if the same chat is open and its field is empty with no line
+  // over it, the line «Edit message» and the words come back to be changed or sent again — words typed since are never
+  // touched. One edit of a message at a time (the iPhone's editsGoing): a second arrow of the same message waits.
+  const editsGoing = new Set();
   async function submitEdit(text) {
     const e = reply && reply.editUid ? reply : null;
     const chat = profiChat;
     const words = String(text || '').trim();
     if (!e || !chat) return;
-    // The field was emptied by the press: what is wrong with the edit is said and the words go back under the line.
+    // What is wrong with the edit before it goes is said, and the words stay under the line.
     const refuse = (why) => {
       if (words && !WcComposer.text().trim()) WcComposer.setText(words);
       toast(why, { error: true });
     };
     if (!words) { refuse('Write the new words, or cancel the edit.'); return; }
     if (global.WcAttach && WcAttach.count() > 0) { refuse('An edit takes words only. Take the file off the field first.'); return; }
+    const uid = e.editUid;
+    if (editsGoing.has(uid)) { refuse('The last edit of this message is still on its way. Send this one in a moment.'); return; }
+    const key = state.conversationId;
+    const op = global.LexFolders.newOpId();
+    editsGoing.add(uid);
+    const shown = typeof chat.editNow === 'function' ? chat.editNow(uid, words) : null;
+    endEdit();
+    let out = null;
     try {
-      const out = await chat.editText(e.editUid, words);
-      if (!reply || reply.editUid !== e.editUid) return;
-      endEdit();
-      if (out && out.state === 'waiting') toast('The edit is on its way.');
-      if (out && out.state === 'stand') toast('This is a stand: nothing was edited.');
-      if (typeof chat.reload === 'function') chat.reload();
+      out = await chat.editText(uid, words, op);
     } catch (err) {
-      // Not edited: the words stay in the field with the line over it, to be changed or sent once more.
-      refuse('Not edited. ' + ((err && err.message) || ''));
+      if (shown) shown.back();
+      if (profiChat === chat && state.conversationId === key && !reply && !WcComposer.text().trim()) startEdit({ uid, text: words });
+      toast('Not edited. ' + ((err && err.message) || ''), { error: true });
+      return;
+    } finally {
+      editsGoing.delete(uid);
     }
+    if (out && out.state === 'stand') {
+      if (shown) shown.back();
+      toast('This is a stand: nothing was edited.');
+    }
+    if (typeof chat.reload === 'function') chat.reload();
   }
 
   // ── The draft of every chat (lex-drafts.js, 2026-11-17) ────────────────
@@ -4756,7 +4779,7 @@
       replyPiece: () => pieceOf(reply),
       replyDone: () => { if (reply && reply.quoteUid) setReply(null); },
       edit: (e) => startEdit(e),
-      editText: (uid, text) => editSentText(uid, text),
+      editText: (uid, text, op) => editSentText(uid, text, op),
       react: (uid, emoji) => reactSent(uid, emoji),
       notify: (text) => toast(text, { error: true }),
       reload: () => refreshProfiChat().catch((e) => console.warn('[wc] order chat:', e && e.message)),
@@ -4925,7 +4948,7 @@
       replyPiece: () => pieceOf(reply),
       replyDone: () => { if (reply && reply.quoteUid) setReply(null); },
       edit: (e) => startEdit(e),
-      editText: (uid, text) => editSentText(uid, text),
+      editText: (uid, text, op) => editSentText(uid, text, op),
       react: (uid, emoji) => reactSent(uid, emoji),
       notify: (text) => toast(text, { error: true }),
       reload: () => refreshFolderChat().catch((e) => console.warn('[wc] folder chat:', e && e.message)),
@@ -8389,6 +8412,9 @@
     toggleVoice,
     // The page's own piece for the live checks of dev-tools (check-message-edit.mjs, check-message-react.mjs): a chat of a person made as the page makes it.
     makeFolderChat,
+    // The open chat of a person read again as a signal of the server reads it (check-message-edit.mjs: a reading that
+    // comes while an edit is on its way).
+    readChatAgain: (opts) => refreshProfiChat(opts || {}),
     // For the live checks of the section «Agents» (dev-tools/check-agents-section.mjs): a section shown as its button does,
     // the screen on top of the section, the section itself.
     showSection,

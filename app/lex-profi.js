@@ -998,20 +998,60 @@
       return !!r && !(r.live && typeof r.live === 'object') && r.state !== 'running';
     };
     let lane = null;
-    // My reactions the chat shows before the server has them (the press is Gennady's «yes»): uid → { emoji | null (taken
-    // off), at }. They are mixed into the look of the message (lookOf) and into what the message is drawn from (sigOf);
-    // an entry goes when a reading brings the same reaction (the `data` setter) or the server refuses (react).
-    const reactMine = new Map();
+    // What my press changed on a message before the server has it (the press is Gennady's «yes»; Stream Chat does
+    // reactions and edits so too, «What's optimistic and what isn't»): uid → { react, edit }.
+    //   react — my reaction { emoji | null (taken off), at }: it goes when a reading brings the same reaction (the `data`
+    //           setter) or the server refuses (react);
+    //   edit  — the new words of my message that went to a person { text, at, t0, was, edits } (editNow, 03.12.2026): the
+    //           bubble shows them at the press with the clock of «on its way»; it goes when a reading brings the edit
+    //           (settleEdit: the turn has the new words, or other words than at the press and one more earlier text), when
+    //           the server refuses (back) and after EDIT_TTL in any case — a messenger that never answered must not hide
+    //           for good what the chat says (the iPhone's PressMine.ttl).
+    // Both are mixed into the look of the message (lookOf) and into what the message is drawn from (sigOf); the words of
+    // an edit also into the turn (withEdit), which the bubble, Copy, Edit, a quote and Forward read.
+    const pressMine = new Map();
+    const EDIT_TTL = 90000;
+    const mineOf = (uid, kind) => { const m = pressMine.get(uid); return (m && m[kind]) || null; };
+    const putMine = (uid, kind, v) => {
+      const m = Object.assign({}, pressMine.get(uid));
+      if (v) m[kind] = v; else delete m[kind];
+      if (m.react || m.edit) pressMine.set(uid, m); else pressMine.delete(uid);
+    };
+    const editLive = (uid) => { const e = mineOf(uid, 'edit'); return e && Date.now() - e.t0 < EDIT_TTL ? e : null; };
+    const flat = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+    // The turn with the words of my edit on its way (marked, so it is never taken for what a reading brought).
+    const withEdit = (t) => {
+      const e = t && t.uid ? editLive(String(t.uid)) : null;
+      return e && !t.editNow ? Object.assign({}, t, { text: e.text, editNow: true }) : t;
+    };
+    // A reading drew the message t: it has the edit now — the press says nothing any more.
+    const settleEdit = (uid, t) => {
+      const e = mineOf(uid, 'edit');
+      if (!e || !t || t.editNow) return;
+      const now = flat(wordsOf(t));
+      const l = data && data.looks ? data.looks[uid] : null;
+      const n = l && Array.isArray(l.edits) ? l.edits.length : 0;
+      if (now === flat(e.text) || (now !== flat(e.was) && n > e.edits) || !editLive(uid)) putMine(uid, 'edit', null);
+    };
     const lookOf = (uid) => {
       const l = data && data.looks && uid ? data.looks[uid] : null;
       let base = l && typeof l === 'object' ? l : {};
       // Who wrote a message of a group, by the screen's words (a member with no name).
       const author = typeof base.author === 'string' ? global.LexMessage.memberName(base.author) : null;
       if (author !== null && author !== base.author) base = Object.assign({}, base, { author });
-      const m = reactMine.get(uid);
-      if (!m) return base;
-      const others = (Array.isArray(base.reactions) ? base.reactions : []).filter((r) => !(r && r.who === 'me'));
-      return Object.assign({}, base, { reactions: m.emoji ? [...others, { emoji: m.emoji, who: 'me', at: m.at }] : others });
+      const m = mineOf(uid, 'react');
+      if (m) {
+        const others = (Array.isArray(base.reactions) ? base.reactions : []).filter((r) => !(r && r.who === 'me'));
+        base = Object.assign({}, base, { reactions: m.emoji ? [...others, { emoji: m.emoji, who: 'me', at: m.at }] : others });
+      }
+      const e = editLive(uid);
+      if (e) {
+        // My edit on its way: «edited» at the time of the press, the clock in the box of the ticks, and no formatting of
+        // the old words (look.markdown would draw them).
+        base = Object.assign({}, base, { editedAt: e.at, status: 'queued', editing: e.at });
+        delete base.markdown;
+      }
+      return base;
     };
     // The branch «who is this» (19.11.2026, В7.50; no buttons since 21.11.2026, В7.54): a turn of it is drawn from its
     // look {case, turn, by, kind, headline, writer, rows, ask, open} and from which word of the model is the one that
@@ -1190,7 +1230,7 @@
     };
     const pendingQuote = (uid, piece0) => {
       const piece = piece0 && uid && quotesPart(channelOfAnswer(String(uid))) ? piece0 : null;
-      const t = uid ? drawn.get(String(uid)) : null;
+      const t = uid ? withEdit(drawn.get(String(uid))) : null;
       if (!t) return uid && piece ? { uid: String(uid), who: 'client', text: piece, kind: 'text', piece: true } : null;
       return pieceQuote(quoteOfTurn(t, lookOf(String(uid)), data && data.client), piece);
     };
@@ -1257,10 +1297,12 @@
       set data(v) {
         data = v;
         takeView(v);
-        for (const [uid, m] of [...reactMine]) {
+        for (const uid of [...pressMine.keys()]) {
+          const m = mineOf(uid, 'react');
+          if (!m) continue;
           const l = v && v.looks ? v.looks[uid] : null;
           const mine = (l && Array.isArray(l.reactions) ? l.reactions : []).filter((r) => r && r.who === 'me');
-          if (m.emoji ? mine.some((r) => emojiKey(r.emoji) === emojiKey(m.emoji)) : !mine.length) reactMine.delete(uid);
+          if (m.emoji ? mine.some((r) => emojiKey(r.emoji) === emojiKey(m.emoji)) : !mine.length) putMine(uid, 'react', null);
         }
       },
 
@@ -1335,6 +1377,10 @@
           return part;
         }
         if (t.albumParts && !(o && o.press)) t = albumTurnOf(t);
+        // The turn as the chat has it (remembered), and as it is drawn: with the words of my edit on its way (withEdit), unless
+        // this reading brings the edit itself (settleEdit).
+        const raw = t;
+        if (t.uid && !(o && o.press)) { settleEdit(String(t.uid), t); t = withEdit(t); }
         // A chat of a folder: what the person wrote on the left (folder_in), Gennady's on the right
         // (folder_out), whichever messenger it went by.
         const out = t.origin === 'profi_sent' || t.origin === 'folder_out';
@@ -1345,7 +1391,7 @@
         const ch = !notice && named && M.CHANNELS[named] ? named : folder ? null : CHANNEL;
         const look = press ? (press.look || {}) : lookOf(uid);
         const still = !!(o && o.still);
-        if (!still && !press) remember(t);
+        if (!still && !press) remember(raw);
         // A group of a folder: who wrote it (the server puts his name into the look of a group's message only).
         const author = folder && !out && !notice && typeof look.author === 'string' && look.author.trim() ? look.author.trim() : '';
         const groupIn = folder && !out && !notice && (!!author || !!(data && data.kind === 'group'));
@@ -2113,7 +2159,7 @@
         // (03.12.2026): the menu reads the message the node is now and the turn as the chat has it now. A press that is
         // not a message yet has Copy alone.
         const uidOf = () => String(root.dataset.uid || t.uid || '');
-        const cur = () => drawn.get(uidOf()) || t;
+        const cur = () => withEdit(drawn.get(uidOf()) || t);
         const out = t.origin === 'profi_sent' || t.origin === 'folder_out';
         M.attachMenu(face, {
           side: out ? 'out' : 'in',
@@ -2203,7 +2249,7 @@
       // What a message forwards (zahod 3): its words as the bubble shows them and its stored files (chat-files), as
       // records { path, name, mime, bytes, kind }; from — the key of this chat. A sticker forwards nothing.
       forwardOf(uid) {
-        const t = drawn.get(String(uid || ''));
+        const t = withEdit(drawn.get(String(uid || '')));
         if (!t) return null;
         const look = lookOf(String(uid));
         const files = storedFilesOf(t.attachments).filter((f) => typeof f.path === 'string' && f.path)
@@ -2218,7 +2264,7 @@
       // (quoteText) — the messenger quotes the piece, not the whole message (quote_piece.sql, 01.12.2026). at — about where
       // they start in the message: of the same words met several times the nearest one is meant.
       replyTo(uid, part, at) {
-        const t = drawn.get(uid);
+        const t = withEdit(drawn.get(uid));
         if (!t || typeof deps.reply !== 'function') return;
         const q = quoteOfTurn(t, lookOf(uid), data && data.client);
         const piece = pieceFrom(part, shownWords(t, lookOf(uid)), at);
@@ -2248,7 +2294,7 @@
         if (win && Object.prototype.hasOwnProperty.call(win, 'quote')) return win.quote && typeof win.quote === 'object' ? win.quote : null;
         if (part.replyTo === '') return null;
         const uid = part.replyTo ? numbers.get(part.replyTo) : sentQuote;
-        const t = uid ? drawn.get(uid) : null;
+        const t = uid ? withEdit(drawn.get(uid)) : null;
         return t ? pieceQuote(quoteOfTurn(t, lookOf(uid), data && data.client), !part.replyTo && quotesPart(channelOfAnswer(uid)) ? sentPiece : null) : null;
       },
 
@@ -2791,12 +2837,36 @@
         deps.edit({ uid, head: 'Edit message', text: wordsOf(t) });
       },
 
-      // The edit goes to the server (the edge function message-edit): → { state: 'edited' | 'waiting' | 'stand' }; the
-      // words of a refusal («too late», «not a text») are the error.
-      editText(uid, text) {
+      // The edit goes to the server (the edge function message-edit) with the number of its press: → { state: 'edited' |
+      // 'waiting' | 'stand' }; the words of a refusal («too late», «not a text») are the error.
+      editText(uid, text, op) {
         if (typeof deps.editText !== 'function') return Promise.reject(new Error('This chat does not edit messages.'));
-        return deps.editText(uid, text);
+        return deps.editText(uid, text, op);
       },
+
+      // The press of the arrow of an edit (03.12.2026, «всё сразу по нажатию»): the bubble has the new words at once, «edited»
+      // and the clock of «on its way», and keeps them through every drawing until a reading brings the edit (pressMine,
+      // settleEdit). → { back() }: the server refused or edited nothing — the bubble has its words again (unless a later
+      // press of the same message has taken its place).
+      editNow(uid, text) {
+        uid = String(uid || '');
+        const had = editLive(uid);
+        const t = drawn.get(uid);
+        const l = data && data.looks ? data.looks[uid] : null;
+        const mark = { text: String(text || ''), at: new Date().toISOString(), t0: Date.now(), was: had ? had.was : t ? wordsOf(t) : '',
+          edits: had ? had.edits : l && Array.isArray(l.edits) ? l.edits.length : 0 };
+        putMine(uid, 'edit', mark);
+        redraw(uid);
+        return {
+          back() {
+            if (mineOf(uid, 'edit') !== mark) return;
+            putMine(uid, 'edit', had);
+            redraw(uid);
+          },
+        };
+      },
+      // Is an edit of this message on its way (its words stand in the bubble).
+      editGoing(uid) { return !!editLive(String(uid || '')); },
 
       // The reaction on a message at a person (24.11.2026): in a chat whose profile offers it — of a person, of a group,
       // of an order —, by a channel that has it, a message of a person or Gennady's own that has gone, not deleted (a sticker
@@ -2829,14 +2899,14 @@
       // stand sent nothing. A refusal (422, 502) puts the screen back and says why.
       react(uid, emoji) {
         if (!uid || typeof deps.react !== 'function') return Promise.resolve(null);
-        const had = reactMine.get(uid);
+        const had = mineOf(uid, 'react');
         const back = () => {
-          if (reactMine.get(uid) !== mark) return;
-          if (had) reactMine.set(uid, had); else reactMine.delete(uid);
+          if (mineOf(uid, 'react') !== mark) return;
+          putMine(uid, 'react', had);
           redraw(uid);
         };
         const mark = { emoji: emoji || null, at: new Date().toISOString() };
-        reactMine.set(uid, mark);
+        putMine(uid, 'react', mark);
         redraw(uid);
         return Promise.resolve(deps.react(uid, emoji || '')).then((out) => {
           if (out && out.status === 'stand') { back(); if (deps.notify) deps.notify('This is a stand: nothing was reacted.'); return out; }
