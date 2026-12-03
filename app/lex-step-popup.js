@@ -5,14 +5,16 @@
 // What it shows comes ready from LexChatMoney.stepView (lex-chat-money.js): on top one line — the
 // price of the step, then « · » and the model, its effort and the way of paying (03.12.2026); then
 // the parts of the step, a row each with tokens and dollars, the parts of the tools under one small
-// heading; at the bottom, over a line, the tokens read and written and the requests to the model.
+// heading — or, for a step with `flow` (03.12.2026), request by request: «Шаг N · <label>» with its
+// tokens and dollars, its rows moved in under it, a call's arguments a small second line; at the bottom, over a line, the tokens read and written and the requests to the model.
 // Nothing is counted here.
 //
 //   LexStepPopup.build(view, { dark }) → Node — the card alone (dark: the extension's windows,
 //     which have no light theme; the page takes the tokens of its theme);
 //   LexStepPopup.attach(anchor, getView, { dark }) — the card opens when the mouse comes onto
 //     the anchor (the price under a step; in the extension the number on top too) and closes a
-//     moment after it leaves the anchor and the card; getView() is asked at every opening, so the
+//     moment after it leaves the anchor and the card — the mouse may go into the card and scroll a
+//     long step there (its height is held by lex-message.css); getView() is asked at every opening, so the
 //     card is always of the newest money. A finger does not open it;
 //   LexStepPopup.refresh(anchor) — the card is open on this anchor: draw it anew (the live
 //     number of a step that goes).
@@ -38,6 +40,7 @@
     const label = el('div', 'lex-step-popup-label');
     label.appendChild(el('span', 'lex-step-popup-name', r.label));
     if (r.note) label.appendChild(el('span', 'lex-step-popup-note', r.note));
+    if (r.args) label.appendChild(el('span', 'lex-step-popup-args', r.args));
     row.appendChild(label);
     row.appendChild(el('span', 'lex-step-popup-tokens', r.tokens || ''));
     row.appendChild(el('span', 'lex-step-popup-usd', r.usd));
@@ -70,7 +73,17 @@
     if (items.length) {
       const parts = el('div', 'lex-step-popup-parts');
       for (const it of items) {
-        if (it.kind === 'group') {
+        if (it.kind === 'flow') {
+          // A request to the model: its heading with its tokens and dollars, its rows moved in under it.
+          const head = rowNode(it.head);
+          head.classList.add('is-flow-head');
+          parts.appendChild(head);
+          for (const r of it.rows) {
+            const n = rowNode(r);
+            n.classList.add('is-flow');
+            parts.appendChild(n);
+          }
+        } else if (it.kind === 'group') {
           parts.appendChild(el('div', 'lex-step-popup-group', it.title));
           for (const r of it.rows) {
             const n = rowNode(r);
@@ -165,10 +178,14 @@
     if (!view) { hide(); return; }
     clearTimeout(hideTimer); hideTimer = null;
     const h = hostNode();
+    // Drawn anew on the same number (the money read again, a live step): the card keeps where it was scrolled to.
+    const was = anchorEl === anchor && !h.hidden && h.firstElementChild ? h.firstElementChild.scrollTop : 0;
     h.replaceChildren(build(view, spec.opts));
     h.hidden = false;
     mark(anchor);
     place();
+    const card = h.firstElementChild;
+    if (was && card) card.scrollTop = was;
   }
 
   function hide() {

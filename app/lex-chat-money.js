@@ -290,7 +290,55 @@
       tokens: tokens ? formatTokens(tokens) : '',
       usd: format(num(p.usd) == null ? 0 : num(p.usd)),
       note: note || '',
+      args: '',
     };
+  }
+
+  // ── The flow: request by request (v 2, decision of Gennady 03.12.2026) ─────
+  const FLOW_STEP = 'Шаг ';
+  // A row or a request of nothing — 0 tokens and $0 — is not shown.
+  function isEmptyCost(x) {
+    return !Math.round(num(x.tokens) || 0) && !num(x.usd);
+  }
+  // The arguments of a tool call under its words, unless the words already say them: every piece between « · » is in
+  // the label («Как писать людям · Переписка с клиентом» under «Открыл инструкцию «Как писать людям», раздел «Переписка
+  // с клиентом»»).
+  function argsLine(args, label) {
+    const s = typeof args === 'string' ? args.trim() : '';
+    if (!s) return '';
+    const l = String(label || '');
+    const pieces = s.split(' · ').map((x) => x.trim()).filter(Boolean);
+    return pieces.every((x) => l.includes(x)) ? '' : s;
+  }
+  // step.flow → items { kind: 'flow', head: row, rows }: a request a heading «Шаг N · <label>» with its tokens and dollars,
+  // its rows under it; the lost cache with its pause, once — in its request, or at the end when no request has it.
+  function flowItems(step, lost) {
+    const items = [];
+    let lostShown = false;
+    for (const f of step.flow) {
+      if (!f || typeof f !== 'object') continue;
+      const rows = [];
+      for (const r of (Array.isArray(f.rows) ? f.rows : [])) {
+        if (!r || isEmptyCost(r)) continue;
+        if (r.key === 'cache_lost') {
+          if (lostShown) continue;
+          lostShown = true;
+          rows.push(partRow(Object.assign({}, r, { label: r.label || CACHE_LOST_LABEL }), cacheLostNote(lost)));
+          continue;
+        }
+        const row = partRow(r);
+        row.args = argsLine(r.args, row.label);
+        rows.push(row);
+      }
+      if (!rows.length && isEmptyCost(f)) continue;
+      const n = num(f.n);
+      const head = partRow({ key: 'flow:' + (n == null ? items.length + 1 : n), label: FLOW_STEP + (n == null ? items.length + 1 : n) + (f.label ? ' · ' + f.label : ''), tokens: f.tokens, usd: f.usd });
+      items.push({ kind: 'flow', head, rows });
+    }
+    if (lost && !lostShown && !isEmptyCost(lost)) {
+      items.push({ kind: 'row', row: partRow({ key: 'cache_lost', label: CACHE_LOST_LABEL, tokens: lost.tokens, usd: lost.usd }, cacheLostNote(lost)) });
+    }
+    return items;
   }
 
   // The words of the window of a step — one view for the page, the extension and (by the same
@@ -305,8 +353,12 @@
   //   step: «идёт шаг…»), each a piece of its own, the window puts « · » between them. stats —
   //   the tokens and the requests, the bottom line under the parts. items — in the order of the
   //   server: { kind: 'row', row } and one { kind: 'group', title, rows } at the place of the
-  //   first part of the tools, with every part of the tools in it. row — { key, label, tokens,
-  //   usd, note }; tokens '' — a part of no tokens: only its dollars are shown. The whole chat by
+  //   first part of the tools, with every part of the tools in it. A step with `flow` (v 2, decision
+  //   of Gennady 03.12.2026) has instead one { kind: 'flow', head, rows } per request to the model:
+  //   head — «Шаг N · <label>» with the request's tokens and dollars, rows — what came into it and what
+  //   the model wrote, rows of 0 tokens and $0 left out, args — the call's arguments when the label
+  //   does not already say them. row — { key, label, tokens, usd, note, args }; tokens '' — a part of
+  //   no tokens: only its dollars are shown. The whole chat by
   //   the API prices and the week of the subscription are no longer in the window (03.12.2026):
   //   normalize still keeps total.apiUsd (stepPriced reads it) and week.
   function stepView(a, money, live) {
@@ -318,6 +370,9 @@
       note = LIVE_NOTE;
     } else if (step && step.old === true) {
       note = OLD_NOTE;
+    } else if (step && Array.isArray(step.flow) && step.flow.length) {
+      const lost = (step.cache_lost && typeof step.cache_lost === 'object') ? step.cache_lost : null;
+      items.push(...flowItems(step, lost));
     } else if (step) {
       let group = null;
       let lostShown = false;

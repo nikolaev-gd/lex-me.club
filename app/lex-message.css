@@ -1935,7 +1935,10 @@ a.lex-order-title:hover { text-decoration: underline; }
  * « · model · effort · the way of paying» 13 --fg-muted (a live step: « · идёт шаг…»), wrapping as
  * text, a model or an effort never broken inside; the parts — rows 13: the name on the left,
  * tokens 12 --fg-muted and dollars on the right, digits of one width; the parts of the tools under
- * the heading 12/600 --fg-muted; at the bottom over a line the tokens and requests 12 --fg-muted.
+ * the heading 12/600 --fg-muted; a step with `flow` (03.12.2026) — request by request: the heading «Шаг N · <label>»
+ * 13/600 (two lines at most) with its tokens and dollars, its rows moved 8 in, 6 over every heading but the first, a call's arguments under
+ * its words 12 --fg-muted, two lines at most; the card is never taller than 560 (or the window less 16) and scrolls
+ * inside; at the bottom over a line the tokens and requests 12 --fg-muted.
  * The page takes the tokens of its theme; the extension's windows are dark only (.is-dark: the
  * palette straight). */
 .lex-step-popup-host {
@@ -1963,6 +1966,7 @@ a.lex-order-title:hover { text-decoration: underline; }
   letter-spacing: normal;
   white-space: normal;
   font-variant-numeric: tabular-nums;
+  max-height: min(560px, calc(100vh - 16px));
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -1979,10 +1983,11 @@ a.lex-order-title:hover { text-decoration: underline; }
 .lex-step-popup-stats,
 .lex-step-popup-tokens,
 .lex-step-popup-note,
+.lex-step-popup-args,
 .lex-step-popup-group,
 .lex-step-popup-empty { color: var(--fg-muted, var(--lex-dark-fg-muted)); }
 .lex-step-popup.is-dark :is(.lex-step-popup-meta, .lex-step-popup-stats, .lex-step-popup-tokens,
-  .lex-step-popup-note, .lex-step-popup-group, .lex-step-popup-empty) { color: var(--lex-dark-fg-muted); }
+  .lex-step-popup-note, .lex-step-popup-args, .lex-step-popup-group, .lex-step-popup-empty) { color: var(--lex-dark-fg-muted); }
 .lex-step-popup-stats { font-size: 12px; line-height: 16px; }
 .lex-step-popup-timing { margin-top: 4px; }
 .lex-step-popup-parts { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; }
@@ -1994,6 +1999,20 @@ a.lex-order-title:hover { text-decoration: underline; }
 .lex-step-popup-usd { flex: 0 0 auto; min-width: 48px; text-align: right; white-space: nowrap; }
 .lex-step-popup-group { margin-top: 6px; font-size: 12px; line-height: 16px; font-weight: 600; }
 .lex-step-popup-row.is-tool { padding-left: 8px; }
+.lex-step-popup-row.is-flow-head { font-weight: 600; }
+.lex-step-popup-row.is-flow-head:not(:first-child) { margin-top: 6px; }
+.lex-step-popup-row.is-flow-head .lex-step-popup-tokens { font-weight: 400; }
+.lex-step-popup-row.is-flow { padding-left: 8px; }
+.lex-step-popup-row.is-flow-head .lex-step-popup-name,
+.lex-step-popup-args {
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+.lex-step-popup-args { font-size: 12px; line-height: 16px; }
 .lex-step-popup-empty { margin-top: 8px; }
 .lex-step-popup-foot { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line, var(--lex-dark-line)); }
 .lex-step-popup.is-dark .lex-step-popup-foot { border-top-color: var(--lex-dark-line); }
