@@ -1057,11 +1057,37 @@
     }
     function runSub(r) {
       const why = oneLine(r.reason);
-      if (r.result === 'failed') return [make('span', 'lex-agent-run-failed', 'Failed:'), ` ${why}`];
-      if (r.result === 'skipped') return [make('span', 'lex-agent-run-skipped', 'Skipped:'), ` ${why}`];
+      // A failed or skipped run that spent tokens shows that too, after its reason.
+      const spent = (r.result === 'failed' || r.result === 'skipped') ? runPrice(r) : null;
+      const tail = spent ? [` ${why} · `, spent] : [` ${why}`];
+      if (r.result === 'failed') return [make('span', 'lex-agent-run-failed', 'Failed:'), ...tail];
+      if (r.result === 'skipped') return [make('span', 'lex-agent-run-skipped', 'Skipped:'), ...tail];
       if (r.result === 'running') return [S.agentState({ state: 'working', text: 'Running…' })];
       if (r.result === 'queued') return ['Queued'];
-      return [[runTime(Number(r.duration)), runModel(r.model)].filter(Boolean).join(' · ')];
+      const words = [runTime(Number(r.duration)), runModel(r.model)].filter(Boolean).join(' · ');
+      const price = runPrice(r);
+      return price ? [words ? `${words} · ` : '', price] : [words];
+    }
+    // The price of a run (03.12.2026, docs/spec/29-folders.md «Журнал Activity»): its total in the line — the step of the
+    // base (`step`, the shape of answers[].step of list_chat_money) or, without one, its `cost`; a hover opens the window
+    // of the step with its parts (lex-step-popup.js), as under a message. No price — no number (not «$0»). The server gives
+    // `cost` and `step` to the developer only (folder-agents, op runs).
+    function runPrice(r) {
+      const Money = global.LexChatMoney;
+      const step = r.step && typeof r.step === 'object' && Number.isFinite(Number(r.step.usd)) ? r.step : null;
+      const usd = step ? Number(step.usd) : (r.cost != null && r.cost !== '' && Number.isFinite(Number(r.cost)) ? Number(r.cost) : null);
+      if (usd == null || !Money) return null;
+      const node = make('span', 'lex-agent-run-price', Money.format(usd));
+      node.dataset.lexUsd = String(usd);
+      const popup = global.LexStepPopup;
+      if (popup) {
+        // No step yet (a base of before): the window of its total, the model and the tokens of the line, no parts.
+        const t = r.tokens && typeof r.tokens === 'object' ? r.tokens : {};
+        const a = { api_usd: usd, model: r.model || null, step: step || { v: 1, usd, model: r.model || null,
+          read_tokens: t.input != null ? t.input : null, written_tokens: t.output != null ? t.output : null, parts: [] } };
+        popup.attach(node, () => Money.stepView(a, null, null));
+      }
+      return node;
     }
     function runLine(a, r) {
       const time = make('span', 'lex-agent-run-time', hhmm(r.at));

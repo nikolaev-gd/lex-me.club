@@ -2910,6 +2910,10 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 .lex-unit-agent-head .lex-profi-person-channel.is-danger { color: var(--danger); }
 .lex-agents .lex-agent-run-skipped { color: var(--fg-muted); }
 .lex-agents .lex-agent-run-ask { flex: 0 0 auto; color: var(--fg-muted); }
+/* The price of a run after «12 s · Sonnet 5.5» (developer only): the muted colour of its line, digits of one width; a hover
+ * opens the window of the step (lex-step-popup.js) and lights it, as the price under a message. */
+.lex-agents .lex-agent-run-price { font-variant-numeric: tabular-nums; white-space: nowrap; cursor: default; }
+.lex-agents .lex-agent-run-price:hover, .lex-agents .lex-agent-run-price.is-step-open { color: var(--fg); }
 .lex-agents .lex-agents-runs > .lex-msg-day { margin: 12px auto 4px; }
 .lex-agents .lex-agents-runs-end { height: 1px; }
 /* В7.114 an open line of an agent's list (Scribe's history, 29.11.2026, wc-agent-screen.js openRow): the meta line 13 in
