@@ -971,76 +971,36 @@
     return { send, more };
   }
 
-  // ── Photos: one, or an album of 2–10 (В7.19; the board «Вложения», approved 29.11.2026) ───────────────────────────
-  // The grouped layout of Telegram (tdesktop grouped_layout.cpp, as the board draws it): a photo wider than 1.2 is
-  // wide, narrower than 0.8 is narrow; two stand side by side, or one over the other when both are wide and alike;
-  // three and four — the first one big at the left (a narrow first) or on top (a wide first); five to ten — rows of
-  // two to four. Gaps 2; the corners are round only outside (the album clips them). The layout is worked out for a
-  // width of 320 and laid in shares of it, so a narrower bubble scales the whole album and nothing is measured. A
-  // photo whose size is not known counts as square and is never laid out again when it loads: the feed does not jump.
+  // ── Photos: one, or an album of 2–10 (В7.19; Gennady's decision 03.12.2026, «без скачков») ─────────────────────────
+  // Every photo bubble has ONE outer shape: a vertical 3:4 rectangle at the width of 320 — one photo or an album, its
+  // size known or not, its file come or still on its way («[фото]»). The cells are cut to fill (cover, centre); a part
+  // that comes later only divides the inside again, the bubble never changes its size and the feed never moves. Inside,
+  // gaps 2, the corners round only outside: 1 — whole; 2 — top and bottom halves; 3 — the top whole width half the
+  // height, the bottom two side by side; 4 — 2×2; 5–10 — 2×2, the fourth dimmed with «+N». A press opens all of them.
   const ALBUM_W = 320;
+  const ALBUM_H = Math.round((ALBUM_W * 4) / 3);
   const ALBUM_GAP = 2;
   const ALBUM_MAX = 10;
+  const ALBUM_CELLS = 4;
   const clampTo = (v, a, b) => Math.max(a, Math.min(b, v));
-  function albumLayout(ratios) {
+  function albumLayout(n) {
     const W = ALBUM_W;
+    const H = ALBUM_H;
     const G = ALBUM_GAP;
-    const ar = ratios.map((r) => (r > 0 && Number.isFinite(r) ? clampTo(r, 0.25, 4) : 1));
-    const n = ar.length;
-    if (n <= 1) {
-      let w = W;
-      let h = Math.round(W / (ar[0] || 1));
-      if (h > W) { h = W; w = Math.max(180, Math.round(h * ar[0])); }
-      return { w, h, cells: [{ x: 0, y: 0, w, h }] };
-    }
+    const half = (a) => Math.floor((a - G) / 2);
     const cells = [];
-    let y = 0;
-    const row = (start, cnt, maxH) => {
-      const ks = ar.slice(start, start + cnt);
-      const sum = ks.reduce((s, a) => s + a, 0);
-      const inner = W - G * (cnt - 1);
-      const h = clampTo(Math.round(inner / sum), 64, maxH);
-      let x = 0;
-      ks.forEach((a, j) => {
-        const w = j === cnt - 1 ? W - x : Math.round((inner * a) / sum);
-        cells.push({ x, y, w, h });
-        x += w + G;
-      });
-      y += h + G;
-    };
-    // The first one big at the left, the rest one under another at the right.
-    const side = (cnt) => {
-      const rest = ar.slice(1, 1 + cnt);
-      const inv = rest.reduce((s, a) => s + 1 / a, 0);
-      const g = G * (cnt - 1);
-      const wr = clampTo(Math.round((W - G - ar[0] * g) / (ar[0] * inv + 1)), Math.round(W * 0.33), Math.round(W * 0.5));
-      const wl = W - G - wr;
-      const H = clampTo(Math.round(wl / ar[0]), 180, Math.round(W * 1.2));
-      cells.push({ x: 0, y, w: wl, h: H });
-      const hs = rest.map((a) => 1 / a);
-      const hsum = hs.reduce((s, v) => s + v, 0);
-      let yy = y;
-      rest.forEach((a, j) => {
-        const h = j === cnt - 1 ? y + H - yy : Math.round(((H - g) * hs[j]) / hsum);
-        cells.push({ x: wl + G, y: yy, w: wr, h });
-        yy += h + G;
-      });
-      y += H + G;
-    };
-    const wide = (a) => a > 1.2;
-    const narrow = (a) => a < 0.8;
-    if (n === 2) {
-      if (wide(ar[0]) && wide(ar[1]) && Math.abs(ar[0] - ar[1]) < 0.2) { row(0, 1, 200); row(1, 1, 200); } else row(0, 2, 240);
-    } else if (n === 3) {
-      if (narrow(ar[0])) side(2); else { row(0, 1, 220); row(1, 2, 180); }
-    } else if (n === 4) {
-      if (wide(ar[0])) { row(0, 1, 220); row(1, 3, 150); } else side(3);
-    } else {
-      const pattern = { 5: [2, 3], 6: [3, 3], 7: [2, 2, 3], 8: [2, 3, 3], 9: [3, 3, 3], 10: [3, 3, 4] }[n];
-      let i = 0;
-      for (const c of pattern) { row(i, c, c === 2 ? 190 : 150); i += c; }
+    if (n <= 1) cells.push({ x: 0, y: 0, w: W, h: H });
+    else if (n === 2) cells.push({ x: 0, y: 0, w: W, h: half(H) }, { x: 0, y: half(H) + G, w: W, h: H - half(H) - G });
+    else {
+      const top = half(H);
+      const bottom = H - top - G;
+      const left = half(W);
+      const right = W - left - G;
+      if (n === 3) cells.push({ x: 0, y: 0, w: W, h: top });
+      else cells.push({ x: 0, y: 0, w: left, h: top }, { x: left + G, y: 0, w: right, h: top });
+      cells.push({ x: 0, y: top + G, w: left, h: bottom }, { x: left + G, y: top + G, w: right, h: bottom });
     }
-    return { w: W, h: y - G, cells };
+    return { w: W, h: H, cells };
   }
   const share = (a, b) => `${((a / b) * 100).toFixed(4)}%`;
   // The picture of an item: { src } as it is (an address of Profi's picture server, an object URL of this page), or
@@ -1065,23 +1025,50 @@
       viewer(items, i, o);
     });
   }
-  // items: [{ src | path, width, height, name }]; o = { io, who, at, caption } — the viewer's head and caption.
+  // A part that changed its height in place — a row of reactions came or went (03.12.2026, as Telegram has it): it goes
+  // from the height it had to its new one in 180 ms instead of at once. The lane (wc-lane.js) keeps the reader through
+  // every frame of it: at the end the end stays, higher up what he reads stays. Nothing is drawn anew.
+  function grow(node, from, o) {
+    if (!node || !(from > 0) || !node.isConnected || typeof node.animate !== 'function') return null;
+    const to = node.getBoundingClientRect().height;
+    if (Math.abs(to - from) < 1) return null;
+    if (global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
+    if (node.__lexGrow) node.__lexGrow.cancel();
+    const a = node.animate([
+      { height: `${from}px`, boxSizing: 'border-box', overflow: 'hidden' },
+      { height: `${to}px`, boxSizing: 'border-box', overflow: 'hidden' },
+    ], { duration: (o && o.ms) || 180, easing: 'cubic-bezier(.2, 0, 0, 1)' });
+    node.__lexGrow = a;
+    const done = () => { if (node.__lexGrow === a) node.__lexGrow = null; };
+    a.onfinish = done; a.oncancel = done;
+    return a;
+  }
+
+  // items: [{ src | path, width, height, name, coming }]; o = { io, who, at, caption } — the viewer's head and caption.
+  // A photo the message names before its file came (`coming`, «[фото]») is its cell, empty: the file fills that very cell.
   function album(items, o) {
     const opt = o || {};
     const list = items.slice(0, ALBUM_MAX);
-    const lay = albumLayout(list.map((p) => (p.width > 0 && p.height > 0 ? p.width / p.height : 1)));
+    const lay = albumLayout(list.length);
     const root = make('div', `lex-photos lex-album${list.length > 1 ? ' is-many' : ''}`);
     root.style.width = `${lay.w}px`;
     root.style.aspectRatio = `${lay.w} / ${lay.h}`;
     root.dataset.albumW = String(lay.w);
     list.forEach((p, i) => {
+      // past the fourth cell the photos are not drawn: the fourth says «+N», the viewer has all of them
+      if (i >= ALBUM_CELLS) return;
       const c = lay.cells[i];
       const a = make('a', 'lex-photo');
+      if (i === ALBUM_CELLS - 1 && list.length > ALBUM_CELLS) {
+        a.classList.add('has-more');
+        a.dataset.more = `+${list.length - ALBUM_CELLS}`;
+      }
       a.style.left = share(c.x, lay.w);
       a.style.top = share(c.y, lay.h);
       a.style.width = share(c.w, lay.w);
       a.style.height = share(c.h, lay.h);
       a.setAttribute('aria-label', list.length > 1 ? `Photo ${i + 1} of ${list.length}` : (p.name ? `Photo ${p.name}` : 'Photo'));
+      if (p.coming) { a.classList.add('is-coming'); root.appendChild(a); return; }
       const img = document.createElement('img');
       img.alt = '';
       img.decoding = 'async';
@@ -1174,10 +1161,12 @@
   function viewer(items, start, o) {
     const opt = o || {};
     const io = opt.io || null;
-    const list = (Array.isArray(items) ? items : []).filter((p) => p && (p.src || p.path));
+    const all = Array.isArray(items) ? items : [];
+    const list = all.filter((p) => p && (p.src || p.path));
     if (!list.length) return null;
     if (viewerNow) viewerNow.close();
-    let at = clampTo(Number(start) || 0, 0, list.length - 1);
+    // `start` counts in the whole album: a cell whose file has not come yet stands before it, not in the viewer
+    let at = clampTo(Math.max(0, list.indexOf(all[Number(start) || 0])), 0, list.length - 1);
     let zoom = false;
     let pan = { x: 0, y: 0 };
     const back = document.activeElement;
@@ -1400,7 +1389,7 @@
 
   // The photos among the stored files of a message: the album above; o — the viewer's head and caption.
   function storedPhotos(list, io, o) {
-    return album(list.map((f) => ({ path: f.path, width: f.width, height: f.height, name: f.name || '' })),
+    return album(list.map((f) => ({ path: f.path, width: f.width, height: f.height, name: f.name || '', coming: !!f.coming && !f.path })),
       Object.assign({}, o || {}, { io }));
   }
 
@@ -2192,7 +2181,7 @@
     // `free` — the files stand outside a bubble (the person's own message in a chat of Lex, over
     // his bubble at the right edge).
     const root = make('div', `lex-files${opt.free ? ' lex-files-free' : ''}`);
-    const shots = items.filter((f) => f.kind === 'image' && f.path && !f.missing);
+    const shots = items.filter((f) => f.kind === 'image' && ((f.path && !f.missing) || (f.coming && !opt.free)));
     if (shots.length) {
       root.appendChild(opt.free
         ? tiles(shots.map((f) => ({ path: f.path, width: f.width, height: f.height, name: f.name || '' })), Object.assign({}, opt.view || {}, { io }))
@@ -3072,13 +3061,20 @@
   // caller (the second button with the words in --danger); set(left, share) — the seconds left and
   // the share of the time left, 0…1.
   function countdown(button) {
-    button.classList.add('lex-order-countdown');
-    const fill = make('span', 'lex-order-countdown-fill');
-    fill.setAttribute('aria-hidden', 'true');
-    const word = make('span', '', button.textContent || 'Cancel');
-    const left = make('span', 'lex-order-countdown-left', '');
-    left.setAttribute('aria-hidden', 'true');
-    button.replaceChildren(fill, word, left);
+    // A button that counts down already (an order drawn again in place, LexMessage.morph): its parts are taken as they are.
+    const had = button.classList.contains('lex-order-countdown') ? button.querySelector(':scope > .lex-order-countdown-fill') : null;
+    let fill = had;
+    let word = had ? had.nextElementSibling : null;
+    let left = had ? button.querySelector(':scope > .lex-order-countdown-left') : null;
+    if (!fill || !word || !left) {
+      button.classList.add('lex-order-countdown');
+      fill = make('span', 'lex-order-countdown-fill');
+      fill.setAttribute('aria-hidden', 'true');
+      word = make('span', '', button.textContent || 'Cancel');
+      left = make('span', 'lex-order-countdown-left', '');
+      left.setAttribute('aria-hidden', 'true');
+      button.replaceChildren(fill, word, left);
+    }
     const set = (secs, share) => {
       const s = Math.max(0, Math.ceil(secs));
       left.textContent = `${s} s`;
@@ -5125,7 +5121,7 @@
   const cells = { register: registerCell, draw: drawCell, key: cellKey, has: (o) => cellDrawers.has(cellKey(o)),
     missing: missingCells, stray: strayCells };
 
-  global.LexMessage = { cells, cell: drawCell, message, entry, intake, task, taskWords, dayLine, newLine, mark, timeOf, dayOf, call, callLength,
+  global.LexMessage = { grow, cells, cell: drawCell, message, entry, intake, task, taskWords, dayLine, newLine, mark, timeOf, dayOf, call, callLength,
     NEWS_KINDS, newsKind, newsKindName, newsCard, newsCardRead, newsWhen, newsSource, talkLine,
     CHANNELS, channel, channelName, stamp, bubble, digest, digestFold, photos, album, tiles, viewer, fileKind, fileRing, answerFiles, dropZone, files, fileChip, sizeText, durationText, notice, fold, talkMark, setTalkMark, stampOf, eyeOff, sparkle,
     sendHold, editField, avatar, nameTint, memberName, authorName, avatarMark, avatarBrand, button, brief, readMore, FOLD_CHARS, unsent, taskStop, devTaskOf, devTaskRunning, question, whois, questionPack, packTitle, packRows, replyBar, replyIcon, order, orderWords, countdown,

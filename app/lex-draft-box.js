@@ -288,13 +288,17 @@
     function repaint(k) {
       const d = drawn.get(k);
       if (!d || !d.node.isConnected) return;
-      d.node.replaceWith(build(d.view, d.acts));
+      const n = build(d.view, d.acts);
+      if (n !== d.node) d.node.replaceWith(n);
     }
 
     // One press on a window: the call, what to say about it, what the answer brought applied once.
     async function act(view, saving, call) {
       const k = view.key;
       const u = uiOf(k);
+      // A pressed window has said «Sending…» and turned its buttons off in place: it is never kept as it was drawn.
+      const pressed = drawn.get(k);
+      if (pressed) pressed.sig = null;
       let r = null;
       let why = '';
       try { r = await call(); } catch (e) { why = (e && e.message) ? String(e.message) : 'No connection.'; }
@@ -345,11 +349,39 @@
       // of a chat does — by the signal of its section (profi, folders).
     }
 
+    // What a window is drawn from, as words (03.12.2026, «без скачков»): the view (a node in it — by its markup, a
+    // function that gives a node — by the node it gives), the names of its calls. A window that says the same is not
+    // drawn again: a reading of the chat that changed another window leaves this one as it stands. Nothing is kept while
+    // the person works in it (Edit open, a press on its way, a line of a press under it) and for the words still written.
+    function drawSig(view, acts, u) {
+      if (u.edit || u.busy || u.line || u.after || view.writing) return null;
+      const out = {};
+      for (const [name, v] of Object.entries(view)) {
+        const x = typeof v === 'function' ? v() : v;
+        out[name] = x && x.nodeType ? (x.outerHTML != null ? x.outerHTML : x.textContent) : x;
+      }
+      return JSON.stringify([out, Object.keys(acts || {}).sort()]);
+    }
+
     function build(view, acts) {
       const M = global.LexMessage;
       const k = view.key;
       const u = uiOf(k);
-      const a = acts || {};
+      const sig = drawSig(view, acts, u);
+      const was = drawn.get(k);
+      if (sig && was && was.sig === sig) {
+        // The same window: it stands, its calls go to what the chat gives now (the server's window may carry more).
+        was.view = view;
+        was.acts = acts;
+        return was.node;
+      }
+      // A window the server moved on by itself (no press of the person: its last drawing was a still one) keeps the
+      // height it stood with — a button row that goes leaves its place, nothing under the window moves.
+      const floor = was && was.sig && was.node.isConnected ? was.node.getBoundingClientRect().height : 0;
+      // The calls of the window go through its entry: a window kept by a later drawing calls that drawing's acts.
+      const entry = { view, acts, node: null, busy: !!u.busy, sig };
+      const a = {};
+      for (const name of Object.keys(acts || {})) a[name] = (...x) => entry.acts[name](...x);
       const words = typeof view.words === 'string' ? view.words : '';
       const files = Array.isArray(view.files) ? view.files : [];
       const editable = !!view.editable && typeof a.text === 'function';
@@ -367,7 +399,9 @@
         root.setAttribute('role', 'group');
         root.setAttribute('aria-label', view.label);
       }
-      drawn.set(k, { view, acts, node: root, busy: !!u.busy });
+      entry.node = root;
+      if (floor) root.style.minHeight = `${Math.ceil(floor)}px`;
+      drawn.set(k, entry);
       // The window stands inside the turn of the answer, and the turn has a menu of its own (Copy, Select: a right
       // button, the menu key or a held finger on the whole turn — lex-message.js attachMenu). The words of the
       // window are not the answer's: a finger held on it sends (the hold of the common part) and opens no second

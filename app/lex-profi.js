@@ -173,10 +173,12 @@
 
   // The documents a message names by the marks the database writes («[файл: plan.pdf, 178 КБ, application/pdf]») before
   // their stored copies come: { kind: 'file', name, bytes, mime, coming } — the card at its size (LexMessage.files). A
-  // picture, a video, a sound are not guessed: their size is their own.
+  // photo («[фото]», fresh — o.photos) stands as the frame of a photo without its size, the file fills it when it comes
+  // (03.12.2026); a video and a sound are not guessed: their size is their own.
   const SIZE_UNIT = { 'Б': 1, 'КБ': 1024, 'МБ': 1024 * 1024, 'ГБ': 1024 * 1024 * 1024, B: 1, KB: 1024, MB: 1024 * 1024, GB: 1024 * 1024 * 1024 };
-  function comingFilesOf(text) {
+  function comingFilesOf(text, o) {
     const out = [];
+    if (o && o.photos) for (const _ of String(text || '').matchAll(/\[фото(?:, [^\]\n]*)?\](?!\()/g)) out.push({ kind: 'image', coming: true });
     for (const m of String(text || '').matchAll(/^\[файл: ([^\]\n]*)\]/gm)) {
       const parts = m[1].split(',').map((x) => x.trim()).filter(Boolean);
       const name = parts[0] || '';
@@ -1073,11 +1075,23 @@
     // The node stays (LexMessage.morph, 03.12.2026): only what the fresh drawing says otherwise changes in it — a tick, a
     // reaction, the time, an edited word; the price and the mark of the talk the feed put into it stay where they stand.
     const OWN = ['is-notice', 'is-sent', 'is-client', 'is-group-in', 'lex-unsent', 'lex-press'];
+    // The words of the reactions of a message: their row came, went or changed.
+    const reactsOf = (x) => { const r = x.querySelector('.lex-reacts'); return r ? r.textContent : ''; };
     const again = (n, node) => {
       const M = global.LexMessage;
       const same = M.morph && (n.dataset.uid ? n.dataset.uid === (node.dataset && node.dataset.uid)
         : n.classList.contains('lex-press') && node.classList.contains('lex-profi-msg'));
+      // A reaction as Telegram has it (03.12.2026): the row stands under the text and the bubble grows to it smoothly
+      // (LexMessage.grow), the bubble the same node; its pills come in by their opacity.
+      const bub = same ? n.querySelector('.lex-bubble') : null;
+      const was = bub ? reactsOf(n) : '';
+      const from = bub && was !== reactsOf(node) ? bub.getBoundingClientRect().height : 0;
       const kept = same ? M.morph(n, node, { own: OWN, data: ['in', 'author', 'press'] }) : (n.replaceWith(node), node);
+      if (from && M.grow && kept.querySelector('.lex-bubble') === bub) {
+        M.grow(bub, from);
+        const row = !was && kept.querySelector('.lex-reacts');
+        if (row && typeof row.animate === 'function') row.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: 'ease-out' });
+      }
       const mark = kept.dataset && marks.get(kept.dataset.uid);
       if (mark) M.setTalkMark(kept, mark);
       if (typeof deps.redrawn === 'function') deps.redrawn(kept);
@@ -1289,11 +1303,15 @@
             const stored0 = M.files ? storedFilesOf(t.attachments) : [];
             // A document the message names whose stored copy has not come yet (03.12.2026): its card stands from the first
             // frame at its size, the stored one takes its place.
-            const stored = stored0.length || shots.length || press ? stored0 : comingFilesOf(t.text);
+            // A fresh photo the message names («[фото]») stands as its cell of the one shape of a photo (3:4) until its file
+            // comes into that very cell: nothing changes its size under the reader.
+            const freshNow = Date.now() - (Date.parse(t.authoredAt || '') || 0) < 10 * 60 * 1000;
+            const stored = stored0.length || shots.length || press ? stored0 : comingFilesOf(t.text, { photos: !out && freshNow });
+
             // The digest of the file (look.attachment, digestOf): under the file the person's own words, then the
             // digest in Markdown, instead of what the database read off the file.
             const said = partsOf(t, look);
-            const coming = stored !== stored0;
+            const coming = stored.some((f) => f.coming);
             if (coming) said.own = withoutFileMarks(said.own, stored);
             // A voice message or an audio the database heard (voiceTextOf): its text stands under its own button in the
             // row of the sound, not as the words of the bubble; the row also knows whether it came to Gennady and when.
@@ -1308,10 +1326,11 @@
             // A voice message keeps its own part (voiceText): no folded digest line under it.
             // A fresh file of the person the digest has not taken yet (no `attachment` in its look): the line «Lex is reading
             // the file…» stands from the first frame (03.12.2026) — the digest comes within seconds and takes it in place.
-            const waits = folder && !out && !look.attachment && !voiceText && (shots.length > 0 || stored.some((f) => f.kind === 'file' || f.kind === 'image'))
+            // Every chat kind (Gennady's decision 03.12.2026): the line comes at once with the attachment, folded, of one height.
+            const waits = !out && !look.attachment && !voiceText && (shots.length > 0 || stored.some((f) => f.kind === 'file' || f.kind === 'image' || f.kind === 'video'))
               && Date.now() - (Date.parse(t.authoredAt || '') || 0) < 10 * 60 * 1000;
             const dg = M.digestFold && !voiceText ? (digestStateOf(look)
-              || (waits ? { state: 'working', media: shots.length || stored.some((f) => f.kind === 'image') ? 'image' : 'file', reason: '', at: null } : null)) : null;
+              || (waits ? { state: 'working', media: shots.length || stored.some((f) => f.kind === 'image') ? 'image' : stored.some((f) => f.kind === 'video') ? 'video' : 'file', reason: '', at: null } : null)) : null;
             const many = shots.length + stored.filter((f) => f.kind === 'image').length > 1;
             let media = press && press.media ? press.media : parts[0] || null;
             if (!press && parts.length > 1) {
@@ -2203,17 +2222,23 @@
         // While it streams only the last part grows: its words take the markdown of a stream and its caret (В7.92). Each
         // words keep their node over the frames: the node holds what of them is already shown (the fade of the new piece).
         const last = streaming ? parts[parts.length - 1] : null;
-        const kept = streaming ? [...bubble.querySelectorAll(':scope > .lex-profi-words')] : [];
-        bubble.replaceChildren(...parts.map((p) => {
+        // The words keep their nodes on every drawing (03.12.2026, «без скачков»): a reading that changed a window draws
+        // no word anew, and the windows that say the same stand (LexDraftBox.windows keeps them).
+        const kept = [...bubble.querySelectorAll(':scope > .lex-profi-words')];
+        const want = parts.map((p) => {
           if (p.kind === 'text') {
             const words = kept.shift() || make('div', 'lex-profi-words', '');
-            md.into(words, p.text.trim(), { streaming: p === last });
+            const text = p.text.trim();
+            if (p === last || words.__profiText !== text || words.__profiLive) md.into(words, text, { streaming: p === last });
+            words.__profiText = text;
+            words.__profiLive = p === last;
             return words;
           }
           const idx = i++;
           const win = streaming || p.open ? null : wins.find((w) => w.idx === idx) || null;
           return boxNode(p.text, win, boxDeps(), self.boxQuote(p, win));
-        }));
+        });
+        if (want.length !== bubble.children.length || want.some((n, j) => bubble.children[j] !== n)) bubble.replaceChildren(...want);
       },
 
       // A call with the client (В7.42, profi_calls.sql): its own card over the whole lane — the recording (`call.audio`,
@@ -2315,7 +2340,8 @@
             // The box Edit made is a model's box: the clean view would hide it, so the chat shows the discussion.
             edited: () => self.setClean(false) }));
         }
-        host.replaceChildren(...nodes);
+        // The windows that say the same are the same nodes (LexDraftBox.windows): they are not taken out and put back.
+        if (nodes.length !== host.children.length || nodes.some((n, j) => host.children[j] !== n)) host.replaceChildren(...nodes);
         host.hidden = !nodes.length;
       },
 
@@ -3183,24 +3209,27 @@
       }
       let cd = null;
       const foot = make('div', 'lex-profi-box-foot');
-      const act = (label, cls, fn) => {
+      // Each button names its action (data-key): a node drawn again in place keeps a button only for the same action
+      // (LexMessage.morph), never a Cancel turned into a Send with the press of the Cancel.
+      const act = (label, cls, fn, key) => {
         const b = button(`lex-profi-btn${cls ? ` ${cls}` : ''}`, label, async (e) => {
           e.currentTarget.disabled = true;
           try { await fn(); } catch (err) { say((err && err.message) || 'The command did not go.', true); }
         });
+        b.dataset.key = key;
         if (it.busy) b.disabled = true;
         foot.appendChild(b);
         return b;
       };
       for (const a of actions) {
         if (a === 'cancel') {
-          const b = act('Cancel', 'is-danger', () => cancelOrder(it.order));
+          const b = act('Cancel', 'is-danger', () => cancelOrder(it.order), 'cancel');
           if (state === 'countdown') cd = M.countdown(b);
         }
-        if (a === 'send') act('Send', 'is-main', () => command('send_draft', it.order));
-        if (a === 'reply_self') act('Reply yourself', '', () => replySelf(it));
+        if (a === 'send') act('Send', 'is-main', () => command('send_draft', it.order), 'send');
+        if (a === 'reply_self') act('Reply yourself', '', () => replySelf(orderNow(it)), 'reply_self');
       }
-      if (hasChat && !actions.includes('reply_self')) foot.appendChild(button('lex-profi-btn', 'Open chat', () => openOrder(it.order)));
+      if (hasChat && !actions.includes('reply_self')) { const o = button('lex-profi-btn', 'Open chat', () => openOrder(it.order)); o.dataset.key = 'open'; foot.appendChild(o); }
       // The band in Russian with the monitor's reason right under it (Gennady, 18.11.2026); a monitor
       // that gave no reason — what to do.
       const ask = it.uncertain && !done && actions.length && !it.busy ? {
@@ -3217,10 +3246,10 @@
       // common menu — Copy (the title, the client, the text of the order) and Select; its buttons stay its own.
       if (M.attachMenu) {
         M.attachMenu(node, {
-          text: () => M.orderWords({ ...base, text: it.description, reply: it.draft }),
+          text: () => { const x = orderNow(it); return M.orderWords({ ...base, title: x.title, client: x.client, budget: x.budget, text: x.description, reply: x.draft }); },
           body: node.querySelector('.lex-order-in') || node,
-          who: () => it.client || feedTitle(),
-          at: () => it.at || null,
+          who: () => orderNow(it).client || feedTitle(),
+          at: () => orderNow(it).at || null,
           host: () => node.parentElement,
         });
       }
@@ -3251,11 +3280,28 @@
     function repaintOrder(order) {
       const el = feedEls.get(order);
       if (!el || !el.n.isConnected) return;
-      const { node, cd } = orderCell(el.it);
-      node.dataset.at = el.it.at || '';
-      el.n.replaceWith(node);
-      feedEls.set(order, { it: el.it, n: node, cd });
+      feedEls.set(order, putOrder(el.it, el));
     }
+    // What an order of the feed is drawn from: the item and what this window did to it (opened, Cancel under way, Reply
+    // yourself pressed). The same — the node stands as it is.
+    const feedSig = (it) => JSON.stringify([it, opened.has(it.order), replied.get(it.order) || null,
+      cancels.has(it.order) ? (cancels.get(it.order).view || 'wait') : null]);
+    // An order drawn into its node (03.12.2026, «без скачков»): the node that stands keeps its place and takes the fresh
+    // drawing (LexMessage.morph) — only what differs changes; its Cancel counts down on the button that stays.
+    const ORDER_OWN = ['is-folded'];
+    function putOrder(it, was) {
+      const M = global.LexMessage;
+      const { node, cd } = orderCell(it);
+      node.dataset.at = it.at || '';
+      if (!was || !was.n || !was.n.isConnected) return { it, n: node, cd, sig: feedSig(it) };
+      const n = M.morph ? M.morph(was.n, node, { own: ORDER_OWN }) : (was.n.replaceWith(node), node);
+      const btn = n !== node && cd ? n.querySelector('.lex-order-countdown') : null;
+      const kept = btn ? M.countdown(btn) : cd;
+      if (btn) { const c = countdownOf(it); kept.set(c.left, c.share); }
+      return { it, n, cd: kept, sig: feedSig(it) };
+    }
+    // The order the feed holds now (a button or a menu of a node that stayed reads it when pressed).
+    const orderNow = (it) => { const e = feedEls.get(it.order); return e ? e.it : it; };
 
     // Reply yourself: the reply stops, the chat of the order is made with the bot's draft in it, and
     // it opens (Gennady, 14.11.2026). The order folds in the same frame; the chat comes with the one
@@ -3322,27 +3368,59 @@
       const stick = !body.childElementCount || feedAtEnd(body);
       if (fresh) clockOffset = (r.now || Date.now() / 1000) - Date.now() / 1000;
       if (focusOrder) opened.add(focusOrder);
-      // What each order looked like before this paint: an order whose look changed under Gennady's eyes (the client
-      // answered, the reply went, the agent was cancelled) lights up for a moment in its place (LexMessage.flash).
-      const before = new Map([...feedEls].map(([k, v]) => [k, orderLook(v.it)]));
-      feedEls = new Map();
-      body.replaceChildren();
       const items = r.items || [];
-      if (!items.length) { body.appendChild(make('div', 'lex-profi-empty', 'No orders yet.')); return; }
-      const lane = make('div', 'lex-bubbles lex-profi-lane');
+      const before = feedEls;
+      feedEls = new Map();
+      if (!items.length) { body.replaceChildren(make('div', 'lex-profi-empty', 'No orders yet.')); return; }
+      // The lane stays and every order keeps its node (03.12.2026, «без скачков»: before, every reading — each signal of
+      // the bot — emptied the screen and drew all the orders anew, and the reader lost his place): an order that says the
+      // same is not touched, one that changed takes its fresh drawing in place, a new one is put at its place, a gone one
+      // goes. What the reader looks at stays where it is on the screen (WebKit keeps no scroll anchor by itself).
+      const lane = old || make('div', 'lex-bubbles lex-profi-lane');
+      const anchor = old && !stick ? feedAnchor(body, lane) : null;
+      const nodes = [];
       for (const it of items) {
-        const { node, cd } = orderCell(it);
-        node.dataset.at = it.at || '';
-        feedEls.set(it.order, { it, n: node, cd });
-        lane.appendChild(node);
-        if (before.has(it.order) && before.get(it.order) !== orderLook(it)) global.LexMessage.flash(node.querySelector('.lex-order') || node);
+        const was = before.get(it.order);
+        const here = was && was.n.parentNode === lane ? was : null;
+        if (here && here.sig === feedSig(it)) {
+          feedEls.set(it.order, { it, n: here.n, cd: here.cd, sig: here.sig });
+          nodes.push(here.n);
+          continue;
+        }
+        const e = putOrder(it, here);
+        feedEls.set(it.order, e);
+        nodes.push(e.n);
+        // An order whose look changed under Gennady's eyes (the client answered, the reply went, the agent was
+        // cancelled) lights up for a moment in its place (LexMessage.flash).
+        if (was && orderLook(was.it) !== orderLook(it)) LM.flash(e.n.querySelector('.lex-order') || e.n);
       }
-      global.LexMessage.mark(lane);
-      body.appendChild(lane);
+      const want = new Set(nodes);
+      for (const n of [...lane.children]) if (!want.has(n) && !n.classList.contains('lex-msg-day')) n.remove();
+      let at = lane.firstElementChild;
+      for (const n of nodes) {
+        while (at && at !== n && !want.has(at)) at = at.nextElementSibling;
+        if (at === n) { at = n.nextElementSibling; continue; }
+        lane.insertBefore(n, at);
+      }
+      LM.mark(lane);
+      if (!old) body.replaceChildren(lane);
       const focus = focusOrder && feedEls.get(focusOrder);
       if (focus || fresh) focusOrder = null;
       if (focus) intoBody(body, focus.n, true);
       else if (stick) body.scrollTop = body.scrollHeight;
+      else if (anchor) {
+        const moved = anchor.n.isConnected ? anchor.n.getBoundingClientRect().top - anchor.top : 0;
+        if (moved) body.scrollTop += moved;
+      }
+    }
+    // The first node of the lane the reader sees at the top of the feed, and where it stands on the screen.
+    function feedAnchor(body, lane) {
+      const top = body.getBoundingClientRect().top;
+      for (const n of lane.children) {
+        const r = n.getBoundingClientRect();
+        if (r.bottom > top + 1) return { n, top: r.top };
+      }
+      return null;
     }
 
     // The look of an order as the feed draws it, without the seconds of its countdown.

@@ -580,16 +580,16 @@
     const yes = o && o.isLast ? list.find((m) => m && m.kind === 'yes' && !(m.data && m.data.draft)) : null;
     const sends = list.filter((m) => m && m.kind === 'send' && m.data);
     if (!yes && !sends.length && !boxes.length && !tasks.length && !deeds.length) return null;
-    const box = document.createElement('div');
-    box.className = boxes.length || tasks.length || deeds.length ? 'lex-brain-marks has-boxes' : 'lex-brain-marks';
-    for (const m of boxes) box.appendChild(o.boxes.node(m));
-    for (const m of tasks) box.appendChild(o.tasks.node(m));
-    for (const m of deeds) box.appendChild(o.deeds.node(m));
+    const kids = [];
+    for (const m of boxes) kids.push(o.boxes.node(m));
+    for (const m of tasks) kids.push(o.tasks.node(m));
+    for (const m of deeds) kids.push(o.deeds.node(m));
     for (const m of sends) {
       const d = m.data || {};
       const row = document.createElement('div');
       row.className = 'lex-brain-send';
       row.dataset.state = m.state || '';
+      if (m.uid) row.dataset.uid = String(m.uid);
       const who = document.createElement('div');
       who.className = 'lex-brain-send-who';
       who.textContent = `Кому: ${d.name || '—'}${d.phone ? ', ' + d.phone : ''} · Когда: ${d.when || '—'} по Москве`;
@@ -630,7 +630,7 @@
         line.textContent = SEND_LINE[state] || ('Состояние: ' + state);
         row.appendChild(line);
       }
-      box.appendChild(row);
+      kids.push(row);
     }
     if (yes) {
       const b = document.createElement('button');
@@ -642,9 +642,41 @@
         b.classList.add('is-busy');
         if (o && o.onYes) o.onYes();
       });
-      box.appendChild(b);
+      kids.push(b);
     }
+    const cls = boxes.length || tasks.length || deeds.length ? 'lex-brain-marks has-boxes' : 'lex-brain-marks';
+    if (o && o.onto) return layMarks(o.onto, cls, kids);
+    const box = document.createElement('div');
+    box.className = cls;
+    box.append(...kids);
     return box;
+  }
+
+  // The marks that stand take their fresh drawing in place (o.onto, 03.12.2026, «без скачков»): the windows and the cards
+  // of the tasks and the deeds are the nodes their controllers keep (they are not taken out to be put back), a line of a
+  // send (by its uid) and «Да» take the fresh drawing onto themselves (LexMessage.morph) — only what says otherwise
+  // changes: the answer stops being the last, a send goes from «ждёт» on. The container stays.
+  const OWN_MARK_ROWS = ['lex-brain-send', 'lex-brain-yes'];
+  function layMarks(old, cls, fresh) {
+    if (old.className !== cls) old.className = cls;
+    const M = global.LexMessage;
+    const used = new Set();
+    const want = fresh.map((f) => {
+      const kind = f.parentNode ? null : OWN_MARK_ROWS.find((c) => f.classList.contains(c));
+      if (!kind || !M || !M.morph) return f;
+      const was = [...old.children].find((x) => !used.has(x) && x.classList.contains(kind) && (x.dataset.uid || '') === (f.dataset.uid || ''));
+      if (!was) return f;
+      used.add(was);
+      return M.morph(was, f);
+    });
+    const keep = new Set(want);
+    for (const n of [...old.childNodes]) if (!keep.has(n)) n.remove();
+    let at = old.firstChild;
+    for (const n of want) {
+      if (at === n) { at = n.nextSibling; continue; }
+      old.insertBefore(n, at);
+    }
+    return old;
   }
 
   // ── Дело ответа (ветки по делам, 23.11.2026) ─────────────────────────────

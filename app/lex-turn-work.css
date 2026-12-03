@@ -31,6 +31,8 @@
 .lex-steps-head:hover, .lex-steps-head:focus-visible { background: var(--bg-hover); color: var(--fg); outline: none; }
 .lex-steps-head:active { background: var(--bg-active); }
 .lex-steps-head > svg { flex: none; }
+/* the numbers of «step 2 of 4» keep their width: the chevron after the words stays while the step changes */
+.lex-steps-words { font-variant-numeric: tabular-nums; }
 .lex-steps-bad { color: var(--danger); }
 .lex-steps-chev { transition: transform .2s; }
 .lex-steps-head[aria-expanded="true"] .lex-steps-chev { transform: rotate(180deg); }
@@ -151,7 +153,8 @@
 .lex-deed-head > svg { flex: none; }
 .lex-deed-to { color: var(--fg); font-weight: 600; overflow-wrap: anywhere; }
 .lex-deed-text { color: var(--fg-muted); font-size: 15px; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; }
-.lex-deed-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+/* the foot keeps the height of its button when the card is done or taken back: nothing under the card moves (03.12.2026) */
+.lex-deed-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 44px; }
 .lex-deed-result { display: flex; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; min-width: 0; }
 .lex-deed-result > svg { flex: none; }
 .lex-deed-result.is-ok { color: var(--go); }

@@ -71,6 +71,7 @@
   // has not been half on the screen during this visit. The count lives for the visit: a repaint keeps what was read.
   let visitKey = null;
   let placedKey = null;
+  let placedSince = null;   // { key, since } — the moment the line of this showing of the chat was put by
   const seenIds = new Set();
   let seenWatch = null;
   const idOfTurn = (n) => (n.dataset && (n.dataset.uid || n.dataset.at)) || '';
@@ -194,7 +195,13 @@
     if (global.WcHeader && WcHeader.setLive) WcHeader.setLive(typingWords(typing, group));
     if (elTyping) WcLane.change('typing', () => drawTyping(group));
   }
+  // The same «typing» again (its signal comes every few seconds while the person writes) leaves the bubble as it stands:
+  // its dots go on without a start over (03.12.2026, «без скачков»).
+  let typingSig = '';
   function drawTyping(group) {
+    const sig = typing.length ? JSON.stringify([group, typing]) : '';
+    if (sig === typingSig && elTyping.hidden === !typing.length) return;
+    typingSig = sig;
     elTyping.replaceChildren();
     elTyping.hidden = !typing.length;
     if (!typing.length) return;
@@ -876,9 +883,28 @@
   }
 
   // The questions in their places: a question by its time, a pack at the time of its newest question.
+  // A feed of Extended Mind drawn again by its keys (03.12.2026, «без скачков»): a record that says the same (its markup)
+  // stays the very node, with what is typed or open in it; only a changed one is replaced, a gone one leaves, a new one
+  // comes at its time, and nothing that stands in its place is taken out to be put back.
+  const feedKeyOf = (n) => `${n.className}|${n.dataset.uids || n.dataset.uid || n.dataset.at || ''}`;
+  function layKeyed(sel, paint) {
+    const old = new Map();
+    for (const n of elTurns.querySelectorAll(`:scope > ${sel}`)) old.set(feedKeyOf(n), n);
+    const want = [];
+    paint((node) => want.push(node));
+    const keep = new Set();
+    for (let i = 0; i < want.length; i++) {
+      const o = old.get(feedKeyOf(want[i]));
+      if (o && !keep.has(o) && o.outerHTML === want[i].outerHTML) { want[i] = o; keep.add(o); }
+    }
+    for (const n of old.values()) if (!keep.has(n)) n.remove();
+    for (const n of want) place(n);
+  }
   function paintQuestions() {
     if (!qFeed) return;
-    for (const n of elTurns.querySelectorAll(':scope > .wc-turn-q')) n.remove();
+    layKeyed('.wc-turn-q', paintQuestionsInto);
+  }
+  function paintQuestionsInto(place) {
     const turns = [...qTurns.values()].sort(qOrder);
     const groups = new Map();
     for (const t of turns) {
@@ -897,12 +923,13 @@
       if (list[list.length - 1] === t) place(packNode(g, list));
     }
   }
-  // Among the turns by time: before the first turn that came later.
+  // Among the turns by time: before the first turn that came later. A node that stands there already is not moved.
   function place(node) {
     const at = Date.parse(node.dataset.at || '');
     const next = Number.isFinite(at)
-      ? [...elTurns.children].find((n) => n.dataset && n.dataset.at && Date.parse(n.dataset.at) > at)
+      ? [...elTurns.children].find((n) => n !== node && n.dataset && n.dataset.at && Date.parse(n.dataset.at) > at)
       : null;
+    if (node.parentNode === elTurns && (next ? node.nextElementSibling === next : !node.nextElementSibling)) return;
     if (next) elTurns.insertBefore(node, next); else elTurns.append(node);
   }
   function repaintQuestions() {
@@ -1035,7 +1062,9 @@
   // remarks at the place of the newest of them.
   function paintRequests() {
     if (!rFeed) return;
-    for (const n of elTurns.querySelectorAll(':scope > .wc-turn-rq')) n.remove();
+    layKeyed('.wc-turn-rq', paintRequestsInto);
+  }
+  function paintRequestsInto(place) {
     const days = new Map();
     for (const g of requestTasks()) {
       const day = dayOfAt(g.look.last);
@@ -1142,7 +1171,15 @@
     const sig = cites && cites.size ? JSON.stringify([...cites]) : '';
     if ((citeSigs.get(bubble) || '') === sig) return;
     citeSigs.set(bubble, sig);
-    WcMarkdown.into(bubble, t.dataset.raw, { cites: sig ? cites : null });
+    // Numbers only where the words name a source the list knows: an answer that names none is not drawn again at all
+    // (its words stay as they stand, the cut of Tap words with them); the list is kept on the bubble for later drawings.
+    const raw = t.dataset.raw;
+    const names = !!sig && [...raw.matchAll(/\[[^\[\]\n]{1,400}\]/g)].some((b) => [...b[0].matchAll(/([СCДР])(\d{1,18})/gu)]
+      .some((m) => cites.has((m[1] === 'C' ? 'С' : m[1]) + m[2])));
+    if (!names && !bubble.__lexCitesNamed) { bubble.__lexCites = sig ? cites : null; return; }
+    bubble.__lexCitesNamed = names;
+    // Laid onto the words that stand (03.12.2026, «без скачков»): only the numbers come, nothing of the answer is drawn anew.
+    WcMarkdown.into(bubble, t.dataset.raw, { cites: sig ? cites : null, inPlace: true });
     if (global.WcWordPick) WcWordPick.ready(bubble, t.dataset.raw, 'markdown');
   }
   // The row «N sources» of an answer (В7.105, LexTurnWork.sources): its own node right under the row of the answer, over
@@ -1181,24 +1218,26 @@
       if (old && brainSigs.get(old) === sig) continue;
       // Новый узел строится, пока старый ещё на странице: окошко видит в нём слова, которые человек
       // печатает в Edit, и фокус поля, и переносит их в новый.
-      const node = global.LexAnswerRow.brainMarksNode(list, {
+      const fresh = global.LexAnswerRow.brainMarksNode(list, {
         isLast,
         onYes: () => brainHooks && brainHooks.onYes && brainHooks.onYes(),
         onCancel: (uid) => (brainHooks && brainHooks.onCancel ? brainHooks.onCancel(uid) : Promise.resolve(null)),
         boxes: (brainHooks && brainHooks.boxes) || null,
         tasks: (brainHooks && brainHooks.tasks) || null,
         deeds: (brainHooks && brainHooks.deeds) || null,
+        // The marks that stand take the fresh drawing in place (03.12.2026, «без скачков»; LexAnswerRow layMarks).
+        onto: old || null,
       });
-      if (old) old.remove();
-      if (!node) continue;
+      if (!fresh) { if (old) old.remove(); continue; }
+      const node = fresh;
       brainSigs.set(node, sig);
       const foot = t.querySelector(':scope > .wc-turn-foot');
       // Окошки сообщений людям стоят под строкой ответа (копия, кнопка модели), как в чате заказа Профи;
       // старые пометки «Да» и «Отменить» — как были, над строкой.
       // Под источниками ответа, если они есть (они — первые под строкой ответа, paintSources).
       const under = t.querySelector(':scope > .lex-src') || foot;
-      if (node.classList.contains('has-boxes')) { if (under) under.after(node); else t.append(node); }
-      else if (foot) t.insertBefore(node, foot); else t.append(node);
+      if (node.classList.contains('has-boxes')) { if (!under) { if (node.parentNode !== t) t.append(node); } else if (under.nextElementSibling !== node) under.after(node); }
+      else if (foot) { if (node.nextElementSibling !== foot) t.insertBefore(node, foot); } else if (node.parentNode !== t) t.append(node);
     }
   }
 
@@ -1345,6 +1384,16 @@
       else entry.turn.insertBefore(line, entry.bubble);
     }
     line.textContent = step.line || ('Extended Mind: ' + (step.label || step.name || 'working'));
+  }
+
+  // The height a retried bubble kept (beginRetry) goes when its answer ends: a shorter new answer closes the place in
+  // 180 ms (LexMessage.grow), the lane keeping the reader on every frame.
+  function unfloor(entry) {
+    const b = entry && entry.retry && entry.bubble;
+    if (!b || !b.style.minHeight) return;
+    const from = b.getBoundingClientRect().height;
+    b.style.minHeight = '';
+    if (global.LexMessage && LexMessage.grow) LexMessage.grow(b, from);
   }
 
   // The line of the work with the database leaves when the answer starts: the words
@@ -2110,6 +2159,13 @@
     const reading = again && !WcLane.following;
     if (!(opts && opts.keepPlace)) backTop = null;
     incoming = (opts && opts.incoming) || null;
+    // The line «N new messages» stands where the opening put it while the chat is shown (03.12.2026, «без скачков»): a later
+    // reading that says another moment of the last visit (the list held an older one, another device opened the chat) does
+    // not move it, nor the reader with it — before, the line went away from over the reader, or the chat jumped to it.
+    if (!again) placedSince = null;
+    if (incoming && placedSince && placedSince.key === (incoming.key || '') && placedSince.since !== incoming.since) {
+      incoming = Object.assign({}, incoming, { since: placedSince.since });
+    }
     const keptNews = elThread.scrollTop;
     live.clear();
     edits.clear();
@@ -2181,7 +2237,7 @@
     const vKey = incoming && incoming.since ? `${incoming.key || ''}|${incoming.since}` : null;
     if (vKey !== visitKey) { visitKey = vKey; seenIds.clear(); placedKey = null; }
     const newLine = vKey && placedKey !== vKey ? elTurns.querySelector(':scope > .lex-msg-new') : null;
-    if (vKey) placedKey = vKey;
+    if (vKey) { placedKey = vKey; placedSince = { key: incoming.key || '', since: incoming.since }; }
     // After the day lines and the rows of the voice talks: what is off the screen takes them with it.
     if (profiChat) profiChat.paintHidden(elTurns);
     settleNodes(list.slice(start));
@@ -2359,6 +2415,7 @@
       // Another chat: its unread, its typing, its place on the new line are its own.
       visitKey = null;
       placedKey = null;
+      placedSince = null;
       seenIds.clear();
       if (seenWatch) { seenWatch.disconnect(); seenWatch = null; }
       typing = [];
@@ -2816,6 +2873,10 @@
       // Пузырь переписывается — его слова в наборе указывали бы на текст,
       // которого больше нет.
       if (global.WcWordPick) WcWordPick.forgetBubble(bubble);
+      // The bubble keeps the height of the words it had while the new ones are written into it (03.12.2026, «без
+      // скачков»): nothing under it comes up at the press, and the new words grow into that place (unfloor at the end).
+      const tall = bubble.getBoundingClientRect().height;
+      if (tall > 0) bubble.style.minHeight = `${Math.ceil(tall)}px`;
       bubble.innerHTML = '';
       last.dataset.raw = '';
       last.classList.remove('wc-turn-error');
@@ -2962,7 +3023,8 @@
         if (!moneyGone) { moneyGone = true; queueMicrotask(() => { if (moneyGone) drawMoney(null); }); }
         return;
       }
-      drawMoney(money);
+      // The prices, the marks and the sources come under the answers: the lane keeps what the reader reads (WcLane).
+      WcLane.change('money', () => drawMoney(money));
     },
 
     // A message was drawn again in its place (lex-profi.js): the price of the money known stands under it again.
@@ -3005,13 +3067,14 @@
         marks.get(String(m.uid)).push(m);
       }
       lastMoney = Object.assign({}, lastMoney, { marks });
-      paintBrainMarks();
+      WcLane.change('marks', () => paintBrainMarks());
     },
     brainMarks() { return lastMoney && lastMoney.marks ? lastMoney.marks : new Map(); },
 
     done(msg) {
       const entry = live.get(msg.requestId);
       if (!entry) return;
+      unfloor(entry);
       const w = works.get(entry.turn);
       if (w) { if (msg.stopped || msg.lost) w.stop(); else w.finish(); }
       live.delete(msg.requestId);
@@ -3161,6 +3224,7 @@
 
       if (entry) {
         live.delete(msg.requestId);
+        unfloor(entry);
         entry.turn.classList.remove('is-streaming');
         if (entry.retry && !entry.text) {
           // Переспрос не удался: прежний ответ возвращается на место, а причина

@@ -139,6 +139,12 @@
 .lex-brain-marks .lex-brain-send-line { font-size: 13px; opacity: 0.7; }
 .lex-brain-marks .lex-brain-send-line.is-error { opacity: 1; color: var(--lex-brain-danger, #d93a3a); }
 .lex-brain-marks .lex-brain-send-line:empty { display: none; }
+/* A send that left «ждёт» says its state where «Отменить» stood, in the button's height: the lines under it stay where they
+   were (03.12.2026, «без скачков»). */
+.lex-brain-marks .lex-brain-cancel { min-height: 38px; }
+.lex-brain-marks .lex-brain-send[data-state]:not([data-state=""]):not([data-state="ждёт"]) > .lex-brain-send-line {
+  box-sizing: border-box; min-height: 38px; display: flex; align-items: center;
+}
 .lex-brain-marks .lex-choice {
   -webkit-appearance: none;
   appearance: none;

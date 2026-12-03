@@ -102,7 +102,9 @@
     const n = list.length;
     const failed = list.filter((s) => s.status === 'error').length;
     const run = list.findIndex((s) => s.status === 'running');
-    if (o && o.running && run >= 0) return { text: `Working · step ${run + 1} of ${n}`, bad: '' };
+    // while the answer runs the words keep their form between two steps too (the last step stays the current one
+    // until the next starts): «1 step» between them and back would move the chevron after the words to and fro
+    if (o && o.running && n) return { text: `Working · step ${run >= 0 ? run + 1 : n} of ${n}`, bad: '' };
     const stopped = list.some((s) => s.status === 'stopped');
     return {
       text: `${n} ${n === 1 ? 'step' : 'steps'}${stopped ? ' · stopped' : ''}`,
@@ -141,45 +143,104 @@
     node.hidden = true;
     const model = { think: null, steps: [], running: true, open: false };
 
-    function paint() {
-      const kids = [];
-      if (model.think) {
-        const t = model.think;
+    // Drawn in place (03.12.2026, «без скачков»): the row of the thinking, the box of the steps, each step — the same
+    // nodes from the first frame of the work to the end of the answer; a frame of the work changes only its words, its
+    // mark, its ms. Before, every frame drew the block anew under the reader.
+    const parts = { think: null, thinkWords: null, box: null, head: null, words: null, bad: null, chev: null, list: null, steps: new Map() };
+    const setText = (n, text) => { if (n.textContent !== text) n.textContent = text; };
+    function paintThink() {
+      const t = model.think;
+      if (!t) { if (parts.think) { parts.think.remove(); parts.think = null; parts.thinkWords = null; } return; }
+      if (!parts.think) {
         const row = make('div', 'lex-think');
         row.setAttribute('role', 'status');
-        row.dataset.state = t.running ? 'running' : 'done';
-        row.append(ICON.spark(), make('span', `lex-think-words${t.running ? ' is-shimmer' : ''}`, t.running ? 'Thinking…' : thoughtWords(t.ms)));
-        kids.push(row);
+        parts.thinkWords = make('span', 'lex-think-words');
+        row.append(ICON.spark(), parts.thinkWords);
+        parts.think = row;
+        node.prepend(row);
       }
-      if (model.steps.length) {
+      const state = t.running ? 'running' : 'done';
+      if (parts.think.dataset.state !== state) parts.think.dataset.state = state;
+      const cls = `lex-think-words${t.running ? ' is-shimmer' : ''}`;
+      if (parts.thinkWords.className !== cls) parts.thinkWords.className = cls;
+      setText(parts.thinkWords, t.running ? 'Thinking…' : thoughtWords(t.ms));
+    }
+    function paintStep(li, s) {
+      const cls = `lex-step is-${s.status}`;
+      if (li.className !== cls) li.className = cls;
+      if (li.dataset.status !== s.status) {
+        li.dataset.status = s.status;
+        li.querySelector('.lex-step-mark').replaceChildren(s.status === 'running' ? spinner() : (ICON[s.status] || ICON.done)());
+      }
+      setText(li.querySelector('.lex-step-label'), s.label);
+      setText(li.querySelector('.lex-step-status'), statusWords(s.status));
+      const ms = s.ms != null ? msWords(s.ms) : '';
+      let m = li.querySelector('.lex-step-ms');
+      if (ms && !m) { m = make('span', 'lex-step-ms'); li.append(m); }
+      if (m && !ms) m.remove();
+      else if (m) setText(m, ms);
+    }
+    function paintSteps() {
+      if (!model.steps.length) {
+        if (parts.box) { parts.box.remove(); Object.assign(parts, { box: null, head: null, words: null, wordsFloor: 0, liveWords: false, bad: null, chev: null, list: null }); parts.steps.clear(); }
+        return;
+      }
+      if (!parts.box) {
         const box = make('div', 'lex-steps');
-        const w = stepsWords(model.steps, { running: model.running });
         const head = make('button', 'lex-steps-head');
         head.type = 'button';
-        head.setAttribute('aria-expanded', String(model.open));
-        head.append(ICON.list(), make('span', 'lex-steps-words', w.text));
-        if (w.bad) head.append(make('span', 'lex-steps-bad', w.bad));
-        head.append(ICON.chev());
+        parts.words = make('span', 'lex-steps-words');
+        parts.chev = ICON.chev();
+        head.append(ICON.list(), parts.words, parts.chev);
         head.addEventListener('click', () => { model.open = !model.open; paint(); });
         box.append(head);
-        if (model.open) {
-          const ol = make('ol', 'lex-steps-list');
-          for (const s of model.steps) {
-            const li = make('li', `lex-step is-${s.status}`);
-            li.dataset.status = s.status;
-            const mark = make('span', 'lex-step-mark');
-            mark.append(s.status === 'running' ? spinner() : (ICON[s.status] || ICON.done)());
-            li.append(mark, make('span', 'lex-step-label', s.label), make('span', 'lex-step-status', statusWords(s.status)));
-            const ms = s.ms != null ? msWords(s.ms) : '';
-            if (ms) li.append(make('span', 'lex-step-ms', ms));
-            ol.append(li);
-          }
-          box.append(ol);
-        }
-        kids.push(box);
+        Object.assign(parts, { box, head });
+        node.append(box);
       }
-      node.replaceChildren(...kids);
-      node.hidden = !kids.length;
+      const w = stepsWords(model.steps, { running: model.running });
+      if (parts.head.getAttribute('aria-expanded') !== String(model.open)) parts.head.setAttribute('aria-expanded', String(model.open));
+      // The words drawn while the answer ran never get narrower (03.12.2026, «без скачков»): at the end «n steps» is
+      // shorter than «Working · step i of n», and the chevron after the words would go left under the reader. Measured
+      // right before the words change; a block drawn from the chat read again has no such floor.
+      if (parts.liveWords && parts.words.isConnected && parts.words.textContent !== w.text) {
+        const wide = parts.words.getBoundingClientRect().width;
+        if (wide > (parts.wordsFloor || 0)) { parts.wordsFloor = wide; parts.words.style.minWidth = `${Math.ceil(wide)}px`; }
+      }
+      setText(parts.words, w.text);
+      parts.liveWords = !!model.running;
+      if (w.bad && !parts.bad) { parts.bad = make('span', 'lex-steps-bad'); parts.head.insertBefore(parts.bad, parts.chev); }
+      if (parts.bad && !w.bad) { parts.bad.remove(); parts.bad = null; }
+      if (parts.bad) setText(parts.bad, w.bad);
+      if (!model.open) {
+        if (parts.list) { parts.list.remove(); parts.list = null; parts.steps.clear(); }
+        return;
+      }
+      if (!parts.list) { parts.list = make('ol', 'lex-steps-list'); parts.box.append(parts.list); }
+      const want = [];
+      for (const s of model.steps) {
+        let li = parts.steps.get(s.id);
+        if (!li) {
+          li = make('li', '');
+          li.append(make('span', 'lex-step-mark'), make('span', 'lex-step-label'), make('span', 'lex-step-status'));
+          parts.steps.set(s.id, li);
+        }
+        paintStep(li, s);
+        want.push(li);
+      }
+      const keep = new Set(want);
+      for (const [id, li] of parts.steps) if (!keep.has(li)) { li.remove(); parts.steps.delete(id); }
+      let at = parts.list.firstElementChild;
+      for (const li of want) {
+        if (at === li) { at = li.nextElementSibling; continue; }
+        parts.list.insertBefore(li, at);
+      }
+    }
+    function paint() {
+      paintThink();
+      paintSteps();
+      if (parts.think && parts.box && parts.think.nextElementSibling !== parts.box) node.insertBefore(parts.think, parts.box);
+      const hidden = !parts.think && !parts.box;
+      if (node.hidden !== hidden) node.hidden = hidden;
     }
 
     return {
@@ -353,10 +414,13 @@
     const cards = new Map();      // uid|kind → { mark, node, row }
     let epoch = 0;
     const busy = new Map();       // agent → Promise
+    // A card that says otherwise now (the task moved on, its chat answered) takes the fresh drawing in place
+    // (LexMessage.morph, 03.12.2026, «без скачков»): the same node, only its changed words; its button opens the same ref.
     function paint(c) {
       const node = taskCard(taskView(c.mark, c.row), { onOpen: deps && deps.open });
-      if (c.node && c.node.parentNode) c.node.replaceWith(node);
-      c.node = node;
+      const M = global.LexMessage;
+      if (c.node && M && M.morph) c.node = M.morph(c.node, node);
+      else { if (c.node && c.node.parentNode) c.node.replaceWith(node); c.node = node; }
     }
     function readAgent(agent) {
       if (!deps || typeof deps.read !== 'function' || !agent) return Promise.resolve();
@@ -388,8 +452,7 @@
         const key = `${mark.uid}|${mark.kind}`;
         let c = cards.get(key);
         if (c && JSON.stringify(c.mark.data) === JSON.stringify(mark.data)) return c.node;
-        c = { mark, node: null, row: c ? c.row : null, miss: 0 };
-        cards.set(key, c);
+        if (c) { c.mark = mark; c.miss = 0; } else { c = { mark, node: null, row: null, miss: 0 }; cards.set(key, c); }
         paint(c);
         if (!c.row) readAgent(String(mark.data.agent || ''));
         return c.node;
@@ -478,8 +541,11 @@
     const state = new Map();   // uid → { mark, node, open, lit }
     function paint(c) {
       const node = sourcesView(c.mark, { open: c.open, lit: c.lit, onToggle: () => { c.open = !c.open; c.lit = 0; paint(c); } });
-      // The same node keeps its place (the marks of the answer are not built anew for an open or a shut list).
-      if (c.node) c.node.replaceChildren(...node.childNodes);
+      // The same node keeps its place (the marks of the answer are not built anew for an open or a shut list); a mark that
+      // says more is laid onto it (LexMessage.morph): the rows that say the same are not touched.
+      const M = global.LexMessage;
+      if (c.node && M && M.morph) M.morph(c.node, node);
+      else if (c.node) c.node.replaceChildren(...node.childNodes);
       else c.node = node;
     }
     function show(uid, n) {
@@ -510,7 +576,6 @@
         const uid = String(mark.uid || '');
         const c = state.get(uid) || { open: false, lit: 0, node: null };
         c.mark = mark;
-        c.node = null;
         state.set(uid, c);
         paint(c);
         return c.node;
@@ -591,10 +656,13 @@
     const cards = new Map();      // uid|kind → { mark, node, busy, failed }
     let epoch = 0;
     const sig = (m) => JSON.stringify([m.data, m.state || '']);
+    // Drawn in place (LexMessage.morph): «Поставил» → «Отменено» changes the words and the mark of the same card; its
+    // «Отменить» presses the same card (c stays the card of its mark through every change of the mark).
     function paint(c) {
       const node = deedCard(deedView(c.mark, c), { onUndo: () => press(c) });
-      if (c.node && c.node.parentNode) c.node.replaceWith(node);
-      c.node = node;
+      const M = global.LexMessage;
+      if (c.node && M && M.morph) c.node = M.morph(c.node, node);
+      else { if (c.node && c.node.parentNode) c.node.replaceWith(node); c.node = node; }
     }
     async function press(c) {
       if (c.busy || !deeds || typeof deeds.undo !== 'function') return;
@@ -615,9 +683,8 @@
         const key = `${mark.uid}|${mark.kind}`;
         let c = cards.get(key);
         if (c && sig(c.mark) === sig(mark)) return c.node;
-        c = { mark, node: null, busy: false, failed: c ? c.failed : '' };
+        if (c) { c.mark = mark; c.busy = false; } else { c = { mark, node: null, busy: false, failed: '' }; cards.set(key, c); }
         if (mark.state === 'отменено') c.failed = '';
-        cards.set(key, c);
         paint(c);
         return c.node;
       },

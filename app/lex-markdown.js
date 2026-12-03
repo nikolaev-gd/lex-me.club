@@ -686,7 +686,8 @@
     const state = node.__lexMd || (node.__lexMd = { shown: 0, marks: [], live: false });
     // Laid on in place: a frame of a stream, and the finished text right after one (its blocks are the stream's). Any
     // other drawing (history, a repaint, the words of a sheet) builds anew, as always.
-    const onto = (live || state.live) && canMorph(node);
+    // { inPlace: true } — a finished text drawn again with something more (the numbers of its sources) is laid on too.
+    const onto = (live || state.live || !!(opts && opts.inPlace)) && canMorph(node);
     state.live = live;
     if (!live) {
       state.shown = 0; state.marks = [];
