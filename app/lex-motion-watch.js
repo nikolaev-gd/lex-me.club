@@ -47,6 +47,7 @@
   const WINDOW_MAX_MS = 8000;
   const MIN_PX = 3;
   const INPUT_QUIET_MS = 600;
+  const BOOT_MS = 15000;
   const FLUSH_MS = 60000;
   const QUEUE_MAX = 60;
   const BATCH_MAX = 40;
@@ -257,7 +258,10 @@
           if (!first.has(e.target)) { first.add(e.target); continue; }
           // the window resized or a border dragged: every part changes size by the user's hand, no window opens
           if (wholes.length && now() - wholes[wholes.length - 1] <= INPUT_QUIET_MS) continue;
-          open(`resize:${partOf(e.target)}`);
+          // the first seconds of the page (a new page taken by itself after a release: the Mac app reloads at once) — the page
+          // being built is named apart from a part that changed size later (03.12.2026: every «resize:header» of the day came
+          // 40–100 s after a release went live)
+          open(`${now() < BOOT_MS ? 'boot' : 'resize'}:${partOf(e.target)}`);
         }
       });
     }
