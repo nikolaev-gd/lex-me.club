@@ -1080,6 +1080,9 @@
     // с выбором модели и копированием нет, и после перезагрузки это видно
     // только по этому полю.
     origin: r.origin || null,
+    // The number of the press a message of Gennady's to a person was sent by (send_turn_link.sql): the bubble of that press
+    // becomes this message where it stands (lex-profi.js pressNode).
+    sendOp: (typeof r.send_op === 'string' && r.send_op) || null,
     // The side of the turn in a chat of a person, a group or an order, as the server says it (lex_turn_talk,
     // chat_profile.sql): true — the talk with the model, false — the conversation with the person; null — the server
     // did not say (an older one, a page of «Earlier messages»): the list of lex-chat-money.js decides.

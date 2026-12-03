@@ -2102,8 +2102,11 @@
     const missing = f.missing && MISSING[f.missing];
     const busy = !missing && !!f.busy && !f.path;
     const here = busy || (!missing && !!f.local && !f.path);
+    // A file the message names and the server has not stored yet (03.12.2026): its card at its size from the first frame,
+    // the stored one takes its place.
+    const coming = !missing && !here && !!f.coming && !f.path;
     const kind = fileKind(f);
-    const root = make(missing || here ? 'div' : 'a', `lex-file${missing ? ' is-missing' : ''}${busy ? ' is-busy' : ''}${here && !busy ? ' is-local' : ''}`);
+    const root = make(missing || here || coming ? 'div' : 'a', `lex-file${missing ? ' is-missing' : ''}${busy ? ' is-busy' : ''}${here && !busy ? ' is-local' : ''}${coming ? ' is-coming' : ''}`);
     root.dataset.lexBusy = 'off';
     if (busy) root.setAttribute('aria-busy', 'true');
     const icon = fileMark(f, kind);
@@ -2132,6 +2135,7 @@
     }
     if (here) { icon.paint('alert'); return root; }
     if (missing) { icon.paint('ext'); return root; }
+    if (coming) { icon.paint(inShell() ? 'ext' : 'down'); return root; }
     const shows = SHOWS.test(String(f.mime || '')) || ['pdf', 'img'].includes(kind.k);
     const mine = !!(opt.mine || opt.free);
     icon.paint(mine || fetchedFiles.has(f.path) || inShell() ? 'ext' : 'down');
@@ -2183,7 +2187,7 @@
   function files(list, io, opts) {
     const opt = opts || {};
     const items = (Array.isArray(list) ? list : []).filter((f) => f && typeof f === 'object'
-      && ((typeof f.path === 'string' && f.path) || (f.missing && MISSING[f.missing]) || f.busy || f.local));
+      && ((typeof f.path === 'string' && f.path) || (f.missing && MISSING[f.missing]) || f.busy || f.local || f.coming));
     if (!items.length) return null;
     // `free` — the files stand outside a bubble (the person's own message in a chat of Lex, over
     // his bubble at the right edge).
@@ -2196,7 +2200,7 @@
     }
     for (const f of items) {
       if (shots.includes(f)) continue;
-      if (f.missing || ((f.busy || f.local) && !f.path)) root.appendChild(fileCard(f, io, opt));
+      if (f.missing || ((f.busy || f.local || f.coming) && !f.path)) root.appendChild(fileCard(f, io, opt));
       else if (f.kind === 'voice' || f.kind === 'audio') root.appendChild(voice(f, io));
       else if (f.kind === 'video') root.appendChild(video(opt.round ? Object.assign({}, f, { round: true }) : f, io));
       else root.appendChild(fileCard(f, io, opt));
@@ -2410,6 +2414,102 @@
     if (b.getAttribute('aria-label') !== words) { b.setAttribute('aria-label', words); b.title = words; }
     b.setAttribute('aria-expanded', o && o.open ? 'true' : 'false');
   }
+  // A message on the screen becomes what a fresh drawing of it says, where it stands (03.12.2026, «сообщение целиком»; as
+  // morphdom and idiomorph do): the same node keeps its place, its size until the words change, its listeners, an open
+  // «Read more», a playing sound; only what differs changes — a tick, a reaction, the time, an edited word, the digest
+  // of a file. A part that says the same is not touched; a part of another kind is put in its place.
+  //   own   the classes of the outer node its drawer sets (the rest of them are put by others: the run, the talk)
+  //   keep  the classes of the parts others put into the node (the price, the mark of the talk): they stay
+  // → the node that stands now (old, or fresh when the two are not the same kind of thing).
+  const MORPH_MEDIA = /^(IMG|VIDEO|AUDIO|SOURCE|IFRAME|CANVAS|OBJECT|EMBED)$/;
+  const MORPH_LATE = ['src', 'href', 'poster', 'srcset'];
+  // The row of a message (Copy and «⋯», attachMenu) is the node's own: its buttons serve the node they were made for.
+  const MORPH_KEEP = ['lex-answer-row-price', 'lex-talk-mark', 'lex-talk-mark-room', 'wc-turn-foot', 'wc-turn-price', 'lex-msg-foot'];
+  // Parts whose buttons serve the part itself (the digest line, Read more, a sound, a video, a file, a quote): one that says
+  // otherwise is put in place whole — its room is the same, and its buttons are its own.
+  const MORPH_WHOLE = ['lex-dg', 'lex-voice', 'lex-video', 'lex-file', 'lex-quote'];
+  function morph(old, fresh, o) {
+    if (!old || !fresh || old === fresh) return fresh || old;
+    // «Read more» stands in the foot of the bubble, apart from its words: it goes with them.
+    const freshMore = fresh.querySelector ? fresh.querySelector('.lex-more-btn') : null;
+    // The outer node is the one the caller says it is (the bubble of a press has no uid yet): only its kind is asked.
+    if (old.nodeType !== 1 || old.tagName !== fresh.tagName) { old.replaceWith(fresh); return fresh; }
+    const keep = (o && o.keep) || MORPH_KEEP;
+    const own = new Set((o && o.own) || []);
+    // The outer node: what its drawer says, the classes of the others stay.
+    for (const a of [...fresh.attributes]) {
+      if (a.name === 'class') continue;
+      if (old.getAttribute(a.name) !== a.value) old.setAttribute(a.name, a.value);
+    }
+    for (const d of Object.keys(old.dataset)) if (!(d in fresh.dataset) && (o && o.data || []).includes(d)) delete old.dataset[d];
+    for (const c of [...old.classList]) if (own.has(c) && !fresh.classList.contains(c)) old.classList.remove(c);
+    for (const c of fresh.classList) if (!old.classList.contains(c)) old.classList.add(c);
+    const gone = { more: false };
+    morphKids(old, fresh, keep, gone);
+    if (gone.more && freshMore) {
+      const btn = old.querySelector('.lex-more-btn');
+      if (btn && btn !== freshMore) btn.replaceWith(freshMore);
+    }
+    return old;
+  }
+  function morphSame(a, b) {
+    if (a.nodeType !== b.nodeType) return false;
+    if (a.nodeType !== 1) return true;
+    if (a.tagName !== b.tagName) return false;
+    for (const k of ['data-uid', 'data-key', 'data-path']) if ((a.getAttribute(k) || '') !== (b.getAttribute(k) || '')) return false;
+    // The first class names the part (lex-bubble, lex-stamp, lex-reactions …): another part is put in place.
+    const ca = a.classList && a.classList[0];
+    const cb = b.classList && b.classList[0];
+    return (ca || '') === (cb || '');
+  }
+  function morphInto(old, fresh, keep, gone) {
+    if (old.nodeType !== 1) { if (old.nodeValue !== fresh.nodeValue) old.nodeValue = fresh.nodeValue; return; }
+    if (old.isEqualNode(fresh)) return;
+    // A picture keeps what it loaded: the fresh one has its address only a moment later.
+    if (MORPH_MEDIA.test(old.tagName)) return;
+    if (MORPH_WHOLE.some((c) => old.classList.contains(c))) {
+      if (old.classList.contains('lex-more')) gone.more = true;
+      old.replaceWith(fresh);
+      return;
+    }
+    for (const a of [...old.attributes]) {
+      if (fresh.hasAttribute(a.name)) continue;
+      if (MORPH_LATE.includes(a.name) || a.name === 'style') continue;
+      old.removeAttribute(a.name);
+    }
+    for (const a of [...fresh.attributes]) if (old.getAttribute(a.name) !== a.value) old.setAttribute(a.name, a.value);
+    morphKids(old, fresh, keep, gone);
+  }
+  function morphKids(old, fresh, keep, gone) {
+    const foreign = (n) => n.nodeType === 1 && keep.some((k) => n.classList.contains(k));
+    const want = [...fresh.childNodes].filter((n) => !foreign(n));
+    let at = old.firstChild;
+    const skip = () => { while (at && foreign(at)) at = at.nextSibling; };
+    skip();
+    for (const f of want) {
+      if (at && morphSame(at, f)) {
+        const next = at.nextSibling;
+        morphInto(at, f, keep, gone);
+        at = next;
+        skip();
+        continue;
+      }
+      // The old one of the same kind a little further (a part came before it): the parts between go.
+      let ahead = at ? at.nextSibling : null;
+      while (ahead && !(morphSame(ahead, f) && ahead.nodeType === 1)) ahead = ahead.nextSibling;
+      if (ahead && f.nodeType === 1) {
+        while (at && at !== ahead) { const next = at.nextSibling; if (!foreign(at)) at.remove(); at = next; }
+        const next = ahead.nextSibling;
+        morphInto(ahead, f, keep, gone);
+        at = next;
+        skip();
+        continue;
+      }
+      old.insertBefore(f, at);
+    }
+    while (at) { const next = at.nextSibling; if (!foreign(at)) at.remove(); at = next; }
+  }
+
   // The line of the time of a message: its own, not the one of a message quoted or nested in it.
   function stampOf(node) {
     return node && node.querySelector ? node.querySelector('.lex-stamp, .lex-sticker-stamp') : null;
@@ -3255,7 +3355,11 @@
       ]));
       more.more.disabled = !!o.sending;
       acts.appendChild(more.more);
-      root.replaceChildren(line, acts);
+      // Painted again (Retry pressed, «Sending…»): in place — its buttons read `o` when pressed (03.12.2026).
+      if (!root.childElementCount) { root.replaceChildren(line, acts); return; }
+      const fresh = make('div');
+      fresh.append(line, acts);
+      morphKids(root, fresh, MORPH_KEEP, { more: false });
     };
     root.update = (next) => { o = Object.assign({}, o, next); paint(); };
     paint();
@@ -4086,6 +4190,8 @@
   const TICK_BLUE = '#617EF8';
   const TICK_STEPS = {
     queued: { clock: true, two: false, blue: false, label: 'In the queue' },
+    // did not go (a press the base could not send, 03.12.2026): a red «!» in the same box, so the time does not move
+    failed: { mark: true, two: false, blue: false, label: 'Not sent' },
     sent: { two: false, blue: false, label: 'Sent' },
     delivered: { two: true, blue: false, label: 'Delivered' },
     read: { two: true, blue: true, label: 'Read' },
@@ -4126,7 +4232,14 @@
       clock.appendChild(shape('path', { d: 'M6.5 2.9v2.6l1.8 1.2' }));
       n.appendChild(clock);
     } else if (!s.clock && clock) clock.remove();
-    if (s.clock) { first.setAttribute('display', 'none'); second.setAttribute('display', 'none'); } else {
+    let mark = n.querySelector('.lex-ticks-failed');
+    if (s.mark && !mark) {
+      mark = shape('g', { class: 'lex-ticks-failed', stroke: 'currentColor', 'stroke-width': 1.2, 'stroke-linecap': 'round' });
+      mark.appendChild(shape('circle', { cx: 6.5, cy: 5.5, r: 4.9 }));
+      mark.appendChild(shape('path', { d: 'M6.5 2.9v3.1M6.5 7.9v.1' }));
+      n.appendChild(mark);
+    } else if (!s.mark && mark) mark.remove();
+    if (s.clock || s.mark) { first.setAttribute('display', 'none'); second.setAttribute('display', 'none'); } else {
       first.removeAttribute('display');
       second.removeAttribute('display');
     }
@@ -5017,7 +5130,7 @@
     CHANNELS, channel, channelName, stamp, bubble, digest, digestFold, photos, album, tiles, viewer, fileKind, fileRing, answerFiles, dropZone, files, fileChip, sizeText, durationText, notice, fold, talkMark, setTalkMark, stampOf, eyeOff, sparkle,
     sendHold, editField, avatar, nameTint, memberName, authorName, avatarMark, avatarBrand, button, brief, readMore, FOLD_CHARS, unsent, taskStop, devTaskOf, devTaskRunning, question, whois, questionPack, packTitle, packRows, replyBar, replyIcon, order, orderWords, countdown,
     quote, quoteName, quoteWords, emojiOnly, reactions, reactBar, forwarded, earlier, sticker, ticks, setTicks, tickStatus, messageSheet, messageIcon,
-    flash, attachMenu, placeMore, openMenu, copyText, plainOf, htmlOf, selectMode, isBusy, setSelfName, selectedIn, selectionReply, menuRetry };
+    flash, attachMenu, placeMore, openMenu, copyText, plainOf, htmlOf, selectMode, isBusy, setSelfName, selectedIn, selectionReply, menuRetry, morph };
   // The words of a day (Today, Yesterday, a weekday, «November 20») — on a line of its own, apart from the list above.
   global['LexMessage'].dayName = dayName;
 })(typeof window !== 'undefined' ? window : globalThis);

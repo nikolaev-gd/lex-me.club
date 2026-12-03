@@ -146,6 +146,10 @@
   // `--attention` when it waits for a word of Gennady (a guess, a question), in `--fg` for an attach done by itself.
   function row(o) {
     const el = make('div', 'lex-section-row');
+    // What the line was drawn from: its press, its menu and its own sub line read it when they are used, so a line kept in
+    // place under a fresh drawing (LexMessage.morph, wc-messenger.js patch, 03.12.2026) does what the fresh one says.
+    el.__row = o;
+    const now = () => el.__row || o;
     // A line with a slot of the number takes its dot and its bold title from the number alone (chat_read_one.sql: one
     // «read» of a chat on the server — the number, the dot and the bold agree); `dot` is for a line with no slot.
     el.classList.toggle('is-unread', !!o.dot && !o.unread);
@@ -156,7 +160,7 @@
     el.classList.toggle('is-chat', o.time != null || !!o.pinned);
     el.classList.toggle('has-lead', !!o.lead);
     el.classList.toggle('is-muted', !!o.muted);
-    const main = button(`lex-section-row-main${o.cls ? ` ${o.cls}` : ''}`, null, o.onClick);
+    const main = button(`lex-section-row-main${o.cls ? ` ${o.cls}` : ''}`, null, o.onClick ? (e) => { const f = now().onClick; if (f) f(e); } : null);
     if (o.id != null) main.dataset.id = o.id;
     // With a photo the words go into a block of their own, right of it.
     let words = main;
@@ -182,10 +186,13 @@
     words.appendChild(top);
     const sub = () => {
       const n = make('span', 'lex-section-row-sub');
-      const lex = o.lex && typeof o.lex === 'object' && String(o.lex.text || '').trim() ? o.lex : null;
-      const own = () => (lex
-        ? [make('span', `lex-section-row-lex${lex.kind === 'attached' ? '' : ' is-ask'}`, 'Lex:'), ' ', String(lex.text).trim()]
-        : [...(o.bot ? [make('span', 'lex-section-row-bot', 'Agent:'), ' '] : []), o.sub || '']);
+      const own = () => {
+        const x = now();
+        const lex = x.lex && typeof x.lex === 'object' && String(x.lex.text || '').trim() ? x.lex : null;
+        return lex
+          ? [make('span', `lex-section-row-lex${lex.kind === 'attached' ? '' : ' is-ask'}`, 'Lex:'), ' ', String(lex.text).trim()]
+          : [...(x.bot ? [make('span', 'lex-section-row-bot', 'Agent:'), ' '] : []), x.sub || ''];
+      };
       if (o.draft) draftSub(n, o.draft, own);
       else n.append(...own());
       return n;
@@ -203,7 +210,10 @@
       if (num) top.appendChild(num);
     }
     el.appendChild(main);
-    if (o.more && o.more.length) el.appendChild(moreButton(o.more));
+    if (o.more && o.more.length) {
+      const b = iconButton('lex-section-more', DOTS, 'More', () => { openMenu(b, now().more || o.more, b.closest('.lex-section')); });
+      el.appendChild(b);
+    }
     if (num) { el.dataset.unreadHost = ''; paintCount(num); }
     return el;
   }

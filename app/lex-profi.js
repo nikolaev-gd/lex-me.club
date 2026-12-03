@@ -171,6 +171,23 @@
     return s.replace(/\n{3,}/g, '\n\n').trim();
   }
 
+  // The documents a message names by the marks the database writes («[файл: plan.pdf, 178 КБ, application/pdf]») before
+  // their stored copies come: { kind: 'file', name, bytes, mime, coming } — the card at its size (LexMessage.files). A
+  // picture, a video, a sound are not guessed: their size is their own.
+  const SIZE_UNIT = { 'Б': 1, 'КБ': 1024, 'МБ': 1024 * 1024, 'ГБ': 1024 * 1024 * 1024, B: 1, KB: 1024, MB: 1024 * 1024, GB: 1024 * 1024 * 1024 };
+  function comingFilesOf(text) {
+    const out = [];
+    for (const m of String(text || '').matchAll(/^\[файл: ([^\]\n]*)\]/gm)) {
+      const parts = m[1].split(',').map((x) => x.trim()).filter(Boolean);
+      const name = parts[0] || '';
+      if (!name || /\.(jpe?g|png|heic|webp|gif|mp4|mov|webm|m4v|ogg|oga|opus|mp3|m4a|wav)$/i.test(name) || /^(видео|аудио|гифка)$/.test(name)) continue;
+      const size = parts.map((x) => /^([\d.,]+)\s*(Б|КБ|МБ|ГБ|B|KB|MB|GB)$/.exec(x)).find(Boolean);
+      const mime = parts.find((x) => /^[a-z]+\/[\w.+-]+$/i.test(x)) || '';
+      out.push({ kind: 'file', name, mime, bytes: size ? Math.round(parseFloat(size[1].replace(',', '.')) * SIZE_UNIT[size[2]]) : 0, coming: true });
+    }
+    return out;
+  }
+
   // The digest of the file of a message (21.11.2026, the agent «Разбор вложений» of the database): `look.attachment`
   // {state, text, kind, media, reason, main, at}. `ready` — its Markdown stands under the file instead of what the
   // database read off the file; `merged` — the message was read together with `main` (an album): it shows only its
@@ -1034,6 +1051,16 @@
     // text with files does not wait for them): { text, files, state: 'queued' | 'taken' | 'failed', note, seen,
     // onRetry, onEdit, onDelete } — until the server's outbox brings the same text (taken, then a fresh reading).
     const localSends = [];
+    // The bubbles of the presses at the end of the feed (paintPresses, 03.12.2026): the key of a press (its number, or the
+    // server's row) → its node; the words of a node (a server that names no number: the message is found by them); the
+    // keys of the presses that became their message (never drawn again).
+    const pressNodes = new Map();
+    const pressWords = new WeakMap();
+    const pressTaken = new Set();
+    const pressKey = (x) => (x && x.press ? x.press : x && x.op ? `op:${x.op}` : x && x.id != null ? `id:${x.id}` : '');
+    let pressSeq = 0;
+    // The press of this page a number of the server belongs to (its first number or a Retry's).
+    const twinOf = (op) => (op ? localSends.find((l) => Array.isArray(l.ops) && l.ops.includes(op)) || null : null);
     // The host of the outbox the chat painted last (the timer and the word repaint it themselves).
     let outboxHost = null;
     // What a message is drawn from: its look, its open earlier text, what Profi said the client read. A turn of the branch
@@ -1043,11 +1070,18 @@
         ? [lastWhois(), lastOfCase((whoisOf(uid) || {}).case), whoisNote.get(uid) || null] : null]);
     // A message drawn again in its place: what the feed itself puts into its row (the price of the step) is put again
     // (deps.redrawn).
+    // The node stays (LexMessage.morph, 03.12.2026): only what the fresh drawing says otherwise changes in it — a tick, a
+    // reaction, the time, an edited word; the price and the mark of the talk the feed put into it stay where they stand.
+    const OWN = ['is-notice', 'is-sent', 'is-client', 'is-group-in', 'lex-unsent', 'lex-press'];
     const again = (n, node) => {
-      n.replaceWith(node);
-      const mark = node.dataset && marks.get(node.dataset.uid);
-      if (mark) global.LexMessage.setTalkMark(node, mark);
-      if (typeof deps.redrawn === 'function') deps.redrawn(node);
+      const M = global.LexMessage;
+      const same = M.morph && (n.dataset.uid ? n.dataset.uid === (node.dataset && node.dataset.uid)
+        : n.classList.contains('lex-press') && node.classList.contains('lex-profi-msg'));
+      const kept = same ? M.morph(n, node, { own: OWN, data: ['in', 'author', 'press'] }) : (n.replaceWith(node), node);
+      const mark = kept.dataset && marks.get(kept.dataset.uid);
+      if (mark) M.setTalkMark(kept, mark);
+      if (typeof deps.redrawn === 'function') deps.redrawn(kept);
+      return kept;
     };
     // One message drawn again where it stands (a reaction put or taken off before the server has it).
     const redraw = (uid) => {
@@ -1207,6 +1241,8 @@
       // «edited» and the earlier text, a deleted one paler; the ticks under what went, in every channel.
       // A press on the right button of a mouse, or a finger held 480 ms, opens its menu (В7.36).
       // o.still — a copy for the sheet of a message: no menu, a quote that does not open.
+      // o.press — the bubble of a press that is not a message yet (pressItems, 03.12.2026): { key, look, channel, media,
+      // place } — drawn as its message will be, with the clock in the place of the ticks; the message takes it in place.
       messageNode(t, o) {
         // The branch «who is this» in the chat of a new person: the question of Lex, the word of Gennady to it, a line of the system.
         // a turn of a task chat of an agent (agent_word.sql) is drawn as the branch was before it, by its agent branch
@@ -1217,11 +1253,12 @@
         const out = t.origin === 'profi_sent' || t.origin === 'folder_out';
         const notice = t.origin === 'profi_notice';
         const uid = String(t.uid || '');
-        const named = data && data.channels && data.channels[uid];
+        const press = (o && o.press) || null;
+        const named = press ? press.channel : data && data.channels && data.channels[uid];
         const ch = !notice && named && M.CHANNELS[named] ? named : folder ? null : CHANNEL;
-        const look = lookOf(uid);
+        const look = press ? (press.look || {}) : lookOf(uid);
         const still = !!(o && o.still);
-        if (!still) remember(t);
+        if (!still && !press) remember(t);
         // A group of a folder: who wrote it (the server puts his name into the look of a group's message only).
         const author = folder && !out && !notice && typeof look.author === 'string' && look.author.trim() ? look.author.trim() : '';
         const groupIn = folder && !out && !notice && (!!author || !!(data && data.kind === 'group'));
@@ -1249,10 +1286,15 @@
             // the monitor put into the text is not repeated under it. The stored files of the turn
             // (chat_files.sql) stand there too: a photo, a voice message, a video, a document.
             const shots = !out ? photosOf(t.attachments) : [];
-            const stored = M.files ? storedFilesOf(t.attachments) : [];
+            const stored0 = M.files ? storedFilesOf(t.attachments) : [];
+            // A document the message names whose stored copy has not come yet (03.12.2026): its card stands from the first
+            // frame at its size, the stored one takes its place.
+            const stored = stored0.length || shots.length || press ? stored0 : comingFilesOf(t.text);
             // The digest of the file (look.attachment, digestOf): under the file the person's own words, then the
             // digest in Markdown, instead of what the database read off the file.
             const said = partsOf(t, look);
+            const coming = stored !== stored0;
+            if (coming) said.own = withoutFileMarks(said.own, stored);
             // A voice message or an audio the database heard (voiceTextOf): its text stands under its own button in the
             // row of the sound, not as the words of the bubble; the row also knows whether it came to Gennady and when.
             const voiceText = voiceTextOf(look, stored);
@@ -1264,10 +1306,15 @@
             const parts = [shots.length && M.photos ? M.photos(shots, view) : null,
               shown.length ? M.files(shown, fileIo, { mine: out, view, round: String(t.text || '').includes('[кружок') }) : null].filter(Boolean);
             // A voice message keeps its own part (voiceText): no folded digest line under it.
-            const dg = M.digestFold && !voiceText ? digestStateOf(look) : null;
+            // A fresh file of the person the digest has not taken yet (no `attachment` in its look): the line «Lex is reading
+            // the file…» stands from the first frame (03.12.2026) — the digest comes within seconds and takes it in place.
+            const waits = folder && !out && !look.attachment && !voiceText && (shots.length > 0 || stored.some((f) => f.kind === 'file' || f.kind === 'image'))
+              && Date.now() - (Date.parse(t.authoredAt || '') || 0) < 10 * 60 * 1000;
+            const dg = M.digestFold && !voiceText ? (digestStateOf(look)
+              || (waits ? { state: 'working', media: shots.length || stored.some((f) => f.kind === 'image') ? 'image' : 'file', reason: '', at: null } : null)) : null;
             const many = shots.length + stored.filter((f) => f.kind === 'image').length > 1;
-            let media = parts[0] || null;
-            if (parts.length > 1) {
+            let media = press && press.media ? press.media : parts[0] || null;
+            if (!press && parts.length > 1) {
               media = make('div', 'lex-files');
               media.append(...parts);
             }
@@ -1282,7 +1329,7 @@
               // state is the message's while the page lives. A copy in the sheet of a message stands whole.
               body: (() => {
                 // With its formatting (markdownOf) the words are the shared parser's, the chat dialect (lex-markdown.js).
-                const md = voiceText ? '' : markdownOf(t, look);
+                const md = voiceText ? '' : coming ? withoutFileMarks(markdownOf(t, look), stored) : markdownOf(t, look);
                 const formatted = () => {
                   const n = make('div', '', '');
                   global.WcMarkdown.into(n, md, { chat: true });
@@ -1311,7 +1358,7 @@
         const root = make('div', `wc-turn lex-profi-msg ${notice ? 'is-notice' : out ? 'is-sent' : 'is-client'}`);
         root.appendChild(node);
         // His own text that went without its quote: the server's line of its box, under the message it became.
-        if (out && !still && look.sendNote) {
+        if (out && !still && !press && look.sendNote) {
           const line = make('div', 'lex-draft-box-note', String(look.sendNote));
           line.setAttribute('role', 'status');
           root.appendChild(line);
@@ -1330,7 +1377,15 @@
         if (t.authoredAt) root.dataset.at = t.authoredAt;
         // What the look was drawn from: a fresh reading that says otherwise draws the message again
         // (paintHidden), a reaction or an edit comes without a new turn.
-        root.dataset.look = sigOf(uid);
+        if (press) {
+          // The press: no uid yet, its key; where it goes said by the stamp to the pointer and to a screen reader.
+          root.classList.add('lex-press');
+          root.dataset.press = press.key;
+          if (press.place) {
+            const st = node.querySelector('.lex-stamp');
+            if (st) { st.title = press.place; st.setAttribute('aria-label', press.place); }
+          }
+        } else root.dataset.look = sigOf(uid);
         // The client's words and Profi's notices come without the person: they can be new.
         if (!out) root.dataset.in = '1';
         if (!notice && !still) self.attachMenu(root, node, t);
@@ -1631,14 +1686,22 @@
       // its place); it did not go — the common part of a text not sent (В7.47) under it. → the item (localSet,
       // localDrop).
       localSend(o) {
-        const item = Object.assign({ text: '', files: [], state: 'queued' }, o || {});
+        const item = Object.assign({ text: '', files: [], state: 'queued', at: new Date().toISOString() }, o || {});
+        item.press = `press:${++pressSeq}`;
+        item.ops = item.op ? [item.op] : [];
         localSends.push(item);
+        // What went to the person puts the talk with Lex away (takeView, view.sent): at the press, while the feed goes to
+        // its end anyway — not when the server says so a moment later under the reader (03.12.2026).
+        all = false;
+        open.clear();
+        fresh().uids.clear();
         self.repaintOutbox();
         return item;
       },
       localSet(item, patch) {
         if (!item) return;
         Object.assign(item, patch || {});
+        if (item.op && Array.isArray(item.ops) && !item.ops.includes(item.op)) item.ops.push(item.op);
         if (item.state === 'taken') item.seen = data;
         self.repaintOutbox();
       },
@@ -1653,6 +1716,175 @@
         if (outboxHost && outboxHost.__profiChat === self && outboxHost.isConnected) self.paintOutbox(outboxHost);
       },
 
+      // The presses of a chat of a folder at the end of the feed (03.12.2026, «сообщение целиком»): each is one bubble from
+      // the press on, drawn as its message will be (messageNode with o.press) — the channel, the time of the press, the
+      // quote, the clock where the ticks will stand; «Sending…» is the clock, no line under it. A fresh reading changes it
+      // in place (LexMessage.morph): the server took it, it went (one tick), it did not (the common part of a text not
+      // sent, В7.47, under the same bubble). The message the server makes of it takes this node (pressNode, from the feed's
+      // drawing): nothing is removed and nothing drawn anew. sends — the server's rows of this chat.
+      paintPresses(sends, sendPlace) {
+        const T = global.WcThread;
+        const M = global.LexMessage;
+        if (!T || typeof T.pressPut !== 'function' || !M) return;
+        const onFeed = (uid) => !!uid && !!lane && lane.isConnected
+          && [...lane.querySelectorAll(':scope > .lex-profi-msg[data-uid]')].some((x) => x.dataset.uid === uid);
+        // The message each number became: the look of a message (`op`), the turn (`send_op`), the row (`turn`).
+        const opTurn = new Map();
+        for (const [u, l] of Object.entries((data && data.looks) || {})) if (l && typeof l === 'object' && l.op) opTurn.set(String(l.op), u);
+        for (const s of sends) if (s.op && s.turn) opTurn.set(String(s.op), String(s.turn));
+        // A press of this page and the server's rows of it are one bubble (its key: the press; a Retry is a new number of
+        // the same press): the row of its current number once the server has it, else the press itself.
+        const groups = new Map();
+        for (const s of sends) {
+          if (s.state === 'scheduled') continue;
+          const local = twinOf(s.op);
+          const key = local ? local.press : pressKey(s);
+          if (!key || pressTaken.has(key)) continue;
+          if (onFeed(s.turn || (s.op && opTurn.get(String(s.op))))) continue;
+          const g = groups.get(key) || { key, rows: [], local };
+          g.rows.push(s);
+          groups.set(key, g);
+        }
+        for (let i = localSends.length - 1; i >= 0; i--) {
+          const l = localSends[i];
+          const key = l.press;
+          const g = groups.get(key);
+          const gone = pressTaken.has(key) || (l.ops || []).some((op) => onFeed(opTurn.get(String(op))))
+            // a server that names no number: taken, and no message in ten minutes — as before, it goes
+            || (l.state === 'taken' && !g && Date.parse(l.at) < Date.now() - 600000);
+          if (gone) { localSends.splice(i, 1); groups.delete(key); continue; }
+          if (g) g.local = l; else groups.set(key, { key, rows: [], local: l });
+        }
+        const list = [...groups.values()].map((g) => {
+          const cur = g.local ? g.rows.find((r) => r.op === g.local.op) : null;
+          const x = g.local ? (g.local.state === 'taken' && cur ? cur : g.local) : g.rows[g.rows.length - 1];
+          return { key: g.key, x, local: g.local || null };
+        });
+        // The order of the presses: the order of their time.
+        list.sort((p, q) => (Date.parse(p.x.at || '') || 0) - (Date.parse(q.x.at || '') || 0));
+        const want = new Set();
+        for (const { key, x, local } of list) {
+          want.add(key);
+          const st = x.state;
+          const failed = st === 'failed';
+          const files = local && Array.isArray(local.files) && local.files.length ? local.files : x.files;
+          const quote = pendingQuote(x.quoteUid, x.quoteText);
+          const ch = x.channel || (x.quoteUid ? channelOfAnswer(String(x.quoteUid)) : null) || (data && data.replyTo) || null;
+          const place = sendPlace({ channel: ch });
+          const t = { uid: '', origin: 'folder_out', text: x.text || '', authoredAt: x.at || (local && local.at) || null };
+          const fresh = self.messageNode(t, { press: {
+            key,
+            look: Object.assign({ status: failed ? 'failed' : st === 'sent' ? 'sent' : 'queued' }, quote ? { quote } : {}),
+            channel: ch,
+            media: outboxFiles(files, { busy: !!local && local.state === 'queued' }),
+            place: st === 'stand' ? 'A stand account: this text goes to nobody.'
+              : failed ? '' : `${place ? `Sending to ${place}` : 'Sending'}${x.test ? ' (test chat)' : ''}`,
+          } });
+          if (failed && M.unsent) {
+            fresh.classList.add('lex-unsent');
+            fresh.appendChild(self.unsentPart(x, local, sendPlace));
+          }
+          const was = pressNodes.get(key);
+          if (was && was.isConnected && was.classList.contains('lex-press')) {
+            pressWords.set(was, String(x.text || '').trim());
+            was.__pressOps = local ? local.ops.slice() : [];
+            again(was, fresh);
+            continue;
+          }
+          fresh.__pressOps = local ? local.ops.slice() : [];
+          pressWords.set(fresh, String(x.text || '').trim());
+          pressNodes.set(key, fresh);
+          T.pressPut(fresh);
+        }
+        for (const [key, n] of pressNodes) {
+          if (want.has(key)) continue;
+          // A press whose message the server has and the feed has not drawn yet stays for it.
+          const ops = key.startsWith('op:') ? [key.slice(3)] : (n.__pressOps || []);
+          if (ops.some((op) => opTurn.has(op) && !onFeed(opTurn.get(op))) && n.isConnected) continue;
+          pressNodes.delete(key);
+          if (n.classList.contains('lex-press')) T.pressDrop(n);
+        }
+      },
+      // The part of a text not sent (В7.47) under its bubble: Retry (the same words anew), Edit, Delete. x — the server's
+      // row or the press of this page; local — the press of this page, if it is one.
+      unsentPart(x, local, sendPlace) {
+        const M = global.LexMessage;
+        let part = null;
+        if (local && local === x) {
+          part = M.unsent({
+            note: [sendPlace({ channel: (data && data.replyTo) || null }) ? `to ${sendPlace({ channel: (data && data.replyTo) || null })}` : '', local.note || ''].filter(Boolean).join(' · '),
+            onRetry: typeof local.onRetry === 'function' ? async () => { part.update({ sending: true }); await local.onRetry(); } : null,
+            onEdit: typeof local.onEdit === 'function' ? () => local.onEdit() : null,
+            copy: () => local.text || '',
+            onDelete: () => { if (typeof local.onDelete === 'function') local.onDelete(); else self.localDrop(local); },
+          });
+          return part;
+        }
+        const s = x;
+        const drop = async () => {
+          try { await deps.rpc('folder_send_drop', { p_id: s.id }); } catch (e) {
+            if (deps.notify) deps.notify('Not done. ' + ((e && e.message) || ''));
+            return false;
+          }
+          deps.reload();
+          return true;
+        };
+        // The press of this page the server could not send: Retry sends the same press again — the same bubble, a new
+        // number — and the failed row goes.
+        const again2 = local && typeof local.again === 'function' && !s.moved ? local.again : null;
+        part = M.unsent({
+          note: [sendPlace(s) ? `to ${sendPlace(s)}` : '', s.error || ''].filter(Boolean).join(' · '),
+          // its «yes» was to the chat it moved from (chat_moves.sql): nothing goes elsewhere by one press, Edit puts the words back
+          onRetry: again2 ? async () => {
+            part.update({ sending: true });
+            const ok = await again2();
+            if (ok) await drop();
+            else part.update({ sending: false });
+          } : typeof deps.sendText === 'function' && !s.moved ? async () => {
+            part.update({ sending: true });
+            // the same words with the same files (the row keeps them, folder_send_files.sql)
+            const ok = await deps.sendText(s.text || '', s.quoteUid || null, { again: true,
+              piece: s.quoteText ? { text: s.quoteText, offset: s.quoteOffset } : null,
+              files: Array.isArray(s.files) && s.files.length ? s.files : null });
+            if (!ok) { part.update({ sending: false }); return; }
+            await drop();
+          } : null,
+          onEdit: deps.putBack ? async () => {
+            if (!deps.putBack(s.text || '')) return;
+            if (local) self.localDrop(local);
+            await drop();
+          } : null,
+          copy: () => s.text || '',
+          onDelete: () => { if (local) self.localDrop(local); drop(); },
+        });
+        return part;
+      },
+      // The bubble of a press the message t of the feed is (wc-thread.js morphed): by its number — the look's `op`, the
+      // turn's `send_op`, the row's `turn` — or, a server that names none, by its words. The press is that message from now.
+      pressNode(t) {
+        if (!t || t.origin !== 'folder_out' || !pressNodes.size) return null;
+        const uid = String(t.uid || '');
+        const look = lookOf(uid);
+        const row = ((data && data.sends) || []).find((s) => s && s.turn === uid);
+        const op = t.sendOp || t.send_op || (look && look.op) || (row && row.op) || null;
+        const twin = twinOf(op);
+        let key = twin ? twin.press : op ? `op:${op}` : row ? pressKey(row) : '';
+        let node = key ? pressNodes.get(key) : null;
+        if (!node && !op) {
+          const words = String(t.text || '').trim();
+          for (const [k, n] of pressNodes) {
+            if (n.isConnected && !n.classList.contains('lex-unsent') && pressWords.get(n) === words) { key = k; node = n; break; }
+          }
+        }
+        if (!node || !node.isConnected || !node.classList.contains('lex-press')) return null;
+        pressNodes.delete(key);
+        pressTaken.add(key);
+        for (let i = localSends.length - 1; i >= 0; i--) if (localSends[i].press === key) localSends.splice(i, 1);
+        return node;
+      },
+      // The node on the screen takes a fresh drawing of its message in place (wc-thread.js morphed).
+      drawAgain(n, node) { return again(n, node); },
+
       // The menu of a message (В7.36): the common menu of a message (LexMessage.attachMenu, block 2 of 2026-11-18)
       // — Reply (with the words selected in it, if any), Copy, Select, Show the earlier text of an edited one. The
       // right button of a mouse, a finger held 480 ms, the key of the menu, «⋯» of the row under it for a mouse; over
@@ -1660,51 +1892,57 @@
       attachMenu(root, face, t) {
         const M = global.LexMessage;
         if (!M || !M.attachMenu) return;
-        const uid = String(t.uid || '');
+        // The node stays through a fresh drawing (again), and the bubble of a press becomes its message where it stands
+        // (03.12.2026): the menu reads the message the node is now and the turn as the chat has it now. A press that is
+        // not a message yet has Copy alone.
+        const uidOf = () => String(root.dataset.uid || t.uid || '');
+        const cur = () => drawn.get(uidOf()) || t;
         const out = t.origin === 'profi_sent' || t.origin === 'folder_out';
         M.attachMenu(face, {
           side: out ? 'out' : 'in',
           text: () => {
-            const look = lookOf(uid);
-            return look.sticker ? (look.sticker.emoji || 'Sticker') : shownWords(t, look);
+            const look = lookOf(uidOf());
+            return look.sticker ? (look.sticker.emoji || 'Sticker') : shownWords(cur(), look);
           },
           body: face.querySelector('.lex-bubble-text') || face,
           who: () => {
             if (out) return '';
-            const look = lookOf(uid);
+            const look = lookOf(uidOf());
             return (folder && typeof look.author === 'string' && look.author.trim()) || (data && data.client) || 'Client';
           },
-          at: () => t.authoredAt || null,
+          at: () => cur().authoredAt || null,
           host: () => root.parentElement,
           // Reply where the profile of the chat offers it (`menu`: reply — a person, a group, an order chat; not a task
           // chat of an agent).
-          get reply() { return self.offersItem('reply') ? (part, at) => self.replyTo(uid, part, at) : null; },
+          get reply() { return self.offersItem('reply') && uidOf() ? (part, at) => self.replyTo(uidOf(), part, at) : null; },
           // Edit of a message that went to a person (19.11.2026): read when the menu opens, as the window of WhatsApp
           // for editing closes 15 minutes after the send.
           // Past the window of the messenger the item stands grey with its term ({ note }, 29.11.2026).
           get editSent() {
-            const st = self.editState(t);
-            if (st === 'ok') return () => self.editSent(t);
-            return st === 'late' ? { note: self.editWindowNote(t) || 'Too late to edit' } : null;
+            if (!uidOf()) return null;
+            const st = self.editState(cur());
+            if (st === 'ok') return () => self.editSent(cur());
+            return st === 'late' ? { note: self.editWindowNote(cur()) || 'Too late to edit' } : null;
           },
           // Ask Lex about this message (29.11.2026): a message of the person (or of a member of a group) in a chat whose
           // field talks with Lex; the line «Ask Lex about this message» over the field, the arrow sends a word to Lex.
-          get ask() { return !out && self.canAsk() ? () => self.askLex(uid) : null; },
+          get ask() { const uid = uidOf(); return uid && !out && self.canAsk() ? () => self.askLex(uid) : null; },
           // «Ask Lex» in the bar of Select: the chosen messages go into the word to Lex as lines «Name: words».
           get askMany() { return self.canAsk() ? (list) => self.askLexMany(list) : null; },
           // The bar of reactions over the items (24.11.2026): the emoji of the channel of this message; mine is marked.
-          get react() { return self.canReact(t) ? () => self.reactSpec(t) : null; },
+          get react() { return uidOf() && self.canReact(cur()) ? () => self.reactSpec(cur()) : null; },
           // «Forward to…» (zahod 3 of docs/PLAN-HOME-BLOCKS.md): the words and the files of the message into the draft of
           // another chat the window picks; nothing is sent.
-          get forward() { return typeof deps.forward === 'function' ? () => deps.forward(self.forwardOf(uid), face) : null; },
+          get forward() { const uid = uidOf(); return uid && typeof deps.forward === 'function' ? () => deps.forward(self.forwardOf(uid), face) : null; },
           earlier: () => {
+            const uid = uidOf();
             const look = lookOf(uid);
             if (!Array.isArray(look.edits) || !look.edits.length) return null;
             return {
               open: earlierOpen.has(uid),
               toggle: () => {
                 if (earlierOpen.has(uid)) earlierOpen.delete(uid); else earlierOpen.add(uid);
-                if (root.isConnected) again(root, self.messageNode(t));
+                if (root.isConnected) again(root, self.messageNode(cur()));
               },
             };
           },
@@ -2028,109 +2266,20 @@
             if (!data || data.kind !== 'group') return ch;
             return `the group ${data.title || data.client || ''}`.trim() + (ch ? ` in ${ch}` : '');
           };
-          // A stand account (not an account of the database) sends to nobody: its text says so.
-          const sends = ((data && data.sends) || []).filter((s) => s && s.state !== 'sent' && s.state !== 'dropped');
-          const items = sends.map((s) => {
+          // The texts that wait for their time stand here; every other press is a bubble at the end of the feed itself
+          // (paintPresses, 03.12.2026): drawn once as its message, it becomes that message where it stands.
+          const sends = ((data && data.sends) || []).filter((s) => s && s.state !== 'dropped');
+          const items = sends.filter((s) => s.state === 'scheduled').map((s) => outboxNode({
             // Waiting for its time (folder-send with sendAt): the person's own text as the order chat draws one — paler,
             // a dashed frame, the clock and the time where the ticks stand, «Cancel» (its words come back into the
             // field) and «Hold to send now» (the same number of the press, without a time) — the one window, with the
             // door of the chat.
-            if (s.state === 'scheduled') {
-              return outboxNode({
-                id: s.id, op: s.op || null, text: s.text || '', state: 'scheduled', sendAt: s.sendAt || null,
-                direct: true, outbox: true, to: s.channel || (data && data.replyTo) || null, quoteUid: s.quoteUid || null,
-                quote: pendingQuote(s.quoteUid, s.quoteText),
-                files: Array.isArray(s.files) ? s.files : null,
-              }, boxDeps());
-            }
-            const root = make('div', 'lex-profi-msg is-sent lex-profi-outbox-item');
-            const body = make('div', '', '');
-            body.textContent = s.text || '';
-            const fl = outboxFiles(s.files);
-            if (fl) body.appendChild(fl);
-            // In the queue, not gone yet (В7.2): the clock where the ticks will stand; gone — the message with its tick.
-            const going = (s.state === 'queued' || s.state === 'sending') && M.ticks;
-            root.appendChild(M.bubble({ side: 'out', body, quote: quoteNodeOf(pendingQuote(s.quoteUid, s.quoteText)),
-              stamp: going ? M.stamp({ timeText: '', tail: M.ticks('queued') }) : null }));
-            // Not sent (17.11.2026): the common part, the same as under a word to Lex in the main chat. It
-            // stands until the person sends it again (Retry — the same words anew, then the failed one goes
-            // from the chat) or deletes it (folder_send_drop); before, it went ten minutes after the failure.
-            if (s.state === 'failed' && M.unsent) {
-              root.classList.add('lex-unsent');
-              const drop = async () => {
-                try { await deps.rpc('folder_send_drop', { p_id: s.id }); } catch (e) {
-                  if (deps.notify) deps.notify('Not done. ' + ((e && e.message) || ''));
-                  return false;
-                }
-                deps.reload();
-                return true;
-              };
-              let part = null;
-              part = M.unsent({
-                note: [sendPlace(s) ? `to ${sendPlace(s)}` : '', s.error || ''].filter(Boolean).join(' · '),
-                // its «yes» was to the chat it moved from (chat_moves.sql): nothing goes elsewhere by one press, Edit puts the words back
-                onRetry: typeof deps.sendText === 'function' && !s.moved ? async () => {
-                  part.update({ sending: true });
-                  // the same words with the same files (the row keeps them, folder_send_files.sql)
-                  const ok = await deps.sendText(s.text || '', s.quoteUid || null, { again: true,
-                    piece: s.quoteText ? { text: s.quoteText, offset: s.quoteOffset } : null,
-                    files: Array.isArray(s.files) && s.files.length ? s.files : null });
-                  if (!ok) { part.update({ sending: false }); return; }
-                  await drop();
-                } : null,
-                onEdit: deps.putBack ? async () => {
-                  if (!deps.putBack(s.text || '')) return;
-                  await drop();
-                } : null,
-                copy: () => s.text || '',
-                onDelete: () => { drop(); },
-              });
-              root.appendChild(part);
-              return root;
-            }
-            const note = make('div', 'lex-profi-box-note');
-            note.setAttribute('role', 'status');
-            note.textContent = s.state === 'failed'
-              ? `Not sent. ${s.error || ''}`.trim()
-              : s.state === 'stand' ? 'A stand account: this text goes to nobody.'
-              : `${sendPlace(s) ? `Sending to ${sendPlace(s)}` : 'Sending'}${s.test ? ' (test chat)' : ''}…`;
-            root.appendChild(note);
-            return root;
-          });
-          // The texts of this page's presses that the server's outbox does not show yet (localSend). One the server took
-          // goes with the first reading after that: the server's own item stands there now, in the same place and size.
-          for (let i = localSends.length - 1; i >= 0; i--) {
-            if (localSends[i].state === 'taken' && localSends[i].seen !== data) localSends.splice(i, 1);
-          }
-          for (const l of localSends) {
-            const root = make('div', 'lex-profi-msg is-sent lex-profi-outbox-item is-local');
-            const body = make('div', '', '');
-            body.textContent = l.text || '';
-            const fl = outboxFiles(l.files, { busy: l.state === 'queued' });
-            if (fl) body.appendChild(fl);
-            const going = l.state !== 'failed' && M.ticks;
-            root.appendChild(M.bubble({ side: 'out', body, quote: quoteNodeOf(pendingQuote(l.quoteUid, l.quoteText)),
-              stamp: going ? M.stamp({ timeText: '', tail: M.ticks('queued') }) : null }));
-            if (l.state === 'failed' && M.unsent) {
-              root.classList.add('lex-unsent');
-              let part = null;
-              part = M.unsent({
-                note: [sendPlace({ channel: (data && data.replyTo) || null }) ? `to ${sendPlace({ channel: (data && data.replyTo) || null })}` : '', l.note || ''].filter(Boolean).join(' · '),
-                onRetry: typeof l.onRetry === 'function' ? async () => { part.update({ sending: true }); await l.onRetry(); } : null,
-                onEdit: typeof l.onEdit === 'function' ? () => l.onEdit() : null,
-                copy: () => l.text || '',
-                onDelete: () => { if (typeof l.onDelete === 'function') l.onDelete(); else self.localDrop(l); },
-              });
-              root.appendChild(part);
-            } else {
-              const note = make('div', 'lex-profi-box-note');
-              note.setAttribute('role', 'status');
-              const place = sendPlace({ channel: (data && data.replyTo) || null });
-              note.textContent = `${place ? `Sending to ${place}` : 'Sending'}…`;
-              root.appendChild(note);
-            }
-            items.push(root);
-          }
+            id: s.id, op: s.op || null, text: s.text || '', state: 'scheduled', sendAt: s.sendAt || null,
+            direct: true, outbox: true, to: s.channel || (data && data.replyTo) || null, quoteUid: s.quoteUid || null,
+            quote: pendingQuote(s.quoteUid, s.quoteText),
+            files: Array.isArray(s.files) ? s.files : null,
+          }, boxDeps()));
+          self.paintPresses(sends, sendPlace);
           // The word to Lex of the branch «who is this» the press put here, until the chat draws it.
           if (whoisWord) items.push(self.whoisWordItem());
           // A task chat of an agent that works by the base (board AgChat; its Stop is the base's): the last line of the feed is
@@ -2439,8 +2588,10 @@
         // with the iPhone); a node drawn without a turn behind it (the stage of an agent, a plate) is the conversation.
         const isTalk = (n) => (n.dataset.talk === '1' || n.dataset.talk === '0' ? n.dataset.talk === '1'
           : !n.classList.contains('lex-profi-msg'));
-        const said = (n, what) => !!n.dataset.uid && n.classList.contains('lex-profi-msg') && n.classList.contains(what)
+        // The bubble of a press is what went to the person from the press on (03.12.2026): the talk before it is its talk.
+        const said = (n, what) => !!(n.dataset.uid || n.dataset.press) && n.classList.contains('lex-profi-msg') && n.classList.contains(what)
           && !n.classList.contains('is-whois') && !n.classList.contains('is-pending') && !!M.stampOf(n);
+        const keyOf = (n) => n.dataset.uid || n.dataset.press || '';
         // A turn the server says stood before a message that the feed shows over it (`view.before`: the messenger's time is a
         // whole second, the answer and the Send after it may share it) belongs to that message.
         const before = (on && data && data.view && data.view.before) || {};
@@ -2474,7 +2625,7 @@
         placeOf = new Map();
         let seen = 0;
         for (const g of groups) {
-          const key = g.at ? g.at.dataset.uid : '';
+          const key = g.at ? keyOf(g.at) : '';
           const away = g.nodes.filter((n) => (clean && !said0.has(n.dataset.uid)) || (!g.tail && !!n.dataset.uid && hidden.has(n.dataset.uid)));
           const shown = all || (g.tail ? open.has('tail') : open.has(key));
           for (const n of g.nodes) placeOf.set(n, { key, tail: g.tail });
@@ -2523,7 +2674,7 @@
           if (n.dataset.look !== sigOf(n.dataset.uid)) again(n, self.messageNode(t));
         }
         for (const [key, m] of marks) m.onClick = (b) => toggleTalk(key, b.closest('.wc-turn'));
-        for (const n of thread.querySelectorAll(':scope > .lex-profi-msg[data-uid]')) M.setTalkMark(n, marks.get(n.dataset.uid) || null);
+        for (const n of thread.querySelectorAll(':scope > .lex-profi-msg[data-uid], :scope > .lex-profi-msg.lex-press')) M.setTalkMark(n, marks.get(keyOf(n)) || null);
         const was = hides;
         hides = on && !all && !seen;
         if (hides !== was && deps.onClean) deps.onClean(self.clean);

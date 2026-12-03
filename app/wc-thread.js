@@ -1695,6 +1695,20 @@
     SIGS.set(node, sig);
     return keptNode(node, t, sig);
   }
+  // A message of a person, a group, an order or an agent the server says otherwise now (a re-read, a catch-up, a file that
+  // came, an edit, 03.12.2026): its node stays where it stands and takes the fresh drawing in place (LexMessage.morph);
+  // a message this page sent and the server has now (the press's own bubble at the end of the chat) is taken the same way.
+  function morphed(node, t, sig) {
+    if (!profiChat || typeof profiChat.drawAgain !== 'function') return null;
+    if (!node) node = profiChat.pressNode ? profiChat.pressNode(t) : null;
+    if (!node || !node.classList.contains('lex-profi-msg') || node.classList.contains('is-streaming')) return null;
+    const fresh = global.LexMessage.cell(t, cellCtx);
+    if (!fresh || !fresh.classList || !fresh.classList.contains('lex-profi-msg') || fresh.dataset.uid !== String(t.uid)) return null;
+    const out = profiChat.drawAgain(node, fresh);
+    ownTurns.delete(out);
+    SIGS.set(out, sig);
+    return out;
+  }
   // The bubbles sent from this page that the server does not have yet, and the words Lex did not take: a chat read before
   // the server wrote the question must not take them off. Each stays after the message it stood under.
   const ownTurns = new Set();
@@ -2135,7 +2149,7 @@
       const uid = t.uid ? String(t.uid) : '';
       const sig = uid && !sigs.has(uid) ? sigOf(t, opts) : null;
       if (uid && !sigs.has(uid)) sigs.set(uid, sig);
-      let node = sig ? (keptNode(stood.get(uid), t, sig) || adopted(stood.get(uid), t, sig)) : null;
+      let node = sig ? (keptNode(stood.get(uid), t, sig) || adopted(stood.get(uid), t, sig) || morphed(stood.get(uid), t, sig)) : null;
       if (node) { stood.delete(uid); kept += 1; } else {
         node = global.LexMessage.cell(t, cellCtx);
         if (node && sig) SIGS.set(node, sig);
@@ -2241,7 +2255,9 @@
         bars: () => { if (hooks.bars) hooks.bars(); },
         // A scroll, the reader's or its own: the floating date and the corner; the next part of what was read is drawn as
         // the reader comes to it.
-        scrolled: () => { paintDays(true); paintJump(); fillAbove(false); },
+        // The floating date shows for the reader's hand only: a scroll the lane makes itself (it follows a new line at the
+        // end) does not flash it (03.12.2026).
+        scrolled: (bySelf) => { paintDays(!bySelf); paintJump(); fillAbove(false); },
         left: () => paintJump(),
         // The size of the lane (laned) or of what is in it: a picture decoded, the window resized.
         sized: (laned) => {
@@ -2951,6 +2967,26 @@
 
     // A message was drawn again in its place (lex-profi.js): the price of the money known stands under it again.
     paintPrice(turn) { if (lastMoney && turn && turn.dataset.uid) drawPrices([turn], lastMoney); },
+
+    // The bubble of a press of a chat of a person, a group or an agent (lex-profi.js paintPresses, 03.12.2026): at the end
+    // of the feed, among the bubbles this page drew itself (keepOwn), until its message takes it in place (morphed).
+    pressPut(node) {
+      if (!node) return;
+      ownTurns.add(node);
+      elTurns.appendChild(node);
+      remark();
+      if (profiChat && profiChat.series) profiChat.series(elTurns);
+      if (profiChat && profiChat.paintHidden) profiChat.paintHidden(elTurns);
+      setEmpty(false);
+    },
+    // A press that is gone (deleted, the chat dropped it): its bubble goes.
+    pressDrop(node) {
+      if (!node) return;
+      ownTurns.delete(node);
+      node.remove();
+      if (profiChat && profiChat.series) profiChat.series(elTurns);
+      setEmpty(!elTurns.childElementCount);
+    },
 
     // Пометки под ответами в чатах с базой (lex-answer-row.js, brainMarksNode): «Да» под
     // последним дописанным ответом, сообщения в очереди базы с «Отменить». hooks:

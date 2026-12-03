@@ -604,12 +604,14 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
    agent reads it — the sparkle and «Lex is reading the photo…» shimmering; failed — the alert and why. */
 .lex-bubble .lex-dg { margin: 6px -8px 0; padding: 0 8px; border-top: 1px solid var(--line, var(--lex-plate)); }
 .lex-bubble .lex-dg.is-first { margin-top: 0; border-top: 0; }
-/* Under a photo the folded line takes the photo's width and never widens the bubble past it (its start is cut). */
-.lex-bubble.has-album .lex-dg:not(.is-open) { box-sizing: border-box; width: 0; min-width: calc(100% + 16px); }
+/* Under a photo or a file the folded line takes the width of what is over it and never widens the bubble past it (its
+ * start is cut): «reading…» becoming the digest changes no size (03.12.2026). */
+.lex-bubble.has-media .lex-dg:not(.is-open) { box-sizing: border-box; width: 0; min-width: calc(100% + 16px); }
+.lex-bubble.has-media .lex-dg-shim { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lex-bubble .lex-dg-mark { flex: none; display: grid; place-items: center; width: 16px; height: 16px; color: var(--fg-muted); }
 .lex-bubble .lex-dg-mark svg { display: block; }
 .lex-bubble .lex-dg.is-working, .lex-bubble .lex-dg.is-failed {
-  display: flex; align-items: center; gap: 8px; min-height: 40px; font-size: 14px; line-height: 18px; color: var(--fg-muted);
+  display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; line-height: 18px; color: var(--fg-muted);
 }
 .lex-bubble .lex-dg.is-failed .lex-dg-mark { color: var(--danger); }
 .lex-bubble .lex-dg-shim {
@@ -1432,6 +1434,7 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
 /* The ticks under what went (В7.2), in every channel; a message lit by «Show in chat» for 1,5 s and the
  * message itself in its sheet (В7.37) — a frame 2 --line-strong. */
 .lex-ticks { flex: 0 0 auto; width: 16px; height: 16px; }
+.lex-ticks .lex-ticks-failed { color: var(--danger, #ff6b6b); }
 .lex-bubble.is-focus, .lex-sticker-pic.is-focus { box-shadow: 0 0 0 2px var(--line-strong, var(--lex-bubble-draft-line)); }
 
 /* The sheet of a message (В7.37): the common sheet В7.15 holds the message with its neighbours as

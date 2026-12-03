@@ -519,8 +519,22 @@
     // ── the node of a live tile ──────────────────────────────────────────────────────────────────────────────────
     // o: back() — «‹»; find() — the search in the chat; who — whom the chat is with (whoOf); onWho() — the name pressed
     // (the screen of who.screen); on — that screen is open.
+    // The head drawn again says the same (a send in the chat, a new message: the board is drawn again): the one on the
+    // screen stays (03.12.2026, «сообщение целиком»). The «‹» of a unit's first column (wc-board-unit.js) is the unit's.
+    function sameHead(old, head) {
+      if (!old || !head || !old.classList || !old.classList.contains('lex-board-chat-head')) return false;
+      const a = old.cloneNode(true);
+      for (const x of a.querySelectorAll('.lex-unit-back')) x.remove();
+      // the pull the unit put on the head (setPull) is the unit's too
+      if (!head.hasAttribute('data-board-hpull')) a.removeAttribute('data-board-hpull');
+      return a.outerHTML === head.outerHTML;
+    }
     function headOf(block, ref, o) {
       const head = make('div', 'lex-today-head lex-board-chat-head');
+      // A head kept in place (sameHead) is handed the latest drawing's own: its buttons read them when pressed.
+      head.__o = o;
+      head.__block = block;
+      const cur = () => head.__o || o;
       if (o.back) {
         const back = make('button', 'wc-icon-btn is-44 lex-board-chat-btn lex-board-back');
         back.type = 'button';
@@ -528,7 +542,7 @@
         const name = o.backTo || d.today.spaceName || 'Today';
         back.title = `Back to ${name}`;
         back.setAttribute('aria-label', `Back to ${name}`);
-        N.pressBack(back, o.back, o.hold);
+        N.pressBack(back, (...a) => cur().back(...a), o.hold ? (...a) => (cur().hold || o.hold)(...a) : o.hold);
         head.appendChild(back);
       }
       const chats = block && LB.isChat(block) ? block.chats : null;
@@ -554,7 +568,7 @@
           // Held and moved, its chat comes out of this tile as a tile of its own (moved at once it carries the tile).
           global.LexTiles.pullable(tab, () => tabPull(block, i));
           tab.addEventListener('click', (e) => {
-            if (i === picked && opens) { e.stopPropagation(); o.onWho(); } else pickTab(block, i);
+            if (i === picked && opens) { e.stopPropagation(); cur().onWho(); } else pickTab(head.__block || block, i);
           });
           bar.appendChild(tab);
         });
@@ -569,7 +583,7 @@
           else if (r.left < b.left) bar.scrollLeft -= b.left - r.left;
         });
       } else if (o.who && o.who.screen && o.onWho) {
-        head.appendChild(whoButton(o.who, !!o.on, o.onWho));
+        head.appendChild(whoButton(o.who, !!o.on, () => (cur().onWho || o.onWho)()));
       } else {
         head.appendChild(make('h3', 'lex-today-title', oneLine(ref && ref.title) || 'Chat'));
       }
@@ -582,10 +596,10 @@
         f.title = 'Search in the chat';
         f.setAttribute('aria-label', 'Search in the chat');
         f.appendChild(icon(FIND_D));
-        f.addEventListener('click', (e) => { e.stopPropagation(); o.find(); });
+        f.addEventListener('click', (e) => { e.stopPropagation(); (cur().find || o.find)(); });
         head.appendChild(f);
       }
-      if (o.newChat) head.appendChild(newChatButton(o.newChat));
+      if (o.newChat) head.appendChild(newChatButton((...a) => (cur().newChat || o.newChat)(...a)));
       return head;
     }
     // «New chat» with the agent of the chat (the pencil of «Chats»).
@@ -795,7 +809,7 @@
         newChat: agentNew(ref, who, (a) => newAgentIn(id, a)),
       });
       // A tab or the name under a press stays till it ends (lex-board.js held).
-      if (!LB.held(n.chat.firstChild)) n.chat.replaceChild(head, n.chat.firstChild);
+      if (sameHead(n.chat.firstChild, head)) { n.chat.firstChild.__o = head.__o; n.chat.firstChild.__block = head.__block; } else if (!LB.held(n.chat.firstChild)) n.chat.replaceChild(head, n.chat.firstChild);
       if (split) n.el.replaceChild(pane, n.el.firstChild);
       n.chat.setAttribute('aria-label', oneLine(ref.title) || 'Chat');
       n.ref = ref;
@@ -866,8 +880,9 @@
         newChat: agentNew(ref, who, o.newChat),
       });
       head.addEventListener('click', acted);
+      if (sameHead(n.chat.firstChild, head)) { n.chat.firstChild.__o = head.__o; n.chat.firstChild.__block = head.__block; }
       // «‹», the name or the magnifier under a press stays till it ends (lex-board.js held).
-      if (!LB.held(n.chat.firstChild)) {
+      else if (!LB.held(n.chat.firstChild)) {
         // The keys stood on «‹» (a chat opened from the search of a stack): they stand on the new one.
         const onBack = !!(document.activeElement && document.activeElement.classList.contains('lex-board-back') && n.chat.firstChild.contains(document.activeElement));
         n.chat.replaceChild(head, n.chat.firstChild);

@@ -723,7 +723,16 @@
         let e = st.rows.get(k);
         if (!e || e.sig !== rowSig || !e.node) {
           const n = lineOf(r, open);
-          e = n ? { node: n, sig: rowSig } : null;
+          // A row that says something new (a message came, a text went, its draft): its node stays and takes the fresh
+          // drawing in place (LexMessage.morph, 03.12.2026) — no row is taken off and put back; the order moves it once.
+          const M = global.LexMessage;
+          if (n && e && e.node && e.node.isConnected && M && M.morph && n.tagName === e.node.tagName) {
+            const keep = e.node;
+            M.morph(keep, n, { own: [...keep.classList] });
+            keep.__boardRef = n.__boardRef;
+            for (const k of Object.keys(n)) if (k.startsWith('__') || k.startsWith('_')) keep[k] = n[k];
+            e = { node: keep, sig: rowSig };
+          } else e = n ? { node: n, sig: rowSig } : null;
         } else e.node.classList.toggle('is-picked', !!open && open === openKeyOf(r));
         if (!e) continue;
         next.set(k, e);

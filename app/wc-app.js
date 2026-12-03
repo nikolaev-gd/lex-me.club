@@ -5066,7 +5066,14 @@
     // Files with no words go too (Gennady 02.12.2026): a message without a caption.
     const hasFiles = (Array.isArray(files) && files.length > 0) || !!(pending && Array.isArray(pending.list) && pending.list.length);
     if ((!words && !hasFiles) || !chat || !chat.data) return false;
-    if (pending && typeof chat.localSend === 'function') return sendToFolderNow(chat, words, quoteUid, pending, piece);
+    // Now (03.12.2026, «сообщение целиком»): every press — words, a reply, files, a forward — is its bubble at the end of
+    // the chat at once, in its final look, and the words leave the field at once (a press that did not go has Edit, which
+    // brings them back); the server and the files are waited for by the bubble, not by the field.
+    if (!at && typeof chat.localSend === 'function') {
+      const p = pending || { list: Array.isArray(files) ? files : [], files: [], done: async () => (Array.isArray(files) ? files : []) };
+      sendToFolderNow(chat, words, quoteUid, p, piece).catch((e) => console.warn('[wc] folder send:', e && e.message));
+      return true;
+    }
     let out;
     try {
       out = await chat.door().direct(words, { quote: quoteUid || null, piece: piece || null, at: at || null,
@@ -5087,12 +5094,17 @@
   }
 
   async function sendToFolderNow(chat, words, quoteUid, pending, piece) {
-    const local = chat.localSend({ text: words, files: pending.list, quoteUid: quoteUid || null, quoteText: (piece && piece.text) || null });
+    // The number of the press, made at the press: the bubble carries it, the server's row and the message it becomes carry
+    // it too (send_turn_link.sql), so the message takes the bubble where it stands.
+    const newOp = () => (global.LexDraftBox && LexDraftBox.newOp ? LexDraftBox.newOp() : `op-${Date.now().toString(36)}`);
+    const local = chat.localSend({ op: newOp(), text: words, files: pending.list, quoteUid: quoteUid || null, quoteText: (piece && piece.text) || null });
     if (quoteUid && reply && reply.quoteUid === quoteUid) setReply(null);
     WcThread.scrollToEnd();
-    const failed = (note) => chat.localSet(local, {
+    if (words) tellSent(chat.data.chatKey, words);
+    // refused — the server said no: Retry is another press with its own number; no answer — the same number again.
+    const failed = (note, refused) => chat.localSet(local, {
       state: 'failed', note,
-      onRetry: () => { chat.localSet(local, { state: 'queued' }); return go(); },
+      onRetry: () => { chat.localSet(local, { state: 'queued', ...(refused ? { op: newOp() } : {}) }); return go(); },
       onEdit: () => {
         chat.localDrop(local);
         WcComposer.setText(words);
@@ -5109,17 +5121,20 @@
       try { recs = await pending.done(); } catch (err) { failed((err && err.message) || 'The file did not upload.'); return false; }
       let out;
       try {
-        out = await chat.door().direct(words, { quote: quoteUid || null, piece: piece || null, ...(recs.length ? { files: recs } : {}) });
+        out = await chat.door().direct(words, { op: local.op, quote: quoteUid || null, piece: piece || null, ...(recs.length ? { files: recs } : {}) });
       } catch (err) {
-        failed((err && err.message) || 'Try again.');
+        failed((err && err.message) || 'Try again.', false);
         return false;
       }
-      if (out && out.ok === false) { failed(out.text || 'Try again.'); return false; }
+      if (out && out.ok === false) { failed(out.text || 'Try again.', true); return false; }
       if (out && out.test) toast('The folder is in the test mode: the text went to your test chat.');
       chat.localSet(local, { state: 'taken' });
       refreshFolderChat().catch((e) => console.warn('[wc] folder chat:', e && e.message));
       return true;
     };
+    // The server took it and its queue could not send it (the row «failed»): Retry is the same press with a new number,
+    // in the same bubble (lex-profi.js unsentPart).
+    local.again = () => { chat.localSet(local, { state: 'queued', op: newOp() }); return go(); };
     return go();
   }
 

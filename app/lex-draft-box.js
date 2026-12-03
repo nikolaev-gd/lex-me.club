@@ -856,8 +856,10 @@
     const ops = new Map();
     const opOf = (what) => { if (!ops.has(what)) ops.set(what, newOp()); return ops.get(what); };
     // One call with its number: the number goes when the server answered (a refusal too), stays when it did not.
-    async function numbered(what, call) {
-      const op = opOf(what);
+    // given — the number the press itself made (03.12.2026: the bubble of the press carries it, and the message the
+    // server makes of it is found by it).
+    async function numbered(what, call, given) {
+      const op = given || opOf(what);
       try {
         const r = await again(() => call(op), kind === 'folder' ? [] : null);
         ops.delete(what);
@@ -963,8 +965,8 @@
             ...(piece ? { quoteText: piece.text, ...(piece.offset != null ? { quoteOffset: piece.offset } : {}) } : {}),
             ...(at ? { sendAt: at.toISOString() } : {}), ...(list.length ? { files: list } : {}) });
           const s = out && out.send ? out.send : { state: 'queued' };
-          return answered(s, { test: !!s.test });
-        });
+          return answered(s, { test: !!s.test, op });
+        }, (opts && opts.op) || null);
       };
       // The person's own text that waits: «Hold to send now» — the number of its press again, without a time.
       const sendNow = async (w) => {
@@ -1098,5 +1100,5 @@
     };
   }
 
-  global.LexDraftBox = { create, windows, door, again, isBox, boxesOf, aliveIn, sameMarks, look };
+  global.LexDraftBox = { create, windows, door, again, isBox, boxesOf, aliveIn, sameMarks, look, newOp };
 })(typeof window !== 'undefined' ? window : globalThis);
