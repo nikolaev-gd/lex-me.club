@@ -342,15 +342,26 @@
     const type = content.type.name;
     const container = $from.node(depth - 1);
     if (content.content.size === 0) {
-      // Enter on an empty line: a list item becomes text, nested text moves one level out.
-      if (type !== 'paragraph') {
-        tr.setNodeMarkup(bPos + 1, schema.nodes.paragraph);
-        if (dispatch) dispatch(tr.scrollIntoView());
-        return true;
-      }
-      if (container.type.name === 'blockChildren') {
+      // Enter on an empty line, as in Notion. A list item, a to-do or a toggle: the last one inside a block — one level
+      // out, the same kind; with lines after it inside, or at the top — text in its place. Text: a new empty line under
+      // it at the same level (below), only the last line inside a callout leaves the callout. A callout with no lines
+      // inside keeps its card and the new line goes under it. Other kinds (a heading, a quote) become text.
+      const lastInside = container.type.name === 'blockChildren' && $from.index(depth - 1) === container.childCount - 1;
+      const lastInCallout = lastInside && $from.node(depth - 2).child(0).type.name === 'callout';
+      if ((lastInside && CONTINUES.has(type)) || (type === 'paragraph' && lastInCallout)) {
         const shift = outdentIn(tr, bPos, bPos + b.node.nodeSize);
         if (shift != null && dispatch) dispatch(tr.setSelection(TextSelection.create(tr.doc, bPos + shift + 2)).scrollIntoView());
+        return true;
+      }
+      if (type === 'callout' && b.node.childCount === 1) {
+        const at = bPos + b.node.nodeSize;
+        tr.insert(at, makeBlock(schema, 'paragraph'));
+        if (dispatch) dispatch(tr.setSelection(TextSelection.create(tr.doc, at + 2)).scrollIntoView());
+        return true;
+      }
+      if (type !== 'paragraph' && type !== 'callout') {
+        tr.setNodeMarkup(bPos + 1, schema.nodes.paragraph);
+        if (dispatch) dispatch(tr.scrollIntoView());
         return true;
       }
     }
@@ -398,20 +409,25 @@
     return node.type.name === 'block' ? { node, pos } : null;
   }
 
-  function cmdBackspace(state, dispatch) {
+  function cmdBackspace(state, dispatch, view) {
     const schema = state.schema;
     if (state.selection instanceof BlockSelection) {
       if (dispatch) dispatch(state.tr.deleteSelection().scrollIntoView());
+      if (dispatch && view) letGo(view);
       return true;
     }
     const ctx = textContext(state);
     if (!ctx || !ctx.sel.empty || ctx.$from.parentOffset !== 0) return false;
     const { $from, content, block, bPos, depth } = ctx;
-    if (content.type.name !== 'paragraph') {
+    const container = $from.node(depth - 1);
+    // A heading with a line above it (not inside another block) joins that line at once, as in Notion; the line keeps
+    // its kind. The other kinds turn into text first.
+    const joins = content.type.name === 'heading' && !content.attrs.toggle && container.type.name !== 'blockChildren'
+      && $from.index(depth - 1) > 0;
+    if (content.type.name !== 'paragraph' && !joins) {
       if (dispatch) dispatch(state.tr.setNodeMarkup(bPos + 1, schema.nodes.paragraph));
       return true;
     }
-    const container = $from.node(depth - 1);
     if (container.type.name === 'blockChildren') {
       const tr = state.tr;
       const shift = outdentIn(tr, bPos, bPos + block.nodeSize);
@@ -451,8 +467,8 @@
     return true;
   }
 
-  function cmdDelete(state, dispatch) {
-    if (state.selection instanceof BlockSelection) return cmdBackspace(state, dispatch);
+  function cmdDelete(state, dispatch, view) {
+    if (state.selection instanceof BlockSelection) return cmdBackspace(state, dispatch, view);
     const ctx = textContext(state);
     if (!ctx || !ctx.sel.empty || ctx.$from.parentOffset !== ctx.content.content.size) return false;
     const { $from, block, bPos, depth } = ctx;
@@ -512,13 +528,17 @@
     return true;
   }
 
+  // Chosen blocks deleted, or let go with Esc: nothing keeps the focus and no caret is left for a stray key to type
+  // into, as in Notion. ⌘Z and ⌘⇧Z still reach the editor then (see `create`).
+  function letGo(view) { view.dom.blur(); view.lxLetGo = true; }
+
   function cmdEscape(state, dispatch, view) {
     const sel = state.selection;
     if (sel instanceof BlockSelection) {
       const n = state.doc.nodeAt(sel.head);
       const end = n.type.name === 'block' ? (textEnd(sel.head, n) ?? sel.head) : sel.head;
       if (dispatch) dispatch(state.tr.setSelection(Selection.near(state.doc.resolve(end), -1)));
-      if (view) view.dom.blur();
+      if (view) letGo(view);
       return true;
     }
     const r = actionRange(state);
@@ -532,19 +552,55 @@
     for (;;) { const n = doc.nodeAt(p); if (p + n.nodeSize >= to) return p; p += n.nodeSize; }
   }
 
+  // The blocks a reader sees, top to bottom, in one column or on the page: a block, then the blocks inside it (not
+  // those of a closed toggle). A row of columns is one stop: the arrows do not go into it.
+  function shownBlocks(root, start) {
+    const out = [];
+    const walk = (node, pos) => node.forEach((child, off) => {
+      const p = pos + off;
+      out.push(p);
+      if (child.type.name === 'block' && child.childCount > 1 && !isClosedFold(child.child(0))) walk(child.child(1), p + 1 + child.child(0).nodeSize + 1);
+    });
+    walk(root, start);
+    return out;
+  }
+
+  // ↑ and ↓ with blocks chosen, as in Notion: the choice goes to the block above or below on the screen — into the
+  // blocks inside a block and out of them (↑ from the first of them chooses their parent). Shift extends the choice
+  // there: the run of one level that covers both, as Shift+click on a handle does.
   function cmdArrow(dir, extend) {
     return (state, dispatch) => {
       const sel = state.selection;
       if (!(sel instanceof BlockSelection)) return false;
-      const $h = state.doc.resolve(sel.head);
-      const parent = $h.parent, idx = $h.index();
-      const j = idx + dir;
-      if (j < 0 || j >= parent.childCount) return true;
-      let pos = $h.start();
-      for (let i = 0; i < j; i++) pos += parent.child(i).nodeSize;
-      if (dispatch) dispatch(state.tr.setSelection(BlockSelection.create(state.doc, extend ? sel.anchor : pos, pos)).scrollIntoView());
+      const doc = state.doc, head = sel.head;
+      const $h = doc.resolve(head);
+      let root = doc, start = 0;
+      for (let d = $h.depth; d > 0; d--) if ($h.node(d).type.name === 'column') { root = $h.node(d); start = $h.start(d); break; }
+      const list = shownBlocks(root, start);
+      let to = null;
+      if (dir < 0) { for (const p of list) if (p < head) to = p; }
+      // Down: into the blocks inside the chosen one first; Shift goes past them, they are chosen with it already.
+      else to = list.find((p) => p >= (extend ? head + doc.nodeAt(head).nodeSize : head + 1));
+      if (to == null) return true;
+      const r = extend ? blockRange(doc, sel.anchor, to) : { anchor: to, head: to };
+      if (dispatch) dispatch(state.tr.setSelection(BlockSelection.create(doc, r.anchor, r.head)).scrollIntoView());
       return true;
     };
+  }
+
+  // Cmd+A, as in Notion: the text of the line first; pressed again (or with nothing more to take in the line) — every
+  // block of the page, chosen.
+  function cmdSelectAll(state, dispatch) {
+    const sel = state.selection, doc = state.doc;
+    if (sel instanceof TextSelection && sel.$from.sameParent(sel.$to) && sel.$from.parent.isTextblock) {
+      const start = sel.$from.start(), end = sel.$from.end();
+      if (end > start && (sel.from !== start || sel.to !== end)) {
+        if (dispatch) dispatch(state.tr.setSelection(TextSelection.create(doc, start, end)));
+        return true;
+      }
+    }
+    if (dispatch) dispatch(state.tr.setSelection(BlockSelection.create(doc, 0, doc.content.size - doc.lastChild.nodeSize)));
+    return true;
   }
 
   // ── Schema ────────────────────────────────────────────────────────────────────────────────
@@ -1077,6 +1133,8 @@
         'Shift-ArrowDown': run(cmdArrow(1, true)),
         // Cmd+D is the browser's bookmark: the keymap takes it (and prevents the default) before it gets there.
         'Mod-d': () => { const ui = this.editor.lxUi; if (ui) ui.api.duplicate(); return true; },
+        // Before Tiptap's own Cmd+A (all the text of the page at once).
+        'Mod-a': run(cmdSelectAll),
         'Mod-k': () => { const ui = this.editor.lxUi; if (ui) ui.openLink(); return true; },
       };
     },
@@ -2611,6 +2669,24 @@
     if (fixIds.docChanged) view.dispatch(fixIds.setMeta('addToHistory', false));
 
     const focus = () => view.focus();
+    // ⌘Z and ⌘⇧Z with nothing in focus after chosen blocks went or were let go (letGo): this editor's own undo and
+    // redo, and the focus comes back to it, as in Notion. The focus anywhere else ends that. What this editor cannot
+    // undo any more is left to the page that holds it (it may listen for the same keys).
+    const onLetGoKey = (e) => {
+      if (!view.lxLetGo || e.defaultPrevented || e.altKey || !(e.metaKey || e.ctrlKey)) return;
+      if ((e.key || '').toLowerCase() !== 'z' && e.code !== 'KeyZ') return;
+      const a = document.activeElement;
+      if ((a && a !== document.body && a !== document.documentElement) || !view.dom.isConnected || !editor.isEditable) return;
+      const can = editor.can();
+      if (e.shiftKey ? !can.redo() : !can.undo()) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      view.lxLetGo = false;
+      if (e.shiftKey) editor.commands.redo(); else editor.commands.undo();
+      view.focus();
+    };
+    const onFocusIn = () => { view.lxLetGo = false; };
+    document.addEventListener('keydown', onLetGoKey, true);
+    document.addEventListener('focusin', onFocusIn, true);
     const api = {
       editor,
       getBlocks: () => toBlocks(editor.getJSON()),
@@ -2671,7 +2747,8 @@
         view.dispatch(st.tr.setNodeMarkup(r.from + 1, null, { ...node.child(0).attrs, icon: icon || '' }));
         focus();
       },
-      // Copies of the blocks right after them, with new ids; the copies are chosen.
+      // Copies of the blocks right after them, with new ids; the copies are chosen. With a caret in the text (no ids,
+      // no block chosen), as in Notion, the caret stays where it was.
       duplicate(ids) {
         const st = editor.state;
         const r = runOf(st, ids);
@@ -2679,10 +2756,13 @@
         const nodes = nodesIn(st.doc, r.from, r.to).map((x) => withoutIds(x.node));
         const frag = Fragment.fromArray(nodes);
         const tr = st.tr.insert(r.to, frag);
-        tr.setSelection(BlockSelection.create(tr.doc, r.to, r.to + frag.size - nodes[nodes.length - 1].nodeSize));
+        if ((ids && ids.length) || !(st.selection instanceof TextSelection)) {
+          tr.setSelection(BlockSelection.create(tr.doc, r.to, r.to + frag.size - nodes[nodes.length - 1].nodeSize));
+        }
         view.dispatch(tr.scrollIntoView());
         focus();
       },
+      // The blocks go and nothing keeps the focus, as with Backspace on chosen blocks (letGo).
       remove(ids) {
         const st = editor.state;
         const r = runOf(st, ids);
@@ -2690,7 +2770,7 @@
         const tr = st.tr.setSelection(BlockSelection.create(st.doc, r.from, lastSiblingStart(st.doc, r.from, r.to)));
         tr.deleteSelection();
         view.dispatch(tr.scrollIntoView());
-        focus();
+        letGo(view);
       },
       // The page of a page block, filled in when the one who embeds the editor made it (not a step of the undo).
       setPageLink(blockId, link) {
@@ -2739,7 +2819,11 @@
         wrap.classList.toggle('is-readonly', !on);
         if (api._head) api._head.setEditable(!!on);
       },
-      destroy() { if (widthWatch) widthWatch.disconnect(); ui.destroy(); layer.destroy(); editor.destroy(); wrap.remove(); },
+      destroy() {
+        document.removeEventListener('keydown', onLetGoKey, true);
+        document.removeEventListener('focusin', onFocusIn, true);
+        if (widthWatch) widthWatch.disconnect(); ui.destroy(); layer.destroy(); editor.destroy(); wrap.remove();
+      },
       _makePage(p) {
         const done = (v) => {
           if (!v) return;
