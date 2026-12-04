@@ -100,22 +100,33 @@
    * a piece of text. Notion's dark values (matthiasfrank.de/en/notion-colors, 2026); the light pairs live in
    * lex-doc-editor.css. On their own ground the letters read 3.1–5.5:1, as in Notion; on the base 3.9–6.8:1;
    * main text on any ground 11.8:1 and up. */
+  /* -card: the ground of a coloured callout — Notion's own, brighter than a block's (--c-<colour>BacSec, read from
+   * app.notion.com 05.12.2026). */
   --lex-dark-doc-gray:      #9B9B9B;
   --lex-dark-doc-gray-bg:   #252525;
+  --lex-dark-doc-gray-card:   #383836;
   --lex-dark-doc-brown:     #A27763;
   --lex-dark-doc-brown-bg:  #2E2724;
+  --lex-dark-doc-brown-card:  #45362D;
   --lex-dark-doc-orange:    #CB7B37;
   --lex-dark-doc-orange-bg: #36291F;
+  --lex-dark-doc-orange-card: #53361F;
   --lex-dark-doc-yellow:    #C19138;
   --lex-dark-doc-yellow-bg: #372E20;
+  --lex-dark-doc-yellow-card: #504425;
   --lex-dark-doc-green:     #4F9768;
   --lex-dark-doc-green-bg:  #242B26;
+  --lex-dark-doc-green-card:  #263D30;
   --lex-dark-doc-blue:      #447ACB;
   --lex-dark-doc-blue-bg:   #1F282D;
+  --lex-dark-doc-blue-card:   #233850;
   --lex-dark-doc-purple:    #865DBB;
   --lex-dark-doc-purple-bg: #2A2430;
+  --lex-dark-doc-purple-card: #3C2D47;
   --lex-dark-doc-pink:      #BA4A78;
   --lex-dark-doc-pink-bg:   #2E2328;
+  --lex-dark-doc-pink-card:   #4E2B3C;
   --lex-dark-doc-red:       #BE524B;
   --lex-dark-doc-red-bg:    #332523;
+  --lex-dark-doc-red-card:    #502C29;
 }

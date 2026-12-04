@@ -10,39 +10,39 @@
 
 /* ── The ten colours (Notion's light values, matthiasfrank.de/en/notion-colors 2026; the dark ones are the palette's) ─────────────── */
 :root {
-  --doc-gray: #787774;    --doc-gray-bg: #F1F1EF;
-  --doc-brown: #976D57;   --doc-brown-bg: #F3EEEE;
-  --doc-orange: #CC782F;  --doc-orange-bg: #F8ECDF;
-  --doc-yellow: #C29343;  --doc-yellow-bg: #FAF3DD;
-  --doc-green: #548164;   --doc-green-bg: #EEF3ED;
-  --doc-blue: #487CA5;    --doc-blue-bg: #E9F3F7;
-  --doc-purple: #8A67AB;  --doc-purple-bg: #F6F3F8;
-  --doc-pink: #B35488;    --doc-pink-bg: #F9F2F5;
-  --doc-red: #C4554D;     --doc-red-bg: #FAECEC;
+  --doc-gray: #787774;    --doc-gray-bg: #F1F1EF; --doc-gray-card: #F0EFED;
+  --doc-brown: #976D57;   --doc-brown-bg: #F3EEEE; --doc-brown-card: #F5EDE9;
+  --doc-orange: #CC782F;  --doc-orange-bg: #F8ECDF; --doc-orange-card: #FBEBDE;
+  --doc-yellow: #C29343;  --doc-yellow-bg: #FAF3DD; --doc-yellow-card: #F9F3DC;
+  --doc-green: #548164;   --doc-green-bg: #EEF3ED; --doc-green-card: #E8F1EC;
+  --doc-blue: #487CA5;    --doc-blue-bg: #E9F3F7; --doc-blue-card: #E5F2FC;
+  --doc-purple: #8A67AB;  --doc-purple-bg: #F6F3F8; --doc-purple-card: #F3EBF9;
+  --doc-pink: #B35488;    --doc-pink-bg: #F9F2F5; --doc-pink-card: #FAE9F1;
+  --doc-red: #C4554D;     --doc-red-bg: #FAECEC; --doc-red-card: #FCE9E7;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --doc-gray: var(--lex-dark-doc-gray);       --doc-gray-bg: var(--lex-dark-doc-gray-bg);
-    --doc-brown: var(--lex-dark-doc-brown);     --doc-brown-bg: var(--lex-dark-doc-brown-bg);
-    --doc-orange: var(--lex-dark-doc-orange);   --doc-orange-bg: var(--lex-dark-doc-orange-bg);
-    --doc-yellow: var(--lex-dark-doc-yellow);   --doc-yellow-bg: var(--lex-dark-doc-yellow-bg);
-    --doc-green: var(--lex-dark-doc-green);     --doc-green-bg: var(--lex-dark-doc-green-bg);
-    --doc-blue: var(--lex-dark-doc-blue);       --doc-blue-bg: var(--lex-dark-doc-blue-bg);
-    --doc-purple: var(--lex-dark-doc-purple);   --doc-purple-bg: var(--lex-dark-doc-purple-bg);
-    --doc-pink: var(--lex-dark-doc-pink);       --doc-pink-bg: var(--lex-dark-doc-pink-bg);
-    --doc-red: var(--lex-dark-doc-red);         --doc-red-bg: var(--lex-dark-doc-red-bg);
+    --doc-gray: var(--lex-dark-doc-gray);       --doc-gray-bg: var(--lex-dark-doc-gray-bg); --doc-gray-card: var(--lex-dark-doc-gray-card);
+    --doc-brown: var(--lex-dark-doc-brown);     --doc-brown-bg: var(--lex-dark-doc-brown-bg); --doc-brown-card: var(--lex-dark-doc-brown-card);
+    --doc-orange: var(--lex-dark-doc-orange);   --doc-orange-bg: var(--lex-dark-doc-orange-bg); --doc-orange-card: var(--lex-dark-doc-orange-card);
+    --doc-yellow: var(--lex-dark-doc-yellow);   --doc-yellow-bg: var(--lex-dark-doc-yellow-bg); --doc-yellow-card: var(--lex-dark-doc-yellow-card);
+    --doc-green: var(--lex-dark-doc-green);     --doc-green-bg: var(--lex-dark-doc-green-bg); --doc-green-card: var(--lex-dark-doc-green-card);
+    --doc-blue: var(--lex-dark-doc-blue);       --doc-blue-bg: var(--lex-dark-doc-blue-bg); --doc-blue-card: var(--lex-dark-doc-blue-card);
+    --doc-purple: var(--lex-dark-doc-purple);   --doc-purple-bg: var(--lex-dark-doc-purple-bg); --doc-purple-card: var(--lex-dark-doc-purple-card);
+    --doc-pink: var(--lex-dark-doc-pink);       --doc-pink-bg: var(--lex-dark-doc-pink-bg); --doc-pink-card: var(--lex-dark-doc-pink-card);
+    --doc-red: var(--lex-dark-doc-red);         --doc-red-bg: var(--lex-dark-doc-red-bg); --doc-red-card: var(--lex-dark-doc-red-card);
   }
 }
 :root[data-theme="dark"] {
-  --doc-gray: var(--lex-dark-doc-gray);       --doc-gray-bg: var(--lex-dark-doc-gray-bg);
-  --doc-brown: var(--lex-dark-doc-brown);     --doc-brown-bg: var(--lex-dark-doc-brown-bg);
-  --doc-orange: var(--lex-dark-doc-orange);   --doc-orange-bg: var(--lex-dark-doc-orange-bg);
-  --doc-yellow: var(--lex-dark-doc-yellow);   --doc-yellow-bg: var(--lex-dark-doc-yellow-bg);
-  --doc-green: var(--lex-dark-doc-green);     --doc-green-bg: var(--lex-dark-doc-green-bg);
-  --doc-blue: var(--lex-dark-doc-blue);       --doc-blue-bg: var(--lex-dark-doc-blue-bg);
-  --doc-purple: var(--lex-dark-doc-purple);   --doc-purple-bg: var(--lex-dark-doc-purple-bg);
-  --doc-pink: var(--lex-dark-doc-pink);       --doc-pink-bg: var(--lex-dark-doc-pink-bg);
-  --doc-red: var(--lex-dark-doc-red);         --doc-red-bg: var(--lex-dark-doc-red-bg);
+  --doc-gray: var(--lex-dark-doc-gray);       --doc-gray-bg: var(--lex-dark-doc-gray-bg); --doc-gray-card: var(--lex-dark-doc-gray-card);
+  --doc-brown: var(--lex-dark-doc-brown);     --doc-brown-bg: var(--lex-dark-doc-brown-bg); --doc-brown-card: var(--lex-dark-doc-brown-card);
+  --doc-orange: var(--lex-dark-doc-orange);   --doc-orange-bg: var(--lex-dark-doc-orange-bg); --doc-orange-card: var(--lex-dark-doc-orange-card);
+  --doc-yellow: var(--lex-dark-doc-yellow);   --doc-yellow-bg: var(--lex-dark-doc-yellow-bg); --doc-yellow-card: var(--lex-dark-doc-yellow-card);
+  --doc-green: var(--lex-dark-doc-green);     --doc-green-bg: var(--lex-dark-doc-green-bg); --doc-green-card: var(--lex-dark-doc-green-card);
+  --doc-blue: var(--lex-dark-doc-blue);       --doc-blue-bg: var(--lex-dark-doc-blue-bg); --doc-blue-card: var(--lex-dark-doc-blue-card);
+  --doc-purple: var(--lex-dark-doc-purple);   --doc-purple-bg: var(--lex-dark-doc-purple-bg); --doc-purple-card: var(--lex-dark-doc-purple-card);
+  --doc-pink: var(--lex-dark-doc-pink);       --doc-pink-bg: var(--lex-dark-doc-pink-bg); --doc-pink-card: var(--lex-dark-doc-pink-card);
+  --doc-red: var(--lex-dark-doc-red);         --doc-red-bg: var(--lex-dark-doc-red-bg); --doc-red-card: var(--lex-dark-doc-red-card);
 }
 
 .lx-doc, .lx-ghost {
@@ -158,10 +158,10 @@ html.lx-banding .lx-doc .ProseMirror, html.lx-grabbing .lx-doc .ProseMirror { us
   display: block; padding: 4px 0 4px var(--lx-indent); color: var(--fg-faint); cursor: text;
 }
 
-/* Callout: a card around its line and its blocks; its ground is the colour given to it. Default, as in Notion: no
+/* Callout: a card around its line and its blocks; its ground is the colour given to it, in Notion's callout shade (-card). Default, as in Notion: no
    ground, a light outline. */
 .lx-block:has(> .lx-c[data-type="callout"]) {
-  background: var(--lx-bg, transparent); border-radius: 10px; padding: 12px 16px 12px 12px; margin: 4px 0;
+  background: var(--lx-card, transparent); border-radius: 10px; padding: 12px 16px 12px 12px; margin: 4px 0;
 }
 .lx-block:not([data-bg]):has(> .lx-c[data-type="callout"]) { box-shadow: inset 0 0 0 1px var(--line); }
 .lx-c[data-type="callout"] { padding: 0; }
@@ -173,16 +173,16 @@ html.lx-banding .lx-doc .ProseMirror, html.lx-grabbing .lx-doc .ProseMirror { us
 .lx-c.lx-hollow + .lx-children > .lx-block:first-child > .lx-c { margin-top: 0; }
 
 /* ── Colours of a block (Notion's: letters and ground, children take them too) ──────────── */
-.lx-block { --lx-bg: initial; }
-.lx-block[data-color="gray"] { color: var(--doc-gray); }     .lx-block[data-bg="gray"] { --lx-bg: var(--doc-gray-bg); }
-.lx-block[data-color="brown"] { color: var(--doc-brown); }   .lx-block[data-bg="brown"] { --lx-bg: var(--doc-brown-bg); }
-.lx-block[data-color="orange"] { color: var(--doc-orange); } .lx-block[data-bg="orange"] { --lx-bg: var(--doc-orange-bg); }
-.lx-block[data-color="yellow"] { color: var(--doc-yellow); } .lx-block[data-bg="yellow"] { --lx-bg: var(--doc-yellow-bg); }
-.lx-block[data-color="green"] { color: var(--doc-green); }   .lx-block[data-bg="green"] { --lx-bg: var(--doc-green-bg); }
-.lx-block[data-color="blue"] { color: var(--doc-blue); }     .lx-block[data-bg="blue"] { --lx-bg: var(--doc-blue-bg); }
-.lx-block[data-color="purple"] { color: var(--doc-purple); } .lx-block[data-bg="purple"] { --lx-bg: var(--doc-purple-bg); }
-.lx-block[data-color="pink"] { color: var(--doc-pink); }     .lx-block[data-bg="pink"] { --lx-bg: var(--doc-pink-bg); }
-.lx-block[data-color="red"] { color: var(--doc-red); }       .lx-block[data-bg="red"] { --lx-bg: var(--doc-red-bg); }
+.lx-block { --lx-bg: initial; --lx-card: initial; }
+.lx-block[data-color="gray"] { color: var(--doc-gray); }     .lx-block[data-bg="gray"] { --lx-bg: var(--doc-gray-bg); --lx-card: var(--doc-gray-card); }
+.lx-block[data-color="brown"] { color: var(--doc-brown); }   .lx-block[data-bg="brown"] { --lx-bg: var(--doc-brown-bg); --lx-card: var(--doc-brown-card); }
+.lx-block[data-color="orange"] { color: var(--doc-orange); } .lx-block[data-bg="orange"] { --lx-bg: var(--doc-orange-bg); --lx-card: var(--doc-orange-card); }
+.lx-block[data-color="yellow"] { color: var(--doc-yellow); } .lx-block[data-bg="yellow"] { --lx-bg: var(--doc-yellow-bg); --lx-card: var(--doc-yellow-card); }
+.lx-block[data-color="green"] { color: var(--doc-green); }   .lx-block[data-bg="green"] { --lx-bg: var(--doc-green-bg); --lx-card: var(--doc-green-card); }
+.lx-block[data-color="blue"] { color: var(--doc-blue); }     .lx-block[data-bg="blue"] { --lx-bg: var(--doc-blue-bg); --lx-card: var(--doc-blue-card); }
+.lx-block[data-color="purple"] { color: var(--doc-purple); } .lx-block[data-bg="purple"] { --lx-bg: var(--doc-purple-bg); --lx-card: var(--doc-purple-card); }
+.lx-block[data-color="pink"] { color: var(--doc-pink); }     .lx-block[data-bg="pink"] { --lx-bg: var(--doc-pink-bg); --lx-card: var(--doc-pink-card); }
+.lx-block[data-color="red"] { color: var(--doc-red); }       .lx-block[data-bg="red"] { --lx-bg: var(--doc-red-bg); --lx-card: var(--doc-red-card); }
 .lx-block[data-bg] { background: var(--lx-bg); }
 .lx-block[data-bg]:not(:has(> .lx-c[data-type="callout"])) { padding: 0 4px; margin: 0 -4px; }
 /* The marks of a coloured block take its colour too (Notion: a red to-do has a red box). */
