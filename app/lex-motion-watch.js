@@ -322,7 +322,7 @@
   function speedStart(t, key) {
     if (off || !isTop) return;
     if (speed) speedClose();
-    speed = { t0: t, key: String(key || ''), calls: [], inp: 0, shown: null, held: null, chat: null, timer: setTimeout(speedClose, SPEED_MS + SPEED_GRACE_MS) };
+    speed = { t0: t, key: String(key || ''), calls: [], blocks: [], inp: 0, shown: null, held: null, chat: null, timer: setTimeout(speedClose, SPEED_MS + SPEED_GRACE_MS) };
     if (key) speedFind(speed, String(key));
   }
   // the hub: the frame of the board that holds the chat pressed is on the screen with its messages (a kept frame shown again,
@@ -366,6 +366,7 @@
     if (!sp || !x) return;
     if (what === 'call' && x.start >= sp.t0 - 5 && x.start <= sp.t0 + SPEED_MS) sp.calls.push(x.name);
     else if (what === 'event' && x.start + x.dur >= sp.t0 - 5 && x.start <= sp.t0 + SPEED_MS) sp.inp = Math.max(sp.inp, Math.round(x.dur));
+    else if (what === 'block' && x.start + x.dur >= sp.t0 && x.start <= sp.t0 + SPEED_MS) sp.blocks.push(x);
     else if (what === 'shown' && x.t >= sp.t0) {
       // another chat drawn (a tile read again by a signal) is not the press's
       if (sp.key && x.key && x.key !== sp.key) return;
@@ -393,9 +394,20 @@
       seen: by.get('lex_chat_seen') || 0, layout: by.get('lex_home_layout_put') || 0, today: by.get('today') || 0,
       top: topN > 1 ? top : '', topN: topN > 1 ? topN : 0,
       surface: surface(), engine: engine(), chat: sp.chat || chatKind(), version: version(), width: Math.round(global.innerWidth || 0), frame: 'page', n: 1 };
-    mine.push(row);
-    if (mine.length > 500) mine.shift();
-    if (!stand.keep) take([row]);
+    // what held the main thread between the press and the chat shown (Long Animation Frames of every frame of the tab):
+    // a record of its own, the same door — ms: the longest frame, inp: all the long frames together, calls: how many,
+    // top/topN: the script that took the most of the longest one («function:file», its ms). Names of Lex's own code only.
+    const until = at != null ? at : sp.t0 + SPEED_MS;
+    const held = sp.blocks.filter((b) => b.start <= until);
+    const rows = [row];
+    if (held.length) {
+      const worst = held.reduce((m, b) => (b.dur > m.dur ? b : m), held[0]);
+      rows.push({ kind: 'speed', action: 'open-chat-block', ms: Math.round(worst.dur), inp: Math.round(held.reduce((n, b) => n + b.dur, 0)), calls: held.length, repeats: 0,
+        seen: 0, layout: 0, today: 0, top: worst.fn || '', topN: worst.fn ? Math.min(1000, Math.round(worst.fnMs)) : 0,
+        surface: row.surface, engine: row.engine, chat: row.chat, version: row.version, width: row.width, frame: 'page', n: 1 });
+    }
+    for (const r of rows) { mine.push(r); if (mine.length > 500) mine.shift(); }
+    if (!stand.keep) take(rows);
   }
   // this frame laid the feed of a chat (wc-app.js): the frame that drew it is over — the chat is on the screen.
   // how.held — from what the device held (a copy, a chat read ahead); how.again — read again where it stood
@@ -427,6 +439,18 @@
           if (!speedOn()) return;
           for (const e of list.getEntries()) if (e.interactionId) toHub('event', { start: performance.timeOrigin + e.startTime, dur: e.duration });
         }).observe({ type: 'event', durationThreshold: 16, buffered: false });
+      }
+      if (types.includes('long-animation-frame')) {
+        // «function:file» of Lex's own code, in the letters the server takes (a-z 0-9 _ : -)
+        const nameOf = (x) => `${String(x.sourceFunctionName || String(x.invoker || '').replace(/^.*[/]/, '') || 'script')}:${String(x.sourceURL || '').replace(/^.*[/]/, '').replace(/[?#].*$/, '').replace(/[.]js$/, '')}`
+          .toLowerCase().replace(/[^a-z0-9_:-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+        new PerformanceObserver((list) => {
+          if (!speedOn()) return;
+          for (const e of list.getEntries()) {
+            const top = (e.scripts || []).reduce((m, x) => (!m || x.duration > m.duration ? x : m), null);
+            toHub('block', { start: performance.timeOrigin + e.startTime, dur: e.duration, fn: top ? nameOf(top) : '', fnMs: top ? top.duration : 0 });
+          }
+        }).observe({ type: 'long-animation-frame', buffered: false });
       }
     } catch (_) { /* an engine without them: no speed */ }
   }
