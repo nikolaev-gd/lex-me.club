@@ -72,7 +72,10 @@
   const GUTTER_ZONE_H = 44;   // the zone of a gutter button in height (В5), its face is 24
   const GUTTER_ZONE_W = 44;   // the zone of «+» in width; the handle's zone is 26 (lex-doc-editor.css)
   const SIDE_LEFT = 32;       // pointer this far left of a block's start → column on the left
-  const SIDE_RIGHT_MAX = 64;  // pointer this close to a block's right edge → column on the right
+  const SIDE_RIGHT_MAX = 64;
+  const CALLOUT_SIDE = 28;    // pointer over a callout's icon / left padding (first line) → column left of the callout
+  const ROW_EDGE = 12;        // the room above and below the blocks of a row of columns (= .lx-columns padding) → the
+                              // line before / after the whole row  // pointer this close to a block's right edge → column on the right
   const GRIP_ZONE_W = 26;     // the zone of the handle in width (lex-doc-editor.css)
   const DRAG_START = 4;       // movement before a press on the handle becomes a drag
   const MAX_COLUMNS = 5;
@@ -416,7 +419,15 @@
       return true;
     }
     const index = $from.index(depth - 1);
-    if (index === 0) return true;
+    if (index === 0) {
+      // An empty first line goes away, as in Notion (the caret then goes up to the title, see the Backspace key);
+      // a line with text stays.
+      if (content.content.size || block.childCount > 1 || container.childCount < 2) return true;
+      const tr = state.tr.delete(bPos, bPos + block.nodeSize);
+      tr.setSelection(Selection.near(tr.doc.resolve(Math.min(bPos, tr.doc.content.size)), 1));
+      if (dispatch) dispatch(tr.scrollIntoView());
+      return true;
+    }
     const prev = container.child(index - 1);
     const prevPos = bPos - prev.nodeSize;
     if (prev.type.name === 'columnList') {
@@ -457,6 +468,13 @@
       const index = $from.index(depth - 1);
       if (index + 1 >= container.childCount) return true;
       vPos = bPos + block.nodeSize; victim = container.child(index + 1);
+    }
+    if (victim && victim.type.name === 'columnList' && !ctx.content.content.size && block.childCount === 1) {
+      // An empty line above a row of columns: Delete takes the empty line away (it has nothing to pull up).
+      const tr = state.tr.delete(bPos, bPos + block.nodeSize);
+      tr.setSelection(Selection.near(tr.doc.resolve(Math.min(bPos, tr.doc.content.size)), 1));
+      if (dispatch) dispatch(tr);
+      return true;
     }
     if (!victim || victim.type.name !== 'block') return true;
     const tr = state.tr;
@@ -1038,7 +1056,16 @@
       const run = (cmd) => () => cmd(this.editor.state, this.editor.view.dispatch, this.editor.view);
       return {
         Enter: run(cmdEnter),
-        Backspace: run(cmdBackspace),
+        Backspace: () => {
+          // The empty first line of the page goes away and the caret goes to the end of the title, as in Notion.
+          const st = this.editor.state, sel = st.selection;
+          const first = sel instanceof TextSelection && sel.empty && sel.$from.depth === 2 && sel.$from.index(0) === 0
+            && sel.$from.parent.content.size === 0 && sel.$from.parent.type.name === 'paragraph' && st.doc.childCount > 1
+            && sel.$from.node(1).childCount === 1;
+          const done = run(cmdBackspace)();
+          if (first && this.editor.state.doc !== st.doc) { const ui = this.editor.lxUi; if (ui && ui.api._head) ui.api._head.focusTitle(true); }
+          return done;
+        },
         Delete: run(cmdDelete),
         Tab: run((s, d) => cmdIndent(s, d, false)),
         'Shift-Tab': run((s, d) => cmdIndent(s, d, true)),
@@ -1941,18 +1968,27 @@
     // A callout is one block with its first line, as in Notion: over that line (and the padding above it, and the
     // margin left of the card) the handle is the callout's — also when its own empty line folded away (lx-hollow)
     // and its first block stands there by the icon. Its other blocks keep their own handles.
+    // The bottom of a callout's first line (its own line, or its first block's when the own line folded); null for
+    // any other block.
+    calloutLine(b) {
+      const row = rowOf(b);
+      if (row.dataset.type !== 'callout') return null;
+      let bottom = row.getBoundingClientRect().bottom;
+      if (row.classList.contains('lx-hollow')) {
+        const kids = kidsOf(b);
+        const first = kids && kids.firstElementChild;
+        if (first) bottom = first.classList.contains('lx-block') ? rowOf(first).getBoundingClientRect().bottom : first.getBoundingClientRect().top + 24;
+      }
+      return bottom;
+    }
+
     calloutAt(x, y) {
       let hit = null;
       for (const b of this.view.dom.querySelectorAll('.lx-block')) {
         const row = rowOf(b);
         if (row.dataset.type !== 'callout' || !shown(b)) continue;
         const box = b.getBoundingClientRect();
-        let lineBottom = row.getBoundingClientRect().bottom;
-        if (row.classList.contains('lx-hollow')) {
-          const kids = kidsOf(b);
-          const first = kids && kids.firstElementChild;
-          if (first) lineBottom = first.classList.contains('lx-block') ? rowOf(first).getBoundingClientRect().bottom : first.getBoundingClientRect().top + 24;
-        }
+        const lineBottom = this.calloutLine(b);
         if (y >= box.top && y <= lineBottom && x >= box.left - GUTTER - 6 && x <= box.right) hit = b;
       }
       return hit;
@@ -2132,6 +2168,11 @@
         if (y < rect.top) return this.finish(item, 'before', container, banned);
         if (item.classList.contains('lx-columns')) {
           if (banned(item)) return null;
+          // As in Notion, a row of columns is also one block: at its top and bottom edge (rows of columns touch, so
+          // this band is the only place between two of them) the line goes over the whole width — before or after
+          // the row, outside its columns.
+          if (y - rect.top < ROW_EDGE) return this.finish(item, 'before', container, banned);
+          if (rect.bottom - y < ROW_EDGE) return this.finish(item, 'after', container, banned);
           const cols = Array.from(item.children).filter((c) => c.classList.contains('lx-column'));
           // Side by side the column is chosen by x; stacked on a narrow page (one under another) — by y.
           const stacked = this.narrow();
@@ -2146,6 +2187,17 @@
           container = best; continue;
         }
         if (banned(item)) return null;
+        // A callout's first line is the callout itself (as its handle, calloutAt): over the upper half of that line
+        // the block goes before the callout, at its sides — into a column next to the callout, not inside it.
+        const line = this.calloutLine(item);
+        if (line) {
+          if (this.sideOk(item, container)) {
+            if (x < rect.left + CALLOUT_SIDE) return this.finish(item, 'left', container, banned);
+            const edge = Math.max(24, Math.min(SIDE_RIGHT_MAX, rect.width * 0.25));
+            if (x > rect.right - edge) return this.finish(item, 'right', container, banned);
+          }
+          if (y < (rect.top + line) / 2) return this.finish(item, 'before', container, banned);
+        }
         const row = rowOf(item).getBoundingClientRect();
         const kids = kidsOf(item);
         if (y > row.bottom && kids && shown(kids)) {
@@ -2201,7 +2253,8 @@
       const line = this.line;
       if (!t) { line.classList.remove('is-on'); return; }
       const r = this.local(t.el.getBoundingClientRect());
-      const row = t.el.classList.contains('lx-block') ? this.local(rowOf(t.el).getBoundingClientRect()) : r;
+      const card = t.kind !== 'inside' && t.el.classList.contains('lx-block') && rowOf(t.el).dataset.type === 'callout';
+      const row = t.el.classList.contains('lx-block') && !card ? this.local(rowOf(t.el).getBoundingClientRect()) : r;
       let left, top, width, height;
       if (t.kind === 'left' || t.kind === 'right') {
         if (t.column) {

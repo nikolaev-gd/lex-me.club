@@ -232,7 +232,9 @@ html.lx-banding .lx-doc .ProseMirror, html.lx-grabbing .lx-doc .ProseMirror { us
 .lx-text a { color: inherit; text-decoration: underline; text-decoration-color: var(--fg-faint); text-underline-offset: 2px; }
 
 /* ── Columns ────────────────────────────────────────────────────────────────────────────── */
-.lx-columns { display: flex; gap: 48px; border-radius: 6px; }
+/* A row of columns keeps 12 of room above and below its blocks, as in Notion (measured 05.12.2026): two rows touch,
+   and this room is where a block goes between them (ROW_EDGE in lex-doc-editor.js). */
+.lx-columns { display: flex; gap: 48px; border-radius: 6px; padding: 12px 0; }
 .lx-column { flex: 1 1 0; min-width: 0; }
 /* A narrow page (a phone, under 560: .is-narrow, lex-doc-editor.js): the columns stand one under another, each the
    whole width, as in Notion's app on a phone; their widths stay stored for a wide screen. */
