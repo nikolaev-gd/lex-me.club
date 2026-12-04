@@ -528,9 +528,16 @@
     return true;
   }
 
-  // Chosen blocks deleted, or let go with Esc: nothing keeps the focus and no caret is left for a stray key to type
-  // into, as in Notion. ⌘Z and ⌘⇧Z still reach the editor then (see `create`).
-  function letGo(view) { view.dom.blur(); view.lxLetGo = true; }
+  // Chosen blocks deleted, or let go with Esc: nothing keeps the focus and no caret is left, as in Notion — not even a
+  // hidden one in the page, where text that comes in without keys (dictation, the emoji picker) would still land.
+  // ProseMirror leaves the empty selection alone until the editor takes the focus again. ⌘Z and ⌘⇧Z still reach the
+  // editor then (see `create`).
+  function letGo(view) {
+    view.dom.blur();
+    const sel = view.dom.ownerDocument.getSelection();
+    if (sel && sel.rangeCount && view.dom.contains(sel.anchorNode)) sel.removeAllRanges();
+    view.lxLetGo = true;
+  }
 
   function cmdEscape(state, dispatch, view) {
     const sel = state.selection;
