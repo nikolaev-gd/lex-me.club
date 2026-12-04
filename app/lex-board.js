@@ -1194,7 +1194,8 @@
     // selected anywhere on the page; the pointer is captured once the gesture is on; and it always ends. A release, and a
     // move with no button down (the release came outside the window, unseen), call `end(event)`. A cancel of the pointer, a
     // lost capture, Escape, the window losing focus or going hidden call `end(null)`: nothing changes. While it lasts
-    // (html.lex-board-gesture) the live chats of the tiles stay live and only take no pointer (wc-board-live.js).
+    // (html.lex-board-press from the press, html.lex-board-gesture once it is on) the live chats of the tiles stay live and
+    // only take no pointer (wc-board-live.js).
     function gesture(e, end) {
       const root = document.documentElement;
       const pid = e.pointerId;
@@ -1213,7 +1214,13 @@
       };
       const unseen = (ev) => { if (!over && ev.pointerId === pid && ev.buttons === 0) end(ev); };
       const esc = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); quit(); } };
-      root.classList.add('lex-board-gesture');
+      // The press alone: only the frames of the chats stop taking the pointer (html.lex-board-press — a rule that names
+      // them, so nothing else on the page is styled anew). The gesture's own class, whose rules name every element of the
+      // page (no selection, the cursor of an edge), stands only once the gesture is really on (`capture`): put at every
+      // press, it had the whole page styled anew twice a click — at the press and at the release — and every change of
+      // the page in between laid out by force (wc-board-live.js sync). Live, 05.12.2026: 426 ms a press on a chat, 792
+      // the longest, the old chat standing all that time.
+      root.classList.add('lex-board-press');
       if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
       try { el.focus({ preventScroll: true }); } catch (_) { /* not focusable */ }
       clearSel();
@@ -1226,12 +1233,13 @@
       return {
         capture(node) {
           if (over || !node || hold) return;
+          root.classList.add('lex-board-gesture');
           try { node.setPointerCapture(pid); hold = node; node.addEventListener('lostpointercapture', quit); } catch (_) { /* a pointer already up */ }
         },
         stop() {
           if (over) return;
           over = true;
-          root.classList.remove('lex-board-gesture');
+          root.classList.remove('lex-board-press', 'lex-board-gesture');
           document.removeEventListener('selectstart', noSel, true);
           document.removeEventListener('dragstart', noSel, true);
           document.removeEventListener('keydown', esc, true);

@@ -557,7 +557,7 @@ html[data-lex-mic-elsewhere] #wc-mic, html[data-lex-mic-elsewhere] #wc-talk { op
 .lex-live-frame.is-ready { opacity: 1; }
 /* The frame of the corner of Lex raised as a window over the tile on the whole board (lex-section.css .is-float, 8): over it. */
 .lex-live-frame.is-float { z-index: 9; }
-html.lex-board-gesture .lex-live-frame { pointer-events: none; }
+html.lex-board-press .lex-live-frame, html.lex-board-gesture .lex-live-frame { pointer-events: none; }
 .lex-live-frame.is-drop, .lex-live-frame.is-merge { box-shadow: inset 0 0 0 2px var(--lex-section-attention, var(--attention, #f2c14b)); }
 /* The screen 4 × 2 (lex-section.css В7.97): the chat of a tile that will change places, of the tile in the hand (its place
  * pale), of a tile just landed. */
@@ -3197,3 +3197,7 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 .wc-profi-person[aria-pressed="true"] { background: var(--bg-active); }
 /* «‹» is a zone of its own, 44, and 6 to the name (the head of a chat of the board, lex-section.css .lex-board-back). */
 .wc-topbar > #wc-news-back:not([hidden]) + .wc-profi-person { margin-left: -2px; }
+
+/* A press on another chat in a tile (wc-app.js embedOpen): the chat that stood is hidden while the new one is read and drawn. */
+#wc-thread.is-leaving #wc-turns { opacity: 0; transition: opacity 50ms linear 100ms; will-change: opacity; }
+@media (prefers-reduced-motion: reduce) { #wc-thread.is-leaving #wc-turns { transition: opacity 1ms linear 200ms; } }

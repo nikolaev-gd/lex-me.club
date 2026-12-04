@@ -1827,6 +1827,7 @@
   // stays drawn until another chat opens: nothing selected, found or playing is taken away. A place that needs a message
   // not drawn yet draws up to it first (drawTo: a jump, a quote, a notification), a search in the chat, ⌘A and ⌘F — all
   // of it (drawAll). The feeds of Extended Mind lay themselves out and stand whole (100–200 entries).
+  let drawsN = 0;
   const PART = 60;          // the turns a chat opens with
   const WHOLE = 80;         // a chat of so many stands whole
   const MORE = 40;          // drawn at a time
@@ -2581,8 +2582,13 @@
     // The other exceptions: a chat that is only the news starts at its first line, and a repaint
     // (keepPlace, keepDrawn) keeps the place of the reader as any change of the lane does (wc-lane.js): the end at the
     // end, else the message under his eyes where it stood. The place is set in this very call: no frame shows another.
+    // How many times a feed was laid here (wc-app.js embedOpen: has the chat pressed been drawn yet).
+    draws: () => drawsN,
     renderTurns(turns, opts) {
       // A chat opened, not read again: nothing of the place before is kept.
+      // The feed hidden by a press on another chat (wc-app.js embedOpen) is shown with what is drawn now.
+      elThread.classList.remove('is-leaving');
+      drawsN += 1;
       const again = !!(opts && (opts.keepPlace || opts.keepDrawn || opts.keepFirst));
       if (!again) { WcLane.fresh(); ownTurns.clear(); }
       let list = (turns || []).map(asKnown);

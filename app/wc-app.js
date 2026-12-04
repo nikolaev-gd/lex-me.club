@@ -58,6 +58,8 @@
   let embedOn = false;          // the tile of this frame is on the screen (the host says so)
   let embedVisit = null;        // { key, since }: the chat whose visit waits for the tile to be on the screen and pressed
   let embedSaid = '';           // the chat last named to the host
+  let embedLeaving = 0;         // the press whose old chat may be hidden (embedOpen)
+  const LEAVE_MAX_MS = 3000;    // …and comes back if nothing took its place
   let embedLater = null;        // { wanted, open }: a chat that is made by its opening (an order with no chat) waits for the press
   let embedStood = false;       // the feed of this frame stood once: the host was told 'ready' (paintConversation)
   const FOUND_WATCH_MS = 8000;
@@ -8828,6 +8830,23 @@
       embedWait(null);
       // A chat still on its way here does not come over the new one.
       if (place.chatKey === EMBED_NEW || isAgentNew(place.chatKey)) { notificationOpens += 1; openSeq += 1; }
+      // A press on another chat (05.12.2026, Gennady: «строка сереет, а справа 1–2 секунды остаётся старый чат»): the chat
+      // that stood does not stand on while the new one is read and drawn. Nothing for 100 ms (wc-app.css; a copy on the device is
+      // on the screen sooner, and the feed must not blink empty before it); then the old feed is hidden — the head of the
+      // tile names the new chat already — until the new one is drawn (WcThread.renderTurns shows the feed again) or
+      // it never comes (LEAVE_MAX_MS; the end of the opening is no sign: an order's chat is drawn after it). Hidden, not cleared: an opening that ends elsewhere (New orders,
+      // an error) leaves the chat that stood as it was.
+      const was = state.conversationId;
+      const leaving = ++embedLeaving;
+      const drawn = WcThread.draws();
+      const elThread = document.getElementById('wc-thread');
+      if (place.press && elThread && typeof place.chatKey === 'string' && place.chatKey && place.chatKey !== was) {
+        // The class goes on now, in the task of the press, and the wait is the style's own (wc-app.css: opacity after a
+        // delay): once the frame of the press is drawn, the feed goes out on time even while this thread reads and draws
+        // the new chat — a timer here waited for the very work it was to hide.
+        elThread.classList.add('is-leaving');
+        setTimeout(() => { if (leaving === embedLeaving && WcThread.draws() === drawn) elThread.classList.remove('is-leaving'); }, LEAVE_MAX_MS);
+      } else if (elThread) elThread.classList.remove('is-leaving');
       const go = place.chatKey === EMBED_NEW ? newConversation({ typing: true })
         : isAgentNew(place.chatKey) ? newAgentTile(place.chatKey.slice(EMBED_AGENT_NEW.length)) : openFromNotification(place);
       return Promise.resolve(go).catch((e) => console.warn('[wc] tile open:', e && e.message)).then(() => embedTell());
