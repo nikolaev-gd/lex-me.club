@@ -646,11 +646,22 @@
   // loaded: the open chat — or a new one, when none is open — is made ready the same way. A tab left open on a chat
   // for an hour is the case the chat's opening does not see.
   if (typeof document !== 'undefined' && typeof global.addEventListener === 'function') {
-    const back = () => { if (document.visibilityState !== 'hidden') ccPrepare(openId || null); };
+    // A frame of the board made for a chat (LexBoardLive.embedded, LexChatWindow.solo) that has not opened it yet prepares nothing: the
+    // opening prepares that chat a moment later, and «a new chat» beside it was a second warm process for nobody
+    // (two cc-prepare one millisecond apart when the board gave the new frame the focus, 05.12.2026).
+    const madeFor = () => {   // asked at the moment: wc-board-live.js loads after this file
+      try {
+        if (!global.LexBoardLive || !global.LexBoardLive.embedded() || !global.LexChatWindow) return '';
+        const w = global.LexChatWindow.solo();
+        const k = w && w.view === 'chat' ? String(w.chatKey || '') : '';
+        return /^__lex_(new_chat|agent_new)__/.test(k) ? '' : k;
+      } catch (_) { return ''; }
+    };
+    const back = () => { if (document.visibilityState !== 'hidden' && (openId || !madeFor())) ccPrepare(openId || null); };
     document.addEventListener('visibilitychange', back);
     global.addEventListener('focus', back);
     setTimeout(back, 3000);
-    WcBus.on('WC_LOOKED', (m) => { ccLooked = !!(m && m.on); if (ccLooked && m.ready) back(); });
+    WcBus.on('WC_LOOKED', (m) => { const was = ccLooked; ccLooked = !!(m && m.on); if (ccLooked && m.ready) { back(); if (!was) directKick(); } });
   }
 
   WcBus.on('WC_LOAD_CONVERSATION', async (m) => {
@@ -1153,7 +1164,9 @@
   }
   const directKick = () => { directReady().then((d) => d.ensure()).then(() => directMode.warm()).then(() => directMode.flush()).catch(() => {}); };
   directKick();
-  try { document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') directKick(); }); } catch (_) {}
+  // A frame of a tile whose chat is off the screen fetches nothing ahead at a return to the app: its turn comes when its
+  // tile is on the screen (WC_LOOKED above). Ten kept chats made ten sets of recipes under the first press (04.12.2026).
+  try { document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && ccLooked) directKick(); }); } catch (_) {}
   // A dictation setting changed (the owner's published set arrived, another
   // tab wrote it) — the next press sends another body: its recipe now.
   let directWarmTimer = null;

@@ -446,8 +446,20 @@
   // opts.maxWait after the first one held: the waves of one change, a second apart, make one run (02.12.2026: after one
   // send to a client the lists were read four times, 1.2 s apart). opts.drop(signal) → true: the signal is not this
   // follower's (the echo of the window's own write, which the window shows by itself).
+  //
+  // opts.away() → true: nobody sees what this follower draws now — the window is hidden (the Mac app behind another app, a
+  // window of a space under the main one), or the frame's tile is off the screen. Its signals wait and nothing runs: a
+  // window nobody sees read its lists at every signal, and the Mac app keeps three such windows and up to sixteen frames
+  // of chats in each (04.12.2026: one press on a chat — `today` 27 times in 14 s, 0.5–0.8 s of the base each). When the
+  // window says it is seen again (LexAccountEvents.back()), what waited makes ONE run. now() runs at once all the same.
+  const BACK_MS = 300;
+  const backs = new Set();
+  function back() { for (const fn of [...backs]) { try { fn(); } catch (_) { /* a follower that broke */ } } }
   function followOver(src, events, run, opts, t) {
     const fo = opts || {};
+    const isAway = () => { try { return typeof fo.away === 'function' && !!fo.away(); } catch (_) { return false; } };
+    let waitsBack = false;  // signals came while away: one run when seen again
+    let allBack = false;    // … and that run reads everything (a catch-up that could not hand over what was missed)
     const settleNow = () => {
       const v = typeof fo.settle === 'function' ? Number(fo.settle()) : Number(fo.settle);
       return v > 0 ? v : 0;
@@ -491,10 +503,20 @@
       held = [];
       return list.length === 1 ? list[0] : Object.assign({}, list[list.length - 1], { all: list });
     };
-    const fire = () => { settleTimer = null; const s = flush(); if (s !== undefined) go(s); };
+    const fire = () => {
+      settleTimer = null;
+      if (isAway()) { if (held.length) waitsBack = true; return; }
+      const s = flush(); if (s !== undefined) go(s);
+    };
     const hear = (sig) => {
       if (over) return;
       if (fo.drop && sig) { try { if (fo.drop(sig)) return; } catch (_) { /* a broken filter drops nothing */ } }
+      if (isAway()) {
+        if (settleTimer) { t.cancel(settleTimer); settleTimer = null; }
+        held.push(sig);
+        waitsBack = true;
+        return;
+      }
       const settle = settleNow();
       if (!settle && !held.length) { go(sig); return; }
       held.push(sig);
@@ -507,7 +529,16 @@
       settleTimer = t.later(fire, trail && max ? Math.max(0, Math.min(settle, heldSince + max - now)) : settle);
     };
     // A catch-up or now(): what was held goes with it, at once.
-    const goNow = () => { flush(); go(null); };
+    const goNow = () => { waitsBack = false; allBack = false; flush(); go(null); };
+    // Seen again: what waited makes one run.
+    const onBack = () => {
+      if (over || !waitsBack || isAway()) return;
+      if (allBack) { goNow(); return; }
+      waitsBack = false;
+      // not in the moment of the return itself: the press that brought the window to the front goes first
+      if (!settleTimer && held.length) settleTimer = t.later(fire, Math.max(settleNow(), BACK_MS));
+    };
+    if (typeof fo.away === 'function') backs.add(onBack);
     const offs = (events || []).map((name) => src.on(name, (payload) => hear({ event: name, payload })));
     const watchLost = () => {
       if (lostTimer) { t.cancel(lostTimer); lostTimer = null; }
@@ -515,11 +546,17 @@
       lostTimer = t.later(() => { lostTimer = null; if (!src.isLive() && !over) setLost(true); }, LOST_AFTER_MS);
     };
     // Live again: read everything once, unless the journal already handed over what was missed.
-    const offLive = src.onLive((v, info) => { watchLost(); if (v && !(info && info.caughtUp)) goNow(); });
+    const offLive = src.onLive((v, info) => {
+      watchLost();
+      if (!v || (info && info.caughtUp)) return;
+      if (isAway()) { waitsBack = true; allBack = true; return; }
+      goNow();
+    });
     watchLost();
     return {
       stop() {
         over = true;
+        backs.delete(onBack);
         offs.forEach((off) => off());
         offLive();
         if (lostTimer) { t.cancel(lostTimer); lostTimer = null; }
@@ -531,5 +568,5 @@
     };
   }
 
-  global.LexAccountEvents = { create, createRelay, accountOf, LOST_AFTER_MS, HEARTBEAT_MS, RETRY_MS };
+  global.LexAccountEvents = { create, createRelay, accountOf, back, LOST_AFTER_MS, HEARTBEAT_MS, RETRY_MS };
 })(typeof self !== 'undefined' ? self : globalThis);

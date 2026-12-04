@@ -357,7 +357,13 @@
   // рядом. Перерисовывать нечего — всё, что приезжает набором (модель, слоты
   // промптов, ручки, распознавалка диктовки), читается в тот миг, когда
   // понадобилось: на отправке хода и на нажатии микрофона.
+  // Not twice in a moment: a frame of a tile made for a chat reads the set at its start (settingsReady) and opened its
+  // chat right after it — the same two questions again (05.12.2026).
+  let publishedAt = 0;
+  const PUBLISHED_FRESH_MS = 3000;
   function refreshPublished() {
+    if (Date.now() - publishedAt < PUBLISHED_FRESH_MS) return;
+    publishedAt = Date.now();
     WcBackend.adoptPublished().catch((err) =>
       console.warn('[wc] published settings:', err && err.message));
     // Модель по умолчанию — отдельным вопросом к серверу: публикация её больше
@@ -569,6 +575,9 @@
       // this device's copy (opts.kept).
       follow: !(opts && opts.kept),
     });
+    // the speed of a press (lex-motion-watch.js): the feed of this chat is laid — from what the device held (a copy, a
+    // chat the section read ahead) or by the answer of the server
+    if (global.LexMotionWatch && global.LexMotionWatch.painted) global.LexMotionWatch.painted(state.conversationId, { held: !!(opts && (opts.kept || opts.loaded)), again: !!(opts && opts.keepPlace) });
     followRunning();
     // Деньги беседы пришли тем же заходом — цены под ответами и итог.
     if (r.money && global.LexChatMoney) WcThread.paintMoney(global.LexChatMoney.normalize(r.money));
@@ -691,7 +700,10 @@
   const rowId = (ref) => (ref.order ? `profi:${ref.order}` : String(ref.chatKey || ''));
   function rowLive(ref) {
     let live = false;
-    if (boardLive) boardLive.each((f) => { if (f.stands && f.stands === String(ref.chatKey || '') && !f.held) live = true; });
+    // …or is on its way into one (f.key: asked of the frame, not standing yet): on a slow machine the row of the chat just
+    // pressed was read here once more while its frame was still opening it (05.12.2026)
+    const k = String(ref.chatKey || '');
+    if (boardLive && k) boardLive.each((f) => { if ((f.stands === k || f.key === k) && !f.held) live = true; });
     return live;
   }
   function rowRead(ref) {
@@ -1077,8 +1089,16 @@
   // the chat sent from reads once when the message has landed and once at «delivered» (SENT_QUIET_MS).
   const sending = () => Date.now() < sentUntil;
   const SENT_QUIET_MS = 1000;
+  // Nobody sees this window (hidden: the Mac app behind another app, a window of a space under the main one) or this
+  // frame (its tile is off the screen): the lists and the sections read nothing then — their signals wait, and one
+  // reading follows when the window or the tile is seen again (lex-account-events.js, opts.away). The numbers of the
+  // unread (the icon of the app), the money, the drafts and the dictation hear the channel as before.
+  const unseen = () => document.visibilityState === 'hidden' || (embed && !embedOn);
+  const seenAgain = () => { if (!unseen() && global.LexAccountEvents.back) global.LexAccountEvents.back(); };
+  document.addEventListener('visibilitychange', seenAgain);
   const quietSignals = Object.assign(Object.create(signals), {
     follow: (events, run, opts) => signals.follow(events, run, Object.assign({
+      away: unseen,
       // trail: a signal that comes while the reading waits moves it to SETTLE_MS after that signal (never later than
       // OWN_MAX_MS after the first): a run of signals 0.1–0.4 s apart is one reading, not one each 400 ms
       settle: () => (owning() || sending() ? OWN_QUIET_MS : SETTLE_MS), trail: true, maxWait: OWN_MAX_MS, drop: ownEcho,
@@ -1089,6 +1109,7 @@
   // readers do; the chat open in a window reads its boxes at once (the frames never own a write: their echo is the page's).
   const echoFree = Object.assign(Object.create(signals), {
     follow: (events, run, opts) => signals.follow(events, run, Object.assign({
+      away: unseen,
       drop: ownEcho, settle: () => (sending() ? SENT_QUIET_MS : owning() && !profiChat ? OWN_QUIET_MS : 0), trail: () => owning() || sending(), maxWait: OWN_MAX_MS,
     }, opts || {})),
   });
@@ -5189,6 +5210,7 @@
       if (profiChat !== chat || WcThread.isStreaming() || state.conversationId !== data.chatKey) return;
       chat.words = words;
       WcThread.repaintKeepingPlace(r.turns, { newsHead, incoming: incomingOpts(), follow: true });
+      if (global.LexMotionWatch && global.LexMotionWatch.painted) global.LexMotionWatch.painted(data.chatKey, { again: true });
       followRunning();
       if (r.money && global.LexChatMoney) WcThread.paintMoney(global.LexChatMoney.normalize(r.money));
       restoreUnsent(r).catch((err) => console.warn('[wc] unsent:', err && err.message));
@@ -5388,6 +5410,7 @@
       if (profiChat !== chat || state.conversationId !== data.chatKey) return;
       chat.words = words;
       WcThread.repaintKeepingPlace(WcHistory.earlierOf(data.chatKey, r.turns), { newsHead, incoming: incomingOpts(), emEarlier: emEarlierOf(r), follow: true });
+      if (global.LexMotionWatch && global.LexMotionWatch.painted) global.LexMotionWatch.painted(data.chatKey, { again: true });
       followRunning();
       paintFolderMoney();
     });
@@ -6027,10 +6050,10 @@
   }
 
 
-  // A chat left open behind other windows gets read when the person comes back to it.
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') refreshProfiChat().catch(() => {});
-  });
+  // A chat left open behind other windows: what came for it meanwhile waits with its section's follower and is read once
+  // when the window is seen again (unseen, seenAgain above) — a chat nothing came for is not read (before 04.12.2026 every
+  // frame of the board, the ones off the screen too, read its chat at every return to the app: ten chats — ten readings
+  // under the first press).
 
   // opts.typing — the person pressed «New chat» to write: the field takes the cursor and the keyboard rises. The main
   // page shows the chats of people, and none of the other ways to it (the start, a chat deleted, the arrow back) raises
@@ -8125,6 +8148,7 @@
     // and the default model, side by side. Nothing on the screen waits for them: what they say
     // lies in this page's storage from the last time. The first question waits for them (send,
     // toggleVoice), so a turn never goes out on a default this page is about to replace.
+    publishedAt = Date.now();
     settingsReady = Promise.all([
       WcBackend.adoptPublished().catch((err) => console.warn('[wc] published settings:', err && err.message)),
       WcBackend.modelDefaults().catch((err) => console.warn('[wc] model defaults:', err && err.message)),
@@ -8601,6 +8625,7 @@
       global.LexMotionWatch.configure({
         send: (rows, o) => WcHistory.motionReport(rows, o),
         chat: () => { const p = openProfile(); return p && p.kind ? p.kind : 'main'; },
+        key: () => state.conversationId || '',
       });
     }
     WcBus.subscribe((msg) => {
@@ -8899,6 +8924,7 @@
     embedShown: (on) => {
       if (!embed) return;
       embedOn = !!on;
+      seenAgain();
       WcBus.call('WC_LOOKED', { on: embedOn, ready: true }).catch(() => {});
       if (embedOn) {
         const on = state.conversationId;
