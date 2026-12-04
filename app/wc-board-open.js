@@ -15,8 +15,15 @@
 // Side by side only by Gennady's own act: a row or a head pulled out to a free cell, a tile widened (lex-board.js). The
 // whole board only by his own act: a double click on the empty place of a head, ⋯ → «Full screen»; Escape and «‹» bring
 // the tile back with what stood in it.
-// What comes from outside the board — a notification, a lex:// link, «Forward to…», ⌘2, «Sections ▸» of the rail, «Show
-// in» of the catalog — is no press inside a tile and is not decided here (wc-app.js showThing, putFree).
+// What comes from outside the board — a notification (the Mac's too), a lex:// link (one pressed inside a chat tile too),
+// «Forward to…» a person with no tile, ⌘2, «Sections ▸» of the rail, the chat of Lex the board cannot name — is decided
+// here too, by outside(thing) (Gennady 04.12.2026, rule 3, «Хорошо, сделай»; docs/spec/20-chat.md, «Что приходит
+// снаружи»): it stands on the board of the space on the screen — its tile is lit and shows the right place (wc-app.js
+// lightThing, the order of before: a chat tile, a unit, a section); it does not — it opens in the ONE temporary panel on
+// the right (webchat/wc-board-peek.js), the board narrower beside it and usable; the next one replaces what the panel
+// shows. Lex never adds a tile by itself: «Pin as block» in the panel is Gennady's own act. Before it a thing not on the
+// board was put as a new Small tile in the first free cell, and a full board opened it on the whole place with the toast
+// «The board is full. Remove a block to make room.».
 //
 // Pure: unit(dims) — a list tile of that size is a unit (any size on the board); live(dims) — a tile of that size shows
 // what is open in it live (any size on the board): the two size rules every kind of tile asks, instead of gates of its own.
@@ -27,8 +34,11 @@
 //                            is no unit, the column of a unit) → true when it stands there
 //   section(id, spec)        a section over that tile (wc-board-section.js open) → true when it stands there
 //   page(id, pageId)         a page of Docs in that tile (the unit of Docs picks it, else the section Docs over the tile)
+//   lit(thing, wanted)       a thing from outside that stands on the board (or in the panel already): shown there → true
+//   peek(thing, wanted)      the thing in the temporary panel → true when it stands there
 // gives: press(id, what) → true when the tile took it; false — not on the board, or the tile cannot (its caller then does
-// what a window without a board does). what: { ref, row? , named? } a chat (named false — the board cannot name its place:
+// what a window without a board does); outside(thing, wanted) → true when the board or the panel shows it, false — no
+// board on the screen (the caller does what a window without a board does). what: { ref, row? , named? } a chat (named false — the board cannot name its place:
 // only a unit's row takes it); { section, … } a section (the spec of wc-board-section.js open); { page } a page of Docs.
 (function (global) {
   'use strict';
@@ -49,7 +59,12 @@
       if (what.section) return !!(d.section && d.section(id, what));
       return false;
     }
-    return { press, unit, live };
+    function outside(thing, wanted) {
+      if (!thing || !on()) return false;
+      if (d.lit && d.lit(thing, wanted)) return true;
+      return !!(d.peek && d.peek(thing, wanted));
+    }
+    return { press, outside, unit, live };
   }
 
   global.WcBoardOpen = { create, unit, live };

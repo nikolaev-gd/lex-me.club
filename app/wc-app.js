@@ -1391,6 +1391,14 @@
     ? global.WcBoardKept.create({ account: () => { try { return placeAccount(); } catch (_) { return ''; } }, ready: (sp) => today.knows(sp) }) : null;
   let boardUnit = null;   // the units «list + open» of the board (wc-board-unit.js): made after boardDoc
   let catalog = null;
+  let peek = null;        // the temporary panel of what comes from outside the board (wc-board-peek.js)
+  let peekSoon = false;
+  // The board drew again: the tile of the panel too (once per turn of the page).
+  const peekPaint = () => {
+    if (!peek || !peek.isOpen || peekSoon) return;
+    peekSoon = true;
+    Promise.resolve().then(() => { peekSoon = false; if (peek && peek.isOpen) peek.paint(); });
+  };
   let chatsOpen = false;  // the column of chats of the window of a folder
   let chatsPanel = null;
   document.addEventListener('click', (e) => {
@@ -1478,8 +1486,8 @@
   // The column «Flow» stands: the wide window, no section in the whole place (the screens of Profi.ru — New orders, the
   // bot's chat, the settings — are Flow's: they stand beside the list), no folder beside its chat; the mode Flow asked
   // for (⌘2, the window of the list of the chats). Since 29.11.2026 a chat open on a wide window does not put it there:
-  // it stands in a tile of the board (showThing) or, where the board cannot take it (it is full), in the whole place right
-  // of the rail, with the arrow back to the board — never in the old column (the live review, §1б, §2).
+  // it stands in a tile of the board or in the panel of what came from outside (showThing) — never in the old column (the
+  // live review, §1б, §2).
   const flowColOn = () => railOn() && !railRoom && !splitOn && !(sectionOn && sectionOn !== 'profi')
     && (mode === 'flow' || (soloList && !homeOn())) && !(boardChat && boardChat.on());
   // The board stands: the main page, the wide window, the mode Today — or a chat open inside a block of it (zahod 3).
@@ -1778,6 +1786,13 @@
       if (catalog && catalog.isOpen && (!menu || menu.hidden) && (!modal || modal.hidden)) { e.preventDefault(); catalog.close(); return; }
       // A menu, a dialog or a sheet open anywhere takes its Escape (the menu of the models has taken it by now); a field its own.
       if (e.defaultPrevented || menuOpen()) return;
+      // The panel of what came from outside (wc-board-peek.js): Escape closes it — after a menu or a dialog, and not from a
+      // field of the board outside it (a field says its own).
+      if (peek && peek.isOpen && (!menu || menu.hidden) && (!modal || modal.hidden)) {
+        const t0 = e.target;
+        const field = !!(t0 && t0.closest && t0.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'));
+        if (!field || peek.el.contains(t0)) { e.preventDefault(); peek.close(); return; }
+      }
       const t = e.target;
       const typing = !!(t && t.closest && t.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'));
       // A tile on the whole board stands there by Gennady's own act only (⋯ → «Full screen», a double click on its head;
@@ -2012,7 +2027,7 @@
       // The space on the screen is gone (deleted or taken off the rail here or in another window, or its making undone):
       // the main board. A section opened from the rail or «Sections» over it stays: only the board under it changes.
       if (spaceLives(today.space)) paintHome();
-      else if (railRoom && sectionOn && !sectionBack.target) { today.setSpace('today'); paintHome(); }
+      else if (railRoom && sectionOn && !sectionBack.target) { if (peek) peek.close(); today.setSpace('today'); paintHome(); }
       else goSpace('today');
     },
   }) : null;
@@ -2134,14 +2149,18 @@
     if (boardUnit) boardUnit.sync((id) => !!today.block(id));
   }
   // Where a press inside a tile of the board opens: in that tile, and only there, at any size (wc-board-open.js; Gennady
-  // 04.12.2026). No press adds a tile beside or puts a tile on the whole board; what comes from outside the board
-  // (showThing, putFree: a notification, a link, «Forward to…», «Sections ▸») is not decided there.
+  // 04.12.2026). No press adds a tile beside or puts a tile on the whole board. What comes from outside the board (a
+  // notification, a link, «Forward to…», «Sections ▸», ⌘2) is decided there too (outside): lit where it stands, else the
+  // temporary panel (showThing).
   const boardOpen = global.WcBoardOpen.create({
     board: () => boardOn(),
     unitPress: (id, row, ref) => !!(boardUnit && boardUnit.press(id, row, ref)),
     chatIn: (id, ref) => !!(boardChat && boardChat.openIn(id, ref)),
     section: (id, spec) => !!(boardSection && boardSection.open(id, spec)),
     page: (id, pid) => !!((boardUnit && boardUnit.pickPage(id, pid)) || (boardSection && boardSection.open(id, { section: 'docs', page: pid, back: tileName(id) }))),
+    // What comes from outside the board: it stands there — lit; it does not — the temporary panel (showThing).
+    lit: (thing, wanted) => lightThing(thing, wanted),
+    peek: (thing, wanted) => peekThing(thing, wanted),
   });
   // What a tile of the board opens stands in that tile (wc-board-section.js): the section in its own frame, «‹» back to
   // what the tile showed. from — the tile pressed; none (the blocks of a narrow window) — false.
@@ -2206,7 +2225,14 @@
       showSection('shopping', { wanted: todayWanted(), from: mainTarget() })
         .catch((e) => console.warn('[wc] today shopping:', e && e.message));
     },
-    onShown: (on) => { const main = document.querySelector('.wc-main'); if (main) main.classList.toggle('has-today', on && today.layout === 'blocks'); },
+    onShown: (on) => {
+      const main = document.querySelector('.wc-main');
+      if (main) main.classList.toggle('has-today', on && today.layout === 'blocks');
+      // The board went from the screen: the panel of what came from outside goes with it.
+      if (!on && peek) peek.close();
+    },
+    // The board draws again: the tile of the panel of what came from outside is drawn by the same render.
+    refreshed: () => peekPaint(),
     // The board (a wide window, the mode Today): its head in the bar, «Agents ›», a letter of News, a purchase marked.
     head: paintBoardHead,
     // A letter of the small block News, pulled out of its row: its chat once opened here, else the letter itself.
@@ -2320,6 +2346,8 @@
     if (!spaceLives(id)) id = 'today';
     // A chat open over the board of the space left goes with it (a new chat not yet sent has no conversation to clear).
     if (boardChat) boardChat.leave();
+    // The panel of what came from outside belongs to the board it opened over.
+    if (peek && id !== today.space) peek.close();
     today.setSpace(id);
     goMode('today');
   }
@@ -2508,6 +2536,8 @@
         const modal = document.getElementById('wc-modal');
         if ((!menu || menu.hidden) && (!modal || modal.hidden)) { catalog.close(); return; }
       }
+      // …and the panel of what came from outside, when the chat is the one in it (wc-board-peek.js).
+      if (word === 'escape' && peek && peek.isOpen && today.loose && slot === `${today.space}|${today.loose.id}`) { peek.close(); return; }
       if (word === 'focus' || word === 'act') boardPress = 'chat';
       if (word === 'key' && data && data.k === 'hide') { if (boardUnit) boardUnit.hideKey(slot); return; }
       if (word === 'sent' && data && data.key) tellSent(String(data.key), data.text, slot);
@@ -2546,8 +2576,14 @@
       const r = rows.find((x) => x && x.kind === 'lex' && String(x.key) === String(ref.chatKey));
       return r && flow.rowOf ? flow.rowOf(r) : null;
     },
-    openLex: (key) => { openConversation(key, { back: boardWindow ? todayTarget() : undefined }).catch((e) => console.warn('[wc] board lex:', e && e.message)); },
-    // A chat with no tile to stand in: on the board, as a notification puts it (showThing); full — the board is full.
+    // …on the board of the space on the screen it is a thing from outside: lit where it stands, else the panel (showThing).
+    openLex: (key) => {
+      const full = () => { openConversation(key, { back: boardWindow ? todayTarget() : undefined }).catch((e) => console.warn('[wc] board lex:', e && e.message)); };
+      if (boardMay() && boardOn()) boardFirst({ ref: listedRef({ kind: 'lex', chatKey: key, title: 'Chat' }) }, full).catch((e) => console.warn('[wc] board lex:', e && e.message));
+      else full();
+    },
+    // A chat with no tile to stand in: as a notification (showThing) — lit where it stands, else the panel; `full` — the
+    // window's own way, only where the board cannot take it at all.
     onBoard: (ref, full) => {
       if (!boardMay() || !boardOn()) return false;
       boardFirst({ ref }, () => { full(); }).catch((e) => console.warn('[wc] board ref:', e && e.message));
@@ -2680,7 +2716,7 @@
   }) : null;
   // ⋯ of a tile: what its section has and the unit, the block or the chat drawn there has not — each opens the screen of the
   // section in that tile (wc-board-section.js open) or does what it says.
-  const tileOpen = (id, spec) => { if (!inTile(id, spec)) toast('The board is full. Remove a block to make room.', { error: true }); };
+  const tileOpen = (id, spec) => { if (!inTile(id, spec)) console.warn('[wc] the tile did not take', spec && spec.section); };
   const said = (p, words) => Promise.resolve(p).catch((e) => toast(`${words} ${(e && e.message) || ''}`.trim(), { error: true }));
   // …of a page of Docs: the one menu of a page (WcDocs.pageMenu, the same as the tree of the section has), with the acts of a
   // tile — Version history and a page inside open the section in this tile over what it shows, «‹» back (wc-docs.js
@@ -2795,9 +2831,25 @@
     onShown: (on) => {
       const main = document.querySelector('.wc-main');
       if (main) main.classList.toggle('has-catalog', on);
+      // The catalog and the panel of what came from outside share the place: one closes the other.
+      if (on && peek) peek.close();
       if (!on && boardSection) boardSection.previewOff();
       if (on && lists) lists.setActive(true);
       else if (lists) lists.setActive(listsOnBoard || chatsOpen);
+    },
+  }) : null;
+  // The temporary panel of what comes from outside the board (Gennady 04.12.2026, rule 3; wc-board-peek.js, В7.121): the
+  // place of the catalog on the right, the board narrower beside it; its thing is the loose tile of lex-today.js.
+  peek = global.WcBoardPeek && !embed && (!soloWin || soloSpace) ? global.WcBoardPeek.create({
+    host: () => document.querySelector('.wc-main'),
+    draw: (w, h) => (railOn() && mode === 'today' ? today.drawLoose(w, h) : null),
+    room: () => (today.focused ? 'Leave full screen to add a block.' : today.freeCell(null) ? '' : 'No free cell on this screen. Remove or shrink a block.'),
+    pin: () => today.pinLoose(),
+    drop: () => { today.dropLoose(); syncTiles(); },
+    onShown: (on) => {
+      const main = document.querySelector('.wc-main');
+      if (main) main.classList.toggle('has-peek', on);
+      if (on && catalog && catalog.isOpen) catalog.close();
     },
   }) : null;
   // The window of a folder (docs/spec/20-chat.md, «Отдельное окно блока»): the chats of that folder in a column on the left, a
@@ -3430,12 +3482,14 @@
     if (!flow.hasPeople) return null;
     return mode === 'flow' && railOn() ? flowTarget() : todayTarget();
   }
-  // ── Everything that comes from outside the board stands on the board (30.11.2026; docs/spec/20-chat.md, «Плитка
-  // открывает, не уводя с доски», «Что приходит снаружи») ──
+  // ── Everything that comes from outside the board opens on the board or beside it (30.11.2026; Gennady's rule 3 of
+  // 04.12.2026; docs/spec/20-chat.md, «Что приходит снаружи») ──
   // A wide window with the board: a notification, a link lex://, the place the window was left at, Cmd+H of Scribe, ⌘2,
-  // «Sections» and an entry of the rail open no full screen — the tile that holds the thing is brought into view and lit,
-  // the thing opened in it; none — a new tile at the top of what is seen. The board full — the full screen as before, and
-  // the window says so. A narrow window and a window of one block (?window=doc, chat, chats, folder, calendar) go by
+  // «Sections» and an entry of the rail, «Forward to…» a person with no tile, the chat of Lex the board cannot name, open
+  // no full screen — the tile that holds the thing is brought into view and lit, the thing opened in it; none — the ONE
+  // temporary panel on the right shows it live (wc-board-open.js outside, wc-board-peek.js), the board narrower beside it;
+  // full or not, nothing is added by itself: «Pin as block» is Gennady's act. A section the board cannot draw at all goes
+  // the way of before. A narrow window and a window of one block (?window=doc, chat, chats, folder, calendar) go by
   // openFromNotificationTo, as before. The window of a space (?window=space) holds the board as the main window does and goes
   // the same way (02.12.2026: before it a link, «Sections ▸», a notification there opened in the whole window with no way
   // back to its board).
@@ -3472,7 +3526,7 @@
   // Escape nothing took (a menu, a dialog, the search in the chat, the bar over a selection take theirs first — they stop it
   // or mark it done): over the board — the board.
   global.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || menuOpen() || (catalog && catalog.isOpen)) return;
+    if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || menuOpen() || (catalog && catalog.isOpen) || (peek && peek.isOpen)) return;
     if (!overBoard()) return;
     // A live conversation or a dictation in this chat is not ended by a key: «‹» does it, pressed on purpose.
     if ((global.WcVoice && (WcVoice.active || WcVoice.connecting)) || (WcComposer.isDictating && WcComposer.isDictating())) return;
@@ -3529,10 +3583,67 @@
     for (const end = Date.now() + 4000; Date.now() < end && wanted() && unitsWait(thing);) await new Promise((resolve) => setTimeout(resolve, 80));
     if (!wanted()) return true;
     if (!boardOn() || !await boardReady(2000, wanted)) return !wanted();
-    const ok = thing.ref ? showChatTile(thing, wanted) : thing.agent && thing.screen ? showAgentTile(thing)
-      : thing.block ? !!today.putFree(null, { block: thing.block }) : showSectionTile(thing);
-    if (!ok) toast('The board is full. Remove a block to make room.', { error: true });
-    return ok;
+    // Where it opens — one place (wc-board-open.js outside): it stands on the board — lit there; it does not — the panel.
+    return boardOpen.outside(thing, wanted);
+  }
+  // A thing from outside that stands on the board of the space on the screen (or in the panel already): shown there, in
+  // the order of before — a chat tile, a unit, a section. → false: it stands nowhere (the panel takes it).
+  function lightThing(thing, wanted) {
+    if (thing.ref) return showChatTile(thing, wanted);
+    if (thing.agent && thing.screen) return showAgentTile(thing);
+    if (thing.block) {
+      const t = today.block(thing.block.id);
+      if (!t) return false;
+      if (!(peekHolds(t.id))) today.light(t.id);
+      return true;
+    }
+    return showSectionTile(thing);
+  }
+  // The thing in the temporary panel (wc-board-peek.js): the tile a new one on the board was before, not on the board — drawn there by
+  // the board's own render (lex-today.js loosen, drawLoose); the next thing takes its place. → true when it stands.
+  function peekThing(thing, wanted) {
+    if (!peek) return false;
+    const pull = thing.ref ? { ref: listedRef(thing.ref), loud: true, fresh: true }
+      : thing.agent && thing.screen ? (thing.screen === 'folder' ? { tile: { kind: 'folder', ref: { agent: thing.agent } }, list: true }
+        : { tile: { kind: 'entity', ref: { screen: 'agent', agent: thing.agent, name: thing.name || thing.agent, at: thing.screen } }, list: true })
+        : thing.block ? { block: thing.block }
+          : { tile: { kind: 'section', ref: { section: thing.section } }, list: true };
+    if (catalog && catalog.isOpen) catalog.close();
+    // The same thing in the panel already: only told where to stand (nothing loads again).
+    const LB = global.LexBoard;
+    const was = peek.isOpen ? today.loose : null;
+    const key = pull.block ? `id:${pull.block.id}` : LB.pullKey(pull);
+    let t = was && key && LB.descOf(was).includes(key) ? was : null;
+    if (!t) {
+      today.dropLoose();
+      syncTiles();
+      t = today.loosen(pull);
+      if (!t) return false;
+    }
+    peek.open(peekLook(thing, pull));
+    if (!peek.isOpen) { today.dropLoose(); syncTiles(); return false; }
+    const slot = `${today.space}|${t.id}`;
+    if (thing.ref) {
+      if (thing.place) boardChat.tell(slot, thing.place);
+      boardChat.focusField(slot, wanted);
+    } else if (thing.section && !Object.keys(thing).every((k) => k === 'section' || !thing[k])) boardSection.show(t.id, thing);
+    return true;
+  }
+  const peekHolds = (id) => !!(peek && peek.isOpen && today.loose && today.loose.id === id);
+  // The head of the panel: the face or the mark of the thing and its name.
+  function peekLook(thing, pull) {
+    const oneLine = (x) => String(x || '').replace(/\s+/g, ' ').trim();
+    if (thing.ref) {
+      const ref = pull.ref;
+      const name = oneLine(ref.client) || oneLine(String(ref.title || '').split(' | ')[0]) || 'Chat';
+      if (ref.kind === 'lex' && global.LexChatProfile && global.LexChatProfile.kindOfKey(String(ref.chatKey || '')) === 'questions') return { title: name, face: { section: 'questions' } };
+      if (ref.kind === 'lex' && ref.chatKey !== BOT_KEY) return { title: name, face: { lex: true } };
+      if (ref.agent) return { title: name, face: { agent: ref.agent } };
+      return { title: name, face: { letter: name, photo: listedPhoto(ref) } };
+    }
+    if (thing.agent && thing.screen) return { title: thing.name || thing.agent, face: { agent: thing.agent } };
+    if (thing.block) return { title: thing.block.id === 'messenger' ? 'Messengers' : thing.block.id, face: { section: 'chat' } };
+    return { title: (boardSection.NAMES && boardSection.NAMES[thing.section]) || thing.section, face: { section: thing.section } };
   }
   const unitIds = () => today.tiles().filter((t) => !global.LexBoard.isChat(t)).map((t) => t.id);
   const unitsWait = (thing) => (thing.ref ? unitIds().some((id) => boardUnit.holds(id, thing.ref) === 'wait')
@@ -3587,25 +3698,21 @@
         if (boardUnit.openIn(unit, ref)) { id = unit; slot = slotOf(unit); }
       }
     }
-    if (id) today.light(id);
-    else {
-      id = today.putFree(null, { ref, loud: true, fresh: true });
-      if (!id) return false;
-      slot = slotOf(id);
-    }
+    if (!id) return false;
+    // In the panel already (a unit or a section of its tile holds it): told the place there, nothing lit.
+    if (!(peekHolds(id))) today.light(id);
     if (thing.place) boardChat.tell(slot, thing.place);
     boardChat.focusField(slot, wanted);
     return true;
   }
-  function showAgentTile({ agent, name, screen }) {
+  function showAgentTile({ agent, screen }) {
     // An agent with no screen of its own — its folder.
     const desc = screen === 'folder' ? `agent:${agent}` : `ent:agent:${agent}:${screen}`;
     const t = today.tiles().find((x) => global.LexBoard.descOf(x).includes(desc));
     const unit = t ? null : unitOf((x) => boardUnit.holdsScreen(x, agent, screen));
     if (t) return today.light(t.id);
     if (unit) { boardSection.close(unit); if (boardUnit.openScreen(unit, agent, screen)) return today.light(unit); }
-    if (screen === 'folder') return !!today.putFree(null, { tile: { kind: 'folder', ref: { agent } }, list: true });
-    return !!today.putFree(null, { tile: { kind: 'entity', ref: { screen: 'agent', agent, name: name || agent, at: screen } }, list: true });
+    return false;
   }
   function showSectionTile(thing) {
     // News, Agents and Docs of the board are these sections themselves; asked for something inside, the section opens it.
@@ -3614,9 +3721,8 @@
     const found = boardSection.find(thing);
     const unit = !found || found === same ? today.tiles().find((t) => plain && same && global.LexBoard.kindOf(t.id) === same && boardUnit.stands(t.id)) : null;
     if (unit) return today.light(unit.id);
-    if (found) { today.light(found); return boardSection.show(found, thing); }
-    const id = today.putFree(null, { tile: { kind: 'section', ref: { section: thing.section } }, list: true, fresh: true });
-    return !!id && (plain || boardSection.show(id, thing));
+    if (found) { if (!(peekHolds(found))) today.light(found); return boardSection.show(found, thing); }
+    return false;
   }
   // What a notification (a link, a kept place) is about, as a thing of the board; null — nothing to show.
   async function thingOf(lex, wanted) {

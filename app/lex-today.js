@@ -77,6 +77,7 @@
 //                          goes (wc-board-chat.js pulled)
 //   after(ms, fn)          fn once, that much later (a layout that was not read, what a deleted folder left: dropTiles, sweep)
 //   unitDock(id, ref)      the unit of that tile holds that chat → { path, go() → undo } (wc-board-unit.js dock), or null
+//   refreshed()            the board was asked to draw again (the panel of what came from outside draws its tile too)
 // create(deps) gives: setActive(on), setLayout('blocks' | 'board'), warm(), lookNow(), shown, answer, layout, and for the
 // board: boardOn(), undo(), canUndo, versions(), pickVersion(i), resetLayout(), isDefaultLayout, unfocus(), focused, busy,
 // for its chats (zahod 3): refresh(), block(id), chatBlocks(), unmerge(id), removeBlock(id), carry(event, spec), and for
@@ -84,7 +85,10 @@
 // dims, block), and for the grid: addTile(tile, x, y), freeCell(cell), aim(cell), tiles(), tileMenu(id, anchor), setTileRef(id, ref), and for the unit:
 // setTilePath(id, path) (the path a press picked, no step of undo), setCornerChat(id, ref|null, label) (the chat the corner of Lex holds:
 // with a label — a step of undo, without — none), rekeyChat(id, fromKey, ref) (a letter's chat in its place), retitleChat(id, key, title) (the
-// name of a chat tile once known). No press inside a tile adds a tile or puts one on the whole board (webchat/wc-board-open.js).
+// name of a chat tile once known), and for the panel of what came from outside (webchat/wc-board-peek.js): loosen(pull) → the
+// tile of a thing not on the board (never in the layout; block(id) knows it), drawLoose(width, height), pinLoose() — it on the
+// board Small in the first free cell, dropLoose(), loose. No press inside a tile adds a tile or puts one on the whole board
+// (webchat/wc-board-open.js); nothing from outside does either — «Pin as block» is Gennady's own act.
 //
 // Spaces (zahod 4): every space is a board of its own — Today, Messengers, Agents and Gennady's own — with its own layout
 // (homeLayout.<id>), engine and store, made at its first showing; one space stands at a time in the same place (`host`).
@@ -932,6 +936,7 @@
       if (boards.has(sp)) return boards.get(sp);
       if (!LB) return null;
       const memo = new Map();   // id → { sig, node }: the node of a tile while what it shows is the same
+      const drawn = {};         // the render of this board: the panel of what came from outside draws its tile by it too
       const engine = LB.create({
         known: KNOWN,
         // The name of a tile in «Blocked by …» (the edge of a neighbour that cannot grow over it).
@@ -941,7 +946,7 @@
         // Any line of a chat is pulled out (a mouse at once, a finger by a hold): a person's line and a line of Lex or an
         // agent; and any row of any level of a unit that carries what it is (wc-board-unit.js: a group, an agent, a page).
         rowSel: '[data-board-row], [data-board-pull], .lex-section-row[data-board-open]:not(.lex-board-chat-peek *)',
-        render: (id, dims, block) => {
+        render: (drawn.render = (id, dims, block) => {
           try {
             // A folder of chats that is not there any more: its tile takes no cells (a signal before the layout's).
             if (block && block.ref && block.ref.folder && deps.lists && deps.lists.gone && deps.lists.gone(block.ref.folder)) { memo.delete(id); return null; }
@@ -966,7 +971,7 @@
             backOn(sp, node, !!dims.full);
             return node;
           } catch (e) { console.warn('[today] block:', id, e && e.message); return null; }
-        },
+        }),
         // A change the check does not let through is not written: the board shows the layout of the account again.
         onChange: (l, label, delta, pull) => { if (!record(sp, l, label, delta, pull)) engine.setLayout(store.layout); },
         // Pulled out of a unit (wave 4): its chat loads at once; a chat let go over a unit that holds it opens there;
@@ -1004,7 +1009,7 @@
       });
       engine.setLocked(!store.ready);
       engine.setLayout(store.layout, true);
-      const b = { engine, store };
+      const b = { engine, store, render: drawn.render };
       boards.set(sp, b);
       return b;
     }
@@ -1118,31 +1123,50 @@
       if (b.engine.light) b.engine.light(t.id);
       return true;
     }
-    // A thing as a tile of its own, Small, in a free cell (lex-board.js freeNear) — no other tile moves: beside a tile too
-    // small for it (fromId), or asked by no tile (a notification, a link, «Sections»: none) the first free cell. Standing here
-    // already — that tile lit. → the id of the tile that stands, or null (no free cell on this screen).
-    // pull — what a row pulls out; pull.block — the tile itself (a block that stands once); pull.fresh — the owner looked
-    // for it already. A chat's frame loads at once (deps.pulled).
-    function putFree(fromId, pull) {
+    // ── the tile of the panel of what came from outside (webchat/wc-board-peek.js; Gennady 04.12.2026, rule 3) ──
+    // A thing from outside that does not stand on the board is ONE tile that is not on the board: made as a new tile of the
+    // board was made before (Small, as pulled out), drawn by the board's own render in the panel, never written to the layout. block(id) knows it (what stands in it —
+    // its chat's frame, its section, its unit — lives while the panel holds it); «Pin as block» puts that same tile on the
+    // board (the same id: what stands in it goes on as it is); closed or replaced — it goes, and with it what stood in it.
+    let loose = null;   // { sp, tile }
+    const looseHere = () => (loose && loose.sp === space ? loose.tile : null);
+    function loosen(pull) {
       const b = boards.get(space);
-      const t = b && boardOn() && b.store.ready ? (pull.block ? Object.assign({ x: 0, y: 0 }, pull.block, { w: 1, h: 1 }) : LB.pullBlock(pull)) : null;
+      const t = b && boardOn() && pull ? (pull.block ? Object.assign({ x: 0, y: 0 }, pull.block, { w: 1, h: 1 }) : LB.pullBlock(pull)) : null;
       if (!t) return null;
-      const there = pull.fresh ? null : pull.block ? LB.blockOf(b.store.layout, t.id) : LB.standingOf({ tiles: b.store.layout.tiles.filter((x) => x.id !== fromId) }, pull);
-      if (!fromId && b.engine.focused && !(there && there.id === b.engine.focused)) b.engine.unfocus();
-      if (there) { b.engine.light(there.id); return there.id; }
-      const n = edit(b, (l) => {
-        const from = LB.blockOf(l, fromId);
-        const at = from ? LB.freeNear(l, t.w, t.h, { x: from.x + from.w, y: from.y }) : LB.freeSpot(l, t.w, t.h);
-        return at ? LB.add(l, t, at.x, at.y) : null;
-      });
-      if (!n) return null;
+      loose = { sp: space, tile: t };
       if (pull.ref && deps.pulled) deps.pulled(space, t.id, true, pull);
-      if (!record(space, n, fromId ? 'Opened beside' : 'Opened on the board', 1)) {
-        if (pull.ref && deps.pulled) deps.pulled(space, t.id, false, pull);
-        return null;
-      }
+      return JSON.parse(JSON.stringify(t));
+    }
+    // → the node of the loose tile at that size of the panel, or null.
+    function drawLoose(width, height) {
+      const t = looseHere();
+      const b = boards.get(space);
+      if (!t || !b || !b.render || !boardOn()) return null;
+      const c = LB.cellsOf(width, height);
+      const dims = { w: c.w, h: c.h, key: `${c.w}x${c.h}`, wide: c.w >= 8, size: LB.sizeOf(c.w, c.h), width: Math.round(width), height: Math.round(height), full: false, cols: LB.OLD_COLS, cells: { w: 1, h: 2 }, name: LB.sizeName(1, 2), loose: true };
+      return b.render(t.id, dims, t);
+    }
+    // «Pin as block»: the loose tile Small in the first free cell (reading order) — one step of undo, lit as an add of the
+    // catalog. → true when it stands.
+    function pinLoose() {
+      const t = looseHere();
+      const b = boards.get(space);
+      if (!t || !b || !boardOn() || !b.store.ready || b.engine.focused) return false;
+      const n = LB.add(b.store.layout, Object.assign({}, t, { w: 1, h: 1 }));
+      if (!n) return false;
+      loose = null;
+      if (!record(space, n, 'Added a block', 1)) { loose = { sp: space, tile: t }; return false; }
       if (b.engine.light) b.engine.light(t.id);
-      return t.id;
+      return true;
+    }
+    // The panel closed or took another thing: what stood in its tile goes (a chat's frame at once; a section, a unit — at
+    // the next sync of the window).
+    function dropLoose() {
+      const t = loose && loose.tile;
+      const sp = loose && loose.sp;
+      loose = null;
+      if (t && LB.isChat(t) && deps.pulled) deps.pulled(sp, t.id, false, {});
     }
     function undoNow() {
       for (let i = journal.length - 1; i >= 0; i--) {
@@ -1558,8 +1582,10 @@
       },
       // The chats of the board (zahod 3): drawn again (the open chat came or went), a block of the layout, the chat
       // blocks, a merged block taken apart, a chat block off the board, a message carried onto a block (forwarding).
-      refresh() { const b = boards.get(space); if (b && boardOn()) b.engine.refresh(); },
-      block(id) { const b = boards.get(space); return b ? LB.blockOf(b.store.layout, id) : null; },
+      // …and the tile of the panel of what came from outside (deps.refreshed: it is drawn by the same render).
+      refresh() { const b = boards.get(space); if (b && boardOn()) b.engine.refresh(); if (deps.refreshed) deps.refreshed(); },
+      // …or the tile of the panel of what came from outside (loosen): what stands in it lives as in a tile.
+      block(id) { const b = boards.get(space); const t = looseHere(); return (b ? LB.blockOf(b.store.layout, id) : null) || (t && t.id === id ? t : null); },
       chatBlocks() { const b = boards.get(space); return b ? b.store.layout.tiles.filter(LB.isChat).map((x) => JSON.parse(JSON.stringify(x))) : []; },
       unmerge(id) { const b = boards.get(space); const n = b && boardOn() ? edit(b, (l, cols, hide) => LB.unmerge(l, id, hide, cols)) : null; return !!(n && record(space, n, 'Unmerged chats', n.tiles.length - b.store.layout.tiles.length)); },
       removeBlock(id) { const b = boards.get(space); const n = b && boardOn() ? edit(b, (l, cols, hide) => LB.remove(l, id, hide, cols)) : null; return !!(n && record(space, n, 'Removed a block', -1)); },
@@ -1684,7 +1710,11 @@
         if (on) t.hide = true; else delete t.hide;
         return record(space, l, on ? 'Hide list' : 'Show list', 0);
       },
-      putFree,
+      loosen,
+      drawLoose,
+      pinLoose,
+      dropLoose,
+      get loose() { const t = looseHere(); return t ? JSON.parse(JSON.stringify(t)) : null; },
       // The board of the space on the screen is drawn and its layout known (nothing may be put before: it would be written
       // over the layout of the account), and no hand holds a tile.
       get ready() { const b = boards.get(space); return !!(boardOn() && b && b.store.ready && !b.engine.busy); },

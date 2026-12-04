@@ -1,0 +1,38 @@
+/* В7.121 the temporary panel of what comes from outside the board (webchat/wc-board-peek.js, 04.12.2026) — the frame of
+ * the catalog «Add block» (В7.109, the same place: one closes the other): 370 on the right of the board, under the thin bar
+ * to the bottom, the background of the page, a line on its left and the shadow of what floats. The board beside it is
+ * narrower by as much and stays a whole 4 × 2 (.has-peek, as .has-catalog). Its z-index stays under the live chats' frames
+ * (6, wc-board-live.js): the frame of a chat in the panel is laid over its body. */
+.lex-peek {
+  position: absolute;
+  top: var(--wc-topbar-h, 40px);
+  right: 0;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  width: 370px;
+  height: auto;
+  box-sizing: border-box;
+  overflow: hidden;
+  border-left: 1px solid var(--lex-section-line, var(--line));
+  background: var(--lex-section-surface, var(--bg));
+  box-shadow: var(--shadow-lg);
+}
+.lex-peek[hidden] { display: none; }
+/* The head 46: the face or the mark, the name, «Pin as block» (В7.7) and × (В7.11). */
+.lex-peek-head { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; min-height: 46px; padding: 0 8px 0 16px; }
+.lex-peek-lead { display: flex; flex: none; }
+.lex-peek-lead[hidden] { display: none; }
+.lex-peek-title { flex: 1 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--lex-section-fg, var(--fg)); font-size: 16px; font-weight: 650; line-height: 22px; }
+.lex-peek-pin { flex: none; }
+.lex-peek-pin:disabled { opacity: 0.5; cursor: default; }
+/* Why «Pin as block» cannot: the line of the catalog. */
+.lex-peek-note { margin: 0; padding: 0 16px 8px; color: var(--fg-muted); font-size: 13px; line-height: 18px; }
+.lex-peek-note[hidden] { display: none; }
+/* The thing, live: the node a tile of the board would show, at the size of the body. */
+.lex-peek-body { position: relative; display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; min-height: 0; border-top: 1px solid var(--lex-section-line, var(--line)); }
+.lex-peek-body > * { flex: 1 1 auto; min-width: 0; min-height: 0; height: 100%; }
+/* The thing in the body is the root of a tile (lex-today.js drawLoose): it stands as in its block of the board — the
+   rules of the root of a tile in lex-section.css name `.lex-peek-body > .lex-today…` beside `.lex-board-block > …`. */
+.wc-main.has-peek .wc-today.is-board { padding-right: 370px; }
