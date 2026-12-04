@@ -1453,7 +1453,24 @@
       items.push({ separator: true });
       items.push({ label: 'Duplicate', svg: svg('copy'), kbd: '⌘D', onSelect: () => this.api.duplicate(ids) });
       items.push({ label: 'Delete', svg: svg('trash'), kbd: 'Del', danger: true, onSelect: () => this.api.remove(ids) });
-      this.ui.menu(anchor, items, { width: 264, label: 'Block', onClose: () => this.view.focus() });
+      // The menu takes the focus, yet the keys of the chosen blocks still work while it is open, as in Notion:
+      // Backspace and Delete take them away, Cmd+D copies them; the menu closes. A field of a submenu (the icon's)
+      // keeps its own Backspace.
+      const onKey = (e) => {
+        const del = (e.key === 'Backspace' || e.key === 'Delete') && !e.metaKey && !e.ctrlKey && !e.altKey;
+        const dup = (e.code === 'KeyD' || e.key === 'd' || e.key === 'D') && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey;
+        if (!del && !dup) return;
+        const t = document.activeElement;
+        if (t && t.matches && t.matches('input, textarea')) return;
+        e.preventDefault(); e.stopPropagation();
+        if (ctl) ctl.close();
+        if (del) this.api.remove(ids); else this.api.duplicate(ids);
+      };
+      const ctl = this.ui.menu(anchor, items, {
+        width: 264, label: 'Block',
+        onClose: () => { document.removeEventListener('keydown', onKey, true); this.view.focus(); },
+      });
+      document.addEventListener('keydown', onKey, true);
     }
 
     kindItems(current, pick, turn) {
