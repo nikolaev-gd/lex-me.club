@@ -616,9 +616,33 @@
   // ── The chats of the folders (Kolya, Other) ───────────────────────────────
   // A chat of a person holds his whole past from every messenger: its latest messages
   // (lex_folder_turns, folder_chats.sql); the earlier ones come by pages (earlierPage below).
+  // The first reading of a chat of a person brings its last FOLDER_FIRST messages (04.12.2026, «Нормы на действие»: a chat
+  // of Gennady holds up to ~700, and each opening and each signal read 300 of them, their pictures and their money); the
+  // earlier ones come FOLDER_PAGE at a time as the reader scrolls up (earlierPage), and a jump, a quote, a search go there
+  // by lex_folder_turns_to. A chat with more unread than that is read down to its first unread and a little over it, so
+  // «N new messages» and the place it opens on stand as before; the size a chat was read with is kept for the next
+  // readings of it here (its signals), so a reading never brings fewer than the screen holds.
+  const FOLDER_FIRST = 80;
   const FOLDER_PAGE = 300;
+  const FOLDER_OVER = 20;             // read over the first unread
   const isFolderKey = (key) => typeof key === 'string' && kindOfKey(key) === 'person';
-  const folderLimit = () => FOLDER_PAGE;
+  const folderSizes = new Map();      // key → the size it was read with (the few last chats)
+  function unreadHere(key) {
+    // the numbers of the unread are the page's (a frame of a tile reads none of its own)
+    const own = global.LexSection;
+    let top = null;
+    try { top = global.top && global.top !== global && global.top.LexSection ? global.top.LexSection : null; } catch (_) { top = null; }
+    const S = top || own;
+    // the number of a chat read at the press is 0 already: the one it had then (LexSection.unreadAtRead) counts
+    try { return S && S.chatUnread ? Math.max(Number(S.chatUnread(key)) || 0, S.unreadAtRead ? Number(S.unreadAtRead(key)) || 0 : 0) : 0; } catch (_) { return 0; }
+  }
+  function folderLimit(key) {
+    const n = Math.min(FOLDER_PAGE, Math.max(FOLDER_FIRST, folderSizes.get(key) || 0, unreadHere(key) + FOLDER_OVER));
+    folderSizes.delete(key);
+    folderSizes.set(key, n);
+    while (folderSizes.size > 12) folderSizes.delete(folderSizes.keys().next().value);
+    return n;
+  }
 
   // ── The earlier history of a chat, by pages (30.11.2026) ──────────────────
   // The reader reached the top of a chat of a folder or of a feed: the server gives only what stands before the first
@@ -904,8 +928,12 @@
   // the first frame (LexReads.KEPT, `lex_home_layout`, by its space); a write's answer is what the account keeps now, so
   // it becomes that copy too — the next start draws the layout just made.
   const homeLayout = (space) => post('/rest/v1/rpc/lex_home_layout', { p_space: space || 'today' });
+  // keepalive: the paths of the units are written when the window is hidden or goes (lex-today.js pathsLater) — a reload or
+  // a closed window does not cut that write (a layout is at most 20000 characters, under the 64 KB of keepalive).
   async function homeLayoutPut(body) {
-    const out = await post('/rest/v1/rpc/lex_home_layout_put', body);
+    const out = await rest('/rest/v1/rpc/lex_home_layout_put', {
+      method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
     if (out && typeof out === 'object') copies.keep('lex_home_layout', { p_space: body.p_space }, out);
     return out;
   }

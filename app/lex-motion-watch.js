@@ -21,6 +21,19 @@
 //             source move, more than MIN_PX.
 // flicker is not reported (the stand tells it; the live record keeps to what the task names).
 //
+// The speed of a press on a chat (04.12.2026, «нормы на действие»: the stand's numbers are check-budgets.mjs): a pointerdown
+// on a row of a chat (in any frame of the tab) opens a speed window of SPEED_MS in the hub. Every frame hands it, while it
+// is open: the calls to the server that began in it (Resource Timing: the name of a function of the base /rpc/<name> or
+// of an edge function /functions/v1/<name> — nothing else of the address), the interactions (Event Timing: the longest
+// duration, INP's own measure), and the moment the chat is on the screen — whichever comes first: the page's act
+// «open-chat» in the frame that opens it, then its thread has a message; or the frame of the board that holds the chat
+// pressed (its key, read from the row and held only for the window) visible with a message in its thread — a kept frame
+// is shown again without the act; then the frame that drew it is over: requestAnimationFrame → setTimeout. One
+// record a press: { kind: 'speed', action: 'open-chat', ms (−1 — not shown within SHOWN_MAX_MS), inp, calls, repeats
+// (calls of a name beyond its first), seen (lex_chat_seen), layout (lex_home_layout_put), today, top (the name repeated
+// most) and topN, surface, engine, chat, version, width }. It goes with the jumps, by the same door (lex_motion_report →
+// motion_speed, motion_speed.sql), never merged with another press.
+//
 // A record: { kind, action, sel, px, n, surface, engine, chat, version, width, frame } — the signature is action · sel ·
 // kind (the server makes it); repeats inside a tab are summed (n). No text, no key of a chat, no uid: the selector is a
 // path of tags, ids and classes with digit runs cut to #.
@@ -30,7 +43,8 @@
 // (the server says how many; 200 until it says). The switch: the server answers { on } to every report and to the
 // question at the start (an empty report); off — the watcher stops in every frame and stays off for OFF_TTL_MS (the
 // answer is kept in localStorage); no answer (no account, no network, the stand) — it keeps watching and keeps at most
-// QUEUE_MAX records waiting.
+// QUEUE_MAX records waiting. Records of speed have their own count and queue (each up to `session_max` a tab, at most
+// SPEED_QUEUE_MAX waiting) and ride in a batch after the jumps: many presses never crowd out a jump.
 //
 //   LexMotionWatch.configure({ send(rows, { keepalive }) → Promise<{ on, taken, session_max }>, chat() → kind,
 //                              surface?, version? })   the page's wiring (wc-app.js); only the hub sends
@@ -50,10 +64,15 @@
   const BOOT_MS = 15000;
   const FLUSH_MS = 60000;
   const QUEUE_MAX = 60;
+  const SPEED_QUEUE_MAX = 20;
   const BATCH_MAX = 40;
   const ASK_TTL_MS = 6 * 3600 * 1000;
   const OFF_TTL_MS = 3600 * 1000;
   const STORE = 'lexMotionWatch';
+  const SPEED_MS = 4000;        // the calls of a press: those begun within this after it
+  const SPEED_GRACE_MS = 1500;  // and ended by then (Resource Timing tells a call when it ends)
+  const SHOWN_MAX_MS = 8000;
+  const CALL = /\/(?:rest\/v1\/rpc|functions\/v1)\/([a-z0-9_-]{1,60})(?:[/?]|$)/;
   // the main parts: their size changes open a window; an act inside one quiets the findings in it
   const PARTS = [
     ['composer', '#wc-composer, .wc-bottom, .lex-composer'],
@@ -89,7 +108,9 @@
   const wholes = [];           // times of acts on the whole window: its resize, a drag (a border of the board, a split)
   const mine = [];             // the records this frame made (records())
   const queue = new Map();     // hub: id → record
+  const speedQueue = new Map(); // hub: id → a record of speed (apart: presses never crowd out the jumps)
   let sent = 0;
+  let sentSpeed = 0;
   let sessionMax = 200;
   let flushTimer = 0;
   const cost = { windows: 0, frames: 0, ms: 0, maxMs: 0, primeMs: 0 };
@@ -244,6 +265,14 @@
       if (b) { if (e.type === 'click') spread(b.classList.contains('is-stop') ? 'stop' : 'send'); return; }
       const row = e.target && e.target.closest && e.target.closest('.lex-section-row, [data-chat-key], [data-unread-chat]');
       if (row && e.type === 'click') spread('open-chat');
+      if (row && e.type === 'pointerdown') {
+        const t = performance.timeOrigin + e.timeStamp;
+        // the key of the chat pressed, held in memory for this window only (never in a record): a chat kept in a frame of
+        // the board is shown without the page's act — the hub sees its frame come instead
+        let key = row.getAttribute('data-chat-key') || '';
+        for (let n = row, i = 0; n && i < 6 && !key; n = n.parentElement, i += 1) if (n.__boardRef && n.__boardRef.chatKey) key = String(n.__boardRef.chatKey);
+        try { const h = isTop ? global.LexMotionWatch : hub(); if (h && h.speedStart) h.speedStart(t, key); } catch (_) { /* another origin */ }
+      }
     }
   }
   const seen = new WeakSet();
@@ -272,33 +301,153 @@
     for (const el of els) if (!seen.has(el)) { seen.add(el); ro.observe(el); }
   }
 
+  // ── the speed of a press on a chat (the hub keeps the window; every frame hands it what it saw) ──
+  const epoch = () => performance.timeOrigin + performance.now();
+  let speed = null;            // hub: { t0, calls: [], inp, shown, chat, timer }
+  const toHub = (what, x) => {
+    if (off) return;
+    try { const h = isTop ? global.LexMotionWatch : hub(); if (h && h.speedTake) h.speedTake(what, x); } catch (_) { /* another origin */ }
+  };
+  const speedOn = () => {
+    if (isTop) return !!speed;
+    try { const h = hub(); return !!(h && h.speedOn && h.speedOn()); } catch (_) { return false; }
+  };
+  function speedStart(t, key) {
+    if (off || !isTop) return;
+    if (speed) speedClose();
+    speed = { t0: t, calls: [], inp: 0, shown: null, chat: null, timer: setTimeout(speedClose, SPEED_MS + SPEED_GRACE_MS) };
+    if (key) speedFind(speed, String(key));
+  }
+  // the hub: the frame of the board that holds the chat pressed is on the screen with its messages (a kept frame shown again,
+  // or a new one painted) — the chat is shown, whichever comes first, this or the page's act «open-chat»
+  function speedFind(sp, key) {
+    const enc = encodeURIComponent(key);
+    const t0 = now();
+    const holds = (src) => {
+      const i = src.indexOf(enc);
+      return i > 0 && /[=]/.test(src[i - 1]) && !/[A-Za-z0-9_]/.test(src[i + enc.length] || '');
+    };
+    const look = () => {
+      if (speed !== sp || sp.shown != null || now() - t0 > SHOWN_MAX_MS) return;
+      for (const f of document.querySelectorAll('iframe')) {
+        try {
+          if (!holds(f.getAttribute('src') || '')) continue;
+          const r = f.getBoundingClientRect();
+          if (r.width < 1 || r.height < 1 || r.bottom <= 0 || r.top >= (global.innerHeight || 0)) continue;
+          if (f.checkVisibility && !f.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+          const d = f.contentDocument;
+          if (!d || !d.querySelector('#wc-turns > *')) continue;
+          const w = f.contentWindow;
+          requestAnimationFrame(() => setTimeout(() => {
+            let chat = '';
+            try { chat = w && w.LexMotionWatch && w.LexMotionWatch.chatKind ? w.LexMotionWatch.chatKind() : ''; } catch (_) { chat = ''; }
+            speedTake('shown', { t: epoch(), chat: chat || null });
+          }, 0));
+          return;
+        } catch (_) { /* another origin */ }
+      }
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  }
+  function speedTake(what, x) {
+    const sp = speed;
+    if (!sp || !x) return;
+    if (what === 'call' && x.start >= sp.t0 - 5 && x.start <= sp.t0 + SPEED_MS) sp.calls.push(x.name);
+    else if (what === 'event' && x.start + x.dur >= sp.t0 - 5 && x.start <= sp.t0 + SPEED_MS) sp.inp = Math.max(sp.inp, Math.round(x.dur));
+    else if (what === 'shown' && sp.shown == null && x.t >= sp.t0) { sp.shown = x.t; sp.chat = x.chat || null; }
+  }
+  function speedClose() {
+    const sp = speed;
+    speed = null;
+    if (!sp) return;
+    clearTimeout(sp.timer);
+    const by = new Map();
+    for (const n of sp.calls) by.set(n, (by.get(n) || 0) + 1);
+    let top = ''; let topN = 0; let repeats = 0;
+    for (const [n, k] of by) { repeats += k - 1; if (k > topN) { top = n; topN = k; } }
+    const ms = sp.shown == null || sp.shown - sp.t0 > SHOWN_MAX_MS ? -1 : Math.round(sp.shown - sp.t0);
+    const row = { kind: 'speed', action: 'open-chat', ms, inp: sp.inp, calls: sp.calls.length, repeats,
+      seen: by.get('lex_chat_seen') || 0, layout: by.get('lex_home_layout_put') || 0, today: by.get('today') || 0,
+      top: topN > 1 ? top : '', topN: topN > 1 ? topN : 0,
+      surface: surface(), engine: engine(), chat: sp.chat || chatKind(), version: version(), width: Math.round(global.innerWidth || 0), frame: 'page', n: 1 };
+    mine.push(row);
+    if (mine.length > 500) mine.shift();
+    if (!stand.keep) take([row]);
+  }
+  // the chat the page opens is on the screen: its thread has a message, then the frame that drew it is over
+  function speedShown() {
+    if (!speedOn()) return;
+    const t0 = now();
+    const look = () => {
+      if (document.querySelector('#wc-turns > *') || now() - t0 > 3000) {
+        requestAnimationFrame(() => setTimeout(() => toHub('shown', { t: epoch(), chat: chatKind() }), 0));
+        return;
+      }
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  }
+  function watchSpeed() {
+    if (typeof PerformanceObserver !== 'function') return;
+    const types = PerformanceObserver.supportedEntryTypes || [];
+    try {
+      if (types.includes('resource')) {
+        new PerformanceObserver((list) => {
+          if (!speedOn()) return;
+          for (const e of list.getEntries()) {
+            if (e.initiatorType !== 'fetch' && e.initiatorType !== 'xmlhttprequest' && e.initiatorType !== 'beacon') continue;
+            const m = CALL.exec(e.name);
+            if (m) toHub('call', { name: m[1], start: performance.timeOrigin + e.startTime });
+          }
+        }).observe({ type: 'resource', buffered: false });
+      }
+      if (types.includes('event')) {
+        new PerformanceObserver((list) => {
+          if (!speedOn()) return;
+          for (const e of list.getEntries()) if (e.interactionId) toHub('event', { start: performance.timeOrigin + e.startTime, dur: e.duration });
+        }).observe({ type: 'event', durationThreshold: 16, buffered: false });
+      }
+    } catch (_) { /* an engine without them: no speed */ }
+  }
+
   // ── the hub: the queue, the switch, the sending ──
-  function idOf(r) { return [r.kind, r.action, r.sel, r.surface, r.engine, r.chat, r.version].join('|'); }
+  let speedSeq = 0;
+  function idOf(r) { return r.kind === 'speed' ? `speed|${(speedSeq += 1)}` : [r.kind, r.action, r.sel, r.surface, r.engine, r.chat, r.version].join('|'); }
   function take(rows) {
     if (off) return;
     for (const r of rows) {
-      if (sent >= sessionMax) return;
+      if (r.kind === 'speed') {
+        if (sentSpeed >= sessionMax || speedQueue.size >= SPEED_QUEUE_MAX) continue;
+        speedQueue.set(idOf(r), Object.assign({}, r));
+        sentSpeed += 1;
+        continue;
+      }
+      if (sent >= sessionMax) continue;
       const id = idOf(r);
       const q = queue.get(id);
       if (q) { q.n += r.n || 1; q.px = Math.max(q.px, r.px); q.width = r.width; continue; }
-      if (queue.size >= QUEUE_MAX) return;
+      if (queue.size >= QUEUE_MAX) continue;
       queue.set(id, Object.assign({}, r));
       sent += 1;
     }
-    if (queue.size && !flushTimer) flushTimer = setTimeout(() => { flushTimer = 0; flush(false); }, FLUSH_MS);
+    if ((queue.size || speedQueue.size) && !flushTimer) flushTimer = setTimeout(() => { flushTimer = 0; flush(false); }, FLUSH_MS);
   }
   let flying = false;
   async function flush(keepalive) {
-    if (!queue.size || flying || !deps || !deps.send) return;
-    const rows = [...queue.values()].slice(0, BATCH_MAX).map(({ frame, ...r }) => r);
+    if ((!queue.size && !speedQueue.size) || flying || !deps || !deps.send) return;
+    // the jumps first, the records of speed in the room left
     const ids = [...queue.keys()].slice(0, BATCH_MAX);
+    const sids = [...speedQueue.keys()].slice(0, BATCH_MAX - ids.length);
+    const rows = ids.map((id) => queue.get(id)).concat(sids.map((id) => speedQueue.get(id))).map(({ frame, ...r }) => r);
     flying = true;
     try {
       const a = await deps.send(rows, { keepalive: !!keepalive });
       ids.forEach((id) => queue.delete(id));
+      sids.forEach((id) => speedQueue.delete(id));
       heard(a);
-    } catch (_) { /* no answer: they wait for the next time (at most QUEUE_MAX) */ } finally { flying = false; }
-    if (queue.size && !flushTimer) flushTimer = setTimeout(() => { flushTimer = 0; flush(false); }, FLUSH_MS);
+    } catch (_) { /* no answer: they wait for the next time (at most QUEUE_MAX, SPEED_QUEUE_MAX) */ } finally { flying = false; }
+    if ((queue.size || speedQueue.size) && !flushTimer) flushTimer = setTimeout(() => { flushTimer = 0; flush(false); }, FLUSH_MS);
   }
   function heard(a) {
     if (!a || typeof a !== 'object' || typeof a.on !== 'boolean') return;
@@ -319,7 +468,9 @@
     if (rec && win) { try { rec.stop(); } catch (_) { /* gone */ } }
     win = null;
     if (ro) { ro.disconnect(); ro = null; }
+    if (speed) { clearTimeout(speed.timer); speed = null; }
     queue.clear();
+    speedQueue.clear();
     return why || 'off';
   }
 
@@ -328,6 +479,7 @@
     for (const t of ['pointerdown', 'pointermove', 'click', 'keydown', 'input', 'wheel', 'touchstart', 'touchmove']) {
       document.addEventListener(t, onInput, { capture: true, passive: true });
     }
+    watchSpeed();
     const boot = () => watchParts();
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot, { once: true }); else boot();
     if (isTop) {
@@ -339,7 +491,7 @@
   global.LexMotionWatch = {
     hub: isTop,
     configure(d) { deps = Object.assign({}, deps || {}, d || {}); if (isTop && !off && !stand.keep) ask(); return !off; },
-    act(name) { spread(String(name || 'act')); },
+    act(name) { spread(String(name || 'act')); if (name === 'open-chat') speedShown(); },
     // a change of the whole page the user commanded where this frame does not see the input (a tile put on the whole board
     // or back — a double click, Escape or «‹» inside a chat's own frame): as a resize of the window, nothing moves by itself
     whole() {
@@ -350,10 +502,16 @@
     wholeHere() { onWhole(); },
     openHere(name, prime) { open(String(name || 'act'), prime); },
     take,
+    speedStart,
+    speedTake,
+    speedOn: () => !!speed,
+    chatKind: () => chatKind(),
+    // the checks: close the speed window now
+    speedSettle() { if (speed) speedClose(); return mine.filter((r) => r.kind === 'speed').length; },
     isOff: () => off,
     off: stop,
     records: () => mine.slice(),
-    pending: () => [...queue.values()],
+    pending: () => [...queue.values(), ...speedQueue.values()],
     cost: () => Object.assign({ perFrameMs: cost.frames ? Math.round((cost.ms / cost.frames) * 1000) / 1000 : 0 }, cost),
     flush: () => flush(false),
     // the checks: close an open window now (the stand stops its own recording at the same moment)

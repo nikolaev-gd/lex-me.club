@@ -2367,11 +2367,20 @@
       // A message this chat does not have — the quote's own words, «Show in chat» off.
       // A press on a quote (block 2, 2026-11-18): the chat goes to the message itself and lights it, the button
       // «down» brings the reader back (WcThread.showTurn); a message the chat does not have — its sheet.
-      openQuote(q) {
+      openQuote(q, looked) {
         const M = global.LexMessage;
         if (!q) return;
         const uid = String(q.uid || '');
         if (uid && drawn.has(uid) && typeof deps.showInChat === 'function' && deps.showInChat(uid, { back: true })) return;
+        // A message older than what the chat has read (a chat of a person opens with its last 80, 04.12.2026): the pages up
+        // to it are read (deps.earlierTo, lex_folder_turns_to) and the chat goes to it; not found — its sheet, as before.
+        if (uid && !looked && typeof deps.earlierTo === 'function') {
+          Promise.resolve().then(() => deps.earlierTo(uid)).catch(() => false).then((ok) => {
+            if (ok && typeof deps.showInChat === 'function' && deps.showInChat(uid, { back: true })) return;
+            self.openQuote(q, true);
+          });
+          return;
+        }
         if (typeof deps.sheet !== 'function') return;
         const t = uid ? drawn.get(uid) : null;
         let nodes;

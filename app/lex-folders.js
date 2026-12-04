@@ -22,7 +22,7 @@
     return c.by === 'owner' && text ? `You: ${text}` : text;
   }
 
-  // deps: folder (its id), title, signals, rpc, openChat(chatKey, wanted, held, keep) — a press on a line;
+  // deps: folder (its id), title, signals, rpc, limit(chatKey) — the size of a reading of a chat, openChat(chatKey, wanted, held, keep) — a press on a line;
   // confirm(title, text, o); onChange(payload) — the database changed something of a folder (payload.chatKey — which
   // chat): the open chat reads itself again.
   function createSection(deps) {
@@ -40,7 +40,8 @@
 
     // The chats this window holds: every line that comes on the screen is read ahead (folder_item, nothing
     // read or written by it), and a press shows the chat from it at once.
-    const held = global.LexSection.keep({ load: (key) => deps.rpc('folder_item', { p_chat_key: key }) });
+    // limit(key) — how many of its last messages a reading brings (WcHistory.folderLimit), the same as the press's own
+    const held = global.LexSection.keep({ load: (key) => deps.rpc('folder_item', deps.limit ? { p_chat_key: key, p_limit: deps.limit(key) } : { p_chat_key: key }) });
     // the photo too: a new photo of the person is read again for the bar over the chat
     const stampOf = (c) => [c.at, c.last, c.unread, c.pinned, c.photo || '', c.tick || '', c.status || ''].join('|');
     const keepOf = (key) => (item) => held.put(key, item);

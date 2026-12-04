@@ -476,6 +476,33 @@
     const fitOf = (dims, h) => Math.max(1, Math.floor((dims.height - HEAD - 2) / h));
     const titleOf = { waiting: 'Your move', day: 'Day', agents: 'Agents', news: 'News', shopping: 'Shopping list', meeting: 'Next meeting', lexmain: 'Lex' };
     const boards = new Map();   // space → { engine, store }, each made with its first showing
+    // The paths of the units pressed since the last write (setTilePath): space → id → path. Written in one change of each
+    // layout when the window is hidden or goes (a reload keeps the chat open in its unit). Its path past the 20000 characters
+    // of a layout (home_layout.sql): the board's check refuses the write (LexBoard.check, size), the tile keeps it in the
+    // window only. Written past `record`: a path is no step of undo.
+    const pathsLater = new Map();
+    // Another space on the screen writes them at once (setSpace); the host writes them after a while with no press too
+    // (writePaths, webchat/wc-app.js PATHS_IDLE_MS: this file keeps no timer).
+    function writePaths() {
+      for (const [sp, m] of pathsLater) {
+        const b = boards.get(sp);
+        if (!b || !b.store.ready) continue;
+        const l = JSON.parse(JSON.stringify(b.store.layout));
+        let n = 0;
+        for (const [id, p] of m) {
+          const t = l.tiles.find((x) => x.id === id);
+          if (!t || JSON.stringify(t.path || []) === JSON.stringify(p)) continue;
+          if (p.length) t.path = p; else delete t.path;
+          n += 1;
+        }
+        pathsLater.delete(sp);
+        if (n) b.store.change(l, 'Opened', 0);
+      }
+    }
+    if (global.document && global.addEventListener) {
+      global.document.addEventListener('visibilitychange', () => { if (global.document.visibilityState === 'hidden') writePaths(); });
+      global.addEventListener('pagehide', writePaths);
+    }
     let space = 'today';        // the space on the screen
     const journal = [];         // this window's undo: { spaces: [space | '*'], undo(), label }, the newest last
     const JOURNAL_MAX = 100;
@@ -1601,20 +1628,22 @@
       },
       // The path of a unit «list + open» (wc-board-unit.js): kept in its tile, read again after a reload. A press writes it;
       // it is no step of undo (⌘Z and ⋯ take back what was done to the board, not where Gennady looked).
+      // A press stands on the screen at once (the unit keeps its own path from the press on, wc-board-unit.js); the layout
+      // of the account gets it when the window goes to the background or away (pathsLater): a switch of a chat is no change
+      // of the board. Before 04.12.2026 every switch wrote the whole layout (lex_home_layout_put) and its signal
+      // home_layout woke every device and window of the account — up to 7 writes a press on Gennady's board.
       setTilePath(id, path) {
         const b = boards.get(space);
         if (!b || !LB.cleanPath) return false;
-        const l = JSON.parse(JSON.stringify(b.store.layout));
-        const t = l.tiles.find((x) => x.id === id);
+        const t = b.store.layout.tiles.find((x) => x.id === id);
         if (!t) return false;
         const p = LB.cleanPath(path);
-        if (JSON.stringify(t.path || []) === JSON.stringify(p)) return true;
-        if (p.length) t.path = p; else delete t.path;
-        // The account keeps a layout of at most 20000 characters (home_layout.sql): the board's check before a write
-        // (LexBoard.check, size — counted as the server counts) refuses a path that would pass it, and the tile keeps it
-        // in the window only. Written past `record`: a path is no step of undo.
-        return b.store.change(l, 'Opened', 0);
+        if (!pathsLater.has(space)) pathsLater.set(space, new Map());
+        pathsLater.get(space).set(id, p);
+        return true;
       },
+      // The paths pressed since the last write, written now (one change of each layout).
+      writePaths,
       // The widths Gennady set by the borders of the columns of a tile (webchat/wc-board-nav.js, «Границы колонок»): kept in
       // the tile (`split`: the kind of a column → px), read again after a reload; one drag — one step of undo.
       // split — the whole new set (null — every column at its default).
@@ -1667,6 +1696,7 @@
       setSpace(id) {
         const next = id && (!deps.nameOf || deps.nameOf(id)) ? String(id) : 'today';
         if (next === space) return false;
+        if (pathsLater.size) writePaths();
         const was = boards.get(space);
         if (was) { was.engine.unfocus(); if (layoutWatched) was.store.unwatch(); }
         layoutWatched = false;

@@ -294,7 +294,8 @@
     // The echo of a write done already moves nothing of its hold; a new opening (again) waits for its own write.
     const was = readHolds.get(k);
     readHolds.set(k, { order: x.order != null ? String(x.order) : null, section: x.section || null, byMessage: !!x.byMessage,
-      at: was && !x.again ? was.at : Date.now(), doneAt: was && !x.again ? was.doneAt : x.again ? null : Date.now() });
+      at: was && !x.again ? was.at : Date.now(), doneAt: was && !x.again ? was.doneAt : x.again ? null : Date.now(),
+      n: Math.max(n, was && !x.again ? was.n || 0 : 0) });
     // badge — what the icon loses now (the Dock: webchat/wc-app.js readHere)
     const out = { n, section: x.section || null, byMessage: !!x.byMessage, badge: n ? iconShareOf(badgeChatsNow, k, x, n) : 0 };
     if (badgeChatsNow) delete badgeChatsNow[k];
@@ -305,6 +306,12 @@
   function readDone(key) { const h = readHolds.get(String(key)); if (h && !h.doneAt) h.doneAt = Date.now(); }
   function readFailed(key) { readHolds.delete(String(key)); }
   // A list read without its moment (list_chats): its flag of a chat read here is taken as old until 2 s after the read.
+  // How many were unread when the chat was read here (its hold): the chat that opens reads down to its first unread with
+  // it, though its own number went to 0 at the press (webchat/wc-history.js folderLimit).
+  const unreadAtRead = (key) => {
+    const h = key != null && readHolds.get(String(key));
+    return h && Date.now() - h.at <= READ_HOLD_MS ? h.n || 0 : 0;
+  };
   const readHeld = (key) => {
     const h = key != null && readHolds.get(String(key));
     return !!h && Date.now() - h.at <= READ_HOLD_MS && (!h.doneAt || Date.now() - h.doneAt < 2000);
@@ -1846,7 +1853,7 @@
 
   // AGAIN_MS is the pauses of a failed read: «Flow» (lex-flow.js) tries again by the same ladder.
   global.LexSection = { createFrame, frameOf, peers, row, listTime, markRead, moreButton, openMenu, iconButton, gearButton, make, button, newOpId, keep,
-    count, setUnread, setSectionUnread, unread, holdRead, readDone, readFailed, readHeld, readHorizon, isImportant, markImportant, chatUnread, isMuted, markMuted, isAgentMuted, markAgentMuted,
+    count, setUnread, setSectionUnread, unread, holdRead, readDone, readFailed, readHeld, unreadAtRead, readHorizon, isImportant, markImportant, chatUnread, isMuted, markMuted, isAgentMuted, markAgentMuted,
     draft, setDrafts, paintDrafts, AGAIN_MS,
     MARKS, markSvg, sectionMark, agentFace, sectionFace, agentState, agentRow, STAGES, stageWords, liveStage,
     groupLabel, orderButton, toggle, settingRow, settingsBlock, settingsGroup, settingsFoot, settingsLead, actionButton, actionsRow, kindsList, kindsSummary,

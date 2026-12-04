@@ -290,7 +290,9 @@
   // or the window made narrow reads it.
   let convsStale = false;
   let archivedStale = false;
-  const panelUnseen = () => { try { return railOn() && !WcSidebar.isOpen(); } catch (_) { return false; } };
+  // A frame of a tile has no panel at all: its list is never on the screen (04.12.2026: one `chats` signal read the list of
+  // chats in every frame of the board, ten frames — ten list_chats and ten list_archived_chats at once).
+  const panelUnseen = () => { if (embed) return true; try { return railOn() && !WcSidebar.isOpen(); } catch (_) { return false; } };
   function readStale() {
     if (panelUnseen()) return;
     if (convsStale) { convsStale = false; archivedStale = false; refreshConversations(); return; }
@@ -375,7 +377,12 @@
   const isServiceKey = (key) => key === BOT_KEY;
   const isIncomingKey = (key) => !!key && (isServiceKey(key)
     || (!!global.LexChatProfile && INCOMING_KINDS.includes(global.LexChatProfile.kindOfKey(key))));
-  let visit = null;   // { key, since }
+  // { key, since, clean, dirty }: clean — the opening's «seen» is written; dirty — something of the chat came after it
+  // (a signal of the base about it that is not this window's echo, the channel back after a break). One «seen» a visit
+  // (04.12.2026, «Нормы на действие»): leaving a clean chat, or the window going to the background, writes nothing —
+  // everything up to the opening's write is read already. Before, every switch wrote two (the chat left and the chat
+  // pressed), and Gennady's board — up to 13 a press.
+  let visit = null;
   // The chat is looked at: a frame of a tile only while its tile is on the screen (wc-board-live.js) — a tile scrolled
   // away, a space not on the screen, a chat hidden behind the whole place mark nothing read.
   const seenHere = () => !embed || embedOn;
@@ -391,7 +398,7 @@
     endVisit();
     const v = { key, since: since || null };
     visit = v;
-    try { v.since = await seenWrite(key, true); } catch (err) {
+    try { v.since = await seenWrite(key, true); v.clean = true; } catch (err) {
       console.warn('[wc] seen:', err && err.message);
     }
   }
@@ -408,8 +415,25 @@
   // chat_open_fast.sql knows no p_open: the write goes as before.
   // The opening's write reads the chat here first, at once (readHere), and lets the server's numbers count it again once
   // it is done (readSettled).
+  // The same chat opened in two places of one window at one moment (a tile and the messenger tile, two frames of the
+  // board, the page and a frame): one write of the opening for all of them — the first; the others take its moment.
+  const SEEN_ONCE_MS = 2000;
+  const seenOnce = (() => { try { const t = global.top; return t && t.document ? (t.__lexSeenOnce || (t.__lexSeenOnce = new Map())) : new Map(); } catch (_) { return new Map(); } })();
   async function seenWrite(key, open) {
     if (open) readHere(key, true);
+    if (open) {
+      const was = seenOnce.get(key);
+      if (was && Date.now() - was.at < SEEN_ONCE_MS) {
+        // that one failed, or its frame went before its answer (a removed frame's call may never settle): this one writes
+        const late = new Promise((_, no) => setTimeout(() => no(new Error('late')), SEEN_ONCE_MS));
+        try { const r = await Promise.race([was.p, late]); readSettled(key, true); return r; } catch (_) { /* this one writes */ }
+      }
+    }
+    const p = seenPut(key, open);
+    if (open) seenOnce.set(key, { at: Date.now(), p });
+    return p;
+  }
+  async function seenPut(key, open) {
     try {
       const r = await newsRpc('lex_chat_seen', open ? { p_chat_key: key, p_open: true } : { p_chat_key: key });
       if (open) readSettled(key, true);
@@ -434,7 +458,7 @@
       v.taking = false;
       if (v.taken || visit !== v || state.conversationId !== key || !seenHere()) return;
       v.taken = true;
-      seenWrite(key, true).catch((err) => console.warn('[wc] seen:', err && err.message));
+      seenWrite(key, true).then(() => { v.clean = true; }, (err) => console.warn('[wc] seen:', err && err.message));
     };
     if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => setTimeout(go, 0)); else setTimeout(go, 0);
   }
@@ -459,6 +483,8 @@
     const v = visit;
     visit = null;
     if (!v) return;
+    // Nothing came since the opening's write: everything of it is read already, nothing to write, nothing to read again.
+    if (v.clean && !v.dirty) return;
     // Once the moment is written, the sections read the chat again for their next press.
     seenWrite(v.key, false)
       .then(() => { for (const s of Object.values(SECTIONS)) if (s.live && s.live.visited) s.live.visited(v.key); })
@@ -492,7 +518,10 @@
     return v && v.key === state.conversationId && isIncomingKey(v.key) ? { since: v.since, key: v.key } : null;
   }
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden' && visit) newsRpc('lex_chat_seen', { p_chat_key: visit.key }).catch(() => {});
+    const v = visit;
+    if (document.visibilityState !== 'hidden' || !v || (v.clean && !v.dirty)) return;
+    v.dirty = false;
+    newsRpc('lex_chat_seen', { p_chat_key: v.key }).then(() => { v.clean = true; }, () => { v.dirty = true; });
   });
 
   // The hand is down in this frame: what would draw its feed anew waits until it is up and its click is done.
@@ -662,7 +691,7 @@
   function rowRead(ref) {
     if (ref.order) return newsRpc('profi_item', { p_order: String(ref.order) });
     const key = String(ref.chatKey || '');
-    if (WcHistory.isFolderKey(key)) return newsRpc('folder_item', { p_chat_key: key });
+    if (WcHistory.isFolderKey(key)) return newsRpc('folder_item', { p_chat_key: key, p_limit: WcHistory.folderLimit(key) });
     return key ? WcBus.call('WC_READ_AHEAD', { id: key }) : Promise.resolve(null);
   }
   // The copy this device keeps of a row's chat (lex-reads.js), or null.
@@ -690,7 +719,11 @@
     }
   }
   function rowAhead(ref, hover) {
-    if (!ref || !(ref.order || ref.chatKey) || rowLive(ref)) return;
+    if (!ref || !(ref.order || ref.chatKey)) return;
+    // A chat standing in a frame of the board is read there, fresh at every signal: the row as it looks now is read. When
+    // the frame takes another chat (a press in the messenger tile), the row it left is not read again here — before
+    // 04.12.2026 the page read the chat just left once more after every switch.
+    if (rowLive(ref)) { rowsAhead.stamps.set(rowId(ref), rowStamp(ref)); return; }
     const id = rowId(ref);
     const stamp = rowStamp(ref);
     if (hover) {
@@ -916,8 +949,10 @@
   // again after a break; nothing on this page asks the server on a timer whether there is
   // something new (Gennady, 2026-11-13). The channel opens with the app (enterApp).
   // A frame of a tile follows the page's one channel (wc-board-live.js): one socket for the whole board.
+  // Every signal heard moves the epoch of the readings in flight (newsRpc): a reading after it is never joined to one before.
+  let signalEpoch = 0;
   const signals = embed && global.LexAccountEvents.createRelay ? global.LexAccountEvents.createRelay({
-    connect: embed.channel(global),
+    connect: (onMessage, onGone) => embed.channel(global)((m) => { if (m && m.type === 'signal') signalEpoch += 1; onMessage(m); }, onGone),
     log: (...a) => console.log('[wc] signals (tile):', ...a),
   }) : global.LexAccountEvents.create({
     url: WcAuth.supabaseUrl(),
@@ -926,6 +961,8 @@
     log: (...a) => console.log('[wc] signals:', ...a),
   });
   global.WcSignals = signals;
+  if (typeof signals.onAny === 'function') signals.onAny(() => { signalEpoch += 1; });
+  signals.onLive(() => { signalEpoch += 1; });
   // The heavy readers of the lists (Flow and its one read of lex_flow, the board «Today», the lists of the board) hear the
   // channel through this: the signals of 400 ms make one read (29.11.2026 — one new message gave chats, unread and folders,
   // and each read everything on its own). The followers of a chat, the money and the drafts hear it at once.
@@ -941,7 +978,19 @@
   const OWN_QUIET_MS = 1500;
   const OWN_MAX_MS = 4000;
   let ownUntil = 0;
+  let sentUntil = 0;
   const ownEcho = (sig) => !!(sig && sig.payload && sig.payload.echo && sig.payload.echo === WcHistory.echoId());
+  // The chat of the visit changed after its opening's write: its leave writes «seen» again (endVisit). A signal about
+  // another chat, or this window's own echo, changes nothing of it; a signal that names no chat may be about it.
+  const visitTouched = (event, payload) => {
+    const v = visit;
+    if (!v || !v.clean || v.dirty || ownEcho({ payload })) return;
+    const p = payload || {};
+    const named = String(p.chat || p.chatKey || p.from || '');
+    if (event === 'profi' ? v.key.startsWith('__lex_profi__') || isServiceKey(v.key) : (!named || named === v.key)) v.dirty = true;
+  };
+  for (const ev of ['chats', 'chat', 'folders', 'profi', 'em']) signals.on(ev, (payload) => visitTouched(ev, payload));
+  signals.onLive((on, info) => { if (on && !(info && info.caughtUp) && visit) visit.dirty = true; });
   // (the relay of a frame of a tile has no onAny: a frame reads no list of the page)
   if (typeof signals.onAny === 'function') signals.onAny((event, payload) => {
     if (!ownEcho({ payload })) return;
@@ -1003,6 +1052,8 @@
   // tiles of the same chat read it (the frame that sent reads its own).
   function tellSent(key, text, from) {
     if (!key) return;
+    // The window sent (or a frame of it did): the server's waves of this text follow for a few seconds (sentWaves).
+    sentUntil = Date.now() + OWN_MS;
     if (embed) { try { embed.said(global, 'sent', { key, text: text ? String(text) : null }); } catch (_) { /* the page is going */ } return; }
     // text null — a text at a time: no line yet, the tiles of the chat read their boxes
     if (text) { try { flow.markLocal(key, { sent: text }); } catch (_) { /* no lists */ } }
@@ -1013,9 +1064,18 @@
     });
   }
   const owning = () => Date.now() < ownUntil;
+  // A text sent from this window (a frame of the board tells the page, tellSent): the base answers it in waves with no
+  // echo — `folders` at once, at 0.2 s and when the relay takes it (0.5–0.8 s), the message itself at ~1 s, «delivered» at
+  // 2–3.6 s (the live journal of 04.12.2026). Every wave read the chat, the board and Flow again: one send — seven reads of
+  // the chat, two of `today`. While they come, the heavy readers wait for their end as after an echo (OWN_QUIET_MS), and
+  // the chat sent from reads once when the message has landed and once at «delivered» (SENT_QUIET_MS).
+  const sending = () => Date.now() < sentUntil;
+  const SENT_QUIET_MS = 1000;
   const quietSignals = Object.assign(Object.create(signals), {
     follow: (events, run, opts) => signals.follow(events, run, Object.assign({
-      settle: () => (owning() ? OWN_QUIET_MS : SETTLE_MS), trail: owning, maxWait: OWN_MAX_MS, drop: ownEcho,
+      // trail: a signal that comes while the reading waits moves it to SETTLE_MS after that signal (never later than
+      // OWN_MAX_MS after the first): a run of signals 0.1–0.4 s apart is one reading, not one each 400 ms
+      settle: () => (owning() || sending() ? OWN_QUIET_MS : SETTLE_MS), trail: true, maxWait: OWN_MAX_MS, drop: ownEcho,
     }, opts || {})),
   });
   // The sections hear every signal at once, as before, but not the echo. After the window's own write, a window with no
@@ -1023,7 +1083,7 @@
   // readers do; the chat open in a window reads its boxes at once (the frames never own a write: their echo is the page's).
   const echoFree = Object.assign(Object.create(signals), {
     follow: (events, run, opts) => signals.follow(events, run, Object.assign({
-      drop: ownEcho, settle: () => (owning() && !profiChat ? OWN_QUIET_MS : 0), trail: owning, maxWait: OWN_MAX_MS,
+      drop: ownEcho, settle: () => (sending() ? SENT_QUIET_MS : owning() && !profiChat ? OWN_QUIET_MS : 0), trail: () => owning() || sending(), maxWait: OWN_MAX_MS,
     }, opts || {})),
   });
 
@@ -1180,7 +1240,37 @@
   // takes the place of the thread and the composer, an item opens as an ordinary chat, and
   // the arrow in the top bar comes back. A section stays alive under the chat, so it comes
   // back at the same place. A new section is one more line in SECTIONS.
-  const newsRpc = (name, args) => WcBus.call('WC_NEWS_RPC', { name, args });
+  // One reading in flight for the same question (04.12.2026, «Нормы на действие»): a reading asked again with the same
+  // words while the first is on its way gets the first one's answer (a copy of it) — never across a signal of the base:
+  // a reading asked after a signal asks anew, the one before it may not have what the signal is about (signalEpoch).
+  // Writes, and readings that write (p_take, p_on_screen), always go.
+  const READS_ONCE = new Set(['folder_item', 'profi_item', 'lex_missed_summary', 'lex_folder_turns', 'profi_feed', 'profi_home',
+    'lex_flow', 'list_chat_money', 'lex_chat_marks', 'person_card', 'lex_em_feed_item', 'profi_bot_chat', 'list_news']);
+  const readsInFlight = new Map();
+  const readOnce = (name, args) => READS_ONCE.has(name) && !(args && (args.p_take === true || args.p_on_screen === true));
+  // A write of this window moves the epoch too, when it goes and when it is settled (WcBus.watch): a reading asked after a
+  // write began never takes the answer of one asked before it, nor one asked while it went (TanStack Query cancels and
+  // invalidates its queries in flight at a mutation for the same reason). Only the calls known to read nothing move nothing.
+  const BUS_READS = new Set(['WC_KEPT', 'WC_KEEP', 'WC_READ_AHEAD', 'WC_LOAD_CONVERSATION', 'WC_LIST_CONVERSATIONS',
+    'WC_LIST_ARCHIVED', 'WC_HOME_LAYOUT', 'WC_TODAY', 'WC_LOOKED', 'WC_TEXT_MODEL']);
+  if (typeof WcBus.watch === 'function') WcBus.watch((type, m) => {
+    if (BUS_READS.has(type) || (type === 'WC_NEWS_RPC' && readOnce(m.name, m.args))) return;
+    signalEpoch += 1;
+  });
+  const newsRpc = (name, args) => {
+    if (!readOnce(name, args)) return WcBus.call('WC_NEWS_RPC', { name, args });
+    let words;
+    try { words = `${name}|${signalEpoch}|${JSON.stringify(args || {})}`; } catch (_) { return WcBus.call('WC_NEWS_RPC', { name, args }); }
+    const was = readsInFlight.get(words);
+    // the one who joins gets its own copy, taken when the answer came — before the first asker could change it
+    if (was) return was.copy.then((raw) => (raw === undefined ? was.p : JSON.parse(raw)));
+    const p = WcBus.call('WC_NEWS_RPC', { name, args });
+    const copy = p.then((v) => (v && typeof v === 'object' ? JSON.stringify(v) : undefined), () => undefined);
+    readsInFlight.set(words, { p, copy });
+    const done = () => { if (readsInFlight.get(words) && readsInFlight.get(words).p === p) readsInFlight.delete(words); };
+    p.then(done, done);
+    return p;
+  };
   const newsPost = (kind, body) => WcBus.call('WC_NEWS_POST', { kind, body });
   const copyText = (text) => navigator.clipboard.writeText(text).then(() => true, () => false);
   // ── What a screen shows: the copy on this device first (lex-reads.js) ──────
@@ -2533,6 +2623,8 @@
     return newsCardsNow;
   }
   let unitAgentsWatched = false;
+  const PATHS_IDLE_MS = 15000;   // a unit's path waits this long after the last press (setPath below)
+  let pathsTimer = null;
   const unitAgents = () => {
     if (!(SECTIONS.agents && SECTIONS.agents.build)) return null;
     const live = ensureSection('agents');
@@ -2554,7 +2646,14 @@
       opened: (id) => newsOpened.get(String(id)) || null,
     },
     kept: boardKept,
-    setPath: (id, path) => today.setTilePath(id, path),
+    // The path of a unit goes to the layout when the window is hidden or goes, at another space, and after PATHS_IDLE_MS
+    // with no press (lex-today.js pathsLater): a run of switches is one write, a window never hidden keeps its paths too.
+    setPath: (id, path) => {
+      const ok = today.setTilePath(id, path);
+      if (pathsTimer) clearTimeout(pathsTimer);
+      pathsTimer = setTimeout(() => { pathsTimer = null; if (today.writePaths) today.writePaths(); }, PATHS_IDLE_MS);
+      return ok;
+    },
     setSplit: (id, split) => today.setTileSplit(id, split),
     refresh: () => today.refresh(),
     menu: (anchor, items) => WcUI.menu(anchor, items),
@@ -3124,6 +3223,9 @@
   // The numbers of the unread (supabase/migrations/unread_counts.sql): at the start, at every signal
   // «unread» of the account (a message came or was seen on any device) and after the channel opens again.
   async function readUnread() {
+    // A frame of a tile shows no numbers of the unread (no list, no section, no icon): the page reads them, once for the
+    // whole board (04.12.2026: one signal «unread» read lex_missed_summary in the page and in every frame — ×8).
+    if (embed) return;
     try {
       const asked = Date.now();
       const r = await newsRpc('lex_missed_summary', {});
@@ -4065,7 +4167,9 @@
     // Shown from what was held: the press takes the visit's moment on the server now, and
     // what came after the reading ahead comes at once, not in two seconds.
     if (fromHeld) {
-      if (seenHere()) newsRpc('lex_chat_seen', { p_chat_key: key }).catch(() => {});
+      // (the opening's own write — takeVisitSoon — takes it; a write here too was the second «seen» of one press)
+      const v = visit && visit.key === key ? visit : null;
+      if (seenHere() && !(v && (v.clean || v.taken || v.taking))) newsRpc('lex_chat_seen', { p_chat_key: key }).catch(() => {});
       lookEmFeed().catch((e) => console.warn('[wc] feed:', e && e.message));
     }
   }
@@ -4974,6 +5078,7 @@
       title: SECTIONS[id].title,
       signals: echoFree,
       rpc: newsRpc,
+      limit: (key) => WcHistory.folderLimit(key),
       openChat: (key, wanted, held, keepIt) => openFolderChat(id, key, wanted, held, keepIt),
       onChange: (payload) => refreshFolderChat({ payload }),
       confirm: (title, text, o) => WcUI.confirm(title, text, o),
@@ -4981,6 +5086,22 @@
   }
   function leaveFolderChat() {
     for (const s of Object.values(SECTIONS)) if (s.folder && s.live) s.live.unwatch();
+  }
+  // The pages of the chat of a folder up to a message older than what is read (a quote pressed, lex-profi.js openQuote):
+  // read by lex_folder_turns_to, as a message found by the search of the board (embedFound) → true when it is there now.
+  async function folderEarlierTo(chat, uid) {
+    const key = chat && chat.data && chat.data.chatKey;
+    if (!key || profiChat !== chat || !WcHistory.isFolderKey(key)) return false;
+    if (WcThread.shownUids().includes(uid)) return true;
+    let page = await WcHistory.pageTo(key, uid);
+    if (page && page.lost && profiChat === chat) page = await WcHistory.pageTo(key, uid);
+    if (!(page && page.found) || profiChat !== chat || state.conversationId !== key) return false;
+    const pages = WcHistory.pageTurns(key);
+    if (pages.turns.length) {
+      if (chat.words) monitorWords(pages.turns).forEach((w, u) => chat.words.set(u, w));
+      WcThread.addEarlier(pages.turns, { emEarlier: emEarlierOf({ folderMore: pages.more }) });
+    }
+    return true;
   }
   function makeFolderChat(sectionId, data, keepIt) {
     learnOwnerNames(data);
@@ -4997,6 +5118,8 @@
       clean: !!(data && global.LexChatProfile && global.LexChatProfile.profileOf(data.chatKey, data).talk),
       sheet: (o) => WcUI.sheet('wc-msg-sheet', o.title, [o.body], o.onClose),
       showInChat: (uid, o) => WcThread.showTurn(uid, o),
+      // A quote of a message older than what is read (lex-profi.js openQuote): the pages up to it, as a message found does.
+      earlierTo: (uid) => folderEarlierTo(chat, uid),
       reply: (r) => setReply(r),
       // Ask Lex about a message or several (29.11.2026): the line over the field, the arrow sends a word to Lex.
       ask: (r) => askLexLine(r),
@@ -5049,11 +5172,17 @@
   async function openFolderChat(sectionId, key, wanted, heldNow, keepIt, backTo) {
     folderOfChat = { key, sectionId };
     const back = backTo || mainTarget();
-    let held = heldNow;
+    // A copy read before more came unread than it holds (read ahead with 80, the chat has 150 unread now) is not shown:
+    // the chat opens at its first unread, and the copy would ask an earlier page beside the reading of its own.
+    const short = (h) => {
+      const c = h && h.chat && h.chat.conversation;
+      return !!(c && c.more && Array.isArray(c.turns) && c.turns.length < WcHistory.folderLimit(key));
+    };
+    let held = short(heldNow) ? null : heldNow;
     if (!(held && held.chatKey && held.chat)) {
       const copy = await kept('folder_item', { p_chat_key: key });
       if (!wanted()) return;
-      if (copy && copy.chatKey && copy.chat) {
+      if (copy && copy.chatKey && copy.chat && !short(copy)) {
         held = copy;
         if (keepIt) keepIt(copy);
       }
@@ -5068,7 +5197,7 @@
     // Read only, the place of the chat empty with the ladder meanwhile; the visit is taken once it stands (takeVisitSoon).
     let data;
     standPressed(wanted);
-    try { data = await newsRpc('folder_item', { p_chat_key: key }); } catch (e) { pressFailed(); throw e; }
+    try { data = await newsRpc('folder_item', { p_chat_key: key, p_limit: WcHistory.folderLimit(key) }); } catch (e) { pressFailed(); throw e; }
     if (!wanted()) return;
     if (!data || !data.chatKey || !data.chat) { pressFailed(); toast('The chat did not open', { error: true }); return; }
     if (keepIt) keepIt(data);
@@ -5084,6 +5213,7 @@
     if (!chat || !chat.folder || !chat.data || !chat.data.chatKey) return;
     const told = opts && opts.payload && opts.payload.chatKey;
     if (told && told !== chat.data.chatKey) return;
+    folderReadAt = Date.now();
     const look = !!(opts && opts.look);
     const take = !look && !!(opts && opts.take) && seenHere();
     const data = await newsRpc('folder_item', look ? { p_chat_key: chat.data.chatKey, p_limit: WcHistory.folderLimit(chat.data.chatKey) } : {
@@ -5205,6 +5335,8 @@
     return true;
   }
 
+  let folderReadAt = 0;      // the last reading of the open chat of a folder (refreshFolderChat)
+  const SENT_LOOK_MS = 2500;
   async function sendToFolderNow(chat, words, quoteUid, pending, piece) {
     // The number of the press, made at the press: the bubble carries it, the server's row and the message it becomes carry
     // it too (send_turn_link.sql), so the message takes the bubble where it stands.
@@ -5243,7 +5375,10 @@
       if (out && out.ok === false) { failed(out.text || 'Try again.', true); return false; }
       if (out && out.test) toast('The folder is in the test mode: the text went to your test chat.');
       chat.localSet(local, { state: 'taken' });
-      refreshFolderChat().catch((e) => console.warn('[wc] folder chat:', e && e.message));
+      // The bubble stands taken; the chat reads itself at the waves of the base this text brings (sentWaves: when it lands,
+      // at «delivered»). No wave in SENT_LOOK_MS (the channel down) — it reads itself then.
+      const readAt = folderReadAt;
+      setTimeout(() => { if (profiChat === chat && folderReadAt === readAt) refreshFolderChat().catch((e) => console.warn('[wc] folder chat:', e && e.message)); }, SENT_LOOK_MS);
       return true;
     };
     // The server took it and its queue could not send it (the row «failed»): Retry is the same press with a new number,
@@ -7704,14 +7839,16 @@
       const mine = keys.filter((k) => !k.startsWith('__lex_profi__'));
       if (!mine.length) return;
       const open = state.conversationId;
-      if (panelUnseen() && !mine.some((k) => !k || k === open)) { convsStale = true; return; }
+      // The chat open is a chat of a person (a folder): its name and messages are its own read's (folder_item, at the
+      // signal «folders»), the list of the chats of Lex has nothing for it.
+      if (panelUnseen() && !mine.some((k) => !k || (k === open && !WcHistory.isFolderKey(k)))) { convsStale = true; return; }
       await refreshConversations();
       if (open && mine.includes(open)) catchUpOpenChat(open);
     }, { settle: SETTLE_MS, drop: ownEcho });
     // The unread of the account changed on any device (unread_counts.sql): the numbers of the
     // lines, the section buttons are read anew; after a break of the channel — once more.
     // (the echo of this window's own «seen» is counted by it already: localRead)
-    signals.follow(['unread'], () => readUnread(), { settle: SETTLE_MS, drop: ownEcho });
+    if (!embed) signals.follow(['unread'], () => readUnread(), { settle: SETTLE_MS, drop: ownEcho });
     // «Typing» from a messenger (the canvas «Служебное ленты», 29.11.2026): who writes or records a voice message in a
     // chat of a person or a group now — the signal `typing` { chat, name, act: 'typing' | 'voice' | 'stop' }. A word
     // stands 6 s unless it comes again, as in Telegram. No program on the server sends this signal yet: the page is

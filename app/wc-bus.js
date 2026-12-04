@@ -23,6 +23,11 @@
 
   const handlers = new Map();
   const subs = new Set();
+  // The watchers of the calls (watch below): told when a call goes and when it is settled.
+  const watchers = new Set();
+  const tell = (type, payload, phase) => {
+    for (const fn of Array.from(watchers)) { try { fn(type, payload || {}, phase); } catch (_) { /* a watcher breaks nothing */ } }
+  };
 
   const WcBus = {
     on(type, handler) {
@@ -49,7 +54,18 @@
         throw new Error('WcBus: no handler for "' + type + '". '
           + 'Registered: ' + WcBus.types().join(', '));
       }
-      return handler(Object.assign({ type }, payload || {}));
+      if (!watchers.size) return handler(Object.assign({ type }, payload || {}));
+      tell(type, payload, 'start');
+      try { return await handler(Object.assign({ type }, payload || {})); } finally { tell(type, payload, 'end'); }
+    },
+
+    // fn(type, payload, 'start' | 'end') — every call of this document, when it goes and when it is settled (either way).
+    // The page's one reading in flight (wc-app.js newsRpc) hears the writes by it: a reading asked after a write began
+    // never takes the answer of one asked before it. → a function that stops the watching.
+    watch(fn) {
+      if (typeof fn !== 'function') return () => {};
+      watchers.add(fn);
+      return () => { watchers.delete(fn); };
     },
 
     subscribe(fn) {
