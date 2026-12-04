@@ -1910,7 +1910,27 @@
         const bottom = Math.max(r.bottom, b.getBoundingClientRect().bottom);
         if (y >= r.top && y <= (opensInside(b) && !kidsOf(b) ? bottom : r.bottom) && x >= r.left - GUTTER - 6 && x <= r.right) best = b;
       }
-      return best;
+      return this.calloutAt(x, y) || best;
+    }
+
+    // A callout is one block with its first line, as in Notion: over that line (and the padding above it, and the
+    // margin left of the card) the handle is the callout's — also when its own empty line folded away (lx-hollow)
+    // and its first block stands there by the icon. Its other blocks keep their own handles.
+    calloutAt(x, y) {
+      let hit = null;
+      for (const b of this.view.dom.querySelectorAll('.lx-block')) {
+        const row = rowOf(b);
+        if (row.dataset.type !== 'callout' || !shown(b)) continue;
+        const box = b.getBoundingClientRect();
+        let lineBottom = row.getBoundingClientRect().bottom;
+        if (row.classList.contains('lx-hollow')) {
+          const kids = kidsOf(b);
+          const first = kids && kids.firstElementChild;
+          if (first) lineBottom = first.classList.contains('lx-block') ? rowOf(first).getBoundingClientRect().bottom : first.getBoundingClientRect().top + 24;
+        }
+        if (y >= box.top && y <= lineBottom && x >= box.left - GUTTER - 6 && x <= box.right) hit = b;
+      }
+      return hit;
     }
 
     onMove(e) {
@@ -1930,7 +1950,11 @@
       const text = row.querySelector('.lx-text') || row;
       const cs = getComputedStyle(text);
       const lh = parseFloat(cs.lineHeight) || 24;
-      const r = this.local(row.getBoundingClientRect());
+      // A callout's handle stands left of its card, as in Notion, not over its icon; so do the handles of the blocks
+      // right inside it (the card's padding is too narrow for them).
+      const up = b.parentElement && b.parentElement.classList.contains('lx-children') && b.parentElement.parentElement;
+      const card = row.dataset.type === 'callout' ? b : (up && up.firstElementChild && up.firstElementChild.dataset.type === 'callout' ? up : null);
+      const r = this.local((card || row).getBoundingClientRect());
       const tr = this.local(text.getBoundingClientRect());
       const top = tr.top + (lh - 24) / 2 - (GUTTER_ZONE_H - 24) / 2;
       // Touch: only the handle stands, right at the text («+» is the toolbar's over the keyboard).
