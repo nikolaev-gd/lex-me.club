@@ -97,14 +97,21 @@ html.lx-banding .lx-doc .ProseMirror, html.lx-grabbing .lx-doc .ProseMirror { us
 .lx-c[data-type="heading"] > .lx-mark { margin-right: 2px; }
 .lx-root > .lx-block:first-child > .lx-c[data-type="heading"] { margin-top: 0; }
 
-/* Bullets: a disc, then a ring, then a square, as Notion nests them. */
+/* Bullets: a disc, then a ring, then a square, as Notion nests them — counted only over bullets right inside bullets
+   (checked in Notion 05.12.2026): a bullet inside a toggle, a callout or a line of text is a disc again. */
 .lx-c[data-type="bullet"]::before {
   content: ''; flex: none; box-sizing: border-box;
   width: 6px; height: 6px; margin: 9px 9px 0; border-radius: 50%; background: currentColor;
 }
-.lx-children .lx-c[data-type="bullet"]::before { background: transparent; border: 1.5px solid currentColor; }
-.lx-children .lx-children .lx-c[data-type="bullet"]::before { background: currentColor; border: 0; border-radius: 0; }
-.lx-children .lx-children .lx-children .lx-c[data-type="bullet"]::before { background: currentColor; border-radius: 50%; }
+.lx-block:has(> .lx-c[data-type="bullet"]) > .lx-children > .lx-block > .lx-c[data-type="bullet"]::before {
+  background: transparent; border: 1.5px solid currentColor;
+}
+.lx-block:has(> .lx-c[data-type="bullet"]) > .lx-children > .lx-block:has(> .lx-c[data-type="bullet"]) > .lx-children > .lx-block > .lx-c[data-type="bullet"]::before {
+  background: currentColor; border: 0; border-radius: 0;
+}
+.lx-block:has(> .lx-c[data-type="bullet"]) > .lx-children > .lx-block:has(> .lx-c[data-type="bullet"]) > .lx-children > .lx-block:has(> .lx-c[data-type="bullet"]) > .lx-children > .lx-block > .lx-c[data-type="bullet"]::before {
+  background: currentColor; border: 0; border-radius: 50%;
+}
 
 /* Numbers come from consecutive numbered siblings; the editor writes each one as data-n. */
 .lx-c[data-type="numbered"]::before {

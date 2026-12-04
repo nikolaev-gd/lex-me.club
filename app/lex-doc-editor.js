@@ -934,7 +934,8 @@
             }
           }
           // Numbers of numbered lists: a run of numbered siblings counts 1, 2, 3; anything else
-          // between them starts again. Nested runs count a, b, c, then i, ii, iii.
+          // between them starts again. A run right inside a numbered line counts a, b, c, then i, ii, iii; inside anything
+          // else (a toggle, a callout, a bullet) it counts 1, 2, 3 again, as in Notion (checked 05.12.2026).
           const number = (container, start, depth) => {
             let n = 0, pos = start;
             container.forEach((child) => {
@@ -944,7 +945,7 @@
                   n += 1;
                   decos.push(Decoration.node(pos + 1, pos + 1 + c.nodeSize, { 'data-n': listMark(n, depth) }));
                 } else n = 0;
-                if (child.childCount > 1) number(child.child(1), pos + 1 + c.nodeSize + 1, depth + 1);
+                if (child.childCount > 1) number(child.child(1), pos + 1 + c.nodeSize + 1, c.type.name === 'numbered' ? depth + 1 : 0);
               } else {
                 n = 0;
                 let cp = pos + 1;
