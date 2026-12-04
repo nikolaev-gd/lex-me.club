@@ -471,6 +471,29 @@
     return true;
   }
 
+  // Cmd+Enter, as in Notion: a toggle (or a toggle heading) opens or closes, a to-do is checked or unchecked — the
+  // block of the caret or every chosen block.
+  function cmdFlip(state, dispatch) {
+    const sel = state.selection;
+    const at = [];
+    if (sel instanceof BlockSelection) {
+      for (let p = sel.from; p < sel.to;) { const n = state.doc.nodeAt(p); if (!n) break; at.push(p); p += n.nodeSize; }
+    } else {
+      const b = blockAround(sel.$from);
+      if (b) at.push(b.pos);
+    }
+    const tr = state.tr;
+    let fold = false, todo = false;
+    for (const p of at) {
+      const c = tr.doc.nodeAt(p).child(0);
+      if (isFold(c)) { tr.setNodeMarkup(p + 1, null, { ...c.attrs, open: !c.attrs.open }); fold = true; }
+      else if (c.type.name === 'todo') { tr.setNodeMarkup(p + 1, null, { ...c.attrs, checked: !c.attrs.checked }); todo = true; }
+    }
+    if (!fold && !todo) return false;
+    if (dispatch) dispatch(todo ? tr : tr.setMeta('addToHistory', false));
+    return true;
+  }
+
   function cmdEscape(state, dispatch, view) {
     const sel = state.selection;
     if (sel instanceof BlockSelection) {
@@ -1019,6 +1042,7 @@
         Tab: run((s, d) => cmdIndent(s, d, false)),
         'Shift-Tab': run((s, d) => cmdIndent(s, d, true)),
         Escape: run(cmdEscape),
+        'Mod-Enter': run(cmdFlip),
         ArrowUp: () => run(cmdArrow(-1, false))() || ((this.editor.lxUi && this.editor.lxUi.upToTitle()) || false),
         ArrowDown: run(cmdArrow(1, false)),
         'Shift-ArrowUp': run(cmdArrow(-1, true)),
