@@ -2258,6 +2258,16 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 .wc-menu-item .wc-menu-check svg { color: var(--fg); }
 .wc-menu-head { padding: 8px 10px 6px; color: var(--fg-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
 .wc-menu-sep { height: 1px; margin: 4px 6px; background: var(--line); }
+/* A switch in a menu (В7.8 `switch`, «Full width» of a page of Docs, 04.12.2026): a track 28 × 16 at the right, the
+ * knob 12; on — the main colour, off — the hover grey. The press flips it in place, the menu stays. */
+.wc-menu-switch {
+  flex: 0 0 auto; display: flex; align-items: center; width: 28px; height: 16px; padding: 2px; box-sizing: border-box;
+  border-radius: 8px; background: var(--bg-hover); transition: background-color 120ms ease;
+}
+.wc-menu-switch > i { display: block; width: 12px; height: 12px; border-radius: 50%; background: var(--fg-muted); transition: transform 120ms ease, background-color 120ms ease; }
+.wc-menu-item[aria-checked="true"] > .wc-menu-switch { background: var(--accent); }
+.wc-menu-item[aria-checked="true"] > .wc-menu-switch > i { background: var(--accent-fg); transform: translateX(12px); }
+@media (prefers-reduced-motion: reduce) { .wc-menu-switch, .wc-menu-switch > i { transition: none; } }
 /* The menu of a document (В7.8, 2026-11-28): the key of an item at its right, the mark of a submenu, a field at the
    top, a grid of emoji; the submenu is a second card at the side; a menu driven from the keyboard of the text (the «/»
    menu) shows its item with the ground of the chosen, not the cursor's. */

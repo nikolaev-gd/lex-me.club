@@ -1672,6 +1672,18 @@
         if (v) t.split = v; else delete t.split;
         return record(space, l, 'Column width', 0);
       },
+      // The list of a unit hidden (Gennady 04.12.2026, В7.120, as the sidebar of Notion): the open thing takes the whole
+      // tile. Kept in the tile (`hide`), read again after a reload; one step of undo, no version of the layout (as `split`).
+      setTileHide(id, on) {
+        const b = boards.get(space);
+        if (!b) return false;
+        const l = JSON.parse(JSON.stringify(b.store.layout));
+        const t = l.tiles.find((x) => x.id === id);
+        if (!t) return false;
+        if (!!t.hide === !!on) return true;
+        if (on) t.hide = true; else delete t.hide;
+        return record(space, l, on ? 'Hide list' : 'Show list', 0);
+      },
       putFree,
       // The board of the space on the screen is drawn and its layout known (nothing may be put before: it would be written
       // over the layout of the account), and no hand holds a tile.

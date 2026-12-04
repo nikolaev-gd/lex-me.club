@@ -45,6 +45,32 @@
   // One id for this tab: two tabs of one browser are two clients (the signal of one is news for the other).
   const CLIENT = `web-${(global.crypto && global.crypto.randomUUID) ? global.crypto.randomUUID() : String(Math.random()).slice(2)}`;
 
+  // ── the menu of one page: one list for every place a page of Docs is named (Gennady 28.11.2026; 04.12.2026 — the tree of
+  // «Pages» gets the same) — the tree of the section (its ⋯, the right button), ⋯ of the page, ⋯ of a document tile, the
+  // rows of the tree of the unit «Pages» (wc-board-unit.js). Each place gives its own acts; the items, their words, icons
+  // and order are here only. acts: { inside(id), versions(id), copy(id), trash(id) } (no `inside` — no «Add a page
+  // inside»); o.window — «Open in new window» on top (LexChatWindow can open a window of a page).
+  function pageMenu(id, acts, o) {
+    const W = global.LexChatWindow;
+    const win = !!(o && o.window) && !!W && !!id;
+    return [
+      ...(win ? [{ label: 'Open in new window', icon: 'window', onSelect: () => W.open({ view: 'doc', key: id }) }, { separator: true }] : []),
+      ...(acts.inside ? [{ label: 'Add a page inside', icon: 'plus', onSelect: () => acts.inside(id) }] : []),
+      { label: 'Version history', icon: 'refresh', onSelect: () => acts.versions(id) },
+      { label: 'Copy as Markdown', icon: 'copy', onSelect: () => acts.copy(id) },
+      { separator: true },
+      { label: 'Move to Trash', icon: 'trash', danger: true, onSelect: () => acts.trash(id) },
+    ];
+  }
+  // «Full width» of ⋯ of a page (Gennady 04.12.2026): first in the menu; session — the LexDocSession of the page shown.
+  const widthItem = (session) => ({ label: 'Full width', icon: 'width', switch: session.wide(), onSelect: (on) => { session.setWide(on); } });
+  // The page as Markdown into the clipboard (flush — what waits of it goes first).
+  async function copyPage(call, id, flush) {
+    if (flush) await flush();
+    const j = await call('/markdown', { id }, null);
+    await navigator.clipboard.writeText((j && j.markdown) || '');
+  }
+
   const SVG_NS = 'http://www.w3.org/2000/svg';
   function mark(paths, size) {
     const n = document.createElementNS(SVG_NS, 'svg');
@@ -78,6 +104,61 @@
     if (text != null) n.textContent = text;
     return n;
   };
+
+  // ── the tree of pages (В7.96): one row and one action row for the section and the unit «Pages» (wc-board-unit.js) ──
+  // treeRow(p, o) — a row of a page: the fold (o.kids, o.open, o.onToggle()), its emoji or the mark of a page, the name
+  // (o.title), ⋯ (o.onMenu(anchor) — also the right button) and «+» (o.onAdd()) at its end, under the cursor; o.depth,
+  // o.active — the open page; o.onOpen(e) — a press of the row. treeAction(cls, kind, label, onClick) — «New page»
+  // (kind 'plus'), «Trash» (kind 'trash') under the tree.
+  function treeRow(p, o) {
+    const row = make('div', `lex-docs-row${o.active ? ' is-active' : ''}`);
+    row.setAttribute('role', 'treeitem');
+    row.tabIndex = 0;
+    row.dataset.id = p.id;
+    row.style.setProperty('--depth', String(o.depth || 0));
+    if (o.kids) row.setAttribute('aria-expanded', o.open ? 'true' : 'false');
+    if (o.active) row.setAttribute('aria-current', 'page');
+    const fold = make('button', `lex-docs-fold${o.kids ? '' : ' is-empty'}${o.open ? ' is-open' : ''}`);
+    fold.type = 'button';
+    fold.tabIndex = -1;
+    fold.setAttribute('aria-label', o.open ? 'Collapse' : 'Expand');
+    if (o.kids) fold.appendChild(mark(P.chevron, 14));
+    fold.addEventListener('click', (e) => { e.stopPropagation(); if (o.kids && o.onToggle) o.onToggle(); });
+    const ico = make('span', 'lex-docs-ico');
+    if (p.icon) ico.textContent = p.icon; else ico.appendChild(mark(P.page, 16));
+    const name = make('span', 'lex-docs-name', o.title);
+    const act = (paths, label, title, fn) => {
+      const b = make('button', 'lex-docs-act');
+      b.type = 'button';
+      b.tabIndex = -1;
+      b.setAttribute('aria-label', label);
+      b.title = title;
+      b.appendChild(mark(paths, 16));
+      b.addEventListener('click', (e) => { e.stopPropagation(); fn(b); });
+      return b;
+    };
+    const more = act(P.dots, 'More', 'Delete, versions and more', (b) => o.onMenu(b));
+    const plus = act(P.plus, 'Add a page inside', 'Add a page inside', () => o.onAdd());
+    row.append(fold, ico, name, more, plus);
+    row.addEventListener('click', (e) => o.onOpen(e));
+    row.addEventListener('keydown', (e) => {
+      if (e.target !== row) return;
+      if (e.key === 'Enter') { e.preventDefault(); o.onOpen(e); }
+      else if (e.key === 'ArrowRight' && o.kids && !o.open && o.onToggle) { e.preventDefault(); o.onToggle(); }
+      else if (e.key === 'ArrowLeft' && o.open && o.onToggle) { e.preventDefault(); o.onToggle(); }
+    });
+    row.addEventListener('contextmenu', (e) => { e.preventDefault(); o.onMenu({ left: e.clientX, top: e.clientY, right: e.clientX, bottom: e.clientY }); });
+    return row;
+  }
+  function treeAction(cls, kind, label, onClick) {
+    const b = make('button', `lex-docs-row is-action ${cls}`);
+    b.type = 'button';
+    const ico = make('span', 'lex-docs-ico');
+    ico.appendChild(mark(P[kind], 16));
+    b.append(make('span', 'lex-docs-fold is-empty'), ico, make('span', 'lex-docs-name', label));
+    b.addEventListener('click', onClick);
+    return b;
+  }
 
   function when(at) {
     const d = new Date(at);
@@ -127,7 +208,7 @@
       events: ['docs'],
       check: (signal) => onSignal(signal),
       tools: [moreBtn],
-      onBack: (to) => { if (to === 'home') closeInner(); else if (to === 'versions') closePreview(); },
+      onBack: (to) => { if (to === 'home') { closeInner(); leaveEntered(); } else if (to === 'versions') closePreview(); },
     });
 
     // ── the screen: the tree on the left, the page on the right ─────────────────────────────────────────────────────
@@ -137,8 +218,8 @@
     const navHead = make('div', 'lex-docs-tree-head', 'Pages');
     const list = make('div', 'lex-docs-list');
     list.setAttribute('role', 'tree');
-    const newRow = treeAction('lex-docs-new', P.plus, 'New page', () => { createPage(null); });
-    const trashRow = treeAction('lex-docs-trash', P.trash, 'Trash', () => { showTrash(); });
+    const newRow = treeAction('lex-docs-new', 'plus', 'New page', () => { createPage(null); });
+    const trashRow = treeAction('lex-docs-trash', 'trash', 'Trash', () => { showTrash(); });
     nav.append(navHead, list, newRow, trashRow);
     const pane = make('main', 'lex-docs-page');
     const state = make('div', 'lex-docs-state');
@@ -150,15 +231,6 @@
     frame.body.appendChild(split);
     frame.body.classList.add('lex-docs-body');
 
-    function treeAction(cls, paths, label, onClick) {
-      const b = make('button', `lex-docs-row is-action ${cls}`);
-      b.type = 'button';
-      const ico = make('span', 'lex-docs-ico');
-      ico.appendChild(mark(paths, 16));
-      b.append(make('span', 'lex-docs-fold is-empty'), ico, make('span', 'lex-docs-name', label));
-      b.addEventListener('click', onClick);
-      return b;
-    }
 
     // ── the tree ────────────────────────────────────────────────────────────────────────────────────────────────────
     const pages = new Map();   // id → { id, parent_id, position, title, icon, rev, updated_at, has_children }
@@ -225,51 +297,18 @@
     }
 
     function rowOf(p, depth) {
-      const kids = kidsOf(p.id).length > 0;
-      const on = !!now() && now().id === p.id;
-      const row = make('div', `lex-docs-row${on ? ' is-active' : ''}`);
-      row.setAttribute('role', 'treeitem');
-      row.tabIndex = 0;
-      row.dataset.id = p.id;
-      row.style.setProperty('--depth', String(depth));
-      if (kids) row.setAttribute('aria-expanded', opened.has(p.id) ? 'true' : 'false');
-      if (on) row.setAttribute('aria-current', 'page');
-      const fold = make('button', `lex-docs-fold${kids ? '' : ' is-empty'}${opened.has(p.id) ? ' is-open' : ''}`);
-      fold.type = 'button';
-      fold.tabIndex = -1;
-      fold.setAttribute('aria-label', opened.has(p.id) ? 'Collapse' : 'Expand');
-      if (kids) fold.appendChild(mark(P.chevron, 14));
-      fold.addEventListener('click', (e) => { e.stopPropagation(); if (kids) toggle(p.id); });
-      const ico = make('span', 'lex-docs-ico');
-      if (p.icon) ico.textContent = p.icon; else ico.appendChild(mark(P.page, 16));
-      const name = make('span', 'lex-docs-name', titleOf(p));
-      const more = make('button', 'lex-docs-act');
-      more.type = 'button';
-      more.tabIndex = -1;
-      more.setAttribute('aria-label', 'More');
-      more.title = 'Delete, versions and more';
-      more.appendChild(mark(P.dots, 16));
-      more.addEventListener('click', (e) => { e.stopPropagation(); pageMenu(more, p.id); });
-      const plus = make('button', 'lex-docs-act');
-      plus.type = 'button';
-      plus.tabIndex = -1;
-      plus.setAttribute('aria-label', 'Add a page inside');
-      plus.title = 'Add a page inside';
-      plus.appendChild(mark(P.plus, 16));
-      plus.addEventListener('click', (e) => { e.stopPropagation(); createPage(p.id); });
-      row.append(fold, ico, name, more, plus);
-      row.addEventListener('click', (e) => {
-        if (dragged) return;
-        // Cmd-click (Ctrl-click off the Mac): the page in a window of its own, as a chat's row does (lex-chat-window.js).
-        if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && canWindow(p.id)) { e.preventDefault(); openWindow(p.id); return; }
-        openPage(p.id);
+      const row = treeRow(p, {
+        depth, kids: kidsOf(p.id).length > 0, open: opened.has(p.id), active: !!now() && now().id === p.id, title: titleOf(p),
+        onToggle: () => toggle(p.id),
+        onMenu: (anchor) => openPageMenu(anchor, p.id),
+        onAdd: () => createPage(p.id),
+        onOpen: (e) => {
+          if (dragged) return;
+          // Cmd-click (Ctrl-click off the Mac): the page in a window of its own, as a chat's row does (lex-chat-window.js).
+          if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && canWindow(p.id)) { e.preventDefault(); openWindow(p.id); return; }
+          openPage(p.id);
+        },
       });
-      row.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') { e.preventDefault(); openPage(p.id); }
-        else if (e.key === 'ArrowRight' && kids && !opened.has(p.id)) { e.preventDefault(); toggle(p.id); }
-        else if (e.key === 'ArrowLeft' && opened.has(p.id)) { e.preventDefault(); toggle(p.id); }
-      });
-      row.addEventListener('contextmenu', (e) => { e.preventDefault(); pageMenu({ left: e.clientX, top: e.clientY, right: e.clientX, bottom: e.clientY }, p.id); });
       row.addEventListener('pointerdown', (e) => startDrag(e, row, p.id));
       return row;
     }
@@ -556,26 +595,22 @@
 
     // ── the menu of a page (the row's ⋯, a right click) and of the screen (⋯ of the bar) ──────────────────────────
     function pageItems(id) {
-      return [
-        ...(canWindow(id) ? [{ label: 'Open in new window', icon: 'window', onSelect: () => openWindow(id) }, { separator: true }] : []),
-        { label: 'Add a page inside', icon: 'plus', onSelect: () => createPage(id) },
-        { label: 'Version history', icon: 'refresh', onSelect: () => showVersions(id) },
-        { label: 'Copy as Markdown', icon: 'copy', onSelect: () => copyMarkdown(id) },
-        { separator: true },
-        { label: 'Move to Trash', icon: 'trash', danger: true, onSelect: () => deletePage(id) },
-      ];
+      return pageMenu(id, { inside: createPage, versions: showVersions, copy: copyMarkdown, trash: deletePage }, { window: canWindow(id) });
     }
-    function pageMenu(anchor, id) { UI().menu(anchor, pageItems(id)); }
+    function openPageMenu(anchor, id) { UI().menu(anchor, pageItems(id)); }
     // ⋯ of the thin bar (wc-app.js, screenMenu) and of the section's own bar: the open page's items, a new page, Trash.
+    // «Full width» (Gennady 04.12.2026): the first item of ⋯ of the open page — on by default; off, this page's text is a
+    // column of 820. The page's own field on the server (LexDocSession setWide): the same on every device.
     function menuItems() {
       if (noRight || frame.screen !== 'home') return [];
       const c = now();
       // The window of one page: its own items only (no new page, no Trash: those are the main window's).
-      if (soloId) return c && !c.trashed ? pageItems(c.id).filter((x) => x.label !== 'Add a page inside' && x.label !== 'Move to Trash') : [];
+      if (soloId) return c && !c.trashed ? [widthItem(session), { separator: true }, ...pageItems(c.id).filter((x) => x.label !== 'Add a page inside' && x.label !== 'Move to Trash')] : [];
       const items = [];
       // The open page first: «Open in new window» on top, as in the menu of its row.
       if (c && !c.trashed) items.push(...pageItems(c.id).filter((x) => x.label !== 'Add a page inside'));
       items.unshift({ label: 'New page', icon: 'pencil', onSelect: () => createPage(null) });
+      if (c && !c.trashed) items.unshift(widthItem(session), { separator: true });
       items.push({ label: 'Trash', icon: 'archive', onSelect: () => showTrash() });
       return items;
     }
@@ -583,9 +618,7 @@
 
     async function copyMarkdown(id) {
       try {
-        if (now() && now().id === id) await session.flush();
-        const j = await call('/markdown', { id }, null);
-        await navigator.clipboard.writeText((j && j.markdown) || '');
+        await copyPage(call, id, now() && now().id === id ? () => session.flush() : null);
       } catch (e) {
         say(`Not copied. ${(e && e.message) || ''}`.trim(), true);
       }
@@ -654,6 +687,20 @@
       frame.reset();
       if (now() && now().id === pageId) await session.readAgain(true); else await openPage(pageId);
       readTree().catch(() => {});
+      leaveEntered();
+    }
+
+    // A screen of the section entered from outside its first one (Trash or Version history from ⋯ of a tile, from the tree of
+    // «Pages», wc-section-make.js put `act`): «‹» on it leads out of the section, back where it was asked from — not to the
+    // tree and the page of the section (Gennady 04.12.2026: «уровнем над деревом, ‹ — назад»). A Restore there leads out too.
+    let entered = false;
+    function leaveEntered() {
+      if (!entered) return false;
+      entered = false;
+      const out = deps.out && typeof deps.out === 'function' ? deps.out() : null;
+      if (!out || typeof out.go !== 'function') return false;
+      setTimeout(() => out.go(), 0);
+      return true;
     }
 
     async function showTrash() {
@@ -689,7 +736,7 @@
           sub: `${when(p.deleted_at)} · ${left(p.days_left)}${p.pages_inside ? ` · ${p.pages_inside} inside` : ''}`,
           onClick: () => UI().menu(row, [{ label: 'Restore', icon: 'retry', onSelect: async () => {
             // Back to the page that came back, not Trash (a narrow window gets its arrow «Pages» there).
-            if (await restorePage(p.id)) { frame.reset(); narrowPage(true); }
+            if (await restorePage(p.id)) { frame.reset(); if (!leaveEntered()) narrowPage(true); }
           } }]),
         });
         return row;
@@ -705,6 +752,7 @@
             // Back to its page, where the block stands again — not Trash.
             frame.reset();
             if (now() && now().id === b.page_id) { await session.readAgain(true); narrowPage(true); } else await openPage(b.page_id);
+            leaveEntered();
           } }]),
         });
         return row;
@@ -780,7 +828,11 @@
       barName,
       menu: menuItems,
       // The items of one page (⋯ of a tile that shows it, wc-app.js docItems) and the screens they open.
-      screenAt: (at, id) => (at === 'trash' ? showTrash() : at === 'versions' && id ? showVersions(id) : null),
+      screenAt: (at, id) => {
+        if (at !== 'trash' && !(at === 'versions' && id)) return null;
+        entered = true;
+        return at === 'trash' ? showTrash() : showVersions(id);
+      },
       addInside: (id) => createPage(id),
       // What is open over the page (the place of a tile after a reload); a version is not kept, its list is.
       where: () => {
@@ -818,5 +870,5 @@
     return live;
   }
 
-  global.WcDocs = { createSection, _flatten: (b, h) => DS().flatten(b, h), _canon: (v) => DS().canon(v) };
+  global.WcDocs = { createSection, pageMenu, widthItem, copyPage, treeRow, treeAction, _flatten: (b, h) => DS().flatten(b, h), _canon: (v) => DS().canon(v) };
 })(typeof self !== 'undefined' ? self : globalThis);

@@ -53,6 +53,10 @@
     trash: 'M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6',
     dots: 'M12 5h.01M12 12h.01M12 19h.01',
     copy: 'M9 9h10v10H9zM5 15V5h10',
+    // «Full width» of ⋯ of a page of Docs (04.12.2026): the arrows out to both sides.
+    width: 'M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4',
+    // The list of a unit hidden and shown (В7.120): a panel with its column at the left.
+    panel: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM9 4v16',
     // The player and the file of a recording (the history of Scribe, В7.114).
     play: 'M8 5v14l11-7z',
     pause: 'M8 5v14M16 5v14',
@@ -261,6 +265,10 @@
   //                                                          `keys` — more words a filter field finds it by;
   //                                                          `disabled` — seen pale (0.5), not pressed nor reached by
   //                                                          the arrows (В7.8: a choice that has no room now);
+  //                                                          `switch` (true or false) — a setting turned on and off
+  //                                                          in place (В7.8, «Full width» of a page): a small switch
+  //                                                          at the right, the press flips it and calls onSelect(on),
+  //                                                          the menu stays;
   //   { label, icon | svg, items: [...] | () => [...] }      an item that opens a submenu at its side: on hover, a click
   //                                                          or →; ← and Escape go back to it;
   //   { separator }  { head: 'text' }
@@ -372,22 +380,32 @@
         }));
       }
       const choice = it.checked === true || it.checked === false;
+      const flip = it.switch === true || it.switch === false;
       const words = it.note
         ? el('span.wc-menu-words', {}, [el('span.wc-menu-label', { text: it.label }), el('span.wc-menu-note', { text: it.note })])
         : el('span.wc-menu-label', { text: it.label });
       const sub = !!it.items;
-      const b = el('button.wc-menu-item' + (it.danger ? '.is-danger' : '') + (it.checked ? '.is-checked' : ''), {
-        type: 'button', role: choice ? 'menuitemradio' : 'menuitem', 'aria-checked': choice ? String(!!it.checked) : null,
+      const b = el('button.wc-menu-item' + (it.danger ? '.is-danger' : '') + (it.checked ? '.is-checked' : '') + (flip ? '.is-switch' : ''), {
+        type: 'button', role: choice ? 'menuitemradio' : flip ? 'menuitemcheckbox' : 'menuitem',
+        'aria-checked': choice ? String(!!it.checked) : flip ? String(!!it.switch) : null,
         'aria-haspopup': sub ? 'menu' : null, disabled: it.disabled ? true : null, dataset: { words: wordsOf(it) },
         onclick: () => {
           if (it.disabled) return;
           if (sub) { openSub(b, it, ctl, true); return; }
+          // A switch flips where it stands: the menu stays open, the item says its new state.
+          if (flip) {
+            const on = b.getAttribute('aria-checked') !== 'true';
+            b.setAttribute('aria-checked', String(on));
+            it.onSelect(on);
+            return;
+          }
           closeMenu(); it.onSelect();
         },
       }, [itemIcon(it), words,
         it.kbd ? el('span.wc-menu-kbd', { text: it.kbd }) : null,
         sub ? el('span.wc-menu-more', {}, [icon('chevron')]) : null,
-        it.checked ? el('span.wc-menu-check', {}, [icon('tick')]) : null]);
+        it.checked ? el('span.wc-menu-check', {}, [icon('tick')]) : null,
+        flip ? el('span.wc-menu-switch', { 'aria-hidden': 'true' }, [el('i')]) : null]);
       b.addEventListener('mouseenter', () => {
         // One lit item, as in Notion: the cursor takes the keyboard's place (unless one types into the field).
         if (!ctl.focus) ctl.setActive(b);

@@ -49,9 +49,10 @@
 //
 // The layout (the account keeps it, user_settings.data.homeLayout.<space>-g5, supabase/migrations/home_layout.sql — the
 // door wants an object with `cols`, so `cols: []` is written beside):
-//   { v: 2, cols: [], g: 5, tiles: [{ id, x, y, w, h, chats?: [ref], ref?: { … }, path?: [key], split?: { <kind>: px } }] }
+//   { v: 2, cols: [], g: 5, tiles: [{ id, x, y, w, h, chats?: [ref], ref?: { … }, path?: [key], split?: { <kind>: px },
+//     hide?: true }] }
 // x 0…3, y 0…1, w and h 1 or 2. `split` — the widths set by the borders of its columns (webchat/wc-board-nav.js widthsOf,
-// cleanSplit). The key is its own (keyOf): the layouts of before — `<space>-g4` (any size in 16 columns), `<space>` (the
+// cleanSplit); `hide` — the list of the unit hidden, the open thing the whole width (В7.120, wc-board-unit.js). The key is its own (keyOf): the layouts of before — `<space>-g4` (any size in 16 columns), `<space>` (the
 // designer's grid, the columns) — are read once, never written (store, `legacy`), and laid into the 8 cells (convert):
 // every block to the nearest of the four sizes (≤ 6 of 16 columns — 1 column, else 2; ≤ 4 rows — 1 row, else 2), by its
 // old order (y, x) to the first free places; what does not fit goes to a space of its own «<name> 2» (o.overflow).
@@ -614,6 +615,7 @@
     if (!n.chats && Array.isArray(t.path) && t.path.length) n.path = cleanPath(t.path);
     const split = cleanSplit(t.split);
     if (split) n.split = split;
+    if (t.hide === true) n.hide = true;
     seen.add(id);
     return n;
   }

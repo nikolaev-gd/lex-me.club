@@ -11,7 +11,8 @@
 //
 // The page of a tile is its `ref.page`; a tile without one (the default of People) shows the page opened last in Docs on
 // this device, else the first page of the tree — it never makes a page. The title in the head opens the list of pages:
-// the one picked becomes the tile's page (setRef). «Docs ›» opens the section at that page, in this tile.
+// the one picked becomes the tile's page (setRef). No «Docs ›» in the head (Gennady 04.12.2026: the block of documents is
+// Docs itself; the link opened the same pages one level deeper): Trash, Version history and the rest are ⋯ of the tile.
 //
 // A tile of the pages (kind 'pages') is the list of the pages of Docs (`ref.parent` — those inside one page, else the
 // top ones): a press opens the page in that tile and only there (webchat/wc-board-open.js: the unit of Docs picks it, else
@@ -88,10 +89,7 @@
         title.addEventListener('click', () => pickPage(id, title));
         const state = make('span', 'lex-board-doc-state');
         state.setAttribute('role', 'status');
-        const open = make('button', 'lex-today-link lex-board-doc-open', 'Docs ›');
-        open.type = 'button';
-        open.addEventListener('click', () => { const x = docs.get(id); if (d.openDocs) d.openDocs(x && x.page, id.split('~')[0]); });
-        head.append(title, state, open);
+        head.append(title, state);
         const sheet = make('div', 'lex-board-doc-sheet');
         sheet.dataset.boardScroll = '1';
         el.append(head, sheet);
@@ -279,11 +277,12 @@
       },
       // The pages of Docs for the catalog (read once when asked first).
       pages() { if (!pages) { readTree(); return null; } return [...pages.values()]; },
-      // A new page of Docs at the top of the tree, by that name (the catalog «Add block»: «New page “…”»): its id, or null.
-      async newPage(title) {
+      // A new page of Docs at the top of the tree (or inside `parent`: «+» of a row of the tree of «Pages»), by that name (the
+      // catalog «Add block»: «New page “…”»): its id, or null.
+      async newPage(title, parent) {
         const id = uuid();
-        const j = await d.call('', null, { command: uuid(), client: `board-${TAB}`, op: 'page_create', id, parent_id: null, title: oneLine(title) });
-        const page = (j && j.page) || { id, parent_id: null, title: oneLine(title) };
+        const j = await d.call('', null, { command: uuid(), client: `board-${TAB}`, op: 'page_create', id, parent_id: parent || null, title: oneLine(title) });
+        const page = (j && j.page) || { id, parent_id: parent || null, title: oneLine(title) };
         if (pages) pages.set(id, Object.assign({ position: Number.MAX_SAFE_INTEGER, has_children: false }, page));
         readTree().catch(() => {});
         return id;
@@ -314,6 +313,9 @@
         if (t) t.onPick = onPick || null;
         return el;
       },
+      // The session of the page a tile or a column shows (key — the tile's id, a column's `<id>~unit`), or null: «Full width»
+      // of ⋯ of the tile (wc-app.js docItems, WcDocs.widthItem).
+      sessionOf: (key) => { const t = docs.get(key); return t && t.page && t.session && t.session.current() ? t.session : null; },
       // For the live checks: the session of a tile.
       _tile: (id) => docs.get(id) || null,
     };

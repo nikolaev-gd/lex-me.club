@@ -69,7 +69,10 @@
 //   openAsBlock(id, pull)   «Open as a block» (lex-today.js openAsBlock)
 //   kept                    what stands open over a reload (webchat/wc-board-kept.js): the screen and what is inside it, the
 //                           branches open in the tree of Docs, the words of ⌘F
-//   newPage()               «New page» of the tree: → Promise of its id
+//   newPage(id, parent)     «New page» of the tree and «+» of a row (inside that page): → Promise of its id
+//   pageMenu(id, page)      the items of the menu of a row of the tree (WcDocs.pageMenu with the acts of the tile)
+//   openTrash(id)           «Trash» under the tree: the section Docs at Trash over the tile, «‹» back
+//   setHide(id, on)         the list of the tile hidden or shown (В7.120): the layout keeps it, a step of undo
 // gives: tile(id, dims, block) → the node of the unit, or null (no unit: the tile draws itself); press(blockId, row, ref)
 // → true when a row of a unit took the press; openIn(id, ref), named(id, ref) — a chat opened not by its row; holds(id, ref),
 // holdsScreen(id, agent, at), openScreen(id, agent, at) — asked from outside the board; isUnit(id, dims).
@@ -116,6 +119,7 @@
   const CHEV_D = 'M9 6l6 6-6 6';
   const CLOCK_D = 'M12 7v5l3 2M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z';
   const NEW_D = 'M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4';
+  const PANEL_D = 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM9 4v16';
   const make = (tag, cls, text) => {
     const n = document.createElement(tag);
     if (cls) n.className = cls;
@@ -153,6 +157,7 @@
       if (!u) {
         const made = { slot, id, nav: null, seeded: false, news: new Map(), made: new Set(), open: new Set(), cols: new Map(), pvPaths: new Map(),
           el: null, wait: new Map(), cur: -1, find: null, leafOn: false, pressed: false, back: null, bar: null,
+          hidden: false, canHide: false, panel: null, panelIn: null, peek: null, edge: null, peekOn: false, peekPath: '',
           root: null, rootKey: null, ref: null, openSpec: null, kept: false, back0: null,
           // What is open here (wc-board-nav.js); the path set from outside is the layout's (the live checks set it so).
           get path() { return this.nav.path; }, set path(p) { this.nav.seed(p); } };
@@ -378,7 +383,7 @@
         if (yes && !m) {
           m = make('span', 'lex-unit-onboard', 'on board');
           m.title = 'It stands on the board as a block of its own';
-          const title = r.querySelector('.lex-section-row-title') || r.querySelector('.lex-unit-tree-name');
+          const title = r.querySelector('.lex-section-row-title') || r.querySelector('.lex-docs-name');
           if (title) title.after(m); else r.appendChild(m);
         } else if (!yes && m) m.remove();
       }
@@ -572,32 +577,37 @@
       if (d.chat.focusField) d.chat.focusField(u.slot);
       return true;
     }
+    // The tree of «Pages» (Gennady 04.12.2026): the rows of the tree of the section Docs (WcDocs.treeRow, В7.96) — ⋯ and «+»
+    // under the cursor, the right button the same menu as ⋯ (WcDocs.pageMenu through d.pageMenu: the window, a page inside,
+    // Version history, Copy as Markdown, Move to Trash), «New page» and «Trash» under the tree. Version history and Trash
+    // open in this tile, a level over the tree (the section Docs over the tile, «‹» — back).
     function treeCol(u, L, sel) {
       if (!d.doc || !d.doc.known()) { if (d.doc) d.doc.read(); return ladder(u, 'tree', 'Docs', () => d.doc && d.doc.read()); }
       loaded(u, 'tree');
+      const W = global.WcDocs;
       const c = cached(u, 'tree|0', () => listCard('Docs'));
       const rows = [];
+      const add = (parent) => {
+        if (!d.newPage) return;
+        Promise.resolve(d.newPage(u.id, parent)).then((pid) => {
+          if (!pid) return;
+          if (parent) u.open.add(parent);
+          active = u.slot;
+          pick(u, L.lv, pid);
+        });
+      };
       const walk = (parent, depth) => {
         for (const p of d.doc.kids(parent)) {
           if (rows.length > 300) return;
-          const kids = d.doc.hasKids(p.id);
           const open = u.open.has(p.id);
-          const r = make('div', 'lex-unit-tree-row');
-          r.style.paddingLeft = `${8 + depth * 20}px`;
-          const tw = make('button', `lex-unit-twist${open ? ' is-open' : ''}`);
-          tw.type = 'button';
-          tw.disabled = !kids;
-          tw.setAttribute('aria-label', open ? 'Collapse' : 'Expand');
-          tw.setAttribute('aria-expanded', String(open));
-          if (kids) tw.appendChild(icon(CHEV_D));
-          tw.addEventListener('click', (e) => { e.stopPropagation(); if (open) u.open.delete(p.id); else u.open.add(p.id); refresh(); });
-          const name = make('button', 'lex-unit-tree-name', d.doc.titleOf(p));
-          name.type = 'button';
-          name.dataset.id = p.id;
-          // The name is the press of the row: held and moved, the page comes out as a document tile 4×4 (wave 4).
-          name.dataset.boardMain = '1';
-          name.addEventListener('click', () => pick(u, L.lv, p.id));
-          r.append(tw, name);
+          const r = W.treeRow(p, {
+            depth, kids: d.doc.hasKids(p.id), open, active: p.id === sel, title: String(p.title || '').replace(/\s+/g, ' ').trim() || 'Untitled',
+            onToggle: () => { if (open) u.open.delete(p.id); else u.open.add(p.id); refresh(); },
+            onMenu: (anchor) => { if (d.menu && d.pageMenu) d.menu(anchor, d.pageMenu(u.id, p.id)); },
+            onAdd: () => add(p.id),
+            onOpen: () => pick(u, L.lv, p.id),
+          });
+          // The row is the press: held and moved, the page comes out as a document tile 4×4 (wave 4).
           pullable(r, { tile: { kind: 'doc', ref: { page: p.id } } });
           markPicked(r, p.id === sel, p.id === L.pvKey);
           rows.push(r);
@@ -605,7 +615,10 @@
         }
       };
       walk(null, 0);
-      putRows(c.box, rows.length ? rows : [make('div', 'lex-today-empty', 'No pages yet.')]);
+      if (!rows.length) rows.push(make('div', 'lex-today-empty', 'No pages yet.'));
+      if (d.newPage) rows.push(W.treeAction('lex-docs-new', 'plus', 'New page', () => add(null)));
+      if (d.openTrash) rows.push(W.treeAction('lex-docs-trash', 'trash', 'Trash', () => d.openTrash(u.id)));
+      putRows(c.box, rows);
       return c.el;
     }
     function pageCol(u, L, dims, colW) {
@@ -837,6 +850,61 @@
         },
       };
     }
+    // ── the list hidden (В7.120, Gennady 04.12.2026, as the sidebar of Notion) ──
+    // The columns before the open thing go; it takes the whole tile. The same button: in the head of the list (right) while
+    // it stands, in the head of the open thing (left, before its title) while hidden. The mouse on the left edge of the tile
+    // (8) or on that button — the list comes over the open thing (next frame, no motion of its own, В6); a row picked or
+    // the mouse away — it goes; the button — it stands again. ⌘\ does the same. Kept in the tile (`hide`), as `split`.
+    const HIDE_KEY = '⌘\\';
+    function panelButton(u, which) {
+      const k = which === 'in' ? 'panelIn' : 'panel';
+      let b = u[k];
+      if (!b) {
+        b = make('button', `wc-icon-btn lex-board-chat-btn lex-unit-panel${which === 'in' ? ' is-in' : ''}`);
+        b.type = 'button';
+        b.appendChild(icon(PANEL_D));
+        b.addEventListener('click', (e) => { e.stopPropagation(); setHidden(u, !u.hidden); });
+        if (which === 'in') {
+          b.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') peekShow(u, true); });
+          b.addEventListener('pointerleave', (e) => peekLeave(u, e));
+        }
+        u[k] = b;
+      }
+      const what = u.root === 'docs' ? 'pages' : 'list';
+      b.title = `${u.hidden ? 'Show' : 'Hide'} ${what} ${HIDE_KEY}`;
+      b.setAttribute('aria-label', `${u.hidden ? 'Show' : 'Hide'} ${what}`);
+      b.setAttribute('aria-expanded', String(!u.hidden));
+      return b;
+    }
+    function setHidden(u, on) {
+      if (!u.canHide || !d.setHide) return false;
+      u.peekOn = false;
+      return d.setHide(u.id, !!on);
+    }
+    function peekShow(u, on) {
+      if (!u.hidden || !u.peek) on = false;
+      u.peekOn = !!on;
+      if (u.peek) u.peek.classList.toggle('is-open', u.peekOn);
+      if (u.el) u.el.classList.toggle('is-peek', u.peekOn);
+    }
+    // Away from the edge, the list over the open thing and the button — it goes; a menu of its row (⋯) keeps it.
+    function peekLeave(u, e) {
+      const to = e && e.relatedTarget;
+      const inside = (n) => !!(n && to && (n === to || n.contains(to)));
+      if (inside(u.peek) || inside(u.edge) || inside(u.panelIn) || inside(document.getElementById('wc-menu'))) return;
+      peekShow(u, false);
+    }
+    function peekParts(u) {
+      if (!u.peek) {
+        u.peek = make('div', 'lex-unit-peek lex-live-cover');
+        u.peek.addEventListener('pointerleave', (e) => peekLeave(u, e));
+        u.edge = make('div', 'lex-unit-edge lex-live-cover');
+        u.edge.setAttribute('aria-hidden', 'true');
+        u.edge.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') peekShow(u, true); });
+        u.edge.addEventListener('pointerleave', (e) => peekLeave(u, e));
+      }
+      return u;
+    }
     function tile(id, dims, block) {
       const root = rootOf(d.kindOf(id), block && block.ref);
       // The unit of one agent has no list of rows of its own to fall back to: it stands at any size, one column (a stack).
@@ -852,10 +920,24 @@
       // The widths: the open thing flexes, the others keep what Gennady set by their borders (the tile's `split`; while a
       // border is in the hand — what it says now), wc-board-nav.js widthsOf.
       u.split = (block && block.split) || null;
-      const wd = N.widthsOf(lay.vis, width, { ent: lay.inside && lay.screen === 'beside', split: Object.assign({}, u.split || {}, u.liveSplit || {}) });
+      const wOpt = { ent: lay.inside && lay.screen === 'beside', split: Object.assign({}, u.split || {}, u.liveSplit || {}) };
+      const wdAll = N.widthsOf(lay.vis, width, wOpt);
+      // The list hidden (В7.120): the columns before the open thing (`h` of them) stand in the list over it, at their own
+      // widths; the rest share the tile. Too narrow for two columns — one, as before, and no button.
+      u.canHide = lay.vis.length >= 2 && wdAll.flex > 0;
+      u.hidden = u.canHide && !!(block && block.hide);
+      const h = u.hidden ? wdAll.flex : 0;
+      u.h = h;
+      const wd = h ? N.widthsOf(lay.vis.slice(h), width, wOpt) : wdAll;
       u.wd = wd;
       u.width = width;
       const ws = wd.ws;
+      // A row picked (the path moved) or the list shown again: the list over the open thing goes.
+      const pathNow = u.path.join('\n');
+      if (!u.hidden || pathNow !== u.peekPath) u.peekOn = false;
+      u.peekPath = pathNow;
+      let panelAt = null;
+      let panelInAt = null;
       const chatSlot = u.slot;
       const fixed = ws.reduce((a, w) => a + (w || 0), 0);
       const nFlex = ws.filter((w) => w == null).length || 1;
@@ -890,8 +972,11 @@
       // the tile opens each as a block too — a column head has no ⋯ of its own (the reviewer's pass of 30.11.2026).
       u.levelSpecs = lay.all.filter((L) => !L.pv && L.lv > 0 && L.lv <= picked && L !== openL && !isLeaf(L.kind) && L.kind !== 'ent')
         .map((L) => ({ title: oneLine(L.title || ''), spec: headPull(u, L, null) })).filter((x) => x.spec);
+      const peekCols = [];
       lay.vis.forEach((L, i) => {
-        const colW = ws[i] != null ? ws[i] : Math.max(0, (width - fixed) / nFlex);
+        const j = i - h;
+        const w = j < 0 ? wdAll.ws[i] : ws[j];
+        const colW = w != null ? w : Math.max(0, (width - fixed) / nFlex);
         const sel = L.kind === 'ent' ? null : (lay.all[L.lv + 1] && !lay.all[L.lv + 1].pv ? lay.all[L.lv + 1].key : null);
         const first = i === 0 && lay.folded.length > 0;
         let node = null;
@@ -921,7 +1006,7 @@
               node = d.chat.leaf(chatSlot, c.ref, {
                 nav: u.nav, place: lay.inside && !L.pv ? lay.screen : null, now: u.pressed, archived: c.archived, onAct: L.pv ? actOf(u, L, lay) : null,
                 back: first ? () => backTo(u) : null, backTo: first ? (searchOf(u) && searchOf(u).isOpen ? 'Search' : lay.folded[lay.folded.length - 1].title) : null,
-                sash: wd.ent != null ? sashSpec(u, 'ent', -1, 'right', 'Resize the card') : null,
+                sash: j >= 0 && wd.ent != null ? sashSpec(u, 'ent', -1, 'right', 'Resize the card') : null,
                 hold: first ? (anchor) => pathMenu(u, anchor) : null,
                 newChat: root === 'agents' || root === 'agent' ? (a) => newChat(u, a) : (a) => newChatHere(u, L, a),
               });
@@ -935,11 +1020,11 @@
         col.dataset.lv = String(L.lv);
         col.dataset.kind = L.kind;
         col.tabIndex = -1;
-        col.classList.toggle('is-flex', ws[i] == null);
+        col.classList.toggle('is-flex', w == null);
         col.classList.toggle('is-preview', !!L.pv);
-        col.classList.toggle('is-current', u.cur === i);
-        col.style.width = ws[i] != null ? `${ws[i]}px` : '';
-        if (wd.ent != null && i === wd.flex) col.style.setProperty('--lex-ent-w', `${wd.ent}px`); else col.style.removeProperty('--lex-ent-w');
+        col.classList.toggle('is-current', u.cur === j);
+        col.style.width = w != null ? `${w}px` : '';
+        if (wd.ent != null && j === wd.flex) col.style.setProperty('--lex-ent-w', `${wd.ent}px`); else col.style.removeProperty('--lex-ent-w');
         // The head of the first column: «‹ <parent>» (a chat and a passport have their own) and the path folded under it.
         // The screen of a chat alone in its column has the head: «‹ <the chat>», the path under it.
         const head = node.querySelector ? (lay.inside && lay.screen === 'alone' && node.querySelector('.lex-board-ent > .lex-today-head')) || node.querySelector('.lex-board-sec.is-sub .lex-today-head') || node.querySelector('.lex-today-head') : null;
@@ -952,6 +1037,21 @@
             const bar = pathBar(u, lay);
             if (bar.previousSibling !== head) head.after(bar);
           } else if (u.bar && node.contains(u.bar)) u.bar.remove();
+          // The button of the hidden list (В7.120): the head of the first list, right; hidden — the head of the open thing,
+          // left (after «‹» of its own). The list over the open thing comes under it: the same button stands over the left
+          // of its head (room left for it), a press there keeps the list.
+          head.classList.toggle('lex-unit-head-room', u.hidden && i === 0);
+          if (u.canHide && !u.hidden && i === 0) {
+            const b = panelButton(u, 'list');
+            if (b.parentNode !== head || head.lastChild !== b) head.appendChild(b);
+            panelAt = b;
+          }
+          if (u.hidden && j === 0) {
+            const b = panelButton(u, 'in');
+            const at = head.firstChild && head.firstChild.classList && head.firstChild.classList.contains('lex-board-back') ? head.firstChild.nextSibling : head.firstChild;
+            if (b.parentNode !== head || b !== at) head.insertBefore(b, at);
+            panelInAt = b;
+          }
         }
         // The head of the open thing pulls it out; the passport column — by its own head (the whole screen is marked:
         // its body is no place to start a gesture). The rows of a list say «on board» for what stands as a tile.
@@ -964,8 +1064,9 @@
         if (u.find && u.find.i === i) parts.unshift(findBar(u, node));
         if (col.childNodes.length !== parts.length || [...col.childNodes].some((n, j) => n !== parts[j])) col.replaceChildren(...parts);
         if (u.find && u.find.i === i) filterRows(node, u.find.text);
-        cols.push(col);
+        if (j < 0) peekCols.push(col); else cols.push(col);
       });
+      for (const [b, at] of [[u.panel, panelAt], [u.panelIn, panelInAt]]) if (b && !at) b.remove();
       // The borders between the columns (wc-board-nav.js splitter): each widens the column on the side away from the one that
       // flexes; its zone lies over that column.
       const row = [];
@@ -976,14 +1077,22 @@
           if (side) {
             const what = side.key === 'ent' ? 'the card' : 'the list';
             const sp = sashSpec(u, side.key, left ? 1 : -1, left ? 'left' : 'right', `Resize ${what}`);
-            const h = cached(u, `sash|${i}`, () => ({ sash: N.splitter(sp) }));
-            h.sash.update(sp);
-            h.el = h.sash.el;
-            row.push(h.el);
+            const sh = cached(u, `sash|${i}`, () => ({ sash: N.splitter(sp) }));
+            sh.sash.update(sp);
+            sh.el = sh.sash.el;
+            row.push(sh.el);
           }
         }
         row.push(c);
       });
+      if (h) {
+        peekParts(u);
+        u.peek.style.width = `${lay.vis.slice(0, h).reduce((a, L, i) => a + (wdAll.ws[i] || 0), 0)}px`;
+        if (u.peek.childNodes.length !== peekCols.length || [...u.peek.childNodes].some((n, k) => n !== peekCols[k])) u.peek.replaceChildren(...peekCols);
+        row.push(u.edge, u.peek);
+      }
+      u.el.classList.toggle('is-hidden-list', !!h);
+      peekShow(u, u.peekOn);
       if (u.el.childNodes.length !== row.length || [...u.el.childNodes].some((n, j) => n !== row[j])) u.el.replaceChildren(...row);
       // The chat of a column closed (its level is not in the path any more, or the chat is gone). Gone — its frame goes. Closed
       // by «‹» — its frame stays parked for the next chat pressed in this column (02.12.2026: in a stack every press loaded the
@@ -1023,7 +1132,7 @@
     }
     function filterRows(node, text) {
       const t = String(text || '').trim().toLowerCase();
-      for (const r of node.querySelectorAll('.lex-section-row, .lex-unit-tree-row')) r.hidden = !!t && !r.textContent.toLowerCase().includes(t);
+      for (const r of node.querySelectorAll('.lex-section-row, .lex-docs-row:not(.is-action)')) r.hidden = !!t && !r.textContent.toLowerCase().includes(t);
     }
     function onKey(e) {
       if (!active) return;
@@ -1040,7 +1149,8 @@
       const cmdF = (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && String(e.key).toLowerCase() === 'f';
       if (cmdF) {
         if (!mine) return;
-        const i = u.cur >= 0 && u.cur < u.lay.vis.length ? u.cur : 0;
+        // The column with the cursor (counted on the screen: a hidden list is not one of them).
+        const i = Math.min(u.lay.vis.length - 1, (u.cur >= 0 ? u.cur : 0) + (u.h || 0));
         const L = u.lay.vis[i];
         e.preventDefault();
         e.stopPropagation();
@@ -1052,10 +1162,18 @@
         refresh();
         return;
       }
+      // ⌘\ — the list hidden or shown (В7.120); a chat in its frame tells it (wc-app.js, the word 'key').
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key === '\\') {
+        if (!mine || !u.canHide) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setHidden(u, !u.hidden);
+        return;
+      }
       if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
       if (!mine) return;
-      const n = u.lay.vis.length;
+      const n = u.el.querySelectorAll(':scope > .lex-unit-col').length;
       const was = u.cur < 0 ? n - 1 : u.cur;
       const next = Math.max(0, Math.min(n - 1, was + (e.key === 'ArrowRight' ? 1 : -1)));
       e.preventDefault();
@@ -1253,7 +1371,7 @@
         u.nav.close(true);
         for (const k of [...u.wait.keys()]) loaded(u, k);
         // The node of a page outlives its unit (wc-board-doc.js): the arrow and the path of this one leave it.
-        for (const n of [u.back, u.bar]) if (n) n.remove();
+        for (const n of [u.back, u.bar, u.panel, u.panelIn]) if (n) n.remove();
         units.delete(slot);
         if (active === slot) active = null;
       }
@@ -1267,6 +1385,8 @@
       found,
       searchBack,
       openIn,
+      // ⌘\ pressed in a chat of a unit (its frame tells the page, wc-app.js said): the list of that unit hidden or shown.
+      hideKey(slot) { const u = units.get(slot); if (!u || !u.el || !u.el.isConnected || !u.canHide) return false; active = slot; setHidden(u, !u.hidden); return true; },
       // This tile is drawn as a unit now.
       stands: (id) => { const u = units.get(slotOf(id)); return !!(u && u.el && u.el.isConnected && u.root); },
       // What stands in it, for ⋯ of the tile (wc-app.js): the agent of its last agent level, the page, the letter.

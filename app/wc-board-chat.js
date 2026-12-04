@@ -526,7 +526,9 @@
     function sameHead(old, head, noBack) {
       if (!old || !head || !old.classList || !old.classList.contains('lex-board-chat-head')) return false;
       const a = old.cloneNode(true);
-      for (const x of a.querySelectorAll('.lex-unit-back')) x.remove();
+      // the button of the hidden list (wc-board-unit.js, В7.120) and its room are the unit's as well
+      for (const x of a.querySelectorAll('.lex-unit-back, .lex-unit-panel')) x.remove();
+      a.classList.remove('lex-unit-head-room');
       // the pull the unit put on the head (setPull) is the unit's too
       if (!head.hasAttribute('data-board-hpull')) a.removeAttribute('data-board-hpull');
       // The photo of whom the chat is with comes a moment after the head is drawn (LexMessage.avatar: the picture, then

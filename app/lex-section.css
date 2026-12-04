@@ -1158,7 +1158,7 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 
 /* ── В7.108 a document tile (webchat/wc-board-doc.js, 29.11.2026) ────────────────────────────────────────────────────
  * The page of Docs alive in a tile: the head — the page's name (a press — the list of pages to pick; the rest of the head
- * drags the tile), the word of saving, «Docs ›»; under it the page as the section draws it (lex-doc-editor.css), scrolling inside the tile. */
+ * drags the tile), the word of saving (no «Docs ›» since 04.12.2026); under it the page as the section draws it (lex-doc-editor.css), scrolling inside the tile. */
 .lex-board-block > .lex-today.lex-board-doc { display: flex; flex-direction: column; overflow: hidden; }
 .lex-board-doc-head { flex: 0 0 auto; gap: 8px; }
 .lex-board-doc-title {
@@ -1182,7 +1182,6 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 .lex-board-doc-title:hover { color: var(--lex-section-muted, rgba(127, 127, 127, .95)); }
 .lex-board-doc-state { flex: 1 0 auto; text-align: right; color: var(--lex-section-faint, rgba(127, 127, 127, .8)); font-size: 12px; line-height: 16px; }
 .lex-board-doc-state.is-error { color: var(--danger, #d33); }
-.lex-board-doc-open { flex: 0 0 auto; }
 .lex-board-doc-sheet { position: relative; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .lex-board-doc-sheet .lex-docs-editor { min-height: 100%; }
 /* A page in a narrow tile: the headings shrink with the tile (never a word cut in two: «При / вет», the live check
@@ -1451,6 +1450,28 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
   border-right: 1px solid var(--lex-section-line, rgba(127, 127, 127, .25)); outline: none; }
 .lex-unit-col:last-child { border-right: 0; }
 .lex-unit-col.is-flex { flex: 1 1 auto; }
+/* The list hidden (В7.120, wc-board-unit.js; docs/spec/20-chat.md, «Единица: спрятанный список»; Gennady 04.12.2026, as
+ * the sidebar of Notion). The button «panel»: icon 18, face 32, zone 44, --fg-muted, under the mouse --bg-hover. Hidden —
+ * the open thing has the whole tile; the left edge (8) or the button bring the list over it: --bg-raised, radius 12,
+ * --shadow-lg, 8 from the edges of the tile, as wide as the list. Over the live chats (6): 7, as the zones of the hand.
+ * It stands in the next frame, no motion of its own (В6). */
+.lex-board-block > .lex-today.lex-board-unit-root { position: relative; }
+.lex-unit-col:has(+ .lex-unit-edge) { border-right: 0; }
+.lex-unit-panel { position: relative; flex: 0 0 44px; width: 44px; height: 44px; border-radius: 22px; background: none; color: var(--fg-muted); }
+.lex-unit-panel:hover, .lex-unit-panel:active { background: none; }
+.lex-unit-panel::before { content: ""; position: absolute; inset: 6px; border-radius: 8px; background: transparent; transition: background-color 120ms ease; }
+.lex-unit-panel:hover::before { background: var(--bg-hover); }
+.lex-unit-panel:active::before { background: var(--bg-active); }
+.lex-unit-panel svg { position: relative; width: 18px; height: 18px; }
+.lex-today-head > .lex-unit-panel:last-child { margin-left: auto; }
+.lex-unit-edge { position: absolute; left: 0; top: 0; bottom: 0; z-index: 7; width: 8px; }
+.lex-unit-peek { position: absolute; left: 8px; top: 8px; bottom: 8px; z-index: 7; display: none; flex-direction: row; overflow: hidden;
+  background: var(--bg-raised); border-radius: 12px; box-shadow: var(--shadow-lg); }
+.lex-unit-peek.is-open { display: flex; }
+.lex-unit-peek > .lex-unit-col { background: var(--bg-raised); }
+.lex-board-unit-root.is-peek .lex-unit-panel.is-in { z-index: 8; }
+.lex-unit-peek .lex-today-head.lex-unit-head-room { padding-left: 48px; }
+@media (prefers-reduced-motion: reduce) { .lex-unit-panel::before { transition: none; } }
 /* The border of two columns (wc-board-nav.js splitter; Gennady 02.12.2026, «Границы колонок»): it takes no room — the line
  * is the column's own 1 px; the hand takes it in a zone of 8 px over the column it widens (never over a chat: its live frame
  * would take the pointer), the line under the hand and in the hand is the strong line, 2 px. */
@@ -1491,19 +1512,10 @@ html.lex-split-drag, html.lex-split-drag * { cursor: col-resize !important; }
 .lex-board-ent-tile { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .lex-board-ent.is-tile { flex: 1 1 auto; min-width: 0; border-left: 0; }
 [data-board-hpull] { cursor: grab; }
-.lex-unit-col .lex-section-row.is-preview-pick, .lex-unit-tree-row.is-preview-pick { box-shadow: inset 2px 0 0 var(--line-strong, var(--lex-section-line)); }
-.lex-unit-col .lex-section-row.is-picked, .lex-unit-tree-row.is-picked { background: var(--lex-section-active, rgba(127, 127, 127, .2)); }
+.lex-unit-col .lex-section-row.is-preview-pick, .lex-unit-col .lex-docs-row.is-preview-pick { box-shadow: inset 2px 0 0 var(--line-strong, var(--lex-section-line)); }
+.lex-unit-col .lex-section-row.is-picked { background: var(--lex-section-active, rgba(127, 127, 127, .2)); }
 .lex-unit-loading { color: var(--fg-muted, var(--lex-section-muted)); }
-/* The tree of Docs in one level: a row a page, its triangle opens what is inside it (as Notion). */
-.lex-unit-tree-row { display: flex; align-items: center; gap: 0; min-height: 44px; padding-right: 8px; border-radius: 6px; }
-.lex-unit-tree-row:hover { background: var(--lex-section-hover, rgba(127, 127, 127, .14)); }
-.lex-unit-twist { flex: 0 0 32px; width: 32px; height: 44px; display: inline-flex; align-items: center; justify-content: center; padding: 0;
-  border: 0; background: none; color: var(--fg-muted, var(--lex-section-muted)); cursor: pointer; }
-.lex-unit-twist:disabled { cursor: default; }
-.lex-unit-twist svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform 120ms ease; }
-.lex-unit-twist.is-open svg { transform: rotate(90deg); }
-.lex-unit-tree-name { flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--fg); font: inherit;
-  font-size: 15px; line-height: 20px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+/* The tree of «Pages» is the tree of Docs (В7.96, WcDocs.treeRow; webchat/wc-docs.css): its rows, ⋯ and «+», New page, Trash. */
 .lex-unit-col[data-kind="tree"] .lex-board-list-rows { padding: 4px 8px; }
 /* A news read only (previewed): its title, its line, its text; «Open the news» opens its chat. */
 .lex-unit-read { padding: 4px 16px 12px; user-select: text; -webkit-user-select: text; }

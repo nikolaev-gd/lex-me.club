@@ -113,6 +113,12 @@
       if (e.key !== 'Escape' || e.defaultPrevented) return;
       setTimeout(() => { if (!e.defaultPrevented) tell('escape'); }, 0);
     });
+    // ⌘\ in the frame: the list of its unit hidden or shown (В7.120) — the keys of a frame do not reach the page.
+    document.addEventListener('keydown', (e) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key !== '\\') return;
+      e.preventDefault();
+      tell('key', { k: 'hide' });
+    }, true);
     // A message carried out of this chat onto a chat tile of the board (decision 13): by its bubble (out of its words,
     // which stay to select) or by its file. The page carries it (wc-board-chat.js carryFrom): the press, each move and
     // the release are told to it in this frame's coordinates — a press held in a frame keeps its moves here.
@@ -2503,6 +2509,7 @@
         if ((!menu || menu.hidden) && (!modal || modal.hidden)) { catalog.close(); return; }
       }
       if (word === 'focus' || word === 'act') boardPress = 'chat';
+      if (word === 'key' && data && data.k === 'hide') { if (boardUnit) boardUnit.hideKey(slot); return; }
       if (word === 'sent' && data && data.key) tellSent(String(data.key), data.text, slot);
       // A frame read its chat (its opening, the echo of its write) or its write of «seen» ended: the lists are the page's.
       if (word === 'read' && data && data.key) {
@@ -2657,6 +2664,12 @@
       return ok;
     },
     setSplit: (id, split) => today.setTileSplit(id, split),
+    // The list of a tile hidden or shown (В7.120): kept in the tile, a step of undo, no version of the layout.
+    setHide: (id, on) => today.setTileHide(id, on),
+    // The tree of «Pages» (В7.96 in a unit): the menu of a row, a new page (inside one, or at the top), Trash in the tile.
+    pageMenu: (id, page) => pageRowItems(id, page),
+    newPage: boardDoc ? (id, parent) => said(boardDoc.newPage('', parent), 'The page was not made.') : null,
+    openTrash: (id) => tileOpen(id, { section: 'docs', act: 'trash' }),
     refresh: () => today.refresh(),
     menu: (anchor, items) => WcUI.menu(anchor, items),
     tabs: (o) => WcUI.tabs(o),
@@ -2669,19 +2682,25 @@
   // section in that tile (wc-board-section.js open) or does what it says.
   const tileOpen = (id, spec) => { if (!inTile(id, spec)) toast('The board is full. Remove a block to make room.', { error: true }); };
   const said = (p, words) => Promise.resolve(p).catch((e) => toast(`${words} ${(e && e.message) || ''}`.trim(), { error: true }));
-  // …of a page of Docs, as in its own menu (wc-docs.js pageItems); go(pageId) — where a new page opens.
-  function docItems(id, page, go) {
-    if (!hasSection('docs') || !boardDoc) return [];
-    const items = [{ label: 'New page', icon: 'pencil', onSelect: () => said(boardDoc.newPage('').then((pid) => { if (pid) go(pid); }), 'The page was not made.') }];
-    if (page) {
-      items.push(
-        { label: 'Add a page inside', icon: 'plus', onSelect: () => tileOpen(id, { section: 'docs', page, act: 'inside' }) },
-        { label: 'Version history', icon: 'refresh', onSelect: () => tileOpen(id, { section: 'docs', page, act: 'versions' }) },
-        { label: 'Copy as Markdown', icon: 'copy', onSelect: () => said(boardDoc.flush().then(() => WcBus.call('WC_DOCS', { sub: '/markdown', query: { id: page }, body: null }))
-          .then((j) => copyText((j && j.markdown) || '')), 'Not copied.') },
-        { label: 'Move to Trash', icon: 'trash', danger: true, onSelect: () => said(boardDoc.trash(page), 'Not moved to Trash.') },
-      );
-    }
+  // …of a page of Docs: the one menu of a page (WcDocs.pageMenu, the same as the tree of the section has), with the acts of a
+  // tile — Version history and a page inside open the section in this tile over what it shows, «‹» back (wc-docs.js
+  // screenAt); go(pageId) — where a new page opens. «Full width» first, when the tile shows the page (key — its session:
+  // the tile's id, or `<id>~unit` of the page column of «Pages»).
+  const docActs = (id) => ({
+    inside: (page) => tileOpen(id, { section: 'docs', page, act: 'inside' }),
+    versions: (page) => tileOpen(id, { section: 'docs', page, act: 'versions' }),
+    copy: (page) => said(global.WcDocs.copyPage((sub, query, body) => WcBus.call('WC_DOCS', { sub, query, body }), page, () => boardDoc.flush()), 'Not copied.'),
+    trash: (page) => said(boardDoc.trash(page), 'Not moved to Trash.'),
+  });
+  // The menu of a row of the tree of «Pages» (wc-board-unit.js treeCol): the same menu of a page, its window on top.
+  const pageRowItems = (id, page) => (hasSection('docs') && boardDoc && global.WcDocs ? global.WcDocs.pageMenu(page, docActs(id), { window: true }) : []);
+  function docItems(id, page, go, key) {
+    if (!hasSection('docs') || !boardDoc || !global.WcDocs) return [];
+    const items = [];
+    const s = page && boardDoc.sessionOf ? boardDoc.sessionOf(key || id) : null;
+    if (s) items.push(global.WcDocs.widthItem(s), { separator: true });
+    items.push({ label: 'New page', icon: 'pencil', onSelect: () => said(boardDoc.newPage('').then((pid) => { if (pid) go(pid); }), 'The page was not made.') });
+    if (page) items.push(...global.WcDocs.pageMenu(page, docActs(id), { window: true }));
     items.push({ label: 'Trash', icon: 'archive', onSelect: () => tileOpen(id, { section: 'docs', act: 'trash' }) });
     return items;
   }
@@ -2726,7 +2745,7 @@
     if (kind === 'doc') return docItems(id, boardDoc && boardDoc.shownPage(id), (pid) => boardDoc.setPage(id, pid));
     const u = boardUnit.shown(id);
     const items = [];
-    if (kind === 'pages') items.push(...docItems(id, u && u.page, (pid) => { if (!u || !boardUnit.pickPage(id, pid)) tileOpen(id, { section: 'docs', page: pid }); }));
+    if (kind === 'pages') items.push(...docItems(id, u && u.page, (pid) => { if (!u || !boardUnit.pickPage(id, pid)) tileOpen(id, { section: 'docs', page: pid }); }, `${id}~unit`));
     else if (id === 'news') items.push(...newsItems(id, u && u.letter));
     else if (id === 'agents' || (kind === 'folder' && t.ref && t.ref.agent)) {
       const live = unitAgents();

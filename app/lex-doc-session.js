@@ -29,6 +29,9 @@
  *   await s.destroy()           the same, and the session's listeners go from the window
  *   s.flush(), s.sendNow(closing), s.onSignal(payload), s.readAgain(force), s.current(), s.focusTitle(), s.state()
  *   s.undo(), s.redo()          one step back or forward: the editor's history, then the server's (see below)
+ *   s.wide(), s.setWide(on)     the width of the text (Gennady 04.12.2026): the whole width (default) or a column of 820,
+ *                               «Full width» of ⋯ of the page; the page's own field `wide` on the server, one for every
+ *                               device (a page without it — the whole width)
  *
  * SAVING. Every change of the editor marks the page dirty; ~1 s after the last one (5 s at most while the typing goes
  * on) the blocks that differ from what the server confirmed go as one `save` — in the order of a walk of the tree,
@@ -168,11 +171,14 @@
         id: page.id, rev: page.rev || 0, updatedAt: page.updated_at, base: new Map(), held: new Set(),
         meta: { title: page.title || '', icon: page.icon || '', cover: '' }, coverUrl: '', coverPath: null,
         dirty: false, metaDirty: false, timer: null, firstAt: 0, inflight: null, retry: null, lastLocalAt: 0,
-        remoteWanted: false, redo: [], quiet: 0, trashed: !!page.deleted_at, keptAt: 0, ed: null,
+        remoteWanted: false, redo: [], quiet: 0, trashed: !!page.deleted_at, keptAt: 0, ed: null, host: null,
+        wide: page.wide !== false,
       };
       cur = c;
       tell('page', { id: c.id, title: page.title, icon: page.icon, rev: page.rev });
       const host = make('div', 'lex-docs-editor');
+      c.host = host;
+      paintWide(c);
       sheet.appendChild(host);
       c.ed = E().create(host, Object.assign({}, deps.editor || {}, {
         blocks: blocksOf(j),
@@ -495,6 +501,7 @@
       const blocks = blocksOf(j);
       if (canon(normal(c, blocks)) !== canon(normal(c, c.ed.getBlocks()))) quietSet(c, blocks);
       takeBase(c);
+      if (!c.wideAsked && (page.wide !== false) !== c.wide) { c.wide = page.wide !== false; paintWide(c); }
       const m = { title: page.title || '', icon: page.icon || '' };
       if (m.title !== c.meta.title || m.icon !== c.meta.icon) {
         c.quiet++;
@@ -613,6 +620,28 @@
       return out;
     }
 
+    // ── the width of the text (Gennady 04.12.2026: the whole width by default; «Full width» off — a column of 820) ──────
+    function paintWide(c) { if (c.host) c.host.classList.toggle('is-narrow', !c.wide); }
+    async function setWide(c, on) {
+      if (!c || c.trashed) return;
+      on = !!on;
+      if (on === c.wide) return;
+      const was = c.wide;
+      c.wide = on;
+      paintWide(c);
+      // A read of another device's edit while this goes does not put the width of before back (readAgain).
+      c.wideAsked = (c.wideAsked || 0) + 1;
+      try {
+        const j = await post({ op: 'page_update', page_id: c.id, wide: on });
+        if (j && j.page && j.page.rev) c.rev = j.page.rev;
+      } catch (e) {
+        if (cur === c && c.wide === on) { c.wide = was; paintWide(c); }
+        say(`The width was not saved. ${(e && e.message) || ''}`.trim(), true);
+      } finally {
+        c.wideAsked -= 1;
+      }
+    }
+
     // ── the cover ───────────────────────────────────────────────────────────────────────────────────────────────────
     async function uploadCover(file) {
       const path = await deps.upload(file);
@@ -652,6 +681,8 @@
       undo: () => undo(cur),
       redo: () => redo(cur),
       current: () => cur,
+      wide: () => !cur || cur.wide !== false,
+      setWide: (on) => setWide(cur, on),
       focusTitle: () => { if (cur && cur.ed && cur.ed._head) cur.ed._head.focusTitle(true); },
       state: () => ({ page: cur && cur.id, dirty: !!(cur && (cur.dirty || cur.metaDirty || cur.inflight)), rev: cur && cur.rev, client: CLIENT }),
     };

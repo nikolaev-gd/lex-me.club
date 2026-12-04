@@ -529,8 +529,16 @@
         if (Math.abs(k - 1) < 0.005) k = 1;
         const c = (h.closest('.lex-board-scroll') || h.closest('#wc-today') || layer).getBoundingClientRect();
         const clip = { t: Math.max(0, c.top - r.top) / k, l: Math.max(0, c.left - r.left) / k, b: Math.max(0, r.bottom - c.bottom) / k, rt: Math.max(0, r.right - c.right) / k };
-        if (clip.t + clip.b >= H || clip.l + clip.rt >= W) { rows.push({ f, r: null }); continue; }
         const wrap = h.closest('.lex-board-block');
+        // What the tile lays over its own chat from the left (the hidden list of a unit and its edge, wc-board-unit.js,
+        // В7.120): a tile is a stacking context under the frames, so the frame gives that strip up — it stays live.
+        if (wrap) {
+          for (const cv of wrap.querySelectorAll('.lex-live-cover')) {
+            const q = cv.getBoundingClientRect();
+            if (q.width > 0 && q.left < r.left + r.width / 2 && q.right > r.left && q.bottom > r.top && q.top < r.bottom) clip.l = Math.max(clip.l, (q.right - r.left) / k);
+          }
+        }
+        if (clip.t + clip.b >= H || clip.l + clip.rt >= W) { rows.push({ f, r: null }); continue; }
         rows.push({ f, r, W, H, k, clip, wrap });
       }
       for (const { f, r, W, H, k, clip, wrap } of rows) {
