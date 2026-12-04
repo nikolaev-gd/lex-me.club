@@ -1774,8 +1774,11 @@
       if (e.defaultPrevented || menuOpen()) return;
       const t = e.target;
       const typing = !!(t && t.closest && t.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'));
-      // A screen open in the tile in use: its last level goes, the screen then, and the tile on the whole board after it.
-      if (boardOn() && !today.busy && !quick && !typing) {
+      // A tile on the whole board stands there by Gennady's own act only (⋯ → «Full screen», a double click on its head;
+      // webchat/wc-board-open.js): Escape brings it back to its cell first, with what is open in it. A screen open in the
+      // tile in use otherwise: its last level goes, the screen then.
+      const full = today.focused && !quick && !overBoard();
+      if (boardOn() && !today.busy && !quick && !typing && !full) {
         const id = today.focused || (boardChat && boardChat.tapped);
         if (id && ((boardSection && boardSection.escape(id)) || (boardUnit && boardUnit.escape(id)) || (boardChat && boardChat.escape(id)))) {
           e.preventDefault();
@@ -2064,7 +2067,6 @@
     line: (c) => flow.line(c),
     kept: { take: (id) => (boardKept ? boardKept.take(`${today.space}|${id}`, 'list') : null), write: (id, v) => { if (boardKept) boardKept.write(`${today.space}|${id}`, 'list', v); } },
     agentLine: (r) => (flow.agentLine ? flow.agentLine(r) : null),
-    openTile: (id) => openSmall(id),
     space: () => today.space,
     // The search in the head of «Messengers» (lex-search.js; lex_search of the server).
     search: {
@@ -2084,14 +2086,6 @@
     chips: () => (flow.chips || []),
     onNew: () => { newChatOnBoard().catch((e) => console.warn('[wc] new chat:', e && e.message)); },
   }) : null;
-  // A list in one cell pressed: the chats of that folder as a tile beside it (lit, when it stands); a list that stands
-  // once and is no folder (Pinned, Agent chats) goes on the whole board.
-  const ICON_FOLDER = { messenger: 'all', lexchats: 'lex' };
-  function openSmall(id) {
-    const b = today.block(id);
-    const ref = b && global.LexBoard.kindOf(id) === 'folder' ? b.ref : ICON_FOLDER[id] ? { folder: ICON_FOLDER[id] } : null;
-    return !!(ref && boardOn() && today.putFree(id, { tile: { kind: 'folder', ref }, list: true })) || today.focus(id);
-  }
   // The list follows the server while a tile of it stands on the board or the column of the window of a folder is open.
   let listsOnBoard = false;
   const listsFor = lists ? Object.assign(Object.create(lists), {
@@ -2133,9 +2127,19 @@
     if (boardSection) boardSection.sync();
     if (boardUnit) boardUnit.sync((id) => !!today.block(id));
   }
-  // What a tile of the board opens stands in that tile (wc-board-section.js): the section in its own frame, a tile too narrow
-  // for it — beside as a tile of its own. from — the tile pressed; none (the blocks of a narrow window) — false.
-  const inTile = (from, spec) => !!(from && boardOn() && boardSection && boardSection.open(from, Object.assign({ back: tileName(from) }, spec)));
+  // Where a press inside a tile of the board opens: in that tile, and only there, at any size (wc-board-open.js; Gennady
+  // 04.12.2026). No press adds a tile beside or puts a tile on the whole board; what comes from outside the board
+  // (showThing, putFree: a notification, a link, «Forward to…», «Sections ▸») is not decided there.
+  const boardOpen = global.WcBoardOpen.create({
+    board: () => boardOn(),
+    unitPress: (id, row, ref) => !!(boardUnit && boardUnit.press(id, row, ref)),
+    chatIn: (id, ref) => !!(boardChat && boardChat.openIn(id, ref)),
+    section: (id, spec) => !!(boardSection && boardSection.open(id, spec)),
+    page: (id, pid) => !!((boardUnit && boardUnit.pickPage(id, pid)) || (boardSection && boardSection.open(id, { section: 'docs', page: pid, back: tileName(id) }))),
+  });
+  // What a tile of the board opens stands in that tile (wc-board-section.js): the section in its own frame, «‹» back to
+  // what the tile showed. from — the tile pressed; none (the blocks of a narrow window) — false.
+  const inTile = (from, spec) => boardOpen.press(from, Object.assign({ back: tileName(from) }, spec));
   const TILE_NAMES = { day: 'Day', meeting: 'Next meeting', shopping: 'Shopping list', waiting: 'Your move', agents: 'Agents', news: 'News' };
   const tileName = (id) => TILE_NAMES[id] || ({ doc: 'the page', pages: 'Docs' })[global.LexBoard.kindOf(id)] || 'the block';
   const today = global.LexToday.create({
@@ -2143,11 +2147,11 @@
     read: (show) => global.LexReads.twice(() => kept('today', {}), () => WcBus.call('WC_TODAY'), show),
     signals: quietSignals,
     line: (c) => flow.line(c),
-    openAgent: (key, chatKey) => {
-      // A small tile «Agents» on the board: the task chat as a tile of its own beside it (lit when it stands there already).
-      if (chatKey && boardOn() && today.openBeside('agents', { kind: 'folder_message', chatKey, agent: key, title: 'Agent' })) return;
-      // An agent with no chat to show: its folder beside it, on the board too.
-      if (!chatKey && boardOn() && today.openAsBlock('agents', { tile: { kind: 'folder', ref: { agent: key } }, list: true })) return;
+    openAgent: (key, chatKey, from) => {
+      // A row of an agent in a tile of the board («Agents», «Your move»): in that tile and only there — its task chat, an
+      // agent with none — the section Agents at that agent (wc-board-open.js).
+      if (chatKey && boardOpen.press(from, { ref: { kind: 'folder_message', chatKey, agent: key, title: 'Agent' } })) return;
+      if (!chatKey && inTile(from, { section: 'agents', agent: key })) return;
       const wanted = todayWanted();
       // The task chat stands in Flow, beside the list, its arrow back to Today; an agent with no chat — its folder.
       (chatKey ? openAgentBeside(key, chatKey)
@@ -2208,11 +2212,11 @@
     },
     openNews: (row, from) => {
       if (!(row && row.card) && inTile(from, { section: 'news' })) return;
-      // A small tile «News» on the board (4×2): the news as a tile of its own 4×4 beside it, or that tile lit.
-      if (row && row.card && boardOn()) {
+      // A letter of a tile «News» on the board: its chat in that tile and only there (wc-board-open.js).
+      if (row && row.card && from && boardOn()) {
         newsRpc('open_news_item', { p_op_id: global.LexSection.newOpId(), p_item_id: String(row.card) })
           .then((r) => { if (r && r.chatKey) newsOpened.set(String(row.card), { chatKey: r.chatKey, title: r.title || row.title || 'News' });
-            if (r && r.chatKey) today.openBeside('news', { kind: 'lex', chatKey: r.chatKey, title: r.title || row.title || 'News' }); })
+            if (r && r.chatKey) boardOpen.press(from, { ref: { kind: 'lex', chatKey: r.chatKey, title: r.title || row.title || 'News' } }); })
           .catch((e) => toast('The news did not open. ' + ((e && e.message) || ''), { error: true }));
         return;
       }
@@ -2546,14 +2550,14 @@
     newOpen: () => !sectionOn && !state.conversationId && !profiChat,
     // The screen of whom a chat of the board is with («Экран сущности из шапки»): boardWho.
     ...boardWho,
-    // A row of a unit «list + open» (wc-board-unit.js) pressed; a row of a small list — its chat as a tile beside it.
+    // A row of a unit «list + open» (wc-board-unit.js) pressed; where a press opens — wc-board-open.js.
+    open: boardOpen,
     unitFound: (blockId, ref) => !!(boardUnit && boardUnit.found(blockId, ref)),
     unitBack: (blockId) => !!(boardUnit && boardUnit.searchBack(blockId)),
     unitPress: (blockId, row, ref) => !!(boardUnit && boardUnit.press(blockId, row, ref)),
     unitOpen: (blockId, ref, block) => (boardUnit ? boardUnit.openIn(blockId, ref, block) : null),
     unitNamed: (blockId, ref) => { if (boardUnit) boardUnit.named(blockId, ref); },
     kept: boardKept,
-    beside: (blockId, ref) => today.openBeside(blockId, ref),
     // A letter pulled out of News opens (and is marked read) once its tile stands in view (wc-board-chat.js letterTile).
     // The unit of News knows its letter by the chat the tile holds from now on (newsPull).
     openLetter: (id) => newsRpc('open_news_item', { p_op_id: global.LexSection.newOpId(), p_item_id: String(id) }).then((r) => {
@@ -2574,7 +2578,6 @@
     tiles: () => today.tiles(),
     kept: boardKept || { take: () => null, write: () => {}, prune: () => {} },
     has: (id) => hasSection(id),
-    beside: (id, pull) => today.putFree(id, pull),
     menu: (anchor, items) => WcUI.menu(anchor, items),
   }) : null;
   // ── The tiles of Docs, the catalog and the list «Chats» (29.11.2026, «Сетка плиток» of docs/PLAN-HOME-BLOCKS.md) ──
@@ -2588,8 +2591,7 @@
     signals,
     menu: (anchor, items) => WcUI.menu(anchor, items),
     setRef: (id, ref) => today.setTileRef(id, ref),
-    docTiles: () => today.tiles().filter((t) => global.LexBoard.kindOf(t.id) === 'doc'),
-    beside: (id, pull) => boardOn() && today.openAsBlock(id, pull),
+    open: boardOpen,
     openDocs: (pageId, from) => {
       if (inTile(from, { section: 'docs', page: pageId || undefined })) return;
       showSection('docs', { from: mainTarget(), enter: (live) => { if (pageId && live._open) live._open(pageId); } })

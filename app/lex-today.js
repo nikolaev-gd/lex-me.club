@@ -31,7 +31,7 @@
 //   read(show)           the window's way of reading `today`: the copy first, the answer after (LexReads.twice)
 //   signals              the channel of the database's signals (lex-account-events.js)
 //   line(c)              the line of a chat of a person (lex-flow.js line), or null
-//   openAgent(key, chatKey)  the task chat of an agent over its folder
+//   openAgent(key, chatKey, from)  the task chat of an agent over its folder (from — as in openAgents)
 //   showFeed()           the chat of new orders
 //   openQuestions()      the feed of questions
 //   openCalendar(at)     the section Calendar (at — the start of an event pressed, ms, or null)
@@ -39,8 +39,9 @@
 //   onShown(on)          the cards stand on the screen or not (the window makes room for them)
 // and for the board (a wide window, below):
 //   head(node | null)    the head of the board (LexSection.boardHead) into the bar of the window, or out of it
-//   openAgents(from)     the section Agents, on its list (from — here and in openCalendar, openShopping, showFeed, openQuestions,
-//                        openNews: the tile of the board pressed; what it opens stands in it or beside)
+//   openAgents(from)     the section Agents, on its list (from — here and in openAgent, openCalendar, openShopping, showFeed,
+//                        openQuestions, openNews: the tile of the board pressed; what it opens stands in it and only there,
+//                        webchat/wc-board-open.js)
 //   whole(id, dims)        a block as big as its section: that section (webchat/wc-board-section.js whole), or null
 //   preview(tile, dims)    a tile of the catalog drawn by the window (a section, an agent); undefined — as the board draws it
 //   over(id, dims, block)  the section open over a tile, or null (webchat/wc-board-section.js over): drawn before all else
@@ -82,8 +83,8 @@
 // the spaces (zahod 4): space, spaceName, setSpace(id), carryTo(spec, space), remember(spaces, undo, label) → what forgets the step, dropTiles(match) → undo, sweep(), paneOf(id,
 // dims, block), and for the grid: addTile(tile, x, y), freeCell(cell), aim(cell), tiles(), tileMenu(id, anchor), setTileRef(id, ref), and for the unit:
 // setTilePath(id, path) (the path a press picked, no step of undo), setCornerChat(id, ref|null, label) (the chat the corner of Lex holds:
-// with a label — a step of undo, without — none), rekeyChat(id, fromKey, ref) (a letter's chat in its place), openBeside(fromId, ref) (a chat as a Small tile in
-// the free cell nearest to its tile, or the tile already there lit).
+// with a label — a step of undo, without — none), rekeyChat(id, fromKey, ref) (a letter's chat in its place), retitleChat(id, key, title) (the
+// name of a chat tile once known). No press inside a tile adds a tile or puts one on the whole board (webchat/wc-board-open.js).
 //
 // Spaces (zahod 4): every space is a board of its own — Today, Messengers, Agents and Gennady's own — with its own layout
 // (homeLayout.<id>), engine and store, made at its first showing; one space stands at a time in the same place (`host`).
@@ -276,7 +277,7 @@
           return S.agentRow({
             key, name: n > 0 ? `${name} · ${n}` : name, time: at(r), state: 'waiting', text: oneLine(r.sub),
             unread: Number(r.unread) || 0, id: `today:${r.chatKey || key}`,
-            onClick: () => deps.openAgent(key, r.chatKey || null),
+            onClick: () => deps.openAgent(key, r.chatKey || null, from),
           });
         }
         if (r.kind === 'orders') {
@@ -431,14 +432,14 @@
         if (!r || !r.key) continue;
         rows.push(pulls(S.agentRow({
           key: r.key, name: r.title || r.key, time: at(r), state: 'working', stage: r.stage || null, text: oneLine(r.stageText) || null,
-          id: `board:working:${r.chatKey || r.key}`, onClick: () => deps.openAgent(r.key, r.chatKey || null),
+          id: `board:working:${r.chatKey || r.key}`, onClick: () => deps.openAgent(r.key, r.chatKey || null, 'agents'),
         }), agentPull(r)));
       }
       for (const r of Array.isArray(a.done) ? a.done : []) {
         if (!r || !r.key) continue;
         rows.push(pulls(S.agentRow({
           key: r.key, name: r.title || r.key, time: at(r), state: 'idle', text: oneLine(r.text),
-          id: `board:done:${r.key}:${r.run || r.at || ''}`, onClick: () => deps.openAgent(r.key, null),
+          id: `board:done:${r.key}:${r.run || r.at || ''}`, onClick: () => deps.openAgent(r.key, null, 'agents'),
         }), agentPull({ key: r.key })));
       }
       return S.todayCard({
@@ -874,7 +875,7 @@
           for (const r of (Array.isArray(a.working) ? a.working : [])) { if (!r || !r.key || seen.has(r.key)) continue; seen.add(r.key); rows.push({ key: r.key, title: r.title, text: oneLine(r.stageText || 'Working…'), at: r.at, state: 'run', chatKey: r.chatKey }); }
           for (const r of (Array.isArray(a.done) ? a.done : [])) { if (!r || !r.key || seen.has(r.key)) continue; seen.add(r.key); rows.push({ key: r.key, title: r.title, text: oneLine(r.text || r.result), at: r.at, state: 'done', chatKey: r.chatKey }); }
           return L.agents(D, { rows }, {
-            open: (r) => (deps.openAgent ? deps.openAgent(r.key, r.chatKey || null) : deps.openAgents && deps.openAgents()),
+            open: (r) => (deps.openAgent ? deps.openAgent(r.key, r.chatKey || null, id) : deps.openAgents && deps.openAgents(id)),
             menu: rowMenu,
             // «All ›» and a press on a small tile: the section Agents in this tile.
             openAll: () => deps.openAgents && deps.openAgents(id),
@@ -1093,8 +1094,8 @@
       next = LB.withPath(next, targetId, dk.path);
       return record(sp, next, 'Opened in a block', block ? -1 : 0, spec.pull, [dk.go]);
     }
-    // «Open as a block» and a row of a small tile (lex-board.js place, openBeside): the thing as a tile of its own beside
-    // its tile — a chat or a leaf 4×4, a list 4×8 — or, standing here already, that tile lit (no second one). Pulled by the
+    // «Open as a block», a row or a head pulled out (lex-board.js place) — Gennady's own acts: the thing as a tile of its
+    // own beside its tile, or, standing here already, that tile lit (no second one). Pulled by the
     // head (pull.from), its unit goes to the level above in the same change.
     function placeBeside(sp, fromId, pull, label) {
       const b = boards.get(sp);
@@ -1547,8 +1548,8 @@
       resetLayout() { const b = boards.get(space); return !!(b && boardOn() && record(space, LB.normalize(null, defOf(space), KNOWN), 'Reset layout')); },
       get isDefaultLayout() { const b = boards.get(space); return !b || b.store.isDefault; },
       unfocus() { const b = boards.get(space); return !!(b && b.engine.unfocus()); },
-      // A tile of the space on the screen on the whole board (a chat pressed in a tile too small for it, wc-board-chat.js)
-      // → true when it stands there.
+      // A tile of the space on the screen on the whole board — Gennady's own act only (⋯ → «Full screen», a double click on
+      // the empty place of a head); no press inside a tile asks for it (webchat/wc-board-open.js) → true when it stands there.
       focus(id) {
         const b = boards.get(space);
         if (!b || !boardOn() || !LB.blockOf(b.store.layout, id)) return false;
@@ -1626,6 +1627,19 @@
         if (r) t.chat = r; else delete t.chat;
         return label ? record(space, l, label, 0) : b.store.change(l, 'Opened', 0);
       },
+      // The name of a chat of a chat tile, once known (a tile put before its list was read kept «Chat»): written once, no
+      // step of undo; a chat that has a name of its own keeps it.
+      retitleChat(id, key, title) {
+        const b = boards.get(space);
+        const name = String(title || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+        if (!b || !boardOn() || !name || name === 'Chat') return false;
+        const l = JSON.parse(JSON.stringify(b.store.layout));
+        const t = l.tiles.find((x) => x.id === id);
+        const c = t && Array.isArray(t.chats) ? t.chats.find((x) => LB.refKey(x) === key) : null;
+        if (!c || (c.title && c.title !== 'Chat')) return false;
+        c.title = name;
+        return b.store.change(l, 'Opened', 0);
+      },
       // The path of a unit «list + open» (wc-board-unit.js): kept in its tile, read again after a reload. A press writes it;
       // it is no step of undo (⌘Z and ⋯ take back what was done to the board, not where Gennady looked).
       // A press stands on the screen at once (the unit keeps its own path from the press on, wc-board-unit.js); the layout
@@ -1657,12 +1671,6 @@
         if (JSON.stringify(t.split || null) === JSON.stringify(v)) return true;
         if (v) t.split = v; else delete t.split;
         return record(space, l, 'Column width', 0);
-      },
-      // A row of a small tile (no room for a chat in it: News 4×2, a list of one row): its chat as a tile of its own 4×4
-      // beside it; the chat stands on the board already — that tile is lit for a moment, no second one (the designer's).
-      openBeside(fromId, ref) {
-        const r = LB.chatRef(ref);
-        return !!r && placeBeside(space, fromId, { ref: r }, 'Opened beside');
       },
       putFree,
       // The board of the space on the screen is drawn and its layout known (nothing may be put before: it would be written

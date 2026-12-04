@@ -14,14 +14,15 @@
 // the one picked becomes the tile's page (setRef). «Docs ›» opens the section at that page, in this tile.
 //
 // A tile of the pages (kind 'pages') is the list of the pages of Docs (`ref.parent` — those inside one page, else the
-// top ones): a press opens the page in the first document tile of the board, or in the section when there is none.
+// top ones): a press opens the page in that tile and only there (webchat/wc-board-open.js: the unit of Docs picks it, else
+// the section Docs over the tile; another document tile on the board is not touched).
 //
 // create(d) — d:
 //   call(sub, query, body), beacon(body), upload(file), picture(path), account()   — as the section Docs has them
 //   signals            the channel of the database's signals
 //   menu(anchor, items)  a menu (WcUI.menu)
 //   setRef(id, ref)    the tile's page changed: the layout keeps it
-//   docTiles()         the document tiles of the board on the screen: [{ id, ref }]
+//   open               where a press inside a tile opens (webchat/wc-board-open.js create): press(id, { page })
 //   openDocs(pageId, from)  the section Docs at that page, in the tile pressed (wc-board-section.js)
 //   onChange()         a tile has something new to draw: the board draws it again
 // gives: tile(kind, id, dims, tile) → the node (the same node for a tile every time), watch(on), pages(), newPage(title) → id,
@@ -213,14 +214,12 @@
       const kids = kidsOf(parent);
       const room = dims.size === 'S' ? 3 : dims.size === 'M' ? Math.max(1, Math.floor((dims.height - 46) / 52)) : Infinity;
       for (const p of kids.slice(0, room)) {
-        // Held and moved, the page comes out as a document tile; pressed with no document on the board — the same beside.
+        // Held and moved, the page comes out as a document tile (Gennady's own act); pressed — it opens in this tile.
         const pull = { tile: { kind: 'doc', ref: { page: p.id } } };
         box.appendChild(global.LexTiles.pullable(S.row({
           title: titleOf(p), sub: '', id: `board:page:${p.id}`,
           onClick: () => {
-            const tiles = d.docTiles ? d.docTiles() : [];
-            if (tiles.length) { setPage(tiles[0].id, p.id); return; }
-            if (d.beside && d.beside(id, pull)) return;
+            if (d.open && d.open.press(id, { page: p.id })) return;
             if (d.openDocs) d.openDocs(p.id, id);
           },
         }), pull));

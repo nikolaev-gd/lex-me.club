@@ -10,8 +10,8 @@
 //                     o: id, slot (the tile; the tile and the place in it), close(), up(), hold(anchor), back — the name «‹» leads to;
 //                     moved() its levels changed; openChat(ref) / newChat(agent, run) / openFolder(agent) → true when the
 //                     place took it (the unit: its path).
-//   over a tile       open(id, spec): the tile shows the section in its own frame, «‹» brings the tile back; a tile narrower
-//                     than a list (260) has no room for it — the section stands beside as a tile of its own. tile(id, dims) →
+//   over a tile       open(id, spec): the tile shows the section in its own frame, «‹» brings the tile back — at any of the
+//                     four sizes (webchat/wc-board-open.js: a press inside a tile opens in that tile only). over(id, dims) →
 //                     its node or null.
 //   a tile of it      sectionTile(id, dims, tile): the kind «section» (ref { section, agent?, at?, page? }).
 //   from outside      find(spec) → the tile of the space where that section stands, or null; show(id, spec) — it goes there
@@ -39,7 +39,6 @@
 //   chat()              the chats of the board (wc-board-chat.js): leaf, dropLeaf, newAgentRef(agent, run)
 //   space(), refresh()  the board
 //   block(id)           a tile of the layout, or null; tiles() — all of them; focused() the tile on the whole board; unfocus(), spaceName()
-//   beside(id, pull)    the section as a tile of its own beside that one → the id of the tile that stands, or null
 //   menu(anchor, items)
 //   kept                what stands open in the tiles over a reload (webchat/wc-board-kept.js)
 //   has(id)             the account has that section
@@ -367,16 +366,6 @@
       // The tile is that section itself (the shopping list as big as it).
       const own = tiles.get(slotOf(id));
       if (own && own.s.key === spec.section) { if (asks(spec)) own.s.go(spec); return true; }
-      if (roomOf(id) < global.LexBoard.LIST_MIN) {
-        if (spec.chats) return !!d.beside(id, { tile: { kind: 'folder', ref: { folder: spec.chats.what === 'archived' ? 'archive' : 'waiting' } }, list: true });
-        const ref = { section: spec.section };
-        for (const k of ['agent', 'at', 'page']) if (spec[k]) ref[k] = String(spec[k]);
-        const tid = d.beside(id, { tile: { kind: 'section', ref }, list: true });
-        if (!tid) return false;
-        // Asked for something inside it: the tile that stands goes there once it is drawn.
-        if (asks(spec)) show(tid, spec);
-        return true;
-      }
       const slot = slotOf(id);
       let nav = overs.get(slot);
       if (!nav) {
@@ -408,7 +397,8 @@
       if (global.LexBoard.kindOf(id) !== 'section') standOver(slot);
       const nav = overs.get(slot);
       if (!nav || !nav.screen) { if (nav) saveOver(slot); return null; }
-      if ((Number(dims.width) || 0) < global.LexBoard.LIST_MIN) return null;
+      // At any size of the tile (webchat/wc-board-open.js live): what it opened stands in it.
+      if (global.WcBoardOpen && !global.WcBoardOpen.live(dims)) return null;
       const n = nav.entity((sc) => {
         const s = screen(sc.who.spec, {
           id, slot: `${slot}~sec`, key: sc.key, up: () => nav.up(), close: () => nav.close(), moved: () => {},

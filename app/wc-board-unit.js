@@ -24,8 +24,8 @@
 // live chat a press opens (Gennady 30.11.2026: no difference between a chat pressed and one that stands by itself), only
 // nothing of it is marked read until the first action inside it — a press, a key, the right button —, which picks it: its
 // frame stays as it is. A news is its card (its chat does not exist until it is opened, which marks it read). A tile of one column is a stack: a row opens
-// in its place, «‹» brings the list back (Gennady's choice of 29.11.2026; he widens the tile to have it beside). A tile too small for a leaf (News 4×2 and the like) is no unit: its rows open a tile of their own beside it
-// (lex-today.js openBeside).
+// in its place, «‹» brings the list back (Gennady's choice of 29.11.2026; he widens the tile to have it beside). A list of
+// any of the four sizes is a unit (Gennady 04.12.2026, webchat/wc-board-open.js): no row opens a tile of its own beside it.
 //
 // The path is kept in the tile (`path` of the layout, lex-board.js cleanPath: up to four keys of 160) and survives a reload;
 // it is written only by a press (a row, a tab, «‹», the menu of the path), never by a preview, and it is no step of undo.
@@ -134,14 +134,11 @@
   // The words shown, in one line and without a Profi.ru order number (lex-agent-words.js, one rule for every screen).
   const isNew = (ref) => global.WcBoardChat.isNewRef(ref);
   const oneLine = (s) => (global.LexAgentWords ? global.LexAgentWords.shown(s || '') : String(s || '').replace(/\s+/g, ' ').trim());
-  // A unit by cells, at any width of the window (Gennady 30.11.2026: «хочет рядом — сам увеличивает плитку»): a list at
-  // least as big as a leaf may be (4×3) opens in place, a stack when one column fits. Smaller (News 4×2, a strip) is no
-  // unit: its row opens beside it as a tile of its own (wc-board-chat.js beside). A row is at least 76 px (lex-board.js
-  // MIN_ROW), so three hold a chat (ROOM_H).
-  const UNIT_W = 4;
-  const UNIT_H = 3;
-  const roomy = (dims) => !!dims && (dims.full || ((Number(dims.w) || 0) >= UNIT_W && (Number(dims.h) || 0) >= UNIT_H
-    && dims.size !== 'icon' && dims.size !== 'strip'));
+  // A list is a unit at any size (Gennady 04.12.2026: the size of a tile changes how much is shown, never what a press does;
+  // the one rule — webchat/wc-board-open.js unit): columns when wide, a stack when one column fits (Gennady 30.11.2026:
+  // «хочет рядом — сам увеличивает плитку»). Before it a list smaller than 4×3 of the cells of before was no unit and
+  // its row opened a tile of its own beside it.
+  const roomy = (dims) => (global.WcBoardOpen ? global.WcBoardOpen.unit(dims) : !!dims);
 
   function create(d) {
     const S = global.LexSection;
