@@ -280,6 +280,12 @@
   //   and the server has not confirmed it yet (a list's own flag «unread» of that chat is not believed meanwhile)
   const READ_HOLD_MS = 20000;
   const readHolds = new Map();   // key → { order, section, byMessage, at, doneAt }
+  // Each chat's share of the number on the icon (lex_unread `badge_chats`, badge_only_delivered.sql, 04.12.2026): the icon
+  // counts only what came as a notification, so a chat read here takes off its share, not its number — a chat whose
+  // notifications did not come takes nothing. null — a server before it: one a chat (a message each in Questions and the
+  // calendar), an agent's chat none, as before.
+  let badgeChatsNow = null;
+  const iconShareOf = (bc, k, h, n) => (bc ? Number(bc[k]) || 0 : h.section === 'agents' ? 0 : h.byMessage ? n : 1);
   function holdRead(key, o) {
     if (key == null) return { n: 0 };
     const k = String(key);
@@ -289,7 +295,9 @@
     const was = readHolds.get(k);
     readHolds.set(k, { order: x.order != null ? String(x.order) : null, section: x.section || null, byMessage: !!x.byMessage,
       at: was && !x.again ? was.at : Date.now(), doneAt: was && !x.again ? was.doneAt : x.again ? null : Date.now() });
-    const out = { n, section: x.section || null, byMessage: !!x.byMessage };
+    // badge — what the icon loses now (the Dock: webchat/wc-app.js readHere)
+    const out = { n, section: x.section || null, byMessage: !!x.byMessage, badge: n ? iconShareOf(badgeChatsNow, k, x, n) : 0 };
+    if (badgeChatsNow) delete badgeChatsNow[k];
     if (!n && !(x.order != null && unreadOf({ order: x.order }))) return out;
     setUnread(Object.assign({}, unreadNow));
     return out;
@@ -314,13 +322,20 @@
       const n = Number((u.chats || {})[k]) || 0;
       const no = h.order != null ? Number((u.orders || {})[h.order]) || 0 : 0;
       if (!n && !no) continue;
-      if (!out) out = Object.assign({}, u, { chats: Object.assign({}, u.chats), orders: Object.assign({}, u.orders), sections: Object.assign({}, u.sections) });
+      const bc = u.badge_chats && typeof u.badge_chats === 'object' ? u.badge_chats : null;
+      if (!out) {
+        out = Object.assign({}, u, { chats: Object.assign({}, u.chats), orders: Object.assign({}, u.orders), sections: Object.assign({}, u.sections) });
+        if (bc) out.badge_chats = Object.assign({}, bc);
+      }
       delete out.chats[k];
       if (h.order != null) delete out.orders[h.order];
       const share = h.byMessage ? Math.max(n, no) : 1;
+      // the icon loses the chat's share of it (badge_chats), not its number: what did not come was never on it
+      const icon = iconShareOf(bc, k, h, Math.max(n, no));
+      if (bc) delete out.badge_chats[k];
       if (h.section && Number(out.sections[h.section]) > 0) out.sections[h.section] = Math.max(0, Number(out.sections[h.section]) - share);
-      if (h.section !== 'agents' && out.badge != null) out.badge = Math.max(0, Number(out.badge) - share);
-      if (h.section !== 'agents' && h.section !== 'calendar' && out.badge_mac != null) out.badge_mac = Math.max(0, Number(out.badge_mac) - share);
+      if (out.badge != null) out.badge = Math.max(0, Number(out.badge) - icon);
+      if (h.section !== 'calendar' && out.badge_mac != null) out.badge_mac = Math.max(0, Number(out.badge_mac) - icon);
     }
     return out || u;
   }
@@ -330,6 +345,9 @@
     if (!u || typeof u !== 'object') return u;
     u = readHorizon(u, asked);
     unreadNow = { chats: u.chats || {}, orders: u.orders || {}, sections: u.sections || {} };
+    // an answer of the server says the shares (or, before badge_only_delivered.sql, has none); a change made here keeps them
+    if (u.badge_chats && typeof u.badge_chats === 'object') badgeChatsNow = Object.assign({}, u.badge_chats);
+    else if (u.badge != null) badgeChatsNow = null;
     if (Array.isArray(u.important)) importantNow = new Set(u.important.map(String));
     if (Array.isArray(u.muted)) mutedNow = new Set(u.muted.map(String));
     if (Array.isArray(u.agents_muted)) agentsMutedNow = new Set(u.agents_muted.map(String));
@@ -1208,47 +1226,44 @@
   }
 
   // ── В7.59 the rows of the kinds of notifications (24.11.2026) ───────────────────────────────────────────────
-  // One row per kind of notification with one menu of four positions (В7.60; the board NotifMenu), the same where the
+  // One row per kind of notification with one menu of positions (В7.60; the board NotifMenu), the same where the
   // kinds are shown: the screen Settings → Notifications and the block «Notifications» of the settings of Profi.ru
   // (the iPhone: `NotificationKindsList`). The server keeps what it kept (notification_modes.sql, profi_bot_chat.sql):
-  // a mode — 'banner', 'count', 'none' — and the switch «breakthrough»; the positions are read from the two:
-  //   Alarm      = mode 'banner' and breakthrough on — rings even in silent mode and focus;
-  //   Banner     = mode 'banner' and breakthrough off;
-  //   Count only = mode 'count';  Off = mode 'none'.
-  // A row of the agents (`agent` of the server: the two kinds of their words, an agent or its task chat set apart) calls
-  // «count» Never: no banner and no number on the icon, a dot inside Lex (agent_never_no_number.sql, 01.12.2026) — the
-  // word of «Notify me» in the passport of an agent.
+  // a mode — 'banner' or 'none' — and the switch «breakthrough»; the positions are read from the two:
+  //   Alarm  = mode 'banner' and breakthrough on — rings even in silent mode and focus;
+  //   Banner = mode 'banner' and breakthrough off;
+  //   Off    = mode 'none'.
+  // «Count only» is gone (Gennady, 04.12.2026, badge_only_delivered.sql: what comes as a notification counts on the
+  // icon, what does not come does not); a 'count' an older server still says is shown as Off. The rows of the agents
+  // have the same positions.
   // A row of one switch (`switch_only`, «Important chats», alarm_loud.sql) has Alarm and Banner only.
   const KIND_POSITIONS = [
     { id: 'alarm', label: 'Alarm', note: 'Rings even in silent mode and focus', icon: 'bellRing', tone: 'attention' },
     { id: 'banner', label: 'Banner', note: 'A notification and the count', icon: 'bell' },
-    { id: 'count', label: 'Count only', note: 'No notification, the number in Lex and on its icon', icon: 'countOne' },
     { id: 'none', label: 'Off', note: 'Neither', icon: 'bellOff', tone: 'faint' },
   ];
-  const DOT_MARK = ['M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0'];
-  const AGENT_NEVER = { id: 'count', label: 'Never', note: 'No banner, no number on the icon. A dot in Lex stays', mark: DOT_MARK };
-  const kindPositionsOf = (k) => (k.agent === true ? KIND_POSITIONS.map((p) => (p.id === 'count' ? AGENT_NEVER : p)) : KIND_POSITIONS);
+  const offMode = (m) => m === 'none' || m === 'count';
   // A row of one chat or one agent set apart (`level`, chat_read_one.sql: the levels below the kinds — the agent, the
-  // chat): Banner, Count only, Off, and «As the rest» — the own position goes, the one above holds (its note says which).
+  // chat): Banner, Off, and «As the rest» — the own position goes, the one above holds (its note says which).
   const LEVEL_INHERIT = { id: 'inherit', label: 'As the rest', icon: 'bell' };
   const kindPositionOf = (k) => {
-    if (k.level === true) return k.mode === 'count' || k.mode === 'none' ? k.mode : 'banner';
+    if (k.level === true) return offMode(k.mode) ? 'none' : 'banner';
     const loud = k.breakthrough === true;
     if (k.switch_only === true) return loud ? 'alarm' : 'banner';
     const mode = k.mode || 'banner';
-    if (mode === 'banner') return loud ? 'alarm' : 'banner';
-    return mode === 'count' || mode === 'none' ? mode : 'banner';
+    if (offMode(mode)) return 'none';
+    return loud ? 'alarm' : 'banner';
   };
-  const positionWord = (m, agent) => (m === 'count' ? (agent ? AGENT_NEVER.label : 'Count only') : m === 'none' ? 'Off' : 'Banner');
+  const positionWord = (m) => (offMode(m) ? 'Off' : 'Banner');
   const kindChoicesOf = (k) => {
     if (k.level === true) {
-      return [...kindPositionsOf(k).filter((p) => p.id !== 'alarm'),
-        { ...LEVEL_INHERIT, note: `Its own position goes: ${positionWord(k.above, k.agent === true)}, as the rest` }];
+      return [...KIND_POSITIONS.filter((p) => p.id !== 'alarm'),
+        { ...LEVEL_INHERIT, note: `Its own position goes: ${positionWord(k.above)}, as the rest` }];
     }
-    return k.switch_only === true ? KIND_POSITIONS.filter((p) => p.id === 'alarm' || p.id === 'banner') : kindPositionsOf(k);
+    return k.switch_only === true ? KIND_POSITIONS.filter((p) => p.id === 'alarm' || p.id === 'banner') : KIND_POSITIONS;
   };
   // The calls that bring a kind to a position, in their order (each waits for the one before): the mode first, then the
-  // switch. A switch left on under Count only or Off is cleared too, so that a later Banner is not secretly Alarm.
+  // switch. A switch left on under Off is cleared too, so that a later Banner is not secretly Alarm.
   // [] — the kind is there already.
   function kindPlanOf(k, to) {
     const at = { p_kind: k.kind, p_scope: k.scope || '' };
@@ -1272,7 +1287,7 @@
   }
   // «6 on · 3 off»: the kinds that tell the person in some way and the kinds that are off.
   function kindsSummary(kinds) {
-    const off = (kinds || []).filter((k) => (k.mode || 'banner') === 'none').length;
+    const off = (kinds || []).filter((k) => offMode(k.mode)).length;
     const on = (kinds || []).length - off;
     return `${on} on · ${off} off`;
   }

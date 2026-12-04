@@ -87,9 +87,9 @@
     back: 'M15 18l-6-6 6-6',
     // The mark of an item of a menu that opens a submenu at its side (В7.8).
     chevron: 'M9 6l6 6-6 6',
-    // The four positions of a kind of notification (the menu of the screen Notifications, 2026-11-22), the drawings of
-    // the board NotifMenu: the bell with waves (Alarm), the bell (Banner, the bell of lex-send-later.js), the circled 1
-    // (Count only), the bell struck through (Off, the bellOff of lex-person.js).
+    // The positions of a kind of notification (the menu of the screen Notifications, 2026-11-22), the drawings of
+    // the board NotifMenu: the bell with waves (Alarm), the bell (Banner, the bell of lex-send-later.js), the bell struck
+    // through (Off, the bellOff of lex-person.js). The circled 1 was «Count only», gone 04.12.2026; it stays as a drawing.
     bellRing: 'M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0M4 2C2.8 3.7 2 5.7 2 8M22 8c0-2.3-.8-4.3-2-6',
     bell: 'M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0',
     countOne: 'M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0M10.5 9.5L12.5 8v8',

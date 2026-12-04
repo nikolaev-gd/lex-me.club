@@ -978,7 +978,8 @@
       const l = rowLine({ chatKey: key });
       const section = unreadSectionOf(key, l);
       const took = S.holdRead ? S.holdRead(key, { order: l && l.order != null ? l.order : null, section, byMessage: section === 'questions' || section === 'calendar', again: !!again }) : { n: 0 };
-      if (took.n > 0 && section !== 'agents' && shellBadgeSaid != null) shellBadge(Math.max(0, shellBadgeSaid - (took.byMessage ? took.n : 1)));
+      // the Dock loses the chat's share of the icon (badge_chats): a chat whose notifications did not come takes nothing
+      if (took.badge > 0 && shellBadgeSaid != null) shellBadge(Math.max(0, shellBadgeSaid - took.badge));
       flow.markLocal(key, { read: true });
       flow.repaintChips();
       paintFlowDot();

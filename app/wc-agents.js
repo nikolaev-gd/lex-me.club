@@ -76,7 +76,7 @@
   const NOTIFY = [
     { value: 'all', label: 'All messages', note: 'A banner and a number for every message' },
     { value: 'waiting', label: 'Only questions', note: 'A banner and a number only when it asks you' },
-    { value: 'none', label: 'Never', note: 'No banner, no number on the icon. A dot in Lex stays' },
+    { value: 'none', label: 'Never', note: 'No banner, no number, no dot' },
   ];
   // What the pause stops (pause_main of the base): the Profi agent, the teacher, the assistant go on with their main work.
   const PAUSE_NOTE = {
