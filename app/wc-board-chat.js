@@ -1163,8 +1163,14 @@
       }
       // Escape nothing in the chat took: its tile on the whole board goes back first, with what is open in it — put there
       // by ⋯ → «Full screen» or a double click on the empty place of its head (the keys are in the chat then: its field
-      // holds the cursor). Else, in a chat opened from the search in the place of the list: the results again.
-      if (word === 'escape' && sp === space() && d.today.focused === blockId) { d.today.unfocus(); return; }
+      // holds the cursor); the corner of Lex raised over it folds before (the keys in the corner or in the tile). Else, in a
+      // chat opened from the search in the place of the list: the results again.
+      if (word === 'escape' && sp === space() && d.today.focused && (d.today.focused === blockId || d.today.lexUp)) { d.today.unfocus({ key: true }); return; }
+      // Lex answered in the corner while it stood folded into its button over a tile on the whole board: the dot on it.
+      if (word === 'answered' && slot === slotOf(blockId) && d.today.lexAnswered) {
+        const b0 = d.today.block(blockId);
+        if (b0 && LB.isFixed && LB.isFixed(b0)) d.today.lexAnswered(sp);
+      }
       if (word === 'escape' && sp === space() && d.unitBack && d.unitBack(blockId)) return;
       if (word === 'forward' && data.payload) {
         const f = L.frameOf(slot);

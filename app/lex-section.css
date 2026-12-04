@@ -613,6 +613,7 @@ button.lex-section-head { cursor: pointer; }
 .lex-board-sec .lex-section > .lex-section-bar.lex-today-head { min-height: 44px; padding: 0 12px; }
 .lex-board-sec .lex-section > .lex-section-bar.lex-today-head.is-center { min-height: 48px; padding: 0 4px 0 2px; }
 .lex-board-block:not(.is-full) .lex-board-sec .lex-section > .lex-section-bar.lex-today-head { padding-right: 44px; }
+.lex-board-block.is-full .lex-board-sec .lex-section > .lex-section-bar.lex-today-head { padding-right: 88px; }
 .lex-board-block .lex-unit-col:not(:last-child) .lex-board-sec .lex-section > .lex-section-bar.lex-today-head { padding-right: 12px; }
 .lex-board-sec .lex-section-bar > .lex-board-ent-close { flex: 0 0 auto; }
 .lex-board-sec .lex-section > .lex-section-bar:has(+ .lex-unit-path) { border-bottom-color: transparent; }
@@ -622,8 +623,8 @@ button.lex-section-head { cursor: pointer; }
 @container lex-section-place (min-width: 400px) {
   .lex-unit-col .lex-board-sec .lex-section-bar:has(+ .lex-unit-path) .lex-section-slot > .lex-section-back { justify-content: flex-start; padding: 0 0 0 2px; }
 }
-/* One ⋯ in the head of a tile: the section's own is the tile's (lex-today.js tileMenu); on the whole board the tile has none. */
-.lex-board-block:not(.is-full) .lex-board-sec .lex-docs-more { display: none; }
+/* One ⋯ in the head of a tile: the section's own is the tile's (lex-today.js tileMenu), on the whole board too (04.12.2026). */
+.lex-board-block .lex-board-sec .lex-docs-more { display: none; }
 .lex-board-sec > .lex-unit-leaf { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden; }
 @container lex-section-place (max-width: 479px) {
   .lex-section .lex-section-bar.is-center .lex-section-slot { flex-basis: auto !important; min-width: 44px; }
@@ -1129,6 +1130,49 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
  * its content and as tall as everything in it (29.11.2026). */
 .lex-board .lex-board-focus > .lex-board-block { position: relative; flex: 1 1 auto; height: 100%; min-width: 0; }
 .lex-board-focus > .lex-board-block > .lex-today { box-shadow: var(--shadow-lg); }
+/* ── The whole board (04.12.2026, Gennady: «кнопочка … она мне нравится», and he found no way back; docs/spec/20-chat.md,
+ * «Плитка на всю доску и Lex в ней»; В7.122–В7.124) ────────────────────────────────────────────────────────────────
+ * On the right of the head of the tile: its ⋯ and, right of it, the exit button (two arrows in) — both seen at once, the
+ * zone 44 of an icon button, 6 from the edges. The heads keep 88 at their right for the two. */
+.lex-board-focus > .lex-board-block > .lex-grid-more { right: 50px; opacity: 1; }
+.lex-board-focus > .lex-board-block > .lex-today > .lex-today-head:first-child { padding-right: 88px; }
+.lex-board-exit { position: absolute; top: 6px; right: 6px; z-index: 2; }
+.lex-board-exit svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* The corner of Lex folded (В7.123): a button 44 at the bottom right of the board, in a column of its own right of the tile
+ * (8 + 44 + 8: it never lies on the tile's field or Send); the mark of Lex 28 on --bg-raised, the radius of the mark of the
+ * rail (10), the shadow of what floats; the dot of the unread (В7.48) at its top right when Lex answered meanwhile. */
+.lex-board.has-lexbtn > .lex-board-focus { right: 60px; }
+.lex-board-lexbtn {
+  -webkit-appearance: none;
+  appearance: none;
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-lg);
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+.lex-board-lexbtn:hover { background: var(--bg-active); }
+.lex-board-lexbtn[aria-expanded="true"] { background: var(--bg-active); }
+.lex-board-lexbtn svg { display: block; width: 28px; height: 28px; }
+.lex-board-lexbtn > .lex-section-count.is-dot:not([hidden]) { position: absolute; top: 6px; right: 6px; display: block; min-width: 0; width: 8px; height: 8px; padding: 0; }
+/* The corner raised (В7.124): the same tile of the grid stands over the tile on the whole board as a window of one cell at
+ * the bottom right, just above its button (lex-board.js putFloat) — seen in the hidden grid, over the frames of the tile (6),
+ * its own frame over it (wc-app.css .lex-live-frame.is-float); the radius of a tile, the shadow of what floats. The board
+ * does not darken: the tile under it stays in use. Its ⋯ and its zones of the hand are not there. */
+.lex-board.has-lex-up > .lex-board-scroll .lex-board-block.is-float { visibility: visible; z-index: 8; box-shadow: var(--shadow-lg); }
+.lex-board-block.is-float > .lex-grid-more { display: none; }
 @media (prefers-reduced-motion: reduce) { .lex-board.is-grid .lex-board-block.is-landed { animation: none; } }
 /* One cell (1×1): the mark of the block and its number, nothing else; a press opens what it stands for. */
 .lex-board-block > .lex-today.lex-board-icon, .lex-peek-body > .lex-today.lex-board-icon { display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 0; }
@@ -1329,6 +1373,7 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
  * the search in, the same nodes): the magnifier left of ⋯ of the tile, the line over the whole head. */
 .lex-board-pane-chat > .lex-board-chat-head { position: relative; }
 .lex-board-block:not(.is-full) .lex-board-pane-chat > .lex-board-chat-head { padding-right: 44px; }
+.lex-board-block.is-full .lex-board-pane-chat > .lex-board-chat-head { padding-right: 88px; }
 .lex-board-chat-head > .wc-find-open { flex: 0 0 auto; }
 .lex-board-chat-head > .wc-find { padding: 0 6px 0 8px; }
 .lex-board-tabs { display: flex; flex: 1 1 auto; gap: 6px; min-width: 0; padding: 4px 0; overflow-x: auto; scrollbar-width: none; }
@@ -1382,13 +1427,15 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 /* A screen opened over the card (the page of a person's card): its name and ✕ that returns, as in the column. */
 .lex-board-ent.is-alone > .lex-board-chat-head.is-over { padding-left: 12px; }
 .lex-board-block:not(.is-full) .lex-board-ent > .lex-board-chat-head { padding-right: 44px; }
+.lex-board-block.is-full .lex-board-ent > .lex-board-chat-head { padding-right: 88px; }
 .lex-board-ent-back { flex: 0 1 auto; min-width: 0; gap: 4px; }
 .lex-board-ent-back svg { flex: none; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .lex-board-ent-back-name { overflow: hidden; color: var(--fg); font-size: 15px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
 .lex-board-ent-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px 16px; scrollbar-width: thin; user-select: text; -webkit-user-select: text; }
 /* A tile on the whole board: the tiles under it are hidden, and so are the places of their live chats (wc-board-live.js
- * hides a frame whose place is display: none; a place under visibility: hidden would keep its frame over the tile). */
-.lex-board.has-focus > .lex-board-scroll .lex-board-live-host { display: none; }
+ * hides a frame whose place is display: none; a place under visibility: hidden would keep its frame over the tile) — all
+ * but the corner of Lex raised over it as a window (its frame follows its place there). */
+.lex-board.has-focus > .lex-board-scroll .lex-board-block:not(.is-float) .lex-board-live-host { display: none; }
 /* The same screen over the window's own chat (wc-app.js whoPlace; «Open the chat in full»): right of the chat, 360 wide (320 in a window of 640),
    its head as high as the bar of the window; a window narrower than a chat and a screen (640) puts it in the chat's place,
    its head «‹ <the chat>». The bar and the field of the chat end at its edge (wc-app.css .wc-main.has-ent). */
@@ -1491,6 +1538,8 @@ html.lex-split-drag, html.lex-split-drag * { cursor: col-resize !important; }
 .lex-unit-col .lex-today-head { flex: 0 0 auto; }
 .lex-board-block:not(.is-full) .lex-unit-col:last-child > .lex-today > .lex-today-head,
 .lex-board-block:not(.is-full) .lex-unit-col:last-child > .lex-unit-host > .lex-today > .lex-today-head { padding-right: 44px; }
+.lex-board-block.is-full .lex-unit-col:last-child > .lex-today > .lex-today-head,
+.lex-board-block.is-full .lex-unit-col:last-child > .lex-unit-host > .lex-today > .lex-today-head { padding-right: 88px; }
 .lex-board-block .lex-unit-col:not(:last-child) .lex-board-pane-chat > .lex-board-chat-head { padding-right: 6px; }
 .lex-unit-leaf { flex-direction: row !important; }
 .lex-unit-leaf > .lex-board-pane-chat { flex: 1 1 auto; }

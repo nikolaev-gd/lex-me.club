@@ -42,7 +42,8 @@
 //   stands(slot)          the tile of that slot is a tile of the board on the screen (scrolled past the edge, narrowed until
 //                         its chat has no room, under a tile on the whole board — all the same); such a chat never sleeps
 //   wake()                draw the tiles again: the tile of a chat asleep is on the board again
-//   said(slot, word, data)  a frame says: 'ready' {key}, 'chat' {key, title}, 'focus', 'escape', 'forward' {payload, rect},
+//   said(slot, word, data)  a frame says: 'ready' {key}, 'chat' {key, title}, 'focus', 'escape', 'answered' (an answer of
+//                           its own ended while it was not on the screen), 'forward' {payload, rect},
 //                         'carry' {phase, x, y, payload}, 'act' {key} (the first action in a chat held)
 //   link(place)           a link lex:// pressed in a tile: the board opens it → true
 //   pressOf(ref)          what the board knows of a chat pressed: { feed } — the reply of the order waits in New orders
@@ -569,6 +570,8 @@
         f.el.classList.toggle('is-lifting', !!(wrap && wrap.classList.contains('is-lifting')));
         f.el.classList.toggle('is-landed', !!(wrap && wrap.classList.contains('is-landed')));
         f.el.classList.toggle('is-focused', focused === f.slot);
+        // The corner of Lex raised as a window over the tile on the whole board (lex-board.js raiseLex): its frame over it.
+        f.el.classList.toggle('is-float', !!(wrap && wrap.classList.contains('is-float')));
         // A chat that came on the screen in a gesture (a pulled row, a drop not made yet, a board scrolled by the hand) is
         // read once it stands on the board, not before.
         if (!g || f.shown) paintShown(f, true);

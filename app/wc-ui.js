@@ -48,6 +48,8 @@
     pencil: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z',
     // The size of a tile of the board (lex-board.js, ⋯ of a tile): the corner drawn out.
     resize: 'M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7',
+    // «Exit full screen» of a tile on the whole board (lex-board.js COLLAPSE_D, В7.122): the corners drawn in.
+    collapse: 'M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7',
     // «Sections» in ⋯ of the board: the four squares.
     grid: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
     trash: 'M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6',

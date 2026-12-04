@@ -1807,7 +1807,7 @@
         }
       }
       // Over the board (overBoard) the tile on the whole board is not on the screen: this Escape is the board's way back.
-      if (today.focused && !quick && !overBoard()) { e.preventDefault(); today.unfocus(); }
+      if (today.focused && !quick && !overBoard()) { e.preventDefault(); today.unfocus({ key: true }); }
       return;
     }
     if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || String(e.key).toLowerCase() !== 'z') return;
@@ -2301,6 +2301,8 @@
     // holds it — where it opens there.
     pulled: (sp, id, on, pull) => { WcUI.closeMenu(); if (boardChat) boardChat.pulled(sp, id, on, !!(pull && pull.loud)); },
     unitDock: (id, ref) => (boardUnit ? boardUnit.dock(id, ref) : null),
+    // The corner of Lex raised as a window over a tile on the whole board: the keys to its field.
+    raised: (sp, id) => { if (boardChat && boardChat.focusField) boardChat.focusField(`${sp}|${id}`); },
     // «Add block», aimed at the empty cell whose «+» was pressed.
     catalog: (cell) => { if (catalog) catalog.open(cell); },
     // A new space for the blocks of before that have no cell on the screen (lex-today.js spillTo): no question, its own mark.
@@ -8633,6 +8635,11 @@
         }
       }
       if (msg.type === 'STREAM_DONE' || msg.type === 'STREAM_ERROR') {
+        // An answer of this frame's own ended while its tile is not on the screen (the corner of Lex folded into its
+        // button over a tile on the whole board): the host lights the dot on the button.
+        if (embed && !embedOn && msg.type === 'STREAM_DONE' && msg.requestId && msg.requestId === state.requestId) {
+          try { embed.said(global, 'answered', { key: state.conversationId || null }); } catch (_) { /* the host is going */ }
+        }
         if (msg.requestId === state.requestId) {
           state.requestId = null;
           WcComposer.setStreaming(false);

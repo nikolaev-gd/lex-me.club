@@ -80,9 +80,9 @@
 //            withPath(l, id, path) — what a row or a head pulled out becomes, what stands once, where it lands
 //   LexBoard.held(node), putRows(box, nodes), pullFrom(node, ev), leaving(l, pull) — as before (the press of a row, a tab
 //            carried out of its row, the chat a tab of a chat tile carries out)
-//   LexBoard.create({ render(id, dims, tile), onChange(layout, label, delta, pull), more(id, anchor), known, nameOf(id),
+//   LexBoard.create({ render(id, dims, tile), onChange(layout, label, delta, pull), more(id, anchor, { full }), known, nameOf(id),
 //            addAt({ x, y }), levelsAt(id, dims, tile), rowSel, outside, pulled(id, on, pull), dockable(id, ref),
-//            dock(id, spec), place(pull, fromId), pullMenu(at, items, node), window })
+//            dock(id, spec), place(pull, fromId), pullMenu(at, items, node), window, lexRaised(id) })
 //        render(id, { w, h, key, size, width, height, full, cells: { w, h }, name }, tile) → the node of the tile, or null —
 //          not drawn (it keeps its cells). w, h, key and size are counted from the pixels in the cells of before (a column
 //          of 72, a row of 118, cellsOf): what a block draws follows its pixels, as it did; cells — its cells of 4×2
@@ -91,7 +91,12 @@
 //        window — a block or a row let go beyond the edge of the window: window({ kind, id, block, ref }, { x, y } on the
 //          screen) → true when it opened a window of its own (the board does not change)
 //        → { el, layout, setLayout(l, still), refresh(), still(render), focus(id), unfocus(), focused, busy, carry(e, spec),
-//            dropAt(block, x, y), setLocked(on), hidden, cols, aim(cell | null), free, reveal, light, pullItems }
+//            dropAt(block, x, y), setLocked(on), hidden, cols, aim(cell | null), free, reveal, light, pullItems,
+//            lexUp, raiseLex(on), fold(), lexAnswered() }
+//        THE WHOLE BOARD (04.12.2026, docs/spec/20-chat.md, «Полный экран плитки»): a tile stands over the board with its ⋯
+//          (more(id, anchor, { full: true })) and the exit button on the right of its head; the corner of Lex folds into a
+//          button 44 at the bottom right of the board (a dot when Lex answered meanwhile — lexAnswered) and is raised over
+//          the tile as a window of one cell: the same tile of the grid and its frame, only placed elsewhere (raiseLex)
 //   LexBoard.store({ space, def, known, read(show, key), put(body), hidden(), signals, onLayout(layout), overflow(rest) })
 //        → { layout, def, key, legacy, watch(), unwatch(), load(), change(l, label, delta), undo(), canUndo, versions(), pick(i),
 //            reset(), isDefault, ready (the account's layout read), by }; onReady() once it is
@@ -734,6 +739,18 @@
     return n;
   };
   const MORE_D = 'M5 12h.01M12 12h.01M19 12h.01';
+  // «Exit full screen»: two arrows in (the same drawing as `collapse` of WcUI's menu).
+  const COLLAPSE_D = 'M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7';
+  const LEX_BTN = 44;       // the button of the folded corner of Lex (a zone of 44, В5)
+  function iconOf(d) {
+    const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    s.setAttribute('viewBox', '0 0 24 24');
+    s.setAttribute('aria-hidden', 'true');
+    const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    p.setAttribute('d', d);
+    s.appendChild(p);
+    return s;
+  }
   function moreIcon() {
     const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     s.setAttribute('viewBox', '0 0 24 24');
@@ -800,6 +817,12 @@
     let locked = false;       // the layout of the account not read yet: nothing can be moved (it would write the default)
     let focusId = null;
     let focusEl = null;
+    // The corner of Lex while a tile is on the whole board: folded into its button (lexBtn), or raised over the tile as a
+    // window of one cell (lexUp) — the same wrap of the grid and the same frame, only placed elsewhere; lexDot — Lex
+    // answered while it was folded.
+    let lexUp = false;
+    let lexDot = false;
+    let lexBtn = null;
     let wraps = new Map();
     const edgesOf = new Map();  // id → the zones of the hand at its borders
     const cells = new Map();    // 'x,y' → the empty cell
@@ -862,6 +885,8 @@
       wrap.dataset.size = dims.size;
       wrap.dataset.cells = `${t.w}x${t.h}`;
       if (isChat(t)) wrap.dataset.chat = '1'; else delete wrap.dataset.chat;
+      // The corner of Lex raised over the tile on the whole board: its window (lex-section.css .is-float).
+      wrap.classList.toggle('is-float', lexUp && isFixed(t));
       if (o.more && !wrap.querySelector(':scope > .lex-grid-more')) {
         const more = make('button', 'wc-icon-btn lex-grid-more');
         more.type = 'button';
@@ -951,7 +976,7 @@
         chrome(wrap, t, dims);
         next.set(t.id, wrap);
         if (wrap.parentNode !== grid) grid.appendChild(wrap);
-        put(wrap, t);
+        if (lexUp && isFixed(t)) putFloat(wrap); else put(wrap, t);
         edgesFor(t);
         drawn.add(t.id);
       }
@@ -965,12 +990,14 @@
     }
     function focusNode() {
       const height = Math.max(200, el.clientHeight - 2 * GAP);
-      const width = el.clientWidth - 2 * GAP;
+      // The Lex button has a column of its own right of the tile: it never lies on the tile's controls (its field, Send).
+      const width = el.clientWidth - 2 * GAP - (lexShown() ? LEX_BTN + GAP : 0);
       return o.render(focusId, dimsFor(width, height, { w: COLS, h: ROWS }, true), find(layout, focusId));
     }
     // given — its node when the drawing of the board asked for it already.
     function paintFocus(given) {
       el.classList.toggle('has-focus', !!focusId);
+      paintLex();
       if (!focusId) { if (focusEl) { focusEl.remove(); focusEl = null; } return; }
       const t = find(layout, focusId);
       if (!t) { focusId = null; paintFocus(); return; }
@@ -986,8 +1013,101 @@
       wrap.dataset.size = 'L';
       wrap.dataset.cells = 'full';
       wrap.appendChild(node);
+      // On the right of its head: its ⋯ (Size, Exit full screen; what its section has first) and the exit button.
+      if (o.more) {
+        const more = make('button', 'wc-icon-btn lex-grid-more');
+        more.type = 'button';
+        more.title = 'Tile options';
+        more.setAttribute('aria-label', 'Tile options');
+        more.setAttribute('aria-haspopup', 'menu');
+        more.appendChild(moreIcon());
+        more.addEventListener('click', (e) => { e.stopPropagation(); o.more(wrap.dataset.id, more, { full: true }); });
+        wrap.appendChild(more);
+      }
+      const exit = make('button', 'wc-icon-btn lex-board-exit');
+      exit.type = 'button';
+      exit.title = 'Exit full screen';
+      exit.setAttribute('aria-label', 'Exit full screen');
+      exit.appendChild(iconOf(COLLAPSE_D));
+      exit.addEventListener('click', (e) => { e.stopPropagation(); unfocus(); });
+      wrap.appendChild(exit);
       focusEl.replaceChildren(wrap);
       if (!focusEl.parentNode) el.appendChild(focusEl);
+    }
+    // ── the corner of Lex while a tile is on the whole board ──
+    const cornerTile = () => layout.tiles.find((t) => isFixed(t)) || null;
+    // The button stands while a tile other than the corner is on the whole board and the corner is drawn.
+    function lexShown() {
+      const c = cornerTile();
+      return !!(focusId && c && c.id !== focusId && wraps.has(c.id) && !hidden.has(c.id));
+    }
+    // Its window: one cell, anchored at the bottom right of the board just above the button (GAP over it).
+    function putFloat(n) {
+      const W = scroll.clientWidth || el.clientWidth;
+      const H = scroll.clientHeight || el.clientHeight;
+      const tr = `translate3d(${W - PAD - m.cw}px, ${H - PAD - LEX_BTN - GAP - m.rh}px, 0)`;
+      if (n.style.transform !== tr) n.style.transform = tr;
+      const w = `${m.cw}px`;
+      const h = `${m.rh}px`;
+      if (n.style.width !== w) n.style.width = w;
+      if (n.style.height !== h) n.style.height = h;
+    }
+    // Called by every paint: it writes only what changed (a write of class or hidden, even the same, wakes the layer of the
+    // live frames — wc-board-live.js — to measure every frame again).
+    function paintLex() {
+      const on = lexShown();
+      if (!on) {
+        if (lexUp) raiseLex(false, true);
+        lexDot = false;
+        if (lexBtn && lexBtn.parentNode) lexBtn.remove();
+        if (el.classList.contains('has-lexbtn')) el.classList.remove('has-lexbtn');
+        return;
+      }
+      if (!lexBtn) {
+        lexBtn = make('button', 'lex-board-lexbtn');
+        lexBtn.type = 'button';
+        lexBtn.title = 'Lex';
+        lexBtn.setAttribute('aria-label', 'Lex');
+        const mark = global.LexBrandMark && typeof global.LexBrandMark.svgMarkup === 'function' ? global.LexBrandMark.svgMarkup(28) : '';
+        if (mark) lexBtn.insertAdjacentHTML('beforeend', mark); else lexBtn.textContent = 'L';
+        // The dot of the unread (В7.48): Lex answered while it was folded.
+        const dot = make('span', 'lex-section-count is-dot');
+        dot.setAttribute('aria-label', 'Lex answered');
+        lexBtn.appendChild(dot);
+        lexBtn.addEventListener('click', (e) => { e.stopPropagation(); raiseLex(!lexUp); });
+      }
+      const ex = lexUp ? 'true' : 'false';
+      if (lexBtn.getAttribute('aria-expanded') !== ex) lexBtn.setAttribute('aria-expanded', ex);
+      if (lexBtn.lastChild.hidden !== !lexDot) lexBtn.lastChild.hidden = !lexDot;
+      if (!el.classList.contains('has-lexbtn')) el.classList.add('has-lexbtn');
+      if (lexBtn.parentNode !== el) el.appendChild(lexBtn);
+    }
+    // Raised: the corner's wrap of the grid stands over the tile, visible in the hidden grid, its frame follows it there
+    // (wc-board-live.js follows its place) — nothing is drawn anew, no frame moves in the page or loads again.
+    // Folded: back in its cell under the hidden grid, only the button is drawn. quiet — no keys moved (leaving the board).
+    function raiseLex(on, quiet) {
+      on = !!on && lexShown();
+      if (on === lexUp) return false;
+      const c = cornerTile();
+      const wrap = c ? wraps.get(c.id) : null;
+      // The keys in the corner: in its wrap, or in its frame (the frame over its wrap).
+      const ae = document.activeElement;
+      const wr = wrap && wrap.getBoundingClientRect();
+      const fr = ae && ae.tagName === 'IFRAME' ? ae.getBoundingClientRect() : null;
+      const had = !!(wrap && ae && (wrap.contains(ae) || (fr && wr && fr.left >= wr.left - 1 && fr.right <= wr.right + 1 && fr.top >= wr.top - 1 && fr.bottom <= wr.bottom + 1)));
+      moved();
+      lexUp = on;
+      if (on) lexDot = false;
+      el.classList.toggle('has-lex-up', on);
+      if (wrap) {
+        wrap.classList.toggle('is-float', on);
+        if (on) putFloat(wrap); else put(wrap, c);
+      }
+      if (lexBtn) { lexBtn.setAttribute('aria-expanded', on ? 'true' : 'false'); lexBtn.lastChild.hidden = !lexDot; }
+      if (on && o.lexRaised) o.lexRaised(c.id);
+      // Folded with the keys in it: they come back to the button (a hidden frame would keep them, Escape lost there).
+      if (!on && !quiet && had && lexBtn && lexBtn.isConnected) { try { lexBtn.focus({ preventScroll: true }); } catch (_) { /* gone */ } }
+      return true;
     }
     // still — no animation (a board just put on the screen: measured only now). Nothing on the board animates its place
     // any more; the class stays for the owners that ask for it.
@@ -1666,14 +1786,17 @@
       const head = e.target.closest(HEAD);
       if (!host && !(head && grid.contains(wrap))) return;
       if (focusId && !host) return;
+      // The corner of Lex raised over the tile on the whole board: its head pulls nothing out (no grid to drop onto).
+      if (focusId && grid.contains(wrap)) return;
       startDrag(e, wrap);
     });
     // A double click on the empty place of a head (not its buttons, not the name of a chat): the tile on the whole board;
-    // Escape or ‹ — back.
+    // the same on the head of the tile there, its exit button, Escape or ‹ — back (the corner raised over it: nothing).
     el.addEventListener('dblclick', (e) => {
       const wrap = e.target.closest('.lex-board-block');
-      if (!wrap || focusId || !e.target.closest(HEAD) || e.target.closest('.lex-board-icon-head')) return;
+      if (!wrap || !e.target.closest(HEAD) || e.target.closest('.lex-board-icon-head')) return;
       if (e.target.closest(NO_DRAG)) return;
+      if (focusId) { if (focusEl && focusEl.contains(wrap)) unfocus(); return; }
       focus(wrap.dataset.id);
     });
     // The whole board laid anew by the user's own move (the live watcher of jumps hears it as a resize of the window).
@@ -1689,6 +1812,7 @@
     function unfocus() {
       if (!focusId) return false;
       moved();
+      if (lexUp) raiseLex(false, true);
       focusId = null;
       paint();
       return true;
@@ -1797,6 +1921,12 @@
       light: (id) => lightUp(id),
       // «Open as a block» of the menu of a row or a head (the common menu of a chat asks it, lex-chat-menu.js).
       pullItems,
+      // The corner of Lex over the tile on the whole board: raised or not; raise or fold it; fold it (Escape: true when
+      // it was up); Lex answered (the dot on its button while it is folded).
+      get lexUp() { return lexUp; },
+      raiseLex: (on) => raiseLex(on),
+      fold: () => raiseLex(false),
+      lexAnswered() { if (!lexShown() || lexUp) return false; lexDot = true; paintLex(); return true; },
     };
   }
 
