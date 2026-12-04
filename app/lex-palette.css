@@ -83,6 +83,17 @@
   --lex-dark-name-5:        #5BA043;
   --lex-dark-name-6:        #AF8B27;
 
+  /* The widget of the calendar (the iPhone's large widget and the tile of the calendar on the board, Gennady 05.12.2026):
+   * its ground — a gradient of 165° from top to bottom, a hair lighter than the base and without its blue cast, as the
+   * widgets of the iPhone; the numbers of its months; the weekend and the year after a name; a meeting that is over —
+   * a solid grey, the lines of the hours do not show through it. */
+  --lex-dark-widget-top:    #1F1F1F;
+  --lex-dark-widget-mid:    #171717;
+  --lex-dark-widget-bottom: #151515;
+  --lex-dark-widget-fg:     #DADADA;
+  --lex-dark-widget-quiet:  #8E8E93;
+  --lex-dark-widget-past:   #6E7173;
+
   /* The white action button (send, primary) and what is written on it. */
   --lex-dark-accent:        #EEF1F3;
   --lex-dark-accent-hover:  #FFFFFF;

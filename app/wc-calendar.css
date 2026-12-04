@@ -500,3 +500,113 @@ textarea.wc-cal-input { height: auto; min-height: 44px; padding: 12px 0; resize:
 
 /* ── The Mac: the views by the side column ─────────────────────────────────────────────────────────────── */
 .wc-cal-root.is-wide .wc-cal-days-gap, .wc-cal-root.is-wide .wc-cal-allday-label { flex-basis: 44px; }
+
+/* ── The widget: the tile of the calendar on the board (Gennady 05.12.2026) ───────────────────────────────────── */
+/* The look of the iPhone's large widget, drawn on its board of 364 × 382 and scaled to the tile whole (wc-calendar.js
+   widget): its sizes are the widget's own, of its board, not of the page (the check of the standard knows them — 7, 8,
+   11, 12 and 13). Always dark, as the widget of the iPhone: the colours are the palette's, not the theme's. */
+.wc-cal-widget {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: linear-gradient(165deg, var(--lex-dark-widget-top) 0%, var(--lex-dark-widget-mid) 40%, var(--lex-dark-widget-bottom) 100%);
+  color: var(--lex-dark-fg);
+}
+.wc-cal-widget-board { position: absolute; top: 50%; left: 50%; width: 364px; height: 382px; transform-origin: 50% 50%; }
+.wc-cal-widget-months {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  left: 8px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: 12px;
+  row-gap: 8px;
+}
+.wc-cal-widget-months.is-year { row-gap: 7px; }
+/* В7.46, size «widget»: the name 7/600 in capitals, the letters and the numbers 8/600 in cells of 15 (the year: 12). */
+.wc-cal-grid.is-widget .wc-cal-grid-head {
+  height: 9px;
+  margin-bottom: 2px;
+  padding-left: 2px;
+  color: var(--lex-dark-widget-fg);
+  font-size: 7px;
+  font-weight: 600;
+  line-height: 9px;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.wc-cal-grid.is-widget .wc-cal-grid-head.is-now { color: var(--lex-dark-attention); }
+.wc-cal-grid.is-widget .wc-cal-grid-year { margin-left: 3px; color: var(--lex-dark-widget-quiet); }
+.wc-cal-grid.is-widget .wc-cal-grid-wd { height: 15px; color: var(--lex-dark-widget-fg); font-size: 8px; font-weight: 600; line-height: 15px; }
+.wc-cal-grid.is-widget .wc-cal-grid-gap { height: 15px; }
+.wc-cal-grid.is-widget .wc-cal-date { height: 15px; border-radius: 0; color: var(--lex-dark-widget-fg); font-size: 8px; font-weight: 600; line-height: 15px; }
+.wc-cal-grid.is-widget .wc-cal-grid-wd.is-weekend,
+.wc-cal-grid.is-widget .wc-cal-date.is-weekend { color: var(--lex-dark-widget-quiet); }
+.wc-cal-grid.is-widget .wc-cal-date-num { width: 14px; height: 14px; }
+.wc-cal-grid.is-widget .wc-cal-date:hover .wc-cal-date-num { background: var(--lex-dark-hover); }
+.wc-cal-grid.is-widget .wc-cal-date.is-today .wc-cal-date-num,
+.wc-cal-grid.is-widget .wc-cal-date.is-today:hover .wc-cal-date-num { background: var(--lex-dark-attention); color: var(--lex-dark-accent-fg); font-weight: 700; }
+.wc-cal-grid.is-widget.is-tight .wc-cal-grid-wd { height: 13px; line-height: 13px; }
+.wc-cal-grid.is-widget.is-tight .wc-cal-grid-gap,
+.wc-cal-grid.is-widget.is-tight .wc-cal-date { height: 12px; line-height: 12px; }
+.wc-cal-grid.is-widget.is-tight .wc-cal-date-num { width: 13px; height: 13px; }
+/* The line under the months, and the heads of the two days: 12/600 in capitals, the type of the code, no date. */
+.wc-cal-widget-line { position: absolute; right: 8px; left: 8px; height: 1px; background: var(--lex-dark-line); }
+.wc-cal-widget-day {
+  -webkit-appearance: none;
+  appearance: none;
+  position: absolute;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 22px;
+  margin: 0;
+  padding: 0 6px;
+  border: 0;
+  background: transparent;
+  color: var(--lex-dark-fg);
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.wc-cal-widget-day.is-empty { color: var(--lex-dark-fg-faint); }
+/* В7.44, the scale: a line at every hour in every column, the time 12 at the left, «now» across the first column. */
+.wc-cal-hour.is-scale { right: auto; background: var(--lex-dark-line); }
+.wc-cal-hour-time.is-scale { left: 8px; width: auto; color: var(--lex-dark-fg-faint); font-size: 12px; line-height: 12px; }
+.wc-cal-hour-time.is-scale.is-now { color: var(--lex-dark-attention); font-weight: 600; }
+.wc-cal-now.is-scale { right: auto; z-index: 1; background: var(--lex-dark-attention); }
+.wc-cal-now.is-scale::before { display: none; }
+/* В7.43, density «band»: a block with straight corners, the words in the dark of the base on one line, or two from 34. */
+.wc-cal-event.is-band {
+  position: absolute;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  border-radius: 0;
+  color: var(--lex-dark-accent-fg);
+}
+.wc-cal-event.is-band.is-today,
+.wc-cal-event.is-band.is-today:hover { background: var(--lex-dark-fg); }
+.wc-cal-event.is-band.is-next,
+.wc-cal-event.is-band.is-next:hover { background: var(--lex-dark-attention); }
+.wc-cal-event.is-band.is-past,
+.wc-cal-event.is-band.is-past:hover { background: var(--lex-dark-widget-past); opacity: 1; }
+.wc-cal-event.is-band > * { flex: 0 1 auto; }
+.wc-cal-event.is-band .wc-cal-event-time { flex: none; color: inherit; font-size: 11px; font-weight: 600; line-height: 15px; opacity: .75; white-space: nowrap; }
+.wc-cal-event.is-band .wc-cal-event-name { display: block; min-width: 0; font-size: 13px; line-height: 15px; }
+.wc-cal-event.is-band.is-tall { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 0; padding: 4px 6px; }
+.wc-cal-event.is-band.is-tall .wc-cal-event-time { line-height: 13px; }
+.wc-cal-event.is-band.is-tall .wc-cal-event-name { line-height: 16px; }
+.wc-cal-event.is-band.is-two .wc-cal-event-name {
+  display: -webkit-box;
+  line-height: 16px;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}

@@ -216,14 +216,14 @@
   const T = (id, x, y, w, h, ref) => Object.assign({ id }, ref ? { ref } : {}, cell(x, y, w, h));
   // The spaces of the screen 4 × 2 (Gennady 04.12.2026, «экран как у айпада»): every default fills the eight cells, of the
   // four sizes only, and the bottom right cell of each is the corner of Lex (`lexmain`, the main chat; lex-board.js FIXED —
-  // the canvas «Постоянный блок Lex в правом нижнем углу», board 5, 04.12.2026). Today — Your move Tall, Day, Agents, News,
-  // the shopping list and the chats of Lex Small; People — the chats with the chat open Large, the meeting, what waits and a
+  // the canvas «Постоянный блок Lex в правом нижнем углу», board 5, 04.12.2026). Today — Your move Tall, Day, Agents, the widget of
+  // the calendar (05.12.2026, in the place of News, which has its space), the shopping list and the chats of Lex Small; People — the chats with the chat open Large, the meeting, what waits and a
   // page Small; Agents — the agents and their chats Tall, what waits, the chats of Lex and a page Small; Docs — the pages
   // Tall, a page Large, the chats of Lex Small. A space of its own starts with the corner alone (EMPTY_LAYOUT).
   const CORNER = (w, h) => Object.assign(T('lexmain', 4 - (w || 1), 2 - (h || 1), w || 1, h || 1), { fixed: 'br' });
   const SPACE_DEFS = {
     today: { v: 2, cols: [], g: 5, tiles: [
-      CORNER(), T('waiting', 0, 0, 1, 2), T('day', 1, 0, 1, 1), T('agents', 2, 0, 1, 1), T('news', 1, 1, 1, 1),
+      CORNER(), T('waiting', 0, 0, 1, 2), T('day', 1, 0, 1, 1), T('agents', 2, 0, 1, 1), T('month', 1, 1, 1, 1),
       T('shopping', 2, 1, 1, 1), T('lexchats', 3, 0, 1, 1),
     ] },
     people: { v: 2, cols: [], g: 5, tiles: [
@@ -244,6 +244,8 @@
   const LIST = { list: true };
   const KNOWN = {
     waiting: { rows: true }, day: true, meeting: true, shopping: true,
+    // The widget of the calendar (Gennady 05.12.2026): the months and today and tomorrow on the hours, as the iPhone's.
+    month: true,
     agents: LIST, news: LIST, messenger: LIST, pinned: LIST, agentchats: LIST, lexchats: LIST, folder: LIST, pages: LIST,
     chat: true, doc: true,
     // The corner of Lex: the main chat, in the bottom right corner of every space (lex-board.js FIXED, wc-board-chat.js).
@@ -484,7 +486,7 @@
     const LINE = 68;      // a line of a list (В7.34, В7.57) with its rule
     const DAYLINE = 44;   // a line of the scale of a day (В7.85)
     const fitOf = (dims, h) => Math.max(1, Math.floor((dims.height - HEAD - 2) / h));
-    const titleOf = { waiting: 'Your move', day: 'Day', agents: 'Agents', news: 'News', shopping: 'Shopping list', meeting: 'Next meeting', lexmain: 'Lex' };
+    const titleOf = { waiting: 'Your move', day: 'Day', agents: 'Agents', news: 'News', shopping: 'Shopping list', meeting: 'Next meeting', month: 'Calendar', lexmain: 'Lex' };
     const boards = new Map();   // space → { engine, store }, each made with its first showing
     // The paths of the units pressed since the last write (setTilePath): space → id → path. Written in one change of each
     // layout when the window is hidden or goes (a reload keeps the chat open in its unit). Its path past the 20000 characters
@@ -738,19 +740,27 @@
     // the blocks above. `act` — what a press does, the same as in the blocks.
     const LT = () => global.LexTiles || null;
     let meetings = null;        // the next meetings of the calendar (deps.calendar), null — not read
+    let calDays = null;         // every event from the start of today for 8 days (the same read): the widget's
     let questions = null;       // the open questions of Lex with their choices (deps.questions), null — not read
     let sideReading = null;
     function readSide(only) {
       if (sideReading) return sideReading;
       const jobs = [];
-      if (deps.calendar && hasAny('meeting') && only !== 'questions') {
-        const from = new Date();
-        const to = new Date(from.getTime() + 7 * 86400000);
+      // One read for «Next meeting» and the widget of the calendar: from the start of today (the widget shows what is over
+      // today too) for 8 days (7 ahead, and the day after tomorrow of the evening).
+      if (deps.calendar && (hasAny('meeting') || hasAny('month')) && only !== 'questions') {
+        const now = new Date();
+        const from = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        const to = new Date(from.getFullYear(), from.getMonth(), from.getDate() + 8);
         jobs.push(Promise.resolve(deps.calendar(from, to)).then((list) => {
-          const next = (Array.isArray(list) ? list : []).filter((e) => e && e.at && !e.all_day && (ms(e.end) || ms(e.at) + 3600000) > Date.now())
+          const all = Array.isArray(list) ? list.filter((e) => e && e.at) : [];
+          const until = Date.now() + 7 * 86400000;
+          const next = all.filter((e) => !e.all_day && (ms(e.end) || ms(e.at) + 3600000) > Date.now() && ms(e.at) < until)
             .sort((x, y) => ms(x.at) - ms(y.at));
-          if (textOf(next) !== textOf(meetings)) { meetings = next; return true; }
-          return false;
+          let changed = false;
+          if (textOf(next) !== textOf(meetings)) { meetings = next; changed = true; }
+          if (textOf(all) !== textOf(calDays)) { calDays = all; changed = true; }
+          return changed;
         }).catch((e) => { console.warn('[today] meetings:', e && e.message); return false; }));
       }
       if (deps.questions && hasAny('waiting') && only !== 'meetings') {
@@ -814,6 +824,27 @@
         M.attach(el, () => deps.agentMenu((r.face && r.face.agent) || r.key, oneLine(r.title)));
       }
     }
+    // The widget of the calendar (webchat/wc-calendar.js widget): the events of the read of the calendar, nothing more asked.
+    // Not read yet (or the read failed with nothing before) — the empty place: never «the year» for a week not known.
+    // A day or its head pressed — the section Calendar on that day in this tile; a meeting — on it, its sheet open.
+    function calWidget(dims) {
+      const W = global.WcCalendar;
+      if (!W || !W.widget || !W.eventOf) return null;
+      if (!Array.isArray(calDays)) return S.todayPlace(dims.height);
+      const events = calDays.map((e) => W.eventOf({ id: e.id || `${e.at}|${e.title}`, start: e.at, end: e.end, all_day: e.all_day, title: e.title,
+        person: e.person, kind: e.kind, source: e.source, item: e.item, occurrence: e.occurrence })).filter(Boolean);
+      const card = S.make('section', 'lex-today lex-tile is-month');
+      card.setAttribute('aria-label', titleOf.month);
+      // The head of a tile moves it (lex-board.js HEAD): here it is the whole widget, its days and meetings are buttons.
+      const head = S.make('div', 'lex-today-head lex-tile-head');
+      const widget = W.widget({ events, width: dims.width, height: dims.height,
+        onDay: (d) => deps.openCalendar(d.getTime(), 'month'),
+        onEvent: (e) => deps.openCalendar(e.start.getTime(), 'month', { item: e.item, occurrence: e.occurrence }) });
+      head.appendChild(widget);
+      card.appendChild(head);
+      card.__shown = widget.__shown;
+      return card;
+    }
     function tileView(id, dims) {
       const L = LT();
       if (!L || !held) return null;
@@ -853,6 +884,7 @@
             openShopping: () => deps.openShopping(id),
           });
         }
+        if (id === 'month' && sections.calendar !== false) return calWidget(dims);
         if (id === 'meeting' && L.meeting) {
           const ev = meetingOf();
           return L.meeting(D, ev, {
@@ -906,7 +938,9 @@
       if (kind === 'doc' || kind === 'pages' || kind === 'entity' || kind === 'section' || LB.isChat(tile)) return null;
       if (!held) return base;
       const part = { waiting: [held.waiting, questions, agentsBeside()], day: [held.day, hasTile('shopping') ? null : held.shopping, Math.floor(Date.now() / 60000)],
-        agents: [held.agents, held.waiting], news: [held.news], shopping: [held.shopping, [...ticked]], meeting: [meetingOf(), Math.floor(Date.now() / 60000)] }[id];
+        agents: [held.agents, held.waiting], news: [held.news], shopping: [held.shopping, [...ticked]], meeting: [meetingOf(), Math.floor(Date.now() / 60000)],
+        // The widget moves its line «now» itself (WcCalendar.widget, the page's clock): the same events — the same node.
+        month: [calDays] }[id];
       return part === undefined ? null : base + textOf([part, held.sections]);
     }
     // A tile as it would stand (the probe of «Add block»: a block the board would not draw is not offered): drawn by the
@@ -971,7 +1005,11 @@
             if (live) { memo.delete(id); return live; }
             const sig = dims.full ? null : sigOf(id, dims, block);
             const kept = memo.get(id);
-            if (sig != null && kept && kept.sig === sig) { backOn(sp, kept.node, false); return kept.node; }
+            if (sig != null && kept && kept.sig === sig) {
+              backOn(sp, kept.node, false);
+              if (kept.node.__shown) kept.node.__shown();   // the calendar widget: this minute, its clock on again
+              return kept.node;
+            }
             const node = LB.isChat(block) ? (deps.chatBlock ? deps.chatBlock(block, dims) : null) : blockOf(id, dims, block);
             if (sig != null && node) memo.set(id, { sig, node }); else memo.delete(id);
             backOn(sp, node, !!dims.full);
@@ -1007,7 +1045,14 @@
         // read once, the first time).
         read: (show, key) => (deps.layout ? deps.layout.read(show, key || sp) : Promise.resolve()),
         put: (body) => (deps.layout ? deps.layout.put(body) : Promise.resolve(null)),
-        onLayout: (l) => { engine.setLayout(l); if (sp === space) { paintEmpty(); if (deps.onLayout) deps.onLayout(); sweep(); } },
+        onLayout: (l) => {
+          engine.setLayout(l);
+          if (sp !== space) return;
+          paintEmpty(); if (deps.onLayout) deps.onLayout(); sweep();
+          // A tile put now («Add block», ⌘Z, another window) whose data was never read: read it at once, not at the next
+          // signal (the widget of the calendar stood empty till then).
+          if (boards.get(sp) && boards.get(sp).store.ready && ((calDays === null && hasAny('month')) || (meetings === null && hasAny('meeting')))) readSide('meetings');
+        },
         // Nothing can be moved before the layout of the account is known: a move would write the default over it.
         onReady: () => { engine.setLocked(false); if (sp === space) { readSide(); if (boardOn()) paint(); } },
         // Blocks of before that have no cell on this screen: a space of their own, «<name> 2» (deps.overflow).

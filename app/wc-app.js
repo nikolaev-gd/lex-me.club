@@ -2233,7 +2233,9 @@
       const j = await calendarCall('', { from: from.toISOString(), to: to.toISOString() });
       return (j && Array.isArray(j.events) ? j.events : []).filter((e) => e && !e.twin && e.start)
         .map((e) => ({ at: e.start, end: e.end || null, all_day: e.all_day === true, title: e.title || '', person: e.person || null,
-          place: e.place || null, link: e.link || null, deal: e.deal && e.deal.title ? e.deal.title : null }));
+          place: e.place || null, link: e.link || null, deal: e.deal && e.deal.title ? e.deal.title : null,
+          // the widget of the calendar: what a record is (its reminders are not drawn) and which, to open its sheet
+          id: e.id || null, kind: e.kind || null, source: e.source || null, item: e.item || null, occurrence: e.occurrence || null }));
     },
     questions: async () => {
       const info = await newsRpc('lex_em_feed_item', { p_kind: 'question', p_limit: 40 });
@@ -2247,11 +2249,13 @@
     openLink: (link) => { if (/^https?:\/\//i.test(String(link || ''))) { try { global.open(link, '_blank', 'noopener'); } catch (_) { /* the shell */ } } },
     // The chats pressed on this board, the one in use first: «Next meeting» follows them (lex-today.js meetingOf).
     openChats: () => (boardChat && boardChat.openChats ? boardChat.openChats() : []),
-    openCalendar: (at, from) => {
-      if (inTile(from, { section: 'calendar', reveal: at != null ? { start: at } : null })) return;
+    // rec — the record pressed ({ item, occurrence }, the widget of the calendar): its sheet opens on its day.
+    openCalendar: (at, from, rec) => {
+      const reveal = at != null ? Object.assign({ start: at }, rec && rec.item ? { item: rec.item, occurrence: rec.occurrence || null } : {}) : null;
+      if (inTile(from, { section: 'calendar', reveal })) return;
       const wanted = todayWanted();
       showSection('calendar', {
-        enter: (live) => { if (at != null && live.reveal) live.reveal({ start: at }); }, wanted, from: mainTarget(),
+        enter: (live) => { if (reveal && live.reveal) live.reveal(reveal); }, wanted, from: mainTarget(),
       }).catch((e) => console.warn('[wc] today calendar:', e && e.message));
     },
     openShopping: (from) => {
@@ -2366,7 +2370,7 @@
     const b = block || (spec && spec.block);
     if (global.LexBoard && global.LexBoard.isChat(b)) return chatOf(b.chats[0]);
     const id = (b && b.id) || (spec && spec.id) || '';
-    if (id === 'day') return { view: 'calendar' };
+    if (id === 'day' || id === 'month') return { view: 'calendar' };
     const kind = global.LexBoard ? global.LexBoard.kindOf(id) : '';
     const ref = (b && b.ref) || {};
     if (kind === 'folder' && ref.folder) return { view: 'folder', key: String(ref.folder).replace(/^folder:/, '') };
@@ -2808,7 +2812,7 @@
     if (own.length || boardSection.isOpen(id)) return own;
     const kind = LB.kindOf(id);
     if (LB.isChat(t)) return boardChat.menuItems(t);
-    if (id === 'day' || id === 'meeting') return hasSection('calendar') ? [{ label: 'New event', icon: 'plus', onSelect: () => tileOpen(id, { section: 'calendar', act: 'add' }) }] : [];
+    if (id === 'day' || id === 'meeting' || id === 'month') return hasSection('calendar') ? [{ label: 'New event', icon: 'plus', onSelect: () => tileOpen(id, { section: 'calendar', act: 'add' }) }] : [];
     if (kind === 'doc') return docItems(id, boardDoc && boardDoc.shownPage(id), (pid) => boardDoc.setPage(id, pid));
     const u = boardUnit.shown(id);
     const items = [];

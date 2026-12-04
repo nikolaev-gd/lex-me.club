@@ -267,10 +267,16 @@
   //   full — a column of a day: «Анна Смирнова · Английский» and «19:00–20:00 · Zoom · Sent»;
   //   mid  — a column of three days or of the Mac's week: the name, and the time with the mark of the place;
   //   tight — a column of the iPhone's week: the first name, the start under it.
+  //   band — a block on the scale of the widget (the tile of the calendar, Gennady 05.12.2026): a flat block with straight
+  //          corners, of `tone` 'today' (the main text's white) or 'next' (`--attention`), what is over a solid grey; its
+  //          words 13/600 in the dark of the base: «10:00 Миша · урок» on one line in the middle of its height, the name
+  //          cut by «…»; `height` 34 and more — «10:00–11:00» over the name (in two lines from 53). A reminder is never
+  //          drawn so (the widget leaves the reminders out).
   function eventCard(e, o) {
     o = o || {};
     const density = o.density || 'full';
     const now = o.now || new Date();
+    if (density === 'band') return bandCard(e, o, now);
     const pill = isPill(e);
     const past = (pill ? e.start : endOf(e)) < now;
     const b = make('button', `wc-cal-event${pill ? ' is-pill' : ''}${isGoogle(e) ? ' is-google' : ''}${past ? ' is-past' : ''} is-${density}`);
@@ -337,6 +343,22 @@
     b.appendChild(meta);
     // The Mac's week: the name and the time; a message that did not go — the red word under them.
     if (density !== 'full' && sent && sent.failed) b.appendChild(make('span', 'wc-cal-event-bad', 'Not sent'));
+    return b;
+  }
+  // The time as the widget writes it: «9:00», «18:30» (the hour without its nought, as the iPhone's widget).
+  const hmShort = (d) => `${d.getHours()}:${pad(d.getMinutes())}`;
+  function bandCard(e, o, now) {
+    const tall = (o.height || 0) >= 34;
+    // The name takes two lines where they fit under the time (4 + 13 + 2 × 16 + 4), else one cut by «…».
+    const two = tall && (o.height || 0) >= 53;
+    const past = endOf(e) <= now;
+    const b = make('button', `wc-cal-event is-band is-${o.tone === 'next' ? 'next' : 'today'}${past ? ' is-past' : ''}${tall ? ' is-tall' : ''}${two ? ' is-two' : ''}`);
+    b.type = 'button';
+    b.dataset.id = e.id;
+    b.setAttribute('aria-label', `${headline(e)}, ${span(e)}`);
+    b.addEventListener('click', () => o.onOpen && o.onOpen(e));
+    const end = endOf(e);
+    b.append(make('span', 'wc-cal-event-time', tall ? `${hmShort(e.start)}–${hmShort(end)}` : hmShort(e.start)), make('span', 'wc-cal-event-name', headline(e)));
     return b;
   }
   // An event of the whole day: a line in a frame, the page of a calendar and the title; «all day» at the right (Day).
@@ -433,6 +455,32 @@
     return grid;
   }
 
+  // The hours of the widget (the tile of the calendar, Gennady 05.12.2026): not 24 hours to scroll but the hours of its
+  // meetings squeezed into its height — a line 1 of `--line` at every hour in every column on its own (no line between
+  // the columns), the time «10:00» 12 in `--fg-faint` at the left of every hour (every second one when an hour is lower
+  // than 14), none closer than 14 to «now»; «now» — a line 2 of `--attention` across its column and its time «14:20» in
+  // `--attention` at the left. The lines stand on the board of the widget by its own points:
+  // o: { from, to (hours), top, hourH, cols: [{ left, width }], nowAt (hours, or null), nowCol, nowWords }.
+  // Gives the nodes (the widget lays them on its board).
+  function hoursScale(o) {
+    const out = [];
+    const Y = (h) => Math.round(o.top + (h - o.from) * o.hourH);
+    const nowY = o.nowAt != null ? o.top + (o.nowAt - o.from) * o.hourH : null;
+    const every = o.hourH >= 14 ? 1 : 2;
+    const put = (n, st) => { Object.assign(n.style, st); out.push(n); return n; };
+    for (let h = o.from; h <= o.to; h++) {
+      for (const c of o.cols) put(make('div', 'wc-cal-hour is-scale'), { top: `${Y(h)}px`, left: `${c.left}px`, width: `${c.width}px` });
+      if ((h - o.from) % every === 0 && (nowY == null || Math.abs(Y(h) - nowY) >= 14)) put(make('span', 'wc-cal-hour-time is-scale', `${h}:00`), { top: `${Y(h) - 6}px` });
+    }
+    if (nowY != null) {
+      const c = o.cols[o.nowCol || 0];
+      put(make('span', 'wc-cal-hour-time is-scale is-now', o.nowWords), { top: `${Math.round(nowY) - 6}px` });
+      const line = put(make('div', 'wc-cal-now is-scale'), { top: `${Math.round(nowY) - 1}px`, left: `${c.left}px`, width: `${c.width}px` });
+      line.setAttribute('aria-hidden', 'true');
+    }
+    return out;
+  }
+
   // ── В7.45 a day of a week ────────────────────────────────────────────────────────────────────────────────────
   // The head of a day over its column (CalendarView.swift dayHead): the weekday 12 in grey and the number 15/600 in a circle
   // 28, 52 high, the whole share of the width is the button; today — the weekday in `--attention` and the circle of the
@@ -455,28 +503,43 @@
 
   // ── В7.46 the grid of a month ────────────────────────────────────────────────────────────────────────────────
   // o: { size: 'big' (the view Month: numbers 15/600 in a circle 28, rows of 44) | 'small' (the Mac's left column:
-  //      numbers 12 in cells of 22) | 'year' (a month of the year: the name 15/650, numbers 12 alone in rows of 18),
-  //      chosen (big: the chosen day has the circle of the chosen ground), week: [from, to] (small: the days of the week
-  //      shown stand on a band), now, busy(key) → bool, onPick(day), head (the name over the grid) }.
-  // Days of other months are not shown (CalMonthGrid of the iPhone); the past days are faint; today — the circle of the
-  // main button; a day that has something — the dot 4 under its number.
+  //      numbers 12 in cells of 22) | 'year' (a month of the year: the name 15/650, numbers 12 alone in rows of 18) |
+  //      'widget' (the tile of the calendar on the board, drawn on its board of 364 × 382 and scaled: the widget of the
+  //      iPhone, Gennady 05.12.2026 — the name 7/600 in capitals, the letters П В С Ч П С В 8/600, numbers 8/600 in
+  //      square cells of 15, the weekend grey, always six rows of weeks; `tight` — the year of twelve months: rows of 12,
+  //      today in a circle of 13), chosen (big: the chosen day has the circle of the chosen ground), week: [from, to]
+  //      (small: the days of the week shown stand on a band), now, busy(key) → bool, onPick(day), head (the name over the
+  //      grid), and for the widget: year (the year after the name, grey), current (the name in `--attention`), letters
+  //      (false — no row of the letters), tight }.
+  // Days of other months are not shown (CalMonthGrid of the iPhone); the past days are faint (not in the widget); today —
+  // the circle of the main button (the widget: of `--attention`); a day that has something — the dot 4 under its number.
+  const LETTERS = ['П', 'В', 'С', 'Ч', 'П', 'С', 'В'];
   function monthGrid(month, o) {
     o = o || {};
     const now = o.now || new Date();
     const size = o.size || 'small';
-    const root = make('div', `wc-cal-grid is-${size}`);
-    if (o.head) root.appendChild(make('div', 'wc-cal-grid-head', o.head));
+    const widget = size === 'widget';
+    const root = make('div', `wc-cal-grid is-${size}${widget && o.tight ? ' is-tight' : ''}`);
+    if (o.head) {
+      const head = make('div', `wc-cal-grid-head${widget && o.current ? ' is-now' : ''}`, o.head);
+      if (widget && o.year) head.appendChild(make('span', 'wc-cal-grid-year', String(o.year)));
+      root.appendChild(head);
+    }
     const cells = make('div', 'wc-cal-grid-cells');
-    if (size !== 'year') for (const w of WD) cells.appendChild(make('span', 'wc-cal-grid-wd', w));
+    if (widget) {
+      if (o.letters !== false) LETTERS.forEach((w, i) => cells.appendChild(make('span', `wc-cal-grid-wd${i >= 5 ? ' is-weekend' : ''}`, w)));
+    } else if (size !== 'year') for (const w of WD) cells.appendChild(make('span', 'wc-cal-grid-wd', w));
     const first = new Date(month.getFullYear(), month.getMonth(), 1);
-    for (let i = 0; i < wdOf(first); i++) cells.appendChild(make('span', 'wc-cal-grid-gap'));
-    for (let d = first; d.getMonth() === first.getMonth(); d = addDays(d, 1)) {
+    let n0 = 0;
+    for (let i = 0; i < wdOf(first); i++, n0++) cells.appendChild(make('span', 'wc-cal-grid-gap'));
+    for (let d = first; d.getMonth() === first.getMonth(); d = addDays(d, 1), n0++) {
       const day = d;
       const today = sameDay(day, now);
       const chosen = size === 'big' && !today && sameDay(day, o.chosen);
       const past = day < dayStart(now);
       const inWeek = size === 'small' && o.week && day >= o.week[0] && day <= o.week[1];
-      const cls = `wc-cal-date${chosen ? ' is-chosen' : ''}${today ? ' is-today' : ''}${past ? ' is-past' : ''}${inWeek ? ' is-week' : ''}`;
+      const weekend = widget && wdOf(day) >= 5;
+      const cls = `wc-cal-date${chosen ? ' is-chosen' : ''}${today ? ' is-today' : ''}${past ? ' is-past' : ''}${inWeek ? ' is-week' : ''}${weekend ? ' is-weekend' : ''}`;
       const n = make(size === 'year' ? 'span' : 'button', cls);
       if (size !== 'year') {
         n.type = 'button';
@@ -487,8 +550,160 @@
       if (size !== 'year' && !today && o.busy && o.busy(dayKey(day))) n.appendChild(make('span', 'wc-cal-dot'));
       cells.appendChild(n);
     }
+    // The widget keeps six rows of weeks: the rows of the months side by side stand level.
+    if (widget) for (; n0 < 42; n0++) cells.appendChild(make('span', 'wc-cal-grid-gap'));
     root.appendChild(cells);
     return root;
+  }
+
+  // ── The widget: the tile of the calendar on the board (Gennady 05.12.2026) ─────────────────────────────────────
+  // The look of the widget of the iPhone (ios/Lex/LexLive/CalendarWidgetViews.swift), drawn on its own board of 364 × 382
+  // and scaled to the tile whole (nothing cut). A meeting in the next 7 days — «with meetings»: the last, this and the
+  // next month in a row (this one in the middle), a line under them, and two columns on a scale of hours — «Сегодня» and
+  // «Завтра» (after 18:00, when nothing of today is left, «Завтра» and the day after). No meeting in 7 days — «the year»:
+  // the twelve months of this year, 3 × 4. The reminders and the events of the whole day are not drawn. Every part is a
+  // common one: the months — monthGrid size 'widget', the hours — hoursScale, a meeting — eventCard density 'band'.
+  // o: { events: [eventOf], now, width, height (the tile's pixels), onDay(day), onEvent(e) }.
+  // Gives the node; node.__tick(now) draws it for that moment (the line «now» each minute — the page's clock, no read).
+  const WIDGET = { width: 364, height: 382 };
+  const WD_FULL = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье'];
+  const hoursOf = (d, day) => (d.getTime() - day.getTime()) / 3600000;
+  // What the widget shows of a day: the meetings, the Google events and the alarms, by their start on it.
+  function widgetEvents(events, day) {
+    const next = addDays(day, 1);
+    return events.filter((e) => e && !e.allDay && e.kind !== 'reminder' && e.start >= day && e.start < next)
+      .sort((a, b) => a.start - b.start);
+  }
+  // «With meetings» when a meeting is not over yet and starts within 7 days.
+  function widgetHasWeek(events, now) {
+    const until = now.getTime() + 7 * DAY_MS;
+    return events.some((e) => e && !e.allDay && e.kind !== 'reminder' && endOf(e) > now && e.start.getTime() < until);
+  }
+  // The first of the two columns: today, or tomorrow when nothing of today is left after 18:00 (CalendarWidgetBody.firstDay).
+  function widgetFirstDay(events, now) {
+    const today = dayStart(now);
+    const left = widgetEvents(events, today).some((e) => endOf(e) > now);
+    return !left && now.getHours() >= 18 ? addDays(today, 1) : today;
+  }
+  function widgetDayWords(day, now) {
+    if (sameDay(day, now)) return 'Сегодня';
+    if (sameDay(day, addDays(now, 1))) return 'Завтра';
+    return WD_FULL[wdOf(day)];
+  }
+  function widget(o) {
+    o = o || {};
+    const events = (o.events || []).filter((e) => e && e.start instanceof Date);
+    const root = make('div', 'wc-cal-widget');
+    root.setAttribute('role', 'group');
+    root.setAttribute('aria-label', 'Calendar');
+    const board = make('div', 'wc-cal-widget-board');
+    root.appendChild(board);
+    const w = Number(o.width) || 0;
+    const h = Number(o.height) || 0;
+    const k = w > 0 && h > 0 ? Math.min(w / WIDGET.width, h / WIDGET.height) : 1;
+    board.style.transform = `translate(-50%, -50%) scale(${Math.round(k * 1000) / 1000})`;
+    const onDay = (d) => o.onDay && o.onDay(d);
+    let monthsKey = null;
+    let months = null;
+    const lower = [];
+    function paintMonths(now, year) {
+      const box = make('div', `wc-cal-widget-months${year ? ' is-year' : ''}`);
+      const cur = new Date(now.getFullYear(), now.getMonth(), 1);
+      const list = year ? Array.from({ length: 12 }, (_, i) => new Date(now.getFullYear(), i, 1)) : [-1, 0, 1].map((n) => addMonths(cur, n));
+      list.forEach((m, i) => box.appendChild(monthGrid(m, {
+        size: 'widget', tight: year, now, head: MONTH[m.getMonth()], year: m.getMonth() === 0 ? m.getFullYear() : null,
+        current: m.getFullYear() === now.getFullYear() && m.getMonth() === now.getMonth(), letters: !year || i < 3, onPick: onDay,
+      })));
+      return box;
+    }
+    function paintDays(now) {
+      const put = (n) => { board.appendChild(n); lower.push(n); return n; };
+      const AREA = 164;                      // under the months (6 + 13 + 15 + 6 × 15), the line, the heads of 22
+      const H = WIDGET.height - AREA - 14;
+      const L = 48;                          // 8 and the times of 40
+      const GAP = 8;
+      const COLW = Math.floor((WIDGET.width - 16 - 40 - GAP) / 2);
+      const first = widgetFirstDay(events, now);
+      const days = [first, addDays(first, 1)];
+      const cols = days.map((_, i) => ({ left: L + i * (COLW + GAP), width: COLW }));
+      const lists = days.map((d) => widgetEvents(events, d));
+      const nowAt = sameDay(first, now) ? hoursOf(now, first) : null;
+      const starts = [];
+      const ends = [];
+      lists.forEach((l, i) => l.forEach((e) => { starts.push(hoursOf(e.start, days[i])); ends.push(Math.min(24, hoursOf(endOf(e), days[i]))); }));
+      if (nowAt != null) starts.push(nowAt);
+      let from = starts.length ? Math.floor(Math.min(...starts)) : 9;
+      let to = ends.length ? Math.ceil(Math.max(...ends)) : from + 1;
+      if (to <= from) to = from + 1;
+      // An hour higher than 44: the scale takes the hours down to midnight, then up, so no hour is empty room.
+      while (H / (to - from) > 44 && to < 24) to++;
+      while (H / (to - from) > 44 && from > 0) from--;
+      const hourH = Math.floor(H / (to - from));
+      const Y = (x) => Math.round(AREA + (x - from) * hourH);
+      put(make('div', 'wc-cal-widget-line')).style.top = '130px';
+      days.forEach((d, i) => {
+        const head = put(make('button', `wc-cal-widget-day${lists[i].length ? '' : ' is-empty'}`, widgetDayWords(d, now)));
+        head.type = 'button';
+        head.setAttribute('aria-label', dayWords(d));
+        Object.assign(head.style, { top: '136px', left: `${cols[i].left}px`, width: `${cols[i].width}px` });
+        head.addEventListener('click', () => onDay(d));
+      });
+      const showNow = nowAt != null && nowAt >= from && nowAt <= to;
+      for (const n of hoursScale({ from, to, top: AREA, hourH, cols, nowAt: showNow ? nowAt : null, nowCol: 0, nowWords: hmShort(now) })) put(n);
+      // A meeting: from 2 under the line of its start (its top 3 under it, the line is 1) to 2 over the line of its end.
+      lists.forEach((l, i) => {
+        for (const p of placesOf(l, days[i], hourH)) {
+          const e = p.e;
+          const top = Y(hoursOf(e.start, days[i])) + 3;
+          const bottom = Y(Math.min(24, hoursOf(endOf(e), days[i]))) - 2;
+          const height = Math.max(14, bottom - top);
+          const share = Math.floor(cols[i].width / p.columns);
+          const card = eventCard(e, { density: 'band', tone: i ? 'next' : 'today', height, now, onOpen: o.onEvent });
+          Object.assign(card.style, { top: `${top}px`, height: `${height}px`, left: `${cols[i].left + p.column * share}px`, width: `${share - (p.columns > 1 ? 2 : 0)}px` });
+          put(card);
+        }
+      });
+    }
+    function draw(now) {
+      const year = !widgetHasWeek(events, now);
+      const key = `${year ? 'year' : 'week'}|${dayKey(now)}`;
+      if (key !== monthsKey) {
+        const next = paintMonths(now, year);
+        if (months) months.replaceWith(next); else board.insertBefore(next, board.firstChild);
+        months = next;
+        monthsKey = key;
+      }
+      while (lower.length) lower.pop().remove();
+      root.classList.toggle('is-year', year);
+      if (!year) paintDays(now);
+    }
+    root.__tick = (now) => draw(now || new Date());
+    // Shown again as the same node (the board keeps it while its events are the same): this moment, and on the clock again.
+    root.__shown = () => { draw(new Date()); clockOn(root); };
+    draw(o.now || new Date());
+    clockOn(root);
+    return root;
+  }
+  // One clock for every widget on the page: at each minute the widgets on the screen draw «now» anew (no read). A widget
+  // out of the page three minutes in a row is let go; with none left the clock stops (a widget drawn again starts it).
+  const clocked = new Map();   // node → minutes out of the page
+  let clockTimer = null;
+  function clockOn(node) {
+    clocked.set(node, 0);
+    if (!clockTimer) clockArm();
+  }
+  function clockArm() {
+    clockTimer = setTimeout(() => {
+      clockTimer = null;
+      const now = new Date();
+      const seen = !global.document || global.document.visibilityState !== 'hidden';
+      for (const [n, out] of clocked) {
+        if (!n.isConnected) { if (out >= 2) clocked.delete(n); else clocked.set(n, out + 1); continue; }
+        clocked.set(n, 0);
+        if (seen && n.getClientRects().length) n.__tick(now);
+      }
+      if (clocked.size) clockArm();
+    }, 60000 - (Date.now() % 60000) + 50);
   }
 
   // ── The section ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -1583,7 +1798,7 @@
   }
 
   global.WcCalendar = {
-    createSection, eventCard, allDayLine, hoursGrid, dayButton, monthGrid, eventOf, headline, dayWords, dayTitle, spanWords,
+    createSection, eventCard, allDayLine, hoursGrid, hoursScale, dayButton, monthGrid, widget, eventOf, headline, dayWords, dayTitle, spanWords,
     repeatWords, stepWords, sentWord, placesOf,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

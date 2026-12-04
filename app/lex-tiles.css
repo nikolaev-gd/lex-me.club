@@ -252,3 +252,9 @@ section.lex-tile:not(.is-open) { cursor: auto; }
 .lex-tile-doct.is-lg { margin: 2px 0 8px; font-size: 18px; font-weight: 700; line-height: 23px; }
 .lex-tile-snip { margin-top: 4px; color: var(--fg-muted); font-size: 13px; line-height: 18px; }
 .lex-tile-snip.is-page { margin-top: 0; color: var(--fg-soft); font-size: 14px; line-height: 21px; }
+/* The widget of the calendar (webchat/wc-calendar.js widget, Gennady 05.12.2026): its head is the whole tile — the tile is
+   moved by any empty place of the widget, its days and meetings are its buttons; the widget fills it, scaled. */
+.lex-tile.is-month,
+.lex-board-block > .lex-tile.is-month { position: relative; overflow: hidden; padding: 0; }
+.lex-board-block > .lex-tile.is-month > .lex-tile-head:first-child,
+.lex-tile.is-month > .lex-tile-head { position: absolute; inset: 0; display: block; min-height: 0; padding: 0; background: transparent; }
