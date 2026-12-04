@@ -6104,6 +6104,8 @@
         if (boardChat) boardChat.adopt(r.conversationId);
         WcSidebar.setActive(r.conversationId);
         adoptFieldKey(r.conversationId, newChatKey(), overIt);
+        // A frame of a tile: the host learns the key its new chat got (the corner of Lex keeps it, a chat tile takes it).
+        embedTell();
       }
       if (memo && !memo.homeKey && r && r.conversationId) memo.homeKey = r.conversationId;
       if (kept && !kept.chatKey && r && r.conversationId) {
@@ -6933,6 +6935,7 @@
           if (boardChat) boardChat.adopt(convId);
           WcSidebar.setActive(convId);
           adoptFieldKey(convId);
+          embedTell();
         }
       } catch (err) {
         // Экран уже принадлежит следующему нажатию — его не трогаем.
@@ -8362,6 +8365,7 @@
           if (boardChat) boardChat.adopt(msg.id);
           WcSidebar.setActive(msg.id);
           adoptFieldKey(msg.id);
+          embedTell();
         }
       }
       if (msg.type === 'STREAM_DONE' || msg.type === 'STREAM_ERROR') {

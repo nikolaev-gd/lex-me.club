@@ -12,6 +12,11 @@
 // its check (check: no overlap, inside 4×2, only the four sizes); a change that does not pass is not made. (Replaces the
 // decisions of 29.11 «any size by cells», 30.11 «blocks keep their size, they go down», 02.12 «wider than 16».)
 //
+// THE CORNER OF LEX (04.12.2026, the canvas 2YbWFZAh1WynrW9EoR9WJB, board 5): the tile `lexmain` (FIXED: 'br') stands in the
+// bottom right cell of every space. planLayout never places, swaps or removes it; a resize keeps its bottom right corner
+// (cornerRect) and is asked by its edges n, w, nw only; check({ corner }) refuses a layout without it or off its corner. Its
+// head pulls the conversation it holds (`chat`) out onto a free cell only; every conversion lays it first.
+//
 // What a person does (create):
 //   • a tile dragged by its HEAD only (after 6 px): it follows the mouse see-through (0.85, the far shadow), its place
 //     pales (0.35); over free cells where it fits at its size — the frame of the slot; over a tile of the same size — that
@@ -61,7 +66,9 @@
 //            metrics(width, height) → { cw, rh, sx, sy, cols, rows }, keyOf(space)
 //   LexBoard.planLayout(l, op) → { layout, why } — the one function: op { place: id, x, y } | { resize: id, rect } |
 //            { swap: [a, b] } | { add: tile, x?, y? } | { remove: id }; layout null when it cannot be (why says why);
-//            check(before, after, { delta, size }) → '' or why not; textSize(l) — as the server counts
+//            check(before, after, { delta, size, corner }) → '' or why not (corner: the corner of Lex must stand);
+//            textSize(l) — as the server counts
+//   LexBoard.FIXED ({ lexmain: 'br' }), CORNER, isFixed(t), anchored(rect), cornerRect(w, h) — the corner of Lex
 //   LexBoard.normalize(raw, def, known) → a valid layout; convert(raw, def, known) → { layout, rest } (rest — what did not fit)
 //   LexBoard.place(l, id, x, y), resize(l, id, w, h), resizeTo(l, id, rect), swap(l, a, b), add(l, tile, x?, y?),
 //            remove(l, id), merge(l, from, to), mergeRef(l, ref, to), unmerge(l, id), take(l, id), append(l, tile),
@@ -120,6 +127,21 @@
   // «Pinned» and «Shopping list» stand once: their ids are their kinds, though their letters read as a made id (the
   // block Pinned drew the pages of Docs from 4×3 up, the check of 30.11.2026).
   const MANY_ID = /^(?!(?:pinned|shopping)$)([cfdpse])[a-z0-9]{4,24}$/;
+  // The tiles fixed to a corner of the screen (Gennady 04.12.2026, the canvas «Постоянный блок Lex в правом нижнем углу»,
+  // board 5): the id → the corner. «lexmain» — the main chat of Lex, in the bottom right corner of EVERY space: its right
+  // and bottom borders are the board's (column 4, row 2) at any of the four sizes; it is never moved, swapped, removed
+  // nor carried to another space, and it grows up and to the left only. It holds the chat of Lex it shows (`chat`, a
+  // chatRef; none — a new chat). A board whose owner knows it (`known.lexmain`) always has it: every layout read is laid
+  // with the corner first (convert), and the store writes none without it (check, `corner`).
+  const FIXED = Object.freeze({ lexmain: 'br' });
+  const CORNER = 'lexmain';
+  const isFixed = (t) => !!(t && Object.prototype.hasOwnProperty.call(FIXED, t.id));
+  // Its right and bottom borders are the board's.
+  const anchored = (r) => !!r && r.x + r.w === COLS && r.y + r.h === ROWS;
+  // The rect of a fixed tile of that size: anchored in its corner.
+  const cornerRect = (w, h) => ({ x: COLS - w, y: ROWS - h, w, h });
+  // The zones of the hand of a fixed tile: its left and top borders and their corner (its right and bottom are the board's).
+  const FIXED_EDGES = ['n', 'w', 'nw'];
 
   const int = (v, lo, hi, d) => {
     const n = Math.round(Number(v));
@@ -286,6 +308,8 @@
   }
   function descOf(t) {
     if (!t || !t.id) return [];
+    // The corner of Lex stands for the chat it shows (a row of that chat lights it, no second tile of it).
+    if (isFixed(t)) return t.chat && refKey(t.chat) ? [`chat:${refKey(t.chat)}`] : [`id:${t.id}`];
     if (isChat(t)) return t.chats.map((c) => `chat:${refKey(c)}`).filter((s) => s.length > 5);
     const k = kindOf(t.id);
     const r = t.ref && typeof t.ref === 'object' ? t.ref : {};
@@ -298,9 +322,17 @@
   }
   // The layout without the chat that a tab of a chat tile carries out (`from.chat`): the tile keeps the others, at its
   // place and size. Nothing to leave — the layout as it is.
+  // The corner of Lex its conversation is pulled out of (`from.chat` — the key of its chat) is left with a new chat, in
+  // the same change: one step of undo puts the conversation back into the corner and takes its tile away.
   function leaving(l, p) {
     const f = p && p.from;
     const t = f && f.chat && l ? find(l, f.id) : null;
+    if (t && isFixed(t)) {
+      if (!t.chat || refKey(t.chat) !== f.chat) return l;
+      const out = clone(l);
+      delete find(out, f.id).chat;
+      return out;
+    }
     if (!t || !isChat(t) || t.chats.length < 2) return l;
     const out = clone(l);
     const b = find(out, f.id);
@@ -400,6 +432,7 @@
       if (!t) return no(`${id}: no such tile`);
       const r = op.place != null ? { x: op.x, y: op.y, w: t.w, h: t.h } : rectOf(op.rect || {});
       if (same(r, rectOf(t))) return no('nothing to change');
+      if (isFixed(t) && (op.place != null || !anchored(r))) return no(`${id}: fixed to its corner`);
       if (!fits(out, r, id)) {
         const b = inside(r) ? blockers(out, r, id)[0] : null;
         return no(b ? `${id}: ${b.id} is in the way` : `${id}: no such place`);
@@ -408,6 +441,7 @@
     } else if (op.swap) {
       const [a, b] = op.swap.map((id) => find(out, id));
       if (!a || !b || a === b) return no('no such tiles');
+      if (isFixed(a) || isFixed(b)) return no(`${isFixed(a) ? a.id : b.id}: fixed to its corner`);
       if (a.w !== b.w || a.h !== b.h) return no(`${a.id} and ${b.id} are not of one size`);
       [a.x, b.x] = [b.x, a.x];
       [a.y, b.y] = [b.y, a.y];
@@ -427,6 +461,7 @@
     } else if (op.remove != null) {
       const i = out.tiles.findIndex((t) => t.id === op.remove);
       if (i < 0) return no(`${op.remove}: no such tile`);
+      if (isFixed(out.tiles[i])) return no(`${op.remove}: fixed to its corner`);
       out.tiles.splice(i, 1);
       delta = -1;
     } else return no('no such change');
@@ -445,7 +480,8 @@
   // The check before a layout is written and after every change (Lex's rule: a rule broken is pinned by a check): every
   // id once, the number of tiles the one expected (`delta`: +1 a row pulled out, −1 a tile removed), every tile on whole
   // cells inside the 4 × 2, of one of the four sizes, no two over each other (a tile not drawn too: it keeps its cells),
-  // the text fits the door. → '' when it holds, else why not (one line).
+  // the text fits the door; a fixed tile in its corner (and, with `corner`, the corner of Lex there). → '' when it holds,
+  // else why not (one line).
   function check(before, after, opt) {
     const o = opt || {};
     if (!after || !Array.isArray(after.tiles)) return 'no layout';
@@ -458,7 +494,10 @@
     for (const t of ts) {
       if (!inside(t)) return `${t.id}: off the ${COLS} × ${ROWS}`;
       if (!isUsual(t.w, t.h)) return `${t.id}: ${t.w} × ${t.h} is none of the four sizes`;
+      if (isFixed(t) && !anchored(t)) return `${t.id}: off its corner`;
     }
+    // A board whose owner has the corner of Lex never loses it (the store's change: o.corner).
+    if (o.corner && !ts.some((t) => t.id === CORNER)) return `no ${CORNER} in its corner`;
     for (let i = 0; i < ts.length; i++) {
       for (let j = i + 1; j < ts.length; j++) if (overlap(ts[i], ts[j])) return `${ts[i].id} over ${ts[j].id}`;
     }
@@ -472,6 +511,8 @@
   function resize(l, id, w, h) {
     const t = l && Array.isArray(l.tiles) ? find(l, id) : null;
     if (!t || !isUsual(w, h) || (t.w === w && t.h === h)) return null;
+    // A fixed tile keeps its corner: it grows up and to the left, and comes back down and to the right.
+    if (isFixed(t)) return settle(l, { resize: id, rect: cornerRect(w, h) });
     const dw = Math.max(0, w - t.w);
     const dh = Math.max(0, h - t.h);
     for (const [x, y] of [[t.x, t.y], [t.x - dw, t.y], [t.x, t.y - dh], [t.x - dw, t.y - dh]]) {
@@ -565,6 +606,11 @@
       if (!knows(known, n)) return null;
       n.ref = cleanRef(t.ref);
     } else if (!knows(known, n)) return null;
+    if (isFixed(n)) {
+      n.fixed = FIXED[id];
+      const c = chatRef(t.chat);
+      if (c) n.chat = c;
+    }
     if (!n.chats && Array.isArray(t.path) && t.path.length) n.path = cleanPath(t.path);
     const split = cleanSplit(t.split);
     if (split) n.split = split;
@@ -573,8 +619,9 @@
   }
   // Tiles laid on an empty screen one by one, each at `placeOf(tile, layout)` → { x, y, w, h } or null (no room): what has
   // no room goes to `rest` (its size kept).
-  function lay(list, placeOf) {
-    const out = { v: 2, cols: [], g: GRID, tiles: [] };
+  // seed — a tile that stands before all of them (the corner of Lex).
+  function lay(list, placeOf, seed) {
+    const out = { v: 2, cols: [], g: GRID, tiles: seed ? [seed] : [] };
     const rest = [];
     for (const t of list) {
       const r = placeOf(t, out);
@@ -586,16 +633,34 @@
   // A layout of the screen (g: 5): every tile where it stands. One that cannot stand so (written by a client that knows
   // not the four sizes: the iPhone's «Add to Today» of before puts a 4×4 under the board) takes the nearest of the four
   // sizes at its place, else the first free place at that size, else Small in the first free cell; no cell — `rest`.
+  // The corner of Lex first, when the owner has it (Gennady 04.12.2026: «угол резервируется первым»): the one the layout
+  // keeps (its size, anchored; its chat), else a new one, Small. null — this board has none. Its id is taken (`seen`).
+  function cornerOf(list, known, seen) {
+    if (!known || typeof known !== 'object' || !Object.prototype.hasOwnProperty.call(known, CORNER)) return null;
+    const t = (Array.isArray(list) ? list : []).find((x) => x && x.id === CORNER) || { id: CORNER };
+    const n = bare(t, known, seen);
+    if (!n) return null;
+    return Object.assign(n, cornerRect(int(t.w, 1, 2, 1), int(t.h, 1, 2, 1)));
+  }
   function readScreen(raw, known) {
     const seen = new Set();
+    const corner = cornerOf(raw.tiles, known, seen);
     const tiles = [];
     for (const t of Array.isArray(raw.tiles) ? raw.tiles : []) {
       const n = bare(t, known, seen);
       if (n) tiles.push({ n, x: Number(t.x), y: Number(t.y), w: int(t.w, 1, 2, 1), h: int(t.h, 1, 2, 1) });
     }
-    // Those that stand right first, so that a wrong one never takes their cells.
+    // Every tile that can stand where it stood stands there first; only then the others — a wrong one, and one the corner
+    // took the cells of — go to the first free places, so that none of them ever takes the cells of one that stood right.
     const good = (r) => inside(r) && isUsual(r.w, r.h);
-    const order = tiles.filter((r) => good(r)).concat(tiles.filter((r) => !good(r)));
+    const probe = { tiles: corner ? [corner] : [] };
+    const first = [];
+    const later = [];
+    for (const r of tiles) {
+      const here = { x: r.x, y: r.y, w: r.w, h: r.h };
+      if (good(r) && fits(probe, here)) { probe.tiles.push(Object.assign({ id: r.n.id }, here)); first.push(r); } else later.push(r);
+    }
+    const order = first.concat(later);
     const at = new Map(order.map((r) => [r.n, r]));
     const res = lay(order.map((r) => r.n), (n, out) => {
       const r = at.get(n);
@@ -605,7 +670,7 @@
       if (f) return { x: f.x, y: f.y, w: r.w, h: r.h };
       const g = freeSpot(out, 1, 1);
       return g ? { x: g.x, y: g.y, w: 1, h: 1 } : null;
-    });
+    }, corner);
     // What has no cell keeps the nearest of the four sizes.
     for (const n of res.rest) { const r = at.get(n); n.w = r.w; n.h = r.h; }
     return res;
@@ -617,16 +682,17 @@
   const nearH = (h) => (int(h, 1, 400, 4) <= 4 ? 1 : 2);
   function readOld(list, known) {
     const seen = new Set();
+    const corner = cornerOf(list, known, seen);
     const tiles = [];
     for (const t of (Array.isArray(list) ? list : []).filter((x) => x && typeof x === 'object').slice().sort((a, b) => (Number(a.y) || 0) - (Number(b.y) || 0) || (Number(a.x) || 0) - (Number(b.x) || 0))) {
       const n = bare(t, known, seen);
       if (n) tiles.push(Object.assign(n, { w: nearW(Math.max(Number(t.w) || 0, Number(t.wide) || 0)), h: nearH(t.h) }));
     }
-    return layRest(tiles);
+    return layRest(tiles, corner);
   }
-  // Tiles of their own sizes laid by their order to the first free places; what has no room — `rest`.
-  function layRest(tiles) {
-    return lay(tiles, (t, out) => { const f = freeSpot(out, t.w, t.h); return f ? { x: f.x, y: f.y, w: t.w, h: t.h } : null; });
+  // Tiles of their own sizes laid by their order to the first free places (the corner first); what has no room — `rest`.
+  function layRest(tiles, corner) {
+    return lay(tiles, (t, out) => { const f = freeSpot(out, t.w, t.h); return f ? { x: f.x, y: f.y, w: t.w, h: t.h } : null; }, corner);
   }
   // What a layout of the account becomes on this screen → { layout, rest }: rest — the tiles that have no cell here (the
   // owner puts them into a space of their own, «<name> 2», store's `overflow`). The default of the space when nothing is
@@ -651,7 +717,7 @@
       const more = readOld(chats, k);
       let out = base.layout;
       const rest = base.rest.slice();
-      for (const t of more.layout.tiles.concat(more.rest)) { const n = add(out, Object.assign({}, t, { w: 1, h: 1 })); if (n) out = n; else rest.push(t); }
+      for (const t of more.layout.tiles.concat(more.rest).filter((x) => !isFixed(x))) { const n = add(out, Object.assign({}, t, { w: 1, h: 1 })); if (n) out = n; else rest.push(t); }
       return { layout: out, rest };
     }
     return mine(readScreen(d, k));
@@ -807,13 +873,14 @@
     }
     // The zones of the hand at the borders of a tile: a layer of their own over the tiles and the live chats (z-index 7,
     // the scale of wc-board-live.js), as big as the tile; only its eight zones take the pointer.
+    // A tile fixed to a corner has the zones of its free borders only (its left, its top and their corner).
     function edgesFor(t) {
       let n = edgesOf.get(t.id);
       if (!n) {
         n = make('div', 'lex-board-edges');
         n.dataset.id = t.id;
         n.setAttribute('aria-hidden', 'true');
-        for (const e of EDGES) { const z = make('span', 'lex-board-edge'); z.dataset.edge = e; n.appendChild(z); }
+        for (const e of isFixed(t) ? FIXED_EDGES : EDGES) { const z = make('span', 'lex-board-edge'); z.dataset.edge = e; n.appendChild(z); }
         edgesOf.set(t.id, n);
       }
       if (n.parentNode !== grid) grid.appendChild(n);
@@ -1112,6 +1179,13 @@
     // place of a tile of its size (swap), free cells (cell) — or nowhere (none: let go, it goes back).
     function aim(x, y) {
       clearMarks();
+      // The conversation of the corner of Lex lands on a free cell only (Gennady 04.12.2026): anywhere else it stays there.
+      if (drag.corner) {
+        const c = scroll.contains(document.elementFromPoint(x, y)) && !tileAt(x, y, drag.base) ? cellUnder(x, y) : null;
+        const next = c ? add(drag.base, drag.block, c.x, c.y) : null;
+        if (next) { showSlot({ x: c.x, y: c.y, w: 1, h: 1 }, 'Release to place here'); drag.drop = { kind: 'cell', layout: next }; } else { hideSlot(); drag.drop = { kind: 'none' }; }
+        return;
+      }
       const all = document.elementsFromPoint ? document.elementsFromPoint(x, y) : [document.elementFromPoint(x, y)];
       const t = all.find((n) => n && !(drag.card && drag.card.contains(n))) || null;
       const me = drag.kind === 'row' ? drag.block : find(drag.base, drag.id);
@@ -1137,7 +1211,7 @@
           return;
         }
         // A tile of the same size: they change places (a row pulled out swaps with nothing).
-        if (drag.kind === 'block' && over.t.w === me.w && over.t.h === me.h) {
+        if (drag.kind === 'block' && over.t.w === me.w && over.t.h === me.h && !isFixed(over.t)) {
           if (w) w.classList.add('is-swap');
           drag.drop = { kind: 'swap', target: over.t.id };
           return;
@@ -1231,6 +1305,7 @@
       if (!block) { drag = null; return; }
       freeRows(true);
       drag.from = drag.id;
+      drag.corner = isFixed(find(layout, drag.id));
       drag.kind = 'row';
       drag.pull = spec;
       drag.ref = block.chats ? block.chats[0] : null;
@@ -1272,7 +1347,8 @@
       const hp = !pull ? target.closest(HPULL) : null;
       const src = pull || (hp && wrap.contains(hp) ? hp : null);
       const head = target.closest(HEAD);
-      const viaHead = !pull && !!head && wrap.contains(head);
+      // A tile fixed to its corner is never carried: its head only pulls out what it shows (the conversation of Lex).
+      const viaHead = !pull && !!head && wrap.contains(head) && !isFixed(t);
       // What it carries is known from the press: the row may be drawn anew before the hand moves.
       const carried = src ? specOf(src) : null;
       const touch = e.pointerType === 'touch';
@@ -1347,7 +1423,7 @@
         const spec = { kind: d.kind, id: row ? null : d.id, block: row ? d.block : null, ref: d.ref, pull: d.pull || null };
         // Let go beyond the edge of the window: the block in a window of its own (the Mac app), the board as it was.
         const beyond = ev.type === 'pointerup' && (ev.clientX < 0 || ev.clientY < 0 || ev.clientX > (global.innerWidth || 0) || ev.clientY > (global.innerHeight || 0));
-        if (beyond && o.window && o.window(spec, { x: ev.screenX, y: ev.screenY })) { away(); done(null, ''); return; }
+        if (beyond && !d.corner && o.window && o.window(spec, { x: ev.screenX, y: ev.screenY })) { away(); done(null, ''); return; }
         // Dropped on another space: the owner carries it there; this board changes through its store.
         if (drop.kind === 'out' && o.outside) { away(); done(null, ''); o.outside.drop(spec, drop.key); return; }
         // A chat over a unit that holds it: it opens there (its path), the tile carried goes (the owner's one change).
@@ -1428,7 +1504,7 @@
     function startEdge(e, id, edge) {
       const t0 = find(layout, id);
       const wrap = wraps.get(id);
-      if (!t0 || !wrap || !EDGES.includes(edge)) return;
+      if (!t0 || !wrap || !(isFixed(t0) ? FIXED_EDGES : EDGES).includes(edge)) return;
       e.preventDefault();
       busy = 'corner';
       let g = null;
@@ -1736,6 +1812,8 @@
     const olds = legacyKeys(space);
     const bridgeKey = o.bridge ? olds[0] : null;
     const known = o.known || null;
+    // The corner of Lex stands on this board (lex-today.js KNOWN): no layout is written without it.
+    const corner = !!(known && Object.prototype.hasOwnProperty.call(known, CORNER));
     // The default is a layout of the screen (its tiles stand where it says).
     const def = convert(null, o.def, known).layout;
     const by = `w${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
@@ -1762,11 +1840,14 @@
     // sizes): what fits is written under the key now, the rest goes to a space of its own («<name> 2», the owner's
     // `overflow`) — once the write is through, and only by the window whose write was the first one of the key (rev 1): two
     // windows that open together never make that space twice. Only on the server's answer.
-    function spill(r, fresh) {
+    // first — the rev the write must come back with for this window to carry them: 1 for a key of before (the first write
+    // of the key); for the screen's own key laid anew (the corner of Lex took a cell: a layout written before it, 04.12.2026)
+    // — the rev read, plus one: of two windows that read the same layout, only the one whose write came first carries them.
+    function spill(r, fresh, first, label) {
       show(r.layout);
       if (!r.rest.length || !fresh || moving || dirty || !o.overflow) return;
       moving = true;
-      dirty = { layout: clone(r.layout), label: 'Screen 4 × 2', rest: clone(r.rest), first: true };
+      dirty = { layout: clone(r.layout), label: label || 'Screen 4 × 2', rest: clone(r.rest), first: first || 1 };
       Promise.resolve(flush()).finally(() => { moving = false; });
     }
     function take(v, fresh) {
@@ -1777,8 +1858,11 @@
       stored = v;
       rev = n;
       old = null;
-      // The screen's own key: shown as it reads (what has no cell there leaves it with the next change).
-      show(convert(v.layout, def, known).layout);
+      // The screen's own key: shown as it reads. What has no cell there any more (a layout written before the corner of Lex,
+      // a tile on its cell) goes to a space of its own, as from a key of before — once, by the server's answer.
+      const r = convert(v.layout, def, known);
+      if (r.rest.length && fresh) spill(r, true, n + 1, 'The corner of Lex');
+      else show(r.layout);
     }
     function takeOld(v, fresh) {
       if (!v || typeof v !== 'object' || dirty || written(stored)) return;
@@ -1845,7 +1929,7 @@
         if (dirty === d) dirty = null;
         if (v && typeof v === 'object') { stored = v; rev = Number(v.rev) || rev; old = null; }
         // Blocks with no cell on the screen (a layout of before, a version): to a space of their own, after the write.
-        if (d.rest && d.rest.length && o.overflow && (!d.first || Number(v && v.rev) === 1)) {
+        if (d.rest && d.rest.length && o.overflow && (!d.first || Number(v && v.rev) === d.first)) {
           Promise.resolve().then(() => o.overflow(clone(d.rest))).catch((e) => console.warn('[board] blocks to a new space:', e && e.message));
         }
       }, (e) => {
@@ -1867,7 +1951,7 @@
       const seen = seenOf({ seen4: seenOf(cur).concat(seenOf(next)) });
       if (seen.length) next.seen4 = seen; else delete next.seen4;
       if (same(next, cur)) return false;
-      const why = check(before, next, { delta, size: true });
+      const why = check(before, next, { delta, size: true, corner });
       if (why) { console.warn(`[board] ${label || 'layout'} not written: ${why}`); return false; }
       undoList.push(clone(cur));
       if (undoList.length > UNDO_MAX) undoList.shift();
@@ -1942,5 +2026,5 @@
     isUsual, sizesAt, sizeAt, cleanSplit, wideOf, LIST_MIN, LEAF_MIN, LEVELS_MAX, levels, minOf, fitSize, sizesFor, keyOf, legacyKeys, planLayout, settle, check, textSize, sizeOf, cellsOf, metrics, viewOf, changeIn,
     normalize, convert, fits, blockers, freeCells, place, resize, resizeTo, swap, add, addFit, remove, merge, mergeRef, unmerge, take, append, compact, freeSpot, freeNear, same, chatRef, refKey,
     chatBlock, tile, blockOf, isChat, kindOf, ids, create, store, cleanPath, pullBlock, descOf, pullKey, standingOf, landingOf, withPath,
-    PULL_LIST, PULL_LEAF, held, putRows, leaving, pullFrom };
+    PULL_LIST, PULL_LEAF, held, putRows, leaving, pullFrom, FIXED, CORNER, isFixed, anchored, cornerRect };
 })(typeof window !== 'undefined' ? window : globalThis);

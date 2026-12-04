@@ -79,6 +79,9 @@
 // forwardMenu(payload, anchor), forwardTo, itemsOf(block), openRef(ref, blockId), openNew(), adopt(key), pickOf(id),
 // tileOf(is), showIn(id, is), openedIn(is), tell(slot, place) — a chat asked from outside the board,
 // said(slot, word, data) — what a live chat says (wc-board-live.js).
+// The corner of Lex (lexmain): a live chat at any size — its chat in the layout (setCornerChat), a new one until its first
+// message names its key (said 'chat'); the head «Lex» or the chat's name, the pencil a new chat (cornerNew), the head pulls
+// the conversation out (data-board-hpull).
 // WcBoardChat also gives entity(deps, who, o) and screenOf(kind, agent, deps) — the screen of whom a chat is with, for the
 // window's own chat.
 (function (global) {
@@ -328,6 +331,38 @@
     // A Small chat tile (1×1) shows its head and its last messages, however many pixels it has; a press puts it on the
     // whole board.
     const small = (cells) => cells === '1x1' || !!(cells && cells.w === 1 && cells.h === 1);
+    // ── the corner of Lex (lex-board.js FIXED; docs/spec/20-chat.md, «Угловой блок Lex»): the main chat, live at any of
+    // the four sizes (Small too: its own field), a new chat when the tile holds none. Its head is the handle of its
+    // conversation: pulled (a mouse after 6 px, a finger held 420 ms) it comes out as a chat tile of its own, the corner is
+    // left with a new chat; a new chat is not pulled. Its pencil «New chat» leaves the conversation in the history of Lex.
+    const CORNER_NEW = Object.freeze({ kind: 'lex', chatKey: NEW, title: 'Lex' });
+    const cornerRef = (block) => (block && block.chat && block.chat.chatKey ? Object.assign({ kind: 'lex' }, block.chat) : CORNER_NEW);
+    // slot → the key the corner left (pulled out, a new chat): a word of its frame still naming it is not the corner's chat.
+    const cornerLeft = new Map();
+    // The name of the chat in the corner's head: «Lex» for a new chat; else its name as the list of Lex says it now (the
+    // name the server gives after the first answer), else the one its frame said, else the one kept in the layout.
+    function cornerTitle(slot, ref) {
+      if (isNewRef(ref)) return 'Lex';
+      let line = null;
+      try { line = d.lexLine ? d.lexLine(ref) : null; } catch (_) { line = null; }
+      const t = line && line.querySelector ? line.querySelector('.lex-section-row-title') : null;
+      const named = t && oneLine(t.textContent);
+      const f = L && L.frameOf(slot);
+      const said = f && f.key === ref.chatKey && f.title && f.title !== 'New chat' ? oneLine(f.title) : '';
+      return named || said || oneLine(ref.title) || 'Chat';
+    }
+    // The pencil: a new chat in the corner; a new chat already — only the cursor into its field (no second empty chat).
+    function cornerNew(blockId) {
+      const slot = slotOf(blockId);
+      const b = d.today.block(blockId);
+      if (b && b.chat && b.chat.chatKey) {
+        cornerLeft.set(slot, b.chat.chatKey);
+        navOf(slot).close(true);
+        if (d.today.setCornerChat) d.today.setCornerChat(blockId, null, 'New chat');
+        d.today.refresh();
+      }
+      focusField(slot);
+    }
     function gridWrap(blockId) {
       const all = document.querySelectorAll('#wc-today .lex-board-block[data-id]');
       for (const w of all) if (w.dataset.id === blockId && !w.classList.contains('is-full')) return w;
@@ -351,6 +386,7 @@
     function liveOf(id, dims, block) {
       const slot = slotOf(id);
       const full = !!dims.full;
+      if (LB.isFixed && LB.isFixed(block)) return full || roomy(dims.height || 0) ? { slot, ref: cornerRef(block), corner: true, pressed: true } : null;
       if (full && focus && focus.blockId === id && !chosen.has(slot) && !LB.isChat(block)) focus = null;
       const pane = d.paneOf ? d.paneOf(id, dims, block) : null;
       if (pane) {
@@ -809,8 +845,10 @@
       const lv = liveOf(id, dims, block);
       save(id, block, dims, lv);
       if (!lv) { const nav0 = navs.get(slotOf(id)); if (nav0) nav0.close(true); return null; }
-      const { slot, ref, pane, inner, fresh: newOne } = lv;
+      const { slot, ref, pane, inner, fresh: newOne, corner } = lv;
       let n = nodes.get(slot);
+      // The corner's conversation left it (pulled out, a new chat): a late word of its frame about it is not the corner's.
+      if (corner && n && n.ref && !isNewRef(n.ref) && LB.refKey(n.ref) !== LB.refKey(ref)) cornerLeft.set(slot, LB.refKey(n.ref));
       const split = !!pane;
       if (!n || n.split !== split) {
         // The chat is a column of the tile: the list left of it (a wide list), the screen of whom it is with right of it.
@@ -837,16 +875,29 @@
         whoWait.set(slot, (whoWait.get(slot) || 0) + 1);
         setTimeout(() => { if (n.el.isConnected) d.today.refresh(); }, 700);
       }
-      const head = headOf(newOne ? null : block, ref, {
+      const head = headOf(newOne || corner ? null : block, corner ? Object.assign({}, ref, { title: cornerTitle(slot, ref) }) : ref, {
         back,
         find: peopleChat(ref) ? () => { const app = frame() && L.appOf(frame()); if (app && app.embedFind) app.embedFind(); } : null,
         who,
         on: !!nav.screen,
         onWho: who.screen ? () => whoPress(nav, ref, who) : null,
-        newChat: agentNew(ref, who, (a) => newAgentIn(id, a)),
+        newChat: corner ? () => cornerNew(id) : agentNew(ref, who, (a) => newAgentIn(id, a)),
       });
+      // The corner's head pulls its conversation out (lex-board.js HPULL: a mouse at once, a finger after a hold).
+      if (corner) { head.dataset.boardHpull = ''; head.dataset.boardPullNow = '1'; head.classList.add('lex-board-corner-head'); }
       // A tab or the name under a press stays till it ends (lex-board.js held).
       if (keepHead(n.chat.firstChild, head)) { /* the head on the screen stays */ } else if (!LB.held(n.chat.firstChild)) n.chat.replaceChild(head, n.chat.firstChild);
+      if (corner) {
+        // What the head carries is read at the press: the corner's chat as the layout holds it then (none — nothing).
+        n.chat.firstChild.__boardPull = () => {
+          const b = d.today.block(id);
+          const c = b && b.chat && b.chat.chatKey ? LB.chatRef(Object.assign({ kind: 'lex' }, b.chat)) : null;
+          // The tile it becomes is named as the corner's head names it (the layout may keep only «Chat»: the first word
+          // of a new chat comes before its name).
+          if (c) c.title = cornerTitle(slot, c);
+          return c ? { ref: c, from: { id, chat: LB.refKey(c) } } : null;
+        };
+      }
       if (split) n.el.replaceChild(pane, n.el.firstChild);
       n.chat.setAttribute('aria-label', oneLine(ref.title) || 'Chat');
       n.ref = ref;
@@ -1095,6 +1146,18 @@
       if ((word === 'act' || word === 'focus') && slot !== inUse) {
         inUse = slot;
         if ((d.today.tiles ? d.today.tiles() : []).some((t) => t.id === 'meeting')) setTimeout(() => d.today.refresh(), 0);
+      }
+      // The corner's new chat got its key (its first message): the corner holds it from now on (the layout).
+      if (word === 'chat' && data.key) {
+        const b0 = d.today.block(blockId);
+        if (b0 && LB.isFixed && LB.isFixed(b0) && slot === slotOf(blockId)) {
+          const key = String(data.key);
+          if (cornerLeft.get(slot) === key || (b0.chat && b0.chat.chatKey === key)) return;
+          cornerLeft.delete(slot);
+          if (d.today.setCornerChat) d.today.setCornerChat(blockId, { kind: 'lex', chatKey: key, title: data.title && data.title !== 'New chat' ? data.title : 'Chat' });
+          d.today.refresh();
+          return;
+        }
       }
       if (word === 'chat' && data.key) {
         const ref = chosen.get(slot);

@@ -81,7 +81,8 @@
 // for its chats (zahod 3): refresh(), block(id), chatBlocks(), unmerge(id), removeBlock(id), carry(event, spec), and for
 // the spaces (zahod 4): space, spaceName, setSpace(id), carryTo(spec, space), remember(spaces, undo, label) → what forgets the step, dropTiles(match) → undo, sweep(), paneOf(id,
 // dims, block), and for the grid: addTile(tile, x, y), freeCell(cell), aim(cell), tiles(), tileMenu(id, anchor), setTileRef(id, ref), and for the unit:
-// setTilePath(id, path) (the path a press picked, no step of undo), rekeyChat(id, fromKey, ref) (a letter's chat in its place), openBeside(fromId, ref) (a chat as a Small tile in
+// setTilePath(id, path) (the path a press picked, no step of undo), setCornerChat(id, ref|null, label) (the chat the corner of Lex holds:
+// with a label — a step of undo, without — none), rekeyChat(id, fromKey, ref) (a letter's chat in its place), openBeside(fromId, ref) (a chat as a Small tile in
 // the free cell nearest to its tile, or the tile already there lit).
 //
 // Spaces (zahod 4): every space is a board of its own — Today, Messengers, Agents and Gennady's own — with its own layout
@@ -204,26 +205,29 @@
   const cell = (x, y, w, h) => ({ x, y, w, h });
   const T = (id, x, y, w, h, ref) => Object.assign({ id }, ref ? { ref } : {}, cell(x, y, w, h));
   // The spaces of the screen 4 × 2 (Gennady 04.12.2026, «экран как у айпада»): every default fills the eight cells, of the
-  // four sizes only. Today — Your move Tall, Day, Agents, News and the shopping list Small, the chats of Lex Tall; People —
-  // the chats with the chat open Large, the meeting and what waits Small, a page Tall; Agents — the agents and their chats
-  // Tall, what waits and Lex Small, a page Tall; Docs — the pages Tall, a page Large, Lex Tall.
+  // four sizes only, and the bottom right cell of each is the corner of Lex (`lexmain`, the main chat; lex-board.js FIXED —
+  // the canvas «Постоянный блок Lex в правом нижнем углу», board 5, 04.12.2026). Today — Your move Tall, Day, Agents, News,
+  // the shopping list and the chats of Lex Small; People — the chats with the chat open Large, the meeting, what waits and a
+  // page Small; Agents — the agents and their chats Tall, what waits, the chats of Lex and a page Small; Docs — the pages
+  // Tall, a page Large, the chats of Lex Small. A space of its own starts with the corner alone (EMPTY_LAYOUT).
+  const CORNER = (w, h) => Object.assign(T('lexmain', 4 - (w || 1), 2 - (h || 1), w || 1, h || 1), { fixed: 'br' });
   const SPACE_DEFS = {
     today: { v: 2, cols: [], g: 5, tiles: [
-      T('waiting', 0, 0, 1, 2), T('day', 1, 0, 1, 1), T('agents', 2, 0, 1, 1), T('news', 1, 1, 1, 1),
-      T('shopping', 2, 1, 1, 1), T('lexchats', 3, 0, 1, 2),
+      CORNER(), T('waiting', 0, 0, 1, 2), T('day', 1, 0, 1, 1), T('agents', 2, 0, 1, 1), T('news', 1, 1, 1, 1),
+      T('shopping', 2, 1, 1, 1), T('lexchats', 3, 0, 1, 1),
     ] },
     people: { v: 2, cols: [], g: 5, tiles: [
-      T('messenger', 0, 0, 2, 2), T('meeting', 2, 0, 1, 1), T('waiting', 2, 1, 1, 1), T('dpeoplepage', 3, 0, 1, 2, {}),
+      CORNER(), T('messenger', 0, 0, 2, 2), T('meeting', 2, 0, 1, 1), T('waiting', 2, 1, 1, 1), T('dpeoplepage', 3, 0, 1, 1, {}),
     ] },
     agents: { v: 2, cols: [], g: 5, tiles: [
-      T('agents', 0, 0, 1, 2), T('agentchats', 1, 0, 1, 2), T('waiting', 2, 0, 1, 1), T('lexchats', 2, 1, 1, 1),
-      T('dagentpage', 3, 0, 1, 2, {}),
+      CORNER(), T('agents', 0, 0, 1, 2), T('agentchats', 1, 0, 1, 2), T('waiting', 2, 0, 1, 1), T('lexchats', 2, 1, 1, 1),
+      T('dagentpage', 3, 0, 1, 1, {}),
     ] },
     docs: { v: 2, cols: [], g: 5, tiles: [
-      T('pages', 0, 0, 1, 2), T('ddocspage', 1, 0, 2, 2, {}), T('lexchats', 3, 0, 1, 2),
+      CORNER(), T('pages', 0, 0, 1, 2), T('ddocspage', 1, 0, 2, 2, {}), T('lexchats', 3, 0, 1, 1),
     ] },
   };
-  const EMPTY_LAYOUT = { v: 2, cols: [], g: 5, tiles: [] };
+  const EMPTY_LAYOUT = { v: 2, cols: [], g: 5, tiles: [CORNER()] };
   // Every block a space may hold (by its id, or by the kind of a tile that stands many times — lex-board.js KIND_OF). Any
   // of them takes any of the four sizes and draws for its pixels (Gennady 04.12.2026). `list` — a list of levels (a chat
   // carried over it lands nowhere); `rows` — a list of rows, not of levels.
@@ -232,6 +236,8 @@
     waiting: { rows: true }, day: true, meeting: true, shopping: true,
     agents: LIST, news: LIST, messenger: LIST, pinned: LIST, agentchats: LIST, lexchats: LIST, folder: LIST, pages: LIST,
     chat: true, doc: true,
+    // The corner of Lex: the main chat, in the bottom right corner of every space (lex-board.js FIXED, wc-board-chat.js).
+    lexmain: true,
     // The screen of whom a chat is with, pulled out of a unit by its head (a person's card, a group's, an agent's passport).
     entity: true,
     // A section of the page as a tile (ref { section }: Calendar, New orders, Docs …), wc-board-section.js.
@@ -460,7 +466,7 @@
     // truth; these defaults stand only for a space that has none stored.
     // News (the designer's, 29.11.2026: «News на видное место»): a space of its own on the rail after Docs — the news
     // Large, the chats of Lex and what waits Tall beside it (the screen 4 × 2, 04.12.2026).
-    const NEWS_DEF = { v: 2, cols: [], g: 5, tiles: [{ id: 'news', x: 0, y: 0, w: 2, h: 2 }, { id: 'lexchats', x: 2, y: 0, w: 1, h: 2 }, { id: 'waiting', x: 3, y: 0, w: 1, h: 2 }] };
+    const NEWS_DEF = { v: 2, cols: [], g: 5, tiles: [CORNER(), { id: 'news', x: 0, y: 0, w: 2, h: 2 }, { id: 'lexchats', x: 2, y: 0, w: 1, h: 2 }, { id: 'waiting', x: 3, y: 0, w: 1, h: 1 }] };
     const defOf = (sp) => SPACE_DEFS[sp] || (sp === 'news' ? NEWS_DEF : EMPTY_LAYOUT);
     const LISTS = new Set(['messenger', 'pinned', 'agentchats', 'lexchats']);
     const LB = global.LexBoard;
@@ -468,7 +474,7 @@
     const LINE = 68;      // a line of a list (В7.34, В7.57) with its rule
     const DAYLINE = 44;   // a line of the scale of a day (В7.85)
     const fitOf = (dims, h) => Math.max(1, Math.floor((dims.height - HEAD - 2) / h));
-    const titleOf = { waiting: 'Your move', day: 'Day', agents: 'Agents', news: 'News', shopping: 'Shopping list', meeting: 'Next meeting' };
+    const titleOf = { waiting: 'Your move', day: 'Day', agents: 'Agents', news: 'News', shopping: 'Shopping list', meeting: 'Next meeting', lexmain: 'Lex' };
     const boards = new Map();   // space → { engine, store }, each made with its first showing
     let space = 'today';        // the space on the screen
     const journal = [];         // this window's undo: { spaces: [space | '*'], undo(), label }, the newest last
@@ -665,6 +671,9 @@
       if (LISTS.has(id) || kind === 'folder') return deps.lists ? deps.lists.block(kind === 'folder' ? 'folder' : id, id, dims, { picked: pickedFor(id), ref: tile && tile.ref, preview }) : null;
       // A document, the pages of Docs, a section whole: the window's (wc-board-doc.js, the sections of wc-app.js).
       if (kind === 'doc' || kind === 'pages' || kind === 'entity' || kind === 'section') return deps.tileOf ? deps.tileOf(kind, id, dims, tile) : null;
+      // The corner of Lex lives in its tile (wc-board-chat.js live); drawn here only where no chat is live (a copy of the
+      // board, the catalog): its head «Lex» and the field «Ask Lex…».
+      if (id === 'lexmain') return cornerStill();
       if (!settled || !held) return S.todayPlace(dims.height);
       const view = tileView(id, dims);
       if (view) return view;
@@ -676,6 +685,16 @@
       if (id === 'news') return newsBlock(dims);
       if (id === 'shopping') return shoppingBlock(dims);
       return null;
+    }
+    function cornerStill() {
+      const card = S.make('section', 'lex-today lex-board-chat lex-board-corner');
+      card.setAttribute('aria-label', 'Lex');
+      const head = S.make('div', 'lex-today-head');
+      head.appendChild(S.make('h3', 'lex-today-title', 'Lex'));
+      card.appendChild(head);
+      const L = LT();
+      if (L && L.peek) card.appendChild(L.peek({ turns: [], hint: 'Ask Lex…' }));
+      return card;
     }
     // ── the look of the designer's tiles (lex-tiles.js) over the real data ──
     // Each block a tile of LexTiles draws in every size (the designer's look); what LexTiles does not draw falls back to
@@ -1245,12 +1264,17 @@
       const mine = deps.sectionItems ? deps.sectionItems(id) : [];
       const items = (mine.length ? mine.concat([{ separator: true }]) : []).concat([{ head: 'Size' }], LB.SIZES.map(sizeItem),
         [{ label: 'Full screen', icon: 'open', onSelect: () => b.engine.focus(id) }, { separator: true }]);
-      if (moveTo.length) items.push({ label: 'Move to space', icon: 'grid', items: moveTo });
-      if (to.length) items.push({ label: 'Add to another space', icon: 'plus', items: to });
+      // The corner of Lex stands in its corner of every space: it is never moved, added elsewhere nor removed.
+      const fixed = LB.isFixed(t);
+      if (moveTo.length && !fixed) items.push({ label: 'Move to space', icon: 'grid', items: moveTo });
+      if (to.length && !fixed) items.push({ label: 'Add to another space', icon: 'plus', items: to });
       const extra = deps.tileItems ? deps.tileItems(t, sp) : [];
       items.push(...extra);
-      items.push({ separator: true });
-      items.push({ label: `Remove from ${name}`, icon: 'trash', danger: true, onSelect: () => { const n = LB.remove(b.store.layout, id); if (n) record(sp, n, 'Removed a block', -1); } });
+      if (!fixed) {
+        items.push({ separator: true });
+        items.push({ label: `Remove from ${name}`, icon: 'trash', danger: true, onSelect: () => { const n = LB.remove(b.store.layout, id); if (n) record(sp, n, 'Removed a block', -1); } });
+      }
+      while (items.length && items[items.length - 1].separator) items.pop();
       deps.menu(anchor, items);
     }
     // The tile put into another space too, at its first free place (a chat — the same chat; a block of «Today» stands
@@ -1558,6 +1582,21 @@
         if (i < 0) return false;
         if (t.chats.some((c) => LB.refKey(c) === LB.refKey(r))) t.chats.splice(i, 1); else t.chats[i] = r;
         if (!t.chats.length) return false;
+        return label ? record(space, l, label, 0) : b.store.change(l, 'Opened', 0);
+      },
+      // The chat the corner of Lex shows (wc-board-chat.js): a new chat got its key (`ref`, no step of undo — what was done is
+      // a message), or the pencil «New chat» left it with a new chat (`ref` null, label — a step of undo: ⌘Z gives the
+      // conversation back to the corner). The conversation itself stays in the history of Lex either way.
+      setCornerChat(id, ref, label) {
+        const b = boards.get(space);
+        if (!b) return false;
+        const l = JSON.parse(JSON.stringify(b.store.layout));
+        const t = l.tiles.find((x) => x.id === id);
+        if (!t || !LB.isFixed(t)) return false;
+        const r = ref ? LB.chatRef(ref) : null;
+        if (ref && !r) return false;
+        if (LB.refKey(t.chat) === LB.refKey(r) && (!r || (t.chat && t.chat.title === r.title))) return true;
+        if (r) t.chat = r; else delete t.chat;
         return label ? record(space, l, label, 0) : b.store.change(l, 'Opened', 0);
       },
       // The path of a unit «list + open» (wc-board-unit.js): kept in its tile, read again after a reload. A press writes it;
