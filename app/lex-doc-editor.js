@@ -1892,6 +1892,17 @@
   const rowOf = (blockEl) => blockEl.firstElementChild;
   const kidsOf = (blockEl) => { const k = blockEl.children[1]; return k && k.classList.contains('lx-children') ? k : null; };
   const typeOf = (blockEl) => (blockEl.classList.contains('lx-columns') ? 'columnList' : rowOf(blockEl).dataset.type);
+  // The blocks of a callout's card (its lx-children).
+  const isCardKids = (el) => !!el.parentElement && !!el.parentElement.firstElementChild && el.parentElement.firstElementChild.dataset.type === 'callout';
+  // The callout whose card holds this block right inside it, or null.
+  const cardOf = (blockEl) => {
+    const kids = blockEl.parentElement;
+    return kids && kids.classList.contains('lx-children') && isCardKids(kids) ? kids.parentElement : null;
+  };
+  // What a block's handle stands left of: a callout's card for the callout and for the blocks right inside it (as in
+  // Notion), else the block's own line. A drag from the handle starts there, so a column at the side begins only
+  // further left (SIDE_LEFT).
+  const handleBase = (blockEl) => (rowOf(blockEl).dataset.type === 'callout' ? blockEl : cardOf(blockEl) || rowOf(blockEl));
   const opensInside = (blockEl) => {
     if (!blockEl.classList.contains('lx-block')) return false;
     const r = rowOf(blockEl);
@@ -2030,9 +2041,7 @@
       const lh = parseFloat(cs.lineHeight) || 24;
       // A callout's handle stands left of its card, as in Notion, not over its icon; so do the handles of the blocks
       // right inside it (the card's padding is too narrow for them).
-      const up = b.parentElement && b.parentElement.classList.contains('lx-children') && b.parentElement.parentElement;
-      const card = row.dataset.type === 'callout' ? b : (up && up.firstElementChild && up.firstElementChild.dataset.type === 'callout' ? up : null);
-      const r = this.local((card || row).getBoundingClientRect());
+      const r = this.local(handleBase(b).getBoundingClientRect());
       const tr = this.local(text.getBoundingClientRect());
       const top = tr.top + (lh - 24) / 2 - (GUTTER_ZONE_H - 24) / 2;
       // Touch: only the handle stands, right at the text («+» is the toolbar's over the keyboard).
@@ -2205,11 +2214,13 @@
         }
         if (banned(item)) return null;
         // A callout's first line is the callout itself (as its handle, calloutAt): over the upper half of that line
-        // the block goes before the callout, at its sides — into a column next to the callout, not inside it.
+        // the block goes before the callout, at its sides — into a column next to the callout, not inside it. Left
+        // of the card stand the handles of the callout and of its blocks: a block taken there moves up and down, a
+        // column on the left begins only further left, as for any line — or over the icon of the first line.
         const line = this.calloutLine(item);
         if (line) {
           if (this.sideOk(item, container)) {
-            if (x < rect.left + CALLOUT_SIDE) return this.finish(item, 'left', container, banned);
+            if (x < rect.left - SIDE_LEFT || (y <= line && x >= rect.left && x < rect.left + CALLOUT_SIDE)) return this.finish(item, 'left', container, banned);
             const edge = Math.max(24, Math.min(SIDE_RIGHT_MAX, rect.width * 0.25));
             if (x > rect.right - edge) return this.finish(item, 'right', container, banned);
           }
@@ -2221,9 +2232,9 @@
           if (y >= kids.getBoundingClientRect().top) { container = kids; continue; }
           return this.finish(item, 'inside', container, banned);
         }
-        // Side zones: a column next to this block.
+        // Side zones: a column next to this block (left: further left than where its handle stands).
         if (this.sideOk(item, container)) {
-          if (x < row.left - SIDE_LEFT) return this.finish(item, 'left', container, banned);
+          if (x < handleBase(item).getBoundingClientRect().left - SIDE_LEFT) return this.finish(item, 'left', container, banned);
           const edge = Math.max(24, Math.min(SIDE_RIGHT_MAX, row.width * 0.25));
           if (x > row.right - edge) return this.finish(item, 'right', container, banned);
         }
@@ -2232,9 +2243,10 @@
       }
       return null;
     }
-    // After the last child, a pointer left of the children's edge means «after the parent».
+    // After the last child, a pointer left of the children's edge means «after the parent». Not out of a callout's
+    // card: its blocks' handles stand left of it, so the pointer is there anyway; below the card is after it.
     lift(item, kind, container, x, y, banned) {
-      while (kind === 'after' && container.classList.contains('lx-children') && items(container).filter(shown).pop() === item) {
+      while (kind === 'after' && container.classList.contains('lx-children') && !isCardKids(container) && items(container).filter(shown).pop() === item) {
         const cr = container.getBoundingClientRect();
         if (x >= cr.left - 4) break;
         item = container.parentElement;
