@@ -1299,19 +1299,67 @@
 
     // Прямой режим: распознавалка — напрямую по рецепту, отчёт — очередью.
     // Одна попытка; не вышло — тот же вызов путём через сервер ниже.
-    {
-      const d = await global.LexDirectProviders.dictateFile(await directReady(), {
-        model: apiModel, knobs: dict.knobs, blob: new Blob([bytes], { type: base }), base64: m.base64 || '', mime: base,
-        fileName: 'recording.' + ext, durationMs: m.durationMs,
-        tag: { sessionId, surface: 'standalone', pageType: 'text', videoId: ref, chatKey: convKey || null },
-      });
+    // Hedge (04.12.2026): the direct call has not begun to answer in hedgeDelayMs — the server's way goes too, at once,
+    // and the first text wins; the other is given up (its fetch aborted). A provider that hangs without a byte (Microsoft
+    // 80 s on 04.12.2026 19:33, the same file 2 s from elsewhere) no longer holds the press for 20 s + 0.5 s a second.
+    // Begun to answer — no second copy: the provider is doing the work, a second would be a second job and a second bill.
+    // The direct copy given up writes no report; a server copy given up after the provider answered it is billed by
+    // the server (llm-proxy decides the charge itself) — the rare double, ~2% of the calls over the delay.
+    const P = global.LexDirectProviders;
+    const directCtl = new AbortController();
+    let headCame = false;
+    const directP = P.dictateFile(await directReady(), {
+      model: apiModel, knobs: dict.knobs, blob: new Blob([bytes], { type: base }), base64: m.base64 || '', mime: base,
+      fileName: 'recording.' + ext, durationMs: m.durationMs, signal: directCtl.signal, onHead: () => { headCame = true; },
+      tag: { sessionId, surface: 'standalone', pageType: 'text', videoId: ref, chatKey: convKey || null },
+    });
+    const directText = (d) => {
       // The provider's answer broke off after it began: no second job.
       if (d && d.failed) throw new Error('Dictation failed: ' + (d.error || 'the answer broke off') + '. Try again.');
-      if (d) return { ok: true, text: d.text, direct: true, model: apiModel };
+      return d && !d.given ? { ok: true, text: d.text, direct: true, model: apiModel } : null;
+    };
+    const hedgeMs = P.hedgeDelayMs ? P.hedgeDelayMs(m.durationMs) : 0;
+    let hedgeTimer = null;
+    const first = hedgeMs > 0
+      ? await Promise.race([directP.then((d) => ({ d }), (e) => ({ e })),
+        new Promise((r) => { hedgeTimer = setTimeout(() => r(null), hedgeMs); })])
+      : await directP.then((d) => ({ d }), (e) => ({ e }));
+    clearTimeout(hedgeTimer);
+    if (first) {
+      // The direct call ended before the delay: its text, or (it failed before an answer) the server's way alone.
+      if (first.e) throw first.e;
+      const won = directText(first.d);
+      if (won) return won;
+      return serverDictate(form, token, m, apiModel, null);
     }
+    if (headCame) {
+      // Begun to answer by the delay: the direct copy alone; it failed before a text — the server's way, as before.
+      const won = directText(await directP);
+      if (won) return won;
+      return serverDictate(form, token, m, apiModel, null);
+    }
+    const serverCtl = new AbortController();
+    const t0 = Date.now();
+    console.warn(TAG, `dictation: no answer from the provider in ${hedgeMs} ms — the server's way too (hedge)`);
+    const directOk = directP.then((d) => { const won = directText(d); if (!won) throw new Error('the direct call did not come off'); return won; });
+    const serverOk = serverDictate(form, token, m, apiModel, serverCtl.signal).then((r) => Object.assign(r, { hedged: true }));
+    try {
+      const won = await Promise.any([directOk, serverOk]);
+      if (won.direct) serverCtl.abort(); else directCtl.abort();
+      console.warn(TAG, `dictation: hedge — ${won.direct ? 'the provider' : 'the server'} answered first, ${Date.now() - t0} ms after the hedge`);
+      return won;
+    } catch (agg) {
+      // Both failed: the server's word is the one a person can act on (no money, busy), else the direct one.
+      const errs = (agg && agg.errors) || [];
+      throw errs[1] || errs[0] || agg;
+    }
+  });
+
+  // The server's way of a file dictation (llm-proxy/dictation). signal — the hedge gives it up (the direct copy won).
+  async function serverDictate(form, token, m, apiModel, signal) {
     // Под-путь назван по действию человека: за ним и OpenAI, и Google, а
     // выбирает между ними сервер по имени модели.
-    const resp = await core.proxyFetchMultipart('dictation', form, token);
+    const resp = await core.proxyFetchMultipart('dictation', form, token, signal || undefined);
     // Рост текста: сервер отдаёт поток провайдера и в конце свой кадр с ценой.
     // Куски уезжают в интерфейс через шину — тем же способом, каким туда
     // попадает ответ учителя, — а вернувшееся значение остаётся авторитетом:
@@ -1369,7 +1417,7 @@
     // Dictation costs money, so the balance on screen is now stale.
     WcBus.broadcast({ type: 'WC_BALANCE_CHANGED' });
     return { ok: true, text, model: apiModel };
-  });
+  }
 
   let profiChat = null;
   // The feed of Extended Mind that is open: its key and its session (lex_em_feed_open).

@@ -33,6 +33,7 @@
 //   deps.money(usd)       the money as the page writes it (WcUI.fmtMoney)
 //   deps.onChange()       the blocks changed (the passport paints itself again)
 //   deps.onAct(got)       the base took a press ({ block, removed }): another place that draws this screen hears it (heard)
+//   deps.reread()         read the screen from the base now (a «Recognize again» of the Mac ended, its row written)
 (function (global) {
   'use strict';
 
@@ -484,11 +485,14 @@
       row.appendChild(entry);
       return row;
     }
-    // The Mac's word that a «Recognize again» ended (wc-mac-dictation.js): the line stops saying «Recognizing…».
+    // The Mac's word that a «Recognize again» ended (wc-mac-dictation.js): the line stops saying «Recognizing…». The
+    // word comes after the row is written to the base (04.12.2026), and the screen reads it at once (deps.reread): the
+    // lines held here are the ones before the retry — painted alone they said «Cancelled» over the new text.
     const onDictation = (e) => {
       const id = e && e.detail && e.detail.id;
       if (!id || !busy.has(id)) return;
       busy.delete(id);
+      if (deps.reread) Promise.resolve().then(() => deps.reread()).catch((err) => console.warn('[agent-screen] reread:', err && err.message));
       for (const h of hosts) {
         if (!h.isConnected) continue;
         for (const b of blocks().filter((x) => x.kind === 'list' && x.open)) {

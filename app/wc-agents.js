@@ -224,13 +224,19 @@
       return !!r && r.epoch === epochOf(key) && Date.now() - r.at < MAX_AGE_MS;
     }
     // One read of a key at a time; a press while it goes waits for the same answer (a change of this window — force —
-    // asks anew: the read on its way may have left before the change).
+    // asks anew: the read on its way may have left before the change). A signal that came while a read was on its way
+    // is not lost in it (04.12.2026: the price of a dictation and its text signalled 30 ms apart, the second read was
+    // swallowed by the first, and Scribe's history kept «Cancelled» over a text the base had): one more read after it.
     function once(key, run, force) {
-      if (reading.has(key) && !force) return reading.get(key);
+      const going = reading.get(key);
       const epoch = epochOf(key);
+      if (going && !force) {
+        if (going.epoch === epoch) return going.p;
+        return going.p.catch(() => {}).then(() => once(key, run));
+      }
       const p = run().then((v) => { readAt.set(key, { epoch, at: Date.now() }); return v; })
-        .finally(() => { reading.delete(key); });
-      reading.set(key, p);
+        .finally(() => { if (reading.get(key) && reading.get(key).p === p) reading.delete(key); });
+      reading.set(key, { p, epoch });
       return p;
     }
     const asked = (call, n) => (...a) => { stats.net += n || 1; return call(...a); };
@@ -644,6 +650,8 @@
           prompt: deps.prompt,
           money: deps.money,
           onAct: (got) => store.screenActed(a.key, ctl, got),
+          // A «Recognize again» of the Mac ended and its row is written: the screen reads the base now, not later.
+          reread: () => store.readScreenOf(a.key, { force: true }),
           onChange: () => { if (frame.screen === 'passport' && current && current.key === a.key) paintPassport(); else paintCards(a.key); },
         });
         screens.set(a.key, { ctl, leave: store.addScreen(a.key, ctl) });

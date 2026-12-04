@@ -19,7 +19,9 @@
 //   [{id, mimeType, durationMs}] (each fed under its own id), recognized at once with one ref, a failed part tried once
 //   more, the texts joined by a space into one row (Scribe's `_ms_split_wav`); retry — «Recognize again» of the
 //   history, the same row; log({clientId, status, at, audioMs, …}) — a row without a recognition (pending at the
-//   press, cancelled, interrupted); drop(id) — ✕ while recognizing, the late answer is dropped and logged «cancelled»;
+//   press, cancelled, interrupted); drop(id, why?) — ✕ while recognizing: the row says «cancelled» at once, a text that
+//   comes later is saved into it (ok) and not pasted (word `late`); why 'aside' — a recovery stepped aside, its answer
+//   is dropped;
 //   toast(text, error?) — a line from the Mac (no recording on this Mac; «Saved to Downloads» is not an error);
 //   audioFeed(id, piece, done, mime, err) — the recording for the player of a history row, asked by audio(id) → blob
 //   URL (act dictation.audio, 29.11.2026); recognize's `choice` (ms-smart, ms-verbatim, gpt) — the recognizer picked in
@@ -31,7 +33,8 @@
 //   state {phase}                 — live only: 'recording', 'busy' (recognizing), 'idle';
 //   level {v}                     — live only: the loudness 0…1, 20 times a second while recording;
 //   alarm {kind}                  — live only: 'nosound' (the microphone ended or went mute), 'quiet' (12 s at the floor);
-//   result {clientId, text}       — the text to paste; error {clientId, message} — no text, and why.
+//   result {clientId, text}       — the text to paste; error {clientId, message} — no text, and why;
+//   late {clientId, text}         — the text of a dictation ✕ had dropped: into its note, not pasted.
 // The rows go to the base's log (op «put») under the dictation's client_id: `pending` at the press, then the end
 // (ok, empty, cancelled, failed) — the base keeps the first `at` and never lets a late `pending` spoil an end.
 // `device` is this Mac (`__lexShell.device`: kenneth, alexandra), `style` the mode of Microsoft (knobs.mode).
@@ -162,30 +165,48 @@
     return m === 'verbatim' ? 'verbatim' : m === 'smart' ? 'smart' : null;
   }
 
+  // The history row that said «Recognizing…» after a «Recognize again» (wc-agent-screen.js) hears the end — after the
+  // row is written (04.12.2026: the word came before the write, the screen painted its old lines, «Cancelled» stayed).
+  function told(d, ok) {
+    if (!d.retry) return;
+    try { global.dispatchEvent(new CustomEvent('lex-mac-dictation', { detail: { id: d.clientId, done: true, ok } })); } catch (_) { /* noop */ }
+  }
+
   function finish(d, text, err) {
     if (cur === d) cur = null;
     tell('state', { phase: 'idle' });
-    // The history row that said «Recognizing…» after the press (wc-agent-screen.js) hears the end.
-    if (d.retry) { try { global.dispatchEvent(new CustomEvent('lex-mac-dictation', { detail: { id: d.clientId, done: true, ok: !err && !!text } })); } catch (_) { /* noop */ } }
     // «Recognize again» that did not get a text leaves the row as it was (its text, its state): the answer of before is
     // not lost to a failed retry (29.11.2026; MacWhisper keeps the original until the new run succeeds).
     if (d.retry && (d.cancelled || err || !text)) {
       if (!d.cancelled) tell('error', { clientId: d.clientId, message: err ? String(err) : 'Nothing was recognised' });
       if (!d.cancelled && !d.auto) toast(err ? `Not recognized again: ${String(err).slice(0, 160)}` : 'Nothing was recognised', true);
+      told(d, false);
       return;
     }
     if (d.cancelled) { journal(d, 'cancelled'); return; }
+    let written;
+    // The text goes to the Mac first (the paste waits for nothing), the row after it.
     if (err) {
       tell('error', { clientId: d.clientId, message: String(err) });
-      journal(d, 'failed', { reason: String(err).slice(0, 500) });
+      written = journal(d, 'failed', { reason: String(err).slice(0, 500) });
     } else if (!text) {
       tell('error', { clientId: d.clientId, message: 'Nothing was recognised' });
-      journal(d, 'empty');
+      written = journal(d, 'empty');
     } else {
       tell('result', { clientId: d.clientId, text });
-      journal(d, 'ok', { text });
+      written = journal(d, 'ok', { text });
     }
+    Promise.resolve(written).then(() => told(d, !err && !!text));
     readSettings(true);
+  }
+
+  // ✕ while recognizing, and the text came after it (04.12.2026): it is not pasted — the person has moved on — but it is
+  // not lost either: the row gets it (ok), the Mac's note too (`late`), and the history shows it.
+  function lateText(d, text) {
+    if (cur === d) cur = null;
+    if (!text) { told(d, false); return; }
+    tell('late', { clientId: d.clientId, text });
+    Promise.resolve(journal(d, 'ok', { text })).then(() => told(d, true));
   }
 
   async function start(opts) {
@@ -313,9 +334,20 @@
   // then recognize({clientId, app, appId, mimeType, durationMs, at, reason}). The answer goes back by the words
   // result / error with the same clientId; the log row is written here as for the page's own recording.
   const pieces = new Map();
-  // ✕ on the pill while recognizing: the answer that comes later is not the text — the row says «cancelled».
-  const dropped = new Set();
-  function drop(id) { dropped.add(id); return true; }
+  // ✕ on the pill while recognizing (why 'abort', the default): the row says «cancelled» at once and the pill is gone;
+  // a text that comes later is not pasted but saved into the row (lateText, 04.12.2026 — before, it was thrown away and
+  // the row stayed «cancelled» over a recording the provider had recognized). A «Recognize again» keeps its row as it
+  // was until a text comes. why 'aside' — a recovery stepped aside for a fresh press (Dictation.swift stepAside): it is
+  // queued again on the Mac, its late answer is dropped as before (a text saved now would be recognized twice).
+  const dropped = new Map();   // id → 'abort' | 'aside'
+  const going = new Map();     // id → the dictation being recognized
+  function drop(id, why) {
+    const how = why === 'aside' ? 'aside' : 'abort';
+    dropped.set(id, how);
+    const d = going.get(id);
+    if (d && how === 'abort' && !d.retry) journal(d, 'cancelled');
+    return true;
+  }
   function feed(id, piece) {
     const a = pieces.get(id) || [];
     a.push(String(piece || ''));
@@ -354,6 +386,9 @@
     }
     // A live recognizer chosen after the press: the file goes to the default file recognizer.
     d.model = route.live ? null : route.model;
+    going.set(id, d);
+    // ✕ came while the settings were read.
+    if (dropped.get(id) === 'abort' && !d.retry) journal(d, 'cancelled');
     try {
       let text;
       if (parts) {
@@ -363,12 +398,21 @@
       } else {
         text = await dictateOne(bodies[0], { id, mimeType: o.mimeType, durationMs: d.audioMs }, d, s, route, 1);
       }
-      if (dropped.delete(id)) { d.cancelled = true; finish(d, null, null); return true; }
+      const how = dropped.get(id);
+      dropped.delete(id);
+      if (how === 'abort') { lateText(d, text); return true; }
+      if (how) { d.cancelled = true; finish(d, null, null); return true; }
       if (!text && o.reason) finish(d, null, o.reason);
       else finish(d, text, null);
     } catch (e) {
-      if (dropped.delete(id)) { d.cancelled = true; finish(d, null, null); return true; }
+      const how = dropped.get(id);
+      dropped.delete(id);
+      // ✕ and then no text: the row already says «cancelled» (a retry's row stays as it was).
+      if (how === 'abort') { lateText(d, ''); return true; }
+      if (how) { d.cancelled = true; finish(d, null, null); return true; }
       finish(d, null, (e && e.message) || String(e));
+    } finally {
+      going.delete(id);
     }
     return true;
   }

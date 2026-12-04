@@ -602,12 +602,19 @@
   // silence between two pieces (a streamed transcription of a long recording
   // runs well past it), and an error after a 2xx head is final
   // (e.answered = true; fileCall → {ok:false, answered:true}). → {resp, text}.
+  //
+  // opts.signal — the caller gives the call up (a hedge whose other copy answered first, 04.12.2026): the fetch is
+  // aborted and the error says so (e.given = true); opts.onHead() — the provider's head came (it is doing the work).
   const FIRST_BYTE_MS = 20000;
   const BODY_MS = 15000;
   const SDP_MS = 10000;
-  async function timedFetch(url, init, firstMs, bodyMs) {
+  async function timedFetch(url, init, firstMs, bodyMs, opts) {
     const ctl = typeof AbortController === 'function' ? new AbortController() : null;
     const gapMs = bodyMs || BODY_MS;
+    const outer = opts && opts.signal;
+    let given = false;
+    const giveUp = () => { given = true; if (ctl) ctl.abort(); };
+    if (outer) { if (outer.aborted) giveUp(); else outer.addEventListener('abort', giveUp, { once: true }); }
     let stage = 'answer';
     let timer = null;
     let resp = null;
@@ -616,6 +623,7 @@
     try {
       resp = await fetch(url, Object.assign({}, init, ctl ? { signal: ctl.signal } : {}));
       stage = 'body';
+      if (opts && typeof opts.onHead === 'function') { try { opts.onHead(resp); } catch (_) { /* noop */ } }
       arm(gapMs);
       let text = '';
       const reader = resp.body && typeof resp.body.getReader === 'function' ? resp.body.getReader() : null;
@@ -633,21 +641,29 @@
       }
       return { resp, text };
     } catch (e) {
-      const err = (ctl && ctl.signal.aborted)
-        ? new Error(stage === 'body'
-          ? 'timeout: the provider\'s answer stopped for ' + Math.round(gapMs / 1000) + ' s'
-          : 'timeout: no answer from the provider in ' + Math.round(firstMs / 1000) + ' s')
-        : e;
+      const err = given ? new Error('given up: the other copy answered first')
+        : (ctl && ctl.signal.aborted)
+          ? new Error(stage === 'body'
+            ? 'timeout: the provider\'s answer stopped for ' + Math.round(gapMs / 1000) + ' s'
+            : 'timeout: no answer from the provider in ' + Math.round(firstMs / 1000) + ' s')
+          : e;
+      if (given) { try { err.given = true; } catch (_) {} }
       if (resp && resp.ok) { try { err.answered = true; } catch (_) {} }
       throw err;
-    } finally { if (timer) clearTimeout(timer); }
+    } finally {
+      if (timer) clearTimeout(timer);
+      if (outer) outer.removeEventListener('abort', giveUp);
+    }
   }
 
-  async function fileCall(d, kind, body, input, tag) {
+  // opts {signal, onHead} — timedFetch's: a call given up (signal) answers {ok:false, given:true}, no failure trace and
+  // no report (the copy that won writes its own).
+  async function fileCall(d, kind, body, input, tag, opts) {
     const r = await d.recipe(kind, body);
     if (!r) return null;
     const at = Date.now();
     const fail = (error, httpStatus, answered) => {
+      if (opts && opts.signal && opts.signal.aborted) return { ok: false, given: true, error };
       d.failure(kind, Object.assign({}, tag || {}, {
         provider: r.recipe.provider, model: reportModelOf(r.recipe, body.model), error,
         httpStatus: httpStatus || null, totalMs: Date.now() - at,
@@ -662,12 +678,21 @@
       // A long recording takes the provider longer before it answers at all.
       const sec = Number(inp.audioSec);
       const firstMs = FIRST_BYTE_MS + (Number.isFinite(sec) && sec > 0 ? Math.round(sec * 500) : 0);
-      const { resp, text } = await timedFetch(url, init, firstMs);
+      const { resp, text } = await timedFetch(url, init, firstMs, null, opts);
       if (!resp.ok) return fail(`HTTP ${resp.status}: ${text.slice(0, 200)}`, resp.status);
+      if (opts && opts.signal && opts.signal.aborted) return { ok: false, given: true };
       return { ok: true, text, ms: Date.now() - at, recipe: r.recipe };
     } catch (e) {
       return fail(String((e && e.message) || e), null, !!(e && e.answered));
     }
+  }
+  // The hedge of a file dictation (04.12.2026, «The Tail at Scale», gRPC hedgingDelay): the direct call has not begun to
+  // answer in this time — the same recording goes the server's way too, the first text wins, the other is given up.
+  // About the 98th percentile of the direct calls of the Mac and the page (10 days to 04.12.2026: p50 1 s, p95 3.6 s;
+  // a long recording takes longer — 30 ms a second of sound).
+  function hedgeDelayMs(durationMs) {
+    const sec = Number(durationMs) / 1000;
+    return Math.round(Math.max(3000, 1500 + 30 * (Number.isFinite(sec) && sec > 0 ? sec : 0)));
   }
   async function blobBase64(blob) {
     const buf = new Uint8Array(await blob.arrayBuffer());
@@ -676,14 +701,16 @@
     return btoa(bin);
   }
 
-  // File dictation. a: {model, knobs, blob, base64?, mime, fileName, durationMs?, tag}.
+  // File dictation. a: {model, knobs, blob, base64?, mime, fileName, durationMs?, tag, signal?, onHead?}.
   // → {text, seconds, provider, ms} (the report is queued) | {failed, error}
-  // (the provider's answer broke off: no server path for this press) | null.
+  // (the provider's answer broke off: no server path for this press) | {given} (a.signal gave it up: no report) | null.
   async function dictateFile(d, a) {
     const knobs = a.knobs || {};
     const res = await fileCall(d, 'dictation', { model: a.model, knobs },
       { blob: a.blob, base64: a.base64, mime: a.mime, fileName: a.fileName,
-        audioSec: Number.isFinite(a.durationMs) ? a.durationMs / 1000 : null }, a.tag);
+        audioSec: Number.isFinite(a.durationMs) ? a.durationMs / 1000 : null }, a.tag,
+      { signal: a.signal || null, onHead: a.onHead || null });
+    if (res && res.given) return { given: true };
     if (res && res.answered) return { failed: true, error: res.error };
     if (!res || !res.ok) return null;
     const out = dictationResult(res.recipe.provider, res.text, knobs);
@@ -792,6 +819,6 @@
     dictationResult, readSse,
     readLiveFrame, createLiveDictationSocket, createLiveText, LIVE_RULES,
     realtimeUsage, addUsage,
-    fileCall, dictateFile, subtitleFile, liveDictation, timedFetch,
+    fileCall, dictateFile, subtitleFile, liveDictation, timedFetch, hedgeDelayMs,
   });
 })(typeof self !== 'undefined' ? self : globalThis);
