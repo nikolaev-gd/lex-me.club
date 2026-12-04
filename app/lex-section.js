@@ -267,8 +267,68 @@
   // too: the menu says Mute or Unmute. null — a server before it: the menus have no Mute.
   let mutedNow = null;
   let agentsMutedNow = null;
-  function setUnread(u) {
-    if (!u || typeof u !== 'object') return;
+  // ── The read horizon (04.12.2026, docs/spec/21-chat-canvas.md «Одно «прочитано»») ──
+  // A chat that came on the screen by the person's action is read HERE at once: its number, its dot, its share of the
+  // entry of its section and of the icon go before the server has heard of it (Stream's markRead, Twilio's read horizon:
+  // the client moves its own horizon, the server confirms). Until the server confirms, an answer of the numbers that left
+  // before the write of «seen» was done is older than the read and does not put the chat back: its key is taken out of
+  // it. The first answer that left after the write was done is the server's truth again (a message that came after the
+  // read is unread there, and shows). A write that failed gives the chat back to the server's numbers.
+  //   holdRead(key, { order, section, byMessage, again }) → { n, section, byMessage }: what was taken off (n 0 — nothing
+  //   was unread); again — a new opening, whose write is still to come
+  //   readDone(key) — the write of «seen» is done; readFailed(key) — it failed; readHeld(key) — the chat is read here
+  //   and the server has not confirmed it yet (a list's own flag «unread» of that chat is not believed meanwhile)
+  const READ_HOLD_MS = 20000;
+  const readHolds = new Map();   // key → { order, section, byMessage, at, doneAt }
+  function holdRead(key, o) {
+    if (key == null) return { n: 0 };
+    const k = String(key);
+    const x = Object.assign({ order: null, section: null, byMessage: false }, o || {});
+    const n = unreadOf({ chat: k });
+    // The echo of a write done already moves nothing of its hold; a new opening (again) waits for its own write.
+    const was = readHolds.get(k);
+    readHolds.set(k, { order: x.order != null ? String(x.order) : null, section: x.section || null, byMessage: !!x.byMessage,
+      at: was && !x.again ? was.at : Date.now(), doneAt: was && !x.again ? was.doneAt : x.again ? null : Date.now() });
+    const out = { n, section: x.section || null, byMessage: !!x.byMessage };
+    if (!n && !(x.order != null && unreadOf({ order: x.order }))) return out;
+    setUnread(Object.assign({}, unreadNow));
+    return out;
+  }
+  function readDone(key) { const h = readHolds.get(String(key)); if (h && !h.doneAt) h.doneAt = Date.now(); }
+  function readFailed(key) { readHolds.delete(String(key)); }
+  // A list read without its moment (list_chats): its flag of a chat read here is taken as old until 2 s after the read.
+  const readHeld = (key) => {
+    const h = key != null && readHolds.get(String(key));
+    return !!h && Date.now() - h.at <= READ_HOLD_MS && (!h.doneAt || Date.now() - h.doneAt < 2000);
+  };
+  // The numbers of an answer with the chats read here taken out (asked — when the answer was asked for; unknown: older).
+  function readHorizon(u, asked) {
+    if (!readHolds.size || !u || typeof u !== 'object') return u;
+    const now = Date.now();
+    let out = null;
+    for (const [k, h] of readHolds) {
+      if (now - h.at > READ_HOLD_MS) { readHolds.delete(k); continue; }
+      // asked after the server took the read: its numbers are newer than it (a message that came after) — they stand. The
+      // hold itself stays to its end: an answer asked before the read may still come after this one (a slow read).
+      if (h.doneAt && asked != null && asked >= h.doneAt) continue;
+      const n = Number((u.chats || {})[k]) || 0;
+      const no = h.order != null ? Number((u.orders || {})[h.order]) || 0 : 0;
+      if (!n && !no) continue;
+      if (!out) out = Object.assign({}, u, { chats: Object.assign({}, u.chats), orders: Object.assign({}, u.orders), sections: Object.assign({}, u.sections) });
+      delete out.chats[k];
+      if (h.order != null) delete out.orders[h.order];
+      const share = h.byMessage ? Math.max(n, no) : 1;
+      if (h.section && Number(out.sections[h.section]) > 0) out.sections[h.section] = Math.max(0, Number(out.sections[h.section]) - share);
+      if (h.section !== 'agents' && out.badge != null) out.badge = Math.max(0, Number(out.badge) - share);
+      if (h.section !== 'agents' && h.section !== 'calendar' && out.badge_mac != null) out.badge_mac = Math.max(0, Number(out.badge_mac) - share);
+    }
+    return out || u;
+  }
+  // setUnread(u, asked) → the numbers it took (the chats read here out of them): asked — the moment the answer was asked
+  // for (Date.now() before the request); a call without it is a change made here.
+  function setUnread(u, asked) {
+    if (!u || typeof u !== 'object') return u;
+    u = readHorizon(u, asked);
     unreadNow = { chats: u.chats || {}, orders: u.orders || {}, sections: u.sections || {} };
     if (Array.isArray(u.important)) importantNow = new Set(u.important.map(String));
     if (Array.isArray(u.muted)) mutedNow = new Set(u.muted.map(String));
@@ -278,6 +338,7 @@
     const slots = '.lex-section-count[data-unread-chat], .lex-section-count[data-unread-order], '
       + '.lex-section-count[data-unread-section]';
     if (typeof document !== 'undefined') document.querySelectorAll(slots).forEach(paintCount);
+    return u;
   }
   const unread = () => unreadNow;
   function setSectionUnread(section, n) {
@@ -1770,7 +1831,7 @@
 
   // AGAIN_MS is the pauses of a failed read: «Flow» (lex-flow.js) tries again by the same ladder.
   global.LexSection = { createFrame, frameOf, peers, row, listTime, markRead, moreButton, openMenu, iconButton, gearButton, make, button, newOpId, keep,
-    count, setUnread, setSectionUnread, unread, isImportant, markImportant, chatUnread, isMuted, markMuted, isAgentMuted, markAgentMuted,
+    count, setUnread, setSectionUnread, unread, holdRead, readDone, readFailed, readHeld, readHorizon, isImportant, markImportant, chatUnread, isMuted, markMuted, isAgentMuted, markAgentMuted,
     draft, setDrafts, paintDrafts, AGAIN_MS,
     MARKS, markSvg, sectionMark, agentFace, sectionFace, agentState, agentRow, STAGES, stageWords, liveStage,
     groupLabel, orderButton, toggle, settingRow, settingsBlock, settingsGroup, settingsFoot, settingsLead, actionButton, actionsRow, kindsList, kindsSummary,

@@ -384,8 +384,11 @@
     // A frame of a tile: the chat is seen only while its tile is on the screen (embedShown).
     if (embed && !embedOn) { endVisit(); embedVisit = { key, since: null }; return; }
     if (visit && visit.key === key) return;
+    // Every other chat (a chat of Lex, a task chat of an agent) is read by the same one write, after it stands painted
+    // (04.12.2026: before, only the presence of the page read it, at its next tick of 3 s, and a chat on the screen of a
+    // section, or in a frame no tick named, was never read).
+    if (!isIncomingKey(key)) { beginVisitFrom(key, null); takeVisitSoon(key); return; }
     endVisit();
-    if (!isIncomingKey(key)) return;
     const v = { key, since: since || null };
     visit = v;
     try { v.since = await seenWrite(key, true); } catch (err) {
@@ -398,17 +401,24 @@
     if (embed && !embedOn) { endVisit(); embedVisit = { key, since: since || null }; return; }
     if (visit && visit.key === key) return;
     endVisit();
-    if (!isIncomingKey(key)) return;
     visit = { key, since: since || null };
   }
   // «Seen» of a chat: the one write of an opening (open — the chat came on a screen now: Mark as unread goes too,
   // lex_chat_seen p_open) or of a leave. Its signals are the window's own echo (WcHistory ECHO). A server before
   // chat_open_fast.sql knows no p_open: the write goes as before.
+  // The opening's write reads the chat here first, at once (readHere), and lets the server's numbers count it again once
+  // it is done (readSettled).
   async function seenWrite(key, open) {
+    if (open) readHere(key, true);
     try {
-      return await newsRpc('lex_chat_seen', open ? { p_chat_key: key, p_open: true } : { p_chat_key: key });
+      const r = await newsRpc('lex_chat_seen', open ? { p_chat_key: key, p_open: true } : { p_chat_key: key });
+      if (open) readSettled(key, true);
+      return r;
     } catch (err) {
-      if (open && /p_open|PGRST202|404/.test(String(err && err.message))) return newsRpc('lex_chat_seen', { p_chat_key: key });
+      if (open && /p_open|PGRST202|404/.test(String(err && err.message))) {
+        try { const r = await newsRpc('lex_chat_seen', { p_chat_key: key }); readSettled(key, true); return r; } catch (e) { readSettled(key, false); throw e; }
+      }
+      if (open) readSettled(key, false);
       throw err;
     }
   }
@@ -477,7 +487,9 @@
   function incomingOpts() {
     // key — the chat of the visit: the thread keeps what was read and where it placed the chat for this visit alone.
     const v = visit || (embed && !embedOn && embedVisit && embedVisit.since ? embedVisit : null);
-    return v && v.key === state.conversationId ? { since: v.since, key: v.key } : null;
+    // «Новые» and the days' lines — only the chats where messages come without the person (a chat of Lex has its visit too,
+    // for its one «seen», but no such line)
+    return v && v.key === state.conversationId && isIncomingKey(v.key) ? { since: v.since, key: v.key } : null;
   }
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden' && visit) newsRpc('lex_chat_seen', { p_chat_key: visit.key }).catch(() => {});
@@ -785,6 +797,10 @@
       syncTitle();
       syncAttachment();
       paintAddressee();
+      // The chat stands on the screen by a press: its dot and number go now, on every list, not when the server answers
+      // (its write follows the paint: takeVisitSoon). A frame whose tile is not on the screen, or a chat nobody pressed,
+      // reads nothing (seenHere).
+      if (!stood && !reread && !(opts && opts.again) && seenHere()) readHere(id, true);
       stood = true;
     };
     // No copy on this device: the frame of the new chat stands in the frame of the press, its feed is empty, and the
@@ -931,20 +947,56 @@
     if (!ownEcho({ payload })) return;
     ownUntil = Date.now() + OWN_MS;
     // The line of a chat read here: not bold, no number — at once, on every list of the page.
-    if (!embed && event === 'chats' && payload && payload.chat) localRead(String(payload.chat));
+    if (!embed && event === 'chats' && payload && payload.chat) readHere(String(payload.chat));
   });
-  function localRead(key) {
+  // The entry of the section a chat's unread counts under (lex_unread_section of the server, unread_counts.sql); null —
+  // not known here (the next answer of the numbers says it).
+  function unreadSectionOf(key, line) {
+    const k = String(key || '');
+    if (k === '__lex_profi_orders__' || k === BOT_KEY || k.startsWith('__lex_profi__')) return 'profi';
+    if (k === '__lex_em_intake__' || k === '__lex_em_request__') return 'em';
+    // the kind of a key is the table's (composer-box.json, LexChatProfile), not a pattern of its own
+    if (global.LexChatProfile && global.LexChatProfile.kindOfKey(k) === 'questions') return 'questions';
+    if (k === '__lex_calendar__') return 'calendar';
+    if (k.startsWith('__lex_news')) return null;
+    if (k.startsWith('__lex_folder__')) {
+      if (line && (line.kind === 'agent' || line.agent)) return 'agents';
+      if (line && (line.source === 'profi' || line.order)) return 'profi';
+      return line && line.folder ? `folder:${line.folder}` : null;
+    }
+    return 'chats';
+  }
+  // The chat is read HERE, at once, on every list of the page (docs/spec/21-chat-canvas.md, «Одно «прочитано»»): its
+  // number and dot, its share of its section's entry and of the icon in the Dock; the answers of the server that left
+  // before its «seen» was written do not put it back (LexSection.holdRead). again — a new opening (its write is to come);
+  // without — the echo of a write done already. A frame tells the page (the lists are the page's).
+  function readHere(key, again) {
+    if (!key) return;
+    if (embed) { try { embed.said(global, 'read', { key, phase: again ? 'open' : 'echo' }); } catch (_) { /* the host is going */ } return; }
     try {
       const S = global.LexSection;
       const l = rowLine({ chatKey: key });
-      const u = S.unread();
-      const without = (m, k) => { if (!m || k == null || !(k in m)) return m; const out = Object.assign({}, m); delete out[k]; return out; };
-      S.setUnread(Object.assign({}, u, { chats: without(u.chats, key), orders: without(u.orders, l && l.order != null ? String(l.order) : null) }));
+      const section = unreadSectionOf(key, l);
+      const took = S.holdRead ? S.holdRead(key, { order: l && l.order != null ? l.order : null, section, byMessage: section === 'questions' || section === 'calendar', again: !!again }) : { n: 0 };
+      if (took.n > 0 && section !== 'agents' && shellBadgeSaid != null) shellBadge(Math.max(0, shellBadgeSaid - (took.byMessage ? took.n : 1)));
       flow.markLocal(key, { read: true });
       flow.repaintChips();
+      paintFlowDot();
       if (lists) lists.numbers();
       today.markRead(key);
+      const c = state.conversations.find((x) => x && x.id === key);
+      if (c && c.unread) { c.unread = false; WcSidebar.setItems(state.conversations, state.conversationId, { error: state.convsError, done: state.convsDone }); }
+      // The server hears where the device is now, not at the next tick (3 s): its notifications of this chat go too.
+      if (again) setTimeout(reportPresence, 0);
     } catch (e) { console.warn('[wc] read here:', e && e.message); }
+  }
+  // The write of «seen» of a chat read here is done (or failed): the next answer of the numbers is the server's again; it is
+  // asked now, so the entries of the sections and the icon stand as the server counts them.
+  function readSettled(key, ok) {
+    if (embed) { try { embed.said(global, 'read', { key, phase: ok ? 'done' : 'failed' }); } catch (_) { /* the host is going */ } return; }
+    const S = global.LexSection;
+    if (S && S.readDone) { if (ok) S.readDone(key); else S.readFailed(key); }
+    readUnread();
   }
   // A text sent from this window to a person (an order chat, a chat of the folders): its line in the lists at once; the other
   // tiles of the same chat read it (the frame that sent reads its own).
@@ -2357,6 +2409,12 @@
       }
       if (word === 'focus' || word === 'act') boardPress = 'chat';
       if (word === 'sent' && data && data.key) tellSent(String(data.key), data.text, slot);
+      // A frame read its chat (its opening, the echo of its write) or its write of «seen» ended: the lists are the page's.
+      if (word === 'read' && data && data.key) {
+        const k = String(data.key);
+        if (data.phase === 'open' || data.phase === 'echo') readHere(k, data.phase === 'open');
+        else readSettled(k, data.phase === 'done');
+      }
       if (boardChat) boardChat.said(slot, word, data);
     },
   }) : null;
@@ -3035,6 +3093,7 @@
     // A frame of a tile never says where the device is: the page that holds it does (one device, one key).
     if (embed) return;
     const key = presenceKey();
+    const asked = Date.now();
     // The screen is looked at here anyway: the place the Mac app opens at next time (keepScreenPlace). A hidden
     // window keeps the place it was hidden at.
     if (document.visibilityState === 'visible') keepScreenPlace();
@@ -3044,15 +3103,17 @@
     presenceAt = Date.now();
     // The answer brings the numbers of the unread after the chat on the screen took its own (В7.48).
     newsRpc('lex_chat_presence', { p_device: presenceDevice, p_chat_key: key, p_surface: 'web' })
-      .then((r) => { if (r && r.unread) takeUnread(r.unread); })
+      .then((r) => { if (r && r.unread) takeUnread(r.unread, asked); })
       .catch(() => {});
   }
   // The numbers of the unread from the server: the rows and the section buttons, and the number on the icon of the
   // Mac app in the Dock — the same number as the iPhone's (`badge`, the calendar counted too: the page has the section
   // «Calendar» since 22.11.2026, calendar_on_page.sql; lex_push_badge_mac answers that number as well).
   const macBadgeOf = (u) => (u && u.badge != null ? u.badge : null);
-  function takeUnread(u) {
-    if (global.LexSection) global.LexSection.setUnread(u);
+  // asked — when the answer was asked for: an answer that left before a chat read here was written does not put it back
+  // (LexSection.holdRead, the read horizon); the number in the Dock is the one taken.
+  function takeUnread(u, asked) {
+    if (global.LexSection) u = global.LexSection.setUnread(u, asked) || u;
     flow.repaintChips();
     paintFlowDot();
     if (lists) lists.numbers();
@@ -3063,8 +3124,9 @@
   // «unread» of the account (a message came or was seen on any device) and after the channel opens again.
   async function readUnread() {
     try {
+      const asked = Date.now();
       const r = await newsRpc('lex_missed_summary', {});
-      if (r && r.unread) takeUnread(r.unread);
+      if (r && r.unread) takeUnread(r.unread, asked);
     } catch (err) {
       console.warn('[wc] unread:', err && err.message);
     }

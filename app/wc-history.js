@@ -477,7 +477,9 @@
       turnCount: r.turn_count || 0,
       // The state of the chat in the list, the server's (chat_states.sql): pinned, marked unread.
       pinned: !!r.pinned,
-      unread: !!r.unread,
+      // A chat read here whose «seen» the server has not confirmed yet is not unread, whatever an answer of before says
+      // (LexSection.holdRead, the read horizon).
+      unread: !!r.unread && !(global.LexSection && global.LexSection.readHeld && global.LexSection.readHeld(r.chat_key)),
       // In the archive or not (chat_archive.sql): the list of the panel has none of the archived ones.
       archived: archived === true,
     };

@@ -206,15 +206,21 @@
       if (!locals.size) return a;
       const rows = a.rows.map((r) => {
         const l = r && r.line;
-        const key = l && l.chatKey ? String(l.chatKey) : '';
+        // a person's row by its chat; «Агент Профи», New orders, a task chat of an agent and a chat of Lex by the row's key
+        const key = l && l.chatKey ? String(l.chatKey) : r && r.key != null ? String(r.key) : '';
         const o = key ? locals.get(key) : null;
         if (!o) return r;
         let out = r;
         if (o.read) {
-          if (!Number(r.unread) && !l.unread) o.read = false;
-          else out = Object.assign({}, out, { unread: 0, line: Object.assign({}, out.line, { unread: false }) });
+          const c = r.chat && typeof r.chat === 'object' ? r.chat : null;
+          if (!Number(r.unread) && !(l && l.unread) && !(c && c.unread)) o.read = false;
+          else {
+            out = Object.assign({}, out, { unread: 0 });
+            if (l) out.line = Object.assign({}, l, { unread: false });
+            if (c) out.chat = Object.assign({}, c, { unread: false });
+          }
         }
-        if (o.sent) {
+        if (o.sent && l) {
           if (l.at && Date.parse(l.at) >= o.sent.at) o.sent = null;
           else {
             const at = new Date(o.sent.at).toISOString();
