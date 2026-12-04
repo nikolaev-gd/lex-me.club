@@ -22,7 +22,7 @@
 //                     { chats: { what, kind, ref } } — the section «chats»: «Archived» or «Waiting» of a list of the board.
 //   a block that is    whole(id, dims): the shopping list as big as its section (a list wide, four cells high) — the section
 //   the section        itself stands in its tile.
-//   of the catalog     preview(tile, dims): the section drawn for the preview of «Add block» — one at a time, let go by
+//   of «Add block»     preview(tile, dims): the section drawn for the preview of «Add block» — one at a time, let go by
 //                      previewOff().
 //   over a screen      the settings of Profi.ru from the passport of its agent: one more section in the same place, «‹» back
 //                      to the passport.
@@ -457,7 +457,7 @@
       if (t) { tiles.delete(slot); t.close(); }
       return null;
     }
-    // ── the preview of the catalog ──
+    // ── the probe of «Add block» ──
     let shownIn = null;    // { key, s, box }
     function previewOff() {
       const was = shownIn;

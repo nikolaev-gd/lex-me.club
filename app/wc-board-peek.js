@@ -5,7 +5,7 @@
 //
 // A notification, a lex:// link, «Forward to…» a person with no tile, ⌘2, «Sections ▸» — a thing that does not stand on
 // the board of the space on the screen opens HERE (webchat/wc-board-open.js outside decides): one panel 370 on the right of
-// the board, under the thin bar, as the catalog «Add block» (В7.109) — they share the place, one closes the other. The board
+// the board, under the thin bar; it opening closes the menu «Add block» (its cell moves with the board). The board
 // narrows by 370 in one step and stays a whole 4 × 2, usable; nothing is added to it. The next thing from outside takes the
 // place of this one (one panel, as the preview tab of VS Code: one reusable slot, made permanent by an act).
 //
@@ -13,8 +13,8 @@
 // render of a tile that is not on the board) — a chat with its feed and its field, a section at its day, order or record,
 // the screen of an agent — with its own path and «‹» as inside a tile. The head 46: the face or the mark and the name,
 // «Pin as block» (В7.7) and × (В7.11). «Pin as block» puts that same tile on the board Small in the first free cell (one
-// step of ⌘Z, the tile lit as an add of the catalog, no toast) and the panel goes; no free cell — the button is pale and the
-// line of the catalog says why. × and Escape close it (nonmodal, a visible close and Escape: NN/g «Overuse of Overlays»).
+// step of ⌘Z, the tile lit as an add of «Add block», no toast) and the panel goes; no free cell — the button is pale and the
+// line over it says why. × and Escape close it (nonmodal, a visible close and Escape: NN/g «Overuse of Overlays»).
 // Not kept over a reload: it is temporary, a peek of what came; the board is what stays.
 //
 // create(d) — d:

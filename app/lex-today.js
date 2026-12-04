@@ -43,7 +43,8 @@
 //                        openQuestions, openNews: the tile of the board pressed; what it opens stands in it and only there,
 //                        webchat/wc-board-open.js)
 //   whole(id, dims)        a block as big as its section: that section (webchat/wc-board-section.js whole), or null
-//   preview(tile, dims)    a tile of the catalog drawn by the window (a section, an agent); undefined — as the board draws it
+//   preview(tile, dims)    a tile of «Add block» drawn by the window (a section, an agent) to know it draws; undefined — as
+//                          the board draws it
 //   over(id, dims, block)  the section open over a tile, or null (webchat/wc-board-section.js over): drawn before all else
 //   openNews(row)        a letter of News (a row of `news.rows`: its first unread card `card` opens its chat)
 //   checkShopping(id, done)  the purchase marked bought (or not) — the same change as the section Shopping list makes
@@ -70,7 +71,8 @@
 //   spaces()               the spaces [{ id, name }]; newSpace(cb) — a new space asked for a name, cb(id) once made
 //   tileItems(tile, space) the tile's own lines of ⋯ (a chat tile: open in full, unmerge, a window of its own)
 //   tileOf(kind, id, dims, tile)  the node of a document tile or of the pages (webchat/wc-board-doc.js)
-//   catalog(cell)          «Add block» (webchat/wc-board-catalog.js), aimed at that empty cell when one was pressed
+//   catalog(cell)          the menu «Add block» (webchat/wc-board-add.js) at that empty cell when one was pressed, else at
+//                          the first free one
 //   addSpace(name, after)  a new space → its id (blocks of before that have no cell on the screen go there)
 //   unit(id, dims, block)  the node of a list tile as the unit «list + open» (webchat/wc-board-unit.js tile), or null —
 //                          drawn first, past memo (its columns change on their own)
@@ -707,7 +709,7 @@
       // A document, the pages of Docs, a section whole: the window's (wc-board-doc.js, the sections of wc-app.js).
       if (kind === 'doc' || kind === 'pages' || kind === 'entity' || kind === 'section') return deps.tileOf ? deps.tileOf(kind, id, dims, tile) : null;
       // The corner of Lex lives in its tile (wc-board-chat.js live); drawn here only where no chat is live (a copy of the
-      // board, the catalog): its head «Lex» and the field «Ask Lex…».
+      // board, a probe of «Add block»): its head «Lex» and the field «Ask Lex…».
       if (id === 'lexmain') return cornerStill();
       if (!settled || !held) return S.todayPlace(dims.height);
       const view = tileView(id, dims);
@@ -907,11 +909,12 @@
         agents: [held.agents, held.waiting], news: [held.news], shopping: [held.shopping, [...ticked]], meeting: [meetingOf(), Math.floor(Date.now() / 60000)] }[id];
       return part === undefined ? null : base + textOf([part, held.sections]);
     }
-    // A tile as it would stand (the preview of the catalog): drawn by the same hands, nothing live in it.
+    // A tile as it would stand (the probe of «Add block»: a block the board would not draw is not offered): drawn by the
+    // same hands, nothing live in it.
     function previewOf(tile, dims) {
       try {
         if (LB.isChat(tile)) return deps.chatBlock ? deps.chatBlock(tile, dims) : null;
-        // A section, an agent, a screen of one: drawn once for the catalog, not as a tile (webchat/wc-board-section.js preview).
+        // A section, an agent, a screen of one: drawn once for the probe, not as a tile (webchat/wc-board-section.js preview).
         const own = deps.preview ? deps.preview(tile, dims) : undefined;
         if (own !== undefined) return own;
         return blockOf(tile.id, dims, tile, true);
@@ -944,7 +947,7 @@
         known: KNOWN,
         // The name of a tile in «Blocked by …» (the edge of a neighbour that cannot grow over it).
         nameOf: (id) => tileName(sp, id),
-        // An empty cell pressed: the catalog, aimed at that cell.
+        // An empty cell pressed: the menu «Add block» at that cell.
         addAt: deps.catalog ? (cell) => deps.catalog(cell) : null,
         // Any line of a chat is pulled out (a mouse at once, a finger by a hold): a person's line and a line of Lex or an
         // agent; and any row of any level of a unit that carries what it is (wc-board-unit.js: a group, an agent, a page).
@@ -1019,7 +1022,7 @@
       return b;
     }
     const boardNow = () => boardOf(space);
-    // A change of a board made outside a gesture (⋯ of a tile, the catalog, a menu): on the layout of the account, the one
+    // A change of a board made outside a gesture (⋯ of a tile, «Add block», a menu): on the layout of the account, the one
     // every window shows. fn(layout) → a new one, or null (no room: nothing is made).
     const edit = (b, fn) => fn(b.store.layout, LB.COLS, b.engine.hidden);
     // The name of a tile as its head says it.
@@ -1152,8 +1155,8 @@
       const dims = { w: c.w, h: c.h, key: `${c.w}x${c.h}`, wide: c.w >= 8, size: LB.sizeOf(c.w, c.h), width: Math.round(width), height: Math.round(height), full: false, cols: LB.OLD_COLS, cells: { w: 1, h: 2 }, name: LB.sizeName(1, 2), loose: true };
       return b.render(t.id, dims, t);
     }
-    // «Pin as block»: the loose tile Small in the first free cell (reading order) — one step of undo, lit as an add of the
-    // catalog. → true when it stands.
+    // «Pin as block»: the loose tile Small in the first free cell (reading order) — one step of undo, lit as an add of
+    // «Add block». → true when it stands.
     function pinLoose() {
       const t = looseHere();
       const b = boards.get(space);
@@ -1621,7 +1624,7 @@
       chatBlocks() { const b = boards.get(space); return b ? b.store.layout.tiles.filter(LB.isChat).map((x) => JSON.parse(JSON.stringify(x))) : []; },
       unmerge(id) { const b = boards.get(space); const n = b && boardOn() ? edit(b, (l, cols, hide) => LB.unmerge(l, id, hide, cols)) : null; return !!(n && record(space, n, 'Unmerged chats', n.tiles.length - b.store.layout.tiles.length)); },
       removeBlock(id) { const b = boards.get(space); const n = b && boardOn() ? edit(b, (l, cols, hide) => LB.remove(l, id, hide, cols)) : null; return !!(n && record(space, n, 'Removed a block', -1)); },
-      // A new tile on the space on the screen (the catalog «Add block», the list «Chats» put on the board): Small, in the
+      // A new tile on the space on the screen (the menu «Add block», the list «Chats» put on the board): Small, in the
       // cell given, or the first free one (row 0 left to right, then row 1); no free cell — nothing (nothing moves to make
       // room). → true when it stands.
       addTile(t, x, y) {
@@ -1632,7 +1635,7 @@
         if (ok && b.engine.light) b.engine.light(s1.id);
         return ok;
       },
-      // The cell a new block of the catalog takes: the one asked (the «+» of an empty cell) while it is free, else the
+      // The cell a new block of «Add block» takes: the one asked (the empty cell pressed) while it is free, else the
       // first free one; null — none on this screen.
       freeCell(want) {
         const b = boards.get(space);
@@ -1641,8 +1644,21 @@
         if (want && LB.fits(l, { x: want.x, y: want.y, w: 1, h: 1 })) return { x: want.x, y: want.y };
         return LB.freeSpot(l, 1, 1);
       },
-      // The slot of the catalog on the board: where its block will stand (null — none).
+      // The slot of «Add block» on the board: where its block will stand while the menu is open (null — none).
       aim(cell) { const b = boards.get(space); if (b && b.engine.aim) b.engine.aim(boardOn() ? cell : null); },
+      // The place of a cell of the board on the screen, from the grid's own box (its pixels where it stands now) → { left,
+      // top, right, bottom } of the window, or null (no board on the screen). The menu «Add block» opens in it.
+      cellBox(cell) {
+        const b = boards.get(space);
+        const grid = b && boardOn() && cell ? b.engine.el.querySelector('.lex-grid') : null;
+        const scroll = b ? b.engine.el.querySelector('.lex-board-scroll') : null;
+        if (!grid || !scroll || !scroll.clientWidth) return null;
+        const g = grid.getBoundingClientRect();
+        const m = LB.metrics(scroll.clientWidth, scroll.clientHeight);
+        const left = g.left + LB.PAD + cell.x * m.sx;
+        const top = g.top + LB.PAD + cell.y * m.sy;
+        return { left, top, right: left + m.cw, bottom: top + m.rh };
+      },
       // What a tile shows changed (the page of a document tile picked in its head): the layout keeps it; undoable.
       setTileRef(id, ref) {
         const b = boards.get(space);
@@ -1765,7 +1781,7 @@
       openAsBlock(fromId, pull) { return placeBeside(space, fromId, pull); },
       // The items «Open as a block» for a node of the board on the screen (the common menu of a chat asks, lex-chat-menu.js).
       pullItems(node) { const b = boards.get(space); return b && boardOn() && b.engine.pullItems ? b.engine.pullItems(node) : []; },
-      // The blocks of the space on the screen (the catalog marks what stands here already).
+      // The blocks of the space on the screen («Add block» marks what stands here already).
       tiles() { const b = boards.get(space); return b ? b.store.layout.tiles.map((x) => JSON.parse(JSON.stringify(x))) : []; },
       tileMenu: (id, anchor, mo) => tileMenu(space, id, anchor, mo),
       carry(e, spec) { const b = boards.get(space); return !!(b && boardOn() && b.engine.carry(e, spec)); },
@@ -1808,7 +1824,7 @@
         const block = b && boardOn() ? LB.chatBlock([ref], 1, 1) : null;
         return !!(block && b.engine.dropAt(block, x, y));
       },
-      // The catalog: a tile as it would stand, the cell of the board on the screen, a block of this space shown.
+      // «Add block»: a tile as it would stand, the cell of the board on the screen, a block of this space shown.
       previewOf,
       // The sizes a block may take: the four of the screen, any block any of them.
       sizesFor() { return LB.SIZES.map((z) => [z.w, z.h]); },

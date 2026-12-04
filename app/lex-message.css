@@ -812,6 +812,7 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
   font-weight: 700;
   line-height: 1;
 }
+.lex-avatar.is-28 { width: 28px; height: 28px; font-size: 12px; }
 .lex-avatar.is-36 { width: 36px; height: 36px; font-size: 15px; }
 .lex-avatar.is-48 { width: 48px; height: 48px; font-size: 18px; }
 .lex-avatar.is-96 { width: 96px; height: 96px; font-size: 40px; }

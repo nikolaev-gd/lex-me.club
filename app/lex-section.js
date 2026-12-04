@@ -1628,7 +1628,7 @@
     book: ['M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z', 'M4 21V5', 'M8 7h7'],
     heart: ['M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z'],
     brief: ['M4 8h16v11H4z', 'M9 8V5h6v3', 'M4 13h16'],
-    // The tiles of the board and their catalog (the designer's grid, 29.11.2026): a folder of chats, what waits (a tray),
+    // The tiles of the board and their menu «Add block» (the designer's grid, 29.11.2026): a folder of chats, what waits (a tray),
     // a list of chats (a bubble), the next meeting (a camera), a pinned chat (a pin), Lex (a spark). Here and not in
     // MARKS.section: those are the marks the iPhone shares (LexMarks); these the page alone draws.
     folder: ['M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'],

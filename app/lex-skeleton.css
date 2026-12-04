@@ -62,6 +62,12 @@
 .lex-skel-setting { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 0 12px; }
 .lex-skel-setting .is-name { width: 40%; }
 .lex-skel-setting .is-value { width: 18%; }
+/* An item of a menu (В7.8; a list of «Add block» not read yet, В7.109): 34 high, 8 10 inside, the icon 16, the label. */
+.lex-skel-option { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; box-sizing: border-box; }
+.lex-skel-option .lex-skel-icon { flex: 0 0 auto; width: 16px; height: 16px; border-radius: 4px; background: var(--bg-bubble, var(--lex-dark-bubble)); }
+.lex-skel .lex-skel-icon { animation: lex-skel-breathe 1.6s ease-in-out infinite; animation-delay: var(--lex-skel-phase, 0ms); }
+.is-lex-word .lex-skel .lex-skel-icon { animation: none; }
+.lex-skel-option .is-name { flex: 0 0 auto; width: 55%; }
 
 /* A message of an order (В7.29): the grey part of the client, the blue part of the answer 40 high. */
 .lex-skel-order { display: flex; flex-direction: column; gap: 6px; padding: 8px 0; }
@@ -93,5 +99,5 @@
 @media (prefers-reduced-motion: reduce) {
   .lex-skel, .lex-skel-swap > * { animation-duration: 1ms; }
   .lex-skel .lex-skel-bar, .lex-skel .lex-skel-circle, .lex-skel .lex-skel-bubble, .lex-skel .lex-skel-order-answer,
-  .lex-skel.lex-skel-today, .lex-skel .lex-skel.lex-skel-today { animation: none; }
+  .lex-skel.lex-skel-today, .lex-skel .lex-skel.lex-skel-today, .lex-skel .lex-skel-icon { animation: none; }
 }

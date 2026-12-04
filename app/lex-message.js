@@ -3052,11 +3052,11 @@
   // (taken in Telegram, WhatsApp, Max or on Profi.ru; the database chooses one) in a circle; until it
   // came, and when there is none, the first letter of the name on one of seven colours — the same name
   // always gets the same colour. One part everywhere: the line of a chat 48, the bar over a chat 40,
-  // a line of the message of «Кто это» 36, the card of a person 96. The photo is a stored file (chat-files/…), fetched by the page's io as the
+  // a line of the message of «Кто это» 36, the card of a person 96, a row of the menu «Add block» 28. The photo is a stored file (chat-files/…), fetched by the page's io as the
   // files of a message are; a photo once fetched stands at once in every new copy of the part, so a
   // list painted anew does not blink through the letters.
   const AVATAR_COLORS = ['#A85F2C', '#2F7D6D', '#3F6CB3', '#8A4FA8', '#A8433F', '#4F8A3A', '#9A7A22'];
-  const AVATAR_SIZES = [36, 40, 48, 96];
+  const AVATAR_SIZES = [28, 36, 40, 48, 96];
   const avatarUrls = new Map();   // path of a photo → its object URL, once fetched
   function avatarSize(n, size) {
     const s = Number(size) || 40;

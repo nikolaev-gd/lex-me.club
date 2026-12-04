@@ -275,10 +275,10 @@
           for (const t of docs.values()) if (t.session) t.session.flush().catch(() => {});
         }
       },
-      // The pages of Docs for the catalog (read once when asked first).
+      // The pages of Docs for the menu «Add block» (read once when asked first).
       pages() { if (!pages) { readTree(); return null; } return [...pages.values()]; },
       // A new page of Docs at the top of the tree (or inside `parent`: «+» of a row of the tree of «Pages»), by that name (the
-      // catalog «Add block»: «New page “…”»): its id, or null.
+      // menu «Add block»: «New page» and «New page “…”»): its id, or null.
       async newPage(title, parent) {
         const id = uuid();
         const j = await d.call('', null, { command: uuid(), client: `board-${TAB}`, op: 'page_create', id, parent_id: parent || null, title: oneLine(title) });

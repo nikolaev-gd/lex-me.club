@@ -24,6 +24,7 @@
 //   bubbles(n)           up to 8 bubbles, in and out by turns, the screen of a chat
 //   plain()              a message without a bubble (В7.13): bars of text
 //   settingRow()         a line of a setting (В7.59): the bar of its name and the short bar of its value
+//   menuRow()            an item of a menu (В7.8): the square 16 of its icon and the bar of its label, 34 high
 //   orderMessage()       a message of an order of Profi.ru (В7.29): the grey part of the client (bars 14 / 10 / 12)
 //                        and the blue part of the answer 40 high
 //   newsCard()           a card of News (В7.31): a bubble 18 18 18 6, bars 10 / 14 / 12
@@ -124,6 +125,11 @@
   function todayCard(height) {
     const n = root('lex-skel-today');
     n.style.height = `${Math.max(44, Number(height) || 88)}px`;
+    return n;
+  }
+  function menuRow() {
+    const n = root('lex-skel-option');
+    n.append(make('lex-skel-icon'), bar(14, 'is-name'));
     return n;
   }
   function list(makeOne, n) {
@@ -233,7 +239,7 @@
 
   global.LexSkeleton = Object.freeze({
     LADDER, MAX_BUBBLES,
-    chatRow, bubble, bubbles, plain, settingRow, orderMessage, newsCard, todayCard, list,
+    chatRow, bubble, bubbles, plain, settingRow, menuRow, orderMessage, newsCard, todayCard, list,
     ladder,
   });
 })(typeof self !== 'undefined' ? self : globalThis);

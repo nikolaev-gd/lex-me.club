@@ -618,7 +618,7 @@ html.lex-board-press .lex-live-frame, html.lex-board-gesture .lex-live-frame { p
 }
 /* A card is on screen before its chat is ready: the field comes when it can be used. */
 .wc-main.is-news-opening .wc-composer-wrap { visibility: hidden; }
-.wc-sections, .wc-rail, .wc-section-head, .wc-today, .wc-flow, .wc-flow-drawer, .wc-flow-blank, .wc-sidebar-new, .wc-section-host, .lex-section-place, .lex-agents-log, .wc-turn-news, .wc-sheet, .lex-catalog {
+.wc-sections, .wc-rail, .wc-section-head, .wc-today, .wc-flow, .wc-flow-drawer, .wc-flow-blank, .wc-sidebar-new, .wc-section-host, .lex-section-place, .lex-agents-log, .wc-turn-news, .wc-sheet {
   --lex-section-menu:   var(--bg-raised);
   --lex-section-surface: var(--bg-surface);
   --lex-section-bubble: var(--bg-bubble);
@@ -969,10 +969,6 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
  * capsule and no gear of Profi.ru under it. */
 .wc-today.is-board { flex: 1 1 auto; max-height: none; padding: var(--wc-topbar-h, 52px) 0 0; overflow: hidden; scrollbar-gutter: auto; }
 .wc-today.is-board > * { flex: 1 1 auto; max-width: none; margin: 0; }
-/* The catalog «Add block» open (lex-section.css В7.109): the board beside it, narrower by its 370. */
-.wc-main.has-catalog .wc-today.is-board { padding-right: 370px; }
-/* The catalog «Add block» (В7.109) stands OVER the right of the board (the live pass of 29.11.2026): the board keeps its
- * width, no tile is laid again or drawn narrower while it is open. */
 /* В7.110 the column of chats in the window of a folder: 300 on the left, the whole height, a line on its right; the chat
  * stands right of it (.has-chats-list). */
 .lex-chats-panel {
@@ -2290,6 +2286,14 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 .wc-menu-check { flex: 0 0 auto; display: flex; margin-top: 2px; color: var(--fg); }
 .wc-menu-item .wc-menu-check svg { color: var(--fg); }
 .wc-menu-head { padding: 8px 10px 6px; color: var(--fg-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+/* The caption of a group of a list, a faint line under it, the label 600 of the first line (В7.8; «Add block», В7.109). */
+.wc-menu-group { padding: 10px 10px 4px; color: var(--fg-muted); font-size: 13px; font-weight: 600; line-height: 18px; }
+.wc-menu-hint { padding: 8px 10px; color: var(--fg-faint); font-size: 13px; line-height: 18px; }
+.wc-menu-item.is-strong .wc-menu-label { font-weight: 600; }
+/* The reason of a disabled item under its label (`why`): the card keeps its look. */
+.wc-menu-why { color: var(--fg-muted); font-size: 12px; line-height: 16px; white-space: normal; }
+/* A lead given as is (the photo or the letter 28 of a person, В7.12): the row keeps the height of the others. */
+.wc-menu-lead { display: flex; flex: 0 0 auto; margin: -5px 0; }
 .wc-menu-sep { height: 1px; margin: 4px 6px; background: var(--line); }
 /* A switch in a menu (В7.8 `switch`, «Full width» of a page of Docs, 04.12.2026): a track 28 × 16 at the right, the
  * knob 12; on — the main colour, off — the hover grey. The press flips it in place, the menu stays. */
@@ -2315,6 +2319,11 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 .wc-menu-item.is-open, .wc-menu-item.is-active { background: var(--bg-active); }
 .wc-menu.is-driven .wc-menu-item:hover:not(.is-active) { background: transparent; }
 .wc-menu-fieldrow { padding: 4px 4px 6px; }
+/* The field that searches (`field.search`): 36, radius 8, --bg-hover, the magnifier 16 --fg-muted, no border; the line
+ * under it is the caller's { separator }. */
+.wc-menu-fieldrow.is-search { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; box-sizing: border-box; border-radius: 8px; background: var(--bg-hover); color: var(--fg-muted); }
+.wc-menu-fieldrow.is-search > svg { flex: 0 0 auto; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.wc-menu-fieldrow.is-search .wc-menu-field, .wc-menu-fieldrow.is-search .wc-menu-field:focus { flex: 1 1 auto; min-width: 0; height: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; }
 .wc-menu-field {
   width: 100%; box-sizing: border-box; height: 32px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 8px;
   background: var(--bg-hover); color: var(--fg); font: inherit; font-size: 14px; outline: none;

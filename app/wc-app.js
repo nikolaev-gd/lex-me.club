@@ -1406,14 +1406,14 @@
   let boardPress = '';    // where the hand was last on the board: 'tile' — the page's own node, 'chat' — a live chat
   let boardChat = null;   // the chats of the board (wc-board-chat.js): made right after the board (today)
   let boardLive = null;   // the layer of the chats live in tiles (wc-board-live.js): made with boardChat
-  let boardDoc = null;    // the tiles of Docs (wc-board-doc.js), the catalog «Add block» (wc-board-catalog.js): after it too
+  let boardDoc = null;    // the tiles of Docs (wc-board-doc.js), the menu «Add block» (wc-board-add.js): after it too
   const newsOpened = new Map();   // a letter opened from the small block News: its card → { chatKey, title }
   let boardSection = null;   // the sections inside tiles (wc-board-section.js)
   // What stands open in the tiles, kept on this device over a reload (wc-board-kept.js): the page and a window of a space.
   const boardKept = global.WcBoardKept && !embed && (!soloWin || soloSpace)
     ? global.WcBoardKept.create({ account: () => { try { return placeAccount(); } catch (_) { return ''; } }, ready: (sp) => today.knows(sp) }) : null;
   let boardUnit = null;   // the units «list + open» of the board (wc-board-unit.js): made after boardDoc
-  let catalog = null;
+  let catalog = null;     // the menu «Add block» at an empty cell of the board (wc-board-add.js)
   let peek = null;        // the temporary panel of what comes from outside the board (wc-board-peek.js)
   let peekSoon = false;
   // The board drew again: the tile of the panel too (once per turn of the page).
@@ -1470,7 +1470,7 @@
   let mode = 'today';
   let rail = null;
   let railSections = [];
-  // Every section the server named to this account (the people's too): the catalog, the passport of Агент Профи.
+  // Every section the server named to this account (the people's too): «Add block», the passport of Агент Профи.
   let sectionIds = new Set();
   const hasSection = (id) => sectionIds.has(id);
   // The spaces of the main page (zahod 4 of docs/PLAN-HOME-BLOCKS.md, wc-spaces.js): made with the board, below.
@@ -1756,7 +1756,8 @@
     // The board of blocks (zahod 2 of docs/PLAN-HOME-BLOCKS.md): undo of this window, the versions of the layout the
     // account keeps, the default layout — each only when it has something to do.
     if (boardOn()) {
-      if (catalog) items.push({ label: 'Add block', icon: 'plus', onSelect: () => catalog.open() });
+      // The menu «Add block» at the first free cell; none free (or a tile on the whole board) — pale, with the reason.
+      if (catalog) { const why = catalog.room(); items.push({ label: 'Add block', icon: 'plus', disabled: !!why, why: why || null, onSelect: () => catalog.open() }); }
       if (today.canUndo) items.push({ label: 'Undo', kbd: '⌘Z', icon: 'back', onSelect: () => today.undo() });
       const versions = today.versions();
       if (versions.length) items.push({ label: 'Layout versions', icon: 'archive', onSelect: () => openLayoutVersions(versions) });
@@ -1817,8 +1818,6 @@
     if (e.key === 'Escape') {
       const menu = document.getElementById('wc-menu');
       const modal = document.getElementById('wc-modal');
-      // «Add block» goes first (after a menu or a dialog, which Escape closes themselves).
-      if (catalog && catalog.isOpen && (!menu || menu.hidden) && (!modal || modal.hidden)) { e.preventDefault(); catalog.close(); return; }
       // A menu, a dialog or a sheet open anywhere takes its Escape (the menu of the models has taken it by now); a field its own.
       if (e.defaultPrevented || menuOpen()) return;
       // The panel of what came from outside (wc-board-peek.js): Escape closes it — after a menu or a dialog, and not from a
@@ -2134,7 +2133,7 @@
       keep: { take: (slot) => (boardKept ? boardKept.take(slot, 'search') : null), write: (slot, v) => { if (boardKept) boardKept.write(slot, 'search', v); } },
     },
     tabs: (o) => WcUI.tabs(o),
-    onChange: () => { today.refresh(); paintChatsPanel(); },
+    onChange: () => { today.refresh(); paintChatsPanel(); if (catalog) catalog.refresh(); },
     // The grid of tiles (29.11.2026): the line of a chat of Lex as Flow draws it, the archive, the chips of the people's
     // sections (the folders), «New chat» in «Chats».
     rowOf: (r) => (flow.rowOf ? flow.rowOf(r) : null),
@@ -2316,7 +2315,7 @@
     onLayout: () => { Promise.resolve().then(() => { if (!today.busy) syncTiles(); if (catalog) catalog.refresh(); }); },
     lists: listsFor,
     // The grid of tiles (29.11.2026, «Сетка плиток»): ⋯ of a tile, the spaces to copy a tile to, a chat tile's own lines,
-    // the tiles of Docs, the catalog «Add block».
+    // the tiles of Docs, the menu «Add block».
     menu: (anchor, items) => WcUI.menu(anchor, items),
     after: (ms, fn) => setTimeout(fn, ms),
     spaces: () => (spacesReg ? spacesReg.list : []),
@@ -2338,7 +2337,7 @@
     unitDock: (id, ref) => (boardUnit ? boardUnit.dock(id, ref) : null),
     // The corner of Lex raised as a window over a tile on the whole board: the keys to its field.
     raised: (sp, id) => { if (boardChat && boardChat.focusField) boardChat.focusField(`${sp}|${id}`); },
-    // «Add block», aimed at the empty cell whose «+» was pressed.
+    // «Add block»: the menu at the empty cell pressed (none — at the first free one).
     catalog: (cell) => { if (catalog) catalog.open(cell); },
     // A new space for the blocks of before that have no cell on the screen (lex-today.js spillTo): no question, its own mark.
     addSpace: spacesReg ? async (name) => spacesReg.add(name, 'space') : null,
@@ -2383,13 +2382,14 @@
     if (!spaceLives(id)) id = 'today';
     // A chat open over the board of the space left goes with it (a new chat not yet sent has no conversation to clear).
     if (boardChat) boardChat.leave();
-    // The panel of what came from outside belongs to the board it opened over.
+    // The panel of what came from outside belongs to the board it opened over; so does the menu «Add block».
     if (peek && id !== today.space) peek.close();
+    if (catalog && id !== today.space) catalog.close();
     today.setSpace(id);
     goMode('today');
   }
   // «New space» (29.11.2026, the designer's model): its name asked first — empty or taken asks again — then the space on
-  // the screen with the catalog «Add block» open. Undo takes it back. cb(id) — the space made for «Add to another space»
+  // the screen with the menu «Add block» open at its first cell. Undo takes it back. cb(id) — the space made for «Add to another space»
   // of a tile (the tile goes there; the screen stays).
   async function newSpace(cb) {
     if (!spacesReg) return;
@@ -2565,15 +2565,9 @@
       openLexLink(place).catch((e) => console.warn('[wc] link of Lex:', e && e.message));
       return true;
     },
-    // Escape a chat frame did not take is the page's Escape: «Add block» goes first, as with the keys on the page (a
-    // chat just added from it holds the keys, and the catalog stayed over the board).
+    // Escape a chat frame did not take is the page's Escape: the panel of what came from outside, when the chat is the one
+    // in it (wc-board-peek.js).
     said: (slot, word, data) => {
-      if (word === 'escape' && catalog && catalog.isOpen) {
-        const menu = document.getElementById('wc-menu');
-        const modal = document.getElementById('wc-modal');
-        if ((!menu || menu.hidden) && (!modal || modal.hidden)) { catalog.close(); return; }
-      }
-      // …and the panel of what came from outside, when the chat is the one in it (wc-board-peek.js).
       if (word === 'escape' && peek && peek.isOpen && today.loose && slot === `${today.space}|${today.loose.id}`) { peek.close(); return; }
       if (word === 'focus' || word === 'act') boardPress = 'chat';
       if (word === 'key' && data && data.k === 'hide') { if (boardUnit) boardUnit.hideKey(slot); return; }
@@ -2660,7 +2654,7 @@
     has: (id) => hasSection(id),
     menu: (anchor, items) => WcUI.menu(anchor, items),
   }) : null;
-  // ── The tiles of Docs, the catalog and the list «Chats» (29.11.2026, «Сетка плиток» of docs/PLAN-HOME-BLOCKS.md) ──
+  // ── The tiles of Docs, «Add block» and the list «Chats» (29.11.2026, «Сетка плиток» of docs/PLAN-HOME-BLOCKS.md) ──
   const docsAccount = () => { try { const x = WcAuth.session(); return (x && x.user && x.user.id) || ''; } catch (_) { return ''; } };
   boardDoc = global.WcBoardDoc ? global.WcBoardDoc.create({
     call: (sub, query, body) => WcBus.call('WC_DOCS', { sub, query, body }),
@@ -2828,7 +2822,8 @@
     const chat = boardChat.menuItems(t);
     return items.concat(chat.filter((x) => !items.some((y) => y.label === x.label)));
   }
-  // A tile of the catalog that is a section, an agent or a screen of one: drawn by the section itself, one at a time.
+  // A tile of «Add block» that is a section, an agent or a screen of one: drawn by the section itself, one at a time (the
+  // menu offers only what the board would draw).
   function previewTile(t, dims) {
     if (!boardSection || !t) return undefined;
     const kind = global.LexBoard.kindOf(t.id);
@@ -2843,40 +2838,36 @@
   if (global.LexChatMenu && folderUi) global.LexChatMenu.folders = (key, row) => folderUi.chatItem(key, lists.tabOf(row) || (() => {}));
   // «Open as a block» in the menu of a line of a tile of the board (wave 4): the line pulled out without a mouse.
   if (global.LexChatMenu) global.LexChatMenu.more = (row) => (row && row.closest && row.closest('#wc-today') ? today.pullItems(row) : []);
-  catalog = global.WcBoardCatalog ? global.WcBoardCatalog.create({
-    host: () => document.querySelector('.wc-main'),
+  // «Add block» (Gennady 05.12.2026, variant A): the menu at the empty cell pressed, the cell kept as the slot.
+  catalog = global.WcBoardAdd ? global.WcBoardAdd.create({
     tiles: () => today.tiles(),
     add: (t, cell) => today.addTile(t, cell ? cell.x : null, cell ? cell.y : null),
     target: (cell) => today.freeCell(cell),
     aim: (cell) => today.aim(cell),
+    box: (cell) => today.cellBox(cell),
     full: () => !!today.focused,
     LB: global.LexBoard,
-    people: () => (lists && lists.answer && Array.isArray(lists.answer.rows) ? lists.answer.rows : []),
+    people: () => (lists && lists.answer && Array.isArray(lists.answer.rows) ? lists.answer.rows : null),
     chips: () => (flow.chips || []),
     folders: () => (folders ? folders.folders.filter((f) => !folders.isNew(f.id)) : []),
-    pages: () => (boardDoc ? boardDoc.pages() : null),
-    spaceName: () => today.spaceName,
-    // The designer's catalog (29.11.2026): a block the board would not draw is not offered, a block shown, a new page.
+    pages: () => (boardDoc ? boardDoc.pages() : []),
+    // A block the board would not draw is not offered, a block that stands here already is shown, a new page.
     preview: (tile, dims) => today.previewOf(tile, dims),
     previewOff: () => { if (boardSection) boardSection.previewOff(); },
     // The sections and the agents of the account (the rows of what stands only where the account has it).
     has: (id) => hasSection(id),
-    agents: () => { const live = hasSection('agents') ? unitAgents() : null; return live ? live.agents() || [] : []; },
+    agents: () => { const live = hasSection('agents') ? unitAgents() : null; return live ? live.agents() : []; },
     show: (id) => today.showTile(id),
     newPage: boardDoc ? (title, cell) => boardDoc.newPage(title).then((pid) => { if (pid) today.addTile(global.LexBoard.tile('doc', { page: pid }, 1, 1), cell ? cell.x : null, cell ? cell.y : null); })
       .catch((e) => toast(`The page was not made. ${(e && e.message) || ''}`.trim(), { error: true })) : null,
+    // The lists of chats are read while the menu is open (Recent, the people found by name).
     onShown: (on) => {
-      const main = document.querySelector('.wc-main');
-      if (main) main.classList.toggle('has-catalog', on);
-      // The catalog and the panel of what came from outside share the place: one closes the other.
-      if (on && peek) peek.close();
-      if (!on && boardSection) boardSection.previewOff();
       if (on && lists) lists.setActive(true);
       else if (lists) lists.setActive(listsOnBoard || chatsOpen);
     },
   }) : null;
-  // The temporary panel of what comes from outside the board (Gennady 04.12.2026, rule 3; wc-board-peek.js, В7.121): the
-  // place of the catalog on the right, the board narrower beside it; its thing is the loose tile of lex-today.js.
+  // The temporary panel of what comes from outside the board (Gennady 04.12.2026, rule 3; wc-board-peek.js, В7.121): 370 on
+  // the right, the board narrower beside it; its thing is the loose tile of lex-today.js.
   peek = global.WcBoardPeek && !embed && (!soloWin || soloSpace) ? global.WcBoardPeek.create({
     host: () => document.querySelector('.wc-main'),
     draw: (w, h) => (railOn() && mode === 'today' ? today.drawLoose(w, h) : null),
@@ -2886,6 +2877,7 @@
     onShown: (on) => {
       const main = document.querySelector('.wc-main');
       if (main) main.classList.toggle('has-peek', on);
+      // The board narrows under the menu «Add block»: its cell moves, the menu goes.
       if (on && catalog && catalog.isOpen) catalog.close();
     },
   }) : null;
@@ -3064,7 +3056,7 @@
     // The blocks «Today» stand on the main page of a narrow window, the board on a wide one in the mode Today.
     today.setLayout(wide ? 'board' : 'blocks');
     today.setActive((on || ins) && (wide ? board : true));
-    // The tiles of Docs follow the signal «docs» while a board with one of them stands; the catalog lives on the board.
+    // The tiles of Docs follow the signal «docs» while a board with one of them stands; «Add block» lives on the board.
     if (boardDoc) boardDoc.watch(board && today.tiles().some((t) => /^(doc|pages)$/.test(global.LexBoard.kindOf(t.id) || '')));
     if (catalog && !board) catalog.close();
     // The thread and the field inside the block of the open chat, or back in their place.
@@ -3563,7 +3555,7 @@
   // Escape nothing took (a menu, a dialog, the search in the chat, the bar over a selection take theirs first — they stop it
   // or mark it done): over the board — the board.
   global.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || menuOpen() || (catalog && catalog.isOpen) || (peek && peek.isOpen)) return;
+    if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || menuOpen() || (peek && peek.isOpen)) return;
     if (!overBoard()) return;
     // A live conversation or a dictation in this chat is not ended by a key: «‹» does it, pressed on purpose.
     if ((global.WcVoice && (WcVoice.active || WcVoice.connecting)) || (WcComposer.isDictating && WcComposer.isDictating())) return;

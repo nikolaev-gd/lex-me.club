@@ -93,6 +93,8 @@
     back: 'M15 18l-6-6 6-6',
     // The mark of an item of a menu that opens a submenu at its side (В7.8).
     chevron: 'M9 6l6 6-6 6',
+    // The field of a menu that searches (В7.8 `field.search`, «Add block» of the board): the magnifier.
+    search: 'M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM20 20l-4-4',
     // The positions of a kind of notification (the menu of the screen Notifications, 2026-11-22), the drawings of
     // the board NotifMenu: the bell with waves (Alarm), the bell (Banner, the bell of lex-send-later.js), the bell struck
     // through (Off, the bellOff of lex-person.js). The circled 1 was «Count only», gone 04.12.2026; it stays as a drawing.
@@ -266,24 +268,37 @@
   //                                                          false) — a choice; `kbd` — its key at the right («⌘D», «---»);
   //                                                          `keys` — more words a filter field finds it by;
   //                                                          `disabled` — seen pale (0.5), not pressed nor reached by
-  //                                                          the arrows (В7.8: a choice that has no room now);
+  //                                                          the arrows (В7.8: a choice that has no room now); `why` —
+  //                                                          the reason of a disabled item, a line 12 under its label
+  //                                                          (the card stays as it is, unlike `note`); `strong` — the
+  //                                                          label 600 (the first line of a list); `lead` — a node put
+  //                                                          as is in place of the icon (an avatar 28: its photo comes
+  //                                                          later), `kbd` — also any quiet word at the right
+  //                                                          («On the board», the kind of a found line);
   //                                                          `switch` (true or false) — a setting turned on and off
   //                                                          in place (В7.8, «Full width» of a page): a small switch
   //                                                          at the right, the press flips it and calls onSelect(on),
   //                                                          the menu stays;
   //   { label, icon | svg, items: [...] | () => [...] }      an item that opens a submenu at its side: on hover, a click
   //                                                          or →; ← and Escape go back to it;
-  //   { separator }  { head: 'text' }
-  //   { field: { value, placeholder, filter, onEnter(v), onInput(v) } }   a field at the top: Enter gives its words; with
-  //                                                          `filter` the typing hides the items and cells that do not
-  //                                                          have the words in their label or `keys`;
+  //   { separator }  { head: 'text' }  { group: 'text' } — the caption of a group of a list (13/600)
+  //   { hint: 'text' } — a faint line under a list;  { skeleton: n } — n rows of the skeleton (В7.87) of a list not
+  //                                                          read yet
+  //   { field: { value, placeholder, filter, search, onEnter(v), onInput(v) } }   a field at the top: Enter gives its
+  //                                                          words; with `filter` the typing hides the items and cells
+  //                                                          that do not have the words in their label or `keys`;
+  //                                                          `search` — the field 36 with the magnifier, no border. The
+  //                                                          field outlives update(): the caret and the typing stay.
+  //                                                          In a driven menu (focus: false) the field keeps the focus:
+  //                                                          ↑ ↓ move the lit item, Enter picks it;
   //   { grid: [{ label, title, keys, onSelect }] }           a grid of cells (emoji), 10 in a row.
   //   { grid: [...], sizes: true }                         the sizes of a tile: 4 in a row, a cell { label, shape: { w, h }
   //                                                          (px), on } — the shape over its words, the size now lit.
   //
   // opts: { focus: false } — the menu leaves the focus where it is (the «/» menu: the typing stays in the text) and the
-  // caller drives it with the returned move(±1) and pick(); { width, maxHeight, onClose, label }.
-  // Returns { el, move(d), pick(), update(items), close(), open }.
+  // caller drives it with the returned move(±1) and pick(); { width, subWidth, maxHeight, onClose, label }.
+  // Returns { el, move(d), pick(), update(items) (the submenu goes), updateSub() (the open submenu drawn again from its
+  // items(), in its place), close(), open }.
   let menuCleanup = null;
   let menuCtl = null;
   function menuHost(id) {
@@ -296,8 +311,9 @@
   }
   function closeSub() {
     const sub = document.getElementById('wc-menu-sub');
-    if (sub) { sub.hidden = true; sub.replaceChildren(); }
-    if (menuCtl) menuCtl.subOf = null;
+    // The card goes with its submenu: the next submenu is a new card, never this one moved to another item.
+    if (sub) sub.remove();
+    if (menuCtl) { menuCtl.subOf = null; menuCtl.subIt = null; }
     const main = document.getElementById('wc-menu');
     if (main) main.querySelectorAll('.wc-menu-item.is-open').forEach((n) => n.classList.remove('is-open'));
   }
@@ -337,6 +353,7 @@
 
   // A mark drawn by the caller (an svg node or the marks of lex-section.js) in place of a named icon.
   function itemIcon(it) {
+    if (it.lead && typeof it.lead === 'object') return el('span.wc-menu-lead', {}, [it.lead]);
     if (it.svg && typeof it.svg === 'object') return it.svg.cloneNode(true);
     return menuIcon(it);
   }
@@ -346,20 +363,39 @@
   // The cards of one menu: the main one (#wc-menu) and the submenu at its side (#wc-menu-sub).
   function fillCard(host, list, ctl, level) {
     host.classList.toggle('is-notes', list.some((it) => it && it.note));
-    host.replaceChildren(...list.filter(Boolean).map((it) => {
+    // The field drawn before stays the same node (update() of a menu that searches): its focus, caret and words live on.
+    const kept = list.some((it) => it && it.field) ? host.querySelector(':scope > .wc-menu-fieldrow') : null;
+    const nodes = list.filter(Boolean).map((it) => {
       if (it.separator) return el('.wc-menu-sep');
       if (it.head) return el('.wc-menu-head', { text: it.head });
+      if (it.group) return el('.wc-menu-group', { text: it.group });
+      if (it.hint) return el('.wc-menu-hint', { text: it.hint });
+      if (it.skeleton) {
+        const K = global.LexSkeleton;
+        return K && K.menuRow ? K.list(K.menuRow, it.skeleton) : el('.wc-menu-hint', { text: '' });
+      }
+      if (it.field && kept) { kept.__spec = it.field; return kept; }
       if (it.field) {
-        const f = it.field;
-        const input = el('input.wc-menu-field', { type: 'text', placeholder: f.placeholder || '', 'aria-label': f.placeholder || 'Search', autocomplete: 'off', spellcheck: 'false' });
-        input.value = f.value || '';
+        const input = el('input.wc-menu-field', { type: 'text', placeholder: it.field.placeholder || '', 'aria-label': it.field.placeholder || 'Search', autocomplete: 'off', spellcheck: 'false' });
+        const row = el('.wc-menu-fieldrow' + (it.field.search ? '.is-search' : ''), {}, it.field.search ? [icon('search'), input] : [input]);
+        row.__spec = it.field;
+        input.value = it.field.value || '';
         input.addEventListener('input', () => {
+          const f = row.__spec;
           if (f.filter) filterCard(host, input.value);
           if (f.onInput) f.onInput(input.value);
         });
         input.addEventListener('keydown', (e) => {
+          const f = row.__spec;
+          // A driven menu: the field keeps the focus, the arrows move the lit item, Enter picks it.
+          if (!ctl.focus && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.isComposing) {
+            e.preventDefault();
+            ctl.move(e.key === 'ArrowDown' ? 1 : -1);
+            return;
+          }
           if (e.key === 'Enter' && !e.isComposing) {
             e.preventDefault();
+            if (!ctl.focus && ctl.pick()) return;
             const first = f.filter && host.querySelector('.wc-menu-item:not([hidden]):not([disabled])');
             if (f.onEnter) { if (f.onEnter(input.value) !== false) closeMenu(); }
             else if (first) first.click();
@@ -369,7 +405,7 @@
             if (first) first.focus();
           }
         });
-        return el('.wc-menu-fieldrow', {}, [input]);
+        return row;
       }
       if (it.grid) {
         return el('.wc-menu-grid' + (it.sizes ? '.is-sizes' : ''), { role: 'group' }, it.grid.map((c) => {
@@ -383,11 +419,11 @@
       }
       const choice = it.checked === true || it.checked === false;
       const flip = it.switch === true || it.switch === false;
-      const words = it.note
-        ? el('span.wc-menu-words', {}, [el('span.wc-menu-label', { text: it.label }), el('span.wc-menu-note', { text: it.note })])
+      const words = it.note || it.why
+        ? el('span.wc-menu-words', {}, [el('span.wc-menu-label', { text: it.label }), el(it.note ? 'span.wc-menu-note' : 'span.wc-menu-why', { text: it.note || it.why })])
         : el('span.wc-menu-label', { text: it.label });
       const sub = !!it.items;
-      const b = el('button.wc-menu-item' + (it.danger ? '.is-danger' : '') + (it.checked ? '.is-checked' : '') + (flip ? '.is-switch' : ''), {
+      const b = el('button.wc-menu-item' + (it.danger ? '.is-danger' : '') + (it.checked ? '.is-checked' : '') + (flip ? '.is-switch' : '') + (it.strong ? '.is-strong' : ''), {
         type: 'button', role: choice ? 'menuitemradio' : flip ? 'menuitemcheckbox' : 'menuitem',
         'aria-checked': choice ? String(!!it.checked) : flip ? String(!!it.switch) : null,
         'aria-haspopup': sub ? 'menu' : null, disabled: it.disabled ? true : null, dataset: { words: wordsOf(it) },
@@ -414,12 +450,32 @@
         else if (!(document.activeElement && document.activeElement.classList.contains('wc-menu-field'))) b.focus({ preventScroll: true });
         if (level === 0) {
           clearTimeout(ctl.subTimer);
-          if (sub) ctl.subTimer = setTimeout(() => openSub(b, it, ctl, false), 60);
-          else if (ctl.subOf) ctl.subTimer = setTimeout(closeSub, 120);
+          // A submenu open stays a little longer (250 ms) while the pointer crosses the items on its way to it, as the
+          // menus of macOS do: the pointer reaching the submenu keeps it (openSub, mouseenter).
+          const wait = ctl.subOf && ctl.subOf !== b ? 250 : 60;
+          if (sub) ctl.subTimer = setTimeout(() => openSub(b, it, ctl, false), wait);
+          else if (ctl.subOf) ctl.subTimer = setTimeout(closeSub, Math.max(120, wait));
         }
       });
       return b;
-    }));
+    });
+    // A card drawn again keeps what did not change: the field, and the quiet rows (a caption, a line, a hint, a
+    // skeleton) equal to the ones drawn before stay the same nodes in their place; only the rest goes and comes.
+    const quiet = (n) => n !== kept && !n.matches('button') && !n.querySelector('button, input');
+    const before = [...host.children].filter(quiet);
+    const want = nodes.map((n) => {
+      if (!quiet(n)) return n;
+      const at = before.findIndex((o) => o.outerHTML === n.outerHTML);
+      return at < 0 ? n : before.splice(at, 1)[0];
+    });
+    const keep = new Set(want);
+    for (const c of [...host.children]) if (!keep.has(c)) c.remove();
+    want.forEach((n, i) => { const at = host.children[i]; if (at !== n) host.insertBefore(n, at || null); });
+  }
+  // What a list of rows shows, as one string: two equal strings draw the same card.
+  function sigOf(list) {
+    return list.map((it) => it ? [it.label, it.group, it.hint, it.skeleton, it.separator, it.head, it.kbd, it.why, it.note,
+      it.strong, it.disabled, it.checked, it.icon, it.items ? 1 : 0, it.lead && it.lead.outerHTML].join('\u0001') : '').join('\u0002');
   }
   function filterCard(host, words) {
     const w = words.trim().toLowerCase();
@@ -431,10 +487,21 @@
     closeSub();
     const sub = menuHost('wc-menu-sub');
     sub.className = 'wc-menu is-sub';
-    fillCard(sub, (typeof it.items === 'function' ? it.items() : it.items) || [], ctl, 1);
+    if (ctl.subWidth) sub.style.width = ctl.subWidth + 'px';
+    sub.onmouseenter = () => { if (menuCtl === ctl) clearTimeout(ctl.subTimer); };
+    const list = (typeof it.items === 'function' ? it.items() : it.items) || [];
+    fillCard(sub, list, ctl, 1);
+    sub.__sig = sigOf(list);
     sub.hidden = false;
     item.classList.add('is-open');
     ctl.subOf = item;
+    ctl.subIt = it;
+    placeSub(sub, item);
+    if (focusFirst) focusIn(sub);
+  }
+  // The submenu at the right of its item (at the left when the window has no room), its top at the item's, inside the
+  // window; a long one scrolls inside (max-height of .wc-menu).
+  function placeSub(sub, item) {
     const r = item.getBoundingClientRect();
     const m = sub.getBoundingClientRect();
     const pad = 8;
@@ -444,7 +511,6 @@
     if (top + m.height > window.innerHeight - pad) top = Math.max(pad, window.innerHeight - pad - m.height);
     sub.style.left = left + 'px';
     sub.style.top = top + 'px';
-    if (focusFirst) focusIn(sub);
   }
   function focusIn(host) {
     const f = host && (host.querySelector('.wc-menu-field') || host.querySelector('.wc-menu-item:not([hidden]):not([disabled])'));
@@ -457,7 +523,7 @@
     const host = menuHost('wc-menu');
     const focus = opts.focus !== false;
     const ctl = {
-      el: host, open: true, focus, onClose: opts.onClose || null, subOf: null, subTimer: 0, active: null,
+      el: host, open: true, focus, onClose: opts.onClose || null, subOf: null, subIt: null, subTimer: 0, active: null, subWidth: opts.subWidth || 0,
       setActive(b) {
         if (ctl.active) ctl.active.classList.remove('is-active');
         ctl.active = b || null;
@@ -470,7 +536,20 @@
         ctl.setActive(list[at < 0 ? (d > 0 ? 0 : list.length - 1) : (at + d + list.length) % list.length]);
       },
       pick() { if (ctl.active) { ctl.active.click(); return true; } return false; },
-      update(next) { fillCard(host, next.filter(Boolean), ctl, 0); ctl.active = null; if (!focus) ctl.move(1); },
+      update(next) { closeSub(); fillCard(host, next.filter(Boolean), ctl, 0); ctl.active = null; if (!focus) ctl.move(1); },
+      updateSub() {
+        const sub = document.getElementById('wc-menu-sub');
+        if (!ctl.subOf || !ctl.subIt || !sub || sub.hidden || !ctl.subOf.isConnected) return;
+        const list = (typeof ctl.subIt.items === 'function' ? ctl.subIt.items() : ctl.subIt.items) || [];
+        // The same rows stay the same nodes: a list that came again unchanged draws nothing.
+        const sig = sigOf(list);
+        if (sig === sub.__sig) return;
+        sub.__sig = sig;
+        const keep = sub.scrollTop;
+        fillCard(sub, list, ctl, 1);
+        placeSub(sub, ctl.subOf);
+        sub.scrollTop = keep;
+      },
       close: closeMenu,
     };
     menuCtl = ctl;
@@ -495,14 +574,22 @@
     const inside = (t) => host.contains(t) || (document.getElementById('wc-menu-sub') || host).contains(t);
     const onDown = (e) => { if (!inside(e.target)) closeMenu(); };
     const onKey = (e) => {
-      if (e.key === 'Escape') {
-        e.preventDefault(); e.stopPropagation();
-        if (ctl.subOf) { const back = ctl.subOf; closeSub(); back.focus(); } else closeMenu();
-        return;
-      }
-      if (!focus) return;
       const sub = document.getElementById('wc-menu-sub');
       const inSub = sub && !sub.hidden && sub.contains(document.activeElement);
+      // Back from the submenu to its item; a driven menu gives the keys back to its field.
+      const back = () => {
+        const item = ctl.subOf;
+        closeSub();
+        const field = !focus && host.querySelector('.wc-menu-field');
+        if (field) { field.focus({ preventScroll: true }); if (item) ctl.setActive(item); } else if (item) item.focus();
+      };
+      if (e.key === 'Escape') {
+        e.preventDefault(); e.stopPropagation();
+        if (ctl.subOf) back(); else closeMenu();
+        return;
+      }
+      // A driven menu takes the keys only in its submenu, when the keys went there (Enter on an item with a list).
+      if (!focus && !inSub) return;
       const card = inSub ? sub : host;
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         if (document.activeElement && document.activeElement.classList.contains('wc-menu-field') && e.key === 'ArrowDown') return;
@@ -514,7 +601,7 @@
       } else if (e.key === 'ArrowRight' && !inSub && document.activeElement && document.activeElement.getAttribute('aria-haspopup')) {
         e.preventDefault(); document.activeElement.click();
       } else if (e.key === 'ArrowLeft' && inSub) {
-        e.preventDefault(); const back = ctl.subOf; closeSub(); if (back) back.focus();
+        e.preventDefault(); back();
       }
     };
     // A scroll inside the menu (a long list) is not a scroll of the page under it.
