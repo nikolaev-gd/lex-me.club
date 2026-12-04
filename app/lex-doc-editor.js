@@ -1753,6 +1753,32 @@
     };
     return (json.content || []).map(one);
   }
+  // Inline text from outside (agents, older writers) is cut to this schema: a node or mark the editor does not know
+  // would make Tiptap drop the whole doc and show an empty page. textStyle {color, backgroundColor} — the colour mark
+  // of older writers — becomes ink / wash; any other unknown mark is dropped alone, the text stays.
+  const INLINE_MARKS = ['bold', 'italic', 'underline', 'strike', 'code', 'link', 'ink', 'wash'];
+  function cleanInline(content) {
+    const out = [];
+    for (const n of Array.isArray(content) ? content : []) {
+      if (!n || (n.type !== 'text' && n.type !== 'hardBreak')) continue;
+      if (n.type === 'hardBreak') { out.push({ type: 'hardBreak' }); continue; }
+      if (typeof n.text !== 'string' || n.text === '') continue;
+      const marks = [];
+      for (const m of Array.isArray(n.marks) ? n.marks : []) {
+        if (!m) continue;
+        if (m.type === 'textStyle') {
+          const a = m.attrs || {};
+          if (COLORS.includes(a.color)) marks.push({ type: 'ink', attrs: { color: a.color } });
+          if (COLORS.includes(a.backgroundColor)) marks.push({ type: 'wash', attrs: { color: a.backgroundColor } });
+        } else if (INLINE_MARKS.includes(m.type)) {
+          if ((m.type === 'ink' || m.type === 'wash') && !COLORS.includes(m.attrs && m.attrs.color)) continue;
+          marks.push(m);
+        }
+      }
+      out.push(marks.length ? { type: 'text', text: n.text, marks } : { type: 'text', text: n.text });
+    }
+    return out;
+  }
   function fromBlocks(blocks) {
     const one = (b) => {
       if (b.type === 'column_list') {
@@ -1762,7 +1788,8 @@
       }
       const { textColor = null, bgColor = null, ...rest } = b.props || {};
       const type = CONTENT_TYPES.includes(b.type) ? b.type : 'paragraph';
-      const content = [{ type, attrs: rest, content: b.content && b.content.length ? b.content : undefined }];
+      const inline = cleanInline(b.content);
+      const content = [{ type, attrs: rest, content: inline.length ? inline : undefined }];
       if (b.children && b.children.length) content.push({ type: 'blockChildren', content: b.children.map(one) });
       return { type: 'block', attrs: { id: b.id || null, textColor, bgColor }, content };
     };
