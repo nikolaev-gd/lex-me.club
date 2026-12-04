@@ -1674,8 +1674,8 @@
     }
     document.addEventListener('mousemove', (e) => {
       if (!railHides()) return;
-      // The left edge of the window under the bar.
-      if (e.clientX <= 4 && e.clientY > 40) { peekRail(); return; }
+      // The left edge of the window under the bar (under the tile of the bar: 8 + 44 + 8).
+      if (e.clientX <= 4 && e.clientY > (barTile ? 60 : 40)) { peekRail(); return; }
       if (railPeek && !railHideTimer && host && e.clientX > host.offsetWidth + 40 && !(lines && lines.contains(e.target))) hideRailSoon();
     }, { passive: true });
     document.documentElement.addEventListener('mouseleave', () => { if (railHides()) hideRailSoon(); });
@@ -1707,16 +1707,28 @@
     if (!name.classList.contains('is-editing')) name.textContent = n || '';
     name.hidden = !n;
     more.hidden = !n;
-    // «+ Add block» before ⋯ on a board (the designer's bar, 29.11.2026): the catalog of the space on the screen.
-    let add = document.getElementById('wc-add-block');
-    if (!add && catalog && global.LexMessage) {
-      add = global.LexMessage.button({ label: 'Add block', icon: WcUI.icon('plus') });
-      add.id = 'wc-add-block';
-      add.classList.add('wc-add-block');
-      add.addEventListener('click', () => catalog.open());
-      more.before(add);
-    }
-    if (add) add.hidden = !n || !boardOn() || !!sectionOn;
+    // The bar is a tile of its own at the left edge of the window (Gennady 05.12.2026, «B. Полоса — тоже блок»): 8 from
+    // the edges, 44 high, a line round it (wc-app.css `.is-tile-bar`). Right of the column «Flow» it stays the flat bar
+    // 40 of that column's head. No «Add block» in it any more (Gennady: «её не существует больше»): an empty cell of the
+    // board is the way in.
+    const tile = n !== null && !flowColOn();
+    main.classList.toggle('is-tile-bar', tile);
+    const root = document.getElementById('wc-root');
+    if (root) root.classList.toggle('has-tile-bar', tile);
+    paintBarTile(tile);
+  }
+  // The Mac app puts its three lights inside the tile (STANDARD.md В7.115): the page says when its bar is a tile at the
+  // left edge, the app moves the lights and gives their room back (`__lexShellTitlebar`); a press in the tile drags the
+  // window (preload.js reads `data-lex-bar`).
+  let barTile = null;
+  function paintBarTile(on) {
+    if (barTile === on) return;
+    barTile = on;
+    const d = document.documentElement;
+    if (on) d.dataset.lexBar = 'tile'; else delete d.dataset.lexBar;
+    if (!d.dataset.lexTitlebar) return;
+    const h = global.webkit && global.webkit.messageHandlers && global.webkit.messageHandlers.lexshell;
+    try { if (h) h.postMessage({ word: 'titlebar', act: 'tile', on }); } catch (_) { /* an old app */ }
   }
   // A screen pushed or popped inside a section (`is-inner` of its frame) changes the bar.
   if (global.MutationObserver) {

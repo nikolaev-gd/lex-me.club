@@ -272,6 +272,11 @@
       pump();
       // Focus inside the frame: the tile is the one in use (presence, its ring).
       el.addEventListener('focus', () => { if (f.held) return; focused = slot; f.focusAt = Date.now(); });
+      // The mouse over the chat is over its tile: the tile's frame lights as under the mouse (lex-section.css .is-pointed;
+      // the tile under a frame never gets :hover).
+      const point = (on) => { const w = f.host && f.host.closest('.lex-board-block'); if (w) w.classList.toggle('is-pointed', on); };
+      el.addEventListener('mouseenter', () => point(true));
+      el.addEventListener('mouseleave', () => point(false));
       trim();
       return f;
     }

@@ -544,6 +544,9 @@ html[data-lex-embed] .wc-thread { padding-top: 0; }
 html[data-lex-embed-wait] .wc-thread, html[data-lex-embed-wait] .wc-composer-wrap { visibility: hidden; }
 .wc-embed-wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; text-align: center; font-size: 14px; line-height: 20px; color: var(--lex-section-faint, rgba(127, 127, 127, .8)); cursor: pointer; }
 html[data-lex-embed] .wc-thread .wc-turns { padding-top: 8px; }
+/* The feed of a chat tile ends under the line of its head (05.12.2026): its top 8 fades out, so a line scrolled up is
+ * never cut off sharp at the line. */
+html[data-lex-embed] .wc-thread { -webkit-mask-image: linear-gradient(to bottom, transparent, var(--fg) 8px); mask-image: linear-gradient(to bottom, transparent, var(--fg) 8px); }
 html[data-lex-embed] .wc-composer-wrap { --lex-composer-out-x: 8px; --lex-composer-out-bottom: 8px; background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; border-top-color: transparent; }
 /* The microphone is one for the whole window: while another chat (or the voice) records, this one's is out of reach. */
 html[data-lex-mic-elsewhere] #wc-mic, html[data-lex-mic-elsewhere] #wc-talk { opacity: .38; pointer-events: none; }
@@ -749,6 +752,9 @@ html.lex-board-press .lex-live-frame, html.lex-board-gesture .lex-live-frame { p
 @media (prefers-reduced-motion: reduce) {
   .wc-root.has-rail .wc-rail { transition: none; }
 }
+/* Under the tile of the bar (05.12.2026): the rail, slid out or pinned, starts 8 under it — 8 + 44 + 8 = 60. */
+.wc-root.has-rail.has-tile-bar:not(.is-rail-pinned) .wc-rail { top: 60px; }
+.wc-root.has-rail.has-tile-bar.is-rail-pinned .wc-rail { height: calc(100% - 60px); margin-top: 60px; }
 /* The thin bar (zahod 1): the board, the empty place right of Flow and the first screen of a section opened from the
  * rail (.wc-main.is-thin, wc-app.js paintThinBar) — a bar 40: the lines, the name 14/600 in --fg-soft, ⋯ at the right.
  * The date, the big title and the buttons of the head are not in it (⋯ has them); the views and the arrows of the
@@ -820,16 +826,40 @@ html.lex-board-press .lex-live-frame, html.lex-board-gesture .lex-live-frame { p
 .wc-main.is-thin .wc-section-head.is-cal { order: 2; flex: 1 0 100%; padding: 0 8px 8px; }
 .wc-main.is-thin .wc-section-head.is-cal > .wc-section-head-title { display: none; }
 .wc-main.is-thin .wc-section-host > .lex-section:not(.is-inner) > .lex-section-bar { display: none; }
-/* «Add block» in the thin bar (В7.88, В7.109): the button of a message as a plate 32 with the
- * radius 8 in a zone of 44 that overlaps the bar by 2 above and below — the bar stays 40 (it was 48 with a whole button 44). */
-.wc-main.is-thin .wc-topbar .wc-add-block {
-  margin-top: -2px;
-  margin-bottom: -2px;
-  border: solid transparent;
-  border-width: 6px 0;
-  border-radius: 8px / 14px;
-  background-clip: padding-box;
+/* The thin bar is a tile (Gennady 05.12.2026, the board «B. Полоса — тоже блок»; В7.88): 8 from the left, right and top
+ * edges of the window, 44 high, the ground of a card (--bg-surface), a line 1 of --line, the radius 12; inside 14 at the
+ * left and 6 at the right. Under it 8 to whatever stands below (the board's own 8 round its cells, the screen of a
+ * section): the bar's box is 8 + 44 + 8 = 60 on the ground of the window, and --wc-topbar-h measures it. Its buttons are
+ * the same plates 32, now in zones of 44 that fill the tile. Right of the column «Flow» (no .is-tile-bar) it stays the
+ * flat bar 40 of that column's head. With the rail pinned the tile spans the whole window, the rail stands under it. */
+.wc-main.is-tile-bar .wc-topbar {
+  min-height: calc(60px + env(safe-area-inset-top));
+  padding: calc(8px + env(safe-area-inset-top)) 14px 8px 22px;
+  background: var(--bg);
 }
+.wc-main.is-tile-bar .wc-topbar::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: calc(8px + env(safe-area-inset-top));
+  left: 8px;
+  right: 8px;
+  height: 44px;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-surface);
+  pointer-events: none;
+}
+.wc-main.is-tile-bar .wc-topbar .wc-icon-btn:is(#wc-sidebar-open, #wc-news-back, #wc-more) { margin: 0 -6px; }
+.wc-main.is-tile-bar .wc-bar-name { line-height: 44px; }
+.wc-root.has-rail.is-rail-pinned .wc-main.is-tile-bar .wc-topbar { left: -74px; }
+/* The views and the arrows of the calendar on their line under the tile, 16 from the window's edges as before. */
+.wc-main.is-tile-bar .wc-section-head.is-cal { margin: 8px -6px 0 -14px; padding: 0 8px; }
+/* The line of waiting of the head (.wc-wait) stands in the middle of the tile, on its ground, not over its edge. */
+.wc-main.is-tile-bar .wc-wait { top: 20px; background: var(--bg-surface); }
+/* The board stands under the tile with its own 8 round the cells: the bar's 8 under the tile is that 8. */
+.wc-main.is-tile-bar .wc-today.is-board { padding-top: calc(var(--wc-topbar-h, 60px) - 8px); }
 
 /* ── The bar of a window of the Mac app (30.11.2026, ios/Lex/STANDARD.md В7.115; macos/Sources/LexShell/TitleBar.swift) ──
  * html[data-lex-titlebar] (the head of index.html, from the app's marker): the page's bar stands IN the strip of the
@@ -875,14 +905,6 @@ html[data-lex-titlebar] .wc-main .wc-topbar .wc-icon-btn.lex-profi-clean.is-on {
 }
 /* The person of an order chat (its photo 40 and two lines) overlaps the bar by 2 above and below, as the zones. */
 html[data-lex-titlebar] .wc-main .wc-topbar #wc-profi-person { margin-top: -2px; margin-bottom: -2px; }
-html[data-lex-titlebar] .wc-main .wc-topbar .wc-add-block {
-  margin-top: -2px;
-  margin-bottom: -2px;
-  border: solid transparent;
-  border-width: 6px 0;
-  border-radius: 8px / 14px;
-  background-clip: padding-box;
-}
 /* The head of a section in the bar (Calendar: the views, the arrows, «Today», «New») — the same plate 32 in a zone of 44
  * over the bar by 2: the strip stays 40 (it was 48 with whole buttons 44). The pill of a view stays a pill (16/22), a
  * button gets the plate's radius 8, an arrow a circle 32. */
@@ -913,8 +935,17 @@ html[data-lex-titlebar] .wc-root.has-flow:not(.is-rail-pinned) .wc-topbar .wc-ic
 html[data-lex-titlebar] .wc-root.has-flow:not(.is-rail-pinned) .lex-flow .lex-flow-head.is-thin {
   padding-left: calc(48px + var(--lex-titlebar-inset, 0px));
 }
-/* The pinned rail stands the whole height of the window: the lights take its top 40. */
-html[data-lex-titlebar="lights"] .wc-root.has-rail.is-rail-pinned .wc-rail { padding-top: 40px; }
+/* The pinned rail stands the whole height of the window: the lights take its top 40. Under the tile of the bar it
+ * starts below the tile, and the lights are in the tile. */
+html[data-lex-titlebar="lights"] .wc-root.has-rail.is-rail-pinned:not(.has-tile-bar) .wc-rail { padding-top: 40px; }
+/* The tile of the bar (В7.88, 05.12.2026) holds the lights: the app puts them 14 from its left edge, in its middle (8 + 22
+ * from the top), and says where the third ends (--lex-titlebar-tile-inset; --lex-titlebar-inset before it knows). In
+ * full screen no lights: 14 inside the tile. */
+html[data-lex-titlebar] .wc-main.is-tile-bar .wc-topbar,
+html[data-lex-titlebar] .wc-root.has-rail.is-rail-pinned .wc-main.is-tile-bar .wc-topbar {
+  min-height: 60px;
+  padding: 8px 14px 8px max(22px, calc(var(--lex-titlebar-tile-inset, var(--lex-titlebar-inset, 0px)) + 8px));
+}
 /* The column of chats at the window edge (the window of a folder, no rail): its head starts under the strip, the lights
  * stand over the empty top of the column. */
 html[data-lex-titlebar="lights"] .lex-chats-panel { padding-top: 40px; }
@@ -2292,8 +2323,6 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 .wc-menu-grid { display: grid; grid-template-columns: repeat(10, auto); justify-content: start; gap: 0; padding: 2px; }
 .wc-menu-item.is-cell { width: auto; justify-content: center; padding: 6px; font-size: 22px; line-height: 24px; border-radius: 8px; }
 /* «+ Add block» of the thin bar (the designer's): the common button, small, before ⋯. */
-.wc-add-block[hidden] { display: none; }
-.wc-add-block { margin-right: 4px; }
 
 /* The marks of «New space» (the designer's dialog, 29.11.2026): the pills of the common tabs, eight in a row. */
 .wc-modal-card .wc-tabs.wc-space-marks { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; margin: 4px 0 10px; }

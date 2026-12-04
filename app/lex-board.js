@@ -878,8 +878,8 @@
     const OWN = ['lex-grid-more'];
     const own = (x) => OWN.some((c) => x.classList.contains(c));
     function chrome(wrap, t, dims) {
-      // A tile lit (lightUp, a landing) stays lit when the board is drawn again meanwhile.
-      const keep = ['is-found', 'is-landed', 'is-lifting'].filter((c) => wrap.classList.contains(c));
+      // A tile lit (lightUp, a landing) stays lit when the board is drawn again meanwhile; so does the mouse over its chat.
+      const keep = ['is-found', 'is-landed', 'is-lifting', 'is-pointed'].filter((c) => wrap.classList.contains(c));
       wrap.className = ['lex-board-block'].concat(keep).join(' ');
       wrap.dataset.id = t.id;
       wrap.dataset.size = dims.size;
@@ -914,8 +914,8 @@
       put(n, t);
       return n;
     }
-    // The empty cells: a press on one — the catalog aimed at it (o.addAt). In the rest only the ground; under the mouse a
-    // dashed outline and «+» (lex-section.css).
+    // The empty cells: a press on one — the catalog aimed at it (o.addAt). A still grid of faint dots, the same under the
+    // mouse; no tooltip, no «+» (lex-section.css, Gennady 05.12.2026).
     function paintCells() {
       const next = new Set();
       if (o.addAt) {
@@ -926,9 +926,7 @@
           if (!n) {
             n = make('button', 'lex-grid-cell');
             n.type = 'button';
-            n.title = 'Add block';
             n.setAttribute('aria-label', 'Add block here');
-            n.appendChild(make('span', 'lex-grid-cell-plus', '+'));
             n.addEventListener('click', () => { if (!busy && !locked) o.addAt({ x: c.x, y: c.y }); });
             cells.set(k, n);
           }
