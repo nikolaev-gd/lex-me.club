@@ -1,17 +1,22 @@
 // wc-board-catalog.js — «Add block», the catalog of what can stand on a board of the main page (docs/PLAN-HOME-BLOCKS.md,
 // «Сетка плиток»; ios/Lex/STANDARD.md В7.109; docs/spec/20-chat.md, «Каталог «Add block»»). The page and the Mac app.
 //
-// The designer's catalog (plitki-maket, accepted by Gennady 29.11.2026), as it is: a panel on the right of the board —
-// «Add block to <space>» and ×, a field «Search chats, pages, lists…», the groups People, Lists, Calendar, Docs, Agents,
-// Lex. A press on a line opens its preview under it: the sizes 1×1…8×8, the tile itself as it will stand (drawn small,
-// nothing in it pressable) and «Add to <space> · w×h»; the tile goes to the free place nearest to the top left, or where
-// it pushes the least below the screen. A line already on this space says «In this space» (a block that stands once per
-// space then offers «Show in <space>»). Nothing found — «New page “…”». Escape or × closes it.
+// The designer's catalog (plitki-maket 29.11.2026; the screen 4 × 2 of 04.12.2026): a panel on the right of the board,
+// the board narrower beside it — «Add block to <space>» and ×, a field «Search chats, pages, lists…», the groups People,
+// Lists, Calendar, Docs, Agents, Lex, and at the bottom one main button «Add». A press on a line picks it; the board
+// shows the dashed slot where it will stand — the cell whose «+» opened the catalog, else the first free one (row 0 left
+// to right, then row 1) — and «Add» puts it there Small (1×1; its size is the person's to change after). No free cell on
+// the screen — «Add» pale and not pressed, with «No free cell on this screen. Remove or shrink a block.» above it: nothing
+// moves to make room. A line already on this space says «In this space» (a block that stands once per space then offers
+// «Show in <space>»). Nothing found — «New page “…”». Escape or × closes it.
 //
 // create(d) — d:
 //   host()            the element the panel stands in (the main place of the window)
 //   tiles()           the tiles of the space on the screen: [{ id, chats?, ref? }]
-//   add(tile)         put the tile on the space on the screen → true when it stood
+//   add(tile, cell)   put the tile on the space on the screen in that cell → true when it stood
+//   target(cell)      the cell a new block takes: that one while free, else the first free one, else null (LexToday freeCell)
+//   aim(cell)         the slot on the board (null — none; LexToday aim)
+//   full()            a tile stands on the whole board now: nothing is added («Add» pale) until it goes back
 //   LB                LexBoard
 //   people()          the rows of lex_flow (wc-messenger answer): [{ kind, key, title, line, chat }]
 //   chips()           the people's sections with a chip: [{ id, title }]
@@ -19,13 +24,13 @@
 //   pages()           the pages of Docs: [{ id, title, icon, parent_id }] (wc-board-doc.js), or null while not read
 //   spaceName()       the name of the space on the screen
 //   onShown(on)       the panel came or went (the window makes room)
-//   preview(tile, dims)  the node of the tile as it would stand (LexToday previewOf), or null
-//   cell()            { cw, rh } — the cell of the board on the screen (for the preview's true proportions)
-//   show(id)          a block that stands once per space and is here already: show it (focus on the board)
-//   newPage(title)    a new page of Docs by that name, put on the space as a document tile
+//   preview(tile, dims)  the node of the tile as it would stand (LexToday previewOf), or null: a block the board would
+//                     not draw (its section off) is not offered
+//   show(id)          a block that stands once per space and is here already: show it (lit on the board)
+//   newPage(title, cell)  a new page of Docs by that name, put on the space as a document tile in that cell
 //   has(id)           the account has that section; agents() — its agents [{ key, name }]
-//   previewOff()      the section drawn for a preview is let go
-// gives: open(), close(), toggle(), isOpen, refresh().
+//   previewOff()      the section drawn for a probe is let go
+// gives: open(cell), close(), toggle(), isOpen, refresh().
 (function (global) {
   'use strict';
 
@@ -57,10 +62,19 @@
     field.addEventListener('input', () => paint());
     field.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); api.close(); } });
     const body = make('div', 'lex-catalog-body');
-    el.append(head, field, body);
+    // The foot: the reason «Add» is pale, and «Add» (one main button, the designer's 04.12.2026).
+    const foot = make('div', 'lex-catalog-foot');
+    const note = make('p', 'lex-catalog-note', 'No free cell on this screen. Remove or shrink a block.');
+    note.hidden = true;
+    const M0 = global.LexMessage;
+    const addBtn = M0 && M0.button ? M0.button({ label: 'Add', main: true }) : make('button', '', 'Add');
+    addBtn.classList.add('lex-catalog-add');
+    const addWords = addBtn.querySelector('.lex-btn-words') || addBtn;
+    addBtn.addEventListener('click', () => commit());
+    foot.append(note, addBtn);
+    el.append(head, field, body, foot);
 
-    // ── what can stand ── (the default sizes are the designer's)
-    const SIZES = (LB && LB.SIZES ? LB.SIZES : []).map((z) => [z.w, z.h]);
+    // ── what can stand ── (every new block is Small; w, h of a line are of before and unused)
     const builtin = (id, label, mark, w, h) => ({ key: id, label, mark, w, h, once: id, make: (sw, sh) => ({ id, x: 0, y: 0, w: sw, h: sh }), here: (ts) => ts.some((t) => t.id === id) });
     // A folder of chats: a messenger by its id, a section of the people by `tab:<id>` (never the channel of the same id).
     const folder = (f, label, title) => ({
@@ -165,84 +179,44 @@
         return S.sectionFace(it.mark || 'chat', { size: 28 });
       } catch (_) { return null; }
     }
-    // The sizes a block may take (d.sizesFor, lex-today.js: the usual ones not under its smallest, its icon), its own
-    // default first when it is none of them (Day and the shopping list 2×2).
-    function sizesOf(it) {
-      const t = it.make(it.w, it.h);
-      const list = t && t.id && d.sizesFor ? d.sizesFor(t.id) : SIZES;
-      return list.some(([w, h]) => w === it.w && h === it.h) ? list : [[it.w, it.h]].concat(list);
-    }
-    let pick = null;            // the key of the line open with its preview
+    let pick = null;            // the key of the line picked
+    let picked = null;          // its line ({ it, here })
+    let want = null;            // the cell whose «+» opened the catalog
     // A block of «Today» the board would not draw (its section off): asked of its preview once per opening.
     const offs = new Map();
     function offOf(it) {
       if (!it.once || !d.preview || !it.make) return false;
       if (!offs.has(it.key)) {
         let node = null;
-        try { node = d.preview(it.make(4, 2), { w: 4, h: 2, key: '4x2', wide: false, size: 'M', width: 300, height: 150, full: false, cols: 16 }); } catch (_) { node = null; }
+        try { node = d.preview(it.make(1, 1), { w: 4, h: 2, key: '4x2', wide: false, size: 'M', width: 300, height: 150, full: false, cols: 16, cells: { w: 1, h: 1 }, name: 'Small' }); } catch (_) { node = null; }
         offs.set(it.key, !node);
       }
       return offs.get(it.key);
     }
-    let size = null;            // [w, h] chosen in the preview
-    // The preview: the sizes, the tile drawn small at its true proportions, the button.
-    function previewOf(it, here) {
-      const box = make('div', 'lex-catalog-prev');
-      const items = sizesOf(it).map(([w, h]) => ({ id: `${w}x${h}`, label: `${w}×${h}` }));
-      const segs = global.WcUI && global.WcUI.tabs
-        ? global.WcUI.tabs({ label: 'Size', items, selected: `${size[0]}x${size[1]}`, onSelect: (id) => { const [w, h] = String(id).split('x').map(Number); size = [w, h]; paint(); } })
-        : make('div');
-      segs.classList.add('lex-catalog-sizes');
-      box.appendChild(segs);
-      const [w, h] = size;
-      const t = it.make(w, h);
-      const c = d.cell ? d.cell() : null;
-      const cw = (c && c.cw) || 80;
-      const rh = (c && c.rh) || 96;
-      const gap = (LB && LB.GAP) || 12;
-      const W = w * cw + (w - 1) * gap;
-      const H = h * rh + (h - 1) * gap;
-      const node = t && d.preview ? d.preview(t, { w, h, key: `${w}x${h}`, wide: w >= 8, size: LB.sizeOf(w, h), width: Math.round(W), height: Math.round(H), full: false, cols: LB.COLS }) : null;
-      if (node) {
-        const room = Math.max(160, (el.clientWidth || 370) - 44);
-        const sc = Math.min(1, room / W, 250 / H);
-        const frame = make('div', 'lex-catalog-shot');
-        frame.style.height = `${Math.round(H * sc)}px`;
-        const tile = make('div', 'lex-board-block lex-catalog-tile');
-        tile.dataset.cells = `${w}x${h}`;
-        tile.dataset.size = LB.sizeOf(w, h);
-        Object.assign(tile.style, { width: `${W}px`, height: `${H}px`, transform: `scale(${sc})` });
-        tile.setAttribute('aria-hidden', 'true');
-        tile.inert = true;
-        tile.appendChild(node);
-        frame.appendChild(tile);
-        box.appendChild(frame);
-      }
+    // The foot and the slot of the board follow the line picked: where it would stand, or why it cannot.
+    function paintFoot() {
       const name = d.spaceName ? d.spaceName() : 'this space';
-      const shown = it.once && here;
-      const M = global.LexMessage;
-      const words = shown ? `Show in ${name}` : `Add to ${name} · ${w}×${h}`;
-      const btn = M && M.button ? M.button({ label: words, main: !shown }) : make('button', '', words);
-      btn.classList.add('lex-catalog-add');
-      btn.addEventListener('click', () => {
-        if (shown) { if (d.show) d.show(it.once); return; }
-        const n = it.make(w, h);
-        if (n && d.add(n)) { pick = null; paint(); }
-      });
-      box.appendChild(btn);
-      return box;
+      const shown = !!(picked && picked.it.once && picked.here);
+      const whole = !!(d.full && d.full());
+      const cell = whole ? null : d.target ? d.target(want) : null;
+      const full = !shown && !cell;
+      note.hidden = !full;
+      const why = whole ? 'Leave full screen to add a block.' : 'No free cell on this screen. Remove or shrink a block.';
+      if (note.textContent !== why) note.textContent = why;
+      const words = shown ? `Show in ${name}` : 'Add';
+      if (addWords.textContent !== words) addWords.textContent = words;
+      addBtn.disabled = !picked || full;
+      addBtn.setAttribute('aria-disabled', String(addBtn.disabled));
+      if (d.aim) d.aim(picked && !shown && cell ? cell : null);
     }
-    // The preview just opened under a line low in the list stands below the panel's edge: the list scrolls so that it
-    // shows whole, its line kept in sight (the live pass of 29.11.2026: a press on the last line «showed nothing»).
-    function reveal() {
-      const prev = body.querySelector('.lex-catalog-prev');
-      const row = prev && prev.previousElementSibling;
-      if (!prev || !row) return;
-      const b = body.getBoundingClientRect();
-      const p = prev.getBoundingClientRect();
-      const r = row.getBoundingClientRect();
-      const down = Math.min(p.bottom - b.bottom, r.top - b.top);
-      if (down > 0) body.scrollTop += down;
+    function commit() {
+      if (!picked || addBtn.disabled) return;
+      const { it, here } = picked;
+      if (it.once && here) { if (d.show) d.show(it.once); return; }
+      const cell = d.full && d.full() ? null : d.target ? d.target(want) : null;
+      if (!cell) { paintFoot(); return; }
+      const n = it.make(1, 1);
+      if (n && d.add(n, cell)) { pick = null; picked = null; want = null; paint(); }
     }
     function paint() {
       const words = oneLine(field.value).toLowerCase();
@@ -250,6 +224,7 @@
       title.textContent = `Add block to ${d.spaceName ? d.spaceName() : 'this space'}`;
       const keep = body.scrollTop;
       body.replaceChildren();
+      picked = null;
       let any = false;
       for (const g of groups()) {
         let items = g.items.filter((it) => !words || it.label.toLowerCase().includes(words));
@@ -272,28 +247,39 @@
           if (off) { row.classList.add('is-off'); row.setAttribute('aria-disabled', 'true'); row.appendChild(make('span', 'lex-catalog-here', 'Section off')); }
           const on = !off && pick === it.key;
           row.classList.toggle('is-on', on);
-          const choose = () => { if (off) return; pick = on ? null : it.key; size = [it.w, it.h]; paint(); if (pick) reveal(); };
+          row.setAttribute('aria-pressed', String(on));
+          if (on) picked = { it, here };
+          const choose = () => { if (off) return; pick = on ? null : it.key; paint(); };
           row.addEventListener('click', choose);
-          row.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(); } });
+          // Enter on the line picked adds it (the keyboard's «Add»).
+          row.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && on) { e.preventDefault(); commit(); return; }
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(); }
+          });
           body.appendChild(row);
-          if (on) body.appendChild(previewOf(it, here));
         }
       }
       if (!any) {
         const words0 = oneLine(field.value);
         const st = S.emptyState({
           section: 'docs', title: 'Nothing found', line: `No chat, page or list called “${words0}”.`,
-          action: d.newPage && words0 ? { label: `New page “${words0}”`, onClick: () => d.newPage(words0) } : null,
+          action: d.newPage && words0 ? { label: `New page “${words0}”`, onClick: () => { const c = d.full && d.full() ? null : d.target ? d.target(want) : null; if (c) d.newPage(words0, c); else paintFoot(); } } : null,
         });
         body.appendChild(st);
       }
       body.scrollTop = keep;
       if (d.previewOff && !body.querySelector('.lex-section-place')) d.previewOff();
+      paintFoot();
+      // The row picked stays in sight with its focus (a paint replaced it).
+      const cur = body.querySelector('.lex-catalog-row.is-on');
+      if (cur && el.contains(document.activeElement) && document.activeElement.classList.contains('lex-catalog-row')) { try { cur.focus({ preventScroll: true }); } catch (_) { /* gone */ } }
     }
 
     const api = {
       el,
-      open() {
+      // cell — the empty cell whose «+» was pressed (the slot stands there while it is free).
+      open(cell) {
+        want = cell && Number.isInteger(cell.x) && Number.isInteger(cell.y) ? { x: cell.x, y: cell.y } : null;
         const host = d.host();
         if (host && el.parentNode !== host) host.appendChild(el);
         el.hidden = false;
@@ -307,9 +293,12 @@
         el.hidden = true;
         field.value = '';
         pick = null;
+        picked = null;
+        want = null;
+        if (d.aim) d.aim(null);
         if (d.onShown) d.onShown(false);
       },
-      toggle() { if (el.hidden) api.open(); else api.close(); },
+      toggle(cell) { if (el.hidden) api.open(cell); else api.close(); },
       get isOpen() { return !el.hidden; },
       refresh() { if (!el.hidden) paint(); },
     };

@@ -555,17 +555,13 @@ html[data-lex-mic-elsewhere] #wc-mic, html[data-lex-mic-elsewhere] #wc-talk { op
 .lex-live-frame { position: absolute; left: 0; top: 0; z-index: 6; border: 0; margin: 0; padding: 0; background: transparent; pointer-events: auto;
   transform-origin: 0 0; visibility: hidden; opacity: 0; transition: opacity 150ms ease; border-radius: 0 0 10px 10px; }
 .lex-live-frame.is-ready { opacity: 1; }
-.lex-live-frame.is-carried { z-index: 51; }
 html.lex-board-gesture .lex-live-frame { pointer-events: none; }
-/* The corner of a tile over its live chat (wc-board-live.js gripAt): see-through, the mark of .lex-board-grip on hover.
- * Smaller than the grip (22), so it keeps off the microphone of the field. */
-.lex-live-grip { position: absolute; left: 0; top: 0; z-index: 7; width: 16px; height: 16px; pointer-events: auto; cursor: nwse-resize; touch-action: none; opacity: 0; transition: opacity 150ms ease; }
-.lex-live-grip[hidden] { display: none; }
-.lex-live-grip::before { content: ""; position: absolute; right: 3px; bottom: 3px; width: 9px; height: 9px; box-sizing: border-box; border-right: 2px solid var(--lex-section-faint, rgba(127, 127, 127, .8)); border-bottom: 2px solid var(--lex-section-faint, rgba(127, 127, 127, .8)); border-bottom-right-radius: 6px; }
-.lex-live-grip:hover, .lex-live-grip.is-on { opacity: 1; }
-@media (hover: none) { .lex-live-grip { opacity: 1; } }
-html.lex-board-gesture .lex-live-grip { pointer-events: none; }
 .lex-live-frame.is-drop, .lex-live-frame.is-merge { box-shadow: inset 0 0 0 2px var(--lex-section-attention, var(--attention, #f2c14b)); }
+/* The screen 4 × 2 (lex-section.css В7.97): the chat of a tile that will change places, of the tile in the hand (its place
+ * pale), of a tile just landed. */
+.lex-live-frame.is-swap { box-shadow: inset 0 0 0 2px var(--lex-reply); }
+.lex-live-frame.is-ready.is-lifting { opacity: 0.35; }
+.lex-live-frame.is-landed { animation: lex-board-landed 600ms ease-out; }
 /* The preview of a live chat while its frame loads for the first time; never over a chat that is up. */
 .lex-live-wait { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 0 12px 10px; }
 
@@ -617,7 +613,7 @@ html.lex-board-gesture .lex-live-grip { pointer-events: none; }
 }
 /* A card is on screen before its chat is ready: the field comes when it can be used. */
 .wc-main.is-news-opening .wc-composer-wrap { visibility: hidden; }
-.wc-sections, .wc-rail, .wc-section-head, .wc-today, .wc-flow, .wc-flow-drawer, .wc-flow-blank, .wc-sidebar-new, .wc-section-host, .lex-section-place, .lex-agents-log, .wc-turn-news, .wc-sheet {
+.wc-sections, .wc-rail, .wc-section-head, .wc-today, .wc-flow, .wc-flow-drawer, .wc-flow-blank, .wc-sidebar-new, .wc-section-host, .lex-section-place, .lex-agents-log, .wc-turn-news, .wc-sheet, .lex-catalog {
   --lex-section-menu:   var(--bg-raised);
   --lex-section-surface: var(--bg-surface);
   --lex-section-bubble: var(--bg-bubble);
@@ -714,7 +710,7 @@ html.lex-board-gesture .lex-live-grip { pointer-events: none; }
 .wc-main.is-home .wc-today:not(.is-board) { flex: 1 1 auto; max-height: none; padding-bottom: calc(var(--wc-composer-h, 88px) + 12px); }
 
 /* ── The wide window (iteration 2 of docs/PLAN-HOME-TODAY-FLOW.md; ios/Lex/STANDARD.md В7.88, В7.89) ──────────────
- * From 900 (wc-app.js, RAIL_WIDE; never in the window of one chat, and only for an account with chats of people) the
+ * From 1100 (wc-app.js, RAIL_WIDE; never in the window of one chat, and only for an account with chats of people) the
  * rail stands on the left, 74, the whole height, and everything else right of it: the panel of the chats of Lex comes out
  * right of the rail and slides out under it, its dimming leaves the rail free, and the entries of the sections are not
  * in the panel (they are on the rail). Narrower — as without the rail: the blocks over the list, the panel by ≡. */
@@ -822,9 +818,9 @@ html.lex-board-gesture .lex-live-grip { pointer-events: none; }
 .wc-main.is-thin .wc-section-head.is-cal { order: 2; flex: 1 0 100%; padding: 0 8px 8px; }
 .wc-main.is-thin .wc-section-head.is-cal > .wc-section-head-title { display: none; }
 .wc-main.is-thin .wc-section-host > .lex-section:not(.is-inner) > .lex-section-bar { display: none; }
-/* «Add block» and «N blocks below ↓» in the thin bar (В7.88, В7.109): the button of a message as a plate 32 with the
+/* «Add block» in the thin bar (В7.88, В7.109): the button of a message as a plate 32 with the
  * radius 8 in a zone of 44 that overlaps the bar by 2 above and below — the bar stays 40 (it was 48 with a whole button 44). */
-.wc-main.is-thin .wc-topbar :is(.wc-add-block, .wc-blocks-below) {
+.wc-main.is-thin .wc-topbar .wc-add-block {
   margin-top: -2px;
   margin-bottom: -2px;
   border: solid transparent;
@@ -877,7 +873,7 @@ html[data-lex-titlebar] .wc-main .wc-topbar .wc-icon-btn.lex-profi-clean.is-on {
 }
 /* The person of an order chat (its photo 40 and two lines) overlaps the bar by 2 above and below, as the zones. */
 html[data-lex-titlebar] .wc-main .wc-topbar #wc-profi-person { margin-top: -2px; margin-bottom: -2px; }
-html[data-lex-titlebar] .wc-main .wc-topbar :is(.wc-add-block, .wc-blocks-below) {
+html[data-lex-titlebar] .wc-main .wc-topbar .wc-add-block {
   margin-top: -2px;
   margin-bottom: -2px;
   border: solid transparent;
@@ -940,6 +936,8 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
  * capsule and no gear of Profi.ru under it. */
 .wc-today.is-board { flex: 1 1 auto; max-height: none; padding: var(--wc-topbar-h, 52px) 0 0; overflow: hidden; scrollbar-gutter: auto; }
 .wc-today.is-board > * { flex: 1 1 auto; max-width: none; margin: 0; }
+/* The catalog «Add block» open (lex-section.css В7.109): the board beside it, narrower by its 370. */
+.wc-main.has-catalog .wc-today.is-board { padding-right: 370px; }
 /* The catalog «Add block» (В7.109) stands OVER the right of the board (the live pass of 29.11.2026): the board keeps its
  * width, no tile is laid again or drawn narrower while it is open. */
 /* В7.110 the column of chats in the window of a folder: 300 on the left, the whole height, a line on its right; the chat
@@ -2245,6 +2243,9 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 .wc-menu-item svg { width: 16px; height: 16px; color: var(--fg-muted); }
 .wc-menu-item.is-danger { color: var(--danger); }
 .wc-menu-item.is-danger svg { color: var(--danger); }
+/* An item that has no room now (В7.8 `disabled`, ⋯ → Size of a tile on the screen 4 × 2): pale, not pressed. */
+.wc-menu-item:disabled { opacity: 0.5; cursor: default; }
+.wc-menu-item:disabled:hover { background: none; }
 /* The menu with notes (В7.60): 6 inside, items with a second line, the icon 18, the check of the chosen. */
 .wc-menu.is-notes { width: 300px; max-width: calc(100vw - 16px); box-sizing: border-box; padding: 6px; }
 .wc-menu.is-notes .wc-menu-item { align-items: flex-start; min-height: 44px; }
@@ -2281,9 +2282,6 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 /* «+ Add block» of the thin bar (the designer's): the common button, small, before ⋯. */
 .wc-add-block[hidden] { display: none; }
 .wc-add-block { margin-right: 4px; }
-/* «N blocks below ↓» (lex-board.js): the same common button, before «Add block»; a press scrolls to the first of them. */
-.wc-blocks-below[hidden] { display: none; }
-.wc-blocks-below { margin-right: 4px; font-variant-numeric: tabular-nums; }
 
 /* The marks of «New space» (the designer's dialog, 29.11.2026): the pills of the common tabs, eight in a row. */
 .wc-modal-card .wc-tabs.wc-space-marks { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; margin: 4px 0 10px; }

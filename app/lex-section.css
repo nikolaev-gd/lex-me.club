@@ -926,22 +926,17 @@ html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) 
 .lex-board-col > .lex-today { flex: 0 0 auto; }
 .lex-board-col > .lex-today + .lex-today { margin-top: 0; }
 
-/* ── В7.97 the grid of tiles (lex-board.js; the designer's grid, plitki-maket 29.11.2026; «Сетка — финал») ───────────
- * The board of a wide window is a grid of cells of one size, 64 by 110, 8 between cells and 8 around, as many columns
- * as the window has room for; a tile stands on whole cells at any size (1 to all the columns wide, 1 and more high), the usual ones sticky,
- * and never changes it with the window. A tile is a card of 18 rounded corners on the
- * surface; its place is a transform (the compositor moves it), and a tile moved by the board glides there in 360 ms.
- * The whole tile is its handle (what is pressed or typed into in it is not); ⋯ stands at its top right and the corner
- * at its bottom right on hover. The tile dragged follows the mouse a little larger, with the shadow of what floats; the
- * place it will take is a dashed frame; the size the corner gives stands in the middle of the tile. A tile on the whole
- * board stands over the board in its place. */
+/* ── В7.97 the screen of tiles (lex-board.js; Gennady 04.12.2026, «экран как у айпада», boards 5–8 of the mockup) ──────
+ * The board of a wide window is one screen: 4 columns × 2 rows of cells that share the board (8 between cells and 8
+ * around), no scroll. A tile stands on whole cells at one of four sizes — Small 1×1, Tall 1×2, Wide 2×1, Large 2×2 — and
+ * stays where it was put: nothing moves by itself, nothing glides. A tile is a card of 18 rounded corners on the surface;
+ * its place is a transform. ⋯ stands at its top right on hover; it is moved by its head and sized by any edge or corner
+ * (the zones of the hand, no handles at rest). An empty cell is the ground; under the mouse — a dashed outline and «+».
+ * The dashes of the board are only two: the slot (where a thing will stand) and an empty cell under the mouse (В7.97,
+ * the exception of В5). A tile on the whole board stands over the board in its place. */
 .lex-board.is-grid { position: relative; display: flex; flex-direction: column; padding: 0; overflow: hidden; grid-template-columns: none; }
-.lex-board.is-grid > .lex-board-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; box-sizing: border-box;
-  /* The place of a classic scroll bar (a Mac with a mouse) is kept always and thin: the columns are counted over the whole
-     width, the bar never takes a column (lex-board.js widthNow) — wider than the margin of the board, it lies over the last
-     points of the tiles at the right edge, and the grid is clipped there. */
-  scrollbar-gutter: stable; scrollbar-width: thin; }
-.lex-grid { position: relative; min-height: 100%; overflow-x: clip; }
+.lex-board.is-grid > .lex-board-scroll { flex: 1 1 auto; min-height: 0; overflow: hidden; box-sizing: border-box; }
+.lex-grid { position: relative; height: 100%; overflow: clip; }
 .lex-board.is-grid .lex-board-block {
   position: absolute;
   left: 0;
@@ -951,51 +946,126 @@ html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) 
   border-radius: 18px;
   overflow: hidden;
   background: var(--lex-section-surface, transparent);
-  will-change: transform;
   touch-action: none;
-  transition: transform 360ms cubic-bezier(.2, .9, .25, 1), width 360ms cubic-bezier(.2, .9, .25, 1), height 360ms cubic-bezier(.2, .9, .25, 1), box-shadow 200ms ease;
+  transition: box-shadow 200ms ease, opacity 150ms ease;
 }
-.lex-grid.is-still-anim .lex-board-block, .lex-grid.is-still-anim .lex-grid-slot { transition: none; }
 .lex-board.is-still .lex-board-block { position: absolute; left: 0; top: 0; border-radius: 18px; overflow: hidden; }
-.lex-board.is-grid .lex-board-block.is-dragging { z-index: 50; transition: box-shadow 200ms ease; box-shadow: var(--shadow-lg); cursor: grabbing; }
-/* A tile taller than the visible board, scrolled past its top: its heads and ⋯ ride down with the view (lex-board.js lift). */
-.lex-board-block.is-lifted > .lex-grid-more { z-index: 4; transform: translateY(var(--lex-lift, 0px)); }
-.lex-board-block.is-lifted .lex-today-head, .lex-board-block.is-lifted .lex-board-chat-head {
-  position: relative; z-index: 3; transform: translateY(var(--lex-lift, 0px));
-  background: var(--lex-section-surface-solid, var(--bg)); }
+/* The tile in the hand: its place pale (the card under the hand is .lex-board-ghost). */
+.lex-board.is-grid .lex-board-block.is-lifting { opacity: 0.35; }
 /* The chat pulled out again stands here already: its tile is lit instead of a second one (B08, 29.11.2026). */
 .lex-board.is-grid .lex-board-block.is-found { animation: lex-board-found 1.2s ease-out; }
 @keyframes lex-board-found { 0%, 40% { box-shadow: 0 0 0 2.5px var(--attention, var(--line-strong)); } 100% { box-shadow: 0 0 0 0 transparent; } }
-/* Under its own live chat (the frames are 6, wc-app.css): the tile stands on its cells and lies over nothing. */
-.lex-board.is-grid .lex-grid > .lex-board-block.is-resizing { z-index: 1; transition: none; box-shadow: 0 0 0 1.5px var(--line-strong, var(--lex-section-line)); }
+/* A tile just put on the board (a row let go on a free cell, the catalog): its frame lights for 600 ms. */
+.lex-board.is-grid .lex-board-block.is-landed { animation: lex-board-landed 600ms ease-out; }
+@keyframes lex-board-landed { 0%, 50% { box-shadow: inset 0 0 0 2px var(--line-strong); } 100% { box-shadow: inset 0 0 0 2px transparent; } }
+/* A tile of the same size under the one carried: they change places when the hand lets go. */
+.lex-board.is-grid .lex-board-block.is-swap { box-shadow: inset 0 0 0 2px var(--lex-reply); }
+.lex-board.is-grid .lex-board-block.is-swap::after {
+  content: "Swap";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 8;
+  transform: translate(-50%, -50%);
+  padding: 4px 12px;
+  border-radius: 12px;
+  background: var(--bg-raised);
+  color: var(--lex-reply);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  pointer-events: none;
+}
+.lex-board.is-grid .lex-board-block.is-resizing { z-index: 1; }
+/* The slot: where the thing in the hand, or the block of the catalog, will stand. Over the live chats (6). */
 .lex-grid-slot {
   position: absolute;
   left: 0;
   top: 0;
-  z-index: 0;
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   box-sizing: border-box;
   border-radius: 18px;
   background: var(--lex-section-wash, transparent);
   border: 1.5px dashed var(--line-strong, var(--lex-section-line));
   pointer-events: none;
-  transition: transform 360ms cubic-bezier(.2, .9, .25, 1), width 360ms cubic-bezier(.2, .9, .25, 1), height 360ms cubic-bezier(.2, .9, .25, 1);
 }
 .lex-grid-slot[hidden] { display: none; }
-/* While a hand moves a tile or its corner, the others step aside at once (no slide): tiles never overlap, not even for
-   the frames of a slide (Gennady; the reviewer's frames 29.11.2026). The corner: the tile stands on its cells, under the
-   hand only the outline of the slot, over the tiles and without a fill. */
-.lex-board-gesture .lex-grid > .lex-board-block:not(.is-dragging) { transition: box-shadow 200ms ease; }
-.lex-board-gesture .lex-grid-slot { transition: none; }
-/* Over the live chats of the tiles (6), under the tile in the hand (50). */
-.lex-board.is-dragging .lex-grid-slot { z-index: 7; }
-.lex-board.is-corner .lex-grid-slot { z-index: 46; background: transparent; }
+.lex-grid-slot-words { display: none; padding: 4px 12px; border-radius: 12px; background: var(--bg-raised); color: var(--fg-muted); font-size: 13px; line-height: 18px; }
+.lex-grid-slot.has-words { align-items: flex-start; padding-top: 12px; }
+.lex-grid-slot.has-words > .lex-grid-slot-words { display: block; }
+/* An empty cell: the ground at rest; under the mouse — a dashed outline with the radius of a tile and «+»; a press — the
+ * catalog aimed at it. */
+.lex-grid-cell {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+  border: 1.5px dashed transparent;
+  border-radius: 18px;
+  background: transparent;
+  color: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+.lex-grid-cell-plus { font-size: 16px; font-weight: 400; line-height: 20px; }
+.lex-board.is-grid:not(.is-dragging):not(.is-corner):not(.is-locked) .lex-grid-cell:hover,
+.lex-grid-cell:focus-visible { border-color: var(--line-strong); color: var(--fg-faint); outline: none; }
+.lex-board.is-locked .lex-grid-cell { cursor: default; }
+/* The zones of the hand at the borders of a tile (lex-board.js edgesFor): a layer of their own as big as the tile, over
+ * the live chats (7); an edge 8 wide (4 out, 4 in), a corner 22 (4 out, 18 in). Under the mouse — a strip of 2 of
+ * --line-strong along that edge and its cursor; nothing at rest. */
+.lex-board-edges { position: absolute; left: 0; top: 0; z-index: 7; pointer-events: none; }
+.lex-board.is-still .lex-board-edges, .lex-board.has-focus .lex-board-edges, .lex-board.is-dragging .lex-board-edges, .lex-board.is-locked .lex-board-edges { display: none; }
+.lex-board-edge { position: absolute; pointer-events: auto; touch-action: none; }
+.lex-board-edge[data-edge="n"] { left: 18px; right: 18px; top: -4px; height: 8px; cursor: ns-resize; }
+.lex-board-edge[data-edge="s"] { left: 18px; right: 18px; bottom: -4px; height: 8px; cursor: ns-resize; }
+.lex-board-edge[data-edge="e"] { top: 18px; bottom: 18px; right: -4px; width: 8px; cursor: ew-resize; }
+.lex-board-edge[data-edge="w"] { top: 18px; bottom: 18px; left: -4px; width: 8px; cursor: ew-resize; }
+.lex-board-edge[data-edge="nw"] { left: -4px; top: -4px; width: 22px; height: 22px; cursor: nwse-resize; }
+.lex-board-edge[data-edge="se"] { right: -4px; bottom: -4px; width: 22px; height: 22px; cursor: nwse-resize; }
+.lex-board-edge[data-edge="ne"] { right: -4px; top: -4px; width: 22px; height: 22px; cursor: nesw-resize; }
+.lex-board-edge[data-edge="sw"] { left: -4px; bottom: -4px; width: 22px; height: 22px; cursor: nesw-resize; }
+/* The strip: 2 along the edge of the tile (4 into the zone), the corner — both of its edges. */
+.lex-board-edge::before, .lex-board-edge::after { content: ""; position: absolute; display: none; background: var(--line-strong); border-radius: 2px; }
+.lex-board-edge[data-edge="n"]::before { left: 0; right: 0; top: 3px; height: 2px; }
+.lex-board-edge[data-edge="s"]::before { left: 0; right: 0; bottom: 3px; height: 2px; }
+.lex-board-edge[data-edge="e"]::before { top: 0; bottom: 0; right: 3px; width: 2px; }
+.lex-board-edge[data-edge="w"]::before { top: 0; bottom: 0; left: 3px; width: 2px; }
+.lex-board-edge[data-edge="nw"]::before, .lex-board-edge[data-edge="ne"]::before { left: 0; right: 0; top: 3px; height: 2px; }
+.lex-board-edge[data-edge="sw"]::before, .lex-board-edge[data-edge="se"]::before { left: 0; right: 0; bottom: 3px; height: 2px; }
+.lex-board-edge[data-edge="nw"]::after, .lex-board-edge[data-edge="sw"]::after { top: 0; bottom: 0; left: 3px; width: 2px; }
+.lex-board-edge[data-edge="ne"]::after, .lex-board-edge[data-edge="se"]::after { top: 0; bottom: 0; right: 3px; width: 2px; }
+.lex-board-edge:hover::before, .lex-board-edge:hover::after { display: block; }
+.lex-board-edges[data-on="n"] > [data-edge="n"]::before, .lex-board-edges[data-on="s"] > [data-edge="s"]::before,
+.lex-board-edges[data-on="e"] > [data-edge="e"]::before, .lex-board-edges[data-on="w"] > [data-edge="w"]::before,
+.lex-board-edges[data-on="nw"] > [data-edge="nw"]::before, .lex-board-edges[data-on="nw"] > [data-edge="nw"]::after,
+.lex-board-edges[data-on="ne"] > [data-edge="ne"]::before, .lex-board-edges[data-on="ne"] > [data-edge="ne"]::after,
+.lex-board-edges[data-on="sw"] > [data-edge="sw"]::before, .lex-board-edges[data-on="sw"] > [data-edge="sw"]::after,
+.lex-board-edges[data-on="se"] > [data-edge="se"]::before, .lex-board-edges[data-on="se"] > [data-edge="se"]::after { display: block; }
 .lex-board.is-grid:focus { outline: none; }
 .lex-board-block > .lex-today { height: 100%; box-sizing: border-box; margin: 0; border-radius: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; background: transparent; }
 .lex-board-block > .lex-today + .lex-today { margin-top: 0; }
 .lex-board-block > .lex-today > .lex-today-head:first-child { position: sticky; top: 0; z-index: 1; background: var(--lex-section-surface, inherit); padding-right: 40px; }
 .lex-board.is-grid:not(.is-still):not(.is-locked) .lex-board-block { cursor: default; }
+/* The head moves its tile. */
+.lex-board.is-grid:not(.is-still):not(.is-locked):not(.has-focus) .lex-grid > .lex-board-block .lex-today-head { cursor: grab; }
 .lex-board.is-dragging, .lex-board.is-dragging * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
-.lex-board.is-corner, .lex-board.is-corner * { cursor: nwse-resize !important; user-select: none; -webkit-user-select: none; }
+.lex-board.is-corner, .lex-board.is-corner * { user-select: none; -webkit-user-select: none; }
+.lex-board.is-corner .lex-board-edges.is-on { z-index: 46; }
+html.lex-board-gesture:has(.lex-board-edges[data-on="n"]), html.lex-board-gesture:has(.lex-board-edges[data-on="n"]) *,
+html.lex-board-gesture:has(.lex-board-edges[data-on="s"]), html.lex-board-gesture:has(.lex-board-edges[data-on="s"]) * { cursor: ns-resize !important; }
+html.lex-board-gesture:has(.lex-board-edges[data-on="e"]), html.lex-board-gesture:has(.lex-board-edges[data-on="e"]) *,
+html.lex-board-gesture:has(.lex-board-edges[data-on="w"]), html.lex-board-gesture:has(.lex-board-edges[data-on="w"]) * { cursor: ew-resize !important; }
+html.lex-board-gesture:has(.lex-board-edges:is([data-on="nw"], [data-on="se"])), html.lex-board-gesture:has(.lex-board-edges:is([data-on="nw"], [data-on="se"])) * { cursor: nwse-resize !important; }
+html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])), html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])) * { cursor: nesw-resize !important; }
 /* While a gesture of the board lasts (`gesture` in lex-board.js), no text on the whole page is selected. */
 .lex-board-gesture, .lex-board-gesture * { user-select: none !important; -webkit-user-select: none !important; }
 .lex-board-block > .lex-skel { height: 100%; }
@@ -1005,47 +1075,53 @@ html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) 
 /* A row's own ⋯ under the tile's ⋯ (a list scrolled a little): the row's wins (item 16b, 29.11.2026). */
 .lex-board.is-grid .lex-board-block .lex-section-row .lex-section-more { position: relative; z-index: 3; }
 .lex-board-block:hover > .lex-grid-more, .lex-grid-more:focus-visible, .lex-grid-more[aria-expanded="true"] { opacity: 1; }
-.lex-board.is-still .lex-grid-more, .lex-board-block.is-dragging > .lex-grid-more { display: none; }
-.lex-board-grip { position: absolute; right: 0; bottom: 0; z-index: 2; width: 22px; height: 22px; cursor: nwse-resize; touch-action: none; opacity: 0; transition: opacity 150ms ease; }
-.lex-board-grip::before {
-  content: "";
-  position: absolute;
-  right: 5px;
-  bottom: 5px;
-  width: 9px;
-  height: 9px;
-  box-sizing: border-box;
-  border-right: 2px solid var(--lex-section-faint, rgba(127, 127, 127, .8));
-  border-bottom: 2px solid var(--lex-section-faint, rgba(127, 127, 127, .8));
-  border-bottom-right-radius: 3px;
-}
-.lex-board-block:hover > .lex-board-grip, .lex-board-block.is-resizing > .lex-board-grip { opacity: 1; }
-.lex-board.is-still .lex-board-grip, .lex-board-block.is-full > .lex-board-grip { display: none; }
-@media (hover: none) { .lex-board-grip, .lex-grid-more { opacity: 1; } }
-/* In the grid, not in the tile (its live chat would cover it); its place is a transform (lex-board.js startCorner). */
-.lex-grid > .lex-board-size {
+.lex-board.is-still .lex-grid-more { display: none; }
+@media (hover: none) { .lex-grid-more { opacity: 1; } }
+/* The pills of an edge in the hand: the size by its corner («Tall»), the neighbour in the way by the edge. In the grid,
+ * not in the tile (its live chat would cover it); their place is a transform (lex-board.js startEdge). */
+.lex-grid > .lex-board-size, .lex-grid > .lex-board-blocked {
   position: absolute;
   inset: 0 auto auto 0;
   z-index: 47;
   padding: 4px 10px;
   box-sizing: border-box;
-  border-radius: 10px;
-  background: var(--lex-section-fg, currentColor);
-  color: var(--lex-section-bg-on-fg, var(--lex-section-bg));
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 18px;
-  font-variant-numeric: tabular-nums;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  max-width: 240px;
   pointer-events: none;
 }
-/* By the corner: the size and the levels a list shows («10 × 6 · 2 levels»); yellow on a usual size, which holds the
- * corner a little; at the smallest the tile may be — why it goes no further. */
-.lex-grid > .lex-board-size.is-stuck { background: var(--lex-section-attention, var(--attention, #f2c14b)); color: var(--lex-section-fg, currentColor); }
-.lex-board-ghost { position: fixed; z-index: 90; margin: 0; pointer-events: none; opacity: .92; border-radius: 10px; box-shadow: var(--shadow-lg); }
-.lex-board-ghost > .lex-board-grip { display: none; }
+.lex-grid > .lex-board-size { background: var(--lex-section-fg, currentColor); color: var(--lex-section-bg-on-fg, var(--lex-section-bg)); }
+.lex-grid > .lex-board-blocked { background: var(--bg-raised); color: var(--fg); box-shadow: var(--shadow-lg); }
+.lex-grid > .lex-board-blocked[hidden] { display: none; }
+/* The card in the hand (fixed, over everything of the page but the menus): the tile carried — its size and its head; a row
+ * pulled out — its face, its name and its line. */
+.lex-board-ghost { position: fixed; left: 0; top: 0; z-index: 90; margin: 0; pointer-events: none; box-shadow: var(--shadow-lg); }
+.lex-board-ghost.is-tile { box-sizing: border-box; overflow: hidden; border-radius: 18px; background: var(--lex-section-surface-solid, var(--bg-raised)); opacity: 0.85; }
+.lex-board-ghost.is-tile > .lex-today-head { pointer-events: none; }
+.lex-board-ghost.is-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 240px;
+  padding: 8px 12px;
+  box-sizing: border-box;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--bg-raised);
+  opacity: 0.85;
+}
+.lex-board-ghost.is-row > :first-child:not(.lex-board-ghost-words) { flex: none; }
+.lex-board-ghost-words { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
+.lex-board-ghost-name { overflow: hidden; color: var(--fg); font-size: 14px; font-weight: 600; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
+.lex-board-ghost-line { overflow: hidden; color: var(--fg-muted); font-size: 13px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+.lex-board-ghost.is-carry { border-radius: 12px; opacity: 0.92; }
+/* The row a card was pulled out of: pale, in its place (the list does not move). */
+.lex-board-pulled { opacity: 0.5; }
 .lex-board.has-focus > .lex-board-scroll { visibility: hidden; }
 .lex-board-focus { position: absolute; inset: 8px; z-index: 5; display: flex; }
 /* The tile on the whole board is exactly the board: what scrolls in it scrolls inside (a chat keeps its field at the
@@ -1053,6 +1129,7 @@ html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) 
  * its content and as tall as everything in it (29.11.2026). */
 .lex-board .lex-board-focus > .lex-board-block { position: relative; flex: 1 1 auto; height: 100%; min-width: 0; }
 .lex-board-focus > .lex-board-block > .lex-today { box-shadow: var(--shadow-lg); }
+@media (prefers-reduced-motion: reduce) { .lex-board.is-grid .lex-board-block.is-landed { animation: none; } }
 /* One cell (1×1): the mark of the block and its number, nothing else; a press opens what it stands for. */
 .lex-board-block > .lex-today.lex-board-icon { display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 0; }
 .lex-board-block > .lex-today.lex-board-icon > .lex-today-head:first-child { position: relative; padding: 0; min-height: 0; justify-content: center; }
@@ -1120,9 +1197,11 @@ html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) 
 .lex-chats-panel-body > .lex-today { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; border-radius: 0; background: transparent; }
 
 /* ── В7.109 the catalog «Add block» (webchat/wc-board-catalog.js, 29.11.2026) ─────────────────────────────────────────
- * A panel 370 on the right of the board, under the bar, a line and a shadow on its left — it stands over the board, which
- * keeps its width (the live pass of 29.11.2026). The head «Add block» with ×, the field of search, «To <space>», the groups of what can be a tile as the
- * lines of the standard (В7.21); a line already on the space says «In this space». */
+ * A panel 370 on the right of the board, under the bar, a line on its left — the board beside it is narrower by as much
+ * (the screen 4 × 2 of 04.12.2026: the slot of the block in the last column stays seen; wc-app.css .has-catalog). The
+ * head «Add block» with ×, the field of search, the groups of what can be a tile as the lines of the standard (В7.21) —
+ * a line already on the space says «In this space», the line picked is lit — and at the bottom one main «Add» (no sizes,
+ * no preview), pale with its reason above it when the screen has no free cell. */
 .lex-catalog {
   position: absolute;
   top: var(--wc-topbar-h, 40px);
@@ -1167,12 +1246,11 @@ html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) 
 .lex-catalog-here { flex: none; color: var(--lex-section-faint, inherit); font-size: 11.5px; line-height: 16px; }
 .lex-catalog-row.is-off { cursor: default; }
 .lex-catalog-row.is-off .lex-catalog-name { color: var(--lex-section-faint, inherit); }
-.lex-catalog-prev { display: flex; flex-direction: column; gap: 10px; min-width: 0; margin: 4px 0 10px; padding: 10px; border-radius: 12px; background: var(--lex-section-bg, transparent); }
-.lex-catalog-sizes { flex-wrap: wrap; }
-.lex-catalog-shot { position: relative; display: flex; justify-content: center; overflow: hidden; }
-.lex-catalog-tile { position: absolute; top: 0; flex: none; transform-origin: 50% 0; border-radius: 18px; overflow: hidden; background: var(--lex-section-surface, transparent); pointer-events: none; }
-.lex-catalog-tile > .lex-today { height: 100%; box-sizing: border-box; overflow: hidden; }
+.lex-catalog-foot { display: flex; flex: 0 0 auto; flex-direction: column; gap: 8px; padding: 12px 16px 16px; border-top: 1px solid var(--lex-section-line, rgba(127, 127, 127, .25)); }
+.lex-catalog-note { margin: 0; color: var(--fg-muted); font-size: 13px; line-height: 18px; }
+.lex-catalog-note[hidden] { display: none; }
 .lex-catalog-add { width: 100%; }
+.lex-catalog-add:disabled { opacity: 0.5; cursor: default; }
 .lex-catalog .lex-empty { padding: 40px 10px; }
 
 /* A small block: a big number, the faces after it, or one line (В7.97). */

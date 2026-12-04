@@ -1520,7 +1520,7 @@
 
   // ══ The parts of the wide window of 27.11.2026 (ios/Lex/STANDARD.md, В7.88–В7.89; iteration 2 of
   // docs/PLAN-HOME-TODAY-FLOW.md) ═══════════════════════════════════════════════════════════════════════════════
-  // The page and the Mac app in a window from 900: the rail on the left (the modes Today and Flow, the entries of the
+  // The page and the Mac app in a window from 1100: the rail on the left (the modes Today and Flow, the entries of the
   // sections, Settings) and the board «Today» on the whole window. The iPhone has neither: its screen is never that wide.
 
   // The marks of the rail that are not marks of a section (viewBox 24, a line): Today — the sun (the tile «Today» of the

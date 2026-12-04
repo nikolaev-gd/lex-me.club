@@ -259,6 +259,8 @@
   //   { label, icon | iconUrl | svg, danger, onSelect }      an item; `note` — the second line (В7.60), `checked` (true or
   //                                                          false) — a choice; `kbd` — its key at the right («⌘D», «---»);
   //                                                          `keys` — more words a filter field finds it by;
+  //                                                          `disabled` — seen pale (0.5), not pressed nor reached by
+  //                                                          the arrows (В7.8: a choice that has no room now);
   //   { label, icon | svg, items: [...] | () => [...] }      an item that opens a submenu at its side: on hover, a click
   //                                                          or →; ← and Escape go back to it;
   //   { separator }  { head: 'text' }
@@ -348,12 +350,12 @@
         input.addEventListener('keydown', (e) => {
           if (e.key === 'Enter' && !e.isComposing) {
             e.preventDefault();
-            const first = f.filter && host.querySelector('.wc-menu-item:not([hidden])');
+            const first = f.filter && host.querySelector('.wc-menu-item:not([hidden]):not([disabled])');
             if (f.onEnter) { if (f.onEnter(input.value) !== false) closeMenu(); }
             else if (first) first.click();
           } else if (e.key === 'ArrowDown') {
             e.preventDefault();
-            const first = host.querySelector('.wc-menu-item:not([hidden])');
+            const first = host.querySelector('.wc-menu-item:not([hidden]):not([disabled])');
             if (first) first.focus();
           }
         });
@@ -361,7 +363,7 @@
       }
       if (it.grid) {
         return el('.wc-menu-grid' + (it.sizes ? '.is-sizes' : ''), { role: 'group' }, it.grid.map((c) => {
-          const b = el('button.wc-menu-item.is-cell' + (it.sizes ? '.is-size' : '') + (c.on ? '.is-on' : ''), { type: 'button', role: 'menuitem', title: c.title || null, 'aria-label': c.title || c.label, dataset: { words: wordsOf(c) + ' ' + (c.title || '').toLowerCase() } });
+          const b = el('button.wc-menu-item.is-cell' + (it.sizes ? '.is-size' : '') + (c.on ? '.is-on' : ''), { type: 'button', role: 'menuitem', title: c.title || null, 'aria-label': c.title || c.label, disabled: c.disabled ? true : null, dataset: { words: wordsOf(c) + ' ' + (c.title || '').toLowerCase() } });
           // A cell of sizes (⋯ of a tile, the designer's): the shape of the size drawn small over its words.
           if (it.sizes && c.shape) b.append(el('i', { style: { width: `${c.shape.w}px`, height: `${c.shape.h}px` } }), el('span', { text: c.label }));
           else b.textContent = c.label;
@@ -376,8 +378,9 @@
       const sub = !!it.items;
       const b = el('button.wc-menu-item' + (it.danger ? '.is-danger' : '') + (it.checked ? '.is-checked' : ''), {
         type: 'button', role: choice ? 'menuitemradio' : 'menuitem', 'aria-checked': choice ? String(!!it.checked) : null,
-        'aria-haspopup': sub ? 'menu' : null, dataset: { words: wordsOf(it) },
+        'aria-haspopup': sub ? 'menu' : null, disabled: it.disabled ? true : null, dataset: { words: wordsOf(it) },
         onclick: () => {
+          if (it.disabled) return;
           if (sub) { openSub(b, it, ctl, true); return; }
           closeMenu(); it.onSelect();
         },
@@ -424,7 +427,7 @@
     if (focusFirst) focusIn(sub);
   }
   function focusIn(host) {
-    const f = host && (host.querySelector('.wc-menu-field') || host.querySelector('.wc-menu-item:not([hidden])'));
+    const f = host && (host.querySelector('.wc-menu-field') || host.querySelector('.wc-menu-item:not([hidden]):not([disabled])'));
     if (f) f.focus({ preventScroll: true });
   }
 
@@ -441,7 +444,7 @@
         if (b) { b.classList.add('is-active'); b.scrollIntoView({ block: 'nearest' }); }
       },
       move(d) {
-        const list = [...host.querySelectorAll('.wc-menu-item:not([hidden])')];
+        const list = [...host.querySelectorAll('.wc-menu-item:not([hidden]):not([disabled])')];
         if (!list.length) return;
         const at = list.indexOf(ctl.active);
         ctl.setActive(list[at < 0 ? (d > 0 ? 0 : list.length - 1) : (at + d + list.length) % list.length]);
@@ -483,7 +486,7 @@
       const card = inSub ? sub : host;
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         if (document.activeElement && document.activeElement.classList.contains('wc-menu-field') && e.key === 'ArrowDown') return;
-        const list = [...card.querySelectorAll('.wc-menu-item:not([hidden])')];
+        const list = [...card.querySelectorAll('.wc-menu-item:not([hidden]):not([disabled])')];
         if (!list.length) return;
         e.preventDefault();
         const at = list.indexOf(document.activeElement);

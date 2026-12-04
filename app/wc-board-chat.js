@@ -7,8 +7,9 @@
 // window's one thread and one field moved from tile to tile and the other tiles were snapshots.
 //
 // Which chat stands live in which tile:
-//   · a chat tile with room for the feed and the field (4×4 and larger at 1000×650 and 1440×900) — its chat (a merged
-//     tile — the chat of its tab), always, without a press;
+//   · a chat tile with room for the feed and the field (Tall, Wide and Large of the screen 4 × 2; never Small — Gennady
+//     04.12.2026: a small chat shows its head and its last messages) — its chat (a merged tile — the chat of its tab),
+//     always, without a press;
 //   · a list with room for a column (Messengers, a folder, Agent chats, Agents, News) — the unit «list + open»
 //     (wc-board-unit.js): the chat pressed is a column of its own (leaf), each with its own place and slot; the list
 //     keeps its own (each list its own, whatever stands in other tiles); nothing pressed yet — the chat that waits, the
@@ -324,6 +325,9 @@
     }
     // The tile has room for a chat: its height keeps THREAD_MIN of the thread between its head and the field.
     const roomy = (h) => h >= HEAD_H + FIELD_H + THREAD_MIN;
+    // A Small chat tile (1×1) shows its head and its last messages, however many pixels it has; a press puts it on the
+    // whole board.
+    const small = (cells) => cells === '1x1' || !!(cells && cells.w === 1 && cells.h === 1);
     function gridWrap(blockId) {
       const all = document.querySelectorAll('#wc-today .lex-board-block[data-id]');
       for (const w of all) if (w.dataset.id === blockId && !w.classList.contains('is-full')) return w;
@@ -336,6 +340,7 @@
       if (!b || !wrap) return false;
       const r = wrap.getBoundingClientRect();
       if (!roomy(r.height) || wrap.offsetWidth < LB.LIST_MIN) return false;
+      if (LB.isChat(b) && small(wrap.dataset.cells)) return false;
       if (LB.isChat(b) || (d.isList && d.isList(blockId))) return true;
       const dims = { w: b.w, h: b.h, key: wrap.dataset.cells, size: wrap.dataset.size, wide: b.w >= 8, full: false, height: r.height, width: r.width };
       return !!(d.paneOf && d.paneOf(blockId, dims, b));
@@ -353,7 +358,7 @@
         return ref ? { slot, ref, pane, pressed: true } : null;
       }
       if (LB.isChat(block)) {
-        if (!full && !roomy(dims.height || 0)) return null;
+        if (!full && (!roomy(dims.height || 0) || small(dims.cells))) return null;
         const n = newIn(slot);
         return n ? { slot, ref: n, fresh: true, pressed: true } : { slot, ref: block.chats[pickedOf(block)], pressed: full || fresh.has(slot) };
       }
@@ -473,7 +478,7 @@
         return;
       }
       tapped = { blockId, at: Date.now() };
-      if (t.closest('.lex-board-tabs, .lex-board-chat-btn, .lex-board-who, .lex-board-ent, .lex-section-place, .lex-grid-more, .lex-board-grip, .lex-today-link, .lex-section-more, .lex-tile-btns, .lex-live-host')) return;
+      if (t.closest('.lex-board-tabs, .lex-board-chat-btn, .lex-board-who, .lex-board-ent, .lex-section-place, .lex-grid-more, .lex-board-edges, .lex-today-link, .lex-section-more, .lex-tile-btns, .lex-live-host')) return;
       const row = t.closest(ROW);
       if (!row) return;
       rowAt = { blockId, at: Date.now() };

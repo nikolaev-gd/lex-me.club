@@ -29,11 +29,11 @@
 // over it: the frames stay live and follow their tiles in the same frame of the screen. The two things a gesture needs:
 //   · the board must see the pointer over the chats — while html.lex-board-gesture stands the frames take no pointer
 //     (wc-app.css; VS Code's sash does the same with every iframe of the window, base/browser/ui/sash/sash.ts);
-//   · the tile carried must not lie under another chat — the layer makes no stacking context of its own, so a frame and
-//     a tile are ordered by one scale of z-index: the frames 6, the tile carried 50 (lex-section.css), the frame of that
-//     tile 51 (.is-carried here). The line of the place (7; 46 under the corner), the size of the corner (47) and the
-//     message carried (90) stand over the frames too, as the catcher of the corner (7, gripAt) does (VS Code: a webview stands one over its anchor's z-index,
-//     base/browser/overlayLayoutElement.ts).
+//   · what the gesture shows must not lie under a chat — the layer makes no stacking context of its own, so a frame and
+//     the board are ordered by one scale of z-index: the frames 6; the zones of the hand at the borders of a tile and the
+//     slot (7, lex-board.js: an edge of a chat tile is taken over its frame), the pills of an edge (47) and the cards in
+//     the hand (90, fixed) stand over them (VS Code: a webview stands one over its anchor's z-index,
+//     base/browser/overlayLayoutElement.ts). The tile itself never moves in a gesture (the screen 4 × 2, 04.12.2026).
 //
 // create(d) — the page's side. d:
 //   layerParent           the node the layer goes into (it stays in the page for the page's life)
@@ -411,7 +411,6 @@
       if (focused === slot) focused = null;
       clearTimeout(f.waited);
       f.el.remove();
-      if (f.catcher) f.catcher.remove();
       pump();
     }
     // The queue of loading: the next frame waiting, one on the screen first.
@@ -511,32 +510,6 @@
         try { app.embedShown(word); } catch (_) { /* the frame is going */ }
       }
     }
-    // The catcher of the corner: over the frame, see-through, where the grip of its tile is. A press on it is a press on
-    // that grip (the board's own gesture, lex-board.js startCorner, takes the capture); the frame itself is never cut — a
-    // square cut out of it showed the tile under the chat and bit off the corner of the field (Gennady 01.12.2026).
-    function gripAt(f, grip, gr, wrap, L) {
-      f.grip = gr ? grip : null;
-      if (!gr) { if (f.catcher && !f.catcher.hidden) f.catcher.hidden = true; return; }
-      if (!f.catcher) {
-        const n = f.catcher = make('span', 'lex-live-grip');
-        n.setAttribute('aria-hidden', 'true');
-        n.title = 'Drag to resize';
-        const pass = (e) => {
-          if (!f.grip || !f.grip.isConnected) return;
-          e.preventDefault();
-          e.stopPropagation();
-          f.grip.dispatchEvent(new e.constructor(e.type, e));
-        };
-        n.addEventListener('pointerdown', pass);
-        n.addEventListener('contextmenu', pass);
-        layer.appendChild(n);
-      }
-      const n = f.catcher;
-      const tr = `translate(${Math.round(gr.right - L.left)}px, ${Math.round(gr.bottom - L.top)}px) translate(-100%, -100%)`;
-      if (n.hidden) n.hidden = false;
-      if (n.style.transform !== tr) n.style.transform = tr;
-      n.classList.toggle('is-on', wrap.classList.contains('is-resizing'));
-    }
     // The place of every frame, read first (all of them, one layout), then written.
     function sync() {
       const on = !!d.on();
@@ -557,17 +530,10 @@
         const c = (h.closest('.lex-board-scroll') || h.closest('#wc-today') || layer).getBoundingClientRect();
         const clip = { t: Math.max(0, c.top - r.top) / k, l: Math.max(0, c.left - r.left) / k, b: Math.max(0, r.bottom - c.bottom) / k, rt: Math.max(0, r.right - c.right) / k };
         if (clip.t + clip.b >= H || clip.l + clip.rt >= W) { rows.push({ f, r: null }); continue; }
-        // The grip of the tile is under the frame: its catcher stands over the frame (gripAt), nothing of the chat is cut.
         const wrap = h.closest('.lex-board-block');
-        const grip = wrap && wrap.querySelector('.lex-board-grip');
-        const gr = grip && grip.getClientRects().length ? grip.getBoundingClientRect() : null;
-        // Only the corner of the tile the frame lies over, and only while that corner is in view.
-        const over = gr && gr.right > r.left && gr.left < r.right && gr.bottom > r.top && gr.top < r.bottom;
-        const seen = over && gr.right <= c.right + 1 && gr.bottom <= c.bottom + 1 && gr.left >= c.left && gr.top >= c.top;
-        rows.push({ f, r, W, H, k, clip, wrap, grip, gr: seen && !wrap.classList.contains('is-dragging') ? gr : null });
+        rows.push({ f, r, W, H, k, clip, wrap });
       }
-      for (const { f, r, W, H, k, clip, wrap, grip, gr } of rows) {
-        gripAt(f, r ? grip : null, r ? gr : null, wrap, L);
+      for (const { f, r, W, H, k, clip, wrap } of rows) {
         const s = f.el.style;
         if (!r) {
           if (s.visibility !== 'hidden') s.visibility = 'hidden';
@@ -589,7 +555,11 @@
         // The marks of the tile under it (a message carried onto it, a tile merged into it) are drawn on the frame too.
         f.el.classList.toggle('is-drop', !!(wrap && wrap.classList.contains('is-drop')));
         f.el.classList.toggle('is-merge', !!(wrap && wrap.classList.contains('is-merge')));
-        f.el.classList.toggle('is-carried', !!(wrap && wrap.classList.contains('is-dragging')));
+        // The screen 4 × 2: a tile of the same size under the one carried (they change places), the place of the tile in the
+        // hand (pale), a tile just landed (its frame lights) — on the chat over it too.
+        f.el.classList.toggle('is-swap', !!(wrap && wrap.classList.contains('is-swap')));
+        f.el.classList.toggle('is-lifting', !!(wrap && wrap.classList.contains('is-lifting')));
+        f.el.classList.toggle('is-landed', !!(wrap && wrap.classList.contains('is-landed')));
         f.el.classList.toggle('is-focused', focused === f.slot);
         // A chat that came on the screen in a gesture (a pulled row, a drop not made yet, a board scrolled by the hand) is
         // read once it stands on the board, not before.
