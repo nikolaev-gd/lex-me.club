@@ -633,7 +633,7 @@
       const starts = [];
       const ends = [];
       lists.forEach((l, i) => l.forEach((e) => { starts.push(hoursOf(e.start, days[i])); ends.push(Math.min(24, hoursOf(endOf(e), days[i]))); }));
-      if (nowAt != null) starts.push(nowAt);
+      // «Now» does not stretch the scale (as the iPhone's, Gennady 05.12.2026): its line stands only inside it.
       let from = starts.length ? Math.floor(Math.min(...starts)) : 9;
       let to = ends.length ? Math.ceil(Math.max(...ends)) : from + 1;
       if (to <= from) to = from + 1;
