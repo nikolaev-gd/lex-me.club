@@ -1760,15 +1760,19 @@
       this.copyBtn.append(svg('copy'));
       this.el.append(this.addr, this.copyBtn);
       document.body.appendChild(this.el);
-      this.link = null; this.href = ''; this.showT = 0; this.hideT = 0; this.at = null;
+      this.link = null; this.pending = null; this.href = ''; this.showT = 0; this.hideT = 0; this.at = null;
       this.over = (e) => {
         const a = e.target.closest && e.target.closest('a[href]');
         if (!a || !this.view.dom.contains(a) || e.buttons) return;
         this.at = { x: e.clientX, y: e.clientY };
         clearTimeout(this.hideT);
         if (a === this.link && !this.el.hidden) return;
+        // Every move over a link counts, not only the entry: after a click or typing in the link the pointer is
+        // already on it and no new mouseover comes.
+        if (a === this.pending) return;
         clearTimeout(this.showT);
-        this.showT = setTimeout(() => this.show(a), this.el.hidden ? LINK_HOVER_MS : 0);
+        this.pending = a;
+        this.showT = setTimeout(() => { this.pending = null; this.show(a); }, this.el.hidden ? LINK_HOVER_MS : 0);
       };
       this.out = (e) => {
         const a = e.target.closest && e.target.closest('a[href]');
@@ -1776,8 +1780,9 @@
         if (!a || (to && (a.contains(to) || this.el.contains(to)))) return;
         this.leave();
       };
-      this.close = () => { clearTimeout(this.showT); clearTimeout(this.hideT); this.el.hidden = true; this.link = null; };
+      this.close = () => { clearTimeout(this.showT); clearTimeout(this.hideT); this.el.hidden = true; this.link = null; this.pending = null; };
       this.view.dom.addEventListener('mouseover', this.over);
+      this.view.dom.addEventListener('mousemove', this.over);
       this.view.dom.addEventListener('mouseout', this.out);
       this.view.dom.addEventListener('mousedown', this.close);
       document.addEventListener('keydown', this.close, true);
@@ -1790,7 +1795,7 @@
       this.addr.addEventListener('mousedown', (e) => e.preventDefault());
       this.addr.addEventListener('click', (e) => { e.preventDefault(); const h = this.href; this.close(); window.open(h, '_blank', 'noopener'); });
     }
-    leave() { clearTimeout(this.showT); clearTimeout(this.hideT); this.hideT = setTimeout(this.close, 250); }
+    leave() { clearTimeout(this.showT); this.pending = null; clearTimeout(this.hideT); this.hideT = setTimeout(this.close, 250); }
     show(a) {
       if (!a.isConnected) return;
       const href = a.getAttribute('href') || '';
@@ -1826,6 +1831,7 @@
     destroy() {
       this.close();
       this.view.dom.removeEventListener('mouseover', this.over);
+      this.view.dom.removeEventListener('mousemove', this.over);
       this.view.dom.removeEventListener('mouseout', this.out);
       this.view.dom.removeEventListener('mousedown', this.close);
       document.removeEventListener('keydown', this.close, true);
