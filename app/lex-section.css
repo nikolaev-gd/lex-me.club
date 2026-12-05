@@ -1165,7 +1165,23 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
  * bottom and its place). Stronger than `.lex-board.is-grid .lex-board-block` (absolute), which left the tile as wide as
  * its content and as tall as everything in it (29.11.2026). */
 .lex-board .lex-board-focus > .lex-board-block { position: relative; flex: 1 1 auto; height: 100%; min-width: 0; }
-.lex-board-focus > .lex-board-block > .lex-today { box-shadow: var(--shadow-lg); }
+/* Its outline (05.12.2026, Gennady: «Пускай этот блок таким же образом окружает и с верхней стороны кнопочку Lex. И
+ * заполняет во всю ширину поля.»): the tile fills the whole board, and while the Lex button stands it goes round it at the
+ * bottom right, 8 from it on the left and on the top — lex-board.js notchPath, written as the tile's clip-path and as the
+ * path of its line (an SVG: a border cannot follow the notch), the same outline clips its live frame (wc-board-live.js).
+ * Nothing lies under the tile (no shadow: the clip would cut it). The line is the frame of a tile, --line, --line-strong
+ * under the mouse or over its live chat (.is-pointed) in 120 ms; ::before is not drawn here. --lex-notch — the room at the
+ * bottom of what scrolls in it, so its last line ends above the notch. */
+.lex-board.is-grid .lex-board-focus > .lex-board-block::before { content: none; }
+.lex-board-notch-line { position: absolute; left: 0; top: 0; z-index: 5; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.lex-board-notch-line > path { fill: none; stroke: var(--line); stroke-width: 1; transition: stroke 120ms ease; }
+.lex-board-focus > .lex-board-block:is(:hover, .is-pointed) > .lex-board-notch-line > path { stroke: var(--line-strong); }
+.lex-board.has-lexbtn > .lex-board-focus > .lex-board-block { --lex-notch: 60px; }
+/* What scrolls in it scrolled to the end: its last line ends above the notch (a list, a reader, a pane of a block, a screen;
+ * a page of Docs keeps more room of its own at its end). */
+.lex-board.has-lexbtn > .lex-board-focus > .lex-board-block :is(.lex-today.lex-tile, .lex-tile-pane, .lex-unit-read, .lex-board-ent-body, .lex-board-list-rows) { padding-bottom: var(--lex-notch); }
+/* A button across the bottom of a column (a letter's «Open the news») ends left of the notch. */
+.lex-board.has-lexbtn > .lex-board-focus > .lex-board-block .lex-unit-open { margin-right: var(--lex-notch); }
 /* ── The whole board (04.12.2026, Gennady: «кнопочка … она мне нравится», and he found no way back; docs/spec/20-chat.md,
  * «Плитка на всю доску и Lex в ней»; В7.122–В7.124) ────────────────────────────────────────────────────────────────
  * On the right of the head of the tile: its ⋯ and, right of it, the exit button (two arrows in) — both seen at once, the
@@ -1174,10 +1190,10 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 .lex-board-focus > .lex-board-block > .lex-today > .lex-today-head:first-child { padding-right: 88px; }
 .lex-board-exit { position: absolute; top: 6px; right: 6px; z-index: 2; }
 .lex-board-exit svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-/* The corner of Lex folded (В7.123): a button 44 at the bottom right of the board, in a column of its own right of the tile
- * (8 + 44 + 8: it never lies on the tile's field or Send); the mark of Lex 28 on --bg-raised, the radius of the mark of the
- * rail (10), the shadow of what floats; the dot of the unread (В7.48) at its top right when Lex answered meanwhile. */
-.lex-board.has-lexbtn > .lex-board-focus { right: 60px; }
+/* The corner of Lex folded (В7.123): a button 44 at the bottom right of the board, in the notch of the tile (above): 8 from
+ * the tile on the left and on the top, as the board's own margin; the mark of Lex 28 on --bg-raised, the radius of the mark
+ * of the rail (10, the notch's concave corner 18 round it), the shadow of what floats; the dot of the unread (В7.48) at its
+ * top right when Lex answered meanwhile. */
 .lex-board-lexbtn {
   -webkit-appearance: none;
   appearance: none;

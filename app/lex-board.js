@@ -96,7 +96,9 @@
 //        THE WHOLE BOARD (04.12.2026, docs/spec/20-chat.md, «Полный экран плитки»): a tile stands over the board with its ⋯
 //          (more(id, anchor, { full: true })) and the exit button on the right of its head; the corner of Lex folds into a
 //          button 44 at the bottom right of the board (a dot when Lex answered meanwhile — lexAnswered) and is raised over
-//          the tile as a window of one cell: the same tile of the grid and its frame, only placed elsewhere (raiseLex)
+//          the tile as a window of one cell: the same tile of the grid and its frame, only placed elsewhere (raiseLex). The
+//          tile fills the board and goes round the button (05.12.2026): notchPath(w, h, o) — its outline, the one geometry
+//          of its clip, its line and the clip of its live frame (wc-board-live.js)
 //   LexBoard.store({ space, def, known, read(show, key), put(body), hidden(), signals, onLayout(layout), overflow(rest) })
 //        → { layout, def, key, legacy, watch(), unwatch(), load(), change(l, label, delta), undo(), canUndo, versions(), pick(i),
 //            reset(), isDefault, ready (the account's layout read), by }; onReady() once it is
@@ -742,6 +744,50 @@
   // «Exit full screen»: two arrows in (the same drawing as `collapse` of WcUI's menu).
   const COLLAPSE_D = 'M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7';
   const LEX_BTN = 44;       // the button of the folded corner of Lex (a zone of 44, В5)
+  // ── the notch round the Lex button (Gennady 05.12.2026: «Пускай этот блок таким же образом окружает и с верхней стороны
+  // кнопочку Lex. И заполняет во всю ширину поля.»; docs/spec/20-chat.md, «Плитка на всю доску и Lex в ней», В7.123) ──
+  // The tile on the whole board fills the board; while the button stands, its outline goes round it at the bottom right,
+  // GAP from it on the left and on the top: the right edge comes down to the notch and turns left (convex), goes left to
+  // the button's left GAP away and turns down (concave, concentric with the button: its radius 10 + GAP), down to the
+  // bottom edge (convex). The one owner of that geometry: the tile's clip, its line and the clip of its live frame
+  // (wc-board-live.js) all take it from here.
+  const TILE_R = 18;                    // the radius of a tile
+  const NOTCH = LEX_BTN + GAP;          // the notch from the tile's right and bottom edges (the button + the gap)
+  // notchPath(w, h, o) → the SVG path data of the outline of a tile w × h (its own pixels), o: { inset — the outline moved in
+  // (the line: 0.5, a frame over the tile: 1), notch — round the button or a plain rounded rect, left / top — the box starts
+  // there (in the tile's pixels; a frame under the head: its corners there are square), dx / dy — the result in the pixels of
+  // a box at dx, dy of the tile }.
+  function notchPath(w, h, o = {}) {
+    const i = Number(o.inset) || 0;
+    const dx = Number(o.dx) || 0;
+    const dy = Number(o.dy) || 0;
+    const n = (v) => +v.toFixed(2);
+    const X = (v) => n(v - dx);
+    const Y = (v) => n(v - dy);
+    const l = Math.max(i, Number(o.left) || 0);
+    const t = Math.max(i, Number(o.top) || 0);
+    const r = w - i;
+    const b = h - i;
+    const cv = Math.max(0, TILE_R - i);   // a convex corner moved in is smaller, a concave one larger: the same centres
+    const cc = TILE_R + i;
+    const sqL = l > i + 0.5;
+    const sqT = t > i + 0.5;
+    const tl = sqL || sqT ? 0 : cv;
+    const tr = sqT ? 0 : cv;
+    const bl = sqL ? 0 : cv;
+    // A square corner (radius 0) ends where it starts: nothing to draw.
+    const arc = (rad, x, y, sweep) => (rad ? ` A ${n(rad)} ${n(rad)} 0 0 ${sweep} ${X(x)} ${Y(y)}` : '');
+    let d = `M ${X(l + tl)} ${Y(t)} H ${X(r - tr)}${arc(tr, r, t + tr, 1)}`;
+    if (o.notch) {
+      const nx = w - NOTCH - i;
+      const ny = h - NOTCH - i;
+      d += ` V ${Y(ny - cv)}${arc(cv, r - cv, ny, 1)} H ${X(nx + cc)}${arc(cc, nx, ny + cc, 0)} V ${Y(b - cv)}${arc(cv, nx - cv, b, 1)}`;
+    } else {
+      d += ` V ${Y(b - cv)}${arc(cv, r - cv, b, 1)}`;
+    }
+    d += ` H ${X(l + bl)}${arc(bl, l, b - bl, 1)} V ${Y(t + tl)}${arc(tl, l + tl, t, 1)} Z`;
+    return d;
+  }
   function iconOf(d) {
     const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     s.setAttribute('viewBox', '0 0 24 24');
@@ -987,13 +1033,21 @@
       restore();
     }
     function focusNode() {
+      // The whole board, GAP in on every side; the Lex button stands in the tile's notch (notchPath), not in a column.
       const height = Math.max(200, el.clientHeight - 2 * GAP);
-      // The Lex button has a column of its own right of the tile: it never lies on the tile's controls (its field, Send).
-      const width = el.clientWidth - 2 * GAP - (lexShown() ? LEX_BTN + GAP : 0);
+      const width = el.clientWidth - 2 * GAP;
+      fullW = width;
+      fullH = height;
       return o.render(focusId, dimsFor(width, height, { w: COLS, h: ROWS }, true), find(layout, focusId));
     }
-    // given — its node when the drawing of the board asked for it already.
+    let fullW = 0;            // the size of the tile on the whole board, as its node was asked for (focusNode)
+    let fullH = 0;
+    // given — its node when the drawing of the board asked for it already. Its outline follows at once (paintNotch).
     function paintFocus(given) {
+      paintFull(given);
+      paintNotch();
+    }
+    function paintFull(given) {
       el.classList.toggle('has-focus', !!focusId);
       paintLex();
       if (!focusId) { if (focusEl) { focusEl.remove(); focusEl = null; } return; }
@@ -1022,6 +1076,13 @@
         more.addEventListener('click', (e) => { e.stopPropagation(); o.more(wrap.dataset.id, more, { full: true }); });
         wrap.appendChild(more);
       }
+      // Its line: the outline of the tile, round the Lex button while it stands (::before cannot follow the notch).
+      const line = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      line.setAttribute('class', 'lex-board-notch-line');
+      line.setAttribute('aria-hidden', 'true');
+      wrap.__line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      line.appendChild(wrap.__line);
+      wrap.appendChild(line);
       const exit = make('button', 'wc-icon-btn lex-board-exit');
       exit.type = 'button';
       exit.title = 'Exit full screen';
@@ -1031,6 +1092,22 @@
       wrap.appendChild(exit);
       focusEl.replaceChildren(wrap);
       if (!focusEl.parentNode) el.appendChild(focusEl);
+    }
+    // The outline of the tile on the whole board (notchPath): its clip and its line, written only when its size or the
+    // button changed (a resize, the panel from outside, the button shown or gone) — a write of its style wakes the layer
+    // of the live frames, which takes the same outline for the frame over the tile.
+    function paintNotch() {
+      const wrap = focusEl && focusEl.firstChild;
+      if (!wrap || !wrap.__line) return;
+      const w = Math.round(fullW);
+      const h = Math.round(fullH);
+      if (!(w > 0 && h > 0)) return;
+      const cut = lexShown();
+      const key = `${w}x${h}${cut ? ' notch' : ''}`;
+      if (wrap.__notch === key) return;
+      wrap.__notch = key;
+      wrap.style.clipPath = `path('${notchPath(w, h, { notch: cut })}')`;
+      wrap.__line.setAttribute('d', notchPath(w, h, { inset: 0.5, notch: cut }));
     }
     // ── the corner of Lex while a tile is on the whole board ──
     const cornerTile = () => layout.tiles.find((t) => isFixed(t)) || null;
@@ -2164,5 +2241,5 @@
     isUsual, sizesAt, sizeAt, cleanSplit, wideOf, LIST_MIN, LEAF_MIN, LEVELS_MAX, levels, minOf, fitSize, sizesFor, keyOf, legacyKeys, planLayout, settle, check, textSize, sizeOf, cellsOf, metrics, viewOf, changeIn,
     normalize, convert, fits, blockers, freeCells, place, resize, resizeTo, swap, add, addFit, remove, merge, mergeRef, unmerge, take, append, compact, freeSpot, freeNear, same, chatRef, refKey,
     chatBlock, tile, blockOf, isChat, kindOf, ids, create, store, cleanPath, pullBlock, descOf, pullKey, standingOf, landingOf, withPath,
-    PULL_LIST, PULL_LEAF, held, putRows, leaving, pullFrom, FIXED, CORNER, isFixed, anchored, cornerRect };
+    PULL_LIST, PULL_LEAF, held, putRows, leaving, pullFrom, FIXED, CORNER, isFixed, anchored, cornerRect, notchPath, NOTCH, TILE_R };
 })(typeof window !== 'undefined' ? window : globalThis);

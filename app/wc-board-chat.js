@@ -849,8 +849,9 @@
       // Another chat in the slot (a tab, a line pressed): the screen of the one before goes.
       const nav = navOf(slot);
       if (nav.screen && nav.screen.key !== LB.refKey(ref)) nav.close(true);
-      const back = newOne ? () => { chosen.delete(slot); d.today.refresh(); } : split || inner ? () => { nav.to(0); }
-        : (dims.full ? () => { d.today.unfocus(); } : null);
+      // «‹» goes to a level inside the tile only: the chat at the root of a tile on the whole board has none (05.12.2026 —
+      // its exit is the button in its head, Escape, a double click on the head, ⋯ «Exit full screen»).
+      const back = newOne ? () => { chosen.delete(slot); d.today.refresh(); } : split || inner ? () => { nav.to(0); } : null;
       const who = whoOf(slot, ref);
       // The frame names whom the chat is with once its chat is read: the head asks again a few times until it does.
       const f0 = frame();
@@ -1249,17 +1250,15 @@
         if (!who.screen || (who.screen === 'agent' ? !who.agent || !d.agentCard : !d.person || !global.LexPerson || !global.LexPerson.mount)) return null;
         const e = entity(d, Object.assign(who, { at: r.at }), {
           key: `${r.screen}:${r.agent || r.chatKey}`, id, slot: `${slot}~ent`, close: () => d.today.removeBlock(id),
-          up: () => { if (!e.up || !e.up()) d.today.unfocus(); }, back: d.today.spaceName, moved: () => {},
+          up: () => !!(e.up && e.up()), back: d.today.spaceName, moved: () => {},
           note: () => { const x = entTiles.get(slot); if (x && x.kept && d.kept) d.kept.write(slot, 'ent', x.e.position()); },
         });
         e.el.classList.add('is-tile');
         const box = make('section', 'lex-today lex-board-chat lex-board-unit lex-board-ent-tile');
-        if (e.up) box.dataset.ownBack = '1';
         box.appendChild(e.el);
         t = { box, e, close: () => { e.close(); box.remove(); } };
         entTiles.set(slot, t);
       }
-      // A screen of a section has the arrow of its own: on the whole board it leads back to the board, with no ✕.
       if (!t.kept) {
         const p = d.kept ? d.kept.take(slot, 'ent') : null;
         if (p === undefined && t.e.restore) return t.box;
@@ -1267,7 +1266,9 @@
         if (p && t.e.restore) t.e.restore(p);
       }
       if (t.e.whole) t.e.whole(!!dims.full);
-      t.e.place(!!t.e.up && !!dims.full);
+      // A screen of a section (an agent's) on the whole board stands as a tile of its own: «‹» only to a level inside it,
+      // none at its root, no ✕; in its cells ✕ takes it off. The card of a person: its ✕ hidden on the whole board (whole).
+      t.e.place(t.e.up && dims.full ? null : false);
       return t.box;
     }
 

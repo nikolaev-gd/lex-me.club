@@ -954,24 +954,6 @@
         return blockOf(tile.id, dims, tile, true);
       } catch (e) { console.warn('[today] preview:', e && e.message); return null; }
     }
-    // ‹ in the head of a tile on the whole board: back to the board (a chat open there has its own ‹, wc-board-chat.js).
-    const BACK_D = 'M15 5l-7 7 7 7';
-    // A node with an arrow of its own there (a section, wc-board-section.js) takes none.
-    function backOn(sp, node, on) {
-      if (node && node.dataset && node.dataset.ownBack) return;
-      const head = node && node.querySelector ? node.querySelector('.lex-today-head') : null;
-      const had = head && head.querySelector(':scope > .lex-board-full-back');
-      if (!on) { if (had) had.remove(); return; }
-      if (!head || had) return;
-      const btn = S.make('button', 'wc-icon-btn lex-board-chat-btn lex-board-back lex-board-full-back');
-      btn.type = 'button';
-      const name = (deps.nameOf && deps.nameOf(sp)) || 'Lex';
-      btn.title = `Back to ${name}`;
-      btn.setAttribute('aria-label', `Back to ${name}`);
-      btn.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${BACK_D}"/></svg>`;
-      btn.addEventListener('click', (e) => { e.stopPropagation(); const b = boards.get(sp); if (b) b.engine.unfocus(); });
-      head.insertBefore(btn, head.firstChild);
-    }
     function boardOf(sp) {
       if (boards.has(sp)) return boards.get(sp);
       if (!LB) return null;
@@ -998,7 +980,7 @@
             const whole = deps.whole && held && held.sections ? deps.whole(id, dims) : null;
             if (whole) { memo.delete(id); return whole; }
             const unit = deps.unit ? deps.unit(id, dims, block) : null;
-            if (unit) { memo.delete(id); backOn(sp, unit, !!dims.full); return unit; }
+            if (unit) { memo.delete(id); return unit; }
             // The chat open inside a block stands there (the same node each time: the engine keeps it in its place);
             // a chat pulled out — its block; the others — theirs, kept while what they show is the same (sigOf).
             const live = deps.live ? deps.live(id, dims, block) : null;
@@ -1006,13 +988,11 @@
             const sig = dims.full ? null : sigOf(id, dims, block);
             const kept = memo.get(id);
             if (sig != null && kept && kept.sig === sig) {
-              backOn(sp, kept.node, false);
               if (kept.node.__shown) kept.node.__shown();   // the calendar widget: this minute, its clock on again
               return kept.node;
             }
             const node = LB.isChat(block) ? (deps.chatBlock ? deps.chatBlock(block, dims) : null) : blockOf(id, dims, block);
             if (sig != null && node) memo.set(id, { sig, node }); else memo.delete(id);
-            backOn(sp, node, !!dims.full);
             return node;
           } catch (e) { console.warn('[today] block:', id, e && e.message); return null; }
         }),

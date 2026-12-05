@@ -344,7 +344,6 @@
     // A node of a tile around a screen.
     function boxOf(s) {
       const box = make('section', 'lex-today lex-board-chat lex-board-unit lex-board-ent-tile');
-      box.dataset.ownBack = '1';
       box.setAttribute('aria-label', NAMES[s.spec.section] || 'Section');
       s.el.classList.add('is-tile');
       box.appendChild(s.el);
@@ -423,7 +422,7 @@
       let t = tiles.get(slot);
       if (!t) {
         const s = screen(Object.assign({ section: r.section, agent: r.agent, at: r.at, page: r.page }, asked.get(slot)), {
-          id, slot: `${slot}~sec`, key: r.section, up: () => { if (!s.up() && d.focused() === id) d.unfocus(); }, back: d.spaceName(),
+          id, slot: `${slot}~sec`, key: r.section, up: () => s.up(), back: d.spaceName(),
           moved: () => {}, hold: (b) => pathMenu(() => s.levels(), b), note: () => saveTile(slot),
         });
         t = { s, box: boxOf(s), close: () => { s.close(); t.box.remove(); } };
@@ -439,8 +438,9 @@
         t.kept = true;
         if (p) t.s.restore(p);
       }
-      // On the whole board «‹» of its lowest screen leads back to the board; in its cells there is nowhere to go.
-      t.s.place(dims.full ? true : null);
+      // A tile of its own, in its cells and on the whole board alike: «‹» only to a level inside it — none at its root
+      // (05.12.2026: the way out of the whole board is the button in its head, Escape, a double click on the head, ⋯).
+      t.s.place(null);
       return t.box;
     }
 

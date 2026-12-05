@@ -516,6 +516,39 @@
         try { app.embedShown(word); } catch (_) { /* the frame is going */ }
       }
     }
+    // A frame over the tile on the whole board (lex-board.js paintFocus): clipped by the tile's own outline moved 1 in
+    // (LexBoard.notchPath: round the Lex button while it stands, the tile's line stays seen over it), in the frame's pixels;
+    // room — how far the notch reaches into the frame from its right edge, with the gap (0 — it does not reach it).
+    // Read only (the place of the tile), with the rest of the reads of sync.
+    function fullOf(h, wrap, r, clip, k) {
+      const B = global.LexBoard;
+      if (!wrap || k !== 1 || !wrap.classList.contains('is-full') || !B || !B.notchPath || clip.t || clip.b || clip.rt) return null;
+      const board = wrap.closest('.lex-board');
+      const notch = !!(board && board.classList.contains('has-lexbtn'));
+      const tw = wrap.offsetWidth;
+      const th = wrap.offsetHeight;
+      const t = wrap.getBoundingClientRect();
+      const dx = Math.round(r.left - t.left);
+      const dy = Math.round(r.top - t.top);
+      const clipPath = `path('${B.notchPath(tw, th, { inset: 1, notch, left: dx + clip.l, top: dy, dx, dy })}')`;
+      const W = h.offsetWidth;
+      const H = h.offsetHeight;
+      const nx = tw - B.NOTCH;
+      const ny = th - B.NOTCH;
+      const reaches = notch && dx + W > nx && dy + H > ny;
+      return { clip: clipPath, room: reaches ? Math.round(dx + W - nx + B.GAP) : 0 };
+    }
+    // The room the notch takes at the bottom right of the frame, told to the chat in it (its field and its buttons keep out
+    // of it: wc-app.css, --lex-notch-x); written only when it changed, or when the frame holds a new page.
+    function notchIn(f, room) {
+      let doc = null;
+      try { doc = f.el.contentDocument; } catch (_) { return; }
+      const de = doc && doc.documentElement;
+      if (!de || (f.__notchDoc === de && f.__notch === room)) return;
+      f.__notchDoc = de;
+      f.__notch = room;
+      if (room) de.style.setProperty('--lex-notch-x', `${room}px`); else de.style.removeProperty('--lex-notch-x');
+    }
     // The place of every frame, read first (all of them, one layout), then written.
     function sync() {
       const on = !!d.on();
@@ -545,9 +578,9 @@
           }
         }
         if (clip.t + clip.b >= H || clip.l + clip.rt >= W) { rows.push({ f, r: null }); continue; }
-        rows.push({ f, r, W, H, k, clip, wrap });
+        rows.push({ f, r, W, H, k, clip, wrap, full: fullOf(h, wrap, r, clip, k) });
       }
-      for (const { f, r, W, H, k, clip, wrap } of rows) {
+      for (const { f, r, W, H, k, clip, wrap, full } of rows) {
         const s = f.el.style;
         if (!r) {
           if (s.visibility !== 'hidden') s.visibility = 'hidden';
@@ -563,8 +596,10 @@
         if (s.height !== ht) s.height = ht;
         if (s.transform !== tr) s.transform = tr;
         const inset = `inset(${clip.t}px ${clip.rt}px ${clip.b}px ${clip.l}px)`;
-        const cp = clip.t || clip.l || clip.b || clip.rt ? inset : 'none';
-        if (s.clipPath !== cp) s.clipPath = cp;
+        const cp = full ? full.clip : clip.t || clip.l || clip.b || clip.rt ? inset : 'none';
+        // Compared with what was written, not read back (a browser says a path() its own way: it would be written each time).
+        if (f.__cp !== cp) { f.__cp = cp; s.clipPath = cp; }
+        notchIn(f, full ? full.room : 0);
         if (s.visibility !== 'visible') s.visibility = 'visible';
         // The marks of the tile under it (a message carried onto it, a tile merged into it) are drawn on the frame too.
         f.el.classList.toggle('is-drop', !!(wrap && wrap.classList.contains('is-drop')));
