@@ -1793,6 +1793,9 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 .lex-unit-peek.is-open { display: flex; }
 .lex-unit-peek > .lex-unit-col { background: var(--bg-raised); }
 .lex-board-unit-root.is-peek .lex-unit-panel.is-in { z-index: 8; }
+/* The head of a live chat stands on z-index 2 (over its feed's place): a stacking context that kept the button under the
+ * list (z-index 7) — the list over the chat drops it, so the button stands over the list in its corner (06.12.2026). */
+.lex-board-unit-root.is-peek .lex-board-pane-chat.is-live > .lex-board-chat-head { z-index: auto; }
 .lex-unit-peek .lex-today-head.lex-unit-head-room { padding-left: 48px; }
 @media (prefers-reduced-motion: reduce) { .lex-unit-panel::before { transition: none; } }
 /* The border of two columns (wc-board-nav.js splitter; Gennady 02.12.2026, «Границы колонок»): it takes no room — the line
