@@ -65,7 +65,7 @@
   const { Plugin, PluginKey, Selection, TextSelection, SelectionRange } = T.state;
   const { Fragment, Slice } = T.model;
   const { Decoration, DecorationSet } = T.view;
-  const { Mapping } = T.transform;
+  const { Mapping, ReplaceAroundStep } = T.transform;
 
   // ── Geometry (px). Spacing in lex-doc-editor.css follows the same numbers. ────────────────
   const GUTTER = 50;          // the gutter (+ and ⋮⋮) starts this far left of a block's text
@@ -395,19 +395,95 @@
     return true;
   }
 
-  // The block whose text is the line just above a block (the deepest last visible descendant).
+  // ── Reading order, as in Notion: a row of columns reads column 1 from top to bottom, then column 2, …, then the line
+  // after the row. Backspace and Delete join lines across the edges of columns and rows in this order.
+
+  // The block whose text is the last line of a block or of a row (the deepest last visible descendant), or null.
   function lastLine(node, pos) {
-    while (node.type.name === 'block' && node.childCount > 1) {
-      const c = node.child(0);
-      if (isClosedFold(c)) break;
-      const kids = node.child(1);
-      const last = kids.lastChild;
-      if (last.type.name !== 'block') break;
+    for (;;) {
+      if (node.type.name === 'columnList') {
+        const last = rowEnd(node, pos);
+        if (!last) return null;
+        ({ node, pos } = last);
+        continue;
+      }
+      if (node.type.name !== 'block') return null;
+      if (node.childCount < 2 || isClosedFold(node.child(0))) return { node, pos };
+      const c = node.child(0), kids = node.child(1), last = kids.lastChild;
       pos = pos + 1 + c.nodeSize + 1 + kids.content.size - last.nodeSize;
       node = last;
     }
-    return node.type.name === 'block' ? { node, pos } : null;
   }
+
+  // The first block of a row (in its first column with blocks) and its last block (in its last column with blocks).
+  function rowStart(list, pos) {
+    let at = pos + 1;
+    for (let i = 0; i < list.childCount; i++) {
+      const col = list.child(i);
+      if (col.childCount) return { node: col.firstChild, pos: at + 1 };
+      at += col.nodeSize;
+    }
+    return null;
+  }
+  function rowEnd(list, pos) {
+    let at = pos + list.nodeSize - 1;
+    for (let i = list.childCount - 1; i >= 0; i--) {
+      const col = list.child(i);
+      at -= col.nodeSize;
+      if (col.childCount) return { node: col.lastChild, pos: at + col.nodeSize - 1 - col.lastChild.nodeSize };
+    }
+    return null;
+  }
+
+  // The block of the line before the block (or the row) at pos: the line above it in its container, the last line of
+  // the column before, the line before the row. Null at the top of the page or of the lines inside a block.
+  function lineBefore(doc, pos) {
+    let $p = doc.resolve(pos);
+    for (;;) {
+      const parent = $p.parent, index = $p.index();
+      if (index > 0) {
+        const prev = parent.child(index - 1);
+        return lastLine(prev, $p.pos - prev.nodeSize);
+      }
+      if (parent.type.name !== 'column') return null;
+      const d = $p.depth, list = $p.node(d - 1);
+      let at = $p.before(d);
+      for (let i = $p.index(d - 1) - 1; i >= 0; i--) {
+        const col = list.child(i);
+        at -= col.nodeSize;
+        if (col.childCount) return lastLine(col.lastChild, at + col.nodeSize - 1 - col.lastChild.nodeSize);
+      }
+      $p = doc.resolve($p.before(d - 1));
+    }
+  }
+
+  // The block of the line after the block at pos and the lines inside it: {node, pos, edge}; edge — it lies past the
+  // edge of a column or of a row. Null at the end of the page or of the lines inside a block.
+  function lineAfter(doc, pos) {
+    let $p = doc.resolve(pos), edge = false;
+    for (;;) {
+      const parent = $p.parent, index = $p.index();
+      const at = $p.pos + parent.child(index).nodeSize;
+      if (index + 1 < parent.childCount) {
+        const next = parent.child(index + 1);
+        if (next.type.name === 'block') return { node: next, pos: at, edge };
+        const first = rowStart(next, at);
+        return first && { ...first, edge: true };
+      }
+      if (parent.type.name !== 'column') return null;
+      edge = true;
+      const d = $p.depth, list = $p.node(d - 1);
+      let colAt = $p.after(d);
+      for (let i = $p.index(d - 1) + 1; i < list.childCount; i++) {
+        const col = list.child(i);
+        if (col.childCount) return { node: col.firstChild, pos: colAt + 1, edge };
+        colAt += col.nodeSize;
+      }
+      $p = doc.resolve($p.before(d - 1));
+    }
+  }
+
+  const hasRow = (frag) => { let row = false; frag.forEach((n) => { if (n.type.name === 'columnList') row = true; }); return row; };
 
   function cmdBackspace(state, dispatch, view) {
     const schema = state.schema;
@@ -420,44 +496,41 @@
     if (!ctx || !ctx.sel.empty || ctx.$from.parentOffset !== 0) return false;
     const { $from, content, block, bPos, depth } = ctx;
     const container = $from.node(depth - 1);
-    // A heading with a line above it (not inside another block) joins that line at once, as in Notion; the line keeps
+    const nested = container.type.name === 'blockChildren';
+    // The line before in reading order — across the edges of columns and rows, as in Notion.
+    const target = nested ? null : lineBefore(state.doc, bPos);
+    // A heading with a line before it (not inside another block) joins that line at once, as in Notion; the line keeps
     // its kind. The other kinds turn into text first.
-    const joins = content.type.name === 'heading' && !content.attrs.toggle && container.type.name !== 'blockChildren'
-      && $from.index(depth - 1) > 0;
+    const joins = content.type.name === 'heading' && !content.attrs.toggle && !nested && !!target;
     if (content.type.name !== 'paragraph' && !joins) {
       if (dispatch) dispatch(state.tr.setNodeMarkup(bPos + 1, schema.nodes.paragraph));
       return true;
     }
-    if (container.type.name === 'blockChildren') {
+    if (nested) {
       const tr = state.tr;
       const shift = outdentIn(tr, bPos, bPos + block.nodeSize);
       if (shift != null && dispatch) dispatch(tr.setSelection(TextSelection.create(tr.doc, bPos + shift + 2)).scrollIntoView());
       return true;
     }
-    const index = $from.index(depth - 1);
-    if (index === 0) {
-      // An empty first line goes away, as in Notion (the caret then goes up to the title, see the Backspace key);
-      // a line with text stays.
+    if (!target) {
+      // No line before (the top of the page): an empty first line goes away, as in Notion (the caret then goes up to
+      // the title, see the Backspace key); a line with text stays.
       if (content.content.size || block.childCount > 1 || container.childCount < 2) return true;
       const tr = state.tr.delete(bPos, bPos + block.nodeSize);
       tr.setSelection(Selection.near(tr.doc.resolve(Math.min(bPos, tr.doc.content.size)), 1));
       if (dispatch) dispatch(tr.scrollIntoView());
       return true;
     }
-    const prev = container.child(index - 1);
-    const prevPos = bPos - prev.nodeSize;
-    if (prev.type.name === 'columnList') {
-      if (dispatch) dispatch(state.tr.setSelection(BlockSelection.create(state.doc, prevPos)));
-      return true;
-    }
-    const target = lastLine(prev, prevPos);
-    if (!target) return true;
     const tContent = target.node.child(0);
     if (!tContent.isTextblock) {
-      // The line above is a divider or a page: it is chosen first, the next Backspace takes it away.
+      // The line before is a divider or a page: it is chosen first, the next Backspace takes it away.
       if (dispatch) dispatch(state.tr.setSelection(BlockSelection.create(state.doc, target.pos)));
       return true;
     }
+    // The lines inside the block go after the line it joins; a row cannot go into a column.
+    if (block.childCount > 1 && hasRow(block.child(1).content) && state.doc.resolve(target.pos).parent.type.name === 'column') return true;
+    // The block goes and its text joins the end of the line before. A column left with no blocks goes, a row left with
+    // one column becomes its blocks (normalizePlugin).
     const joinAt = target.pos + 1 + tContent.nodeSize - 1;
     const tr = state.tr.delete(bPos, bPos + block.nodeSize);
     if (block.childCount > 1) tr.insert(target.pos + target.node.nodeSize, block.child(1).content);
@@ -471,37 +544,41 @@
     if (state.selection instanceof BlockSelection) return cmdBackspace(state, dispatch, view);
     const ctx = textContext(state);
     if (!ctx || !ctx.sel.empty || ctx.$from.parentOffset !== ctx.content.content.size) return false;
-    const { $from, block, bPos, depth } = ctx;
-    const schema = state.schema;
-    const joinAt = $from.pos;
+    const { block, bPos } = ctx;
+    const joinAt = ctx.$from.pos;
     const c = block.child(0);
-    const open = !isClosedFold(c);
-    let victim, vPos;
-    if (block.childCount > 1 && open) {
+    // The line pulled up: the first line inside the block, else the next line in reading order — across the edges of
+    // columns and rows, as in Notion.
+    let victim, vPos, edge = false;
+    if (block.childCount > 1 && !isClosedFold(c)) {
       vPos = bPos + 1 + c.nodeSize + 1; victim = state.doc.nodeAt(vPos);
+      if (victim.type.name === 'columnList') {
+        const first = rowStart(victim, vPos);
+        if (!first) return true;
+        ({ node: victim, pos: vPos } = first); edge = true;
+      }
     } else {
-      const container = $from.node(depth - 1);
-      const index = $from.index(depth - 1);
-      if (index + 1 >= container.childCount) return true;
-      vPos = bPos + block.nodeSize; victim = container.child(index + 1);
+      const next = lineAfter(state.doc, bPos);
+      if (!next) return true;
+      ({ node: victim, pos: vPos, edge } = next);
     }
-    if (victim && victim.type.name === 'columnList' && !ctx.content.content.size && block.childCount === 1) {
-      // An empty line above a row of columns: Delete takes the empty line away (it has nothing to pull up).
+    if (edge && !ctx.content.content.size && block.childCount === 1) {
+      // An empty line at the edge of a column or before a row: Delete takes the empty line away and the caret goes to
+      // the start of the next line. A column left with no blocks goes (normalizePlugin).
       const tr = state.tr.delete(bPos, bPos + block.nodeSize);
-      tr.setSelection(Selection.near(tr.doc.resolve(Math.min(bPos, tr.doc.content.size)), 1));
-      if (dispatch) dispatch(tr);
+      tr.setSelection(Selection.near(tr.doc.resolve(tr.mapping.map(vPos)), 1));
+      if (dispatch) dispatch(tr.scrollIntoView());
       return true;
     }
-    if (!victim || victim.type.name !== 'block') return true;
     const tr = state.tr;
     const kids = victim.childCount > 1 ? victim.child(1).content : Fragment.empty;
     const $v = state.doc.resolve(vPos);
+    if ($v.parent.type.name === 'column' && hasRow(kids)) return true;
     if ($v.parent.type.name === 'blockChildren' && $v.parent.childCount === 1 && !kids.size) tr.delete(vPos - 1, vPos + victim.nodeSize + 1);
     else tr.replaceWith(vPos, vPos + victim.nodeSize, kids);
     tr.insert(joinAt, victim.child(0).content);
     tr.setSelection(TextSelection.create(tr.doc, joinAt));
     if (dispatch) dispatch(tr);
-    void schema;
     return true;
   }
 
@@ -792,14 +869,23 @@
           if (node.type.name === 'columnList') lists.push({ node, pos });
           return node.type.name !== 'block' || node.childCount > 1;
         });
+        // Each empty column goes on its own and the one column left loses its wrappers in place (as BlockNote does), so
+        // the caret and the chosen blocks inside keep their places; a replace of the whole row threw them to its end.
         for (const { node, pos } of lists.reverse()) {
-          const full = [];
-          node.forEach((col) => { if (col.childCount) full.push(col); });
-          if (full.length === node.childCount && full.length > 1) continue;
-          const from = tr.mapping.map(pos), to = tr.mapping.map(pos + node.nodeSize);
-          if (full.length === 0) deleteRange(tr, from, to);
-          else if (full.length === 1) tr.replaceWith(from, to, full[0].content);
-          else tr.replaceWith(from, to, node.copy(Fragment.fromArray(full)));
+          let full = 0;
+          node.forEach((col) => { if (col.childCount) full++; });
+          if (full === node.childCount && full > 1) continue;
+          if (full === 0) { deleteRange(tr, pos, pos + node.nodeSize); break; }
+          let at = pos + node.nodeSize - 1;
+          for (let i = node.childCount - 1; i >= 0; i--) {
+            const col = node.child(i);
+            at -= col.nodeSize;
+            if (!col.childCount) tr.delete(at, at + col.nodeSize);
+          }
+          if (full === 1) {
+            const end = pos + tr.doc.nodeAt(pos).nodeSize;
+            tr.step(new ReplaceAroundStep(pos, end, pos + 2, end - 2, Slice.empty, 0, true));
+          }
           break; // one list per pass: ProseMirror calls this again with the result
         }
         // 2. Ids: missing → new; duplicate → the node that had the id before keeps it.
