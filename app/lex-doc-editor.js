@@ -1745,6 +1745,96 @@
     });
   }
 
+  // ── A link under the mouse: a card with its address and Copy link, as Notion has it ───────────────────────────────
+  // The pointer rests on a link for LINK_HOVER_MS: under its line a card — the address (a press opens it in a new tab)
+  // and Copy link (the address goes to the clipboard, «Copied link to clipboard»). The card stays while the pointer is
+  // on the link or on the card; it goes on a key, a press in the text, a scroll. Not on a phone (no hover there).
+  const LINK_HOVER_MS = 400;
+  class LinkCard {
+    constructor(view, toast) {
+      this.view = view; this.toast = toast;
+      this.el = el('div', 'wc-menu is-bar lx-link-card'); this.el.hidden = true; this.el.setAttribute('role', 'toolbar');
+      this.addr = el('a', 'wc-menu-item is-tool lx-link-card-addr'); this.addr.target = '_blank'; this.addr.rel = 'noopener noreferrer';
+      this.copyBtn = el('button', 'wc-menu-item is-tool lx-link-card-copy');
+      this.copyBtn.title = 'Copy link'; this.copyBtn.setAttribute('aria-label', 'Copy link');
+      this.copyBtn.append(svg('copy'));
+      this.el.append(this.addr, this.copyBtn);
+      document.body.appendChild(this.el);
+      this.link = null; this.href = ''; this.showT = 0; this.hideT = 0; this.at = null;
+      this.over = (e) => {
+        const a = e.target.closest && e.target.closest('a[href]');
+        if (!a || !this.view.dom.contains(a) || e.buttons) return;
+        this.at = { x: e.clientX, y: e.clientY };
+        clearTimeout(this.hideT);
+        if (a === this.link && !this.el.hidden) return;
+        clearTimeout(this.showT);
+        this.showT = setTimeout(() => this.show(a), this.el.hidden ? LINK_HOVER_MS : 0);
+      };
+      this.out = (e) => {
+        const a = e.target.closest && e.target.closest('a[href]');
+        const to = e.relatedTarget;
+        if (!a || (to && (a.contains(to) || this.el.contains(to)))) return;
+        this.leave();
+      };
+      this.close = () => { clearTimeout(this.showT); clearTimeout(this.hideT); this.el.hidden = true; this.link = null; };
+      this.view.dom.addEventListener('mouseover', this.over);
+      this.view.dom.addEventListener('mouseout', this.out);
+      this.view.dom.addEventListener('mousedown', this.close);
+      document.addEventListener('keydown', this.close, true);
+      window.addEventListener('scroll', this.close, true);
+      window.addEventListener('blur', this.close);
+      this.el.addEventListener('mouseenter', () => clearTimeout(this.hideT));
+      this.el.addEventListener('mouseleave', (e) => { if (!(this.link && e.relatedTarget && this.link.contains(e.relatedTarget))) this.leave(); });
+      this.copyBtn.addEventListener('mousedown', (e) => e.preventDefault());
+      this.copyBtn.addEventListener('click', () => this.copy());
+      this.addr.addEventListener('mousedown', (e) => e.preventDefault());
+      this.addr.addEventListener('click', (e) => { e.preventDefault(); const h = this.href; this.close(); window.open(h, '_blank', 'noopener'); });
+    }
+    leave() { clearTimeout(this.showT); clearTimeout(this.hideT); this.hideT = setTimeout(this.close, 250); }
+    show(a) {
+      if (!a.isConnected) return;
+      const href = a.getAttribute('href') || '';
+      if (!href) return;
+      this.link = a; this.href = href;
+      this.addr.textContent = href.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '');
+      this.addr.href = href; this.addr.title = href;
+      // The line of the link the pointer is on (a link may wrap over two lines).
+      const rects = Array.from(a.getClientRects());
+      const p = this.at;
+      const r = (p && rects.find((q) => p.y >= q.top - 2 && p.y <= q.bottom + 2)) || rects[0] || a.getBoundingClientRect();
+      this.el.hidden = false;
+      const m = this.el.getBoundingClientRect();
+      const pad = 8;
+      let top = r.bottom + 6;
+      if (top + m.height > window.innerHeight - pad) top = r.top - m.height - 6;
+      const left = Math.max(pad, Math.min(r.left, window.innerWidth - m.width - pad));
+      this.el.style.left = Math.round(left) + 'px'; this.el.style.top = Math.round(top) + 'px';
+    }
+    async copy() {
+      const h = this.href;
+      let done = false;
+      try { await navigator.clipboard.writeText(h); done = true; } catch (_) {
+        // A page without the clipboard API (an old browser, a frame without the right): the old way.
+        const t = document.createElement('textarea'); t.value = h; t.setAttribute('readonly', ''); t.style.cssText = 'position:fixed;left:-9999px;top:0';
+        document.body.appendChild(t); t.select();
+        try { done = document.execCommand('copy'); } catch (__) { done = false; }
+        t.remove();
+      }
+      this.close();
+      this.toast(done ? 'Copied link to clipboard' : 'The link couldn’t be copied.');
+    }
+    destroy() {
+      this.close();
+      this.view.dom.removeEventListener('mouseover', this.over);
+      this.view.dom.removeEventListener('mouseout', this.out);
+      this.view.dom.removeEventListener('mousedown', this.close);
+      document.removeEventListener('keydown', this.close, true);
+      window.removeEventListener('scroll', this.close, true);
+      window.removeEventListener('blur', this.close);
+      this.el.remove();
+    }
+  }
+
   // ── The menus of the editor and the head of a page ───────────────────────────────────────
   // Every menu is the menu of the page (WcUI.menu, В7.8) and the bar is WcUI.toolbar (В7.91): no menu of its own.
   class DocUI {
@@ -4196,7 +4286,7 @@
       destroy() {
         document.removeEventListener('keydown', onLetGoKey, true);
         document.removeEventListener('focusin', onFocusIn, true);
-        if (widthWatch) widthWatch.disconnect(); ui.destroy(); layer.destroy(); media.destroy(); editor.destroy(); wrap.remove();
+        if (widthWatch) widthWatch.disconnect(); ui.destroy(); layer.destroy(); if (linkCard) linkCard.destroy(); media.destroy(); editor.destroy(); wrap.remove();
       },
       _makePage(p) {
         const done = (v) => {
@@ -4220,6 +4310,7 @@
     };
     const ui = new DocUI(editor, wrap, opts, api);
     const media = new Media(editor, opts, api);
+    const linkCard = opts.touch ? null : new LinkCard(view, (t) => media.toast(t));
     if (opts.head !== false) api._head = new PageHead(api, wrap, mount, opts, ui);
     view.lxHooks = {
       calloutIcon(id, anchor) {
