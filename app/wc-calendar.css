@@ -577,7 +577,7 @@ textarea.wc-cal-input { height: auto; min-height: 44px; padding: 12px 0; resize:
 .wc-cal-widget-day.is-empty { color: var(--lex-dark-fg-faint); }
 /* В7.44, the scale: a line at every hour in every column, the time 12 at the left, «now» across the first column. */
 .wc-cal-hour.is-scale { right: auto; background: var(--lex-dark-line); }
-.wc-cal-hour-time.is-scale { left: 8px; width: auto; color: var(--lex-dark-fg-faint); font-size: 12px; line-height: 12px; }
+.wc-cal-hour-time.is-scale { left: 8px; width: 34px; text-align: right; color: var(--lex-dark-fg-faint); font-size: 12px; line-height: 12px; }
 .wc-cal-hour-time.is-scale.is-now { color: var(--lex-dark-attention); font-weight: 600; }
 .wc-cal-now.is-scale { right: auto; z-index: 1; background: var(--lex-dark-attention); }
 .wc-cal-now.is-scale::before { display: none; }

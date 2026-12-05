@@ -558,10 +558,11 @@
 
   // ── The widget: the tile of the calendar on the board (Gennady 05.12.2026) ─────────────────────────────────────
   // The look of the widget of the iPhone (ios/Lex/LexLive/CalendarWidgetViews.swift), drawn on its own board of 364 × 382
-  // and scaled to the tile whole (nothing cut). A meeting in the next 7 days — «with meetings»: the last, this and the
+  // and scaled to the tile whole (nothing cut). A meeting in the two days shown — «with meetings»: the last, this and the
   // next month in a row (this one in the middle), a line under them, and two columns on a scale of hours — «Сегодня» and
-  // «Завтра» (after 18:00, when nothing of today is left, «Завтра» and the day after). No meeting in 7 days — «the year»:
-  // the twelve months of this year, 3 × 4. The reminders and the events of the whole day are not drawn. Every part is a
+  // «Завтра» (after 18:00, when nothing of today is left, «Завтра» and the day after). No meeting in those two days —
+  // «the year» (Gennady 05.12.2026: «когда нету встреч на сегодня, завтра — просто календарь»): the twelve months of this
+  // year, 3 × 4. The reminders and the events of the whole day are not drawn. Every part is a
   // common one: the months — monthGrid size 'widget', the hours — hoursScale, a meeting — eventCard density 'band'.
   // o: { events: [eventOf], now, width, height (the tile's pixels), onDay(day), onEvent(e) }.
   // Gives the node; node.__tick(now) draws it for that moment (the line «now» each minute — the page's clock, no read).
@@ -574,10 +575,10 @@
     return events.filter((e) => e && !e.allDay && e.kind !== 'reminder' && e.start >= day && e.start < next)
       .sort((a, b) => a.start - b.start);
   }
-  // «With meetings» when a meeting is not over yet and starts within 7 days.
-  function widgetHasWeek(events, now) {
-    const until = now.getTime() + 7 * DAY_MS;
-    return events.some((e) => e && !e.allDay && e.kind !== 'reminder' && endOf(e) > now && e.start.getTime() < until);
+  // «With meetings» when one of the two days shown holds a meeting (its own or Google's): not a reminder, not an alarm,
+  // not an event of the whole day.
+  function widgetHasMeetings(events, first) {
+    return [first, addDays(first, 1)].some((d) => widgetEvents(events, d).some((e) => !isPill(e)));
   }
   // The first of the two columns: today, or tomorrow when nothing of today is left after 18:00 (CalendarWidgetBody.firstDay).
   function widgetFirstDay(events, now) {
@@ -665,7 +666,7 @@
       });
     }
     function draw(now) {
-      const year = !widgetHasWeek(events, now);
+      const year = !widgetHasMeetings(events, widgetFirstDay(events, now));
       const key = `${year ? 'year' : 'week'}|${dayKey(now)}`;
       if (key !== monthsKey) {
         const next = paintMonths(now, year);
