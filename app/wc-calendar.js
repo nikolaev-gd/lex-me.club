@@ -351,8 +351,8 @@
     const tall = (o.height || 0) >= 34;
     // The name takes two lines where they fit under the time (4 + 13 + 2 × 16 + 4), else one cut by «…».
     const two = tall && (o.height || 0) >= 53;
-    const past = endOf(e) <= now;
-    const b = make('button', `wc-cal-event is-band is-${o.tone === 'next' ? 'next' : 'today'}${past ? ' is-past' : ''}${tall ? ' is-tall' : ''}${two ? ' is-two' : ''}`);
+    // A meeting over is not drawn by the widget at all (widgetEvents): no grey block of the past.
+    const b = make('button', `wc-cal-event is-band is-${o.tone === 'next' ? 'next' : 'today'}${tall ? ' is-tall' : ''}${two ? ' is-two' : ''}`);
     b.type = 'button';
     b.dataset.id = e.id;
     b.setAttribute('aria-label', `${headline(e)}, ${span(e)}`);
@@ -569,21 +569,22 @@
   const WIDGET = { width: 364, height: 382 };
   const WD_FULL = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье'];
   const hoursOf = (d, day) => (d.getTime() - day.getTime()) / 3600000;
-  // What the widget shows of a day: the meetings, the Google events and the alarms, by their start on it.
-  function widgetEvents(events, day) {
+  // What the widget shows of a day: the meetings, the Google events and the alarms, by their start on it — those not over
+  // yet (Gennady 05.12.2026: «как только встреча закончилась — она исчезает»; one going now stays to its end).
+  function widgetEvents(events, day, now) {
     const next = addDays(day, 1);
-    return events.filter((e) => e && !e.allDay && e.kind !== 'reminder' && e.start >= day && e.start < next)
+    return events.filter((e) => e && !e.allDay && e.kind !== 'reminder' && e.start >= day && e.start < next && endOf(e) > now)
       .sort((a, b) => a.start - b.start);
   }
-  // «With meetings» when one of the two days shown holds a meeting (its own or Google's): not a reminder, not an alarm,
-  // not an event of the whole day.
-  function widgetHasMeetings(events, first) {
-    return [first, addDays(first, 1)].some((d) => widgetEvents(events, d).some((e) => !isPill(e)));
+  // «With meetings» when one of the two days shown holds a meeting not over yet (its own or Google's): not a reminder,
+  // not an alarm, not an event of the whole day.
+  function widgetHasMeetings(events, first, now) {
+    return [first, addDays(first, 1)].some((d) => widgetEvents(events, d, now).some((e) => !isPill(e)));
   }
   // The first of the two columns: today, or tomorrow when nothing of today is left after 18:00 (CalendarWidgetBody.firstDay).
   function widgetFirstDay(events, now) {
     const today = dayStart(now);
-    const left = widgetEvents(events, today).some((e) => endOf(e) > now);
+    const left = widgetEvents(events, today, now).length > 0;
     return !left && now.getHours() >= 18 ? addDays(today, 1) : today;
   }
   function widgetDayWords(day, now) {
@@ -627,7 +628,7 @@
       const first = widgetFirstDay(events, now);
       const days = [first, addDays(first, 1)];
       const cols = days.map((_, i) => ({ left: L + i * (COLW + GAP), width: COLW }));
-      const lists = days.map((d) => widgetEvents(events, d));
+      const lists = days.map((d) => widgetEvents(events, d, now));
       const nowAt = sameDay(first, now) ? hoursOf(now, first) : null;
       const starts = [];
       const ends = [];
@@ -666,7 +667,7 @@
       });
     }
     function draw(now) {
-      const year = !widgetHasMeetings(events, widgetFirstDay(events, now));
+      const year = !widgetHasMeetings(events, widgetFirstDay(events, now), now);
       const key = `${year ? 'year' : 'week'}|${dayKey(now)}`;
       if (key !== monthsKey) {
         const next = paintMonths(now, year);

@@ -595,8 +595,6 @@ textarea.wc-cal-input { height: auto; min-height: 44px; padding: 12px 0; resize:
 .wc-cal-event.is-band.is-today:hover { background: var(--lex-dark-fg); }
 .wc-cal-event.is-band.is-next,
 .wc-cal-event.is-band.is-next:hover { background: var(--lex-dark-attention); }
-.wc-cal-event.is-band.is-past,
-.wc-cal-event.is-band.is-past:hover { background: var(--lex-dark-widget-past); opacity: 1; }
 .wc-cal-event.is-band > * { flex: 0 1 auto; }
 .wc-cal-event.is-band .wc-cal-event-time { flex: none; color: inherit; font-size: 11px; font-weight: 600; line-height: 15px; opacity: .75; white-space: nowrap; }
 .wc-cal-event.is-band .wc-cal-event-name { display: block; min-width: 0; font-size: 13px; line-height: 15px; }
