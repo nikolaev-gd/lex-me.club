@@ -218,10 +218,11 @@
   white-space: nowrap;
 }
 
-/* Е. A text coming: what came in the last 150 ms shows from 0,4. No caret at the end of the words since 03.12.2026. */
-.lex-md .lex-md-new { animation: lex-md-new 150ms linear both; }
+/* Е. A text coming: each piece the pace lets out (a word, a line, a paragraph — LexTurnWork.pacer) fades in from nothing,
+   150 ms by default, the look's own time inline (Streamdown's fadeIn). No caret at the end of the words since 03.12.2026. */
+.lex-md .lex-md-new { animation: lex-md-new 150ms ease-out both; }
 .lex-md .lex-md-img.is-loading { display: block; width: 192px; height: 96px; border-radius: 8px; background: var(--md-plate); }
-@keyframes lex-md-new { from { opacity: .4; } to { opacity: 1; } }
+@keyframes lex-md-new { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
   .lex-md .lex-md-new { animation: none; }
 }

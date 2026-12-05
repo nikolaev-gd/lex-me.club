@@ -1393,6 +1393,45 @@
     if (line) line.remove();
   }
 
+  // The words of an answer being written, on the screen: `shown` is what the pace let out (or all, without it). The line of
+  // the work folds at the first of them (LexTurnWork text); the lane hears the growth (WcLane).
+  function showWords(entry, shown, o) {
+    entry.shown = shown;
+    if (!shown) return;
+    if (!entry.cc) clearBrainWork(entry);
+    const w = works.get(entry.turn);
+    if (w) w.text();
+    const opts = { streaming: true, fadeMs: o && o.fadeMs };
+    if (profiChat) profiChat.paintAnswer(entry.turn, entry.bubble, shown, WcMarkdown, true, opts);
+    else WcMarkdown.into(entry.bubble, shown, opts);
+    WcLane.why('chunk');
+  }
+  // The pace of an answer's words (LexTurnWork.pacer; the look — Settings, «Text while answering»): one per answer, made at
+  // its first words, starting from what is on the screen already (an answer followed from the server's read).
+  function paceOf(entry) {
+    if (entry.pace) return entry.pace;
+    if (!global.LexTurnWork || typeof global.LexTurnWork.pacer !== 'function') return null;
+    const bubble = entry.bubble;
+    let perLine = 0;
+    entry.pace = global.LexTurnWork.pacer({
+      // a chat the person left keeps its words for the return (reattach): nothing is drawn for it
+      paint: (shown, o) => { if ([...live.values()].includes(entry)) showWords(entry, shown, o); },
+      // how many characters stand in a line of the bubble: its width by the width of an average letter, measured once
+      lineChars: () => {
+        if (!perLine) {
+          const wide = bubble.clientWidth || 600;
+          const cs = global.getComputedStyle ? getComputedStyle(bubble) : null;
+          const size = cs ? parseFloat(cs.fontSize) || 15 : 15;
+          perLine = Math.max(20, Math.floor(wide / (size * 0.5)));
+        }
+        return perLine;
+      },
+    });
+    if (entry.shown == null) entry.shown = '';
+    entry.pace.set(entry.shown);
+    return entry.pace;
+  }
+
   // The thinking and the steps of the work over an answer (lex-turn-work.js; ios/Lex/STANDARD.md В7.98, В7.99): one
   // block per answer, first in its turn (over the grey line and the words). Live from the stream (think, tool), for an
   // answer read from the chat — the server's steps of the visible answers in one call (paintSteps,
@@ -1413,9 +1452,8 @@
     if (!w && make !== false && worksHere()) {
       w = global.LexTurnWork.create();
       works.set(turn, w);
-      // Under the head of the answer in a chat of an agent (its name and time, lex-profi.js dress).
-      const head = turn.querySelector(':scope > .lex-profi-lex-head');
-      turn.insertBefore(w.node, head ? head.nextSibling : turn.firstChild);
+      // First in the turn: over the words (an answer of an agent has no head over it since 05.12.2026).
+      turn.insertBefore(w.node, turn.firstChild);
     }
     return w;
   }
@@ -1582,13 +1620,16 @@
         : assistantTurn(t.text);
       if (running) {
         turn.classList.add('is-streaming');
-        const entry = { turn, bubble: turn.querySelector('.wc-bubble'), text: String(t.text || '') };
+        const entry = { turn, bubble: turn.querySelector('.wc-bubble'), text: String(t.text || ''), shown: String(t.text || '') };
         // Its words are cut when it ends (done), as a stream's: every frame redraws the bubble.
         if (global.WcWordPick) WcWordPick.forgetBubble(entry.bubble);
         const step = t.live.step && typeof t.live.step === 'object' ? t.live.step : null;
-        // The line of the database's work leaves when the words start (chunk); Claude Code's stays.
-        if (step && (step.cc === true || !entry.text)) paintWork(entry, { cc: step.cc === true, line: step.line, label: step.label, name: step.name });
-        workOf(turn);
+        // The step it is at: the line of the work (LexTurnWork) where the chat has it, else the grey line of before.
+        const w = workOf(turn);
+        if (w) {
+          if (step) w.step({ phase: 'start', id: step.id || step.seq, name: step.name, label: step.label, line: step.line, cc: step.cc === true });
+          if (entry.text) w.text();
+        } else if (step && (step.cc === true || !entry.text)) paintWork(entry, { cc: step.cc === true, line: step.line, label: step.label, name: step.name });
         const requestId = 'follow:' + t.opId;
         live.set(requestId, entry);
         followedNow = { requestId, opId: String(t.opId), uid: t.uid ? String(t.uid) : null, text: entry.text, stepSeq: step ? step.seq : null };
@@ -2796,15 +2837,14 @@
       followedNow = null;
       left.delete(requestId);
       if (kept.cc) entry.cc = true;
-      // The stream's own words: everything it brought, from its first word (the read is a moment older, or the same).
+      // The stream's own words: everything it brought, from its first word (the read is a moment older, or the same) —
+      // shown at once, no pace: a return to the chat.
       entry.text = kept.text;
-      if (entry.text) {
-        if (!entry.cc) clearBrainWork(entry);
-        entry.turn.dataset.raw = entry.text;
-        if (profiChat) profiChat.paintAnswer(entry.turn, entry.bubble, entry.text, WcMarkdown, true);
-        else WcMarkdown.into(entry.bubble, entry.text, { streaming: true });
-      }
-      if (kept.step && (entry.cc || !entry.text)) paintWork(entry, kept.step);
+      if (entry.pace) entry.pace.set(entry.text);
+      if (entry.text) showWords(entry, entry.text, {});
+      const w = workOf(entry.turn);
+      if (kept.step && w) w.step(kept.step);
+      else if (kept.step && (entry.cc || !entry.text)) paintWork(entry, kept.step);
       live.set(requestId, entry);
       WcLane.why('reattach');
       return true;
@@ -2947,12 +2987,12 @@
       const away = !entry && left.get(msg.requestId);
       if (away) { if (msg.phase === 'start') { away.step = msg; if (msg.cc) away.cc = true; } return; }
       if (!entry) return;
+      // The line of the work over the answer (LexTurnWork, В7.98) where the chat has it; elsewhere (a chat of a person, a
+      // feed) — the grey line of before.
       const w = workOf(entry.turn);
       if (w) w.step(msg);
-      if (msg.phase === 'start') {
-        paintWork(entry, msg);
-        WcLane.why('tool');
-      }
+      else if (msg.phase === 'start') paintWork(entry, msg);
+      WcLane.why('tool');
     },
 
     // The model thinks (the frame lex_proxy_think): «Thinking…» over the answer, then «Thought for Ns».
@@ -2975,12 +3015,12 @@
       // used — it carries _debug_model and nothing else. Rendering it would
       // re-parse the document for no change.
       if (!msg.text) return;
-      if (!entry.cc) clearBrainWork(entry);
       entry.text += msg.text;
       entry.turn.dataset.raw = entry.text;
-      if (profiChat) profiChat.paintAnswer(entry.turn, entry.bubble, entry.text, WcMarkdown, true);
-      else WcMarkdown.into(entry.bubble, entry.text, { streaming: true });
-      WcLane.why('chunk');
+      // The words are let out at a steady pace, not as the network brings them (LexTurnWork.pacer): drawn on a frame.
+      const pace = paceOf(entry);
+      if (pace) pace.push(entry.text);
+      else showWords(entry, entry.text, {});
     },
 
     // Модель хода — от серверной части в начале хода (WC_TURN_MODEL).
@@ -3066,6 +3106,12 @@
     done(msg) {
       const entry = live.get(msg.requestId);
       if (!entry) return;
+      // The words held by the pace: the end shows them all at once; Stop keeps what the reader saw (the server cut the
+      // answer by it, seenChars).
+      if (entry.pace) {
+        if (msg.stopped) { entry.pace.hold(); entry.text = entry.shown || ''; entry.turn.dataset.raw = entry.text; }
+        else entry.pace.flush();
+      }
       unfloor(entry);
       const w = works.get(entry.turn);
       if (w) { if (msg.stopped || msg.lost) w.stop(); else w.finish(); }
@@ -3120,6 +3166,7 @@
 
     error(msg) {
       const entry = live.get(msg.requestId);
+      if (entry && entry.pace) entry.pace.flush();
       if (entry) clearBrainWork(entry);
       if (entry && works.get(entry.turn)) works.get(entry.turn).stop();
       const text = msg.error || 'Something went wrong.';
@@ -3507,9 +3554,15 @@
     // страницы нет — пришедшее рисуется сразу, — поэтому увиденное и есть весь
     // накопленный текст пузыря. Спрашивает «стоп»: это число уезжает серверу,
     // и он режет по нему реплику учителя.
+    // С 05.12.2026 буфер есть (LexTurnWork.pacer): пришедшее выходит на экран
+    // ровным шагом, и увиденное — то, что уже выпущено. Спрашивает его только
+    // «стоп», в миг нажатия: с этого мига на экран больше ничего не выходит.
     seenChars(requestId) {
       const entry = live.get(requestId);
-      return entry ? String(entry.text || '').length : 0;
+      if (!entry) return 0;
+      if (!entry.pace) return String(entry.text || '').length;
+      entry.pace.hold();
+      return String(entry.shown || '').length;
     },
 
     // Ровно та же проверка, что setEmpty() уже использует внутри renderTurns():

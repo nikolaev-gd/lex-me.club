@@ -695,13 +695,15 @@
       return;
     }
     const now = (global.performance && performance.now) ? performance.now() : Date.now();
+    // How long a piece fades in: the look of the pace says (LexTurnWork.FADE: a word 180 ms, a line 220, a paragraph 300).
+    const fadeMs = opts && Number(opts.fadeMs) > 0 ? Number(opts.fadeMs) : FADE_MS;
     const total = (frag.textContent || '').length;
     if (total < state.shown) state.marks = [];
     const grew = total > state.shown;
     if (grew) state.marks.push({ from: state.shown, t: now });
     state.shown = total;
-    state.marks = state.marks.filter((m) => now - m.t < FADE_MS);
-    if (state.marks.length) fade(frag, state.marks, now);
+    state.marks = state.marks.filter((m) => now - m.t < fadeMs);
+    if (state.marks.length) fade(frag, state.marks, now, fadeMs);
     if (onto) morphOnto(node, frag); else node.replaceChildren(frag);
   }
 
@@ -719,11 +721,14 @@
   const isFading = (n) => n.nodeType === 1 && n.classList.contains('lex-md-new');
   function morphKids(cur, next) {
     const want = Array.from(next.childNodes);
+    // the pieces still fading in the fresh rendering, by their place in the words (fade, data-key)
+    const keyOf = (n) => (isFading(n) ? n.getAttribute('data-key') : null);
+    const fadingKeys = new Set(want.map(keyOf).filter(Boolean));
     for (let i = 0; i < want.length; i++) {
       let have = i < cur.childNodes.length ? cur.childNodes[i] : null;
       const w = want[i];
       // A piece that finished fading is words of the text before it now (fade): it goes, and what follows it is matched.
-      while (have && isFading(have) && isFading(w) && have.textContent !== w.textContent && have.nextSibling && isFading(have.nextSibling) && have.nextSibling.textContent === w.textContent) {
+      while (have && isFading(have) && keyOf(have) !== keyOf(w) && !fadingKeys.has(keyOf(have)) && have.nextSibling && isFading(have.nextSibling)) {
         const nx = have.nextSibling; cur.removeChild(have); have = nx;
       }
       if (!have) cur.appendChild(w);
@@ -738,7 +743,7 @@
     if (have.isEqualNode(want)) return true;
     // A piece still fading in (fade) stays only as the same piece: its animation runs from its own birth, and a new
     // delay on a running one would count its age twice. Other words in its place — a new piece, a new animation.
-    if (have.classList && have.classList.contains('lex-md-new')) return want.classList.contains('lex-md-new') && have.textContent === want.textContent;
+    if (have.classList && have.classList.contains('lex-md-new')) return want.classList.contains('lex-md-new') && have.textContent === want.textContent && have.getAttribute('data-key') === want.getAttribute('data-key');
     // Copy of a block (copyButton) stays: it takes the words from itself, given on every frame (morphOnto), and goes from
     // off to on when its block is written. Another button, a box, a drawing — taken new.
     const copy = have.classList && have.classList.contains('lex-code-copy') && want.classList.contains('lex-code-copy');
@@ -750,7 +755,7 @@
     return true;
   }
 
-  function fade(node, marks, now) {
+  function fade(node, marks, now, fadeMs) {
     const walker = document.createTreeWalker(node, 4 /* NodeFilter.SHOW_TEXT */);
     const texts = [];
     for (let t = walker.nextNode(); t; t = walker.nextNode()) texts.push(t);
@@ -774,7 +779,11 @@
       for (const c of cut) {
         if (c.a > at) parts.push(document.createTextNode(t.data.slice(at, c.a)));
         const s = el('span', t.data.slice(c.a, c.b), 'lex-md-new');
+        // its place in the words, as a key: a piece that faded in goes back into the words, and a new piece of the same
+        // word («the») in the same frame is another node, not the old one drawn again
+        s.setAttribute('data-key', `md:${start + c.a}`);
         s.style.animationDelay = `-${Math.round(c.age)}ms`;
+        if (fadeMs && fadeMs !== FADE_MS) s.style.animationDuration = `${fadeMs}ms`;
         parts.push(s);
         at = c.b;
       }

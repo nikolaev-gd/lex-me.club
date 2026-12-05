@@ -1810,8 +1810,8 @@
         const box = make('div', 'lex-msg lex-profi-answer lex-whois-thinking', '');
         box.setAttribute('role', 'status');
         box.setAttribute('aria-label', 'Lex is thinking');
-        // The head only in a task chat of an agent (its name): a chat with a person has none since 03.12.2026 (dress).
-        if (agent()) box.append(self.lexHead(new Date().toISOString()));
+        // No head (05.12.2026, «спокойный ход ответа»: no «✦ Агент Профи 13:03» in a task chat of an agent either; a chat with
+        // a person has none since 03.12.2026).
         box.append(make('div', 'wc-bubble', ''));
         return box;
       },
@@ -2451,21 +2451,14 @@
           }
           // The time of the word is not in the bubble: it stands in the row of actions under it (В7.78, wc-thread.js).
         }
-        // The model's word: a message without a bubble (В7.13) across the whole lane, its drafts on the right; in a task
-        // chat of an agent the agent's sparkle, name and time over it.
-        const named = agent();
+        // The model's word: a message without a bubble (В7.13) across the whole lane, its drafts on the right; no head over
+        // it, in a task chat of an agent too (05.12.2026, «спокойный ход ответа»: the chat itself says whose it is; the time
+        // stands in the row under the answer).
         for (const t of thread.querySelectorAll(':scope > .wc-turn-assistant')) {
           if (t.classList.contains('wc-turn-news') || t.classList.contains('wc-turn-error')) continue;
           if (!t.classList.contains('lex-profi-answer')) t.classList.add('lex-msg', 'lex-profi-answer');
-          let head = t.querySelector(':scope > .lex-profi-lex-head');
-          if (!named) { if (head) head.remove(); continue; }
-          if (!head) {
-            head = self.lexHead();
-            t.prepend(head);
-          }
-          const time = head.querySelector('.lex-msg-time');
-          const at = t.dataset.at ? M.timeOf(t.dataset.at) : '';
-          if (time.textContent !== at) time.textContent = at;
+          const head = t.querySelector(':scope > .lex-profi-lex-head');
+          if (head) head.remove();
         }
       },
 
@@ -2514,12 +2507,14 @@
 
       // The parts of an answer in the order the model wrote them: its words without a bubble, each
       // draft for the client on the right with its own row of buttons (В7.20).
-      paintAnswer(turn, bubble, raw, md, streaming) {
+      // mdOpts — more for the words of a stream (the fade of the pace, fadeMs).
+      paintAnswer(turn, bubble, raw, md, streaming, mdOpts) {
+        const live = (on) => Object.assign({}, on ? mdOpts : null, { streaming: !!on });
         const parts = splitAnswer(raw);
         const boxes = parts.filter((p) => p.kind === 'box');
         if (!boxes.length) {
           bubble.classList.remove('lex-profi-boxes');
-          md.into(bubble, parts.map((p) => p.text.trim()).join('\n\n'), { streaming: !!streaming });
+          md.into(bubble, parts.map((p) => p.text.trim()).join('\n\n'), live(streaming));
           // No word yet: the dots of the stream stand in it (wc-app.css).
           bubble.hidden = !parts.length && !streaming;
           return;
@@ -2549,7 +2544,7 @@
           if (p.kind === 'text') {
             const words = kept.shift() || make('div', 'lex-profi-words', '');
             const text = p.text.trim();
-            if (p === last || words.__profiText !== text || words.__profiLive) md.into(words, text, { streaming: p === last });
+            if (p === last || words.__profiText !== text || words.__profiLive) md.into(words, text, live(p === last));
             words.__profiText = text;
             words.__profiLive = p === last;
             return words;

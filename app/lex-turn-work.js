@@ -112,6 +112,27 @@
     };
   }
   const labelOf = (s) => String((s && (s.line || s.label || s.name)) || 'Step').trim() || 'Step';
+  // The words of the work since 05.12.2026 (Gennady: plain human Russian, no «Done», no ms, no counter): the line while it
+  // works — «Думаю…» or what the step says (the server writes it, platforma/claude-code workLine, llm-proxy brain tools);
+  // folded — «3 шага».
+  const THINKING = 'Думаю…';
+  function stepCountWords(n) {
+    const k = Math.abs(Number(n) || 0);
+    const t = k % 100;
+    const u = k % 10;
+    const w = t >= 11 && t <= 14 ? 'шагов' : u === 1 ? 'шаг' : u >= 2 && u <= 4 ? 'шага' : 'шагов';
+    return `${k} ${w}`;
+  }
+  // What a step says to the reader: the server's line, the label without the old «Extended Mind: » (an answer written
+  // before 05.12.2026), Claude Code's thinking step — «Думаю». '' — a step with nothing to say (the server gives no words
+  // for a tool the reader has nothing to do with: the state of an agent's chat, the search of tools).
+  function stepWords(s) {
+    if (!s) return '';
+    if (s.name === 'thinking') return 'Думаю';
+    const raw = String(s.line || s.label || '').trim();
+    const v = raw.replace(/^Extended Mind:\s*/i, '').trim();
+    return v;
+  }
 
   // A row of the server → its status. ok true — Done, false — Error; ended with no word of its own (the turn was
   // closed around it: Stop, a broken stream) — Stopped; still open — Running while the answer runs, else Stopped.
@@ -131,100 +152,45 @@
         if (!think) think = r.done_at || r.ok != null ? { ms: Number(r.ms) || 0, running: false } : { ms: 0, running };
         continue;
       }
-      steps.push({ id: String(r.id || r.seq || steps.length), label: labelOf(r), status: statusOfRow(r, running),
+      const label = stepWords(r);
+      if (!label) continue;
+      steps.push({ id: String(r.id || r.seq || steps.length), label, status: statusOfRow(r, running),
         ms: Number.isFinite(Number(r.ms)) && r.ms != null ? Number(r.ms) : null });
     }
     return { think, steps };
   }
 
   // ── the block over an answer ────────────────────────────────────────────────
+  // One sign of the work at a time (05.12.2026, Gennady: the answer by the way was noisy — the dots, «Thinking…», the
+  // head «Working · step 40 of 40», «Done 0 ms», the grey line under the words, all at once). Now:
+  //   - right after the send — the three dots of the empty bubble only (wc-app.css), the block is hidden;
+  //   - while the model works and no word is shown — ONE grey line of what it does now, in plain Russian words
+  //     («Думаю…», «Ищу в базе», «Запускаю команду»), changed in place, a soft shimmer; no dots beside it;
+  //   - the first words are shown — the line folds in place into a quiet «3 шага ›» (the same height: nothing moves),
+  //     a press opens the list of the steps in plain words; no status, no ms, no counter. With no step of the work (the
+  //     model only thought) the line goes and the words take its place.
+  // The thinking (lex_proxy_think) is a state of the line, not a step. A step of the server named 'thinking' (Claude Code's
+  // «Думаю», a step of its own on the server) is a step.
   function create() {
     const node = make('div', 'lex-turn-work');
     node.hidden = true;
-    const model = { think: null, steps: [], running: true, open: false };
+    const model = { think: null, steps: [], running: true, texted: false, open: false };
 
-    // Drawn in place (03.12.2026, «без скачков»): the row of the thinking, the box of the steps, each step — the same
-    // nodes from the first frame of the work to the end of the answer; a frame of the work changes only its words, its
-    // mark, its ms. Before, every frame drew the block anew under the reader.
-    const parts = { think: null, thinkWords: null, box: null, head: null, words: null, bad: null, chev: null, list: null, steps: new Map() };
+    // Drawn in place (03.12.2026, «без скачков»): one row, the same node from the first frame of the work to the end of the
+    // answer; it is either the line (a span) or the folded head (a button) — the same height, 32.
+    const parts = { row: null, now: null, head: null, words: null, list: null, steps: new Map() };
     const setText = (n, text) => { if (n.textContent !== text) n.textContent = text; };
-    function paintThink() {
-      const t = model.think;
-      if (!t) { if (parts.think) { parts.think.remove(); parts.think = null; parts.thinkWords = null; } return; }
-      if (!parts.think) {
-        const row = make('div', 'lex-think');
-        row.setAttribute('role', 'status');
-        parts.thinkWords = make('span', 'lex-think-words');
-        row.append(ICON.spark(), parts.thinkWords);
-        parts.think = row;
-        node.prepend(row);
-      }
-      const state = t.running ? 'running' : 'done';
-      if (parts.think.dataset.state !== state) parts.think.dataset.state = state;
-      const cls = `lex-think-words${t.running ? ' is-shimmer' : ''}`;
-      if (parts.thinkWords.className !== cls) parts.thinkWords.className = cls;
-      setText(parts.thinkWords, t.running ? 'Thinking…' : thoughtWords(t.ms));
-    }
-    function paintStep(li, s) {
-      const cls = `lex-step is-${s.status}`;
-      if (li.className !== cls) li.className = cls;
-      if (li.dataset.status !== s.status) {
-        li.dataset.status = s.status;
-        li.querySelector('.lex-step-mark').replaceChildren(s.status === 'running' ? spinner() : (ICON[s.status] || ICON.done)());
-      }
-      setText(li.querySelector('.lex-step-label'), s.label);
-      setText(li.querySelector('.lex-step-status'), statusWords(s.status));
-      const ms = s.ms != null ? msWords(s.ms) : '';
-      let m = li.querySelector('.lex-step-ms');
-      if (ms && !m) { m = make('span', 'lex-step-ms'); li.append(m); }
-      if (m && !ms) m.remove();
-      else if (m) setText(m, ms);
-    }
-    function paintSteps() {
-      if (!model.steps.length) {
-        if (parts.box) { parts.box.remove(); Object.assign(parts, { box: null, head: null, words: null, wordsFloor: 0, liveWords: false, bad: null, chev: null, list: null }); parts.steps.clear(); }
-        return;
-      }
-      if (!parts.box) {
-        const box = make('div', 'lex-steps');
-        const head = make('button', 'lex-steps-head');
-        head.type = 'button';
-        parts.words = make('span', 'lex-steps-words');
-        parts.chev = ICON.chev();
-        head.append(ICON.list(), parts.words, parts.chev);
-        head.addEventListener('click', () => { model.open = !model.open; paint(); });
-        box.append(head);
-        Object.assign(parts, { box, head });
-        node.append(box);
-      }
-      const w = stepsWords(model.steps, { running: model.running });
-      if (parts.head.getAttribute('aria-expanded') !== String(model.open)) parts.head.setAttribute('aria-expanded', String(model.open));
-      // The words drawn while the answer ran never get narrower (03.12.2026, «без скачков»): at the end «n steps» is
-      // shorter than «Working · step i of n», and the chevron after the words would go left under the reader. Measured
-      // right before the words change; a block drawn from the chat read again has no such floor.
-      if (parts.liveWords && parts.words.isConnected && parts.words.textContent !== w.text) {
-        const wide = parts.words.getBoundingClientRect().width;
-        if (wide > (parts.wordsFloor || 0)) { parts.wordsFloor = wide; parts.words.style.minWidth = `${Math.ceil(wide)}px`; }
-      }
-      setText(parts.words, w.text);
-      parts.liveWords = !!model.running;
-      if (w.bad && !parts.bad) { parts.bad = make('span', 'lex-steps-bad'); parts.head.insertBefore(parts.bad, parts.chev); }
-      if (parts.bad && !w.bad) { parts.bad.remove(); parts.bad = null; }
-      if (parts.bad) setText(parts.bad, w.bad);
-      if (!model.open) {
+    function paintList() {
+      if (!model.open || !parts.head) {
         if (parts.list) { parts.list.remove(); parts.list = null; parts.steps.clear(); }
         return;
       }
-      if (!parts.list) { parts.list = make('ol', 'lex-steps-list'); parts.box.append(parts.list); }
+      if (!parts.list) { parts.list = make('ol', 'lex-steps-list'); node.append(parts.list); }
       const want = [];
       for (const s of model.steps) {
         let li = parts.steps.get(s.id);
-        if (!li) {
-          li = make('li', '');
-          li.append(make('span', 'lex-step-mark'), make('span', 'lex-step-label'), make('span', 'lex-step-status'));
-          parts.steps.set(s.id, li);
-        }
-        paintStep(li, s);
+        if (!li) { li = make('li', 'lex-step'); li.append(make('span', 'lex-step-label')); parts.steps.set(s.id, li); }
+        setText(li.firstChild, s.label);
         want.push(li);
       }
       const keep = new Set(want);
@@ -236,12 +202,43 @@
       }
     }
     function paint() {
-      paintThink();
-      paintSteps();
-      if (parts.think && parts.box && parts.think.nextElementSibling !== parts.box) node.insertBefore(parts.think, parts.box);
-      const hidden = !parts.think && !parts.box;
-      if (node.hidden !== hidden) node.hidden = hidden;
+      const v = viewOf(model);
+      if (!v.kind) {
+        if (parts.row) { parts.row.remove(); parts.row = null; parts.now = null; parts.head = null; parts.words = null; }
+        model.open = false;
+        paintList();
+        if (!node.hidden) node.hidden = true;
+        return;
+      }
+      if (!parts.row) { parts.row = make('div', 'lex-work-row'); node.prepend(parts.row); }
+      if (v.kind === 'now') {
+        if (parts.head) { parts.head.remove(); parts.head = null; parts.words = null; model.open = false; }
+        if (!parts.now) {
+          parts.now = make('span', 'lex-work-now is-shimmer');
+          parts.now.setAttribute('role', 'status');
+          parts.row.append(parts.now);
+        }
+        setText(parts.now, v.text);
+      } else {
+        if (parts.now) { parts.now.remove(); parts.now = null; }
+        if (!parts.head) {
+          const head = make('button', 'lex-steps-head');
+          head.type = 'button';
+          parts.words = make('span', 'lex-steps-words');
+          head.append(parts.words, ICON.chev());
+          head.addEventListener('click', () => { model.open = !model.open; paint(); });
+          parts.head = head;
+          parts.row.append(head);
+        }
+        const cls = `lex-steps-words${v.busy ? ' is-shimmer' : ''}`;
+        if (parts.words.className !== cls) parts.words.className = cls;
+        setText(parts.words, v.text);
+        if (parts.head.getAttribute('aria-expanded') !== String(model.open)) parts.head.setAttribute('aria-expanded', String(model.open));
+      }
+      paintList();
+      if (node.hidden) node.hidden = false;
     }
+    const endThink = () => { if (model.think && model.think.running) model.think = { running: false, ms: Date.now() - (model.think.at || Date.now()) }; };
 
     return {
       node,
@@ -260,11 +257,13 @@
         if (!msg || (msg.phase !== 'start' && msg.phase !== 'done')) return;
         const id = String(msg.id || '');
         // A frame of work ends the thinking that ran before it (the server says so too, by lex_proxy_think done).
-        if (model.think && model.think.running && msg.phase === 'start') model.think = { running: false, ms: Date.now() - (model.think.at || Date.now()) };
+        if (msg.phase === 'start') endThink();
         if (msg.phase === 'start') {
+          const label = stepWords(msg);
+          if (!label) return;   // a step with nothing to say (ToolSearch): not a step for the reader
           const known = id && model.steps.find((s) => s.id === id);
-          if (known) known.label = labelOf(msg);
-          else model.steps.push({ id: id || `s${model.steps.length + 1}`, label: labelOf(msg), status: 'running', ms: null, at: Date.now() });
+          if (known) known.label = label;
+          else model.steps.push({ id: id || `s${model.steps.length + 1}`, label, status: 'running', ms: null, at: Date.now() });
         } else {
           const s = id ? model.steps.find((x) => x.id === id) : model.steps.find((x) => x.status === 'running');
           if (!s) return;
@@ -273,14 +272,21 @@
         }
         paint();
       },
+      // The first words of the answer are on the screen: the line folds.
+      text() {
+        if (model.texted) return;
+        model.texted = true;
+        endThink();
+        paint();
+      },
       stop() {
         for (const s of model.steps) if (s.status === 'running' || s.status === 'pending') s.status = 'stopped';
-        if (model.think && model.think.running) model.think = { running: false, ms: Date.now() - (model.think.at || Date.now()) };
+        endThink();
         model.running = false;
         paint();
       },
       finish() {
-        if (model.think && model.think.running) model.think = { running: false, ms: Date.now() - (model.think.at || Date.now()) };
+        endThink();
         // An answer that ended while a step had no «done»: the server closed it with the turn.
         for (const s of model.steps) if (s.status === 'running') s.status = 'stopped';
         model.running = false;
@@ -291,9 +297,12 @@
         model.think = v.think;
         model.steps = v.steps;
         model.running = !!(o && o.running);
+        if (!model.running || (o && o.texted)) model.texted = true;
         paint();
       },
       empty: () => !model.think && !model.steps.length,
+      // The line of the work stands (the dots of the empty bubble give way to it, wc-app.css).
+      busy: () => viewOf(model).kind === 'now',
       // What is drawn, as rows of lex_turn_steps_of (set(rows) draws it again): a finished answer drawn anew keeps it.
       rows() {
         const out = [];
@@ -305,6 +314,140 @@
         }
         return out;
       },
+    };
+  }
+  // What the block shows for its model: { kind: 'now', text } — the line of the work; { kind: 'fold', text, busy } — the
+  // folded steps; { kind: null } — nothing (the dots or the words speak).
+  function viewOf(m) {
+    const n = m.steps.length;
+    if (m.running && !m.texted) {
+      if (!n && !m.think) return { kind: null };
+      const run = [...m.steps].reverse().find((s) => s.status === 'running');
+      if (run) return { kind: 'now', text: run.label };
+      if (m.think && m.think.running) return { kind: 'now', text: THINKING };
+      // between two steps the last one stays the current: the line does not blink back to the dots
+      return { kind: 'now', text: n ? m.steps[n - 1].label : THINKING };
+    }
+    if (!n) return { kind: null };
+    return { kind: 'fold', text: stepCountWords(n), busy: m.running && m.steps.some((s) => s.status === 'running') };
+  }
+
+  // ── the pace of the words ───────────────────────────────────────────────────
+  // The network brings an answer in bursts (a proxy, a server, a socket: nothing for 300 ms, then forty words). Drawn as
+  // they come, the words jump. The pacer takes the network away from the screen (05.12.2026; industry: Vercel AI SDK
+  // smoothStream — word chunking; the article «The model is streaming, why is the text still jumping» — the rate follows
+  // the backlog, rate = clamp(pending / 0.25 s, 20, 800) characters a second, a budget of real elapsed time; Streamdown —
+  // each new word fades in 150 ms): what came is held and let out on requestAnimationFrame at a steady pace, faster when
+  // more is waiting; the end lets out all at once; Stop keeps exactly what was shown.
+  // Three looks (Gennady chooses, Settings → «Text while answering», LOOKS): 'words' — word by word, each word fading in;
+  // 'lines' — a line of the bubble at a time; 'paras' — whole paragraphs.
+  //   pacer({ paint(shown), look, lineChars() }) → { push(full), flush(), hold(), shown(), set(full), busy() }
+  //     push(full) — the whole text received so far; paint(shown) is called on a frame when more is let out;
+  //     flush() — the end: all of it now; hold() — Stop: nothing more, ever; set(full) — shown at once, no pace (a return
+  //     to the chat, a read of the server).
+  const LOOKS = ['words', 'lines', 'paras'];
+  const LOOK_KEY = 'lexTextLook';
+  function look() {
+    try { const v = global.localStorage && global.localStorage.getItem(LOOK_KEY); return LOOKS.includes(v) ? v : 'words'; } catch (_) { return 'words'; }
+  }
+  function setLook(v) {
+    try { if (global.localStorage) global.localStorage.setItem(LOOK_KEY, LOOKS.includes(v) ? v : 'words'); } catch (_) {}
+  }
+  // The fade of a piece let out, by the look: a word shows softly, a line and a paragraph a little slower.
+  const FADE = { words: 180, lines: 220, paras: 300 };
+  const TAU_S = 0.25;
+  const RATE_MIN = 20;
+  const RATE_MAX = 800;
+  const STALE_MS = 2500;   // a line or a paragraph whose end does not come for so long is let out by words
+  const LONG_WORD = 40;    // a «word» longer than this (an address, a code) is not waited for
+  const now = () => ((global.performance && performance.now) ? performance.now() : Date.now());
+  const raf = (f) => (global.requestAnimationFrame && !(global.document && global.document.hidden)
+    ? global.requestAnimationFrame(f) : setTimeout(() => f(now()), 50));
+  // The end of the next unit of `full` after `from`, no further than `max` characters on (a budget), or -1: not yet.
+  function cutOf(full, from, budget, o) {
+    const rest = full.length - from;
+    if (rest <= 0) return -1;
+    const kind = o.look;
+    if (kind === 'paras' || kind === 'lines') {
+      // the empty lines before the next unit go with it
+      let s0 = from;
+      while (full[s0] === '\n') s0 += 1;
+      const span = kind === 'paras' ? full.indexOf('\n\n', s0) : (() => {
+        const nl = full.indexOf('\n', s0);
+        const width = Math.max(20, o.lineChars ? o.lineChars() : 70);
+        if (nl >= 0 && nl - s0 <= width * 1.15) return nl;
+        if (full.length - s0 <= width) return -1;
+        const sp = full.lastIndexOf(' ', s0 + width);
+        return sp > s0 ? sp : -1;
+      })();
+      if (span >= 0) {
+        const end = kind === 'paras' ? span + 2 : span + 1;
+        return end - from <= Math.max(budget, 1) || o.stale ? end : -2;
+      }
+      if (!o.stale) return -1;
+    }
+    // words: as many whole words as the budget holds; the last word that came may still be growing
+    const ws = /\s/;
+    const limit = from + Math.max(1, Math.floor(budget));
+    if (limit >= full.length) {
+      if (ws.test(full[full.length - 1])) return full.length;
+      let back = full.length;
+      while (back > from && !ws.test(full[back - 1])) back -= 1;
+      if (back > from) return back;
+      return o.stale || rest > LONG_WORD ? full.length : -1;
+    }
+    let back = limit;
+    while (back > from && !ws.test(full[back - 1])) back -= 1;
+    if (back > from) return back;
+    return o.stale ? limit : -1;   // the budget does not hold the next word yet
+  }
+  function pacer(o) {
+    const st = { full: '', shown: 0, budget: 0, last: 0, at: 0, frame: 0, held: false, paintMs: 0, skip: 0, since: 0 };
+    const lk = o.look || look();
+    function emit(to) {
+      st.shown = to;
+      st.since = now();
+      const t0 = now();
+      o.paint(st.full.slice(0, to), { fadeMs: FADE[lk] });
+      st.paintMs = now() - t0;
+    }
+    function tick(t) {
+      st.frame = 0;
+      if (st.held) return;
+      const pending = st.full.length - st.shown;
+      if (pending <= 0) { st.last = 0; return; }
+      const dt = st.last ? Math.min(0.1, Math.max(0, (t - st.last) / 1000)) : 1 / 60;
+      st.last = t;
+      const rate = Math.min(RATE_MAX, Math.max(RATE_MIN, pending / TAU_S));
+      st.budget += rate * dt;
+      // A long answer costs more to draw: a frame that drew for long skips the next few, the budget keeps growing.
+      if (st.skip > 0) { st.skip -= 1; st.frame = raf(tick); return; }
+      const stale = now() - st.since > STALE_MS;
+      const cut = cutOf(st.full, st.shown, st.budget, { look: lk, lineChars: o.lineChars, stale });
+      if (cut > st.shown) {
+        st.budget = Math.max(0, st.budget - (cut - st.shown));
+        emit(cut);
+        if (st.paintMs > 8) st.skip = Math.min(6, Math.floor(st.paintMs / 8));
+      }
+      if (st.full.length > st.shown) st.frame = raf(tick);
+      else st.last = 0;
+    }
+    const kick = () => { if (!st.frame && !st.held) { st.since = st.since || now(); st.frame = raf(tick); } };
+    return {
+      push(full) {
+        if (st.held) return;
+        st.full = String(full || '');
+        if (st.full.length < st.shown) st.shown = 0;
+        kick();
+      },
+      flush() {
+        if (st.held) return;
+        if (st.full.length > st.shown) emit(st.full.length);
+      },
+      hold() { st.held = true; },
+      set(full) { st.full = String(full || ''); st.shown = st.full.length; st.budget = 0; },
+      shown: () => st.full.slice(0, st.shown),
+      busy: () => st.full.length > st.shown,
     };
   }
 
@@ -693,6 +836,7 @@
   }
 
   global.LexTurnWork = { create, fromRows, thoughtWords, stepsWords, statusWords, msWords, errorBox, isNetError, STATUS,
+    THINKING, stepCountWords, stepWords, viewOf, pacer, cutOf, look, setLook, LOOKS, FADE,
     isTask, tasksOf, taskView, taskCard, taskCards, isSources, sourcesOf, citesOf, sourcesView, sources,
     isDeed, deedsOf, deedView, deedCard, deedCards };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -178,6 +178,14 @@
             WcStore.set({ [WcWordPick.STORAGE_KEY]: on });
           })),
       ];
+      // How the words of an answer come out while it is written (05.12.2026, «спокойный ход ответа»; LexTurnWork.pacer):
+      // three looks for Gennady to choose from — word by word with a soft fade, a line at a time, whole paragraphs. The
+      // next answer takes it; kept on this device (localStorage), as the iPhone keeps its own.
+      const LT = global.LexTurnWork;
+      if (LT && typeof LT.look === 'function') {
+        body.push(field('Text while answering', 'How the words of an answer appear while it is written',
+          select([['words', 'Word by word'], ['lines', 'Line by line'], ['paras', 'Paragraph by paragraph']], LT.look(), (v) => LT.setLook(v))));
+      }
 
       // Voice settings are step 4 and register themselves — the sheet does not
       // need to know what is in them.
