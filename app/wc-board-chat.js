@@ -561,7 +561,15 @@
         const mine = (x) => x.querySelector(':scope > .lex-board-back:not(.lex-unit-back)');
         const was = mine(old);
         const now = mine(head);
-        if (was && now) was.replaceWith(now);
+        // The same «‹» stays and only says the new words: put anew it was a node removed and added back in one frame
+        // (05.12.2026, the motion check switch-chat-8x8: the clean view changed, the «‹» was drawn again the same).
+        if (was && now) {
+          if (was.__hold !== now.__hold) was.replaceWith(now);
+          else if (was.outerHTML !== now.outerHTML) {
+            was.className = now.className;
+            for (const k of ['title', 'aria-label']) { const v = now.getAttribute(k); if (v == null) was.removeAttribute(k); else was.setAttribute(k, v); }
+          }
+        }
         else if (was) was.remove();
         else if (now) { const unit = old.querySelector(':scope > .lex-unit-back'); old.insertBefore(now, unit ? unit.nextSibling : old.firstChild); }
         // The button of the clean view comes when the frame says its chat can have it (a moment after the head is drawn)
@@ -609,6 +617,7 @@
         back.title = `Back to ${name}`;
         back.setAttribute('aria-label', `Back to ${name}`);
         N.pressBack(back, (...a) => cur().back(...a), o.hold ? (...a) => (cur().hold || o.hold)(...a) : o.hold);
+        back.__hold = !!o.hold;   // kept in place (keepHead) only while its press holds the same way
         head.appendChild(back);
       }
       // The empty place of the head: a double click there puts the tile on the whole board (lex-board.js).
