@@ -534,6 +534,9 @@
       // the button of the hidden list (wc-board-unit.js, В7.120) and its room are the unit's as well
       for (const x of a.querySelectorAll('.lex-unit-back, .lex-unit-panel')) x.remove();
       a.classList.remove('lex-unit-head-room');
+      // the haze behind the corner is measured on the screen (wc-board-live.js hazeWrite), a fresh drawing has none yet
+      a.style.removeProperty('--lex-corner-haze');
+      if (!a.getAttribute('style')) a.removeAttribute('style');
       // the pull the unit put on the head (setPull) is the unit's too
       if (!head.hasAttribute('data-board-hpull')) a.removeAttribute('data-board-hpull');
       // The photo of whom the chat is with comes a moment after the head is drawn (LexMessage.avatar: the picture, then

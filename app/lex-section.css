@@ -1629,63 +1629,25 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
    it); the row of tabs scrolls and keeps the tab on the screen in view (wc-board-chat.js headOf). */
 .lex-board-chat-head > .lex-board-tabs { flex: 0 1 auto; }
 .lex-board-block .lex-board-pane-chat:not(:last-child) > .lex-board-chat-head { padding-right: 6px; }
-/* One dark plate under a corner (Gennady 05.12.2026 ~22:00 on the page of variants: «общая стеклянная плашка, давай
- * попробуем так»; STANDARD.md В7.132): the buttons of a corner — «‹», the pencil, «who is it» or the tabs, the clean view,
- * the button of the list; in a section and a list their «‹», title and squares — stand on one plate 40 high, 4 round
- * every ground 32, radius 14 (10 + 4). Each button draws its piece of the plate (::after, z-index -2, under every ground of
- * the head); a piece with a neighbour reaches 28 under it, so that the pieces make one plate with no waist between them.
- * The plate is opaque — under a live chat its hole shows the tile, not the feed (wc-board-live.js holesOf reads the
- * piece): the dark of the glass of the variants (--bg 72 % over the tile). The head holds them (isolation). */
-.lex-board, .lex-board-block { --lex-corner-plate: color-mix(in srgb, var(--bg, var(--lex-dark-bg)) 72%, var(--bg-surface, var(--lex-dark-surface))); --lex-corner-plate-r: 14px; }
+/* A dark haze behind a corner (Gennady 05.12.2026 ~23:50, the page of variants, underlay 2 «тёмная дымка за углом» — in
+ * place of the one plate of v1.565.1; STANDARD.md В7.132): behind each group of a corner — the buttons of a chat's head
+ * at the right («who is it» or the tabs, the pencil, the clean view, the button of the list), its «‹» at the left; in a
+ * section, a page of Docs and a list their «‹», title, count, link at the left and their squares and ✕ at the right —
+ * lies one soft dark spot with no edge and no frame: an ellipse over the box of the group's grounds and 20 round it,
+ * --bg at 92 % in its middle, 72 % at 45 %, nothing at its edge. The buttons keep their own grounds (--lex-corner-bg,
+ * --lex-corner-line). wc-board-live.js (hazeRead) measures the groups and writes --lex-corner-haze on the head — the
+ * layers of its ::before, 20 round the head, under every ground (z-index -2, the head isolated); over a live chat the
+ * frame is masked by the same spots turned inside out, so the feed fades into the haze under it. */
+.lex-board, .lex-board-block {
+  --lex-haze-img: radial-gradient(closest-side, color-mix(in srgb, var(--bg, var(--lex-dark-bg)) 92%, transparent),
+    color-mix(in srgb, var(--bg, var(--lex-dark-bg)) 72%, transparent) 45%, transparent);
+}
 .lex-board-chat-head, .lex-board-doc-head, .lex-board-block .lex-board-sec .lex-section > .lex-section-bar.lex-today-head,
 :is(.lex-board-block > .lex-today, .lex-board-block .lex-unit-col > .lex-today, .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) { isolation: isolate; }
 .lex-board-chat-head { position: relative; }
-.lex-board-chat-head > :is(.lex-board-pill, .lex-board-square),
-:is(.lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-tools > .lex-section-icon, .lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-board-ent-close, .lex-board-block .lex-board-sec .lex-section-slot > .lex-section-head-action) { isolation: auto; }
-/* the pieces: a button 44 high whose ground is its width (the pill, the squares); a ground 32 that is the button (the
-   pencil, the tabs, a title, a count, a link); a button 44 square whose ground is its middle 32 («‹», the list) */
-.lex-board-chat-head > :is(.lex-board-pill, .lex-board-square, .lex-board-new, .lex-board-tabs, .lex-board-back, .lex-unit-back, .lex-unit-panel),
-:is(.lex-board-block .lex-board-sec .lex-section > .lex-section-bar, .lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-center, .lex-board-block .lex-section-bar .lex-section-slot, .lex-board-doc-head) > :is(.lex-section-back, .lex-unit-back, .lex-section-title, .lex-section-head, .lex-board-doc-title, .lex-board-doc-state:not(:empty), .lex-board-ent-close, .lex-section-head-action),
-.lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-tools > .lex-section-icon,
-:is(.lex-board-block > .lex-today, .lex-board-block .lex-unit-col > .lex-today, .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > :is(.lex-today-title:not(:empty), .lex-today-count, .lex-tile-hsub, .lex-today-link, .lex-unit-word, .lex-unit-back, .lex-unit-panel) { position: relative; }
-/* the plate 4 round by default; :where — every narrower rule below wins over it */
-:where(.lex-board-chat-head > :is(.lex-board-pill, .lex-board-square, .lex-board-new, .lex-board-tabs, .lex-board-back, .lex-unit-back, .lex-unit-panel), :is(.lex-board-block .lex-board-sec .lex-section > .lex-section-bar, .lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-center, .lex-board-block .lex-section-bar .lex-section-slot, .lex-board-doc-head) > :is(.lex-section-back, .lex-unit-back, .lex-section-title, .lex-section-head, .lex-board-doc-title, .lex-board-doc-state:not(:empty), .lex-board-ent-close, .lex-section-head-action), .lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-tools > .lex-section-icon, :is(.lex-board-block > .lex-today, .lex-board-block .lex-unit-col > .lex-today, .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > :is(.lex-today-title:not(:empty), .lex-today-count, .lex-tile-hsub, .lex-today-link, .lex-unit-word, .lex-unit-back, .lex-unit-panel)) { --lex-plate-t: -4px; --lex-plate-b: -4px; --lex-plate-l: -4px; --lex-plate-r: -4px; }
-.lex-board-chat-head > :is(.lex-board-pill, .lex-board-square),
-.lex-board-block .lex-board-sec .lex-section > .lex-section-bar > :is(.lex-board-ent-close),
-.lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-tools > .lex-section-icon,
-.lex-board-block .lex-board-sec .lex-section-slot > .lex-section-head-action { --lex-plate-t: 2px; --lex-plate-b: 2px; }
-.lex-board-chat-head > :is(.lex-board-back, .lex-unit-back, .lex-unit-panel),
-:is(.lex-board-block .lex-board-sec .lex-section > .lex-section-bar, .lex-board-block .lex-section-bar .lex-section-slot, .lex-board-doc-head) > :is(.lex-section-back, .lex-unit-back),
-:is(.lex-board-block > .lex-today, .lex-board-block .lex-unit-col > .lex-today, .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > :is(.lex-unit-back, .lex-unit-panel) {
-  --lex-plate-t: 2px; --lex-plate-b: 2px; --lex-plate-l: 2px; --lex-plate-r: 2px; }
-.lex-board-chat-head > :is(.lex-board-pill, .lex-board-square, .lex-board-new, .lex-board-tabs, .lex-board-back, .lex-unit-back, .lex-unit-panel)::after,
-:is(.lex-board-block .lex-board-sec .lex-section > .lex-section-bar, .lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-center, .lex-board-block .lex-section-bar .lex-section-slot, .lex-board-doc-head) > :is(.lex-section-back, .lex-unit-back, .lex-section-title, .lex-section-head, .lex-board-doc-title, .lex-board-doc-state:not(:empty), .lex-board-ent-close, .lex-section-head-action)::after,
-.lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-tools > .lex-section-icon::after,
-:is(.lex-board-block > .lex-today, .lex-board-block .lex-unit-col > .lex-today, .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > :is(.lex-today-title:not(:empty), .lex-today-count, .lex-tile-hsub, .lex-today-link, .lex-unit-word, .lex-unit-back, .lex-unit-panel)::after {
-  content: ""; position: absolute; z-index: -2; top: var(--lex-plate-t); bottom: var(--lex-plate-b); left: var(--lex-plate-l); right: var(--lex-plate-r);
-  border-radius: var(--lex-corner-plate-r); background: var(--lex-corner-plate); pointer-events: none; }
-/* the pieces that meet: the one on the left reaches 28 under its neighbour (a gap of 8: 4 + 4 + 28) */
-.lex-board-chat-head > .lex-board-pill:has(+ .lex-board-clean),
-.lex-board-chat-head > .lex-board-new:has(+ :is(.lex-board-pill, .lex-board-tabs)),
-.lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-tools > .lex-section-icon:has(+ .lex-section-icon) { --lex-plate-r: -32px; }
-/* …or the one on the right reaches back under the one on the left, when it is the one that comes and goes (the button of
-   the list) or the left one is a «‹» (its ground 6 inside its 44) */
-.lex-board-chat-head > :is(.lex-board-pill, .lex-board-tabs, .lex-board-square) + .lex-unit-panel { --lex-plate-l: -32px; }
-.lex-board-chat-head > :is(.lex-board-back, .lex-unit-back) + .lex-unit-panel { --lex-plate-l: -36px; }
-/* the row of tabs scrolls, so its own piece is cut by it: its plate is its shadow 4 (the hole still follows the piece), and
-   the clean view right of it reaches back under it */
-.lex-board-chat-head > .lex-board-tabs { box-shadow: 0 0 0 4px var(--lex-corner-plate); }
-.lex-board-chat-head > .lex-board-tabs + .lex-board-clean { --lex-plate-l: -32px; }
-.lex-board-doc-head > .lex-unit-back + .lex-board-doc-title { --lex-plate-l: -38px; }
-/* a title that cuts its text with «…» clips its own piece: its plate is its shadow 4, and the «‹» left of it reaches
-   under it; the count joined to the title (12 under it) has its shadow to the right, top and bottom only — a shadow to
-   the left would lie over the title */
-.lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-title,
-:is(.lex-board-block > .lex-today, .lex-board-block .lex-unit-col > .lex-today, .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > .lex-today-title:not(:empty) { box-shadow: 0 0 0 4px var(--lex-corner-plate); }
-:is(.lex-board-block > .lex-today, .lex-board-block .lex-unit-col > .lex-today, .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > .lex-today-title + :is(.lex-today-count, .lex-tile-hsub) { box-shadow: 4px 0 0 4px var(--lex-corner-plate); }
-.lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-back:not([hidden]):has(+ .lex-section-title:not([hidden])),
-:is(.lex-board-block > .lex-today, .lex-board-block .lex-unit-col > .lex-today, .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > .lex-unit-back:has(+ .lex-today-title:not(:empty)) { --lex-plate-r: -36px; }
-.lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-tools:has(> .lex-section-icon) + .lex-board-ent-close { --lex-plate-l: -32px; }
+.lex-board-chat-head::before, .lex-board-doc-head::before, .lex-board-block .lex-board-sec .lex-section > .lex-section-bar.lex-today-head::before,
+:is(.lex-board-block > .lex-today, .lex-board-block .lex-unit-col > .lex-today, .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head)::before {
+  content: ""; position: absolute; z-index: -2; inset: -20px; background: var(--lex-corner-haze, none); pointer-events: none; }
 /* The hint of «who is it» (wc-board-chat.js hintOf; Gennady 05.12.2026 ~22:00, the page of variants, «раскрытие 3»): one
  * line under the corner, its right edge on the right edge of the plate, 4 under it: the name 13/600 --fg whole, « · » and
  * what is said of him 13/400 --fg-muted cut with «…»; at most the head less 16. On the ground of a corner with its line,
