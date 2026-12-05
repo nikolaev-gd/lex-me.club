@@ -202,6 +202,8 @@
     // A line with the number of people keeps its number; the dot stands left of it while Lex works in the chat.
     const st = o.status ? statusSlot(o.status, o.unread) : null;
     const num = o.unread && !(st && !o.unread.number) ? count(o.unread) : null;
+    // A line of a person or of an order whose last unread word is Lex's answer: the blue dot, not the number (В7.136).
+    if (num && st && o.status.chat != null) num.dataset.unreadLex = String(o.status.chat);
     const hasSub = !!(o.sub || o.draft || (o.lex && o.lex.text));
     if (o.end || (num && hasSub) || st) {
       const line = make('span', 'lex-section-row-subline');
@@ -231,7 +233,12 @@
   // the signal «unread»). Every number on the page is a slot that names what it counts, and a new answer
   // repaints them all in place: no list has to be drawn again for it. The host of a slot (an element with
   // data-unread-host — a line, a chat of the list Chats, a button of a section) gets the class has-count.
-  let unreadNow = { chats: {}, orders: {}, sections: {} };
+  let unreadNow = { chats: {}, orders: {}, sections: {}, lex: [] };
+  // The chats whose last unread word is an answer of Lex (lex_unread.lex, status_dot_lex_last.sql): their line shows the
+  // blue status dot «done» in place of the number of the person (Gennady, 05.12.2026: «если ответила моделька —
+  // точечка, если ответил человек — число»).
+  let lexNow = new Set();
+  const lexLast = (chat) => chat != null && lexNow.has(String(chat)) && unreadOf({ chat }) > 0;
   // A section whose unread the numbers of the server do not count (News: lex_unread has no letters) — the page's own
   // count of it (setSectionUnread: the letters not read in the answer of Today); the slot shows the larger of the two.
   const ownSections = {};
@@ -247,9 +254,11 @@
   // (host class has-dot) shows it at its left, the entry of a section at its right.
   function paintCount(slot) {
     const d = slot.dataset;
-    const n = unreadOf(d.unreadChat != null ? { chat: d.unreadChat }
+    let n = unreadOf(d.unreadChat != null ? { chat: d.unreadChat }
       : d.unreadOrder != null ? { order: d.unreadOrder } : { section: d.unreadSection });
     const dot = d.dot != null;
+    // the number of a line whose last unread word is Lex's: its status dot says «done» instead
+    if (d.unreadLex != null && lexLast(d.unreadLex)) n = 0;
     slot.textContent = dot ? '' : (n > 99 ? '99+' : String(n));
     slot.hidden = !n;
     slot.setAttribute('aria-label', dot ? 'Unread' : `${n} unread`);
@@ -293,8 +302,8 @@
   }
   // Where Lex writes an answer now (the signal «chat» of the base: state «streaming» while it is written, any other state
   // when it ended — lex_signal_answer, lex_op_alive; chat_turn_signal_only.sql). No reading of its own: the signals every
-  // window already hears (the window wires them: hearChat). An answer begun before the page came is not known until its
-  // next signal. A server that died says nothing: when its chat has been silent as long as the server itself gives an
+  // window already hears (the window wires them: hearChat). An answer begun before the page came comes with the
+  // numbers of the unread the window reads at its start (lex_unread.live, seedLive). A server that died says nothing: when its chat has been silent as long as the server itself gives an
   // answer (LexTurnFollow.quietMs, 90 s), its fate is read once (liveFate, the window's lex_op_state) — still written: the
   // deadline moves; else the dot goes. Every signal of the chat moves the deadline; nothing is asked on a clock otherwise.
   const liveNow = new Map();   // chat key → { op, timer }
@@ -335,7 +344,20 @@
     if (!v || (op && v.op && v.op !== op)) return;
     clearTimeout(v.timer);
     liveNow.delete(k);
+    liveEnded.set(k, Date.now());
     liveRepaint(k);
+  }
+  // The answers Lex writes right now by the server's own word (lex_unread.live: chat key → op, status_dot_lex_last.sql),
+  // read with the numbers of the unread the window reads anyway: a window that opens in the middle of an answer shows the
+  // grey dot at once. A chat whose end a signal told a moment ago is not lit again by an answer asked before that end.
+  const liveEnded = new Map();   // chat key → when a signal ended its answer
+  function seedLive(live) {
+    if (!live || typeof live !== 'object') return;
+    const now = Date.now();
+    for (const [k, op] of Object.entries(live)) {
+      if (liveNow.has(k) || now - (liveEnded.get(k) || 0) < 15000) continue;
+      chatLive(k, true, op || null);
+    }
   }
   // One signal «chat» ({ chat, op, state }): a row of Claude Code (uid mac:N) or an answer of the model.
   function hearChat(p) {
@@ -350,6 +372,8 @@
     if (o.chat != null) n.dataset.statusChat = String(o.chat);
     if (o.state) n.dataset.statusBase = String(o.state);
     if (unread && !unread.number && unread.chat != null) n.dataset.statusUnread = String(unread.chat);
+    // a line with the number of a person: «done» only while the last unread word is Lex's answer
+    else if (unread && unread.number && o.chat != null) n.dataset.statusLex = String(o.chat);
     return n;
   }
   // The status dot of a chat of Lex standing in a line of its own (the list Chats, `.wc-conv`): working while Lex writes
@@ -362,13 +386,14 @@
   // waiting > working (the list's or Lex's live work) > done (unread) > none. The bold title of an unread chat goes with it.
   function paintStatus(n) {
     const d = n.dataset;
-    const unreadN = d.statusUnread != null ? unreadOf({ chat: d.statusUnread }) : 0;
+    const unreadN = d.statusUnread != null ? unreadOf({ chat: d.statusUnread })
+      : d.statusLex != null && lexLast(d.statusLex) ? 1 : 0;
     const s = d.statusBase === 'waiting' ? 'waiting'
       : d.statusBase === 'working' || isLive(d.statusChat) ? 'working'
         : d.statusBase === 'done' || unreadN > 0 ? 'done' : null;
     n.set(s);
     const host = n.closest('[data-status-host]');
-    if (host && d.statusUnread != null) host.classList.toggle('is-strong-unread', unreadN > 0);
+    if (host && (d.statusUnread != null || d.statusLex != null)) host.classList.toggle('is-strong-unread', unreadN > 0);
   }
   // The state of an agent's line as a whole (Gennady, 05.12.2026): yellow while any of its chats waits, else grey while
   // one works, else blue while one is unread, else nothing. a: { state, waiting, working, unread } of the list of agents.
@@ -470,7 +495,11 @@
   function setUnread(u, asked) {
     if (!u || typeof u !== 'object') return u;
     u = readHorizon(u, asked);
-    unreadNow = { chats: u.chats || {}, orders: u.orders || {}, sections: u.sections || {} };
+    // a change made here that does not name `lex` keeps the server's last word on it
+    const lex = Array.isArray(u.lex) ? u.lex : unreadNow.lex || [];
+    unreadNow = { chats: u.chats || {}, orders: u.orders || {}, sections: u.sections || {}, lex };
+    lexNow = new Set(lex.map(String));
+    seedLive(u.live);
     // an answer of the server says the shares (or, before badge_only_delivered.sql, has none); a change made here keeps them
     if (u.badge_chats && typeof u.badge_chats === 'object') badgeChatsNow = Object.assign({}, u.badge_chats);
     else if (u.badge != null) badgeChatsNow = null;
@@ -483,7 +512,7 @@
       + '.lex-section-count[data-unread-section]';
     if (typeof document !== 'undefined') document.querySelectorAll(slots).forEach(paintCount);
     // The status dots that say «done» while their chat is unread (В7.136) follow the same numbers.
-    if (typeof document !== 'undefined') document.querySelectorAll('.lex-status-dot[data-status-unread]').forEach(paintStatus);
+    if (typeof document !== 'undefined') document.querySelectorAll('.lex-status-dot[data-status-unread], .lex-status-dot[data-status-lex]').forEach(paintStatus);
     return u;
   }
   const unread = () => unreadNow;
