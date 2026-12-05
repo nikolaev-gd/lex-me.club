@@ -214,7 +214,7 @@
     let el;
     if (r.kind === 'agent') {
       el = S().agentRow({ key: (r.face && r.face.agent) || r.key, name: oneLine(r.title) || r.key, time: time(r.at),
-        state: 'waiting', text: oneLine(r.sub), unread: num(r.unread, 0), onClick: open });
+        state: 'waiting', text: oneLine(r.sub) || oneLine(r.title), unread: num(r.unread, 0), onClick: open });
     } else {
       el = S().row({ lead: faceOf(r), title: oneLine(r.title), sub: oneLine(r.sub), time: r.due ? '' : time(r.at),
         end: r.due ? chip(r.due, r.due === 'today') : null, strong: num(r.unread, 0) > 0, onClick: open });
@@ -590,12 +590,13 @@
 
   // ── Agents ─────────────────────────────────────────────────────────────────
   const STATE = { wait: 'waiting', run: 'working', done: 'idle' };
-  // The state of an agent by its face: the yellow dot — it waits for Gennady, the ring — it works, the green — done.
+  // The state of an agent is the status dot of the lines (В7.136, Gennady 05.12.2026): yellow — it waits for Gennady,
+  // grey breathing — it works, blue — done today. A line of the list has it at the right of its second line (agentRow);
+  // a face of the small tile has it on its corner.
+  const STATUS = { wait: 'waiting', run: 'working', done: 'done' };
   function stateMark(state) {
-    const n = make('span', `lex-tile-dot is-${state === 'wait' ? 'wait' : state === 'run' ? 'run' : 'done'}`);
-    if (state === 'run') n.appendChild(make('span', 'lex-busy-ring is-inline lex-spin is-12'));
-    n.setAttribute('aria-label', state === 'wait' ? 'Waiting for you' : state === 'run' ? 'Working' : 'Done');
-    n.setAttribute('role', 'img');
+    const n = S().statusDot(STATUS[state] || 'done');
+    n.classList.add('lex-tile-dot');
     return n;
   }
   function agents(dims, d, act) {
@@ -635,9 +636,8 @@
     const c = card('agents', dims, { title: 'Agents', sub: summary, icon: mark('agents', 16), link: openAll ? { label: 'All', onClick: openAll } : null });
     const rowOf = (r) => {
       const el = S().agentRow({ key: r.key, name: oneLine(r.title) || r.key, time: time(r.at), state: STATE[r.state] || 'idle',
-        text: oneLine(r.text) || null, onClick: act.open ? () => act.open(r) : null });
+        text: oneLine(r.text) || oneLine(r.title) || null, status: STATUS[r.state] || 'done', onClick: act.open ? () => act.open(r) : null });
       el.classList.add('lex-tile-row');
-      if (r.state !== 'run') el.appendChild(stateMark(r.state));
       if (act.menu) act.menu(el, r);
       return pullable(el, act.pull ? act.pull(r) : null);
     };

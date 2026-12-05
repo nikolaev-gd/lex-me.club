@@ -197,12 +197,17 @@
       else n.append(...own());
       return n;
     };
-    const num = o.unread ? count(o.unread) : null;
+    // The status dot of the line (В7.136, statusDot below) stands where the unread of a chat of Lex or of an agent stood: a
+    // line with it has no yellow dot of the unread — the dot says «done» while such a chat is unread, the title is bold.
+    // A line with the number of people keeps its number; the dot stands left of it while Lex works in the chat.
+    const st = o.status ? statusSlot(o.status, o.unread) : null;
+    const num = o.unread && !(st && !o.unread.number) ? count(o.unread) : null;
     const hasSub = !!(o.sub || o.draft || (o.lex && o.lex.text));
-    if (o.end || (num && hasSub)) {
+    if (o.end || (num && hasSub) || st) {
       const line = make('span', 'lex-section-row-subline');
       line.appendChild(sub());
       if (o.end) line.appendChild(o.end);
+      if (st) line.appendChild(st);
       if (num) line.appendChild(num);
       words.appendChild(line);
     } else {
@@ -215,6 +220,7 @@
       el.appendChild(b);
     }
     if (num) { el.dataset.unreadHost = ''; paintCount(num); }
+    if (st) { el.dataset.statusHost = ''; paintStatus(st); }
     return el;
   }
 
@@ -258,6 +264,119 @@
     else slot.dataset.unreadSection = String(what.section || '');
     paintCount(slot);
     return slot;
+  }
+
+  // ── В7.136 the status dot of a line ─────────────────────────────────────────
+  // Gennady, 05.12.2026 («как у приличных людей», the side panel of the Claude app): a line of a list of chats says what
+  // goes on in the chat by a dot 8 at the right end of its second line, under the time — no words, no spinner:
+  //   working — grey (--fg-muted), its opacity breathes 1 → .35 → 1 in 1.4 s (still under «Reduce motion»): an agent or
+  //             Lex works in the chat now;
+  //   waiting — yellow (--attention): the agent waits for Gennady's word, read or not;
+  //   done    — blue (--lex-reply, the blue of the palette): the work is done and Gennady has not opened it;
+  //   none    — no dot: done and read.
+  // The dot is an image with its word for a reader of the screen (role img, aria-label Working | Waiting for you | Done):
+  // the colour is not the only sign. Failed and Paused keep their words (agentState).
+  const STATUS_WORDS = { working: 'Working', waiting: 'Waiting for you', done: 'Done' };
+  function statusDot(state) {
+    const n = make('span', 'lex-status-dot');
+    n.setAttribute('role', 'img');
+    n.set = (s) => {
+      const on = STATUS_WORDS[s] ? s : null;
+      if (n.dataset.state !== undefined && n.dataset.state === (on || '')) return;
+      n.dataset.state = on || '';
+      n.className = `lex-status-dot${on ? ` is-${on}` : ''}`;
+      n.hidden = !on;
+      if (on) n.setAttribute('aria-label', STATUS_WORDS[on]); else n.removeAttribute('aria-label');
+    };
+    n.set(state);
+    return n;
+  }
+  // Where Lex writes an answer now (the signal «chat» of the base: state «streaming» while it is written, any other state
+  // when it ended — lex_signal_answer, lex_op_alive; chat_turn_signal_only.sql). No reading of its own: the signals every
+  // window already hears (the window wires them: hearChat). An answer begun before the page came is not known until its
+  // next signal. A server that died says nothing: when its chat has been silent as long as the server itself gives an
+  // answer (LexTurnFollow.quietMs, 90 s), its fate is read once (liveFate, the window's lex_op_state) — still written: the
+  // deadline moves; else the dot goes. Every signal of the chat moves the deadline; nothing is asked on a clock otherwise.
+  const liveNow = new Map();   // chat key → { op, timer }
+  const isLive = (key) => key != null && liveNow.has(String(key));
+  let liveFate = null;         // op → Promise of lex_op_state (set by the window)
+  const QUIET_MS = 91000;
+  function liveRepaint(k) {
+    if (typeof document === 'undefined') return;
+    document.querySelectorAll('.lex-status-dot[data-status-chat]').forEach((s) => { if (s.dataset.statusChat === k) paintStatus(s); });
+  }
+  function liveArm(k, ms) {
+    const v = liveNow.get(k);
+    if (!v) return;
+    clearTimeout(v.timer);
+    v.timer = setTimeout(async () => {
+      const w = liveNow.get(k);
+      if (w !== v) return;
+      let fate = null;
+      if (liveFate && v.op) { try { fate = await liveFate(v.op); } catch (e) { fate = undefined; } }
+      if (liveNow.get(k) !== v) return;
+      const F = global.LexTurnFollow;
+      const q = fate === undefined ? QUIET_MS : fate && F && F.quietMs ? F.quietMs(fate) : null;
+      if (q != null) { liveArm(k, q); return; }
+      liveNow.delete(k);
+      liveRepaint(k);
+    }, ms);
+  }
+  function chatLive(key, on, op) {
+    if (key == null) return;
+    const k = String(key);
+    const v = liveNow.get(k);
+    if (on) {
+      if (v) { if (op) v.op = op; } else liveNow.set(k, { op: op || null, timer: null });
+      liveArm(k, QUIET_MS);
+      if (!v) liveRepaint(k);
+      return;
+    }
+    if (!v || (op && v.op && v.op !== op)) return;
+    clearTimeout(v.timer);
+    liveNow.delete(k);
+    liveRepaint(k);
+  }
+  // One signal «chat» ({ chat, op, state }): a row of Claude Code (uid mac:N) or an answer of the model.
+  function hearChat(p) {
+    if (!p || !p.chat) return;
+    if (p.state === 'streaming') chatLive(p.chat, true, p.op || null);
+    else if (p.state) chatLive(p.chat, false, p.op || null);
+  }
+  // o: { chat (its key: the live work of Lex there and its unread), state (the list's word: working | waiting | done |
+  // idle | closed …) }; unread — the line's own slot of the unread: a chat without a number is «done» while unread.
+  function statusSlot(o, unread) {
+    const n = statusDot(null);
+    if (o.chat != null) n.dataset.statusChat = String(o.chat);
+    if (o.state) n.dataset.statusBase = String(o.state);
+    if (unread && !unread.number && unread.chat != null) n.dataset.statusUnread = String(unread.chat);
+    return n;
+  }
+  // The status dot of a chat of Lex standing in a line of its own (the list Chats, `.wc-conv`): working while Lex writes
+  // there, done while it is unread.
+  function chatStatusDot(chat) {
+    const n = statusSlot({ chat }, { chat });
+    paintStatus(n);
+    return n;
+  }
+  // waiting > working (the list's or Lex's live work) > done (unread) > none. The bold title of an unread chat goes with it.
+  function paintStatus(n) {
+    const d = n.dataset;
+    const unreadN = d.statusUnread != null ? unreadOf({ chat: d.statusUnread }) : 0;
+    const s = d.statusBase === 'waiting' ? 'waiting'
+      : d.statusBase === 'working' || isLive(d.statusChat) ? 'working'
+        : d.statusBase === 'done' || unreadN > 0 ? 'done' : null;
+    n.set(s);
+    const host = n.closest('[data-status-host]');
+    if (host && d.statusUnread != null) host.classList.toggle('is-strong-unread', unreadN > 0);
+  }
+  // The state of an agent's line as a whole (Gennady, 05.12.2026): yellow while any of its chats waits, else grey while
+  // one works, else blue while one is unread, else nothing. a: { state, waiting, working, unread } of the list of agents.
+  function agentStatus(a) {
+    a = a || {};
+    if (a.state === 'waiting' || Number(a.waiting) > 0) return 'waiting';
+    if (a.state === 'working' || Number(a.working) > 0) return 'working';
+    return Number(a.unread) > 0 ? 'done' : null;
   }
   // The chats marked important (2026-11-17, part 6, important_chats.sql) come with the numbers: a message a
   // person wrote there rings an alarm on the iPhone. An answer of a server before part 6 has no list: the
@@ -363,6 +482,8 @@
     const slots = '.lex-section-count[data-unread-chat], .lex-section-count[data-unread-order], '
       + '.lex-section-count[data-unread-section]';
     if (typeof document !== 'undefined') document.querySelectorAll(slots).forEach(paintCount);
+    // The status dots that say «done» while their chat is unread (В7.136) follow the same numbers.
+    if (typeof document !== 'undefined') document.querySelectorAll('.lex-status-dot[data-status-unread]').forEach(paintStatus);
     return u;
   }
   const unread = () => unreadNow;
@@ -1061,24 +1182,26 @@
   }
 
   // ── В7.57 the state line of an agent ────────────────────────────────────────
-  // The second line of a line of the list (В7.34), 14: the word of the state is always written, the colour is never
-  // the only sign. o: { state: waiting | working | idle | paused | failed, text (the question of the agent, the last
-  // thing it did — in Russian, as the server or the section put it), stage (working), reason (failed) }.
+  // The second line of a line of the list (В7.34), 14, in one line with the ellipsis. Since 05.12.2026 (Gennady: the dot as
+  // in the side panel of the Claude app) a working or waiting agent has no word and no spinner here: the status dot of the
+  // line says it (В7.136), and the line says what the agent says — the question of a waiting one (without «Waiting for
+  // you:»), the last words of a working one (its step, its last word, the title of the task). Only what is wrong keeps its
+  // word: «Paused», «Failed:» and the reason. o: { state: waiting | working | idle | paused | failed, text (the question
+  // of the agent, the last thing it said or did — as the server or the section put it), reason (failed) }.
   function agentState(o) {
     o = o || {};
     const n = make('span', `lex-astate is-${o.state || 'idle'}`);
     const word = (cls, w) => make('span', `lex-astate-word ${cls}`, w);
-    if (o.state === 'waiting') n.append(word('is-wait', 'Waiting for you:'), ' ', String(o.text || ''));
-    else if (o.state === 'working') n.append(spinner(12), make('span', 'lex-astate-stage', o.text ? String(o.text) : stageWords(o.stage)));
-    else if (o.state === 'paused') n.append(word('is-paused', 'Paused'));
+    if (o.state === 'paused') n.append(word('is-paused', 'Paused'));
     else if (o.state === 'failed') n.append(word('is-failed', 'Failed:'), ' ', String(o.reason || o.text || ''));
-    else n.append(String(o.text || ''));
+    else n.textContent = String(o.text || '');
     return n;
   }
-  // A line of the list of agents: the face 48, the name, the time, the state line (the word «Waiting for you:» is the
-  // state's), the yellow dot and the bold name while a chat of the agent is unread (24.11.2026: the dot is the unread's
-  // alone, a chat that waits and is read has none); a paused agent is dimmed as a whole. o: { key, name, time, state,
-  // text, stage, reason, unread (number of the chats unread), onClick, more, id }.
+  // A line of the list of agents: the face 48, the name, the time, the state line, the status dot of the agent as a whole
+  // (В7.136, agentStatus: yellow while a chat of it waits, grey while one works, blue while one is unread) and the bold
+  // name while a chat of it is unread; a paused agent is dimmed as a whole. o: { key, name, time, state, text, reason,
+  // unread (number of the chats unread), waiting, working (numbers of its chats), status (its own, over agentStatus),
+  // onClick, more, id }.
   function agentRow(o) {
     const el = row({
       id: o.id != null ? o.id : o.key,
@@ -1086,7 +1209,8 @@
       title: o.name || o.key,
       time: o.time || '',
       sub: agentState(o),
-      dot: o.unread > 0,
+      strong: o.unread > 0,
+      status: { state: o.status !== undefined ? o.status : agentStatus(o) },
       more: o.more,
       onClick: o.onClick,
       cls: 'lex-agent-row',
@@ -1854,7 +1978,7 @@
   global.LexSection = { createFrame, frameOf, peers, row, listTime, markRead, moreButton, openMenu, iconButton, gearButton, make, button, newOpId, keep,
     count, setUnread, setSectionUnread, unread, holdRead, readDone, readFailed, readHeld, unreadAtRead, readHorizon, isImportant, markImportant, chatUnread, isMuted, markMuted, isAgentMuted, markAgentMuted,
     draft, setDrafts, paintDrafts, AGAIN_MS,
-    MARKS, markSvg, sectionMark, agentFace, sectionFace, agentState, agentRow, STAGES, stageWords, liveStage,
+    MARKS, markSvg, sectionMark, agentFace, sectionFace, agentState, agentRow, statusDot, agentStatus, chatStatusDot, chatLive, hearChat, isLive, setLiveFate: (fn) => { liveFate = typeof fn === 'function' ? fn : null; }, STAGES, stageWords, liveStage,
     groupLabel, orderButton, toggle, settingRow, settingsBlock, settingsGroup, settingsFoot, settingsLead, actionButton, actionsRow, kindsList, kindsSummary,
     kindPositions: { POSITIONS: KIND_POSITIONS, positionOf: kindPositionOf, choicesOf: kindChoicesOf, planOf: kindPlanOf },
     aboutBlock, emptyState, entries, ENTRY_ORDER, ENTRY_TITLES, todayCard, todayPlace, dayLine, shoppingLine, TODAY_FOLD, TODAY_PLACE,

@@ -3467,6 +3467,8 @@
         time: global.LexSection.listTime(c.at), pinned: !!c.pinned, bot: c.by === 'bot',
         muted: !!c.muted || global.LexSection.isMuted(c.chatKey) === true,
         unread: { order: c.order, number: true },
+        // The status dot (В7.136): grey while Lex writes an answer in the order chat; the number stays beside it.
+        status: c.chatKey && !c.feed ? { chat: c.chatKey } : null,
         // the agent «Кто это» attached the client's messenger (В7.54): «Lex: <its headline>» in place of the last message
         lex: c.whois && c.whois.wait ? c.whois.wait : null,
         // The draft of the order chat, while it has one: «Draft: …» in place of the last message.

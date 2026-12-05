@@ -148,17 +148,16 @@
 
       if (ctx.look === 'flow') {
         // The line of a list of chats (В7.34) among the lines of the people: the mark of Lex 48, the title, the time,
-        // the pin, «Draft: …» in place of the sub line, the dot (a conversation has no number, В7.48), the three dots.
+        // the pin, «Draft: …» in place of the sub line, the three dots, and the status dot (В7.136; a conversation has no
+        // number, В7.48): grey while Lex writes an answer there, blue while its answer is unread.
         const S = global.LexSection;
         line = S.row({
           lead: global.LexMessage.avatarBrand(48), title: t.text, sub: '', draft: it.id,
-          time: S.listTime(it.updatedAt), pinned: !!it.pinned, unread: { chat: it.id },
+          time: S.listTime(it.updatedAt), pinned: !!it.pinned, unread: { chat: it.id }, status: { chat: it.id },
           onClick: () => open(it),
         });
         line.classList.add('lex-flow-lex');
         if (t.untitled) line.classList.add('is-untitled');
-        const num = line.querySelector('.lex-section-count');
-        if (it.unread && (!num || num.hidden)) line.classList.add('is-unread');
         const main = line.querySelector('.lex-section-row-main');
         if (main) main.addEventListener('keydown', keys);
         line.appendChild(more);
@@ -180,13 +179,12 @@
             ...(global.LexSection && global.LexSection.draft ? [global.LexSection.draft(it.id)] : []),
           ]),
           ...(it.pinned ? [el('span.wc-conv-pin', { title: 'Pinned' }, [icon('pin')])] : []),
-          // How many of its messages are unread (В7.48): the shared number, repainted in place by the page.
-          ...(global.LexSection && global.LexSection.count ? [global.LexSection.count({ chat: it.id })] : []),
+          // The status dot of the chat (В7.136): grey while Lex writes an answer there, blue while its answer is unread;
+          // repainted in place by the page.
+          ...(global.LexSection && global.LexSection.chatStatusDot ? [global.LexSection.chatStatusDot(it.id)] : []),
           more,
         ]);
-        line.dataset.unreadHost = '';
-        const num = line.querySelector('.lex-section-count');
-        if (num && !num.hidden) line.classList.add('has-dot');
+        line.dataset.statusHost = '';
       }
       // Read ahead on a hover longer than 200 ms (wc-app.js readAhead): the key of its chat.
       line.dataset.chat = it.id;

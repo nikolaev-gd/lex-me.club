@@ -707,15 +707,18 @@
     }
 
     // ── the first screen: the agents (board AgList) ───────────────────────────────────────────────────────────
-    // A line: the face 48, the name, the time of the last event, the state line (В7.57), the yellow dot while a chat
-    // of the agent is unread — only the unread (Gennady, 24.11.2026); that it waits for him the state line says in words.
+    // A line: the face 48, the name, the time of the last event, the state line (В7.57) and the status dot of the agent
+    // as a whole (В7.136, Gennady 05.12.2026: yellow while a chat of it waits, grey while one works, blue while one is
+    // unread — LexSection.agentStatus); the bold name while a chat of it is unread. The second line is never empty: the
+    // question of a waiting agent (no «Waiting for you:» — the dot says it), what a working one does or did last.
     // A paused agent is dimmed as a whole.
     function lineOf(a) {
       const state = stateOf(a);
       const o = { key: a.key, name: a.name || a.key, time: S.listTime(timeOf(a)), state, unread: Number(a.unread) || 0,
+        waiting: Number(a.waiting) || 0, working: Number(a.working) || 0,
         onClick: () => (a.screen && global.LexAgentScreen ? openMain(a) : openFolder(a)) };
       if (state === 'waiting') o.text = waitWords.get(a.key) || actionWords(a.last_action) || oneLine(a.goal);
-      else if (state === 'working') o.stage = a.stage || null;
+      else if (state === 'working') o.text = oneLine(a.stage_text || a.stageText) || actionWords(a.last_action) || oneLine(a.goal);
       else if (state === 'failed') o.reason = oneLine(a.failed_reason);
       else if (state === 'idle') o.text = actionWords(a.last_action) || oneLine(a.goal);
       return o;
@@ -846,16 +849,17 @@
     }
 
     // ── the folder of an agent ────────────────────────────────────────────────────────────────────────────────
-    // The task chats in one list (27.11.2026), the second line as the line of an agent in the list (В7.57): the waiting
-    // ones — «Waiting for you:» in yellow and the last word of the agent; the working ones — the spinner and the stage;
-    // the closed ones — the last word. The yellow dot and the bold title are the unread's alone (the slot `unread` below,
-    // read again at every signal), whatever the state of the chat. The time at the right. On a wide window the line of
-    // the chat on the right stands picked.
+    // The task chats in one list (27.11.2026). The state of a chat is its status dot (В7.136, Gennady 05.12.2026): yellow
+    // while it waits for Gennady, read or not; grey, breathing, while the agent works; blue while a closed one is unread
+    // (the slot of its unread, read again at every signal); none when it is closed and read. The second line says what
+    // the agent says: the last word of a waiting or closed chat, the step of a working one — or its last word, or the
+    // title of the task — never empty, never «Waiting for you:» or a stage word. The bold title is the unread's. The time
+    // at the right. On a wide window the line of the chat on the right stands picked.
     function chatSub(c) {
-      if (c.state === 'waiting') return S.agentState({ state: 'waiting', text: oneLine(c.last) });
-      if (c.state === 'closed') return oneLine(c.last);
-      return S.agentState({ state: 'working', stage: c.stage, text: c.stageText || null });
+      if (c.state === 'waiting' || c.state === 'closed') return oneLine(c.last) || oneLine(c.title);
+      return oneLine(c.stageText) || oneLine(c.last) || oneLine(c.title);
     }
+    const chatStatus = (c) => (c.state === 'waiting' ? 'waiting' : c.state === 'closed' ? null : 'working');
     // o — a list out of the folder draws the line («Flow», lex-flow.js): { agent: { key, name } — whose chat it is,
     // lead — the face of the agent, open() — the press, after() — the list is read again after a change of the menu }.
     function chatLine(c, o) {
@@ -863,7 +867,7 @@
       const row = S.row({
         id: c.chatKey, title: c.title || 'Chat', lead: (o && o.lead) || null,
         sub: chatSub(c),
-        time: S.listTime(c.at), unread: { chat: c.chatKey },
+        time: S.listTime(c.at), unread: { chat: c.chatKey }, status: { chat: c.chatKey, state: chatStatus(c) },
         onClick: () => (o && o.open ? o.open()
           : frame.open((wanted) => deps.openChat(current, c.chatKey, wanted), 'The chat did not open.')),
       });

@@ -284,7 +284,7 @@
           const n = Math.floor(Number(r.waitingChats) || 0);
           const name = r.title || key;
           return S.agentRow({
-            key, name: n > 0 ? `${name} · ${n}` : name, time: at(r), state: 'waiting', text: oneLine(r.sub),
+            key, name: n > 0 ? `${name} · ${n}` : name, time: at(r), state: 'waiting', text: oneLine(r.sub) || name,
             unread: Number(r.unread) || 0, id: `today:${r.chatKey || key}`,
             onClick: () => deps.openAgent(key, r.chatKey || null, from),
           });
@@ -440,14 +440,14 @@
       for (const r of Array.isArray(a.working) ? a.working : []) {
         if (!r || !r.key) continue;
         rows.push(pulls(S.agentRow({
-          key: r.key, name: r.title || r.key, time: at(r), state: 'working', stage: r.stage || null, text: oneLine(r.stageText) || null,
+          key: r.key, name: r.title || r.key, time: at(r), state: 'working', text: oneLine(r.stageText) || oneLine(r.title) || null,
           id: `board:working:${r.chatKey || r.key}`, onClick: () => deps.openAgent(r.key, r.chatKey || null, 'agents'),
         }), agentPull(r)));
       }
       for (const r of Array.isArray(a.done) ? a.done : []) {
         if (!r || !r.key) continue;
         rows.push(pulls(S.agentRow({
-          key: r.key, name: r.title || r.key, time: at(r), state: 'idle', text: oneLine(r.text),
+          key: r.key, name: r.title || r.key, time: at(r), state: 'idle', text: oneLine(r.text) || oneLine(r.title), status: 'done',
           id: `board:done:${r.key}:${r.run || r.at || ''}`, onClick: () => deps.openAgent(r.key, null, 'agents'),
         }), agentPull({ key: r.key })));
       }
@@ -911,7 +911,7 @@
           const seen = new Set();
           const rows = [];
           for (const r of waitingAgents) { if (seen.has(r.key)) continue; seen.add(r.key); rows.push({ key: r.key, title: r.title, text: oneLine(r.sub), at: r.at, state: 'wait', chatKey: r.chatKey || (r.line && r.line.chatKey) }); }
-          for (const r of (Array.isArray(a.working) ? a.working : [])) { if (!r || !r.key || seen.has(r.key)) continue; seen.add(r.key); rows.push({ key: r.key, title: r.title, text: oneLine(r.stageText || 'Working…'), at: r.at, state: 'run', chatKey: r.chatKey }); }
+          for (const r of (Array.isArray(a.working) ? a.working : [])) { if (!r || !r.key || seen.has(r.key)) continue; seen.add(r.key); rows.push({ key: r.key, title: r.title, text: oneLine(r.stageText) || oneLine(r.title), at: r.at, state: 'run', chatKey: r.chatKey }); }
           for (const r of (Array.isArray(a.done) ? a.done : [])) { if (!r || !r.key || seen.has(r.key)) continue; seen.add(r.key); rows.push({ key: r.key, title: r.title, text: oneLine(r.text || r.result), at: r.at, state: 'done', chatKey: r.chatKey }); }
           return L.agents(D, { rows }, {
             open: (r) => (deps.openAgent ? deps.openAgent(r.key, r.chatKey || null, id) : deps.openAgents && deps.openAgents(id)),

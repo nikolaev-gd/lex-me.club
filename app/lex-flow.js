@@ -351,7 +351,7 @@
       const line = deps.agentLine ? deps.agentLine(c, { agent: who, lead: S.agentFace(key, { size: 48 }), open, after }) : null;
       return line || S.agentRow({
         key, name: who.name, time: S.listTime(r.at), state: c.state === 'waiting' ? 'waiting' : 'working',
-        text: oneLine(r.sub), unread: Number(r.unread) || 0, id: r.key, onClick: open,
+        text: oneLine(r.sub) || oneLine(r.title), unread: Number(r.unread) || 0, id: r.key, onClick: open,
       });
     }
     function lexRow(r) {

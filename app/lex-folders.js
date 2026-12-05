@@ -89,6 +89,8 @@
         lex: c.whois && c.whois.wait && (c.kind === 'group' || c.whois.wait.kind === 'attached') ? c.whois.wait : null,
         time: global.LexSection.listTime(c.at), pinned: !!c.pinned,
         unread: { chat: c.chatKey, number: true },
+        // The status dot (В7.136): grey while Lex writes an answer in the chat; the number of the person stays beside it.
+        status: c.chatKey ? { chat: c.chatKey } : null,
         // The draft of the chat, while it has one: «Draft: …» in place of the last message.
         draft: c.chatKey || null,
       });

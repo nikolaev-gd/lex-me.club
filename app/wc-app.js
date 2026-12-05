@@ -1053,6 +1053,12 @@
     if (event === 'profi' ? v.key.startsWith('__lex_profi__') || isServiceKey(v.key) : (!named || named === v.key)) v.dirty = true;
   };
   for (const ev of ['chats', 'chat', 'folders', 'profi', 'em']) signals.on(ev, (payload) => visitTouched(ev, payload));
+  // The status dots of the lines (В7.136): where Lex writes an answer now, from the signal «chat» every window hears
+  // already; a chat silent past the server's own deadline has its fate read once (lex_op_state).
+  if (global.LexSection && global.LexSection.hearChat) {
+    signals.on('chat', (payload) => global.LexSection.hearChat(payload));
+    if (global.LexSection.setLiveFate) global.LexSection.setLiveFate((op) => WcHistory.opState(op));
+  }
   signals.onLive((on, info) => { if (on && !(info && info.caughtUp) && visit) visit.dirty = true; });
   // (the relay of a frame of a tile has no onAny: a frame reads no list of the page)
   if (typeof signals.onAny === 'function') signals.onAny((event, payload) => {

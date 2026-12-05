@@ -373,13 +373,29 @@
 .lex-busy-ring.lex-spin.is-12 { width: 12px; height: 12px; }
 .lex-busy-ring.lex-spin.is-14 { width: 14px; height: 14px; }
 
-/* В7.57 the state line of an agent: the second line of a line of the list, 14. */
+/* В7.57 the state line of an agent: the second line of a line of the list, 14; only what is wrong has a word. */
 .lex-astate { display: inline; color: var(--lex-section-muted, rgba(127, 127, 127, .95)); }
-.lex-astate.is-working { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; }
-.lex-astate .lex-astate-stage { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--lex-section-soft, inherit); }
-.lex-astate .lex-astate-word.is-wait { color: var(--lex-section-attention, var(--attention, #8a5f00)); }
 .lex-astate .lex-astate-word.is-paused { color: var(--lex-section-faint, rgba(127, 127, 127, .8)); }
 .lex-astate .lex-astate-word.is-failed { color: var(--lex-section-danger, #d93a3a); }
+
+/* В7.136 the status dot of a line (lex-section.js statusDot): 8 at the right end of the second line, under the time, 6
+   from the words and from the number of people beside it. Grey breathes by its opacity alone (1 → .35, 1.4 s; no size, no
+   shadow: nothing around it moves) and stands still under «Reduce motion»; yellow — waits for Gennady; blue (--lex-reply, the blue of the palette;
+   --accent is near-white in the dark theme) — done and not opened. Gennady, 05.12.2026: «работает серым, ждёт тебя
+   жёлтым, выполнено синим». Not scoped to .lex-section: the lines of the board's tiles and of «Today» are the same part. */
+.lex-status-dot { flex: 0 0 auto; display: block; width: 8px; height: 8px; border-radius: 50%; margin: -4px 0 -4px auto; }
+.lex-status-dot[hidden] { display: none; }
+.lex-status-dot.is-working { background: var(--lex-section-muted, var(--fg-muted, rgba(127, 127, 127, .95))); animation: lex-status-breathe 1.4s ease-in-out infinite; }
+.lex-status-dot.is-waiting { background: var(--lex-section-attention, var(--attention, #f2c14b)); }
+.lex-status-dot.is-done { background: var(--lex-reply, #6F95FF); }
+.lex-status-dot:not([hidden]) + .lex-section-count { margin-left: 0; }
+.lex-section-row-subline > .lex-section-row-sub { min-width: 0; }
+/* A second line with no words (a chat of Lex without a draft) keeps the place it had without the dot. */
+.lex-section .lex-section-row-subline:has(> .lex-section-row-sub:empty) { margin-top: 0; }
+@keyframes lex-status-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .lex-status-dot.is-working { animation: none; } }
+/* An unread chat whose dot says «done» keeps its bold title (the dot of the unread is not drawn at its left). */
+.lex-section .lex-section-row.is-strong-unread .lex-section-row-title { font-weight: 600; opacity: 1; }
 .lex-section .lex-section-row.is-paused { opacity: .6; }
 
 /* В7.58 the label of a group. */
