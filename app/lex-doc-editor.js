@@ -94,7 +94,13 @@
   const GRIP_ZONE_W = 26;     // the zone of the handle in width (lex-doc-editor.css)
   const DRAG_START = 4;       // movement before a press on the handle becomes a drag
   const MAX_COLUMNS = 5;
-  const SCROLL_EDGE = 48;     // auto-scroll while dragging near the top or bottom edge
+  // Edge scrolling while a press drags (the band, a block), as Notion has it: a zone at the top and the bottom of the
+  // scroller; while the button is held the page moves every frame, also when the pointer stands still, and faster the
+  // deeper the pointer goes into the zone and past the edge (tldraw's and Handsontable's model).
+  const SCROLL_EDGE = 80;     // the zone, px
+  const SCROLL_SLOW = 200;    // px/s where the zone begins
+  const SCROLL_FAST = 1500;   // px/s at the edge itself
+  const SCROLL_TOP = 4000;    // px/s at most, far past the edge
   const COLUMN_GAP = 48;      // = .lx-columns gap in lex-doc-editor.css
   const NARROW_W = 560;       // a page narrower than this (a phone) stacks its columns one under another (.is-narrow)
 
@@ -2538,13 +2544,8 @@
     }
 
     autoScroll() {
-      const d = this.drag, s = this.scroller; if (!d || !s) return;
-      const top = s === document.scrollingElement ? 0 : s.getBoundingClientRect().top;
-      const bottom = s === document.scrollingElement ? window.innerHeight : s.getBoundingClientRect().bottom;
-      let v = 0;
-      if (d.y < top + SCROLL_EDGE) v = -Math.ceil((top + SCROLL_EDGE - d.y) / 4);
-      else if (d.y > bottom - SCROLL_EDGE) v = Math.ceil((d.y - bottom + SCROLL_EDGE) / 4);
-      if (v) { s.scrollTop += v; this.dragMove(d.x, d.y); }
+      const d = this.drag; if (!d) return;
+      if (edgeScroll(this.scroller, d.y, d)) this.dragMove(d.x, d.y);
     }
 
     endDrag(x, y, cancel) {
@@ -2849,27 +2850,36 @@
           return;
         }
       }
-      if (inText) return;
+      if (inText) { if (!this.touch && (!e.pointerType || e.pointerType === 'mouse')) this.textScroll(e); return; }
       // A finger in the margin scrolls the page: no band (blocks are chosen with the handle's menu).
       if (e.pointerType && e.pointerType !== 'mouse') return;
-      // Press in the margin or on the frame of a block: a selection band.
+      // Press in the margin or on the frame of a block: a selection band. Its start is kept in the content's
+      // coordinates, so the band stays on its block while the page scrolls under it.
       e.preventDefault(); this.eatMouse = true;
       document.documentElement.classList.add('lx-banding');
       const x0 = e.clientX, y0 = e.clientY;
-      let moved = false;
-      const move = (ev) => {
-        if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < DRAG_START) return;
-        moved = true;
-        this.band = true;
-        this.hideGutter();
-        const a = this.local({ left: Math.min(x0, ev.clientX), top: Math.min(y0, ev.clientY), right: Math.max(x0, ev.clientX), bottom: Math.max(y0, ev.clientY), width: Math.abs(ev.clientX - x0), height: Math.abs(ev.clientY - y0) });
+      const sc = scrollParent(this.wrap);
+      const top0 = sc.scrollTop;
+      const p = { x: x0, y: y0, y0, t: 0 };
+      let moved = false, raf = 0;
+      const paint = () => {
+        const ay = y0 - (sc.scrollTop - top0);
+        const a = this.local({ left: Math.min(x0, p.x), top: Math.min(ay, p.y), right: Math.max(x0, p.x), bottom: Math.max(ay, p.y), width: Math.abs(p.x - x0), height: Math.abs(p.y - ay) });
         Object.assign(this.bandEl.style, { transform: `translate(${a.left}px, ${a.top}px)`, width: a.width + 'px', height: a.height + 'px' });
         this.bandEl.classList.add('is-on');
-        this.bandSelect(x0, y0, ev.clientX, ev.clientY);
+        this.bandSelect(x0, ay, p.x, p.y);
+      };
+      const tick = () => { if (!this.band) return; if (edgeScroll(sc, p.y, p)) paint(); raf = requestAnimationFrame(tick); };
+      const move = (ev) => {
+        p.x = ev.clientX; p.y = ev.clientY;
+        if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < DRAG_START) return;
+        if (!moved) { moved = true; this.band = true; this.hideGutter(); raf = requestAnimationFrame(tick); }
+        paint();
       };
       const up = () => {
         document.removeEventListener('pointermove', move);
         document.removeEventListener('pointerup', up);
+        cancelAnimationFrame(raf);
         this.band = null; this.eatMouse = false;
         this.bandEl.classList.remove('is-on');
         document.documentElement.classList.remove('lx-banding');
@@ -2892,6 +2902,45 @@
       };
       document.addEventListener('pointermove', move);
       document.addEventListener('pointerup', up);
+    }
+    // Text chosen with the mouse is the browser's own selection, and the browser scrolls only while the pointer is
+    // out of the scroller, and soon stops. Here, as in Notion, the page moves every frame while the button is held near
+    // an edge, and the head of the selection follows the line under the pointer.
+    textScroll(e) {
+      const sc = scrollParent(this.wrap);
+      const p = { x: e.clientX, y: e.clientY, y0: e.clientY, t: 0 };
+      let moved = false, raf = 0;
+      const tick = () => { if (moved && edgeScroll(sc, p.y, p)) this.followText(sc, p); raf = requestAnimationFrame(tick); };
+      const move = (ev) => { p.x = ev.clientX; p.y = ev.clientY; if (!moved && Math.hypot(p.x - e.clientX, p.y - e.clientY) >= DRAG_START) moved = true; };
+      const stop = () => {
+        cancelAnimationFrame(raf);
+        document.removeEventListener('pointermove', move);
+        for (const n of ['pointerup', 'pointercancel', 'dragstart']) document.removeEventListener(n, stop, true);
+        window.removeEventListener('blur', stop);
+      };
+      document.addEventListener('pointermove', move);
+      for (const n of ['pointerup', 'pointercancel', 'dragstart']) document.addEventListener(n, stop, true);
+      window.addEventListener('blur', stop);
+      raf = requestAnimationFrame(tick);
+    }
+    followText(sc, p) {
+      const sel = this.view.state.selection;
+      if (!(sel instanceof TextSelection)) return;
+      const whole = sc === document.scrollingElement || sc === document.body;
+      const r = whole ? { top: 0, bottom: window.innerHeight } : sc.getBoundingClientRect();
+      const top = Math.max(r.top, 0), bottom = Math.min(r.bottom, window.innerHeight);
+      const vr = this.view.dom.getBoundingClientRect();
+      const x = Math.min(Math.max(p.x, vr.left + 1), vr.right - 1);
+      // The nearest line of text inside the window, toward the pointer (a bar over the top of the scroller is skipped).
+      const up = p.y < p.y0, y0 = Math.min(Math.max(p.y, top + 2), bottom - 2);
+      let at = null;
+      for (let i = 0; i < 24 && !at; i++) {
+        const y = up ? y0 + i * 8 : y0 - i * 8;
+        const hit = this.view.posAtCoords({ left: x, top: y });
+        if (hit && hit.inside >= 0 || hit && this.view.state.doc.resolve(hit.pos).parent.isTextblock) at = hit;
+      }
+      if (!at || at.pos === sel.head) return;
+      try { this.view.dispatch(this.view.state.tr.setSelection(TextSelection.create(this.view.state.doc, sel.anchor, at.pos))); } catch (_) { /* a position between blocks */ }
     }
     nearestBlock(x, y) {
       let best = null, dist = Infinity;
@@ -3000,6 +3049,30 @@
       if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight) return p;
     }
     return document.scrollingElement;
+  }
+  // One frame of edge scrolling of `s` for a pointer at height y; `st` keeps the time of the last frame (st.t).
+  // True when the page moved. The zone is the part of the scroller seen in the window.
+  function edgeScroll(s, y, st) {
+    const now = performance.now(), dt = st.t ? Math.min(now - st.t, 50) : 16; st.t = now;
+    if (!s) return false;
+    const doc = s === document.scrollingElement || s === document.body;
+    const r = doc ? { top: 0, bottom: window.innerHeight } : s.getBoundingClientRect();
+    const top = Math.max(r.top, 0), bottom = Math.min(r.bottom, window.innerHeight);
+    const zone = Math.min(SCROLL_EDGE, (bottom - top) / 4);
+    let depth = 0;
+    if (y < top + zone) depth = -(top + zone - y);
+    else if (y > bottom - zone) depth = y - (bottom - zone);
+    // A press near an edge scrolls only toward where the pointer went from the press (st.y0), never back.
+    if (depth && st.y0 != null && Math.sign(depth) !== Math.sign(y - st.y0)) depth = 0;
+    if (!depth) { st.rest = 0; return false; }
+    const f = Math.abs(depth) / zone;    // 0..1 in the zone, more past the edge
+    const speed = f <= 1 ? SCROLL_SLOW + (SCROLL_FAST - SCROLL_SLOW) * f : Math.min(SCROLL_TOP, SCROLL_FAST + (f - 1) * SCROLL_FAST);
+    const want = Math.sign(depth) * speed * dt / 1000 + (st.rest || 0);
+    const step = Math.trunc(want); st.rest = want - step;
+    if (!step) return false;
+    const before = s.scrollTop;
+    s.scrollTop = before + step;
+    return s.scrollTop !== before;
   }
 
   // ── Media: images, video, audio and files, as Notion has them (docs/spec/22-documents.md, «Картинки и файлы») ────────
