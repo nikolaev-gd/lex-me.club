@@ -10,13 +10,24 @@
  *     onCreatePage(blockId, { title, icon, blocks }) → pageId | { pageId, title, icon } | Promise of it,
  *     onOpenPage(pageId, blockId),                     // a press on a page block
  *     onUploadCover(file) → url | Promise of url,      // a picture chosen from the disk for the cover
+ *     upload(file, { kind, block, onProgress }) → path | { path, mime?, name? } | Promise of it,  // a file of a media block
+ *     uploaded(blockId, props, was, applied),          // an upload ended: the props it gives the block, the path/url
+ *                                                      // the block had (a replace), whether this editor put them in;
+ *                                                      // false — the editor went or the block is not here (the session
+ *                                                      // saves them where the block is)
+ *     uploading(blockId) → share 0…1 | null,           // an upload of this block going on outside this editor
+ *     resolve(path) → url | Promise of url,            // a file of the account → a URL to show (an object URL)
+ *     viewer(items, start, opts), toast(text),         // full screen of a picture (LexMessage.viewer), a short note
+ *     open({ path, name, mime, kind }),                // a file of the account opened by the host instead of a download
+ *                                                      // (the iPhone: QuickLook or the share sheet), optional
  *     onBlockMenu(id, rect),                           // told after the menu of a block opened (optional)
  *     head: true,                                      // the head of the page: cover, icon, title (default on)
  *     selectionArea, strings,
  *   });
  *   ed.getBlocks(); ed.setBlocks(blocks); ed.getMeta(); ed.setMeta(meta); ed.setPageLink(blockId, { pageId, title, icon });
  *   ed.turnInto(kind, ids?); ed.setColor({ text | bg }, ids?); ed.duplicate(ids?); ed.remove(ids?);
- *   ed.openBlockMenu(id); ed.selectBlocks(ids); ed.selectedIds(); ed.setEditable(bool); ed.destroy();
+ *   ed.openBlockMenu(id); ed.selectBlocks(ids); ed.selectedIds(); ed.setEditable(bool); ed.insertFiles(files); ed.destroy();
+ *   ed.uploadState(blockId, share | null); ed.finishUpload(blockId, props) — an upload the session carries on
  *
  * ── The model ────────────────────────────────────────────────────────────────────────────────
  * Every line is a block, as in Notion. Inside ProseMirror one shape serves every block:
@@ -26,6 +37,10 @@
  *   lexContent     = paragraph | heading{level 1–4, toggle, open} | bullet | numbered | todo{checked}
  *                    | toggle{open} | callout{icon} | quote          (each holds inline text)
  *                    | divider | page{pageId, title, icon}           (no text: atoms)
+ *                    | image | video | audio | file {path | url, name, size, mime, w, h, width, align, caption,
+ *                      pending}                                    (media: atoms with a view of their own, no text,
+ *                                                                    no colours; caption is a prop, never content)
+ *                    | opaque{raw}                                 (a kind of a newer Lex: kept and given back as is)
  *   blockChildren  → (block | columnList)+      the nested blocks of a toggle, a callout, a list item
  *   columnList {id} → column+                   2–5 after normalisation
  *   column {id, width} → block*                 width is a share (flex-grow); empty columns vanish
@@ -83,7 +98,11 @@
   const COLUMN_GAP = 48;      // = .lx-columns gap in lex-doc-editor.css
   const NARROW_W = 560;       // a page narrower than this (a phone) stacks its columns one under another (.is-narrow)
 
-  const CONTENT_TYPES = ['paragraph', 'heading', 'bullet', 'numbered', 'todo', 'toggle', 'callout', 'quote', 'divider', 'page'];
+  const MEDIA = ['image', 'video', 'audio', 'file'];
+  const CONTENT_TYPES = ['paragraph', 'heading', 'bullet', 'numbered', 'todo', 'toggle', 'callout', 'quote', 'divider', 'page', ...MEDIA];
+  const isMedia = (c) => !!c && MEDIA.includes(c.type.name);
+  // A line that stays whole when the text around it joins: a media block, a block of a kind of a newer Lex.
+  const isKept = (c) => isMedia(c) || (!!c && c.type.name === 'opaque');
   const CONTINUES = new Set(['bullet', 'numbered', 'todo', 'toggle']); // Enter keeps the type
   const PLACEHOLDER = {
     paragraph: "Type '/' for commands", bullet: 'List', numbered: 'List', todo: 'To-do',
@@ -498,7 +517,21 @@
     const container = $from.node(depth - 1);
     const nested = container.type.name === 'blockChildren';
     // The line before in reading order — across the edges of columns and rows, as in Notion.
-    const target = nested ? null : lineBefore(state.doc, bPos);
+    let target = nested ? null : lineBefore(state.doc, bPos);
+    // A picture, a video, a sound or a file before the line: the text joins the line of text before them (they stay);
+    // with none there, an empty line goes and the block before it is chosen, as in Notion.
+    if (target && isMedia(target.node.child(0))) {
+      let text = target;
+      while (text && isMedia(text.node.child(0))) text = lineBefore(state.doc, text.pos);
+      if (!text) {
+        const tr = state.tr;
+        if (!content.content.size && block.childCount === 1) tr.delete(bPos, bPos + block.nodeSize);
+        tr.setSelection(BlockSelection.create(tr.doc, tr.mapping.map(target.pos)));
+        if (dispatch) dispatch(tr.scrollIntoView());
+        return true;
+      }
+      target = text;
+    }
     // A heading with a line before it (not inside another block) joins that line at once, as in Notion; the line keeps
     // its kind. The other kinds turn into text first.
     const joins = content.type.name === 'heading' && !content.attrs.toggle && !nested && !!target;
@@ -558,9 +591,21 @@
         ({ node: victim, pos: vPos } = first); edge = true;
       }
     } else {
-      const next = lineAfter(state.doc, bPos);
+      // Pictures, videos, sounds and files after the line stay: the next line of text joins it across them.
+      const first = lineAfter(state.doc, bPos);
+      let next = first, past = false;
+      while (next && isKept(next.node.child(0)) && next.node.childCount === 1) { past = past || next.edge; next = lineAfter(state.doc, next.pos); }
+      if (first && isKept(first.node.child(0)) && (!next || isKept(next.node.child(0)))) {
+        if (dispatch) dispatch(state.tr.setSelection(BlockSelection.create(state.doc, first.pos)));
+        return true;
+      }
       if (!next) return true;
       ({ node: victim, pos: vPos, edge } = next);
+      edge = edge || past;
+    }
+    if (victim.type.name === 'block' && isKept(victim.child(0))) {
+      if (dispatch) dispatch(state.tr.setSelection(BlockSelection.create(state.doc, vPos)));
+      return true;
     }
     if (edge && !ctx.content.content.size && block.childCount === 1) {
       // An empty line at the edge of a column or before a row: Delete takes the empty line away and the caret goes to
@@ -844,6 +889,84 @@
     },
   });
 
+  // Media: an image, a video, an audio file, any file — Notion's blocks (docs/spec/22-documents.md, «Картинки и
+  // файлы»). Atoms with a view of their own (MediaView). Only these props are saved; the blob of an upload on its way,
+  // its share and its error live in the editor's side map (Media.side), never in the doc:
+  //   path — a file of the account (attach-upload) | url — a link; name, size, mime — of the file; w, h — its natural
+  //   size; width — the width shown, px (none: the whole column); align — left | center | right (none: center);
+  //   caption — the words under it; pending — true while its upload has not finished.
+  // Props of a newer Lex that this editor does not know ride along in `extra` and go back as they came; never a colour
+  // (the guard of the base, see toBlocks).
+  const MEDIA_ATTRS = ['path', 'url', 'name', 'size', 'mime', 'w', 'h', 'width', 'align', 'caption', 'pending'];
+  const NOT_EXTRA = new Set([...MEDIA_ATTRS, 'textColor', 'bgColor', 'extra']);
+  const extraOf = (p) => {
+    const o = {};
+    for (const k of Object.keys(p || {})) if (!NOT_EXTRA.has(k) && p[k] !== undefined) o[k] = p[k];
+    return Object.keys(o).length ? o : null;
+  };
+  const savedProps = (a) => {
+    const o = Object.assign({}, a.extra || {});
+    for (const k of MEDIA_ATTRS) if (a[k] != null && a[k] !== '') o[k] = a[k];
+    return o;
+  };
+  // A copy (the clipboard, Duplicate) is not the upload on its way: it never waits for one.
+  const copiedProps = (a) => { const o = savedProps(a); delete o.pending; return o; };
+  function propsFromDom(el) {
+    let p = {};
+    try { p = JSON.parse(el.getAttribute('data-props') || '{}') || {}; } catch (_) { p = {}; }
+    const o = {};
+    for (const k of MEDIA_ATTRS) if (p[k] != null) o[k] = p[k];
+    const extra = extraOf(p);
+    if (extra) o.extra = extra;
+    return o;
+  }
+  // An <img> of pasted or dropped HTML: a picture of the web is shown by its link; one inside the page (data:) is
+  // uploaded as a file (Media.adopt); a picture of the disk or of another page's memory (file:, blob:) is left out.
+  function imgAttrs(el) {
+    const src = (el.getAttribute('src') || '').trim();
+    if (/^https?:\/\//i.test(src)) return { url: src };
+    if (/^data:image\/(png|jpeg|gif|webp);base64,/i.test(src)) return { url: src };
+    return false;
+  }
+  function mediaNode(name) {
+    return Node.create({
+      name, group: 'lexContent', atom: true, selectable: false,
+      addAttributes() { return Object.fromEntries([...MEDIA_ATTRS, 'extra'].map((k) => [k, { default: null, rendered: false, parseHTML: () => null }])); },
+      parseHTML() {
+        const rules = [{ tag: `div.lx-c[data-type="${name}"]`, priority: 70, getAttrs: propsFromDom }];
+        if (name === 'image') rules.push({ tag: 'img[src]', priority: 60, getAttrs: imgAttrs });
+        return rules;
+      },
+      // The copy on the clipboard carries the props: a block copied and pasted in a page comes back the same.
+      renderHTML({ node }) {
+        return ['div', { class: 'lx-c', 'data-type': name, 'data-props': JSON.stringify(copiedProps(node.attrs)), contenteditable: 'false' }];
+      },
+      addNodeView() { return (p) => new MediaView(p, name); },
+    });
+  }
+  const ImageNode = mediaNode('image');
+  const VideoNode = mediaNode('video');
+  const AudioNode = mediaNode('audio');
+  const FileNode = mediaNode('file');
+  // A row of a kind this editor does not know (written by a newer client, an agent): kept as it came and given back
+  // unchanged on save — a line that says so, its children are blocks as any. raw = { type, props, content }.
+  const Opaque = Node.create({
+    name: 'opaque', group: 'lexContent', atom: true, selectable: false,
+    addAttributes() { return { raw: { default: null, rendered: false, parseHTML: () => null } }; },
+    // The copy on the clipboard carries the row whole (data-raw): cut and pasted, it comes back the same.
+    parseHTML() {
+      return [{ tag: 'div.lx-c[data-type="opaque"]', priority: 70, getAttrs: (el) => {
+        let raw = null;
+        try { raw = JSON.parse(el.getAttribute('data-raw') || 'null'); } catch (_) { raw = null; }
+        return raw && typeof raw === 'object' && typeof raw.type === 'string' && raw.type && !CONTENT_TYPES.includes(raw.type) ? { raw } : false;
+      } }];
+    },
+    renderHTML({ node }) {
+      const t = (node.attrs.raw && node.attrs.raw.type) || 'block';
+      return ['div', { class: 'lx-c', 'data-type': 'opaque', 'data-raw': JSON.stringify(node.attrs.raw || null), contenteditable: 'false' }, ['span', { class: 'lx-opaque' }, `This block (${t}) is not supported here.`]];
+    },
+  });
+
   // Colour of a piece of text: ink — the letters, wash — the ground behind them. By name (COLORS), never a raw
   // value, so a theme repaints them and an agent reads them.
   const colorMark = (name, cls) => Mark.create({
@@ -927,7 +1050,19 @@
           return new Slice(strip(slice.content), slice.openStart, slice.openEnd);
         },
         transformPastedHTML: preparePastedHTML,
-        handlePaste(view, e, slice) { return pasteBlocks(view, slice); },
+        handlePaste(view, e, slice) {
+          // Files on the clipboard (a picture copied in a browser, files copied in Finder): blocks in their order at
+          // the caret. Not when the clipboard carries text with them (Word, a table of Excel: its picture is a copy).
+          const cd = e.clipboardData, m = view.lxMedia;
+          const files = cd ? Array.from(cd.files || []) : [];
+          const html = cd ? cd.getData('text/html') : '';
+          if (files.length && m && m.canUpload() && !/<(p|div|table|span|li|h[1-6])\b/i.test(html || '')) {
+            e.preventDefault(); e.stopPropagation();
+            m.insertFiles(files, m.caretPlace(view.state));
+            return true;
+          }
+          return pasteBlocks(view, slice);
+        },
       },
     });
   }
@@ -976,7 +1111,7 @@
     // The first pasted block opens into the caret's line when the slice is open at its start.
     let caretAfter = null;
     // An empty caret line takes the first pasted block whole, with its kind (a list stays a list).
-    if (slice.openStart >= 2 && rest[0].type.name === 'block' && line.content.size > 0) {
+    if (slice.openStart >= 2 && rest[0].type.name === 'block' && rest[0].child(0).isTextblock && line.content.size > 0) {
       const first = rest.shift();
       tr.delete($c.pos, $c.end());
       tr.insert($c.pos, first.child(0).content);
@@ -1144,10 +1279,11 @@
           });
           return DecorationSet.create(state.doc, decos);
         },
-        handleTextInput(view) { return view.state.selection instanceof BlockSelection; },
-        // Typing over chosen blocks does nothing (the hidden DOM selection must not be edited).
+        handleTextInput(view) { return !(view.state.selection instanceof TextSelection); },
+        // Typing over chosen blocks (or a picture the browser chose as a node) does nothing (the hidden DOM selection
+        // must not be edited).
         handleKeyDown(view, e) {
-          if (!(view.state.selection instanceof BlockSelection)) return false;
+          if (view.state.selection instanceof TextSelection) return false;
           if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); return true; }
           return false;
         },
@@ -1161,6 +1297,14 @@
           return lo >= sel.from && hi <= sel.to ? sel : null;
         },
         handleDOMEvents: {
+          // The iPhone's keyboard types without a key the keys above see: its text over chosen blocks would replace
+          // them (a picture just put in is chosen), so it does not go in.
+          beforeinput(view, e) {
+            if (view.state.selection instanceof TextSelection) return false;
+            if (e.inputType !== 'insertText' && e.inputType !== 'insertReplacementText') return false;
+            e.preventDefault();
+            return true;
+          },
           // The link opens only from mousedown below: the browser's own click on <a target=_blank> (it follows a
           // link in a page that is only read) would open it a second time.
           click(view, e) {
@@ -1199,6 +1343,15 @@
     });
   }
 
+  // The id of the one chosen block when it is a picture, a video, a sound or a file (of this kind, if named).
+  function oneMedia(state, kind) {
+    const sel = state.selection;
+    if (!(sel instanceof BlockSelection) || sel.anchor !== sel.head) return null;
+    const n = state.doc.nodeAt(sel.anchor);
+    const c = n && n.type.name === 'block' ? n.child(0) : null;
+    return c && isMedia(c) && (!kind || c.type.name === kind) ? n.attrs.id : null;
+  }
+
   const Keys = Extension.create({
     name: 'lxKeys', priority: 1000,
     addKeyboardShortcuts() {
@@ -1229,13 +1382,21 @@
         // Before Tiptap's own Cmd+A (all the text of the page at once).
         'Mod-a': run(cmdSelectAll),
         'Mod-k': () => { const ui = this.editor.lxUi; if (ui) ui.openLink(); return true; },
+        // One chosen picture: Space opens it full screen, Cmd+Alt+M its caption (Notion's keys).
+        ' ': () => { const m = this.editor.lxMedia, id = oneMedia(this.editor.state, 'image'); return !!(m && id && m.full(id)); },
+        'Mod-Alt-m': () => {
+          const m = this.editor.lxMedia, id = oneMedia(this.editor.state);
+          if (!m || !id) return false;
+          m.caption(id);
+          return true;
+        },
       };
     },
     addInputRules() {
       // Notion's ~strike~ (Tiptap's own rule is ~~strike~~, it stays too).
       return [markInputRule({ find: /(?:^|\s)(~(?!\s+~)([^~]+)~(?!\s+~))$/, type: this.editor.schema.marks.strike })];
     },
-    addProseMirrorPlugins() { return [normalizePlugin(), uiPlugin()]; },
+    addProseMirrorPlugins() { return [normalizePlugin(), mediaPlugin(), uiPlugin()]; },
   });
   // The «/» menu and the bar over a selection take their keys before the keys of the blocks (Enter, arrows, Esc).
   const MenuKeys = Extension.create({
@@ -1259,6 +1420,12 @@
     { kind: 'quote', label: 'Quote', icon: 'quote', md: '"', keys: 'quote blockquote citation цитата' },
     { kind: 'callout', label: 'Callout', icon: 'callout', keys: 'callout note box highlight info выноска заметка плашка врезка' },
     { kind: 'divider', label: 'Divider', icon: 'divider', md: '---', slashOnly: true, keys: 'divider line hr separator rule разделитель линия черта' },
+    // Media, in Notion's order (Image, Video, Audio, then File — Notion's Code between them Lex has not): only «/», never
+    // «Turn into» (a line of text does not become a picture).
+    { kind: 'image', label: 'Image', icon: 'image', slashOnly: true, keys: 'image picture photo img картинка изображение фото рисунок' },
+    { kind: 'video', label: 'Video', icon: 'video', slashOnly: true, keys: 'video movie youtube vimeo видео ролик фильм' },
+    { kind: 'audio', label: 'Audio', icon: 'audio', slashOnly: true, keys: 'audio sound music mp3 аудио звук музыка' },
+    { kind: 'file', label: 'File', icon: 'file', slashOnly: true, keys: 'file upload attachment pdf файл вложение' },
     { kind: 'toggleHeading1', label: 'Toggle heading 1', glyph: '▸H1', keys: 'toggle heading h1 тогл заголовок 1' },
     { kind: 'toggleHeading2', label: 'Toggle heading 2', glyph: '▸H2', keys: 'toggle heading h2 тогл заголовок 2' },
     { kind: 'toggleHeading3', label: 'Toggle heading 3', glyph: '▸H3', keys: 'toggle heading h3 тогл заголовок 3' },
@@ -1346,6 +1513,8 @@
     const runs = nodesIn(tr.doc, from, to).filter((x) => x.node.type.name === 'block').reverse();
     for (const { node, pos } of runs) {
       const c = node.child(0);
+      // A picture, a video, a sound, a file or a block of a newer Lex turn into nothing (Notion has no Turn into for them).
+      if (isMedia(c) || c.type.name === 'opaque') continue;
       if (kind === 'divider') {
         tr.replaceWith(pos + 1, pos + 1 + c.nodeSize, schema.nodes.divider.create());
         continue;
@@ -1370,12 +1539,15 @@
     if (before instanceof BlockSelection) keepChoice(tr, before, from, newTo);
     return { ok: true, pages };
   }
+  // `from` — the id the block had here: a file still on its way follows the block to its new page (lex-doc-session.js).
   function stripIds(list) {
-    return list.map((b) => ({ ...b, id: undefined, children: stripIds(b.children || []) }));
+    return list.map((b) => ({ ...b, id: undefined, from: b.id, children: stripIds(b.children || []) }));
   }
   // A deep copy of blocks with no ids: the normalisation gives them fresh ones.
   function withoutIds(node) {
-    const attrs = hasId(node) ? { ...node.attrs, id: null } : node.attrs;
+    let attrs = hasId(node) ? { ...node.attrs, id: null } : node.attrs;
+    // A copy of a block whose file is on its way is an empty block: the upload fills the block it was started for.
+    if (isMedia(node) && node.attrs.pending) attrs = { ...attrs, pending: null };
     if (node.isText) return node;
     const kids = [];
     node.content.forEach((k) => kids.push(withoutIds(k)));
@@ -1416,6 +1588,18 @@
     image: 'M3 5h18v14H3zM3 15l5-5 4 4 3-3 6 6',
     upload: 'M12 16V4M7 9l5-5 5 5M4 20h16',
     shuffle: 'M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5',
+    video: 'M3 6h13v12H3zM16 10.5l5-3v9l-5-3',
+    audio: 'M9 18V6l11-2v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
+    file: 'M6 2.5h8l4.5 4.5v14.5H6zM14 2.5V7h4.5',
+    download: 'M12 4v11M7 10.5l5 5 5-5M5 20h14',
+    expand: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
+    caption: 'M4 4.5h16v11H4zM7 19.5h10',
+    alignLeft: 'M4 6h16M4 10h10M4 14h16M4 18h10',
+    alignCenter: 'M4 6h16M7 10h10M4 14h16M7 18h10',
+    alignRight: 'M4 6h16M10 10h10M4 14h16M10 18h10',
+    dots: 'M5 12h.01M12 12h.01M19 12h.01',
+    alert: 'M12 3.5l9 16H3zM12 10v4M12 17h.01',
+    play: 'M8 5.5v13l10.5-6.5z',
   };
   function svg(name) {
     const n = document.createElementNS(SVG_NS, 'svg');
@@ -1593,8 +1777,16 @@
       const one = nodes.length === 1 && blocks.length === 1 ? lines[0] : null;
       const kinds = new Set(lines.map(kindOf));
       const head = nodes.length > 1 ? `${nodes.length} blocks` : one ? (KIND[kindOf(one)] || {}).label || 'Block' : 'Columns';
+      // One picture, video, sound or file: its own menu (Replace, Download, Caption…), as in Notion.
+      const m = this.editor.lxMedia;
+      if (one && isMedia(one) && m) {
+        this.ui.menu(anchor, m.items(ids[0]), { width: 264, label: 'Block', onClose: () => this.view.focus() });
+        return;
+      }
+      // With one of them among the chosen blocks there is no Turn into and no Color (they have neither).
+      const plain = !lines.some((c) => isMedia(c) || c.type.name === 'opaque');
       const items = [{ head }];
-      if (blocks.length) {
+      if (blocks.length && plain) {
         items.push({ label: 'Turn into', svg: svg('turn'), items: () => this.kindItems(kinds.size === 1 ? [...kinds][0] : null, (k) => this.api.turnInto(k, ids), true) });
         items.push({ label: 'Color', svg: svg('palette'), items: () => this.colorItems(blocks.map((b) => b.node.attrs), (c) => this.api.setColor(c, ids)) });
       }
@@ -1704,6 +1896,21 @@
       this.dropSlash();
     }
     // The chosen kind: the «/word» goes; an empty line turns into it, a line with text gets a new block of it below.
+    // «/Image», «/Video», «/Audio», «/File»: an empty block of that kind takes the place of an empty line (else it goes
+    // under the line), is chosen, and its window (Upload | Link) opens under it — as in Notion.
+    takeMedia(tr, b, kind) {
+      const c = b.node.child(0);
+      const nb = makeBlock(tr.doc.type.schema, kind);
+      let at;
+      if (c.type.name === 'paragraph' && !c.content.size && b.node.childCount === 1) { at = b.pos; tr.replaceWith(at, at + b.node.nodeSize, nb); }
+      else { at = b.pos + b.node.nodeSize; tr.insert(at, nb); }
+      tr.setSelection(BlockSelection.create(tr.doc, at));
+      this.view.dispatch(tr.scrollIntoView());
+      this.view.focus();
+      const id = nb.attrs.id, m = this.editor.lxMedia;
+      if (!m) return;
+      requestAnimationFrame(() => { const v = m.viewOf(id); m.popover(id, v ? v.dom.querySelector('.lx-media-ph') || v.dom : null); });
+    }
     takeSlash(kind) {
       const st = slashKey.getState(this.state);
       this.slash = null;
@@ -1712,6 +1919,7 @@
       const b = blockAround(tr.doc.resolve(st.from));
       if (!b) { this.view.dispatch(tr); return; }
       const schema = tr.doc.type.schema;
+      if (MEDIA.includes(kind)) { this.takeMedia(tr, b, kind); return; }
       const empty = b.node.child(0).content.size === 0;
       let at = b.pos;
       if (!empty) {
@@ -1966,10 +2174,18 @@
         })) };
       }
       const [c, kids] = n.content;
+      const children = kids ? kids.content.map(one) : [];
+      // A row of a kind this editor does not know goes back as it came.
+      if (c.type === 'opaque') {
+        const raw = (c.attrs && c.attrs.raw) || {};
+        return { id: n.attrs.id, type: raw.type, props: raw.props === undefined ? {} : raw.props, content: raw.content === undefined ? [] : raw.content, children };
+      }
+      // A media block keeps no colours and no text (the guard of the base, docs/spec/22-documents.md «Картинки и файлы»).
+      if (MEDIA.includes(c.type)) return { id: n.attrs.id, type: c.type, props: savedProps(c.attrs || {}), content: [], children };
       const props = { ...(c.attrs || {}) };
       if (n.attrs.textColor) props.textColor = n.attrs.textColor;
       if (n.attrs.bgColor) props.bgColor = n.attrs.bgColor;
-      return { id: n.attrs.id, type: c.type, props, content: c.content || [], children: kids ? kids.content.map(one) : [] };
+      return { id: n.attrs.id, type: c.type, props, content: c.content || [], children };
     };
     return (json.content || []).map(one);
   }
@@ -2006,8 +2222,22 @@
           type: 'column', attrs: { id: c.id || null, width: (c.props && c.props.width) || 1 }, content: (c.children || []).map(one),
         })) };
       }
+      const kids = () => (b.children && b.children.length ? [{ type: 'blockChildren', content: b.children.map(one) }] : []);
+      // A kind written by a newer client or an agent: kept whole, not turned into text (saving that back would lose it).
+      if (b.type && !CONTENT_TYPES.includes(b.type)) {
+        // Its props and content exactly as they came (a null, content that is not a list): the row goes back the same.
+        const raw = { type: b.type, props: b.props === undefined ? {} : b.props, content: b.content === undefined ? [] : b.content };
+        return { type: 'block', attrs: { id: b.id || null, textColor: null, bgColor: null }, content: [{ type: 'opaque', attrs: { raw } }, ...kids()] };
+      }
       const { textColor = null, bgColor = null, ...rest } = b.props || {};
-      const type = CONTENT_TYPES.includes(b.type) ? b.type : 'paragraph';
+      const type = b.type || 'paragraph';
+      if (MEDIA.includes(type)) {
+        const attrs = {};
+        for (const k of MEDIA_ATTRS) if (rest[k] != null) attrs[k] = rest[k];
+        const extra = extraOf(rest);
+        if (extra) attrs.extra = extra;
+        return { type: 'block', attrs: { id: b.id || null, textColor: null, bgColor: null }, content: [{ type, attrs }, ...kids()] };
+      }
       const inline = cleanInline(b.content);
       const content = [{ type, attrs: rest, content: inline.length ? inline : undefined }];
       if (b.children && b.children.length) content.push({ type: 'blockChildren', content: b.children.map(one) });
@@ -2041,6 +2271,7 @@
   const items = (el) => Array.from(el.children).filter((c) => c.classList.contains('lx-block') || c.classList.contains('lx-columns'));
   const shown = (el) => !!el && el.getClientRects().length > 0;
   const rowOf = (blockEl) => blockEl.firstElementChild;
+  const FILE_DRAG = ['dragenter', 'dragover', 'dragleave', 'drop'];
   const kidsOf = (blockEl) => { const k = blockEl.children[1]; return k && k.classList.contains('lx-children') ? k : null; };
   const typeOf = (blockEl) => (blockEl.classList.contains('lx-columns') ? 'columnList' : rowOf(blockEl).dataset.type);
   // The blocks of a callout's card (its lx-children).
@@ -2098,6 +2329,9 @@
       this.plus.addEventListener('click', (e) => this.addBlock(e.altKey));
       this.grip.addEventListener('pointerdown', (e) => this.gripDown(e));
       this.resizer.addEventListener('pointerdown', (e) => this.resizeDown(e));
+      // Files dragged in from the disk (not a block by its handle): they go where the drop line stands.
+      this.onFileDrag = this.onFileDrag.bind(this);
+      for (const t of FILE_DRAG) this.area.addEventListener(t, this.onFileDrag, true);
       if (this.touch) {
         this.followCaret = this.followCaret.bind(this);
         editor.on('selectionUpdate', this.followCaret);
@@ -2125,6 +2359,8 @@
       this.area.removeEventListener('pointerdown', this.onDown, true);
       this.area.removeEventListener('mousedown', this.onMouseDown, true);
       this.view.dom.removeEventListener('keydown', this.onKey);
+      for (const t of FILE_DRAG) this.area.removeEventListener(t, this.onFileDrag, true);
+      this.fileDragEnd();
       [this.gutter, this.line, this.bandEl, this.resizer].forEach((n) => n.remove());
     }
     local(r) {
@@ -2474,7 +2710,6 @@
 
     // One transaction: take the sources out, find the target again by id, put them in.
     dropTransaction(state, d, t) {
-      const schema = state.schema;
       const sources = d.sources.map((s) => findById(state.doc, s.node.attrs.id)).filter(Boolean).sort((a, b) => a.pos - b.pos);
       if (!sources.length) return null;
       const target = findById(state.doc, t.id);
@@ -2492,34 +2727,8 @@
         deleteRange(tr, from, to);
       }
       const nodes = Fragment.fromArray(sources.map((s) => s.node));
-      const tgt = findById(tr.doc, t.id);
-      if (!tgt) return null;
-      let first;
-      if (t.kind === 'before' || t.kind === 'after') {
-        first = t.kind === 'before' ? tgt.pos : tgt.pos + tgt.node.nodeSize;
-        tr.insert(first, nodes);
-      } else if (t.kind === 'inside') {
-        const c = tgt.node.child(0);
-        if (tgt.node.childCount > 1) { first = tgt.pos + 1 + c.nodeSize + 1; tr.insert(first, nodes); }
-        else { tr.insert(tgt.pos + 1 + c.nodeSize, schema.nodes.blockChildren.create(null, nodes)); first = tgt.pos + 1 + c.nodeSize + 1; }
-        if (isClosedFold(c)) tr.setNodeMarkup(tgt.pos + 1, null, { ...c.attrs, open: true });
-      } else if (t.column) {
-        const col = findById(tr.doc, t.column.dataset.id);
-        if (!col) return null;
-        const at = t.kind === 'left' ? col.pos : col.pos + col.node.nodeSize;
-        tr.insert(at, schema.nodes.column.create({ id: newId(), width: 1 }, nodes));
-        first = at + 1;
-        const list = tr.doc.resolve(at).parent;
-        const listPos = tr.doc.resolve(at).before();
-        let p = listPos + 1;
-        list.forEach((cn) => { if (cn.attrs.width !== 1) tr.setNodeMarkup(p, null, { ...cn.attrs, width: 1 }); p += cn.nodeSize; });
-      } else {
-        const colT = schema.nodes.column.create({ id: newId(), width: 1 }, tgt.node);
-        const colN = schema.nodes.column.create({ id: newId(), width: 1 }, nodes);
-        const cols = t.kind === 'left' ? [colN, colT] : [colT, colN];
-        tr.replaceWith(tgt.pos, tgt.pos + tgt.node.nodeSize, schema.nodes.columnList.create({ id: newId() }, cols));
-        first = tgt.pos + 2 + (t.kind === 'left' ? 0 : colT.nodeSize);
-      }
+      const first = placeNodes(tr, nodes, t);
+      if (first == null) return null;
       const lastStart = first + nodes.size - nodes.lastChild.nodeSize;
       if (d.caret && sources.length === 1) {
         tr.setSelection(TextSelection.create(tr.doc, first + d.caret.anchor, first + d.caret.head));
@@ -2527,6 +2736,61 @@
         tr.setSelection(BlockSelection.create(tr.doc, first, lastStart));
       }
       return tr;
+    }
+
+    // ── Files from the disk: the drop line as for a block, a picture under them is replaced, an empty line is taken ──
+    onFileDrag(e) {
+      const dt = e.dataTransfer;
+      if (this.drag || !dt || !Array.from(dt.types || []).includes('Files')) return;
+      const m = this.editor.lxMedia;
+      // Never the browser's own drop (it would open the file instead of the page), nor the page's under the editor.
+      e.preventDefault(); e.stopPropagation();
+      if (!m || !this.view.editable || !m.canUpload()) { dt.dropEffect = 'none'; return; }
+      if (e.type === 'dragleave') {
+        if (!e.relatedTarget || !this.area.contains(e.relatedTarget)) this.fileDragEnd();
+        return;
+      }
+      const where = this.fileWhere(e.clientX, e.clientY, e.target);
+      if (e.type === 'drop') {
+        this.fileDragEnd();
+        const files = Array.from(dt.files || []);
+        if (files.length) m.dropFiles(files, where);
+        return;
+      }
+      dt.dropEffect = 'copy';
+      const hi = where.replaceId ? this.view.dom.querySelector(`.lx-block[data-id="${where.replaceId}"] > .lx-media`) : null;
+      if (hi !== this.fileHi) {
+        if (this.fileHi) this.fileHi.classList.remove('is-drop');
+        if (hi) hi.classList.add('is-drop');
+        this.fileHi = hi;
+      }
+      this.paintLine(hi ? null : where.t || null);
+    }
+    fileDragEnd() {
+      if (this.fileHi) this.fileHi.classList.remove('is-drop');
+      this.fileHi = null;
+      this.line.classList.remove('is-on');
+    }
+    // Where files dropped at (x, y) go: { replaceId } a picture, { replace: id, t } an empty line, { t } the drop
+    // line's place (as `locate` finds it for a block with no sources), {} the end of the page.
+    fileWhere(x, y, target) {
+      const box = target && target.closest ? target.closest('.lx-media[data-type="image"]') : null;
+      if (box && this.view.dom.contains(box) && box.dataset.state === 'ready') {
+        const b = box.closest('.lx-block');
+        if (b) return { replaceId: b.dataset.id };
+      }
+      const saved = this.drag;
+      this.drag = { els: [], sources: [], ids: [] };
+      let t = null;
+      try { t = this.locate(x, y); } finally { this.drag = saved; }
+      if (!t) return {};
+      if ((t.kind === 'before' || t.kind === 'after') && t.el.classList.contains('lx-block')) {
+        const r = rowOf(t.el).getBoundingClientRect();
+        const h = y >= r.top && y <= r.bottom && findById(this.view.state.doc, t.id);
+        const c = h && h.node.child(0);
+        if (c && c.type.name === 'paragraph' && !c.content.size && h.node.childCount === 1) return { replace: t.id, t };
+      }
+      return { t };
     }
 
     // ── Choosing blocks with the mouse from the margin; Shift+click ──
@@ -2554,6 +2818,20 @@
           e.preventDefault(); e.stopPropagation(); this.eatMouse = true;
           const r = blockRange(st.doc, st.selection.anchor, hit.pos);
           this.view.dispatch(st.tr.setSelection(BlockSelection.create(st.doc, r.anchor, r.head)));
+          this.view.focus();
+          return;
+        }
+      }
+      // A press on a picture, a video's frame, a sound's or a file's card (not on what works inside it): the block is
+      // chosen, as in Notion; with Shift the choice grows to it.
+      const mediaEl = t.closest('.lx-media');
+      if (mediaEl && this.view.dom.contains(mediaEl) && !t.closest('.lx-media-live')) {
+        const b = mediaEl.closest('.lx-block');
+        const hit = b && findById(st.doc, b.dataset.id);
+        if (hit) {
+          e.preventDefault(); e.stopPropagation(); this.eatMouse = true;
+          const anchor = e.shiftKey && st.selection instanceof BlockSelection ? blockRange(st.doc, st.selection.anchor, hit.pos) : null;
+          this.view.dispatch(st.tr.setSelection(anchor ? BlockSelection.create(st.doc, anchor.anchor, anchor.head) : BlockSelection.create(st.doc, hit.pos)));
           this.view.focus();
           return;
         }
@@ -2724,6 +3002,905 @@
     return document.scrollingElement;
   }
 
+  // ── Media: images, video, audio and files, as Notion has them (docs/spec/22-documents.md, «Картинки и файлы») ────────
+  // The way of a file (BlockNote's handleFileInsertion): its block goes in at once — a picture shows its own blob, the
+  // block says `pending` — and is chosen; the file goes up (opts.upload, with its share); the path is written into the
+  // block found again by its id, a transaction that is no step of the undo. The blob, the share and an error stay in
+  // the side map by block id (Media.side), never in the doc, so nothing of them is saved.
+  const MB = 1024 * 1024;
+  // What attach-upload takes per kind (supabase/functions/attach-upload): a picture 10 MB, a sound 25 MB, any file 50 MB.
+  const UP_MAX = { image: 10 * MB, audio: 25 * MB, file: 50 * MB };
+  const UP_IMAGE = /^image\/(jpeg|png|webp|gif)$/;
+  const UP_AUDIO = /^audio\/(wav|wave|x-wav|webm|mp4|mpeg)$/;
+  const HEIC_RE = /^image\/hei[cf](-sequence)?$/;
+  // Pictures a browser draws. Never svg: it is kept as plain bytes and is a file (OWASP: a file is not run).
+  const DRAWN = /^image\/(jpeg|png|webp|gif|avif|bmp|apng|x-icon|vnd\.microsoft\.icon)$/;
+  const BY_EXT = {
+    jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', bmp: 'image/bmp',
+    heic: 'image/heic', heif: 'image/heif', svg: 'image/svg+xml', mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime',
+    webm: 'video/webm', ogv: 'video/ogg', mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg: 'audio/ogg', oga: 'audio/ogg',
+    flac: 'audio/flac', aac: 'audio/aac', pdf: 'application/pdf',
+  };
+  const extOf = (name) => { const m = /\.([a-z0-9]{1,8})$/i.exec(name || ''); return m ? m[1].toLowerCase() : ''; };
+  const mimeOf = (f) => String((f && f.type) || BY_EXT[extOf(f && f.name)] || '').toLowerCase();
+  const NOT_SUPPORTED = 'Sorry, that file type is not supported.';
+  const SAFE_SRC = /^(https?:|blob:|data:image\/)/i;
+  // What a file becomes: { block (the kind of its block), kind (of attach-upload), mime } — or { refuse: words }.
+  function mediaPlan(file) {
+    if (!file) return { refuse: NOT_SUPPORTED };
+    if (!file.size) return { refuse: 'This file is empty.' };
+    if (file.size > UP_MAX.file) return { refuse: 'This file is larger than 50 MB. Lex takes files up to 50 MB.' };
+    const mime = mimeOf(file);
+    // HEIC (an iPhone's photo): the page turns it into a JPEG before the upload (its upload, webchat/wc-history.js).
+    if (HEIC_RE.test(mime) || /^hei[cf]$/.test(extOf(file.name))) return { block: 'image', kind: 'image', mime: 'image/heic', heic: true };
+    if (UP_IMAGE.test(mime)) return { block: 'image', kind: file.size <= UP_MAX.image ? 'image' : 'file', mime };
+    if (DRAWN.test(mime)) return { block: 'image', kind: 'file', mime };
+    if (/^video\//.test(mime)) return { block: 'video', kind: 'file', mime };
+    if (/^audio\//.test(mime)) return { block: 'audio', kind: UP_AUDIO.test(mime) && file.size <= UP_MAX.audio ? 'audio' : 'file', mime };
+    return { block: 'file', kind: 'file', mime: mime || 'application/octet-stream' };
+  }
+  // A picture inside pasted HTML (data:) → a file to upload.
+  function dataFile(src) {
+    const m = /^data:([^;,]+);base64,(.*)$/is.exec(src || '');
+    if (!m) return null;
+    try {
+      const bin = atob(m[2]);
+      const u = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+      const ext = (m[1].split('/')[1] || 'png').replace('jpeg', 'jpg');
+      return new File([u], `image.${ext}`, { type: m[1].toLowerCase() });
+    } catch (_) { return null; }
+  }
+  // The natural size of a picture or a video, read from the file while it goes up.
+  function sizeOf(file, kind) {
+    return new Promise((done) => {
+      const url = URL.createObjectURL(file);
+      const end = (v) => { clearTimeout(t); URL.revokeObjectURL(url); done(v); };
+      const t = setTimeout(() => end(null), 10000);
+      if (kind === 'video') {
+        const v = document.createElement('video');
+        v.preload = 'metadata'; v.muted = true;
+        v.onloadedmetadata = () => end(v.videoWidth ? { w: v.videoWidth, h: v.videoHeight } : null);
+        v.onerror = () => end(null);
+        v.src = url;
+      } else {
+        const i = new Image();
+        i.onload = () => end(i.naturalWidth ? { w: i.naturalWidth, h: i.naturalHeight } : null);
+        i.onerror = () => end(null);
+        i.src = url;
+      }
+    });
+  }
+  const fmtSize = (n) => {
+    n = Number(n) || 0;
+    if (n < 1024) return `${n} B`;
+    if (n < MB) return `${Math.round(n / 1024)} KiB`;
+    return `${(n / MB).toFixed(n < 10 * MB ? 1 : 0)} MiB`;
+  };
+  const MEDIA_NAME = { image: 'Image', video: 'Video', audio: 'Audio', file: 'File' };
+  // Notion's words of an empty block and of its window (Upload / Link). The picker's types name the extensions too:
+  // Safari on the iPhone greys out an .m4a under "audio/*" alone in Files.
+  const MEDIA_WORDS = {
+    image: { ph: 'Add an image', choose: 'Upload file', field: 'Paste the image link…', button: 'Embed image', note: 'Works with any image from the web', accept: 'image/*,.heic,.heif', width: 540 },
+    video: { ph: 'Embed or upload a video', choose: 'Choose a video', field: 'Paste the video link…', button: 'Embed video', note: 'Works with YouTube, Vimeo, and more', accept: 'video/*,.mp4,.mov,.m4v,.webm', width: 300 },
+    audio: { ph: 'Add an audio file', choose: 'Choose a file', field: 'https://…', button: 'Embed audio', note: 'Works with .MP3s, .WAVs, and .OGGs', accept: 'audio/*,.mp3,.m4a,.aac,.wav,.ogg,.oga,.opus,.flac', width: 300 },
+    file: { ph: 'Upload or embed a file', choose: 'Choose a file', field: 'Paste a file link…', button: 'Embed link', note: 'Works with links of PDFs, Google Drive, Google Maps, CodePen…', accept: '', width: 300 },
+  };
+  // A video of a site (not a file): a card that opens it outside — the Mac app stops frames of other sites
+  // (macos/electron/navigation.js), so no surface plays them inside the page.
+  const VIDEO_SITE = /^https?:\/\/(www\.|m\.)?(youtube\.com|youtu\.be|youtube-nocookie\.com|vimeo\.com|player\.vimeo\.com)\//i;
+  const hostOf = (u) => { try { return new URL(u).host.replace(/^www\./, ''); } catch (_) { return ''; } };
+  const nameOfLink = (u) => {
+    try { const p = new URL(u).pathname.split('/').filter(Boolean).pop(); return p ? decodeURIComponent(p) : hostOf(u); } catch (_) { return u; }
+  };
+  // A file of this page (an object URL) is saved under its name; a link opens in a new tab (the Mac app: the system's
+  // browser), as LexMessage's openAddress does.
+  function saveAddress(url, name) {
+    const a = document.createElement('a');
+    a.href = url;
+    a.rel = 'noopener noreferrer';
+    if (/^blob:/.test(url)) a.download = name || 'file'; else a.target = '_blank';
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  // The side map and the acts of the media of one editor.
+  class Media {
+    constructor(editor, opts, api) {
+      this.editor = editor; this.view = editor.view; this.opts = opts; this.api = api;
+      // block id → { file, blob, blobUrl, busy, progress, error, heic, was, look, path }: was — the path and link of a
+      // block whose file is being replaced (it keeps them until the new file is up), look — the new file's name and
+      // size shown meanwhile, path — the file the blob is of, once it is up.
+      this.side = new Map();
+      this.done = new Map();   // block id → the props of its finished upload (a block undone meanwhile gets them back)
+      this.queue = new Map();  // block id → { file, plan }: pictures of a paste (data:) to send up
+      this.urls = new Map();   // path → Promise of a URL to show
+      this.made = new Set();   // the object URLs of those: let go with the editor
+      this.lastInput = null;
+      this.dead = false;
+      editor.lxMedia = this;
+      this.view.lxMedia = this;
+      this.paintAll();
+    }
+    views() { return this.editor.lxMediaViews || new Set(); }
+    // The editor goes (another page, the tile closed). An upload on its way goes on: its end is told to the session
+    // (opts.uploaded), which saves the file into the page wherever the block is then.
+    destroy() {
+      this.dead = true;
+      // The object URLs are let go a little later: a picture of this editor that is still loading (a page left at once)
+      // would fail on an address revoked under it.
+      const gone = [...this.made];
+      for (const s of this.side.values()) if (s.blobUrl) { gone.push(s.blobUrl); s.blobUrl = null; }
+      this.made.clear();
+      setTimeout(() => { for (const u of gone) URL.revokeObjectURL(u); }, 5000);
+      this.urls.clear();
+      // Only a menu of this editor that is still open: a menu of another place opened since is left alone.
+      for (const m of [this.lastPopover, this.lastMenu]) if (m && m.open) m.close();
+      this.editor.lxMedia = null;
+      this.view.lxMedia = null;
+    }
+    // The side of a block goes, with the object URL of its blob.
+    dropSide(id) {
+      const s = this.side.get(id);
+      if (s && s.blobUrl) URL.revokeObjectURL(s.blobUrl);
+      this.side.delete(id);
+    }
+    // The share of an upload of a block that goes on outside this editor (it started in an editor of this page that
+    // went): a number 0…1, or null.
+    elsewhere(id) {
+      const fn = this.opts.uploading;
+      const x = typeof fn === 'function' && id ? fn(id) : null;
+      return typeof x === 'number' ? x : null;
+    }
+    progressOf(id) {
+      const s = this.side.get(id);
+      if (s && s.busy) return s.progress || 0;
+      return this.elsewhere(id) || 0;
+    }
+    tellProgress(id, x) { for (const v of this.views()) if (v.id() === id) v.progress(x); }
+    // The end of an upload that went on outside this editor: the block takes its file if it still waits for it.
+    finish(id, patch) {
+      const h = this.hit(id);
+      if (!h || this.dead || !h.node.attrs.pending || h.node.attrs.path || h.node.attrs.url) return false;
+      this.done.set(id, patch);
+      return this.setProps(id, patch, false);
+    }
+    paintAll() { for (const v of this.views()) v.render(); }
+    paint(id) { for (const v of this.views()) if (v.id() === id) v.render(); }
+    viewOf(id) { for (const v of this.views()) if (v.id() === id) return v; return null; }
+    canUpload() { return typeof this.opts.upload === 'function'; }
+    opensFiles() { return typeof this.opts.open === 'function'; }
+    viewer() { return this.opts.viewer || (window.LexMessage && window.LexMessage.viewer) || null; }
+    toast(text) {
+      if (this.opts.toast) { this.opts.toast(text); return; }
+      if (window.WcUI && window.WcUI.toast && document.getElementById('wc-toast')) { window.WcUI.toast(text); return; }
+      console.warn('lex-doc-editor:', text);
+    }
+    hit(id) {
+      const h = id && findById(this.view.state.doc, id);
+      return h && isMedia(h.node.child(0)) ? { pos: h.pos, block: h.node, node: h.node.child(0), kind: h.node.child(0).type.name } : null;
+    }
+    // Props of a media block by id; history false — no step of the undo.
+    setProps(id, patch, history = true) {
+      const h = this.hit(id);
+      if (!h) return false;
+      const tr = this.view.state.tr.setNodeMarkup(h.pos + 1, null, { ...h.node.attrs, ...patch });
+      if (!history) tr.setMeta('addToHistory', false);
+      this.view.dispatch(tr);
+      return true;
+    }
+    // A file of the account → a URL to show (one ask per path).
+    url(path) {
+      if (!path) return Promise.resolve(null);
+      if (!this.urls.has(path)) {
+        const fn = this.opts.resolve;
+        const p = Promise.resolve(fn ? fn(path) : null).catch(() => null).then((u) => {
+          if (!u) { this.urls.delete(path); return null; }
+          if (/^blob:/i.test(u)) { if (this.dead) { URL.revokeObjectURL(u); return null; } this.made.add(u); }
+          return u;
+        });
+        this.urls.set(path, p);
+      }
+      return this.urls.get(path);
+    }
+    // What a block shows: the blob of its upload here (no second fetch) — while it goes up, or when the block holds
+    // the file it went up as (not after an undo of the replace) —, else its link, else its file.
+    src(id, a) {
+      const s = id && this.side.get(id);
+      if (s && s.blob && !this.dead && (s.busy || (a.pending && !a.path) || (s.path && s.path === a.path))) {
+        if (!s.blobUrl) s.blobUrl = URL.createObjectURL(s.blob);
+        return Promise.resolve(s.blobUrl);
+      }
+      // A link written by someone else (an agent, the server, a paste) is shown only when it is a picture's own kind of
+      // address: never `javascript:` and the like.
+      if (a.url) return Promise.resolve(SAFE_SRC.test(a.url) ? a.url : null);
+      return this.url(a.path);
+    }
+
+    // Where files go from the caret (a paste): an empty line takes them in its place, else they go after its block.
+    caretPlace(state) {
+      const sel = state.selection;
+      if (sel instanceof BlockSelection) return { at: sel.to };
+      const b = blockAround(sel.$from);
+      if (!b) return { at: state.doc.content.size };
+      const c = b.node.child(0);
+      if (c.type.name === 'paragraph' && !c.content.size && b.node.childCount === 1) return { replace: b.pos };
+      return { at: b.pos + b.node.nodeSize };
+    }
+    // Files → blocks in their order at a place ({ at } | { replace: pos } | { target } of the drop line); they are
+    // chosen, then each goes up. False when nothing went in.
+    insertFiles(list, where) {
+      if (!this.view.editable) return false;
+      const plans = [];
+      let refused = null;
+      for (const f of list) {
+        const p = mediaPlan(f);
+        if (p.refuse) refused = refused || p.refuse; else plans.push({ file: f, ...p });
+      }
+      if (refused) this.toast(refused);
+      if (!plans.length) return false;
+      const schema = this.view.state.schema;
+      const nodes = plans.map((p) => {
+        const b = makeBlock(schema, p.block, { name: p.file.name || null, size: p.file.size, mime: p.mime || null, pending: true });
+        p.id = b.attrs.id;
+        return b;
+      });
+      const frag = Fragment.fromArray(nodes);
+      const tr = this.view.state.tr;
+      let first = null;
+      if (where.replace != null) {
+        const n = tr.doc.nodeAt(where.replace);
+        tr.replaceWith(where.replace, where.replace + n.nodeSize, frag);
+        first = where.replace;
+      } else if (where.at != null) {
+        tr.insert(where.at, frag);
+        first = where.at;
+      } else if (where.target) first = placeNodes(tr, frag, where.target);
+      if (first == null) return false;
+      tr.setSelection(BlockSelection.create(tr.doc, first, first + frag.size - nodes[nodes.length - 1].nodeSize));
+      this.view.dispatch(tr.scrollIntoView());
+      this.view.focus();
+      for (const p of plans) this.start(p.id, p.file, p);
+      return true;
+    }
+    // A file into a block that stands (its window's Upload, Replace, a drop on a picture).
+    fill(id, file) {
+      const h = this.hit(id);
+      if (!h || !this.view.editable) return false;
+      const p = mediaPlan(file);
+      if (p.refuse) { this.toast(p.refuse); return false; }
+      if (h.kind !== 'file' && p.block !== h.kind) { this.toast(NOT_SUPPORTED); return false; }
+      this.dropSide(id);
+      this.done.delete(id);
+      const a = h.node.attrs, look = { name: file.name || null, size: file.size, mime: p.mime || null };
+      // A block with a file or a link keeps them until the new file is up (a failed upload leaves it as it was); the
+      // new file goes in as one step of the undo. An empty block waits for it (pending), as a new one does.
+      if (a.path || a.url) this.start(id, file, p, { was: { path: a.path || null, url: a.url || null }, look });
+      else {
+        this.setProps(id, { ...look, path: null, url: null, w: null, h: null, pending: true });
+        this.start(id, file, p);
+      }
+      return true;
+    }
+    // A link into a block: a picture, a video or a sound of the web is shown by its link (the page has no CSP);
+    // a video of YouTube or Vimeo is a card that opens it; any other link is a file card that opens it.
+    embed(id, v) {
+      v = String(v || '').trim();
+      if (!v) return false;
+      if (!/^[a-z][a-z0-9+.-]*:/i.test(v)) v = 'https://' + v;
+      if (!/^https?:\/\/[^\s]+$/i.test(v)) { this.toast('Paste a link that starts with https://'); return false; }
+      this.dropSide(id);
+      return this.setProps(id, { url: v, path: null, pending: null, name: nameOfLink(v), size: null, mime: null, w: null, h: null });
+    }
+    pick(id, kind) {
+      const input = document.createElement('input');
+      input.type = 'file';
+      const acc = MEDIA_WORDS[kind] && MEDIA_WORDS[kind].accept;
+      if (acc) input.accept = acc;
+      input.addEventListener('change', () => { const f = input.files && input.files[0]; if (f) this.fill(id, f); });
+      this.lastInput = input;
+      input.click();
+    }
+
+    // An upload of a block. replace — { was, look } of a block that keeps its file until this one is up (fill).
+    async start(id, file, plan, replace) {
+      const s = { file, blob: plan.block === 'image' || plan.block === 'video' || plan.block === 'audio' ? file : null, blobUrl: null, busy: true, progress: 0, error: null, heic: !!plan.heic,
+        was: replace ? replace.was : null, look: replace ? replace.look : null, path: null };
+      const old = this.side.get(id);
+      if (old && old.blobUrl) URL.revokeObjectURL(old.blobUrl);
+      this.side.set(id, s);
+      this.paint(id);
+      const dims = plan.block === 'image' || plan.block === 'video' ? sizeOf(file, plan.block) : Promise.resolve(null);
+      const mine = () => this.side.get(id) === s;   // not replaced meanwhile (another file, a link)
+      let r;
+      try {
+        if (!this.canUpload()) throw new Error('Files cannot be uploaded here.');
+        r = await this.opts.upload(file, { kind: plan.kind, block: id, onProgress: (x) => { s.progress = x; if (!this.dead && mine()) this.tellProgress(id, x); } });
+        if (typeof r === 'string') r = { path: r };
+        if (!r || !r.path) throw new Error('The file did not upload.');
+      } catch (err) {
+        if (!mine()) return;
+        s.busy = false;
+        const why = (err && err.message) || 'The file did not upload.';
+        // A replace that failed: the block shows its file as before, the reason is said once.
+        if (s.was) { this.dropSide(id); if (!this.dead) { this.paint(id); this.toast(why); } return; }
+        s.error = why;
+        if (!this.dead) this.paint(id);
+        return;
+      }
+      const d = await dims.catch(() => null);
+      if (!mine()) return;
+      s.busy = false; s.progress = 1; s.path = r.path;
+      // A HEIC went up as a JPEG: the blob of the disk cannot be drawn here, the file of the account can.
+      if (s.heic) { if (s.blobUrl) URL.revokeObjectURL(s.blobUrl); s.blob = null; s.blobUrl = null; }
+      const patch = { path: r.path, url: null, pending: null };
+      if (s.look) Object.assign(patch, s.look, { w: null, h: null });
+      if (r.mime) patch.mime = r.mime;
+      if (r.name) patch.name = r.name;
+      if (d) { patch.w = d.w; patch.h = d.h; }
+      const was = s.was || { path: null, url: null };
+      const tell = (applied) => { if (typeof this.opts.uploaded === 'function') this.opts.uploaded(id, patch, was, applied); };
+      if (this.dead) { tell(false); return; }
+      const h = this.hit(id);
+      const a = h ? h.node.attrs : null;
+      let applied = false;
+      if (s.was) {
+        // The block still shows the file it had (no undo, no other device changed it): the new one goes in, one step.
+        if (a && (a.path || null) === was.path && (a.url || null) === was.url) applied = this.setProps(id, patch, true);
+      } else {
+        // A new block's file: only into the block that still waits for it; a block undone meanwhile gets it back when it
+        // comes again (mediaPlugin).
+        this.done.set(id, patch);
+        if (a && !a.path && !a.url) applied = this.setProps(id, patch, false);
+      }
+      if (!applied && h) this.paint(id);
+      tell(applied);
+    }
+
+    // ── acts of a block ──
+    download(id) {
+      const h = this.hit(id);
+      if (!h) return;
+      const a = h.node.attrs;
+      if (a.url && !a.path) { if (/^https?:/i.test(a.url)) saveAddress(a.url, ''); return; }
+      // A host that opens files itself (the iPhone: an <a download> of a web view saves nothing) gets the file's path.
+      if (a.path && typeof this.opts.open === 'function') { this.opts.open({ path: a.path, name: a.name || '', mime: a.mime || '', kind: h.kind }); return; }
+      this.src(id, a).then((u) => {
+        if (!u) { this.toast('This file couldn’t be loaded.'); return; }
+        saveAddress(u, a.name || `${h.kind}`);
+      });
+    }
+    async copyImage(id) {
+      const h = this.hit(id);
+      if (!h) return;
+      try {
+        const u = await this.src(id, h.node.attrs);
+        if (!u) throw new Error('no picture');
+        let blob = await (await fetch(u)).blob();
+        if (blob.type !== 'image/png') {
+          const bmp = await createImageBitmap(blob);
+          const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+          c.getContext('2d').drawImage(bmp, 0, 0);
+          blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+        }
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        this.toast('Copied image');
+      } catch (_) { this.toast('The image couldn’t be copied.'); }
+    }
+    full(id) {
+      const h = this.hit(id);
+      const viewer = this.viewer();
+      if (!h || h.kind !== 'image' || !viewer) return false;
+      const a = h.node.attrs;
+      this.src(id, a).then((u) => { if (u) viewer([{ src: u, name: a.name || 'image', width: a.w || 0, height: a.h || 0 }], 0, { caption: a.caption || '' }); });
+      return true;
+    }
+    caption(id) { const v = this.viewOf(id); if (v) v.openCaption(); }
+    align(id, anchor) {
+      const ui = window.WcUI;
+      const h = this.hit(id);
+      if (!ui || !ui.menu || !h) return;
+      const now = h.node.attrs.align || 'center';
+      const one = (value, label, icon) => ({ label, svg: svg(icon), checked: now === value, onSelect: () => this.setProps(id, { align: value === 'center' ? null : value }) });
+      ui.menu(anchor, [one('left', 'Left', 'alignLeft'), one('center', 'Center', 'alignCenter'), one('right', 'Right', 'alignRight')], { width: 200, label: 'Alignment' });
+    }
+    // The items of ••• and of the handle's menu of a media block (Notion's, without what Lex has not: comments, AI,
+    // a link to the block, Move to).
+    items(id) {
+      const h = this.hit(id);
+      if (!h) return [];
+      const a = h.node.attrs, kind = h.kind, has = !!(a.path || a.url) && !a.pending, edit = this.view.editable;
+      const out = [{ head: MEDIA_NAME[kind] }];
+      if (edit) out.push({ label: 'Replace', svg: svg('upload'), onSelect: () => { const v = this.viewOf(id); this.popover(id, v ? v.anchor() : null); } });
+      if (kind === 'image' && has) out.push({ label: 'Copy image', svg: svg('copy'), onSelect: () => this.copyImage(id) });
+      if (has) out.push({ label: this.opensFiles() ? 'Open' : 'Download', svg: svg('download'), onSelect: () => this.download(id) });
+      if ((kind === 'image' || kind === 'video') && has && edit) out.push({ label: 'Caption', svg: svg('caption'), kbd: '⌘⌥M', onSelect: () => this.caption(id) });
+      if (kind === 'image' && has && this.viewer()) out.push({ label: 'Full screen', svg: svg('expand'), kbd: 'Space', onSelect: () => this.full(id) });
+      if (edit) {
+        out.push({ separator: true });
+        out.push({ label: 'Duplicate', svg: svg('copy'), kbd: '⌘D', onSelect: () => this.api.duplicate([id]) });
+        out.push({ label: 'Delete', svg: svg('trash'), kbd: 'Del', danger: true, onSelect: () => this.api.remove([id]) });
+      }
+      return out;
+    }
+    more(id, anchor) {
+      const ui = window.WcUI;
+      if (!ui || !ui.menu) return;
+      const st = this.view.state, h = this.hit(id);
+      if (h && !(st.selection instanceof BlockSelection && st.selection.nodes.some((n) => n.pos === h.pos))) this.view.dispatch(st.tr.setSelection(BlockSelection.create(st.doc, h.pos)));
+      this.lastMenu = ui.menu(anchor, this.items(id), { width: 264, label: MEDIA_NAME[h ? h.kind : 'file'], onClose: () => { if (!this.dead && !this.view.isDestroyed) this.view.focus(); } });
+    }
+    // The window of an empty block and of Replace: Upload | Link, Notion's words (the menu of the page, В7.8, with
+    // its row of tabs, В7.27).
+    popover(id, anchor, settled) {
+      const ui = window.WcUI;
+      const h = this.hit(id);
+      if (!ui || !ui.menu || !h || !this.view.editable) return;
+      // A phone with the keyboard up: the keyboard goes down first, the window opens when the page has its height
+      // and its scroll again (a window closes when the page changes its size or scrolls, wc-ui.js).
+      if (this.opts.touch && !settled && this.view.hasFocus()) {
+        this.view.dom.blur();
+        const go = () => {
+          window.removeEventListener('resize', settle);
+          window.removeEventListener('scroll', settle, true);
+          const v = this.viewOf(id);
+          const a = anchor && anchor.nodeType && !anchor.isConnected ? (v ? v.dom.querySelector('.lx-media-ph') || v.dom : null) : anchor;
+          this.popover(id, a, true);
+        };
+        let timer = setTimeout(go, 700);
+        const settle = () => { clearTimeout(timer); timer = setTimeout(go, 300); };
+        window.addEventListener('resize', settle);
+        window.addEventListener('scroll', settle, true);
+        return;
+      }
+      const kind = h.kind, W = MEDIA_WORDS[kind];
+      const r = anchor && anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : (anchor || this.view.dom.getBoundingClientRect());
+      const width = Math.max(240, Math.min(W.width, r.width || W.width));
+      const left = r.left + Math.max(0, ((r.right - r.left) - width) / 2);
+      const rect = { left, right: left + width, top: r.top, bottom: r.bottom };
+      let tab = 'upload';
+      let typed = '';
+      let ctl = null;
+      const embed = (v) => { if (ctl) ctl.close(); this.embed(id, v); };
+      const items = () => {
+        const tabs = { tabs: [{ id: 'upload', label: 'Upload' }, { id: 'link', label: 'Link' }], selected: tab, label: MEDIA_NAME[kind],
+          onSelect: (t) => {
+            tab = t; typed = '';
+            ctl.update(items());
+            const f = ctl.el.querySelector('.wc-menu-field');
+            if (f) f.focus();
+          } };
+        if (tab === 'upload') return [tabs, { label: W.choose, svg: svg('upload'), strong: true, onSelect: () => this.pick(id, kind) }];
+        return [tabs,
+          { field: { placeholder: W.field, onInput: (v) => { typed = v; }, onEnter: (v) => { embed(v); return true; } } },
+          { label: W.button, svg: svg('link'), strong: true, onSelect: () => embed(typed) },
+          { hint: W.note }];
+      };
+      // Closed, the window gives the keys back to the page — unless they went somewhere of their own meanwhile (the
+      // caption, a field): the menu empties itself before this, so the focus is then on nothing (the body) or still in
+      // the page. Not on a phone, where the caret would raise the keyboard over the system's file picker.
+      const back = () => {
+        if (this.opts.touch || this.dead || this.view.isDestroyed || this.view.hasFocus()) return;
+        const f = document.activeElement;
+        if (!f || f === document.body || (this.view.dom.contains(f) && !f.closest('.lx-caption'))) this.view.focus();
+      };
+      ctl = ui.menu(rect, items(), { width, label: MEDIA_NAME[kind], onClose: back });
+      this.lastPopover = ctl;
+    }
+    // Files dropped: on a picture — its file is replaced; on an empty line — they take its place; else where the
+    // drop line stood (before, after, inside, a column at a side), as a block dragged by its handle.
+    dropFiles(files, where) {
+      if (!files.length) return false;
+      if (where.replaceId) {
+        const f = files.find((x) => mediaPlan(x).block === 'image');
+        if (!f) { this.toast(NOT_SUPPORTED); return false; }
+        return this.fill(where.replaceId, f);
+      }
+      if (where.replace) {
+        const h = findById(this.view.state.doc, where.replace);
+        if (h) return this.insertFiles(files, { replace: h.pos });
+      }
+      if (where.t) return this.insertFiles(files, { target: where.t });
+      return this.insertFiles(files, { at: this.view.state.doc.content.size });
+    }
+  }
+
+  // The view of a media block: its empty window, its picture, video, sound or file card, the bar over it, the caption,
+  // the pills that size it. The parts a press works in (`lx-media-live`) are its own: ProseMirror leaves them alone.
+  class MediaView {
+    constructor(p, kind) {
+      this.kind = kind; this.node = p.node; this.editor = p.editor; this.pm = p.view; this.getPos = p.getPos;
+      this.dom = el('div', 'lx-c lx-media');
+      this.dom.dataset.type = kind;
+      this.dom.setAttribute('contenteditable', 'false');
+      this.key = null; this.captionOpen = false; this.cap = null; this.box = null; this.tools = null;
+      (this.editor.lxMediaViews = this.editor.lxMediaViews || new Set()).add(this);
+      this.render();
+    }
+    get media() { return this.editor.lxMedia || null; }
+    id() {
+      try {
+        const pos = this.getPos();
+        if (typeof pos === 'number') { const b = this.pm.state.doc.resolve(pos).parent; if (b && b.type.name === 'block' && b.attrs.id) this._id = b.attrs.id; }
+      } catch (_) { /* gone */ }
+      return this._id || null;
+    }
+    side() { const m = this.media, id = this.id(); return (m && id && m.side.get(id)) || null; }
+    state() {
+      const a = this.node.attrs, s = this.side();
+      if (s && s.busy) return 'busy';
+      if (s && s.error) return 'error';
+      if (a.pending && !a.path && this.media && this.media.elsewhere(this.id()) != null) return 'busy';
+      if (a.pending) return 'stale';
+      if (a.path || a.url) return 'ready';
+      return 'empty';
+    }
+    // The props shown: a file being replaced shows the new file's name and size while it goes up.
+    look() {
+      const s = this.side();
+      return s && s.busy && s.look ? { ...this.node.attrs, ...s.look, w: null, h: null } : this.node.attrs;
+    }
+    editable() { return !!this.pm.editable; }
+    anchor() { return this.box || this.dom; }
+    render() {
+      const a = this.look(), st = this.state();
+      const key = [st, a.path, a.url, a.mime, a.name, a.size, !!this.media, this.editable(), !!(this.media && this.media.viewer())].join('|');
+      if (key !== this.key) { this.key = key; this.build(st); }
+      this.fit();
+    }
+    btn(icon, label, fn) {
+      const b = el('button', 'lx-media-btn lx-media-live');
+      b.title = label; b.setAttribute('aria-label', label);
+      const face = el('span', 'lx-media-face');
+      face.append(svg(icon));
+      b.append(face);
+      b.addEventListener('mousedown', (e) => e.preventDefault());
+      b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); fn(b); });
+      return b;
+    }
+    build(st) {
+      const k = this.kind, a = this.look();
+      this.dom.replaceChildren();
+      this.box = null; this.tools = null; this.cap = null; this.veil = null; this.alignBtn = null;
+      this.dom.dataset.state = st;
+      if (st === 'empty') {
+        const bar = el('div', 'lx-media-ph lx-media-live');
+        const words = el('span', 'lx-media-ph-words');
+        words.textContent = MEDIA_WORDS[k].ph;
+        bar.append(svg(k === 'image' ? 'image' : k), words);
+        bar.addEventListener('click', () => { if (this.media && this.editable()) this.media.popover(this.id(), bar); });
+        this.dom.append(bar);
+        return;
+      }
+      if (st === 'error' || st === 'stale') {
+        const s = this.side();
+        this.dom.append(this.trouble(st === 'error' ? 'The file did not upload.' : 'Upload didn’t finish.', (s && s.error && s.error !== 'The file did not upload.') ? s.error : (a.name || ''), st === 'error'));
+        return;
+      }
+      if (k === 'file' || (k === 'image' && a.mime && !DRAWN.test(a.mime) && !HEIC_RE.test(a.mime))) { this.fileCard(st); return; }
+      if (k === 'audio') { this.audio(st); return; }
+      if (k === 'video' && VIDEO_SITE.test(a.url || '')) { this.site(); return; }
+      this.picture(st);
+    }
+    // The box of a picture or a video, its bar, pills and caption.
+    picture(st) {
+      const k = this.kind, a = this.look(), id = this.id();
+      const box = el('div', 'lx-media-box');
+      this.box = box;
+      let shown;
+      if (k === 'image') {
+        const img = document.createElement('img');
+        img.className = 'lx-media-img';
+        img.alt = a.caption || a.name || '';
+        img.draggable = false;
+        if (a.w && a.h) img.style.aspectRatio = `${a.w} / ${a.h}`;
+        img.addEventListener('error', () => { if (this.box === box) this.broken(box, st); });
+        shown = img;
+      } else {
+        box.classList.add('is-video');
+        const v = document.createElement('video');
+        v.className = 'lx-media-video lx-media-live';
+        v.controls = true; v.preload = 'metadata'; v.playsInline = true;
+        v.addEventListener('error', () => { if (this.box === box && st === 'ready') this.broken(box, st); });
+        shown = v;
+      }
+      box.append(shown);
+      if (this.media) this.media.src(id, a).then((u) => { if (this.box !== box) return; if (u) shown.src = u; else if (st === 'ready') this.broken(box, st); });
+      if (st === 'busy') { this.veil = this.veilEl(); box.append(this.veil); box.classList.add('is-busy'); }
+      this.tools = el('div', 'lx-media-tools');
+      box.append(this.tools);
+      if (this.editable() && st === 'ready') box.append(this.pill('l'), this.pill('r'));
+      this.dom.append(box);
+      this.paintTools(st);
+    }
+    paintTools(st) {
+      if (!this.tools) return;
+      const k = this.kind, a = this.node.attrs, id = this.id(), m = this.media;
+      const kids = [];
+      if (st === 'ready' && m) {
+        if ((k === 'image' || k === 'video') && this.editable()) {
+          this.alignBtn = this.btn(a.align === 'left' ? 'alignLeft' : a.align === 'right' ? 'alignRight' : 'alignCenter', 'Alignment', (b) => m.align(this.id(), b));
+          kids.push(this.alignBtn);
+          kids.push(this.btn('caption', 'Caption', () => this.openCaption()));
+        }
+        if (k === 'image' && m.viewer()) kids.push(this.btn('expand', 'Full screen', () => m.full(this.id())));
+        kids.push(this.btn('download', m.opensFiles() ? 'Open' : 'Download', () => m.download(this.id())));
+      }
+      if (m && (this.editable() || st === 'ready')) kids.push(this.btn('dots', 'More actions', (b) => m.more(id || this.id(), b)));
+      this.tools.replaceChildren(...kids);
+    }
+    veilEl() {
+      const v = el('div', 'lx-media-veil');
+      v.textContent = `Uploading ${Math.round((this.media ? this.media.progressOf(this.id()) : 0) * 100)}%`;
+      return v;
+    }
+    progress(x) {
+      const pc = `${Math.round((x || 0) * 100)}%`;
+      if (this.veil) this.veil.textContent = `Uploading ${pc}`;
+      if (this.sizeEl && this.state() === 'busy') this.sizeEl.textContent = `${fmtSize(this.look().size)} – Uploading ${pc}`;
+    }
+    pill(side) {
+      const p = el('span', `lx-media-pill lx-media-live is-${side}`);
+      p.addEventListener('pointerdown', (e) => this.resize(e, side));
+      return p;
+    }
+    // A pill drags the width; a centred block sizes on both sides at once (Notion's), at least 64.
+    resize(e, side) {
+      if (e.button !== 0 || !this.box) return;
+      e.preventDefault(); e.stopPropagation();
+      const box = this.box, col = this.dom.clientWidth;
+      const start = box.getBoundingClientRect().width, x0 = e.clientX;
+      const k = (this.node.attrs.align || 'center') === 'center' ? 2 : 1, sign = side === 'r' ? 1 : -1;
+      let w = start;
+      this.dom.classList.add('is-resizing');
+      document.documentElement.classList.add('lx-col-resizing');
+      const move = (ev) => { w = Math.round(Math.max(64, Math.min(col, start + sign * k * (ev.clientX - x0)))); box.style.width = `${w}px`; if (this.cap) this.cap.style.width = `${w}px`; };
+      const up = () => {
+        document.removeEventListener('pointermove', move);
+        document.removeEventListener('pointerup', up);
+        this.dom.classList.remove('is-resizing');
+        document.documentElement.classList.remove('lx-col-resizing');
+        if (Math.abs(w - start) < 1 || !this.media) return;
+        this.media.setProps(this.id(), { width: w >= col - 1 ? null : w });
+      };
+      document.addEventListener('pointermove', move);
+      document.addEventListener('pointerup', up);
+    }
+    // The picture did not come (another account's file, a dead link): Notion's words.
+    broken(box, st) {
+      if (st !== 'ready') { box.classList.add('is-blank'); return; }
+      const a = this.node.attrs;
+      const t = this.trouble(this.kind === 'image' ? 'This image couldn’t be loaded.' : 'This video couldn’t be loaded.', a.url ? hostOf(a.url) : (a.name || ''), false, true);
+      box.replaceWith(t);
+      this.box = null;
+      if (this.cap) this.cap.remove();
+      this.cap = null;
+    }
+    trouble(head, line, canDelete, quiet) {
+      const t = el('div', 'lx-media-trouble');
+      const ic = el('span', 'lx-media-trouble-icon');
+      ic.append(svg('alert'));
+      const words = el('div', 'lx-media-trouble-words');
+      const b = el('b', ''); b.textContent = head;
+      words.append(b);
+      if (line) { const s = el('span', ''); s.textContent = line; words.append(s); }
+      t.append(ic, words);
+      const m = this.media;
+      if (m && this.editable() && !quiet) {
+        const acts = el('div', 'lx-media-acts');
+        const act = (label, fn) => { const x = el('button', 'lx-media-act lx-media-live'); x.textContent = label; x.addEventListener('click', (e) => { e.preventDefault(); fn(x); }); return x; };
+        acts.append(act('Replace', (x) => m.popover(this.id(), x)));
+        if (canDelete) acts.append(act('Delete', () => m.api.remove([this.id()])));
+        t.append(acts);
+      } else if (m && quiet && this.editable()) {
+        this.tools = el('div', 'lx-media-tools');
+        t.append(this.tools);
+        this.paintTools('broken');
+      }
+      return t;
+    }
+    fileCard(st) {
+      const a = this.look();
+      const card = el('div', 'lx-file lx-media-live');
+      card.setAttribute('role', 'button');
+      card.tabIndex = -1;
+      const ic = el('span', 'lx-file-icon');
+      ic.append(svg('file'));
+      const name = el('span', 'lx-file-name');
+      name.textContent = a.name || (a.url ? nameOfLink(a.url) : 'File');
+      const size = el('span', 'lx-file-size');
+      this.sizeEl = size;
+      size.textContent = st === 'busy' ? `${fmtSize(a.size)} – Uploading ${Math.round((this.media ? this.media.progressOf(this.id()) : 0) * 100)}%` : (a.size ? fmtSize(a.size) : (a.url ? hostOf(a.url) : ''));
+      card.append(ic, name, size);
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('.lx-media-tools')) return;
+        if (this.state() === 'ready' && this.media) this.media.download(this.id());
+      });
+      this.tools = el('div', 'lx-media-tools');
+      card.append(this.tools);
+      this.box = null;
+      this.dom.append(card);
+      this.paintTools(st === 'ready' ? 'file' : st);
+    }
+    audio(st) {
+      const a = this.look(), id = this.id();
+      const box = el('div', 'lx-media-box is-audio');
+      this.box = box;
+      const au = document.createElement('audio');
+      au.className = 'lx-media-audio lx-media-live';
+      au.controls = true; au.preload = 'metadata';
+      box.append(au);
+      if (this.media) this.media.src(id, a).then((u) => { if (this.box === box && u) au.src = u; });
+      if (st === 'busy') { this.veil = this.veilEl(); box.append(this.veil); box.classList.add('is-busy'); }
+      this.tools = el('div', 'lx-media-tools');
+      box.append(this.tools);
+      this.dom.append(box);
+      this.paintTools(st);
+    }
+    // A video of YouTube or Vimeo: a card of its link that opens it outside (frames of other sites are stopped in the
+    // Mac app).
+    site() {
+      const a = this.node.attrs;
+      const box = el('div', 'lx-media-box is-video');
+      this.box = box;
+      const card = el('div', 'lx-media-site lx-media-live');
+      card.setAttribute('role', 'link');
+      const play = el('span', 'lx-media-site-play');
+      play.append(svg('play'));
+      const words = el('span', 'lx-media-site-words');
+      words.textContent = `${hostOf(a.url)} · ${a.url}`;
+      card.append(play, words);
+      card.addEventListener('click', () => window.open(a.url, '_blank', 'noopener'));
+      box.append(card);
+      this.tools = el('div', 'lx-media-tools');
+      box.append(this.tools);
+      this.dom.append(box);
+      this.paintTools('site');
+    }
+    // Width, alignment, caption: drawn on every update without building the block again.
+    fit() {
+      const a = this.node.attrs;
+      this.dom.dataset.align = a.align || 'center';
+      const sized = this.box && (this.kind === 'image' || this.kind === 'video');
+      if (sized && !this.dom.classList.contains('is-resizing')) this.box.style.width = a.width ? `${a.width}px` : '';
+      if (this.alignBtn) {
+        this.alignBtn.hidden = !a.width;   // Notion hides Alignment while the block fills the column
+        this.alignBtn.querySelector('svg').replaceWith(svg(a.align === 'left' ? 'alignLeft' : a.align === 'right' ? 'alignRight' : 'alignCenter'));
+      }
+      this.paintCaption();
+    }
+    paintCaption() {
+      const a = this.node.attrs;
+      const can = (this.kind === 'image' || this.kind === 'video') && this.box && this.state() === 'ready';
+      const show = can && (!!a.caption || this.captionOpen);
+      if (!show) { if (this.cap) { this.cap.remove(); this.cap = null; } return; }
+      if (!this.cap) {
+        const c = el('div', 'lx-caption lx-media-live');
+        c.dataset.placeholder = 'Write a caption…';
+        if (this.editable()) c.setAttribute('contenteditable', 'plaintext-only');
+        c.spellcheck = true;
+        c.addEventListener('input', () => {
+          const t = c.textContent.replace(/\n/g, ' ');
+          c.classList.toggle('is-empty', !t);
+          if (this.media) this.media.setProps(this.id(), { caption: t || null });
+        });
+        c.addEventListener('keydown', (e) => {
+          if (e.isComposing) return;
+          if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); c.blur(); }
+        });
+        c.addEventListener('blur', () => { this.captionOpen = false; if (!this.node.attrs.caption) this.paintCaption(); });
+        this.cap = c;
+        this.dom.append(c);
+      }
+      if (document.activeElement !== this.cap && this.cap.textContent !== (a.caption || '')) this.cap.textContent = a.caption || '';
+      this.cap.classList.toggle('is-empty', !this.cap.textContent);
+      this.cap.style.width = a.width ? `${a.width}px` : '';
+    }
+    openCaption() {
+      if (!this.editable()) return;
+      this.captionOpen = true;
+      this.paintCaption();
+      if (!this.cap) return;
+      this.cap.focus();
+      const r = document.createRange(); r.selectNodeContents(this.cap); r.collapse(false);
+      const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+    }
+    update(node) {
+      if (node.type !== this.node.type) return false;
+      this.node = node;
+      this.render();
+      return true;
+    }
+    stopEvent(e) { const t = e.target; return !!(t && t.closest && t.closest('.lx-media-live')); }
+    ignoreMutation() { return true; }
+    destroy() {
+      const set = this.editor.lxMediaViews;
+      if (set) set.delete(this);
+    }
+  }
+
+  // Blocks put at a place `locate` found (by the target's id): before or after it, inside it, in a new column at a
+  // side of it. → the position of the first one, or null. A block dragged by its handle and files dropped go so.
+  function placeNodes(tr, nodes, t) {
+    const schema = tr.doc.type.schema;
+    const tgt = findById(tr.doc, t.id);
+    if (!tgt) return null;
+    let first;
+    if (t.kind === 'before' || t.kind === 'after') {
+      first = t.kind === 'before' ? tgt.pos : tgt.pos + tgt.node.nodeSize;
+      tr.insert(first, nodes);
+    } else if (t.kind === 'inside') {
+      const c = tgt.node.child(0);
+      if (tgt.node.childCount > 1) { first = tgt.pos + 1 + c.nodeSize + 1; tr.insert(first, nodes); }
+      else { tr.insert(tgt.pos + 1 + c.nodeSize, schema.nodes.blockChildren.create(null, nodes)); first = tgt.pos + 1 + c.nodeSize + 1; }
+      if (isClosedFold(c)) tr.setNodeMarkup(tgt.pos + 1, null, { ...c.attrs, open: true });
+    } else if (t.column) {
+      const col = findById(tr.doc, t.column.dataset.id);
+      if (!col) return null;
+      const at = t.kind === 'left' ? col.pos : col.pos + col.node.nodeSize;
+      tr.insert(at, schema.nodes.column.create({ id: newId(), width: 1 }, nodes));
+      first = at + 1;
+      const list = tr.doc.resolve(at).parent;
+      const listPos = tr.doc.resolve(at).before();
+      let p = listPos + 1;
+      list.forEach((cn) => { if (cn.attrs.width !== 1) tr.setNodeMarkup(p, null, { ...cn.attrs, width: 1 }); p += cn.nodeSize; });
+    } else {
+      const colT = schema.nodes.column.create({ id: newId(), width: 1 }, tgt.node);
+      const colN = schema.nodes.column.create({ id: newId(), width: 1 }, nodes);
+      const cols = t.kind === 'left' ? [colN, colT] : [colT, colN];
+      tr.replaceWith(tgt.pos, tgt.pos + tgt.node.nodeSize, schema.nodes.columnList.create({ id: newId() }, cols));
+      first = tgt.pos + 2 + (t.kind === 'left' ? 0 : colT.nodeSize);
+    }
+    return first;
+  }
+
+  // Pictures of a paste (data:) become uploads; a block whose upload finished while it was undone gets its file back
+  // when it comes again (redo).
+  function mediaPlugin() {
+    let pv = null;
+    return new Plugin({
+      appendTransaction(trs, _old, state) {
+        const m = pv && pv.lxMedia;
+        if (!m || !trs.some((t) => t.docChanged)) return null;
+        let tr = null;
+        state.doc.descendants((n, pos) => {
+          if (n.type.name !== 'block') return n.type.name !== 'text';
+          const c = n.child(0), id = n.attrs.id;
+          if (!isMedia(c) || !id) return true;
+          if (c.type.name === 'image' && c.attrs.url && /^data:/i.test(c.attrs.url)) {
+            const file = dataFile(c.attrs.url);
+            const plan = file && mediaPlan(file);
+            tr = tr || state.tr;
+            if (!plan || plan.refuse || !m.canUpload()) tr.setNodeMarkup(pos + 1, null, { ...c.attrs, url: null });
+            else {
+              tr.setNodeMarkup(pos + 1, null, { ...c.attrs, url: null, pending: true, name: file.name, size: file.size, mime: plan.mime });
+              m.queue.set(id, { file, plan });
+            }
+          } else if (c.attrs.pending && m.done.has(id) && !((m.side.get(id) || {}).busy)) {
+            tr = tr || state.tr;
+            tr.setNodeMarkup(pos + 1, null, { ...c.attrs, ...m.done.get(id) });
+          }
+          return true;
+        });
+        return tr;
+      },
+      view(v) {
+        pv = v;
+        return {
+          update() {
+            const m = pv.lxMedia;
+            if (!m || !m.queue.size) return;
+            const list = [...m.queue];
+            m.queue.clear();
+            for (const [id, x] of list) m.start(id, x.file, x.plan);
+          },
+        };
+      },
+    });
+  }
+
   // ── Public ────────────────────────────────────────────────────────────────────────────────
   function create(element, opts = {}) {
     const wrap = document.createElement('div');
@@ -2745,6 +3922,7 @@
       extensions: [
         Doc, Text, Block, BlockChildren, ColumnList, Column,
         Paragraph, Heading, Bullet, Numbered, Todo, Toggle, Callout, Quote, Divider, PageLink,
+        ImageNode, VideoNode, AudioNode, FileNode, Opaque,
         // Code goes with bold, colour and a link, as in Notion (Tiptap's own excludes every other mark).
         T.HardBreak, T.Bold, T.Italic, T.Underline, T.Strike, T.Code.extend({ excludes: '' }),
         T.Link.configure({ openOnClick: false, autolink: true, HTMLAttributes: { target: '_blank', rel: 'noopener noreferrer nofollow' } }),
@@ -2820,7 +3998,7 @@
         if (!r || !c) return;
         const tr = st.tr;
         for (const { node, pos } of nodesIn(st.doc, r.from, r.to)) {
-          if (node.type.name !== 'block') continue;
+          if (node.type.name !== 'block' || isMedia(node.child(0)) || node.child(0).type.name === 'opaque') continue;
           const attrs = { ...node.attrs };
           if (c.text !== undefined) attrs.textColor = COLORS.includes(c.text) ? c.text : null;
           if (c.bg !== undefined) attrs.bgColor = COLORS.includes(c.bg) ? c.bg : null;
@@ -2878,8 +4056,27 @@
       caretId() {
         const st = editor.state;
         if (st.selection instanceof BlockSelection) return st.selection.nodes.length ? st.selection.nodes[0].node.attrs.id : null;
+        // A tap under a picture at the end of the page: the browser's caret has no text to stand in, the block itself
+        // is chosen as a node.
+        const n = st.selection.node;
+        if (n && isBlockish(n)) return n.attrs.id;
         const b = blockAround(st.selection.$from);
         return b ? b.node.attrs.id : null;
+      },
+      // A tap under the last block (a phone): a new line under it when the page ends in a block without text (a
+      // picture, a file), as in Notion; the web view's own tap then puts the caret in it, with the keyboard. False when
+      // the page already ends in a line of text.
+      endLine() {
+        const st = editor.state;
+        const last = st.doc.lastChild;
+        if (!last || !view.editable) return false;
+        const c0 = last.type.name === 'block' && last.childCount ? last.child(0) : null;
+        if (c0 && c0.isTextblock) return false;
+        const at = st.doc.content.size;
+        const tr = st.tr.insert(at, makeBlock(st.schema, 'paragraph'));
+        tr.setSelection(TextSelection.create(tr.doc, at + 2));
+        view.dispatch(tr);
+        return true;
       },
       // «+» of a phone's toolbar: a new line under the block of the caret with the «/» menu open in it (as «+» of the
       // gutter does on a computer).
@@ -2911,11 +4108,22 @@
         editor.setEditable(!!on);
         wrap.classList.toggle('is-readonly', !on);
         if (api._head) api._head.setEditable(!!on);
+        media.paintAll();
       },
+      // Files into the page as blocks (as a paste does): at the caret, or at the end of the page.
+      insertFiles(files, ids) {
+        const list = Array.from(files || []);
+        const hit = ids && ids[0] ? findById(editor.state.doc, ids[0]) : null;
+        return media.insertFiles(list, hit ? { at: hit.pos + hit.node.nodeSize } : media.caretPlace(editor.state));
+      },
+      // An upload of a block of this page that started in an editor that went (the session goes on with it): its
+      // share (null — it ended: the block is drawn again), its end (the block takes the file if it still waits).
+      uploadState(id, x) { if (x == null) media.paint(id); else media.tellProgress(id, x); },
+      finishUpload(id, patch) { return media.finish(id, patch); },
       destroy() {
         document.removeEventListener('keydown', onLetGoKey, true);
         document.removeEventListener('focusin', onFocusIn, true);
-        if (widthWatch) widthWatch.disconnect(); ui.destroy(); layer.destroy(); editor.destroy(); wrap.remove();
+        if (widthWatch) widthWatch.disconnect(); ui.destroy(); layer.destroy(); media.destroy(); editor.destroy(); wrap.remove();
       },
       _makePage(p) {
         const done = (v) => {
@@ -2938,6 +4146,7 @@
       },
     };
     const ui = new DocUI(editor, wrap, opts, api);
+    const media = new Media(editor, opts, api);
     if (opts.head !== false) api._head = new PageHead(api, wrap, mount, opts, ui);
     view.lxHooks = {
       calloutIcon(id, anchor) {
@@ -2965,5 +4174,7 @@
     return api;
   }
 
-  window.LexDocEditor = { create, toBlocks, fromBlocks, toRows, fromRows, BlockSelection, newId, KINDS: KINDS.map((k) => k.kind), COLORS };
+  // What a file becomes, for the page's upload: { block, kind, mime } (kind — of attach-upload) or { refuse }.
+  const uploadKind = (file) => mediaPlan(file);
+  window.LexDocEditor = { create, toBlocks, fromBlocks, toRows, fromRows, BlockSelection, newId, KINDS: KINDS.map((k) => k.kind), COLORS, uploadKind, MEDIA, TYPES: CONTENT_TYPES.slice() };
 })();

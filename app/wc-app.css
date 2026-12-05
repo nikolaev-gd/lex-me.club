@@ -2309,6 +2309,9 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 /* The caption of a group of a list, a faint line under it, the label 600 of the first line (В7.8; «Add block», В7.109). */
 .wc-menu-group { padding: 10px 10px 4px; color: var(--fg-muted); font-size: 13px; font-weight: 600; line-height: 18px; }
 .wc-menu-hint { padding: 8px 10px; color: var(--fg-faint); font-size: 13px; line-height: 18px; }
+/* A row of tabs at the top of a menu (`tabs`, «Upload | Link» of a picture of a document): the folders' row. */
+.wc-menu-tabs { margin: -4px -4px 4px; padding: 0 4px; }
+.wc-menu-tabs .wc-tabs.is-folders .wc-tab { min-height: 44px; }
 .wc-menu-item.is-strong .wc-menu-label { font-weight: 600; }
 /* The reason of a disabled item under its label (`why`): the card keeps its look. */
 .wc-menu-why { color: var(--fg-muted); font-size: 12px; line-height: 16px; white-space: normal; }

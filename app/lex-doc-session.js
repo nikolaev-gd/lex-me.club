@@ -9,8 +9,11 @@
  *     sheet,                    the element the page goes into (the editor, the line «This page is in Trash.»)
  *     call(sub, query, body)    the edge function docs: GET `/docs<sub>?<query>`, or POST `/docs` with the body
  *     beacon(body)              the same POST that outlives the tab; false — not sent
- *     upload(file) → path       a picture to the account's files
+ *     upload(file, opts) → path a picture to the account's files; with opts { kind, onProgress(0…1) } (a file of a
+ *                               media block, LexDocEditor.uploadKind) → { path, mime, name } — its progress told
  *     picture(path) → url       a file of the account → a URL to show, or null
+ *     viewer(items, start, o)   full screen of a picture (LexMessage.viewer), optional
+ *     toast(text)               a short note (a file too big, of a kind not taken), optional
  *     account() → id            the keys of this device's copies
  *     client                    the id of this client: the signal of its own change is known by it
  *     say(text, isError)        the word in the corner: Saving…, Saved, Offline · will save, a refusal
@@ -75,7 +78,13 @@
   // ── The blocks of the editor ↔ the rows of the base ────────────────────────────────────────────────────────────
   // The editor's page block holds { pageId, title, icon }; the base keys the block on props.page_id (the subpage, its
   // line in Markdown, its trash with the block). The title and icon of a subpage are the page's own (child_pages).
+  // A kind this editor does not know (a newer Lex, an agent): its props go back exactly as they came.
+  const known = (t) => {
+    const E = global.LexDocEditor;
+    return !E || !Array.isArray(E.TYPES) || t === 'column_list' || t === 'column' || E.TYPES.includes(t);
+  };
   function propsOut(b) {
+    if (!known(b.type)) return b.props === undefined ? {} : b.props;
     const p = Object.assign({}, b.props || {});
     if (b.type === 'page') {
       const out = { page_id: p.pageId || null };
@@ -106,7 +115,7 @@
       let prev = null;
       for (const b of list || []) {
         if (unborn(b) && !(held && held.has(b.id))) continue;
-        out.push({ id: b.id, parent_id: parent, after: prev, type: b.type, props: propsOut(b), content: b.content || [], frozen: unborn(b) });
+        out.push({ id: b.id, parent_id: parent, after: prev, type: b.type, props: propsOut(b), content: b.content === undefined ? [] : b.content, frozen: unborn(b) });
         prev = b.id;
         walk(b.children, b.id);
       }
@@ -116,9 +125,16 @@
   }
   const sigOf = (r) => canon([r.parent_id, r.after, r.type, r.props, r.content]);
   const wire = (r) => ({ id: r.id, parent_id: r.parent_id, after: r.after, type: r.type, props: r.props, content: r.content });
-  // Fresh ids for blocks that go to another page (a block turned into a page takes its children there).
-  function freshIds(blocks) {
-    return (blocks || []).map((b) => Object.assign({}, b, { id: uuid(), children: freshIds(b.children) }));
+  // Fresh ids for blocks that go to another page (a block turned into a page takes its children there). moved — a Map
+  // that takes old id → new id of the blocks that say where they came from (`from`, lex-doc-editor.js stripIds).
+  function freshIds(blocks, moved) {
+    return (blocks || []).map((b) => {
+      const id = uuid();
+      if (moved && b.from) moved.set(b.from, id);
+      const out = Object.assign({}, b, { id, children: freshIds(b.children, moved) });
+      delete out.from;
+      return out;
+    });
   }
 
   const readStore = (k) => { try { return JSON.parse(global.localStorage.getItem(k) || 'null'); } catch (_) { return null; } };
@@ -146,6 +162,12 @@
     // redo: [version ids], updatedAt }.
     let cur = null;
     const coverPaths = new Map();   // URL shown → path of the file
+    // Uploads of media blocks on their way, by `page:block` — they outlive the editor that started them (another page
+    // opened, the tile closed): { page, block, progress, keys }. And blocks that went to a subpage while their file
+    // was on its way (Turn into → Page), by `page:block` → { page, id, ready } (ready: the subpage holds them).
+    const uploads = new Map();
+    const moves = new Map();
+    const keyOfBlock = (page, block) => `${page}:${block}`;
 
     function post(body) {
       return deps.call('', null, Object.assign({ command: uuid(), client: CLIENT }, body));
@@ -165,7 +187,7 @@
 
     function mount(j) {
       const page = j.page || {};
-      if (cur) { try { cur.ed.destroy(); } catch (_) { /* gone */ } cur = null; }
+      if (cur) { cur.gone = true; try { cur.ed.destroy(); } catch (_) { /* gone */ } cur = null; }
       sheet.replaceChildren();
       const c = {
         id: page.id, rev: page.rev || 0, updatedAt: page.updated_at, base: new Map(), held: new Set(),
@@ -188,6 +210,15 @@
         onCreatePage: (blockId, p) => makeSubpage(c, blockId, p),
         onOpenPage: (pageId) => { if (pageId) tell('openPage', pageId); },
         onUploadCover: (file) => uploadCover(file),
+        // The files of pictures, videos, sounds and files of the page: the same door as the cover's, with the kind and
+        // the share; what the block shows is read as the cover's picture is (an object URL of the account's file).
+        // The session keeps each upload: its end lands in the page even when this editor is gone by then.
+        upload: deps.upload ? (file, o) => track(c, file, o || {}) : undefined,
+        uploaded: (id, patch, was, applied) => landUpload(c, id, patch, was, applied),
+        uploading: (id) => { const e = uploads.get(keyOfBlock(c.id, id)); return e ? e.progress : null; },
+        resolve: deps.picture ? (path) => deps.picture(path) : undefined,
+        viewer: deps.viewer || undefined,
+        toast: deps.toast || undefined,
       }));
       if (c.trashed) {
         c.ed.setEditable(false);
@@ -230,6 +261,7 @@
       if (!c) return;
       await flush(c);
       if (cur !== c) return;
+      c.gone = true;
       try { c.ed.destroy(); } catch (_) { /* gone */ }
       cur = null;
       sheet.replaceChildren();
@@ -589,20 +621,37 @@
 
     // The editor made a page block (/page, «Turn into» Page): its page, under the open one, linked to that block.
     async function makeSubpage(c, blockId, p) {
-      await flush(c);
       const id = uuid();
-      const where = locate(c.ed.getBlocks(), blockId, c);
-      const title = (p && p.title) || '';
-      const body = { op: 'page_create', id, parent_id: c.id, title, icon: (p && p.icon) || null,
-        link: { block_id: blockId, parent_id: where.parent, after: where.after } };
-      const j = await post(body);
-      const kids = freshIds(p && p.blocks);
-      if (kids.length) {
-        await post({ op: 'save', page_id: id, blocks: flatten(kids).map(wire), deleted: [] });
+      // The blocks go with new ids; one whose file is still on its way is followed there (landUpload), once the
+      // subpage holds it.
+      const moved = new Map();
+      const kids = freshIds(p && p.blocks, moved);
+      let ready = null;
+      const there = new Promise((r) => { ready = r; });
+      for (const [from, to] of moved) {
+        const key = keyOfBlock(c.id, from);
+        const e = uploads.get(key);
+        if (!e) continue;
+        moves.set(key, { page: id, id: to, ready: there });
+        e.at.push({ page: id, block: to });
+        uploads.set(keyOfBlock(id, to), e);
       }
-      tell('subpage', (j && j.page) || { id, parent_id: c.id, title }, c.id);
-      tell('treeStale');
-      return { pageId: id, title, icon: (p && p.icon) || '' };
+      try {
+        await flush(c);
+        const where = locate(c.ed.getBlocks(), blockId, c);
+        const title = (p && p.title) || '';
+        const body = { op: 'page_create', id, parent_id: c.id, title, icon: (p && p.icon) || null,
+          link: { block_id: blockId, parent_id: where.parent, after: where.after } };
+        const j = await post(body);
+        if (kids.length) {
+          await post({ op: 'save', page_id: id, blocks: flatten(kids).map(wire), deleted: [] });
+        }
+        tell('subpage', (j && j.page) || { id, parent_id: c.id, title }, c.id);
+        tell('treeStale');
+        return { pageId: id, title, icon: (p && p.icon) || '' };
+      } finally {
+        ready();
+      }
     }
     // The parent block and the brother before a block, among the blocks the server holds.
     function locate(blocks, id, c) {
@@ -640,6 +689,77 @@
       } finally {
         c.wideAsked -= 1;
       }
+    }
+
+    // ── uploads that outlive their editor ───────────────────────────────────────────────────────────────────────────
+    // An upload of a block of page c: kept by `page:block` until its end lands in the page.
+    function track(c, file, o) {
+      const fwd = o.onProgress;
+      const e = o.block ? { origin: c, at: [{ page: c.id, block: o.block }], progress: 0 } : null;
+      if (e) uploads.set(keyOfBlock(c.id, o.block), e);
+      const opts = Object.assign({}, o, {
+        onProgress: (x) => {
+          if (fwd) fwd(x);
+          if (!e) return;
+          e.progress = x;
+          // The page open again in another editor shows the share too.
+          const k = cur;
+          if (k && k !== e.origin && !k.gone && k.ed && k.ed.uploadState) for (const at of e.at) if (at.page === k.id) k.ed.uploadState(at.block, x);
+        },
+      });
+      delete opts.block;
+      return Promise.resolve().then(() => deps.upload(file, opts)).then((r) => {
+        if (e && !(r && (typeof r === 'string' || r.path))) endUpload(e);
+        // Up: its end lands through the editor (landUpload). One that lands nowhere (the block took another file or a
+        // link meanwhile) is let go a little later, so no block shows it going up for ever.
+        else if (e) setTimeout(() => endUpload(e), 15000);
+        return r;
+      }, (err) => { if (e) endUpload(e); throw err; });
+    }
+    function endUpload(e) {
+      for (const at of e.at) {
+        const key = keyOfBlock(at.page, at.block);
+        if (uploads.get(key) === e) uploads.delete(key);
+        const k = cur;
+        if (k && !k.gone && k.id === at.page && k.ed && k.ed.uploadState) k.ed.uploadState(at.block, null);
+      }
+    }
+    // The end of an upload of a block of page c (lex-doc-editor.js, opts.uploaded): put in by its editor (applied), or
+    // to be saved here — the editor went (another page, the tile closed) or the block went to a subpage. A block that
+    // is simply not in a living editor any more was deleted: nothing (an undo there brings it back with its file).
+    async function landUpload(c, id, patch, was, applied) {
+      const key = keyOfBlock(c.id, id);
+      const e = uploads.get(key);
+      const mv = moves.get(key);
+      try {
+        if (applied) return;
+        let page = c.id, block = id;
+        if (mv) { await mv.ready; page = mv.page; block = mv.id; } else if (!c.gone) return;
+        // The page open again in another editor: the block there takes the file, and that editor saves it.
+        const k = cur;
+        if (k && k.id === page && !k.gone && k.ed && k.ed.finishUpload && k.ed.finishUpload(block, patch)) return;
+        await saveUpload(c, page, block, patch, was);
+      } catch (err) {
+        console.warn('[docs] the file of a block was not saved:', err && err.message);
+      } finally {
+        if (mv) moves.delete(key);
+        if (e) endUpload(e);
+      }
+    }
+    // One row saved: the block as the server holds it now, with its file — only while it still waits for it (or, a
+    // replace, still has the file it had).
+    async function saveUpload(c, page, block, patch, was) {
+      if (c.inflight) await c.inflight.catch(() => {});
+      const j = await deps.call('/page', { id: page }, null);
+      const r = flatten(blocksOf(j)).find((x) => x.id === block);
+      if (!r) return;
+      const p = r.props || {};
+      if ((p.path || null) !== (was.path || null) || (p.url || null) !== (was.url || null)) return;
+      const props = Object.assign({}, p, patch);
+      for (const k of Object.keys(props)) if (props[k] == null) delete props[k];
+      await post({ op: 'save', page_id: page, blocks: [wire(Object.assign({}, r, { props }))], deleted: [] });
+      const k = cur;
+      if (k && k.id === page && !k.gone) readAgain(k);
     }
 
     // ── the cover ───────────────────────────────────────────────────────────────────────────────────────────────────

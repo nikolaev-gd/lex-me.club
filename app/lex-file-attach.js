@@ -78,12 +78,14 @@
   // { ok:false, reason } — reason 'too_large' | 'quota' | 'auth' | 'offline' | http_<n> | …
   // `onProgress(share)` and `signal` (an AbortController's) — the ring of a file on its way (В7.111): the upload then
   // goes by XMLHttpRequest, which tells what went up; an abort gives { ok:false, reason:'aborted' }.
-  async function post({ url, anonKey, token, blob, name, chatKey, onProgress, signal }) {
+  // `kind` — 'file' (default), or 'image' | 'audio' (a picture or a sound of a document, kept as attach-upload keeps a
+  // picture or a voice of a chat; LexDocEditor.uploadKind chooses it).
+  async function post({ url, anonKey, token, blob, name, chatKey, onProgress, signal, kind }) {
     try {
       if (!token) return { ok: false, reason: 'auth' };
       const fd = new FormData();
       fd.append('file', blob, name || 'file');
-      fd.append('meta', JSON.stringify({ kind: 'file', chat_key: chatKey || null, name: name || '' }));
+      fd.append('meta', JSON.stringify({ kind: kind || 'file', chat_key: chatKey || null, name: name || '' }));
       if ((onProgress || signal) && typeof global.XMLHttpRequest === 'function') {
         return await new Promise((done) => {
           const x = new global.XMLHttpRequest();

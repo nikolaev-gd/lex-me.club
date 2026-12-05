@@ -1336,7 +1336,7 @@
     },
     docs: {
       beacon: (body) => { WcBus.call('WC_DOCS_BEACON', { body }).catch(() => {}); return true; },
-      upload: (file) => WcBus.call('WC_DOCS_UPLOAD', { file }),
+      upload: (file, opts) => WcBus.call('WC_DOCS_UPLOAD', { file, opts }),
       picture: (path) => global.WcAttach.url(null, path),
       // A window of a page (?window=doc) keeps its copies under keys of its own: the main window's last page, its open
       // branches and its unsaved page are not this window's to write.
@@ -2663,7 +2663,7 @@
   boardDoc = global.WcBoardDoc ? global.WcBoardDoc.create({
     call: (sub, query, body) => WcBus.call('WC_DOCS', { sub, query, body }),
     beacon: (body) => { WcBus.call('WC_DOCS_BEACON', { body }).catch(() => {}); return true; },
-    upload: (file) => WcBus.call('WC_DOCS_UPLOAD', { file }),
+    upload: (file, opts) => WcBus.call('WC_DOCS_UPLOAD', { file, opts }),
     picture: (path) => global.WcAttach.url(null, path),
     account: docsAccount,
     signals,

@@ -282,6 +282,9 @@
   //   { label, icon | svg, items: [...] | () => [...] }      an item that opens a submenu at its side: on hover, a click
   //                                                          or →; ← and Escape go back to it;
   //   { separator }  { head: 'text' }  { group: 'text' } — the caption of a group of a list (13/600)
+  //   { tabs: [{ id, label }], selected, label, look, onSelect(id) } — a row of tabs at the top (В7.27, folders' look
+  //                                                          by default: «Upload | Link» of a picture of a document);
+  //                                                          the caller draws the card again with update();
   //   { hint: 'text' } — a faint line under a list;  { skeleton: n } — n rows of the skeleton (В7.87) of a list not
   //                                                          read yet
   //   { field: { value, placeholder, filter, search, onEnter(v), onInput(v) } }   a field at the top: Enter gives its
@@ -370,6 +373,10 @@
       if (it.head) return el('.wc-menu-head', { text: it.head });
       if (it.group) return el('.wc-menu-group', { text: it.group });
       if (it.hint) return el('.wc-menu-hint', { text: it.hint });
+      if (it.tabs) {
+        const row = tabs({ items: it.tabs, selected: it.selected, label: it.label || '', look: it.look || 'folders', onSelect: it.onSelect });
+        return el('.wc-menu-tabs', {}, [row]);
+      }
       if (it.skeleton) {
         const K = global.LexSkeleton;
         return K && K.menuRow ? K.list(K.menuRow, it.skeleton) : el('.wc-menu-hint', { text: '' });

@@ -132,6 +132,7 @@
 
   const MAX_COUNT = 300;
   const MAX_BYTES = 100 * 1024 * 1024;
+  const CACHE_MAX_BYTES = 10 * 1024 * 1024;   // a file read back from the bucket bigger than this is not kept (url)
 
   // Oldest out first, same two ceilings the extension uses. Reads only the
   // metadata it needs to decide — never the pixels.
@@ -641,7 +642,17 @@
       // A depth counter, not a boolean: dragging over a child fires
       // dragleave on the parent, and a boolean makes the highlight flicker.
       let depth = 0;
-      const hasFiles = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+      // Files over Docs (the section, a page tile of the board) are the page's: lex-doc-editor.js takes them where its
+      // drop line stands; never the field's, and no zone rises from there. Elsewhere in Docs (the tree) the browser still
+      // does not open the file in place of the page.
+      const inDoc = (e) => !!(e.target && e.target.closest && e.target.closest('.lx-doc, .lex-docs, .lex-board-doc-sheet'));
+      const filesIn = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+      const hasFiles = (e) => {
+        if (!filesIn(e)) return false;
+        if (!inDoc(e)) return true;
+        if (e.type === 'dragover' || e.type === 'drop') { e.preventDefault(); if (e.type === 'dragover') e.dataTransfer.dropEffect = 'none'; }
+        return false;
+      };
       // The zone over the chat while files are dragged over the window (В7.113, the board «Вложения»): one «Add to the
       // message» — what is dropped goes on the field, as by the paperclip.
       let zone = null;
@@ -1021,8 +1032,11 @@
       let blob = null;
       try { blob = await fetchFromBucket(path); } catch (_) { blob = null; }
       if (!blob) return null;
-      // Кэш — побочный эффект, а не условие ответа.
-      try { await put({ key: path, blob, mime: blob.type || 'image/jpeg', ts: Date.now(), bytes: blob.size }); } catch (_) {}
+      // Кэш — побочный эффект, а не условие ответа. A big file (a video, a sound of a page) is not kept here: the store
+      // is for pictures, and a few videos would fill it.
+      if (blob.size <= CACHE_MAX_BYTES) {
+        try { await put({ key: path, blob, mime: blob.type || 'image/jpeg', ts: Date.now(), bytes: blob.size }); } catch (_) {}
+      }
       return URL.createObjectURL(blob);
     },
 
@@ -1080,6 +1094,8 @@
     acceptFile,
     normalize,
     fetchFromBucket,
+    // An iPhone's photo (HEIC) → a JPEG blob (the picture of a document goes up so: lex-doc-editor.js).
+    decodeHeic,
   };
 
   global.WcAttach = WcAttach;

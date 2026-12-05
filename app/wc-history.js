@@ -978,9 +978,12 @@
     } catch (_) { return false; }
   }
   // A picture of a document (its cover) to the files of the account, as a picture of a chat goes (attach-upload) → its path.
-  async function docsUpload(file) {
+  // With opts { kind, onProgress } — a file of a picture, video, sound or file block of a document: by XMLHttpRequest, its
+  // share told (LexFileAttach.post), an iPhone's photo (HEIC) turned into a JPEG first → { path, mime, name, bytes }.
+  async function docsUpload(file, opts) {
     const token = await A().validToken();
     if (!token) throw new Error('Sign in again.');
+    if (opts) return docsUploadMedia(file, opts, token);
     const fd = new FormData();
     fd.append('file', file, (file && file.name) || 'cover');
     fd.append('meta', JSON.stringify({ kind: 'image', chat_key: null }));
@@ -992,6 +995,24 @@
     const out = await resp.json().catch(() => null);
     if (!resp.ok || !(out && out.path)) throw new Error((out && out.error) || ('The server of Lex answered ' + resp.status + '.'));
     return out.path;
+  }
+  async function docsUploadMedia(file, opts, token) {
+    const FA = global.LexFileAttach;
+    let blob = file;
+    let name = (file && file.name) || 'file';
+    let kind = opts.kind || 'file';
+    if (/^image\/hei[cf]/i.test(String(file.type || '')) || /\.hei[cf]$/i.test(name)) {
+      if (!global.WcAttach || !global.WcAttach.decodeHeic) throw new Error('This photo (HEIC) cannot be read here.');
+      blob = await global.WcAttach.decodeHeic(file);
+      name = name.replace(/\.hei[cf]$/i, '') + '.jpg';
+      kind = blob.size <= 10 * 1024 * 1024 ? 'image' : 'file';
+    }
+    const r = await FA.post({
+      url: A().supabaseUrl(), anonKey: A().anonKey(), token, blob, name, kind, chatKey: null,
+      onProgress: typeof opts.onProgress === 'function' ? opts.onProgress : () => {},
+    });
+    if (!r.ok) throw new Error(FA.refusal(r.reason));
+    return { path: r.path, mime: r.mime || blob.type || '', name: r.name || name, bytes: r.bytes || blob.size };
   }
   // The agent «Диктовка» (25.11.2026, supabase/functions/dictation-agent): {op: put | list | settings | settings_put, …}
   // — the log of dictations and the agent's own settings in the base. No sound goes there.

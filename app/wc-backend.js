@@ -2110,7 +2110,7 @@
   // «Docs» (wc-docs.js): a read or a change of the function docs; the beacon of a closing tab runs before the first await.
   WcBus.on('WC_DOCS', (m) => WcHistory.docs(m.sub || '', m.query || null, m.body || null));
   WcBus.on('WC_DOCS_BEACON', (m) => WcHistory.docsBeacon(m.body));
-  WcBus.on('WC_DOCS_UPLOAD', (m) => WcHistory.docsUpload(m.file));
+  WcBus.on('WC_DOCS_UPLOAD', (m) => WcHistory.docsUpload(m.file, m.opts));
   WcBus.on('WC_FOLDER_EARLIER', (m) => { if (m && m.key) WcHistory.folderEarlier(m.key); return true; });
   // Edit of a message that went to a person (message-edit).
   WcBus.on('WC_MESSAGE_EDIT', (m) => WcHistory.messageEdit(m.body));
