@@ -777,9 +777,20 @@ html.lex-board-press .lex-live-frame, html.lex-board-gesture .lex-live-frame { p
 @media (prefers-reduced-motion: reduce) {
   .wc-root.has-rail .wc-rail { transition: none; }
 }
-/* Under the tile of the bar (05.12.2026): the rail, slid out or pinned, starts 8 under it — 8 + 44 + 8 = 60. */
-.wc-root.has-rail.has-tile-bar:not(.is-rail-pinned) .wc-rail { top: 60px; }
-.wc-root.has-rail.has-tile-bar.is-rail-pinned .wc-rail { height: calc(100% - 60px); margin-top: 60px; }
+/* Under the bar out of a block (Gennady 05.12.2026 ~23:30, the page of variants, Б «1 вне блока»; В7.88): the rail,
+ * slid out or pinned, starts right under its row, at 36, and goes to the bottom of the window — no block either: the
+ * ground of the window, a line 1 of --line at its right, no radius, no shadow. */
+.wc-root.has-rail.has-tile-bar:not(.is-rail-pinned) .wc-rail {
+  --lex-section-ground: var(--bg);
+  top: 36px;
+  bottom: 0;
+  border: 0;
+  border-right: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--bg);
+}
+.wc-root.has-rail.has-tile-bar.is-rail-peek:not(.is-rail-pinned) .wc-rail { box-shadow: none; }
+.wc-root.has-rail.has-tile-bar.is-rail-pinned .wc-rail { height: calc(100% - 36px); margin-top: 36px; }
 /* The thin bar (zahod 1): the board, the empty place right of Flow and the first screen of a section opened from the
  * rail (.wc-main.is-thin, wc-app.js paintThinBar) — a bar 40: the lines, the name 14/600 in --fg-soft, ⋯ at the right.
  * The date, the big title and the buttons of the head are not in it (⋯ has them); the views and the arrows of the
@@ -851,40 +862,33 @@ html.lex-board-press .lex-live-frame, html.lex-board-gesture .lex-live-frame { p
 .wc-main.is-thin .wc-section-head.is-cal { order: 2; flex: 1 0 100%; padding: 0 8px 8px; }
 .wc-main.is-thin .wc-section-head.is-cal > .wc-section-head-title { display: none; }
 .wc-main.is-thin .wc-section-host > .lex-section:not(.is-inner) > .lex-section-bar { display: none; }
-/* The thin bar is a tile (Gennady 05.12.2026, the board «B. Полоса — тоже блок»; В7.88): 8 from the left, right and top
- * edges of the window, 44 high, the ground of a card (--bg-surface), a line 1 of --line, the radius 12; inside 14 at the
- * left and 6 at the right. Under it 8 to whatever stands below (the board's own 8 round its cells, the screen of a
- * section): the bar's box is 8 + 44 + 8 = 60 on the ground of the window, and --wc-topbar-h measures it. Its buttons are
- * the same plates 32, now in zones of 44 that fill the tile. Right of the column «Flow» (no .is-tile-bar) it stays the
- * flat bar 40 of that column's head. With the rail pinned the tile spans the whole window, the rail stands under it. */
+/* The bar out of a block (Gennady 05.12.2026 ~23:30, the page of variants, Б «1 вне блока»; В7.88 — it was a tile 44 in a
+ * frame, 8 from the edges, since the same morning): no frame, no ground of its own — ≡, the name of the space and ⋯ stand
+ * on the ground of the window. One row 32 from the top of the window (its middle at 16), 4 under it to the board: the
+ * bar's box is 36 and --wc-topbar-h measures it, so the cells start at 36 (60 before). ≡, the arrow and ⋯ — 28, lit only
+ * under the mouse (--bg-hover, radius 8); ≡ 10 from the left edge, ⋯ 10 from the right, 8 between ≡ and the name 14/600
+ * --fg. With the rail pinned the bar spans the whole window, the rail stands under it. Right of the column «Flow» (no
+ * .is-tile-bar) it stays the flat bar 40 of that column's head. */
 .wc-main.is-tile-bar .wc-topbar {
-  min-height: calc(60px + env(safe-area-inset-top));
-  padding: calc(8px + env(safe-area-inset-top)) 14px 8px 22px;
+  min-height: calc(36px + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) 10px 4px;
   background: var(--bg);
 }
-.wc-main.is-tile-bar .wc-topbar::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  top: calc(8px + env(safe-area-inset-top));
-  left: 8px;
-  right: 8px;
-  height: 44px;
-  box-sizing: border-box;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--bg-surface);
-  pointer-events: none;
+.wc-main.is-tile-bar .wc-topbar .wc-icon-btn:is(#wc-sidebar-open, #wc-news-back, #wc-more) {
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border-radius: 8px;
 }
-.wc-main.is-tile-bar .wc-topbar .wc-icon-btn:is(#wc-sidebar-open, #wc-news-back, #wc-more) { margin: 0 -6px; }
-.wc-main.is-tile-bar .wc-bar-name { line-height: 44px; }
+.wc-main.is-tile-bar .wc-bar-name { color: var(--fg); line-height: 28px; }
 .wc-root.has-rail.is-rail-pinned .wc-main.is-tile-bar .wc-topbar { left: -74px; }
-/* The views and the arrows of the calendar on their line under the tile, 16 from the window's edges as before. */
-.wc-main.is-tile-bar .wc-section-head.is-cal { margin: 8px -6px 0 -14px; padding: 0 8px; }
-/* The line of waiting of the head (.wc-wait) stands in the middle of the tile, on its ground, not over its edge. */
-.wc-main.is-tile-bar .wc-wait { top: 20px; background: var(--bg-surface); }
-/* The board stands under the tile with its own 8 round the cells: the bar's 8 under the tile is that 8. */
-.wc-main.is-tile-bar .wc-today.is-board { padding-top: calc(var(--wc-topbar-h, 60px) - 8px); }
+/* The views and the arrows of the calendar on their line under the row, 16 from the window's edges as before. */
+.wc-main.is-tile-bar .wc-section-head.is-cal { margin: 4px -2px 0; padding: 0 8px; }
+/* The line of waiting of the head (.wc-wait) stands in the middle of the row, on the ground of the window. */
+.wc-main.is-tile-bar .wc-wait { top: 5px; background: var(--bg); }
+/* The board stands under the row with its own 8 round the cells: 4 under the row and 4 of the board's 8 are the 36. */
+.wc-main.is-tile-bar .wc-today.is-board { padding-top: calc(var(--wc-topbar-h, 36px) - 8px); }
 
 /* ── The bar of a window of the Mac app (30.11.2026, ios/Lex/STANDARD.md В7.115; macos/Sources/LexShell/TitleBar.swift) ──
  * html[data-lex-titlebar] (the head of index.html, from the app's marker): the page's bar stands IN the strip of the
@@ -963,13 +967,13 @@ html[data-lex-titlebar] .wc-root.has-flow:not(.is-rail-pinned) .lex-flow .lex-fl
 /* The pinned rail stands the whole height of the window: the lights take its top 40. Under the tile of the bar it
  * starts below the tile, and the lights are in the tile. */
 html[data-lex-titlebar="lights"] .wc-root.has-rail.is-rail-pinned:not(.has-tile-bar) .wc-rail { padding-top: 40px; }
-/* The tile of the bar (В7.88, 05.12.2026) holds the lights: the app puts them 14 from its left edge, in its middle (8 + 22
- * from the top), and says where the third ends (--lex-titlebar-tile-inset; --lex-titlebar-inset before it knows). In
- * full screen no lights: 14 inside the tile. */
+/* The row of the bar out of a block (В7.88, 05.12.2026 ~23:30) holds the lights: the app puts them in its middle, 16 from
+ * the top of the window, the first where macOS puts it, and says where the third ends (--lex-titlebar-tile-inset;
+ * --lex-titlebar-inset before it knows); ≡ stands 10 after it (76: the app's lights end at 66). In full screen no lights: ≡ 10 from the edge. */
 html[data-lex-titlebar] .wc-main.is-tile-bar .wc-topbar,
 html[data-lex-titlebar] .wc-root.has-rail.is-rail-pinned .wc-main.is-tile-bar .wc-topbar {
-  min-height: 60px;
-  padding: 8px 14px 8px max(22px, calc(var(--lex-titlebar-tile-inset, var(--lex-titlebar-inset, 0px)) + 8px));
+  min-height: 36px;
+  padding: 0 10px 4px max(10px, calc(var(--lex-titlebar-tile-inset, var(--lex-titlebar-inset, 0px)) + 10px));
 }
 /* The column of chats at the window edge (the window of a folder, no rail): its head starts under the strip, the lights
  * stand over the empty top of the column. */
@@ -2138,11 +2142,13 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 .wc-jump:hover { color: var(--fg); }
 .wc-jump > svg { position: relative; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .wc-jump-at { line-height: 1; }
+/* The count stands by its left edge where a count of one digit starts (the middle of the button less 10): one digit is
+   centred as before, more digits grow it to the right, so a count going from 9 to 10 does not move what it shows
+   (05.12.2026: the taller tiles under the bar out of a block brought that step into the switch of chats). */
 .wc-jump-count {
   position: absolute;
   top: -6px;
-  left: 50%;
-  transform: translateX(-50%);
+  left: calc(50% - 10px);
   box-sizing: border-box;
   min-width: 20px;
   height: 20px;
