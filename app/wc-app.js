@@ -6781,19 +6781,38 @@
     let cur = { modelId: null, efforts: {} };
     try { cur = await WcBus.call('WC_TEXT_MODEL', {}); } catch (_) { /* пусто — без галочки */ }
     openModelMenu(anchor, cur.modelId, cur.efforts, async (modelId) => {
-      try {
-        await WcBus.call('WC_SET_TEXT_MODEL', { modelId });
-        WcUI.toast('Text model: ' + global.LexAnswerRow.modelLabel(modelId));
-        refreshTextModelLabel();
-      } catch (err) {
-        WcUI.toast(String((err && err.message) || err), { error: true });
-      }
+      await setTextModel(modelId);
     }, CLAUDE_ROUTE_ROW);
+  }
+
+  // The choice goes to the account and the item of «+» names it at once. No line pops up to confirm it (Gennady,
+  // 05.12.2026: «Вот эту пимпочку — чтобы её не было»): the item itself says the model and its level. A refusal still
+  // says why.
+  async function setTextModel(modelId) {
+    try {
+      await WcBus.call('WC_SET_TEXT_MODEL', { modelId });
+      refreshTextModelLabel();
+    } catch (err) {
+      WcUI.toast(String((err && err.message) || err), { error: true });
+    }
+  }
+
+  // The row of the model of «+» (Gennady, 05.12.2026): the mouse on it opens the levels of THIS model at once, the
+  // tick at its level; a level picked — the same model at that level. A model with one level or none — no levels.
+  function textModelLevels() {
+    const parts = String(textModelId || '').split(':');
+    const R = global.LexModelRegistry;
+    if (parts.length < 2 || !parts[1] || !R || !R.effortSupport) return null;
+    const levels = R.effortSupport[parts[1]] || [];
+    if (levels.length < 2) return null;
+    const effort = parts[2] && levels.includes(parts[2]) ? parts[2] : ((R.defaultEffort || {})[parts[1]] || null);
+    return { levels: levels.slice(), effort, pick: (e) => setTextModel(parts[0] + ':' + parts[1] + ':' + e) };
   }
 
   // Подпись пункта «Text model» — нынешняя модель по умолчанию, одна на все чаты. Меню «+»
   // открывается синхронно, поэтому подпись держится наготове.
   let textModelLabel = '';
+  let textModelId = '';
   // The label of this chat: the one choice of every chat, a task chat of an agent too (2026-11-27).
   function textModelLabelNow() {
     return textModelLabel;
@@ -6804,11 +6823,12 @@
   async function refreshTextModelLabel() {
     try {
       const cur = await WcBus.call('WC_TEXT_MODEL', {});
-      if (!cur || !cur.modelId) { textModelLabel = ''; textModelSees = true; return; }
+      if (!cur || !cur.modelId) { textModelLabel = ''; textModelId = ''; textModelSees = true; return; }
       const R = global.LexModelRegistry;
+      textModelId = cur.modelId;
       textModelLabel = global.LexAnswerRow.modelLabel(cur.modelId);
       textModelSees = !R || R.visionSupported(cur.modelId);
-    } catch (_) { textModelLabel = ''; textModelSees = true; }
+    } catch (_) { textModelLabel = ''; textModelId = ''; textModelSees = true; }
   }
 
   // Подписка или токены API (claude_route.sql, 2026-11-18): как идут ходы Геннадия к модели
@@ -8830,9 +8850,9 @@
       // Первый пункт меню «+»: к чему привязана беседа. Читается синхронно —
       // значение уже лежит наготове (syncAttachment выше).
       attachedPage: () => attachedPage,
-      // Пункт «Text model» меню «+»: подпись — модель по умолчанию этого чата, нажатие
-      // открывает меню моделей. Видят все, в каждом чате.
-      textModel: () => ({ label: textModelLabelNow(), open: pickDefaultModel }),
+      // The model in «+» (Gennady, 05.12.2026): «Models» opens the menu of models by a press; under it the row of the
+      // model of the chat — its levels open under the mouse. Everyone sees them, in every chat.
+      textModel: () => Object.assign({ label: textModelLabelNow(), open: pickDefaultModel }, textModelLevels() || {}),
       // Holding the arrow: in an order chat the text goes to the client at once, without the
       // model, or at a time (lex-profi.js sendMenu); other chats have no such ways.
       sendMenu: (text, opts) => (profiChat && !(reply && (reply.editUid || reply.ask)) ? profiChat.sendMenu(text, opts) : null),

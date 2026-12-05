@@ -17,7 +17,8 @@
 //   paint(els, parts) → parts — every part the profile does not give is off (data-profile-off), the rest on:
 //       els = { root (data-chat-kind), presets, mic, voice, newChat (an element or a list) }
 //   plusItems(parts, o) → the items of «+» in their order: o = { attached: { url, label, iconUrl } | null, image(),
-//       file(), model: { label, open(anchor) } | null, anchor, open(url) }
+//       file(), model: { label, open(anchor), levels?, effort?, pick?(effort) } | null, anchor, open(url) } — the model is
+//       two rows: «Models» (open) and the model now with its levels as a submenu
 //   refuseFiles(parts) → null, or the one refusal of an attachment (a choice, a paste, a drop, a send)
 //   dropWords(parts, max) → { takes, title, note } — what the zone of dragged files promises in this chat
 //   holdWays(parts, ways, o) → the ways the held arrow offers, or null: only where the profile has a hold; o.files —
@@ -109,10 +110,20 @@
     if (ps.image && typeof x.image === 'function') items.push({ label: 'Attach image', icon: 'image', onSelect: () => x.image() });
     // Any file (2026-11-17): a PDF, a document, a video, an archive — to the message, so that it can go on to people.
     if (ps.file && typeof x.file === 'function') items.push({ label: 'File', icon: 'file', onSelect: () => x.file() });
-    // The default model for the next questions (in a chat of an agent — the agent's own): just the model and its level,
-    // «Opus 5.5 · high» (Gennady, 23.11.2026).
+    // The default model for the next questions (Gennady, 05.12.2026: «я навёл на Опус — и сразу появляется уровень
+    // раздумывания. А всё остальное оставим внутри»): «Models» — every model, opened by a press as before; under it the
+    // row of the model chosen now, just the model and its level, «Opus 5.5 · high» (23.11.2026). Its levels are a
+    // submenu of the card (В7.8 `items`: the mouse 60 ms, →, a press), the tick at the level now; a model with one level
+    // or none has no submenu, and a press on it opens every model.
     const tm = ps.model ? x.model : null;
-    if (tm) items.push({ label: tm.label || 'Text model', icon: 'spark', onSelect: () => tm.open(x.anchor) });
+    if (tm) {
+      items.push({ label: 'Models', icon: 'grid', onSelect: () => tm.open(x.anchor) });
+      const levels = Array.isArray(tm.levels) && tm.levels.length > 1 && typeof tm.pick === 'function' ? tm.levels : null;
+      items.push(levels
+        ? { label: tm.label || 'Text model', icon: 'spark',
+          items: () => levels.map((e) => ({ label: e, checked: e === tm.effort, onSelect: () => tm.pick(e) })) }
+        : { label: tm.label || 'Text model', icon: 'spark', onSelect: () => tm.open(x.anchor) });
+    }
     return items;
   }
 
