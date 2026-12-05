@@ -999,9 +999,9 @@
   // A square with rounded corners, the mark of the agent by a line in the middle, half of the side. Sizes 40, 48, 96
   // (radius 10, 12, 18). People are circles (В7.12), agents and services are squares. The Profi agent has the mark
   // of Profi.ru (LexMessage.channel); an agent without a mark of its own — the mark of the section Agents.
-  // o: { size: 40 | 48 | 96, name (what a reader of the screen hears), quiet (on a ground of --bg-raised — a menu, a
+  // o: { size: 24 (the pill of a head, В7.132) | 40 | 48 | 96, name (what a reader of the screen hears), quiet (on a ground of --bg-raised — a menu, a
   // banner — and in the empty state: the face lies on the hover wash, the mark in grey) }.
-  const FACE_SIZES = [40, 48, 96];
+  const FACE_SIZES = [24, 40, 48, 96];
   function agentFace(key, o) {
     o = o || {};
     const size = FACE_SIZES.includes(o.size) ? o.size : 48;

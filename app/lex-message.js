@@ -3056,7 +3056,7 @@
   // files of a message are; a photo once fetched stands at once in every new copy of the part, so a
   // list painted anew does not blink through the letters.
   const AVATAR_COLORS = ['#A85F2C', '#2F7D6D', '#3F6CB3', '#8A4FA8', '#A8433F', '#4F8A3A', '#9A7A22'];
-  const AVATAR_SIZES = [28, 36, 40, 48, 96];
+  const AVATAR_SIZES = [24, 28, 36, 40, 48, 96];
   const avatarUrls = new Map();   // path of a photo → its object URL, once fetched
   function avatarSize(n, size) {
     const s = Number(size) || 40;

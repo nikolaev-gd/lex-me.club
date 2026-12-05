@@ -716,7 +716,7 @@
       c.el.replaceChildren(head, scroll, open);
       return c.el;
     }
-    // ── the head of the first column: «‹ <parent>» and the path ──
+    // ── the head of the first column: «‹ <parent>»; held — the menu of the whole path ──
     // One node per unit, the same at every drawing: a board drawn again under the press does not take it away.
     function backButton(u, name, colW) {
       let b = u.back;
@@ -751,23 +751,6 @@
       const last = stand[stand.length - 1];
       d.menu(anchor, [{ head: 'Path' }].concat(stand.map((L) => ({ label: L.title, checked: L === last, onSelect: () => { if (L !== last) { if (L.go) L.go(); else u.nav.to(L.lv); } } }))));
     }
-    function pathBar(u, lay) {
-      let bar = u.bar;
-      if (!bar) {
-        bar = make('button', 'lex-unit-path lex-press');
-        bar.type = 'button';
-        bar.title = 'The whole path';
-        bar.addEventListener('click', (e) => { e.stopPropagation(); pathMenu(u, bar); });
-        u.bar = bar;
-      }
-      // Alone in its column, the screen of an agent has its own levels above the one on the screen in the path too.
-      const s = u.nav.screen;
-      const ls = s && s.kind === 'agent' && lay.screen === 'alone' ? u.nav.levels().slice(0, -1) : [];
-      const words = lay.crumbs.concat(ls).map((L) => L.title).join(' › ');
-      if (bar.textContent !== words) bar.textContent = words;
-      return bar;
-    }
-
     // ── the unit ──
     // What the unit shows at a width: its levels, the screen open over them, the columns. Nothing is changed by looking
     // (stale — the screen open stood over a level that is gone).
@@ -1004,9 +987,8 @@
               u.nav.refs.set(L.key, c.ref);
               leafRef = isNew(c.ref) ? null : c.ref;
               node = d.chat.leaf(chatSlot, c.ref, {
-                nav: u.nav, place: lay.inside && !L.pv ? lay.screen : null, now: u.pressed, archived: c.archived, onAct: L.pv ? actOf(u, L, lay) : null,
+                nav: u.nav, now: u.pressed, archived: c.archived, onAct: L.pv ? actOf(u, L, lay) : null,
                 back: first ? () => backTo(u) : null, backTo: first ? (searchOf(u) && searchOf(u).isOpen ? 'Search' : lay.folded[lay.folded.length - 1].title) : null,
-                sash: j >= 0 && wd.ent != null ? sashSpec(u, 'ent', -1, 'right', 'Resize the card') : null,
                 hold: first ? (anchor) => pathMenu(u, anchor) : null,
                 newChat: root === 'agents' || root === 'agent' ? (a) => newChat(u, a) : (a) => newChatHere(u, L, a),
               });
@@ -1025,25 +1007,30 @@
         col.classList.toggle('is-current', u.cur === j);
         col.style.width = w != null ? `${w}px` : '';
         if (wd.ent != null && j === wd.flex) col.style.setProperty('--lex-ent-w', `${wd.ent}px`); else col.style.removeProperty('--lex-ent-w');
-        // The head of the first column: «‹ <parent>» (a chat and a passport have their own) and the path folded under it.
-        // The screen of a chat alone in its column has the head: «‹ <the chat>», the path under it.
+        // The head of the first column: «‹ <parent>» (a chat and a passport have their own); the path folded is its menu.
+        // The screen of a chat alone in its column has the head: «‹ <the chat>».
         const head = node.querySelector ? (lay.inside && lay.screen === 'alone' && node.querySelector('.lex-board-ent > .lex-today-head')) || node.querySelector('.lex-board-sec.is-sub .lex-today-head') || node.querySelector('.lex-today-head') : null;
         if (head) {
           if (first && !leafBack) {
             const b = backButton(u, lay.folded[lay.folded.length - 1].title, colW);
             if (head.firstChild !== b) head.insertBefore(b, head.firstChild);
           } else if (u.back && node.contains(u.back)) u.back.remove();
-          if (first) {
-            const bar = pathBar(u, lay);
-            if (bar.previousSibling !== head) head.after(bar);
-          } else if (u.bar && node.contains(u.bar)) u.bar.remove();
-          // The button of the hidden list (В7.120): the head of the first list, right; hidden — the head of the open thing,
-          // left (after «‹» of its own). The list over the open thing comes under it: the same button stands over the left
-          // of its head (room left for it), a press there keeps the list.
+          // The path folded is no second line under the head any more (05.12.2026: «Messengers › Коля» stood over the feed):
+          // the way back is «‹», and «‹» held is the menu of the whole path (pathMenu).
+          if (u.bar && u.bar.isConnected) u.bar.remove();
+          // The button of the hidden list (В7.120): the head of the open thing right of the list, left (after «‹» of its
+          // own), under the mouse — the head of the list is its one row of tabs and search (Gennady 05.12.2026, the canvas
+          // «Поиск и вкладки над списком»); the list alone — its own head, right. Hidden — the same place, standing. The
+          // list over the open thing comes under it: the same button stands over the left of its head (room left for it),
+          // a press there keeps the list.
           head.classList.toggle('lex-unit-head-room', u.hidden && i === 0);
-          if (u.canHide && !u.hidden && i === 0) {
+          const last = i === lay.vis.length - 1;
+          if (u.canHide && !u.hidden && ((last && i > 0) || (i === 0 && lay.vis.length === 1))) {
             const b = panelButton(u, 'list');
-            if (b.parentNode !== head || head.lastChild !== b) head.appendChild(b);
+            if (i > 0) {
+              const at = head.firstChild && head.firstChild.classList && head.firstChild.classList.contains('lex-board-back') ? head.firstChild.nextSibling : head.firstChild;
+              if (b.parentNode !== head || b !== at) head.insertBefore(b, at);
+            } else if (b.parentNode !== head || head.lastChild !== b) head.appendChild(b);
             panelAt = b;
           }
           if (u.hidden && j === 0) {

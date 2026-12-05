@@ -121,7 +121,10 @@
     const groups = all.length > 0 && all[0].kind === 'groups';
     const room = groups ? k + 1 : k;
     const inside = !!opt.ent && all.length > 0 && isLeaf(last().kind);
-    if (opt.ent && all.length) all.push({ kind: 'ent', lv: all.length, of: last().lv });
+    // The screen of whom a chat is with stands in the chat's place (Gennady 05.12.2026, the canvas «Карточка на месте
+    // чата»: what is pressed inside a block opens in it as the next level): it takes no column, the levels left of the chat
+    // stand as they stood. A screen of an agent over its list (its passport) is still a column of its own.
+    if (opt.ent && all.length && !inside) all.push({ kind: 'ent', lv: all.length, of: last().lv });
     let pv = 0;
     while (all.length < room && all.length && !opens(last()) && opt.preview) {
       const P = last();
@@ -139,11 +142,8 @@
     // again («Messengers › All»).
     let folded = groups && start > 0 ? [all[0]].concat(list.slice(0, start)) : list.slice(0, start);
     const crumbs = folded;
-    const screen = !opt.ent || !all.length ? null : vis.length > 1 ? 'beside' : 'alone';
-    // The screen of a chat stands inside the chat's column; alone there, the chat is hidden, not let go.
-    if (inside) {
-      if (screen === 'alone') { vis = folded.slice(-1); folded = folded.slice(0, -1); } else vis = vis.slice(0, -1);
-    }
+    // The screen of a chat stands inside the chat's column, in its place: the chat is hidden, not let go.
+    const screen = !opt.ent || !all.length ? null : inside ? 'alone' : vis.length > 1 ? 'beside' : 'alone';
     return { all, vis, folded, crumbs, tabs: groups && start === 0, k, pv, screen, inside };
   }
   // The widths of the visible columns (Gennady 02.12.2026, «Границы колонок»; the model of Telegram Desktop and of the

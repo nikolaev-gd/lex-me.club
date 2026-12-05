@@ -351,15 +351,27 @@
         onChange: (s) => {
           if (d.search.keep) d.search.keep.write(slot, s.isOpen && s.query ? { q: s.query } : null);
           d.search.changed(slot, s.isOpen && s.at && s.query ? s.words() : null);
+          if (!s.isOpen) x.asked = false;
           lay(x);
         },
       });
+      // The head of the list in a tile (В7.116; Gennady 05.12.2026, the canvas «Поиск и вкладки над списком» — one row):
+      // the tabs, the empty place, the circle of the search 28 at the right. The circle (or ⌘F) makes the row the field of
+      // the search, the whole width; Escape or × — the tabs again (the search closes, wc-messenger lay). A list with no
+      // tabs keeps the field standing.
+      x.loupe = global.WcUI ? global.WcUI.iconBtn('search', 'Search', (e) => { if (e) e.stopPropagation(); x.asked = true; lay(x); x.search.focus(); }, 'lex-search-open') : null;
       x.head = make('div', 'lex-today-head lex-search-head');
       x.head.append(x.search.field, make('span', 'lex-board-head-fill'));
+      if (x.loupe) x.head.appendChild(x.loupe);
+      // ⌘F and the way back from a chat focus the field: it stands first.
+      const focus0 = x.search.focus;
+      x.search.focus = (all) => { x.asked = true; lay(x); focus0(all); };
       return x;
     }
     // The list or what is found in its place: the search never touches the rows of the list, they are hidden under it.
+    // The head shows the field while the search is open or asked for (is-find), the tabs and the circle otherwise.
     function lay(x) {
+      if (x.head) x.head.classList.toggle('is-find', !!x.asked || x.search.isOpen);
       if (!x.card) return;
       x.card.classList.toggle('is-search', x.search.isOpen);
     }
@@ -706,7 +718,15 @@
       const want = kind === 'messenger' && !(o && o.noTabs) && (tabsNow().length > 1 || !!(F && F.known));
       const tText = want ? rowText(id, o) : '';
       if (!want && st.tabs) { st.tabs.el.remove(); st.tabs = null; st.tabsText = ''; }
-      if (want && !st.tabs) { st.tabs = tabsRow(kind, id, o); if (st.tabs) st.card.insertBefore(st.tabs.el, st.box); st.tabsText = tText; }
+      if (want && !st.tabs) { st.tabs = tabsRow(kind, id, o); st.tabsText = tText; }
+      // The tabs of a list with its search stand in its head, left of the circle of the search (one row, В7.116); else
+      // under the head, over the rows.
+      if (st.tabs) {
+        const hd = searched && searched.head;
+        if (hd) { if (st.tabs.el.parentNode !== hd || hd.firstChild !== st.tabs.el) hd.insertBefore(st.tabs.el, hd.firstChild); }
+        else if (st.tabs.el.parentNode !== st.card || st.tabs.el.nextSibling !== st.box) st.card.insertBefore(st.tabs.el, st.box);
+      }
+      if (searched) searched.head.classList.toggle('has-tabs', !!st.tabs);
       else if (want && st.tabs) {
         st.tabs.ask = o;
         if (tText !== st.tabsText && !st.tabs.row.busy) { paintRow(st.tabs, id, o); st.tabsText = tText; }

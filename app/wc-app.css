@@ -62,6 +62,7 @@
   --fg-faint:      rgba(0, 0, 0, .40);
 
   --line:          rgba(0, 0, 0, .10);
+  --line-faint:    rgba(0, 0, 0, .05);  /* lines inside a tile (В7.132): the frame of the tile stays --line */
   --line-strong:   rgba(0, 0, 0, .28);
 
   /* Not a hue — the "acts on press" tone. White on dark, near-black on light:
@@ -183,6 +184,7 @@
     --fg-faint:    var(--lex-dark-fg-faint);
 
     --line:        var(--lex-dark-line);
+    --line-faint:  var(--lex-dark-line-faint);
     --line-strong: var(--lex-dark-line-focus);
 
     --accent:      var(--lex-dark-accent);
@@ -225,6 +227,7 @@
   --fg-faint:    var(--lex-dark-fg-faint);
 
   --line:        var(--lex-dark-line);
+  --line-faint:  var(--lex-dark-line-faint);
   --line-strong: var(--lex-dark-line-focus);
 
   --accent:      var(--lex-dark-accent);
@@ -548,15 +551,14 @@ html[data-lex-embed] .wc-thread { padding-top: 0; }
 html[data-lex-embed-wait] .wc-thread, html[data-lex-embed-wait] .wc-composer-wrap { visibility: hidden; }
 .wc-embed-wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; text-align: center; font-size: 14px; line-height: 20px; color: var(--lex-section-faint, rgba(127, 127, 127, .8)); cursor: pointer; }
 html[data-lex-embed] .wc-thread .wc-turns { padding-top: 8px; }
-/* The feed of a chat tile ends under the line of its head (05.12.2026): its top 8 fades out, so a line scrolled up is
- * never cut off sharp at the line. And it ends over its field the same way (05.12.2026, Gennady: «да, сделай» — the
- * lines of the feed showed under the field and beside it, the field's band being transparent here): the feed fades out
- * in the 8 under the top of the field's band (10 over the field), nothing of it under the field or on either side of it.
- * The bottom follows the band's height (--wc-composer-h, watchBarHeights) as the field grows. */
+/* The feed of a chat tile comes right under its head, which has no band and no line (В7.101, В7.132; 05.12.2026): its top 8
+ * fades out, so a line scrolled up is never cut off sharp. Over its field it fades out in 72 (05.12.2026, the canvas
+ * «R2»): solid down to 36 over the top of the field's band, gone 36 under it — over the field nothing of the feed reads,
+ * beside it nothing shows. The bottom follows the band's height (--wc-composer-h, watchBarHeights) as the field grows. */
 html[data-lex-embed] .wc-thread {
   --lex-feed-end: calc(100% - var(--wc-composer-h, 88px));
-  -webkit-mask-image: linear-gradient(to bottom, transparent, var(--fg) 8px, var(--fg) var(--lex-feed-end), transparent calc(var(--lex-feed-end) + 8px));
-  mask-image: linear-gradient(to bottom, transparent, var(--fg) 8px, var(--fg) var(--lex-feed-end), transparent calc(var(--lex-feed-end) + 8px));
+  -webkit-mask-image: linear-gradient(to bottom, transparent, var(--fg) 8px, var(--fg) calc(var(--lex-feed-end) - 36px), transparent calc(var(--lex-feed-end) + 36px));
+  mask-image: linear-gradient(to bottom, transparent, var(--fg) 8px, var(--fg) calc(var(--lex-feed-end) - 36px), transparent calc(var(--lex-feed-end) + 36px));
 }
 html[data-lex-embed] .wc-composer-wrap { --lex-composer-out-x: 8px; --lex-composer-out-bottom: 8px; background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; border-top-color: transparent; }
 /* A chat over a tile on the whole board whose notch round the Lex button reaches into its bottom right (05.12.2026,

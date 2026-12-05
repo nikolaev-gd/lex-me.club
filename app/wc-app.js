@@ -4848,7 +4848,10 @@
     const AG = { waiting: 'Waiting for you', working: 'Working', closed: 'Closed' };
     const sub = kind === 'agent' ? (ag ? `${ag.name}${AG[data.agent.state] ? ` · ${AG[data.agent.state]}` : ''}` : '') : kind === 'group' ? (where ? `Group · ${where}` : 'Group')
       : kind === 'order' ? 'Profi.ru' : where;
-    return { kind, chatKey: String(data.chatKey), person: data.ref ? String(data.ref) : null, name: String(data.client || data.title || ''), photo: data.photo || null, sub, agent: ag };
+    // What the pill of the head says after the name under the mouse (В7.132): a person — his position (the row's own
+    // `position`, written by Gennady; none yet — nothing), a chat with an agent — its topic, an order — its title.
+    const about = kind === 'person' ? String(data.position || '') : kind === 'agent' || kind === 'order' ? String(data.title || '') : '';
+    return { kind, chatKey: String(data.chatKey), person: data.ref ? String(data.ref) : null, name: String(data.client || data.title || ''), photo: data.photo || null, sub, agent: ag, about };
   }
   // The press of the head of the open chat (lex-profi.js personOpen, bar): the screen opens or closes. null in a frame.
   function whoScreen() {

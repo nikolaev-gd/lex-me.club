@@ -354,11 +354,13 @@
   background: var(--lex-section-raised, rgba(127, 127, 127, .2));
   color: var(--lex-section-fg, inherit);
 }
+.lex-face.is-24 { width: 24px; height: 24px; border-radius: 6px; }
 .lex-face.is-40 { width: 40px; height: 40px; border-radius: 10px; }
 .lex-face.is-48 { width: 48px; height: 48px; border-radius: 12px; }
 .lex-face.is-96 { width: 96px; height: 96px; border-radius: 18px; }
 .lex-face .lex-mark { stroke-width: 1.8; }
 /* The sizes are written here too: a host page sizes every svg (the page: 20 and a line of 1.9). */
+.lex-face.is-24 .lex-mark { width: 14px; height: 14px; }
 .lex-face.is-40 .lex-mark { width: 20px; height: 20px; }
 .lex-face.is-48 .lex-mark { width: 24px; height: 24px; }
 .lex-face.is-96 .lex-mark { width: 48px; height: 48px; }
@@ -616,13 +618,6 @@ button.lex-section-head { cursor: pointer; }
 .lex-board-block.is-full .lex-board-sec .lex-section > .lex-section-bar.lex-today-head { padding-right: 88px; }
 .lex-board-block .lex-unit-col:not(:last-child) .lex-board-sec .lex-section > .lex-section-bar.lex-today-head { padding-right: 12px; }
 .lex-board-sec .lex-section-bar > .lex-board-ent-close { flex: 0 0 auto; }
-.lex-board-sec .lex-section > .lex-section-bar:has(+ .lex-unit-path) { border-bottom-color: transparent; }
-.lex-board-sec .lex-section > .lex-unit-path { order: -2; border-bottom: 1px solid var(--lex-section-line, rgba(127, 127, 127, .25)); }
-/* «‹» stands where it stood on the column of the agent: at the left of its 44 with a word beside it there (from 400). */
-.lex-unit-col .lex-board-sec .lex-section-bar:has(+ .lex-unit-path) .lex-section-slot > .lex-section-back { padding: 0 0 0 4px; }
-@container lex-section-place (min-width: 400px) {
-  .lex-unit-col .lex-board-sec .lex-section-bar:has(+ .lex-unit-path) .lex-section-slot > .lex-section-back { justify-content: flex-start; padding: 0 0 0 2px; }
-}
 /* One ⋯ in the head of a tile: the section's own is the tile's (lex-today.js tileMenu), on the whole board too (04.12.2026). */
 .lex-board-block .lex-board-sec .lex-docs-more { display: none; }
 .lex-board-sec > .lex-unit-leaf { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden; }
@@ -952,6 +947,15 @@ html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) 
   transition: box-shadow 200ms ease, opacity 150ms ease;
 }
 .lex-board.is-still .lex-board-block { position: absolute; left: 0; top: 0; border-radius: 18px; overflow: hidden; }
+/* The lines inside a tile — between its list and its chat, between columns, under a head, between rows — are white 5 %
+ * (--line-faint; Gennady 05.12.2026, the canvas «Внешняя рамка и внутренние линии»): one frame outside (--line, below),
+ * a soft division inside. */
+.lex-board-block { --lex-section-line: var(--line-faint, var(--lex-dark-line-faint)); }
+/* The heads inside a tile have no band (Gennady 05.12.2026, «Одна шапка на все виды плиток»): no line under the head of a
+ * section or a list, and a head that stays over its scrolling rows fades into them — its ground solid in its top 35 %,
+ * gone at its bottom — instead of a ground of its own. */
+.lex-board-block .lex-section > .lex-section-bar { border-bottom-color: transparent; }
+.lex-board-block > .lex-today > .lex-today-head:first-child { background: linear-gradient(var(--lex-section-surface, var(--bg)) 35%, transparent); }
 /* The frame of a tile (Gennady 05.12.2026, the board «B. Полоса — тоже блок»): a line 1 of --line inside, on a layer of
  * its own over what the tile holds (the sticky head, a chat's feed), so nothing covers it and the size of the tile stays
  * as it was; under the mouse (or over its live chat, .is-pointed — wc-board-live.js) --line-strong in 120 ms. The rings
@@ -1393,9 +1397,70 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
  * not open: its line and its last messages, a press opens it inside. The block a chat is merged into is lit (is-merge),
  * the chat block a message is carried onto too (is-drop) — the yellow of the line of a place. */
 .lex-board-block > .lex-today.lex-board-chat, .lex-peek-body > .lex-today.lex-board-chat { display: flex; flex-direction: column; overflow: hidden; }
-/* The head of a chat tile ends in a line 1 of --line (05.12.2026), drawn inside it: the head keeps its height. */
-.lex-board-chat-head { flex: 0 0 auto; gap: 8px; padding: 0 6px 0 12px; box-shadow: inset 0 -1px 0 var(--line); }
+/* The head of a chat tile (В7.101, В7.132; Gennady 05.12.2026, the canvas «R2 — маленькая пилюля справа»): no band — no
+ * ground and no line, a strip 52 (4 + 44 + 4) on the ground of the tile; the feed comes right under it and fades out in its
+ * top 8 (wc-app.css). The live chat is a frame in a layer over the tiles (wc-board-live.js): what lay under it could not be
+ * pressed, so the feed does not go under the head's buttons. «‹» stands in its zone 44 at 4 from the top and the left,
+ * the pill «who is it» and the pencil end 10 from the right, their centre 26 from the top — the centre of «‹». Its empty
+ * place still carries the tile and takes a double click. */
+.lex-board-chat-head { flex: 0 0 auto; gap: 8px; padding: 0 6px 0 12px; }
 .lex-board-chat.is-live > .lex-board-chat-head { padding-left: 4px; }
+.lex-board-pane-chat > .lex-board-chat-head { height: 52px; min-height: 0; padding: 4px calc(10px + var(--lex-head-more, 0px)) 4px 4px; gap: 8px; background: transparent; }
+/* While a tile still has its ⋯ (lex-board.js; it goes by the decision of 05.12.2026, «Плитка без меню ⋯») and, on the whole
+ * board, the exit button, the right end of the last head keeps their room: they stand where the photo of the pill does
+ * and come under the same mouse. With them gone the pill stands in its place by itself. */
+.lex-board-block:has(> .lex-grid-more) { --lex-head-more: 40px; }
+.lex-board-block:has(> .lex-grid-more):has(> .lex-board-exit) { --lex-head-more: 84px; }
+.lex-board-block .lex-unit-col:not(:last-child) .lex-board-pane-chat > .lex-board-chat-head { --lex-head-more: 0px; }
+/* Glass (lex-palette.css glass): the circle of «‹», of the pencil, of the panel of a unit, the pill and the row of tabs —
+ * the ground --glass, a line 1 of --line, the feed blurred 12 under it. */
+.lex-board-glass { background: var(--glass, var(--lex-dark-glass)); border: 1px solid var(--line); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+/* «‹» and the pencil: a circle 32 in the zone 44 («‹»), a circle 32 (the pencil, 8 left of the pill). */
+.lex-board-chat-head > .lex-board-back.lex-board-glass, .lex-board-chat-head > .lex-unit-back { position: relative; flex: 0 0 44px; width: 44px; height: 44px; margin: 0; padding: 0; border: 0; background: none;
+  -webkit-backdrop-filter: none; backdrop-filter: none; color: var(--fg-soft, var(--fg)); }
+.lex-board-chat-head > .lex-board-back::before, .lex-board-chat-head > .lex-unit-back::before { content: ""; position: absolute; left: 6px; top: 6px; width: 32px; height: 32px; box-sizing: border-box; border-radius: 50%;
+  background: var(--glass, var(--lex-dark-glass)); border: 1px solid var(--line); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); transition: background-color 120ms ease; }
+.lex-board-chat-head > .lex-board-back:hover::before, .lex-board-chat-head > .lex-unit-back:hover::before { background: var(--bg-raised, var(--lex-dark-raised)); }
+.lex-board-chat-head > :is(.lex-board-back, .lex-unit-back):is(:hover, :active) { background: none; }
+/* The panel of a unit (В7.120) in the head of its chat: the same glass circle 32, under the mouse, beside «‹». */
+.lex-board-chat-head > .lex-unit-panel { opacity: 0; transition: opacity 120ms ease; }
+.lex-board-chat-head > .lex-unit-panel::before { border-radius: 50%; background: var(--glass, var(--lex-dark-glass)); border: 1px solid var(--line); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+.lex-board-chat-head > .lex-unit-panel:hover::before { background: var(--bg-raised, var(--lex-dark-raised)); }
+.lex-board-block:hover .lex-board-chat-head > .lex-unit-panel, .lex-board-chat-head > .lex-unit-panel:focus-visible, .lex-board-chat-head > .lex-unit-panel.is-in { opacity: 1; }
+@media (hover: none) { .lex-board-chat-head > .lex-unit-panel { opacity: 1; } }
+.lex-board-chat-head > .lex-board-back svg, .lex-board-chat-head > .lex-unit-back svg { position: relative; width: 18px; height: 18px; }
+.lex-board-chat-head > .lex-unit-back.has-name { width: 44px; max-width: none; padding: 0; }
+.lex-board-chat-head > .lex-unit-back > .lex-unit-back-name { display: none; }
+.lex-board-chat-head > .lex-board-new { flex: 0 0 32px; width: 32px; height: 32px; padding: 0; border-radius: 50%; color: var(--fg-soft, var(--fg)); opacity: 0; transition: opacity 120ms ease; }
+.lex-board-chat-head > .lex-board-new:hover { background: var(--bg-raised, var(--lex-dark-raised)); }
+.lex-board-chat-head > .lex-board-new svg { width: 18px; height: 18px; }
+.lex-board-block:hover .lex-board-chat-head > .lex-board-new, .lex-board-chat-head > .lex-board-new:focus-visible, .lex-board-pane-chat:hover > .lex-board-chat-head > .lex-board-new { opacity: 1; }
+@media (hover: none) { .lex-board-chat-head > .lex-board-new { opacity: 1; } }
+/* The pill «who is it» (В7.132): 32 high, radius 16, padding 0 3 0 12, the name 14/600 --fg, 8, the photo 24 (its centre
+ * 26 from the top and the right of the tile). Under the mouse, in the keys' focus and at a first touch (is-open) it only
+ * grows to the left, one line: « · » and what is said of him 14/400 --fg-muted, cut with «…»; the name stays whole. At
+ * most the tile without the zone of «‹» (48) and 16. Escape (is-shut) folds it until the mouse leaves. */
+.lex-board-pill, .lex-board-ent-back.is-glass { position: relative; isolation: isolate; display: inline-flex; align-items: center; box-sizing: border-box; height: 44px; margin: 0;
+  border: 0; border-radius: 0; background: none; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
+.lex-board-pill { flex: 0 1 auto; gap: 8px; min-width: 0; max-width: calc(100% - 50px); padding: 0 3px 0 12px; }
+/* The glass of the pill: 32 high in its zone 44, radius 16, the ground --glass, a line 1 of --line, the feed blurred 12. */
+.lex-board-pill::before, .lex-board-ent-back.is-glass::before { content: ""; position: absolute; inset: 6px 0; z-index: -1; box-sizing: border-box; border-radius: 16px;
+  background: var(--glass, var(--lex-dark-glass)); border: 1px solid var(--line); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); transition: background-color 120ms ease; }
+.lex-board-pill:is(:hover, :active), .lex-board-ent-back.is-glass:is(:hover, :active) { background: none; }
+.lex-board-pill:hover::before, .lex-board-ent-back.is-glass:hover::before { background: var(--bg-raised, var(--lex-dark-raised)); }
+.lex-board-pill:focus-visible, .lex-board-ent-back.is-glass:focus-visible { outline: none; }
+.lex-board-pill:focus-visible::before, .lex-board-ent-back.is-glass:focus-visible::before { outline: 2px solid var(--line-strong); outline-offset: 2px; }
+.lex-board-pill.is-still { padding-right: 12px; cursor: inherit; }
+.lex-board-pill-words { display: flex; flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; font-size: 14px; line-height: 20px; }
+.lex-board-pill-name { flex: 0 0 auto; font-weight: 600; color: var(--fg); }
+.lex-board-pill.is-still .lex-board-pill-name { flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; }
+.lex-board-pill-about { flex: 0 1 auto; min-width: 0; max-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 400; color: var(--fg-muted);
+  opacity: 0; transition: max-width 120ms ease-out, opacity 120ms ease-out; }
+.lex-board-pill.has-about:is(:hover, :focus-visible, .is-open):not(.is-shut) .lex-board-pill-about { max-width: 100vw; opacity: 1; }
+.lex-board-pill-face { flex: 0 0 24px; }
+.lex-board-pill.is-still:hover::before { background: var(--glass, var(--lex-dark-glass)); }
+.lex-board-who.lex-board-pill[aria-pressed="true"]::before { background: var(--bg-active, var(--lex-dark-active)); }
+@media (prefers-reduced-motion: reduce) { .lex-board-pill-about, .lex-board-chat-head > .lex-board-new { transition: none; } }
 .lex-board-chat-head > .lex-today-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The place of a live chat in its tile (its frame stands over it, wc-board-live.js); the ring of the tile in work. */
 .lex-board-live-host { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; }
@@ -1405,12 +1470,12 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 .lex-board-more { margin-left: auto; }
 /* The search of the open chat in the head of its tile (wc-board-chat.js headOf moves the window's magnifier and line of
  * the search in, the same nodes): the magnifier left of ⋯ of the tile, the line over the whole head. */
-.lex-board-pane-chat > .lex-board-chat-head { position: relative; }
-.lex-board-block:not(.is-full) .lex-board-pane-chat > .lex-board-chat-head { padding-right: 44px; }
-.lex-board-block.is-full .lex-board-pane-chat > .lex-board-chat-head { padding-right: 88px; }
 .lex-board-chat-head > .wc-find-open { flex: 0 0 auto; }
 .lex-board-chat-head > .wc-find { padding: 0 6px 0 8px; }
 .lex-board-tabs { display: flex; flex: 1 1 auto; gap: 6px; min-width: 0; padding: 4px 0; overflow-x: auto; scrollbar-width: none; }
+/* The tabs of a merged tile stand in the pill's place, on the same glass, as high (В7.132): 32, radius 16. */
+.lex-board-chat-head > .lex-board-tabs.lex-board-glass { flex: 0 1 auto; align-items: center; gap: 2px; height: 32px; box-sizing: border-box; max-width: calc(100% - 50px); padding: 0 3px; border-radius: 16px; }
+.lex-board-chat-head > .lex-board-tabs > .lex-board-tab { height: 26px; min-height: 0; padding: 0 10px; border-radius: 13px; font-size: 14px; }
 /* A tab keeps its short name whole and never shrinks (zahod 4: a second tab was cut to «Мар»); the row scrolls sideways. */
 .lex-board-tab { flex: none; white-space: nowrap; }
 /* The tab on the screen opens the screen of whom its chat is with: pressed again — it stands pressed while it is open. */
@@ -1442,9 +1507,8 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
    the face and at least 60 of the name (2 + 36 + 8 + 60 + 10), the name and its line end in «…». It gives way first down
    to that, then the empty place (24, a double click there) goes; a head with no room for the magnifier too hides it. */
 .lex-board-chat-head { container: lex-board-head / inline-size; }
-.lex-board-chat-head > .lex-board-who { flex: 0 100 auto; min-width: 116px; }
-@container lex-board-head (max-width: 241px) { .lex-board-chat-head > .lex-board-find { display: none; } }
-.lex-board-who[aria-pressed="true"] { background: var(--bg-active); }
+.lex-board-chat-head > .lex-board-who { flex: 0 1 auto; min-width: 0; }
+
 .lex-board-head-fill { flex: 1 1 24px; align-self: stretch; min-width: 0; }
 /* Tabs take the room before the empty place: the place never covers a tab (the review: the tab on the screen half under
    it); the row of tabs scrolls and keeps the tab on the screen in view (wc-board-chat.js headOf). */
@@ -1465,6 +1529,12 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 .lex-board-ent-back { flex: 0 1 auto; min-width: 0; gap: 4px; }
 .lex-board-ent-back svg { flex: none; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .lex-board-ent-back-name { overflow: hidden; color: var(--fg); font-size: 15px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+/* «‹ Коля» over the screen in the chat's place (В7.132; the canvas «Карточка на месте чата»): a glass pill 32, radius 16,
+ * in its zone 44, «‹» 18 whose centre stands 26 from the top and the left of the tile, as «‹» of the chat, the name 14/600 --fg. */
+.lex-board-ent.is-alone > .lex-board-chat-head:not(.is-over) { height: 52px; padding-left: 10px; }
+.lex-board-ent-back.is-glass { flex: 0 1 auto; min-width: 0; gap: 4px; padding: 0 12px 0 6px; }
+.lex-board-ent-back.is-glass svg { width: 18px; height: 18px; }
+.lex-board-ent-back.is-glass .lex-board-ent-back-name { font-size: 14px; line-height: 20px; }
 .lex-board-ent-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px 16px; scrollbar-width: thin; user-select: text; -webkit-user-select: text; }
 /* A tile on the whole board: the tiles under it are hidden, and so are the places of their live chats (wc-board-live.js
  * hides a frame whose place is display: none; a place under visibility: hidden would keep its frame over the tile) — all
@@ -1514,6 +1584,33 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 .wc-folder-list .lex-search-group.is-first { padding-top: 8px; }
 .lex-search-head > .lex-board-back { margin: 0 2px 0 -8px; }
 .lex-search-head > .lex-board-head-fill { flex: 0 0 24px; }
+/* The head of a list with tabs in a tile — one row 44 (В7.116; Gennady 05.12.2026, the canvas «Поиск и вкладки над
+ * списком»): the tabs as pills 28 at the left (the chosen one filled, no bar under it, no line under the row), the empty
+ * place, the circle of the search 28 in its zone 44 at the right. Pressed (or ⌘F) — the row is the field of the search
+ * (lex-search.css, 36, × in its zone 44) the whole width, the tabs hidden; Escape or × — the tabs again. */
+.lex-search-head > .lex-search-open { display: none; }
+.lex-search-head.has-tabs { padding: 0 8px; }
+.lex-unit-col:not(:last-child) .lex-search-head.has-tabs { padding-right: 8px; }
+.lex-search-head.has-tabs:not(.is-find) > .lex-search { display: none; }
+.lex-search-head.has-tabs.is-find > .lex-board-list-tabs, .lex-search-head.has-tabs.is-find > .lex-search-open { display: none; }
+.lex-search-head.has-tabs:not(.is-find) > .lex-board-head-fill { flex: 1 1 24px; }
+.lex-search-head > .lex-board-list-tabs { flex: 0 1 auto; min-width: 0; padding: 0; }
+.lex-search-head .lex-folder-row { align-items: center; box-shadow: none; }
+.lex-search-head .wc-tabs.is-folders { gap: 4px; padding: 0; box-shadow: none; }
+.lex-search-head .wc-tabs.is-folders .wc-tab { height: 28px; padding: 0 10px; border-radius: 14px; font-size: 14px; font-weight: 600; transition: background-color 120ms ease, color 120ms ease; }
+.lex-search-head .wc-tabs.is-folders .wc-tab:hover:not([aria-selected="true"]) { background: var(--bg-hover); }
+.lex-search-head .wc-tabs.is-folders .wc-tab[aria-selected="true"] { background: var(--bg-active); color: var(--fg); }
+.lex-search-head .wc-tabs.is-folders .wc-tab[aria-selected="true"]::after { content: none; }
+.lex-search-head .lex-folder-row > .wc-icon-btn { width: 28px; height: 28px; border-radius: 14px; }
+.lex-search-head .lex-folder-row > .wc-icon-btn svg { width: 18px; height: 18px; }
+.lex-search-head.has-tabs:not(.is-find) > .lex-search-open { position: relative; display: inline-flex; flex: 0 0 44px; width: 44px; height: 44px; margin: 0 -8px 0 0; padding: 0;
+  box-sizing: border-box;
+  border: 0; border-radius: 50%; background: none; color: var(--fg-soft, var(--fg)); }
+.lex-search-head > .lex-search-open::before { content: ""; position: absolute; left: 8px; top: 8px; width: 28px; height: 28px; border-radius: 50%; background: var(--bg-hover); transition: background-color 120ms ease; }
+.lex-search-head > .lex-search-open:hover::before { background: var(--bg-active); }
+.lex-search-head > .lex-search-open:is(:hover, :active) { background: none; }
+.lex-search-head > .lex-search-open svg { position: relative; width: 16px; height: 16px; }
+.lex-search-head.is-find { padding-right: 12px; }
 .lex-board-list.is-search > .lex-board-list-tabs, .lex-board-list.is-search > .lex-board-list-rows:not(.lex-search-found) { display: none; }
 .lex-board-list-rows .lex-section-row.is-picked { background: var(--lex-section-active, rgba(127, 127, 127, .2)); }
 .lex-board-pane-list { display: flex; flex-direction: column; flex: 0 0 clamp(260px, 50%, 560px); min-width: 0; min-height: 0; border-right: 1px solid var(--lex-section-line, rgba(127, 127, 127, .25)); }
@@ -1581,11 +1678,6 @@ html.lex-split-drag, html.lex-split-drag * { cursor: col-resize !important; }
 .lex-unit-back.has-name { width: auto; max-width: 50%; gap: 2px; padding-right: 8px; }
 .lex-unit-back svg { flex: none; width: 24px; height: 24px; }
 .lex-unit-back-name { overflow: hidden; color: var(--fg); font-size: 15px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
-/* The path folded: a second line under the head of the first column; a press — the menu of the whole path. */
-.lex-unit-path { flex: 0 0 auto; display: block; box-sizing: border-box; width: 100%; min-height: 20px; margin-top: -6px; padding: 0 12px 4px 48px; border: 0; background: none;
-  color: var(--fg-muted, var(--lex-section-muted)); font: inherit; font-size: 12px; line-height: 16px; text-align: left; white-space: nowrap;
-  overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
-.lex-unit-path:hover { color: var(--fg); }
 .lex-unit-note { flex: 0 0 auto; padding: 4px 12px; border-bottom: 1px solid var(--lex-section-line, rgba(127, 127, 127, .25));
   color: var(--fg-muted, var(--lex-section-muted)); font-size: 12px; line-height: 16px; }
 /* Pulled out (wave 4): a row whose thing stands on the board as a block of its own says «on board»; the screen of whom a
