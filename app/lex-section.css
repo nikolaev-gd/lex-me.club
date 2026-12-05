@@ -967,6 +967,15 @@ html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) 
  * (--line-faint; Gennady 05.12.2026, the canvas «Внешняя рамка и внутренние линии»): one frame outside (--line, below),
  * a soft division inside. */
 .lex-board-block { --lex-section-line: var(--line-faint, var(--lex-dark-line-faint)); }
+/* One ground for every button of a corner of a tile (Gennady 05.12.2026 ~21:20: «как будто разных размеров в высоту, и
+ * цвет у них разный… выдерживать цвет фона, окантовка, всё»): «who is it», the square of the clean view, «‹», the pencil,
+ * the tabs of a merged tile, the panel of a unit, the plates and squares of a head — 32 high, the ground --bg-raised whole
+ * (a ground seen through took the colour of what lay under it: blue over a bubble, grey over the tile), a line 1 of
+ * --line, the radius --radius-sm; under the mouse --bg-hover over it, pressed --bg-active over it. */
+.lex-board, .lex-board-block {
+  --lex-corner-bg: var(--bg-raised, var(--lex-dark-raised)); --lex-corner-line: var(--line); --lex-corner-r: var(--radius-sm, 10px);
+  --lex-corner-hover: linear-gradient(var(--bg-hover, var(--lex-dark-hover)), var(--bg-hover, var(--lex-dark-hover))) var(--lex-corner-bg);
+  --lex-corner-on: linear-gradient(var(--bg-active, var(--lex-dark-active)), var(--bg-active, var(--lex-dark-active))) var(--lex-corner-bg); }
 /* The heads inside a tile have no band (Gennady 05.12.2026, «Одна шапка на все виды плиток»; ~19:20: «убери вот эту серую
  * полоску наверху»): no line under the head of a section or a list, no ground and no shade — the head lies over the
  * content in its corners and the content runs to the top of the tile under it (a block: its sticky head over its own
@@ -981,8 +990,8 @@ html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) 
 .lex-board-block .lex-unit-col > .lex-today > .lex-today-head:first-child:not(.lex-board-chat-head) + *,
 .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today > .lex-today-head:first-child:not(.lex-board-chat-head) + * { padding-top: 44px; scroll-padding-top: 44px; }
 :is(.lex-board-block > .lex-today, .lex-board-block .lex-unit-col > .lex-today, .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > :is(.lex-today-title:not(:empty), .lex-today-count, .lex-tile-hsub, .lex-today-link, .lex-unit-word) {
-  display: inline-flex; align-items: center; height: 32px; box-sizing: border-box; padding: 0 10px; border-radius: var(--radius-sm, 8px);
-  background: color-mix(in srgb, var(--bg-raised, var(--lex-dark-raised)) 86%, transparent); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+  display: inline-flex; align-items: center; height: 32px; box-sizing: border-box; padding: 0 10px; border: 1px solid var(--lex-corner-line); border-radius: var(--lex-corner-r);
+  background: var(--lex-corner-bg); }
 :is(.lex-board-block > .lex-today, .lex-board-block .lex-unit-col > .lex-today, .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > .lex-today-title:has(+ :is(.lex-today-count, .lex-tile-hsub)) {
   padding-right: 4px; border-top-right-radius: 0; border-bottom-right-radius: 0; }
 :is(.lex-board-block > .lex-today, .lex-board-block .lex-unit-col > .lex-today, .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > .lex-today-title + :is(.lex-today-count, .lex-tile-hsub) {
@@ -990,7 +999,7 @@ html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) 
 :is(.lex-board-block > .lex-today, .lex-board-block .lex-unit-col > .lex-today, .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > .lex-today-title { flex: 0 1 auto; min-width: 0; column-gap: .3em; white-space: nowrap; }
 :is(.lex-board-block > .lex-today, .lex-board-block .lex-unit-col > .lex-today, .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > :is(.lex-today-title:not(:has(+ :is(.lex-today-count, .lex-tile-hsub))), .lex-today-title + :is(.lex-today-count, .lex-tile-hsub)) { margin-right: auto; }
 :is(.lex-board-block > .lex-today, .lex-board-block .lex-unit-col > .lex-today, .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > .lex-today-link:hover {
-  background: var(--bg-raised, var(--lex-dark-raised)); }
+  background: var(--lex-corner-hover); }
 /* A section opened inside a tile («All news», «Waiting», «Archived», the settings of Profi.ru — wc-board-section.js) and a
  * page of Docs in a tile (wc-board-doc.js) have the same head (05.12.2026 evening, «одна шапка на все виды плиток»): it
  * lies over the section, no band, no line, no ground, no shade; the text runs to the top of the tile under it. «‹» — the
@@ -1007,10 +1016,10 @@ html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) 
 :is(.lex-board-block .lex-board-sec .lex-section > .lex-section-bar, .lex-board-block .lex-section-bar > .lex-section-slot, .lex-board-doc-head) > :is(.lex-section-back, .lex-unit-back) {
   position: relative; flex: 0 0 44px; width: 44px; height: 44px; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; color: var(--fg-soft, var(--fg)); }
 :is(.lex-board-block .lex-board-sec .lex-section > .lex-section-bar, .lex-board-block .lex-section-bar > .lex-section-slot, .lex-board-doc-head) > :is(.lex-section-back, .lex-unit-back)::before {
-  content: ""; position: absolute; left: 6px; top: 6px; width: 32px; height: 32px; box-sizing: border-box; border-radius: 50%;
-  background: var(--glass, var(--lex-dark-glass)); border: 1px solid var(--line); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); transition: background-color 120ms ease; }
+  content: ""; position: absolute; left: 6px; top: 6px; width: 32px; height: 32px; box-sizing: border-box; border-radius: var(--lex-corner-r);
+  background: var(--lex-corner-bg); border: 1px solid var(--lex-corner-line); }
 :is(.lex-board-block .lex-board-sec .lex-section > .lex-section-bar, .lex-board-block .lex-section-bar > .lex-section-slot, .lex-board-doc-head) > :is(.lex-section-back, .lex-unit-back):is(:hover, :active) { background: none; }
-:is(.lex-board-block .lex-board-sec .lex-section > .lex-section-bar, .lex-board-block .lex-section-bar > .lex-section-slot, .lex-board-doc-head) > :is(.lex-section-back, .lex-unit-back):hover::before { background: var(--bg-raised, var(--lex-dark-raised)); }
+:is(.lex-board-block .lex-board-sec .lex-section > .lex-section-bar, .lex-board-block .lex-section-bar > .lex-section-slot, .lex-board-doc-head) > :is(.lex-section-back, .lex-unit-back):hover::before { background: var(--lex-corner-hover); }
 :is(.lex-board-block .lex-board-sec .lex-section > .lex-section-bar, .lex-board-block .lex-section-bar > .lex-section-slot, .lex-board-doc-head) > :is(.lex-section-back, .lex-unit-back) svg { position: relative; width: 18px; height: 18px; }
 .lex-board-doc-head > .lex-unit-back.has-name { width: 44px; max-width: none; }
 .lex-board-doc-head > .lex-unit-back > .lex-unit-back-name { display: none; }
@@ -1019,12 +1028,11 @@ html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) 
 .lex-board-block .lex-board-sec .lex-section > .lex-section-bar .lex-section-head,
 .lex-board-doc-head > :is(.lex-board-doc-title, .lex-board-doc-state:not(:empty)) {
   display: inline-flex; flex-direction: column; justify-content: center; flex: 0 1 auto; min-width: 0; min-height: 32px; box-sizing: border-box; margin: 0; padding: 0 10px;
-  border-radius: var(--radius-sm, 8px); background: color-mix(in srgb, var(--bg-raised, var(--lex-dark-raised)) 86%, transparent);
-  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); font-size: 15px; font-weight: 600; line-height: 20px; }
+  border: 1px solid var(--lex-corner-line); border-radius: var(--lex-corner-r); background: var(--lex-corner-bg); font-size: 15px; font-weight: 600; line-height: 20px; }
 .lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-title { display: block; line-height: 32px; height: 32px; margin-right: auto; }
 .lex-board-block .lex-board-sec .lex-section > .lex-section-bar .lex-section-head { padding: 4px 10px; }
 .lex-board-doc-head > .lex-board-doc-title { display: block; height: 32px; line-height: 32px; }
-.lex-board-doc-head > .lex-board-doc-title:hover { color: var(--fg); background: var(--bg-raised, var(--lex-dark-raised)); }
+.lex-board-doc-head > .lex-board-doc-title:hover { color: var(--fg); background: var(--lex-corner-hover); }
 .lex-board-doc-head > .lex-board-doc-state:not(:empty) { flex: 0 0 auto; margin-left: auto; font-size: 12px; font-weight: 400; }
 .lex-board-doc-head > .lex-board-doc-state:empty { flex: 1 1 auto; }
 .lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-tools { gap: 8px; margin-right: 0; }
@@ -1032,11 +1040,11 @@ html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) 
 :is(.lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-tools > .lex-section-icon, .lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-board-ent-close, .lex-board-block .lex-board-sec .lex-section-slot > .lex-section-head-action) {
   position: relative; isolation: isolate; width: 32px; min-width: 32px; height: 44px; padding: 0; box-sizing: border-box; border: 0; border-radius: 0; background: none; color: var(--fg-muted); }
 :is(.lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-tools > .lex-section-icon, .lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-board-ent-close, .lex-board-block .lex-board-sec .lex-section-slot > .lex-section-head-action)::before {
-  content: ""; position: absolute; inset: 6px 0; z-index: -1; box-sizing: border-box; border: 1px solid var(--line); border-radius: var(--radius-sm, 8px);
-  background: color-mix(in srgb, var(--bg-raised, var(--lex-dark-raised)) 86%, transparent); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); transition: background-color 120ms ease; }
+  content: ""; position: absolute; inset: 6px 0; z-index: -1; box-sizing: border-box; border: 1px solid var(--lex-corner-line); border-radius: var(--lex-corner-r);
+  background: var(--lex-corner-bg); }
 .lex-board-block .lex-board-sec .lex-section-slot > .lex-section-head-action { width: auto; padding: 0 10px; }
 :is(.lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-tools > .lex-section-icon, .lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-board-ent-close, .lex-board-block .lex-board-sec .lex-section-slot > .lex-section-head-action):is(:hover, :active) { background: none; color: var(--fg); }
-:is(.lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-tools > .lex-section-icon, .lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-board-ent-close, .lex-board-block .lex-board-sec .lex-section-slot > .lex-section-head-action):hover::before { background: var(--bg-raised, var(--lex-dark-raised)); }
+:is(.lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-tools > .lex-section-icon, .lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-board-ent-close, .lex-board-block .lex-board-sec .lex-section-slot > .lex-section-head-action):hover::before { background: var(--lex-corner-hover); }
 .lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-board-ent-close svg { width: 18px; height: 18px; }
 /* The frame of a tile (Gennady 05.12.2026, the board «B. Полоса — тоже блок»): a line 1 of --line inside, on a layer of
  * its own over what the tile holds (the sticky head, a chat's feed), so nothing covers it and the size of the tile stays
@@ -1494,27 +1502,26 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
  * its room. */
 .lex-board-block:has(> .lex-board-exit) { --lex-head-more: 40px; }
 .lex-board-block .lex-unit-col:not(:last-child) .lex-board-pane-chat > .lex-board-chat-head { --lex-head-more: 0px; }
-/* Glass (lex-palette.css glass): the circle of «‹», of the pencil, of the panel of a unit, the pill and the row of tabs —
- * the ground --glass, a line 1 of --line, the feed blurred 12 under it. */
-.lex-board-glass { background: var(--glass, var(--lex-dark-glass)); border: 1px solid var(--line); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
-/* «‹» and the pencil: a circle 32 in the zone 44 («‹»), a circle 32 (the pencil, 8 left of the pill). */
+/* The ground of «‹», the pencil, the panel of a unit and the row of tabs: the one ground of a corner (--lex-corner-*). */
+.lex-board-glass { background: var(--lex-corner-bg); border: 1px solid var(--lex-corner-line); border-radius: var(--lex-corner-r); }
+/* «‹» and the pencil: a square 32 of the one ground of a corner in the zone 44 («‹»), a square 32 (the pencil, 8 left of the pill). */
 .lex-board-chat-head > .lex-board-back.lex-board-glass, .lex-board-chat-head > .lex-unit-back { position: relative; flex: 0 0 44px; width: 44px; height: 44px; margin: 0; padding: 0; border: 0; background: none;
   -webkit-backdrop-filter: none; backdrop-filter: none; color: var(--fg-soft, var(--fg)); }
-.lex-board-chat-head > .lex-board-back::before, .lex-board-chat-head > .lex-unit-back::before { content: ""; position: absolute; left: 6px; top: 6px; width: 32px; height: 32px; box-sizing: border-box; border-radius: 50%;
-  background: var(--glass, var(--lex-dark-glass)); border: 1px solid var(--line); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); transition: background-color 120ms ease; }
-.lex-board-chat-head > .lex-board-back:hover::before, .lex-board-chat-head > .lex-unit-back:hover::before { background: var(--bg-raised, var(--lex-dark-raised)); }
+.lex-board-chat-head > .lex-board-back::before, .lex-board-chat-head > .lex-unit-back::before { content: ""; position: absolute; left: 6px; top: 6px; width: 32px; height: 32px; box-sizing: border-box; border-radius: var(--lex-corner-r);
+  background: var(--lex-corner-bg); border: 1px solid var(--lex-corner-line); }
+.lex-board-chat-head > .lex-board-back:hover::before, .lex-board-chat-head > .lex-unit-back:hover::before { background: var(--lex-corner-hover); }
 .lex-board-chat-head > :is(.lex-board-back, .lex-unit-back):is(:hover, :active) { background: none; }
-/* The panel of a unit (В7.120) in the head of its chat: the same glass circle 32, under the mouse, beside «‹». */
+/* The panel of a unit (В7.120) in the head of its chat: the same square 32, under the mouse, beside «‹». */
 .lex-board-chat-head > .lex-unit-panel { opacity: 0; transition: opacity 120ms ease; }
-.lex-board-chat-head > .lex-unit-panel::before { border-radius: 50%; background: var(--glass, var(--lex-dark-glass)); border: 1px solid var(--line); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
-.lex-board-chat-head > .lex-unit-panel:hover::before { background: var(--bg-raised, var(--lex-dark-raised)); }
+.lex-board-chat-head > .lex-unit-panel::before { border-radius: var(--lex-corner-r); background: var(--lex-corner-bg); border: 1px solid var(--lex-corner-line); }
+.lex-board-chat-head > .lex-unit-panel:hover::before { background: var(--lex-corner-hover); }
 .lex-board-block:is(:hover, .is-pointed) .lex-board-chat-head > .lex-unit-panel, .lex-board-chat-head > .lex-unit-panel:focus-visible, .lex-board-chat-head > .lex-unit-panel.is-in { opacity: 1; }
 @media (hover: none) { .lex-board-chat-head > .lex-unit-panel { opacity: 1; } }
 .lex-board-chat-head > .lex-board-back svg, .lex-board-chat-head > .lex-unit-back svg { position: relative; width: 18px; height: 18px; }
 .lex-board-chat-head > .lex-unit-back.has-name { width: 44px; max-width: none; padding: 0; }
 .lex-board-chat-head > .lex-unit-back > .lex-unit-back-name { display: none; }
-.lex-board-chat-head > .lex-board-new { flex: 0 0 32px; width: 32px; height: 32px; padding: 0; border-radius: 50%; color: var(--fg-soft, var(--fg)); opacity: 0; transition: opacity 120ms ease; }
-.lex-board-chat-head > .lex-board-new:hover { background: var(--bg-raised, var(--lex-dark-raised)); }
+.lex-board-chat-head > .lex-board-new { flex: 0 0 32px; width: 32px; height: 32px; padding: 0; box-sizing: border-box; border: 1px solid var(--lex-corner-line); border-radius: var(--lex-corner-r); background: var(--lex-corner-bg); color: var(--fg-soft, var(--fg)); opacity: 0; transition: opacity 120ms ease; }
+.lex-board-chat-head > .lex-board-new:hover { background: var(--lex-corner-hover); }
 .lex-board-chat-head > .lex-board-new svg { width: 18px; height: 18px; }
 .lex-board-block:is(:hover, .is-pointed) .lex-board-chat-head > .lex-board-new, .lex-board-chat-head > .lex-board-new:focus-visible, .lex-board-pane-chat:hover > .lex-board-chat-head > .lex-board-new { opacity: 1; }
 @media (hover: none) { .lex-board-chat-head > .lex-board-new { opacity: 1; } }
@@ -1525,11 +1532,11 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 .lex-board-pill, .lex-board-ent-back.is-glass { position: relative; isolation: isolate; display: inline-flex; align-items: center; box-sizing: border-box; height: 44px; margin: 0;
   border: 0; border-radius: 0; background: none; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
 .lex-board-pill { flex: 0 1 auto; gap: 8px; min-width: 0; max-width: calc(100% - 50px); padding: 0 3px 0 12px; }
-/* The glass of the pill: 32 high in its zone 44, radius 16, the ground --glass, a line 1 of --line, the feed blurred 12. */
-.lex-board-pill::before, .lex-board-ent-back.is-glass::before { content: ""; position: absolute; inset: 6px 0; z-index: -1; box-sizing: border-box; border-radius: 16px;
-  background: var(--glass, var(--lex-dark-glass)); border: 1px solid var(--line); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); transition: background-color 120ms ease; }
+/* The ground of the pill: 32 high in its zone 44, the one ground of a corner (--lex-corner-*). */
+.lex-board-pill::before, .lex-board-ent-back.is-glass::before { content: ""; position: absolute; inset: 6px 0; z-index: -1; box-sizing: border-box; border-radius: var(--lex-corner-r);
+  background: var(--lex-corner-bg); border: 1px solid var(--lex-corner-line); }
 .lex-board-pill:is(:hover, :active), .lex-board-ent-back.is-glass:is(:hover, :active) { background: none; }
-.lex-board-pill:hover::before, .lex-board-ent-back.is-glass:hover::before { background: var(--bg-raised, var(--lex-dark-raised)); }
+.lex-board-pill:hover::before, .lex-board-ent-back.is-glass:hover::before { background: var(--lex-corner-hover); }
 .lex-board-pill:focus-visible, .lex-board-ent-back.is-glass:focus-visible { outline: none; }
 .lex-board-pill:focus-visible::before, .lex-board-ent-back.is-glass:focus-visible::before { outline: 2px solid var(--line-strong); outline-offset: 2px; }
 .lex-board-pill.is-still { padding-right: 12px; cursor: inherit; }
@@ -1546,27 +1553,25 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
   transition: max-width 180ms ease-out, opacity 140ms ease-out 60ms; }
 /* The square of «who is it» and the buttons beside it (05.12.2026 evening, Gennady: «Заебали эти пилюли — делать их
  * похожими на квадратную кнопку справа (⋯): квадратик с закруглёнными углами… Фон… более матовый»): 32 high, radius
- * --radius-sm (10, as the icon buttons and ⋯ had it), the ground --bg-raised at 86 % with the feed blurred 12 under it, a line 1 of
- * --line — near the ground of the tile, not black glass. Opened it keeps the same ground. */
-.lex-board-pill::before, .lex-board-square::before { border-radius: var(--radius-sm, 8px);
-  background: color-mix(in srgb, var(--bg-raised, var(--lex-dark-raised)) 86%, transparent); }
-.lex-board-pill:hover::before, .lex-board-square:hover::before { background: var(--bg-raised, var(--lex-dark-raised)); }
-.lex-board-pill.is-still:hover::before { background: color-mix(in srgb, var(--bg-raised, var(--lex-dark-raised)) 86%, transparent); }
+ * --radius-sm (10, as the icon buttons and ⋯ had it), the one ground of a corner (--lex-corner-*), a line 1 of --line. Opened
+ * it keeps the same ground. */
+.lex-board-pill::before, .lex-board-square::before { border-radius: var(--lex-corner-r); background: var(--lex-corner-bg); }
+.lex-board-pill:hover::before, .lex-board-square:hover::before { background: var(--lex-corner-hover); }
+.lex-board-pill.is-still:hover::before { background: var(--lex-corner-bg); }
 /* «Only the talk with the person» (wc-board-chat.js cleanButton): a square 32 left of «who is it», 8 between them, the
  * spark 20 --fg-muted; on — struck through, --fg on --bg-active. */
 .lex-board-chat-head > .lex-board-square { position: relative; isolation: isolate; flex: 0 0 32px; width: 32px; height: 44px; margin: 0; padding: 0; border: 0;
   border-radius: 0; background: none; color: var(--fg-muted); }
 .lex-board-chat-head > .lex-board-square:is(:hover, :active) { background: none; color: var(--fg); }
-.lex-board-square::before { content: ""; position: absolute; inset: 6px 0; z-index: -1; box-sizing: border-box; border: 1px solid var(--line);
-  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); transition: background-color 120ms ease; }
+.lex-board-square::before { content: ""; position: absolute; inset: 6px 0; z-index: -1; box-sizing: border-box; border: 1px solid var(--lex-corner-line); }
 .lex-board-chat-head:has(> .lex-board-clean) > :is(.lex-board-pill, .lex-board-tabs) { max-width: calc(100% - 90px); }
 .lex-board-square svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .lex-board-square.is-on { color: var(--fg); }
-.lex-board-square.is-on::before, .lex-board-square.is-on:hover::before { background: var(--bg-active, var(--lex-dark-active)); }
+.lex-board-square.is-on::before, .lex-board-square.is-on:hover::before { background: var(--lex-corner-on); }
 .lex-board-square:focus-visible { outline: none; }
 .lex-board-square:focus-visible::before { outline: 2px solid var(--line-strong); outline-offset: 2px; }
 .lex-board-pill-face { flex: 0 0 24px; }
-.lex-board-who.lex-board-pill[aria-pressed="true"]::before { background: var(--bg-active, var(--lex-dark-active)); }
+.lex-board-who.lex-board-pill[aria-pressed="true"]::before { background: var(--lex-corner-on); }
 @media (prefers-reduced-motion: reduce) { .lex-board-pill-about, .lex-board-chat-head > .lex-board-new { transition: none; } }
 .lex-board-chat-head > .lex-today-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The place of a live chat in its tile (its frame stands over it, wc-board-live.js); the ring of the tile in work. */
@@ -1580,9 +1585,9 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 .lex-board-chat-head > .wc-find-open { flex: 0 0 auto; }
 .lex-board-chat-head > .wc-find { padding: 0 6px 0 8px; }
 .lex-board-tabs { display: flex; flex: 1 1 auto; gap: 6px; min-width: 0; padding: 4px 0; overflow-x: auto; scrollbar-width: none; }
-/* The tabs of a merged tile stand in the pill's place, on the same glass, as high (В7.132): 32, radius 16. */
-.lex-board-chat-head > .lex-board-tabs.lex-board-glass { flex: 0 1 auto; align-items: center; gap: 2px; height: 32px; box-sizing: border-box; max-width: calc(100% - 50px); padding: 0 3px; border-radius: 16px; }
-.lex-board-chat-head > .lex-board-tabs > .lex-board-tab { height: 26px; min-height: 0; padding: 0 10px; border-radius: 13px; font-size: 14px; }
+/* The tabs of a merged tile stand in the pill's place, on the same ground, as high (В7.132): 32, the radius of a corner. */
+.lex-board-chat-head > .lex-board-tabs.lex-board-glass { flex: 0 1 auto; align-items: center; gap: 2px; height: 32px; box-sizing: border-box; max-width: calc(100% - 50px); padding: 0 3px; border-radius: var(--lex-corner-r); }
+.lex-board-chat-head > .lex-board-tabs > .lex-board-tab { height: 26px; min-height: 0; padding: 0 10px; border-radius: calc(var(--lex-corner-r) - 3px); font-size: 14px; }
 /* A tab keeps its short name whole and never shrinks (zahod 4: a second tab was cut to «Мар»); the row scrolls sideways. */
 .lex-board-tab { flex: none; white-space: nowrap; }
 /* The tab on the screen opens the screen of whom its chat is with: pressed again — it stands pressed while it is open. */
