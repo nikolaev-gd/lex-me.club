@@ -1937,19 +1937,27 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 #wc-input:focus { outline: none; }
 #wc-input::placeholder { color: var(--composer-hint); }
 
-/* «+» and the microphone: 44px under a finger or a cursor alike, and the
-   round hover and the lit microphone are a 36px circle inside — the same
-   circle as send (padding + background-clip draw it, the button keeps 44). */
+/* «+» and the microphone (view C, 05.12.2026): flat icons 20 in --fg-muted, no circle, at rest or under the cursor.
+   The zone is square, the inner height of the box (--lex-composer-btn: 36 in a tile); the area under a finger stays 44
+   (::before below). The lit microphone is the filled circle 32 inside the zone (padding + background-clip draw it). */
 .wc-composer-btn {
+  position: relative;
   width: var(--lex-composer-btn);
   height: var(--lex-composer-btn);
   padding: calc((var(--lex-composer-btn) - var(--lex-composer-dot)) / 2);
   border-radius: 999px;
   background-clip: content-box;
-  color: var(--composer-icon);
+  color: var(--fg-muted);
   flex: none;
 }
-.wc-composer-btn svg { width: 22px; height: 22px; }
+.wc-composer-btn svg { width: 20px; height: 20px; }
+.wc-composer-btn:is(:hover, :active):not(.is-recording) { background-color: transparent; color: var(--fg); }
+/* A zone smaller than a finger takes the finger by 44 all the same (STANDARD.md, 10.1). */
+:is(.wc-composer-btn, .wc-round)::before {
+  content: "";
+  position: absolute;
+  inset: calc((var(--lex-composer-btn) - var(--lex-composer-hit)) / 2);
+}
 
 /* Dictating. The microphone has to look unmistakably ON, because everything
  * else on screen is unchanged and the only other evidence is a system dot in
@@ -2016,20 +2024,20 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 .wc-mode-pill.is-armed { border-color: var(--accent); color: var(--fg); background: var(--pill-hover); }
 
 /* ── Live ⇄ send ⇄ stop ───────────────────────────────────────────────────
- * One slot, two occupants, stacked. The extension hides one and shows the
- * other (display:none), which is right for a mouse and wrong for a thumb: the
- * control under the finger changes identity between one frame and the next.
- * Here they cross-fade, so the change is something you can watch happen — the
- * owner's rule that every change on screen needs a duration and a curve.
+ * One slot, two occupants, stacked (view C, 05.12.2026): at rest the flat wave
+ * of the live conversation (--fg-soft, no circle); with words in the field the
+ * filled circle 32 of send (--fg, the arrow in --bg); while Lex answers the
+ * same circle with a square — Stop. They cross-fade, so the change is
+ * something you can watch happen — the owner's rule that every change on
+ * screen needs a duration and a curve. The microphone stays beside it.
  *
  * The slot never changes its size (03.12.2026, Gennady: «тык-тык, скачет»): it
- * is one button 44 wide in every chat and every state, and only what is drawn
- * in it changes. A chat with no voice conversation (an agent, a person, an
- * order of Profi.ru, the feeds of Extended Mind) has nothing in it while the
- * field is empty — the place stays, empty (.is-folded), so the field, its text
- * and the microphone stand still when send comes with the first letter and
- * goes with the last; before, the slot folded to 0 and the field jumped 44 px
- * sideways. The cross-fade is opacity alone: a scale or a turn of the round
+ * is one zone (--lex-composer-btn) in every chat and every state, and only what
+ * is drawn in it changes. A chat whose profile has no voice conversation yet
+ * (a person, a group, an agent — docs/spec/20-chat.md) has nothing in it while
+ * the field is empty — the place stays, empty, so the field, its text and the
+ * microphone stand still when send comes with the first letter and goes with
+ * the last. The cross-fade is opacity alone: a scale or a turn of the round
  * changes its box on every frame of the swap. */
 .wc-send-slot {
   position: relative;
@@ -2054,19 +2062,20 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 .wc-round svg { width: 18px; height: 18px; }
 
 .wc-voice-btn {
-  background-color: var(--bg-hover);
-  color: var(--fg-muted);
+  background-color: transparent;
+  color: var(--fg-soft);
 }
-.wc-voice-btn:hover { background-color: var(--bg-active); color: var(--fg); }
-/* A live conversation is running: the button is the way back to it. */
+.wc-voice-btn svg { width: 20px; height: 20px; }
+.wc-voice-btn:hover { color: var(--fg); }
+/* A live conversation is running: the button is the way back to it, the filled circle. */
 .wc-voice-btn.is-active { background-color: var(--accent); color: var(--accent-fg); }
 
-.wc-send {
-  background-color: var(--accent);
-  color: var(--accent-fg);
+.wc-send,
+.wc-send.is-stop {
+  background-color: var(--fg);
+  color: var(--bg);
 }
-.wc-send:hover { background-color: var(--accent-hover); }
-.wc-send.is-stop { background-color: var(--accent); color: var(--accent-fg); }
+.wc-send svg { width: 16px; height: 16px; }
 
 /* Which one is showing: the other one is transparent in the same place, so the
  * swap reads as one control changing its face. pointer-events, not display: a

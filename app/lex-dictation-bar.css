@@ -38,8 +38,9 @@
 .lex-dictation-box.is-dictating:not(.is-multiline) > .lex-dictation-field::placeholder { color: transparent; }
 
 /* ── Buttons: the cross, Stop, Send ───────────────────────────────────────
- * The zone of 44 (--lex-composer-btn); Stop and Send are a circle of 36
- * (--lex-composer-dot) drawn inside it, as the box's own send and voice. */
+ * The zone of the box (--lex-composer-btn: 36 in a tile, 44 on the iPhone and in the extension); Stop and Send are a
+ * circle of 32 (--lex-composer-dot) drawn inside it, as the box's own send. A zone smaller than a finger takes it by 44
+ * all the same (::before below). */
 .lex-dictation-btn {
   flex: none;
   box-sizing: border-box;
@@ -61,6 +62,12 @@
   -webkit-user-select: none;
   user-select: none;
   transition: background-color 120ms ease, color 120ms ease, opacity 120ms ease;
+}
+.lex-dictation-btn { position: relative; }
+.lex-dictation-btn::before {
+  content: "";
+  position: absolute;
+  inset: calc((var(--lex-composer-btn) - var(--lex-composer-hit, 44px)) / 2);
 }
 .lex-dictation-btn svg {
   display: block;
