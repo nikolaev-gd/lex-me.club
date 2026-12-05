@@ -97,11 +97,14 @@
     // the person is in this frame (a press or a key in it, the host opening another chat in it) or the host asks
     // (embedFocus, embedDraft) — the keys stay on the board, ⌘Z undoes the pull there (wave 4, «Вытаскивание»). Any other
     // frame (a chat pressed) takes the cursor as before.
+    // A frame hidden by the host (its tile taken off before this chat stood there; wc-board-live.js keeps it) takes no
+    // cursor by itself: the keys stay the board's, ⌘Z brings the tile back (05.12.2026).
+    const frameHidden = () => { try { const fe = global.frameElement; return !!(fe && fe.style.visibility === 'hidden'); } catch (_) { return false; } };
     if (global.WcComposer) {
       for (const name of ['focus', 'focusUntilCaret']) {
         const own = global.WcComposer[name];
         if (typeof own !== 'function') continue;
-        global.WcComposer[name] = function (...a) { return embedAsked || !embedQuiet || document.hasFocus() ? own.apply(this, a) : null; };
+        global.WcComposer[name] = function (...a) { return embedAsked || ((!embedQuiet || document.hasFocus()) && !frameHidden()) ? own.apply(this, a) : null; };
       }
       const awake = () => { embedQuiet = false; };
       document.addEventListener('pointerdown', awake, true);
@@ -121,6 +124,38 @@
       e.preventDefault();
       tell('key', { k: 'hide' });
     }, true);
+    // The tile without ⋯ (05.12.2026, «Плитка без меню ⋯»): a press in this chat makes its tile the active one — not a press
+    // in its field ({ field: true }: none is); Delete or Backspace nothing here took, out of any field, takes the tile off;
+    // ⌘Z out of a field — the board's undo (the keys of a frame do not reach the page).
+    // A press asks only what it hit: the field this chat holds in focus by itself (its composer) does not make a press
+    // in the feed a press in a field; keys ask both — what they come from and what holds the focus.
+    const isField = (n) => !!(n && n.closest && n.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'));
+    const typing = (t) => isField(t) || isField(document.activeElement);
+    document.addEventListener('pointerdown', (e) => { if (e.button === 0) tell('press', { field: isField(e.target) }); }, true);
+    // The cursor came into a field of this chat (a row of a list opened a chat that put it there): its tile is no longer
+    // the active one — the white frame stands only while Delete would take the tile.
+    document.addEventListener('focusin', (e) => { if (isField(e.target)) tell('field', {}); }, true);
+    // The head of the tile lies over this chat (05.12.2026: no strip of a head): its top is shaded only while there is
+    // something above to scroll to (data-lex-feed-up, wc-app.css) or the head is in use (the page says data-lex-head-hot).
+    let feedUp = null;
+    const feedLook = (t) => { const up = t.scrollTop > 2; if (up !== feedUp) { feedUp = up; document.documentElement.toggleAttribute('data-lex-feed-up', up); } };
+    document.addEventListener('scroll', (e) => { if (e.target && e.target.id === 'wc-thread') feedLook(e.target); }, { capture: true, passive: true });
+    { const th0 = document.getElementById('wc-thread'); if (th0) feedLook(th0); }
+    // A double click on an empty place of the chat — the feed itself, an empty chat or the empty side of a message's row, never a message,
+    // its card, a button or the field (a word there is picked, as always) — is the double click of the head it no longer
+    // has: its tile on the whole board, or back. The word the browser picked near it goes.
+    document.addEventListener('dblclick', (e) => {
+      const t = e.target && e.target.matches ? e.target : null;
+      if (!t || !t.matches('#wc-thread, .wc-turns, .wc-turn, .wc-empty, .wc-main, .wc-app, body, html')) return;
+      try { const sel = global.getSelection && global.getSelection(); if (sel) sel.removeAllRanges(); } catch (_) { /* nothing picked */ }
+      tell('full', {});
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.defaultPrevented || e.isComposing || typing(e.target)) return;
+      const plain = !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
+      if (plain && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); if (!e.repeat) tell('key', { k: 'delete' }); return; }
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && String(e.key).toLowerCase() === 'z') { e.preventDefault(); tell('key', { k: 'undo' }); }
+    });
     // A message carried out of this chat onto a chat tile of the board (decision 13): by its bubble (out of its words,
     // which stay to select) or by its file. The page carries it (wc-board-chat.js carryFrom): the press, each move and
     // the release are told to it in this frame's coordinates — a press held in a frame keeps its moves here.
@@ -1852,6 +1887,18 @@
       if (today.focused && !quick && !overBoard()) { e.preventDefault(); today.unfocus({ key: true }); }
       return;
     }
+    // Delete or Backspace out of any field: the active tile (a press made it so) off the board; ⌘Z brings it back. Held keys
+    // repeat nothing, a menu or a dialog keeps its own keys (05.12.2026, «Плитка без меню ⋯»).
+    if ((e.key === 'Delete' || e.key === 'Backspace') && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+      const t = e.target;
+      const a = document.activeElement;
+      const field = (n) => !!(n && n.closest && n.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'));
+      if (e.defaultPrevented || e.isComposing || field(t) || field(a) || (a && a.tagName === 'IFRAME')) return;
+      if (!boardOn() || today.busy || quick || menuOpen() || !today.active) return;
+      e.preventDefault();
+      if (!e.repeat) today.removeActive();
+      return;
+    }
     if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || String(e.key).toLowerCase() !== 'z') return;
     const t = e.target;
     if (t && t.closest && t.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
@@ -2311,9 +2358,6 @@
     preview: (tile, dims) => previewTile(tile, dims),
     live: (id, dims, block) => (boardChat ? boardChat.live(id, dims, block) : null),
     chatBlock: (block, dims) => (boardChat ? boardChat.chatBlock(block, dims) : null),
-    // The menu of a section that stands in a tile (Docs), what the section of a unit has and the unit has not, what the bar
-    // of a chat has and the head of its tile has not: first in ⋯ of the tile.
-    sectionItems: (id) => tileSectionItems(id),
     // The layout of the board in the account (lex-board.js store, home_layout.sql): the copy first, the server after; a
     // change written at once. The signal «home_layout» of another window reads it again.
     layout: {
@@ -2326,20 +2370,10 @@
     // A tile that went with the change: what stood in it goes at once.
     onLayout: () => { Promise.resolve().then(() => { if (!today.busy) syncTiles(); if (catalog) catalog.refresh(); }); },
     lists: listsFor,
-    // The grid of tiles (29.11.2026, «Сетка плиток»): ⋯ of a tile, the spaces to copy a tile to, a chat tile's own lines,
-    // the tiles of Docs, the menu «Add block».
+    // The grid of tiles (29.11.2026, «Сетка плиток»): «Open as a block» of a row; a tile has no menu (05.12.2026).
     menu: (anchor, items) => WcUI.menu(anchor, items),
     after: (ms, fn) => setTimeout(fn, ms),
     spaces: () => (spacesReg ? spacesReg.list : []),
-    newSpace: spacesReg ? (cb) => newSpace(cb) : null,
-    tileItems: (t) => {
-      if (global.LexBoard.isChat(t)) return boardChat && boardChat.itemsOf ? boardChat.itemsOf(t) : [];
-      // A unit: «Open as a block» of the thing open in it (wave 4, «Вытаскивание»), as its column head pulls it out.
-      const pull = boardUnit ? boardUnit.blockItems(t.id) : [];
-      // Any other tile with a window of its own (blockWindowPlace) — «Open in new window».
-      const win = global.LexChatWindow && !soloWin ? global.LexChatWindow.item(blockWindowPlace({ kind: 'block', id: t.id }, t)) : null;
-      return pull.concat(win ? [{ label: win.label, icon: win.icon, onSelect: win.run }] : []);
-    },
     // A document, the pages of Docs (wc-board-doc.js); the screen of whom a chat is with, pulled out (wc-board-chat.js).
     tileOf: (kind, id, dims, tile) => (kind === 'section' ? (boardSection && boardOn() ? boardSection.sectionTile(id, dims, tile) : null) : kind === 'entity' ? (boardChat ? boardChat.entTile(id, dims, tile) : null)
       : boardDoc ? boardDoc.tile(kind, id, dims, tile) : null),
@@ -2583,6 +2617,18 @@
       if (word === 'escape' && peek && peek.isOpen && today.loose && slot === `${today.space}|${today.loose.id}`) { peek.close(); return; }
       if (word === 'focus' || word === 'act') boardPress = 'chat';
       if (word === 'key' && data && data.k === 'hide') { if (boardUnit) boardUnit.hideKey(slot); return; }
+      // A press in a live chat: its tile is the active one (in its field — none is); Delete there — the tile off, ⌘Z — undo
+      // (the page's own keys below: menus, dialogs and the board in a gesture first).
+      if (word === 'press' || word === 'field' || word === 'full' || (word === 'key' && data && (data.k === 'delete' || data.k === 'undo'))) {
+        const sp = slot.slice(0, slot.indexOf('|'));
+        const id = slot.slice(slot.indexOf('|') + 1).split('~')[0];
+        if (sp !== today.space || !boardOn() || today.busy) return;
+        if (word === 'field') { if (today.active === id) today.activate(null); return; }
+        if (word === 'full') { if (today.focused) { if (today.focused === id) today.unfocus(); } else today.focus(id); return; }
+        if (word === 'press') today.activate(data && data.field ? null : id);
+        else if (!menuOpen()) { if (data.k === 'delete') { if (today.active === id) today.removeActive(); } else today.undo(); }
+        return;
+      }
       if (word === 'sent' && data && data.key) tellSent(String(data.key), data.text, slot);
       // A frame read its chat (its opening, the echo of its write) or its write of «seen» ended: the lists are the page's.
       if (word === 'read' && data && data.key) {
@@ -2757,11 +2803,10 @@
     onBoard: () => new Set(today.tiles().flatMap((t) => global.LexBoard.descOf(t))),
     openAsBlock: (id, spec) => today.openAsBlock(id, spec),
   }) : null;
-  // ⋯ of a tile: what its section has and the unit, the block or the chat drawn there has not — each opens the screen of the
-  // section in that tile (wc-board-section.js open) or does what it says.
+  // The screen of a section opened in that tile (wc-board-section.js open): Trash of the tree of «Pages», a page's acts.
   const tileOpen = (id, spec) => { if (!inTile(id, spec)) console.warn('[wc] the tile did not take', spec && spec.section); };
   const said = (p, words) => Promise.resolve(p).catch((e) => toast(`${words} ${(e && e.message) || ''}`.trim(), { error: true }));
-  // …of a page of Docs: the one menu of a page (WcDocs.pageMenu, the same as the tree of the section has), with the acts of a
+  // The menu of a page of Docs: the one menu of a page (WcDocs.pageMenu, the same as the tree of the section has), with the acts of a
   // tile — Version history and a page inside open the section in this tile over what it shows, «‹» back (wc-docs.js
   // screenAt); go(pageId) — where a new page opens. «Full width» first, when the tile shows the page (key — its session:
   // the tile's id, or `<id>~unit` of the page column of «Pages»).
@@ -2773,67 +2818,6 @@
   });
   // The menu of a row of the tree of «Pages» (wc-board-unit.js treeCol): the same menu of a page, its window on top.
   const pageRowItems = (id, page) => (hasSection('docs') && boardDoc && global.WcDocs ? global.WcDocs.pageMenu(page, docActs(id), { window: true }) : []);
-  function docItems(id, page, go, key) {
-    if (!hasSection('docs') || !boardDoc || !global.WcDocs) return [];
-    const items = [];
-    const s = page && boardDoc.sessionOf ? boardDoc.sessionOf(key || id) : null;
-    if (s) items.push(global.WcDocs.widthItem(s), { separator: true });
-    items.push({ label: 'New page', icon: 'pencil', onSelect: () => said(boardDoc.newPage('').then((pid) => { if (pid) go(pid); }), 'The page was not made.') });
-    if (page) items.push(...global.WcDocs.pageMenu(page, docActs(id), { window: true }));
-    items.push({ label: 'Trash', icon: 'archive', onSelect: () => tileOpen(id, { section: 'docs', act: 'trash' }) });
-    return items;
-  }
-  function newsItems(id, letter) {
-    const items = [
-      { label: 'Refresh', icon: 'refresh', onSelect: () => tileOpen(id, { section: 'news', act: 'refresh' }) },
-      { label: 'All news', icon: 'open', onSelect: () => tileOpen(id, { section: 'news' }) },
-      { label: 'News settings', icon: 'gear', onSelect: () => tileOpen(id, { section: 'news', act: 'settings' }) },
-    ];
-    const card = letter ? (newsCardsNow || []).find((c) => c.id === letter) : null;
-    if (card && card.letter) {
-      items.push({ label: 'Process again', icon: 'retry', onSelect: () => said(global.LexNews.processLetter(newsPost, card.letter).then(({ said: words }) => {
-        newsCardsAt = 0;
-        boardNewsCards();
-        if (words[0]) toast(words[0], words[1] ? { error: true } : undefined);
-      }), 'Process again failed.') });
-    }
-    return items;
-  }
-  // …of a list of chats: what waits and what is archived in it, and what Flow has by its chip Profi.ru.
-  function chatsItems(id, kind, ref) {
-    const folder = String((ref && ref.folder) || '');
-    if (!lists || /^(archive|waiting)$/.test(folder)) return [];
-    const open = (what, title) => ({ label: title, ...(what === 'archived' ? { icon: 'archive' } : { svg: global.LexSection.markSvg(global.LexSection.MARKS.section.questions, 18, 2) }), onSelect: () => tileOpen(id, { section: 'chats', title, chats: { what, kind, ref: ref || null } }) });
-    const items = kind === 'lexchats' || folder === 'lex' ? [] : [open('waiting', 'Waiting')];
-    items.push(open('archived', 'Archived'));
-    if (/^(tab:)?profi$/.test(folder) && hasSection('profi')) {
-      items.push({ label: 'New orders', icon: 'open', onSelect: () => tileOpen(id, { section: 'profi', at: 'feed' }) },
-        { label: 'Profi.ru settings', icon: 'gear', onSelect: () => tileOpen(id, { section: 'agents', agent: 'profi-marketer', at: 'passport' }) });
-    }
-    return items;
-  }
-  function tileSectionItems(id) {
-    const t = today.block(id);
-    const LB = global.LexBoard;
-    if (!t || !boardSection || !boardChat || !boardUnit) return [];
-    const own = boardSection.menuItems(id);
-    if (own.length || boardSection.isOpen(id)) return own;
-    const kind = LB.kindOf(id);
-    if (LB.isChat(t)) return boardChat.menuItems(t);
-    if (id === 'day' || id === 'meeting' || id === 'month') return hasSection('calendar') ? [{ label: 'New event', icon: 'plus', onSelect: () => tileOpen(id, { section: 'calendar', act: 'add' }) }] : [];
-    if (kind === 'doc') return docItems(id, boardDoc && boardDoc.shownPage(id), (pid) => boardDoc.setPage(id, pid));
-    const u = boardUnit.shown(id);
-    const items = [];
-    if (kind === 'pages') items.push(...docItems(id, u && u.page, (pid) => { if (!u || !boardUnit.pickPage(id, pid)) tileOpen(id, { section: 'docs', page: pid }); }, `${id}~unit`));
-    else if (id === 'news') items.push(...newsItems(id, u && u.letter));
-    else if (id === 'agents' || (kind === 'folder' && t.ref && t.ref.agent)) {
-      const live = unitAgents();
-      const key = (u && u.agent) || (t.ref && t.ref.agent);
-      if (live && live.items && key) items.push(...live.items(String(key)));
-    } else if (lists && lists.KINDS[kind]) items.push(...chatsItems(id, kind, t.ref));
-    const chat = boardChat.menuItems(t);
-    return items.concat(chat.filter((x) => !items.some((y) => y.label === x.label)));
-  }
   // A tile of «Add block» that is a section, an agent or a screen of one: drawn by the section itself, one at a time (the
   // menu offers only what the board would draw).
   function previewTile(t, dims) {
@@ -5008,6 +4992,8 @@
   // changes nothing.
   function profiCleanChanged(chat, on) {
     if (!chat || profiChat !== chat) return;
+    // The head of the tile this chat stands in paints its button of the clean view anew (wc-board-chat.js).
+    if (embed) { try { embed.said(global, 'clean', { on: !!chat.hides }); } catch (_) { /* the host is going */ } }
     profiEls().main.classList.toggle('is-profi-clean', !!on);
     paintProfiBar();
   }
@@ -9216,6 +9202,14 @@
     // Who this chat is with, for the head of its tile (wc-board-chat.js headOf): the kind of its profile, the name, the
     // photo, the line under the name, the agent of a task chat. null — no chat of a person, a group or an agent is open.
     embedWho: () => whoOfWindow(),
+    // The clean view of this chat (lex-profi.js toggleAll — the button of the bar of a window): the head of its tile draws
+    // the same button (05.12.2026, Gennady: «нажал — остались чисто сообщения с человеком»). can — the chat has it (a
+    // person, a group, an order; not an agent's task); on — none of the talk with Lex is on the screen.
+    embedClean: () => {
+      const can = !!(profiChat && profiChat.data && profiChat.canClean);
+      return { can, on: can && !!profiChat.hides };
+    },
+    embedCleanToggle: () => { if (profiChat && profiChat.canClean) profiChat.toggleAll(); return !!(profiChat && profiChat.hides); },
     // What the bar of this chat's own window has and a tile of the board draws no button for: items of ⋯ of the tile.
     embedMenu: () => {
       const items = [];

@@ -36,8 +36,11 @@
 //     back. Over the middle of a chat tile — a tab of it; over the middle of a unit that holds the chat (o.dockable) — it
 //     opens there (o.dock); the thing on this screen already — that tile is lit, no second one. A right click or the key
 //     of the menu — «Open as a block» (o.place);
-//   • ⋯ of a tile (o.more): the owner's menu — the sizes, the spaces, full screen, remove;
-//   • a double click on the head: the tile on the whole board, Escape — back.
+//   • no ⋯ and no menu of a tile (Gennady 05.12.2026, «Плитка без меню ⋯»): a press in a tile (anywhere but a field) makes
+//     it the active one — its frame 2 of --fg; Delete or Backspace then takes it off (the owner's o.remove, onKey), ⌘Z
+//     brings it back to the same cells at the same size; a press elsewhere or Escape — none is active;
+//   • a double click on the head, or a corner dragged past Large to the edge of the board: the tile on the whole board;
+//     its exit button, Escape or a double click — back.
 // A gesture ends on release (or a move with no button: the release came unseen); a cancel of the pointer, a lost capture,
 // Escape, the window left — end it with nothing changed. While it goes no tile but the one in the hand moves. Every
 // change goes to onChange(layout, label, delta) then. No message pops up after a change (Gennady, 28.11.2026): undo is
@@ -743,7 +746,6 @@
     if (text != null) n.textContent = text;
     return n;
   };
-  const MORE_D = 'M5 12h.01M12 12h.01M19 12h.01';
   // «Exit full screen»: two arrows in (the same drawing as `collapse` of WcUI's menu).
   const COLLAPSE_D = 'M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7';
   const LEX_BTN = 44;       // the button of the folded corner of Lex (a zone of 44, В5)
@@ -812,15 +814,6 @@
     s.appendChild(p);
     return s;
   }
-  function moreIcon() {
-    const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    s.setAttribute('viewBox', '0 0 24 24');
-    s.setAttribute('aria-hidden', 'true');
-    const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    p.setAttribute('d', MORE_D);
-    s.appendChild(p);
-    return s;
-  }
 
   const HOLD = 420;         // ms a row is held on a touch screen before it comes out (a mouse pulls it at once, 04.12.2026)
   const LANDED_MS = 600;    // the frame of a tile just pulled out lights so long
@@ -851,7 +844,12 @@
   }
 
   // What never starts a gesture of the tile under it: what is typed into, pressed, read and selected.
-  const NO_DRAG = 'button, a, input, textarea, select, [contenteditable], [data-no-drag], .wc-thread, .wc-composer-wrap, .lex-grid-more, .lex-board-tabs';
+  const NO_DRAG = 'button, a, input, textarea, select, [contenteditable], [data-no-drag], .wc-thread, .wc-composer-wrap, .lex-board-tabs';
+  // What is typed into: a press there makes no tile active, and Delete there is the field's (В7.97).
+  const FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
+  // A corner dragged so far past the border of Large, to the edge of the board, puts the tile on the whole board.
+  const FULL_PAST = 24;
+  const FULL_EDGE = 16;
   // The head of a tile: the only place it is moved by (Gennady 04.12.2026: «перенос — только за шапку»).
   const HEAD = '.lex-today-head';
   // The head of an open column of a unit (a leaf, the right level, a screen): held 420 ms and moved, what it shows comes
@@ -878,6 +876,7 @@
     let locked = false;       // the layout of the account not read yet: nothing can be moved (it would write the default)
     let focusId = null;
     let focusEl = null;
+    let activeId = null;      // the tile a press made the active one (activate): Delete takes it off
     // The corner of Lex while a tile is on the whole board: folded into its button (lexBtn), or raised over the tile as a
     // window of one cell (lexUp) — the same wrap of the grid and the same frame, only placed elsewhere; lexDot — Lex
     // answered while it was folded.
@@ -936,11 +935,12 @@
         }
       };
     }
-    const OWN = ['lex-grid-more'];
-    const own = (x) => OWN.some((c) => x.classList.contains(c));
+    // What the board puts into a wrap of its own besides the tile's node: nothing now (⋯ is gone, 05.12.2026).
+    const own = () => false;
     function chrome(wrap, t, dims) {
       // A tile lit (lightUp, a landing) stays lit when the board is drawn again meanwhile; so does the mouse over its chat.
       const keep = ['is-found', 'is-landed', 'is-lifting', 'is-pointed'].filter((c) => wrap.classList.contains(c));
+      if (t.id === activeId) keep.push('is-active');
       wrap.className = ['lex-board-block'].concat(keep).join(' ');
       wrap.dataset.id = t.id;
       wrap.dataset.size = dims.size;
@@ -948,16 +948,6 @@
       if (isChat(t)) wrap.dataset.chat = '1'; else delete wrap.dataset.chat;
       // The corner of Lex raised over the tile on the whole board: its window (lex-section.css .is-float).
       wrap.classList.toggle('is-float', lexUp && isFixed(t));
-      if (o.more && !wrap.querySelector(':scope > .lex-grid-more')) {
-        const more = make('button', 'wc-icon-btn lex-grid-more');
-        more.type = 'button';
-        more.title = 'Tile options';
-        more.setAttribute('aria-label', 'Tile options');
-        more.setAttribute('aria-haspopup', 'menu');
-        more.appendChild(moreIcon());
-        more.addEventListener('click', (e) => { e.stopPropagation(); o.more(wrap.dataset.id, more); });
-        wrap.appendChild(more);
-      }
     }
     // The zones of the hand at the borders of a tile: a layer of their own over the tiles and the live chats (z-index 7,
     // the scale of wc-board-live.js), as big as the tile; only its eight zones take the pointer.
@@ -1065,6 +1055,7 @@
       for (const [id, w] of wraps) if (!next.has(id) && w.parentNode === grid) w.remove();
       for (const [id, n] of edgesOf) if (!drawn.has(id)) { n.remove(); edgesOf.delete(id); }
       wraps = next;
+      if (activeId && !wraps.has(activeId)) activeId = null;
       paintCells();
       if (aimed && !busy) showAim();
       paintFocus(fullNode);
@@ -1103,18 +1094,7 @@
       wrap.dataset.size = 'L';
       wrap.dataset.cells = 'full';
       wrap.appendChild(node);
-      // On the right of its head: its ⋯ (Size, Exit full screen; what its section has first) and the exit button.
-      if (o.more) {
-        const more = make('button', 'wc-icon-btn lex-grid-more');
-        more.type = 'button';
-        more.title = 'Tile options';
-        more.setAttribute('aria-label', 'Tile options');
-        more.setAttribute('aria-haspopup', 'menu');
-        more.appendChild(moreIcon());
-        more.addEventListener('click', (e) => { e.stopPropagation(); o.more(wrap.dataset.id, more, { full: true }); });
-        wrap.appendChild(more);
-      }
-      // Its line: the outline of the tile, round the Lex button while it stands (::before cannot follow the notch).
+      // On the right of its head: the exit button (В7.122). Its line: the outline of the tile, round the Lex button while it stands (::before cannot follow the notch).
       const line = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       line.setAttribute('class', 'lex-board-notch-line');
       line.setAttribute('aria-hidden', 'true');
@@ -1751,7 +1731,7 @@
       e.preventDefault();
       busy = 'corner';
       let g = null;
-      corner = { id, edge, base: clone(layout), rect: rectOf(t0), raf: 0, cx: e.clientX, cy: e.clientY };
+      corner = { id, edge, base: clone(layout), rect: rectOf(t0), raf: 0, cx: e.clientX, cy: e.clientY, full: false };
       el.classList.add('is-corner');
       wrap.classList.add('is-resizing');
       const zones = edgesOf.get(id);
@@ -1777,6 +1757,15 @@
         const ay = edge.includes('n') ? '0' : edge.includes('s') ? '-100%' : '-50%';
         blocked.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(${ax}, ${ay})`;
       };
+      // Past Large: the whole board shown as the slot, the pill says so.
+      const fullAt = () => {
+        blockedAt(null, null);
+        const all = { x: 0, y: 0, w: COLS, h: ROWS };
+        const p = px(all);
+        label.textContent = 'Full screen';
+        label.style.transform = `translate(${p.left + p.width - 12}px, ${p.top + p.height - 12}px) translate(-100%, -100%)`;
+        showSlot(all);
+      };
       labelAt(t0);
       // What the tile says at its new size, drawn while the hand goes (the same node — nothing to do).
       const redraw = (r) => {
@@ -1799,6 +1788,21 @@
         if (edge.includes('w')) x = int(bx, Math.max(0, right - 2), right - 1, x);
         if (edge.includes('s')) bottom = int(by, y + 1, Math.min(ROWS, y + 2), bottom);
         if (edge.includes('n')) y = int(by, Math.max(0, bottom - 2), bottom - 1, y);
+        // A corner dragged past the border of Large to the edge of the board: the whole board when the hand lets go
+        // (Gennady 05.12.2026). The tile stays at the size it reached; nothing is written.
+        const W = COLS * m.sx - GAP;
+        const H = ROWS * m.sy - GAP;
+        const r0 = rectOf(t0);
+        const past = edge.length === 2 && (
+          (edge.includes('e') && X >= W - FULL_EDGE && X > Math.min(COLS, r0.x + 2) * m.sx - GAP + FULL_PAST)
+          || (edge.includes('w') && X <= FULL_EDGE && X < Math.max(0, r0.x + r0.w - 2) * m.sx - FULL_PAST)
+          || (edge.includes('s') && Y >= H - FULL_EDGE && Y > Math.min(ROWS, r0.y + 2) * m.sy - GAP + FULL_PAST)
+          || (edge.includes('n') && Y <= FULL_EDGE && Y < Math.max(0, r0.y + r0.h - 2) * m.sy - FULL_PAST));
+        if (past !== corner.full) {
+          corner.full = past;
+          if (past) fullAt(); else { hideSlot(); labelAt(corner.rect); }
+        }
+        if (past) return;
         const want = { x, y, w: right - x, h: bottom - y };
         let got = want;
         let stop = null;
@@ -1837,10 +1841,13 @@
         if (zones) { zones.classList.remove('is-on'); delete zones.dataset.on; }
         label.remove();
         blocked.remove();
+        if (corner.full) hideSlot();
         swallowClick();
         const c = corner;
         corner = null;
-        done(take ? resizeTo(c.base, id, c.rect) : null, 'Block size', 0);
+        const full = take && c.full;
+        done(take && !full ? resizeTo(c.base, id, c.rect) : null, 'Block size', 0);
+        if (full) focus(id);
       };
       global.addEventListener('pointermove', moveFn);
       global.addEventListener('pointerup', upFn);
@@ -1887,10 +1894,47 @@
       pressOff = off;
     }
 
+    // ── the active tile (Gennady 05.12.2026, «Плитка без меню ⋯», В7.97) ──
+    // A press in a tile of the grid — its feed, its head, a row, a border — makes it the active one: its frame 2 of --fg
+    // (lex-section.css .is-active). Delete or Backspace then takes it off (the page's key: wc-app.js → lex-today.js
+    // removeActive), ⌘Z brings it back to the same cells at the same size. A press in a field, a press anywhere else, Escape,
+    // the whole board — none is active. The corner of Lex is never taken off, so it is never active. A press in a live chat
+    // (a frame: its events never reach this page) is told by the frame (wc-app.js 'press' → lex-today.js activate).
+    function activate(id) {
+      let next = id && !focusId && wraps.has(id) ? id : null;
+      const t = next ? find(layout, next) : null;
+      if (!t || isFixed(t)) next = null;
+      if (next === activeId) return false;
+      const was = activeId ? wraps.get(activeId) : null;
+      if (was) was.classList.remove('is-active');
+      activeId = next;
+      const w = next ? wraps.get(next) : null;
+      if (w) w.classList.add('is-active');
+      return true;
+    }
+    // A press outside this board (the rail, the bar, a menu) or Escape: none is active.
+    document.addEventListener('pointerdown', (e) => { if (activeId && !el.contains(e.target)) activate(null); }, true);
+    // The cursor came into a field of the active tile (its own, not a frame's — that one says `field`): no active tile.
+    el.addEventListener('focusin', (e) => {
+      const w = activeId ? wraps.get(activeId) : null;
+      if (w && w.contains(e.target) && e.target.closest && e.target.closest(FIELD)) activate(null);
+    });
+    document.addEventListener('keydown', (e) => { if (activeId && e.key === 'Escape') activate(null); });
+    // Delete took the tile off: the keys come to the board (a frame of a chat kept hidden would keep them, and ⌘Z with them).
+    function keysHome() {
+      if (!el.isConnected) return;
+      if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
+      try { el.focus({ preventScroll: true }); } catch (_) { /* not focusable */ }
+    }
     el.addEventListener('pointerdown', (e) => {
       if (e.button === 0 && !busy) {
         const n = e.target.closest(`${rowSel}, ${HPULL}, .lex-section-row, .lex-press`);
         if (n && el.contains(n)) holdRows(n);
+      }
+      if (!busy) {
+        const z0 = e.target.closest('.lex-board-edge');
+        const w0 = z0 && grid.contains(z0) ? wraps.get(z0.parentNode.dataset.id) : e.target.closest('.lex-board-block');
+        activate(w0 && grid.contains(w0) && !e.target.closest(FIELD) ? w0.dataset.id : null);
       }
       if (e.button !== 0 || busy || locked) return;
       // A border of a tile: its size.
@@ -1902,7 +1946,10 @@
       const nd = e.target.closest(NO_DRAG);
       const row = e.target.closest(rowSel);
       const host = row || e.target.closest(HPULL);
-      if (nd && !(host && host.contains(nd) && (nd.matches(PULL_MAIN) || nd === host))) return;
+      // The pill «who is it» of a chat's head carries its tile (05.12.2026: the head has no empty place of its own any more —
+      // the feed runs under it); pressed without a move it is itself (the screen of whom the chat is with).
+      const pill = nd && nd.matches('.lex-board-pill') && nd.closest(HEAD) && !host;
+      if (nd && !pill && !(host && host.contains(nd) && (nd.matches(PULL_MAIN) || nd === host))) return;
       // Only the head moves a tile; only a row (or the head of an open column) comes out. On the whole board only a row.
       const head = e.target.closest(HEAD);
       if (!host && !(head && grid.contains(wrap))) return;
@@ -1925,6 +1972,7 @@
     function focus(id) {
       if (!find(layout, id)) return;
       moved();
+      activate(null);
       focusId = id;
       const restore = keepState();
       paintFocus();
@@ -2026,6 +2074,11 @@
       unfocus,
       dropAt,
       setLocked(on) { locked = !!on; el.classList.toggle('is-locked', locked); },
+      // The active tile (a press in it): its id, or null; activate(id | null) — a press told by a live chat; keysHome() —
+      // the keys back to the board (the tile they were in was taken off).
+      get active() { return activeId; },
+      activate,
+      keysHome,
       get focused() { return focusId; },
       get busy() { return !!busy; },
       get hidden() { return new Set(hidden); },

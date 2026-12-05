@@ -403,6 +403,9 @@
     }
     // The cursor into the field of a chat pressed whose frame stood there already.
     function focusIn(f) {
+      // Its tile gone meanwhile (Delete before the chat stood there): a hidden frame takes no cursor — it would hold the keys
+      // of the board, ⌘Z among them (05.12.2026, the walk of the board on a slow machine).
+      if (f.el.style.visibility === 'hidden') return;
       const app = appOf(f);
       if (!app || typeof app.embedFocus !== 'function') return;
       try { f.el.focus(); app.embedFocus(); } catch (_) { /* the frame is going */ }
@@ -491,6 +494,12 @@
     document.addEventListener('scroll', () => { sync(); kick(); }, true);
     document.addEventListener('transitionrun', kick, true);
     document.addEventListener('transitionend', kick, true);
+    // The mouse onto a control of a chat's head and off it: the hole and the shade of the chat under it follow.
+    const headHot = (e) => { if (e.target && e.target.closest && e.target.closest('.lex-board-chat-head, .lex-board-exit')) kick(); };
+    document.addEventListener('pointerover', headHot, true);
+    document.addEventListener('pointerout', headHot, true);
+    document.addEventListener('focusin', headHot, true);
+    document.addEventListener('focusout', headHot, true);
     document.addEventListener('pointermove', (e) => { if (e.buttons) kick(); }, true);
     // A hidden window draws no frames: what changed is counted at once (the term of a chat that left the screen).
     document.addEventListener('visibilitychange', () => sync());
@@ -530,13 +539,70 @@
       const t = wrap.getBoundingClientRect();
       const dx = Math.round(r.left - t.left);
       const dy = Math.round(r.top - t.top);
-      const clipPath = `path('${B.notchPath(tw, th, { inset: 1, notch, left: dx + clip.l, top: dy, dx, dy })}')`;
+      const d0 = B.notchPath(tw, th, { inset: 1, notch, left: dx + clip.l, top: dy, dx, dy });
+      const clipPath = `path('${d0}')`;
       const W = h.offsetWidth;
       const H = h.offsetHeight;
       const nx = tw - B.NOTCH;
       const ny = th - B.NOTCH;
       const reaches = notch && dx + W > nx && dy + H > ny;
-      return { clip: clipPath, room: reaches ? Math.round(dx + W - nx + B.GAP) : 0 };
+      return { clip: clipPath, d: d0, room: reaches ? Math.round(dx + W - nx + B.GAP) : 0 };
+    }
+    // The head of a chat lies over its frame (lex-section.css, 05.12.2026: no strip of a head — the feed runs under the
+    // corners): the frame is cut round each control of the head that is shown, so the control is pressed through it, and
+    // round the exit button of the tile on the whole board. Each hole is where the control's glass is drawn (its ::before
+    // when it has one), in the frame's pixels. over — how far the head reaches down into the frame (the chat keeps its
+    // first message under it); hot — the mouse or the keys on a control of the head (the chat shades its top).
+    // Read only, with the rest of the reads of sync.
+    function holesOf(h, r, k, wrap) {
+      const pane = h.parentElement;
+      const head = pane && pane.classList.contains('lex-board-pane-chat') ? pane.querySelector(':scope > .lex-board-chat-head') : null;
+      const out = { list: [], over: 0, hot: false };
+      if (!head) return out;
+      const hr = head.getBoundingClientRect();
+      if (hr.height > 0 && hr.bottom > r.top && hr.top <= r.top + 1) out.over = Math.round((hr.bottom - r.top) / k);
+      const px = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : null; };
+      const cut = (c, own) => {
+        const cs = getComputedStyle(c);
+        if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) < 0.05) return;
+        const q = c.getBoundingClientRect();
+        if (q.width < 1 || q.height < 1 || q.right <= r.left || q.left >= r.right || q.bottom <= r.top || q.top >= r.bottom) return;
+        let x = q.left; let y = q.top; let w = q.width; let ht = q.height; let rad = px(cs.borderTopLeftRadius) || 0;
+        const b = own ? null : getComputedStyle(c, '::before');
+        if (b && b.content && b.content !== 'none' && b.position === 'absolute') {
+          const t = px(b.top); const l = px(b.left); const bw = px(b.width); const bh = px(b.height);
+          if (t !== null && l !== null && bw > 0 && bh > 0) {
+            x += l; y += t; w = bw; ht = bh;
+            const br = String(b.borderTopLeftRadius);
+            rad = br.endsWith('%') ? (Math.min(bw, bh) * parseFloat(br)) / 100 : px(br) || 0;
+          }
+        }
+        out.list.push({ x: (x - r.left) / k, y: (y - r.top) / k, w: w / k, h: ht / k, r: Math.min(rad / k, w / k / 2, ht / k / 2) });
+        if (c.matches(':hover, :focus-visible, .is-open')) out.hot = true;
+      };
+      for (const c of head.children) if (!c.matches('.lex-board-head-fill, .lex-today-title')) cut(c, false);
+      if (wrap) for (const x of wrap.querySelectorAll(':scope > .lex-board-exit')) cut(x, false);
+      return out;
+    }
+    const n2 = (v) => Math.round(v * 100) / 100;
+    // A rounded box as a part of a path (holes cut by evenodd).
+    const boxPath = (b) => {
+      const { x, y, w, h } = b;
+      const r = b.r || 0;
+      return `M${n2(x + r)} ${n2(y)}H${n2(x + w - r)}A${n2(r)} ${n2(r)} 0 0 1 ${n2(x + w)} ${n2(y + r)}V${n2(y + h - r)}A${n2(r)} ${n2(r)} 0 0 1 ${n2(x + w - r)} ${n2(y + h)}H${n2(x + r)}A${n2(r)} ${n2(r)} 0 0 1 ${n2(x)} ${n2(y + h - r)}V${n2(y + r)}A${n2(r)} ${n2(r)} 0 0 1 ${n2(x + r)} ${n2(y)}Z`;
+    };
+    // The head over the chat told to it: --lex-head-over (its first message comes under the head, wc-app.css) and
+    // data-lex-head-hot (its top shaded while a control of the head is in use); written only when it changed.
+    function headIn(f, over, hot) {
+      let doc = null;
+      try { doc = f.el.contentDocument; } catch (_) { return; }
+      const de = doc && doc.documentElement;
+      if (!de || (f.__headDoc === de && f.__headOver === over && f.__headHot === hot)) return;
+      f.__headDoc = de;
+      f.__headOver = over;
+      f.__headHot = hot;
+      if (over) de.style.setProperty('--lex-head-over', `${over}px`); else de.style.removeProperty('--lex-head-over');
+      if (hot) de.setAttribute('data-lex-head-hot', ''); else de.removeAttribute('data-lex-head-hot');
     }
     // The room the notch takes at the bottom right of the frame, told to the chat in it (its field and its buttons keep out
     // of it: wc-app.css, --lex-notch-x); written only when it changed, or when the frame holds a new page.
@@ -578,9 +644,9 @@
           }
         }
         if (clip.t + clip.b >= H || clip.l + clip.rt >= W) { rows.push({ f, r: null }); continue; }
-        rows.push({ f, r, W, H, k, clip, wrap, full: fullOf(h, wrap, r, clip, k) });
+        rows.push({ f, r, W, H, k, clip, wrap, full: fullOf(h, wrap, r, clip, k), holes: holesOf(h, r, k, wrap) });
       }
-      for (const { f, r, W, H, k, clip, wrap, full } of rows) {
+      for (const { f, r, W, H, k, clip, wrap, full, holes } of rows) {
         const s = f.el.style;
         if (!r) {
           if (s.visibility !== 'hidden') s.visibility = 'hidden';
@@ -596,10 +662,15 @@
         if (s.height !== ht) s.height = ht;
         if (s.transform !== tr) s.transform = tr;
         const inset = `inset(${clip.t}px ${clip.rt}px ${clip.b}px ${clip.l}px)`;
-        const cp = full ? full.clip : clip.t || clip.l || clip.b || clip.rt ? inset : 'none';
+        let cp = full ? full.clip : clip.t || clip.l || clip.b || clip.rt ? inset : 'none';
+        if (holes.list.length) {
+          const outer = full ? full.d : boxPath({ x: clip.l, y: clip.t, w: W - clip.l - clip.rt, h: H - clip.t - clip.b, r: 0 });
+          cp = `path(evenodd, '${outer}${holes.list.map(boxPath).join('')}')`;
+        }
         // Compared with what was written, not read back (a browser says a path() its own way: it would be written each time).
         if (f.__cp !== cp) { f.__cp = cp; s.clipPath = cp; }
         notchIn(f, full ? full.room : 0);
+        headIn(f, holes.over, holes.hot);
         if (s.visibility !== 'visible') s.visibility = 'visible';
         // The marks of the tile under it (a message carried onto it, a tile merged into it) are drawn on the frame too.
         f.el.classList.toggle('is-drop', !!(wrap && wrap.classList.contains('is-drop')));

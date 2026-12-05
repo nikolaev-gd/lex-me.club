@@ -3223,6 +3223,9 @@
       // clean — «hide all»; hides — none of the talk is on the screen (the button in the bar, the menu of a tile).
       get clean() { return clean && cleanable(); },
       get hides() { return hides; },
+      // The clean view has a button (the bar of a window, the head of a tile): a chat of a person, a group or an order —
+      // not the task chat of an agent (as bar() gives its `link`).
+      get canClean() { return !!data && (folder ? !(agent() && global.LexSection && global.LexSection.agentFace) && (data.kind === 'person' || data.kind === 'group') : true); },
       // The button in the bar and the menu: some of the talk on the screen — hide all of it, the tail too; none — show all.
       toggleAll() {
         if (!self.hides) { self.setClean(true); return; }
