@@ -862,9 +862,15 @@
     function setHidden(u, on) {
       if (!u.canHide || !d.setHide) return false;
       u.peekOn = false;
+      peekStay(u);
       return d.setHide(u.id, !!on);
     }
+    // The list goes 350 ms after the mouse left the button, the list and the edge — one zone (as the rail of the spaces,
+    // RAIL_HIDE_MS in wc-app.js): back in any of them in that time, it stays.
+    const PEEK_HIDE_MS = 350;
     function peekShow(u, on) {
+      clearTimeout(u.peekTimer);
+      u.peekTimer = null;
       if (!u.hidden || !u.peek) on = false;
       u.peekOn = !!on;
       if (u.peek) u.peek.classList.toggle('is-open', u.peekOn);
@@ -875,12 +881,16 @@
       const to = e && e.relatedTarget;
       const inside = (n) => !!(n && to && (n === to || n.contains(to)));
       if (inside(u.peek) || inside(u.edge) || inside(u.panelIn) || inside(document.getElementById('wc-menu'))) return;
-      peekShow(u, false);
+      if (!u.peekOn || u.peekTimer) return;
+      u.peekTimer = setTimeout(() => { u.peekTimer = null; peekShow(u, false); }, PEEK_HIDE_MS);
     }
+    // Back in the zone before the list went: it stays.
+    function peekStay(u) { clearTimeout(u.peekTimer); u.peekTimer = null; }
     function peekParts(u) {
       if (!u.peek) {
         u.peek = make('div', 'lex-unit-peek lex-live-cover');
         u.peek.addEventListener('pointerleave', (e) => peekLeave(u, e));
+        u.peek.addEventListener('pointerenter', () => peekStay(u));
         u.edge = make('div', 'lex-unit-edge lex-live-cover');
         u.edge.setAttribute('aria-hidden', 'true');
         u.edge.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') peekShow(u, true); });

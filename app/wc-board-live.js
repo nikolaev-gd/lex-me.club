@@ -671,6 +671,15 @@
       const arc = (q, x, y) => (q ? `A${n2(q)} ${n2(q)} 0 0 1 ${n2(x)} ${n2(y)}` : '');
       return `M${n2(L + tl)} ${n2(T)}H${n2(R - tr)}${arc(tr, R, T + tr)}V${n2(B - br)}${arc(br, R - br, B)}H${n2(L + bl)}${arc(bl, L, B - bl)}V${n2(T + tl)}${arc(tl, L + tl, T)}Z`;
     };
+    // A hole within the box of the frame's edge: the part of it inside, null when nothing is.
+    function inBox(q, e) {
+      const x = Math.max(q.x, e.L);
+      const y = Math.max(q.y, e.T);
+      const w = Math.min(q.x + q.w, e.R) - x;
+      const h = Math.min(q.y + q.h, e.B) - y;
+      if (w < 1 || h < 1) return null;
+      return { x, y, w, h, r: Math.min(q.r || 0, w / 2, h / 2) };
+    }
     // A rounded box as a part of a path (holes cut by evenodd).
     const boxPath = (b) => {
       const { x, y, w, h } = b;
@@ -748,11 +757,16 @@
         if (s.transform !== tr) s.transform = tr;
         // The frame is cut to the inner edge of its place always (edgeOf), and round the controls of the head (holes).
         const outer = full ? full.d : edgePath(edge);
-        const cp = holes.list.length ? `path(evenodd, '${outer}${holes.list.map(boxPath).join('')}')` : full ? full.clip : `path('${outer}')`;
+        // A hole is cut only where the frame is: cut even-odd, a hole outside its edge would be a piece of the frame drawn
+        // there (06.12.2026: the list of a unit over the chat gives the frame's left up — the hole under the button of the
+        // list stood outside, the frame came back over the button, the mouse left it and the list blinked).
+        const box = full ? { L: clip.l, T: clip.t, R: W - clip.rt, B: H - clip.b } : edge;
+        const cuts = holes.list.map((q) => inBox(q, box)).filter(Boolean);
+        const cp = cuts.length ? `path(evenodd, '${outer}${cuts.map(boxPath).join('')}')` : full ? full.clip : `path('${outer}')`;
         // Compared with what was written, not read back (a browser says a path() its own way: it would be written each time).
         if (f.__cp !== cp) { f.__cp = cp; s.clipPath = cp; }
         // The shadows of its head's buttons over the feed (В7.132): the frame darkens round each ground.
-        const mk = shadowMask(holes.grounds, W, H);
+        const mk = shadowMask(holes.grounds.filter((q) => inBox(q, box)), W, H);
         if (f.__mk !== mk) {
           f.__mk = mk;
           s.maskImage = mk;
