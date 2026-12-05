@@ -1062,9 +1062,18 @@ html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) 
   transition: border-color 120ms ease;
 }
 .lex-board.is-grid .lex-board-block:is(:hover, .is-pointed)::before { border-color: var(--line-strong); }
-/* The active tile (Gennady 05.12.2026, «Плитка без меню ⋯»; lex-board.js activate): a press in it (not in a field) — its
- * frame 2 of --fg on the same layer; Delete or Backspace takes it off, ⌘Z brings it back; a press elsewhere or Escape — gone. */
-.lex-board.is-grid .lex-board-block.is-active::before { border-width: 2px; border-color: var(--fg); }
+/* The active tile (Gennady 05.12.2026, «Плитка без меню ⋯»; lex-board.js activate): a press in it (not in a field) makes it
+ * the one Delete or Backspace takes off (⌘Z brings it back; a press elsewhere or Escape — gone). Its mark (Gennady
+ * 05.12.2026 ~23:00, the page of variants, A4 — the focus ring of macOS and Figma): the line stays 1 and turns the colour
+ * of the reply at 65 %, and a soft halo 3 of it at 16 % lies outside the tile (the tile's own shadow: its overflow does
+ * not clip it, the gap of 8 between tiles holds it); the line comes in 120 ms, the halo in 200 ms (the tile's transition). The white frame 2 is gone. */
+/* the colour of the reply (lex-message.css keeps it on the bubbles) on the board too: the active tile and Swap paint with
+   it — before 05.12.2026 ~23:00 it was not set here, so Swap's ring fell back to the text colour */
+.lex-board { --lex-reply: #2B5FD9; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .lex-board { --lex-reply: var(--lex-dark-reply); } }
+:root[data-theme="dark"] .lex-board { --lex-reply: var(--lex-dark-reply); }
+.lex-board.is-grid .lex-board-block.is-active::before { border-color: color-mix(in srgb, var(--lex-reply) 65%, transparent); }
+.lex-board.is-grid .lex-board-block.is-active { box-shadow: 0 0 0 3px color-mix(in srgb, var(--lex-reply) 16%, transparent); }
 .lex-board.is-grid .lex-board-block.is-swap::before { border-color: var(--lex-reply); box-shadow: inset 0 0 0 1px var(--lex-reply); }
 .lex-board.is-grid .lex-board-block.is-landed::before { animation: lex-board-landed-frame 600ms ease-out; }
 @keyframes lex-board-landed-frame { 0%, 50% { border-color: var(--line-strong); box-shadow: inset 0 0 0 1px var(--line-strong); } }

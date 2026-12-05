@@ -621,8 +621,8 @@
       let B = H - clip.b;
       const rad = { tl: 0, tr: 0, br: 0, bl: 0 };
       if (!wrap) return { L, T, R, B, rad };
-      // the widest line a tile draws (the active tile, Swap: 2), so a tile made active by a press inside its chat — the
-      // board is not told at once — is never drawn over either
+      // the widest line a tile draws (Swap: 2; the active tile keeps 1 since 05.12.2026, its halo lies outside), so no
+      // state of the frame is ever drawn over
       const line = Math.max(2, parseFloat(getComputedStyle(wrap, '::before').borderTopWidth) || 0);
       const t = wrap.getBoundingClientRect();
       const tile = { L: (t.left - r.left) / k + line, T: (t.top - r.top) / k + line, R: (t.right - r.left) / k - line, B: (t.bottom - r.top) / k - line };
