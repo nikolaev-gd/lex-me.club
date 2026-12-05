@@ -546,8 +546,6 @@
         for (const f of x.querySelectorAll('.has-photo')) f.classList.remove('has-photo');
         // the pill opened by a touch or folded by Escape is the same pill (В7.132)
         for (const p of x.querySelectorAll('.lex-board-pill')) p.classList.remove('is-open', 'is-shut');
-        // …and the width its words were measured at (whoButton fit)
-        for (const ab of x.querySelectorAll('.lex-board-pill-about')) { ab.style.removeProperty('--lex-about-w'); if (!ab.getAttribute('style')) ab.removeAttribute('style'); }
         return x.outerHTML;
       };
       return bare(a) === bare(head.cloneNode(true));
@@ -667,6 +665,8 @@
         // The clean view in the very corner, «who is it» left of it (Gennady 05.12.2026 ~19:20: «значочек искусственного
         // интеллекта… справа в углу, а Елена была слева»).
         if (o.who.clean && o.who.clean.can) head.appendChild(cleanButton(o.who.clean.on, () => { const w = cur().who || o.who; if (w && w.cleanToggle) w.cleanToggle(); }));
+        const tip = hintOf(o.who);
+        if (tip) head.appendChild(tip);
       } else if (!o.lex) {
         // A chat with no screen that is no chat of Lex (a feed, a service): its name on the same glass, no button.
         const name = make('span', 'lex-board-pill is-still');
@@ -701,12 +701,26 @@
       b.addEventListener('click', (e) => { e.stopPropagation(); press(); });
       return b;
     }
+    // The hint of «who is it» (Gennady 05.12.2026 ~22:00, the page of variants: «ты наводишь, и там появляется Елена ·
+    // Обучение нейросетям… давай оставим аккуратненько этот, третий вариант»): one line under the corner — the name whole,
+    // « · » and what is said of him cut with «…». It comes 300 ms after the mouse, the keys' focus or a first touch rests on
+    // «who is it», by opacity (lex-section.css); Escape and the mouse gone take it away. The square itself does not change.
+    // Nothing said of him — no hint: the name is already in the square.
+    let escHint = false;
+    function hintOf(who) {
+      const about = oneLine(who && who.about);
+      if (!about) return null;
+      const tip = make('span', 'lex-board-tip');
+      tip.setAttribute('aria-hidden', 'true');
+      tip.appendChild(make('span', 'lex-board-tip-name', oneLine(who.pill || who.name) || 'Chat'));
+      tip.appendChild(make('span', 'lex-board-tip-about', `\u00a0· ${about}`));
+      return tip;
+    }
     // The pill «who is it» (В7.132, the board R2): at rest — the name 14/600 and the photo 24 right of it (a person — a
-    // circle with the photo or the letter; an agent — a rounded square 6 with its face; a section — its mark), on glass, 32
-    // high. Under the mouse, in the keys' focus and at a first touch it only grows to the left, the same 32 high, one line:
-    // «Коля · ученик на онлайн-обучении» — the name whole, « · » and what is said of him (who.about) 14/400 muted, cut
-    // with «…»; no channel, no second line. Escape folds it. A press opens the screen of whom the chat is with in the chat's
-    // place. Nothing said of him (no position yet, a group) — the pill does not grow.
+    // circle with the photo or the letter; an agent — a rounded square 6 with its face; a section — its mark), on the one
+    // ground of a corner, 32 high, on the dark plate of the corner. It never changes its width: under the mouse, in the
+    // keys' focus and at a first touch the hint under the corner says who it is (hintOf); Escape takes the hint away. A
+    // press opens the screen of whom the chat is with in the chat's place.
     function whoButton(who, on, press) {
       const b = make('button', 'lex-board-who lex-board-pill');
       b.type = 'button';
@@ -718,7 +732,7 @@
       b.setAttribute('aria-label', `${name}${about ? ` · ${about}` : ''}`);
       const words = make('span', 'lex-board-pill-words');
       words.appendChild(make('span', 'lex-board-pill-name', name));
-      if (about) { words.appendChild(make('span', 'lex-board-pill-about', `\u00a0· ${about}`)); b.classList.add('has-about'); }
+      if (about) b.classList.add('has-about');
       b.appendChild(words);
       const M = global.LexMessage;
       let face = null;
@@ -732,11 +746,15 @@
       b.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch' && about && !b.classList.contains('is-open')) touched = Date.now(); });
       b.addEventListener('keydown', (e) => { if (e.key === 'Escape' && b.classList.contains('has-about') && !b.classList.contains('is-shut')) { e.stopPropagation(); b.classList.add('is-shut'); b.classList.remove('is-open'); } });
       b.addEventListener('pointerleave', () => b.classList.remove('is-shut'));
-      // The words open to their own width (lex-section.css --lex-about-w): measured when the square is about to open.
-      const fit = () => { const ab = b.querySelector('.lex-board-pill-about'); if (ab) ab.style.setProperty('--lex-about-w', `${Math.ceil(ab.scrollWidth) + 1}px`); };
-      b.addEventListener('pointerenter', fit);
-      b.addEventListener('focus', fit);
-      b.addEventListener('pointerdown', fit);
+      // Escape with the mouse resting on the square (the keys elsewhere) takes the hint away too; Escape goes on to its
+      // other work.
+      if (!escHint) {
+        escHint = true;
+        document.addEventListener('keydown', (e) => {
+          if (e.key !== 'Escape') return;
+          for (const w of document.querySelectorAll('.lex-board-who.has-about:hover, .lex-board-who.has-about.is-open')) { w.classList.add('is-shut'); w.classList.remove('is-open'); }
+        }, true);
+      }
       b.addEventListener('blur', () => { b.classList.remove('is-shut'); b.classList.remove('is-open'); });
       b.addEventListener('click', (e) => {
         e.stopPropagation();

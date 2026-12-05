@@ -493,6 +493,7 @@
     // the tile below it while the board scrolls).
     document.addEventListener('scroll', () => { sync(); kick(); }, true);
     document.addEventListener('transitionrun', kick, true);
+    document.addEventListener('transitionstart', kick, true);
     document.addEventListener('transitionend', kick, true);
     // The mouse onto a control of a chat's head and off it: the hole and the shade of the chat under it follow.
     const headHot = (e) => { if (e.target && e.target.closest && e.target.closest('.lex-board-chat-head, .lex-board-exit')) kick(); };
@@ -564,11 +565,15 @@
       const px = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : null; };
       const cut = (c, own) => {
         const cs = getComputedStyle(c);
-        if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) < 0.05) return;
+        // the hint of «who is it» is cut as soon as it is let be seen (visibility), so that it fades in over the hole
+        if (cs.display === 'none' || cs.visibility === 'hidden' || (Number(cs.opacity) < 0.05 && !c.classList.contains('lex-board-tip'))) return;
         const q = c.getBoundingClientRect();
         if (q.width < 1 || q.height < 1 || q.right <= r.left || q.left >= r.right || q.bottom <= r.top || q.top >= r.bottom) return;
         let x = q.left; let y = q.top; let w = q.width; let ht = q.height; let rad = px(cs.borderTopLeftRadius) || 0;
-        const b = own ? null : getComputedStyle(c, '::before');
+        // The dark plate of a corner (::after at z-index -2, lex-section.css «one plate under a corner») is what is seen
+        // there, wider than the ground of the button (::before): the hole follows the plate where there is one.
+        const pl = own ? null : getComputedStyle(c, '::after');
+        const b = own ? null : pl && pl.content && pl.content !== 'none' && pl.position === 'absolute' && pl.zIndex === '-2' ? pl : getComputedStyle(c, '::before');
         if (b && b.content && b.content !== 'none' && b.position === 'absolute') {
           const t = px(b.top); const l = px(b.left); const bw = px(b.width); const bh = px(b.height);
           if (t !== null && l !== null && bw > 0 && bh > 0) {
@@ -581,6 +586,23 @@
       };
       for (const c of head.children) if (!c.matches('.lex-board-head-fill, .lex-today-title')) cut(c, false);
       if (wrap) for (const x of wrap.querySelectorAll(':scope > .lex-board-exit')) cut(x, false);
+      // The pieces of one plate overlap (each reaches 28 under its neighbour); the holes are cut even-odd, where two
+      // holes over each other draw the chat again: pieces that meet are one hole, their box (the pieces differ by a
+      // point or two in height — the row of tabs 40, a square 40 on its 44 — so the box is the plate within 2).
+      const one = [];
+      for (const q0 of out.list) {
+        let q = { ...q0 };
+        for (let i = one.length - 1; i >= 0; i -= 1) {
+          const p = one[i];
+          if (q.x > p.x + p.w + 0.5 || p.x > q.x + q.w + 0.5 || q.y > p.y + p.h + 0.5 || p.y > q.y + q.h + 0.5) continue;
+          const X = Math.min(p.x, q.x); const Y = Math.min(p.y, q.y);
+          q = { x: X, y: Y, w: Math.max(p.x + p.w, q.x + q.w) - X, h: Math.max(p.y + p.h, q.y + q.h) - Y, r: Math.min(p.r, q.r) };
+          one.splice(i, 1);
+          i = one.length;
+        }
+        one.push(q);
+      }
+      out.list = one.sort((a, b) => a.x - b.x);
       return out;
     }
     const n2 = (v) => Math.round(v * 100) / 100;
