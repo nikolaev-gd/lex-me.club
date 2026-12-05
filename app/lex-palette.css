@@ -141,12 +141,11 @@
   --lex-dark-doc-red-card:    #502C29;
 
   /* The calendar widget of the iPhone (boards S1 and S3, Gennady 2026-12-05): Apple's own dark widget, not the base —
-   * the ground a grey gradient at 165deg, the figures of the months a light grey, the weekends and the year grey, a
-   * meeting that is over a solid grey (no transparency: the hour lines must not show through it). */
+   * the ground a grey gradient at 165deg, the figures of the months a light grey, the weekends and the year grey; a
+   * meeting that is over is not drawn at all (2026-12-05), so there is no grey of the past. */
   --lex-dark-cal-wg-top:     #1F1F1F;
   --lex-dark-cal-wg-mid:     #171717;
   --lex-dark-cal-wg-end:     #151515;
   --lex-dark-cal-wg-fg:      #DADADA;
   --lex-dark-cal-wg-weekend: #8E8E93;
-  --lex-dark-cal-wg-past:    #6E7173;
 }
