@@ -197,6 +197,13 @@
             if (typeof cb === 'function') { try { cb(JSON.parse(dataStr)); } catch (e) {} }
             continue;
           }
+          // Own frames of the server: the turn waits in the queue for a free place ({ since, word }, again every 10 s)
+          // and its wait is over (lex_proxy_go) — 2026-12-05, «a queue, never a refusal». Not words of the answer.
+          if (eventName === 'lex_proxy_wait' || eventName === 'lex_proxy_go') {
+            const cb = response && response.__lexOnServerWait;
+            if (typeof cb === 'function') { try { cb(eventName === 'lex_proxy_wait', JSON.parse(dataStr || '{}')); } catch (e) {} }
+            continue;
+          }
           if (eventName === 'lex_proxy_done') {
             const cb = response && response.__lexOnServerDone;
             if (typeof cb === 'function') { try { cb(JSON.parse(dataStr)); } catch (e) {} }
@@ -225,6 +232,51 @@
     // How long a request stopped before the server answered still waits for that answer before the connection is
     // dropped (proxyFetch): the server's own wait for a place in the queue and a margin.
     const LEX_STOP_HOLD_MS = LEX_SERVER_SLOT_WAIT_MS + 5_000;
+    // A TURN THAT WAITS IN THE QUEUE (2026-12-05, Gennady: «зачем отказ-то? Давай пусть очередь будет»). With no free place
+    // of the account's paid calls the server answers at once — 200, x-lex-held: 1 — and its body begins with frames
+    //   event: lex_proxy_wait  { since, word }      now and every 10 s while the turn waits (proxy.onServerWait(true, d));
+    //   event: lex_proxy_head  { status, headers }  the wait is over: the rest of the body is the real answer.
+    // heldAnswer reads up to lex_proxy_head and gives back the real answer as a Response of its own — its status, its headers,
+    // the rest of the bytes as its body — so everything after it (202, refusals, the adapters, the frames) is as without a
+    // wait. The client gone (Stop, a closed window) cancels the stream: the server takes the turn out of the queue quietly.
+    function heldAnswer(resp, proxy) {
+      const reader = resp.body.getReader();
+      const dec = new TextDecoder();
+      const enc = new TextEncoder();
+      let buf = '';
+      const wait = (on, d) => { try { if (proxy && typeof proxy.onServerWait === 'function') proxy.onServerWait(on, d || {}); } catch (_) {} };
+      const step = () => reader.read().then(({ done, value }) => {
+        if (done) throw new Error('the server closed the line while the turn waited in the queue');
+        buf += dec.decode(value, { stream: true });
+        for (;;) {
+          const m = /\r?\n\r?\n/.exec(buf);
+          if (!m) return step();
+          const part = buf.slice(0, m.index);
+          buf = buf.slice(m.index + m[0].length);
+          let ev = null; const data = [];
+          for (const line of part.split(/\r?\n/)) {
+            if (line.startsWith('event:')) ev = line.slice(6).trim();
+            else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''));
+          }
+          let d = {};
+          try { d = JSON.parse(data.join('\n') || '{}'); } catch (_) { d = {}; }
+          if (ev === 'lex_proxy_wait') { wait(true, d); continue; }
+          if (ev !== 'lex_proxy_head') continue;
+          wait(false, {});
+          const rest = buf;
+          const body = new ReadableStream({
+            start(c) { if (rest) c.enqueue(enc.encode(rest)); },
+            pull(c) { return reader.read().then(({ done, value }) => { if (done) c.close(); else c.enqueue(value); }); },
+            cancel(why) { return reader.cancel(why); },
+          });
+          const status = Number(d.status) || 502;
+          // a body is not allowed with 204/304; a refusal of the server is JSON, the answer a stream
+          return new Response(status === 204 || status === 304 ? null : body, { status, headers: new Headers(d.headers || {}) });
+        }
+      });
+      return step();
+    }
+
     function proxyFetch(proxy, providerBody, signal) {
       const url = `${lexSbUrl()}/functions/v1/llm-proxy/${proxy.kind}`;
       // STOP BEFORE THE SERVER ANSWERED DOES NOT DROP THE REQUEST. A turn with the number of a press (meta.opId)
@@ -250,6 +302,10 @@
         answered = true;
         // Stopped while the request was on its way: the server has it now, the answer is not read.
         if (net && signal.aborted) { net.abort(signal.reason); throw signal.reason; }
+        // The turn waits in the queue (x-lex-held, llm-proxy heldWait): the frames «in queue» first, then the real answer.
+        if (resp.headers && resp.headers.get('x-lex-held') === '1' && resp.body) return heldAnswer(resp, proxy);
+        return resp;
+      }).then((resp) => {
         // Заголовки ответа наверх — ОДНОЙ точкой на все четыре адаптера. Ради
         // 'x-lex-server-turn': ведёт ли сервер этот ход. Ответ нужен раньше
         // конца потока (человек может нажать «стоп» в первую секунду, и
@@ -276,6 +332,7 @@
         if (proxy && typeof proxy.onServerThink === 'function') resp.__lexOnServerThink = proxy.onServerThink;
         if (proxy && typeof proxy.onServerDone === 'function') resp.__lexOnServerDone = proxy.onServerDone;
         if (proxy && typeof proxy.onServerTook === 'function') resp.__lexOnServerTook = proxy.onServerTook;
+        if (proxy && typeof proxy.onServerWait === 'function') resp.__lexOnServerWait = proxy.onServerWait;
         return resp;
       });
       if (!net) return sent;
@@ -2313,6 +2370,9 @@
           // watchdog below). Without this number the server waits only as long
           // as an older client survives (supabase/functions/_shared/call-slot.ts).
           slotWaitMs: LEX_SERVER_SLOT_WAIT_MS,
+          // This client hears the frames «in queue» (lex_proxy_wait / lex_proxy_head, proxyFetch): with no free place the
+          // server holds its turn in the queue as long as this client waits, instead of 429 after slotWaitMs (2026-12-05).
+          waitFrames: true,
           // Parity with one-door promptType: action turns use their own category.
           promptType: (chatOptions && chatOptions.actionId)
             ? 'action'
@@ -2528,6 +2588,15 @@
           emit(tabId, { type: 'STREAM_TOOK', requestId, ops: d.ops.map(String), split: d.split !== false,
             fromUid: d.fromUid || null, answerUid: d.answerUid || null, questions: Array.isArray(d.questions) ? d.questions : [] });
         };
+        // The turn waits in the queue for a free place (lex_proxy_wait, again every 10 s) or its wait is over (lex_proxy_go,
+        // lex_proxy_head): up as STREAM_WAIT — the thread shows «In queue» over the answer, the lists their dot. A sign of
+        // life: while the frames come no clock of this client runs out (25 s between two frames); after the wait the
+        // first text has its 15 s again, unless the model works already.
+        proxy.onServerWait = (on, d) => {
+          if (streamTimer != null) armStreamTimer(on ? STREAM_WAIT_FRAME_MS : STREAM_TIMEOUT_MS, TIMEOUT_TEXT);
+          emit(tabId, { type: 'STREAM_WAIT', requestId, on: !!on, since: (d && Number(d.since)) || null,
+            opId: (proxy.meta && proxy.meta.opId) || null, chatKey: (proxy.meta && proxy.meta.chatKey) || null });
+        };
         // A message sent while Lex answers waits on the server (202): up as STREAM_QUEUED — its end, with no answer.
         proxy.onQueued = (d) => {
           emit(tabId, { type: 'STREAM_QUEUED', requestId, opId: (proxy.meta && proxy.meta.opId) || null,
@@ -2646,6 +2715,8 @@
       let streamTimer = null;
       const controller = new AbortController();
       const STREAM_TIMEOUT_MS = 15_000;
+      // The longest gap between two frames «in queue» (the server sends one every 10 s) before this client gives up.
+      const STREAM_WAIT_FRAME_MS = 25_000;
       const TIMEOUT_TEXT = LXT('error.timeout', { sec: STREAM_TIMEOUT_MS / 1000 });
       const armStreamTimer = (ms, text) => {
         if (streamTimer != null) clearTimeout(streamTimer);

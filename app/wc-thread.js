@@ -2411,6 +2411,7 @@
         else if (msg.type === 'STREAM_ERROR') WcThread.error(msg);
         else if (msg.type === 'STREAM_TOOL') WcThread.tool(msg);
         else if (msg.type === 'STREAM_THINK') WcThread.think(msg);
+        else if (msg.type === 'STREAM_WAIT') WcThread.wait(msg);
         else if (msg.type === 'WC_TURN_MODEL') WcThread.setTurnModel(msg);
         else if (msg.type === 'WC_TURN_UIDS') WcThread.setTurnUids(msg);
         else if (msg.type === 'STREAM_USER_TEXT' && msg.bubblePick) WcThread.setLastUserPick(msg.bubblePick, msg.bubbleRest || '');
@@ -3082,6 +3083,17 @@
       const w = workOf(entry.turn);
       if (w) w.step(msg);
       WcLane.why('tool');
+    },
+
+    // The turn waits in the queue for a free place (lex_proxy_wait / lex_proxy_go, 2026-12-05): «In queue» and the still
+    // dot over the answer while it waits, then the sign «Lex thinks» again.
+    wait(msg) {
+      const entry = live.get(msg.requestId);
+      if (!entry) return;
+      const w = workOf(entry.turn);
+      if (!w || typeof w.wait !== 'function') return;
+      w.wait(!!msg.on);
+      WcLane.why('wait');
     },
 
     // The model thinks (the frame lex_proxy_think): «Thinking…» over the answer, then «Thought for Ns».

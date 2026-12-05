@@ -283,11 +283,14 @@
   //   working — grey (--fg-muted), its opacity breathes 1 → .35 → 1 in 1.4 s (still under «Reduce motion»): an agent or
   //             Lex works in the chat now;
   //   waiting — yellow (--attention): the agent waits for Gennady's word, read or not;
+  //   queued  — a ring 2 of grey (--fg-muted), its middle empty, never moving: the turn of Lex in the chat waits in the
+  //             queue for a free place of the model (2026-12-05, Gennady: «процесс просто стоит… чтобы она стояла и
+  //             отличалась от серенькой мигающей… чёрную точку какую-нибудь»; in the dark theme a dark dot in a grey rim);
   //   done    — blue (--lex-reply, the blue of the palette): the work is done and Gennady has not opened it;
   //   none    — no dot: done and read.
   // The dot is an image with its word for a reader of the screen (role img, aria-label Working | Waiting for you | Done):
   // the colour is not the only sign. Failed and Paused keep their words (agentState).
-  const STATUS_WORDS = { working: 'Working', waiting: 'Waiting for you', done: 'Done' };
+  const STATUS_WORDS = { working: 'Working', waiting: 'Waiting for you', queued: 'In queue', done: 'Done' };
   function statusDot(state) {
     const n = make('span', 'lex-status-dot');
     n.setAttribute('role', 'img');
@@ -308,8 +311,12 @@
   // numbers of the unread the window reads at its start (lex_unread.live, seedLive). A server that died says nothing: when its chat has been silent as long as the server itself gives an
   // answer (LexTurnFollow.quietMs, 90 s), its fate is read once (liveFate, the window's lex_op_state) — still written: the
   // deadline moves; else the dot goes. Every signal of the chat moves the deadline; nothing is asked on a clock otherwise.
-  const liveNow = new Map();   // chat key → { op, timer }
-  const isLive = (key) => key != null && liveNow.has(String(key));
+  // A turn that waits in the queue for a free place (the signal «chat» state 'wait_slot', lex_unread.wait; turn_wait_slot.sql)
+  // stands in the same map, marked queued: «in queue» until its 'streaming' (it begins) or its end ('wait_end' — it left
+  // the queue). A chat where another op writes an answer stays «working»: the wait of a second op does not take its place.
+  const liveNow = new Map();   // chat key → { op, timer, queued }
+  const isLive = (key) => { const v = key != null && liveNow.get(String(key)); return !!v && !v.queued; };
+  const isQueued = (key) => { const v = key != null && liveNow.get(String(key)); return !!v && !!v.queued; };
   let liveFate = null;         // op → Promise of lex_op_state (set by the window)
   const QUIET_MS = 91000;
   function liveRepaint(k) {
@@ -333,14 +340,21 @@
       liveRepaint(k);
     }, ms);
   }
-  function chatLive(key, on, op) {
+  function chatLive(key, on, op, queued) {
     if (key == null) return;
     const k = String(key);
     const v = liveNow.get(k);
     if (on) {
-      if (v) { if (op) v.op = op; } else liveNow.set(k, { op: op || null, timer: null });
+      const q = !!queued;
+      let changed = !v;
+      if (v) {
+        // the wait of another op does not take the place of an answer being written
+        if (q && !v.queued && op && v.op && v.op !== op) return;
+        if (op) v.op = op;
+        if (v.queued !== q) { v.queued = q; changed = true; }
+      } else liveNow.set(k, { op: op || null, timer: null, queued: q });
       liveArm(k, QUIET_MS);
-      if (!v) liveRepaint(k);
+      if (changed) liveRepaint(k);
       return;
     }
     if (!v || (op && v.op && v.op !== op)) return;
@@ -353,18 +367,19 @@
   // read with the numbers of the unread the window reads anyway: a window that opens in the middle of an answer shows the
   // grey dot at once. A chat whose end a signal told a moment ago is not lit again by an answer asked before that end.
   const liveEnded = new Map();   // chat key → when a signal ended its answer
-  function seedLive(live) {
+  function seedLive(live, queued) {
     if (!live || typeof live !== 'object') return;
     const now = Date.now();
     for (const [k, op] of Object.entries(live)) {
       if (liveNow.has(k) || now - (liveEnded.get(k) || 0) < 15000) continue;
-      chatLive(k, true, op || null);
+      chatLive(k, true, op || null, !!queued);
     }
   }
   // One signal «chat» ({ chat, op, state }): a row of Claude Code (uid mac:N) or an answer of the model.
   function hearChat(p) {
     if (!p || !p.chat) return;
     if (p.state === 'streaming') chatLive(p.chat, true, p.op || null);
+    else if (p.state === 'wait_slot') chatLive(p.chat, true, p.op || null, true);
     else if (p.state) chatLive(p.chat, false, p.op || null);
   }
   // o: { chat (its key: the live work of Lex there and its unread), state (the list's word: working | waiting | done |
@@ -385,7 +400,8 @@
     paintStatus(n);
     return n;
   }
-  // waiting > working (the list's or Lex's live work) > done (unread) > none. The bold title of an unread chat goes with it.
+  // waiting > working (the list's or Lex's live work) > queued (Lex's turn waits for a place) > done (unread) > none. The bold
+  // title of an unread chat goes with it.
   function paintStatus(n) {
     const d = n.dataset;
     // a chat of Lex answered and not opened is «done» by the same key (its answer counts in no number: status_dot_answer_off.sql)
@@ -393,7 +409,8 @@
       : d.statusLex != null && lexLast(d.statusLex) ? 1 : 0;
     const s = d.statusBase === 'waiting' ? 'waiting'
       : d.statusBase === 'working' || isLive(d.statusChat) ? 'working'
-        : d.statusBase === 'done' || unreadN > 0 ? 'done' : null;
+        : isQueued(d.statusChat) ? 'queued'
+          : d.statusBase === 'done' || unreadN > 0 ? 'done' : null;
     n.set(s);
     const host = n.closest('[data-status-host]');
     if (host && (d.statusUnread != null || d.statusLex != null)) host.classList.toggle('is-strong-unread', unreadN > 0);
@@ -507,6 +524,7 @@
     unreadNow = { chats: u.chats || {}, orders: u.orders || {}, sections: u.sections || {}, lex };
     lexNow = new Set(lex.map(String));
     seedLive(u.live);
+    seedLive(u.wait, true);
     // an answer of the server says the shares (or, before badge_only_delivered.sql, has none); a change made here keeps them
     if (u.badge_chats && typeof u.badge_chats === 'object') badgeChatsNow = Object.assign({}, u.badge_chats);
     else if (u.badge != null) badgeChatsNow = null;
@@ -2014,7 +2032,7 @@
   global.LexSection = { createFrame, frameOf, peers, row, listTime, markRead, moreButton, openMenu, iconButton, gearButton, make, button, newOpId, keep,
     count, setUnread, setSectionUnread, unread, holdRead, readDone, readFailed, readHeld, unreadAtRead, readHorizon, isImportant, markImportant, chatUnread, isMuted, markMuted, isAgentMuted, markAgentMuted,
     draft, setDrafts, paintDrafts, AGAIN_MS,
-    MARKS, markSvg, sectionMark, agentFace, sectionFace, agentState, agentRow, statusDot, agentStatus, chatStatusDot, chatLive, hearChat, isLive, setLiveFate: (fn) => { liveFate = typeof fn === 'function' ? fn : null; }, STAGES, stageWords, liveStage,
+    MARKS, markSvg, sectionMark, agentFace, sectionFace, agentState, agentRow, statusDot, agentStatus, chatStatusDot, chatLive, hearChat, isLive, isQueued, setLiveFate: (fn) => { liveFate = typeof fn === 'function' ? fn : null; }, STAGES, stageWords, liveStage,
     groupLabel, orderButton, toggle, settingRow, settingsBlock, settingsGroup, settingsFoot, settingsLead, actionButton, actionsRow, kindsList, kindsSummary,
     kindPositions: { POSITIONS: KIND_POSITIONS, positionOf: kindPositionOf, choicesOf: kindChoicesOf, planOf: kindPlanOf },
     aboutBlock, emptyState, entries, ENTRY_ORDER, ENTRY_TITLES, todayCard, todayPlace, dayLine, shoppingLine, TODAY_FOLD, TODAY_PLACE,

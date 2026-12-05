@@ -388,6 +388,9 @@
 .lex-status-dot.is-working { background: var(--lex-section-muted, var(--fg-muted, rgba(127, 127, 127, .95))); animation: lex-status-breathe 1.4s ease-in-out infinite; }
 .lex-status-dot.is-waiting { background: var(--lex-section-attention, var(--attention, #f2c14b)); }
 .lex-status-dot.is-done { background: var(--lex-reply, #6F95FF); }
+/* in queue (2026-12-05): the turn of Lex waits for a free place of the model — a ring 2 of the grey of «working», its middle
+   empty, never moving (no animation at all): in the dark theme a dark dot in a grey rim, apart from the grey that breathes. */
+.lex-status-dot.is-queued { background: transparent; box-sizing: border-box; box-shadow: inset 0 0 0 2px var(--lex-section-muted, var(--fg-muted, rgba(127, 127, 127, .95))); }
 .lex-status-dot:not([hidden]) + .lex-section-count { margin-left: 0; }
 .lex-section-row-subline > .lex-section-row-sub { min-width: 0; }
 /* A second line with no words (a chat of Lex without a draft) keeps the place it had without the dot. */

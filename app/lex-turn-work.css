@@ -13,6 +13,10 @@
    wait: the empty bubble takes no room while it stands (wc-app.css). 21 — one line of the words (15 × 1,4): the first words
    that take its place are not lower than it, so nothing under them comes up. */
 .lex-work-row { display: flex; align-items: center; min-height: 21px; color: var(--fg-muted); font-size: 14px; line-height: 20px; }
+/* The turn waits in the queue (2026-12-05; STANDARD.md В7.136, the dot «in queue»): the still dot of the lists in the box of
+   the sign «Lex thinks» (18 × 16, 8 to the words) — a ring 2 of --fg-muted, its middle empty; it never moves. */
+.lex-work-queued { flex: none; display: inline-flex; align-items: center; justify-content: flex-start; width: 18px; height: 16px; margin-right: 8px; }
+.lex-work-queued::before { content: ''; display: block; width: 8px; height: 8px; border-radius: 50%; box-sizing: border-box; box-shadow: inset 0 0 0 2px var(--lex-section-muted, var(--fg-muted, rgba(127, 127, 127, .95))); }
 .lex-work-now { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lex-steps-words.is-shimmer {
   background: linear-gradient(90deg, var(--fg-muted) 0%, var(--fg-muted) 40%, var(--fg) 50%, var(--fg-muted) 60%, var(--fg-muted) 100%);

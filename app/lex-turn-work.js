@@ -12,7 +12,9 @@
 //     The step named 'think' is the thinking (its ms); every other one is a step of the work.
 //
 // LexTurnWork gives:
-//   create({ fold }) → { node, begin(), think(phase, ms), step(msg), text(), stop(), set(rows, { running }), finish(), empty(), rows() }
+//   create({ fold }) → { node, begin(), think(phase, ms), step(msg), wait(on), text(), stop(), set(rows, { running }), finish(), empty(), rows() }
+//       wait(on) — the turn waits in the queue for a free place (lex_proxy_wait): the still dot «in queue» and «In queue» in
+//       place of the sign and the words, until wait(false), the first words or the end.
 //       node — `.lex-turn-work`, to stand over the bubble of the answer; it is empty (hidden) until begin() or a frame.
 //       fold false — a chat of a person, a group, an order or a feed: the line only, gone at the first words (no steps
 //       are read for these chats, so nothing is folded).
@@ -179,7 +181,7 @@
     const fold = !(o && o.fold === false);
     const node = make('div', 'lex-turn-work');
     node.hidden = true;
-    const model = { think: null, steps: [], running: true, texted: false, open: false, begun: false, fold };
+    const model = { think: null, steps: [], running: true, texted: false, open: false, begun: false, fold, queued: false };
 
     // Drawn in place (03.12.2026, «без скачков»): one row, the same node from the first frame of the work to the end of the
     // answer; it is either the line (the sign and a span) or the folded head (a button) — the same height.
@@ -220,8 +222,18 @@
       if (!parts.row) { parts.row = make('div', 'lex-work-row'); node.prepend(parts.row); }
       if (v.kind === 'now') {
         if (parts.head) { parts.head.remove(); parts.head = null; parts.words = null; model.open = false; }
-        if (!parts.sign && global.LexBusy && typeof global.LexBusy.thinkSign === 'function') {
+        // The turn waits in the queue (2026-12-05): in place of the sign «Lex thinks» the still dot «in queue» of the lists
+        // (STANDARD.md В7.136) in the same box 18 × 16 — the row keeps its height and place.
+        const want = v.queued ? 'queued' : 'think';
+        if (parts.sign && parts.sign.dataset.look !== want) dropSign();
+        if (!parts.sign && v.queued) {
+          parts.sign = make('span', 'lex-work-queued');
+          parts.sign.setAttribute('aria-hidden', 'true');
+          parts.sign.dataset.look = 'queued';
+          parts.row.prepend(parts.sign);
+        } else if (!parts.sign && global.LexBusy && typeof global.LexBusy.thinkSign === 'function') {
           parts.sign = global.LexBusy.thinkSign();
+          parts.sign.dataset.look = 'think';
           parts.row.prepend(parts.sign);
         }
         if (!parts.now) {
@@ -293,20 +305,29 @@
         }
         paint();
       },
+      // The turn waits in the queue for a free place (STREAM_WAIT on) or its wait is over (off): «In queue» and the still dot.
+      wait(on) {
+        if (model.queued === !!on) return;
+        model.queued = !!on;
+        paint();
+      },
       // The first words of the answer are on the screen: the line folds.
       text() {
         if (model.texted) return;
         model.texted = true;
+        model.queued = false;
         endThink();
         paint();
       },
       stop() {
+        model.queued = false;
         for (const s of model.steps) if (s.status === 'running' || s.status === 'pending') s.status = 'stopped';
         endThink();
         model.running = false;
         paint();
       },
       finish() {
+        model.queued = false;
         endThink();
         // An answer that ended while a step had no «done»: the server closed it with the turn.
         for (const s of model.steps) if (s.status === 'running') s.status = 'stopped';
@@ -345,6 +366,7 @@
     // Claude Code's thinking step is a step of the list; in the line the sign alone says it
     const words = (s) => (s && s.name !== 'thinking' ? s.label : '');
     if (m.running && !m.texted) {
+      if (m.queued) return { kind: 'now', text: 'In queue', queued: true };
       if (!n && !m.think && !m.begun) return { kind: null };
       const run = [...m.steps].reverse().find((s) => s.status === 'running');
       if (run) return { kind: 'now', text: words(run) };
