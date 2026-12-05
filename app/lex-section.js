@@ -319,6 +319,13 @@
   const isQueued = (key) => { const v = key != null && liveNow.get(String(key)); return !!v && !!v.queued; };
   let liveFate = null;         // op → Promise of lex_op_state (set by the window)
   const QUIET_MS = 91000;
+  // The last answer written or turn waiting in any chat has ended: a new page that waited for it is taken now (wc-app.js,
+  // applyNewPage — a reload never cuts a turn that waits in the queue, 06.12.2026).
+  const liveQuiet = new Set();
+  function liveGone() {
+    if (liveNow.size) return;
+    for (const fn of liveQuiet) { try { fn(); } catch (_) { /* the listener's own */ } }
+  }
   function liveRepaint(k) {
     if (typeof document === 'undefined') return;
     document.querySelectorAll('.lex-status-dot[data-status-chat]').forEach((s) => { if (s.dataset.statusChat === k) paintStatus(s); });
@@ -338,6 +345,7 @@
       if (q != null) { liveArm(k, q); return; }
       liveNow.delete(k);
       liveRepaint(k);
+      liveGone();
     }, ms);
   }
   function chatLive(key, on, op, queued) {
@@ -362,6 +370,7 @@
     liveNow.delete(k);
     liveEnded.set(k, Date.now());
     liveRepaint(k);
+    liveGone();
   }
   // The answers Lex writes right now by the server's own word (lex_unread.live: chat key → op, status_dot_lex_last.sql),
   // read with the numbers of the unread the window reads anyway: a window that opens in the middle of an answer shows the
@@ -2032,7 +2041,10 @@
   global.LexSection = { createFrame, frameOf, peers, row, listTime, markRead, moreButton, openMenu, iconButton, gearButton, make, button, newOpId, keep,
     count, setUnread, setSectionUnread, unread, holdRead, readDone, readFailed, readHeld, unreadAtRead, readHorizon, isImportant, markImportant, chatUnread, isMuted, markMuted, isAgentMuted, markAgentMuted,
     draft, setDrafts, paintDrafts, AGAIN_MS,
-    MARKS, markSvg, sectionMark, agentFace, sectionFace, agentState, agentRow, statusDot, agentStatus, chatStatusDot, chatLive, hearChat, isLive, isQueued, setLiveFate: (fn) => { liveFate = typeof fn === 'function' ? fn : null; }, STAGES, stageWords, liveStage,
+    MARKS, markSvg, sectionMark, agentFace, sectionFace, agentState, agentRow, statusDot, agentStatus, chatStatusDot, chatLive, hearChat, isLive, isQueued,
+    // Lex writes an answer or a turn waits in the queue in any chat of the account (any window, any device); fn — called when none does any more.
+    anyLive: () => liveNow.size > 0, onLiveQuiet: (fn) => { if (typeof fn === 'function') liveQuiet.add(fn); },
+    setLiveFate: (fn) => { liveFate = typeof fn === 'function' ? fn : null; }, STAGES, stageWords, liveStage,
     groupLabel, orderButton, toggle, settingRow, settingsBlock, settingsGroup, settingsFoot, settingsLead, actionButton, actionsRow, kindsList, kindsSummary,
     kindPositions: { POSITIONS: KIND_POSITIONS, positionOf: kindPositionOf, choicesOf: kindChoicesOf, planOf: kindPlanOf },
     aboutBlock, emptyState, entries, ENTRY_ORDER, ENTRY_TITLES, todayCard, todayPlace, dayLine, shoppingLine, TODAY_FOLD, TODAY_PLACE,

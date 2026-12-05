@@ -8578,6 +8578,13 @@
   // does not reload again and again; it takes the next stamp.
   const RELOAD_KEY = 'lexPageReloadFor';
   let pageTaking = false;
+  // A turn goes or waits in the queue in any chat of the account (06.12.2026: at 01:25 a reload 21 s into a wait cut the
+  // turn out of the queue): the page waits for its end. The open chat's own stream is WcThread.isStreaming; a turn in
+  // another chat, in another window or on another device is LexSection's map of the chats where Lex works or waits.
+  const turnGoes = () => {
+    try { return !!(global.LexSection && typeof global.LexSection.anyLive === 'function' && global.LexSection.anyLive()); } catch (_) { return false; }
+  };
+  if (global.LexSection && typeof global.LexSection.onLiveQuiet === 'function') global.LexSection.onLiveQuiet(() => retryPage(1500));
   function applyNewPage() {
     // A frame of a tile never takes a new page by itself: the page that holds it does, the frames with it.
     if (embed) { pageNewStamp = null; return; }
@@ -8585,15 +8592,15 @@
     let tried = '';
     try { tried = sessionStorage.getItem(RELOAD_KEY) || ''; } catch (_) { /* no storage */ }
     if (tried === pageNewStamp) { pageNewStamp = null; return; }
-    if (pageTaking || callGoes() || WcThread.isStreaming() || typedOnScreen() || handHeld) return;
+    if (pageTaking || callGoes() || WcThread.isStreaming() || turnGoes() || typedOnScreen() || handHeld) return;
     WcThread.whenFree('page', async () => {
-      if (pageTaking || !pageNewStamp || pageNewStamp === builtStamp() || callGoes() || WcThread.isStreaming() || typedOnScreen() || handHeld) return;
+      if (pageTaking || !pageNewStamp || pageNewStamp === builtStamp() || callGoes() || WcThread.isStreaming() || turnGoes() || typedOnScreen() || handHeld) return;
       pageTaking = true;
       const stamp = pageNewStamp;
       await pageOnDevice(stamp);
       pageTaking = false;
       // The wait gave the hand time to start something: then the page is taken at its end.
-      if (pageNewStamp !== stamp || callGoes() || WcThread.isStreaming() || typedOnScreen() || handHeld) return;
+      if (pageNewStamp !== stamp || callGoes() || WcThread.isStreaming() || turnGoes() || typedOnScreen() || handHeld) return;
       pageNewStamp = null;
       try { sessionStorage.setItem(RELOAD_KEY, stamp); } catch (_) { /* no storage */ }
       keepScreenPlace();
