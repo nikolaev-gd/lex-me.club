@@ -1016,27 +1016,65 @@ html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) 
 .lex-grid-slot.has-words { align-items: flex-start; padding-top: 12px; }
 .lex-grid-slot.has-words > .lex-grid-slot-words { display: block; }
 /* An empty cell (Gennady 05.12.2026, the board «Пустая клетка», variant 3: «чтобы она была ненавязчивой»): always a still
- * grid of faint dots of --line, a step of 16 from 8 in, in the shape of the cell (radius 18). Under the mouse nothing
- * changes but the hand of the cursor; a press does what it did. The keys: a solid ring of --line-strong in focus. */
+ * grid of faint dots of --line, a step of 16 from 8 in, in the shape of the cell (radius 18). The cell itself takes no
+ * press and no hand of the cursor, and nothing on it changes under the mouse (05.12.2026, the board «Пустая клетка:
+ * кнопка в углу — утверждено»). */
 .lex-grid-cell {
   position: absolute;
   left: 0;
   top: 0;
-  margin: 0;
-  padding: 0;
   box-sizing: border-box;
-  border: 0;
   border-radius: 18px;
-  background-color: transparent;
   background-image: radial-gradient(circle, var(--line) 1px, transparent 1.5px);
   background-size: 16px 16px;
   background-position: 8px 8px;
-  color: transparent;
+}
+/* The cell of the open menu «Add block» stands over its slot (7): its button is seen on the slot's grey. */
+.lex-grid-cell.is-aimed { z-index: 8; }
+/* The button «Add block here» in its top-left corner (lex-board.js ADD_BUTTON): a zone of 44 at 6 from the cell's left
+ * and top, a face of 42 (radius 10, --lex-section-wash) with a «+» of 20, a line of 1.5, --fg-faint. It comes with the
+ * mouse in the cell and goes when the mouse leaves, in 120 ms; in focus from the keys it is seen; on a touch screen it is
+ * always seen. Under the mouse the face grows to 1.1 (transform only: nothing else moves) on --bg-hover, the «+»
+ * --fg-soft; pressed, and while its menu is open, --bg-active, the «+» --fg, still 1.1. While the board is locked or
+ * a hand moves a tile there is none. */
+.lex-grid-add {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
   font: inherit;
   cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms ease;
 }
-.lex-grid-cell:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--line-strong); }
-.lex-board.is-locked .lex-grid-cell { cursor: default; }
+.lex-grid-add-face {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  background: var(--lex-section-wash, var(--bg-wash));
+  color: var(--fg-faint);
+  transition: background-color 120ms ease, color 120ms ease, transform 120ms ease;
+}
+.lex-grid-add-face > svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+.lex-grid-cell:hover > .lex-grid-add, .lex-grid-add:focus-visible, .lex-grid-cell.is-aimed > .lex-grid-add { opacity: 1; }
+.lex-grid-add:focus-visible { outline: none; }
+.lex-grid-add:focus-visible > .lex-grid-add-face { box-shadow: inset 0 0 0 1px var(--line-strong); }
+.lex-grid-add:hover > .lex-grid-add-face { transform: scale(1.1); background: var(--bg-hover); color: var(--fg-soft); }
+.lex-grid-add:active > .lex-grid-add-face, .lex-grid-cell.is-aimed .lex-grid-add-face { transform: scale(1.1); background: var(--bg-active); color: var(--fg); }
+@media (hover: none) { .lex-grid-add { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .lex-grid-add-face { transition: background-color 120ms ease, color 120ms ease; } }
+.lex-board.is-locked .lex-grid-add, .lex-board.is-dragging .lex-grid-add, .lex-board.is-corner .lex-grid-add, .lex-board.has-focus .lex-grid-add { visibility: hidden; pointer-events: none; }
 /* The zones of the hand at the borders of a tile (lex-board.js edgesFor): a layer of their own as big as the tile, over
  * the live chats (7); an edge 8 wide (4 out, 4 in), a corner 22 (4 out, 18 in). Under the mouse (Gennady 05.12.2026, the
  * board «Растяжка за угол и край»), in 120 ms: at a corner — an arc along the rounded corner of the tile (radius 18),

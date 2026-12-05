@@ -3,9 +3,11 @@
 // the Mac app.
 //
 // Gennady's variant A of 05.12.2026 («он появляется, он не всегда есть в этом блоке. Я нажимаю добавить… внутри клетки»):
-// nothing at rest; the empty cell pressed opens the common menu (В7.8, WcUI.menu) IN that cell — its top-left 16 under the
-// cell's top, the menu in the middle of the cell, moved to fit the window — and the cell keeps the slot (aim) while it is
-// open. At the top a field «Chats, agents, pages…» with the focus (typing works at once), then the kinds of blocks, each
+// the empty cell takes no press; the button «Add block here» in its top-left corner (05.12.2026, the board «Пустая клетка:
+// кнопка в углу») opens the common menu (В7.8, WcUI.menu) under that button — the menu's left edge on the left of the
+// button's face, its top 4 under the button's zone of 44, moved to fit the window — and the cell keeps the slot (aim)
+// while it is open. Every other entry (⋯ «Add block», the empty space, «New space») opens it the same way at the first
+// free cell, under that cell's button. At the top a field «Chats, agents, pages…» with the focus (typing works at once), then the kinds of blocks, each
 // with its list at its side on hover (Notion's «+» menu, the cascading menus of macOS): Chats, Calendar, Docs, Agents, Lex,
 // Profi.ru (only with its section), Shopping list (no list: a press adds it). Typing searches every kind and every line —
 // all the chats of the people, all the pages, all the agents, the chats with Lex — up to 9 rows, the kind at the right;
@@ -278,11 +280,13 @@
       return d.target && d.target(null) ? '' : NO_CELL;
     }
     function place(box) {
-      // The top-left of the menu in the cell: in its middle across, 16 under its top (WcUI.menu stands 4 under the
-      // anchor's bottom; it moves the menu into the window itself).
-      const left = Math.round((box.left + box.right) / 2 - WIDTH / 2);
-      const top = Math.round(box.top + 12);
-      return { left: Math.max(8, left), top, right: Math.max(8, left) + WIDTH, bottom: top };
+      // The anchor is the button in the cell's corner (LexBoard.ADD_BUTTON): its face's left, its zone's top and bottom.
+      // WcUI.menu puts the menu's left on the anchor's left and its top 4 under the anchor's bottom, and moves it into
+      // the window itself (above the button when there is no room under it).
+      const a = (LB && LB.ADD_BUTTON) || { inset: 6, zone: 44, face: 42 };
+      const left = Math.round(box.left + a.inset + (a.zone - a.face) / 2);
+      const top = Math.round(box.top + a.inset);
+      return { left, top, right: left + a.face, bottom: top + a.zone };
     }
     function show(cell, tries) {
       const c = d.full && d.full() ? null : d.target ? d.target(cell) : null;

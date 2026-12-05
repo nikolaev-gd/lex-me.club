@@ -48,6 +48,8 @@
   --bg-surface:    #ffffff;
   --bg-hover:      rgba(0, 0, 0, .06);
   --bg-active:     rgba(0, 0, 0, .10);
+  /* The faintest fill, a step under hover: the face of the button of an empty cell of the board (В7.97). */
+  --bg-wash:       rgba(0, 0, 0, .04);
   --bg-bubble:     #f0f0f1;
   /* The ground of the face of an agent (В7.56): raised in the dark, the bubble grey in the light — raised is white
      there, the colour of the page, and the face would be only its mark. */
@@ -171,6 +173,7 @@
     --bg-surface:  var(--lex-dark-surface);
     --bg-hover:    var(--lex-dark-hover);
     --bg-active:   var(--lex-dark-active);
+    --bg-wash:     var(--lex-dark-wash);
     --bg-bubble:   var(--lex-dark-bubble);
     --bg-face:     var(--lex-dark-raised);
 
@@ -212,6 +215,7 @@
   --bg-surface:  var(--lex-dark-surface);
   --bg-hover:    var(--lex-dark-hover);
   --bg-active:   var(--lex-dark-active);
+  --bg-wash:     var(--lex-dark-wash);
   --bg-bubble:   var(--lex-dark-bubble);
   --bg-face:     var(--lex-dark-raised);
 
@@ -646,6 +650,7 @@ html.lex-board-press .lex-live-frame, html.lex-board-gesture .lex-live-frame { p
   --lex-section-soft:   var(--fg-soft);
   --lex-section-line:   var(--line);
   --lex-section-hover:  var(--bg-hover);
+  --lex-section-wash:   var(--bg-wash);
   --lex-section-danger: var(--danger);
   --lex-section-attention: var(--attention);
   /* The parts of «Today» (В7.85): the plate of a line of the day, the nearest one in the wash of «look here». */

@@ -62,7 +62,7 @@
 // chats 'f…', a document 'd…', …: KIND_OF). The STORED layout is the truth: the default stands only when nothing is
 // stored, and a block taken off never comes back by itself.
 //
-//   LexBoard.COLS (4), ROWS (2), GAP, PAD, SIZES, sizeName(w, h), sizeTitle, isUsual(w, h), fitSize, sizesFor, minOf,
+//   LexBoard.COLS (4), ROWS (2), GAP, PAD, ADD_BUTTON (the corner button of an empty cell), SIZES, sizeName(w, h), sizeTitle, isUsual(w, h), fitSize, sizesFor, minOf,
 //            levels(width), sizeOf(w, h) (of the cells of before: what dims.size says), cellsOf(width, height),
 //            metrics(width, height) → { cw, rh, sx, sy, cols, rows }, keyOf(space)
 //   LexBoard.planLayout(l, op) → { layout, why } — the one function: op { place: id, x, y } | { resize: id, rect } |
@@ -109,6 +109,9 @@
   const ROWS = 2;
   const GAP = 8;            // between the tiles, and the margin of the board (Gennady 29.11.2026: «уже»)
   const PAD = 8;
+  // The button «Add block here» in the top-left corner of an empty cell (Gennady 05.12.2026): a zone of 44 at 6 from the
+  // cell's left and top, its face 42 in the middle of it. The menu «Add block» stands under the face (wc-board-add.js).
+  const ADD_BUTTON = { inset: 6, zone: 44, face: 42 };
   const GRID = 5;           // the mark of a layout of the screen 4×2 (04.12.2026); 4 — any size in 16 columns, 3 — seven sizes
   const OLD_COLS = 16;      // the layouts of before (g 3, g 4, none): 16 columns
   // The cell of before with its gap, in px (64 × 110, 8 between): what a block draws is still told in those cells, counted
@@ -797,6 +800,18 @@
     s.appendChild(p);
     return s;
   }
+  // The «+» of the button of an empty cell: 20, a line of 1.5, round ends (the canvas «Пустая клетка: кнопка в углу»).
+  function plusIcon() {
+    const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    s.setAttribute('viewBox', '0 0 24 24');
+    s.setAttribute('width', '20');
+    s.setAttribute('height', '20');
+    s.setAttribute('aria-hidden', 'true');
+    const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    p.setAttribute('d', 'M12 5v14M5 12h14');
+    s.appendChild(p);
+    return s;
+  }
   function moreIcon() {
     const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     s.setAttribute('viewBox', '0 0 24 24');
@@ -960,8 +975,10 @@
       put(n, t);
       return n;
     }
-    // The empty cells: a press on one — the catalog aimed at it (o.addAt). A still grid of faint dots, the same under the
-    // mouse; no tooltip, no «+» (lex-section.css, Gennady 05.12.2026).
+    // The empty cells (Gennady 05.12.2026, the board «Пустая клетка: кнопка в углу»): a still grid of faint dots that
+    // takes no press. In its top-left corner — the button «Add block here» (a zone of 44 at 6 from the cell's edges, a
+    // face of 42 with a «+» of 20): seen with the mouse in the cell, in focus and always on a touch screen
+    // (lex-section.css); a press — the catalog aimed at that cell (o.addAt). The menu stands under the face (ADD_BUTTON).
     function paintCells() {
       const next = new Set();
       if (o.addAt) {
@@ -970,10 +987,17 @@
           next.add(k);
           let n = cells.get(k);
           if (!n) {
-            n = make('button', 'lex-grid-cell');
-            n.type = 'button';
-            n.setAttribute('aria-label', 'Add block here');
-            n.addEventListener('click', () => { if (!busy && !locked) o.addAt({ x: c.x, y: c.y }); });
+            n = make('div', 'lex-grid-cell');
+            const b = make('button', 'lex-grid-add');
+            b.type = 'button';
+            b.setAttribute('aria-label', 'Add block here');
+            b.setAttribute('aria-haspopup', 'menu');
+            b.setAttribute('aria-expanded', 'false');
+            const face = make('span', 'lex-grid-add-face');
+            face.appendChild(plusIcon());
+            b.appendChild(face);
+            b.addEventListener('click', () => { if (!busy && !locked) o.addAt({ x: c.x, y: c.y }); });
+            n.appendChild(b);
             cells.set(k, n);
           }
           if (n.parentNode !== grid) grid.insertBefore(n, grid.firstChild);
@@ -981,6 +1005,20 @@
         }
       }
       for (const [k, n] of cells) if (!next.has(k)) { n.remove(); cells.delete(k); }
+      markAim();
+    }
+    // The cell of the open catalog: its button stays seen and pressed while the menu is open, from whichever entry it came
+    // (the cell, ⋯ «Add block», the empty space, «New space»), and the cell stands over its slot (lex-section.css).
+    function markAim() {
+      const k = aimed && !busy ? `${aimed.x},${aimed.y}` : '';
+      for (const [key, n] of cells) {
+        const on = key === k;
+        if (n.classList.contains('is-aimed') !== on) {
+          n.classList.toggle('is-aimed', on);
+          const b = n.firstChild;
+          if (b) b.setAttribute('aria-expanded', on ? 'true' : 'false');
+        }
+      }
     }
     // The whole board: every tile asked for its node (the owner gives the same node when nothing of it changed — the
     // wrap then stays as it is), every tile to its place.
@@ -1997,7 +2035,7 @@
       carry,
       get topRow() { return 0; },
       // The cell the catalog will put its block in, shown as the slot (null — none).
-      aim(cell) { aimed = cell && Number.isInteger(cell.x) && Number.isInteger(cell.y) ? { x: cell.x, y: cell.y } : null; if (busy) return; if (aimed) showAim(); else hideSlot(); },
+      aim(cell) { aimed = cell && Number.isInteger(cell.x) && Number.isInteger(cell.y) ? { x: cell.x, y: cell.y } : null; if (busy) return; markAim(); if (aimed) showAim(); else hideSlot(); },
       // Every tile stands on the screen: nothing to bring into view.
       reveal: (id) => wraps.has(id),
       // A tile lit for a moment (the thing asked for stands here already).
@@ -2237,7 +2275,7 @@
     };
   }
 
-  global.LexBoard = { COLS, ROWS, GAP, PAD, SIZES, ICON, MAX_CHAT_TILES, MAX_MEMBERS, MAX_TILES, MAX_TEXT, GRID, OLD_COLS, sizeName, sizeTitle,
+  global.LexBoard = { COLS, ROWS, GAP, PAD, ADD_BUTTON, SIZES, ICON, MAX_CHAT_TILES, MAX_MEMBERS, MAX_TILES, MAX_TEXT, GRID, OLD_COLS, sizeName, sizeTitle,
     isUsual, sizesAt, sizeAt, cleanSplit, wideOf, LIST_MIN, LEAF_MIN, LEVELS_MAX, levels, minOf, fitSize, sizesFor, keyOf, legacyKeys, planLayout, settle, check, textSize, sizeOf, cellsOf, metrics, viewOf, changeIn,
     normalize, convert, fits, blockers, freeCells, place, resize, resizeTo, swap, add, addFit, remove, merge, mergeRef, unmerge, take, append, compact, freeSpot, freeNear, same, chatRef, refKey,
     chatBlock, tile, blockOf, isChat, kindOf, ids, create, store, cleanPath, pullBlock, descOf, pullKey, standingOf, landingOf, withPath,
