@@ -584,6 +584,52 @@
       return out;
     }
     const n2 = (v) => Math.round(v * 100) / 100;
+    // The inner edge of the place of a frame, in the frame's pixels (Gennady 05.12.2026 ~21:40: «лента чата находит
+    // наверх… выходит за границы и идёт под people. Он должен внутри оставаться»): the frames stand on a layer over the
+    // tiles, so a frame as big as its place drew its feed over the frame line of the tile (1, 2 when active) and past its
+    // rounded corners once the head no longer kept the feed 52 lower. The box: the frame's own rectangle within the
+    // scrolled board (clip), within the tile inside its line (2 at most), within its column inside the column's line (the
+    // line between a list and its chat); a corner that is the tile's corner is rounded concentric with it (18 less 2).
+    // Read only, with the rest of the reads of sync.
+    const TILE_R = 18;
+    function edgeOf(h, r, k, W, H, clip, wrap) {
+      let L = clip.l;
+      let T = clip.t;
+      let R = W - clip.rt;
+      let B = H - clip.b;
+      const rad = { tl: 0, tr: 0, br: 0, bl: 0 };
+      if (!wrap) return { L, T, R, B, rad };
+      // the widest line a tile draws (the active tile, Swap: 2), so a tile made active by a press inside its chat — the
+      // board is not told at once — is never drawn over either
+      const line = Math.max(2, parseFloat(getComputedStyle(wrap, '::before').borderTopWidth) || 0);
+      const t = wrap.getBoundingClientRect();
+      const tile = { L: (t.left - r.left) / k + line, T: (t.top - r.top) / k + line, R: (t.right - r.left) / k - line, B: (t.bottom - r.top) / k - line };
+      const col = h.closest('.lex-unit-col');
+      if (col && wrap.contains(col)) {
+        const q = col.getBoundingClientRect();
+        const cs = getComputedStyle(col);
+        L = Math.max(L, (q.left - r.left) / k + (parseFloat(cs.borderLeftWidth) || 0));
+        R = Math.min(R, (q.right - r.left) / k - (parseFloat(cs.borderRightWidth) || 0));
+      }
+      L = Math.max(L, tile.L);
+      T = Math.max(T, tile.T);
+      R = Math.min(R, tile.R);
+      B = Math.min(B, tile.B);
+      const cr = Math.max(0, TILE_R - line);
+      const at = (a, b) => Math.abs(a - b) < 0.5;
+      rad.tl = at(L, tile.L) && at(T, tile.T) ? cr : 0;
+      rad.tr = at(R, tile.R) && at(T, tile.T) ? cr : 0;
+      rad.br = at(R, tile.R) && at(B, tile.B) ? cr : 0;
+      rad.bl = at(L, tile.L) && at(B, tile.B) ? cr : 0;
+      return { L, T, R, B, rad };
+    }
+    // The box of edgeOf as a path, its corners each its own radius.
+    const edgePath = (e) => {
+      const { L, T, R, B } = e;
+      const { tl, tr, br, bl } = e.rad;
+      const arc = (q, x, y) => (q ? `A${n2(q)} ${n2(q)} 0 0 1 ${n2(x)} ${n2(y)}` : '');
+      return `M${n2(L + tl)} ${n2(T)}H${n2(R - tr)}${arc(tr, R, T + tr)}V${n2(B - br)}${arc(br, R - br, B)}H${n2(L + bl)}${arc(bl, L, B - bl)}V${n2(T + tl)}${arc(tl, L + tl, T)}Z`;
+    };
     // A rounded box as a part of a path (holes cut by evenodd).
     const boxPath = (b) => {
       const { x, y, w, h } = b;
@@ -641,9 +687,10 @@
           }
         }
         if (clip.t + clip.b >= H || clip.l + clip.rt >= W) { rows.push({ f, r: null }); continue; }
-        rows.push({ f, r, W, H, k, clip, wrap, full: fullOf(h, wrap, r, clip, k), holes: holesOf(h, r, k, wrap) });
+        const full = fullOf(h, wrap, r, clip, k);
+        rows.push({ f, r, W, H, k, clip, wrap, full, edge: full ? null : edgeOf(h, r, k, W, H, clip, wrap), holes: holesOf(h, r, k, wrap) });
       }
-      for (const { f, r, W, H, k, clip, wrap, full, holes } of rows) {
+      for (const { f, r, W, H, k, clip, wrap, full, edge, holes } of rows) {
         const s = f.el.style;
         if (!r) {
           if (s.visibility !== 'hidden') s.visibility = 'hidden';
@@ -658,12 +705,9 @@
         if (s.width !== w) s.width = w;
         if (s.height !== ht) s.height = ht;
         if (s.transform !== tr) s.transform = tr;
-        const inset = `inset(${clip.t}px ${clip.rt}px ${clip.b}px ${clip.l}px)`;
-        let cp = full ? full.clip : clip.t || clip.l || clip.b || clip.rt ? inset : 'none';
-        if (holes.list.length) {
-          const outer = full ? full.d : boxPath({ x: clip.l, y: clip.t, w: W - clip.l - clip.rt, h: H - clip.t - clip.b, r: 0 });
-          cp = `path(evenodd, '${outer}${holes.list.map(boxPath).join('')}')`;
-        }
+        // The frame is cut to the inner edge of its place always (edgeOf), and round the controls of the head (holes).
+        const outer = full ? full.d : edgePath(edge);
+        const cp = holes.list.length ? `path(evenodd, '${outer}${holes.list.map(boxPath).join('')}')` : full ? full.clip : `path('${outer}')`;
         // Compared with what was written, not read back (a browser says a path() its own way: it would be written each time).
         if (f.__cp !== cp) { f.__cp = cp; s.clipPath = cp; }
         notchIn(f, full ? full.room : 0);
