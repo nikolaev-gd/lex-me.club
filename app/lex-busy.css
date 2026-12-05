@@ -104,8 +104,41 @@
 .lex-busy-word-text { overflow: hidden; text-overflow: ellipsis; }
 @keyframes lex-busy-word-in { from { opacity: 0; } to { opacity: 1; } }
 
-/* Less motion: the ring stands, the word only appears. */
+/* 4. The sign «Lex thinks» (В7.137, LexBusy.thinkSign; Gennady 05.12.2026 — «Волна»): three dots 4, 3 apart (a box 18 × 16) in
+ * the yellow of the logo; a wave of size (.6 → 1.25) and brightness (.35 → 1) runs through them left to right in 1.2 s.
+ * Transforms and opacity only: the compositor draws it, the layout never moves. The words of a step stand 8 to its right. */
+.lex-think-sign {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  width: 18px;
+  height: 16px;
+  margin-right: 8px;
+  color: var(--lex-section-attention, var(--attention, var(--lex-dark-attention)));
+}
+.lex-think-sign > i {
+  flex: none;
+  display: block;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: .35;
+  transform: scale(.6);
+  animation: lex-think-wave 1.2s ease-in-out infinite;
+}
+.lex-think-sign > i:nth-child(2) { animation-delay: .15s; }
+.lex-think-sign > i:nth-child(3) { animation-delay: .3s; }
+@keyframes lex-think-wave {
+  0%, 70%, 100% { opacity: .35; transform: scale(.6); }
+  30%           { opacity: 1; transform: scale(1.25); }
+}
+
+/* Less motion: the ring stands, the word only appears, the dots of the sign stand (the middle one brighter). */
 @media (prefers-reduced-motion: reduce) {
+  .lex-think-sign > i { animation: none; opacity: .6; transform: none; }
+  .lex-think-sign > i:nth-child(2) { opacity: 1; }
   .lex-busy-ring { animation: none; }
   .lex-btn.is-busy::after, .lex-q-quiet.is-busy::after, .is-lex-late-busy::after { animation: lex-busy-late-show 0s linear .5s both; }
   .lex-busy-word { animation-duration: 1ms; }

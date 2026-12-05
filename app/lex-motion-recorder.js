@@ -242,6 +242,20 @@
         }
       } catch (_) { /* no getAnimations */ }
     }
+    // An infinite animation that began after the last look (a ring of «busy», the sign «Lex thinks» that came a frame ago):
+    // its element and those up to three levels around it are asked themselves, so a dot of a wave is never «a shift».
+    const spinsNow = (el) => {
+      for (let e = el, i = 0; e && i < 4; e = e.parentElement, i += 1) {
+        if (spinning.includes(e)) return true;
+        try {
+          for (const a of e.getAnimations()) {
+            const t = a.effect && a.effect.getTiming && a.effect.getTiming();
+            if (t && t.iterations === Infinity) { spinning.push(e); return true; }
+          }
+        } catch (_) { return false; }
+      }
+      return false;
+    };
     const root = () => document.scrollingElement || document.documentElement;
     // a box that scrolls is a scroll container from that moment, whatever its style said at the last look
     document.addEventListener('scroll', (e) => { if (on && e.target && e.target.nodeType === 1) scrollers.add(e.target); }, true);
@@ -322,7 +336,7 @@
       const movedBy = new Map();
       for (const m of moved) movedBy.set(m.el, m);
       for (const m of moved) {
-        if (spinning.some((s) => s === m.el || s.contains(m.el))) continue;
+        if (spinning.some((s) => s === m.el || s.contains(m.el)) || spinsNow(m.el)) continue;
         let up = null;
         for (let e = m.el.parentElement, i = 0; e && i < 40; e = e.parentElement, i += 1) {
           const a = movedBy.get(e);
@@ -331,7 +345,7 @@
         if (up) { up.with = (up.with || 0) + 1 + (m.with || 0); m.skip = true; continue; }
       }
       for (const m of moved) {
-        if (m.skip || spinning.some((s) => s === m.el || s.contains(m.el))) continue;
+        if (m.skip || spinning.some((s) => s === m.el || s.contains(m.el)) || spinsNow(m.el)) continue;
         if (!m.with && !paints(m.el) && !String(m.el.textContent || '').trim()) continue;
         // an empty box that moved as its content came (nothing of it painted, nothing inside it measured before): nothing
         // seen moved (03.12.2026: the empty list of messages of a chat, then its 300 messages at its end in one frame)

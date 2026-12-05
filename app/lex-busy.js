@@ -427,6 +427,19 @@
 
   install();
 
+  // The sign «Lex thinks» (STANDARD.md В7.137; Gennady 05.12.2026, the variant «Волна» of three): three dots 4, 3 apart, in
+  // the yellow of the logo, a wave of size and brightness running through them left to right in 1.2 s (lex-busy.css,
+  // transforms and opacity only; with less motion the dots stand). The one sign that a model works on an answer, in every
+  // chat where Lex answers: alone while it only thinks, the words of its step 8 to its right while a step runs. A new node
+  // each call; the caller keeps it in place while the wait lasts.
+  function thinkSign() {
+    const n = document.createElement('span');
+    n.className = 'lex-think-sign';
+    n.setAttribute('aria-hidden', 'true');
+    for (let i = 0; i < 3; i += 1) n.appendChild(document.createElement('i'));
+    return n;
+  }
+
   global.LexBusy = Object.freeze({
     // 'all' on the page of Lex (everything there is Lex); 'lex' — only the panel of Lex inside another site.
     configure(o) { if (o && (o.scope === 'all' || o.scope === 'lex')) scope = o.scope; },
@@ -438,6 +451,7 @@
     word,
     wordPlace,
     onWord(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+    thinkSign,
     WORDS,
     // For the tests (dev-tools/test-lex-busy.mjs, check-lex-busy.mjs).
     _: { controlOf, DELAY_MS, MIN_SHOW_MS, WORD_MS, DONE_MS, ARM_MS, LEX_URL, QUIET_URL, QUIET_TYPE },

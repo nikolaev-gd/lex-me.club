@@ -2,7 +2,7 @@
 // особое для ИИ»): how long it thought, the steps of its work, the box of a failure under it, the card of a task it
 // gave an agent, the sources of its facts, and the card of what it did itself. One file for the page lex-me.club/app and the Mac app (the same page);
 // the iPhone draws the same parts in Swift with the same words (ios/Lex/STANDARD.md, В7.98–В7.100, В7.104–В7.106). The extension does not load it (deferred surface):
-// it keeps its grey line.
+// its line of a step carries the same sign «Lex thinks» (LexBusy.thinkSign, В7.137).
 //
 // The data:
 //   - the stream: lex_proxy_think { phase: 'start' } and { phase: 'done', ms } (llm-proxy, _shared/think-span.ts),
@@ -12,9 +12,12 @@
 //     The step named 'think' is the thinking (its ms); every other one is a step of the work.
 //
 // LexTurnWork gives:
-//   create() → { node, think(phase, ms), step(msg), stop(), set(rows, { running }), finish(), empty(), rows() }
-//       node — `.lex-turn-work`, to stand over the bubble of the answer; it is empty (hidden) until something comes.
-//       think('start') — «Thinking…» with a shimmer; think('done', ms) — «Thought for Ns».
+//   create({ fold }) → { node, begin(), think(phase, ms), step(msg), text(), stop(), set(rows, { running }), finish(), empty(), rows() }
+//       node — `.lex-turn-work`, to stand over the bubble of the answer; it is empty (hidden) until begin() or a frame.
+//       fold false — a chat of a person, a group, an order or a feed: the line only, gone at the first words (no steps
+//       are read for these chats, so nothing is folded).
+//       begin() — the answer was asked (Send, an answer followed from the server): the sign «Lex thinks» alone.
+//       think('start') / think('done', ms) — the thinking: the sign alone while it runs.
 //       step(msg) — a frame of the work: start adds a running step, done marks it Done or Error with its ms.
 //       stop() — Stop pressed: the steps still running become Stopped, a thinking still running ends.
 //       finish() — the answer ended: the head «Working · step i of n» becomes «N steps», folded.
@@ -113,9 +116,8 @@
   }
   const labelOf = (s) => String((s && (s.line || s.label || s.name)) || 'Step').trim() || 'Step';
   // The words of the work since 05.12.2026 (Gennady: plain human Russian, no «Done», no ms, no counter): the line while it
-  // works — «Думаю…» or what the step says (the server writes it, platforma/claude-code workLine, llm-proxy brain tools);
-  // folded — «3 шага».
-  const THINKING = 'Думаю…';
+  // works — what the step says (the server writes it, platforma/claude-code workLine, llm-proxy brain tools), no word at
+  // all while it only thinks (the sign speaks, В7.137); folded — «3 шага».
   function stepCountWords(n) {
     const k = Math.abs(Number(n) || 0);
     const t = k % 100;
@@ -162,23 +164,27 @@
 
   // ── the block over an answer ────────────────────────────────────────────────
   // One sign of the work at a time (05.12.2026, Gennady: the answer by the way was noisy — the dots, «Thinking…», the
-  // head «Working · step 40 of 40», «Done 0 ms», the grey line under the words, all at once). Now:
-  //   - right after the send — the three dots of the empty bubble only (wc-app.css), the block is hidden;
-  //   - while the model works and no word is shown — ONE grey line of what it does now, in plain Russian words
-  //     («Думаю…», «Ищу в базе», «Запускаю команду»), changed in place, a soft shimmer; no dots beside it;
-  //   - the first words are shown — the line folds in place into a quiet «3 шага ›» (the same height: nothing moves),
-  //     a press opens the list of the steps in plain words; no status, no ms, no counter. With no step of the work (the
-  //     model only thought) the line goes and the words take its place.
+  // head «Working · step 40 of 40», «Done 0 ms», the grey line under the words, all at once; then, the same day: the grey
+  // «Думаю» looks awful — a living sign like Claude's, in the yellow of Lex, the variant «Волна»). Now:
+  //   - from the send and while the model only thinks — the sign «Lex thinks» alone (LexBusy.thinkSign, В7.137): three
+  //     yellow dots with a wave running through them; no word, no grey dots;
+  //   - while a step of the work runs — the same sign and, 8 to its right, the grey words of the step in plain Russian
+  //     («Ищу в базе», «Смотрю карточку Кирилл»), changed in place: the sign does not move;
+  //   - the first words are shown — the sign goes and the line folds in place into a quiet «3 шага ›» (the same height:
+  //     nothing moves), a press opens the list of the steps in plain words; no status, no ms, no counter. With no step of
+  //     the work (the model only thought) the line goes and the words take its place.
   // The thinking (lex_proxy_think) is a state of the line, not a step. A step of the server named 'thinking' (Claude Code's
-  // «Думаю», a step of its own on the server) is a step.
-  function create() {
+  // «Думаю», a step of its own on the server) is a step of the list, and the sign alone in the line.
+  function create(o) {
+    const fold = !(o && o.fold === false);
     const node = make('div', 'lex-turn-work');
     node.hidden = true;
-    const model = { think: null, steps: [], running: true, texted: false, open: false };
+    const model = { think: null, steps: [], running: true, texted: false, open: false, begun: false, fold };
 
     // Drawn in place (03.12.2026, «без скачков»): one row, the same node from the first frame of the work to the end of the
-    // answer; it is either the line (a span) or the folded head (a button) — the same height, 32.
-    const parts = { row: null, now: null, head: null, words: null, list: null, steps: new Map() };
+    // answer; it is either the line (the sign and a span) or the folded head (a button) — the same height.
+    const parts = { row: null, now: null, sign: null, head: null, words: null, list: null, steps: new Map() };
+    const dropSign = () => { if (parts.sign) { parts.sign.remove(); parts.sign = null; } };
     const setText = (n, text) => { if (n.textContent !== text) n.textContent = text; };
     function paintList() {
       if (!model.open || !parts.head) {
@@ -204,6 +210,7 @@
     function paint() {
       const v = viewOf(model);
       if (!v.kind) {
+        dropSign();
         if (parts.row) { parts.row.remove(); parts.row = null; parts.now = null; parts.head = null; parts.words = null; }
         model.open = false;
         paintList();
@@ -213,13 +220,21 @@
       if (!parts.row) { parts.row = make('div', 'lex-work-row'); node.prepend(parts.row); }
       if (v.kind === 'now') {
         if (parts.head) { parts.head.remove(); parts.head = null; parts.words = null; model.open = false; }
+        if (!parts.sign && global.LexBusy && typeof global.LexBusy.thinkSign === 'function') {
+          parts.sign = global.LexBusy.thinkSign();
+          parts.row.prepend(parts.sign);
+        }
         if (!parts.now) {
-          parts.now = make('span', 'lex-work-now is-shimmer');
+          parts.now = make('span', 'lex-work-now');
           parts.now.setAttribute('role', 'status');
           parts.row.append(parts.now);
         }
         setText(parts.now, v.text);
+        // the sign has no words of its own: the reader of the screen hears «Lex is thinking» while the line is wordless
+        if (v.text) { if (parts.now.hasAttribute('aria-label')) parts.now.removeAttribute('aria-label'); }
+        else if (parts.now.getAttribute('aria-label') !== 'Lex is thinking') parts.now.setAttribute('aria-label', 'Lex is thinking');
       } else {
+        dropSign();
         if (parts.now) { parts.now.remove(); parts.now = null; }
         if (!parts.head) {
           const head = make('button', 'lex-steps-head');
@@ -242,6 +257,12 @@
 
     return {
       node,
+      // The answer was asked: the sign stands from this frame, before any frame of the stream.
+      begin() {
+        if (model.begun) return;
+        model.begun = true;
+        paint();
+      },
       think(phase, ms) {
         if (phase === 'start') {
           if (model.think) return;
@@ -263,7 +284,7 @@
           if (!label) return;   // a step with nothing to say (ToolSearch): not a step for the reader
           const known = id && model.steps.find((s) => s.id === id);
           if (known) known.label = label;
-          else model.steps.push({ id: id || `s${model.steps.length + 1}`, label, status: 'running', ms: null, at: Date.now() });
+          else model.steps.push({ id: id || `s${model.steps.length + 1}`, name: String(msg.name || ''), label, status: 'running', ms: null, at: Date.now() });
         } else {
           const s = id ? model.steps.find((x) => x.id === id) : model.steps.find((x) => x.status === 'running');
           if (!s) return;
@@ -301,7 +322,7 @@
         paint();
       },
       empty: () => !model.think && !model.steps.length,
-      // The line of the work stands (the dots of the empty bubble give way to it, wc-app.css).
+      // The line of the work stands (the empty bubble gives way to it, wc-app.css).
       busy: () => viewOf(model).kind === 'now',
       // What is drawn, as rows of lex_turn_steps_of (set(rows) draws it again): a finished answer drawn anew keeps it.
       rows() {
@@ -316,19 +337,22 @@
       },
     };
   }
-  // What the block shows for its model: { kind: 'now', text } — the line of the work; { kind: 'fold', text, busy } — the
-  // folded steps; { kind: null } — nothing (the dots or the words speak).
+  // What the block shows for its model: { kind: 'now', text } — the line of the work: the sign «Lex thinks», and the words
+  // of the step beside it ('' — the sign alone); { kind: 'fold', text, busy } — the folded steps; { kind: null } — nothing
+  // (the words speak).
   function viewOf(m) {
     const n = m.steps.length;
+    // Claude Code's thinking step is a step of the list; in the line the sign alone says it
+    const words = (s) => (s && s.name !== 'thinking' ? s.label : '');
     if (m.running && !m.texted) {
-      if (!n && !m.think) return { kind: null };
+      if (!n && !m.think && !m.begun) return { kind: null };
       const run = [...m.steps].reverse().find((s) => s.status === 'running');
-      if (run) return { kind: 'now', text: run.label };
-      if (m.think && m.think.running) return { kind: 'now', text: THINKING };
-      // between two steps the last one stays the current: the line does not blink back to the dots
-      return { kind: 'now', text: n ? m.steps[n - 1].label : THINKING };
+      if (run) return { kind: 'now', text: words(run) };
+      if (m.think && m.think.running) return { kind: 'now', text: '' };
+      // between two steps the last one stays the current: the words do not blink away and back
+      return { kind: 'now', text: n ? words(m.steps[n - 1]) : '' };
     }
-    if (!n) return { kind: null };
+    if (!n || m.fold === false) return { kind: null };
     return { kind: 'fold', text: stepCountWords(n), busy: m.running && m.steps.some((s) => s.status === 'running') };
   }
 
@@ -836,7 +860,7 @@
   }
 
   global.LexTurnWork = { create, fromRows, thoughtWords, stepsWords, statusWords, msWords, errorBox, isNetError, STATUS,
-    THINKING, stepCountWords, stepWords, viewOf, pacer, cutOf, look, setLook, LOOKS, FADE,
+    stepCountWords, stepWords, viewOf, pacer, cutOf, look, setLook, LOOKS, FADE,
     isTask, tasksOf, taskView, taskCard, taskCards, isSources, sourcesOf, citesOf, sourcesView, sources,
     isDeed, deedsOf, deedView, deedCard, deedCards };
 })(typeof window !== 'undefined' ? window : globalThis);

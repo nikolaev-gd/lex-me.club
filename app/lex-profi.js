@@ -1626,8 +1626,8 @@
           const bubble = self.whoisWordBubble(words, t.authoredAt, { plain: agent(), files: storedFilesOf(t.attachments) });
           row.appendChild(bubble);
           if (!still) self.attachWhoisMenu(row, bubble, t, 'out', false);
-          // Lex has not answered yet: Lex «thinks» under the word (the dots of the assistant), for a minute and a half
-          // at most — the agent writes in seconds; dots that stayed would say what is not true.
+          // Lex has not answered yet: Lex «thinks» under the word (the sign «Lex thinks»), for a minute and a half
+          // at most — the agent writes in seconds; a sign that stayed would say what is not true.
           const waited = Date.now() - (Date.parse(t.authoredAt || '') || 0);
           if (!still && !agent() && w.open && Number(w.turn) === lastOfCase(w.case) && waited >= 0 && waited < 90000) {
             const thinking = self.thinking();
@@ -1801,15 +1801,18 @@
           stamp: M.stamp({ at, tail: (o && o.plain) ? null : M.eyeOff(12) }) });
       },
 
-      // Lex «thinks»: the assistant waiting for its first word — its head and the three dots, drawn by the rule of the
-      // assistant (wc-app.css), not by a new one.
+      // Lex «thinks»: the assistant waiting for its first word — the sign «Lex thinks» alone (LexBusy.thinkSign, В7.137) in
+      // the row of the line of the work (lex-turn-work.css .lex-work-row), as over an answer being written: one sign, the
+      // same in every chat.
       thinking() {
         const box = make('div', 'lex-msg lex-profi-answer lex-whois-thinking', '');
         box.setAttribute('role', 'status');
         box.setAttribute('aria-label', 'Lex is thinking');
         // No head (05.12.2026, «спокойный ход ответа»: no «✦ Агент Профи 13:03» in a task chat of an agent either; a chat with
         // a person has none since 03.12.2026).
-        box.append(make('div', 'wc-bubble', ''));
+        const row = make('div', 'lex-work-row', '');
+        if (global.LexBusy && typeof global.LexBusy.thinkSign === 'function') row.append(global.LexBusy.thinkSign());
+        box.append(row);
         return box;
       },
 
