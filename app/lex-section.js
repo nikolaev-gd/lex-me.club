@@ -236,9 +236,11 @@
   let unreadNow = { chats: {}, orders: {}, sections: {}, lex: [] };
   // The chats whose last unread word is an answer of Lex (lex_unread.lex, status_dot_lex_last.sql): their line shows the
   // blue status dot «done» in place of the number of the person (Gennady, 05.12.2026: «если ответила моделька —
-  // точечка, если ответил человек — число»).
+  // точечка, если ответил человек — число»). The key stands by itself: an answer counts in no number while the position
+  // of the notifications of answers is Off — the default (status_dot_answer_off.sql). A chat read here leaves it at once
+  // (readHorizon).
   let lexNow = new Set();
-  const lexLast = (chat) => chat != null && lexNow.has(String(chat)) && unreadOf({ chat }) > 0;
+  const lexLast = (chat) => chat != null && lexNow.has(String(chat));
   // A section whose unread the numbers of the server do not count (News: lex_unread has no letters) — the page's own
   // count of it (setSectionUnread: the letters not read in the answer of Today); the slot shows the larger of the two.
   const ownSections = {};
@@ -386,7 +388,8 @@
   // waiting > working (the list's or Lex's live work) > done (unread) > none. The bold title of an unread chat goes with it.
   function paintStatus(n) {
     const d = n.dataset;
-    const unreadN = d.statusUnread != null ? unreadOf({ chat: d.statusUnread })
+    // a chat of Lex answered and not opened is «done» by the same key (its answer counts in no number: status_dot_answer_off.sql)
+    const unreadN = d.statusUnread != null ? unreadOf({ chat: d.statusUnread }) || (lexLast(d.statusUnread) ? 1 : 0)
       : d.statusLex != null && lexLast(d.statusLex) ? 1 : 0;
     const s = d.statusBase === 'waiting' ? 'waiting'
       : d.statusBase === 'working' || isLive(d.statusChat) ? 'working'
@@ -443,7 +446,7 @@
     // badge — what the icon loses now (the Dock: webchat/wc-app.js readHere)
     const out = { n, section: x.section || null, byMessage: !!x.byMessage, badge: n ? iconShareOf(badgeChatsNow, k, x, n) : 0 };
     if (badgeChatsNow) delete badgeChatsNow[k];
-    if (!n && !(x.order != null && unreadOf({ order: x.order }))) return out;
+    if (!n && !(x.order != null && unreadOf({ order: x.order })) && !lexNow.has(k)) return out;
     setUnread(Object.assign({}, unreadNow));
     return out;
   }
@@ -472,12 +475,16 @@
       if (h.doneAt && asked != null && asked >= h.doneAt) continue;
       const n = Number((u.chats || {})[k]) || 0;
       const no = h.order != null ? Number((u.orders || {})[h.order]) || 0 : 0;
-      if (!n && !no) continue;
+      // the blue dot of an answer of Lex goes with the read too (lex_unread.lex: no number of its own)
+      const lx = Array.isArray(u.lex) && u.lex.some((x) => String(x) === k);
+      if (!n && !no && !lx) continue;
       const bc = u.badge_chats && typeof u.badge_chats === 'object' ? u.badge_chats : null;
       if (!out) {
         out = Object.assign({}, u, { chats: Object.assign({}, u.chats), orders: Object.assign({}, u.orders), sections: Object.assign({}, u.sections) });
         if (bc) out.badge_chats = Object.assign({}, bc);
       }
+      if (lx) out.lex = (out.lex || []).filter((x) => String(x) !== k);
+      if (!n && !no) continue;
       delete out.chats[k];
       if (h.order != null) delete out.orders[h.order];
       const share = h.byMessage ? Math.max(n, no) : 1;
