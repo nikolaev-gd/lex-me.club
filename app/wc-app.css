@@ -557,25 +557,14 @@ html[data-lex-embed] .wc-thread .wc-turns { padding-top: 8px; }
  * beside it nothing shows. The bottom follows the band's height (--wc-composer-h, watchBarHeights) as the field grows. */
 html[data-lex-embed] .wc-thread {
   --lex-feed-end: calc(100% - var(--wc-composer-h, 88px));
-  -webkit-mask-image: linear-gradient(to bottom, transparent, var(--fg) 8px, var(--fg) calc(var(--lex-feed-end) - 36px), transparent calc(var(--lex-feed-end) + 36px));
-  mask-image: linear-gradient(to bottom, transparent, var(--fg) 8px, var(--fg) calc(var(--lex-feed-end) - 36px), transparent calc(var(--lex-feed-end) + 36px));
+  -webkit-mask-image: linear-gradient(to bottom, var(--fg), var(--fg) calc(var(--lex-feed-end) - 36px), transparent calc(var(--lex-feed-end) + 36px));
+  mask-image: linear-gradient(to bottom, var(--fg), var(--fg) calc(var(--lex-feed-end) - 36px), transparent calc(var(--lex-feed-end) + 36px));
 }
 /* The head of the tile lies over the chat (05.12.2026, Gennady: «Убери эту шапку! Поставь в уголочек!»; wc-board-live.js
- * headIn: --lex-head-over — how far it reaches down): the feed runs from the top of the tile under its corners, its first
- * message starts under the head. The top is not faded at rest; while there is something above to scroll to
- * (data-lex-feed-up) or a control of the head is in use (data-lex-head-hot) the feed fades out over the head and 16 under
- * it — the alpha of the top of the mask goes 1 → 0 in 180 ms (a registered number: no layout, the feed only repainted). */
-@property --lex-top-a { syntax: '<number>'; inherits: true; initial-value: 1; }
+ * headIn: --lex-head-over — how far it reaches down): the feed runs from the very top of the tile under its corners, its
+ * first message starts under the head. The top is never faded or shaded, scrolled or not, under the mouse or not
+ * (Gennady 05.12.2026 ~19:20: «убери вот эту серую полоску наверху»): the buttons lie on the feed itself. */
 html[data-lex-embed][style*="--lex-head-over"] .wc-thread .wc-turns { padding-top: calc(8px + var(--lex-head-over)); }
-html[data-lex-embed][style*="--lex-head-over"] .wc-thread {
-  --lex-top-a: 1;
-  --lex-top-c: color-mix(in srgb, var(--fg) calc(var(--lex-top-a) * 100%), transparent);
-  transition: --lex-top-a 180ms ease;
-  -webkit-mask-image: linear-gradient(to bottom, var(--lex-top-c), var(--lex-top-c) calc(var(--lex-head-over) * .4), var(--fg) calc(var(--lex-head-over) + 16px), var(--fg) calc(var(--lex-feed-end) - 36px), transparent calc(var(--lex-feed-end) + 36px));
-  mask-image: linear-gradient(to bottom, var(--lex-top-c), var(--lex-top-c) calc(var(--lex-head-over) * .4), var(--fg) calc(var(--lex-head-over) + 16px), var(--fg) calc(var(--lex-feed-end) - 36px), transparent calc(var(--lex-feed-end) + 36px));
-}
-html[data-lex-embed][style*="--lex-head-over"]:is([data-lex-feed-up], [data-lex-head-hot]) .wc-thread { --lex-top-a: 0; }
-@media (prefers-reduced-motion: reduce) { html[data-lex-embed] .wc-thread { transition: none; } }
 html[data-lex-embed] .wc-composer-wrap { --lex-composer-out-x: 8px; --lex-composer-out-bottom: 8px; background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; border-top-color: transparent; }
 /* A chat over a tile on the whole board whose notch round the Lex button reaches into its bottom right (05.12.2026,
  * wc-board-live.js notchIn: --lex-notch-x — the notch and its gap from the frame's right edge): the field of 760 in the

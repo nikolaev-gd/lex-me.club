@@ -85,7 +85,8 @@
 //            carried out of its row, the chat a tab of a chat tile carries out)
 //   LexBoard.create({ render(id, dims, tile), onChange(layout, label, delta, pull), more(id, anchor, { full }), known, nameOf(id),
 //            addAt({ x, y }), levelsAt(id, dims, tile), rowSel, outside, pulled(id, on, pull), dockable(id, ref),
-//            dock(id, spec), place(pull, fromId), pullMenu(at, items, node), window, lexRaised(id) })
+//            dock(id, spec), place(pull, fromId), pullMenu(at, items, node), contentMenu(id) → the items of a right click on the
+//            tile's content, window, lexRaised(id) })
 //        render(id, { w, h, key, size, width, height, full, cells: { w, h }, name }, tile) → the node of the tile, or null —
 //          not drawn (it keeps its cells). w, h, key and size are counted from the pixels in the cells of before (a column
 //          of 72, a row of 118, cellsOf): what a block draws follows its pixels, as it did; cells — its cells of 4×2
@@ -1706,16 +1707,28 @@
       };
       return [{ label: 'Open as a block', icon: 'open', run, onSelect: run }];
     }
+    // A right click in a tile: the menu of its content (o.contentMenu — its section, its chat; never its size, place or
+    // removal, 05.12.2026), under «Open as a block» of a row. A field, a link and a word picked keep the browser's menu.
+    const contentAt = (n) => {
+      if (!o.contentMenu || !n || !n.closest) return [];
+      if (n.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), a[href], .lex-board-edges')) return [];
+      try { const sel = global.getSelection && global.getSelection(); if (sel && !sel.isCollapsed && String(sel).trim()) return []; } catch (_) { /* nothing picked */ }
+      const wrap = n.closest('.lex-board-block');
+      if (!wrap || !(grid.contains(wrap) || (focusEl && focusEl.contains(wrap))) || !wrap.dataset.id) return [];
+      return o.contentMenu(wrap.dataset.id) || [];
+    };
+    // A row's «Open as a block» first, the content's items under it (a line between).
+    const withContent = (pull, n) => { const more = contentAt(n); return pull.length && more.length ? pull.concat([{ separator: true }], more) : pull.length ? pull : more; };
     el.addEventListener('contextmenu', (e) => {
-      if (e.defaultPrevented || busy || !o.pullMenu) return;
-      const items = pullItems(e.target);
+      if (e.defaultPrevented || busy || !o.pullMenu || e.shiftKey) return;
+      const items = withContent(pullItems(e.target), e.target);
       if (!items.length) return;
       e.preventDefault();
       o.pullMenu({ x: e.clientX, y: e.clientY }, items, e.target);
     });
     el.addEventListener('keydown', (e) => {
       if (e.defaultPrevented || busy || !o.pullMenu || !(e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10'))) return;
-      const items = pullItems(e.target);
+      const items = withContent(pullItems(e.target), e.target);
       if (!items.length) return;
       e.preventDefault();
       const r = e.target.getBoundingClientRect();

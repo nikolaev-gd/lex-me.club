@@ -552,12 +552,12 @@
     // corners): the frame is cut round each control of the head that is shown, so the control is pressed through it, and
     // round the exit button of the tile on the whole board. Each hole is where the control's glass is drawn (its ::before
     // when it has one), in the frame's pixels. over — how far the head reaches down into the frame (the chat keeps its
-    // first message under it); hot — the mouse or the keys on a control of the head (the chat shades its top).
+    // first message under it).
     // Read only, with the rest of the reads of sync.
     function holesOf(h, r, k, wrap) {
       const pane = h.parentElement;
       const head = pane && pane.classList.contains('lex-board-pane-chat') ? pane.querySelector(':scope > .lex-board-chat-head') : null;
-      const out = { list: [], over: 0, hot: false };
+      const out = { list: [], over: 0 };
       if (!head) return out;
       const hr = head.getBoundingClientRect();
       if (hr.height > 0 && hr.bottom > r.top && hr.top <= r.top + 1) out.over = Math.round((hr.bottom - r.top) / k);
@@ -578,7 +578,6 @@
           }
         }
         out.list.push({ x: (x - r.left) / k, y: (y - r.top) / k, w: w / k, h: ht / k, r: Math.min(rad / k, w / k / 2, ht / k / 2) });
-        if (c.matches(':hover, :focus-visible, .is-open')) out.hot = true;
       };
       for (const c of head.children) if (!c.matches('.lex-board-head-fill, .lex-today-title')) cut(c, false);
       if (wrap) for (const x of wrap.querySelectorAll(':scope > .lex-board-exit')) cut(x, false);
@@ -591,18 +590,16 @@
       const r = b.r || 0;
       return `M${n2(x + r)} ${n2(y)}H${n2(x + w - r)}A${n2(r)} ${n2(r)} 0 0 1 ${n2(x + w)} ${n2(y + r)}V${n2(y + h - r)}A${n2(r)} ${n2(r)} 0 0 1 ${n2(x + w - r)} ${n2(y + h)}H${n2(x + r)}A${n2(r)} ${n2(r)} 0 0 1 ${n2(x)} ${n2(y + h - r)}V${n2(y + r)}A${n2(r)} ${n2(r)} 0 0 1 ${n2(x + r)} ${n2(y)}Z`;
     };
-    // The head over the chat told to it: --lex-head-over (its first message comes under the head, wc-app.css) and
-    // data-lex-head-hot (its top shaded while a control of the head is in use); written only when it changed.
-    function headIn(f, over, hot) {
+    // The head over the chat told to it: --lex-head-over (its first message comes under the head, wc-app.css; no shade at
+    // its top, 05.12.2026); written only when it changed.
+    function headIn(f, over) {
       let doc = null;
       try { doc = f.el.contentDocument; } catch (_) { return; }
       const de = doc && doc.documentElement;
-      if (!de || (f.__headDoc === de && f.__headOver === over && f.__headHot === hot)) return;
+      if (!de || (f.__headDoc === de && f.__headOver === over)) return;
       f.__headDoc = de;
       f.__headOver = over;
-      f.__headHot = hot;
       if (over) de.style.setProperty('--lex-head-over', `${over}px`); else de.style.removeProperty('--lex-head-over');
-      if (hot) de.setAttribute('data-lex-head-hot', ''); else de.removeAttribute('data-lex-head-hot');
     }
     // The room the notch takes at the bottom right of the frame, told to the chat in it (its field and its buttons keep out
     // of it: wc-app.css, --lex-notch-x); written only when it changed, or when the frame holds a new page.
@@ -670,7 +667,7 @@
         // Compared with what was written, not read back (a browser says a path() its own way: it would be written each time).
         if (f.__cp !== cp) { f.__cp = cp; s.clipPath = cp; }
         notchIn(f, full ? full.room : 0);
-        headIn(f, holes.over, holes.hot);
+        headIn(f, holes.over);
         if (s.visibility !== 'visible') s.visibility = 'visible';
         // The marks of the tile under it (a message carried onto it, a tile merged into it) are drawn on the frame too.
         f.el.classList.toggle('is-drop', !!(wrap && wrap.classList.contains('is-drop')));

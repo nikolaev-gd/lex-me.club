@@ -1003,6 +1003,8 @@
         dock: (id, spec) => { dockInto(sp, id, spec); },
         place: (pull, fromId) => { placeBeside(sp, fromId, pull); },
         pullMenu: deps.menu ? (at, items) => deps.menu({ left: at.x, right: at.x, top: at.y, bottom: at.y, width: 0, height: 0 }, items) : null,
+        // A right click on a tile: what its content can do (wc-app.js contentItems).
+        contentMenu: deps.contentItems ? (id) => deps.contentItems(id) : null,
         // The corner of Lex raised over a tile on the whole board: the keys go to its field (wc-app.js deps.raised).
         lexRaised: (id) => { if (deps.raised) deps.raised(sp, id); },
         // A block or a row dropped on the entry of another space in the rail goes there (zahod 4).

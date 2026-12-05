@@ -582,17 +582,18 @@
           }
         }
         else if (cw) cw.remove();
-        else if (cn) { const pill = old.querySelector(':scope > .lex-board-pill'); if (pill) old.insertBefore(cn, pill); else old.appendChild(cn); }
+        else if (cn) { const pill = old.querySelector(':scope > .lex-board-pill'); if (pill) pill.after(cn); else old.appendChild(cn); }
       }
       old.__o = head.__o;
       old.__block = head.__block;
       return true;
     }
     // The head of a chat in a tile (В7.101, В7.132; Gennady 05.12.2026, the canvas «R2 — маленькая пилюля справа»): no band —
-    // no ground and no line; the feed goes under it and fades out in its top 60. Left — «‹» only when there is somewhere to
+    // no ground, no line and no shade: the feed goes under it to the very top. Left — «‹» only when there is somewhere to
     // go back to, a glass circle 32 in its zone 44; right — whom the chat is with, the pill (whoButton) whose photo stands
-    // 26 from the top and from the right, as the centre of «‹» on the left; the pencil «New chat» of a chat of Lex or of an
-    // agent comes under the mouse, left of the pill. A merged tile has its tabs on the same glass in the pill's place. The
+    // 26 from the top and from the right, as the centre of «‹» on the left — or, where the chat has the clean view, its
+    // square in that corner and the pill 8 left of it; the pencil «New chat» of a chat of Lex or of an agent comes under
+    // the mouse, left of the pill. A merged tile has its tabs on the same glass in the pill's place. The
     // chat of Lex has no pill: it is known by its mark. No magnifier: the search of a chat is its ⌘F.
     function headOf(block, ref, o) {
       const head = make('div', 'lex-today-head lex-board-chat-head');
@@ -651,8 +652,10 @@
           else if (r.left < b.left) bar.scrollLeft -= b.left - r.left;
         });
       } else if (o.who && o.who.screen && o.onWho) {
-        if (o.who.clean && o.who.clean.can) head.appendChild(cleanButton(o.who.clean.on, () => { const w = cur().who || o.who; if (w && w.cleanToggle) w.cleanToggle(); }));
         head.appendChild(whoButton(o.who, !!o.on, () => (cur().onWho || o.onWho)()));
+        // The clean view in the very corner, «who is it» left of it (Gennady 05.12.2026 ~19:20: «значочек искусственного
+        // интеллекта… справа в углу, а Елена была слева»).
+        if (o.who.clean && o.who.clean.can) head.appendChild(cleanButton(o.who.clean.on, () => { const w = cur().who || o.who; if (w && w.cleanToggle) w.cleanToggle(); }));
       } else if (!o.lex) {
         // A chat with no screen that is no chat of Lex (a feed, a service): its name on the same glass, no button.
         const name = make('span', 'lex-board-pill is-still');
@@ -663,7 +666,7 @@
     }
     // «Only the talk with the person» (05.12.2026, Gennady: «нажал — остались чисто сообщения с человеком, переписка с
     // моделью ушла… кнопочку аккуратненькую, квадратненькую»): the clean view of the chat in the frame (lex-profi.js
-    // toggleAll, the button of the bar of a window) — a square 32 of the same ground as the pill, left of it; the spark
+    // toggleAll, the button of the bar of a window) — a square 32 of the same ground as the pill, in the corner right of it; the spark
     // 20 --fg-muted, struck through and --fg on the ground --bg-active while only the talk with the person shows.
     function cleanButton(on, press) {
       const b = make('button', 'wc-icon-btn lex-board-chat-btn lex-board-clean lex-board-square');
@@ -770,6 +773,10 @@
       // The clean view of the chat (wc-app.js embedClean): the head draws its button, the frame keeps the state.
       let clean = null;
       try { clean = who && app && app.embedClean ? app.embedClean() : null; } catch (_) { clean = null; }
+      // A chat of a person, a group or an order has the view: until its frame has read the chat, the square stands in the
+      // corner already, so the pill does not step 40 px left when the frame answers (05.12.2026, the motion check on
+      // Anna → Boris); a frame that has read the chat and says no takes it away.
+      if ((kind === 'person' || kind === 'group' || kind === 'order') && !(clean && (clean.can || clean.known))) clean = { can: true, on: !!(clean && clean.on), known: false };
       return {
         clean, cleanToggle: () => { try { if (app && app.embedCleanToggle) app.embedCleanToggle(); } catch (_) { /* the frame is going */ } },
         kind, screen, chatKey: key, agent, person: (who && who.person) || null, fromFrame: !!who, folder: kind !== 'order',
@@ -1073,22 +1080,22 @@
       return out;
     }
 
-    // No reader since ⋯ of a tile went (05.12.2026, «Плитка без меню ⋯»; kept until Gennady says where these go). What ⋯ of a
-    // tile added for a chat: the chat on the whole place, Unmerge of a merged tile, its
-    // own window where the window can.
+    // The menu of a chat tile's content by a right click (wc-app.js tileContentItems, 05.12.2026): its chat on the whole
+    // place («Back to <space>» brings the board back), Unmerge of a merged tile, its own window where the window can.
     function itemsOf(block) {
       const items = [];
       if (!block || !LB.isChat(block)) return items;
+      const ref = block.chats[pickedOf(block)];
+      if (ref && !isNewRef(ref) && ((ref.kind === 'lex' && d.openLex) || lineOf(ref))) items.push({ label: 'Open the chat in full', icon: 'open', onSelect: () => openFull(ref) });
       if (block.chats.length > 1) items.push({ label: 'Unmerge', icon: 'archive', onSelect: () => d.today.unmerge(block.id) });
       // The chat of the tab on the screen in a window of its own (docs/spec/20-chat.md, «Отдельное окно блока»).
-      const ref = block.chats[pickedOf(block)];
       const win = ref && d.windowOf ? d.windowOf(ref) : null;
       if (win) items.push({ label: win.label, icon: win.icon, onSelect: win.run });
       return items;
     }
-    // No reader since ⋯ of a tile went (as itemsOf). What the bar of the chat's own window has and the head of its tile has
-    // not (wc-app.js embedMenu), first in ⋯ of the
-    // tile: of a chat tile — its chat, and «New chat» of a chat of Lex; of a unit — the chat of its column.
+    // What the bar of the chat's own window has and the head of its tile has not (wc-app.js embedMenu), first in the menu of
+    // the tile's content (a right click): of a chat tile — its chat, and «New chat» of a chat of Lex; of a unit — the chat of
+    // its column.
     function menuItems(block) {
       const slot = slotOf(block.id);
       const n = nodes.get(slot);
