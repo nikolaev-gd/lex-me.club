@@ -5711,7 +5711,7 @@
   // ── The section «Agents» (21.11.2026, wc-agents.js) ───────────────────────────────────────────────────
   // A folder for every agent of the base, a chat for every task of the agent. A task chat is a chat of a folder
   // (folder_item, kind 'agent'): its words are drawn as the turns of the branch (origin agent_word, before it folder_whois) — the agent's words as the
-  // word of Lex (В7.50) without buttons, Gennady's as his word «To Lex», the system's as a plate. The chat is an ordinary
+  // word of Lex (В7.50) without buttons, Gennady's as his grey word to Lex, the system's as a plate. The chat is an ordinary
   // chat of Lex with that agent inside (30.11.2026): its arrow, stream, Stop, pictures and files are the common ones, and
   // what the field offers is its profile. An agent the server has not turned yet (profile.send 'agent') takes words by
   // the door of the agents (sendToAgent).

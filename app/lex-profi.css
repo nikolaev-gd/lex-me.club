@@ -69,7 +69,7 @@
   .lex-profi-msg.is-sent > [data-lex-foot] ~ .lex-draft-box-note { margin-top: 0; }
 }
 
-/* What the person wrote to the model: the bubble of the thread, grey, «To Lex» over it. No time inside (23.11.2026):
+/* What the person wrote to the model: the bubble of the thread, grey, no label over it. No time inside (23.11.2026):
  * the time stands in the row of actions under it, with the mouse over it (В7.78), as under one's own message to Lex
  * everywhere. */
 .lex-bubbles > .wc-turn-user > .lex-bubble { align-items: stretch; max-width: 86%; padding: 8px 12px; }

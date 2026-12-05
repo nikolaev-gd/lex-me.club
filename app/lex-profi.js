@@ -1620,8 +1620,9 @@
           return row;
         }
         if (by === 'gennady') {
-          // His word to the model about this question: the bubble of the person's word to Lex, «To Lex» over it (in a task
-          // chat of an agent the bubble alone: every word there goes to the agent).
+          // His word to the model about this question: the grey bubble of the person's word to Lex, no label over it — the
+          // colour says whom it went to (05.12.2026); in a task chat of an agent no crossed eye either: every word there
+          // goes to the agent.
           const bubble = self.whoisWordBubble(words, t.authoredAt, { plain: agent(), files: storedFilesOf(t.attachments) });
           row.appendChild(bubble);
           if (!still) self.attachWhoisMenu(row, bubble, t, 'out', false);
@@ -1787,21 +1788,17 @@
         if (n && drawn.has(uid)) again(n, self.whoisNode(drawn.get(uid)));
       },
 
-      // The word of Gennady to Lex: the bubble «To Lex» of the person's word, the same in the chat and at its end.
-      // o.plain — the same grey bubble without «To Lex» (a task chat of an agent, board AgChat); o.files — what he put to
-      // the word, drawn as in any word to Lex: the pictures as squares, the files as cards (LexMessage.files, В7.21).
+      // The word of Gennady to Lex: the grey bubble of the person's word, the same in the chat and at its end. No label over
+      // it (Gennady 05.12.2026: grey is his word to Lex, blue what went to the person — the colour says it). o.plain — a task
+      // chat of an agent (board AgChat): no crossed eye; o.files — what he put to the word, drawn as in any word to Lex: the
+      // pictures as squares, the files as cards (LexMessage.files, В7.21).
       whoisWordBubble(words, at, o) {
         const M = global.LexMessage;
-        let label = null;
-        if (!(o && o.plain)) {
-          label = make('div', 'lex-bubble-label', '');
-          label.append(M.sparkle(12), document.createTextNode('To Lex'));
-        }
         // Seen by Gennady alone: the crossed eye 12 after the time, where the ticks stand on what went to the person.
         const list = (o && Array.isArray(o.files)) ? o.files : [];
         const media = list.length && M.files ? M.files(list, fileIo, { free: true, view: { who: 'You', at, caption: words } }) : null;
-        return M.bubble({ side: 'out', tone: 'self', label, text: words, ...(media ? { media } : {}),
-          stamp: M.stamp({ at, tail: label ? M.eyeOff(12) : null }) });
+        return M.bubble({ side: 'out', tone: 'self', text: words, ...(media ? { media } : {}),
+          stamp: M.stamp({ at, tail: (o && o.plain) ? null : M.eyeOff(12) }) });
       },
 
       // Lex «thinks»: the assistant waiting for its first word — its head and the three dots, drawn by the rule of the
@@ -2432,23 +2429,15 @@
         return head;
       },
 
-      // The person's word to the model: on the right, grey, «To Lex» over it, the time under it (in a task chat of an agent
-      // no «To Lex»: every word there is the agent's). The answer of the model: on the left, without a head (03.12.2026:
+      // The person's word to the model: on the right, grey, no label over it (05.12.2026: the colour says whom it went to),
+      // the time under it. The answer of the model: on the left, without a head (03.12.2026:
       // the head «✦ Lex · 17:34 · only you see this» is gone) — in a task chat of an agent its name and time over it. Both
       // are the bubbles of lex-message.js laid over the turns the thread made; dressing twice changes nothing.
       dress(thread) {
-        const M = global.LexMessage;
         for (const t of thread.querySelectorAll(':scope > .wc-turn-user')) {
           const box = t.querySelector(':scope > div');
           if (!box) continue;
-          if (!box.classList.contains('lex-bubble')) {
-            box.classList.add('lex-bubble', 'is-out', 'is-self');
-            if (!agent()) {
-              const label = make('div', 'lex-bubble-label', '');
-              label.append(M.sparkle(12), document.createTextNode('To Lex'));
-              box.prepend(label);
-            }
-          }
+          if (!box.classList.contains('lex-bubble')) box.classList.add('lex-bubble', 'is-out', 'is-self');
           // The time of the word is not in the bubble: it stands in the row of actions under it (В7.78, wc-thread.js).
         }
         // The model's word: a message without a bubble (В7.13) across the whole lane, its drafts on the right; no head over
