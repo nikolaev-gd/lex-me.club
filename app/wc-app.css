@@ -1287,6 +1287,13 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
+  /* The knob alone, never a track (Gennady 05.12.2026: «длиннющая такая полоска прокрутки» along the right of a chat
+     tile). macOS draws an overlay scroller's track — a 1px light line and a lighter band the whole height of the feed —
+     while the pointer is over its strip just after a scroll; at the end of a chat its knob lies under the field, so only
+     the line shows. A transparent track colour paints that track and both its lines in nothing (Chromium's mac theme,
+     Safari 26.2+); the knob keeps the system's grey and still comes only while scrolling. Not to be animated: WebKit
+     flickers on a change of it. */
+  scrollbar-color: var(--fg-muted) transparent;
   /* Room for the two glass bars this scrolls underneath. Padding rather than
      margin on purpose: padding belongs to the scrollable box, so the content
      travels up UNDER the bar instead of stopping short of it. */
