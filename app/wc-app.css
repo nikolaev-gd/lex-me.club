@@ -545,8 +545,15 @@ html[data-lex-embed-wait] .wc-thread, html[data-lex-embed-wait] .wc-composer-wra
 .wc-embed-wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; text-align: center; font-size: 14px; line-height: 20px; color: var(--lex-section-faint, rgba(127, 127, 127, .8)); cursor: pointer; }
 html[data-lex-embed] .wc-thread .wc-turns { padding-top: 8px; }
 /* The feed of a chat tile ends under the line of its head (05.12.2026): its top 8 fades out, so a line scrolled up is
- * never cut off sharp at the line. */
-html[data-lex-embed] .wc-thread { -webkit-mask-image: linear-gradient(to bottom, transparent, var(--fg) 8px); mask-image: linear-gradient(to bottom, transparent, var(--fg) 8px); }
+ * never cut off sharp at the line. And it ends over its field the same way (05.12.2026, Gennady: «да, сделай» — the
+ * lines of the feed showed under the field and beside it, the field's band being transparent here): the feed fades out
+ * in the 8 under the top of the field's band (10 over the field), nothing of it under the field or on either side of it.
+ * The bottom follows the band's height (--wc-composer-h, watchBarHeights) as the field grows. */
+html[data-lex-embed] .wc-thread {
+  --lex-feed-end: calc(100% - var(--wc-composer-h, 88px));
+  -webkit-mask-image: linear-gradient(to bottom, transparent, var(--fg) 8px, var(--fg) var(--lex-feed-end), transparent calc(var(--lex-feed-end) + 8px));
+  mask-image: linear-gradient(to bottom, transparent, var(--fg) 8px, var(--fg) var(--lex-feed-end), transparent calc(var(--lex-feed-end) + 8px));
+}
 html[data-lex-embed] .wc-composer-wrap { --lex-composer-out-x: 8px; --lex-composer-out-bottom: 8px; background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; border-top-color: transparent; }
 /* A chat over a tile on the whole board whose notch round the Lex button reaches into its bottom right (05.12.2026,
  * wc-board-live.js notchIn: --lex-notch-x — the notch and its gap from the frame's right edge): the field of 760 in the
