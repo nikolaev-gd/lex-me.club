@@ -88,6 +88,8 @@
   // answer's header said of it (true — the server leads it, false — it does not; no entry — not come yet).
   const pressOps = new Map();
   const ledOf = new Map();
+  // Requests sent to wait behind an answer (m.queue): a refusal «turn_running» is never theirs to resend.
+  const queuedSends = new Set();
   // Turns with a number of operation, by request: the number, the chat and what of the answer
   // came. After a break the page asks the server what became of the message (followAfterBreak).
   const turnFates = new Map();
@@ -117,6 +119,14 @@
       if (msg && msg.type === 'STREAM_CHUNK' && stoppedByUser.has(msg.requestId)) return;
       const fate = msg && turnFates.get(msg.requestId);
       if (fate && msg.type === 'STREAM_CHUNK' && msg.text) fate.text += msg.text;
+      // Lex already answers in this chat (409 turn_running, chat_queue.sql): nothing was taken — the page sends it again
+      // to wait behind that answer (wc-app.js onBusy). A message sent to wait is never refused so.
+      if (msg && msg.type === 'STREAM_ERROR' && /turn_running/.test(String(msg.error || '')) && !queuedSends.has(msg.requestId)) {
+        turnFates.delete(msg.requestId);
+        WcBus.broadcast({ type: 'STREAM_BUSY', requestId: msg.requestId, opId: pressOps.get(msg.requestId) || null });
+        pressOps.delete(msg.requestId);
+        return;
+      }
       // A break is no refusal: the server writes the answer to its end on its own. Its word on the
       // message decides the end of this turn, not the broken connection.
       if (fate && msg.type === 'STREAM_ERROR' && isBreak(msg)) {
@@ -132,6 +142,16 @@
         if (msg.type === 'STREAM_DONE' && global.LexStop) global.LexStop.turns.end(serverOps.get(msg.requestId) || pressOps.get(msg.requestId));
         stoppedByUser.delete(msg.requestId);
         turnFates.delete(msg.requestId);
+        queuedSends.delete(msg.requestId);
+      }
+      // A message that waits on the server behind the answer: its request is over, there is no answer to follow.
+      if (msg && msg.type === 'STREAM_QUEUED') { turnFates.delete(msg.requestId); pressOps.delete(msg.requestId); queuedSends.delete(msg.requestId); }
+      // The turn read the messages sent meanwhile: the chat on the server has them, the memory of the context does not.
+      if (msg && msg.type === 'STREAM_TOOK') {
+        openId = null;
+        // The words from now on are a new answer (its own row): a fate after a break compares with these only.
+        const took = turnFates.get(msg.requestId);
+        if (took) took.text = '';
       }
       WcBus.broadcast(msg);
     },
@@ -1500,9 +1520,14 @@
     // унёс бы её учителю. Серверу вопрос уходит последней репликой, как всегда;
     // куда его положить, решает первый кадр (apartKey — в беседу заготовки,
     // без него — в урок: режим поменяли после того, как пришёл список).
+    // Sent while Lex answers in this chat (m.queue, chat_queue.sql): the server reads the chat itself and keeps the
+    // message behind the answer, or runs it at once when the answer is over. Its place in the chat is the server's: the
+    // memory of the context is read anew at the next send (openId below), not added to here.
+    const queued = m.queue === true && !!opId && !isRegen && !isEdit;
+    if (queued) { openId = null; queuedSends.add(m.requestId); }
     const apartPress = !isRegen && !apartOwn && m.mode === 'native' && m.presetMode === 'separate';
     const question = { role: 'user', text: m.text, uid: userUid, ...(isRegen && m.attachments ? { attachments: m.attachments } : {}) };
-    let placed = !apartPress;
+    let placed = !apartPress && !queued;
     let editTail = null;
     if (isEdit) {
       const at = buf.findIndex((t) => t.uid === m.replacesUid);
@@ -1617,7 +1642,7 @@
         return;
       }
       if (msg.type === 'STREAM_CHUNK' && msg.text) { answer += msg.text; return; }
-      if (msg.type !== 'STREAM_DONE' && msg.type !== 'STREAM_ERROR') return;
+      if (msg.type !== 'STREAM_DONE' && msg.type !== 'STREAM_ERROR' && msg.type !== 'STREAM_QUEUED') return;
       serverOps.delete(m.requestId);
       pressOps.delete(m.requestId);
       ledOf.delete(m.requestId);
@@ -1740,7 +1765,8 @@
         // An order chat is built by the server: the monitor writes turns into it too. So is
         // a feed of Extended Mind: the database writes its entries into it.
         // An edit too: the server reads the chat up to the edited message, its own chain, not this page's list.
-        ...((inProfi || isEdit || WcHistory.isEmFeedKey(writeKey)) ? { tree: true, messages: messages.slice(-1) } : {}),
+        ...((inProfi || isEdit || queued || WcHistory.isEmFeedKey(writeKey)) ? { tree: true, messages: messages.slice(-1) } : {}),
+        ...(queued ? { queue: true } : {}),
         // Reply in the feed of questions: the turns of the questions this message is about.
         ...(Array.isArray(m.emReply) && m.emReply.length ? { emReply: m.emReply.slice(0, 30) } : {}),
         // Reply in an order chat: the message this word to Lex answers, by its turn (В7.26); quoteText — the piece of it.

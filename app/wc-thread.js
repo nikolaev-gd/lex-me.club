@@ -363,6 +363,11 @@
       // Lex that was meant for him goes to him as it stands, at once, without the model — the first item of the
       // menu of the arrow of the field (profiChat.sendNow). The answer of Lex to it, still being written, stops.
       items: () => {
+        // A message waiting behind the answer (chat_queue.sql): Delete takes it out of the queue until the turn reads it.
+        const waiting = turnOf();
+        if (waiting && waiting.classList.contains('is-waiting') && waiting.dataset.op && hooks.onDropQueued) {
+          return [{ label: 'Delete', icon: 'trash', danger: true, run: () => hooks.onDropQueued(waiting.dataset.op) }];
+        }
         const go = profiChat && typeof profiChat.sendNow === 'function' ? profiChat.sendNow(userText(bubble)) : null;
         if (!go) return [];
         return [{
@@ -2789,6 +2794,105 @@
         if (time || price) (time || price).after(mark); else row.prepend(mark);
       } else global.LexMessage.setTicks(mark, 'queued');
     },
+    // ── A message sent while Lex answers (chat_queue.sql, 05.12.2026) ────────────────────────────────────────────
+    // It stands at the end at once, pale, with the clock «In the queue», until the turn reads it at its next step (took)
+    // or it goes as the next turn. data-op — its number: the server's frame and the menu's Delete find it by it.
+    waitUser(text, opId) {
+      const node = this.appendUser(text, [], { opId });
+      node.classList.add('is-waiting');
+      node.dataset.op = String(opId);
+      this.markQueued(node, true);
+      return node;
+    },
+    // A message sent as a turn of its own that the server refused because Lex already answers in this chat (409
+    // turn_running — another device's turn, or one this page did not see begin): its bubble, in place, becomes the pale
+    // waiting one, its answer's place goes. null — it is not on the screen.
+    toWaiting(requestId, opId) {
+      this.cancelLive(requestId);
+      const uid = global.LexTurnId ? global.LexTurnId.userTurnUid(opId) : '';
+      const node = uid ? elTurns.querySelector(`:scope > .wc-turn-user[data-uid="${CSS.escape(uid)}"]`) : null;
+      if (!node) return null;
+      node.classList.add('is-waiting');
+      node.dataset.op = String(opId);
+      this.markQueued(node, true);
+      return node;
+    },
+    // The number of a development task running in this chat (its row mac:<N> with its Stop), or null: the field's Stop
+    // stops it too (LexStop.fieldWho).
+    runningDevTask() {
+      const row = elTurns.querySelector(':scope > .wc-turn[data-uid^="mac:"] .lex-task-stop');
+      const m = row ? /^mac:(\d+)$/.exec(row.closest('.wc-turn').dataset.uid || '') : null;
+      return m ? Number(m[1]) : null;
+    },
+    // The bubbles still waiting, by their numbers.
+    waitingOps() {
+      return [...elTurns.querySelectorAll(':scope > .wc-turn-user.is-waiting[data-op]')].map((n) => n.dataset.op);
+    },
+    // It is not waiting any more: removed (Delete), refused, or it went as a turn of its own — gone from the end.
+    unwait(opId, o) {
+      const node = elTurns.querySelector(`:scope > .wc-turn-user.is-waiting[data-op="${CSS.escape(String(opId))}"]`);
+      if (!node) return null;
+      if (o && o.drop) { ownTurns.delete(node); WcLane.change('unwait', () => { node.remove(); syncFeet(); }); return null; }
+      node.classList.remove('is-waiting');
+      this.markQueued(node, false);
+      return node;
+    },
+    // The bubbles of messages waiting behind the running answer as the server keeps them (live.queue of a chat read):
+    // this page's own stand already; the others' (sent on another device) are drawn at the end, pale.
+    paintWaiting(queue) {
+      const want = (Array.isArray(queue) ? queue : []).filter((q) => q && q.op);
+      const have = new Set(this.waitingOps());
+      for (const q of want) if (!have.has(String(q.op))) this.waitUser(String(q.text || ''), String(q.op));
+      const keep = new Set(want.map((q) => String(q.op)));
+      for (const op of have) if (!keep.has(op)) this.unwait(op, { drop: true });
+    },
+    // The turn read the waiting messages at its step (the frame lex_proxy_took): the answer so far ends here, the
+    // messages stand after it as sent, and the words from now on go into a new answer under them; the messages still
+    // waiting stay at the end. t — { ops, split, fromUid, answerUid, questions: [{op, uid, text, at}] }.
+    took(requestId, t) {
+      const entry = live.get(requestId);
+      if (!entry || !t) return;
+      const qs = Array.isArray(t.questions) && t.questions.length ? t.questions
+        : (Array.isArray(t.ops) ? t.ops : []).map((op) => ({ op }));
+      WcLane.change('took', () => {
+        const w = works.get(entry.turn);
+        if (w) w.finish();
+        clearBrainWork(entry);
+        if (entry.text && t.split !== false) {
+          entry.turn.classList.remove('is-streaming');
+          keepSteps(entry.turn);
+          WcMarkdown.into(entry.bubble, entry.text);
+          if (t.fromUid) entry.turn.dataset.uid = String(t.fromUid);
+        } else entry.turn.remove();
+        let last = entry.turn.isConnected ? entry.turn : null;
+        const place = (n) => { if (last) last.after(n); else elTurns.append(n); last = n; };
+        for (const q of qs) {
+          const op = String(q.op || '');
+          let n = elTurns.querySelector(`:scope > .wc-turn-user[data-op="${CSS.escape(op)}"]`);
+          if (n) { n.classList.remove('is-waiting'); this.markQueued(n, false); }
+          else {
+            n = userTurn(String(q.text || ''), [], {});
+            n.dataset.op = op;
+            if (q.uid) n.dataset.uid = String(q.uid);
+            n.dataset.at = q.at ? String(q.at) : new Date().toISOString();
+          }
+          place(n);
+          paintQuestionTime(n);
+        }
+        const { turn, bubble } = assistantTurn('');
+        turn.classList.add('is-streaming');
+        turn.dataset.at = new Date().toISOString();
+        if (t.answerUid) turn.dataset.uid = String(t.answerUid);
+        if (entry.turn.dataset.model) turn.dataset.model = entry.turn.dataset.model;
+        place(turn);
+        // The messages still waiting stay the last ones.
+        for (const n of elTurns.querySelectorAll(':scope > .wc-turn-user.is-waiting')) elTurns.append(n);
+        live.set(requestId, { turn, bubble, text: '', cc: entry.cc });
+        remark();
+        syncFeet();
+      });
+    },
+
     // The files of that bubble are in the bucket: their cards become links, in the same place and size.
     setTurnFiles(turn, files) {
       const old = turn && turn.querySelector(':scope > div > .lex-files');

@@ -17,7 +17,8 @@
 //
 // No DOM, no chrome.*: lex-message.js (and the extension through it) may read `refusal` when it is loaded.
 //   LexStop.WHO, LexStop.AFTER_MS
-//   LexStop.fieldWho(profile, { answering, agentWorks }) → 'turn' | 'agent' | null — whose the field's button stops now
+//   LexStop.fieldWho(profile, { answering, agentWorks, task }) → 'turn' | 'agent' | 'task' | null — whose the field's
+//     button stops now (task — the number of a development task running in the chat, its row mac:<N>)
 //   LexStop.idOf(who, key) / LexStop.parse(id) → the number the field's button carries ({ who, key })
 //   LexStop.refusal(err) → 'Not stopped. <why>' (the words of the server's JSON «message» when it sent one)
 //   LexStop.create({ doors: { turn(key), agent(key), task(key) }, changed(who, key) }) → {
@@ -48,6 +49,8 @@
     const s = o || {};
     if (s.answering) return 'turn';
     if (profile && profile.stop === 'agent' && s.agentWorks) return 'agent';
+    // A development task running in the chat (05.12.2026): the field's Stop stops it too, as the Stop under its row.
+    if (s.task != null && s.task !== '' && Number.isFinite(Number(s.task))) return 'task';
     return null;
   }
 

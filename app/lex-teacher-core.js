@@ -190,6 +190,13 @@
           // Завершающий кадр сервера нужен и адаптерам (цена, часы), поэтому он
           // идёт дальше; здесь из него только берётся цена шага по ценам API
           // (apiUsd) — число над чатом встаёт сразу, до перечитывания денег.
+          // Own frame of the server: the turn read the messages sent while it answered, at its next step
+          // ({ ops, split, fromUid, answerUid, questions }, chat_queue.sql) — the words from now on are a new answer.
+          if (eventName === 'lex_proxy_took') {
+            const cb = response && response.__lexOnServerTook;
+            if (typeof cb === 'function') { try { cb(JSON.parse(dataStr)); } catch (e) {} }
+            continue;
+          }
           if (eventName === 'lex_proxy_done') {
             const cb = response && response.__lexOnServerDone;
             if (typeof cb === 'function') { try { cb(JSON.parse(dataStr)); } catch (e) {} }
@@ -248,7 +255,17 @@
         // конца потока (человек может нажать «стоп» в первую секунду, и
         // завершающего кадра тогда не будет вовсе), поэтому не кадром, а
         // заголовком.
-        try { if (proxy && typeof proxy.onHeaders === 'function') proxy.onHeaders(resp.headers); } catch (_) {}
+        // A message sent while Lex answers (meta.queue, chat_queue.sql): 202 — it waits on the server behind the
+        // answer, no stream follows; the caller learns it by onQueued and the request ends here, with no answer.
+        if (resp.status === 202 && proxy && proxy.meta && proxy.meta.queue === true) {
+          return resp.json().catch(() => ({})).then((d) => {
+            try { if (typeof proxy.onQueued === 'function') proxy.onQueued(d || {}); } catch (_) {}
+            const err = new Error('queued');
+            err.lexQueued = true;
+            throw err;
+          });
+        }
+        try { if (proxy && typeof proxy.onHeaders === 'function') proxy.onHeaders(resp.headers, resp.status); } catch (_) {}
         // Приёмник кадра lex_proxy_turn — вопроса из выбранных слов, собранного
         // сервером. Кадр читает readSSEStream, общий для всех адаптеров; ручка
         // едет на самом ответе, чтобы адаптерам не пришлось её передавать.
@@ -258,6 +275,7 @@
         if (proxy && typeof proxy.onServerCost === 'function') resp.__lexOnServerCost = proxy.onServerCost;
         if (proxy && typeof proxy.onServerThink === 'function') resp.__lexOnServerThink = proxy.onServerThink;
         if (proxy && typeof proxy.onServerDone === 'function') resp.__lexOnServerDone = proxy.onServerDone;
+        if (proxy && typeof proxy.onServerTook === 'function') resp.__lexOnServerTook = proxy.onServerTook;
         return resp;
       });
       if (!net) return sent;
@@ -2398,6 +2416,9 @@
           // цепочку от начала беседы до выбранного сообщения сервер поднимает
           // сам. Готовый список реплик он при этом признаке не принимает вовсе.
           tree: !!(chatOptions && chatOptions.tree),
+          // Sent while Lex answers in this chat: the server keeps it behind the answer (202), the turn reads it at its
+          // next step or it goes as the next turn (chat_queue.sql). The server free, it is an ordinary turn.
+          ...(chatOptions && chatOptions.queue === true ? { queue: true } : {}),
           // The feed of questions of Extended Mind: the questions this message replies to (Reply),
           // by their turns (supabase/migrations/em_questions_feed.sql).
           ...(chatOptions && Array.isArray(chatOptions.emReply) && chatOptions.emReply.length
@@ -2499,13 +2520,28 @@
           const apiUsd = (d.apiUsd == null || !Number.isFinite(Number(d.apiUsd))) ? null : Number(d.apiUsd);
           emit(tabId, { type: 'STREAM_COST', requestId, final: true, apiUsd });
         };
-        proxy.onHeaders = (h) => {
+        // The turn read the messages sent meanwhile (lex_proxy_took): up as STREAM_TOOK — the thread ends the answer so
+        // far there and puts the messages and a new answer under it. A sign of life too.
+        proxy.onServerTook = (d) => {
+          if (streamTimer != null) { clearTimeout(streamTimer); streamTimer = null; }
+          if (!d || !Array.isArray(d.ops)) return;
+          emit(tabId, { type: 'STREAM_TOOK', requestId, ops: d.ops.map(String), split: d.split !== false,
+            fromUid: d.fromUid || null, answerUid: d.answerUid || null, questions: Array.isArray(d.questions) ? d.questions : [] });
+        };
+        // A message sent while Lex answers waits on the server (202): up as STREAM_QUEUED — its end, with no answer.
+        proxy.onQueued = (d) => {
+          emit(tabId, { type: 'STREAM_QUEUED', requestId, opId: (proxy.meta && proxy.meta.opId) || null,
+            state: (d && (d.state || d.stage)) || 'queued', behind: (d && d.behind) || null });
+        };
+        proxy.onHeaders = (h, status) => {
           let led = false;
           try { led = String(h && h.get && h.get('x-lex-server-turn')) === '1'; } catch (_) {}
           emit(tabId, {
             type: 'STREAM_SERVER_TURN',
             requestId,
             serverTurn: led,
+            // Sent to wait behind an answer, but the server was free: it is a turn of its own from now on.
+            ...(proxy.meta && proxy.meta.queue === true && status === 200 ? { queueFree: true } : {}),
             opId: (proxy.meta && proxy.meta.opId) || null,
             chatKey: (proxy.meta && proxy.meta.chatKey) || null,
           });
@@ -2621,11 +2657,11 @@
         const headersMs = LEX_SERVER_SLOT_WAIT_MS + STREAM_TIMEOUT_MS;
         armStreamTimer(headersMs, LXT('error.timeout', { sec: headersMs / 1000 }));
         const onHeadersBefore = proxy.onHeaders;
-        proxy.onHeaders = (h) => {
+        proxy.onHeaders = (h, status) => {
           // Still waiting for the first text (streamTimer not yet cleared by
           // onChunk) — from here on the usual 15 s.
           if (streamTimer != null) armStreamTimer(STREAM_TIMEOUT_MS, TIMEOUT_TEXT);
-          if (typeof onHeadersBefore === 'function') onHeadersBefore(h);
+          if (typeof onHeadersBefore === 'function') onHeadersBefore(h, status);
         };
       } else {
         armStreamTimer(STREAM_TIMEOUT_MS, TIMEOUT_TEXT);
@@ -3113,6 +3149,8 @@
           // are billed; the direct/non-proxy path changes no balance.
           if (useProxy) lexNotifyBalanceMaybeChanged();
         } catch (err) {
+          // A message that waits on the server behind the answer (STREAM_QUEUED told it): no answer, no error.
+          if (err && err.lexQueued) return;
           // Two terminal categories:
           //   (a) watchdog timeout — controller aborted with a TimeoutError
           //       reason carrying a human-readable message. Surface as a

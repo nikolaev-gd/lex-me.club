@@ -412,11 +412,13 @@
     if (elMic) elMic.disabled = locked;
     if (elPlus) elPlus.disabled = locked;
 
-    global.LexComposer.sendFace(elSend, { streaming });
+    // While Lex answers the button is Stop only over an empty field: with words in it, it sends — the message waits on
+    // the server for the turn's next step (chat_queue.sql, «as in Claude Code», 05.12.2026).
+    global.LexComposer.sendFace(elSend, { streaming: streaming && !canSend() });
 
-    // The pills send, so they are dead while there is nothing to send and
-    // while a turn is already streaming.
-    const pillsOff = streaming || !canSendText();
+    // The pills send, so they are dead while there is nothing to send; while Lex answers they send too (the message
+    // waits behind the answer).
+    const pillsOff = !canSendText();
     presetPillEls.forEach((btn) => { btn.disabled = pillsOff; });
 
     elVoice.classList.toggle('is-active', voiceActive);
@@ -437,7 +439,7 @@
   }
 
   async function submit(opts) {
-    if (streaming) {
+    if (streaming && !canSend()) {
       if (currentRequestId) hooks.onStop(currentRequestId);
       return;
     }
@@ -988,7 +990,8 @@
         : done);
     } catch (_) { placed = false; }
     sendWaiting = false;
-    if (!placed || streaming) return;
+    // While Lex answers the dictated words go too: they wait behind the answer (chat_queue.sql).
+    if (!placed) return;
     submit();
   }
 
@@ -1292,16 +1295,14 @@
       // клавише ставится оттуда же, чтобы она не обещала отправку, которой не
       // будет.
       //
-      // Пока учитель думает или пишет, Enter не делает НИЧЕГО — ни отправки,
-      // ни «стопа»: остановить ответ можно только нажатием на квадрат, как в
-      // расширении. Раньше Enter шёл в submit(), а тот во время ответа жмёт
-      // «стоп», и лишний Enter в ожидании первого слова выбрасывал уже
-      // оплаченный ответ (2026-09-13, программа для Мака).
+      // Enter never stops: over an empty field while Lex answers it does nothing (an extra Enter while the first word
+      // was awaited threw away a paid answer, 2026-09-13); with words it sends them, and they wait behind the answer
+      // (chat_queue.sql, 05.12.2026). Only the square stops.
       elInput.setAttribute('enterkeyhint', LexComposerInput.enterKeyHint());
       elInput.addEventListener('keydown', (e) => {
         if (LexComposerInput.enterSends(e)) {
           e.preventDefault();
-          if (streaming) return;
+          if (streaming && !canSend()) return;
           submit();
         }
       });
