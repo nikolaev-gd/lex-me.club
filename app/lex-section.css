@@ -1629,27 +1629,25 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
    it); the row of tabs scrolls and keeps the tab on the screen in view (wc-board-chat.js headOf). */
 .lex-board-chat-head > .lex-board-tabs { flex: 0 1 auto; }
 .lex-board-block .lex-board-pane-chat:not(:last-child) > .lex-board-chat-head { padding-right: 6px; }
-/* A dark haze behind a corner (Gennady 05.12.2026 ~23:50, the page of variants, underlay 2 «тёмная дымка за углом» — in
- * place of the one plate of v1.565.1; STANDARD.md В7.132): behind each group of a corner — the buttons of a chat's head
- * at the right («who is it» or the tabs, the pencil, the clean view, the button of the list), its «‹» at the left; in a
- * section, a page of Docs and a list their «‹», title, count, link at the left and their squares and ✕ at the right —
- * lies one soft dark spot with no edge and no frame: an ellipse over the box of the group's grounds and 20 round it,
- * --bg at 92 % in its middle, 72 % at 45 %, nothing at its edge. The buttons keep their own grounds (--lex-corner-bg,
- * --lex-corner-line). wc-board-live.js (hazeRead) measures the groups and writes --lex-corner-haze on the head — the
- * layers of its ::before, 20 round the head, under every ground (z-index -2, the head isolated); over a live chat the
- * frame is masked by the same spots turned inside out, so the feed fades into the haze under it. */
-.lex-board, .lex-board-block {
-  --lex-haze-img: radial-gradient(closest-side, color-mix(in srgb, var(--bg, var(--lex-dark-bg)) 92%, transparent),
-    color-mix(in srgb, var(--bg, var(--lex-dark-bg)) 72%, transparent) 45%, transparent);
-}
-.lex-board-chat-head, .lex-board-doc-head, .lex-board-block .lex-board-sec .lex-section > .lex-section-bar.lex-today-head,
-:is(.lex-board-block > .lex-today, .lex-board-block .lex-unit-col > .lex-today, .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) { isolation: isolate; }
-.lex-board-chat-head { position: relative; }
-.lex-board-chat-head::before, .lex-board-doc-head::before, .lex-board-block .lex-board-sec .lex-section > .lex-section-bar.lex-today-head::before,
-:is(.lex-board-block > .lex-today, .lex-board-block .lex-unit-col > .lex-today, .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head)::before {
-  content: ""; position: absolute; z-index: -2; inset: -20px; background: var(--lex-corner-haze, none); pointer-events: none; }
+/* A soft shadow under each button of a corner (Gennady 06.12.2026, the page of variants, underlay 1 «мягкая тень у каждой
+ * кнопки» — in place of the plate of v1.565.1 and the haze of v1.565.8; STANDARD.md В7.132): every ground 32 of a corner
+ * — «who is it» or the row of tabs, the clean view, the pencil, the button of the list, «‹»; in a section, a page of Docs
+ * and a list their «‹», title, count, squares and ✕ — casts its own shadow 0 2 8 --shadow under it. No common spot, no
+ * plate, no blur. Over a live chat the frame is masked by the same shadows (wc-board-live.js shadowMask), so the shadow
+ * lies on the feed as it would on the tile. */
+.lex-board, .lex-board-block { --lex-corner-shadow: 0 2px 8px var(--shadow, var(--lex-dark-shadow)); }
+:is(.lex-board-block > .lex-today, .lex-board-block .lex-unit-col > .lex-today, .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > :is(.lex-today-title:not(:empty), .lex-today-count, .lex-tile-hsub, .lex-today-link, .lex-unit-word),
+:is(.lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-tools > .lex-section-icon, .lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-board-ent-close, .lex-board-block .lex-board-sec .lex-section-slot > .lex-section-head-action)::before,
+:is(.lex-board-block .lex-board-sec .lex-section > .lex-section-bar, .lex-board-block .lex-section-bar .lex-section-slot, .lex-board-doc-head) > :is(.lex-section-back, .lex-unit-back)::before,
+.lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-title,
+.lex-board-block .lex-board-sec .lex-section > .lex-section-bar .lex-section-head,
+.lex-board-doc-head > :is(.lex-board-doc-title, .lex-board-doc-state:not(:empty)),
+.lex-board-chat-head > .lex-board-tabs.lex-board-glass,
+.lex-board-chat-head > :is(.lex-board-back, .lex-unit-back, .lex-unit-panel, .lex-board-pill, .lex-board-square)::before,
+.lex-board-chat-head > .lex-board-new,
+.lex-board-ent-back.is-glass::before { box-shadow: var(--lex-corner-shadow); }
 /* The hint of «who is it» (wc-board-chat.js hintOf; Gennady 05.12.2026 ~22:00, the page of variants, «раскрытие 3»): one
- * line under the corner, its right edge on the right edge of the plate, 4 under it: the name 13/600 --fg whole, « · » and
+ * line under the corner, 8 under «who is it» and 4 right of its edge: the name 13/600 --fg whole, « · » and
  * what is said of him 13/400 --fg-muted cut with «…»; at most the head less 16. On the ground of a corner with its line,
  * radius 8, inside 4 8. It comes 300 ms after the mouse, the keys' focus or a first touch rests on «who is it», by opacity
  * in 120 ms (visibility lets the live chat cut its hole at once); Escape (is-shut) and the mouse gone take it away in

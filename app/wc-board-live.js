@@ -576,68 +576,36 @@
       }
       return g;
     }
-    // ── the dark haze behind a corner (lex-section.css «a dark haze behind a corner», В7.132) ──────────────────────
-    // The groups of every corner on the board: the controls of a head whose grounds stand 24 or closer side by side; each
-    // group — the box of its grounds and 20 round it (the variants' FEATHER), in the window's pixels.
-    const HAZE_HEADS = '.lex-board-chat-head, .lex-board-doc-head, .lex-board-block .lex-board-sec .lex-section > .lex-section-bar.lex-today-head, '
-      + ':is(.lex-board-block > .lex-today, .lex-board-block .lex-unit-col > .lex-today, .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head)';
-    const HAZE_PARTS = ':scope > :not(.lex-board-tip, .lex-board-head-fill, .lex-section-center, .lex-section-tools, .lex-section-slot, .lex-section-wait), '
-      + ':scope > :is(.lex-section-tools, .lex-section-slot) > *, :scope > .lex-section-center > :is(.lex-section-head, .lex-section-slot > *)';
-    const FEATHER = 20;
-    function hazeRead() {
-      const out = new Map();
-      const root = d.layerParent || document;
-      for (const head of root.querySelectorAll(HAZE_HEADS)) {
-        const hr = head.getBoundingClientRect();
-        if (hr.width < 1) continue;
-        const chat = head.classList.contains('lex-board-chat-head');
-        const gs = [];
-        for (const c of head.querySelectorAll(HAZE_PARTS)) {
-          if (chat && c.classList.contains('lex-today-title')) continue;
-          const g = groundOf(c, false);
-          if (g) gs.push(g);
-        }
-        gs.sort((a, b) => a.x - b.x);
-        const groups = [];
-        for (const g of gs) {
-          const p = groups[groups.length - 1];
-          if (p && g.x <= p.r + 24) { p.r = Math.max(p.r, g.x + g.w); p.t = Math.min(p.t, g.y); p.b = Math.max(p.b, g.y + g.h); } else groups.push({ l: g.x, r: g.x + g.w, t: g.y, b: g.y + g.h });
-        }
-        out.set(head, { hr, k: head.offsetWidth ? hr.width / head.offsetWidth : 1, boxes: groups.map((q) => ({ x: q.l - FEATHER, y: q.t - FEATHER, w: q.r - q.l + 2 * FEATHER, h: q.b - q.t + 2 * FEATHER })) });
-      }
-      return out;
-    }
+    // ── the soft shadow under each button of a corner (lex-section.css «a soft shadow under each button», В7.132) ──────
+    // The tile draws each ground's shadow (0 2 8 --shadow) under the frame of a live chat, so the frame is masked by the
+    // same shadows: an image as big as the frame, its alpha 1 less the shadow's (.45, blurred 4 = a blur 8 of a CSS
+    // shadow, 2 lower) — the feed darkens round each button as the tile would under it. Written only when it changed.
     const n1 = (v) => Math.round(v * 10) / 10;
-    // The spots under the head's own ::before (20 round the head): written only when they changed.
-    function hazeWrite(hz) {
-      for (const [head, { hr, k, boxes }] of hz) {
-        const v = boxes.map((b) => `var(--lex-haze-img) ${n1((b.x - hr.left) / k + FEATHER)}px ${n1((b.y - hr.top) / k + FEATHER)}px / ${n1(b.w / k)}px ${n1(b.h / k)}px no-repeat`).join(', ');
-        if (head.__haze === v) continue;
-        head.__haze = v;
-        if (v) head.style.setProperty('--lex-corner-haze', v); else head.style.removeProperty('--lex-corner-haze');
-      }
-    }
-    // The same spots turned inside out on a live chat over its head: the feed fades into the haze under it (the alpha of
-    // the frame is 1 less the haze's, the spots multiplied).
-    function hazeMask(boxes, r, k) {
-      return boxes.map((b) => `radial-gradient(${n1(b.w / k / 2)}px ${n1(b.h / k / 2)}px at ${n1((b.x - r.left + b.w / 2) / k)}px ${n1((b.y - r.top + b.h / 2) / k)}px, rgba(0, 0, 0, .08), rgba(0, 0, 0, .28) 45%, #000)`).join(', ');
+    function shadowMask(gs, W, H) {
+      if (!gs.length) return '';
+      const rects = gs.map((q) => `<rect x='${n1(q.x)}' y='${n1(q.y + 2)}' width='${n1(q.w)}' height='${n1(q.h)}' rx='${n1(q.r)}'/>`).join('');
+      const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='${W}' height='${H}'><defs><filter id='b' x='-50%' y='-50%' width='200%' height='200%'><feGaussianBlur stdDeviation='4'/></filter>`
+        + `<mask id='m' maskUnits='userSpaceOnUse' x='0' y='0' width='${W}' height='${H}'><rect width='${W}' height='${H}' fill='white'/><g filter='url(#b)' fill='black' fill-opacity='.45'>${rects}</g></mask></defs>`
+        + `<rect width='${W}' height='${H}' mask='url(#m)'/></svg>`;
+      return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
     }
     function holesOf(h, r, k, wrap) {
       const pane = h.parentElement;
       const head = pane && pane.classList.contains('lex-board-pane-chat') ? pane.querySelector(':scope > .lex-board-chat-head') : null;
-      const out = { list: [], over: 0 };
+      const out = { list: [], grounds: [], over: 0 };
       if (!head) return out;
       const hr = head.getBoundingClientRect();
       if (hr.height > 0 && hr.bottom > r.top && hr.top <= r.top + 1) out.over = Math.round((hr.bottom - r.top) / k);
-      out.head = head;
-      const cut = (c) => {
+      const cut = (c, bare) => {
         // the hint of «who is it» is cut as soon as it is let be seen (visibility), so that it fades in over the hole
         const g = groundOf(c, c.classList.contains('lex-board-tip'));
         if (!g || g.x + g.w <= r.left || g.x >= r.right || g.y + g.h <= r.top || g.y >= r.bottom) return;
-        out.list.push({ x: (g.x - r.left) / k, y: (g.y - r.top) / k, w: g.w / k, h: g.h / k, r: Math.min(g.rad / k, g.w / k / 2, g.h / k / 2) });
+        const q = { x: (g.x - r.left) / k, y: (g.y - r.top) / k, w: g.w / k, h: g.h / k, r: Math.min(g.rad / k, g.w / k / 2, g.h / k / 2) };
+        out.list.push(q);
+        if (!bare && !c.classList.contains('lex-board-tip')) out.grounds.push(q);
       };
       for (const c of head.children) if (!c.matches('.lex-board-head-fill, .lex-today-title')) cut(c);
-      if (wrap) for (const x of wrap.querySelectorAll(':scope > .lex-board-exit')) cut(x);
+      if (wrap) for (const x of wrap.querySelectorAll(':scope > .lex-board-exit')) cut(x, true);
       // The holes are cut even-odd, where two holes over each other draw the chat again: grounds that meet or overlap
       // (the row of tabs and the clean view by it) are one hole, their box.
       const one = [];
@@ -736,7 +704,6 @@
       const on = !!d.on();
       const g = inGesture();
       const L = layer.getBoundingClientRect();
-      const hz = hazeRead();
       const rows = [];
       for (const f of frames.values()) {
         const h = f.host;
@@ -764,7 +731,6 @@
         const full = fullOf(h, wrap, r, clip, k);
         rows.push({ f, r, W, H, k, clip, wrap, full, edge: full ? null : edgeOf(h, r, k, W, H, clip, wrap), holes: holesOf(h, r, k, wrap) });
       }
-      hazeWrite(hz);
       for (const { f, r, W, H, k, clip, wrap, full, edge, holes } of rows) {
         const s = f.el.style;
         if (!r) {
@@ -785,16 +751,14 @@
         const cp = holes.list.length ? `path(evenodd, '${outer}${holes.list.map(boxPath).join('')}')` : full ? full.clip : `path('${outer}')`;
         // Compared with what was written, not read back (a browser says a path() its own way: it would be written each time).
         if (f.__cp !== cp) { f.__cp = cp; s.clipPath = cp; }
-        // The haze of its head's corner over the feed (В7.132): the frame fades where the spots lie.
-        const hzh = holes.head && hz.get(holes.head);
-        const mk = hzh && hzh.boxes.length ? hazeMask(hzh.boxes, r, k) : '';
+        // The shadows of its head's buttons over the feed (В7.132): the frame darkens round each ground.
+        const mk = shadowMask(holes.grounds, W, H);
         if (f.__mk !== mk) {
           f.__mk = mk;
           s.maskImage = mk;
           s.webkitMaskImage = mk;
-          s.maskComposite = mk ? 'intersect' : '';
-          s.webkitMaskComposite = mk ? 'source-in' : '';
           s.maskRepeat = mk ? 'no-repeat' : '';
+          s.webkitMaskRepeat = mk ? 'no-repeat' : '';
         }
         notchIn(f, full ? full.room : 0);
         headIn(f, holes.over);
