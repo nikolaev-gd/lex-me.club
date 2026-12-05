@@ -66,7 +66,7 @@
   function chatName(data, folder) {
     const d = data || {};
     if (folder) return d.title || d.client || 'Chat';
-    return [d.client, d.title].filter(Boolean).join(' | ') || 'Client';
+    return [d.client, d.title].filter(Boolean).join(' · ') || 'Client';
   }
 
   // ── a box with text for the client inside an answer ─────────────────────────
