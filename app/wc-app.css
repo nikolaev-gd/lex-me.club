@@ -779,16 +779,17 @@ html.lex-board-press .lex-live-frame, html.lex-board-gesture .lex-live-frame { p
 }
 /* Under the bar out of a block (Gennady 05.12.2026 ~23:30, the page of variants, Б «1 вне блока»; В7.88): the rail,
  * slid out or pinned, starts right under its row, at 36, and goes to the bottom of the window — no block either: the
- * ground of the window, a line 1 of --line at its right, no radius, no shadow. */
+ * ground of the window, no line (06.12.2026: «убрать вертикальную линию-разделитель»; slid out over the tiles their own
+ * ground and line mark where it ends), no radius, no shadow. Its first entry, L, starts at 36 with the tiles. */
 .wc-root.has-rail.has-tile-bar:not(.is-rail-pinned) .wc-rail {
   --lex-section-ground: var(--bg);
   top: 36px;
   bottom: 0;
   border: 0;
-  border-right: 1px solid var(--line);
   border-radius: 0;
   background: var(--bg);
 }
+.wc-root.has-rail.has-tile-bar .wc-rail { border: 0; padding-top: 0; }
 .wc-root.has-rail.has-tile-bar.is-rail-peek:not(.is-rail-pinned) .wc-rail { box-shadow: none; }
 .wc-root.has-rail.has-tile-bar.is-rail-pinned .wc-rail { height: calc(100% - 36px); margin-top: 36px; }
 /* The thin bar (zahod 1): the board, the empty place right of Flow and the first screen of a section opened from the
@@ -871,7 +872,7 @@ html.lex-board-press .lex-live-frame, html.lex-board-gesture .lex-live-frame { p
  * .is-tile-bar) it stays the flat bar 40 of that column's head. */
 .wc-main.is-tile-bar .wc-topbar {
   min-height: calc(36px + env(safe-area-inset-top));
-  padding: env(safe-area-inset-top) 10px 4px;
+  padding: env(safe-area-inset-top) 8px 4px;
   background: var(--bg);
 }
 .wc-main.is-tile-bar .wc-topbar .wc-icon-btn:is(#wc-sidebar-open, #wc-news-back, #wc-more) {
@@ -882,7 +883,7 @@ html.lex-board-press .lex-live-frame, html.lex-board-gesture .lex-live-frame { p
   border-radius: 8px;
 }
 .wc-main.is-tile-bar .wc-bar-name { color: var(--fg); line-height: 28px; }
-.wc-root.has-rail.is-rail-pinned .wc-main.is-tile-bar .wc-topbar { left: -74px; }
+.wc-root.has-rail.is-rail-pinned .wc-main.is-tile-bar .wc-topbar { left: -74px; padding-left: 82px; }
 /* The views and the arrows of the calendar on their line under the row, 16 from the window's edges as before. */
 .wc-main.is-tile-bar .wc-section-head.is-cal { margin: 4px -2px 0; padding: 0 8px; }
 /* The line of waiting of the head (.wc-wait) stands in the middle of the row, on the ground of the window. */
@@ -968,13 +969,14 @@ html[data-lex-titlebar] .wc-root.has-flow:not(.is-rail-pinned) .lex-flow .lex-fl
  * starts below the tile, and the lights are in the tile. */
 html[data-lex-titlebar="lights"] .wc-root.has-rail.is-rail-pinned:not(.has-tile-bar) .wc-rail { padding-top: 40px; }
 /* The row of the bar out of a block (В7.88, 05.12.2026 ~23:30) holds the lights: the app puts them in its middle, 16 from
- * the top of the window, the first where macOS puts it, and says where the third ends (--lex-titlebar-tile-inset;
- * --lex-titlebar-inset before it knows); ≡ stands 10 after it (76: the app's lights end at 66). In full screen no lights: ≡ 10 from the edge. */
-html[data-lex-titlebar] .wc-main.is-tile-bar .wc-topbar,
-html[data-lex-titlebar] .wc-root.has-rail.is-rail-pinned .wc-main.is-tile-bar .wc-topbar {
-  min-height: 36px;
-  padding: 0 10px 4px max(10px, calc(var(--lex-titlebar-tile-inset, var(--lex-titlebar-inset, 0px)) + 10px));
-}
+ * the top of the window, their middle over the middle of the rail's column (37: the first at 10, the third ends at 64), and
+ * says where the third ends (--lex-titlebar-tile-inset; --lex-titlebar-inset before it knows). The rail pinned: ≡ on the
+ * left edge of the board, 82, right of the lights. Not pinned: ≡ 10 after the lights (74) — the first tile's edge (8) is
+ * under them. In full screen no lights ("bare"): ≡ as on the page, 8 or 82. */
+html[data-lex-titlebar] .wc-main.is-tile-bar .wc-topbar { min-height: 36px; padding: 0 8px 4px; }
+html[data-lex-titlebar] .wc-root.has-rail.is-rail-pinned .wc-main.is-tile-bar .wc-topbar { padding: 0 8px 4px 82px; }
+html[data-lex-titlebar="lights"] .wc-main.is-tile-bar .wc-topbar { padding: 0 8px 4px max(8px, calc(var(--lex-titlebar-tile-inset, var(--lex-titlebar-inset, 0px)) + 10px)); }
+html[data-lex-titlebar="lights"] .wc-root.has-rail.is-rail-pinned .wc-main.is-tile-bar .wc-topbar { padding: 0 8px 4px max(82px, calc(var(--lex-titlebar-tile-inset, var(--lex-titlebar-inset, 0px)) + 10px)); }
 /* The column of chats at the window edge (the window of a folder, no rail): its head starts under the strip, the lights
  * stand over the empty top of the column. */
 html[data-lex-titlebar="lights"] .lex-chats-panel { padding-top: 40px; }
