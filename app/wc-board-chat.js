@@ -651,6 +651,8 @@
           bar.appendChild(tab);
         });
         head.appendChild(bar);
+        // The clean view of the chat on the screen, as in a tile of one chat: in the corner, the tabs left of it (05.12.2026).
+        if (o.who && o.who.clean && o.who.clean.can) head.appendChild(cleanButton(o.who.clean.on, () => { const w = cur().who || o.who; if (w && w.cleanToggle) w.cleanToggle(); }));
         // The tab on the screen stays in view: the row is drawn anew with every paint of the tile and starts at its left.
         requestAnimationFrame(() => {
           const on = bar.querySelector('.lex-board-tab.is-on');
