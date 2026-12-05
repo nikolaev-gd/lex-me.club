@@ -19,7 +19,7 @@
   'use strict';
 
   const KIND_WORDS = {
-    summary: 'Call summary', stitch: 'Calls stitched', deal: 'Deal updated', whois: 'Who is this', digest: 'Morning digest',
+    summary: 'Call summary', stitch: 'Calls stitched', deal: 'Deal updated', whois: 'Who is this',
     correction: 'Instruction correction', order: 'Profi.ru order', lex_chat: 'Chat in Lex', chat: 'Task chat',
     attachment: 'Attachment read',
   };

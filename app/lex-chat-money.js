@@ -676,7 +676,6 @@
     em_request: [false, 'the feed of Extended Mind: the base writes it, its spend has no chat', 'own'],
     em_question: [false, 'the feed of Extended Mind: the base writes it, its spend has no chat', 'own'],
     em_status: [false, 'the feed of Extended Mind: the base writes it, its spend has no chat', 'own'],
-    digest: [false, 'the summary of the day is written by the base; its spend has no chat', 'system'],
     base_alert: [false, 'a line of the system', 'system'],
     base_ok: [false, 'a line of the system', 'system'],
     send_wait: [false, 'a line of the system', 'system'],
