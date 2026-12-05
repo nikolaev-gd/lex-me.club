@@ -464,7 +464,5 @@ html.lx-grabbing, html.lx-grabbing * { cursor: grabbing !important; }
 .lx-doc.is-touch .lx-media-btn { width: 44px; }
 .lx-doc.is-touch .lx-media-pill { width: 32px; }
 
-/* ── A link under the mouse: its address and Copy link (Notion's card) ─────────────────────────────── */
-.lx-link-card { min-width: 0; max-width: min(440px, calc(100vw - 16px)); z-index: 56; }
-.lx-link-card-addr { display: block; min-width: 0; max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--fg-muted); text-decoration: none; }
-.lx-link-card-addr:hover { color: var(--fg); }
+/* ── A link under the mouse: one button Copy link next to the pointer ─────────────────────────────── */
+.lx-link-card { min-width: 0; padding: 2px; z-index: 56; }

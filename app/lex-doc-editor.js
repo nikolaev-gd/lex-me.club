@@ -1745,20 +1745,21 @@
     });
   }
 
-  // ── A link under the mouse: a card with its address and Copy link, as Notion has it ───────────────────────────────
-  // The pointer rests on a link for LINK_HOVER_MS: under its line a card — the address (a press opens it in a new tab)
-  // and Copy link (the address goes to the clipboard, «Copied link to clipboard»). The card stays while the pointer is
-  // on the link or on the card; it goes on a key, a press in the text, a scroll. Not on a phone (no hover there).
+  // ── A link under the mouse: one small button Copy link next to the pointer ──────────────────────────────────────────
+  // The pointer rests on a link for LINK_HOVER_MS: a button with the copy icon stands down and right of the pointer
+  // (Gennady, 05.12.2026: no address, no more than Copy — one short move reaches it); a press puts the whole address
+  // on the clipboard, «Copied link to clipboard». It stays while the pointer is on the link or on it; it goes on a key,
+  // a press in the text, a scroll. Not on a phone (no hover there). The link opens with Cmd+press, as before.
   const LINK_HOVER_MS = 400;
+  const LINK_BTN_DX = 10, LINK_BTN_DY = 14;   // from the tip of the pointer to the button's corner
   class LinkCard {
     constructor(view, toast) {
       this.view = view; this.toast = toast;
       this.el = el('div', 'wc-menu is-bar lx-link-card'); this.el.hidden = true; this.el.setAttribute('role', 'toolbar');
-      this.addr = el('a', 'wc-menu-item is-tool lx-link-card-addr'); this.addr.target = '_blank'; this.addr.rel = 'noopener noreferrer';
       this.copyBtn = el('button', 'wc-menu-item is-tool lx-link-card-copy');
       this.copyBtn.title = 'Copy link'; this.copyBtn.setAttribute('aria-label', 'Copy link');
       this.copyBtn.append(svg('copy'));
-      this.el.append(this.addr, this.copyBtn);
+      this.el.append(this.copyBtn);
       document.body.appendChild(this.el);
       this.link = null; this.pending = null; this.href = ''; this.showT = 0; this.hideT = 0; this.at = null;
       this.over = (e) => {
@@ -1766,7 +1767,12 @@
         if (!a || !this.view.dom.contains(a) || e.buttons) return;
         this.at = { x: e.clientX, y: e.clientY };
         clearTimeout(this.hideT);
-        if (a === this.link && !this.el.hidden) return;
+        if (a === this.link && !this.el.hidden) {
+          // Far along a long link from the button: it comes to the pointer again.
+          const m = this.el.getBoundingClientRect();
+          if (Math.hypot(m.left - e.clientX, m.top - e.clientY) > 160) this.place();
+          return;
+        }
         // Every move over a link counts, not only the entry: after a click or typing in the link the pointer is
         // already on it and no new mouseover comes.
         if (a === this.pending) return;
@@ -1792,8 +1798,6 @@
       this.el.addEventListener('mouseleave', (e) => { if (!(this.link && e.relatedTarget && this.link.contains(e.relatedTarget))) this.leave(); });
       this.copyBtn.addEventListener('mousedown', (e) => e.preventDefault());
       this.copyBtn.addEventListener('click', () => this.copy());
-      this.addr.addEventListener('mousedown', (e) => e.preventDefault());
-      this.addr.addEventListener('click', (e) => { e.preventDefault(); const h = this.href; this.close(); window.open(h, '_blank', 'noopener'); });
     }
     leave() { clearTimeout(this.showT); this.pending = null; clearTimeout(this.hideT); this.hideT = setTimeout(this.close, 250); }
     show(a) {
@@ -1801,19 +1805,19 @@
       const href = a.getAttribute('href') || '';
       if (!href) return;
       this.link = a; this.href = href;
-      this.addr.textContent = href.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '');
-      this.addr.href = href; this.addr.title = href;
-      // The line of the link the pointer is on (a link may wrap over two lines).
-      const rects = Array.from(a.getClientRects());
-      const p = this.at;
-      const r = (p && rects.find((q) => p.y >= q.top - 2 && p.y <= q.bottom + 2)) || rects[0] || a.getBoundingClientRect();
+      this.copyBtn.title = 'Copy link\n' + href;
       this.el.hidden = false;
+      this.place();
+    }
+    // Down and right of the pointer; at the right or the bottom edge of the window — to the left or above it.
+    place() {
+      const p = this.at; if (!p) return;
       const m = this.el.getBoundingClientRect();
       const pad = 8;
-      let top = r.bottom + 6;
-      if (top + m.height > window.innerHeight - pad) top = r.top - m.height - 6;
-      const left = Math.max(pad, Math.min(r.left, window.innerWidth - m.width - pad));
-      this.el.style.left = Math.round(left) + 'px'; this.el.style.top = Math.round(top) + 'px';
+      let left = p.x + LINK_BTN_DX, top = p.y + LINK_BTN_DY;
+      if (left + m.width > window.innerWidth - pad) left = p.x - LINK_BTN_DX - m.width;
+      if (top + m.height > window.innerHeight - pad) top = p.y - LINK_BTN_DY - m.height;
+      this.el.style.left = Math.round(Math.max(pad, left)) + 'px'; this.el.style.top = Math.round(Math.max(pad, top)) + 'px';
     }
     async copy() {
       const h = this.href;
