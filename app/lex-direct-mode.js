@@ -1029,15 +1029,17 @@
       if (m.turn) { enqueue(m.callId, { turn: m.turn }); return { ok: true, queued: true }; }
       return { ok: true, direct: true };
     }
-    // A call of ask_lex (LEX_DIRECT_VOICE_ASK {callId, question, id}): the door voice-ask with the chat of this
-    // call → {text, isError}. A refusal or a broken line is an error output — the voice says so and does not hang
-    // (askLexDoor on the iPhone, word for word).
+    // A call of ask_lex (LEX_DIRECT_VOICE_ASK {callId, question, id, heard?}): the door voice-ask with the chat of
+    // this call → {text, isError}. heard — his words of the turn as the voice's speech recognition heard them
+    // (voice/voice-tools.js): work the door's model passes on is a turn with his word only with them. A refusal or a
+    // broken line is an error output — the voice says so and does not hang (askLexDoor on the iPhone, word for word).
     async function ask(m, ctx) {
       const c = of(m && m.callId);
       const question = String((m && m.question) || '').trim();
       if (!c || !c.tools) return { text: 'Lex cannot be asked from this conversation.', isError: true };
       if (!question) return { text: 'The question is empty: ask again with the question in words.', isError: true };
-      const body = { question, callId: m.callId, id: (typeof m.id === 'string' && m.id) ? m.id : uuid(), chatKey: c.start.chatKey || '', ...(o.asks === 1 ? { asks: 1 } : {}) };
+      const heard = typeof m.heard === 'string' ? m.heard.replace(/\s+/g, ' ').trim().slice(0, 4000) : '';
+      const body = { question, callId: m.callId, id: (typeof m.id === 'string' && m.id) ? m.id : uuid(), chatKey: c.start.chatKey || '', ...(o.asks === 1 ? { asks: 1 } : {}), ...(heard ? { heard } : {}) };
       try {
         const sid = await o.sessionFor(ctx || c.ctx, c.surface);
         if (Number.isSafeInteger(Number(sid)) && Number(sid) > 0) body.sessionId = Number(sid);
@@ -1051,7 +1053,7 @@
       const j = (r && r.json) || {};
       const ms = Date.now() - at;
       if (r && r.status >= 200 && r.status < 300 && typeof j.text === 'string' && j.text) {
-        log('voice-ask: ' + (j.route || '?') + ' ' + (j.model || '?') + ' in ' + ms + ' ms (server ' + (j.ms != null ? j.ms : '-') + ' ms, router ' + (j.routerMs != null ? j.routerMs : '-') + ' ms), ' + j.text.length + ' chars');
+        log('voice-ask: ' + (j.route || '?') + ' ' + (j.model || '?') + ' in ' + ms + ' ms (server ' + (j.ms != null ? j.ms : '-') + ' ms, router ' + (j.routerMs != null ? j.routerMs : '-') + ' ms), ' + j.text.length + ' chars, his words ' + heard.length + ' chars');
         return { text: j.text, isError: false };
       }
       log('voice-ask: refused HTTP ' + (r && r.status) + ' ' + (j.stage || '') + ' in ' + ms + ' ms');

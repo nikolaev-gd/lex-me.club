@@ -794,8 +794,9 @@
       if (changes && Object.keys(changes).some((k) => /voice|Voice|^knob|PromptId|Prompts/.test(k) && !/^lexDirect/.test(k))) warmDirect(null);
     });
   } catch (_) {}
+  // pending — his items of the turn whose transcription has not come yet (the door's `heard` waits for them).
   function directTurnReset() {
-    if (direct) direct.turn = { userText: '', userItem: null, userEndedAt: null, asstText: '', asstItem: null };
+    if (direct) direct.turn = { userText: '', userItem: null, userEndedAt: null, asstText: '', asstItem: null, pending: new Set() };
   }
   function bumpDirectIdle() {
     if (!direct) return;
@@ -819,7 +820,11 @@
     if (!fresh.length) return;
     const at = performance.now();
     log('tools: function_call', call.name, 'id', call.id, ', question', String((call.args && call.args.question) || '').length, 'chars');
-    d.tools.run(fresh).then((answers) => {
+    // His words of this turn up to the call: OpenAI's transcription of his input audio (never the model's text). It
+    // runs apart from the answer and may come after the call: wait for his items still being transcribed, a little.
+    const heard = () => T.waitUntil(() => direct !== d || !d.turn || d.turn.pending.size === 0, T.HEARD_WAIT_MS)
+      .then(() => (d.turn ? d.turn.userText : ''));
+    d.tools.run(fresh, heard).then((answers) => {
       const ms = Math.round(performance.now() - at);
       if (direct !== d || !channel || channel.readyState !== 'open') { log('tools: the answer did not go — the conversation is closed (+' + ms + ' ms)'); return; }
       for (const a of answers) for (const e of T.openaiAnswerEvents(a)) { try { channel.send(JSON.stringify(e)); } catch (_) {} }
@@ -848,12 +853,17 @@
         break;
       case 'input_audio_buffer.committed':
         if (!t.userItem && ev.item_id) t.userItem = ev.item_id;
+        if (ev.item_id) t.pending.add(ev.item_id);
         t.userEndedAt = performance.now();
         bumpDirectIdle();
+        break;
+      case 'conversation.item.input_audio_transcription.failed':
+        if (ev.item_id) t.pending.delete(ev.item_id);
         break;
       case 'conversation.item.input_audio_transcription.completed':
         if (ev.transcript) t.userText += (t.userText ? ' ' : '') + ev.transcript;
         if (!t.userItem && ev.item_id) t.userItem = ev.item_id;
+        if (ev.item_id) t.pending.delete(ev.item_id);
         // Встроенная расшифровка — отдельный отчёт (у OpenAI она оплачивается
         // отдельно от разговора).
         if (ev.usage && ev.item_id && d.mode) {
@@ -1119,7 +1129,7 @@
             heldUsage: null,
             tools: (dcall.tools && global.LexVoiceTools) ? global.LexVoiceTools.createRunner({
               tools: dcall.tools,
-              ask: async (question, id) => (await dcall.calls.ask({ callId, question, id }, { sessionId })) || null,
+              ask: async (question, id, heard) => (await dcall.calls.ask({ callId, question, id, ...(heard ? { heard } : {}) }, { sessionId })) || null,
             }) : null,
           };
           directTurnReset();

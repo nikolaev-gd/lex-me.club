@@ -507,13 +507,14 @@
           relayAuth = null;
           server.setCallId(callId, { direct: true });
           log('direct: recipe held, call', callId, 'prep', prep.prepMs, 'ms');
-          // The functions of the recipe (the main chat: ask_lex), answered through the door of Lex. The main chat
-          // lives for months: its voice reads the newest turns, as on the server's way.
+          // The functions of the recipe (the main chat: ask_lex), answered through the door of Lex, with his words of
+          // the turn (handleTools). The main chat lives for months: its voice reads the newest turns, as on the
+          // server's way.
           if (prep.tools && global.LexVoiceTools) {
             const askCall = prep.callId;
             toolRunner = global.LexVoiceTools.createRunner({
               tools: prep.tools,
-              ask: (question, id) => host.send({ type: 'LEX_DIRECT_VOICE_ASK', callId: askCall, question, id }),
+              ask: (question, id, heard) => host.send({ type: 'LEX_DIRECT_VOICE_ASK', callId: askCall, question, id, ...(heard ? { heard } : {}) }),
             });
             if (Array.isArray(priorTurns)) priorTurns = global.LexVoiceTools.voiceTail(priorTurns);
             log('direct: functions', Array.from(toolRunner.names).join(', ') + (toolRunner.nonBlocking ? ' (in the background)' : ''));
@@ -1129,7 +1130,12 @@
       const at = performance.now();
       for (const f of fresh) log('tools: toolCall', f.name, 'id', f.id, ', question', String((f.args && f.args.question) || '').length, 'chars');
       const sock = ws;
-      runner.run(fresh).then((answers) => {
+      // His words of this turn up to the call, as Google's inputTranscription gave them (never the model's text),
+      // taken at the call's frame; none yet — the transcription may come after the call: wait for it a little.
+      const heardAt = turnUserText;
+      const heard = () => heardAt.trim() ? heardAt
+        : T.waitUntil(() => closed || !!turnUserText.trim(), T.HEARD_WAIT_MS).then(() => turnUserText);
+      runner.run(fresh, heard).then((answers) => {
         const ms = Math.round(performance.now() - at);
         const live = answers.filter((a) => !a.cancelled);
         if (closed || !sock || ws !== sock || sock.readyState !== WebSocket.OPEN) {

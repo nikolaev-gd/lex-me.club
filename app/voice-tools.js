@@ -8,7 +8,13 @@
 //   • a cancelled call (Google's toolCallCancellation) is not answered;
 //   • a failure answers with an error output, so the model says so and never hangs;
 //   • an answer longer than the server's VOICE_TOOL_TEXT_MAX is cut with the same tail;
-//   • the filler («let me check») and the answer are one turn — the module of the voice holds the pair open.
+//   • the filler («let me check») and the answer are one turn — the module of the voice holds the pair open;
+//   • the door gets his own words of the turn (`heard`, 2026-12-05): the person's speech up to the call as the
+//     voice's speech recognition heard it — Google's inputTranscription, OpenAI's transcription of the input audio;
+//     never the model's text. Work the door's model passes on (lex_work) is a turn of the chat with his word only
+//     with them (_shared/voice-chat-turn.ts). The transcription runs apart from the answer and may come after the
+//     call (OpenAI: «may come before or after the Response events»; Google: «no guaranteed ordering»), so the voice
+//     waits for it up to HEARD_WAIT_MS before asking, then asks with what there is.
 //
 // This file holds what both voices (voice/gemini-live.js and the OpenAI realtime paths: voice/openai-realtime.js in
 // the extension, webchat/wc-voice.js on the page) share: the runner of the calls, the frames of the answers, the tail
@@ -23,6 +29,21 @@
   const CUT_TAIL = '\n…(ответ обрезан для голоса)';
   // The tail of the main chat the voice reads (the server's BRAIN_VOICE_CHAIN_CHARS, voiceTail on the iPhone).
   const TAIL_CHARS = 40000;
+  // His words for the door: as the server takes them (heardWords of _shared/voice-chat-turn.ts), and how long the voice
+  // waits for a transcription that comes after the call (VoiceHeard on the iPhone).
+  const HEARD_MAX = 4000;
+  const HEARD_WAIT_MS = 2000;
+
+  // His words of the turn → the door's `heard`: spaces folded, at most 4000 characters; "" — none heard.
+  function heardWords(text) {
+    return typeof text === 'string' ? text.replace(/\s+/g, ' ').trim().slice(0, HEARD_MAX) : '';
+  }
+
+  // Waits until ready() holds, looking every 100 ms, at most capMs.
+  async function waitUntil(ready, capMs) {
+    const end = Date.now() + (capMs == null ? HEARD_WAIT_MS : capMs);
+    while (!ready() && Date.now() < end) await new Promise((r) => setTimeout(r, 100));
+  }
 
   const ERR = {
     noFunction: (name) => `No function «${name}» in this conversation.`,
@@ -125,8 +146,10 @@
     return list.slice(start);
   }
 
-  // The calls of one conversation. o: { tools ({names, nonBlocking} from the prep), ask(question, id) →
-  // Promise<{text, isError}> | null (no door — every call answers an error), log? }.
+  // The calls of one conversation. o: { tools ({names, nonBlocking} from the prep), ask(question, id, heard) →
+  // Promise<{text, isError}> | null (no door — every call answers an error), log? }. run(fresh, heard?): heard — his
+  // words of the turn, a string or a function giving them (it may wait for a late transcription); read once per batch,
+  // only when a call goes to the door. None — the door gets none.
   function createRunner(o) {
     const opts = o || {};
     const t = declared(opts.tools);
@@ -148,17 +171,21 @@
     }
     function cancel(ids) { for (const id of ids || []) if (id) cancelled.add(id); }
     // Asks Lex the question of every fresh call → the answers, cancelled ones marked.
-    async function run(fresh) {
+    async function run(fresh, heardOf) {
       inFlight += 1;
       try {
         const answers = [];
+        let heard = null;
         for (const f of fresh) {
           const question = String((f.args && f.args.question) || '').trim();
           let a;
           if (!t.names.has(f.name)) a = { text: ERR.noFunction(f.name), isError: true };
           else if (!question) a = { text: ERR.empty, isError: true };
           else if (typeof opts.ask === 'function') {
-            try { a = (await opts.ask(question, uuid())) || { text: ERR.broke, isError: true }; }
+            if (heard === null) {
+              try { heard = heardWords(typeof heardOf === 'function' ? await heardOf() : heardOf); } catch (_) { heard = ''; }
+            }
+            try { a = (await opts.ask(question, uuid(), heard)) || { text: ERR.broke, isError: true }; }
             catch (_) { a = { text: ERR.broke, isError: true }; }
           } else a = { text: ERR.noAsk, isError: true };
           answers.push({ id: f.id, name: f.name, text: String(a.text || ''), isError: a.isError === true, cancelled: !!(f.id && cancelled.has(f.id)) });
@@ -176,8 +203,8 @@
   }
 
   global.LexVoiceTools = Object.freeze({
-    TEXT_MAX, CUT_TAIL, TAIL_CHARS, ERR,
+    TEXT_MAX, CUT_TAIL, TAIL_CHARS, ERR, HEARD_MAX, HEARD_WAIT_MS,
     clip, declared, geminiResponseFrame, geminiCalls, openaiCall, openaiAnswerEvents, responseHasCall, sumUsage, voiceTail,
-    createRunner,
+    heardWords, waitUntil, createRunner,
   });
 })(typeof self !== 'undefined' ? self : globalThis);
