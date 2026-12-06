@@ -5286,6 +5286,19 @@
   // being written stays as it is; its turn comes with the next change. look — the press that
   // opened the chat from what the section held (or its tile come on the screen): the order is read
   // only, nothing written in the read — the visit is taken by its own write (takeVisitSoon).
+  // The chat of a person, a group or an order read once more after an answer ended in it: the windows of its drafts and
+  // the turn done come with that read (lex-profi.js paintAnswer). A read that failed is tried again a few times while the
+  // same chat stays open (06.12.2026: profi_item over the statement timeout of the base — one failed read after the end left
+  // the drafts pale till the next change of the chat; the draft's own wait ends in any case, WAIT_MAX there).
+  const AFTER_END_TRIES = [2000, 6000, 15000];
+  function readChatAfterEnd(chat, n) {
+    const i = n || 0;
+    refreshProfiChat().catch((e) => {
+      if (i >= AFTER_END_TRIES.length || profiChat !== chat) return;
+      console.warn('[wc] chat after the answer:', e && e.message);
+      setTimeout(() => { if (profiChat === chat) readChatAfterEnd(chat, i + 1); }, AFTER_END_TRIES[i]);
+    });
+  }
   async function refreshProfiChat(opts) {
     const chat = profiChat;
     if (!chat) return;
@@ -9010,7 +9023,7 @@
         // An answer followed on the server after a break (wc-backend.js followAfterBreak): what the
         // screen lacks of it comes from the chat as the server wrote it.
         if (msg.type === 'STREAM_DONE' && msg.followed && state.conversationId) catchUpOpenChat(state.conversationId);
-        if (msg.type === 'STREAM_DONE' && profiChat && !refusedChat) refreshProfiChat().catch(() => {});
+        if (msg.type === 'STREAM_DONE' && profiChat && !refusedChat) readChatAfterEnd(profiChat);
         // After every listener of this end: the thread has let the answer go.
         if (refusedChat) queueMicrotask(readRefused);
         // A feed's entries that came while the answer was written go in now.

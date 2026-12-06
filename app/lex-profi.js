@@ -994,6 +994,12 @@
     // The answers this page streamed (their drafts wait for the windows the server makes when the turn ends), and the
     // number of each answer's node: the place of a draft under it is `slot:<n>:<i>` (paintAnswer).
     const streamed = new WeakSet();
+    // When an answer streamed here ended (its first drawing without the stream), and the timer that draws it once more
+    // when its wait is over: a draft waits for its window at most WAIT_MAX after the end, as on the iPhone (noteBoxWaits,
+    // 90 s). A chat that cannot be read (06.12.2026: profi_item over the statement timeout of the base, 500 at every read)
+    // never brings the turn done, and the row stood pale, «writing», for good — now the draft stands alone, no row.
+    const endedAt = new WeakMap();
+    const WAIT_MAX = 90000;
     const answerNo = new WeakMap();
     let answers = 0;
     // The server's turn of an answer is done in what the chat read last: its windows came with it (the base makes them in
@@ -2519,7 +2525,21 @@
         if (!answerNo.has(turn)) answerNo.set(turn, ++answers);
         // A draft of an answer streamed here waits for its window until the chat read has the turn done (end states,
         // 03.12.2026): an answer of the history, or one whose done turn brought no window, draws its drafts without a row.
-        const waits = streamed.has(turn) && !turnDone(uid);
+        let waits = streamed.has(turn) && !turnDone(uid);
+        if (streaming) endedAt.delete(turn);
+        else if (waits) {
+          if (!endedAt.has(turn)) endedAt.set(turn, Date.now());
+          const left = WAIT_MAX - (Date.now() - endedAt.get(turn));
+          if (left <= 0) waits = false;
+          else if (!turn.__profiWaitTimer) {
+            turn.__profiWaitTimer = setTimeout(() => {
+              turn.__profiWaitTimer = null;
+              if (turn.isConnected && !turn.classList.contains('is-streaming')) self.paintAnswer(turn, bubble, turn.dataset.raw || raw, md, false);
+            }, left + 50);
+          }
+        }
+        // A turn that got its end (or its stream again) needs no drawing at the end of the wait.
+        if (!waits && turn.__profiWaitTimer) { clearTimeout(turn.__profiWaitTimer); turn.__profiWaitTimer = null; }
         // The same answer with the same windows is not drawn again (block 2, 2026-11-18): a signal of any
         // order came here every 1–3 s and took away what the person was selecting in it.
         const sig = streaming ? null : JSON.stringify([raw, wins, sentQuote, data && data.client, waits]);
