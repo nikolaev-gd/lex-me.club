@@ -53,10 +53,11 @@
   function stepOf(s) {
     if (!s || typeof s !== 'object' || s.seq == null) return null;
     // `id` — when the server names it (lex_turn_live): the list of steps over the answer knows the step by it.
-    return { seq: s.seq, ...(s.id != null && s.id !== '' ? { id: String(s.id) } : {}), name: s.name || '', label: s.label || '', line: s.line || '', cc: s.cc === true };
+    // `done` — the step has ended (lex_turn_live, 06.12.2026): its words leave the sign under the answer's words.
+    return { seq: s.seq, ...(s.id != null && s.id !== '' ? { id: String(s.id) } : {}), name: s.name || '', label: s.label || '', line: s.line || '', cc: s.cc === true, ...(s.done === true ? { done: true } : {}) };
   }
 
-  // seen — what the window shows of the answer: { text, stepSeq }. It is not changed here: the
+  // seen — what the window shows of the answer: { text, stepSeq, stepDone }. It is not changed here: the
   // caller adds `text` to what it shows and takes `step.seq` as the step it draws.
   function next(seen, fate) {
     const out = { text: '', step: null, end: null };
@@ -75,7 +76,8 @@
     // Stop are left behind; what came of it stays.
     if (fate.alive === false) { out.end = 'lost'; return out; }
     const step = stepOf(fate.step);
-    if (step && step.seq !== (seen ? seen.stepSeq : null)) out.step = step;
+    // a new step, or the step shown has ended since (seen.stepDone)
+    if (step && (step.seq !== (seen ? seen.stepSeq : null) || (step.done && !(seen && seen.stepDone)))) out.step = step;
     return out;
   }
 
@@ -95,7 +97,7 @@
   // ── the follow ────────────────────────────────────────────────────────────────────────────────
   //   o.op, o.chat     the number of the message and its chat: a signal «chat» that names either
   //                    makes a reading
-  //   o.seen           { text, stepSeq } — what the window shows of the answer now
+  //   o.seen           { text, stepSeq, stepDone } — what the window shows of the answer now
   //   o.read()         → Promise of the fate (lex_op_state); rejects when the server was not heard
   //   o.signals        the channel (LexAccountEvents: follow(events, run) → { stop() }), or null
   //   o.known          the server is known to have the message (a follow that starts from a read)
@@ -113,7 +115,7 @@
   // next step of the ladder, never past the moment the server counts as not heard. The timer is a
   // deadline, not a question: every signal and every reading moves it.
   function follow(o) {
-    const seen = { text: String((o.seen && o.seen.text) || ''), stepSeq: o.seen && o.seen.stepSeq != null ? o.seen.stepSeq : null };
+    const seen = { text: String((o.seen && o.seen.text) || ''), stepSeq: o.seen && o.seen.stepSeq != null ? o.seen.stepSeq : null, stepDone: !!(o.seen && o.seen.stepDone) };
     let over = false;
     let busy = false;
     let again = false;
@@ -145,7 +147,7 @@
         if (!begun) { begun = true; if (o.onBegun) o.onBegun(); }
         const n = next(seen, s);
         if (n.text) { seen.text += n.text; if (o.onText) o.onText(n.text); }
-        if (n.step) { seen.stepSeq = n.step.seq; if (o.onStep) o.onStep(n.step); }
+        if (n.step) { seen.stepSeq = n.step.seq; seen.stepDone = n.step.done === true; if (o.onStep) o.onStep(n.step); }
         if (n.end) { end(n.end, s); return; }
       }
       const q = quietMs(s);

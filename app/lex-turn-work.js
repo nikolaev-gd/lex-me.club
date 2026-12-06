@@ -12,17 +12,29 @@
 //     The step named 'think' is the thinking (its ms); every other one is a step of the work.
 //
 // LexTurnWork gives:
-//   create({ fold }) → { node, begin(), think(phase, ms), step(msg), wait(on), text(), stop(), set(rows, { running }), finish(), empty(), rows() }
+//   create({ fold, onUnder }) → { node, tail, begin(sign), think(phase, ms), step(msg), wait(on), text(), grew(), stop(), set(rows, { running }),
+//       finish(o), empty(), rows() }
 //       wait(on) — the turn waits in the queue for a free place (lex_proxy_wait): the still dot «in queue» and «In queue» in
 //       place of the sign and the words, until wait(false), the first words or the end.
 //       node — `.lex-turn-work`, to stand over the bubble of the answer; it is empty (hidden) until begin() or a frame.
-//       fold false — a chat of a person, a group, an order or a feed: the line only, gone at the first words (no steps
-//       are read for these chats, so nothing is folded).
+//       tail — `.lex-turn-work-tail`, to stand in the kept place of the row of the actions under the answer (the caller puts
+//       it there): from the first words while the turn lives, the sign «Lex thinks» under the last words, and beside it the
+//       words of a step that runs after them (06.12.2026, «знак стоит, пока ход жив»); gone with the end, where the row comes.
+//       fold false — a chat of a person, a group, an order or a feed: the line over the answer goes at the first words and
+//       nothing is folded (the steps of these chats are not read from the server; their live steps come by the stream or
+//       the follow of the answer and stand in the tail).
+//       onUnder(node) — called once when the first step of the work comes after the first words (fold true): `node` is
+//       a new one from then on, and the caller puts it under the words (the fold «1 шаг» never comes over words that are read).
 //       begin() — the answer was asked (Send, an answer followed from the server): the sign «Lex thinks» alone.
+//       begin(sign) — the same with the sign the answer before it in this turn gave (finish({ keepSign })): one node.
 //       think('start') / think('done', ms) — the thinking: the sign alone while it runs.
 //       step(msg) — a frame of the work: start adds a running step, done marks it Done or Error with its ms.
+//       grew() — words of the answer came (received, not yet shown): a step that runs since before them is over for the
+//       reader (Claude Code leaves its step open until the next one), its words leave the tail.
 //       stop() — Stop pressed: the steps still running become Stopped, a thinking still running ends.
 //       finish() — the answer ended: the head «Working · step i of n» becomes «N steps», folded.
+//       finish({ keepSign: true }) — the same, and the node of its sign is taken out and returned (or null): the turn goes
+//       on in a new answer under the messages it read (took), and the sign moves there.
 //       set(rows, { running }) — the steps of an answer read from the server (fromRows).
 //       rows() — what is drawn, as rows of the server: an answer drawn anew is set from them.
 //   fromRows(rows, { running }) → { think: { ms } | null, steps: [{ id, label, status, ms }] }
@@ -174,18 +186,26 @@
   //     («Ищу в базе», «Смотрю карточку Кирилл»), changed in place: the sign does not move;
   //   - the first words are shown — the sign goes and the line folds in place into a quiet «3 шага ›» (the same height:
   //     nothing moves), a press opens the list of the steps in plain words; no status, no ms, no counter. With no step of
-  //     the work (the model only thought) the line goes and the words take its place.
+  //     the work (the model only thought) the line goes and the words take its place;
+  //   - from the first words while the turn lives (06.12.2026, «знак стоит, пока ход жив»; Claude and ChatGPT keep a live
+  //     sign under an answer whose tools still run) — the same sign under the last words (the tail, in the kept place of
+  //     the row of the actions), and beside it the words of a step that runs after them («Помощник: …»); in every chat,
+  //     the fold over the words quiet. The end or Stop takes it away; the row of the actions comes in its place.
   // The thinking (lex_proxy_think) is a state of the line, not a step. A step of the server named 'thinking' (Claude Code's
   // «Думаю», a step of its own on the server) is a step of the list, and the sign alone in the line.
   function create(o) {
     const fold = !(o && o.fold === false);
-    const node = make('div', 'lex-turn-work');
+    let node = make('div', 'lex-turn-work');
     node.hidden = true;
-    const model = { think: null, steps: [], running: true, texted: false, open: false, begun: false, fold, queued: false };
+    // The sign under the last words while the turn lives (06.12.2026): absolute in the kept place of the row of the actions,
+    // so it comes and goes without moving anything; the row comes in its place at the end.
+    const tail = make('div', 'lex-turn-work-tail');
+    tail.hidden = true;
+    const model = { think: null, steps: [], running: true, texted: false, open: false, begun: false, fold, queued: false, under: false };
 
     // Drawn in place (03.12.2026, «без скачков»): one row, the same node from the first frame of the work to the end of the
     // answer; it is either the line (the sign and a span) or the folded head (a button) — the same height.
-    const parts = { row: null, now: null, sign: null, head: null, words: null, list: null, steps: new Map() };
+    const parts = { row: null, now: null, sign: null, head: null, words: null, list: null, steps: new Map(), tsign: null, tnow: null };
     const dropSign = () => { if (parts.sign) { parts.sign.remove(); parts.sign = null; } };
     const setText = (n, text) => { if (n.textContent !== text) n.textContent = text; };
     function paintList() {
@@ -209,8 +229,29 @@
         parts.list.insertBefore(li, at);
       }
     }
+    // The tail: the sign and, 8 to its right, the words of the step that runs after the words ('' — the sign alone).
+    function paintTail(t) {
+      if (t == null) {
+        if (!tail.hidden) { tail.hidden = true; tail.replaceChildren(); parts.tsign = null; parts.tnow = null; }
+        return;
+      }
+      // The sign over the place of the answer goes under the words as it is (the same node, its wave not restarted).
+      if (!parts.tsign && parts.sign && parts.sign.dataset.look === 'think') { parts.tsign = parts.sign; parts.sign = null; }
+      if (!parts.tsign && global.LexBusy && typeof global.LexBusy.thinkSign === 'function') parts.tsign = global.LexBusy.thinkSign();
+      if (!parts.tnow) {
+        parts.tnow = make('span', 'lex-work-now');
+        parts.tnow.setAttribute('role', 'status');
+      }
+      if (parts.tsign && parts.tsign.parentNode !== tail) tail.prepend(parts.tsign);
+      if (parts.tnow.parentNode !== tail) tail.append(parts.tnow);
+      setText(parts.tnow, t);
+      if (t) { if (parts.tnow.hasAttribute('aria-label')) parts.tnow.removeAttribute('aria-label'); }
+      else if (parts.tnow.getAttribute('aria-label') !== 'Lex is thinking') parts.tnow.setAttribute('aria-label', 'Lex is thinking');
+      if (tail.hidden) tail.hidden = false;
+    }
     function paint() {
       const v = viewOf(model);
+      paintTail(v.tail);
       if (!v.kind) {
         dropSign();
         if (parts.row) { parts.row.remove(); parts.row = null; parts.now = null; parts.head = null; parts.words = null; }
@@ -236,6 +277,8 @@
           parts.sign.dataset.look = 'think';
           parts.row.prepend(parts.sign);
         }
+        // a sign handed over by the answer before (begin(sign)) or back from the tail: first in the row
+        if (parts.sign && parts.sign.parentNode !== parts.row) parts.row.prepend(parts.sign);
         if (!parts.now) {
           parts.now = make('span', 'lex-work-now');
           parts.now.setAttribute('role', 'status');
@@ -257,8 +300,6 @@
           parts.head = head;
           parts.row.append(head);
         }
-        const cls = `lex-steps-words${v.busy ? ' is-shimmer' : ''}`;
-        if (parts.words.className !== cls) parts.words.className = cls;
         setText(parts.words, v.text);
         if (parts.head.getAttribute('aria-expanded') !== String(model.open)) parts.head.setAttribute('aria-expanded', String(model.open));
       }
@@ -268,11 +309,14 @@
     const endThink = () => { if (model.think && model.think.running) model.think = { running: false, ms: Date.now() - (model.think.at || Date.now()) }; };
 
     return {
-      node,
+      get node() { return node; },
+      tail,
       // The answer was asked: the sign stands from this frame, before any frame of the stream.
-      begin() {
+      begin(sign) {
         if (model.begun) return;
         model.begun = true;
+        // the sign of the answer before it in the same turn (took): the same node, its wave not restarted
+        if (sign && !parts.sign) { sign.dataset.look = 'think'; parts.sign = sign; }
         paint();
       },
       think(phase, ms) {
@@ -296,7 +340,22 @@
           if (!label) return;   // a step with nothing to say (ToolSearch): not a step for the reader
           const known = id && model.steps.find((s) => s.id === id);
           if (known) known.label = label;
-          else model.steps.push({ id: id || `s${model.steps.length + 1}`, name: String(msg.name || ''), label, status: 'running', ms: null, at: Date.now() });
+          else {
+            // The first step of the work after the first words: its fold stands under them, never over words that are read.
+            // A node of its own under the words (the one over them, hidden since the first words, leaves): no node is
+            // hidden in one place and shown in another.
+            if (!model.steps.length && model.texted && model.fold && !model.under && o && typeof o.onUnder === 'function') {
+              model.under = true;
+              const was = node;
+              node = make('div', 'lex-turn-work is-under');
+              node.hidden = true;
+              if (parts.row) node.append(parts.row);
+              if (parts.list) node.append(parts.list);
+              was.remove();
+              o.onUnder(node);
+            }
+            model.steps.push({ id: id || `s${model.steps.length + 1}`, name: String(msg.name || ''), label, status: 'running', ms: null, at: Date.now() });
+          }
         } else {
           const s = id ? model.steps.find((x) => x.id === id) : model.steps.find((x) => x.status === 'running');
           if (!s) return;
@@ -311,7 +370,13 @@
         model.queued = !!on;
         paint();
       },
-      // The first words of the answer are on the screen: the line folds.
+      // Words of the answer came: the steps running since before them say nothing more in the tail.
+      grew() {
+        let was = false;
+        for (const s of model.steps) if (s.status === 'running' && !s.passed) { s.passed = true; was = true; }
+        if (was && model.texted) paint();
+      },
+      // The first words of the answer are on the screen: the line folds, the sign goes under the words.
       text() {
         if (model.texted) return;
         model.texted = true;
@@ -326,13 +391,17 @@
         model.running = false;
         paint();
       },
-      finish() {
+      finish(o) {
         model.queued = false;
         endThink();
         // An answer that ended while a step had no «done»: the server closed it with the turn.
         for (const s of model.steps) if (s.status === 'running') s.status = 'stopped';
         model.running = false;
+        // keep: the turn goes on in a new answer (took) — the sign is handed to it, not dropped and drawn anew
+        const sign = o && o.keepSign ? (parts.tsign || (parts.sign && parts.sign.dataset.look === 'think' ? parts.sign : null)) : null;
+        if (sign) { if (sign === parts.tsign) parts.tsign = null; else parts.sign = null; sign.remove(); }
         paint();
+        return sign;
       },
       set(rows, o) {
         const v = fromRows(rows, o);
@@ -359,8 +428,9 @@
     };
   }
   // What the block shows for its model: { kind: 'now', text } — the line of the work: the sign «Lex thinks», and the words
-  // of the step beside it ('' — the sign alone); { kind: 'fold', text, busy } — the folded steps; { kind: null } — nothing
-  // (the words speak).
+  // of the step beside it ('' — the sign alone); { kind: 'fold', text } — the folded steps; { kind: null } — nothing over
+  // the words. `tail` — after the first words while the turn lives: the words beside the sign under them ('' — the sign
+  // alone), null — no sign there.
   function viewOf(m) {
     const n = m.steps.length;
     // Claude Code's thinking step is a step of the list; in the line the sign alone says it
@@ -374,8 +444,15 @@
       // between two steps the last one stays the current: the words do not blink away and back
       return { kind: 'now', text: n ? words(m.steps[n - 1]) : '' };
     }
-    if (!n || m.fold === false) return { kind: null };
-    return { kind: 'fold', text: stepCountWords(n), busy: m.running && m.steps.some((s) => s.status === 'running') };
+    // After the first words, while the turn lives: the sign under them (the tail), with the words of the step that runs
+    // since the last words came — one sign of the work, so the fold over the words does not shimmer.
+    let tail = null;
+    if (m.running) {
+      const run = [...m.steps].reverse().find((s) => s.status === 'running' && !s.passed);
+      tail = run ? words(run) : '';
+    }
+    if (!n || m.fold === false) return { kind: null, tail };
+    return { kind: 'fold', text: stepCountWords(n), tail };
   }
 
   // ── the pace of the words ───────────────────────────────────────────────────

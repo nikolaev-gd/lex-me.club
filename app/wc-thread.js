@@ -1356,7 +1356,8 @@
     const prev = entry.retry;
     const fresh = works.get(entry.turn);
     if (fresh) { fresh.node.remove(); works.delete(entry.turn); }
-    if (prev.work) { works.set(entry.turn, prev.work); entry.turn.insertBefore(prev.work.node, entry.turn.firstChild); }
+    if (fresh && fresh.tail) fresh.tail.remove();
+    if (prev.work) { works.set(entry.turn, prev.work); entry.turn.insertBefore(prev.work.node, entry.turn.firstChild); placeTail(entry.turn, prev.work); }
     entry.turn.classList.remove('is-streaming', 'wc-turn-error', 'wc-turn-gate');
     entry.turn.dataset.raw = prev.raw;
     entry.turn.dataset.model = prev.model || '';
@@ -1418,8 +1419,11 @@
   // chat — the server's steps of the visible answers in one call (paintSteps, lex_turn_steps_of). Every answer being
   // written has it from its first frame (startWork): the sign «Lex thinks», then the words of a step beside it. The steps
   // folded and read from the server — only in a chat of the model: a chat of a person, a group, an order or a feed has the
-  // line alone (fold false: gone at the first words); a chat of an agent is an ordinary chat of Lex (30.11.2026) and has
-  // them: its words go to the model and no talk with a person lies around them (its profile).
+  // line alone over the words (fold false: gone at the first words); a chat of an agent is an ordinary chat of Lex
+  // (30.11.2026) and has them: its words go to the model and no talk with a person lies around them (its profile). In
+  // every chat, from the first words until the turn ends, the same sign stands under the last words with the words of a
+  // step running then (the work's tail, placed first in .wc-turn-foot by placeTail — the place of the row of actions,
+  // held from the first word, so the sign comes and goes moving nothing).
   const works = new WeakMap();
   // uid of an answer → its rows as lex_turn_steps_of gives them ([] — none): an answer read once is not asked again.
   const stepsCache = new Map();
@@ -1433,18 +1437,28 @@
     if (!turn) return null;
     let w = works.get(turn) || null;
     if (!w && make !== false && global.LexTurnWork) {
-      w = global.LexTurnWork.create({ fold: worksHere() });
+      w = global.LexTurnWork.create({
+        fold: worksHere(),
+        // The first step after the first words: its fold under the words (the bubble of a chat of the model).
+        onUnder: (n) => { const b = turn.querySelector(':scope > .wc-bubble'); if (b) b.after(n); else turn.append(n); },
+      });
       works.set(turn, w);
       // First in the turn: over the words (an answer of an agent has no head over it since 05.12.2026).
       turn.insertBefore(w.node, turn.firstChild);
+      placeTail(turn, w);
     }
     return w;
   }
+  // The sign under the words while the turn lives (06.12.2026): in the kept place of the row of the actions, its first child.
+  function placeTail(turn, w) {
+    const foot = w && w.tail && turn.querySelector(':scope > .wc-turn-foot');
+    if (foot && w.tail.parentNode !== foot) foot.insertBefore(w.tail, foot.firstChild);
+  }
   // An answer starts to be written here (Send, a retry, the next answer after a message read by the step, an answer the
   // server writes, followed): the sign stands in the same frame the turn becomes `is-streaming` — no frame of an empty place.
-  function startWork(turn) {
+  function startWork(turn, sign) {
     const w = workOf(turn);
-    if (w) w.begin();
+    if (w) w.begin(sign);
     return w;
   }
   function keepSteps(turn) {
@@ -1618,12 +1632,16 @@
         if (step && step.cc === true) entry.cc = true;
         const w = startWork(turn);
         if (w) {
-          if (step) w.step({ phase: 'start', id: step.id || step.seq, name: step.name, label: step.label, line: step.line, cc: step.cc === true });
+          // The words first: a step the server is at with words on the screen is the step after them (the tail shows it).
           if (entry.text) w.text();
+          if (step) {
+            w.step({ phase: 'start', id: step.id || step.seq, name: step.name, label: step.label, line: step.line, cc: step.cc === true });
+            if (step.done === true) w.step({ phase: 'done', id: step.id || step.seq, name: step.name, ok: true });
+          }
         }
         const requestId = 'follow:' + t.opId;
         live.set(requestId, entry);
-        followedNow = { requestId, opId: String(t.opId), uid: t.uid ? String(t.uid) : null, text: entry.text, stepSeq: step ? step.seq : null };
+        followedNow = { requestId, opId: String(t.opId), uid: t.uid ? String(t.uid) : null, text: entry.text, stepSeq: step ? step.seq : null, stepDone: !!(step && step.done === true) };
       }
       // Сказанное голосом — под ним строки нет (syncFeet).
       if (t.origin === 'voice') turn.classList.add('wc-turn-voice');
@@ -2843,7 +2861,8 @@
         : (Array.isArray(t.ops) ? t.ops : []).map((op) => ({ op }));
       WcLane.change('took', () => {
         const w = works.get(entry.turn);
-        if (w) w.finish();
+        // the turn goes on: its sign moves to the new answer as it is (one sign, its wave not restarted)
+        const sign = w ? w.finish({ keepSign: true }) : null;
         if (entry.text && t.split !== false) {
           entry.turn.classList.remove('is-streaming');
           keepSteps(entry.turn);
@@ -2871,7 +2890,7 @@
         if (t.answerUid) turn.dataset.uid = String(t.answerUid);
         if (entry.turn.dataset.model) turn.dataset.model = entry.turn.dataset.model;
         place(turn);
-        startWork(turn);
+        startWork(turn, sign);
         // The messages still waiting stay the last ones.
         for (const n of elTurns.querySelectorAll(':scope > .wc-turn-user.is-waiting')) elTurns.append(n);
         live.set(requestId, { turn, bubble, text: '', cc: entry.cc });
@@ -3081,8 +3100,9 @@
       // The line of the work over the answer (LexTurnWork, В7.98): the sign and the words of the step, in every chat.
       if (msg.cc) entry.cc = true;
       const w = workOf(entry.turn);
-      if (w) w.step(msg);
-      WcLane.why('tool');
+      // the fold of a step after the words comes under them: the lane keeps its place in the same task
+      if (w) WcLane.change('tool', () => w.step(msg));
+      else WcLane.why('tool');
     },
 
     // The turn waits in the queue for a free place (lex_proxy_wait / lex_proxy_go, 2026-12-05): «In queue» and the still
@@ -3118,6 +3138,9 @@
       if (!msg.text) return;
       entry.text += msg.text;
       entry.turn.dataset.raw = entry.text;
+      // Words came after a step: the step says nothing more beside the sign under the words (LexTurnWork grew).
+      const w = works.get(entry.turn);
+      if (w && w.grew) w.grew();
       // The words are let out at a steady pace, not as the network brings them (LexTurnWork.pacer): drawn on a frame.
       const pace = paceOf(entry);
       if (pace) pace.push(entry.text);
@@ -3211,7 +3234,9 @@
       // answer by it, seenChars).
       if (entry.pace) {
         if (msg.stopped) { entry.pace.hold(); entry.text = entry.shown || ''; entry.turn.dataset.raw = entry.text; }
-        else entry.pace.flush();
+        // the rest comes at once: the lane keeps the end in the same task (what stands under the words — the fold of the
+        // steps after them, the row — does not go down for a frame)
+        else WcLane.change('done', () => entry.pace.flush());
       }
       unfloor(entry);
       const w = works.get(entry.turn);

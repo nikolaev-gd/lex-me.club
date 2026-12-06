@@ -1865,7 +1865,7 @@
     const run = global.LexTurnFollow.follow({
       op: fate.opId,
       chat: fate.chatKey,
-      seen: { text: fate.text, stepSeq: fate.stepSeq },
+      seen: { text: fate.text, stepSeq: fate.stepSeq, stepDone: !!fate.stepDone },
       known: !!fate.follow,
       read: () => WcHistory.opState(fate.opId),
       signals: global.WcSignals || null,
@@ -1876,7 +1876,10 @@
       onText: (text) => { if (fate.stopping) return; fate.text += text; WcBus.broadcast({ type: 'STREAM_CHUNK', requestId, text }); },
       onStep: (step) => {
         fate.stepSeq = step.seq;
+        fate.stepDone = step.done === true;
         WcBus.broadcast({ type: 'STREAM_TOOL', requestId, phase: 'start', id: step.id || '', name: step.name, label: step.label, line: step.line, cc: step.cc });
+        // The step has ended (lex_turn_live `done`): its words leave the sign under the answer (LexTurnWork).
+        if (step.done) WcBus.broadcast({ type: 'STREAM_TOOL', requestId, phase: 'done', id: step.id || '', name: step.name, ok: true });
       },
     });
     // The handler of WC_FOLLOW reaches the follow through these: a frame of the same answer drawn
@@ -1927,13 +1930,13 @@
       if (!f.follow || f.opId !== opId) continue;
       if (rid === m.requestId && !f.quitted) {
         f.text = text;
-        if (m.stepSeq != null) f.stepSeq = m.stepSeq;
-        if (f.run) { f.run.seen.text = text; if (m.stepSeq != null) f.run.seen.stepSeq = m.stepSeq; }
+        if (m.stepSeq != null) { f.stepSeq = m.stepSeq; f.stepDone = m.stepDone === true; }
+        if (f.run) { f.run.seen.text = text; if (m.stepSeq != null) { f.run.seen.stepSeq = m.stepSeq; f.run.seen.stepDone = m.stepDone === true; } }
         return { ok: true };
       }
       if (f.quit) f.quit();
     }
-    turnFates.set(m.requestId, { opId, chatKey: m.chatKey || null, text, stepSeq: m.stepSeq == null ? null : m.stepSeq, follow: true });
+    turnFates.set(m.requestId, { opId, chatKey: m.chatKey || null, text, stepSeq: m.stepSeq == null ? null : m.stepSeq, stepDone: m.stepDone === true, follow: true });
     serverOps.set(m.requestId, opId);
     followAfterBreak(m.requestId, null).catch((err) => {
       console.warn(TAG, 'following an answer:', err && err.message);

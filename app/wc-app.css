@@ -1610,6 +1610,8 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   margin-bottom: -8px;
   margin-left: -13px;
 }
+/* The sign «Lex thinks» under the words of an answer being written stands in this place (lex-turn-work.css, the tail). */
+.wc-turn-foot:has(> .lex-turn-work-tail) { position: relative; }
 .wc-turn-foot .lex-answer-row-btn { font-size: 13px; }
 /* Under one's own message: the next line of the turn, at the bubble's right edge; the copy mark level with it. */
 .wc-turn-user > .wc-turn-foot {

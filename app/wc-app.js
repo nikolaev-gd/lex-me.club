@@ -7027,7 +7027,7 @@
       assistantUid: f.uid,
       userUid: global.LexTurnId ? global.LexTurnId.userTurnUid(f.opId) : null,
     });
-    WcBus.call('WC_FOLLOW', { requestId: f.requestId, opId: f.opId, chatKey: state.conversationId, text: f.text, stepSeq: f.stepSeq })
+    WcBus.call('WC_FOLLOW', { requestId: f.requestId, opId: f.opId, chatKey: state.conversationId, text: f.text, stepSeq: f.stepSeq, stepDone: f.stepDone === true })
       .catch((err) => console.warn('[wc] follow:', err && err.message));
   }
 
