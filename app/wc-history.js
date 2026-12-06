@@ -551,8 +551,10 @@
   // The steps of the work of the answers on the screen, in one call (lex_turn_steps_of, chat_turn_steps_of.sql):
   // { turn_uid: [{ seq, id, name, label, line, cc, started_at, done_at, ok, ms }] }; an answer with no steps has no
   // key. The step 'think' is the thinking (lex-turn-work.js draws it as «Thought for Ns»).
-  const turnStepsOf = (chatKey, uids) =>
-    post('/rest/v1/rpc/lex_turn_steps_of', { p_chat_key: chatKey, p_turn_uids: uids });
+  // o.helpers — the steps of the helpers too (a row with `parent`, the totals `meta` on the row of the call;
+  // chat_turn_helpers.sql), read only when the steps of an answer with a helper are opened (STANDARD.md В7.138).
+  const turnStepsOf = (chatKey, uids, o) =>
+    post('/rest/v1/rpc/lex_turn_steps_of', Object.assign({ p_chat_key: chatKey, p_turn_uids: uids }, o && o.helpers ? { p_with_helpers: true } : {}));
 
   // Скрытие, а не удаление: строки в public.video_chat_turns не трогаются
   // никогда. И оно теперь ОБЩЕЕ для всех устройств, а не своё у каждого, —

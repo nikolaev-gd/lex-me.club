@@ -51,6 +51,75 @@
 .lex-step { display: flex; align-items: center; min-height: 28px; padding: 0 2px; font-size: 14px; line-height: 20px; }
 .lex-step-label { flex: 1; min-width: 0; color: var(--fg-soft); overflow-wrap: anywhere; }
 
+/* В7.138 The helper at work and in the steps (06.12.2026, Gennady's mockup «Помощники в Lex»): a helper of a turn of
+   Claude Code (a subagent of its tool Agent).
+   - One helper at work: beside the sign (8 from it) a quiet button — «Помощник: <описание>» 14 --fg-muted, « · 23 шага ·
+     4 мин» --fg-faint, the chevron 14 turned right; its press area 44, its pill 28, radius 10, --bg-hover on hover and while
+     open. Under the row, 26 from its left (the sign 18 + 8), 2 under it, the step it is at — one line 21, 14 --fg-soft, no
+     shimmer, an ellipsis.
+   - Open: in place of that line the nested list — 8 from the left, 16 inside, a line 1 --line at its left; rows 28, 14
+     --fg-soft, the last six steps, «Ещё N шагов» 14 --fg-muted over them (a press shows all).
+   - Several helpers: «2 помощника работают» beside the sign, under the row the nested list with a block per helper: the
+     status dot 8 (В7.136: working grey and breathing, ended a ring 2 --fg-faint, failed --danger), 9 to the head — the name
+     14 --fg-soft (ended and failed --fg-muted), the faint count; under it, 22 from the left, the step it is at or «Не
+     вышло: …» --danger.
+   - In the folded steps (В7.99) after the answer: the row of a helper is the same button, open — the same nested list and
+     under it the card of its result: radius 10, 10 12 inside, --bg-wash (dark: the mockup's #181C1F within a shade; light: --bg-surface is the white of the lane itself), 14 --fg-soft, «Итог помощника.» 600 --fg. */
+.lex-help-head {
+  -webkit-appearance: none; appearance: none; position: relative; isolation: isolate;
+  display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%;
+  min-height: 44px; margin: -11.5px 0 -11.5px -4px; padding: 0 8px 0 4px; border: 0; border-radius: 10px;
+  background: transparent; color: var(--fg-muted); font: inherit; font-size: 14px; line-height: 20px; text-align: left;
+  cursor: pointer;
+}
+.lex-help-head::before { content: ''; position: absolute; z-index: -1; left: 0; right: 0; top: 8px; bottom: 8px; border-radius: 10px; background: transparent; }
+.lex-help-head:hover::before, .lex-help-head:focus-visible::before, .lex-help-head[aria-expanded="true"]::before { background: var(--bg-hover); }
+.lex-help-head:active::before { background: var(--bg-active); }
+.lex-help-head:focus-visible { outline: none; }
+.lex-help-head > svg { flex: none; transition: transform .2s; transform: rotate(-90deg); }
+.lex-help-head[aria-expanded="true"] > svg { transform: rotate(0deg); }
+.lex-help-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lex-help-meta { flex: none; color: var(--fg-faint); white-space: pre; font-variant-numeric: tabular-nums; }
+.lex-help-head.is-item, .lex-help-head.is-fold { color: var(--fg-soft); margin-top: -8px; margin-bottom: -8px; }
+.lex-help-head.is-item.is-over { color: var(--fg-muted); }
+.lex-help-under { display: flex; flex-direction: column; }
+.lex-help-under.is-one > .lex-help-below > .lex-help-now { padding-left: 26px; margin-top: 2px; }
+.lex-help-now {
+  min-height: 21px; color: var(--fg-soft); font-size: 14px; line-height: 21px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.lex-help-now.is-failed { color: var(--danger); }
+.lex-help-nest { display: flex; flex-direction: column; margin: 4px 0 2px 8px; padding-left: 16px; border-left: 1px solid var(--line); }
+.lex-help-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.lex-help-step, .lex-help-more {
+  display: block; min-height: 28px; font-size: 14px; line-height: 28px; color: var(--fg-soft);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.lex-help-more {
+  -webkit-appearance: none; appearance: none; align-self: flex-start; min-height: 44px; margin: -8px 0 -8px -4px; padding: 0 8px 0 4px;
+  border: 0; border-radius: 10px; background: transparent; color: var(--fg-muted); font: inherit; font-size: 14px; line-height: 44px;
+  text-align: left; cursor: pointer;
+}
+.lex-help-more:hover, .lex-help-more:focus-visible { color: var(--fg); outline: none; }
+.lex-help-err { min-height: 28px; color: var(--danger); font-size: 14px; line-height: 28px; overflow-wrap: anywhere; }
+.lex-help-sum {
+  margin: 4px 0 6px; padding: 10px 12px; border-radius: 10px; background: var(--bg-wash);
+  color: var(--fg-soft); font-size: 14px; line-height: 20px; overflow-wrap: anywhere;
+}
+.lex-help-sum > b { color: var(--fg); font-weight: 600; }
+/* several helpers: a block each — the dot and the head in a row 28, its step under it 22 from the left */
+.lex-help-item { display: flex; flex-direction: column; }
+.lex-help-item + .lex-help-item { margin-top: 4px; }
+.lex-help-line { display: flex; align-items: center; min-height: 28px; min-width: 0; }
+.lex-help-line > .lex-status-dot { margin: 0 9px 0 5px; }
+.lex-help-line > .lex-help-head { margin-left: -4px; }
+.lex-help-item > .lex-help-below > .lex-help-now { padding-left: 22px; margin-bottom: 2px; }
+.lex-help-item > .lex-help-below > .lex-help-nest { margin-left: 26px; }
+/* the row of a helper in the folded list: the head over its nested list */
+.lex-step.is-helper { flex-direction: column; align-items: stretch; }
+.lex-step.is-helper > .lex-help-head { align-self: flex-start; }
+@media (prefers-reduced-motion: reduce) { .lex-help-head > svg { transition: none; } }
+
 /* В7.100 The box of a failure: a frame 1 --danger, radius 10, 10 12 inside; a warning mark 18 --danger, the title 14/600
    --danger, the words 14 --fg-soft under it, Retry — the second button (В7.7) at the right. */
 .lex-turn-fail {

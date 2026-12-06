@@ -8784,10 +8784,10 @@
       // ‹ 1 / 2 › under one's own message: another version of it (select_turn).
       onSwitchVersion: (uid) => { switchVersion(uid); },
       // The thinking and the steps of the answers on the screen (lex_turn_steps_of): null when the chat changed meanwhile.
-      onReadSteps: async (uids) => {
+      onReadSteps: async (uids, o) => {
         const key = state.conversationId;
         if (!key || !uids || !uids.length) return null;
-        const got = await WcHistory.turnStepsOf(key, uids);
+        const got = await WcHistory.turnStepsOf(key, uids, o);
         return state.conversationId === key ? got : null;
       },
       // An edit in place that brought not a word: the old message is back on the screen; why — in a line.

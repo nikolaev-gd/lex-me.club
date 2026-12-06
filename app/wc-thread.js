@@ -1433,6 +1433,22 @@
     return !!p && p.send === 'model' && !p.talk;
   };
   const worksHere = () => !!global.LexTurnWork && modelChat() && !qFeed && !rFeed && emLane == null;
+  // The steps of the helpers of an answer (В7.138) are read once, when its folded list or a helper in it opens (the chat
+  // reads the steps of its answers without them): lex_turn_steps_of with p_with_helpers for this answer alone, kept in the
+  // same copy (stepsCache) — never asked again in the life of the page, whatever is pressed.
+  const helpersAsked = new Set();
+  function readHelpers(turn) {
+    const uid = turn && turn.dataset.uid;
+    if (!uid || helpersAsked.has(uid) || !hooks.onReadSteps || turn.classList.contains('is-streaming')) return;
+    helpersAsked.add(uid);
+    Promise.resolve(hooks.onReadSteps([uid], { helpers: true })).then((got) => {
+      const rows = got && Array.isArray(got[uid]) ? got[uid] : null;
+      if (!rows || !rows.length) return;
+      stepsCache.set(uid, rows);
+      const t = elTurns.querySelector(`:scope > .wc-turn-assistant[data-uid="${CSS.escape(uid)}"]`);
+      if (t && !t.classList.contains('is-streaming')) setSteps(t, rows, false);
+    }).catch(() => {});
+  }
   function workOf(turn, make) {
     if (!turn) return null;
     let w = works.get(turn) || null;
@@ -1441,6 +1457,8 @@
         fold: worksHere(),
         // The first step after the first words: its fold under the words (the bubble of a chat of the model).
         onUnder: (n) => { const b = turn.querySelector(':scope > .wc-bubble'); if (b) b.after(n); else turn.append(n); },
+        // The steps of its helpers, read once at the first open (В7.138).
+        helpers: () => readHelpers(turn),
       });
       works.set(turn, w);
       // First in the turn: over the words (an answer of an agent has no head over it since 05.12.2026).
@@ -2429,6 +2447,7 @@
         else if (msg.type === 'STREAM_ERROR') WcThread.error(msg);
         else if (msg.type === 'STREAM_TOOL') WcThread.tool(msg);
         else if (msg.type === 'STREAM_THINK') WcThread.think(msg);
+        else if (msg.type === 'STREAM_HELPER') WcThread.helper(msg);
         else if (msg.type === 'STREAM_WAIT') WcThread.wait(msg);
         else if (msg.type === 'WC_TURN_MODEL') WcThread.setTurnModel(msg);
         else if (msg.type === 'WC_TURN_UIDS') WcThread.setTurnUids(msg);
@@ -3103,6 +3122,17 @@
       // the fold of a step after the words comes under them: the lane keeps its place in the same task
       if (w) WcLane.change('tool', () => w.step(msg));
       else WcLane.why('tool');
+    },
+
+    // A helper of the turn (lex_proxy_helper, lex_proxy_helper_step; STANDARD.md В7.138): its line over the answer while
+    // the answer has no words; its steps are kept with the answer's (keepSteps → rows()).
+    helper(msg) {
+      const entry = live.get(msg.requestId);
+      if (!entry) return;
+      const w = workOf(entry.turn);
+      if (!w || typeof w.helper !== 'function') return;
+      w.helper(msg);
+      WcLane.why('helper');
     },
 
     // The turn waits in the queue for a free place (lex_proxy_wait / lex_proxy_go, 2026-12-05): «In queue» and the still

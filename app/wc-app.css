@@ -1665,8 +1665,10 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 /* A row that stops being the last one (a send puts a new answer under it) goes at once: it loses Listen, Retry and the
    model button in the same moment, and while it faded its «⋯» was seen jumping 108 px to the left (03.12.2026). */
 .wc-turn > .wc-turn-foot:not(.is-last) > :is(.lex-answer-row, .lex-answer-row-price) { transition: none; }
+/* Not over an answer still being written: its foot stands from the first frame (the place of the sign under the words),
+   and a press on its steps or helpers must not bring Copy and «⋯» under words that are not there yet (06.12.2026). */
 @media (hover: hover) and (pointer: fine) {
-  .wc-turn:hover > .wc-turn-foot > :is(.lex-answer-row, .lex-answer-row-price) {
+  .wc-turn:not(.is-streaming):hover > .wc-turn-foot > :is(.lex-answer-row, .lex-answer-row-price) {
     visibility: visible;
     opacity: 1;
     transition: opacity 0.12s ease, visibility 0s;

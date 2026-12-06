@@ -291,16 +291,20 @@
   // The dot is an image with its word for a reader of the screen (role img, aria-label Working | Waiting for you | Done):
   // the colour is not the only sign. Failed and Paused keep their words (agentState).
   const STATUS_WORDS = { working: 'Working', waiting: 'Waiting for you', queued: 'In queue', done: 'Done' };
+  // Two more states of the same dot for the helpers of a turn (В7.138, 06.12.2026): a helper that ended — a still ring 2
+  // of --fg-faint; one that failed — --danger. Not states of a line of a list.
+  const HELPER_WORDS = { ended: 'Finished', failed: 'Failed' };
   function statusDot(state) {
     const n = make('span', 'lex-status-dot');
     n.setAttribute('role', 'img');
     n.set = (s) => {
-      const on = STATUS_WORDS[s] ? s : null;
+      const on = STATUS_WORDS[s] || HELPER_WORDS[s] ? s : null;
       if (n.dataset.state !== undefined && n.dataset.state === (on || '')) return;
       n.dataset.state = on || '';
       n.className = `lex-status-dot${on ? ` is-${on}` : ''}`;
       n.hidden = !on;
-      if (on) n.setAttribute('aria-label', STATUS_WORDS[on]); else n.removeAttribute('aria-label');
+      if (on && HELPER_WORDS[on]) n.setAttribute('aria-label', HELPER_WORDS[on]);
+      else if (on) n.setAttribute('aria-label', STATUS_WORDS[on]); else n.removeAttribute('aria-label');
     };
     n.set(state);
     return n;
