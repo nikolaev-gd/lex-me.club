@@ -29,6 +29,9 @@
   'use strict';
 
   const ModelRegistry = global.LexModelRegistry;
+  // The last place of the mouse in this window: a card of levels that appears under it waits for a move (armSubmenu).
+  let lastPointer = null;
+  try { document.addEventListener('pointermove', (e) => { lastPointer = [e.clientX, e.clientY]; }, { capture: true, passive: true }); } catch (_) { /* no document */ }
   const PROVIDER_ORDER = ['openai', 'google', 'anthropic'];
 
   // `only` — необязательное имя поставщика: список сужается до его моделей.
@@ -232,11 +235,38 @@
       const rr = rowEl.getBoundingClientRect();
       let left = rr.right + 2;
       const subW = sub.offsetWidth;
+      const subH = sub.offsetHeight;
       if (left + subW > window.innerWidth - 4) left = rr.left - subW - 2;
       // Не вылезать за низ окна: у кнопки внизу панели подменю иначе режется.
-      const top = Math.min(rr.top, window.innerHeight - sub.offsetHeight - 4);
+      let top = Math.min(rr.top, window.innerHeight - subH - 4);
+      // Never over its own row (06.12.2026): a narrow tile of the board has no room at either side, and the levels lay
+      // on the model's row with a level under the still mouse — the next click took it. Then above the row, or under.
+      // No room below the row: wholly above it rather than pushed up beside it, where a level stood level with the row
+      // and the mouse moving straight right took it (06.12.2026).
+      if (left >= 4 && rr.top + subH > window.innerHeight - 4 && rr.top - 2 - subH >= 4) top = rr.top - 2 - subH;
+      if (left < 4) {
+        left = Math.min(rr.left, window.innerWidth - subW - 4);
+        if (rr.top - 2 - subH >= 4) top = rr.top - 2 - subH;
+        else if (rr.bottom + 2 + subH <= window.innerHeight - 4) top = rr.bottom + 2;
+      }
       sub.style.top = Math.round(Math.max(4, top)) + 'px';
       sub.style.left = Math.round(Math.max(4, left)) + 'px';
+      armSubmenu(sub);
+    }
+
+    // A level takes a mouse click only after the mouse has moved over its card (06.12.2026): a card that appeared under
+    // a still pointer must not take the click meant for the row under it. A finger, a pen and the keys pass.
+    function armSubmenu(sub) {
+      sub.__armed = false;
+      const at = lastPointer;
+      sub.addEventListener('pointermove', (e) => {
+        if (e.pointerType !== 'mouse' || !at || Math.abs(e.clientX - at[0]) + Math.abs(e.clientY - at[1]) >= 2) sub.__armed = true;
+      });
+      sub.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') sub.__armed = true; }, true);
+    }
+    function clickHeld(item, e) {
+      const sub = item.closest && item.closest('.ytvocab-model-picker-submenu');
+      return !!(sub && sub.__armed === false && e && e.detail > 0);
     }
 
     // A submenu of choices with a tick on `current` (null — no tick). labelOf — the label of a
@@ -258,6 +288,7 @@
           item.addEventListener('mousedown', (e) => e.stopPropagation());
           item.addEventListener('click', (e) => {
             e.stopPropagation();
+            if (clickHeld(item, e)) return;
             onChoose(eff);
           });
           sub.appendChild(item);
@@ -319,6 +350,7 @@
       if (level > 0) row.addEventListener('mousedown', (e) => e.stopPropagation());
       row.addEventListener('click', async (e) => {
         e.stopPropagation();
+        if (level > 0 && clickHeld(row, e)) return;
         const eff = noLevels ? '' : await effortOfRow();
         closeSubmenu();
         opts.onPick(provider, m.apiModel, eff);

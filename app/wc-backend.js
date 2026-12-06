@@ -1408,6 +1408,18 @@
   // The feed of Extended Mind that is open: its key and its session (lex_em_feed_open).
   let emFeed = null;
 
+  // An edit or a Retry selects its new version at the press (chat_edit_head_at_press.sql), but the copies of the chat
+  // this device keeps (lex-reads.js) still hold the version it replaces with the answer under it: the chat opened
+  // during the wait drew them before the server's answer (06.12.2026, the stopped answer on the screen again). They go
+  // at the press; the next reading of the chat keeps the chat as the server has it now.
+  function forgetChatCopies(key) {
+    const c = WcHistory.copies;
+    if (!key || !c) return;
+    for (const name of ['list_turns', 'folder_item', 'lex_folder_turns']) c.forget(name, { p_chat_key: key });
+    const order = /^__lex_profi__(\d+)$/.exec(key);
+    if (order) c.forget('profi_item', { p_order: order[1] });
+  }
+
   async function runSend(m) {
     // The number of the press, from the first moment: a Stop pressed while this turn still prepares goes by it.
     if (m.opId) pressOps.set(m.requestId, String(m.opId));
@@ -1424,8 +1436,8 @@
       throw new Error('This action preset is no longer available. Reopen the chat and try again.');
     }
     const native = (m.mode === 'native') ? nativeTurnConfig(m.slotId, m.modelId) : null;
-    // Порядок важен: у повтора модель уже назначена (та, которой отвечали в
-    // прошлый раз), и она сильнее и режима, и текущей настройки.
+    // Порядок важен: модель, выбранная кнопкой под ответом (повтор с другой моделью), сильнее и режима, и
+    // текущей настройки. Без неё — выбор «+» в момент нажатия: отправка, правка и повтор (06.12.2026).
     // An order chat of Profi.ru and a chat of a person or a group write with the same default
     // model as every chat (WC_TEXT_MODEL, 2026-11-25): no model of their own any more.
     const modelId = m.modelOverride || (native && native.model) || await activeModelId();
@@ -1484,6 +1496,7 @@
     // them back if not a word of the new answer came — the old version is then still the selected one on the server.
     const isEdit = m.act === 'edit' && typeof m.replacesUid === 'string' && !!m.replacesUid && !!m.opId;
     const opId = m.opId ? String(m.opId) : null;
+    if ((isRegen || isEdit) && opId) forgetChatCopies(writeKey);
     // Вопрос при переспросе НЕ трогается: он тот же, и уид у него тот же.
     const userUid = isRegen ? m.userUid : (opId ? global.LexTurnId.userTurnUid(opId) : WcHistory.newUid());
     // Ответ при переспросе — НОВЫЙ, со своим уидом: сервер заводит новую
@@ -2035,9 +2048,13 @@
     buf.pop();
     const userUid = prev.uid;
     const assistantUid = last.uid;
-    // Модель: выбранная в меню; без выбора — та, которой отвечали (известна
-    // из памяти или из расходов беседы).
-    const modelOverride = m.modelId || last.model || null;
+    // The model: the one picked in the menu under the answer; without a pick — the model and level of «+» at this press
+    // (06.12.2026: a turn goes with exactly the level «+» shows — a Retry after Stop too, not the level of the answer it
+    // replaces). The answer's own model only when this window has no choice at all.
+    let modelOverride = m.modelId || null;
+    if (!modelOverride) {
+      try { await activeModelId(); } catch (_) { modelOverride = last.model || null; }
+    }
     const opId = (global.LexTurnId && assistantUid) ? global.LexTurnId.newOpId() : null;
 
     try {

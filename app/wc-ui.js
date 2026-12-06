@@ -434,8 +434,10 @@
         type: 'button', role: choice ? 'menuitemradio' : flip ? 'menuitemcheckbox' : 'menuitem',
         'aria-checked': choice ? String(!!it.checked) : flip ? String(!!it.switch) : null,
         'aria-haspopup': sub ? 'menu' : null, disabled: it.disabled ? true : null, dataset: { words: wordsOf(it) },
-        onclick: () => {
+        onclick: (e) => {
           if (it.disabled) return;
+          // The card of a submenu that appeared under a still mouse: this click was meant for the row under it.
+          if (level > 0 && subClickHeld(b, e)) return;
           if (sub) { openSub(b, it, ctl, true); return; }
           // A switch flips where it stands: the menu stays open, the item says its new state.
           if (flip) {
@@ -494,6 +496,8 @@
     closeSub();
     const sub = menuHost('wc-menu-sub');
     sub.className = 'wc-menu is-sub';
+    // A mouse click on it waits for the mouse to move over it (the keys pick at once, subClickHeld).
+    armSub(sub);
     if (ctl.subWidth) sub.style.width = ctl.subWidth + 'px';
     sub.onmouseenter = () => { if (menuCtl === ctl) clearTimeout(ctl.subTimer); };
     const list = (typeof it.items === 'function' ? it.items() : it.items) || [];
@@ -508,16 +512,49 @@
   }
   // The submenu at the right of its item (at the left when the window has no room), its top at the item's, inside the
   // window; a long one scrolls inside (max-height of .wc-menu).
+  // Never level with its own item but by its first row, never over it (06.12.2026: Gennady chose high in «+», the turn
+  // went xhigh — the card of the levels stood pushed up from the bottom with «xhigh» level with the model's row). No room
+  // below — wholly above the item; no room at a side (a narrow tile) — above the item, or under it.
   function placeSub(sub, item) {
     const r = item.getBoundingClientRect();
     const m = sub.getBoundingClientRect();
     const pad = 8;
+    const W = window.innerWidth;
+    const H = window.innerHeight;
     let left = r.right + 6;
-    if (left + m.width > window.innerWidth - pad) left = Math.max(pad, r.left - m.width - 6);
     let top = r.top - 6;
-    if (top + m.height > window.innerHeight - pad) top = Math.max(pad, window.innerHeight - pad - m.height);
+    if (left + m.width > W - pad) left = r.left - m.width - 6;
+    if (left >= pad) {
+      // No room below: the card goes wholly above its item, not pushed up beside it. Pushed up (before 06.12.2026, a chat
+      // at the bottom of the board) it put «xhigh» level with the row «Opus 5.5 · low»: the mouse moved straight right
+      // and the click took xhigh. Above, no item of the card is level with the row; no room above either — pushed up.
+      if (top + m.height > H - pad) top = r.top - 2 - m.height >= pad ? r.top - 2 - m.height : Math.max(pad, H - pad - m.height);
+    } else {
+      left = Math.max(pad, Math.min(r.left, W - pad - m.width));
+      if (r.top - 4 - m.height >= pad) top = r.top - 4 - m.height;
+      else if (r.bottom + 4 + m.height <= H - pad) top = r.bottom + 4;
+      else top = Math.max(pad, H - pad - m.height);   // no room anywhere: the arming below still guards the click
+    }
     sub.style.left = left + 'px';
     sub.style.top = top + 'px';
+  }
+  // The last place of the mouse in this window (armSub).
+  let lastPointer = null;
+  try { document.addEventListener('pointermove', (e) => { lastPointer = [e.clientX, e.clientY]; }, { capture: true, passive: true }); } catch (_) { /* no document */ }
+  // A submenu takes a mouse click only after the mouse has moved over it (06.12.2026): a card that appeared under a
+  // still pointer must not take the click meant for the row under it. A finger, a pen and the keys are not held back.
+  function armSub(sub) {
+    sub.__armed = false;
+    // Where the mouse stood when the card appeared: a browser reports a move when a card appears under a still pointer.
+    const at = lastPointer;
+    sub.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'mouse' || !at || Math.abs(e.clientX - at[0]) + Math.abs(e.clientY - at[1]) >= 2) sub.__armed = true;
+    });
+    sub.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') sub.__armed = true; }, true);
+  }
+  function subClickHeld(b, e) {
+    const sub = b.closest && b.closest('#wc-menu-sub');
+    return !!(sub && sub.__armed === false && e && e.detail > 0);
   }
   function focusIn(host) {
     const f = host && (host.querySelector('.wc-menu-field') || host.querySelector('.wc-menu-item:not([hidden]):not([disabled])'));

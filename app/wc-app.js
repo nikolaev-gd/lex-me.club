@@ -8764,8 +8764,8 @@
       // The heights of the bars over the lane, taken at once (watchBarHeights).
       bars: () => { if (measureBars) measureBars(); },
       onPickModel: pickModelForAnswer,
-      // Retry under the last answer (23.11.2026, as in claude.ai): the same answer asked again by the model that wrote
-      // it — no model given, the backend takes the one of that answer (wc-backend.js, WC_REGENERATE).
+      // Retry under the last answer (23.11.2026, as in claude.ai): the same question asked again. No model given — the
+      // model and level of «+» at the press (06.12.2026, wc-backend.js WC_REGENERATE), not those of the old answer.
       onRetry: (turn) => regenerate(turn, null),
       onEdit: editTurn,
       // ‹ 1 / 2 › under one's own message: another version of it (select_turn).
