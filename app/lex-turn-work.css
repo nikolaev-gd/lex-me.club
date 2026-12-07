@@ -111,7 +111,7 @@
 .lex-help-item { display: flex; flex-direction: column; }
 .lex-help-item + .lex-help-item { margin-top: 4px; }
 .lex-help-line { display: flex; align-items: center; min-height: 28px; min-width: 0; }
-.lex-help-line > .lex-status-dot { margin: 0 9px 0 5px; }
+.lex-help-line > .lex-status-dot { margin: 0 10px 0 6px; }
 .lex-help-line > .lex-help-head { margin-left: -4px; }
 .lex-help-item > .lex-help-below > .lex-help-now { padding-left: 22px; margin-bottom: 2px; }
 .lex-help-item > .lex-help-below > .lex-help-nest { margin-left: 26px; }

@@ -123,14 +123,15 @@
   text-align: left;
   cursor: pointer;
 }
-/* Unread is a dot in the margin, as in mail apps. A read title stays easy to read. */
+/* Unread is a dot in the margin, as in mail apps. A read title stays easy to read. 6, as every dot of a line (7 until
+   08.12.2026): its middle where the middle of the 7 stood. */
 .lex-section .lex-section-row.is-unread::before {
   content: '';
   position: absolute;
-  top: 19px;
-  left: -2px;
-  width: 7px;
-  height: 7px;
+  top: 19.5px;
+  left: -1.5px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   /* «Look here» of the palette (lex-palette.css, attention); a window that does not name it keeps
      the same yellow. */
@@ -231,14 +232,14 @@
 .lex-section .lex-section-row.has-dot::before {
   content: '';
   position: absolute;
-  top: 19px;
-  left: -2px;
-  width: 7px;
-  height: 7px;
+  top: 19.5px;
+  left: -1.5px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: var(--lex-section-attention, #f2c14b);
 }
-.lex-section .lex-section-row.has-lead.has-dot::before { top: 31px; left: 0; }
+.lex-section .lex-section-row.has-lead.has-dot::before { top: 31.5px; left: .5px; }
 .lex-section .lex-section-row.has-dot .lex-section-row-title { font-weight: 600; opacity: 1; }
 .lex-section .lex-section-row.is-wrap .lex-section-row-sub { -webkit-line-clamp: 2; }
 .lex-section .lex-section-row.is-sub3 .lex-section-row-sub { display: -webkit-box; -webkit-box-orient: vertical; white-space: normal; -webkit-line-clamp: 3; }
@@ -378,21 +379,22 @@
 .lex-astate .lex-astate-word.is-paused { color: var(--lex-section-faint, rgba(127, 127, 127, .8)); }
 .lex-astate .lex-astate-word.is-failed { color: var(--lex-section-danger, #d93a3a); }
 
-/* В7.136 the status dot of a line (lex-section.js statusDot): 8 at the right end of the second line, under the time, 6
-   from the words and from the number of people beside it. Grey breathes by its opacity alone (1 → .35, 1.4 s; no size, no
+/* В7.136 the status dot of a line (lex-section.js statusDot): 6 at the right end of the second line, under the time, 6
+   from the words and from the number of people beside it (8 until 08.12.2026, Gennady: «слишком крупные»). Grey breathes by its opacity alone (1 → .35, 1.4 s; no size, no
    shadow: nothing around it moves) and stands still under «Reduce motion»; yellow — waits for Gennady; blue (--lex-reply, the blue of the palette;
    --accent is near-white in the dark theme) — done and not opened. Gennady, 05.12.2026: «работает серым, ждёт тебя
    жёлтым, выполнено синим». Not scoped to .lex-section: the lines of the board's tiles and of «Today» are the same part. */
-.lex-status-dot { flex: 0 0 auto; display: block; width: 8px; height: 8px; border-radius: 50%; margin: -4px 0 -4px auto; }
+.lex-status-dot { flex: 0 0 auto; display: block; width: 6px; height: 6px; border-radius: 50%; margin: -3px 0 -3px auto; }
 .lex-status-dot[hidden] { display: none; }
 .lex-status-dot.is-working { background: var(--lex-section-muted, var(--fg-muted, rgba(127, 127, 127, .95))); animation: lex-status-breathe 1.4s ease-in-out infinite; }
 .lex-status-dot.is-waiting { background: var(--lex-section-attention, var(--attention, #f2c14b)); }
 .lex-status-dot.is-done { background: var(--lex-reply, #6F95FF); }
-/* in queue (2026-12-05): the turn of Lex waits for a free place of the model — a ring 2 of the grey of «working», its middle
-   empty, never moving (no animation at all): in the dark theme a dark dot in a grey rim, apart from the grey that breathes. */
-.lex-status-dot.is-queued { background: transparent; box-sizing: border-box; box-shadow: inset 0 0 0 2px var(--lex-section-muted, var(--fg-muted, rgba(127, 127, 127, .95))); }
-/* the helpers of a turn (В7.138): ended — a still ring 2 of --fg-faint; failed — --danger */
-.lex-status-dot.is-ended { background: transparent; box-sizing: border-box; box-shadow: inset 0 0 0 2px var(--fg-faint, rgba(127, 127, 127, .7)); }
+/* in queue (2026-12-05): the turn of Lex waits for a free place of the model — a ring 1.5 of the grey of «working» (2 on
+   the dot of 8), its middle empty, never moving (no animation at all): in the dark theme a dark dot in a grey rim, apart
+   from the grey that breathes. */
+.lex-status-dot.is-queued { background: transparent; box-sizing: border-box; box-shadow: inset 0 0 0 1.5px var(--lex-section-muted, var(--fg-muted, rgba(127, 127, 127, .95))); }
+/* the helpers of a turn (В7.138): ended — a still ring 1.5 of --fg-faint; failed — --danger */
+.lex-status-dot.is-ended { background: transparent; box-sizing: border-box; box-shadow: inset 0 0 0 1.5px var(--fg-faint, rgba(127, 127, 127, .7)); }
 .lex-status-dot.is-failed { background: var(--danger, #ff6b6b); }
 .lex-status-dot:not([hidden]) + .lex-section-count { margin-left: 0; }
 .lex-section-row-subline > .lex-section-row-sub { min-width: 0; }

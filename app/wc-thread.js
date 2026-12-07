@@ -1862,8 +1862,13 @@
   // edge (WcLane, hooks held / reached) — the answer that comes or goes on being written in the open chat, and the one that
   // was not read when the chat opened. His hand at its end, the button «down» or his own word reads it (hooks.onAnswerRead
   // → lex_chat_read_answer). An answer read while it is still written is read once it ends with the lane at its end.
-  //   hooks.answerChat() → { key, unread } — the chat holds the answers of the model (unread: its last answer was not read
-  //   when it opened), or null — a chat with none (a feed, the news, the service chat of Profi.ru).
+  //   hooks.answerChat() → { key, unread, agent } — the chat holds the answers of the model (unread: its last answer was not
+  //   read when it opened; agent: a task chat of an agent), or null — a chat with none (a feed, the news, the service chat
+  //   of Profi.ru).
+  // A task chat of an agent (Gennady 08.12.2026: the dot of an agent's chat goes when he read it): the held word is the
+  // agent's (its whole branch: model and system, not Gennady's own word), and a chat that fits the screen whole is read at
+  // once when it stands in a window that is seen (hooks.answerSeen) — there is nothing to scroll; a longer one waits for
+  // his hand at its end as every answer does.
   let ansChat = null;           // { key, unread } of the visit
   let ansKnown = null;          // the answers standing (not written any more) when the chat opened: not new
   let ansOpen = null;           // the answer not read when the chat opened
@@ -1874,6 +1879,8 @@
   const ANS_LINES = 56;         // about two lines and a half of its text stay under the edge
   const uidOfTurn = (n) => n.dataset.uid || '';
   function isModelAnswer(n) {
+    // the word of the agent in its task chat (lex-profi.js whoisNode: origin agent_word, by model or system)
+    if (ansChat && ansChat.agent && n.dataset.origin === 'agent_word') return !n.classList.contains('is-gennady');
     if (!n.classList.contains('wc-turn-assistant')) return false;
     if (['wc-turn-news', 'wc-turn-error', 'wc-turn-gate', 'wc-turn-voice', 'lex-profi-msg', 'lex-unsent', 'is-queued']
       .some((c) => n.classList.contains(c))) return false;
@@ -1908,8 +1915,9 @@
     ansRead.clear();
     ansLive = null;
     if (!ansChat || qFeed || rFeed || emLane != null) { ansChat = null; return; }
-    for (const n of elTurns.querySelectorAll(':scope > .wc-turn-assistant')) {
-      if (!n.classList.contains('is-streaming') && uidOfTurn(n)) ansKnown.add(uidOfTurn(n));
+    // every answer standing (a word of an agent too: its node is not .wc-turn-assistant, isModelAnswer knows it)
+    for (const n of elTurns.querySelectorAll(':scope > .wc-turn')) {
+      if (!n.classList.contains('is-streaming') && uidOfTurn(n) && isModelAnswer(n)) ansKnown.add(uidOfTurn(n));
     }
     const last = lastAnswer();
     if (ansChat.unread && last) ansOpen = last;
@@ -1940,6 +1948,13 @@
     const id = uidOfTurn(n);
     const isNew = n.classList.contains('is-streaming') || !(id && ansKnown && ansKnown.has(id));
     if (!isNew && n !== ansOpen && !(ansOpen && id && uidOfTurn(ansOpen) === id)) return null;
+    // a task chat of an agent that stands whole: nothing is held under the edge (a blank over its first message would
+    // stay after the read and fall at the next send); it is read now when the window is seen, else when it comes on the
+    // screen (settle 'shown': the tile shown, the page visible again)
+    if (ansChat.agent && !n.classList.contains('is-streaming') && WcLane.fits && WcLane.fits()) {
+      if (!hooks.answerSeen || hooks.answerSeen()) answerReadNow(n, 'fits');
+      return null;
+    }
     return { node: n, px: holdPx(n) };
   }
   function answerReadNow(n, why) {

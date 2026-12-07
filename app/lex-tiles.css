@@ -201,13 +201,13 @@ section.lex-tile:not(.is-open) { cursor: auto; }
 
 /* ── Agents ───────────────────────────────────────────────────────────────── */
 /* The yellow «Need you» of the smallest tile. The state of an agent is the status dot of the lines (lex-section.css
-   .lex-status-dot, В7.136): at the right of a line's second line, on the corner of a face of the small tile — 8 inside a
-   ring 2 of the tile's colour. */
+   .lex-status-dot, В7.136): at the right of a line's second line, on the corner of a face of the small tile — 6 inside a
+   ring 2 of the tile's colour (8 until 08.12.2026, with the dot of the lines). */
 .lex-tile-dot { flex: 0 0 auto; display: inline-flex; width: 9px; height: 9px; border-radius: 50%; }
 .lex-tile-dot.is-wait { background: var(--attention); }
 .lex-tile-agg { flex: 1 1 auto; display: grid; grid-template-columns: repeat(3, 40px); align-content: center; justify-content: center; gap: 8px; }
 .lex-tile-ag { position: relative; display: flex; }
-.lex-tile-ag > .lex-status-dot { position: absolute; right: -2px; bottom: -2px; width: 12px; height: 12px; margin: 0; box-sizing: border-box; border: 2px solid var(--bg-surface); }
+.lex-tile-ag > .lex-status-dot { position: absolute; right: -2px; bottom: -2px; width: 10px; height: 10px; margin: 0; box-sizing: border-box; border: 2px solid var(--bg-surface); }
 .lex-tile-body.is-cols > .lex-tile-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
 
 /* ── A folder ─────────────────────────────────────────────────────────────── */

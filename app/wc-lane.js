@@ -604,6 +604,9 @@
     // The answer held under the edge now (null — none), and the blank over a short lane: for the checks.
     get held() { return held ? held.node : null; },
     filler: () => filler,
+    // The whole lane stands on the screen without a scroll — its messages, without the blank over a short lane and the
+    // reserve under its end (a task chat of an agent that fits is read at once: wc-thread.js heldAnswer, 08.12.2026).
+    fits: () => !!box && box.clientHeight > 0 && box.scrollHeight - filler - reserve <= box.clientHeight + 1,
     // The answer is read by a press (the button «down», a send): it is let go before the lane goes to the end.
     letGo() { held = null; },
     // The reader is at the end from now on (a send, the button «down»).
