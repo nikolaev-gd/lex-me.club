@@ -454,6 +454,7 @@
         if (!root.isConnected) { repaint(k); return; }
         paintEdit();
       };
+      live.edit = editable ? startEdit : null;
       // The one hold of a window — the only press that sends (LexMessage.sendHold → acts.send), for the row of the
       // window and for «Да» of the card alike.
       // A draft that waits for its window (h.wait) has the row already — the same words, the same «⋯» — off: a hold sends
@@ -560,12 +561,17 @@
         const b = M.button({ label: t.label, quiet: !!t.quiet });
         if (t.role) b.dataset.role = t.role;
         b.disabled = !!held || !!t.wait;
-        b.addEventListener('click', () => {
-          if (u.busy) return;
+        // Asked of `live` at the press, as the hold: a later drawing lays itself over this button (layOnto keeps the
+        // node and the listener of the first drawing) — the tap does what the drawing standing now says.
+        const name = t.role || t.label;
+        const taps = live.taps || (live.taps = {});
+        taps[name] = () => {
+          if (u.busy || t.wait) return;
           if (typeof t.run === 'function') t.run((busy, call) => press(busy, false, call), a);
           // a tap never sends: send and now are the hold's only (holdOf)
           else if (!SENDS.has(t.act)) press(t.busy || 'Working…', false, () => a[t.act]());
-        });
+        };
+        b.addEventListener('click', () => { if (live.taps && live.taps[name]) live.taps[name](); });
         return b;
       };
       function paintCard() {
@@ -616,7 +622,10 @@
           const b = M.button({ label: c.editWord || 'Edit' });
           b.dataset.role = 'edit';
           b.disabled = !!held || !editable;
-          b.addEventListener('click', startEdit);
+          // Edit opens the words of the drawing that stands now, not of the first one this button was made for: a draft
+          // drawn while the answer was written ("Хорошо," — its first words) is laid over by the window with the whole
+          // text, and the button stays (07.12.2026: Edit put the first words of the stream into the field).
+          b.addEventListener('click', () => { if (live.edit) live.edit(); });
           foot.append(b);
         }
         const taps = (Array.isArray(view.taps) ? view.taps : []).filter((t) => t.wait || typeof t.run === 'function' || typeof a[t.act] === 'function');
