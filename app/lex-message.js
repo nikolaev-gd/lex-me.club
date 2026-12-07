@@ -66,10 +66,9 @@
 //                       agent «Разбор вложений»): the person's own words as any text, then the digest in
 //                       Markdown (WcMarkdown: lists, tables, bold, strikethrough); a wide table scrolls
 //                       sideways inside the bubble. → a node for `body` of bubble()
-//   bubble({ side: 'out', tone: 'draft', text, copy })   a draft for the client (В7.20): what went
-//                       to the client with a dashed edge inside; no line under the text
-//   editField({ value, label, onInput, onKey })   the words of a bubble as a field in the same bubble
-//                       (В7.20, Edit → Save of a draft): body for bubble(), the field, grow(), focus()
+//   editField({ value, label, onInput, onKey })   words as a field that grows with them (В7.20, Edit → Save of
+//                       the card of a message to a person, lex-draft-box.js): body, the field, grow(), focus().
+//                       A message to a person that has not gone is never a bubble: it is that card (07.12.2026).
 //   sendHold({ channel, words, label, onSend, items, fit, main })   the button that sends a text to a
 //                       person (В7.23): a second button with the mark of the place and «Hold to send
 //                       to Dmitry»; a tap sends nothing, a hold of 480 ms sends; «⋯» by it opens
@@ -3338,9 +3337,10 @@
   // The main button — the colour of the main action (--accent), one in a row; the second — the
   // ground of a hover (--bg-hover). 44 high, radius 12, 15/650. `left` — the words at the left and
   // the height growing with them: a variant of a question. `note` — a second line 12/400 under the
-  // words («Extended Mind thinks so»).
+  // words («Extended Mind thinks so»). `quiet` — the quiet word at the end of a row (13/600 --fg-muted, no ground, 44
+  // high): «Отменить» of the card of a message to a person (В7.51).
   function button(o) {
-    const b = make('button', `lex-btn${o.main ? ' is-main' : ''}${o.left ? ' is-left' : ''}${o.icon || o.trail ? ' has-icon' : ''}`);
+    const b = make('button', `lex-btn${o.main ? ' is-main' : ''}${o.quiet ? ' is-quiet' : ''}${o.left ? ' is-left' : ''}${o.icon || o.trail ? ' has-icon' : ''}`);
     b.type = 'button';
     // `icon` — a mark 16 before the words, through 8: the arrow of a reply on «Reply» (В7.37); `trail` — a
     // mark after the words (a chevron).

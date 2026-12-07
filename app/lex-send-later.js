@@ -37,7 +37,7 @@
 //                         by the pointer over it (60 ms), a press or → (then on its first item); ← and Escape go back. An
 //                         item of it with `checked: () => boolean` is a tick: a press puts or takes it and the card stays;
 //                         { separator: true } — a line
-//   pick(o)               the sheet of the time: { text, client, at } → Promise<Date|null>; at — the
+//   pick(o)               the sheet of the time: { text, client, at, layer } → Promise<Date|null>; at — the
 //                         time a waiting box already has: «Other time» opens on it
 (function (global) {
   'use strict';
@@ -388,6 +388,8 @@
       const back = document.activeElement;
       const scrim = make('div', 'lex-sl-scrim');
       const sheet = make('section', 'lex-sl-sheet');
+      // o.layer — the layer of a surface over the page (the windows of the extension: ytvocab-sl-portal)
+      if (opts.layer) { scrim.classList.add(opts.layer); sheet.classList.add(opts.layer); }
       sheet.setAttribute('role', 'dialog');
       sheet.setAttribute('aria-label', 'Schedule message');
       let done = false;

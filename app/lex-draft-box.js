@@ -11,22 +11,25 @@
 //     text word for word, whom and where it goes, when, and the state of the task — drawn by `create` below (В7.51,
 //     2026-11-20; Gennady: «отправка сообщения только в двух сценариях: либо когда я заранее предупредил, либо при
 //     долгом нажатии»).
-// The look is one (В7.20, В7.23): the draft bubble with Copy, 6 under it the row «Hold to send to <name>» + «⋯» (Edit),
-// the line under the row. A tap sends nothing: only the hold of the button (480 ms, LexLongPress through
-// LexMessage.sendHold) asks the server to send. Several windows may stand under one answer: they go by `data.seq`, 12
-// apart. Where a press goes is the door (`door` below), chosen by the profile of the chat.
+// The look is one card (В7.51, Gennady 07.12.2026: «одна жёлтая карточка на всю ширину ленты»): a message to a person
+// that has not gone is never a bubble. The card: the head «Сообщение · <name> · <messenger> · изменено тобой · Ждёт тебя»,
+// the quote it answers, the words 15 without a bubble, small lines (when it goes, a new person, files, the price), the
+// row — the main hold «Hold to send to <first name>» (LexMessage.sendHold main: 480 ms, a tap sends nothing), «Править»
+// (the field in the card), «Schedule…» (the one sheet LexSendLater.pick), the quiet «Отменить» at the end — and the line
+// of the state under it. Only what went is a blue bubble (LexMessage.bubble side out). Several cards of one answer go by
+// `data.seq`, 12 apart. Where a press goes is the door (`door` below), chosen by the profile of the chat.
 //
-// The states of a window of the base:
+// The states of a card of the base (cardOfMark):
 //   state of the mark      what is drawn
-//   черновик               the bubble; over the row small lines (when it goes, a new person, files); the row: hold
-//                          button + «⋯» (Edit); the line: the note of the last failure, red
-//   отправляется, идёт     the bubble; no row; «Sending to <Messenger>…»
-//   ждёт                   the bubble; «Cancel» (a tap — nothing goes to a person by it); «Scheduled for <when>
-//                          (Moscow).» if it has a time, else «Sending to <Messenger>…»
-//   ушло, отправлено       the bubble stays; no Edit, no hold; «Sent to <name> in <Messenger>.»
-//   отменено               the bubble paler; «Cancelled — it will not be sent.»
-//   не отправлено          the bubble; «Hold to send again» + «⋯» (Edit); «Not sent to <Messenger>. <note>»
-//   any other              as «черновик» without the row, and «State: <state>» in the line
+//   черновик               yellow (is-ask): «Ждёт тебя»; the hold, «Править», «Schedule…», quiet «Отменить»; the line:
+//                          the note of the last failure, red
+//   не отправлено          yellow: «Hold to send again», «Править», «Schedule…», «Отменить»; «Не ушло · <Messenger>. <note>»
+//   ждёт (with a time)     grey (is-wait): «Уйдёт <when> по Москве.»; «Hold to send now» (the hold, op now), «Отменить»
+//   ждёт (now), идёт,      grey: «Отправляется · <Messenger>…», no buttons
+//   отправляется
+//   ушло, отправлено       the blue bubble that went (Copy inside) and the quiet caption «<name> · <Messenger> · <time>»
+//   отменено               a quiet grey line «Отменено — сообщение не уйдёт.»
+//   заменено, any other    grey, the words muted, «Заменено новым вариантом.» (a newer card to the same person)
 // The states of a box of a chat (ready, scheduled, queued, sent, failed, unknown) are lex-profi.js's (boxView).
 //
 // LexDraftBox gives:
@@ -37,14 +40,13 @@
 //       deps = {
 //         send(mark)         the hold of the button           → Promise of the answer of brain-action, or throws
 //         text(mark, text)   Save in Edit                     → the same
-//         cancel(mark)       «Cancel» of a task that waits    → the same
+//         cancel(mark)       «Отменить» of a draft or of a task that waits → the same
+//         at(mark, when)     «Schedule…» (op at, when a Date) → the same; without it the card has no «Schedule…»
+//         now(mark)          «Hold to send now» of a task that waits for its time (op now) → the same
 //         apply(marks)       the whole list of marks the server gave: the caller replaces what the chat holds and
-//                            draws it again (here, once — nobody else applies the answer of these three calls)
-//         copy(text)         Copy of the bubble → Promise<bool> (default: LexAnswerRow.copyText)
-//         layer              a class the menu of «⋯» gets in the <body> (the windows of the extension: ytvocab-sl-portal)
-//         card               true — the card of the page (В7.51 since 28.11.2026, cardOfMark): «Ждёт тебя», «Да» (the
-//                            hold, with its fill), «Править», «Нет» (cancel of a draft: the server sets «отменено»
-//                            without the queue), the last line in Russian. The extension keeps the window above.
+//                            draws it again (here, once — nobody else applies the answer of these calls)
+//         copy(text)         Copy of the bubble that went → Promise<bool> (default: LexAnswerRow.copyText)
+//         layer              a class the sheets get in the <body> (the windows of the extension: ytvocab-sl-portal)
 //       }
 //       The answer of brain-action: { ok, state, text, busy, marks }. A call resolves with it, whatever `ok` says, or
 //       throws Error(reason) when the server was not reached (an HTTP error, no network): the adapters of the four
@@ -60,8 +62,8 @@
 //       its way: every change of its task comes by the signal «marks» (Gennady, 21.11.2026).
 //
 // The hooks of the check pages and the live checks: the root of a window has data-kind (box:<n>) or data-window (the
-// box of a chat) and data-state; the buttons have data-role: hold (the button that sends), more («⋯»), cancel (the task
-// that waits), delete, edit-save, edit-cancel; the line under the row is .lex-draft-box-note (role=status).
+// box of a chat) and data-state; the buttons have data-role: hold (the button that sends), edit, schedule, cancel, delete,
+// edit-save, edit-cancel; the line under the row is .lex-draft-box-note (role=status).
 (function (global) {
   'use strict';
 
@@ -77,6 +79,9 @@
   const BOX_KIND = /^(box|ask):\d+$/;   // ask — the window of a button (viewOfConsent): a build of before draws none of it
   const isAsk = (m) => !!m && /^ask:\d+$/.test(String(m.kind || ''));
   const ALIVE_BOX = new Set([SENDING, WAITS, RUNNING]);
+  // The calls of a window that send to a person (send, and «Hold to send now» of one that waits for its time): the hold's
+  // only (holdOf → sendHold), never a tap of the card's row.
+  const SENDS = new Set(['send', 'now']);
   const ALIVE_OLD = new Set([WAITS, RUNNING]);
 
   function make(tag, cls, text) {
@@ -107,6 +112,19 @@
   }
   const cardMark = () => mark('M4 5h16v11H9l-5 4z', 'lex-draft-card-mark');
   const resultMark = (ok) => mark(ok ? 'M5 12.5l4.5 4.5L19 7' : 'M6 6l12 12M18 6L6 18', 'lex-draft-card-result-mark');
+
+  // The head of the card (paintCard; also the message the agent of Profi.ru sends by itself while he is busy,
+  // lex-profi.js busyNode): the mark of a message, «Сообщение», whom, the messenger, «изменено тобой» when the words are
+  // his own now, and at the right «Ждёт тебя» while it waits for him.
+  function headOf(c) {
+    const head = make('div', 'lex-draft-card-head');
+    head.append(cardMark(), make('span', 'lex-draft-card-kind', c.kind || 'Сообщение'));
+    if (c.who) head.append(make('b', 'lex-draft-card-who', c.who));
+    if (c.messenger) head.append(make('span', 'lex-draft-card-where', c.messenger));
+    if (c.edited) head.append(make('span', 'lex-draft-card-edited', 'изменено тобой'));
+    if (c.ask) head.append(make('span', 'lex-draft-card-wait', 'Ждёт тебя'));
+    return head;
+  }
 
   // ── the marks ───────────────────────────────────────────────────────────────
   const isBox = (m) => !!m && BOX_KIND.test(String(m.kind || ''));
@@ -188,6 +206,8 @@
   //   deps = {
   //     apply(marks)   the marks an answer brought (a window of the base): the caller replaces what the chat holds
   //     refresh()      an answer without marks (a box of a chat): the caller reads the chat again → Promise
+  //     follows        true — the caller's chat is read again by the signal of its section after a press the server
+  //                    took (lex-profi.js): no reading of its own then
   //     putBack(text, opts)  the person's own text came back from its way (Cancel of one that waited): into the field;
   //                    opts.taken — the server took it off its way already: never lost, before the field's own words
   //     copy(text)     Copy of the bubble → Promise<bool> (default: LexAnswerRow.copyText)
@@ -289,8 +309,17 @@
         u.busy = null;
         try { d0.apply(marks); } catch (_) { /* the caller could not draw: the window is drawn again below */ }
       } else if (r && typeof d0.refresh === 'function') {
-        // A box of a chat: the chat is read again while the words of the press still stand under the row.
-        try { await d0.refresh(); } catch (_) { /* the next reading of the chat brings it */ }
+        // (a card of the model only: the person's own text sends by profi_send_text, whose signal is this window's own echo
+        // and is not heard — wc-history.js ECHO — so it reads itself)
+        if (d0.follows && !saving && view.card && !(view.data && view.data.direct) && r.ok !== false && typeof r.state === 'string') {
+          // The server took the press and named its new state, and the chat hears the signal of its section (profi,
+          // folders) for that same write: one reading, by the signal — the words of the press stay on the card until
+          // that drawing (the budgets card-send, card-schedule: one press, no second reading of the chat).
+          if (!u.after && u.busy) u.after = { text: String(u.busy), sig: sigOf((before && before.view) || view) };
+        } else {
+          // A box of a chat: the chat is read again while the words of the press still stand under the row.
+          try { await d0.refresh(); } catch (_) { /* the next reading of the chat brings it */ }
+        }
       }
       u.busy = null;
       // The caller draws the chat again when the answer changed it; when it did not (a refusal, the same list) the
@@ -339,7 +368,7 @@
       // A draft that waited for its window (view.writing: the answer is being written, or it ended and the server has not
       // made the window yet) is drawn again ONTO itself: the same node, the same bubble, the same row — the row that stood
       // off and pale becomes the one that sends, nothing is made anew and nothing moves (03.12.2026, «черновик без шума»).
-      const prev = was && was.pending && was.node.isConnected && !u.edit && !view.card && !view.body ? was : null;
+      const prev = was && was.pending && was.node.isConnected && !u.edit && !view.body ? was : null;
       // A window the server moved on by itself (no press of the person: its last drawing was a still one) keeps the
       // height it stood with — a button row that goes leaves its place, nothing under the window moves.
       const floor = !prev && was && was.sig && was.node.isConnected ? was.node.getBoundingClientRect().height : 0;
@@ -441,7 +470,9 @@
           // the hold sends by the drawing that stands now: a button laid over by a later drawing sends by that one
           onSend: () => { if (live.send) live.send(); },
         });
-        live.send = h.wait || typeof a.send !== 'function' ? null : () => press(h.busy || 'Sending…', false, () => a.send());
+        // h.act — the call the hold makes (default send; «Hold to send now» of a card that waits for its time: now).
+        const act = h.act || 'send';
+        live.send = h.wait || typeof a[act] !== 'function' ? null : () => press(h.busy || 'Sending…', false, () => a[act]());
         send.dataset.role = 'hold';
         if (more) more.dataset.role = 'more';
         if (h.wait) { send.disabled = true; if (more) more.disabled = true; }
@@ -453,22 +484,9 @@
         // A press on its way, or one the server took whose new state is not drawn yet: the row is off, its words stand.
         const held = u.busy || (u.after ? u.after.text : null);
         const kids = [];
-        if (view.body) {
-          kids.push(view.body);
-        } else if (!view.none) {
-          // Copy stands from the first word of a draft (its corner is in the text: coming later it would move the lines);
-          // it copies the words of the latest drawing.
-          live.copy = async () => {
-            if (!words) return false;
-            const ok = await copyFn(words);
-            const n = root.querySelector(':scope > .lex-draft-box-note');
-            if (!ok && n) putNote(n, { text: 'The browser refused the clipboard.', error: true });
-            return ok;
-          };
-          const copy = copyFn && (words || view.writing) ? () => live.copy() : undefined;
-          // With no words (only files go) the bubble names the files, so that it is not an empty one.
-          kids.push(M.bubble({ side: 'out', tone: 'draft', text: words || files.join('\n'), copy, quote: quoteNode() }));
-        }
+        // The person's own text on its way (view.body: his bubble with the clock of the queue); a message to a person that
+        // has not gone is never a bubble here — it is the card (paintCard, 07.12.2026).
+        if (view.body) kids.push(view.body);
         const price = priceNode();
         if (price) kids.push(price);
         for (const text of view.info || []) kids.push(make('div', 'lex-draft-box-info', text));
@@ -483,7 +501,7 @@
         };
         const taps = Array.isArray(view.taps) ? view.taps.filter((t) => typeof a[t.act] === 'function') : [];
         for (const t of taps) if (t.before) foot.append(tap(t));
-        if (view.hold && (typeof a.send === 'function' || view.hold.wait)) {
+        if (view.hold && (typeof a[view.hold.act || 'send'] === 'function' || view.hold.wait)) {
           const h = view.hold;
           const items = () => {
             const list = typeof h.items === 'function' ? (h.items((busy, call) => press(busy, false, call)) || []) : [];
@@ -517,54 +535,94 @@
         if (prev) layOnto(root, kids); else root.replaceChildren(...kids);
       }
 
-      // The card of the page (view.card, В7.51 since 28.11.2026, Gennady's mockup «Лента Lex: особое для ИИ»): a head —
-      // the mark of a message, «Сообщение», whom, the messenger, «Ждёт тебя» while it waits for him; the words; the
-      // small lines (when, a new person, files); the buttons «Да» (the one hold of the window, with its fill),
-      // «Править» (Edit, a tap: opens the words as a field), «Нет» (a tap: the window is cancelled, nothing goes);
-      // the last line — what became of it. A tap on «Да» sends nothing: the line says to hold it.
-      function cardHead() {
-        const c = view.card;
-        const head = make('div', 'lex-draft-card-head');
-        head.append(cardMark(), make('span', 'lex-draft-card-kind', c.kind || 'Сообщение'));
-        if (c.who) head.append(make('b', 'lex-draft-card-who', c.who));
-        if (c.messenger) head.append(make('span', 'lex-draft-card-where', c.messenger));
-        if (c.ask) head.append(make('span', 'lex-draft-card-wait', 'Ждёт тебя'));
-        return head;
-      }
+      // The card (view.card; В7.20, В7.23, В7.51 — Gennady 07.12.2026: a message to a person that has not gone is one
+      // card on the whole width of the lane everywhere in Lex, a blue bubble is only what went). Its looks, by card.look:
+      //   ask       waits for him (a draft, one that did not go): the frame «посмотри сюда» (--attention 45 %), the head
+      //             «Сообщение · <who> · <messenger> · Ждёт тебя», the words, the row: the hold (the main button, its
+      //             fill), Edit, Schedule…, and the quiet Cancel at the end of the row
+      //   wait      waits for its time or is on its way: the grey frame --line, as the cards of tasks; «Hold to send now»
+      //             and Cancel, or no row
+      //   replaced  a newer variant to the same person took its place: grey, its words muted, no row
+      //   sent      what went (a chat whose lane has no message of its own for it — the main chat, the chats of agents):
+      //             the blue bubble of what went, a quiet line under it: whom, the messenger, the time
+      //   quiet     one quiet grey line (cancelled; what went where the lane has the real message)
+      // card = { look, kind (default «Сообщение»), who, messenger, edited (the words are his own now: «изменено тобой»),
+      //          editWord (the word of Edit), caption (sent), quiet (the line of quiet), ask, result (the window of a button) }
+      // A tap on the hold sends nothing; hold.tip — the line it says then.
+      const cardLook = () => {
+        const c = view.card || {};
+        return c.look || (c.ask ? 'ask' : 'wait');
+      };
+      const cardHead = () => headOf(Object.assign({}, view.card || {}, { ask: cardLook() === 'ask' }));
+      // A button of the card's row: a tap; nothing goes to a person by it. t.run(press) — a tap that asks something first
+      // (Schedule…: the sheet of the time), then presses; t.quiet — the quiet word at the end of the row (Cancel).
+      const cardTap = (t, held) => {
+        const b = M.button({ label: t.label, quiet: !!t.quiet });
+        if (t.role) b.dataset.role = t.role;
+        b.disabled = !!held || !!t.wait;
+        b.addEventListener('click', () => {
+          if (u.busy) return;
+          if (typeof t.run === 'function') t.run((busy, call) => press(busy, false, call), a);
+          // a tap never sends: send and now are the hold's only (holdOf)
+          else if (!SENDS.has(t.act)) press(t.busy || 'Working…', false, () => a[t.act]());
+        });
+        return b;
+      };
       function paintCard() {
-        const c = view.card;
+        const c = view.card || {};
+        const look = cardLook();
         const note = newNote();
         const held = u.busy || (u.after ? u.after.text : null);
         root.classList.add('is-card');
-        root.classList.toggle('is-ask', !!c.ask);
-        const kids = [cardHead(), make('div', 'lex-draft-card-text', words || files.join('\n'))];
+        for (const k of ['ask', 'wait', 'replaced', 'sent', 'quiet']) root.classList.toggle(`is-${k}`, look === k);
+        const line = held ? { text: held } : (u.line || view.line || null);
+        const lay = (kids) => { root.classList.remove('is-editing'); if (prev) layOnto(root, kids); else root.replaceChildren(...kids); };
+        if (look === 'quiet') {
+          // One quiet line; a line of a press (a refusal) stands under it.
+          putNote(note, u.line || null);
+          lay([make('div', 'lex-draft-card-line', c.quiet || ''), note]);
+          return;
+        }
+        if (look === 'sent') {
+          // What went: the bubble of what went, with Copy (В7.22), and whom, where and when under it.
+          const copy = copyFn && words ? async () => copyFn(words) : undefined;
+          const kids = [M.bubble({ side: 'out', text: words || files.join('\n'), copy, quote: quoteNode() })];
+          if (c.caption) kids.push(make('div', 'lex-draft-card-caption', c.caption));
+          putNote(note, u.line || null);
+          kids.push(note);
+          lay(kids);
+          return;
+        }
+        const kids = [cardHead()];
+        const q = quoteNode();
+        if (q) kids.push(q);
+        kids.push(make('div', 'lex-draft-card-text', words || files.join('\n')));
+        const price = priceNode();
+        if (price) kids.push(price);
         for (const text of view.info || []) kids.push(make('div', 'lex-draft-box-info', text));
         const foot = make('div', 'lex-draft-box-foot');
-        if (view.hold && typeof a.send === 'function') {
-          const { send } = holdOf(view.hold, null);
-          send.disabled = !!held;
-          send.addEventListener('click', () => {
-            if (!send.disabled && !u.busy) putNote(note, { text: view.hold.tip || 'Удерживай «Да», чтобы отправить.' });
-          });
-          foot.append(send);
-          if (editable) {
-            const b = M.button({ label: 'Править' });
-            b.dataset.role = 'edit';
-            b.disabled = !!held;
-            b.addEventListener('click', startEdit);
-            foot.append(b);
+        const h = view.hold;
+        if (h && (typeof a[h.act || 'send'] === 'function' || h.wait)) {
+          const { send } = holdOf(Object.assign({}, h, { main: true }), null);
+          if (held) send.disabled = true;
+          if (h.tip) {
+            send.addEventListener('click', () => {
+              if (!send.disabled && !u.busy) putNote(note, { text: h.tip });
+            });
           }
+          foot.append(send);
         }
-        for (const t of Array.isArray(view.taps) ? view.taps : []) {
-          if (typeof a[t.act] !== 'function') continue;
-          const b = M.button({ label: t.label });
-          if (t.role) b.dataset.role = t.role;
-          b.disabled = !!held;
-          b.addEventListener('click', () => press(t.busy || 'Working…', false, () => a[t.act]()));
+        if (editable || (view.writing && view.editLabel)) {
+          const b = M.button({ label: c.editWord || 'Edit' });
+          b.dataset.role = 'edit';
+          b.disabled = !!held || !editable;
+          b.addEventListener('click', startEdit);
           foot.append(b);
         }
+        const taps = (Array.isArray(view.taps) ? view.taps : []).filter((t) => t.wait || typeof t.run === 'function' || typeof a[t.act] === 'function');
+        for (const t of taps) if (!t.quiet) foot.append(cardTap(t, held));
+        for (const t of taps) if (t.quiet) foot.append(cardTap(t, held));
         if (foot.childElementCount) kids.push(foot);
-        const line = held ? { text: held } : (u.line || view.line || null);
         if (!line && c.result) {
           const r = make('div', `lex-draft-card-result ${c.result.ok ? 'is-ok' : 'is-no'}`);
           r.setAttribute('role', 'status');
@@ -573,8 +631,7 @@
         }
         putNote(note, line);
         kids.push(note);
-        root.classList.remove('is-editing');
-        root.replaceChildren(...kids);
+        lay(kids);
       }
 
       // Edit → Save (В7.20): the words of the bubble become a field in the same bubble; under it «Cancel» and «Save»
@@ -596,7 +653,8 @@
           if (u.busy) return;
           u.edit = null;
           u.line = null;
-          paintView();
+          // back to what the window is: the card (a message to a person), or the person's own text on its way
+          if (view.card || (!view.body && !view.none)) paintCard(); else paintView();
         };
         const save = () => {
           if (u.busy || !changed()) return;
@@ -617,8 +675,9 @@
           },
         });
         entry.field = ed.field;
-        const bubble = M.bubble({ side: 'out', tone: 'draft', body: ed.body, quote: quoteNode() });
-        bubble.classList.add('is-editing');
+        // The words become a field in the card itself, where they stood (07.12.2026: no bubble of a draft).
+        const field = make('div', 'lex-draft-card-field');
+        field.append(ed.body);
         const cancelBtn = M.button({ label: 'Cancel' });
         cancelBtn.dataset.role = 'edit-cancel';
         cancelBtn.disabled = !!u.busy;
@@ -629,7 +688,12 @@
         saveBtn.addEventListener('click', save);
         const foot = make('div', 'lex-draft-box-foot');
         foot.append(cancelBtn, saveBtn);
-        const kids = view.card ? [cardHead(), bubble] : [bubble];
+        root.classList.add('is-card');
+        for (const k of ['ask', 'wait', 'replaced', 'sent', 'quiet']) root.classList.toggle(`is-${k}`, cardLook() === k);
+        const kids = [cardHead()];
+        const q = quoteNode();
+        if (q) kids.push(q);
+        kids.push(field);
         const price = priceNode();
         if (price) kids.push(price);
         kids.push(foot, note);
@@ -644,7 +708,8 @@
         entry.fresh = false;
       }
 
-      if (u.edit && editable) paintEdit(); else if (view.card) paintCard(); else paintView();
+      // Everything is the card but the person's own text on its way (view.body) and a box that left nothing (view.none).
+      if (u.edit && editable) paintEdit(); else if (view.card || (!view.body && !view.none)) paintCard(); else paintView();
       return root;
     }
 
@@ -753,46 +818,74 @@
     }
     return `${pad(t.getDate())}.${pad(t.getMonth() + 1)}.${t.getFullYear()}, ${hm}`;
   };
+  const REPLACED = 'заменено';
   function cardOfMark(m, v) {
     const d = m.data || {};
     const s = v.data.state;
     const messenger = messengerOf(d.channel);
     const name = String(d.name || '').trim();
+    const first = firstWord(name);
     const note = String(m.note || '').trim();
     const going = `Отправляется${messenger ? ` · ${messenger}` : ''}…`;
-    const info = [];
-    if (s === DRAFT || s === NOT_SENT || !KNOWN.has(s)) {
-      if (d.when && !d.now) info.push(`Уйдёт ${d.when} по Москве.`);
-      if (d.fresh && name) info.push(`Новый человек: «${name}» — добавлю, когда сообщение уйдёт.`);
-      const files = v.files;
-      if (files.length) info.push(`Файлы: ${files.join(', ')}`);
-    }
-    let line = null;
-    let result = null;
-    if (s === DRAFT) line = note ? { text: note, error: true } : null;
-    else if (s === SENDING || s === RUNNING) line = { text: going };
-    else if (s === WAITS) line = { text: d.when && !d.now ? `Уйдёт ${d.when} по Москве.` : going };
-    else if (SENT.includes(s)) {
-      const t = sentTime(m);
-      result = { ok: true, text: `Сообщение ушло${messenger ? ` · ${messenger}` : ''}${t ? ` · ${t}` : ''}` };
-    } else if (s === CANCELLED) result = { ok: false, text: 'Отменено — сообщение не уйдёт.' };
-    else if (s === NOT_SENT) line = { text: `Не ушло${messenger ? ` · ${messenger}` : ''}.${note ? ` ${note}` : ''}`, error: true };
-    else line = { text: `Состояние: ${s}` };
-    return Object.assign({}, v, {
-      info,
-      line,
+    const timed = !!(d.when && !d.now);
+    const card = { who: name, messenger, edited: !!d.owner_edited, editWord: 'Править' };
+    const out = Object.assign({}, v, {
       label: `Сообщение ${name || 'человеку'}${messenger ? ` · ${messenger}` : ''}`,
       editLabel: `Сообщение ${name || 'человеку'}`,
-      hold: v.hold ? Object.assign({}, v.hold, {
-        main: true,
-        words: s === NOT_SENT ? 'Отправить снова' : 'Да',
-        label: `${s === NOT_SENT ? 'Отправить снова' : 'Да — отправить'} ${name || 'человеку'}${messenger ? ` в ${messenger}` : ''}. Удерживай, чтобы отправить`,
-        busy: going,
-      }) : null,
-      taps: s === DRAFT ? [{ label: 'Нет', role: 'cancel', act: 'cancel', busy: 'Отменяю…' }]
-        : s === WAITS ? [{ label: 'Отменить', role: 'cancel', act: 'cancel', busy: 'Отменяю…' }] : [],
-      card: { who: name, messenger, ask: s === DRAFT, result },
+      info: [], line: null, hold: null, taps: [], card,
     });
+    // «Schedule…»: the common sheet of the time (lex-send-later.js), then the server confirms the draft at that time, or
+    // moves the time of the task that waits (brain-action «at»).
+    const schedule = {
+      label: 'Schedule…', role: 'schedule',
+      run: async (press, acts) => {
+        const L = global.LexSendLater;
+        if (!L || typeof L.pick !== 'function' || typeof acts.at !== 'function') return;
+        const at = await L.pick({ text: out.words, client: name, layer: typeof acts.layer === 'function' ? acts.layer() || null : null });
+        if (at) press('Scheduling…', () => acts.at(at));
+      },
+    };
+    if (s === DRAFT || s === NOT_SENT || !KNOWN.has(s) && s !== REPLACED && s !== CANCELLED) {
+      const again = s === NOT_SENT;
+      card.look = 'ask';
+      if (timed) out.info.push(`Уйдёт ${d.when} по Москве.`);
+      if (d.fresh && name) out.info.push(`Новый человек: «${name}» — добавлю, когда сообщение уйдёт.`);
+      if (v.files.length) out.info.push(`Файлы: ${v.files.join(', ')}`);
+      if (s === DRAFT || s === NOT_SENT) {
+        out.hold = {
+          channel: d.channel,
+          words: again ? 'Hold to send again' : first ? `Hold to send to ${first}` : 'Hold to send',
+          label: `${again ? 'Отправить снова' : 'Отправить'} ${name || 'человеку'}${messenger ? ` в ${messenger}` : ''}. Удерживай, чтобы отправить`,
+          busy: going,
+        };
+        out.taps = [schedule, { label: 'Отменить', role: 'cancel', act: 'cancel', busy: 'Отменяю…', quiet: true }];
+      }
+      out.line = s === DRAFT ? (note ? { text: note, error: true } : null)
+        : s === NOT_SENT ? { text: `Не ушло${messenger ? ` · ${messenger}` : ''}.${note ? ` ${note}` : ''}`, error: true }
+          : { text: `Состояние: ${s}` };
+    } else if (s === WAITS && timed) {
+      // Waits for its time: grey — it waits for nobody now.
+      card.look = 'wait';
+      out.info.push(`Уйдёт ${d.when} по Москве.`);
+      out.hold = { channel: d.channel, act: 'now', words: 'Hold to send now', busy: going,
+        label: `Отправить ${name || 'человеку'} сейчас${messenger ? ` в ${messenger}` : ''}. Удерживай, чтобы отправить` };
+      out.taps = [{ label: 'Отменить', role: 'cancel', act: 'cancel', busy: 'Отменяю…', quiet: true }];
+    } else if (s === WAITS || s === SENDING || s === RUNNING) {
+      card.look = 'wait';
+      out.line = { text: going };
+    } else if (SENT.includes(s)) {
+      const t = sentTime(m);
+      card.look = 'sent';
+      card.caption = [name, messenger, t].filter(Boolean).join(' · ');
+    } else if (s === CANCELLED) {
+      card.look = 'quiet';
+      card.quiet = 'Отменено — сообщение не уйдёт.';
+    } else {
+      card.look = 'replaced';
+      out.line = { text: 'Заменено новым вариантом.' };
+    }
+    out.editable = (s === DRAFT || s === NOT_SENT) && v.editable;
+    return out;
   }
 
   // create(deps) → { node(mark), reset() } — the windows of the base of one chat view (the contract at the top). The
@@ -803,12 +896,20 @@
     return {
       node(m) {
         const asked = isAsk(m);
-        const v = asked ? viewOfConsent(m) : viewOfMark(m);
-        return ctl.draw(asked ? v : o.card ? cardOfMark(m, v) : v, {
+        const v = asked ? viewOfConsent(m) : cardOfMark(m, viewOfMark(m));
+        const acts = {
           send: () => o.send(m),
           text: (words) => o.text(m, words),
           cancel: () => o.cancel(m),
-        });
+        };
+        // «Schedule…» and «Hold to send now» of a card (brain-action «at» and «now»): where the caller gives them.
+        if (!asked && typeof o.at === 'function') acts.at = (when) => o.at(m, when);
+        if (!asked && typeof o.now === 'function') acts.now = () => o.now(m);
+        // the sheet of «Schedule…» opens in the <body>: a window of the extension asks for its layer there (a call: every
+        // act of a window reaches the card as a function, build → a)
+        if (o.layer) acts.layer = () => o.layer;
+        if (!acts.at && Array.isArray(v.taps)) v.taps = v.taps.filter((t) => t.role !== 'schedule');
+        return ctl.draw(v, acts);
       },
       reset: ctl.reset,
     };
@@ -907,7 +1008,11 @@
         send: (m) => call({ op: 'send', turnUid: m.uid, kind: m.kind }),
         text: (m, words) => call({ op: 'text', turnUid: m.uid, kind: m.kind, text: words }),
         cancel: (m) => call({ op: 'cancel', turnUid: m.uid, kind: m.kind }),
-        at: async () => refused('This window has no time to pick: the base knows when it goes.'),
+        // «Schedule…» of a card: the draft is confirmed at that time, or the task that waits moves to it; «Hold to send
+        // now» of a task that waits for its time.
+        at: (m, when) => (when instanceof Date && Number.isFinite(when.getTime())
+          ? call({ op: 'at', turnUid: m.uid, kind: m.kind, at: when.toISOString() }) : Promise.resolve(refused('No time picked.'))),
+        now: (m) => call({ op: 'now', turnUid: m.uid, kind: m.kind }),
         direct: async () => refused('This chat sends to nobody without Lex.'),
       };
     }
@@ -1109,5 +1214,5 @@
     };
   }
 
-  global.LexDraftBox = { create, windows, door, again, isBox, boxesOf, aliveIn, sameMarks, look, newOp };
+  global.LexDraftBox = { create, windows, door, again, isBox, boxesOf, aliveIn, sameMarks, look, newOp, head: headOf };
 })(typeof window !== 'undefined' ? window : globalThis);

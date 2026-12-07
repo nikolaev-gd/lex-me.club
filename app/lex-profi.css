@@ -83,9 +83,8 @@
 .lex-profi-words > :first-child { margin-top: 0; }
 .lex-profi-words > :last-child { margin-bottom: 0; }
 
-/* A draft for the client (В7.20) is the one window of Lex (lex-draft-box.js, .lex-draft-box* of lex-message.css): the
- * bubble on the right, up to 86 % of the lane, a dashed edge, Copy in its corner (В7.22); the price, then the row of the
- * send (В7.23). Here only its place among the words of an answer. The row of buttons below (.lex-profi-box-foot) is the
+/* A message to the client that has not gone is the card of Lex (lex-draft-box.js, .lex-draft-box* of lex-message.css;
+ * В7.20, В7.23): here only its place among the words of an answer. The row of buttons below (.lex-profi-box-foot) is the
  * bot's «While you're busy» and the word to Lex on its way. */
 .lex-draft-box.lex-profi-box { margin: 2px 0; }
 .lex-profi-box-foot { display: flex; gap: 6px; margin-top: 6px; }
@@ -106,7 +105,7 @@
 
 /* The person's own texts on their way to the client (lex-profi.js outboxNode): under the last
  * message, on the right, as what goes to the client; the line and the buttons under the bubble.
- * A scheduled one is paler until it leaves. */
+ * One that waits for its time is the grey card (lex-draft-box.js). */
 .wc-profi-outbox { display: flex; flex-direction: column; gap: 10px; max-width: 760px; margin: 0 auto; padding: 0 20px 8px; }
 @media (max-width: 720px) { .wc-profi-outbox { padding: 0 14px 8px; } }
 .wc-profi-outbox[hidden] { display: none; }

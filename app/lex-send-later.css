@@ -128,7 +128,4 @@
 .lex-sl-go:disabled { opacity: .5; cursor: default; }
 
 /* ── a message waiting for its time (lex-profi.js outboxNode) ──────────── */
-.lex-profi-outbox-item .lex-bubble.is-scheduled {
-  opacity: .72; outline: 1px dashed var(--line-strong); outline-offset: -1px;
-}
 .lex-sl-when { display: inline-flex; align-items: center; gap: 4px; }

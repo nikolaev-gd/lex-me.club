@@ -288,11 +288,11 @@
     return c ? c.name : 'Профи.ру';
   }
 
-  // One box: the draft for the client (В7.20) — a bubble on the right with a dashed edge and Copy in its
-  // top right corner (В7.22), no line under the text; the price under it, then the row that sends it
-  // (В7.23): «Hold to send to <client>» with the mark of the place, and «⋯». window is the row of the
-  // server; none yet while the answer is being written (paler, no Copy, no row). A box that went shows
-  // no copy of itself: what went stands in the chat as a message with its ticks.
+  // One box: the card of a message to a person (В7.20, В7.51; Gennady 07.12.2026: never a bubble until it went) — the
+  // head (whom, where, «изменено тобой», «Ждёт тебя»), the words, the price, the row (В7.23): «Hold to send to <client>»,
+  // Edit, Schedule…, the quiet Cancel. window is the row of the server; none yet while the answer is being written (the
+  // same card, its row off). A box that went is one quiet line: what went stands in the chat as a message with its
+  // ticks (the echo of the messenger, the monitor's message).
   // A draft that answers one message of the client carries its quote (В7.35), as the client will see it.
   // The text is the window's: the person may have changed it (Edit → Save). The window itself — its drawing, Edit, the
   // line of a refusal, the press on its way — is the one window of Lex (LexDraftBox.windows, lex-draft-box.js); its
@@ -300,7 +300,9 @@
   // A caller that brings no window of its own (a check page calling LexProfi.boxNode): one is made for it, with the door
   // of its kind of chat.
   function withWindows(deps) {
-    if (!deps.windows) deps.windows = global.LexDraftBox.windows({ refresh: () => Promise.resolve(deps.refresh && deps.refresh()), putBack: deps.putBack, copy: deps.copy });
+    // follows: the order chat and the chat of the folders hear the signal of their section (profi, folders) for a press the
+    // server took — the card is drawn anew by it, not by a reading of its own (dev-tools/budgets.json card-send, card-schedule)
+    if (!deps.windows) deps.windows = global.LexDraftBox.windows({ refresh: () => Promise.resolve(deps.refresh && deps.refresh()), follows: !!deps.follows, putBack: deps.putBack, copy: deps.copy });
     if (!deps.door) {
       const P = global.LexChatProfile;
       const d = global.LexDraftBox.door({
@@ -322,12 +324,16 @@
     const deps = withWindows(deps0);
     const quoteNode = () => (quote && M.quote ? M.quote(quote, { io: fileIo, onPress: deps.openQuote || null }) : null);
     if (!win) {
-      const view = { key: o.slot || `writing:${text}`, root: 'lex-draft-box lex-profi-box', words: text, quote: quoteNode, price: o.price || null };
+      const to = o.to || deps.replyTo || null;
+      const view = { key: o.slot || `writing:${text}`, root: 'lex-draft-box lex-profi-box', words: text, quote: quoteNode, price: o.price || null,
+        card: Object.assign(cardOf(deps, to), { look: o.wait ? 'ask' : 'wait' }) };
       if (o.wait) {
-        const to = o.to || deps.replyTo || null;
+        // The card as it will stand, its row off (03.12.2026, «черновик без шума»): the window that comes turns it on.
         const w = holdWords(deps, to, false, false);
         view.writing = true;
-        view.hold = { channel: to || 'profi', words: w.words, label: w.label, wait: true, more: true };
+        view.editLabel = deps.folder ? 'Message to the person' : 'Message to the client';
+        view.hold = { channel: to || 'profi', words: w.words, label: w.label, wait: true };
+        view.taps = [{ label: 'Schedule…', role: 'schedule', wait: true }, { label: 'Cancel', role: 'cancel', wait: true, quiet: true }];
         view.lineRoom = true;
       }
       // No window will come (the tag did not close, the text is empty, the turn on the server has none): the draft alone.
@@ -339,8 +345,15 @@
     view.words = win.text != null ? win.text : text;
     view.quote = quoteNode;
     view.price = priceLine(win.price) || null;
-    if (win.state === 'sent') view.none = true;
     return deps.windows.draw(view, boxActs(win, deps));
+  }
+
+  // The head of the card of a box (lex-draft-box.js, paintCard): whom — the client, the person, the group by its title —
+  // and the place it goes to.
+  function cardOf(deps, to) {
+    const who = deps.group != null ? String(deps.group || '').trim() : String(deps.client || '').trim();
+    // an order chat with no known messenger goes to Profi.ru (the hold says so too)
+    return { who, messenger: to ? placeName(to) : deps.folder ? '' : placeName('profi'), editWord: 'Edit' };
   }
 
   // A box whose text may still change: nothing has gone out of it. The person's own text has its own Edit
@@ -389,54 +402,82 @@
   //   the person's own text that did not leave — «Delete» as well.
   // «Cancel» and «Delete» work by a tap, as before: nothing goes to a person by them.
   function boxView(win, deps) {
-    const open = win.state === 'ready' || (win.state === 'failed' && win.retry);
-    const scheduled = win.state === 'scheduled';
+    const open = !win.replaced && !win.cancelled && (win.state === 'ready' || (win.state === 'failed' && win.retry));
+    const scheduled = !win.replaced && !win.cancelled && win.state === 'scheduled';
     const door = deps.door();
     const line = stateLine(win, boxWho(deps), deps.group);
+    // Where it goes: the window says (`to`, a reply goes to the channel of the message it quotes); an older server — the
+    // place of the client's latest message.
+    const to = win.to || deps.replyTo || null;
+    const card = Object.assign(cardOf(deps, to), { edited: !!win.edited && !win.direct });
     const view = {
       key: `win:${win.id}`,
-      data: { window: win.id, state: win.state },
-      editable: canEdit(win),
+      data: { window: win.id, state: win.cancelled ? 'cancelled' : win.replaced ? 'replaced' : win.state, direct: win.direct ? 'yes' : null },
+      // A card that waits for its time has «Hold to send now» and «Cancel» only (Gennady, 07.12.2026).
+      editable: canEdit(win) && !win.replaced && !win.cancelled && win.state !== 'scheduled',
       editLabel: deps.folder ? 'Message to the person' : 'Message to the client',
       line: line ? { text: line } : null,
       taps: [],
       hold: null,
+      card,
     };
+    // The look of the card (lex-draft-box.js, paintCard): waits for him — yellow; waits for its time or is on its way —
+    // grey; what went — one quiet line (the lane has the real message: the echo of the messenger, the monitor's message);
+    // cancelled — one quiet line; replaced by a newer variant — grey, no row.
+    if (win.cancelled) {
+      card.look = 'quiet';
+      card.quiet = 'Cancelled — it will not be sent.';
+      view.line = null;
+    } else if (win.replaced) {
+      card.look = 'replaced';
+      view.line = { text: 'Заменено новым вариантом.' };
+    } else if (win.state === 'sent') {
+      card.look = 'quiet';
+      card.quiet = line;
+      view.line = null;
+    } else if (open) {
+      card.look = 'ask';
+      if (view.line && win.state === 'failed') view.line.error = true;
+    } else if (win.state === 'failed' || win.state === 'unknown') {
+      // not gone, and a second send is not safe (the monitor may have sent it): grey, no row, the reason in the line
+      card.look = 'wait';
+      if (view.line && win.state === 'failed') view.line.error = true;
+    } else {
+      card.look = 'wait';
+    }
     if (open || scheduled) {
-      // Where it goes: the window says (`to`, a reply goes to the channel of the message it quotes);
-      // an older server — the place of the client's latest message.
-      const to = win.to || deps.replyTo || null;
       const again = open && win.state === 'failed';
       const { words, label } = holdWords(deps, to, scheduled, again);
       // A box of the model keeps the room of its line: ready and scheduled are one height (03.12.2026).
       if (!win.direct) view.lineRoom = true;
-      view.hold = {
-        channel: to || 'profi', words, label, fit: !!win.direct,
-        busy: door.kind === 'profi' ? 'Going to the monitor…' : 'Sending…',
-        // «⋯» of a box of the model: the same box at a time, where the door of the chat has one (an order chat; a chat
-        // of the folders — folder-send with sendAt, its Cancel by sendId). Edit is the window's own item.
-        items: !win.direct && door.schedules ? (press) => [{
-          label: 'Schedule…',
-          icon: 'clock',
-          run: async () => {
-            // A box that waits opens the sheet on its own time.
-            const at = await global.LexSendLater.pick({ text: win.text, client: deps.client, at: scheduled ? win.sendAt : null });
-            if (at) press('Scheduling…', () => door.at(win, at));
-          },
-        }] : null,
-      };
-      // The person's own text waiting for its time: «Cancel», then «Hold to send now» (the design); a waiting box of the
-      // model: «Hold to send now», «Cancel», then «⋯» at the edge, where it stands by any box.
-      if (scheduled) view.taps.push({ label: 'Cancel', role: 'cancel', act: 'cancel', busy: 'Cancelling…', before: !!win.direct });
+      view.hold = { channel: to || 'profi', words, label, busy: door.kind === 'profi' ? 'Going to the monitor…' : 'Sending…' };
+      if (open && !win.direct) {
+        // The row of a card that waits for him: the hold, Edit (the card's own), Schedule… — the same text at a time
+        // (lex-send-later.js), where the door of the chat has a time — and the quiet Cancel: the draft will not go.
+        if (door.schedules) {
+          view.taps.push({
+            label: 'Schedule…', role: 'schedule',
+            run: async (press) => {
+              const at = await global.LexSendLater.pick({ text: win.text, client: deps.client, at: null });
+              if (at) press('Scheduling…', () => door.at(win, at));
+            },
+          });
+        }
+        view.taps.push({ label: 'Cancel', role: 'cancel', act: 'cancel', busy: 'Cancelling…', quiet: true });
+      }
+      // Waiting for its time: «Hold to send now» and «Cancel» — the box of the model waits for a hold again, the person's
+      // own text leaves the chat and comes back into the field.
+      if (scheduled) view.taps.push({ label: 'Cancel', role: 'cancel', act: 'cancel', busy: 'Cancelling…', quiet: true });
     }
     if (win.direct && (win.state === 'failed' || win.state === 'ready')) {
-      view.taps.push({ label: 'Delete', role: 'delete', act: 'cancel', busy: 'Deleting…', last: true });
+      view.taps.push({ label: 'Delete', role: 'delete', act: 'cancel', busy: 'Deleting…', last: true, quiet: true });
     }
-    // A press of «Schedule…» the server has no row of yet (laterPress, 03.12.2026): the same window, its row drawn off
-    // (as a draft that waits for its window, hold.wait) and the line of a press on its way — nothing to cancel or send yet.
+    // A press of «Schedule…» the server has no row of yet (laterPress, 03.12.2026): the same card, its row drawn off and
+    // the line of a press on its way — nothing to cancel or send yet.
     if (win.pressing) {
       if (view.hold) view.hold.wait = true;
       view.taps = [];
+      card.look = 'wait';
       view.line = { text: 'Scheduling…' };
     }
     return view;
@@ -541,26 +582,33 @@
       root.appendChild(part);
       return root;
     }
-    // Waiting for its time: paler, a dashed frame, a clock and the time where the ticks stand.
-    // No channel: the place is chosen at the moment it leaves.
+    // Waiting for its time: the grey card of a message that waits (lex-draft-box.js, paintCard; 07.12.2026: a message
+    // that has not gone is never a bubble) — «Scheduled: …», «Hold to send now» and «Cancel».
+    if (win.state === 'scheduled') {
+      const view = boxView(win, deps);
+      view.root = 'lex-draft-box lex-profi-box';
+      view.words = win.text;
+      view.quote = quote;
+      view.card.look = 'wait';
+      return deps.windows.draw(view, boxActs(win, deps));
+    }
+    // On its way (queued): his bubble with the clock where the ticks will stand.
     const body = make('div', '', '');
     body.textContent = win.text;
     const fl = outboxFiles(win.files);
     if (fl) body.appendChild(fl);
     let stamp = null;
-    if (win.state === 'scheduled' && win.sendAt) {
-      stamp = make('div', 'lex-stamp');
-      const t = make('span', 'lex-stamp-time lex-sl-when', '');
-      t.append(global.LexSendLater.icon('clock', 12), document.createTextNode(global.LexSendLater.stamp(win.sendAt)));
-      stamp.appendChild(t);
-    } else if ((win.state === 'queued' || win.state === 'sending') && M.ticks) {
+    if ((win.state === 'queued' || win.state === 'sending') && M.ticks) {
       // In the queue, not gone yet (В7.2, 27.11.2026): the clock where the ticks will stand; the queue sent it — the
       // message stands in the chat with its tick.
       stamp = M.stamp({ timeText: '', tail: M.ticks('queued') });
     }
     const bubble = M.bubble({ side: 'out', body, quote: quote(), stamp });
-    if (win.state === 'scheduled') bubble.classList.add('is-scheduled');
     const view = boxView(win, deps);
+    // the person's own text is his bubble, not a card; what went keeps its line under it («Sent to the client in Telegram.»)
+    const went = view.card && view.card.look === 'quiet' ? view.card.quiet : null;
+    delete view.card;
+    if (went) view.line = { text: went };
     view.root = 'lex-profi-msg is-sent lex-profi-outbox-item';
     view.body = bubble;
     view.noteFirst = true;
@@ -648,7 +696,9 @@
   }
   function busyNode(b, d) {
     const M = global.LexMessage;
-    const root = make('div', 'lex-profi-msg is-sent lex-profi-outbox-item lex-profi-busy');
+    // A message to the client that has not gone: the grey card of one that waits for its time (lex-draft-box.js; 07.12.2026,
+    // no bubble of a message that has not gone) — it goes by itself unless he cancels it.
+    const root = make('div', 'lex-draft-box lex-profi-box lex-profi-busy is-card is-wait');
     root.dataset.busy = b.state;
     // The seconds are counted on the server's clock (`now`), not on the page's.
     const skew = Number.isFinite(b.now) ? b.now - Date.now() / 1000 : 0;
@@ -673,17 +723,9 @@
 
     function paint() {
       const going = b.state === 'waiting' && secondsLeft() <= 0;
-      const body = make('div', '', '');
-      body.textContent = b.text || '';
-      let stamp = null;
-      if (b.state === 'waiting' && b.sendAt) {
-        stamp = make('div', 'lex-stamp');
-        const t = make('span', 'lex-stamp-time lex-sl-when', '');
-        t.append(global.LexSendLater.icon('clock', 12), document.createTextNode(`Goes at ${clockOf(b.sendAt)}`));
-        stamp.appendChild(t);
-      }
-      const bubble = M.bubble({ side: 'out', body, stamp });
-      if (b.state === 'waiting' || b.state === 'rewriting') bubble.classList.add('is-scheduled');
+      const head = global.LexDraftBox.head({ who: String(d.client || '').trim(), messenger: 'Профи.ру' });
+      const text = make('div', 'lex-draft-card-text', b.text || '');
+      const when = b.state === 'waiting' && b.sendAt ? make('div', 'lex-draft-box-info', `Goes at ${clockOf(b.sendAt)}`) : null;
       const line = talk.pending || talk.refused || (
         going ? 'Sending now…'
           : b.state === 'waiting' ? (b.retry ? `It did not go${b.reason ? `: ${b.reason}` : ''}. Trying again.` : '')
@@ -711,7 +753,7 @@
         }
       }
       foot.hidden = !foot.childElementCount;
-      root.replaceChildren(bubble, note, foot);
+      root.replaceChildren(...[head, text, when, foot, note].filter(Boolean));
       if (cd) {
         const left = Math.max(0, secondsLeft());
         cd.set(left, span > 0 ? left / span : 0);
@@ -934,6 +976,8 @@
     // (Edit, not yet saved), the line of a refusal and a press on its way while the answer is drawn again.
     const windows = global.LexDraftBox.windows({
       refresh: () => Promise.resolve(deps.reload && deps.reload()),
+      // the chat is drawn anew by the signal of its section after a press the server took (deps.follows: the page)
+      follows: !!deps.follows,
       putBack: deps.putBack, copy: deps.copy,
     });
     // The door of the chat: where its boxes and its held arrow send, by its profile (LexChatProfile.doorOf). One per
@@ -2650,7 +2694,7 @@
         // The bot's short message while Gennady is busy (busyNode) comes last: it is the newest.
         const busy = data && data.busy && typeof data.busy === 'object' ? data.busy : null;
         if (busy) {
-          nodes.push(busyNode(busy, { rpc: deps.rpc, order: deps.order, refresh: deps.reload,
+          nodes.push(busyNode(busy, { rpc: deps.rpc, order: deps.order, refresh: deps.reload, client: boxDeps().client,
             // The box Edit made is a model's box: the clean view would hide it, so the chat shows the discussion.
             edited: () => self.setClean(false) }));
         }

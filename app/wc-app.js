@@ -1259,10 +1259,10 @@
     send: (m) => brainDoor.send(m),
     text: (m, text) => brainDoor.text(m, text),
     cancel: (m) => brainDoor.cancel(m),
+    at: (m, when) => brainDoor.at(m, when),
+    now: (m) => brainDoor.now(m),
     apply: applyBrainMarks,
     copy: (text) => copyText(text),
-    // The card of the page (В7.51): «Да» to hold, «Править», «Нет».
-    card: true,
   }) : null;
   // The cards of the tasks the model gave an agent (marks task:<n>, LexTurnWork.taskCards, В7.104): the state of each task
   // is the line of its chat in the folder of its agent — the same read as the section «Agents» (lex_agent_chats, with its
@@ -5223,6 +5223,8 @@
       react: (uid, emoji) => reactSent(uid, emoji),
       notify: (text) => toast(text, { error: true }),
       reload: () => refreshProfiChat().catch((e) => console.warn('[wc] order chat:', e && e.message)),
+      // a press of a card the server took is drawn by the signal of its section (folders, profi), not a reading of its own
+      follows: true,
       // A text of the person's own went to the client (profi_send_text): the line of the chat in the lists shows it at once,
       // and the other tiles of this chat read it (wc-app.js, «Своё эхо»).
       sent: (text) => tellSent(data && data.chatKey, text),
@@ -5432,10 +5434,18 @@
       react: (uid, emoji) => reactSent(uid, emoji),
       notify: (text) => toast(text, { error: true }),
       reload: () => refreshFolderChat().catch((e) => console.warn('[wc] folder chat:', e && e.message)),
+      // a press of a card the server took is drawn by the signal of its section (folders, profi), not a reading of its own
+      follows: true,
       sendText: (text, quoteUid, opts) => sendToFolder(chat, text, quoteUid, opts && opts.at, opts && opts.files, opts && opts.pending, opts && opts.piece,
         opts && opts.field),
-      // The door of the chat (LexDraftBox.door): its boxes and the held arrow go to the person by folder-send.
-      folderSend: (body) => WcBus.call('WC_FOLDER_SEND', { body }),
+      // The door of the chat (LexDraftBox.door): its boxes and the held arrow go to the person by folder-send. A press of a
+      // card that went is this window's own send (tellSent): the server's waves of it are read as one (SENT_QUIET_MS). A press
+      // at a time is one write and one signal, no waves: the chat reads it at once (the card grey at ~0.2 s, budget card-schedule).
+      folderSend: async (body) => {
+        const out = await WcBus.call('WC_FOLDER_SEND', { body });
+        if (out && out.send && body && body.chatKey && !body.sendAt) tellSent(String(body.chatKey), body.text);
+        return out;
+      },
       // The agent «Кто это» (В7.50, В7.54): a link of Lex in its words or a line of its message opens that chat; a word
       // to the agent goes by send(), sendWhois.
       go: (place) => { openLexLink(place).catch((e) => console.warn('[wc] link of Lex:', e && e.message)); },
