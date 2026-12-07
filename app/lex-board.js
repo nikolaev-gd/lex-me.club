@@ -1286,8 +1286,8 @@
     }
     // One gesture of the board (a move, an edge, a pull, a carry) from its press to its end. While it lasts no text is
     // selected anywhere on the page; the pointer is captured once the gesture is on; and it always ends. A release, and a
-    // move with no button down (the release came outside the window, unseen), call `end(event)`. A cancel of the pointer, a
-    // lost capture, Escape, the window losing focus or going hidden call `end(null)`: nothing changes. While it lasts
+    // move with no button down (the release came outside the window, unseen), call `end(event)`. A cancel of the pointer,
+    // Escape or the page going hidden call `end(null)`: nothing changes. A blur and a lost capture end nothing. While it lasts
     // (html.lex-board-press from the press, html.lex-board-gesture once it is on) the live chats of the tiles stay live and
     // only take no pointer (wc-board-live.js).
     function gesture(e, end) {
@@ -1299,11 +1299,16 @@
       const noSel = (ev) => ev.preventDefault();
       const quit = () => { if (!over) end(null); };
       const gone = () => { if (document.hidden) quit(); };
-      // The window left ends the gesture. A frame of this page taking the focus does not: the board takes it back.
+      // A blur of the window and a lost capture of the pointer end nothing (as dnd-kit's pointer sensor): the listeners
+      // of the window still get the moves and the release (the frames of the chats take no pointer during a press), and
+      // a release the window did not see comes as `unseen`. What the board shows under the hand is what the hand puts
+      // down (Gennady 07.12.2026: «фон появился в новом окне — значит, там должно зафиксироваться»). Before, either took
+      // the tile back with its slot shown — in the Mac app two or three times a move. A frame of this page taking the
+      // focus: the board takes it back (Escape stays with the gesture).
       const blurred = () => {
         let mine = false;
         try { mine = document.hasFocus() && !!document.activeElement && document.activeElement.tagName === 'IFRAME'; } catch (_) { mine = false; }
-        if (!mine) { quit(); return; }
+        if (!mine) return;
         try { el.focus({ preventScroll: true }); } catch (_) { /* not focusable */ }
       };
       const unseen = (ev) => { if (!over && ev.pointerId === pid && ev.buttons === 0) end(ev); };
@@ -1328,7 +1333,7 @@
         capture(node) {
           if (over || !node || hold) return;
           root.classList.add('lex-board-gesture');
-          try { node.setPointerCapture(pid); hold = node; node.addEventListener('lostpointercapture', quit); } catch (_) { /* a pointer already up */ }
+          try { node.setPointerCapture(pid); hold = node; } catch (_) { /* a pointer already up */ }
         },
         stop() {
           if (over) return;
@@ -1342,7 +1347,6 @@
           global.removeEventListener('pointermove', unseen, true);
           // The capture is let go by the browser when the button comes up (released while it is still down, WebKit sends
           // the next click to the node that held it).
-          if (hold) hold.removeEventListener('lostpointercapture', quit);
           clearSel();
         },
       };
@@ -1641,7 +1645,7 @@
         let flown = false;
         const back = () => { if (flown) return; flown = true; if (row) flyBack(d.card, d.src); else if (d.card) d.card.remove(); };
         const away = () => { if (flown) return; flown = true; if (d.card) d.card.remove(); if (d.src) d.src.classList.remove('lex-board-pulled'); };
-        // A cancel (the pointer cancelled, the capture lost, Escape, the window left): nothing changes.
+        // A cancel (the pointer cancelled by the browser, Escape, the page hidden): nothing changes.
         if (!ev || ev.type === 'pointercancel') { back(); done(null, ''); return; }
         const drop = d.drop || { kind: 'none' };
         const spec = { kind: d.kind, id: row ? null : d.id, block: row ? d.block : null, ref: d.ref, pull: d.pull || null };
