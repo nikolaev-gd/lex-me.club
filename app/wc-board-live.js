@@ -549,6 +549,26 @@
       const reaches = notch && dx + W > nx && dy + H > ny;
       return { clip: clipPath, d: d0, room: reaches ? Math.round(dx + W - nx + B.GAP) : 0 };
     }
+    // A frame over the tile of the grid whose bottom right corner is the board's (lex-board.js notchOn, .has-notch; 07.12.2026):
+    // its edge (edgeOf: moved in by the widest line of a state) goes round the button L as the tile's own outline does —
+    // the same notchPath, moved in as far, the same centres; room — as fullOf. null — the frame keeps its plain edge (it does
+    // not reach the tile's bottom right corner, the tile is in the hand).
+    function notchOf(h, wrap, r, edge, k) {
+      const B = global.LexBoard;
+      if (!wrap || k !== 1 || !edge || !edge.rad.br || !wrap.classList.contains('has-notch') || !B || !B.notchPath) return null;
+      const t = wrap.getBoundingClientRect();
+      const tw = wrap.offsetWidth;
+      const th = wrap.offsetHeight;
+      const dx = r.left - t.left;
+      const dy = r.top - t.top;
+      const line = t.right - r.left - edge.R;
+      const d = B.notchPath(tw, th, { inset: line, notch: true, left: dx + edge.L, top: dy + edge.T, dx, dy });
+      const nx = tw - B.NOTCH;
+      const ny = th - B.NOTCH;
+      const W = h.offsetWidth;
+      const H = h.offsetHeight;
+      return { d, room: dx + W > nx && dy + H > ny ? Math.round(dx + W - nx + B.GAP) : 0 };
+    }
     // The head of a chat lies over its frame (lex-section.css, 05.12.2026: no strip of a head — the feed runs under the
     // corners): the frame is cut round each control of the head that is shown, so the control is pressed through it, and
     // round the exit button of the tile on the whole board. Each hole is where the control's glass is drawn (its ::before
@@ -605,6 +625,9 @@
         if (!bare && !c.classList.contains('lex-board-tip')) out.grounds.push(q);
       };
       for (const c of head.children) if (!c.matches('.lex-board-head-fill, .lex-today-title')) cut(c);
+      // The head of the corner of Lex is its handle (07.12.2026, Gennady: its window is carried by its head onto the board,
+      // as any chat tile): its empty place is cut too — the press there is the board's, not the chat's.
+      if (head.classList.contains('lex-board-corner-head')) for (const c of head.querySelectorAll(':scope > .lex-board-head-fill')) cut(c, true);
       if (wrap) for (const x of wrap.querySelectorAll(':scope > .lex-board-exit')) cut(x, true);
       // The holes are cut even-odd, where two holes over each other draw the chat again: grounds that meet or overlap
       // (the row of tabs and the clean view by it) are one hole, their box.
@@ -717,7 +740,21 @@
       for (const f of frames.values()) {
         const h = f.host;
         let r = on && h && h.isConnected ? h.getBoundingClientRect() : null;
-        if (r && (r.width < 60 || r.height < 60)) r = null;
+        // The corner of Lex folded into its button (lex-board.js moveLex, .is-folded): laid out, not seen — its frame hidden
+        // at its size.
+        // Its head's room at the top of its feed too (headIn), so nothing in it moves when it rises.
+        if (r && h.closest('.lex-board-block.is-folded')) {
+          rows.push(r.width >= 60 && r.height >= 60 ? { f, r: null, W: h.offsetWidth, H: h.offsetHeight, over: holesOf(h, r, 1, h.closest('.lex-board-block')).over } : { f, r: null });
+          continue;
+        }
+        if (r && (r.width < 60 || r.height < 60)) {
+          // Drawn too small to be seen, its place full size (the window of the corner of Lex growing out of its button,
+          // lex-board.js moveLex): the frame, hidden, takes the size of its place already — its chat is laid out once, not
+          // anew in the frames of the growth (07.12.2026: an iframe never sized is 300 × 150).
+          const W0 = h.offsetWidth; const H0 = h.offsetHeight;
+          rows.push(W0 >= 60 && H0 >= 60 ? { f, r: null, W: W0, H: H0, over: f.__headOver || holesOf(h, r, r.width / W0, h.closest('.lex-board-block')).over } : { f, r: null });
+          continue;
+        }
         if (!r) { rows.push({ f, r: null }); continue; }
         // A tile in the hand is drawn a little larger (a scale): the frame keeps the size of its place and takes the scale,
         // so the chat is not laid out anew when the tile is taken and when it is let go.
@@ -738,12 +775,18 @@
         }
         if (clip.t + clip.b >= H || clip.l + clip.rt >= W) { rows.push({ f, r: null }); continue; }
         const full = fullOf(h, wrap, r, clip, k);
-        rows.push({ f, r, W, H, k, clip, wrap, full, edge: full ? null : edgeOf(h, r, k, W, H, clip, wrap), holes: holesOf(h, r, k, wrap) });
+        const edge = full ? null : edgeOf(h, r, k, W, H, clip, wrap);
+        // The window of the corner of Lex fades in and out as it grows out of its button and folds (moveLex): its frame,
+        // a layer of its own, takes the same opacity.
+        const op = wrap && wrap.classList.contains('is-float') ? Number(getComputedStyle(wrap).opacity) : 1;
+        rows.push({ f, r, W, H, k, clip, wrap, full, edge, notch: full ? null : notchOf(h, wrap, r, edge, k), holes: holesOf(h, r, k, wrap), op });
       }
-      for (const { f, r, W, H, k, clip, wrap, full, edge, holes } of rows) {
+      for (const { f, r, W, H, k, clip, wrap, full, edge, notch, holes, op, over } of rows) {
         const s = f.el.style;
         if (!r) {
           if (s.visibility !== 'hidden') s.visibility = 'hidden';
+          if (W && H) { const w0 = `${W}px`; const h0 = `${H}px`; if (s.width !== w0) s.width = w0; if (s.height !== h0) s.height = h0; }
+          if (over != null) headIn(f, over);
           paintShown(f, false);
           continue;
         }
@@ -755,8 +798,10 @@
         if (s.width !== w) s.width = w;
         if (s.height !== ht) s.height = ht;
         if (s.transform !== tr) s.transform = tr;
+        const o = op >= 0 && op < 0.999 ? String(Math.round(op * 1000) / 1000) : '';
+        if (s.opacity !== o) s.opacity = o;
         // The frame is cut to the inner edge of its place always (edgeOf), and round the controls of the head (holes).
-        const outer = full ? full.d : edgePath(edge);
+        const outer = full ? full.d : notch ? notch.d : edgePath(edge);
         // A hole is cut only where the frame is: cut even-odd, a hole outside its edge would be a piece of the frame drawn
         // there (06.12.2026: the list of a unit over the chat gives the frame's left up — the hole under the button of the
         // list stood outside, the frame came back over the button, the mouse left it and the list blinked).
@@ -774,8 +819,12 @@
           s.maskRepeat = mk ? 'no-repeat' : '';
           s.webkitMaskRepeat = mk ? 'no-repeat' : '';
         }
-        notchIn(f, full ? full.room : 0);
-        headIn(f, holes.over);
+        notchIn(f, full ? full.room : notch ? notch.room : 0);
+        // The window of the corner always has its head, measured while it stands at its size (folded, or grown): in the
+        // frames of its growth (scaled) a pixel of the measure is several of the frame's — its room stays as it was, its
+        // feed does not move.
+        const fl = !!(wrap && wrap.classList.contains('is-float'));
+        headIn(f, (fl && k !== 1 && f.__headOver) || holes.over || (fl && f.__headOver) || 0);
         if (s.visibility !== 'visible') s.visibility = 'visible';
         // The marks of the tile under it (a message carried onto it, a tile merged into it) are drawn on the frame too.
         f.el.classList.toggle('is-drop', !!(wrap && wrap.classList.contains('is-drop')));

@@ -333,10 +333,11 @@
     function pickedOf(block) {
       return Math.min(tabs.get(block.id) || 0, block.chats.length - 1);
     }
-    // ── the corner of Lex (lex-board.js FIXED; docs/spec/20-chat.md, «Угловой блок Lex»): the main chat, live at any of
-    // the four sizes (Small too: its own field), a new chat when the tile holds none. Its head is the handle of its
-    // conversation: pulled (a mouse after 6 px, a finger held 420 ms) it comes out as a chat tile of its own, the corner is
-    // left with a new chat; a new chat is not pulled. Its pencil «New chat» leaves the conversation in the history of Lex.
+    // ── the corner of Lex (lex-board.js lexOf; docs/spec/20-chat.md, «Угол Lex — кнопка L»): the main chat, live in its
+    // window of one cell (raised by the button L, hidden while folded — its frame and the words in its field stay), a new
+    // chat when the layout holds none. Its head is the handle of its conversation: pulled (a mouse after 6 px, a finger held
+    // 420 ms) it comes out as a chat tile of its own; the corner keeps that chat, so it is not drawn while the tile stands
+    // (L lights the tile). A new chat is not pulled. Its pencil «New chat» leaves the conversation in the history of Lex.
     const CORNER_NEW = Object.freeze({ kind: 'lex', chatKey: NEW, title: 'Lex' });
     const cornerRef = (block) => (block && block.chat && block.chat.chatKey ? Object.assign({ kind: 'lex' }, block.chat) : CORNER_NEW);
     // slot → the key the corner left (pulled out, a new chat): a word of its frame still naming it is not the corner's chat.
@@ -1266,8 +1267,8 @@
       // by ⋯ → «Full screen» or a double click on the empty place of its head (the keys are in the chat then: its field
       // holds the cursor); the corner of Lex raised over it folds before (the keys in the corner or in the tile). Else, in a
       // chat opened from the search in the place of the list: the results again.
-      if (word === 'escape' && sp === space() && d.today.focused && (d.today.focused === blockId || d.today.lexUp)) { d.today.unfocus({ key: true }); return; }
-      // Lex answered in the corner while it stood folded into its button over a tile on the whole board: the dot on it.
+      if (word === 'escape' && sp === space() && (d.today.lexUp || (d.today.focused && d.today.focused === blockId))) { d.today.unfocus({ key: true }); return; }
+      // Lex answered in the corner while it stood folded into its button L: the dot on it.
       if (word === 'answered' && slot === slotOf(blockId) && d.today.lexAnswered) {
         const b0 = d.today.block(blockId);
         if (b0 && LB.isFixed && LB.isFixed(b0)) d.today.lexAnswered(sp);

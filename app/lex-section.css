@@ -1311,22 +1311,31 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
  * its content and as tall as everything in it (29.11.2026). */
 .lex-board .lex-board-focus > .lex-board-block { position: relative; flex: 1 1 auto; height: 100%; min-width: 0; }
 /* Its outline (05.12.2026, Gennady: «Пускай этот блок таким же образом окружает и с верхней стороны кнопочку Lex. И
- * заполняет во всю ширину поля.»): the tile fills the whole board, and while the Lex button stands it goes round it at the
- * bottom right, 8 from it on the left and on the top — lex-board.js notchPath, written as the tile's clip-path and as the
- * path of its line (an SVG: a border cannot follow the notch), the same outline clips its live frame (wc-board-live.js).
- * Nothing lies under the tile (no shadow: the clip would cut it). The line is the frame of a tile, --line, --line-strong
- * under the mouse or over its live chat (.is-pointed) in 120 ms; ::before is not drawn here. --lex-notch — the room at the
- * bottom of what scrolls in it, so its last line ends above the notch. */
-.lex-board.is-grid .lex-board-focus > .lex-board-block::before { content: none; }
+ * заполняет во всю ширину поля.»): the tile fills the whole board and goes round the button L at the bottom right, 8 from
+ * it on the left and on the top — lex-board.js notchPath, written as the tile's clip-path and as the path of its line (an
+ * SVG: a border cannot follow the notch), the same outline clips its live frame (wc-board-live.js). Since 07.12.2026 the
+ * same for the tile of the grid whose bottom right corner is the board's (.has-notch, lex-board.js notchOn) — any tile, not
+ * only the one on the whole board. Nothing lies under such a tile (no shadow: the clip would cut it). The line is the
+ * frame of a tile, --line, --line-strong under the mouse or over its live chat (.is-pointed) in 120 ms, and it takes the
+ * rings of the states ::before draws on the others (active, Swap, landed, found); ::before is not drawn here. --lex-notch
+ * — the room at the bottom of what scrolls in it, so its last line ends above the notch. */
+.lex-board.is-grid .lex-board-focus > .lex-board-block::before, .lex-board.is-grid .lex-board-block.has-notch::before { content: none; }
 .lex-board-notch-line { position: absolute; left: 0; top: 0; z-index: 5; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .lex-board-notch-line > path { fill: none; stroke: var(--line); stroke-width: 1; transition: stroke 120ms ease; }
-.lex-board-focus > .lex-board-block:is(:hover, .is-pointed) > .lex-board-notch-line > path { stroke: var(--line-strong); }
-.lex-board.has-lexbtn > .lex-board-focus > .lex-board-block { --lex-notch: 60px; }
+.lex-board-block:is(:hover, .is-pointed) > .lex-board-notch-line > path { stroke: var(--line-strong); }
+.lex-board-block.is-active > .lex-board-notch-line > path { stroke: color-mix(in srgb, var(--lex-reply) 65%, transparent); }
+.lex-board-block.is-swap > .lex-board-notch-line > path { stroke: var(--lex-reply); stroke-width: 2; }
+.lex-board-block.is-landed > .lex-board-notch-line > path { animation: lex-board-landed-line 600ms ease-out; }
+.lex-board-block.is-found > .lex-board-notch-line > path { animation: lex-board-found-line 1.2s ease-out; }
+@keyframes lex-board-landed-line { 0%, 50% { stroke: var(--line-strong); stroke-width: 2; } }
+@keyframes lex-board-found-line { 0%, 40% { stroke: var(--attention, var(--line-strong)); stroke-width: 2.5; } }
+@media (prefers-reduced-motion: reduce) { .lex-board-block:is(.is-landed, .is-found) > .lex-board-notch-line > path { animation: none; } }
+.lex-board.has-lexbtn .lex-board-block.has-notch { --lex-notch: 60px; }
 /* What scrolls in it scrolled to the end: its last line ends above the notch (a list, a reader, a pane of a block, a screen;
  * a page of Docs keeps more room of its own at its end). */
-.lex-board.has-lexbtn > .lex-board-focus > .lex-board-block :is(.lex-today.lex-tile, .lex-tile-pane, .lex-unit-read, .lex-board-ent-body, .lex-board-list-rows) { padding-bottom: var(--lex-notch); }
+.lex-board.has-lexbtn .lex-board-block.has-notch :is(.lex-today.lex-tile, .lex-tile-pane, .lex-unit-read, .lex-board-ent-body, .lex-board-list-rows) { padding-bottom: var(--lex-notch); }
 /* A button across the bottom of a column (a letter's «Open the news») ends left of the notch. */
-.lex-board.has-lexbtn > .lex-board-focus > .lex-board-block .lex-unit-open { margin-right: var(--lex-notch); }
+.lex-board.has-lexbtn .lex-board-block.has-notch .lex-unit-open { margin-right: var(--lex-notch); }
 /* ── The whole board (04.12.2026, Gennady: «кнопочка … она мне нравится», and he found no way back; docs/spec/20-chat.md,
  * «Плитка на всю доску и Lex в ней»; В7.122–В7.124) ────────────────────────────────────────────────────────────────
  * On the right of the head of the tile: the exit button (two arrows in), always seen, the zone 44 of an icon button, 6 from
@@ -1334,10 +1343,12 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 .lex-board-focus > .lex-board-block > .lex-today > .lex-today-head:first-child { padding-right: 44px; }
 .lex-board-exit { position: absolute; top: 6px; right: 6px; z-index: 2; }
 .lex-board-exit svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-/* The corner of Lex folded (В7.123): a button 44 at the bottom right of the board, in the notch of the tile (above): 8 from
- * the tile on the left and on the top, as the board's own margin; the mark of Lex 28 on --bg-raised, the radius of the mark
- * of the rail (10, the notch's concave corner 18 round it), the shadow of what floats; the dot of the unread (В7.48) at its
- * top right when Lex answered meanwhile. */
+/* The corner of Lex (В7.123, 07.12.2026: always folded): a button 44 at the bottom right of the board, on every layout, in
+ * the notch of the tile there (above): 8 from it on the left and on the top, as the board's own margin; the mark of Lex 28
+ * on --bg-raised, the radius of the mark of the rail (10, the notch's concave corner 18 round it, one centre), a line 1 of
+ * --line inside its edge — no shadow: it stands in its notch, over nothing (a shadow of 0 10px 40px fell on the tile round
+ * the notch, its centre 10 lower than the corner's — a second, darker curve, not parallel to the button; 07.12.2026); the
+ * dot of the unread (В7.48) at its top right when Lex answered meanwhile. */
 .lex-board-lexbtn {
   -webkit-appearance: none;
   appearance: none;
@@ -1355,7 +1366,7 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
   border: 0;
   border-radius: 10px;
   background: var(--bg-raised);
-  box-shadow: var(--shadow-lg);
+  box-shadow: inset 0 0 0 1px var(--line);
   cursor: pointer;
   transition: background-color 120ms ease;
 }
@@ -1363,11 +1374,21 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 .lex-board-lexbtn[aria-expanded="true"] { background: var(--bg-active); }
 .lex-board-lexbtn svg { display: block; width: 28px; height: 28px; }
 .lex-board-lexbtn > .lex-section-count.is-dot:not([hidden]) { position: absolute; top: 6px; right: 6px; display: block; min-width: 0; width: 8px; height: 8px; padding: 0; }
-/* The corner raised (В7.124): the same tile of the grid stands over the tile on the whole board as a window of one cell at
- * the bottom right, just above its button (lex-board.js putFloat) — seen in the hidden grid, over the frames of the tile (6),
- * its own frame over it (wc-app.css .lex-live-frame.is-float); the radius of a tile, the shadow of what floats. The board
- * does not darken: the tile under it stays in use. Its zones of the hand are not there. */
-.lex-board.has-lex-up > .lex-board-scroll .lex-board-block.is-float { visibility: visible; z-index: 8; box-shadow: var(--shadow-lg); }
+/* The corner raised (В7.124): its window of one cell stands at the bottom right of the board, just above its button
+ * (lex-board.js putFloat), over the tiles of the grid and over the tile on the whole board (seen in the hidden grid), over
+ * the frames of the tiles (6), its own frame over it (wc-app.css .lex-live-frame.is-float); the radius of a tile, the
+ * shadow of what floats. The board does not darken: the tiles under it stay in use. It has no zones of the hand. Folded —
+ * not seen, still laid out at its place (.is-folded: its frame hidden with it at its size, kept with what is typed in it,
+ * so its chat is laid out once and not anew when it rises). It grows out of the button and goes back
+ * into it (Material «container transform»: in 300 ms, out 250 ms, cubic-bezier(0.4, 0, 0.2, 1)): from the button's width
+ * (--lex-from-s, lex-board.js putFloat) and its place, 52 lower (the button 44 and the gap 8), from its bottom right corner;
+ * with less motion asked — at once. */
+.lex-board.is-grid .lex-board-block.is-folded { visibility: hidden; pointer-events: none; }
+.lex-board.is-grid .lex-board-block.is-float { visibility: visible; z-index: 8; box-shadow: var(--shadow-lg); transform-origin: 100% 100%; }
+.lex-board.is-grid .lex-board-block.is-float.is-lex-from { scale: var(--lex-from-s, 0.1); translate: 0 52px; opacity: 0; }
+.lex-board.is-grid .lex-board-block.is-float.is-lex-in { transition: scale 300ms cubic-bezier(0.4, 0, 0.2, 1), translate 300ms cubic-bezier(0.4, 0, 0.2, 1), opacity 300ms cubic-bezier(0.4, 0, 0.2, 1); }
+.lex-board.is-grid .lex-board-block.is-float.is-lex-out { transition: scale 250ms cubic-bezier(0.4, 0, 0.2, 1), translate 250ms cubic-bezier(0.4, 0, 0.2, 1), opacity 250ms cubic-bezier(0.4, 0, 0.2, 1); pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .lex-board.is-grid .lex-board-block.is-float:is(.is-lex-in, .is-lex-out) { transition: none; } }
 @media (prefers-reduced-motion: reduce) { .lex-board.is-grid .lex-board-block.is-landed::before { animation: none; } }
 /* One cell (1×1): the mark of the block and its number, nothing else; a press opens what it stands for. */
 .lex-board-block > .lex-today.lex-board-icon, .lex-peek-body > .lex-today.lex-board-icon { display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 0; }
@@ -1509,6 +1530,9 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 .lex-board-pane-chat.is-live > .lex-board-chat-head { position: absolute; top: 0; left: 0; right: 0; z-index: 2; pointer-events: none; }
 .lex-board-pane-chat.is-live > .lex-board-chat-head > * { pointer-events: auto; }
 .lex-board-pane-chat.is-live > .lex-board-chat-head > :is(.lex-board-head-fill, .lex-today-title) { pointer-events: none; }
+/* The head of the window of the corner of Lex is its handle (07.12.2026: carried by its head onto the board, as a chat tile;
+ * its frame gives that place up, wc-board-live.js holesOf): its empty place takes the press, a hand over it. */
+.lex-board-pane-chat.is-live > .lex-board-corner-head > .lex-board-head-fill { pointer-events: auto; cursor: grab; }
 .lex-board-chat-head { flex: 0 0 auto; gap: 8px; padding: 0 6px 0 12px; }
 .lex-board-chat.is-live > .lex-board-chat-head { padding-left: 4px; }
 .lex-board-pane-chat > .lex-board-chat-head { height: 52px; min-height: 0; padding: 4px calc(10px + var(--lex-head-more, 0px)) 4px 4px; gap: 8px; background: transparent; }

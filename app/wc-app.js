@@ -1887,6 +1887,8 @@
       // webchat/wc-board-open.js): Escape brings it back to its cell first, with what is open in it. A screen open in the
       // tile in use otherwise: its last level goes, the screen then.
       const full = today.focused && !quick && !overBoard();
+      // The corner of Lex raised as its window (any layout, 07.12.2026): Escape folds it into the button L first.
+      if (boardOn() && today.lexUp && !today.busy && !quick && !typing && !overBoard()) { e.preventDefault(); today.unfocus({ key: true }); return; }
       if (boardOn() && !today.busy && !quick && !typing && !full) {
         const id = today.focused || (boardChat && boardChat.tapped);
         if (id && ((boardSection && boardSection.escape(id)) || (boardUnit && boardUnit.escape(id)) || (boardChat && boardChat.escape(id)))) {
@@ -2394,8 +2396,15 @@
     // holds it — where it opens there.
     pulled: (sp, id, on, pull) => { WcUI.closeMenu(); if (boardChat) boardChat.pulled(sp, id, on, !!(pull && pull.loud)); },
     unitDock: (id, ref) => (boardUnit ? boardUnit.dock(id, ref) : null),
-    // The corner of Lex raised as a window over a tile on the whole board: the keys to its field.
-    raised: (sp, id) => { if (boardChat && boardChat.focusField) boardChat.focusField(`${sp}|${id}`); },
+    // The corner of Lex raised as its window: the keys to its field. Its chat standing as a tile (ref — that chat, the
+    // button L pressed): that tile's tab of it picked, the keys to its field.
+    raised: (sp, id, ref) => {
+      if (!boardChat) return;
+      const b = ref && today.block ? today.block(id) : null;
+      const LB = global.LexBoard;
+      if (b && Array.isArray(b.chats) && b.chats.length > 1 && LB && boardChat.showIn) boardChat.showIn(id, (r) => LB.refKey(r) === LB.refKey(ref));
+      if (boardChat.focusField) boardChat.focusField(`${sp}|${id}`);
+    },
     // «Add block»: the menu at the empty cell pressed (none — at the first free one).
     catalog: (cell) => { if (catalog) catalog.open(cell); },
     // A new space for the blocks of before that have no cell on the screen (lex-today.js spillTo): no question, its own mark.

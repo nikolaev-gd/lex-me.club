@@ -79,7 +79,8 @@
 //   after(ms, fn)          fn once, that much later (a layout that was not read, what a deleted folder left: dropTiles, sweep)
 //   unitDock(id, ref)      the unit of that tile holds that chat → { path, go() → undo } (wc-board-unit.js dock), or null
 //   refreshed()            the board was asked to draw again (the panel of what came from outside draws its tile too)
-//   raised(space, id)      the corner of Lex (id) raised as a window over a tile on the whole board: the keys to its field
+//   raised(space, id, ref) the corner of Lex (id) raised as its window: the keys to its field; or, its chat standing as a
+//                          tile of the board (ref — that chat), that tile lit: its tab picked, the keys to its field
 // create(deps) gives: setActive(on), setLayout('blocks' | 'board'), warm(), lookNow(), shown, answer, layout, and for the
 // board: boardOn(), undo(), canUndo, versions(), pickVersion(i), resetLayout(), isDefaultLayout, unfocus({ key }) (Escape folds the
 // corner of Lex raised over the tile first), focused, busy, lexUp, lexAnswered(space) (the dot of the folded corner),
@@ -213,29 +214,30 @@
   const cell = (x, y, w, h) => ({ x, y, w, h });
   const T = (id, x, y, w, h, ref) => Object.assign({ id }, ref ? { ref } : {}, cell(x, y, w, h));
   // The spaces of the screen 4 × 2 (Gennady 04.12.2026, «экран как у айпада»): every default fills the eight cells, of the
-  // four sizes only, and the bottom right cell of each is the corner of Lex (`lexmain`, the main chat; lex-board.js FIXED —
-  // the canvas «Постоянный блок Lex в правом нижнем углу», board 5, 04.12.2026). Today — Your move Tall, Day, Agents, the widget of
-  // the calendar (05.12.2026, in the place of News, which has its space), the shopping list and the chats of Lex Small; People — the chats with the chat open Large, the meeting, what waits and a
-  // page Small; Agents — the agents and their chats Tall, what waits, the chats of Lex and a page Small; Docs — the pages
-  // Tall, a page Large, the chats of Lex Small. A space of its own starts with the corner alone (EMPTY_LAYOUT).
-  const CORNER = (w, h) => Object.assign(T('lexmain', 4 - (w || 1), 2 - (h || 1), w || 1, h || 1), { fixed: 'br' });
+  // four sizes only. The corner of Lex (`lexmain`, the main chat) holds no cell since 07.12.2026: it is the button L at the
+  // bottom right of every space (lex-board.js, `lex` of the layout), and the tile of the fourth column takes the whole
+  // column, going round the button. Today — Your move Tall, Day, Agents, the widget of the calendar (05.12.2026, in the
+  // place of News, which has its space) and the shopping list Small, the chats of Lex Tall; People — the chats with the
+  // chat open Large, the meeting and what waits Small, a page Tall; Agents — the agents and their chats Tall, what waits
+  // and the chats of Lex Small, a page Tall; Docs — the pages Tall, a page Large, the chats of Lex Tall. A space of its own
+  // starts empty, with the button (EMPTY_LAYOUT).
   const SPACE_DEFS = {
-    today: { v: 2, cols: [], g: 5, tiles: [
-      CORNER(), T('waiting', 0, 0, 1, 2), T('day', 1, 0, 1, 1), T('agents', 2, 0, 1, 1), T('month', 1, 1, 1, 1),
-      T('shopping', 2, 1, 1, 1), T('lexchats', 3, 0, 1, 1),
+    today: { v: 2, cols: [], g: 6, tiles: [
+      T('waiting', 0, 0, 1, 2), T('day', 1, 0, 1, 1), T('agents', 2, 0, 1, 1), T('month', 1, 1, 1, 1),
+      T('shopping', 2, 1, 1, 1), T('lexchats', 3, 0, 1, 2),
     ] },
-    people: { v: 2, cols: [], g: 5, tiles: [
-      CORNER(), T('messenger', 0, 0, 2, 2), T('meeting', 2, 0, 1, 1), T('waiting', 2, 1, 1, 1), T('dpeoplepage', 3, 0, 1, 1, {}),
+    people: { v: 2, cols: [], g: 6, tiles: [
+      T('messenger', 0, 0, 2, 2), T('meeting', 2, 0, 1, 1), T('waiting', 2, 1, 1, 1), T('dpeoplepage', 3, 0, 1, 2, {}),
     ] },
-    agents: { v: 2, cols: [], g: 5, tiles: [
-      CORNER(), T('agents', 0, 0, 1, 2), T('agentchats', 1, 0, 1, 2), T('waiting', 2, 0, 1, 1), T('lexchats', 2, 1, 1, 1),
-      T('dagentpage', 3, 0, 1, 1, {}),
+    agents: { v: 2, cols: [], g: 6, tiles: [
+      T('agents', 0, 0, 1, 2), T('agentchats', 1, 0, 1, 2), T('waiting', 2, 0, 1, 1), T('lexchats', 2, 1, 1, 1),
+      T('dagentpage', 3, 0, 1, 2, {}),
     ] },
-    docs: { v: 2, cols: [], g: 5, tiles: [
-      CORNER(), T('pages', 0, 0, 1, 2), T('ddocspage', 1, 0, 2, 2, {}), T('lexchats', 3, 0, 1, 1),
+    docs: { v: 2, cols: [], g: 6, tiles: [
+      T('pages', 0, 0, 1, 2), T('ddocspage', 1, 0, 2, 2, {}), T('lexchats', 3, 0, 1, 2),
     ] },
   };
-  const EMPTY_LAYOUT = { v: 2, cols: [], g: 5, tiles: [CORNER()] };
+  const EMPTY_LAYOUT = { v: 2, cols: [], g: 6, tiles: [] };
   // Every block a space may hold (by its id, or by the kind of a tile that stands many times — lex-board.js KIND_OF). Any
   // of them takes any of the four sizes and draws for its pixels (Gennady 04.12.2026). `list` — a list of levels (a chat
   // carried over it lands nowhere); `rows` — a list of rows, not of levels.
@@ -246,7 +248,7 @@
     month: true,
     agents: LIST, news: LIST, messenger: LIST, pinned: LIST, agentchats: LIST, lexchats: LIST, folder: LIST, pages: LIST,
     chat: true, doc: true,
-    // The corner of Lex: the main chat, in the bottom right corner of every space (lex-board.js FIXED, wc-board-chat.js).
+    // The corner of Lex: the main chat, the button L at the bottom right of every space (lex-board.js lexOf, wc-board-chat.js).
     lexmain: true,
     // The screen of whom a chat is with, pulled out of a unit by its head (a person's card, a group's, an agent's passport).
     entity: true,
@@ -475,8 +477,8 @@
     // faces, or one line; medium — the lines that fit; large — everything, scrolling inside. The stored layout is the
     // truth; these defaults stand only for a space that has none stored.
     // News (the designer's, 29.11.2026: «News на видное место»): a space of its own on the rail after Docs — the news
-    // Large, the chats of Lex and what waits Tall beside it (the screen 4 × 2, 04.12.2026).
-    const NEWS_DEF = { v: 2, cols: [], g: 5, tiles: [CORNER(), { id: 'news', x: 0, y: 0, w: 2, h: 2 }, { id: 'lexchats', x: 2, y: 0, w: 1, h: 2 }, { id: 'waiting', x: 3, y: 0, w: 1, h: 1 }] };
+    // Large, the chats of Lex and what waits Tall beside it (the screen 4 × 2, 04.12.2026; the corner of Lex a button, 07.12.2026).
+    const NEWS_DEF = { v: 2, cols: [], g: 6, tiles: [{ id: 'news', x: 0, y: 0, w: 2, h: 2 }, { id: 'lexchats', x: 2, y: 0, w: 1, h: 2 }, { id: 'waiting', x: 3, y: 0, w: 1, h: 2 }] };
     const defOf = (sp) => SPACE_DEFS[sp] || (sp === 'news' ? NEWS_DEF : EMPTY_LAYOUT);
     const LISTS = new Set(['messenger', 'pinned', 'agentchats', 'lexchats']);
     const LB = global.LexBoard;
@@ -1005,8 +1007,8 @@
         pullMenu: deps.menu ? (at, items) => deps.menu({ left: at.x, right: at.x, top: at.y, bottom: at.y, width: 0, height: 0 }, items) : null,
         // A right click on a tile: what its content can do (wc-app.js contentItems).
         contentMenu: deps.contentItems ? (id) => deps.contentItems(id) : null,
-        // The corner of Lex raised over a tile on the whole board: the keys go to its field (wc-app.js deps.raised).
-        lexRaised: (id) => { if (deps.raised) deps.raised(sp, id); },
+        // The corner of Lex raised (or the tile of its chat lit by L): the keys go to its field (wc-app.js deps.raised).
+        lexRaised: (id, ref) => { if (deps.raised) deps.raised(sp, id, ref || null); },
         // A block or a row dropped on the entry of another space in the rail goes there (zahod 4).
         outside: deps.outside ? {
           // The entry lights only when that space has a free place of this size (its layout read; not read yet — read
@@ -1543,14 +1545,14 @@
       },
       resetLayout() { const b = boards.get(space); return !!(b && boardOn() && record(space, LB.normalize(null, defOf(space), KNOWN), 'Reset layout')); },
       get isDefaultLayout() { const b = boards.get(space); return !b || b.store.isDefault; },
-      // Escape (o.key) folds the corner of Lex raised over the tile first, and leaves the whole board the next time.
+      // Escape (o.key) folds the corner of Lex raised first, and leaves the whole board the next time.
       unfocus(o) {
         const b = boards.get(space);
         if (!b) return false;
         if (o && o.key && b.engine.lexUp) return b.engine.fold();
         return !!b.engine.unfocus();
       },
-      // The corner of Lex stands raised over the tile on the whole board (lex-board.js raiseLex).
+      // The corner of Lex stands raised as its window (lex-board.js raiseLex), over any layout.
       get lexUp() { const b = boards.get(space); return !!(b && b.engine.lexUp); },
       // Lex answered in the corner while it was folded into its button: the dot on the button (the corner's own space only).
       lexAnswered(sp) { const b = boards.get(sp || space); return !!(b && b.engine.lexAnswered()); },
@@ -1640,8 +1642,8 @@
         const b = boards.get(space);
         if (!b) return false;
         const l = JSON.parse(JSON.stringify(b.store.layout));
-        const t = l.tiles.find((x) => x.id === id);
-        if (!t || !LB.isFixed(t)) return false;
+        const t = id === LB.CORNER ? l.lex : null;
+        if (!t || typeof t !== 'object') return false;
         const r = ref ? LB.chatRef(ref) : null;
         if (ref && !r) return false;
         if (LB.refKey(t.chat) === LB.refKey(r) && (!r || (t.chat && t.chat.title === r.title))) return true;

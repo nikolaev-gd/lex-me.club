@@ -12,10 +12,15 @@
 // its check (check: no overlap, inside 4×2, only the four sizes); a change that does not pass is not made. (Replaces the
 // decisions of 29.11 «any size by cells», 30.11 «blocks keep their size, they go down», 02.12 «wider than 16».)
 //
-// THE CORNER OF LEX (04.12.2026, the canvas 2YbWFZAh1WynrW9EoR9WJB, board 5): the tile `lexmain` (FIXED: 'br') stands in the
-// bottom right cell of every space. planLayout never places, swaps or removes it; a resize keeps its bottom right corner
-// (cornerRect) and is asked by its edges n, w, nw only; check({ corner }) refuses a layout without it or off its corner. Its
-// head pulls the conversation it holds (`chat`) out onto a free cell only; every conversion lays it first.
+// THE CORNER OF LEX (Gennady 07.12.2026, replaces the cell of 04.12.2026): the main chat of Lex holds NO cell of the board —
+// on every space and at every layout it is the button L, 44 at the bottom right of the board, 8 from its right and bottom
+// edges; its cells are the board's for the other tiles. The layout keeps what it shows apart from the tiles — `lex: { chat? }`
+// (lexOf; a board whose owner knows `lexmain` always has it, check({ corner })). A press on L raises the chat as a window of
+// one cell over the bottom right of the board, just above the button (raiseLex); L again or Escape folds it. Its head pulls
+// its conversation out onto a free cell as a chat tile — the corner keeps that chat, so L then lights that tile and gives it
+// the cursor instead of a second frame of the same chat (lexTile). The tile whose bottom right corner is the board's goes
+// round the button (notchPath: its clip, its line, the clip of its live frame, its zones of the hand); so does an empty cell
+// there, and the tile on the whole board.
 //
 // What a person does (create):
 //   • a tile dragged by its HEAD only (after 6 px): it follows the mouse see-through (0.85, the far shadow), its place
@@ -50,12 +55,13 @@
 // placed children of one grid that are never reordered: a move is new coordinates, not a move in the page — the live chat
 // (the window's one thread and field), a live document keep their scroll, focus and caret.
 //
-// The layout (the account keeps it, user_settings.data.homeLayout.<space>-g5, supabase/migrations/home_layout.sql — the
+// The layout (the account keeps it, user_settings.data.homeLayout.<space>-g6, supabase/migrations/home_layout.sql — the
 // door wants an object with `cols`, so `cols: []` is written beside):
-//   { v: 2, cols: [], g: 5, tiles: [{ id, x, y, w, h, chats?: [ref], ref?: { … }, path?: [key], split?: { <kind>: px },
-//     hide?: true }] }
+//   { v: 2, cols: [], g: 6, lex?: { chat?: ref }, tiles: [{ id, x, y, w, h, chats?: [ref], ref?: { … }, path?: [key],
+//     split?: { <kind>: px }, hide?: true }] }
 // x 0…3, y 0…1, w and h 1 or 2. `split` — the widths set by the borders of its columns (webchat/wc-board-nav.js widthsOf,
-// cleanSplit); `hide` — the list of the unit hidden, the open thing the whole width (В7.120, wc-board-unit.js). The key is its own (keyOf): the layouts of before — `<space>-g4` (any size in 16 columns), `<space>` (the
+// cleanSplit); `hide` — the list of the unit hidden, the open thing the whole width (В7.120, wc-board-unit.js); `lex` — the
+// corner of Lex (lexOf). The key is its own (keyOf): the layouts of before — `<space>-g5` (the corner in a cell), `<space>-g4` (any size in 16 columns), `<space>` (the
 // designer's grid, the columns) — are read once, never written (store, `legacy`), and laid into the 8 cells (convert):
 // every block to the nearest of the four sizes (≤ 6 of 16 columns — 1 column, else 2; ≤ 4 rows — 1 row, else 2), by its
 // old order (y, x) to the first free places; what does not fit goes to a space of its own «<name> 2» (o.overflow).
@@ -72,7 +78,8 @@
 //            { swap: [a, b] } | { add: tile, x?, y? } | { remove: id }; layout null when it cannot be (why says why);
 //            check(before, after, { delta, size, corner }) → '' or why not (corner: the corner of Lex must stand);
 //            textSize(l) — as the server counts
-//   LexBoard.FIXED ({ lexmain: 'br' }), CORNER, isFixed(t), anchored(rect), cornerRect(w, h) — the corner of Lex
+//   LexBoard.FIXED ({ lexmain: 'br' }), CORNER, isFixed(t), lexOf(l) — the corner of Lex ({ id: CORNER, chat? } or null),
+//            lexTileOf(l) — the chat tile holding the corner's chat, atCorner(rect) — its bottom right is the board's
 //   LexBoard.normalize(raw, def, known) → a valid layout; convert(raw, def, known) → { layout, rest } (rest — what did not fit)
 //   LexBoard.place(l, id, x, y), resize(l, id, w, h), resizeTo(l, id, rect), swap(l, a, b), add(l, tile, x?, y?),
 //            remove(l, id), merge(l, from, to), mergeRef(l, ref, to), unmerge(l, id), take(l, id), append(l, tile),
@@ -116,7 +123,8 @@
   // The button «Add block here» in the top-left corner of an empty cell (Gennady 05.12.2026): a zone of 44 at 6 from the
   // cell's left and top, its face 42 in the middle of it. The menu «Add block» stands under the face (wc-board-add.js).
   const ADD_BUTTON = { inset: 6, zone: 44, face: 42 };
-  const GRID = 5;           // the mark of a layout of the screen 4×2 (04.12.2026); 4 — any size in 16 columns, 3 — seven sizes
+  const GRID = 6;           // the mark of a layout of the screen 4×2 with the corner of Lex as a button (07.12.2026); 5 — the
+                            // same screen with the corner in its bottom right cell; 4 — any size in 16 columns, 3 — seven sizes
   const OLD_COLS = 16;      // the layouts of before (g 3, g 4, none): 16 columns
   // The cell of before with its gap, in px (64 × 110, 8 between): what a block draws is still told in those cells, counted
   // from its pixels (cellsOf) — every kind keeps its own rules of what fits (a list's lines, a chat's field, a unit's levels).
@@ -142,21 +150,18 @@
   // «Pinned» and «Shopping list» stand once: their ids are their kinds, though their letters read as a made id (the
   // block Pinned drew the pages of Docs from 4×3 up, the check of 30.11.2026).
   const MANY_ID = /^(?!(?:pinned|shopping)$)([cfdpse])[a-z0-9]{4,24}$/;
-  // The tiles fixed to a corner of the screen (Gennady 04.12.2026, the canvas «Постоянный блок Lex в правом нижнем углу»,
-  // board 5): the id → the corner. «lexmain» — the main chat of Lex, in the bottom right corner of EVERY space: its right
-  // and bottom borders are the board's (column 4, row 2) at any of the four sizes; it is never moved, swapped, removed
-  // nor carried to another space, and it grows up and to the left only. It holds the chat of Lex it shows (`chat`, a
-  // chatRef; none — a new chat). A board whose owner knows it (`known.lexmain`) always has it: every layout read is laid
-  // with the corner first (convert), and the store writes none without it (check, `corner`).
+  // The corner of Lex (Gennady 07.12.2026: «угол Lex на доске всегда свёрнут в кнопку L … клетки под угол в сетке больше
+  // нет»): «lexmain», the main chat of Lex, of EVERY space, folded into the button L at the bottom right of the board. It is
+  // no tile of the grid: the layout keeps what it shows in `lex` ({ chat? } — a chatRef; none — a new chat), never in
+  // `tiles`. A board whose owner knows it (`known.lexmain`) always has it (convert gives `lex`, the store writes none
+  // without it — check, `corner`); a layout of before that had it in its bottom right cell gives that cell up (readScreen).
   const FIXED = Object.freeze({ lexmain: 'br' });
   const CORNER = 'lexmain';
   const isFixed = (t) => !!(t && Object.prototype.hasOwnProperty.call(FIXED, t.id));
-  // Its right and bottom borders are the board's.
-  const anchored = (r) => !!r && r.x + r.w === COLS && r.y + r.h === ROWS;
-  // The rect of a fixed tile of that size: anchored in its corner.
-  const cornerRect = (w, h) => ({ x: COLS - w, y: ROWS - h, w, h });
-  // The zones of the hand of a fixed tile: its left and top borders and their corner (its right and bottom are the board's).
-  const FIXED_EDGES = ['n', 'w', 'nw'];
+  // The corner of a layout as a block (lex-today.js block(id), wc-board-chat.js live): { id, chat? }, or null.
+  const lexOf = (l) => (l && l.lex && typeof l.lex === 'object' ? Object.assign({ id: CORNER }, clone(l.lex)) : null);
+  // A rect whose bottom right corner is the board's: it goes round the button L (notchPath).
+  const atCorner = (r) => !!r && r.x + r.w === COLS && r.y + r.h === ROWS;
 
   const int = (v, lo, hi, d) => {
     const n = Math.round(Number(v));
@@ -173,8 +178,10 @@
   // The key of a space's layout in the account (homeLayout.<key>, home_layout.sql). The screen 4×2 lives under a key of
   // its own: a client of before reads and writes `<space>-g4` and can never touch this one; the first reading takes the
   // old keys once (store, `legacy`).
+  // `<space>-g6` since 07.12.2026: the corner of Lex holds no cell; a client of before reads and writes `<space>-g5`, where
+  // the corner still takes the bottom right cell — the two never lay each other's layout anew.
   const keyOf = (space) => `${space || 'today'}-g${GRID}`;
-  const legacyKeys = (space) => [`${space || 'today'}-g4`, space || 'today'];
+  const legacyKeys = (space) => [`${space || 'today'}-g5`, `${space || 'today'}-g4`, space || 'today'];
   // The levels (columns) a list of this width shows: k fit when 260·(k−1) + 320 ≤ width (the designer's one rule). The one
   // pair of numbers of the app: a list is 260 and more, what stands open 320 (webchat/wc-board-nav.js lays the columns by it).
   const LIST_MIN = 260;
@@ -323,8 +330,6 @@
   }
   function descOf(t) {
     if (!t || !t.id) return [];
-    // The corner of Lex stands for the chat it shows (a row of that chat lights it, no second tile of it).
-    if (isFixed(t)) return t.chat && refKey(t.chat) ? [`chat:${refKey(t.chat)}`] : [`id:${t.id}`];
     if (isChat(t)) return t.chats.map((c) => `chat:${refKey(c)}`).filter((s) => s.length > 5);
     const k = kindOf(t.id);
     const r = t.ref && typeof t.ref === 'object' ? t.ref : {};
@@ -337,17 +342,11 @@
   }
   // The layout without the chat that a tab of a chat tile carries out (`from.chat`): the tile keeps the others, at its
   // place and size. Nothing to leave — the layout as it is.
-  // The corner of Lex its conversation is pulled out of (`from.chat` — the key of its chat) is left with a new chat, in
-  // the same change: one step of undo puts the conversation back into the corner and takes its tile away.
+  // The corner of Lex its conversation is pulled out of keeps that chat (07.12.2026): the tile stands for it on the board
+  // from now on (lexTileOf), the button L lights it.
   function leaving(l, p) {
     const f = p && p.from;
     const t = f && f.chat && l ? find(l, f.id) : null;
-    if (t && isFixed(t)) {
-      if (!t.chat || refKey(t.chat) !== f.chat) return l;
-      const out = clone(l);
-      delete find(out, f.id).chat;
-      return out;
-    }
     if (!t || !isChat(t) || t.chats.length < 2) return l;
     const out = clone(l);
     const b = find(out, f.id);
@@ -386,7 +385,17 @@
   const chatCount = (l) => l.tiles.filter(isChat).length;
   const ids = (l) => (l && Array.isArray(l.tiles) ? l.tiles.map((t) => t.id) : []);
   const find = (l, id) => l.tiles.find((t) => t.id === id) || null;
-  const blockOf = (l, id) => { const t = l && Array.isArray(l.tiles) ? find(l, id) : null; return t ? clone(t) : null; };
+  const blockOf = (l, id) => {
+    if (id === CORNER) return lexOf(l);
+    const t = l && Array.isArray(l.tiles) ? find(l, id) : null;
+    return t ? clone(t) : null;
+  };
+  // The chat tile of the board that holds the chat of the corner of Lex (pulled out of it, or put there from a list), or null.
+  function lexTileOf(l) {
+    const c = lexOf(l);
+    const k = c && c.chat ? refKey(c.chat) : '';
+    return k && Array.isArray(l.tiles) ? l.tiles.find((t) => isChat(t) && t.chats.some((x) => refKey(x) === k)) || null : null;
+  }
 
   // ── the placing: one function for every change of the board (Gennady 04.12.2026: «место фиксированное») ──
   // planLayout(l, op) never changes what it is given. It makes the one change asked — and nothing else moves:
@@ -447,7 +456,7 @@
       if (!t) return no(`${id}: no such tile`);
       const r = op.place != null ? { x: op.x, y: op.y, w: t.w, h: t.h } : rectOf(op.rect || {});
       if (same(r, rectOf(t))) return no('nothing to change');
-      if (isFixed(t) && (op.place != null || !anchored(r))) return no(`${id}: fixed to its corner`);
+      if (isFixed(t)) return no(`${id}: the corner of Lex holds no cell`);
       if (!fits(out, r, id)) {
         const b = inside(r) ? blockers(out, r, id)[0] : null;
         return no(b ? `${id}: ${b.id} is in the way` : `${id}: no such place`);
@@ -495,7 +504,7 @@
   // The check before a layout is written and after every change (Lex's rule: a rule broken is pinned by a check): every
   // id once, the number of tiles the one expected (`delta`: +1 a row pulled out, −1 a tile removed), every tile on whole
   // cells inside the 4 × 2, of one of the four sizes, no two over each other (a tile not drawn too: it keeps its cells),
-  // the text fits the door; a fixed tile in its corner (and, with `corner`, the corner of Lex there). → '' when it holds,
+  // the text fits the door; no tile of the corner of Lex in a cell (and, with `corner`, the corner of Lex kept). → '' when it holds,
   // else why not (one line).
   function check(before, after, opt) {
     const o = opt || {};
@@ -507,12 +516,12 @@
       return `${ts.length} tiles, ${before.tiles.length + o.delta} expected`;
     }
     for (const t of ts) {
+      if (isFixed(t)) return `${t.id}: the corner of Lex holds no cell`;
       if (!inside(t)) return `${t.id}: off the ${COLS} × ${ROWS}`;
       if (!isUsual(t.w, t.h)) return `${t.id}: ${t.w} × ${t.h} is none of the four sizes`;
-      if (isFixed(t) && !anchored(t)) return `${t.id}: off its corner`;
     }
     // A board whose owner has the corner of Lex never loses it (the store's change: o.corner).
-    if (o.corner && !ts.some((t) => t.id === CORNER)) return `no ${CORNER} in its corner`;
+    if (o.corner && !lexOf(after)) return `no corner of Lex (${CORNER})`;
     for (let i = 0; i < ts.length; i++) {
       for (let j = i + 1; j < ts.length; j++) if (overlap(ts[i], ts[j])) return `${ts[i].id} over ${ts[j].id}`;
     }
@@ -526,8 +535,6 @@
   function resize(l, id, w, h) {
     const t = l && Array.isArray(l.tiles) ? find(l, id) : null;
     if (!t || !isUsual(w, h) || (t.w === w && t.h === h)) return null;
-    // A fixed tile keeps its corner: it grows up and to the left, and comes back down and to the right.
-    if (isFixed(t)) return settle(l, { resize: id, rect: cornerRect(w, h) });
     const dw = Math.max(0, w - t.w);
     const dh = Math.max(0, h - t.h);
     for (const [x, y] of [[t.x, t.y], [t.x - dw, t.y], [t.x, t.y - dh], [t.x - dw, t.y - dh]]) {
@@ -621,11 +628,6 @@
       if (!knows(known, n)) return null;
       n.ref = cleanRef(t.ref);
     } else if (!knows(known, n)) return null;
-    if (isFixed(n)) {
-      n.fixed = FIXED[id];
-      const c = chatRef(t.chat);
-      if (c) n.chat = c;
-    }
     if (!n.chats && Array.isArray(t.path) && t.path.length) n.path = cleanPath(t.path);
     const split = cleanSplit(t.split);
     if (split) n.split = split;
@@ -635,9 +637,10 @@
   }
   // Tiles laid on an empty screen one by one, each at `placeOf(tile, layout)` → { x, y, w, h } or null (no room): what has
   // no room goes to `rest` (its size kept).
-  // seed — a tile that stands before all of them (the corner of Lex).
-  function lay(list, placeOf, seed) {
-    const out = { v: 2, cols: [], g: GRID, tiles: seed ? [seed] : [] };
+  // corner — the corner of Lex of the layout ({ chat? }), kept beside the tiles (`lex`); none — this board has none.
+  function lay(list, placeOf, corner) {
+    const out = { v: 2, cols: [], g: GRID, tiles: [] };
+    if (corner) out.lex = corner;
     const rest = [];
     for (const t of list) {
       const r = placeOf(t, out);
@@ -646,30 +649,32 @@
     }
     return { layout: out, rest };
   }
-  // A layout of the screen (g: 5): every tile where it stands. One that cannot stand so (written by a client that knows
+  // A layout of the screen (g: 6, and 5 of before): every tile where it stands. One that cannot stand so (written by a client that knows
   // not the four sizes: the iPhone's «Add to Today» of before puts a 4×4 under the board) takes the nearest of the four
   // sizes at its place, else the first free place at that size, else Small in the first free cell; no cell — `rest`.
-  // The corner of Lex first, when the owner has it (Gennady 04.12.2026: «угол резервируется первым»): the one the layout
-  // keeps (its size, anchored; its chat), else a new one, Small. null — this board has none. Its id is taken (`seen`).
-  function cornerOf(list, known, seen) {
+  // The corner of Lex, when the owner has it: { chat? } — the chat the layout keeps for it (`lex`, or the tile `lexmain` of
+  // a layout of before, 04–07.12.2026, which gives its cells up), else {} — a new chat. null — this board has none. Its id
+  // is taken (`seen`): no tile of it is read.
+  function cornerOf(raw, list, known, seen) {
     if (!known || typeof known !== 'object' || !Object.prototype.hasOwnProperty.call(known, CORNER)) return null;
-    const t = (Array.isArray(list) ? list : []).find((x) => x && x.id === CORNER) || { id: CORNER };
-    const n = bare(t, known, seen);
-    if (!n) return null;
-    return Object.assign(n, cornerRect(int(t.w, 1, 2, 1), int(t.h, 1, 2, 1)));
+    seen.add(CORNER);
+    const own = raw && raw.lex && typeof raw.lex === 'object' ? raw.lex : null;
+    const t = own || (Array.isArray(list) ? list : []).find((x) => x && x.id === CORNER) || null;
+    const c = t ? chatRef(t.chat) : null;
+    return c ? { chat: c } : {};
   }
   function readScreen(raw, known) {
     const seen = new Set();
-    const corner = cornerOf(raw.tiles, known, seen);
+    const corner = cornerOf(raw, raw.tiles, known, seen);
     const tiles = [];
     for (const t of Array.isArray(raw.tiles) ? raw.tiles : []) {
       const n = bare(t, known, seen);
       if (n) tiles.push({ n, x: Number(t.x), y: Number(t.y), w: int(t.w, 1, 2, 1), h: int(t.h, 1, 2, 1) });
     }
-    // Every tile that can stand where it stood stands there first; only then the others — a wrong one, and one the corner
-    // took the cells of — go to the first free places, so that none of them ever takes the cells of one that stood right.
+    // Every tile that can stand where it stood stands there first; only then the others — a wrong one, one over another —
+    // go to the first free places, so that none of them ever takes the cells of one that stood right.
     const good = (r) => inside(r) && isUsual(r.w, r.h);
-    const probe = { tiles: corner ? [corner] : [] };
+    const probe = { tiles: [] };
     const first = [];
     const later = [];
     for (const r of tiles) {
@@ -698,7 +703,7 @@
   const nearH = (h) => (int(h, 1, 400, 4) <= 4 ? 1 : 2);
   function readOld(list, known) {
     const seen = new Set();
-    const corner = cornerOf(list, known, seen);
+    const corner = cornerOf(null, list, known, seen);
     const tiles = [];
     for (const t of (Array.isArray(list) ? list : []).filter((x) => x && typeof x === 'object').slice().sort((a, b) => (Number(a.y) || 0) - (Number(b.y) || 0) || (Number(a.x) || 0) - (Number(b.x) || 0))) {
       const n = bare(t, known, seen);
@@ -724,7 +729,12 @@
     };
     if (!raw || typeof raw !== 'object') return mine(readScreen(d, k));
     // A layout of before: every id it had is «seen» — a chat the iPhone puts under that key later is new (store, `bridge`).
-    if (Array.isArray(raw.tiles)) return raw.g === GRID ? mine(readScreen(raw, k), raw.seen4) : mine(readOld(raw.tiles, k), raw.tiles.map((t) => t && t.id));
+    // The screen 4 × 2 with the corner in its bottom right cell (g: 5) is read as the screen: the corner gives its cell up.
+    if (Array.isArray(raw.tiles)) {
+      if (raw.g === GRID) return mine(readScreen(raw, k), raw.seen4);
+      if (raw.g === 5) { const r = readScreen(raw, k); giveCorner(r.layout, raw.tiles.find((t) => t && t.id === CORNER)); return mine(r, raw.seen4); }
+      return mine(readOld(raw.tiles, k), raw.tiles.map((t) => t && t.id));
+    }
     // The columns of 28.11.2026: the default of its space, its chat blocks after it.
     if (Array.isArray(raw.cols)) {
       const chats = [];
@@ -739,6 +749,18 @@
     return mine(readScreen(d, k));
   }
   const normalize = (raw, def, known) => convert(raw, def, known).layout;
+  // The cells the corner of a layout of before (g: 5) gives up go to the tile right above them (it grows down) or right
+  // left of them (it grows to the right), when it is as wide (as high) and stays one of the four sizes; else they stay
+  // empty (Gennady 07.12.2026: «это место отдаётся другим плиткам»).
+  function giveCorner(l, c) {
+    if (!c) return;
+    const r = { x: Number(c.x), y: Number(c.y), w: int(c.w, 1, 2, 1), h: int(c.h, 1, 2, 1) };
+    if (!inside(r) || !fits(l, r)) return;
+    const up = l.tiles.find((t) => t.x === r.x && t.w === r.w && t.y + t.h === r.y && isUsual(t.w, t.h + r.h));
+    if (up) { up.h += r.h; return; }
+    const left = l.tiles.find((t) => t.y === r.y && t.h === r.h && t.x + t.w === r.x && isUsual(t.w + r.w, t.h));
+    if (left) left.w += r.w;
+  }
 
   // ── The board on the screen ──────────────────────────────────────────────────────────────────────────────────────
   const make = (tag, cls, text) => {
@@ -878,9 +900,9 @@
     let focusId = null;
     let focusEl = null;
     let activeId = null;      // the tile a press made the active one (activate): Delete takes it off
-    // The corner of Lex while a tile is on the whole board: folded into its button (lexBtn), or raised over the tile as a
-    // window of one cell (lexUp) — the same wrap of the grid and the same frame, only placed elsewhere; lexDot — Lex
-    // answered while it was folded.
+    // The corner of Lex (07.12.2026): folded into its button L (lexBtn) on every layout, or raised over the bottom right of
+    // the board as a window of one cell (lexUp) — a wrap of the grid with its live frame, hidden while folded (is-folded),
+    // so its chat and the words in its field stay; lexDot — Lex answered while it was folded.
     let lexUp = false;
     let lexDot = false;
     let lexBtn = null;
@@ -936,35 +958,80 @@
         }
       };
     }
-    // What the board puts into a wrap of its own besides the tile's node: nothing now (⋯ is gone, 05.12.2026).
-    const own = () => false;
+    // What the board puts into a wrap of its own besides the tile's node: the line round the button L of the tile in the
+    // bottom right corner (notchOn; ⋯ is gone, 05.12.2026).
+    const own = (x) => !!(x && x.classList && x.classList.contains('lex-board-notch-line'));
     function chrome(wrap, t, dims) {
-      // A tile lit (lightUp, a landing) stays lit when the board is drawn again meanwhile; so does the mouse over its chat.
-      const keep = ['is-found', 'is-landed', 'is-lifting', 'is-pointed'].filter((c) => wrap.classList.contains(c));
+      // A tile lit (lightUp, a landing) stays lit when the board is drawn again meanwhile; so does the mouse over its chat,
+      // its outline round the button L, the corner's window on its way up or down.
+      const keep = ['is-found', 'is-landed', 'is-lifting', 'is-pointed', 'has-notch', 'is-lex-from', 'is-lex-in', 'is-lex-out'].filter((c) => wrap.classList.contains(c));
       if (t.id === activeId) keep.push('is-active');
       wrap.className = ['lex-board-block'].concat(keep).join(' ');
       wrap.dataset.id = t.id;
       wrap.dataset.size = dims.size;
       wrap.dataset.cells = `${t.w}x${t.h}`;
       if (isChat(t)) wrap.dataset.chat = '1'; else delete wrap.dataset.chat;
-      // The corner of Lex raised over the tile on the whole board: its window (lex-section.css .is-float).
-      wrap.classList.toggle('is-float', lexUp && isFixed(t));
+      // The corner of Lex: its window raised (lex-section.css .is-float), else folded into its button (.is-folded) — going
+      // down it stays a window till it is at the button.
+      if (isFixed(t)) {
+        const going = wrap.classList.contains('is-lex-out');
+        wrap.classList.toggle('is-float', lexUp || going);
+        wrap.classList.toggle('is-folded', !lexUp && !going);
+      }
     }
     // The zones of the hand at the borders of a tile: a layer of their own over the tiles and the live chats (z-index 7,
     // the scale of wc-board-live.js), as big as the tile; only its eight zones take the pointer.
-    // A tile fixed to a corner has the zones of its free borders only (its left, its top and their corner).
+    // The tile in the bottom right corner: its zones go round the button L too (nothing to press in the notch).
     function edgesFor(t) {
       let n = edgesOf.get(t.id);
       if (!n) {
         n = make('div', 'lex-board-edges');
         n.dataset.id = t.id;
         n.setAttribute('aria-hidden', 'true');
-        for (const e of isFixed(t) ? FIXED_EDGES : EDGES) { const z = make('span', 'lex-board-edge'); z.dataset.edge = e; n.appendChild(z); }
+        for (const e of EDGES) { const z = make('span', 'lex-board-edge'); z.dataset.edge = e; n.appendChild(z); }
         edgesOf.set(t.id, n);
       }
       if (n.parentNode !== grid) grid.appendChild(n);
       put(n, t);
+      clipNotch(n, atCorner(t) ? px(t) : null);
       return n;
+    }
+    // A box of the grid at the bottom right corner (an empty cell, the zones of a tile, the slot): clipped round the button L
+    // while it stands (notchPath); p — its pixels, or null — none. Written only when it changed.
+    function clipNotch(n, p) {
+      const k = p && lexShown() ? `${n2(p.width)}x${n2(p.height)}` : '';
+      if ((n.__notch || '') === k) return;
+      n.__notch = k;
+      n.style.clipPath = k ? `path('${notchPath(p.width, p.height, { notch: true })}')` : '';
+    }
+    const n2 = (v) => Math.round(v * 100) / 100;
+    // The tile of the grid whose bottom right corner is the board's (В7.123, 07.12.2026): its clip and its line (an SVG: a
+    // border cannot follow the notch) go round the button L, as the tile on the whole board does (paintNotch); its frame
+    // over it takes the same outline (wc-board-live.js, .has-notch). The others — their own rounded frame (::before).
+    function notchOn(wrap, t) {
+      const p = t && lexShown() ? px(t) : null;
+      const k = p ? `${n2(p.width)}x${n2(p.height)}` : '';
+      if ((wrap.__notch || '') === k) return;
+      wrap.__notch = k;
+      wrap.classList.toggle('has-notch', !!p);
+      if (!p) {
+        wrap.style.clipPath = '';
+        if (wrap.__line) { wrap.__line.parentNode.remove(); wrap.__line = null; }
+        return;
+      }
+      if (!wrap.__line) wrap.__line = notchLine(wrap);
+      wrap.style.clipPath = `path('${notchPath(p.width, p.height, { notch: true })}')`;
+      wrap.__line.setAttribute('d', notchPath(p.width, p.height, { inset: 0.5, notch: true }));
+    }
+    // The line of a tile's outline round the button: an SVG over the tile, its path written by notchOn / paintNotch.
+    function notchLine(wrap) {
+      const line = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      line.setAttribute('class', 'lex-board-notch-line');
+      line.setAttribute('aria-hidden', 'true');
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      line.appendChild(path);
+      wrap.appendChild(line);
+      return path;
     }
     // The empty cells (Gennady 05.12.2026, the board «Пустая клетка: кнопка в углу»): a still grid of faint dots that
     // takes no press. In its top-left corner — the button «Add block here» (a zone of 44 at 6 from the cell's edges, a
@@ -992,7 +1059,9 @@
             cells.set(k, n);
           }
           if (n.parentNode !== grid) grid.insertBefore(n, grid.firstChild);
-          put(n, { x: c.x, y: c.y, w: 1, h: 1 });
+          const r = { x: c.x, y: c.y, w: 1, h: 1 };
+          put(n, r);
+          clipNotch(n, atCorner(r) ? px(r) : null);
         }
       }
       for (const [k, n] of cells) if (!next.has(k)) { n.remove(); cells.delete(k); }
@@ -1029,11 +1098,16 @@
         nodes.push([t.id, node]);
       }
       for (const id of [...hidden]) if (!find(layout, id)) hidden.delete(id);
+      // The corner of Lex: one cell, its window raised or folded — not drawn while its chat stands as a tile here (lexTile:
+      // the button lights that tile, no second frame of the same chat).
+      const lc = lexBlock();
+      const lcNode = lc ? o.render(CORNER, cornerDims(), lc) : null;
+      if (lcNode) nodes.push([CORNER, lcNode]);
       const drawn = new Set();
       for (const [id, node] of nodes) {
-        const t = find(layout, id);
+        const t = id === CORNER ? lc : find(layout, id);
         if (!t) continue;
-        const dims = dimsOf(t);
+        const dims = id === CORNER ? cornerDims() : dimsOf(t);
         let wrap = wraps.get(t.id);
         if (!node) {
           // On the whole board now: its cells keep what they hold.
@@ -1049,13 +1123,17 @@
         chrome(wrap, t, dims);
         next.set(t.id, wrap);
         if (wrap.parentNode !== grid) grid.appendChild(wrap);
-        if (lexUp && isFixed(t)) putFloat(wrap); else put(wrap, t);
+        if (id === CORNER) { putFloat(wrap); continue; }
+        put(wrap, t);
+        notchOn(wrap, node && atCorner(t) ? t : null);
         edgesFor(t);
         drawn.add(t.id);
       }
       for (const [id, w] of wraps) if (!next.has(id) && w.parentNode === grid) w.remove();
       for (const [id, n] of edgesOf) if (!drawn.has(id)) { n.remove(); edgesOf.delete(id); }
       wraps = next;
+      // Its chat pulled out onto the board (or its window gone): only the button stands.
+      if (lexUp && !wraps.has(CORNER)) { lexUp = false; el.classList.remove('has-lex-up'); }
       if (activeId && !wraps.has(activeId)) activeId = null;
       paintCells();
       if (aimed && !busy) showAim();
@@ -1096,12 +1174,7 @@
       wrap.dataset.cells = 'full';
       wrap.appendChild(node);
       // On the right of its head: the exit button (В7.122). Its line: the outline of the tile, round the Lex button while it stands (::before cannot follow the notch).
-      const line = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      line.setAttribute('class', 'lex-board-notch-line');
-      line.setAttribute('aria-hidden', 'true');
-      wrap.__line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      line.appendChild(wrap.__line);
-      wrap.appendChild(line);
+      wrap.__line = notchLine(wrap);
       const exit = make('button', 'wc-icon-btn lex-board-exit');
       exit.type = 'button';
       exit.title = 'Exit full screen';
@@ -1125,26 +1198,63 @@
       const key = `${w}x${h}${cut ? ' notch' : ''}`;
       if (wrap.__notch === key) return;
       wrap.__notch = key;
+      wrap.classList.toggle('has-notch', cut);
       wrap.style.clipPath = `path('${notchPath(w, h, { notch: cut })}')`;
       wrap.__line.setAttribute('d', notchPath(w, h, { inset: 0.5, notch: cut }));
     }
-    // ── the corner of Lex while a tile is on the whole board ──
-    const cornerTile = () => layout.tiles.find((t) => isFixed(t)) || null;
-    // The button stands while a tile other than the corner is on the whole board and the corner is drawn.
-    function lexShown() {
-      const c = cornerTile();
-      return !!(focusId && c && c.id !== focusId && wraps.has(c.id) && !hidden.has(c.id));
-    }
-    // Its window: one cell, anchored at the bottom right of the board just above the button (GAP over it).
+    // ── the corner of Lex: the button L, its window ──
+    const cornerTile = () => lexOf(layout);
+    // The tile of the grid that holds the corner's chat (pulled out of it, or from a list): L lights it.
+    const lexTile = () => { const t = lexTileOf(layout); return t && !hidden.has(t.id) ? t : null; };
+    // The corner as the board draws it — one cell — or null: none on this board, or its chat stands as a tile.
+    const lexBlock = () => { const c = cornerTile(); return c && !lexTile() ? Object.assign(c, { w: 1, h: 1 }) : null; };
+    const cornerDims = () => dimsFor(m.cw, m.rh, { w: 1, h: 1 }, false);
+    // The button stands on every board that has the corner of Lex, at every layout (07.12.2026).
+    const lexShown = () => !!cornerTile();
+    // Its window: one cell, anchored at the bottom right of the board just above the button (GAP over it). Its place is
+    // its left and top, not a transform: it grows out of the button by a scale of its own (lex-section.css .is-lex-from),
+    // which a transform of the place would scale too.
     function putFloat(n) {
       const W = scroll.clientWidth || el.clientWidth;
       const H = scroll.clientHeight || el.clientHeight;
-      const tr = `translate3d(${W - PAD - m.cw}px, ${H - PAD - LEX_BTN - GAP - m.rh}px, 0)`;
-      if (n.style.transform !== tr) n.style.transform = tr;
+      const x = `${W - PAD - m.cw}px`;
+      const y = `${H - PAD - LEX_BTN - GAP - m.rh}px`;
+      if (n.style.transform) n.style.transform = '';
+      if (n.style.left !== x) n.style.left = x;
+      if (n.style.top !== y) n.style.top = y;
       const w = `${m.cw}px`;
       const h = `${m.rh}px`;
       if (n.style.width !== w) n.style.width = w;
       if (n.style.height !== h) n.style.height = h;
+      // The scale it grows from: the button's width (lex-section.css .is-lex-from).
+      const s = String(Math.round((LEX_BTN / Math.max(LEX_BTN, m.cw)) * 1000) / 1000);
+      if (n.style.getPropertyValue('--lex-from-s') !== s) n.style.setProperty('--lex-from-s', s);
+    }
+    // The window grows out of the button and goes back into it (Material «container transform»: in 300 ms, out 250 ms,
+    // cubic-bezier(0.4, 0, 0.2, 1); lex-section.css .is-lex-in / .is-lex-out); with less motion asked — at once.
+    const LEX_IN_MS = 300;
+    const LEX_OUT_MS = 250;
+    let lexAnim = 0;
+    function moveLex(wrap, on) {
+      clearTimeout(lexAnim);
+      const still = !!(global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches);
+      putFloat(wrap);
+      wrap.classList.remove('is-lex-in', 'is-lex-out', 'is-lex-from');
+      if (on) {
+        wrap.classList.remove('is-folded');
+        wrap.classList.add('is-float');
+        if (still) return;
+        wrap.classList.add('is-lex-from');
+        void wrap.offsetWidth;   // the place it grows from is laid before the move starts
+        wrap.classList.add('is-lex-in');
+        wrap.classList.remove('is-lex-from');
+        lexAnim = setTimeout(() => wrap.classList.remove('is-lex-in'), LEX_IN_MS + 60);
+        return;
+      }
+      const down = () => { wrap.classList.remove('is-lex-out', 'is-lex-from', 'is-float'); wrap.classList.add('is-folded'); };
+      if (still || !wrap.isConnected) { down(); return; }
+      wrap.classList.add('is-lex-out', 'is-lex-from');
+      lexAnim = setTimeout(down, LEX_OUT_MS + 20);
     }
     // Called by every paint: it writes only what changed (a write of class or hidden, even the same, wakes the layer of the
     // live frames — wc-board-live.js — to measure every frame again).
@@ -1168,7 +1278,7 @@
         const dot = make('span', 'lex-section-count is-dot');
         dot.setAttribute('aria-label', 'Lex answered');
         lexBtn.appendChild(dot);
-        lexBtn.addEventListener('click', (e) => { e.stopPropagation(); raiseLex(!lexUp); });
+        lexBtn.addEventListener('click', (e) => { e.stopPropagation(); if (!lexUp && showLexTile()) return; raiseLex(!lexUp); });
       }
       const ex = lexUp ? 'true' : 'false';
       if (lexBtn.getAttribute('aria-expanded') !== ex) lexBtn.setAttribute('aria-expanded', ex);
@@ -1176,14 +1286,16 @@
       if (!el.classList.contains('has-lexbtn')) el.classList.add('has-lexbtn');
       if (lexBtn.parentNode !== el) el.appendChild(lexBtn);
     }
-    // Raised: the corner's wrap of the grid stands over the tile, visible in the hidden grid, its frame follows it there
-    // (wc-board-live.js follows its place) — nothing is drawn anew, no frame moves in the page or loads again.
-    // Folded: back in its cell under the hidden grid, only the button is drawn. quiet — no keys moved (leaving the board).
+    // Raised: the corner's wrap of the grid stands over the bottom right of the board (over the tile on the whole board
+    // too: visible in the hidden grid), its frame follows it there (wc-board-live.js follows its place) — nothing is drawn
+    // anew, no frame moves in the page or loads again. Folded: hidden, only the button is drawn. quiet — no keys moved
+    // (leaving the board).
     function raiseLex(on, quiet) {
       on = !!on && lexShown();
+      if (on && showLexTile()) return false;
       if (on === lexUp) return false;
       const c = cornerTile();
-      const wrap = c ? wraps.get(c.id) : null;
+      const wrap = wraps.get(CORNER) || null;
       // The keys in the corner: in its wrap, or in its frame (the frame over its wrap).
       const ae = document.activeElement;
       const wr = wrap && wrap.getBoundingClientRect();
@@ -1193,14 +1305,23 @@
       lexUp = on;
       if (on) lexDot = false;
       el.classList.toggle('has-lex-up', on);
-      if (wrap) {
-        wrap.classList.toggle('is-float', on);
-        if (on) putFloat(wrap); else put(wrap, c);
-      }
+      if (wrap) moveLex(wrap, on);
       if (lexBtn) { lexBtn.setAttribute('aria-expanded', on ? 'true' : 'false'); lexBtn.lastChild.hidden = !lexDot; }
       if (on && o.lexRaised) o.lexRaised(c.id);
       // Folded with the keys in it: they come back to the button (a hidden frame would keep them, Escape lost there).
       if (!on && !quiet && had && lexBtn && lexBtn.isConnected) { try { lexBtn.focus({ preventScroll: true }); } catch (_) { /* gone */ } }
+      return true;
+    }
+    // L pressed while the corner's chat stands as a tile of this board: that tile is lit and takes the cursor (its tab
+    // picked) — no second frame of the same chat. A tile hidden under the one on the whole board: the board comes back
+    // first. → true when there is such a tile.
+    function showLexTile() {
+      const t = lexTile();
+      if (!t) return false;
+      if (focusId && focusId !== t.id) unfocus();
+      if (!focusId) lightUp(t.id);
+      const c = cornerTile();
+      if (o.lexRaised) o.lexRaised(t.id, c && c.chat ? clone(c.chat) : null);
       return true;
     }
     // still — no animation (a board just put on the screen: measured only now). Nothing on the board animates its place
@@ -1269,6 +1390,7 @@
       slotWords.textContent = words || '';
       slot.classList.toggle('has-words', !!words);
       put(slot, r);
+      clipNotch(slot, atCorner(r) ? px(r) : null);
     }
     const hideSlot = () => { slot.remove(); slotWords.textContent = ''; };
     // The catalog's cell (aim): where its block will stand.
@@ -1408,6 +1530,7 @@
     function aim(x, y) {
       clearMarks();
       // The conversation of the corner of Lex lands on a free cell only (Gennady 04.12.2026): anywhere else it stays there.
+      // Its window over the cell does not count: the cell under it is what is free or taken.
       if (drag.corner) {
         const c = scroll.contains(document.elementFromPoint(x, y)) && !tileAt(x, y, drag.base) ? cellUnder(x, y) : null;
         const next = c ? add(drag.base, drag.block, c.x, c.y) : null;
@@ -1533,7 +1656,7 @@
       if (!block) { drag = null; return; }
       freeRows(true);
       drag.from = drag.id;
-      drag.corner = isFixed(find(layout, drag.id));
+      drag.corner = drag.id === CORNER;
       drag.kind = 'row';
       drag.pull = spec;
       drag.ref = block.chats ? block.chats[0] : null;
@@ -1565,7 +1688,7 @@
     }
     // from — the node pulled, when the press was another's (pullFrom): armed at once. → { move(ev), cancel() }, or null.
     function startDrag(e, wrap, from) {
-      const t = find(layout, wrap.dataset.id);
+      const t = wrap.dataset.id === CORNER ? cornerTile() : find(layout, wrap.dataset.id);
       if (!t) return null;
       e.preventDefault();   // no text selection starts from the press
       const r = wrap.getBoundingClientRect();
@@ -1575,7 +1698,7 @@
       const hp = !pull ? target.closest(HPULL) : null;
       const src = pull || (hp && wrap.contains(hp) ? hp : null);
       const head = target.closest(HEAD);
-      // A tile fixed to its corner is never carried: its head only pulls out what it shows (the conversation of Lex).
+      // The window of the corner of Lex is never carried: its head only pulls out what it shows (the conversation of Lex).
       const viaHead = !pull && !!head && wrap.contains(head) && !isFixed(t);
       // What it carries is known from the press: the row may be drawn anew before the hand moves.
       const carried = src ? specOf(src) : null;
@@ -1744,7 +1867,7 @@
     function startEdge(e, id, edge) {
       const t0 = find(layout, id);
       const wrap = wraps.get(id);
-      if (!t0 || !wrap || !(isFixed(t0) ? FIXED_EDGES : EDGES).includes(edge)) return;
+      if (!t0 || !wrap || !EDGES.includes(edge)) return;
       e.preventDefault();
       busy = 'corner';
       let g = null;
@@ -2127,13 +2250,13 @@
   //      bridge }. bridge — the iPhone's «Add to Today» writes the key of before (`<space>-g4`, ios/Lex/Lex/TodayBoardAdd.swift,
   //      dev-tools/ios-composer-box.mjs): once this key is written, a chat tile that appears there later (an id not in
   //      `seen4`) comes onto the screen Small in the first free cell; no free cell — it waits for one.
-  // The screen 4 × 2 lives under a key of its own (keyOf, `<space>-g5`); the keys of before (`<space>-g4`, `<space>`) are
-  // read while it was never written, and never written nor deleted (Gennady 04.12.2026: «старый ключ не удалять»).
+  // The screen 4 × 2 lives under a key of its own (keyOf, `<space>-g6`); the keys of before (`<space>-g5`, `<space>-g4`,
+  // `<space>`) are read while it was never written, and never written nor deleted (Gennady 04.12.2026: «старый ключ не удалять»).
   function store(o) {
     const space = o.space || 'today';
     const key = keyOf(space);
     const olds = legacyKeys(space);
-    const bridgeKey = o.bridge ? olds[0] : null;
+    const bridgeKey = o.bridge ? `${space}-g4` : null;
     const known = o.known || null;
     // The corner of Lex stands on this board (lex-today.js KNOWN): no layout is written without it.
     const corner = !!(known && Object.prototype.hasOwnProperty.call(known, CORNER));
@@ -2349,5 +2472,5 @@
     isUsual, sizesAt, sizeAt, cleanSplit, wideOf, LIST_MIN, LEAF_MIN, LEVELS_MAX, levels, minOf, fitSize, sizesFor, keyOf, legacyKeys, planLayout, settle, check, textSize, sizeOf, cellsOf, metrics, viewOf, changeIn,
     normalize, convert, fits, blockers, freeCells, place, resize, resizeTo, swap, add, addFit, remove, merge, mergeRef, unmerge, take, append, compact, freeSpot, freeNear, same, chatRef, refKey,
     chatBlock, tile, blockOf, isChat, kindOf, ids, create, store, cleanPath, pullBlock, descOf, pullKey, standingOf, landingOf, withPath,
-    PULL_LIST, PULL_LEAF, held, putRows, leaving, pullFrom, FIXED, CORNER, isFixed, anchored, cornerRect, notchPath, NOTCH, TILE_R };
+    PULL_LIST, PULL_LEAF, held, putRows, leaving, pullFrom, FIXED, CORNER, isFixed, lexOf, lexTileOf, atCorner, notchPath, NOTCH, TILE_R, LEX_BTN };
 })(typeof window !== 'undefined' ? window : globalThis);
