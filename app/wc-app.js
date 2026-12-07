@@ -6702,6 +6702,9 @@
     const conv = again ? again.conv : state.conversationId;
     const shownFiles = fileEnts.map((e) => e.rec || { kind: 'file', name: e.name, mime: e.mime, bytes: e.bytes, busy: true,
       progress: typeof e.progress === 'function' ? (cb) => e.progress(cb) : undefined });
+    // In the clean view of a chat of a person, a group or an order this message and its answer are seen, as a message sent
+    // when Lex is quiet (lex-profi.js, fresh): else its pale bubble and its answer stand hidden (07.12.2026, Gennady's order chat).
+    if (profiChat && profiChat.newTalk) profiChat.newTalk([global.LexTurnId.userTurnUid(opId), global.LexTurnId.assistantTurnUid(opId)]);
     const node = again ? null : WcThread.waitUser(turn.visible, opId, {
       images: images.filter((i) => i.previewUrl).map((i) => ({ src: i.previewUrl, width: i.width, height: i.height })),
       files: shownFiles,
