@@ -9199,9 +9199,13 @@
         // считается платное название.
         const u = turnUids.get(msg.requestId) || {};
         turnUids.delete(msg.requestId);
-        // Its question is edited in place at once, not only after the chat is read again: a chat with a person repaints
-        // itself after the answer (refreshProfiChat), a feed of Extended Mind has no versions.
-        if (u.userUid && !profiChat && !WcHistory.isEmFeedKey(state.conversationId)) setTimeout(() => WcThread.markEditable(u.userUid), 0);
+        // Its question is edited in place at once, not only after the chat is read again — in a chat with a person too
+        // (its reading after the answer comes a second later, refreshProfiChat), and after a Stop before the first word
+        // (WcThread.markEditable). A feed of Extended Mind has no versions.
+        if (msg.type === 'STREAM_DONE' && u.userUid && !WcHistory.isEmFeedKey(state.conversationId)) {
+          const how = { stopped: !!msg.stopped, last: !!profiChat };
+          setTimeout(() => WcThread.markEditable(u.userUid, how), 0);
+        }
         requestMoney({
           expectUid: [u.assistantUid, u.userUid].filter(Boolean),
           patienceMs: msg.stopped ? 180000 : 30000,

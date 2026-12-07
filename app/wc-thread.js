@@ -3731,13 +3731,22 @@
     // True while any stream is open — the composer asks before deciding
     // whether its button says "send" or "stop".
     isStreaming() { return live.size > 0; },
-    // The question of a turn just answered with words takes Edit in place at once (wc-app.js, STREAM_DONE), as the
-    // server lists it (`editable`) when the chat is read again; no words under it — it stays as it is.
-    markEditable(uid) {
+    // The question of a turn that has just ended takes Edit in place at once (wc-app.js, STREAM_DONE), as the server lists
+    // it (`editable`, lex_chat_editable) when the chat is read again: answered with words, or stopped by the person before
+    // the first word (o.stopped: its empty answer leaves the screen, the question stays — 07.12.2026, Gennady's chat of a
+    // person: a pencil pressed before the chat was read again put the words into the field as a NEW message, and the same
+    // question stood twice). In a chat with a person (o.last) only while nothing but its own answer came after it: a
+    // message of the person or one that went to him fixes it, as on the server. A failure under it — it stays as it is.
+    markEditable(uid, o) {
       const q = uid && [...elTurns.querySelectorAll('.wc-turn-user[data-uid]')].find((n) => n.dataset.uid === String(uid));
-      let a = q && q.nextElementSibling;
-      while (a && !a.classList.contains('wc-turn')) a = a.nextElementSibling;
-      if (a && a.classList.contains('wc-turn-assistant') && !a.classList.contains('wc-turn-error') && a.dataset.raw) q.dataset.editable = '1';
+      if (!q) return;
+      const next = (n) => { let x = n && n.nextElementSibling; while (x && !x.classList.contains('wc-turn')) x = x.nextElementSibling; return x; };
+      const a = next(q);
+      const answer = !!a && a.classList.contains('wc-turn-assistant');
+      if (answer && a.classList.contains('wc-turn-error')) return;
+      if (answer ? !(a.dataset.raw || (o && o.stopped)) : !(o && o.stopped && !a)) return;
+      if (o && o.last && answer && next(a)) return;
+      q.dataset.editable = '1';
     },
     // The answer the server writes now that the last render drew as the stream (renderTurns with
     // follow): { requestId, opId, uid, text, stepSeq } — wc-app.js follows it; null — none.
