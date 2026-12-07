@@ -25,7 +25,7 @@
 //     name the rule of the names is held against, piece — [{ t, hit }] of a message found, marks: 'title' | 'piece' }
 //   gives: field — the node for the head of the place; found — the node of the results, hidden while closed;
 //     isOpen, query, at (the id of the message opened), words() → { tokens, forms } of what is found, focus(), focused,
-//     step() — Esc and ×: the words go first, then the search, close(), refresh() — the rows of the place changed,
+//     step() — Esc and ×: the search closes whole, the words with it, close(), refresh() — the rows of the place changed,
 //     restore(q) — the words of before a reload, with no focus, retry().
 //   LexSearch.messageRow(m, o) — the row of a message found (an element of `messages` of lex_search).
 //   LexSearch.still(o) — the field as it stands, for a preview: nothing in it lives.
@@ -125,7 +125,9 @@
     box.setAttribute('role', 'search');
     box.setAttribute('aria-label', o.label || 'Search');
     for (const [k, v] of Object.entries({ role: 'combobox', 'aria-autocomplete': 'list', 'aria-haspopup': 'listbox', 'aria-expanded': 'false', 'aria-controls': `${id}-list` })) input.setAttribute(k, v);
-    const clear = global.WcUI.iconBtn('x', 'Close search', () => { step(); if (open) input.focus({ preventScroll: true }); });
+    // × closes the search whole, words or none: the list stands again as it was (Gennady 07.12.2026, «крестик выходит из
+    // поиска полностью»). Esc does the same (step).
+    const clear = global.WcUI.iconBtn('x', 'Close search', () => { close(); });
     clear.classList.add('is-44', 'lex-search-clear');
     clear.hidden = true;
     const status = make('span', 'lex-search-status');
@@ -227,8 +229,6 @@
       const opt = p || {};
       box.classList.toggle('is-focus', document.activeElement === input);
       clear.hidden = !(input.value || open);
-      clear.title = input.value ? 'Clear search' : 'Close search';
-      clear.setAttribute('aria-label', clear.title);
       input.setAttribute('aria-expanded', String(open));
       found.hidden = !open;
       if (!open) {
@@ -328,7 +328,8 @@
       if (!scroll || !hit) return;
       const a = found.getBoundingClientRect();
       const b = hit.row.getBoundingClientRect();
-      const up = i === 0 ? 52 : 2;
+      // The head of a tile lies over the results (scroll-padding-top, lex-section.css): a row is seen below it.
+      const up = (parseFloat(getComputedStyle(found).scrollPaddingTop) || 0) + (i === 0 ? 52 : 2);
       if (b.top < a.top + up) found.scrollTop -= a.top + up - b.top;
       else if (b.bottom > a.bottom - 2) found.scrollTop += b.bottom - a.bottom + 2;
     }
@@ -489,9 +490,10 @@
       tell();
       if (n && o.ask) wait = setTimeout(load, PAUSE);
     }
+    // Esc and ×: the search closes whole, the words with it — not «the words first, then the search» (that left «Recent» in
+    // place of the list).
     function step() {
       if (!open) return;
-      if (input.value) { input.value = ''; typed(); return; }
       close();
     }
     function close() {

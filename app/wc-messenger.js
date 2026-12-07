@@ -373,11 +373,19 @@
     function lay(x) {
       if (x.head) x.head.classList.toggle('is-find', !!x.asked || x.search.isOpen);
       if (!x.card) return;
+      // The rows are hidden (display: none) while the search is open, and a hidden node loses its scroll: it is kept here
+      // and given back when the search closes — the list stands as it was before (Gennady 07.12.2026).
+      const was = x.card.classList.contains('is-search');
+      if (was === x.search.isOpen) return;
+      const rows = x.box && x.box.parentNode === x.card ? x.box : null;
+      if (!was && rows && rows.scrollTop) x.rowsTop = rows.scrollTop;
       x.card.classList.toggle('is-search', x.search.isOpen);
+      if (was && rows && x.rowsTop) { rows.scrollTop = x.rowsTop; x.rowsTop = 0; }
     }
     // The search stands in this card: its head first, its results last. The nodes are moved only when they stand elsewhere.
     function seat(x, card, box, picked) {
       x.card = card;
+      x.box = box;
       x.picked = picked || null;
       if (card.firstChild !== x.head) card.insertBefore(x.head, card.firstChild);
       if (x.search.found.parentNode !== card || x.search.found.previousSibling !== box) box.after(x.search.found);

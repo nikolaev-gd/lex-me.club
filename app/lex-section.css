@@ -994,7 +994,11 @@ html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) 
 .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today > .lex-today-head:first-child:not(.lex-board-chat-head) {
   position: absolute; top: 0; left: 0; right: 0; z-index: 2; background: none; }
 .lex-board-block .lex-unit-col > .lex-today > .lex-today-head:first-child:not(.lex-board-chat-head) + *,
-.lex-board-block .lex-unit-col > .lex-unit-host > .lex-today > .lex-today-head:first-child:not(.lex-board-chat-head) + * { padding-top: 44px; scroll-padding-top: 44px; }
+.lex-board-block .lex-unit-col > .lex-unit-host > .lex-today > .lex-today-head:first-child:not(.lex-board-chat-head) + *,
+/* The results of the search (lex-search.js) stand after the hidden rows, not next to the head: the same 44 of room, or
+ * «Chats» / «Recent» and their count lie under the field (Gennady 07.12.2026, «поле поиска наезжает на заголовок»). */
+.lex-board-block .lex-unit-col > .lex-today > .lex-today-head:first-child:not(.lex-board-chat-head) ~ .lex-search-found,
+.lex-board-block .lex-unit-col > .lex-unit-host > .lex-today > .lex-today-head:first-child:not(.lex-board-chat-head) ~ .lex-search-found { padding-top: 44px; scroll-padding-top: 44px; }
 :is(.lex-board-block > .lex-today, .lex-board-block .lex-unit-col > .lex-today, .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > :is(.lex-today-title:not(:empty), .lex-today-count, .lex-tile-hsub, .lex-today-link, .lex-unit-word) {
   display: inline-flex; align-items: center; height: 32px; box-sizing: border-box; padding: 0 10px; border: 1px solid var(--lex-corner-line); border-radius: var(--lex-corner-r);
   background: var(--lex-corner-bg); }
