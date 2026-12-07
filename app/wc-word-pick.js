@@ -168,8 +168,23 @@
   // бессмысленно по построению: `WcMarkdown.into` на каждом кадре кладёт
   // отрисовку всего текста поверх пузыря — нарезка предыдущего кадра снимается,
   // а разметка при этом мигала бы на каждом токене.
+  // ── Режется ли эта лента ─────────────────────────────────────────────────
+  //
+  // ОДНО место решения (07.12.2026): слова режутся только там, где нажатие по
+  // ним работает, — в чате с учителем (главный, видео, новость). Чат человека,
+  // группа, заказ, задача агента (лента несёт `lex-bubbles`, wc-thread.js
+  // setProfiChat) и ленты Extended Mind («Разбор», «Обращения», вопросы —
+  // `.is-em-feed` на колонке, wc-app.js; у них тоже `lex-bubbles`) не режутся:
+  // фишек там нет, и нарезанное слово было бы ловушкой. Оба признака ставятся
+  // до того, как лента рисует первый пузырь. Через эту функцию идут ready(),
+  // sliceBubble (и включение режима) и нажатие.
+  function slicesHere() {
+    const thread = document.getElementById('wc-turns');
+    return !!thread && !thread.classList.contains('lex-bubbles') && !thread.closest('.is-em-feed');
+  }
+
   function sliceBubble(bubble) {
-    if (!enabled || !bubble) return;
+    if (!enabled || !bubble || !slicesHere()) return;
     // Пузырь без исходника резать НЕЛЬЗЯ: снять с него нарезку потом будет
     // нечем (unsliceBubble восстанавливает из `lexSrc`), и выключение режима
     // оставило бы его нарезанным навсегда. Такие в ленте есть: пузырь ошибки и
@@ -373,9 +388,8 @@
           // дрожание руки на нажатии ловилось бы как протяжка.
           if (WP.isDragRelease(e)) return;
           // ⌥ and a click with a mouse, a tap with a finger (LexWordPick.isChatPick, block 2 of 2026-11-18), and
-          // only in a chat of the teacher: a feed of Extended Mind has no chips (an order chat and a folder do not
-          // slice at all).
-          if (!WP.isChatPick(e) || thread.closest('.is-em-feed')) return;
+          // only in a chat of the teacher (slicesHere: the one place that says where words are cut).
+          if (!WP.isChatPick(e) || !slicesHere()) return;
           const span = (e.target && e.target.closest) ? e.target.closest('.' + WP.WORD_CLASS) : null;
           if (!span || !thread.contains(span)) return;
           e.preventDefault();
@@ -411,6 +425,9 @@
 
     isEnabled() { return enabled; },
 
+    // Режутся ли слова в ленте на экране — одно решение для всех вызовов.
+    slicesHere,
+
     // Сколько единиц в НАШЕМ наборе. Композер спрашивает, чтобы решить, есть
     // ли что отправлять при пустом поле.
     count() { return WP.lockedSource() === SOURCE ? WP.size() : 0; },
@@ -419,8 +436,12 @@
     // Исходник кладётся всегда, даже когда режим выключен, — иначе включение
     // режима посреди беседы нашло бы пузыри без исходника и не смогло бы потом
     // снять с них нарезку.
+    //
+    // В ленте, которая не режется (slicesHere), пузырь не трогается вовсе — ни
+    // исходника, ни нарезки: выключение режима иначе перерисовало бы его из
+    // исходника и стёрло бы своё оформление чата человека или заказа.
     ready(bubble, src, kind) {
-      if (!bubble) return;
+      if (!bubble || !slicesHere()) return;
       if (bubble.dataset) {
         bubble.dataset.lexSrc = String(src == null ? '' : src);
         bubble.dataset.lexKind = (kind === 'markdown' || kind === 'pick' || kind === 'news') ? kind : 'text';

@@ -2657,26 +2657,30 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
  * них общий — `.vocab-word`. Оформление здесь своё: у расширения это тёмная
  * панель поверх YouTube, здесь — страница с двумя темами.
  *
- * Курсор и наведение включаются ТОЛЬКО при включённом режиме
- * (`body.wc-wordpick-on`). Выключенный режим обязан выглядеть в точности как
- * до появления этой правки: слово ничем не отличается от соседнего знака
- * препинания, потому что оно и не нажимается. Одного гашения обработчика для
- * этого мало — палец видит курсор, а не обработчик.
+ * Курсор, пунктир и наведение включаются ТОЛЬКО при включённом режиме
+ * (`body.wc-wordpick-on`) и зажатом ⌥ (`.lex-pick-key`, lex-word-pick.js) —
+ * тогда, когда нажатие мышью правда выбирает слово (07.12.2026, Геннадий:
+ * постоянный пунктир под всем текстом). Без ⌥ включённый режим выглядит в
+ * точности как выключенный: слово ничем не отличается от соседнего знака
+ * препинания. Палец (pointer: coarse) пунктира не видит — касание выбирает
+ * слово и так, как ссылка в тексте; ему остаётся курсор-рука.
  *
  * НИ ОДНОГО СВОЙСТВА, МЕНЯЮЩЕГО РАСКЛАДКУ. Нарезка проходит по готовому
  * сообщению, и высота строк, переносы и ширина пузыря обязаны остаться теми
  * же: единственное, что рисуется, — фон, скругление и цвет курсора. */
 .wc-wordpick-on .wc-turns .vocab-word {
-  /* A word that can be pressed has a dotted line under it (the canvas «Лента Lex», «Текст», А. «Слова-кнопки»). */
-  text-decoration: underline dotted var(--fg-muted);
-  text-decoration-thickness: 1px;
-  text-underline-offset: 3px;
   border-radius: 4px;
   transition: background-color 100ms cubic-bezier(.4, 0, 1, 1);
 }
-/* A mouse picks a word with ⌥ held (block 2, 2026-11-18): only then the word shows it can be pressed; without ⌥ the
-   words are text, the cursor of text, a drag selects. A finger taps a word. */
-.lex-pick-key .wc-wordpick-on .wc-turns .vocab-word { cursor: pointer; }
+/* A mouse picks a word with ⌥ held (block 2, 2026-11-18): only then the word shows it can be pressed — the hand and a
+   dotted line under it (the canvas «Лента Lex», «Текст», А. «Слова-кнопки»); without ⌥ the words are text, the cursor
+   of text, a drag selects. A finger taps a word and sees no line. */
+.lex-pick-key .wc-wordpick-on .wc-turns .vocab-word {
+  cursor: pointer;
+  text-decoration: underline dotted var(--fg-muted);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
 @media (pointer: coarse) { .wc-wordpick-on .wc-turns .vocab-word { cursor: pointer; } }
 /* :not(--selected) обязателен, а не украшение. Правило наведения длиннее
    правила выбора на один класс, то есть в каскаде сильнее, — и выбранное

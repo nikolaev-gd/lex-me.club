@@ -528,7 +528,7 @@
     // тут нечего. `ready` кладёт на пузырь исходник даже при выключенном
     // режиме: включение посреди беседы иначе нашло бы пузыри без исходника и
     // не смогло бы потом снять с них нарезку.
-    if (global.WcWordPick && !profiChat) WcWordPick.ready(bubble, text, pick ? 'pick' : 'text');
+    if (global.WcWordPick) WcWordPick.ready(bubble, text, pick ? 'pick' : 'text');
     const parts = [];
     if (images && images.length) {
       // The pictures one sends to the model (the board «Вложения», 29.11.2026): squares 96 over the bubble at the right,
@@ -704,7 +704,7 @@
     // поток, его режет done() по концу. Резать во время потока бессмысленно по
     // построению: WcMarkdown.into на каждом кадре кладёт новую отрисовку поверх
     // пузыря (lex-markdown.js morph) и снимает нарезку предыдущего кадра.
-    if (text && global.WcWordPick && !profiChat) WcWordPick.ready(bubble, text, 'markdown');
+    if (text && global.WcWordPick) WcWordPick.ready(bubble, text, 'markdown');
     return { turn, bubble, foot };
   }
 
@@ -3299,7 +3299,7 @@
       syncFeet();
       // Ответ дописан — вот теперь его можно резать на слова. Раньше нельзя:
       // каждый кадр потока кладёт отрисовку текста поверх пузыря и снимает нарезку.
-      if (entry.text && global.WcWordPick && !profiChat) WcWordPick.ready(entry.bubble, entry.text, 'markdown');
+      if (entry.text && global.WcWordPick) WcWordPick.ready(entry.bubble, entry.text, 'markdown');
       // The person pressed «stop» before the first word: the question stays, the empty answer goes and no
       // plaque comes in its place — the press is the explanation (19.11.2026: a red frame with «Stopped
       // before the first word.» under his own «stop» read as a failure). The iPhone drops it the same way
