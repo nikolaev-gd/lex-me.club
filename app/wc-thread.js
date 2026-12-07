@@ -2360,7 +2360,8 @@
       if (row && row.getAttribute('aria-expanded') === 'false') row.click();
     }
     for (const b of node.querySelectorAll('.lex-more')) if (b.lexMore && b.lexMore.over && b.classList.contains('is-folded')) b.lexMore.btn.click();
-    for (const b of node.querySelectorAll('.lex-voice-box > .lex-dg:not(.is-open) > .lex-dg-head')) b.click();
+    // The text of a voice message, folded under its «→A» (lex-message.js, voiceTextButton): opened, the found words show.
+    for (const b of node.querySelectorAll('.lex-voice-totext[aria-expanded="false"]')) b.click();
   }
 
   const WcThread = {

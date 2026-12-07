@@ -291,57 +291,85 @@
 .lex-tile img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .lex-tile img:not([src]) { visibility: hidden; }
 .lex-tile:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
-/* A voice message (the canvas «Лента Lex: голос», «Чат с Лизой», 29.11.2026): the round play button (44, В5), the wave
-   of 34 bars, the time and under it the dot of a message not heard yet, the speed; under the row the line of its text. */
-.lex-bubble .lex-voice-box { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
-.lex-bubble .lex-voice-box > .lex-voice { align-self: stretch; }
-.lex-bubble .lex-voice { display: flex; align-items: center; gap: 10px; min-width: 0; }
+/* A voice message (Gennady 07.12.2026, the board «Голосовое как у Telegram», variant 1): 8 inside the bubble at the top
+   and the sides, 6 at the bottom; the round play button 44; at its right a column of its height cut in two by the line
+   through the middle of the circle — over it the wave, under it the time and the dot of a message not heard; at the top
+   right, level with the top of the circle, the speed and the button of the text «→A», 4 apart; the text opens under. */
+.lex-bubble.has-media:has(.lex-files > :is(.lex-voice, .lex-voice-box):first-child) { padding-top: 8px; padding-bottom: 6px; }
+.lex-bubble .lex-voice-box { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; column-gap: 10px; min-width: 0; }
+.lex-bubble .lex-voice-box > .lex-voice-text { grid-column: 1 / -1; }
+.lex-bubble .lex-voice { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
 .lex-bubble .lex-voice-play {
   flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0;
   border: 0; border-radius: 50%; cursor: pointer;
-  background: var(--lex-plain-fg); color: var(--lex-bubble-in);
+  background: var(--fg, var(--lex-plain-fg)); color: var(--bg, var(--lex-bubble-in));
 }
-.lex-bubble.is-out .lex-voice-play { color: var(--lex-bubble-out); }
 .lex-bubble .lex-voice-play svg { stroke: none; }
 .lex-bubble .lex-voice.is-loading .lex-voice-play { opacity: .6; }
 .lex-bubble .lex-voice.is-failed .lex-voice-play { opacity: .35; cursor: default; }
-/* The wave: 34 bars 2–3 wide through 2, 4–28 high (lex-message.js sets the height), in a zone of 44 a press or a drag
-   moves the sound in (В5); a horizontal drag of a finger is the wave's, a vertical one still scrolls the chat. Heard —
-   `--lex-plain-fg`, the rest `--lex-track`; a message not heard yet — `--lex-plate-fg`, a step brighter. */
-.lex-bubble .lex-voice-wave {
-  flex: 1 1 168px; min-width: 134px; height: 44px; display: flex; align-items: center; gap: 2px;
-  overflow: hidden; cursor: pointer; touch-action: pan-y; -webkit-user-select: none; user-select: none; outline: none;
+/* The column 44: a press or a drag in it moves the sound (В5); a horizontal drag of a finger is its, a vertical one still
+   scrolls the chat. The wave: 34 bars 2 wide through 1.5, 2–20 high (lex-message.js sets the height), standing on the
+   middle line and growing only up, the top round 1; `--fg-muted`, the part heard `--fg`. */
+.lex-bubble .lex-voice-col {
+  flex: 1 1 auto; min-width: 118px; height: 44px; display: flex; flex-direction: column;
+  cursor: pointer; touch-action: pan-y; -webkit-user-select: none; user-select: none;
 }
-.lex-bubble .lex-voice-bar { flex: 1 1 0; min-width: 2px; max-width: 3px; height: 4px; border-radius: 2px; background: var(--lex-track); }
-.lex-bubble .lex-voice.is-unplayed .lex-voice-bar { background: var(--lex-plate-fg); }
-.lex-bubble .lex-voice .lex-voice-bar.is-on { background: var(--lex-plain-fg); }
-.lex-bubble .lex-voice-wave:focus-visible { border-radius: 6px; box-shadow: 0 0 0 2px var(--line-strong, var(--lex-track)); }
-.lex-bubble .lex-voice-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.lex-bubble .lex-voice-wave { flex: none; height: 22px; display: flex; align-items: flex-end; gap: 1.5px; overflow: hidden; outline: none; }
+.lex-bubble .lex-voice-bar { flex: none; width: 2px; height: 2px; border-radius: 1px 1px 0 0; background: var(--fg-muted, var(--lex-plate-fg)); }
+.lex-bubble .lex-voice .lex-voice-bar.is-on { background: var(--fg, var(--lex-plain-fg)); }
+.lex-bubble .lex-voice-wave:focus-visible { border-radius: 2px; box-shadow: 0 0 0 2px var(--line-strong, var(--lex-track)); }
+.lex-bubble .lex-voice-meta { flex: none; height: 22px; display: flex; align-items: center; gap: 6px; }
 .lex-bubble .lex-voice-time { flex: none; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; color: var(--fg-muted, var(--lex-plate-fg)); }
 .lex-bubble.is-out .lex-voice-time { color: var(--lex-bubble-out-meta); }
-.lex-bubble .lex-voice-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--attention); visibility: hidden; }
+.lex-bubble .lex-voice-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--attention); visibility: hidden; }
 .lex-bubble .lex-voice.is-unplayed .lex-voice-dot { visibility: visible; }
-/* The speed of the sound, right of the time: a zone of 44 (В5) that stands 4 past its neighbours on each
-   side, a pill 24 high inside — radius 12, 0 8 inside, 12/650 in figures of one width. The same tokens in
-   a bubble that went to the client. Under the cursor, pressed or with its menu open — --bg-active. */
-.lex-bubble .lex-voice-speed, .lex-call-card .lex-voice-speed {
+/* The speed and «→A»: each a zone of 44 (В5) that stands 4 past its neighbour, so their faces are 4 apart, the last one
+   flush with the right of the bubble; a face 28 high at the top of the zone (level with the top of the circle), at least
+   32 wide, radius 9, on `--bg-hover`: the speed in 12/600 `--fg-soft` in figures of one width, «→A» 32 with its sign 18
+   in `--fg`. Under the cursor, pressed, open or with its menu open — `--bg-active`. While the database hears the voice
+   «→A» shows the common ring (В7.74); opened, a chevron up. */
+.lex-bubble .lex-voice-tools { flex: none; display: flex; }
+.lex-bubble .lex-voice-speed, .lex-bubble .lex-voice-totext {
+  -webkit-appearance: none; appearance: none;
+  flex: none; display: flex; align-items: flex-start; justify-content: center; box-sizing: border-box;
+  min-width: 44px; height: 44px; margin: 0 -4px; padding: 0 6px;
+  border: 0; background: transparent; color: var(--fg, var(--lex-plain-fg)); font: inherit; cursor: pointer;
+  -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: manipulation;
+}
+.lex-bubble .lex-voice-tools > :last-child { margin-right: -6px; }
+.lex-bubble .lex-voice-speed-pill, .lex-bubble .lex-voice-tool-face {
+  display: grid; place-items: center; box-sizing: border-box; height: 28px; min-width: 32px; padding: 0 6px; border-radius: 9px;
+  background: var(--bg-hover, var(--lex-plate));
+  font-size: 12px; font-weight: 600; line-height: 28px; font-variant-numeric: tabular-nums; white-space: nowrap;
+  color: var(--fg-soft, var(--lex-plate-fg)); transition: background-color 120ms ease;
+}
+.lex-bubble .lex-voice-tool-face { width: 32px; padding: 0; color: var(--fg, var(--lex-plain-fg)); }
+.lex-bubble .lex-voice-tool-face > * { display: none; }
+.lex-bubble .lex-voice-totext:not(.is-open):not(.is-waiting) .lex-voice-tool-face > svg:first-child,
+.lex-bubble .lex-voice-totext.is-open .lex-voice-tool-face > .is-up,
+.lex-bubble .lex-voice-totext.is-waiting .lex-voice-tool-face > .lex-busy-ring { display: block; }
+.lex-bubble :is(.lex-voice-speed, .lex-voice-totext):is(:hover, :active, :focus-visible, .is-open) > span {
+  background: var(--bg-active, var(--lex-plate));
+}
+.lex-bubble :is(.lex-voice-speed, .lex-voice-totext):focus-visible { outline: none; }
+/* The speed of the recording of a call (lex-call-card): a zone of 44 that stands 4 past its neighbours on each side, a
+   pill 24 high inside — radius 12, 0 8 inside, 12/650 in figures of one width. */
+.lex-call-card .lex-voice-speed {
   -webkit-appearance: none; appearance: none;
   flex: none; display: grid; place-items: center; min-width: 44px; height: 44px; margin: 0 -4px; padding: 0;
   border: 0; background: transparent; color: var(--fg, var(--lex-plain-fg)); font: inherit; cursor: pointer;
   -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: manipulation;
 }
-.lex-bubble .lex-voice-speed-pill, .lex-call-card .lex-voice-speed-pill {
+.lex-call-card .lex-voice-speed-pill {
   display: block; box-sizing: border-box; height: 24px; padding: 0 8px; border-radius: 12px;
   background: var(--lex-plate);
   font-size: 12px; font-weight: 650; line-height: 24px; font-variant-numeric: tabular-nums; white-space: nowrap;
   transition: background-color 120ms ease;
 }
-.lex-bubble .lex-voice-speed:hover .lex-voice-speed-pill, .lex-bubble .lex-voice-speed:active .lex-voice-speed-pill,
-.lex-bubble .lex-voice-speed:focus-visible .lex-voice-speed-pill, .lex-bubble .lex-voice-speed.is-open .lex-voice-speed-pill,
 .lex-call-card .lex-voice-speed:hover .lex-voice-speed-pill, .lex-call-card .lex-voice-speed.is-open .lex-voice-speed-pill {
   background: var(--bg-active, var(--lex-plate));
 }
-.lex-bubble .lex-voice-speed:focus-visible, .lex-call-card .lex-voice-speed:focus-visible { outline: none; }
+.lex-call-card .lex-voice-speed:focus-visible { outline: none; }
 /* A video (В7.21): its first frame in its proportions, up to 300 wide, the play button 52 in the middle on the veil,
    its length at the top left, under it a line of what was played. A video message (кружок, the same width and height,
    or `round`): a circle 200 with a ring of what was played round it. */
@@ -590,8 +618,8 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
    person's words a hairline, then one line 44 — the sparkle, «Lex digest», the start of the text, a chevron; the press
    opens the Markdown of the digest under it, nothing under that (no «Only you see this», 07.12.2026). While the agent
    reads it — the sparkle and «Lex is reading the photo…» shimmering; failed — the alert and why; nothing to say (silent)
-   — «Nothing to read in the photo», still. A voice message being heard has the same line; its words, once ready, stand
-   open under the row of the sound (.lex-voice-words). */
+   — «Nothing to read in the photo», still. A voice message being heard has the same line, opened under its «→A»; its
+   words, once ready, the same place (.lex-voice-words). */
 .lex-bubble .lex-dg { margin: 6px -8px 0; padding: 0 8px; border-top: 1px solid var(--line, var(--lex-plate)); }
 .lex-bubble .lex-dg.is-first { margin-top: 0; border-top: 0; }
 /* Under a photo or a file the folded line takes the width of what is over it and never widens the bubble past it (its
@@ -605,12 +633,12 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
   display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; line-height: 18px; color: var(--fg-muted);
 }
 .lex-bubble .lex-dg.is-failed .lex-dg-mark { color: var(--danger); }
-/* Under the row of a voice message the same line while it is heard, across the bubble; its words, once ready, as the text
-   of any message, 6 under the row, no head and no chevron (07.12.2026); a long text folds by Read more (В7.82). The words
-   wrap to the width of the row and never widen the bubble, and take at least the room of the line they replace (6 + 38 =
-   44): the row, the time and the stamp do not move when they come — only a longer text grows the bubble down. */
-.lex-bubble .lex-voice-box > .lex-dg { align-self: stretch; }
-.lex-bubble .lex-voice-box > .lex-more { box-sizing: border-box; width: 0; min-width: 100%; min-height: 38px; margin-top: 6px; }
+/* The text of a voice message, opened by «→A»: 6 under the row, across it, 15 `--fg`; the line while it is heard, or its
+   words as the text of any message (07.12.2026); a long text folds by Read more (В7.82). It wraps to the width of the row
+   and never widens the bubble; the words take at least the room of the line they replace (38 + 6 = 44). */
+.lex-bubble .lex-voice-text { box-sizing: border-box; width: 0; min-width: 100%; margin-top: 6px; font-size: calc(15px * var(--wc-font-scale, 1)); line-height: 1.35; color: var(--fg, var(--lex-plain-fg)); }
+.lex-bubble .lex-voice-text > .lex-dg { margin-top: -6px; }
+.lex-bubble .lex-voice-text > .lex-more { min-height: 38px; }
 .lex-bubble .lex-voice-words { overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
 .lex-bubble .lex-voice-words:not(.lex-md) { white-space: pre-wrap; }
 .lex-bubble .lex-dg-shim {

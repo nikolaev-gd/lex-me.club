@@ -1673,8 +1673,8 @@
   // 10 minutes or 8 MB, or one the browser cannot decode — a quiet wave drawn from the path, the same at every draw,
   // so nothing jumps when the real one comes. The bars already heard are bright (`--lex-plain-fg`), the rest muted.
   const WAVE_BARS = 34;
-  const WAVE_LOW = 4;
-  const WAVE_HIGH = 28;
+  const WAVE_LOW = 2;
+  const WAVE_HIGH = 20;
   const WAVE_MAX_BYTES = 8 * 1024 * 1024;
   const WAVE_MAX_S = 600;
   const WAVE_KEY = 'lexVoiceWave:';
@@ -1836,34 +1836,99 @@
 
   // ── The text of a voice message (В7.21) ──
   // What the agent «Разбор вложений» of the database heard in it (`look.attachment` of the message, the page passes it as
-  // `f.transcript` = { state, text, reason }). Ready — the words stand at once under the row of the sound as the text of
-  // any message: no head over them, no chevron, nothing under them (Gennady 07.12.2026: «чисто аккуратное сообщение»);
-  // a long one folds by Read more (В7.82), kept open by the path while the page lives. While the database hears it — the
-  // line «Lex is listening to the voice message…» shimmering (digestLine, 44); `failed` the alert and «Could not hear the
-  // voice message»; `silent` (or ready with no words) «No words in the voice message».
-  function transcriptPart(f, box) {
-    const t = f.transcript && typeof f.transcript === 'object' ? f.transcript : null;
+  // `f.transcript` = { state, text, reason }). It stands folded under the button «→A» at the right of the row, as in
+  // Telegram (Gennady 07.12.2026, the board «Голосовое как у Telegram», variant 1): nothing of it shows in the bubble
+  // until it is pressed. Opened — ready words as the text of a message (15, the chat dialect; a long one folds by Read
+  // more, В7.82); while the database hears it the button turns the common ring (В7.74) and, opened, the line «Lex is
+  // listening to the voice message…»; `failed` «Could not hear the voice message»; `silent` (or ready with no words) «No
+  // words in the voice message». Open or shut is kept by the path while the page lives (`voicetext:<path>`).
+  function transcriptOf(f) {
+    const t = f.transcript && typeof f.transcript === 'object' && f.path ? f.transcript : null;
     const words = t && typeof t.text === 'string' ? t.text.trim() : '';
     const state = !t ? '' : t.state === 'ready' ? (words ? 'ready' : 'silent') : /^(working|failed|silent)$/.test(t.state) ? t.state : '';
-    if (!state) return;
-    if (state !== 'ready') {
-      box.appendChild(digestLine(words, { state, media: 'voice', reason: t.reason || '', first: true }));
+    return state ? { state, words, reason: t.reason || '' } : null;
+  }
+  function transcriptPart(f, t, box) {
+    if (t.state !== 'ready') {
+      box.appendChild(digestLine(t.words, { state: t.state, media: 'voice', reason: t.reason, first: true }));
       return;
     }
     // The words as a person's message in the bubble: the one body of a message (body, the one dialect of lex-markdown.js) —
     // bold of an older text stays bold, every line break stays.
-    const text = body(make('div', 'lex-voice-words'), words, { people: true });
+    const text = body(make('div', 'lex-voice-words'), t.words, { people: true });
     box.appendChild(readMore(text, { key: `voice:${f.path}` }));
   }
+  // «→A»: the arrow and the letter, 24 — the sign of «the sound to text» of Telegram.
+  function toTextIcon() {
+    const n = svg('0 0 24 24', 18);
+    const line = { fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
+    n.appendChild(shape('path', Object.assign({ d: 'M2.5 12h7.5M7.2 9.2 10 12l-2.8 2.8' }, line)));
+    n.appendChild(shape('path', Object.assign({ d: 'M12.5 18.5 16.75 5.5 21 18.5M14.1 14h5.3' }, line)));
+    return n;
+  }
+  // The text of the voice messages as their last drawing has it, by path: the button of a row a chat keeps when it draws
+  // its rows again (morph) opens what the database says now, not what it said when the button was made.
+  const voiceTexts = new Map();
+  function voiceTextId(path) {
+    let h = 2166136261;
+    for (const ch of String(path)) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619); }
+    return `lex-voice-text-${(h >>> 0).toString(36)}`;
+  }
+  // The button and the text under the row as they stand for `path` now: open — the text in the box under the row (made
+  // anew from what the database says); shut — none. The face of the button has its three signs; its class shows one.
+  function paintVoiceText(box, b, path) {
+    const now = voiceTexts.get(path);
+    const open = !!now && unfolded.has(`voicetext:${path}`);
+    const wait = !!now && now.t.state === 'working' && !open;
+    b.classList.toggle('is-open', open);
+    b.classList.toggle('is-waiting', wait);
+    b.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) b.setAttribute('aria-controls', voiceTextId(path)); else b.removeAttribute('aria-controls');
+    b.setAttribute('aria-label', open ? 'Hide the text of the voice message'
+      : wait ? 'Lex is listening to the voice message. Show the text' : 'Show the text of the voice message');
+    if (!box) return;
+    const was = box.querySelector(':scope > .lex-voice-text');
+    if (!open) { if (was) was.remove(); return; }
+    const pane = make('div', 'lex-voice-text');
+    pane.id = voiceTextId(path);
+    transcriptPart(now.f, now.t, pane);
+    if (was) was.replaceWith(pane); else box.appendChild(pane);
+  }
+  function voiceTextButton(f, box) {
+    const b = make('button', 'lex-voice-totext');
+    b.type = 'button';
+    const face = make('span', 'lex-voice-tool-face');   // the face 32 × 28 in the zone of 44
+    const up = chevron('up');
+    up.classList.add('is-up');
+    const ring = make('span', 'lex-busy-ring is-inline');
+    ring.setAttribute('aria-hidden', 'true');
+    face.append(toTextIcon(), up, ring);
+    b.appendChild(face);
+    b.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const now = b.closest('.lex-voice-box');
+      holdTop(now || b, () => {
+        const key = `voicetext:${f.path}`;
+        if (unfolded.has(key)) unfolded.delete(key); else unfolded.add(key);
+        paintVoiceText(now, b, f.path);
+      });
+    });
+    paintVoiceText(box, b, f.path);
+    return b;
+  }
 
-  // A voice message or an audio (В7.21): the round play button 44, the wave of 34 bars (a press or a drag moves the
-  // sound; on a message not playing yet a press starts it there), under the time a dot while it is not heard, the
-  // speed; under the row — the button of its text, when the database has heard it. f: a stored file with, from the
+  // A voice message or an audio (В7.21; Gennady 07.12.2026, «как у Telegram», variant 1): the round play button 44, at its
+  // right a column of its height cut in two by the line through the middle of the circle — over it the wave of 34 bars
+  // that grow up from the line (a press or a drag along the column moves the sound; on a message not playing yet a press
+  // starts it there), under it the time and the dot while it is not heard; at the top right the speed and, when the
+  // database heard it, the button of its text «→A» (the text opens under the row). f: a stored file with, from the
   // page, `incoming` (a message that came to Gennady), `at` (when it was sent) and `transcript` ({ state, text }).
   function voice(f, io) {
     const root = make('div', 'lex-voice');
     const btn = make('button', 'lex-voice-play');
     btn.type = 'button';
+    const col = make('div', 'lex-voice-col');
     const wave = make('div', 'lex-voice-wave');
     wave.tabIndex = 0;
     wave.setAttribute('role', 'slider');
@@ -1881,12 +1946,15 @@
       && !(Number(f.bytes) > WAVE_MAX_BYTES) && !(Number(f.duration) > WAVE_MAX_S)) {
       whenNear(wave, () => readWave(f, io).then((w) => { if (w) draw(w, 'file'); }));
     }
-    const side = make('span', 'lex-voice-side');
+    const meta = make('div', 'lex-voice-meta');
     const time = make('span', 'lex-voice-time', durationText(f.duration));
     const dot = make('span', 'lex-voice-dot');
     dot.setAttribute('aria-hidden', 'true');
-    side.append(time, dot);
-    root.append(btn, wave, side, speedButton());
+    meta.append(time, dot);
+    col.append(wave, meta);
+    const tools = make('div', 'lex-voice-tools');
+    tools.appendChild(speedButton());
+    root.append(btn, col);
     let shown = null;
     let lit = -1;
     let drag = null;
@@ -1919,28 +1987,29 @@
     paint();
     sound.watch(root, paint);
     btn.addEventListener('click', () => { if (f.path) sound.toggle(f, io); });
-    // A press or a drag along the bars shows the place at once and moves the sound there when let go.
+    // A press or a drag along the column (the wave over the line, the time under it: the zone 44 of В5) shows the place
+    // at once and moves the sound there when let go.
     const shareAt = (e) => {
       const a = bars[0].getBoundingClientRect();
       const b = bars[WAVE_BARS - 1].getBoundingClientRect();
       return b.right > a.left ? Math.max(0, Math.min(1, (e.clientX - a.left) / (b.right - a.left))) : 0;
     };
-    wave.addEventListener('pointerdown', (e) => {
+    col.addEventListener('pointerdown', (e) => {
       if (!f.path || e.button !== 0) return;
       e.stopPropagation();
-      try { wave.setPointerCapture(e.pointerId); } catch (_) { /* not a pointer of this page */ }
+      try { col.setPointerCapture(e.pointerId); } catch (_) { /* not a pointer of this page */ }
       drag = shareAt(e);
       paint();
     });
-    wave.addEventListener('pointermove', (e) => { if (drag != null) { drag = shareAt(e); paint(); } });
-    wave.addEventListener('pointerup', (e) => {
+    col.addEventListener('pointermove', (e) => { if (drag != null) { drag = shareAt(e); paint(); } });
+    col.addEventListener('pointerup', (e) => {
       if (drag == null) return;
       const s = shareAt(e);
       drag = null;
       sound.seek(f, io, Math.min(s, 0.999));
       paint();
     });
-    wave.addEventListener('pointercancel', () => { drag = null; paint(); });
+    col.addEventListener('pointercancel', () => { drag = null; paint(); });
     wave.addEventListener('keydown', (e) => {
       const s = sound.state(f);
       const total = s.total || Number(f.duration) || 0;
@@ -1948,11 +2017,16 @@
       e.preventDefault();
       sound.seek(f, io, (s.time + (e.key === 'ArrowRight' ? 5 : -5)) / total);
     });
-    const tr = f.transcript && f.path ? make('div', 'lex-voice-box') : null;
-    if (!tr) return root;
-    tr.appendChild(root);
-    transcriptPart(f, tr);
-    return tr.childNodes.length > 1 ? tr : root;
+    // The row of the sound and its tools side by side in one box, the text under both: a new drawing of the message
+    // with another state of the text (heard → ready) leaves the row of the sound as it stands.
+    const box = make('div', 'lex-voice-box');
+    box.append(root, tools);
+    const t = transcriptOf(f);
+    if (t) {
+      voiceTexts.set(f.path, { f, t });
+      tools.appendChild(voiceTextButton(f, box));
+    }
+    return box;
   }
 
   // ── A video and a round video (В7.21, the board «Вложения») ──────────────────────────────────────────────────────
@@ -3875,7 +3949,7 @@
   }
   // The folded line itself (03.12.2026: one height in every state): `working` — «Lex is reading the photo…» shimmering;
   // `failed` — the alert and why; `silent` — the base has nothing to say of the file, «Nothing to read in the photo», still
-  // (why — its hint); `ready` — the line that opens (a file only: the words of a voice message stand open, transcriptPart).
+  // (why — its hint); `ready` — the line that opens (a file only: the words of a voice message open under «→A», transcriptPart).
   // o: { state, media, many, reason, key, first } — media 'voice' is a voice message or an audio still being heard.
   const VOICE_LINES = { working: 'Lex is listening to the voice message…', failed: 'Could not hear the voice message', silent: 'No words in the voice message' };
   function digestLine(markdown, o) {
