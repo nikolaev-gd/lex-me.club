@@ -4392,14 +4392,16 @@
   // The ticks of what went (В7.2): the tick of Profi's own list of chats — the same drawing, colours and
   // size — under everything that went, in every channel (2026-11-16). The server says the step of the ladder
   // (`status` of a message and of a line, message_status_ladder.sql; docs/spec/60-server.md, «Галочки»):
-  // sent — one grey stroke; delivered — two grey; read — two blue; played — two blue. The page draws the
+  // sent — one grey stroke; delivered — two grey; read — two green; played — two green (Gennady 07.12.2026: the only
+  // blue of the screen is the dot «Lex answered», В7.136; the green is the token --go, lex-message.css). The page draws the
   // step and keeps no list of what a messenger can say. A step it does not know is drawn as sent; a boolean
   // is the old call (true — read). setTicks(svg, status) — the same ticks change in place.
   // queued (27.11.2026, the system of loading): the message is in the queue and has not gone yet — a clock in the place
   // of the ticks, grey; the queue sent it — the tick. The page says it itself (the box of its text, lex-profi.js); the
   // server's ladder starts at sent.
   const TICK_GREY = '#838398';
-  const TICK_BLUE = '#617EF8';
+  // the green of read when the page has no token (lex-message.css colours it --go in both themes)
+  const TICK_READ = '#57C98A';
   const TICK_STEPS = {
     queued: { clock: true, two: false, blue: false, label: 'In the queue' },
     // did not go (a press the base could not send, 03.12.2026): a red «!» in the same box, so the time does not move
@@ -4455,8 +4457,8 @@
       first.removeAttribute('display');
       second.removeAttribute('display');
     }
-    first.setAttribute('stroke', s.blue ? TICK_BLUE : TICK_GREY);
-    if (s.two) second.setAttribute('stroke', s.blue ? TICK_BLUE : TICK_GREY); else second.removeAttribute('stroke');
+    first.setAttribute('stroke', s.blue ? TICK_READ : TICK_GREY);
+    if (s.two) second.setAttribute('stroke', s.blue ? TICK_READ : TICK_GREY); else second.removeAttribute('stroke');
     second.setAttribute('stroke-dasharray', '10');
     second.setAttribute('stroke-dashoffset', s.two ? '0' : '10');
     n.dataset.read = s.blue ? '1' : '0';

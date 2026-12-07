@@ -1857,6 +1857,106 @@
     }
   }
   // What the recorder of jumps says of the chat: its kind and the surface — no names, no keys.
+  // ── An answer of the model not read yet (Gennady 07.12.2026, docs/spec/21-chat-canvas.md «Одно «прочитано»») ──────────
+  // The answer is read only when he himself scrolls the lane to its end: the lane keeps its last lines under the bottom
+  // edge (WcLane, hooks held / reached) — the answer that comes or goes on being written in the open chat, and the one that
+  // was not read when the chat opened. His hand at its end, the button «down» or his own word reads it (hooks.onAnswerRead
+  // → lex_chat_read_answer). An answer read while it is still written is read once it ends with the lane at its end.
+  //   hooks.answerChat() → { key, unread } — the chat holds the answers of the model (unread: its last answer was not read
+  //   when it opened), or null — a chat with none (a feed, the news, the service chat of Profi.ru).
+  let ansChat = null;           // { key, unread } of the visit
+  let ansKnown = null;          // the answers standing (not written any more) when the chat opened: not new
+  let ansOpen = null;           // the answer not read when the chat opened
+  const ansRead = new Set();    // the answers read in this visit (uids)
+  const ansReadNodes = new WeakSet();
+  let ansLive = null;           // an answer read while it was written: its read is written once it ends
+  const ANS_SHOWN = 24;         // the first line of an answer shows whatever is held under the edge
+  const ANS_LINES = 56;         // about two lines and a half of its text stay under the edge
+  const uidOfTurn = (n) => n.dataset.uid || '';
+  function isModelAnswer(n) {
+    if (!n.classList.contains('wc-turn-assistant')) return false;
+    if (['wc-turn-news', 'wc-turn-error', 'wc-turn-gate', 'wc-turn-voice', 'lex-profi-msg', 'lex-unsent', 'is-queued']
+      .some((c) => n.classList.contains(c))) return false;
+    if (uidOfTurn(n).startsWith('mac:')) return false;
+    // a chat of a person or of an order: the talk with the model, not a message of the person — the side the server gave
+    // (data-talk), and an answer still written has none yet (lex-profi.js paintHidden reads it the same way)
+    return profiChat ? n.dataset.talk !== '0' : true;
+  }
+  // The last turn of the lane, when it is an answer of the model.
+  function lastAnswer() {
+    for (let n = elTurns && elTurns.lastElementChild; n; n = n.previousElementSibling) {
+      if (!n.classList.contains('wc-turn') || n.hidden || !n.getClientRects().length) continue;
+      return isModelAnswer(n) ? n : null;
+    }
+    return null;
+  }
+  const ansIsRead = (n) => ansReadNodes.has(n) || (!!uidOfTurn(n) && ansRead.has(uidOfTurn(n)));
+  // The chat opened: what stands in it is known; its last answer is held when the server says it is not read.
+  function answersOpened() {
+    const now = hooks.answerChat ? hooks.answerChat() : null;
+    // The same visit drawn anew (the list of the server after an answer, no other chat between: clear() forgets the visit):
+    // an answer new in it stays new, one read stays read.
+    if (ansChat && now && ansKnown && now.key === ansChat.key && !qFeed && !rFeed && emLane == null) {
+      ansChat = now;
+      const last = lastAnswer();
+      if (now.unread && last && !ansIsRead(last)) ansOpen = last;
+      return;
+    }
+    ansChat = now;
+    ansKnown = new Set();
+    ansOpen = null;
+    ansRead.clear();
+    ansLive = null;
+    if (!ansChat || qFeed || rFeed || emLane != null) { ansChat = null; return; }
+    for (const n of elTurns.querySelectorAll(':scope > .wc-turn-assistant')) {
+      if (!n.classList.contains('is-streaming') && uidOfTurn(n)) ansKnown.add(uidOfTurn(n));
+    }
+    const last = lastAnswer();
+    if (ansChat.unread && last) ansOpen = last;
+  }
+  // How much of the answer stays under the edge: its foot (the row of actions, the sign of work) and about two lines and
+  // a half of its text, never its first line.
+  function holdPx(n) {
+    const b = n.querySelector(':scope > .wc-bubble') || n.firstElementChild;
+    const tail = b ? Math.max(0, n.getBoundingClientRect().bottom - b.getBoundingClientRect().bottom) : 0;
+    const h = n.getBoundingClientRect().height;
+    return Math.max(Math.min(ANS_LINES, 20), Math.min(tail + ANS_LINES, h - ANS_SHOWN));
+  }
+  // Asked by the lane at every settle: the answer it keeps under the edge now.
+  function heldAnswer() {
+    if (!ansChat) return null;
+    if (ansLive) {
+      const n = ansLive;
+      if (!n.isConnected) ansLive = null;
+      else if (!n.classList.contains('is-streaming')) {
+        // the answer read while it was written has ended: read, if the lane is still at its end; else not read again
+        ansLive = null;
+        if (WcLane.following && WcLane.dist() <= 2) Promise.resolve().then(() => answerReadNow(n, 'end'));
+        else { ansReadNodes.delete(n); if (uidOfTurn(n)) ansRead.delete(uidOfTurn(n)); }
+      }
+    }
+    const n = lastAnswer();
+    if (!n || ansIsRead(n)) return null;
+    const id = uidOfTurn(n);
+    const isNew = n.classList.contains('is-streaming') || !(id && ansKnown && ansKnown.has(id));
+    if (!isNew && n !== ansOpen && !(ansOpen && id && uidOfTurn(ansOpen) === id)) return null;
+    return { node: n, px: holdPx(n) };
+  }
+  function answerReadNow(n, why) {
+    const id = uidOfTurn(n);
+    ansReadNodes.add(n);
+    if (id) ansRead.add(id);
+    if (n.classList.contains('is-streaming')) { ansLive = n; return; }
+    if (ansChat && hooks.onAnswerRead) hooks.onAnswerRead(ansChat.key, id, why);
+  }
+  // A press reads the answer held (the button «down», his own word): it is let go before the lane goes to the end.
+  function answerPressed(why) {
+    const h = heldAnswer();
+    if (!h) return;
+    WcLane.letGo();
+    answerReadNow(h.node, why);
+  }
+
   function laneInfo() {
     const d = profiChat && profiChat.data;
     const root = document.documentElement;
@@ -2407,6 +2507,8 @@
           paintJump();
         },
         info: laneInfo,
+        held: heldAnswer,
+        reached: (node) => answerReadNow(node, 'hand'),
       });
       if (SCROLL_END) elThread.addEventListener('scrollend', () => fillAbove(true), { passive: true });
       // A quote leads to its message (lex-profi.js openQuote knows the messages drawn): drawn before the press is heard.
@@ -2461,6 +2563,7 @@
         const below = firstUnreadBelow();
         if (below) { toUnread(below); return; }
         elJump.hidden = true;
+        answerPressed('down');
         WcLane.toEnd({ smooth: true });
       });
       // «@»: to the first unread message that mentions the owner — the jump of the chat to a message (showTurn).
@@ -2499,6 +2602,8 @@
       WcLane.fresh();
       WcLane.change('clear', () => elTurns.replaceChildren());
       ownTurns.clear();
+      ansChat = null;
+      ansLive = null;
       elJump.hidden = true;
       // Another chat: its unread, its typing, its place on the new line are its own.
       visitKey = null;
@@ -2695,7 +2800,7 @@
         list = profiChat.albums(list, { again, shown: new Set(WcThread.shownUids()),
           rerun: () => WcThread.renderTurns(turns, Object.assign({}, opts, WcLane.following ? { keepDrawn: true } : { keepPlace: true })) });
       }
-      WcLane.change(again ? 'read' : 'open', () => drawTurns(list, opts, again));
+      WcLane.change(again ? 'read' : 'open', () => { drawTurns(list, opts, again); if (!again) answersOpened(); });
       requestAnimationFrame(() => {
         watchSeen();
         paintJump();
@@ -2815,6 +2920,7 @@
         remark();
         if (profiChat) profiChat.paintHidden(elTurns);
         elJump.hidden = true;
+        answerPressed('send');
         WcLane.toEnd();
         return node;
       });
@@ -3694,7 +3800,10 @@
     },
 
     // Used when the keyboard opens: the last thing said must stay in view.
-    scrollToEnd() { elJump.hidden = true; WcLane.toEnd(); },
+    // A send of the window (wc-app.js, lex-profi.js) reads the answer held; o.keep — the lane only goes to its end (a focus).
+    scrollToEnd(o) { elJump.hidden = true; if (!(o && o.keep)) answerPressed('send'); WcLane.toEnd(); },
+    // The answer held under the edge now (its node), for the checks.
+    heldAnswer: () => { const h = heldAnswer(); return h ? h.node : null; },
 
     // Who of the open chat writes or records a voice message now (a signal of the messengers; wc-app.js
     // onTyping): [{ name, act: 'typing' | 'voice' }]; [] or null — nobody. The bubble with the dots under the last

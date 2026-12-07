@@ -1449,6 +1449,13 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
  * message itself in its sheet (В7.37) — a frame 2 --line-strong. */
 .lex-ticks { flex: 0 0 auto; width: 16px; height: 16px; }
 .lex-ticks .lex-ticks-failed { color: var(--danger, #ff6b6b); }
+/* Read and played — green (--go, Gennady 07.12.2026): blue is only the dot «Lex answered» (В7.136). */
+.lex-ticks[data-read="1"] > path { stroke: var(--go, #57C98A); }
+/* In a line of a list the ticks of Gennady's last message stand only while nothing else is said at its end (Gennady
+   07.12.2026): a status dot of the model (working, waiting, in queue, done — В7.136) or the number of the person takes
+   their place (LexSection.row puts has-status / has-count on the line). */
+.lex-section-row.has-status .lex-section-row-subline > .lex-ticks,
+.lex-section-row.has-count .lex-section-row-subline > .lex-ticks { display: none; }
 .lex-bubble.is-focus, .lex-sticker-pic.is-focus { box-shadow: 0 0 0 2px var(--line-strong); }
 
 /* The sheet of a message (В7.37): the common sheet В7.15 holds the message with its neighbours as

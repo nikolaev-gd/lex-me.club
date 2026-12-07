@@ -1114,6 +1114,32 @@
       if (again) setTimeout(reportPresence, 0);
     } catch (e) { console.warn('[wc] read here:', e && e.message); }
   }
+  // The answer of the model read by Gennady's own scroll to its end, «down» or his own word (answer_read_by_scroll.sql,
+  // Gennady 07.12.2026): the opening and the presence never read it. The blue dot goes here at once, on every list of the
+  // page (a frame tells the page); the one write tells the server and, by its signal, the other devices.
+  function answerRead(key) {
+    if (!key) return;
+    answerSaid(key, 'answer');
+    newsRpc('lex_chat_read_answer', { p_chat_key: key })
+      .then(() => answerSaid(key, 'answer-done'), (err) => { console.warn('[wc] answer read:', err && err.message); answerSaid(key, 'answer-failed'); });
+  }
+  function answerSaid(key, phase) {
+    if (embed) { try { embed.said(global, 'read', { key, phase }); } catch (_) { /* the host is going */ } return; }
+    const S = global.LexSection;
+    if (!S || !S.readAnswer) return;
+    if (phase === 'answer') S.readAnswer(key); else S.answerDone(key, phase === 'answer-done');
+  }
+  // The chat on the screen holds the answers of the model under the edge until they are read: every chat where the model
+  // answers — a chat of Lex, of a person, of a group, of an order, of an agent; not a feed, the questions, the news or the
+  // service chat of Profi.ru. unread — its last answer was not read when it opened (the server's lex_unread.lex).
+  function answerChat() {
+    const key = state.conversationId;
+    if (!key || isServiceKey(key)) return null;
+    const kind = global.LexChatProfile ? global.LexChatProfile.kindOfKey(key) : null;
+    if (kind === 'feed' || kind === 'questions' || kind === 'news') return null;
+    const S = global.LexSection;
+    return { key: String(key), unread: !!(S && S.lexLast && S.lexLast(key)) };
+  }
   // The write of «seen» of a chat read here is done (or failed): the next answer of the numbers is the server's again; it is
   // asked now, so the entries of the sections and the icon stand as the server counts them.
   function readSettled(key, ok) {
@@ -2659,6 +2685,7 @@
       if (word === 'read' && data && data.key) {
         const k = String(data.key);
         if (data.phase === 'open' || data.phase === 'echo') readHere(k, data.phase === 'open');
+        else if (String(data.phase).startsWith('answer')) answerSaid(k, data.phase);
         else readSettled(k, data.phase === 'done');
       }
       if (boardChat) boardChat.said(slot, word, data);
@@ -8031,7 +8058,7 @@
     // a reply and a focus by code come here too.
     document.getElementById('wc-input').addEventListener('focus', () => {
       if (!(global.matchMedia && global.matchMedia('(pointer: coarse)').matches)) return;
-      setTimeout(() => { try { WcThread.scrollToEnd(); } catch (_) {} }, 300);
+      setTimeout(() => { try { WcThread.scrollToEnd({ keep: true }); } catch (_) {} }, 300);
     });
   }
 
@@ -8942,6 +8969,9 @@
       // The heights of the bars over the lane, taken at once (watchBarHeights).
       bars: () => { if (measureBars) measureBars(); },
       onPickModel: pickModelForAnswer,
+      // An answer of the model is read by his own scroll to its end (WcThread, «An answer of the model not read yet»).
+      answerChat,
+      onAnswerRead: (key) => answerRead(key),
       // Retry under the last answer (23.11.2026, as in claude.ai): the same question asked again. No model given — the
       // model and level of «+» at the press (06.12.2026, wc-backend.js WC_REGENERATE), not those of the old answer.
       onRetry: (turn) => regenerate(turn, null),

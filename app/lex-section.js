@@ -427,6 +427,9 @@
     n.set(s);
     const host = n.closest('[data-status-host]');
     if (host && (d.statusUnread != null || d.statusLex != null)) host.classList.toggle('is-strong-unread', unreadN > 0);
+    // The ticks of Gennady's last message and the sign of the model share the end of the line (07.12.2026): while the dot
+    // stands (or the number of the person — has-count) the ticks are not shown (lex-section.css).
+    if (host) host.classList.toggle('has-status', !!s);
   }
   // The state of an agent's line as a whole (Gennady, 05.12.2026): yellow while any of its chats waits, else grey while
   // one works, else blue while one is unread, else nothing. a: { state, waiting, working, unread } of the list of agents.
@@ -455,6 +458,10 @@
   //   was unread); again — a new opening, whose write is still to come
   //   readDone(key) — the write of «seen» is done; readFailed(key) — it failed; readHeld(key) — the chat is read here
   //   and the server has not confirmed it yet (a list's own flag «unread» of that chat is not believed meanwhile)
+  // An opening does NOT read the answer of the model that is the last unread word of the chat (answer_read_by_scroll.sql,
+  // Gennady 07.12.2026): its blue dot stays until he himself scrolled to the end of that answer. That read is held the
+  // same way, apart: readAnswer(key) — the answer is read here (the dot goes at once); answerDone(key, ok) — its write.
+  //   answerHeld(key) — the answer is read here and the server has not confirmed it yet.
   const READ_HOLD_MS = 20000;
   const readHolds = new Map();   // key → { order, section, byMessage, at, doneAt }
   // Each chat's share of the number on the icon (lex_unread `badge_chats`, badge_only_delivered.sql, 04.12.2026): the icon
@@ -476,12 +483,32 @@
     // badge — what the icon loses now (the Dock: webchat/wc-app.js readHere)
     const out = { n, section: x.section || null, byMessage: !!x.byMessage, badge: n ? iconShareOf(badgeChatsNow, k, x, n) : 0 };
     if (badgeChatsNow) delete badgeChatsNow[k];
-    if (!n && !(x.order != null && unreadOf({ order: x.order })) && !lexNow.has(k)) return out;
+    if (!n && !(x.order != null && unreadOf({ order: x.order }))) return out;
     setUnread(Object.assign({}, unreadNow));
     return out;
   }
   function readDone(key) { const h = readHolds.get(String(key)); if (h && !h.doneAt) h.doneAt = Date.now(); }
   function readFailed(key) { readHolds.delete(String(key)); }
+  // The answer of the model read here by the person's own scroll to its end (or «down», or his own word): the blue dot
+  // goes at once, the answers of the numbers asked before its write was done do not put it back.
+  function readAnswer(key) {
+    if (key == null) return;
+    const k = String(key);
+    const h = readHolds.get(k) || { order: null, section: null, byMessage: false, at: Date.now(), doneAt: Date.now(), n: 0 };
+    h.lexAt = Date.now();
+    h.lexDoneAt = null;
+    readHolds.set(k, h);
+    if (lexNow.has(k)) setUnread(Object.assign({}, unreadNow, { lex: [...lexNow].filter((x) => x !== k) }));
+  }
+  function answerDone(key, ok) {
+    const h = readHolds.get(String(key));
+    if (!h || !h.lexAt) return;
+    if (ok) { if (!h.lexDoneAt) h.lexDoneAt = Date.now(); } else { h.lexAt = null; h.lexDoneAt = null; }
+  }
+  const answerHeld = (key) => {
+    const h = key != null && readHolds.get(String(key));
+    return !!h && !!h.lexAt && Date.now() - h.lexAt <= READ_HOLD_MS && (!h.lexDoneAt || Date.now() - h.lexDoneAt < 2000);
+  };
   // A list read without its moment (list_chats): its flag of a chat read here is taken as old until 2 s after the read.
   // How many were unread when the chat was read here (its hold): the chat that opens reads down to its first unread with
   // it, though its own number went to 0 at the press (webchat/wc-history.js folderLimit).
@@ -499,14 +526,15 @@
     const now = Date.now();
     let out = null;
     for (const [k, h] of readHolds) {
-      if (now - h.at > READ_HOLD_MS) { readHolds.delete(k); continue; }
+      if (now - Math.max(h.at, h.lexAt || 0) > READ_HOLD_MS) { readHolds.delete(k); continue; }
+      // the blue dot of an answer of Lex goes only with the read of that answer (readAnswer), not with the opening
+      const lx = !!h.lexAt && now - h.lexAt <= READ_HOLD_MS && !(h.lexDoneAt && asked != null && asked >= h.lexDoneAt)
+        && Array.isArray(u.lex) && u.lex.some((x) => String(x) === k);
       // asked after the server took the read: its numbers are newer than it (a message that came after) — they stand. The
       // hold itself stays to its end: an answer asked before the read may still come after this one (a slow read).
-      if (h.doneAt && asked != null && asked >= h.doneAt) continue;
-      const n = Number((u.chats || {})[k]) || 0;
-      const no = h.order != null ? Number((u.orders || {})[h.order]) || 0 : 0;
-      // the blue dot of an answer of Lex goes with the read too (lex_unread.lex: no number of its own)
-      const lx = Array.isArray(u.lex) && u.lex.some((x) => String(x) === k);
+      const taken = !(h.doneAt && asked != null && asked >= h.doneAt) && now - h.at <= READ_HOLD_MS;
+      const n = taken ? Number((u.chats || {})[k]) || 0 : 0;
+      const no = taken && h.order != null ? Number((u.orders || {})[h.order]) || 0 : 0;
       if (!n && !no && !lx) continue;
       const bc = u.badge_chats && typeof u.badge_chats === 'object' ? u.badge_chats : null;
       if (!out) {
@@ -2043,7 +2071,7 @@
 
   // AGAIN_MS is the pauses of a failed read: «Flow» (lex-flow.js) tries again by the same ladder.
   global.LexSection = { createFrame, frameOf, peers, row, listTime, markRead, moreButton, openMenu, iconButton, gearButton, make, button, newOpId, keep,
-    count, setUnread, setSectionUnread, unread, holdRead, readDone, readFailed, readHeld, unreadAtRead, readHorizon, isImportant, markImportant, chatUnread, isMuted, markMuted, isAgentMuted, markAgentMuted,
+    count, setUnread, setSectionUnread, unread, holdRead, readDone, readFailed, readHeld, readAnswer, answerDone, answerHeld, lexLast, unreadAtRead, readHorizon, isImportant, markImportant, chatUnread, isMuted, markMuted, isAgentMuted, markAgentMuted,
     draft, setDrafts, paintDrafts, AGAIN_MS,
     MARKS, markSvg, sectionMark, agentFace, sectionFace, agentState, agentRow, statusDot, agentStatus, chatStatusDot, chatLive, hearChat, isLive, isQueued,
     // Lex writes an answer or a turn waits in the queue in any chat of the account (any window, any device); fn — called when none does any more.

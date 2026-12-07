@@ -12,6 +12,11 @@
 // He lets the follow go by his own move up (the wheel, a finger, a key, the scrollbar) and takes it back at the very end,
 // by a send or by the button «down».
 //
+// An answer of the model not read yet (Gennady 07.12.2026, docs/spec/21-chat-canvas.md «Одно «прочитано»»): the lane does
+// not bring its end on the screen by itself — its last lines stay under the bottom edge (the follow stands that much higher,
+// and a lane too short for it gets a blank over its first message, which stays for the visit). The answer is read when the
+// reader's own hand brings its end on the screen: hooks.reached(node). Nothing of the lane's own scroll counts.
+//
 // How: after every change the module remembers what stands on the screen (mem) and at the next one puts it back (settle).
 // A change of wc-thread.js goes through change(why, fn): the place is put right in the same task. Whatever else changes the
 // height — a picture that came late, a word that streams, the field, «typing» — is heard by a ResizeObserver, whose call comes
@@ -45,11 +50,14 @@
   const JUMPS_KEPT = 100;
   const JUMPS_A_MINUTE = 20;
   const JOURNAL = 'wcLaneJumps';
+  const HIDDEN_MIN = 16;    // so much of an answer not read stays under the edge at least, whatever it does at its end
 
   let box = null;           // the node that scrolls
   let list = null;          // its messages
   let tail = null;          // the blank under the end
-  let hooks = {};           // bars() scrolled(bySelf) sized(changed) left() info()
+  let hooks = {};           // bars() scrolled(bySelf) sized(changed) left() info() held() → { node, px } | null, reached(node)
+  let held = null;          // { node, px }: an answer whose last px stay under the bottom edge
+  let filler = 0;           // the blank over the first message of a lane too short to keep the answer's end under the edge
   let follow = true;
   let reserve = 0;
   let mem = null;           // what stands on the screen: see look()
@@ -69,7 +77,51 @@
   const shown = (n) => n.isConnected && n.getClientRects().length > 0;
   const isTurn = (n) => n.classList.contains('wc-turn');
   const padTop = () => parseFloat(getComputedStyle(box).paddingTop) || 0;
+  const padBottom = () => parseFloat(getComputedStyle(box).paddingBottom) || 0;
 
+  // ── An answer not read: its end under the bottom edge ─────────────────────
+  // The highest scroll at which the last px of the held answer are still under the visible bottom (the field and the bars
+  // over the lane are not the screen: the padding of the box); Infinity — nothing is held.
+  function holdTop() {
+    if (!held || !held.node.isConnected || !shown(held.node)) return Infinity;
+    const r = box.getBoundingClientRect();
+    const bottom = held.node.getBoundingClientRect().bottom - r.top + box.scrollTop;
+    return bottom - (box.clientHeight - padBottom()) - held.px;
+  }
+  // The end of the held answer is on the screen.
+  function answerSeen() {
+    if (!held || !held.node.isConnected || !shown(held.node)) return false;
+    const r = box.getBoundingClientRect();
+    return held.node.getBoundingClientRect().bottom <= r.bottom - padBottom() + 1;
+  }
+  function setFiller(px) {
+    const to = px > 0.5 ? Math.round(px) : 0;
+    if (to === filler) return;
+    filler = to;
+    list.style.marginTop = to ? `${to}px` : '';
+  }
+  // Asked of the thread at each settle: which answer is held now. A lane too short for it gets the blank it lacks over its
+  // first message; once nothing is held the blank only goes as far as the lane has room to scroll (no move on the screen).
+  function holdNow() {
+    const was = held;
+    let h = null;
+    try { h = hooks.held ? hooks.held() : null; } catch (_) { h = null; }
+    held = h && h.node && h.node.isConnected && shown(h.node) ? { node: h.node, px: Math.max(0, Number(h.px) || 0) } : null;
+    if (held) {
+      const top = holdTop();
+      if (top < 0) setFiller(filler - top);
+      else if (filler && top > 0) setFiller(Math.max(0, filler - top));
+      if (!was || was.node !== held.node) setReserve(0);
+    } else if (filler) {
+      const room = maxTop() - reserve;
+      if (room > 0.5) {
+        const d = Math.min(filler, room);
+        const st = box.scrollTop;
+        setFiller(filler - d);
+        write(st - d);
+      }
+    }
+  }
   function write(y) {
     const to = Math.max(0, Math.min(y, maxTop()));
     if (Math.abs(to - box.scrollTop) > 0.25) box.scrollTop = to;
@@ -170,6 +222,7 @@
     if (!box.clientHeight) { pressed = null; loose = false; return; }
     if (why) whys.push(why);
     if (hooks.bars) { inBars = true; try { hooks.bars(); } finally { inBars = false; } }
+    holdNow();
     const r = box.getBoundingClientRect();
     const st = box.scrollTop;
     const end = contentEnd(r.top, st);
@@ -199,9 +252,18 @@
           break;
         }
       }
-      setReserve(room);
-      write(maxTop());
-      if (reserve) shrinkSoon();
+      // an answer not read: the follow stands so much higher that its last lines stay under the edge
+      // (the answer that shrinks a little — its sign of work gone at the end — does not pull the lane back down while
+      // its end stays HIDDEN_MIN under the edge: no move back)
+      if (held) {
+        setReserve(0);
+        const t = holdTop();
+        write(Math.min(maxTop(), Math.max(t, Math.min(box.scrollTop, t + held.px - HIDDEN_MIN))));
+      } else {
+        setReserve(room);
+        write(maxTop());
+        if (reserve) shrinkSoon();
+      }
     } else {
       const y = readingTop(r.top, st, now);
       if (y !== null) standAt(y); else { trim(); put = box.scrollTop; }
@@ -253,8 +315,9 @@
     }
     follow = false;
     setReserve(0);
-    write(Math.max(0, y));
-    if (p.take === 'end') follow = atVeryEnd();
+    // a place of its own never shows the end of the answer that is held (it stands as far down as it may)
+    write(Math.max(0, Math.min(y, holdTop())));
+    if (p.take === 'end') follow = held ? box.scrollTop >= holdTop() - 1 : atVeryEnd();
     else if (p.take === 'near') follow = distEnd() < 60;
   }
 
@@ -332,7 +395,16 @@
     const st = box.scrollTop;
     const up = st < put - 0.5;
     put = st;
-    if (up && follow && !atVeryEnd()) { follow = false; if (hooks.left) hooks.left(); } else if (!up && !follow && atVeryEnd()) follow = true;
+    if (held) {
+      // His hand brought the end of the answer on the screen: it is read (the thread lets it go at once); short of it, the
+      // place is his — the follow would pull him back over the end he is going to.
+      if (answerSeen()) {
+        const node = held.node;
+        held = null;
+        follow = atVeryEnd();
+        if (hooks.reached) hooks.reached(node);
+      } else if (follow && Math.abs(st - holdTop()) > 1) { follow = false; if (up && hooks.left) hooks.left(); }
+    } else if (up && follow && !atVeryEnd()) { follow = false; if (hooks.left) hooks.left(); } else if (!up && !follow && atVeryEnd()) follow = true;
     trim();
     put = box.scrollTop;
     mem = look();
@@ -524,9 +596,16 @@
       follow = true;
       mem = null;
       todo = null;
+      held = null;
       setReserve(0);
+      setFiller(0);
       rebase();
     },
+    // The answer held under the edge now (null — none), and the blank over a short lane: for the checks.
+    get held() { return held ? held.node : null; },
+    filler: () => filler,
+    // The answer is read by a press (the button «down», a send): it is let go before the lane goes to the end.
+    letGo() { held = null; },
     // The reader is at the end from now on (a send, the button «down»).
     toEnd(o) {
       if (!box) { follow = true; return; }
