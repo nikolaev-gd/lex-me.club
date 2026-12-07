@@ -295,7 +295,9 @@
    and the sides, 6 at the bottom; the round play button 44; at its right a column of its height cut in two by the line
    through the middle of the circle — over it the wave, under it the time and the dot of a message not heard; at the top
    right, level with the top of the circle, the speed and the button of the text «→A», 4 apart; the text opens under. */
-.lex-bubble.has-media:has(.lex-files > :is(.lex-voice, .lex-voice-box):first-child) { padding-top: 8px; padding-bottom: 6px; }
+/* As wide as the widest text bubble of the lane (`.lex-bubble` max-width), shut or open — as Telegram has it (Gennady,
+   07.12.2026): the text opens downwards only. */
+.lex-bubble.has-media:has(.lex-files > :is(.lex-voice, .lex-voice-box):first-child) { width: 100%; padding-top: 8px; padding-bottom: 6px; }
 .lex-bubble .lex-voice-box { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; column-gap: 10px; min-width: 0; }
 .lex-bubble .lex-voice-box > .lex-voice-text { grid-column: 1 / -1; }
 .lex-bubble .lex-voice { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
@@ -308,13 +310,14 @@
 .lex-bubble .lex-voice.is-loading .lex-voice-play { opacity: .6; }
 .lex-bubble .lex-voice.is-failed .lex-voice-play { opacity: .35; cursor: default; }
 /* The column 44: a press or a drag in it moves the sound (В5); a horizontal drag of a finger is its, a vertical one still
-   scrolls the chat. The wave: 34 bars 2 wide through 1.5, 2–20 high (lex-message.js sets the height), standing on the
-   middle line and growing only up, the top round 1; `--fg-muted`, the part heard `--fg`. */
+   scrolls the chat. The wave: bars 2 wide through 1.5 across the column, as many as it holds (lex-message.js counts them
+   by its width and sets the height), 2–20 high, standing on the middle line and growing only up, the top round 1;
+   `--fg-muted`, the part heard `--fg`. */
 .lex-bubble .lex-voice-col {
   flex: 1 1 auto; min-width: 118px; height: 44px; display: flex; flex-direction: column;
   cursor: pointer; touch-action: pan-y; -webkit-user-select: none; user-select: none;
 }
-.lex-bubble .lex-voice-wave { flex: none; height: 22px; display: flex; align-items: flex-end; gap: 1.5px; overflow: hidden; outline: none; }
+.lex-bubble .lex-voice-wave { flex: none; height: 22px; display: flex; align-items: flex-end; justify-content: space-between; gap: 1.5px; overflow: hidden; outline: none; }
 .lex-bubble .lex-voice-bar { flex: none; width: 2px; height: 2px; border-radius: 1px 1px 0 0; background: var(--fg-muted, var(--lex-plate-fg)); }
 .lex-bubble .lex-voice .lex-voice-bar.is-on { background: var(--fg, var(--lex-plain-fg)); }
 .lex-bubble .lex-voice-wave:focus-visible { border-radius: 2px; box-shadow: 0 0 0 2px var(--line-strong, var(--lex-track)); }

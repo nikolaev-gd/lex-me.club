@@ -46,7 +46,7 @@
 //                       Max, WhatsApp or on Profi.ru, supabase/migrations/chat_files.sql):
 //                       [{ kind, path, mime, bytes, name, duration, width, height, missing }] → a node
 //                       for `media` of bubble(): photos as photos() draws them, a voice message as a
-//                       row with a play button, its wave of 34 bars, its time and its speed (1×–2.5×, one for
+//                       row with a play button, its wave of bars across its room, its time and its speed (1×–2.5×, one for
 //                       the device; a press — the next one, a hold — the menu) and, with `transcript` on the file,
 //                       the button of its text under it, a video as a tile that plays in place, a document as a
 //                       card that opens it; a file that did not come — the card with the reason. The
@@ -1666,18 +1666,21 @@
   })();
 
   // ── The wave of a voice message (В7.21; the canvas «Лента Lex: голос», «Чат с Лизой», 29.11.2026) ──
-  // 34 bars instead of a line, as in Telegram: a bar is the loudness of its 34th of the sound, read off the file itself
-  // (decodeAudioData, the RMS of each piece, the loudest piece — the full bar). A file is read when its message first
-  // comes near the screen, two at a time, and kept by its path for the page (and for the tab in sessionStorage, 34
+  // Bars instead of a line, as in Telegram: the loudness of 100 pieces of the sound, read off the file itself
+  // (decodeAudioData, the RMS of each piece, the loudest piece — the full bar); a bar is the loudest of its pieces. A file is read when its message first
+  // comes near the screen, two at a time, and kept by its path for the page (and for the tab in sessionStorage, 100
   // letters): a chat that draws its rows again draws the same wave at once. Until then — and for good for a file over
   // 10 minutes or 8 MB, or one the browser cannot decode — a quiet wave drawn from the path, the same at every draw,
   // so nothing jumps when the real one comes. The bars already heard are bright (`--lex-plain-fg`), the rest muted.
-  const WAVE_BARS = 34;
+  // The wave is kept as 100 shares of the sound; a bubble draws as many bars as its width holds (2 wide through 1.5,
+  // `waveBars`), each the loudest of its shares, so the wave fills the room between the circle and the buttons.
+  const WAVE_LEVELS = 100;
+  const WAVE_PITCH = 3.5;
   const WAVE_LOW = 2;
   const WAVE_HIGH = 20;
   const WAVE_MAX_BYTES = 8 * 1024 * 1024;
   const WAVE_MAX_S = 600;
-  const WAVE_KEY = 'lexVoiceWave:';
+  const WAVE_KEY = 'lexVoiceWave100:';
   const waveKept = new Map();
   const waveAsked = new Map();
   const waveQueue = [];
@@ -1688,9 +1691,9 @@
     const seed = ((h >>> 0) % 997) + 1;
     let r = seed * 97 + 13;
     const out = [];
-    for (let i = 0; i < WAVE_BARS; i++) {
+    for (let i = 0; i < WAVE_LEVELS; i++) {
       r = (r * 9301 + 49297) % 233280;
-      out.push((0.3 + 0.7 * Math.abs(Math.sin(i * 0.5 + seed))) * (0.3 + 0.7 * (r / 233280)));
+      out.push((0.3 + 0.7 * Math.abs(Math.sin(i * 0.17 + seed))) * (0.3 + 0.7 * (r / 233280)));
     }
     return out;
   }
@@ -1699,7 +1702,7 @@
     if (waveKept.has(path)) return waveKept.get(path);
     let s = null;
     try { s = global.sessionStorage.getItem(WAVE_KEY + path); } catch (_) { /* no storage: read the file again */ }
-    if (typeof s !== 'string' || s.length !== WAVE_BARS || !/^[0-9a-z]+$/.test(s)) return null;
+    if (typeof s !== 'string' || s.length !== WAVE_LEVELS || !/^[0-9a-z]+$/.test(s)) return null;
     const w = [...s].map((c) => parseInt(c, 36) / 35);
     waveKept.set(path, w);
     return w;
@@ -1708,15 +1711,15 @@
     waveKept.set(path, w);
     try { global.sessionStorage.setItem(WAVE_KEY + path, w.map((v) => Math.round(v * 35).toString(36)).join('')); } catch (_) { /* the page keeps it */ }
   }
-  // The loudness of 34 equal pieces of the sound, the loudest 1; a piece is sampled at no more than 4000 points.
+  // The loudness of 100 equal pieces of the sound, the loudest 1; a piece is sampled at no more than 4000 points.
   function peaksOf(buf) {
     const chans = [];
     for (let c = 0; c < buf.numberOfChannels; c++) chans.push(buf.getChannelData(c));
     const n = buf.length;
     const out = [];
-    for (let i = 0; i < WAVE_BARS; i++) {
-      const a = Math.floor((i * n) / WAVE_BARS);
-      const b = Math.max(a + 1, Math.floor(((i + 1) * n) / WAVE_BARS));
+    for (let i = 0; i < WAVE_LEVELS; i++) {
+      const a = Math.floor((i * n) / WAVE_LEVELS);
+      const b = Math.max(a + 1, Math.floor(((i + 1) * n) / WAVE_LEVELS));
       const step = Math.max(1, Math.floor((b - a) / 4000));
       let sum = 0;
       let count = 0;
@@ -1738,7 +1741,7 @@
       waveQueue.shift()().then(() => { waveBusy -= 1; waveNext(); });
     }
   }
-  // → Promise<[34 shares] | null>; one reading per file for the life of the page.
+  // → Promise<[100 shares] | null>; one reading per file for the life of the page.
   function readWave(f, io) {
     if (waveAsked.has(f.path)) return waveAsked.get(f.path);
     const p = new Promise((done) => {
@@ -1764,6 +1767,44 @@
     });
     waveAsked.set(f.path, p);
     return p;
+  }
+  // The bars of a wave `width` wide, and their shares: each bar the loudest of its part of the levels.
+  function waveBars(width) { return Math.max(8, Math.floor((width + WAVE_PITCH - 2) / WAVE_PITCH)); }
+  function waveBins(levels, n) {
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const a = Math.floor((i * levels.length) / n);
+      const b = Math.max(a + 1, Math.floor(((i + 1) * levels.length) / n));
+      let v = 0;
+      for (let j = a; j < b && j < levels.length; j++) v = Math.max(v, levels[j]);
+      out.push(v);
+    }
+    return out;
+  }
+  // How many bars each wave had when last measured, by its file: a row drawn again starts with them, so the fresh drawing
+  // is the same as the one on the screen (morph keeps it). A wave never measured starts with none: the watcher of its width
+  // lays its bars before the frame is painted, so they never come in one count and stand in another.
+  const waveCounts = new Map();
+  // One watcher of the width of every wave: a wave that is wider or narrower now (the lane, the window) is drawn anew
+  // with the bars that fill it — before the frame is painted.
+  let waveFit = null;
+  const waveFits = new Map();
+  function whenSized(el, fn) {
+    if (typeof global.ResizeObserver !== 'function') return;
+    if (!waveFit) {
+      waveFit = new global.ResizeObserver((list) => {
+        for (const e of list) {
+          const go = waveFits.get(e.target);
+          if (go && e.contentRect.width > 0) go.fn(e.contentRect.width);
+        }
+      });
+    }
+    const now = Date.now();
+    for (const [t, w] of waveFits) {
+      if (!t.isConnected && now - w.at > 5000) { waveFit.unobserve(t); waveFits.delete(t); }
+    }
+    waveFits.set(el, { fn, at: now });
+    waveFit.observe(el);
   }
   // One watcher of the screen for every wave still to read; a wave whose row was drawn again before it came near
   // the screen is let go.
@@ -1919,7 +1960,7 @@
   }
 
   // A voice message or an audio (В7.21; Gennady 07.12.2026, «как у Telegram», variant 1): the round play button 44, at its
-  // right a column of its height cut in two by the line through the middle of the circle — over it the wave of 34 bars
+  // right a column of its height cut in two by the line through the middle of the circle — over it the wave of bars across the room up to the buttons
   // that grow up from the line (a press or a drag along the column moves the sound; on a message not playing yet a press
   // starts it there), under it the time and the dot while it is not heard; at the top right the speed and, when the
   // database heard it, the button of its text «→A» (the text opens under the row). f: a stored file with, from the
@@ -1935,17 +1976,34 @@
     wave.setAttribute('aria-label', 'Position in the voice message');
     wave.setAttribute('aria-valuemin', '0');
     const bars = [];
-    for (let i = 0; i < WAVE_BARS; i++) bars.push(wave.appendChild(make('i', 'lex-voice-bar')));
-    const draw = (w, from) => {
-      w.forEach((v, i) => { bars[i].style.height = `${Math.round(WAVE_LOW + Math.max(0, Math.min(1, v)) * (WAVE_HIGH - WAVE_LOW))}px`; });
-      wave.dataset.from = from;
-    };
     const known = keptWave(f.path);
-    draw(known || quietWave(f.path || f.name), known ? 'file' : 'quiet');
+    let levels = known || quietWave(f.path || f.name);
+    const shape = () => {
+      waveBins(levels, bars.length).forEach((v, i) => {
+        bars[i].style.height = `${Math.round(WAVE_LOW + Math.max(0, Math.min(1, v)) * (WAVE_HIGH - WAVE_LOW))}px`;
+      });
+    };
+    const lay = (n) => {
+      while (bars.length < n) bars.push(wave.appendChild(make('i', 'lex-voice-bar')));
+      while (bars.length > n) bars.pop().remove();
+      shape();
+    };
+    const draw = (w, from) => { levels = w; wave.dataset.from = from; shape(); };
+    const countKey = f.path || f.name || '';
+    lay(waveCounts.get(countKey) || 0);
+    wave.dataset.from = known ? 'file' : 'quiet';
     if (!known && f.path && io && typeof io.blob === 'function'
       && !(Number(f.bytes) > WAVE_MAX_BYTES) && !(Number(f.duration) > WAVE_MAX_S)) {
       whenNear(wave, () => readWave(f, io).then((w) => { if (w) draw(w, 'file'); }));
     }
+    whenSized(wave, (width) => {
+      const n = waveBars(width);
+      waveCounts.set(countKey, n);
+      if (n === bars.length) return;
+      lay(n);
+      lit = -1;
+      paint();
+    });
     const meta = make('div', 'lex-voice-meta');
     const time = make('span', 'lex-voice-time', durationText(f.duration));
     const dot = make('span', 'lex-voice-dot');
@@ -1973,7 +2031,7 @@
       const total = s.total || Number(f.duration) || 0;
       const going = drag != null || (s.mine && s.time > 0);
       const share = drag != null ? drag : going && total > 0 ? Math.min(1, s.time / total) : 0;
-      const on = going ? Math.min(WAVE_BARS, Math.floor(share * WAVE_BARS) + 1) : 0;
+      const on = going ? Math.min(bars.length, Math.floor(share * bars.length) + 1) : 0;
       if (on !== lit) {
         lit = on;
         bars.forEach((b, i) => b.classList.toggle('is-on', i < on));
@@ -1991,7 +2049,7 @@
     // at once and moves the sound there when let go.
     const shareAt = (e) => {
       const a = bars[0].getBoundingClientRect();
-      const b = bars[WAVE_BARS - 1].getBoundingClientRect();
+      const b = bars[bars.length - 1].getBoundingClientRect();
       return b.right > a.left ? Math.max(0, Math.min(1, (e.clientX - a.left) / (b.right - a.left))) : 0;
     };
     col.addEventListener('pointerdown', (e) => {
