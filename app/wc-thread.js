@@ -161,7 +161,10 @@
     if (!elTurns) return;
     const lines = [...elTurns.querySelectorAll(':scope > .lex-msg-day')];
     if (!lines.length) return;
-    const top = elThread.getBoundingClientRect().top + lanePad().top;
+    // In a tile the band of its head covers the top of the feed (В7.139): the line sticks right under the band
+    // (--lex-head-over, written inline by wc-board-live.js headIn).
+    const band = parseFloat(document.documentElement.style.getPropertyValue('--lex-head-over')) || 0;
+    const top = elThread.getBoundingClientRect().top + lanePad().top + band;
     let stuck = null;
     for (const d of lines) {
       const r = d.getBoundingClientRect();

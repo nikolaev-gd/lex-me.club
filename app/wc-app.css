@@ -62,8 +62,21 @@
   --fg-faint:      rgba(0, 0, 0, .40);
 
   --line:          rgba(0, 0, 0, .10);
-  --line-faint:    rgba(0, 0, 0, .05);  /* lines inside a tile (В7.132): the frame of the tile stays --line */
+  --line-faint:    rgba(0, 0, 0, .05);  /* the hour grid of a day (В7.139): the only line left inside a tile but the selected tab's bar */
   --line-strong:   rgba(0, 0, 0, .28);
+
+  /* The three grounds of a tile (В7.139 «Три цвета блока, без полосок внутри», Gennady 08.12.2026, as Telegram): inside a
+     tile its parts are told apart by colour only, never by a line. Content — what is read: the feed of a chat, the text of
+     a news, a page of Docs, the grid of a day; frame — all round it: the band of the head, the column of a list, the row
+     of tabs, the bar of the field, a tile that is only a list; field — a field, a card or a button on the frame. A card on
+     the content (a bubble of the other person, an order) — card. In the dark: content = the board's own ground, frame one
+     step lighter, field and card lighter still (lex-palette.css bg, surface, bubble). In the light the content is the
+     sunken grey and the frame white, as Telegram's light theme: a field on the white frame is the bubble grey, and a card
+     on the grey content is white — the bubble grey on the sunken grey would not be seen. */
+  --lex-tile-content: #f4f4f5;
+  --lex-tile-frame:   #ffffff;
+  --lex-tile-field:   #f0f0f1;
+  --lex-tile-card:    #ffffff;
 
   /* Not a hue — the "acts on press" tone. White on dark, near-black on light:
      the extension's send button, generalised. */
@@ -187,6 +200,11 @@
     --line-faint:  var(--lex-dark-line-faint);
     --line-strong: var(--lex-dark-line-focus);
 
+    --lex-tile-content: var(--lex-dark-bg);
+    --lex-tile-frame:   var(--lex-dark-surface);
+    --lex-tile-field:   var(--lex-dark-bubble);
+    --lex-tile-card:    var(--lex-dark-bubble);
+
     --accent:      var(--lex-dark-accent);
     --accent-fg:   var(--lex-dark-accent-fg);
     --accent-hover: var(--lex-dark-accent-hover);
@@ -229,6 +247,11 @@
   --line:        var(--lex-dark-line);
   --line-faint:  var(--lex-dark-line-faint);
   --line-strong: var(--lex-dark-line-focus);
+
+  --lex-tile-content: var(--lex-dark-bg);
+  --lex-tile-frame:   var(--lex-dark-surface);
+  --lex-tile-field:   var(--lex-dark-bubble);
+  --lex-tile-card:    var(--lex-dark-bubble);
 
   --accent:      var(--lex-dark-accent);
   --accent-fg:   var(--lex-dark-accent-fg);
@@ -541,31 +564,34 @@ html[data-lex-window] .wc-new-chat { display: none !important; }
 
 /* ── Every chat on the board alive at once (wc-board-live.js; docs/spec/20-chat.md, «Чаты на доске») ───────────────────
  * The window of one chat inside a tile (&embed=1): the tile draws the head (its name or tabs, ‹, the magnifier), the
- * frame draws the feed and the field on the tile's own ground — the frame is transparent, the tile shows through. The bar
- * of the window comes only for the search line. */
+ * frame draws the feed and the field — the frame is transparent, the tile's ground of the content shows through. The bar
+ * of the window comes only for the search line, on the frame's ground. */
 html[data-lex-embed], html[data-lex-embed] body, html[data-lex-embed] .wc-app, html[data-lex-embed] .wc-main { background: transparent !important; }
 html[data-lex-embed] .wc-topbar:not(.is-finding) { display: none !important; }
-html[data-lex-embed] .wc-topbar.is-finding { background: var(--lex-section-surface-solid, var(--bg)); }
+html[data-lex-embed] .wc-topbar.is-finding { background: var(--lex-tile-frame); }
 html[data-lex-embed] .wc-thread { padding-top: 0; }
 /* A chat that is made by its opening, not pressed yet: one grey line, no field (embedWait, wc-app.js). */
 html[data-lex-embed-wait] .wc-thread, html[data-lex-embed-wait] .wc-composer-wrap { visibility: hidden; }
 .wc-embed-wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; text-align: center; font-size: 14px; line-height: 20px; color: var(--lex-section-faint, rgba(127, 127, 127, .8)); cursor: pointer; }
 html[data-lex-embed] .wc-thread .wc-turns { padding-top: 8px; }
-/* The feed of a chat tile comes right under its head, which has no band and no line (В7.101, В7.132; 05.12.2026): its top 8
- * fades out, so a line scrolled up is never cut off sharp. Over its field it fades out in 72 (05.12.2026, the canvas
- * «R2»): solid down to 36 over the top of the field's band, gone 36 under it — over the field nothing of the feed reads,
- * beside it nothing shows. The bottom follows the band's height (--wc-composer-h, watchBarHeights) as the field grows. */
-html[data-lex-embed] .wc-thread {
-  --lex-feed-end: calc(100% - var(--wc-composer-h, 88px));
-  -webkit-mask-image: linear-gradient(to bottom, var(--fg), var(--fg) calc(var(--lex-feed-end) - 36px), transparent calc(var(--lex-feed-end) + 36px));
-  mask-image: linear-gradient(to bottom, var(--fg), var(--fg) calc(var(--lex-feed-end) - 36px), transparent calc(var(--lex-feed-end) + 36px));
+/* Three grounds of a chat tile (В7.139, Gennady 08.12.2026, «как Telegram, без полосок»): the feed is the content (the
+ * tile's ground under the transparent frame), the band of the head (wc-board-live.js headIn: --lex-head-over, how far
+ * it reaches down) and the bar of the field are the frame, the field itself, a bubble of the other person and a card of
+ * an order are lighter still. No line and no fade between them: the feed goes under the band of the head and under the
+ * bar of the field and is cut there — the band is the tile's own head seen through the frame (the feed is masked out
+ * over it), the bar is the frame's own opaque ground. A bubble of the other person on the light content is white
+ * (--lex-feed-card, lex-message.css), as in Telegram's light theme: the bubble grey would not be seen on it. */
+html[data-lex-embed] { --lex-feed-card: var(--lex-tile-card); }
+/* The same for a section shown as the chat (the chat of new Profi orders, .lex-section.is-inner): its body scrolls. */
+html[data-lex-embed] :is(.wc-thread, .wc-section-host > .lex-section.is-inner > .lex-section-body) {
+  -webkit-mask-image: linear-gradient(to bottom, transparent var(--lex-head-over, 0px), var(--fg) var(--lex-head-over, 0px));
+  mask-image: linear-gradient(to bottom, transparent var(--lex-head-over, 0px), var(--fg) var(--lex-head-over, 0px));
 }
-/* The head of the tile lies over the chat (05.12.2026, Gennady: «Убери эту шапку! Поставь в уголочек!»; wc-board-live.js
- * headIn: --lex-head-over — how far it reaches down): the feed runs from the very top of the tile under its corners, its
- * first message starts under the head. The top is never faded or shaded, scrolled or not, under the mouse or not
- * (Gennady 05.12.2026 ~19:20: «убери вот эту серую полоску наверху»): the buttons lie on the feed itself. */
 html[data-lex-embed][style*="--lex-head-over"] .wc-thread .wc-turns { padding-top: calc(8px + var(--lex-head-over)); }
-html[data-lex-embed] .wc-composer-wrap { --lex-composer-out-x: 8px; --lex-composer-out-bottom: 8px; background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; border-top-color: transparent; }
+html[data-lex-embed][style*="--lex-head-over"] .wc-section-host > .lex-section.is-inner > .lex-section-body { padding-top: var(--lex-head-over); }
+/* The day line sticks right under the band (wc-thread.js paintDays reads the same --lex-head-over). */
+html[data-lex-embed][style*="--lex-head-over"] #wc-turns > .lex-msg-day { top: calc(8px + var(--lex-head-over)); }
+html[data-lex-embed] .wc-composer-wrap { --lex-composer-out-x: 8px; --lex-composer-out-bottom: 8px; background: var(--lex-tile-frame); -webkit-backdrop-filter: none; backdrop-filter: none; border-top-color: transparent; }
 /* A chat over a tile whose notch round the Lex button reaches into its bottom right (the tile in the board's corner, the
  * tile on the whole board; wc-board-live.js notchIn: --lex-notch-x — the notch and its gap from the frame's right edge):
  * the field of 760 in the middle stays as it is while it ends left of the notch; a frame too narrow for that keeps the
@@ -2818,11 +2844,11 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 .wc-tab[aria-selected="true"] { background: var(--accent); color: var(--accent-fg); cursor: default; }
 .wc-tab:focus-visible { outline: 2px solid var(--line-strong); outline-offset: 2px; }
 /* The folders of Telegram (В7.27, «Вкладки папок»; Gennady 30.11.2026, «Messengers»; 07.12.2026, as Telegram Desktop):
- * words in a row on a hairline, no pills, no ground. 44 high, 15/650, 12 inside at the sides, nothing between (the sides
+ * words in a row, no pills, no ground, no line under the row (В7.139, 08.12.2026: the bar of the chosen word is the only line). 44 high, 15/650, 12 inside at the sides, nothing between (the sides
  * are the gap); the chosen word --fg with a thin bar of 2 in --fg under it (the width of the word), the others --fg-muted,
  * under the pointer --fg-soft. The number of the unread after the word, 6 from it: a small plate 20 high, radius 6,
  * 12/650, --accent with --accent-fg. Too many — the row scrolls sideways, as Telegram's. */
-.wc-tabs.is-folders { gap: 0; box-shadow: inset 0 -1px 0 var(--line); }
+.wc-tabs.is-folders { gap: 0; }
 .wc-tabs.is-folders .wc-tab {
   position: relative;
   display: inline-flex;
@@ -2848,11 +2874,10 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   background: var(--fg);
 }
 .wc-tabs.is-folders .wc-tab:focus-visible { outline-offset: -2px; }
-/* The row of tabs (В7.27, «Ряд вкладок папок»; webchat/wc-tab-row.js): the line across the whole row, the tabs scroll to
- * its very end — nothing stands after them («Add to the row» is in the menu of a tab, 07.12.2026). A tab carried along the
+/* The row of tabs (В7.27, «Ряд вкладок папок»; webchat/wc-tab-row.js): the tabs scroll to the row's very end — nothing stands after them («Add to the row» is in the menu of a tab, 07.12.2026). A tab carried along the
  * row goes after the hand lifted, the others step aside in 120 ms; carried out as a block its word stands at half strength. */
-.lex-folder-row { display: flex; min-width: 0; box-shadow: inset 0 -1px 0 var(--line); }
-.lex-folder-row > .wc-tabs.is-folders { flex: 0 1 auto; padding: 0 0 0 4px; box-shadow: none; }
+.lex-folder-row { display: flex; min-width: 0; }
+.lex-folder-row > .wc-tabs.is-folders { flex: 0 1 auto; padding: 0 0 0 4px; }
 .lex-folder-row.is-moving .wc-tab { cursor: grabbing; }
 .lex-folder-row.is-moving .wc-tab:not(.is-lifted) { transition: transform 120ms ease; }
 .wc-tabs.is-folders .wc-tab.is-lifted,
@@ -3096,9 +3121,8 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 .wc-main.is-inside .lex-board-chat-body > .wc-thread { flex: 1 1 auto; padding-top: 0; }
 .wc-main.is-inside .lex-board-chat-body > .wc-thread .wc-turns { padding-top: 8px; }
 .wc-main.is-inside .lex-board-chat-body > .wc-composer-wrap { --lex-composer-out-x: 8px; --lex-composer-out-bottom: 8px; }
-/* In a tile the field stands on the tile's own ground, not on the window's darker glass of the bottom bar (the parent's
- * pass of 29.11.2026: a darker strip under the field read as a field apart from its tile). */
-.wc-main.is-inside .lex-board-chat-body > .wc-composer-wrap { background: var(--lex-section-surface, transparent); -webkit-backdrop-filter: none; backdrop-filter: none; border-top-color: transparent; }
+/* In a tile the bar of the field is the tile's frame (В7.139), opaque, not the window's glass of the bottom bar. */
+.wc-main.is-inside .lex-board-chat-body > .wc-composer-wrap { background: var(--lex-tile-frame); -webkit-backdrop-filter: none; backdrop-filter: none; border-top-color: transparent; }
 
 /* ── The service of the lane (the canvas «Служебное ленты», Gennady 29.11.2026) ─────────────────────────────────
  * The floating date (wc-thread.js paintDays): the day line of a chat of people sticks 8 under the bar; stuck, it

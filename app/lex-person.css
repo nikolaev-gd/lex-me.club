@@ -161,8 +161,7 @@
   color: var(--fg);
   text-decoration: none;
 }
-.lex-person-row + .lex-person-row,
-.lex-person-act + .lex-person-act {
+.lex-person-row + .lex-person-row {
   border-top: 1px solid var(--line);
 }
 .lex-person-row.is-link {
@@ -194,7 +193,7 @@
   color: var(--fg);
 }
 
-/* The actions: rows of 44, an icon 18 and the words; Delete — `--danger`. */
+/* The actions: rows of 44, an icon 18 and the words, no line between them (В7.139); Delete — `--danger`. */
 .lex-person-act {
   display: flex;
   align-items: center;

@@ -45,13 +45,19 @@
 .wc-cal .lex-section-body { display: flex; padding: 0; overflow: hidden; }
 .wc-cal .lex-section-body > .wc-cal-root { max-width: none; margin: 0; }
 .wc-cal-root { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; }
-.wc-cal-main { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; min-height: 0; }
+.wc-cal-main { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; min-height: 0; background: var(--lex-tile-content); }
+/* Three grounds and no line between the parts (В7.139, Gennady 08.12.2026): the hours, the days and the month are the
+   content; the bar over them, the row of the date and the left column are the frame, one step lighter; a meeting on the
+   hours is a card of the content. The grid of the hours stays, faint (--line-faint): it is drawn, not a border. */
+/* The page of the calendar is one block: its bar with the views, the line of the note, the left column and the room
+   under them are the frame, so the hours stand as a box of the content inside it, with no seam at its edges. */
+.wc-main.is-cal-head > .wc-topbar, .lex-section.wc-cal { background: var(--lex-tile-frame); }
 .wc-cal-view { position: relative; display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
-.wc-cal-top { flex: 0 0 auto; padding: 8px 16px; border-bottom: 1px solid var(--line); }
+.wc-cal-top { flex: 0 0 auto; padding: 8px 16px; background: var(--lex-tile-frame); }
 .wc-cal-top:empty { display: none; }
 
 /* The row under the views (CalViewHead): the date or the span 16/650 (the month and the year 18/650), the yellow «Today»
-   when the day shown is today, else the second button «Today»; the arrows. 60 high, a line under it. */
+   when the day shown is today, else the second button «Today»; the arrows. 60 high, a band of the frame (В7.139). */
 .wc-cal-daterow {
   display: flex;
   flex: 0 0 auto;
@@ -60,7 +66,7 @@
   box-sizing: border-box;
   height: 60px;
   padding: 8px 6px 8px 16px;
-  border-bottom: 1px solid var(--line);
+  background: var(--lex-tile-frame);
 }
 .wc-cal-daterow[hidden] { display: none; }
 .wc-cal-daterow.is-big { border-bottom: 0; }
@@ -94,7 +100,7 @@
   min-height: 0;
   padding: 12px;
   overflow-y: auto;
-  border-right: 1px solid var(--line);
+  background: var(--lex-tile-frame);
 }
 .wc-cal-side[hidden] { display: none; }
 
@@ -116,7 +122,7 @@
 .wc-cal-root:not(.is-wide) .wc-cal-view.is-week { --wc-cal-label: 40px; }
 .wc-cal-root:not(.is-wide) .wc-cal-view.is-week .wc-cal-hours { --wc-cal-label: 40px; }
 .wc-cal-grid-hours { position: relative; }
-.wc-cal-hour { position: absolute; left: var(--wc-cal-label); right: 0; height: 1px; background: var(--line); }
+.wc-cal-hour { position: absolute; left: var(--wc-cal-label); right: 0; height: 1px; background: var(--line-faint); }
 .wc-cal-hour-time {
   position: absolute;
   top: -8px;
@@ -130,7 +136,7 @@
 }
 .wc-cal-cols { position: absolute; top: 0; right: 0; bottom: 0; left: var(--wc-cal-label); }
 .wc-cal-col { position: absolute; top: 0; bottom: 0; box-sizing: border-box; }
-.wc-cal-cols:not(.is-1) > .wc-cal-col { border-left: 1px solid var(--line); }
+.wc-cal-cols:not(.is-1) > .wc-cal-col { border-left: 1px solid var(--line-faint); }
 /* «Now»: a line 2 of `--attention` with a dot 8 at its start, 6 left of the lane. */
 .wc-cal-now { position: absolute; right: 0; left: -6px; z-index: 2; height: 2px; background: var(--attention); pointer-events: none; }
 .wc-cal-now::before {
@@ -163,7 +169,7 @@
   overflow: hidden;
   border: 0;
   border-radius: 8px;
-  background: var(--bg-bubble);
+  background: var(--lex-tile-card);
   color: var(--fg);
   font: inherit;
   text-align: left;
@@ -263,7 +269,6 @@
 /* ── В7.45 the head of a day; the rows over the columns ────────────────────────────────────────────────── */
 .wc-cal-days, .wc-cal-allday { display: flex; flex: 0 0 auto; padding: 0 8px 0 16px; }
 .wc-cal-view.is-week .wc-cal-days, .wc-cal-view.is-week .wc-cal-allday { padding-right: 0; }
-.wc-cal-days.is-last, .wc-cal-allday { border-bottom: 1px solid var(--line); }
 .wc-cal-days-gap, .wc-cal-allday-label { flex: 0 0 var(--wc-cal-label, 44px); }
 .wc-cal-root:not(.is-wide) .wc-cal-view.is-week .wc-cal-days-gap,
 .wc-cal-root:not(.is-wide) .wc-cal-view.is-week .wc-cal-allday-label { flex-basis: 40px; }
@@ -343,7 +348,7 @@
 .wc-cal-date.is-today:hover .wc-cal-date-num { background: var(--accent); color: var(--accent-fg); font-weight: 600; }
 .wc-cal-date > .wc-cal-dot { position: absolute; left: 50%; margin-left: -2px; }
 /* The month of the section (CalV17): numbers 15/600 in a circle 28, rows of 44, the dot 18 under the middle. */
-.wc-cal-grid.is-big { flex: 0 0 auto; padding: 0 16px 8px; border-bottom: 1px solid var(--line); }
+.wc-cal-grid.is-big { flex: 0 0 auto; padding: 0 16px 8px; }
 .wc-cal-grid.is-big .wc-cal-date { height: 44px; }
 .wc-cal-grid.is-big .wc-cal-date-num { width: 28px; height: 28px; font-size: 15px; font-weight: 600; line-height: 20px; }
 .wc-cal-grid.is-big .wc-cal-date.is-chosen .wc-cal-date-num { background: var(--bg-active); }
