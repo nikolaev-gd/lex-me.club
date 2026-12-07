@@ -3895,6 +3895,14 @@
 
     // Сколько ответов учителя в ленте — первый ход беседы узнаётся по этому.
     answerCount() { return elTurns.querySelectorAll('.wc-turn-assistant').length + held.filter((t) => t.role === 'assistant').length; },
+
+    // The numbers of the unread came after the chat opened (wc-app.js takeUnread): its last answer, not read, is held now.
+    answersAgain() {
+      if (!ansChat || !ansKnown || !elTurns) return;
+      const was = ansOpen;
+      answersOpened();
+      if (ansOpen !== was) WcLane.change('answer', () => {});
+    },
   };
 
   global.WcThread = WcThread;

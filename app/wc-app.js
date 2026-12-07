@@ -1131,13 +1131,16 @@
   }
   // The chat on the screen holds the answers of the model under the edge until they are read: every chat where the model
   // answers — a chat of Lex, of a person, of a group, of an order, of an agent; not a feed, the questions, the news or the
-  // service chat of Profi.ru. unread — its last answer was not read when it opened (the server's lex_unread.lex).
+  // service chat of Profi.ru. unread — its last answer was not read when it opened (the server's lex_unread.lex). A frame
+  // of a tile reads no numbers (readUnread): it asks the page's (07.12.2026: a tile opened with an unread answer showed its
+  // end, the frame's own LexSection knew nothing), and the page tells its tiles when the numbers come (answersAgain).
   function answerChat() {
     const key = state.conversationId;
     if (!key || isServiceKey(key)) return null;
     const kind = global.LexChatProfile ? global.LexChatProfile.kindOfKey(key) : null;
     if (kind === 'feed' || kind === 'questions' || kind === 'news') return null;
-    const S = global.LexSection;
+    let S = global.LexSection;
+    if (embed) { try { if (global.parent !== global && global.parent.LexSection) S = global.parent.LexSection; } catch (_) { /* another origin */ } }
     return { key: String(key), unread: !!(S && S.lexLast && S.lexLast(key)) };
   }
   // The write of «seen» of a chat read here is done (or failed): the next answer of the numbers is the server's again; it is
@@ -3434,6 +3437,13 @@
   // (LexSection.holdRead, the read horizon); the number in the Dock is the one taken.
   function takeUnread(u, asked) {
     if (global.LexSection) u = global.LexSection.setUnread(u, asked) || u;
+    // A chat that opened before the numbers came (the page loaded with chats on the board): its unread answer is held now.
+    if (global.WcThread && global.WcThread.answersAgain) global.WcThread.answersAgain();
+    if (boardLive) boardLive.each((f) => {
+      if (!f.ready) return;
+      const app = boardLive.appOf(f);
+      try { if (app && app.embedUnread) app.embedUnread(); } catch (_) { /* the frame is going */ }
+    });
     flow.repaintChips();
     paintFlowDot();
     if (lists) lists.numbers();
@@ -9457,6 +9467,8 @@
       if (!embed || !profiChat || !profiChat.data || profiChat.data.chatKey !== key) return;
       refreshProfiChat().catch((e) => console.warn('[wc] tile changed:', e && e.message));
     },
+    // The page took the numbers of the unread (takeUnread): the chat here holds its unread answer, if it opened before them.
+    embedUnread: () => { if (embed && global.WcThread && global.WcThread.answersAgain) global.WcThread.answersAgain(); },
     embedWaits: () => !!embedLater,
     embedShown: (on) => {
       if (!embed) return;
