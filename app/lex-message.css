@@ -108,11 +108,9 @@
 /* ── A chat drawn as in Telegram (2026-11-13) ─────────────────────────────────
  * The list of turns carries `lex-bubbles`: the other person on the left, what went to them on
  * the right, a notice of a service and the day line as plates in the middle. The colours are
- * the page's palette (lex-palette.css) in the dark and their light pairs here. The bubble of the other person on the
- * light content of a tile is the card of the content, white (--lex-feed-card, webchat/wc-app.css; В7.139): the grey
- * would not be seen on the grey content. Elsewhere (the extension, a window with a white feed) it stays grey. */
+ * the page's palette (lex-palette.css) in the dark and their light pairs here. */
 .lex-bubbles, .lex-bubble, .lex-notice, .lex-fold, .lex-stamp, .lex-q, .lex-reply, .lex-ncard, .lex-call-card {
-  --lex-bubble-in: var(--lex-feed-card, #F0F0F1);
+  --lex-bubble-in: #F0F0F1;
   --lex-reply: #2B5FD9;
   --lex-bubble-out: #DCE8FB;
   --lex-bubble-out-meta: rgba(0, 0, 0, .55);

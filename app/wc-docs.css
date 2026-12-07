@@ -29,8 +29,8 @@
   overscroll-behavior: contain;
   padding: 8px 6px 16px;
   box-sizing: border-box;
-  /* The tree is the frame round the page, the page the content (В7.139): one step apart, no line between. */
-  background: var(--lex-tile-frame);
+  background: var(--bg-sunken);
+  border-right: 1px solid var(--line);
 }
 .lex-docs-tree-head {
   padding: 8px 8px 4px;
@@ -136,7 +136,7 @@ body.lex-docs-dragging, body.lex-docs-dragging * { cursor: grabbing; }
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  background: var(--lex-tile-content);
+  background: var(--bg);
 }
 .lex-docs-sheet[hidden], .lex-docs-blank[hidden], .lex-docs-state[hidden] { display: none; }
 .lex-docs-editor { min-height: 100%; }
@@ -165,7 +165,8 @@ body.lex-docs-dragging, body.lex-docs-dragging * { cursor: grabbing; }
   padding: 8px 16px;
   font-size: 14px;
   color: var(--fg-soft);
-  background: var(--lex-tile-frame);
+  background: var(--bg-sunken);
+  border-bottom: 1px solid var(--line);
 }
 
 /* A version opened from Version history: the page as it was, read only. */
@@ -173,7 +174,7 @@ body.lex-docs-dragging, body.lex-docs-dragging * { cursor: grabbing; }
 
 /* ── a narrow window: the tree or the page, one at a time ───────────────────────────────────────────────────── */
 @container lex-docs (max-width: 719px) {
-  .lex-docs-tree { flex: 1 1 auto; }
+  .lex-docs-tree { flex: 1 1 auto; border-right: 0; background: var(--bg); }
   .lex-docs-page { display: none; }
   .lex-docs-split.is-page .lex-docs-tree { display: none; }
   .lex-docs-split.is-page .lex-docs-page { display: block; }

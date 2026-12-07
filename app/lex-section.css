@@ -965,14 +965,14 @@ html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) 
   box-sizing: border-box;
   border-radius: 18px;
   overflow: hidden;
-  background: var(--lex-tile-frame, var(--lex-section-surface, transparent));
+  background: var(--lex-section-surface, transparent);
   touch-action: none;
   transition: box-shadow 200ms ease, opacity 150ms ease;
 }
 .lex-board.is-still .lex-board-block { position: absolute; left: 0; top: 0; border-radius: 18px; overflow: hidden; }
-/* Inside a tile its parts are told apart by colour only (В7.139 «Три цвета блока, без полосок внутри», Gennady
- * 08.12.2026, as Telegram; the rules — the end of this file): one frame outside (--line, below); the lines of a section
- * that still draw something inside (a ring of waiting, an outline of a pill) are white 5 %. */
+/* The lines inside a tile — between its list and its chat, between columns, under a head, between rows — are white 5 %
+ * (--line-faint; Gennady 05.12.2026, the canvas «Внешняя рамка и внутренние линии»): one frame outside (--line, below),
+ * a soft division inside. */
 .lex-board-block { --lex-section-line: var(--line-faint, var(--lex-dark-line-faint)); }
 /* One ground for every button of a corner of a tile (Gennady 05.12.2026 ~21:20: «как будто разных размеров в высоту, и
  * цвет у них разный… выдерживать цвет фона, окантовка, всё»): «who is it», the square of the clean view, «‹», the pencil,
@@ -983,17 +983,17 @@ html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) 
   --lex-corner-bg: var(--bg-raised, var(--lex-dark-raised)); --lex-corner-line: var(--line); --lex-corner-r: var(--radius-sm, 10px);
   --lex-corner-hover: linear-gradient(var(--bg-hover, var(--lex-dark-hover)), var(--bg-hover, var(--lex-dark-hover))) var(--lex-corner-bg);
   --lex-corner-on: linear-gradient(var(--bg-active, var(--lex-dark-active)), var(--bg-active, var(--lex-dark-active))) var(--lex-corner-bg); }
-/* The head inside a tile is a band of the frame (В7.139, Gennady 08.12.2026; before, 05.12.2026, it had no ground): no
- * line under it, the ground of the frame — over a list it is the list's own colour and is not seen, over the content
- * (a chat, a news, a page, a day) it is the band one step lighter; what scrolls goes under it and is cut there (a block:
- * its sticky head over its own scrolling; a column of a unit: the head over the column, its rows 44 lower at rest). The
- * title and the buttons of the head stand on the ground of the corner of a chat (В7.132): 32 high, --radius-sm,
- * --bg-raised; a title and its count or its line («1 left») — one ground. */
+/* The heads inside a tile have no band (Gennady 05.12.2026, «Одна шапка на все виды плиток»; ~19:20: «убери вот эту серую
+ * полоску наверху»): no line under the head of a section or a list, no ground and no shade — the head lies over the
+ * content in its corners and the content runs to the top of the tile under it (a block: its sticky head over its own
+ * scrolling; a column of a unit: the head over the column, its rows 44 lower at rest). The title and the buttons of the
+ * head stand on the matte ground of the corner of a chat (В7.132): 32 high, --radius-sm, --bg-raised 86 % blurred; a
+ * title and its count or its line («1 left») — one ground. */
 .lex-board-block .lex-section > .lex-section-bar { border-bottom-color: transparent; }
 .lex-board-block .lex-unit-col > .lex-today, .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today { position: relative; }
 .lex-board-block .lex-unit-col > .lex-today > .lex-today-head:first-child:not(.lex-board-chat-head),
 .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today > .lex-today-head:first-child:not(.lex-board-chat-head) {
-  position: absolute; top: 0; left: 0; right: 0; z-index: 2; background: var(--lex-tile-frame, none); }
+  position: absolute; top: 0; left: 0; right: 0; z-index: 2; background: none; }
 .lex-board-block .lex-unit-col > .lex-today > .lex-today-head:first-child:not(.lex-board-chat-head) + *,
 .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today > .lex-today-head:first-child:not(.lex-board-chat-head) + *,
 /* The results of the search (lex-search.js) stand after the hidden rows, not next to the head: the same 44 of room, or
@@ -1013,11 +1013,11 @@ html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) 
   background: var(--lex-corner-hover); }
 /* A section opened inside a tile («All news», «Waiting», «Archived», the settings of Profi.ru — wc-board-section.js) and a
  * page of Docs in a tile (wc-board-doc.js) have the same head (05.12.2026 evening, «одна шапка на все виды плиток»): it
- * lies over the section, a band of the frame (В7.139), no line, no shade; the text scrolls under it. «‹» — the
+ * lies over the section, no band, no line, no ground, no shade; the text runs to the top of the tile under it. «‹» — the
  * glass circle 32 in its zone 44, as in a chat; the title — a matte plate 32 at its right; the buttons of the section, ✕ —
  * matte squares 32 in the right corner, 8 apart; the line of work («Updating…») and the status stand under it. */
 .lex-board-block .lex-board-sec .lex-section > .lex-section-bar.lex-today-head {
-  position: absolute; top: 0; left: 0; right: 0; z-index: 2; gap: 8px; min-height: 44px; padding: 0 6px 0 0; background: var(--lex-tile-frame, none); border-bottom: 0; }
+  position: absolute; top: 0; left: 0; right: 0; z-index: 2; gap: 8px; min-height: 44px; padding: 0 6px 0 0; background: none; border-bottom: 0; }
 .lex-board-block .lex-board-sec .lex-section > .lex-section-bar.lex-today-head:not(:has(> .lex-section-back:not([hidden]))) { padding-left: 6px; }
 .lex-board-block.is-full .lex-board-sec .lex-section > .lex-section-bar.lex-today-head { padding-right: calc(6px + var(--lex-head-more, 0px)); }
 .lex-board-block .lex-board-sec .lex-section > .lex-section-body { padding-top: 44px; scroll-padding-top: 44px; }
@@ -1253,7 +1253,7 @@ html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) 
 .lex-board.is-grid:focus { outline: none; }
 .lex-board-block > .lex-today { height: 100%; box-sizing: border-box; margin: 0; border-radius: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; background: transparent; }
 .lex-board-block > .lex-today + .lex-today { margin-top: 0; }
-.lex-board-block > .lex-today > .lex-today-head:first-child { position: sticky; top: 0; z-index: 1; background: var(--lex-tile-frame, none); }
+.lex-board-block > .lex-today > .lex-today-head:first-child { position: sticky; top: 0; z-index: 1; background: none; }
 .lex-board.is-grid:not(.is-still):not(.is-locked) .lex-board-block { cursor: default; }
 /* The head moves its tile. */
 .lex-board.is-grid:not(.is-still):not(.is-locked):not(.has-focus) .lex-grid > .lex-board-block .lex-today-head { cursor: grab; }
@@ -1544,7 +1544,7 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 .lex-board-pane-chat.is-live > .lex-board-corner-head > .lex-board-head-fill { pointer-events: auto; cursor: grab; }
 .lex-board-chat-head { flex: 0 0 auto; gap: 8px; padding: 0 6px 0 12px; }
 .lex-board-chat.is-live > .lex-board-chat-head { padding-left: 4px; }
-.lex-board-pane-chat > .lex-board-chat-head { height: 52px; min-height: 0; padding: 4px calc(10px + var(--lex-head-more, 0px)) 4px 4px; gap: 8px; background: var(--lex-tile-frame, transparent); }
+.lex-board-pane-chat > .lex-board-chat-head { height: 52px; min-height: 0; padding: 4px calc(10px + var(--lex-head-more, 0px)) 4px 4px; gap: 8px; background: transparent; }
 /* A tile has no ⋯ (05.12.2026, «Плитка без меню ⋯»): the pill's photo stands 26 from the top and 26 from the right of the
  * tile, the point of «‹» at the left. On the whole board the exit button stands there: the right end of the last head keeps
  * its room. */
@@ -1885,32 +1885,3 @@ html.lex-split-drag, html.lex-split-drag * { cursor: col-resize !important; }
   min-width: 0; height: 44px; overflow: hidden; }
 .lex-unit-agent-tools > .lex-board-chat-btn { flex: 0 0 44px; }
 .lex-unit-agent-head > .lex-board-head-fill { flex: 1 1 0; }
-
-/* ── В7.139 «Три цвета блока, без полосок внутри» (Gennady 08.12.2026, the board «А. Список — рамка, как в Telegram — утверждено»)
- * Inside a tile three grounds and no line between its parts, as Telegram Desktop: the content — what is read (the feed of a
- * chat, the text of a news, a page of Docs, the hours of a day) — --lex-tile-content, the board's own ground in the dark;
- * the frame round it (the band of the head, the column of a list, the row of tabs, the bar of the field, a tile that is
- * only a list) — --lex-tile-frame, the tile's own ground (above); a field, a card or a button on them — --lex-tile-field.
- * The tokens are defined once, with their light pairs, in webchat/wc-app.css; the fallbacks are for the extension, which
- * loads this file without them. Lines that stay: the tile's own frame (::before, the line of the notch), the bar 2 under
- * the chosen tab, the red line «now», the outlines of pills, the faint grid of the hours. A chosen row is a wash. */
-.lex-board-block :is(.lex-board-chat-body, .lex-unit-preview, .lex-board-doc-sheet) { background: var(--lex-tile-content, transparent); }
-/* A bubble of the other person on the content is its card (white on the light content; the live frame sets the same in
- * itself, webchat/wc-app.css). */
-.lex-board-block .lex-board-chat-body { --lex-feed-card: var(--lex-tile-card); }
-/* A news read only: its text is the content, the bar of «Open the news» under it the frame (68: 12 over the button, 44, 12
- * under it), the button a field. */
-.lex-board-block .lex-unit-preview { background: linear-gradient(to top, var(--lex-tile-frame, transparent) 68px, var(--lex-tile-content, transparent) 68px); }
-.lex-board-block .lex-unit-preview > .lex-unit-open { margin-top: 12px; background: var(--lex-tile-field, var(--bg-hover)); }
-.lex-board-block .lex-unit-preview > .lex-unit-open:hover { background: linear-gradient(var(--bg-hover), var(--bg-hover)) var(--lex-tile-field, transparent); }
-/* No line between the parts: rows of a list, the list and its chat, the columns of a unit, the screen of whom a chat is
- * with, a note and the search line of a column — the line stays 1 and transparent, so nothing moves. */
-:is(.lex-board-block, [data-lex-window]) .lex-section-row,
-:is(.lex-board-block, [data-lex-window]) .lex-entry + .lex-entry { border-top-color: transparent; }
-.lex-board-block :is(.lex-unit-col, .lex-board-pane-list) { border-right-color: transparent; }
-.lex-board-block .lex-board-ent { border-left-color: transparent; }
-.lex-board-block :is(.lex-unit-note, .lex-unit-find) { border-bottom-color: transparent; }
-/* The fields of a tile — the search in the head of a list, ⌘F of a column — are fields: their own ground, no outline at
- * rest; in focus the outline comes back (lex-search.css .is-focus, :focus here). */
-.lex-board-block .lex-search, .lex-board-block .lex-unit-find-input { border-color: transparent; background: var(--lex-tile-field, transparent); }
-.lex-board-block .lex-unit-find-input:focus { border-color: var(--line-strong, var(--lex-section-line)); }

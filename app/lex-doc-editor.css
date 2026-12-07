@@ -211,8 +211,7 @@ html.lx-banding .lx-doc .ProseMirror, html.lx-grabbing .lx-doc .ProseMirror { us
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round'%3E%3Cpath d='M6 2.5h8l4.5 4.5v14.5H6zM14 2.5V7h4.5M9 12h6M9 16h6'/%3E%3C/svg%3E") center / 18px 18px no-repeat;
           mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round'%3E%3Cpath d='M6 2.5h8l4.5 4.5v14.5H6zM14 2.5V7h4.5M9 12h6M9 16h6'/%3E%3C/svg%3E") center / 18px 18px no-repeat;
 }
-/* A link to a page: its icon and its weight say it, no rule under it (В7.139: no lines inside a block). */
-.lx-page-title { font-weight: 600; line-height: 20px; }
+.lx-page-title { font-weight: 600; border-bottom: 1px solid var(--line-strong); line-height: 20px; }
 .lx-page-title.is-untitled { color: var(--fg-muted); }
 .lx-block:has(> .lx-c[data-type="callout"]) > .lx-children { padding-left: 32px; }
 /* No icon (removed, as Notion allows): the blocks stand at the card's edge, not where the icon would be. */

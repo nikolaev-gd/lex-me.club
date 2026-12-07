@@ -45,7 +45,7 @@
   /* Lines. On the base the plain line is exactly #26292A — it is Reddit's own
    * divider, white at 10 %, which also stays visible on cards and fields. */
   --lex-dark-line:          rgba(255, 255, 255, .10);  /* dividers and frames */
-  --lex-dark-line-faint:    rgba(255, 255, 255, .05);  /* the hour grid of a day and a month: the only line inside a tile (В7.139) */
+  --lex-dark-line-faint:    rgba(255, 255, 255, .05);  /* lines inside a tile: between its list and its chat, its rows (В7.132) */
   --lex-dark-line-strong:   rgba(255, 255, 255, .20);  /* frames of controls */
   --lex-dark-line-focus:    rgba(255, 255, 255, .32);  /* frame of fields and of the focused message box */
   --lex-dark-track:         rgba(255, 255, 255, .18);  /* the line of the sound of a call, under its played part (В7.42) */
