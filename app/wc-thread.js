@@ -510,6 +510,29 @@
   const imagesOfNode = (node) => [...node.querySelectorAll('.wc-turn-images img')]
     .map((i) => ({ src: i.src, width: Number(i.dataset.w) || 0, height: Number(i.dataset.h) || 0 })).filter((p) => p.src);
 
+  // The pictures of a message from its records in the bucket ({kind: 'image', path, width, height}) → [{src, width,
+  // height}] for userTurn; a picture the bucket does not give is left out.
+  async function picturesOf(atts) {
+    const out = [];
+    for (const a of Array.isArray(atts) ? atts : []) {
+      if (!a || a.kind !== 'image' || !a.path || !global.WcAttach) continue;
+      const src = await global.WcAttach.url(null, a.path).catch(() => null);
+      if (src) out.push({ src, width: Number(a.width) || 0, height: Number(a.height) || 0 });
+    }
+    return out;
+  }
+  async function withPictures(node, q, atts) {
+    const images = await picturesOf(atts);
+    if (!images.length || !node.isConnected) return;
+    WcLane.change('took', () => {
+      const fresh = userTurn(String(q.text || ''), images, { files: global.LexFileAttach ? global.LexFileAttach.filesOf(atts) : [] });
+      for (const k of ['op', 'uid', 'at']) if (node.dataset[k]) fresh.dataset[k] = node.dataset[k];
+      node.replaceWith(fresh);
+      paintQuestionTime(fresh);
+      syncFeet();
+    });
+  }
+
   function userTurn(text, images, opts) {
     const bubble = el('.wc-bubble', { text });
     if (opts && typeof opts.editText === 'string') bubble.dataset.editText = opts.editText;
@@ -2821,12 +2844,28 @@
     // ── A message sent while Lex answers (chat_queue.sql, 05.12.2026) ────────────────────────────────────────────
     // It stands at the end at once, pale, with the clock «In the queue», until the turn reads it at its next step (took)
     // or it goes as the next turn. data-op — its number: the server's frame and the menu's Delete find it by it.
-    waitUser(text, opId) {
-      const node = this.appendUser(text, [], { opId });
+    // Its pictures and files stand in it (07.12.2026): o.images [{src, width, height}], o.files (LexMessage.files).
+    waitUser(text, opId, o) {
+      const node = this.appendUser(text, (o && o.images) || [], { opId, files: (o && o.files) || [] });
       node.classList.add('is-waiting');
       node.dataset.op = String(opId);
       this.markQueued(node, true);
       return node;
+    },
+    // A message waiting behind the answer as the server has it ({op, text, attachments}: live.queue, the signal «chat»):
+    // its pale bubble with its pictures and files — drawn, or drawn again once its attachments are known. Its pictures
+    // are read from the bucket first, so the bubble stands once, whole.
+    async waitQueued(q) {
+      const op = String((q && q.op) || '');
+      if (!op) return;
+      const atts = Array.isArray(q.attachments) ? q.attachments : [];
+      const files = global.LexFileAttach ? global.LexFileAttach.filesOf(atts) : [];
+      const images = await picturesOf(atts);
+      const sel = `:scope > .wc-turn-user[data-op="${CSS.escape(op)}"]`;
+      const was = elTurns.querySelector(sel);
+      if (was && (!was.classList.contains('is-waiting') || (!atts.length) || was.querySelector('.wc-turn-images, .lex-files'))) return;
+      const fresh = this.waitUser(String(q.text || ''), op, { images, files });
+      if (was) { was.replaceWith(fresh); syncFeet(); }
     },
     // A message sent as a turn of its own that the server refused because Lex already answers in this chat (409
     // turn_running — another device's turn, or one this page did not see begin): its bubble, in place, becomes the pale
@@ -2866,7 +2905,10 @@
     paintWaiting(queue) {
       const want = (Array.isArray(queue) ? queue : []).filter((q) => q && q.op);
       const have = new Set(this.waitingOps());
-      for (const q of want) if (!have.has(String(q.op))) this.waitUser(String(q.text || ''), String(q.op));
+      for (const q of want) {
+        if (!have.has(String(q.op))) void this.waitQueued(q);
+        else if (Array.isArray(q.attachments) && q.attachments.length) void this.waitQueued(q);
+      }
       const keep = new Set(want.map((q) => String(q.op)));
       for (const op of have) if (!keep.has(op)) this.unwait(op, { drop: true });
     },
@@ -2895,10 +2937,13 @@
           let n = elTurns.querySelector(`:scope > .wc-turn-user[data-op="${CSS.escape(op)}"]`);
           if (n) { n.classList.remove('is-waiting'); this.markQueued(n, false); }
           else {
-            n = userTurn(String(q.text || ''), [], {});
+            const atts = Array.isArray(q.attachments) ? q.attachments : [];
+            n = userTurn(String(q.text || ''), [], { files: global.LexFileAttach ? global.LexFileAttach.filesOf(atts) : [] });
             n.dataset.op = op;
             if (q.uid) n.dataset.uid = String(q.uid);
             n.dataset.at = q.at ? String(q.at) : new Date().toISOString();
+            // Its pictures, once read from the bucket: the same bubble drawn again with them, in its place.
+            if (atts.some((a) => a && a.kind === 'image')) void withPictures(n, q, atts);
           }
           place(n);
           paintQuestionTime(n);

@@ -1604,9 +1604,12 @@
       if (list.length) question.attachments = list.concat(files);
       return { list, refs };
     };
-    if (files.length) {
+    // A message sent while Lex answers (queued) reports its pictures the same way, right after their uploads: it has
+    // no row while it waits, and the server keeps the list on its entry in the queue (attach_to_turn, chat_queue_whole.sql).
+    if (files.length || (queued && pictures.length)) {
       attachingFiles = (async () => {
         const list = (await pictureRecords()).list.concat(files);
+        if (!list.length) return false;   // no picture got into the bucket: nothing to report
         return global.LexFileAttach.attachEarly(() => WcHistory.attach(writeKey, userUid, list), { stop: () => attachStop });
       })();
     }
@@ -1665,6 +1668,15 @@
     const ended = async (msg) => {
       // A turn refused before its first word has no row on the server: nothing to attach to.
       if (msg.type === 'STREAM_ERROR' && !answer) attachStop = true;
+      // A message behind the answer: its list goes to its entry in the queue or to its row, whatever came of the request.
+      if (queued) {
+        if (!attachingFiles) return;
+        const landed = await attachingFiles.catch(() => false);
+        if (!landed) console.warn(TAG, 'queued message: its pictures and files were not attached');
+        const { refs } = await pictureRecords();
+        if (refs.length && landed) await rememberTurnImages(userUid, refs).catch(() => {});
+        return;
+      }
       // Нажатие отдельного разговора без первого кадра: куда лёг ход, сервер
       // не сказал. В список урока не кладётся ни вопрос, ни ответ — учитель
       // их не должен увидеть; беседу заготовки перечитает следующее открытие.

@@ -6433,6 +6433,8 @@
     const quoteNow = kept0 ? kept0.quoteUid : profiChat && reply && reply.quoteUid ? reply.quoteUid : null;
     const pieceNow = quoteNow ? pieceOf(kept0 || reply) : null;
     const quoteKept = quoteNow ? { quote: { quoteUid: quoteNow, ...(pieceNow ? { quoteText: pieceNow.text } : {}) } } : {};
+    // The reply in the feed goes with it too when the server sends it to wait behind another device's answer (onBusy).
+    const replyKept = replyNow && replyNow.uids ? { emReply: replyNow.uids } : {};
     if (profiChat) profiChat.quoteSent(quoteNow, pieceNow);
     if (reply) setReply(null);
     ownOps.add(opId);
@@ -6451,7 +6453,7 @@
     const kept = images.length ? null : {
       id: opId, chatKey: homeKey, text: turn.visible,
       at: new Date(pressedAt).toISOString(), state: waitsFiles ? 'uploading' : 'sending',
-      opts: { mode, slotId, modelId, presetMode: (mode && opts && opts.presetMode) || null, ...(run ? { run } : {}), ...quoteKept },
+      opts: { mode, slotId, modelId, presetMode: (mode && opts && opts.presetMode) || null, ...(run ? { run } : {}), ...quoteKept, ...replyKept },
       ...(fileEnts.length ? { files: fileEnts.map(keptFile) } : {}),
     };
     if (kept) {
@@ -6465,7 +6467,7 @@
     // the end of its chat (homeKey), whether that chat is on the screen when it is refused or is opened later.
     const memo = kept ? null : {
       id: opId, chatKey: null, homeKey, node: userNode, text: turn.visible, at: new Date(pressedAt).toISOString(), state: waitsFiles ? 'uploading' : 'sending',
-      opts: { mode, slotId, modelId, presetMode: (mode && opts && opts.presetMode) || null, ...(run ? { run } : {}), ...quoteKept },
+      opts: { mode, slotId, modelId, presetMode: (mode && opts && opts.presetMode) || null, ...(run ? { run } : {}), ...quoteKept, ...replyKept },
       ...(fileEnts.length ? { files: fileEnts.map(keptFile) } : {}), images,
     };
     if (memo) {
@@ -6554,43 +6556,66 @@
   // next step (STREAM_TOOK: it stands as sent above the rest of the answer) or, with no next step, it goes as the next
   // turn right after this one, written and answered by the server (the chat reads it by its signals). Stop stops the
   // answer only: what waits goes next. The server already free when it came, it is a turn of its own (queueFree): the
-  // page takes it as its answer. Pictures and files wait in the field for the end of the answer.
-  // requestId → { opId, text, key (of the field), conv (the chat), reply (the line over the field) }
+  // page takes it as its answer. Its pictures and files go with it (07.12.2026): the pale bubble shows them, a file still
+  // on its way is waited for before the message goes to the server (the bubble stands meanwhile), and the turn reads
+  // them at its step with the words, the quote and the preset.
+  // requestId → { opId, text, key (of the field), conv (the chat), reply (the line over the field), images, files }
   const behindSends = new Map();
   // again — a message the server refused as a turn of its own because Lex already answers there (onBusy): its bubble
-  // stands pale already, it goes with its own number to its chat.
+  // stands pale already, it goes with its own number, pictures and files to its chat.
   async function sendQueued(text, opts, key0, reply0, again) {
-    if (!again && WcAttach.count()) {
-      giveBack(key0, text || '', reply0);
-      toast('Pictures and files go when Lex has answered.', { error: true });
-      return;
-    }
     const turn = again ? { visible: String(text || '').trim(), sent: String(text || '').trim(), picks: null }
       : global.WcWordPick
       ? WcWordPick.takeTurn(text)
       : { visible: String(text || '').trim(), sent: String(text || '').trim(), picks: null };
-    if (!turn.visible) return;
+    const images = again ? (again.images || []) : WcAttach.take();
+    const fileEnts = again ? (again.files || []).map((rec) => ({ name: rec.name, mime: rec.mime, bytes: rec.bytes, rec }))
+      : WcAttach.takeFiles();
+    if (!turn.visible && !images.length && !fileEnts.length) return;
     const mode = (opts && opts.mode) || null;
     const opId = again ? again.opId : global.LexTurnId.newOpId();
     const conv = again ? again.conv : state.conversationId;
-    if (!again) WcThread.waitUser(turn.visible, opId);
+    const shownFiles = fileEnts.map((e) => e.rec || { kind: 'file', name: e.name, mime: e.mime, bytes: e.bytes, busy: true,
+      progress: typeof e.progress === 'function' ? (cb) => e.progress(cb) : undefined });
+    const node = again ? null : WcThread.waitUser(turn.visible, opId, {
+      images: images.filter((i) => i.previewUrl).map((i) => ({ src: i.previewUrl, width: i.width, height: i.height })),
+      files: shownFiles,
+    });
     WcComposer.refresh();
     const requestId = nextRequestId();
-    behindSends.set(requestId, { opId, text: turn.visible, key: key0, conv, reply: reply0 });
-    // The line of a reply goes with this message, as with any other.
+    const q = { opId, text: turn.visible, key: key0, conv, reply: reply0, images, files: fileEnts };
+    behindSends.set(requestId, q);
+    // The line of a reply goes with this message, as with any other; one sent again keeps the lines it was sent with.
     const replyNow = !again && conv === EM_QUESTIONS_KEY ? reply : null;
-    const quoteNow = !again && profiChat && reply && reply.quoteUid ? reply.quoteUid : null;
-    const pieceNow = quoteNow ? pieceOf(reply) : null;
-    if (profiChat && quoteNow) profiChat.quoteSent(quoteNow, pieceNow);
+    const quoteNow = again ? (again.quote && again.quote.quoteUid) || null
+      : profiChat && reply && reply.quoteUid ? reply.quoteUid : null;
+    const pieceNow = again ? (again.quote && again.quote.quoteText ? { text: again.quote.quoteText } : null)
+      : quoteNow ? pieceOf(reply) : null;
+    if (profiChat && quoteNow && !again) profiChat.quoteSent(quoteNow, pieceNow);
     if (reply && !again) setReply(null);
+    // A file still on its way: the message goes once it is in the bucket; one that did not upload — nothing goes, the
+    // bubble leaves and what it held is back in the field (STREAM_ERROR below).
+    let files = fileEnts.filter((e) => e && e.rec).map((e) => e.rec);
+    if (fileEnts.some((e) => e && !e.rec)) {
+      const recs = await Promise.all(fileEnts.map((e) => Promise.resolve(e.rec || e.wait).catch(() => null)));
+      if (!recs.every(Boolean)) {
+        const bad = fileEnts.find((e) => e && !e.rec && e.reason);
+        WcBus.broadcast({ type: 'STREAM_ERROR', requestId,
+          error: global.LexFileAttach.refusal(bad && bad.reason) || 'a file did not upload' });
+        return;
+      }
+      files = recs;
+      q.files = recs.map((rec) => ({ name: rec.name, mime: rec.mime, bytes: rec.bytes, rec }));
+      if (node && node.isConnected) WcThread.setTurnFiles(node, recs);
+    }
     try {
       await WcBus.call('WC_SEND', {
         requestId, opId, pressedAt: Date.now(), conversationId: conv, queue: true,
-        text: turn.sent, picks: turn.picks || null, pickFrom: null, images: [], files: [],
+        text: turn.sent, picks: turn.picks || null, pickFrom: null, images, files,
         mode, slotId: (opts && opts.slotId) || null,
         modelId: (opts && typeof opts.modelId === 'string') ? opts.modelId : '',
         presetMode: (mode && opts && opts.presetMode) || null,
-        emReply: (replyNow && replyNow.uids) || null,
+        emReply: again ? again.emReply || null : (replyNow && replyNow.uids) || null,
         quoteUid: quoteNow, quoteText: pieceNow ? pieceNow.text : null,
       });
     } catch (err) {
@@ -6599,23 +6624,27 @@
   }
   // The server refused a message as a turn of its own: Lex already answers in its chat (409 turn_running — a turn of
   // another device, or one this page did not see begin; wc-backend.js STREAM_BUSY). Nothing was taken: it goes again,
-  // with its number, to wait behind that answer — its bubble pale in place — and the chat is read to show that answer.
-  // One with pictures or files is not read into a turn: it stays not sent, with Retry.
+  // with its number, pictures, files, quote and reply, to wait behind that answer — its bubble pale in place — and the chat is read to
+  // show that answer.
   function onBusy(msg) {
     const item = outbox.get(msg.requestId);
     const opId = (item && item.id) || msg.opId;
     if (state.requestId === msg.requestId) { state.requestId = null; WcComposer.setStreaming(false); }
     opOfRequest.delete(msg.requestId);
-    if (!item || !opId || (item.files && item.files.length) || (item.images && item.images.length)) {
+    if (!item || !opId) {
       WcBus.broadcast({ type: 'STREAM_ERROR', requestId: msg.requestId, error: 'Lex is answering in this chat (turn_running): send it again in a moment.' });
       return;
     }
     outbox.delete(msg.requestId);
     unsentDrop(item.id);
+    unsentFiles.delete(item.id);
     const conv = item.chatKey || item.homeKey || state.conversationId;
     if (state.conversationId === conv) WcThread.toWaiting(msg.requestId, opId);
     else WcThread.cancelLive(msg.requestId);
-    void sendQueued(item.text, item.opts || null, null, null, { opId, conv });
+    // The files went to the server already (the turn waited for them): their records.
+    const files = (item.files || []).map((f) => f && f.rec).filter(Boolean);
+    void sendQueued(item.text, item.opts || null, null, null, { opId, conv, images: item.images || [], files,
+      quote: (item.opts && item.opts.quote) || null, emReply: (item.opts && item.opts.emReply) || null });
     if (state.conversationId === conv) WcThread.whenFree('busy', () => reloadOpenChat(conv, { force: true }));
   }
   // What came back for a message sent while Lex answered, and what the answer did with the messages behind it.
@@ -6646,6 +6675,11 @@
       behindSends.delete(msg.requestId);
       if (state.conversationId === q.conv) WcThread.unwait(q.opId, { drop: true });
       giveBack(q.key, q.text, q.reply);
+      // Its pictures and files back in the field too, while that field is still the field of its chat.
+      if (q.key && q.key === fieldKey) {
+        if (q.images && q.images.length) WcAttach.restore({ images: q.images });
+        if (q.files && q.files.length) void WcAttach.putBack(q.files);
+      }
       toast(`Not sent: ${String(msg.error || 'the server did not answer')}`, { error: true });
       return;
     }
@@ -6671,8 +6705,11 @@
     const queuedOp = p && p.queued ? String(p.queued) : '';
     if (!queuedOp) return false;
     if (p.state === 'queued') {
-      if (![...behindSends.values()].some((q) => q.opId === queuedOp) && !WcThread.waitingOps().includes(queuedOp)) {
-        WcThread.waitUser(String(p.text || ''), queuedOp);
+      // A message of this page stands already, with what it carries. Another device's: drawn, and drawn again with its
+      // pictures and files once they land on it (attach_to_turn signals them: p.attachments).
+      if (![...behindSends.values()].some((q) => q.opId === queuedOp)
+          && (!WcThread.waitingOps().includes(queuedOp) || Array.isArray(p.attachments))) {
+        void WcThread.waitQueued({ op: queuedOp, text: p.text, attachments: p.attachments });
       }
       return true;
     }
