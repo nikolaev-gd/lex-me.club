@@ -720,6 +720,18 @@
       f.__headOver = over;
       if (over) de.style.setProperty('--lex-head-over', `${over}px`); else de.style.removeProperty('--lex-head-over');
     }
+    // The height of a frame sized while hidden (the corner of Lex folded), told to the chat in it at once: the chat writes
+    // its --wc-vh in a frame of its own (wc-app.js watchKeyboard), and WebKit runs no frames in a hidden iframe for a
+    // while — the window would rise with the old height and its field and feed jump in its first frames (07.12.2026,
+    // board-lex in WebKit: 143). The same value the chat writes, so its own write changes nothing.
+    function vhIn(f, H) {
+      let doc = null;
+      try { doc = f.el.contentDocument; } catch (_) { return; }
+      const de = doc && doc.documentElement;
+      const v = `${Math.round(H)}px`;
+      if (!de || de.style.getPropertyValue('--wc-vh') === v) return;
+      de.style.setProperty('--wc-vh', v);
+    }
     // The room the notch takes at the bottom right of the frame, told to the chat in it (its field and its buttons keep out
     // of it: wc-app.css, --lex-notch-x); written only when it changed, or when the frame holds a new page.
     function notchIn(f, room) {
@@ -741,20 +753,14 @@
         const h = f.host;
         let r = on && h && h.isConnected ? h.getBoundingClientRect() : null;
         // The corner of Lex folded into its button (lex-board.js moveLex, .is-folded): laid out, not seen — its frame hidden
-        // at its size.
-        // Its head's room at the top of its feed too (headIn), so nothing in it moves when it rises.
-        if (r && h.closest('.lex-board-block.is-folded')) {
-          rows.push(r.width >= 60 && r.height >= 60 ? { f, r: null, W: h.offsetWidth, H: h.offsetHeight, over: holesOf(h, r, 1, h.closest('.lex-board-block')).over } : { f, r: null });
+        // at its size. Its head's room at the top of its feed too (headIn), and its height (vhIn), so nothing in it moves
+        // when it rises.
+        const fw = r && h.closest('.lex-board-block.is-folded');
+        if (fw) {
+          rows.push(r.width >= 60 && r.height >= 60 ? { f, r: null, W: h.offsetWidth, H: h.offsetHeight, over: holesOf(h, r, 1, fw).over } : { f, r: null });
           continue;
         }
-        if (r && (r.width < 60 || r.height < 60)) {
-          // Drawn too small to be seen, its place full size (the window of the corner of Lex growing out of its button,
-          // lex-board.js moveLex): the frame, hidden, takes the size of its place already — its chat is laid out once, not
-          // anew in the frames of the growth (07.12.2026: an iframe never sized is 300 × 150).
-          const W0 = h.offsetWidth; const H0 = h.offsetHeight;
-          rows.push(W0 >= 60 && H0 >= 60 ? { f, r: null, W: W0, H: H0, over: f.__headOver || holesOf(h, r, r.width / W0, h.closest('.lex-board-block')).over } : { f, r: null });
-          continue;
-        }
+        if (r && (r.width < 60 || r.height < 60)) r = null;
         if (!r) { rows.push({ f, r: null }); continue; }
         // A tile in the hand is drawn a little larger (a scale): the frame keeps the size of its place and takes the scale,
         // so the chat is not laid out anew when the tile is taken and when it is let go.
@@ -776,16 +782,13 @@
         if (clip.t + clip.b >= H || clip.l + clip.rt >= W) { rows.push({ f, r: null }); continue; }
         const full = fullOf(h, wrap, r, clip, k);
         const edge = full ? null : edgeOf(h, r, k, W, H, clip, wrap);
-        // The window of the corner of Lex fades in and out as it grows out of its button and folds (moveLex): its frame,
-        // a layer of its own, takes the same opacity.
-        const op = wrap && wrap.classList.contains('is-float') ? Number(getComputedStyle(wrap).opacity) : 1;
-        rows.push({ f, r, W, H, k, clip, wrap, full, edge, notch: full ? null : notchOf(h, wrap, r, edge, k), holes: holesOf(h, r, k, wrap), op });
+        rows.push({ f, r, W, H, k, clip, wrap, full, edge, notch: full ? null : notchOf(h, wrap, r, edge, k), holes: holesOf(h, r, k, wrap) });
       }
-      for (const { f, r, W, H, k, clip, wrap, full, edge, notch, holes, op, over } of rows) {
+      for (const { f, r, W, H, k, clip, wrap, full, edge, notch, holes, over } of rows) {
         const s = f.el.style;
         if (!r) {
           if (s.visibility !== 'hidden') s.visibility = 'hidden';
-          if (W && H) { const w0 = `${W}px`; const h0 = `${H}px`; if (s.width !== w0) s.width = w0; if (s.height !== h0) s.height = h0; }
+          if (W && H) { const w0 = `${W}px`; const h0 = `${H}px`; if (s.width !== w0) s.width = w0; if (s.height !== h0) s.height = h0; vhIn(f, H); }
           if (over != null) headIn(f, over);
           paintShown(f, false);
           continue;
@@ -798,8 +801,6 @@
         if (s.width !== w) s.width = w;
         if (s.height !== ht) s.height = ht;
         if (s.transform !== tr) s.transform = tr;
-        const o = op >= 0 && op < 0.999 ? String(Math.round(op * 1000) / 1000) : '';
-        if (s.opacity !== o) s.opacity = o;
         // The frame is cut to the inner edge of its place always (edgeOf), and round the controls of the head (holes).
         const outer = full ? full.d : notch ? notch.d : edgePath(edge);
         // A hole is cut only where the frame is: cut even-odd, a hole outside its edge would be a piece of the frame drawn
@@ -820,11 +821,10 @@
           s.webkitMaskRepeat = mk ? 'no-repeat' : '';
         }
         notchIn(f, full ? full.room : notch ? notch.room : 0);
-        // The window of the corner always has its head, measured while it stands at its size (folded, or grown): in the
-        // frames of its growth (scaled) a pixel of the measure is several of the frame's — its room stays as it was, its
-        // feed does not move.
+        // The window of the corner always has its head: the room measured while it stood folded at its size stays when a
+        // measure of the moment finds none, so its feed does not move when it rises.
         const fl = !!(wrap && wrap.classList.contains('is-float'));
-        headIn(f, (fl && k !== 1 && f.__headOver) || holes.over || (fl && f.__headOver) || 0);
+        headIn(f, holes.over || (fl && f.__headOver) || 0);
         if (s.visibility !== 'visible') s.visibility = 'visible';
         // The marks of the tile under it (a message carried onto it, a tile merged into it) are drawn on the frame too.
         f.el.classList.toggle('is-drop', !!(wrap && wrap.classList.contains('is-drop')));

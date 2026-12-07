@@ -777,9 +777,12 @@
   // The tile on the whole board fills the board; while the button stands, its outline goes round it at the bottom right,
   // GAP from it on the left and on the top: the right edge comes down to the notch and turns left (convex), goes left to
   // the button's left GAP away and turns down (concave, concentric with the button: its radius 10 + GAP), down to the
-  // bottom edge (convex). The one owner of that geometry: the tile's clip, its line and the clip of its live frame
-  // (wc-board-live.js) all take it from here.
+  // bottom edge (convex). The two convex corners at the notch have the button's own radius, 10 (Gennady 07.12.2026: they
+  // mirror the button's top right and bottom left corners across the gap); the tile's other corners stay 18. The one
+  // owner of that geometry: the tile's clip, its line and the clip of its live frame (wc-board-live.js) all take it from
+  // here.
   const TILE_R = 18;                    // the radius of a tile
+  const BTN_R = 10;                     // the radius of the button L (lex-section.css .lex-board-lexbtn)
   const NOTCH = LEX_BTN + GAP;          // the notch from the tile's right and bottom edges (the button + the gap)
   // notchPath(w, h, o) → the SVG path data of the outline of a tile w × h (its own pixels), o: { inset — the outline moved in
   // (the line: 0.5, a frame over the tile: 1), notch — round the button or a plain rounded rect, left / top — the box starts
@@ -797,7 +800,8 @@
     const r = w - i;
     const b = h - i;
     const cv = Math.max(0, TILE_R - i);   // a convex corner moved in is smaller, a concave one larger: the same centres
-    const cc = TILE_R + i;
+    const cn = Math.max(0, BTN_R - i);    // the convex corners at the notch: the button's radius
+    const cc = BTN_R + GAP + i;           // the concave one: concentric with the button's corner
     const sqL = l > i + 0.5;
     const sqT = t > i + 0.5;
     const tl = sqL || sqT ? 0 : cv;
@@ -809,7 +813,7 @@
     if (o.notch) {
       const nx = w - NOTCH - i;
       const ny = h - NOTCH - i;
-      d += ` V ${Y(ny - cv)}${arc(cv, r - cv, ny, 1)} H ${X(nx + cc)}${arc(cc, nx, ny + cc, 0)} V ${Y(b - cv)}${arc(cv, nx - cv, b, 1)}`;
+      d += ` V ${Y(ny - cn)}${arc(cn, r - cn, ny, 1)} H ${X(nx + cc)}${arc(cc, nx, ny + cc, 0)} V ${Y(b - cn)}${arc(cn, nx - cn, b, 1)}`;
     } else {
       d += ` V ${Y(b - cv)}${arc(cv, r - cv, b, 1)}`;
     }
@@ -964,19 +968,17 @@
     function chrome(wrap, t, dims) {
       // A tile lit (lightUp, a landing) stays lit when the board is drawn again meanwhile; so does the mouse over its chat,
       // its outline round the button L, the corner's window on its way up or down.
-      const keep = ['is-found', 'is-landed', 'is-lifting', 'is-pointed', 'has-notch', 'is-lex-from', 'is-lex-in', 'is-lex-out'].filter((c) => wrap.classList.contains(c));
+      const keep = ['is-found', 'is-landed', 'is-lifting', 'is-pointed', 'has-notch'].filter((c) => wrap.classList.contains(c));
       if (t.id === activeId) keep.push('is-active');
       wrap.className = ['lex-board-block'].concat(keep).join(' ');
       wrap.dataset.id = t.id;
       wrap.dataset.size = dims.size;
       wrap.dataset.cells = `${t.w}x${t.h}`;
       if (isChat(t)) wrap.dataset.chat = '1'; else delete wrap.dataset.chat;
-      // The corner of Lex: its window raised (lex-section.css .is-float), else folded into its button (.is-folded) — going
-      // down it stays a window till it is at the button.
+      // The corner of Lex: its window raised (lex-section.css .is-float), else folded into its button (.is-folded).
       if (isFixed(t)) {
-        const going = wrap.classList.contains('is-lex-out');
-        wrap.classList.toggle('is-float', lexUp || going);
-        wrap.classList.toggle('is-folded', !lexUp && !going);
+        wrap.classList.toggle('is-float', lexUp);
+        wrap.classList.toggle('is-folded', !lexUp);
       }
     }
     // The zones of the hand at the borders of a tile: a layer of their own over the tiles and the live chats (z-index 7,
@@ -1211,9 +1213,8 @@
     const cornerDims = () => dimsFor(m.cw, m.rh, { w: 1, h: 1 }, false);
     // The button stands on every board that has the corner of Lex, at every layout (07.12.2026).
     const lexShown = () => !!cornerTile();
-    // Its window: one cell, anchored at the bottom right of the board just above the button (GAP over it). Its place is
-    // its left and top, not a transform: it grows out of the button by a scale of its own (lex-section.css .is-lex-from),
-    // which a transform of the place would scale too.
+    // Its window: one cell, anchored at the bottom right of the board just above the button (GAP over it) — a window of its
+    // own over the board, the tile under it seen round it; no notch of its own. Its place is its left and top.
     function putFloat(n) {
       const W = scroll.clientWidth || el.clientWidth;
       const H = scroll.clientHeight || el.clientHeight;
@@ -1226,35 +1227,13 @@
       const h = `${m.rh}px`;
       if (n.style.width !== w) n.style.width = w;
       if (n.style.height !== h) n.style.height = h;
-      // The scale it grows from: the button's width (lex-section.css .is-lex-from).
-      const s = String(Math.round((LEX_BTN / Math.max(LEX_BTN, m.cw)) * 1000) / 1000);
-      if (n.style.getPropertyValue('--lex-from-s') !== s) n.style.setProperty('--lex-from-s', s);
     }
-    // The window grows out of the button and goes back into it (Material «container transform»: in 300 ms, out 250 ms,
-    // cubic-bezier(0.4, 0, 0.2, 1); lex-section.css .is-lex-in / .is-lex-out); with less motion asked — at once.
-    const LEX_IN_MS = 300;
-    const LEX_OUT_MS = 250;
-    let lexAnim = 0;
+    // Raised it stands at once, folded it goes at once (Gennady 07.12.2026: no growth out of the button — as the window of
+    // the corner stood before).
     function moveLex(wrap, on) {
-      clearTimeout(lexAnim);
-      const still = !!(global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches);
       putFloat(wrap);
-      wrap.classList.remove('is-lex-in', 'is-lex-out', 'is-lex-from');
-      if (on) {
-        wrap.classList.remove('is-folded');
-        wrap.classList.add('is-float');
-        if (still) return;
-        wrap.classList.add('is-lex-from');
-        void wrap.offsetWidth;   // the place it grows from is laid before the move starts
-        wrap.classList.add('is-lex-in');
-        wrap.classList.remove('is-lex-from');
-        lexAnim = setTimeout(() => wrap.classList.remove('is-lex-in'), LEX_IN_MS + 60);
-        return;
-      }
-      const down = () => { wrap.classList.remove('is-lex-out', 'is-lex-from', 'is-float'); wrap.classList.add('is-folded'); };
-      if (still || !wrap.isConnected) { down(); return; }
-      wrap.classList.add('is-lex-out', 'is-lex-from');
-      lexAnim = setTimeout(down, LEX_OUT_MS + 20);
+      wrap.classList.toggle('is-float', !!on);
+      wrap.classList.toggle('is-folded', !on);
     }
     // Called by every paint: it writes only what changed (a write of class or hidden, even the same, wakes the layer of the
     // live frames — wc-board-live.js — to measure every frame again).

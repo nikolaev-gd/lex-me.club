@@ -566,12 +566,12 @@ html[data-lex-embed] .wc-thread {
  * (Gennady 05.12.2026 ~19:20: «убери вот эту серую полоску наверху»): the buttons lie on the feed itself. */
 html[data-lex-embed][style*="--lex-head-over"] .wc-thread .wc-turns { padding-top: calc(8px + var(--lex-head-over)); }
 html[data-lex-embed] .wc-composer-wrap { --lex-composer-out-x: 8px; --lex-composer-out-bottom: 8px; background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; border-top-color: transparent; }
-/* A chat over a tile on the whole board whose notch round the Lex button reaches into its bottom right (05.12.2026,
- * wc-board-live.js notchIn: --lex-notch-x — the notch and its gap from the frame's right edge): the field of 760 in the
- * middle stays as it is while it ends left of the notch; a frame too narrow for that (narrower than 760 and the notch on
- * either side) keeps the notch's room on both sides — the field stays in the middle, its Send and microphone and the corner
- * of the lane over it (@, ↓) never under the button. */
-html[data-lex-embed][style*="--lex-notch-x"] .wc-composer-wrap { --lex-composer-out-x: clamp(8px, calc((760px + 2 * var(--lex-notch-x) - 100%) * 999), var(--lex-notch-x)); }
+/* A chat over a tile whose notch round the Lex button reaches into its bottom right (the tile in the board's corner, the
+ * tile on the whole board; wc-board-live.js notchIn: --lex-notch-x — the notch and its gap from the frame's right edge):
+ * the field of 760 in the middle stays as it is while it ends left of the notch; a frame too narrow for that keeps the
+ * notch's room on the right only — the field runs from the usual 8 on the left to the notch (Gennady 07.12.2026: not an
+ * empty 60 on the left too), its Send and microphone never under the button. */
+html[data-lex-embed][style*="--lex-notch-x"] .wc-composer-wrap { padding-right: max(clamp(8px, calc((760px + 2 * var(--lex-notch-x) - 100%) * 999), var(--lex-notch-x)), env(safe-area-inset-right)); }
 /* The microphone is one for the whole window: while another chat (or the voice) records, this one's is out of reach. */
 html[data-lex-mic-elsewhere] #wc-mic, html[data-lex-mic-elsewhere] #wc-talk { opacity: .38; pointer-events: none; }
 /* The layer of the frames over the board (the page's side): never inside a tile, so the board moves its nodes freely. The
