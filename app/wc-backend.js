@@ -1496,7 +1496,17 @@
     // them back if not a word of the new answer came — the old version is then still the selected one on the server.
     const isEdit = m.act === 'edit' && typeof m.replacesUid === 'string' && !!m.replacesUid && !!m.opId;
     const opId = m.opId ? String(m.opId) : null;
-    if ((isRegen || isEdit) && opId) forgetChatCopies(writeKey);
+    // An edit or a Retry: the message it replaces and what came after it leave the copies of the chat at the press; the
+    // turn goes into them at its end, and what was there comes back when not a word came (WcHistory.cutCopies). A copy
+    // the page cannot name (an order chat whose number it was not told) goes whole, as before.
+    const copyOrder = profiChat && profiChat.key === writeKey ? profiChat.order : null;
+    const cutFrom = isEdit ? m.replacesUid : (isRegen ? (m.assistantUid || null) : null);
+    let copiesCut = null;
+    if ((isRegen || isEdit) && opId) {
+      if (cutFrom && (copyOrder || !(global.LexProfi && global.LexProfi.isChatKey(writeKey)))) {
+        copiesCut = WcHistory.cutCopies(writeKey, copyOrder, cutFrom).catch((e) => { console.warn(TAG, 'copies at the press:', e && e.message); forgetChatCopies(writeKey); return []; });
+      } else forgetChatCopies(writeKey);
+    }
     // Вопрос при переспросе НЕ трогается: он тот же, и уид у него тот же.
     const userUid = isRegen ? m.userUid : (opId ? global.LexTurnId.userTurnUid(opId) : WcHistory.newUid());
     // Ответ при переспросе — НОВЫЙ, со своим уидом: сервер заводит новую
@@ -1688,7 +1698,18 @@
         const i = buf.findIndex((t) => t.uid === userUid);
         if (i >= 0) buf.splice(i, 1);
         buf.push(...restore);
+        if (copiesCut) WcHistory.putBackCopies(await copiesCut).catch((e) => console.warn(TAG, 'copies back:', e && e.message));
         return;
+      }
+      // The turn into the copies of its chat, as the feed holds it now: a reload a moment after the end (a new version of
+      // the page) draws it from the copy, not the chat as it was before the turn (07.12.2026). A turn of the server only
+      // (its rows are the server's), in the chat itself (not a separate conversation of a preset), ended, not refused.
+      // An answer followed after a break (msg.followed) holds here only what came before it: the chat read again has it.
+      if (opId && msg.type === 'STREAM_DONE' && !msg.followed && writeKey === convId && !WcHistory.isEmFeedKey(writeKey)) {
+        Promise.resolve(copiesCut).then(() => WcHistory.turnIntoCopies({
+          chatKey: writeKey, order: copyOrder, userUid: isRegen ? null : userUid, assistantUid, opId,
+          question: m.text || '', answer, at: opAt ? opAt.userAt : Date.now(), stopped: !!msg.stopped, cutFrom,
+        })).catch((e) => console.warn(TAG, 'the turn into the copies:', e && e.message));
       }
       // A partial answer is kept: the provider produced those tokens and the
       // account was billed for them, so throwing them away would be throwing
@@ -2012,7 +2033,8 @@
   // The order chat (or the chat of a person, a group, an agent) that is open: its key. Its model is no longer
   // read here — every chat writes with the one default model (WC_TEXT_MODEL, 2026-11-25).
   WcBus.on('WC_PROFI_CHAT', (m) => {
-    profiChat = m && m.key ? { key: m.key } : null;
+    // The number of the order of an order chat: its copy (profi_item) is kept by it (WcHistory.turnIntoCopies).
+    profiChat = m && m.key ? { key: m.key, order: m.order || null } : null;
     return true;
   });
 

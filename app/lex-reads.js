@@ -11,7 +11,9 @@
 //
 // One place. The copy is written where the window calls the server (webchat/wc-history.js on the
 // page, the background of the extension: chat-history-server.js and background.js): every answer
-// to a name in KEPT is kept, whoever asked for it, and nothing else writes a copy. A name in KEPT
+// to a name in KEPT is kept, whoever asked for it. One more writer, and only it: the end of a turn in a chat puts the
+// turn into the copies of its chat (WcHistory.turnIntoCopies, 07.12.2026) — the rows the server gives for it, so a
+// reload a moment after the answer does not draw the chat as it was before the turn. A name in KEPT
 // may be an edge function as well as a function of the database: `today` (GET /functions/v1/today)
 // is kept by its call in wc-history.js. A screen shows a kept name through twice(): the copy first, the answer after. A new server
 // function goes into KEPT or into CALLS on purpose: dev-tools/test-lex-reads.mjs fails on a name

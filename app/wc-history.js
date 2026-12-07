@@ -1102,6 +1102,97 @@
     return { lesson, apart };
   }
 
+  // ── A turn that ended, into the copies of its chat (07.12.2026) ───────────────────────────────────────────────────
+  // The copy of a chat (lex-reads.js) is the server's answer from its last reading. A turn that ends after it is on the
+  // screen and on the server, not in the copy, until the chat is read again — and a reload in that moment (a new version
+  // of the page, 1.8 s after the end in Gennady's chat of a person) drew the copy without the turn: the answer and the
+  // question gone for 3 s. So the window that holds the turn writes it into the copy at its end, as the feed draws it
+  // (the cache updated from the result of a mutation, TanStack Query «Updates from Mutation Responses»): the rows the
+  // server gives for it, a new copy, never the old one changed. The next reading of the chat takes its place as before.
+  //   t: { chatKey, order, userUid (null: Retry — the question stays), assistantUid, opId, question, answer, at,
+  //        stopped, cutFrom (an edit or a Retry: this message and what came after it leave the chat) }
+  const CHAT_ROWS = new Set(['folder_item', 'profi_item']);   // rows at chat.conversation.turns; the rest at turns
+  function copiesOfChat(key, order) {
+    if (!key || isEmFeedKey(key)) return [];
+    const kind = kindOfKey(key);
+    if (kind === 'order') return order ? [['profi_item', { p_order: String(order) }]] : [];
+    if (kind === 'person') return [['folder_item', { p_chat_key: key }], ['lex_folder_turns', { p_chat_key: key }]];
+    return [['list_turns', { p_chat_key: key }]];
+  }
+  const rowsOfCopy = (name, v) => (CHAT_ROWS.has(name)
+    ? (v && v.chat && v.chat.conversation && v.chat.conversation.turns) : (v && v.turns));
+  function withRows(name, v, rows, editable) {
+    if (!CHAT_ROWS.has(name)) return { ...v, turns: rows, ...(editable ? { editable } : {}) };
+    const conv = { ...v.chat.conversation, turns: rows, ...(editable ? { editable } : {}) };
+    return { ...v, chat: { ...v.chat, conversation: conv } };
+  }
+  const editableOf = (name, v) => {
+    const e = CHAT_ROWS.has(name) ? v && v.chat && v.chat.conversation && v.chat.conversation.editable : v && v.editable;
+    return Array.isArray(e) ? e : null;
+  };
+  // The rows of a copy with the turn in them, or null — nothing to write (the copy has the turn done already: the
+  // server's reading after the end came first).
+  function turnIntoRows(rows, t) {
+    const list = Array.isArray(rows) ? rows : [];
+    const had = list.find((r) => r && r.turn_uid === t.assistantUid);
+    if (had && !had.live && had.state !== 'running' && (had.content || '') === (t.answer || '')) return null;
+    let out = list.slice();
+    if (t.cutFrom) {
+      const i = out.findIndex((r) => r && r.turn_uid === t.cutFrom);
+      if (i >= 0) out = out.slice(0, i);
+    }
+    const talk = ['order', 'person'].includes(kindOfKey(t.chatKey)) ? { talk: true } : {};
+    const at = Number(t.at) || Date.now();
+    const put = (row) => {
+      const i = out.findIndex((r) => r && r.turn_uid === row.turn_uid);
+      if (i >= 0) out[i] = { ...out[i], ...row }; else out.push(row);
+    };
+    if (t.userUid) {
+      put({ chat_key: t.chatKey, role: 'user', content: t.question || '', turn_uid: t.userUid,
+        authored_at: new Date(at).toISOString(), created_at: new Date(at).toISOString(), ...talk });
+    }
+    // Stop before the first word: the server keeps the question, the empty answer is not shown.
+    if (t.answer) {
+      put({ chat_key: t.chatKey, role: 'assistant', content: t.answer, turn_uid: t.assistantUid,
+        authored_at: new Date(at + 1).toISOString(), created_at: new Date(at + 1).toISOString(),
+        state: t.stopped ? 'stopped' : 'done', op_id: t.opId || null, live: null, ...talk });
+    } else {
+      out = out.filter((r) => !(r && r.turn_uid === t.assistantUid));
+    }
+    return out;
+  }
+  async function turnIntoCopies(t) {
+    if (!t || !t.chatKey || !t.assistantUid) return;
+    await Promise.all(copiesOfChat(t.chatKey, t.order).map(async ([name, args]) => {
+      const v = await copies.kept(name, args);
+      const rows = rowsOfCopy(name, v);
+      if (!Array.isArray(rows)) return;
+      const next = turnIntoRows(rows, t);
+      if (!next) return;
+      // Its question is edited in place now, as the server lists it (lex_chat_editable; WcThread.markEditable).
+      let editable = editableOf(name, v);
+      if (editable && t.userUid && (t.answer || t.stopped) && !editable.includes(t.userUid)) editable = editable.concat(t.userUid);
+      await copies.keep(name, args, withRows(name, v, next, editable));
+    }));
+  }
+  // An edit or a Retry pressed: the message it replaces and what came after it leave the copies at once (the copy drew
+  // them back before the server's answer, 06.12.2026) → what the copies were, for putBackCopies when not a word came.
+  async function cutCopies(key, order, uid) {
+    const saved = [];
+    await Promise.all(copiesOfChat(key, order).map(async ([name, args]) => {
+      const v = await copies.kept(name, args);
+      const rows = rowsOfCopy(name, v);
+      if (!Array.isArray(rows)) return;
+      saved.push([name, args, v]);
+      const i = rows.findIndex((r) => r && r.turn_uid === uid);
+      await copies.keep(name, args, withRows(name, v, i >= 0 ? rows.slice(0, i) : rows));
+    }));
+    return saved;
+  }
+  async function putBackCopies(saved) {
+    await Promise.all((saved || []).map(([name, args, v]) => copies.keep(name, args, v)));
+  }
+
   const toTurn = (r) => ({
     role: r.role,
     text: r.content || '',
@@ -1268,6 +1359,11 @@
     conversationOf,
     // One row of a conversation as the page holds a turn (a feed's changes come as rows).
     turnOf: (r) => toTurn(r),
+    // A turn that ended, into the copies of its chat; an edit's cut of them at the press, and back (turnIntoCopies).
+    turnIntoCopies,
+    turnIntoRows,
+    cutCopies,
+    putBackCopies,
     isEmFeedKey,
     isFolderKey,
     folderLimit,

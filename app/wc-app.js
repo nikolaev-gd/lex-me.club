@@ -5188,7 +5188,7 @@
     // ordinary chat, with the page's chain, and the server refused every one: «a folder chat turn carries one message»
     // (23.11.2026, the live check of Stop).
     const told = chat.data && chat.data.chatKey;
-    if (told) WcBus.call('WC_PROFI_CHAT', { key: told, modelId: chat.data.modelId || null }).catch(() => {});
+    if (told) WcBus.call('WC_PROFI_CHAT', { key: told, modelId: chat.data.modelId || null, order: chat.order || null }).catch(() => {});
     main.classList.add('is-profi-chat');
     // What the field offers is the profile of the chat (paintFieldProfile → WcComposer.setProfile); the slot of the voice
     // folds again by what the field holds. is-agent-chat — the chat of an agent on the screen (its head, its place).
@@ -5366,7 +5366,7 @@
     }
     if (held && held.chatKey && held.chat) {
       const chat = makeProfiChat(order, held, keep, opts);
-      await WcBus.call('WC_PROFI_CHAT', { key: held.chatKey, modelId: held.modelId });
+      await WcBus.call('WC_PROFI_CHAT', { key: held.chatKey, modelId: held.modelId, order });
       await openConversation(held.chatKey, { profi: chat, back: profiBack(opts), wanted, loaded: held.chat });
       // The chat is on screen: a lost answer is not «the chat did not open». The watch of the
       // section reads it again with the next change, and the visit's moment is written on leaving.
@@ -5391,7 +5391,7 @@
     if (!data || !data.chatKey) { pressFailed(); toast('The chat did not open', { error: true }); return; }
     if (keep) keep(data);
     const chat = makeProfiChat(order, data, keep, opts);
-    await WcBus.call('WC_PROFI_CHAT', { key: data.chatKey, modelId: data.modelId });
+    await WcBus.call('WC_PROFI_CHAT', { key: data.chatKey, modelId: data.modelId, order });
     await openConversation(data.chatKey, { profi: chat, back: profiBack(opts), wanted, loaded: data.chat });
   }
   // The server changed something: boxes, new turns, whether the client waits. The answer
@@ -5424,7 +5424,7 @@
     if (!data || profiChat !== chat) return;
     if (chat.keep) chat.keep(data);
     if (data.modelId !== chat.data.modelId) {
-      await WcBus.call('WC_PROFI_CHAT', { key: data.chatKey, modelId: data.modelId });
+      await WcBus.call('WC_PROFI_CHAT', { key: data.chatKey, modelId: data.modelId, order: chat.order });
       refreshTextModelLabel();
     }
     // The moment the chat was open before, as the server has it: another device may have
