@@ -26,6 +26,13 @@
   font-variant-numeric: tabular-nums;
 }
 .lex-msg .lex-msg-text {
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
+}
+/* A line of a record that is not the body of a message (a fact): its line breaks as written. The body (`.lex-md`) keeps
+ * them by itself. */
+.lex-msg .lex-msg-text:not(.lex-md) {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   -webkit-user-select: text;
@@ -604,7 +611,8 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
    44): the row, the time and the stamp do not move when they come — only a longer text grows the bubble down. */
 .lex-bubble .lex-voice-box > .lex-dg { align-self: stretch; }
 .lex-bubble .lex-voice-box > .lex-more { box-sizing: border-box; width: 0; min-width: 100%; min-height: 38px; margin-top: 6px; }
-.lex-bubble .lex-voice-words { white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+.lex-bubble .lex-voice-words { overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+.lex-bubble .lex-voice-words:not(.lex-md) { white-space: pre-wrap; }
 .lex-bubble .lex-dg-shim {
   background: linear-gradient(90deg, var(--fg-faint, var(--fg-muted)) 0%, var(--fg) 50%, var(--fg-faint, var(--fg-muted)) 100%) 0 0 / 200% 100%;
   -webkit-background-clip: text; background-clip: text; color: transparent; animation: lex-dg-shim 1.6s linear infinite;
@@ -1137,21 +1145,14 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
   color: var(--fg-muted); font-size: 12px; font-weight: 600; line-height: 16px;
 }
 .lex-q.lex-whois .lex-whois-head .lex-sparkle { flex: 0 0 auto; width: 14px; height: 14px; }
-/* The same word under the agent's name (`whois({ task: true, author })`, boards AgChat, AgChatWaiting, 22.11.2026): no
- * bubble and no ground, across the lane, as an answer of the model. The mark 12/600 `--fg-muted` — the sparkle 14 and
- * the name through 6, in one line; 4 below the words (`.lex-md`); 4 below them the time 12 `--fg-muted` on the left. */
+/* The word of an agent in its task chat (`whois({ task: true, author })`, boards AgChat, AgChatWaiting, 22.11.2026): no
+ * bubble, no ground and no head (07.12.2026, 20-chat.md «Шапки агента над ответом нет»), across the lane, as an answer
+ * of the model — the one body of a message (`.lex-md`); 4 below it the time 12 `--fg-muted` on the left. */
 .lex-whois-agent {
   box-sizing: border-box; display: block; width: 100%; margin: 0;
   color: var(--fg, var(--lex-plain-fg)); font-size: 15px; line-height: 20px; text-align: left; overflow-wrap: anywhere;
 }
-.lex-whois-agent .lex-whois-agent-head {
-  display: flex; align-items: center; gap: 6px; min-width: 0;
-  color: var(--fg-muted); font-size: 12px; font-weight: 600; line-height: 16px;
-}
-/* 14 set here: the page's `svg {}` of wc-app.css makes every icon 20 over its own width. */
-.lex-whois-agent .lex-whois-agent-head .lex-sparkle { flex: 0 0 auto; width: 14px; height: 14px; stroke-width: 2; }
-.lex-whois-agent .lex-whois-agent-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.lex-whois-agent .lex-q-text { margin-top: 4px; -webkit-user-select: text; user-select: text; }
+.lex-whois-agent .lex-q-text { margin-top: 0; -webkit-user-select: text; user-select: text; }
 .lex-whois-agent .lex-q-text:not(.lex-md), .lex-whois-msg .lex-q-text:not(.lex-md) { white-space: pre-wrap; }
 .lex-whois-agent .lex-whois-agent-time {
   margin-top: 4px; color: var(--fg-muted); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums;
@@ -1698,7 +1699,7 @@ a.lex-order-title:hover { text-decoration: underline; }
    Every word of a message selects and copies, as in a messenger; what is not the words (the line of the channel
    and the time, Copy, reactions, «⋯») is never part of a selection. */
 .lex-stamp, .lex-bubble-foot, .lex-reactions, .lex-bubble-copy, .lex-msg-head .lex-msg-time, .lex-msg-more,
-.lex-intake-time, .lex-profi-lex-head { -webkit-user-select: none; user-select: none; }
+.lex-intake-time { -webkit-user-select: none; user-select: none; }
 [data-lex-menu] { position: relative; }
 /* The row of actions of a message that has no row of its window (LexMessage.attachMenu without `row`; В7.78, 01.12.2026):
    Copy and «⋯» right under it, at the left of what came and at the right of what went, the marks level with the words.

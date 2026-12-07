@@ -33,6 +33,12 @@
   let hooks = {};
   // The order chat of the Profi.ru section that is open, or null (lex-profi.js).
   let profiChat = null;
+  // The words of every message of this lane are the one body of a message (LexMessage.body, 07.12.2026, «одно тело
+  // сообщения»): one parser and one dialect in every kind of chat; a bubble or the whole width is where it stands.
+  const BODY = { into: (node, text, opts) => global.LexMessage.body(node, text, opts) };
+  // One's own bubble: the one bubble of a chat (lex-message.css .lex-bubble — 16/21, 4·8·5, 15, up to 480 and 86 %),
+  // grey — a word to Lex (`is-self`). `.wc-bubble` is the lane's hook only: no size of its own.
+  const OWN_BUBBLE = '.wc-bubble.lex-bubble.is-out.is-self';
   // Who keeps a message Lex did not take (wc-app.js): called with the person's turn and why.
   let onUnsent = null;
   // Requests whose chat the person left mid-answer: still read by the page, no longer shown. Each keeps
@@ -322,7 +328,10 @@
   // есть исходник.
   function userText(bubble) {
     const src = bubble && bubble.dataset ? bubble.dataset.lexSrc : null;
-    return (src != null) ? src : ((bubble && bubble.textContent) || '');
+    if (src != null) return src;
+    // The words as they were written: the body draws them with their marks (LexMessage.body), the source rides on it.
+    const own = bubble && bubble.dataset ? bubble.dataset.text : null;
+    return (own != null) ? own : ((bubble && bubble.textContent) || '');
   }
 
   // ── Ход ЗАГОТОВКИ в ленте ────────────────────────────────────────────────
@@ -534,7 +543,10 @@
   }
 
   function userTurn(text, images, opts) {
-    const bubble = el('.wc-bubble', { text });
+    const bubble = el(OWN_BUBBLE);
+    // Its words are the one body of a message (links, dates, bold, lists, every line break), as a message of a person.
+    bubble.dataset.text = String(text == null ? '' : text);
+    bubble.append(global.LexMessage.body(el('.lex-bubble-text'), bubble.dataset.text));
     if (opts && typeof opts.editText === 'string') bubble.dataset.editText = opts.editText;
     // Пузырь «translate» из выбранного материала (решение владельца
     // 2026-09-25): материал красным, пустая строка, допечатанное — без строки
@@ -551,7 +563,7 @@
     // тут нечего. `ready` кладёт на пузырь исходник даже при выключенном
     // режиме: включение посреди беседы иначе нашло бы пузыри без исходника и
     // не смогло бы потом снять с них нарезку.
-    if (global.WcWordPick) WcWordPick.ready(bubble, text, pick ? 'pick' : 'text');
+    if (global.WcWordPick) WcWordPick.ready(bubble, text, pick ? 'pick' : 'markdown');
     const parts = [];
     if (images && images.length) {
       // The pictures one sends to the model (the board «Вложения», 29.11.2026): squares 96 over the bubble at the right,
@@ -697,7 +709,7 @@
   }
 
   // The first message of a news chat: words of the letter, not a teacher's
-  // answer. No Markdown (it would restyle them); the row under it — Copy and «⋯» only: no model
+  // answer. The one body with the role of a letter (only its bold, links and points are marks); the row under it — Copy and «⋯» only: no model
   // wrote it, so there is nothing to repeat with another model. Under it
   // «Обсуждение с Lex»: the talk with the model starts there (ios/Lex/STANDARD.md В7.32).
   function newsTurn(text, head) {
@@ -717,7 +729,7 @@
 
   function assistantTurn(text) {
     const bubble = el('.wc-bubble');
-    if (text) WcMarkdown.into(bubble, text);
+    if (text) BODY.into(bubble, text);
     const foot = el('.wc-turn-foot', {}, [answerRow(() => turn.dataset.raw || '', () => turn.querySelector('.wc-bubble'))]);
     const turn = el('.wc-turn.wc-turn-assistant', {}, [bubble, foot]);
     turn.dataset.raw = text || '';
@@ -725,7 +737,7 @@
     answerMenu(turn, bubble, { row: () => turn.querySelector(':scope > .wc-turn-foot > .lex-answer-row') });
     // Готовый ответ (история, реплей) режется сразу; пустой — это открытый
     // поток, его режет done() по концу. Резать во время потока бессмысленно по
-    // построению: WcMarkdown.into на каждом кадре кладёт новую отрисовку поверх
+    // построению: BODY.into на каждом кадре кладёт новую отрисовку поверх
     // пузыря (lex-markdown.js morph) и снимает нарезку предыдущего кадра.
     if (text && global.WcWordPick) WcWordPick.ready(bubble, text, 'markdown');
     return { turn, bubble, foot };
@@ -1197,7 +1209,7 @@
     if (!names && !bubble.__lexCitesNamed) { bubble.__lexCites = sig ? cites : null; return; }
     bubble.__lexCitesNamed = names;
     // Laid onto the words that stand (03.12.2026, «без скачков»): only the numbers come, nothing of the answer is drawn anew.
-    WcMarkdown.into(bubble, t.dataset.raw, { cites: sig ? cites : null, inPlace: true });
+    BODY.into(bubble, t.dataset.raw, { cites: sig ? cites : null, inPlace: true });
     if (global.WcWordPick) WcWordPick.ready(bubble, t.dataset.raw, 'markdown');
   }
   // The row «N sources» of an answer (В7.105, LexTurnWork.sources): its own node right under the row of the answer, over
@@ -1375,7 +1387,7 @@
     entry.turn.dataset.raw = prev.raw;
     entry.turn.dataset.model = prev.model || '';
     entry.bubble.textContent = '';
-    if (prev.raw) WcMarkdown.into(entry.bubble, prev.raw);
+    if (prev.raw) BODY.into(entry.bubble, prev.raw);
     if (prev.raw && global.WcWordPick) WcWordPick.ready(entry.bubble, prev.raw, 'markdown');
   }
 
@@ -1397,8 +1409,8 @@
     const w = works.get(entry.turn);
     if (w) w.text();
     const opts = { streaming: true, fadeMs: o && o.fadeMs };
-    if (profiChat) profiChat.paintAnswer(entry.turn, entry.bubble, shown, WcMarkdown, true, opts);
-    else WcMarkdown.into(entry.bubble, shown, opts);
+    if (profiChat) profiChat.paintAnswer(entry.turn, entry.bubble, shown, BODY, true, opts);
+    else BODY.into(entry.bubble, shown, opts);
     WcLane.why('chunk');
   }
   // The pace of an answer's words (LexTurnWork.pacer; the look — Settings, «Text while answering»): one per answer, made at
@@ -1689,7 +1701,7 @@
       if (t.threadKey) markApart(turn, t.threadKey);
       if (!running && t.origin !== 'news' && t.origin !== 'voice') paintAnswerVersions(turn, t);
       // An answer with no word yet is its dots (wc-app.css): nothing is drawn over them.
-      if (profiChat && !(running && !String(t.text || ''))) profiChat.paintAnswer(turn, turn.querySelector('.wc-bubble'), t.text, WcMarkdown, running);
+      if (profiChat && !(running && !String(t.text || ''))) profiChat.paintAnswer(turn, turn.querySelector('.wc-bubble'), t.text, BODY, running);
       if (!running) markStopped(turn, isStopped(t));
       // Files of the answer (В7.112): a card with «Open» and download, a picture with its buttons over it, under the
       // words. The model gives none yet; the part stands for the day it does.
@@ -1774,7 +1786,7 @@
     if (profiChat && profiChat.paintAnswer && c.contains('wc-turn-assistant')) {
       // The drafts of an answer follow the server's windows (painted once per change, lex-profi.js paintAnswer).
       const bubble = node.querySelector(':scope > .wc-bubble');
-      if (bubble && bubble.classList.contains('lex-profi-boxes')) profiChat.paintAnswer(node, bubble, node.dataset.raw, WcMarkdown, false);
+      if (bubble && bubble.classList.contains('lex-profi-boxes')) profiChat.paintAnswer(node, bubble, node.dataset.raw, BODY, false);
     }
     return node;
   }
@@ -2537,7 +2549,7 @@
       for (const t of elTurns.querySelectorAll('.wc-turn-assistant[data-uid]')) {
         if (t.classList.contains('is-streaming') || !t.dataset.raw) continue;
         const bubble = t.querySelector('.wc-bubble');
-        if (bubble && t.querySelector('.lex-profi-boxes')) profiChat.paintAnswer(t, bubble, t.dataset.raw, WcMarkdown, false);
+        if (bubble && t.querySelector('.lex-profi-boxes')) profiChat.paintAnswer(t, bubble, t.dataset.raw, BODY, false);
       }
       const chat = profiChat;
       // The time under a finished answer and a talk gone off the screen change the height: a reader at the end stays there.
@@ -2917,7 +2929,7 @@
         if (entry.text && t.split !== false) {
           entry.turn.classList.remove('is-streaming');
           keepSteps(entry.turn);
-          WcMarkdown.into(entry.bubble, entry.text);
+          BODY.into(entry.bubble, entry.text);
           if (t.fromUid) entry.turn.dataset.uid = String(t.fromUid);
         } else entry.turn.remove();
         let last = entry.turn.isConnected ? entry.turn : null;
@@ -3326,8 +3338,8 @@
       // The finished text, drawn once more without the caret and the mending of the stream (lex-markdown.js): what
       // stands now is what a reload will show.
       if (entry.text) {
-        if (profiChat) profiChat.paintAnswer(entry.turn, entry.bubble, entry.text, WcMarkdown, false);
-        else WcMarkdown.into(entry.bubble, entry.text);
+        if (profiChat) profiChat.paintAnswer(entry.turn, entry.bubble, entry.text, BODY, false);
+        else BODY.into(entry.bubble, entry.text);
       }
       // Stopped by the person with words already on the screen: a quiet «Stopped» under them (Е. «Остановлен»).
       if (entry.text) markStopped(entry.turn, !!msg.stopped);
@@ -3529,7 +3541,7 @@
     beginVoiceUser(itemId) {
       if (!itemId || voiceBubbles.has(itemId)) return;
       setEmpty(false);
-      const bubble = el('.wc-bubble.is-awaiting', { text: '' });
+      const bubble = el(`${OWN_BUBBLE}.is-awaiting`, { text: '' });
       // .wc-turn-voice: italic, same as the extension's spoken bubbles
       // (styles.css .ytvocab-chat-msg-voice) — marks it as said, not typed.
       const turn = el('.wc-turn.wc-turn-user.wc-turn-voice', {}, [el('div', {}, [bubble])]);
@@ -3662,7 +3674,7 @@
         // An answer cut off keeps its words as they were heard — faint tail and label; it is not cut into words.
         if (entry.role === 'assistant' && entry.cut) return;
         // Heard to its end: drawn as it is after a reload — with its Markdown, every word in the colour of the text.
-        if (entry.role === 'assistant' && entry.turn.dataset.raw) WcMarkdown.into(entry.bubble, entry.turn.dataset.raw);
+        if (entry.role === 'assistant' && entry.turn.dataset.raw) BODY.into(entry.bubble, entry.turn.dataset.raw);
         // Сказанное — тоже сообщение в этой ленте, и слова в нём нажимаются
         // так же. Режем ЗДЕСЬ, а не по ходу разговора: пока он идёт, обе
         // стороны переписывают свои пузыри на каждом кадре расшифровки.
@@ -3733,7 +3745,7 @@
       const turn = [...elTurns.querySelectorAll('.wc-turn[data-uid]')].find((t) => t.dataset.uid === String(uid));
       const bubble = turn && turn.querySelector('.wc-bubble');
       if (!turn) { const i = heldAt(uid); if (i >= 0) return String(held[i].text || ''); }
-      if (bubble) return bubble.textContent || '';
+      if (bubble) return (turn.classList.contains('wc-turn-user') && bubble.dataset.text != null ? bubble.dataset.text : bubble.textContent) || '';
       // A message of a person, of a group or a card has no bubble of the talk with Lex: what it says.
       if (turn) return (turn.querySelector('.lex-bubble-text') || turn).textContent || '';
       return null;

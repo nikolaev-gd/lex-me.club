@@ -109,11 +109,11 @@
     return parts.filter((p) => p.kind === 'box' || p.text.trim());
   }
 
-  // The addresses in a message are links (lex-links.js, one rule for every text of Lex): a link of Profi
-  // the bot writes as «[caption](https://…)» (2026-11-11) — the caption opens the same page of Profi — and
-  // a bare address a person pasted («https://zoom.us/j/…»). Everything else is plain text, as it came.
+  // The words of a person that came without their formatting: the one body of a message (LexMessage.body) with every
+  // mark a sign (format 'plain'): a link of Profi the bot writes as «[caption](https://…)» (2026-11-11) — the caption
+  // opens the same page of Profi — a bare address a person pasted («https://zoom.us/j/…»), a date, every line break.
   function linkedText(node, text) {
-    return global.LexLinks.into(node, text);
+    return global.LexMessage.body(node, text, { format: 'plain', people: true });
   }
 
   // A link of Profi in a text («[фото](https://…)», «[caption](https://…)») as its caption: the line under
@@ -791,7 +791,7 @@
   // notifications keep the plain text.
   function markdownOf(t, look) {
     const md = look && typeof look.markdown === 'string' ? look.markdown : '';
-    if (!md.trim() || digestOf(look) || !global.WcMarkdown) return '';
+    if (!md.trim() || digestOf(look) || !global.LexMarkdown) return '';
     const out = t.origin === 'profi_sent' || t.origin === 'folder_out';
     const shots = !out ? photosOf(t.attachments) : [];
     const stored = storedFilesOf(t.attachments);
@@ -1410,7 +1410,7 @@
         const groupIn = folder && !out && !notice && (!!author || !!(data && data.kind === 'group'));
         let node;
         if (notice) {
-          node = M.notice({ channel: ch, at: t.authoredAt, body: linkedText(make('span', 'lex-notice-text', ''), t.text) });
+          node = M.notice({ channel: ch, at: t.authoredAt, body: global.LexLinks.into(make('span', 'lex-notice-text', ''), t.text) });
         } else {
           // The ticks under everything that went, in every channel (В7.2): the server's step of the ladder
           // (`status`), a server before it — `delivery`, an older one — what Profi said it read (`readTurns`).
@@ -1485,13 +1485,10 @@
               // A long text — the person's words or the digest of a file — folds at its lines (Read more, В7.82); the
               // state is the message's while the page lives. A copy in the sheet of a message stands whole.
               body: (() => {
-                // With its formatting (markdownOf) the words are the shared parser's, the chat dialect (lex-markdown.js).
+                // With its formatting (markdownOf) the words are the one body of a message (LexMessage.body), the words
+                // of a person (no rule, no formula).
                 const md = voiceText ? '' : coming ? withoutFileMarks(markdownOf(t, look), stored) : markdownOf(t, look);
-                const formatted = () => {
-                  const n = make('div', '', '');
-                  global.WcMarkdown.into(n, md, { chat: true });
-                  return n;
-                };
+                const formatted = () => M.body(make('div', '', ''), md, { people: true });
                 // A photo, a video or a document: the digest folds into one line «Lex digest» (В7.21); a voice message
                 // keeps its own part.
                 if (dg && (dg.state !== 'ready' || said.digest)) {
@@ -1648,9 +1645,8 @@
         words = words.trim();
         if (headline && words.startsWith(headline)) words = words.slice(headline.length).trim();
         if (ask && words.endsWith(ask)) words = words.slice(0, words.length - ask.length).trim();
-        const body = make('div', '', '');
-        const md = global.WcMarkdown;
-        if (md && typeof md.into === 'function') md.into(body, words, { lex: true }); else body.textContent = words;
+        // The one body of a message, with the places of Lex as links.
+        const body = M.body(make('div', '', ''), words, { lex: true });
         const onGo = (place) => { if (typeof deps.go === 'function') deps.go(place); };
         // A task chat of an agent: its word under the agent's name with no bubble (boards AgChat, AgChatWaiting).
         if (agent()) {
@@ -1674,9 +1670,8 @@
         const rows = self.whoisRows(w);
         // The conclusion may hold a link (who wrote: his Telegram): an inline link, as in the words.
         let headlineBody = null;
-        if (headline && /\]\(|:\/\//.test(headline) && md && typeof md.into === 'function') {
-          headlineBody = make('div', '', '');
-          md.into(headlineBody, headline, { lex: true });
+        if (headline && /\]\(|:\/\//.test(headline)) {
+          headlineBody = M.body(make('div', '', ''), headline, { lex: true });
         }
         const tied = (w.writer && w.writer.kind === 'group') || (Array.isArray(w.rows) && w.rows.some((r) => r && r.kind === 'deal'));
         const mark = wait ? 'нужен твой ответ' : kind === 'attached' ? (tied ? 'привязал сам' : 'присоединил сам') : '';
@@ -1802,7 +1797,7 @@
         const M = global.LexMessage;
         const list = (o && Array.isArray(o.files)) ? o.files : [];
         const media = list.length && M.files ? M.files(list, fileIo, { free: true, view: { who: 'You', at, caption: words } }) : null;
-        return M.bubble({ side: 'out', tone: 'self', text: words, ...(media ? { media } : {}),
+        return M.bubble({ side: 'out', tone: 'self', text: words, format: 'markdown', ...(media ? { media } : {}),
           stamp: M.stamp({ at }) });
       },
 
@@ -2422,40 +2417,18 @@
         sheet = deps.sheet({ title, body });
       },
 
-      // The head of a word of the agent in its task chat: the sparkle, the agent's name, the time — one for the answer being
-      // drawn (dress) and for the answer waiting for its first word (thinking). A chat with a person, a group or an order
-      // has no head over Lex's answers since 03.12.2026 (Gennady, «черновик без шума»: no «✦ Lex · 17:34 · only you see
-      // this»).
-      lexHead(at) {
-        const M = global.LexMessage;
-        const head = make('div', 'lex-msg-head lex-profi-lex-head', '');
-        const mark = make('span', 'lex-profi-lex-mark', '');
-        mark.appendChild(M.sparkle(14));
-        const ag = (data && data.agent) || {};
-        head.append(mark, make('span', 'lex-msg-name', ag.name || ag.key || 'Lex'),
-          make('span', 'lex-msg-time', at ? M.timeOf(at) : ''));
-        return head;
-      },
-
       // The person's word to the model: on the right, grey, no label over it (05.12.2026: the colour says whom it went to),
-      // the time under it. The answer of the model: on the left, without a head (03.12.2026:
-      // the head «✦ Lex · 17:34 · only you see this» is gone) — in a task chat of an agent its name and time over it. Both
-      // are the bubbles of lex-message.js laid over the turns the thread made; dressing twice changes nothing.
+      // the time under it. The answer of the model: on the left, without a head (03.12.2026: the head «✦ Lex · 17:34 · only
+      // you see this» is gone; 07.12.2026: none in a task chat of an agent either). Dressing twice changes nothing.
       dress(thread) {
-        for (const t of thread.querySelectorAll(':scope > .wc-turn-user')) {
-          const box = t.querySelector(':scope > div');
-          if (!box) continue;
-          if (!box.classList.contains('lex-bubble')) box.classList.add('lex-bubble', 'is-out', 'is-self');
-          // The time of the word is not in the bubble: it stands in the row of actions under it (В7.78, wc-thread.js).
-        }
+        // The person's word: the thread drew it in the one bubble of a chat already (wc-thread.js userTurn, 07.12.2026);
+        // the time of the word is not in the bubble: it stands in the row of actions under it (В7.78).
         // The model's word: a message without a bubble (В7.13) across the whole lane, its drafts on the right; no head over
         // it, in a task chat of an agent too (05.12.2026, «спокойный ход ответа»: the chat itself says whose it is; the time
         // stands in the row under the answer).
         for (const t of thread.querySelectorAll(':scope > .wc-turn-assistant')) {
           if (t.classList.contains('wc-turn-news') || t.classList.contains('wc-turn-error')) continue;
           if (!t.classList.contains('lex-profi-answer')) t.classList.add('lex-msg', 'lex-profi-answer');
-          const head = t.querySelector(':scope > .lex-profi-lex-head');
-          if (head) head.remove();
         }
       },
 

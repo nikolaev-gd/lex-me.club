@@ -132,50 +132,18 @@
 .lex-news-chat-head .lex-news-chat-note.is-error { color: var(--lex-section-danger, #d93a3a); }
 .lex-news-chat-head .lex-news-chat-note.is-busy { display: flex; align-items: center; gap: 8px; }
 
-/* The first message of a news chat. */
-/* A page under the small window can style every paragraph of the page: example.com makes
-   the second one and on smaller and dim. Ours stay as the panel has them. */
-.lex-news-text-para {
-  margin: 0 0 .8em;
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  color: inherit;
-  letter-spacing: inherit;
-  text-indent: 0;
-  text-transform: inherit;
-  opacity: 1;
-  text-align: left;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.lex-news-text-para:last-child { margin-bottom: 0; }
-/* The text of a letter reads in the size of the talk with the line 1.45 (В7.32): 15 on the page and in
-   the extension, its subheadings 16/650 (a paragraph that is one bold run). */
-.lex-news-text-para { line-height: 1.45; }
-.lex-news-text-para.is-head { margin: 16px 0 6px; font-size: 1.0667em; font-weight: 650; }
-.lex-news-text-para.is-head:first-child { margin-top: 0; }
-.lex-news-text-para.is-head .lex-news-text-bold { font-weight: inherit; }
+/* The first message of a news chat: the one body of a message (LexMessage.body, 07.12.2026) — the text of an answer, 15/21,
+ * with the role of a letter: its subheadings 16/650 (a paragraph that is one bold run, В7.32), 16 over them and 6 under. */
+.lex-body.is-news > p.is-head { font-size: 1.0667em; font-weight: 650; }
+.lex-body.is-news > * + p.is-head { margin-top: 16px; }
+.lex-body.is-news > p.is-head + * { margin-top: 6px; }
+.lex-body.is-news > p.is-head strong { font-weight: inherit; }
 /* Under the text: «Обсуждение с Lex» (LexMessage.talkLine), where the talk with the model starts. */
 .lex-news-talk { margin: 24px 0 0; }
 /* The history of the extension's window stands its messages 20 apart: the head stays 16 over the text
    and the line 24 under it there too. */
 .ytvocab-chat-history > .lex-news-chat-head { margin-bottom: -4px; }
 .ytvocab-chat-history > .lex-news-talk { margin-top: 4px; }
-.lex-news-text-bold, .lex-news-point-mark {
-  font: inherit;
-  color: inherit;
-  letter-spacing: inherit;
-  text-transform: inherit;
-}
-.lex-news-text-bold { font-weight: 650; }
-/* A point of a list hangs on its dot. */
-.lex-news-text-para.is-point { padding-left: 1em; text-indent: -1em; }
-/* The first line starts where the next ones do, whatever the width of the point. */
-.lex-news-point-mark { display: inline-block; width: 1em; text-indent: 0; }
-.lex-news-text-para.is-point + .lex-news-text-para.is-point { margin-top: -.3em; }
-
 .lex-news-settings {
   display: flex;
   flex-direction: column;

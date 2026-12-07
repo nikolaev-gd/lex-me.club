@@ -89,39 +89,11 @@
   // Heads of chats a card opened: the feed knows them, so no call is needed to show one.
   const knownHeads = new Map();
 
-  // The first message of a news chat: words of the letter, shown as they are. The
-  // Markdown of teacher answers would eat an asterisk and turn a line into a list,
-  // so this text takes only paragraphs, bold words, points of a list and links, and
-  // builds nodes, never HTML.
-  function addLine(host, line) {
-    line.split(/(?<!\\)\*\*/).forEach((piece, i) => {
-      const into = i % 2 ? host.appendChild(make('strong', 'lex-news-text-bold')) : host;
-      // Links — the one rule of Lex (lex-links.js): «[caption](address)» and a bare address.
-      global.LexLinks.into(into, piece, (t) => t.replace(/\\\*/g, '*'));
-    });
-  }
-
-  // A paragraph that is one bold run and nothing else is a subheading of the letter («**Why it
-  // matters**»): 16/650 (ios/Lex/STANDARD.md В7.32).
-  const HEAD_RE = /^\*\*(?:(?!\*\*)[^\n])+\*\*$/;
-
+  // The first message of a news chat: the words of the letter. Since 07.12.2026 («одно тело сообщения») they are the one
+  // body of a message (LexMessage.body, the one parser of lex-markdown.js) with the role of a letter: «• » is a point of
+  // a list and a paragraph that is one bold run is a subheading 16/650 (ios/Lex/STANDARD.md В7.32). host — the node.
   function renderText(host, text) {
-    host.replaceChildren();
-    for (const para of String(text || '').split(/\n{2,}/)) {
-      if (!para.trim()) continue;
-      const p = make('p', 'lex-news-text-para');
-      if (HEAD_RE.test(para.trim())) p.classList.add('is-head');
-      const point = para.startsWith('• ');
-      if (point) {
-        p.classList.add('is-point');
-        p.appendChild(make('span', 'lex-news-point-mark', '• '));
-      }
-      (point ? para.slice(2) : para).split('\n').forEach((line, i) => {
-        if (i) p.appendChild(document.createElement('br'));
-        addLine(p, line);
-      });
-      host.appendChild(p);
-    }
+    M().body(host, text, { role: 'news' });
   }
 
   // Words of the text without the addresses of its links and without its marks: what

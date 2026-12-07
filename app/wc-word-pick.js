@@ -206,8 +206,10 @@
     if (!bubble || !bubble.dataset) return;
     const src = bubble.dataset.lexSrc;
     if (src == null) return;
-    if (bubble.dataset.lexKind === 'markdown') global.WcMarkdown.into(bubble, src);
-    else if (bubble.dataset.lexKind === 'news') global.LexNews.renderText(bubble, src);
+    // Text and news are the one body of a message (LexMessage.body): in one's own bubble it is the node inside it.
+    const host = (bubble.querySelector && bubble.querySelector(':scope > .lex-body')) || bubble;
+    if (bubble.dataset.lexKind === 'markdown') global.LexMessage.body(host, src);
+    else if (bubble.dataset.lexKind === 'news') global.LexMessage.body(host, src, { role: 'news' });
     // Пузырь «translate» из выбранного материала: красная часть и допечатанное.
     else if (bubble.dataset.lexKind === 'pick') WP.paintPickBubble(bubble, bubble.dataset.lexPick || '', bubble.dataset.lexRest || '');
     else bubble.textContent = src;

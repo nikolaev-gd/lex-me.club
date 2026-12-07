@@ -1436,39 +1436,17 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
  * row, a line of its own at its right edge. */
 .wc-turn-user > .wc-user-versions { flex: 0 0 100%; justify-content: flex-end; margin-top: 2px; }
 
-/* The width cap goes on the flex ITEM, not on the bubble inside it.
- *
- * It used to sit on the bubble as `max-width: 76%`, and that quietly collapsed
- * short messages into a vertical column of single letters — "hi" rendered as
- * "h" over "i". The percentage resolves against the wrapper, but the wrapper
- * is a shrink-to-fit flex item whose width comes FROM its content, so each
- * pass made the bubble narrower, which made the wrapper narrower, and so on
- * until it hit one character. Anchoring the cap to the turn — which has a
- * real width — breaks the loop. (Pre-existing; found by looking at a
- * two-letter message.) */
+/* The column of one's own message (the pictures, the files, the bubble) takes the whole row, at its right edge; the bubble
+ * in it is the one bubble of a chat (lex-message.css .lex-bubble, 07.12.2026: 16/21, 4·8·5, corner 15 with its tail, up to
+ * 480 and not over 86 % — of this row, which has a real width). Until 07.12.2026 the cap stood on this column as 80 %
+ * because the column shrank to its content: a percentage on the bubble resolved against it and folded «hi» into a
+ * column of letters. A column of the whole width has no such loop. */
 .wc-turn-user > div {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   min-width: 0;
-  max-width: 80%;
-}
-
-/* The extension's user bubble, value for value: 10/14 padding, 14px corners
- * on all four (not a tail — the panel has never had one), same #1f1f1f fill
- * as the composer. */
-.wc-turn-user .wc-bubble {
-  position: relative;
-  max-width: 100%;
-  padding: 10px 14px;
-  border-radius: var(--radius-bubble);
-  background: var(--bg-bubble);
-  white-space: pre-wrap;
-  /* break-word, НЕ anywhere. Разница между ними — только в расчёте
-   * min-content, а не в том, рвут ли они влезающее слово (замерено: 96
-   * подобранных случаев, разрывов ноль в обоих). break-word — обычное
-   * значение, и оно не влияет на то, как считается минимальная ширина. */
-  overflow-wrap: break-word;
+  width: 100%;
 }
 
 /* Ответ учителя — БЕЗ пузыря, обычным текстом во всю ширину. Так у ChatGPT, у
@@ -2608,7 +2586,6 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   /* Safe-area insets now live on the base rules — only the tighter horizontal
      gutters are a phone question. */
   .wc-turns { padding: 16px 14px 8px; }
-  .wc-turn-user > div { max-width: 88%; }
   .wc-turn-images:not(.lex-tiles) img { max-width: 60vw; }
 
   /* A full-height sheet is the phone idiom, and a centred card with 24px of

@@ -440,8 +440,9 @@
       entry.appendChild(head);
       const text = String(val('title') == null ? '' : val('title')).trim();
       if (text) {
-        const body = make('div', 'lex-agent-entry-text', text);
         const M = global.LexMessage;
+        // The words of the task are the one body of a message (LexMessage.body): links, dates, bold, lists, line breaks.
+        const body = M && M.body ? M.body(make('div', 'lex-agent-entry-text'), text) : make('div', 'lex-agent-entry-text', text);
         entry.appendChild(M && M.readMore ? M.readMore(body, { key: `agent:${deps.agent}:${item.id}` }) : body);
       }
       const note = oneLine(val('note'));

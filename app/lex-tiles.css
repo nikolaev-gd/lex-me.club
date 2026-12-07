@@ -231,7 +231,8 @@ section.lex-tile:not(.is-open) { cursor: auto; }
  * older ones go up out of sight — and the field «Message <name>…» under them, as the field of the window. */
 .lex-tile-peek { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; gap: 8px; }
 .lex-tile-peek-msgs { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; min-height: 0; overflow: hidden; }
-.lex-tile-peek-msgs > .lex-bubble { flex: 0 0 auto; max-width: 85%; font-size: 14px; line-height: 19px; }
+/* The bubbles are the bubbles of the live chat (lex-message.css .lex-bubble, 07.12.2026): 16/21, up to 480 and 86 %. */
+.lex-tile-peek-msgs > .lex-bubble { flex: 0 0 auto; }
 .lex-tile-peek-msgs > .lex-bubble .lex-bubble-text {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; overflow-wrap: break-word;
 }

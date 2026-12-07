@@ -220,6 +220,60 @@
   function dayKey(d) { return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; }
   const dayOf = (at, now) => dayName(at, now);
 
+  // ── The body of a message (07.12.2026, «одно тело сообщения»; ios/Lex/STANDARD.md В7.1) ──────────────────────────
+  // ONE body for every message of every chat: one's own message, the answer of a model, a message of a person and what
+  // went to him, the word of an agent, a news, a record of Extended Mind, a task of an agent, the mini-feed of a tile. One
+  // parser and one dialect (lex-markdown.js): links, dates, bold, lists, every line break. Where it stands decides its look
+  // — in a bubble 16/21 (`.lex-bubble`), across the lane 15/21 (`.lex-md`) — not a parser of its own (as Element lays one
+  // event body by the layout of its timeline). What a kind of chat has of its own comes by a parameter:
+  //   format   'markdown' (default) — the text with its marks; 'plain' — a text that has none (what a person typed in a
+  //            messenger without formatting, a draft that goes out as typed): every mark stays a sign, the links, dates
+  //            and line breaks are found the same way
+  //   people   the words of a person from a messenger: no rule (---) and no formula
+  //   lex      the places of Lex (lex://chat/…, lex://order/…) are links — the words of the agent «Кто это»
+  //   role     'news' — a letter: «• » is a point of a list, a paragraph that is one bold run is a subheading
+  //   streaming, fadeMs, cites, inPlace — of a text still coming (LexMarkdown.into)
+  // node — the node the words go into (its children are replaced); none — a new div. Returns the node.
+  const PLAIN_MARKS = /[\\`*_~|<>]/g;
+  function literal(text) {
+    return String(text).replace(PLAIN_MARKS, '\\$&').replace(/^(\s*)([#+-])/gm, '$1\\$2').replace(/^(\s*\d+)\./gm, '$1\\.');
+  }
+  // A letter of News is words as they are (docs/spec/25-news.md): only its bold runs («**…**»), its links and its points
+  // («• ») are marks; a lone asterisk, «# », «1.», «_» stay letters. «\*» is an asterisk the server kept inside bold.
+  function newsText(text) {
+    return String(text)
+      .replace(/\\(?!\*)/g, '\\\\')
+      .replace(/[`_~|<>]/g, '\\$&')
+      .replace(/(?<![\\*])\*(?!\*)/g, '\\*')
+      .replace(/^(\s*)([#+-])/gm, '$1\\$2')
+      .replace(/^(\s*\d+)\./gm, '$1\\.')
+      .replace(/^• /gm, '- ');
+  }
+  function body(node, text, o) {
+    o = o || {};
+    const n = node || make('div', '');
+    let src = String(text == null ? '' : text);
+    if (o.format === 'plain') src = literal(src);
+    if (o.role === 'news') src = newsText(src);
+    const md = global.LexMarkdown;
+    if (!md || typeof md.into !== 'function') { n.textContent = String(text == null ? '' : text); return n; }
+    const opts = {};
+    for (const k of ['streaming', 'fadeMs', 'cites', 'inPlace']) if (k in o) opts[k] = o[k];
+    opts.people = !!o.people;
+    opts.lex = !!o.lex;
+    md.into(n, src, opts);
+    n.classList.add('lex-body');
+    if (o.role === 'news') {
+      n.classList.add('is-news');
+      // A paragraph that is one bold run and nothing else is a subheading of the letter (В7.32).
+      for (const p of n.querySelectorAll(':scope > p')) {
+        const kids = [...p.childNodes].filter((c) => c.nodeType !== 3 || c.nodeValue.trim());
+        p.classList.toggle('is-head', kids.length === 1 && kids[0].nodeName === 'STRONG');
+      }
+    }
+    return n;
+  }
+
   function message(o) {
     const root = make('div', `lex-msg${o.cls ? ` ${o.cls}` : ''}`);
     const head = make('div', 'lex-msg-head');
@@ -230,12 +284,11 @@
     if (time) head.appendChild(make('span', 'lex-msg-time', time));
     if (o.tail) head.appendChild(o.tail);
     root.appendChild(head);
-    let body = o.body;
-    if (!body) {
-      body = make('div', 'lex-msg-text');
-      body.textContent = o.text || '';
-    } else body.classList.add('lex-msg-body');
-    root.appendChild(body);
+    // The words are the one body of a message (body above); `body` — a node drawn by its caller.
+    let words = o.body;
+    if (!words) words = body(make('div', 'lex-msg-text'), o.text || '', { format: o.format });
+    else words.classList.add('lex-msg-body');
+    root.appendChild(words);
     return root;
   }
 
@@ -330,7 +383,7 @@
   function entryBody(v) {
     const body = make('div', 'lex-msg-entry');
     for (const l of v.lines || []) body.appendChild(make('div', 'lex-msg-line', l));
-    if (v.text) body.appendChild(make('div', 'lex-msg-text', v.text));
+    if (v.text) body.appendChild(global.LexMessage.body(make('div', 'lex-msg-text'), v.text));
     for (const f of v.facts || []) {
       const p = make('div', 'lex-msg-fact');
       const t = make('div', 'lex-msg-text');
@@ -736,8 +789,9 @@
     if (o.media) root.appendChild(o.media);
     let body = o.body;
     if (!body) {
-      // The addresses in the words are links (lex-links.js): «https://…» as a person pasted it, «[caption](https://…)».
-      body = global.LexLinks.into(make('div', 'lex-bubble-text'), o.text || '');
+      // The words are the one body of a message (body() above): `format` 'markdown' (one's own word, the mini-feed of a
+      // tile) or, by default, 'plain' — a draft, a quote, a message that goes out as it was typed.
+      body = global.LexMessage.body(make('div', 'lex-bubble-text'), o.text || '', { format: o.format || 'plain' });
     } else body.classList.add('lex-bubble-text');
     if (o.big) body.classList.add('is-emoji');
     // Emoji alone, nothing over them: no bubble, larger (В7.40, the canvas «Лента Lex», «Текст», Д).
@@ -1796,11 +1850,9 @@
       box.appendChild(digestLine(words, { state, media: 'voice', reason: t.reason || '', first: true }));
       return;
     }
-    // The words as a person's message in the bubble: the chat dialect of the shared parser (lex-markdown.js) — bold of an
-    // older text stays bold, every line break stays.
-    const text = make('div', 'lex-voice-words');
-    const W = global.WcMarkdown;
-    if (W && typeof W.into === 'function') W.into(text, words, { chat: true }); else text.textContent = words;
+    // The words as a person's message in the bubble: the one body of a message (body, the one dialect of lex-markdown.js) —
+    // bold of an older text stays bold, every line break stays.
+    const text = body(make('div', 'lex-voice-words'), words, { people: true });
     box.appendChild(readMore(text, { key: `voice:${f.path}` }));
   }
 
@@ -3388,7 +3440,7 @@
     o = o || {};
     if (!v || v.state !== 'open') return doneQuestion(v || {}, o);
     const root = make('div', 'lex-q is-open');
-    const text = global.LexLinks.into(make('div', 'lex-q-text'), v.text || '');
+    const text = global.LexMessage.body(make('div', 'lex-q-text'), v.text || '', { format: 'plain' });
     root.appendChild(text);
     const { box, quiet, busy } = choices(v, o.pending, o.onChoice);
     if (box.childElementCount) root.appendChild(box);
@@ -3465,7 +3517,7 @@
   }
   function whoisWords(o) {
     let text = o.body;
-    if (!text) { text = make('div', '', ''); text.textContent = o.text || ''; }
+    if (!text) text = global.LexMessage.body(make('div', '', ''), o.text || '', { format: 'plain' });
     text.classList.add('lex-q-text');
     whoisGo(text, o.onGo);
     return text;
@@ -3503,13 +3555,13 @@
     o = o || {};
     const author = String(o.author || '').trim();
     if (!o.message && o.task && author) {
-      // a word of an agent in its task chat under its name: no bubble, the time on the left under the words
+      // a word of an agent in its task chat: no bubble and no head (the chat itself says whose it is, 20-chat.md
+      // «Шапки агента над ответом нет»), the time on the left under the words
       const root = make('div', 'lex-whois-agent');
       root.setAttribute('role', 'article');
-      const head = make('div', 'lex-whois-agent-head');
-      head.append(sparkle(14), make('span', 'lex-whois-agent-name', author));
+      root.setAttribute('aria-label', author);
       const time = make('div', 'lex-whois-agent-time', timeOf(o.at));
-      root.append(head, whoisWords(o), time);
+      root.append(whoisWords(o), time);
       return root;
     }
     if (!o.message) {
@@ -3620,7 +3672,7 @@
       if (p.openRow === m.uid && !recording) {
         const pending = p.pending ? p.pending.get(m.uid) : null;
         const inner = make('div', 'lex-q-row-open');
-        inner.appendChild(global.LexLinks.into(make('div', 'lex-q-text'), (m.view && m.view.text) || ''));
+        inner.appendChild(global.LexMessage.body(make('div', 'lex-q-text'), (m.view && m.view.text) || '', { format: 'plain' }));
         const { box, quiet, busy } = choices(m.view || {}, pending, (k) => o.onChoice && o.onChoice(m.uid, k));
         if (box.childElementCount) inner.appendChild(box);
         const note = pendingNote(pending);
@@ -3783,7 +3835,7 @@
   // Markdown module (the extension has no chats of people) the digest stands as plain text.
   function digest(words, markdown) {
     const body = make('div', 'lex-bubble-text has-digest');
-    if (words) body.appendChild(global.LexLinks.into(make('div', 'lex-digest-words'), words));
+    if (words) body.appendChild(global.LexMessage.body(make('div', 'lex-digest-words'), words, { format: 'plain' }));
     const md = make('div', `lex-digest${words ? ' is-after' : ''}`);
     // The digest is written in Russian: the language lets a narrow table cell break a long word at a syllable.
     md.lang = 'ru';
@@ -3817,7 +3869,7 @@
   }
   function digestFold(words, markdown, o) {
     const body = make('div', 'lex-bubble-text has-digest');
-    if (words) body.appendChild(global.LexLinks.into(make('div', 'lex-digest-words'), words));
+    if (words) body.appendChild(global.LexMessage.body(make('div', 'lex-digest-words'), words, { format: 'plain' }));
     body.appendChild(digestLine(markdown, Object.assign({}, o || {}, { first: !words })));
     return body;
   }
@@ -5104,7 +5156,7 @@
   const cells = { register: registerCell, draw: drawCell, key: cellKey, has: (o) => cellDrawers.has(cellKey(o)),
     missing: missingCells, stray: strayCells };
 
-  global.LexMessage = { grow, cells, cell: drawCell, message, entry, intake, task, taskWords, dayLine, newLine, mark, timeOf, dayOf, call, callLength,
+  global.LexMessage = { grow, cells, cell: drawCell, body, message, entry, intake, task, taskWords, dayLine, newLine, mark, timeOf, dayOf, call, callLength,
     NEWS_KINDS, newsKind, newsKindName, newsCard, newsCardRead, newsWhen, newsSource, talkLine,
     CHANNELS, channel, channelName, stamp, bubble, digest, digestFold, digestLine, photos, album, tiles, viewer, fileKind, fileRing, answerFiles, dropZone, files, fileChip, sizeText, durationText, notice, fold, talkMark, setTalkMark, stampOf, eyeOff, sparkle,
     sendHold, editField, avatar, nameTint, memberName, authorName, avatarMark, avatarBrand, button, brief, readMore, FOLD_CHARS, unsent, taskStop, devTaskOf, devTaskRunning, question, whois, questionPack, packTitle, packRows, replyBar, replyIcon, order, orderWords, countdown,

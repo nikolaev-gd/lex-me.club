@@ -69,24 +69,15 @@
   .lex-profi-msg.is-sent > [data-lex-foot] ~ .lex-draft-box-note { margin-top: 0; }
 }
 
-/* What the person wrote to the model: the bubble of the thread, grey, no label over it. No time inside (23.11.2026):
- * the time stands in the row of actions under it, with the mouse over it (В7.78), as under one's own message to Lex
- * everywhere. */
-.lex-bubbles > .wc-turn-user > .lex-bubble { align-items: stretch; max-width: 86%; padding: 8px 12px; }
+/* What the person wrote to the model: the one bubble of a chat (wc-thread.js userTurn, lex-message.css .lex-bubble), grey,
+ * no label over it. No time inside (23.11.2026): the time stands in the row of actions under it (В7.78). */
 /* A talk with Lex in a chat of a person: its own message and its answer keep the room of their rows of actions (В7.78)
  * — 16 under the row to the next message; the client's bubbles stay close, as in Telegram. */
 .lex-bubbles > .wc-turn-user, .lex-bubbles > .wc-turn-assistant.lex-profi-answer { margin-bottom: 20px; }
-.lex-bubbles > .wc-turn-user > .lex-bubble > .wc-bubble { padding: 0; border-radius: 0; background: none; }
 
-/* The model's word: a message without a bubble (В7.13) across the whole lane — no ground, no frame,
- * no avatar, no head (since 03.12.2026). In a task chat of an agent the head: the sparkle 14 (--fg-soft), the agent's
- * name 15/650, the time 12, gaps 6; the text 2 under it. */
+/* The model's word: a message without a bubble (В7.13) across the whole lane — no ground, no frame, no avatar, no head
+ * (since 03.12.2026; in a task chat of an agent too since 07.12.2026). */
 .lex-bubbles > .wc-turn-assistant.lex-profi-answer { max-width: none; margin-top: 4px; padding: 0 2px; }
-.lex-profi-answer > .lex-msg-head { align-items: center; gap: 6px; margin: 0 0 2px; line-height: 20px; }
-.lex-profi-answer .lex-profi-lex-mark { display: flex; color: var(--fg-soft, var(--fg-muted)); }
-.lex-profi-answer .lex-profi-lex-mark svg { width: 14px; height: 14px; }
-.lex-profi-answer .lex-msg-name { font-size: 15px; }
-.lex-profi-answer .lex-msg-time { font-size: 12px; }
 .lex-bubbles > .lex-profi-answer > .wc-turn-foot { margin-top: 4px; }
 .lex-profi-boxes { display: flex; flex-direction: column; gap: 6px; }
 .lex-profi-words > :first-child { margin-top: 0; }

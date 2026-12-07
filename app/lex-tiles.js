@@ -755,7 +755,7 @@
     b.appendChild(make('div', 'lex-tile-grow'));
     if (last && oneLine(last.text)) {
       const stamp = M().stamp ? M().stamp({ channel: d.channel, at: last.at }) : null;
-      b.appendChild(M().bubble({ side: last.me ? 'out' : 'in', text: String(last.text), stamp }));
+      b.appendChild(M().bubble({ side: last.me ? 'out' : 'in', text: String(last.text), format: 'markdown', stamp }));
     }
     return c;
   }
@@ -846,7 +846,8 @@
     const msgs = make('div', 'lex-tile-peek-msgs');
     arr(o.turns).forEach((t) => {
       const text = String((t && t.text) || '').trim();
-      if (text) msgs.appendChild(M().bubble({ side: t.out ? 'out' : 'in', text }));
+      // The same bubble and the same body as the live chat (20-chat.md: a chat tile is the live chat in every size).
+      if (text) msgs.appendChild(M().bubble({ side: t.out ? 'out' : 'in', text, format: 'markdown' }));
     });
     box.appendChild(msgs);
     if (o.onCompose) {
