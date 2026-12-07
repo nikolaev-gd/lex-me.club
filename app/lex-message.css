@@ -581,9 +581,10 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
 .lex-bubble.is-out .lex-digest del { color: var(--lex-bubble-out-meta); }
 /* The digest of a photo, a video or a document folded (В7.21, the board «Вложения», 29.11.2026): under the file and the
    person's words a hairline, then one line 44 — the sparkle, «Lex digest», the start of the text, a chevron; the press
-   opens the Markdown of the digest under it and «Only you see this · Lex, 14:32» 12 --fg-faint at its bottom. While the
-   agent reads it — the sparkle and «Lex is reading the photo…» shimmering; failed — the alert and why; nothing to say
-   (silent) — «Nothing to read in the photo», still. The text of a voice message is the same line («Transcript»). */
+   opens the Markdown of the digest under it, nothing under that (no «Only you see this», 07.12.2026). While the agent
+   reads it — the sparkle and «Lex is reading the photo…» shimmering; failed — the alert and why; nothing to say (silent)
+   — «Nothing to read in the photo», still. A voice message being heard has the same line; its words, once ready, stand
+   open under the row of the sound (.lex-voice-words). */
 .lex-bubble .lex-dg { margin: 6px -8px 0; padding: 0 8px; border-top: 1px solid var(--line, var(--lex-plate)); }
 .lex-bubble .lex-dg.is-first { margin-top: 0; border-top: 0; }
 /* Under a photo or a file the folded line takes the width of what is over it and never widens the bubble past it (its
@@ -597,8 +598,13 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
   display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; line-height: 18px; color: var(--fg-muted);
 }
 .lex-bubble .lex-dg.is-failed .lex-dg-mark { color: var(--danger); }
-/* Under the row of a voice message the same line, across the bubble (03.12.2026: one look with the digest). */
+/* Under the row of a voice message the same line while it is heard, across the bubble; its words, once ready, as the text
+   of any message, 6 under the row, no head and no chevron (07.12.2026); a long text folds by Read more (В7.82). The words
+   wrap to the width of the row and never widen the bubble, and take at least the room of the line they replace (6 + 38 =
+   44): the row, the time and the stamp do not move when they come — only a longer text grows the bubble down. */
 .lex-bubble .lex-voice-box > .lex-dg { align-self: stretch; }
+.lex-bubble .lex-voice-box > .lex-more { box-sizing: border-box; width: 0; min-width: 100%; min-height: 38px; margin-top: 6px; }
+.lex-bubble .lex-voice-words { white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
 .lex-bubble .lex-dg-shim {
   background: linear-gradient(90deg, var(--fg-faint, var(--fg-muted)) 0%, var(--fg) 50%, var(--fg-faint, var(--fg-muted)) 100%) 0 0 / 200% 100%;
   -webkit-background-clip: text; background-clip: text; color: transparent; animation: lex-dg-shim 1.6s linear infinite;
@@ -620,10 +626,7 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
 .lex-bubble .lex-dg-head:focus-visible { outline: 2px solid var(--fg-muted); outline-offset: -2px; border-radius: 8px; }
 .lex-bubble .lex-dg-body { padding-bottom: 2px; }
 .lex-bubble .lex-dg-body[hidden] { display: none; }
-.lex-bubble .lex-dg-foot {
-  display: flex; align-items: center; gap: 4px; margin-top: 6px; font-size: 12px; line-height: 16px; color: var(--fg-faint);
-}
-.lex-bubble.is-out .lex-dg-foot, .lex-bubble.is-out .lex-dg-lead { color: var(--lex-bubble-out-meta); }
+.lex-bubble.is-out .lex-dg-lead { color: var(--lex-bubble-out-meta); }
 .lex-bubble .lex-bubble-label {
   display: flex;
   align-items: center;
@@ -1387,8 +1390,6 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
 .lex-bubble.is-out .lex-forward, .lex-bubble.is-out .lex-forward-mark { color: var(--lex-bubble-out-meta); }
 .lex-stamp-deleted { display: inline-flex; align-items: center; gap: 4px; }
 .lex-stamp-deleted svg { flex: 0 0 auto; width: 12px; height: 12px; }
-/* A word to Lex (lex-profi.js whoisWordBubble): the crossed eye 12 after the time, where ticks stand — only Gennady sees it. */
-.lex-stamp > .lex-eye-off { flex: 0 0 auto; width: 12px; height: 12px; }
 .lex-bubble.is-deleted { opacity: .5; }
 .lex-earlier-line { height: 1px; margin: 6px -8px 0; background: var(--line, var(--lex-plate)); }
 .lex-earlier-head {
@@ -1774,17 +1775,6 @@ a.lex-order-title:hover { text-decoration: underline; }
 }
 .lex-answer-row-price.is-start { margin-left: 0; margin-right: 4px; }
 .lex-answer-row-price:hover, .lex-answer-row-price.is-step-open { color: var(--lex-answer-row-fg-hover, currentColor); }
-/* A word to Lex in a chat of a person (wc-thread.js paintQuestionTime): the crossed eye 12 right before its time — only
- * Gennady sees it, where the ticks stand on what went to the person. */
-.lex-answer-row > .lex-answer-row-eye {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  margin-right: 4px;
-  color: var(--fg-muted, var(--lex-answer-row-fg));
-  pointer-events: none;
-}
-.lex-answer-row > .lex-answer-row-eye svg { display: block; width: 12px; height: 12px; }
 .lex-answer-row > .lex-msg-more {
   display: inline-flex;
 }

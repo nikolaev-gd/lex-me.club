@@ -1348,18 +1348,8 @@
     if (!row) return;
     const at = u.dataset.at || (u._lexDrawnAt ? new Date(u._lexDrawnAt).toISOString() : null);
     const time = rowTime(at);
-    const node = global.LexAnswerRow.setTime(row, time.text, time.title);
-    // A word to Lex in a chat of a person is seen by Gennady alone: the crossed eye 12 right before its time, where the
-    // ticks stand on what went to the person (lex-profi.js wordMark). Beside the time, not in it: setTime rewrites it.
-    let eye = row.querySelector(':scope > .lex-answer-row-eye');
-    const mark = node && profiChat && profiChat.wordMark ? profiChat.wordMark() : false;
-    if (mark) {
-      if (!eye) {
-        eye = el('span.lex-answer-row-eye', { 'aria-label': 'Only you see this', title: 'Only you see this', 'data-lex-skip': true });
-        eye.appendChild(global.LexMessage.eyeOff(12));
-      }
-      if (eye.nextSibling !== node) row.insertBefore(eye, node);
-    } else if (eye) eye.remove();
+    // No crossed eye «Only you see this» before the time of a word to Lex (Gennady 07.12.2026: the grey bubble says it).
+    global.LexAnswerRow.setTime(row, time.text, time.title);
     global.LexMessage.placeMore(u.querySelector('[data-lex-menu]'));
   }
 

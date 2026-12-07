@@ -1795,16 +1795,15 @@
       },
 
       // The word of Gennady to Lex: the grey bubble of the person's word, the same in the chat and at its end. No label over
-      // it (Gennady 05.12.2026: grey is his word to Lex, blue what went to the person — the colour says it). o.plain — a task
-      // chat of an agent (board AgChat): no crossed eye; o.files — what he put to the word, drawn as in any word to Lex: the
-      // pictures as squares, the files as cards (LexMessage.files, В7.21).
+      // it (Gennady 05.12.2026: grey is his word to Lex, blue what went to the person — the colour says it) and no crossed eye
+      // by its time (07.12.2026); o.files — what he put to the word, drawn as in any word to Lex: the pictures as squares, the
+      // files as cards (LexMessage.files, В7.21).
       whoisWordBubble(words, at, o) {
         const M = global.LexMessage;
-        // Seen by Gennady alone: the crossed eye 12 after the time, where the ticks stand on what went to the person.
         const list = (o && Array.isArray(o.files)) ? o.files : [];
         const media = list.length && M.files ? M.files(list, fileIo, { free: true, view: { who: 'You', at, caption: words } }) : null;
         return M.bubble({ side: 'out', tone: 'self', text: words, ...(media ? { media } : {}),
-          stamp: M.stamp({ at, tail: (o && o.plain) ? null : M.eyeOff(12) }) });
+          stamp: M.stamp({ at }) });
       },
 
       // Lex «thinks»: the assistant waiting for its first word — the sign «Lex thinks» alone (LexBusy.thinkSign, В7.137) in
@@ -2459,10 +2458,6 @@
           if (head) head.remove();
         }
       },
-
-      // A word of Gennady to Lex here is seen by him alone: its time carries the crossed eye (wc-thread.js
-      // paintQuestionTime). Not in the task chat of an agent: his word goes to the agent there.
-      wordMark() { return !agent(); },
 
       // Runs of messages as in Telegram (В7.1, 28.11.2026): messages of one author on one side, each at most 15 minutes
       // after the one before it and on the same day, stand as one run — 2 between them, 8 between runs, the corner at the

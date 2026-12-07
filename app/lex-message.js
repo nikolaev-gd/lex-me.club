@@ -1780,19 +1780,28 @@
     } catch (_) { /* heard for this page only */ }
   }
 
-  // ── The text of a voice message (В7.21; one look with the digest of a file since 03.12.2026) ──
+  // ── The text of a voice message (В7.21) ──
   // What the agent «Разбор вложений» of the database heard in it (`look.attachment` of the message, the page passes it as
-  // `f.transcript` = { state, text, reason }): under the row the folded line of the digest (digestLine), one height in every
-  // state — `working` «Lex is listening to the voice message…» shimmering; `ready` «Voice text», the start of the words
-  // and the chevron, a press opens the text (Markdown); `failed` the alert and «Could not hear the voice message»;
-  // `silent` (or ready with no words) «No words in the voice message». Open or closed is kept by the path while the page
-  // lives: a row drawn again stays as it was.
+  // `f.transcript` = { state, text, reason }). Ready — the words stand at once under the row of the sound as the text of
+  // any message: no head over them, no chevron, nothing under them (Gennady 07.12.2026: «чисто аккуратное сообщение»);
+  // a long one folds by Read more (В7.82), kept open by the path while the page lives. While the database hears it — the
+  // line «Lex is listening to the voice message…» shimmering (digestLine, 44); `failed` the alert and «Could not hear the
+  // voice message»; `silent` (or ready with no words) «No words in the voice message».
   function transcriptPart(f, box) {
     const t = f.transcript && typeof f.transcript === 'object' ? f.transcript : null;
     const words = t && typeof t.text === 'string' ? t.text.trim() : '';
     const state = !t ? '' : t.state === 'ready' ? (words ? 'ready' : 'silent') : /^(working|failed|silent)$/.test(t.state) ? t.state : '';
     if (!state) return;
-    box.appendChild(digestLine(words, { state, media: 'voice', reason: t.reason || '', at: f.at || null, key: `voice:${f.path}`, first: true }));
+    if (state !== 'ready') {
+      box.appendChild(digestLine(words, { state, media: 'voice', reason: t.reason || '', first: true }));
+      return;
+    }
+    // The words as a person's message in the bubble: the chat dialect of the shared parser (lex-markdown.js) — bold of an
+    // older text stays bold, every line break stays.
+    const text = make('div', 'lex-voice-words');
+    const W = global.WcMarkdown;
+    if (W && typeof W.into === 'function') W.into(text, words, { chat: true }); else text.textContent = words;
+    box.appendChild(readMore(text, { key: `voice:${f.path}` }));
   }
 
   // A voice message or an audio (В7.21): the round play button 44, the wave of 34 bars (a press or a drag moves the
@@ -3793,8 +3802,8 @@
   // ── The digest of a file, folded (В7.21, the board «Вложения», 29.11.2026) ──────────────────────────────────────
   // For a photo, a scan, a video and a document (a voice message keeps digest() above: its words are the «Голос»
   // part's). Under the person's words a hairline across the bubble, then one line: the sparkle, «Lex digest» («Video and
-  // words» for a video), the beginning of the digest, a chevron; a press opens the digest in Markdown and under it the
-  // crossed eye «Only you see this · Lex, 15:20». While the digest is written (`working`) — «Lex is reading the
+  // words» for a video), the beginning of the digest, a chevron; a press opens the digest in Markdown, nothing under it
+  // (no line «Only you see this» since 07.12.2026). While the digest is written (`working`) — «Lex is reading the
   // photo…» with a shimmer; it did not come out (`failed`) — the alert and «Could not read the photo», the reason after
   // it. There is no Retry: the server has no door to ask for a digest again. The open state lives with `key` (the uid
   // of the message) while the page lives: an order chat draws its messages again every few seconds.
@@ -3812,11 +3821,11 @@
     body.appendChild(digestLine(markdown, Object.assign({}, o || {}, { first: !words })));
     return body;
   }
-  // The folded line itself (03.12.2026: one look for the digest of a file and the text of a voice message, one height in
-  // every state): `working` — «Lex is reading the photo…» shimmering; `failed` — the alert and why; `silent` — the base
-  // has nothing to say of the file, «Nothing to read in the photo», still (why — its hint); `ready` — the line that opens.
-  // o: { state, media, many, reason, at, key, first } — media 'voice' is the text of a voice message or an audio.
-  const VOICE_LINES = { label: 'Voice text', working: 'Lex is listening to the voice message…', failed: 'Could not hear the voice message', silent: 'No words in the voice message' };
+  // The folded line itself (03.12.2026: one height in every state): `working` — «Lex is reading the photo…» shimmering;
+  // `failed` — the alert and why; `silent` — the base has nothing to say of the file, «Nothing to read in the photo», still
+  // (why — its hint); `ready` — the line that opens (a file only: the words of a voice message stand open, transcriptPart).
+  // o: { state, media, many, reason, key, first } — media 'voice' is a voice message or an audio still being heard.
+  const VOICE_LINES = { working: 'Lex is listening to the voice message…', failed: 'Could not hear the voice message', silent: 'No words in the voice message' };
   function digestLine(markdown, o) {
     const opt = o || {};
     const state = /^(working|failed|silent)$/.test(opt.state) ? opt.state : 'ready';
@@ -3842,7 +3851,7 @@
     }
     const head = make('button', 'lex-dg-head');
     head.type = 'button';
-    const label = voice ? VOICE_LINES.label : opt.media === 'video' ? 'Video and words' : 'Lex digest';
+    const label = opt.media === 'video' ? 'Video and words' : 'Lex digest';
     const lead = make('span', 'lex-dg-lead', digestLead(markdown));
     const chev = strokes(DOWN_D, 14);
     chev.setAttribute('class', 'lex-dg-chev');
@@ -3857,10 +3866,7 @@
       table.replaceWith(box);
       box.appendChild(table);
     }
-    const foot = make('div', 'lex-dg-foot');
-    const time = opt.at ? timeOf(opt.at) : '';
-    foot.append(eyeOff(12), document.createTextNode(`Only you see this · Lex${time ? `, ${time}` : ''}`));
-    inner.append(md, foot);
+    inner.append(md);
     fold.append(head, inner);
     const key = opt.key ? String(opt.key) : '';
     const paint = (open) => {
