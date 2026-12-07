@@ -797,11 +797,22 @@
     if (o.big && !o.media && !o.quote && !o.forwarded && !o.label && !o.tone) root.classList.add('is-bare');
     // Copy of a message (В7.22): inside, top right; the text flows round it.
     if (corner && !o.quote) body.prepend(corner);
-    if (!o.media || (body.textContent || '').trim()) root.appendChild(body);
+    // The body of a digest stands even empty (its button opens the digest into it); hidden while empty.
+    if (!o.media || body.lexDigest || (body.textContent || '').trim()) root.appendChild(body);
     // A folded text (Read more, В7.82): its word stands on the line of the time, at the left, the reactions after it
     // through 8; the stamp stays at the right, on the last line when the reactions wrap.
     const more = body.lexMore;
-    if (more && more.over && o.stamp) {
+    const dg = body.lexDigest;
+    if (dg && o.stamp) {
+      // The button of the digest of a file (digestFold) stands on the line of the time, at the left, before the reactions;
+      // the stamp stays at the right.
+      const foot = make('div', 'lex-bubble-foot has-digest');
+      const start = make('div', 'lex-bubble-foot-start');
+      start.appendChild(dg.btn);
+      if (o.reactions) start.appendChild(o.reactions);
+      foot.append(start, o.stamp);
+      root.appendChild(foot);
+    } else if (more && more.over && o.stamp) {
       const row = more.btn.parentNode;
       const foot = make('div', 'lex-bubble-foot has-more');
       const start = make('div', 'lex-bubble-foot-start');
@@ -2572,7 +2583,7 @@
   const MORPH_KEEP = ['lex-answer-row-price', 'lex-talk-mark', 'lex-talk-mark-room', 'wc-turn-foot', 'wc-turn-price', 'lex-msg-foot'];
   // Parts whose buttons serve the part itself (the digest line, Read more, a sound, a video, a file, a quote): one that says
   // otherwise is put in place whole — its room is the same, and its buttons are its own.
-  const MORPH_WHOLE = ['lex-dg', 'lex-voice', 'lex-video', 'lex-file', 'lex-quote'];
+  const MORPH_WHOLE = ['lex-dg', 'lex-dg-text', 'lex-voice', 'lex-video', 'lex-file', 'lex-quote'];
   function morph(old, fresh, o) {
     if (!old || !fresh || old === fresh) return fresh || old;
     // «Read more» stands in the foot of the bubble, apart from its words: it goes with them.
@@ -3983,91 +3994,129 @@
     return body;
   }
 
-  // ── The digest of a file, folded (В7.21, the board «Вложения», 29.11.2026) ──────────────────────────────────────
-  // For a photo, a scan, a video and a document (a voice message keeps digest() above: its words are the «Голос»
-  // part's). Under the person's words a hairline across the bubble, then one line: the sparkle, «Lex digest» («Video and
-  // words» for a video), the beginning of the digest, a chevron; a press opens the digest in Markdown, nothing under it
-  // (no line «Only you see this» since 07.12.2026). While the digest is written (`working`) — «Lex is reading the
-  // photo…» with a shimmer; it did not come out (`failed`) — the alert and «Could not read the photo», the reason after
-  // it. There is no Retry: the server has no door to ask for a digest again. The open state lives with `key` (the uid
-  // of the message) while the page lives: an order chat draws its messages again every few seconds.
-  //   digestFold(words, markdown, { state, media, many, at, key }) → a node for `body` of bubble()
-  const digestOpen = new Set();
+  // ── The digest of a file under its button (В7.21; Gennady 07.12.2026, «как у голосового») ───────────────────────────
+  // For a photo, a scan, a video and a document (a voice message keeps its «→A», voiceTextButton). The digest is folded
+  // by default and has no line of its own — no sparkle, no «Lex digest», no start of it: in the line of the time of the
+  // bubble, at the left (before the reactions), stands a button 32 × 28, radius 9, on `--bg-hover`, as «→A» — a chevron
+  // down while folded, up while open; while the database reads the file — the common ring (В7.74). A press opens the
+  // digest under the file and the person's words, inside the bubble, as plain text 15 `--fg` in Markdown; the bubble keeps
+  // its width and grows down only; the time stays at the bottom right. Read with nothing to say (`silent`), failed, or
+  // still being read — opened, it says so in one muted line. There is no Retry: the server has no door to ask again. The
+  // open state is `unfolded` «digest:<uid>» while the page lives (an order chat draws its messages again every few seconds;
+  // the iPhone keeps the same key).
+  //   digestFold(words, markdown, { state, media, many, reason, at, key }) → the body for bubble(); its button is
+  //   body.lexDigest.btn, which bubble() puts into the line of the time.
   const DIGEST_WHAT = { image: 'photo', video: 'video', file: 'file' };
-  function digestLead(markdown) {
-    const plain = String(markdown || '').replace(/^\s*\|?[-:| ]+\|?\s*$/gm, ' ').replace(/[*_~`#>]+/g, '').replace(/\|/g, ' ')
-      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\s+/g, ' ').trim();
-    return plain.length > 140 ? `${plain.slice(0, 140)}…` : plain;
+  // What the digest of each message says now, by its key: the button of a bubble a chat keeps when it draws its rows again
+  // (morph) opens what the database says now, not what it said when the button was made.
+  const digestNow = new Map();
+  function digestId(key) {
+    let h = 2166136261;
+    for (const ch of String(key)) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619); }
+    return `lex-dg-text-${(h >>> 0).toString(36)}`;
   }
-  function digestFold(words, markdown, o) {
-    const body = make('div', 'lex-bubble-text has-digest');
-    if (words) body.appendChild(global.LexMessage.body(make('div', 'lex-digest-words'), words, { format: 'plain' }));
-    body.appendChild(digestLine(markdown, Object.assign({}, o || {}, { first: !words })));
-    return body;
-  }
-  // The folded line itself (03.12.2026: one height in every state): `working` — «Lex is reading the photo…» shimmering;
-  // `failed` — the alert and why; `silent` — the base has nothing to say of the file, «Nothing to read in the photo», still
-  // (why — its hint); `ready` — the line that opens (a file only: the words of a voice message open under «→A», transcriptPart).
-  // o: { state, media, many, reason, key, first } — media 'voice' is a voice message or an audio still being heard.
-  const VOICE_LINES = { working: 'Lex is listening to the voice message…', failed: 'Could not hear the voice message', silent: 'No words in the voice message' };
-  function digestLine(markdown, o) {
-    const opt = o || {};
-    const state = /^(working|failed|silent)$/.test(opt.state) ? opt.state : 'ready';
-    const voice = opt.media === 'voice' || opt.media === 'audio';
-    const what = opt.many ? 'album' : (DIGEST_WHAT[opt.media] || 'file');
-    const fold = make('div', `lex-dg is-${state}${opt.first ? ' is-first' : ''}`);
-    fold.dataset.lexSkip = '';
-    const mark = (ds) => { const m = make('span', 'lex-dg-mark'); m.appendChild(ds ? strokes(ds, 16) : sparkle(16)); return m; };
-    if (state === 'working') {
-      fold.append(mark(null), make('span', 'lex-dg-shim', voice ? VOICE_LINES.working : `Lex is reading the ${what}…`));
-      return fold;
+  // The open digest: Markdown, or one muted line while it is read, when it failed or has nothing to say.
+  function digestPane(now) {
+    const pane = make('div', `lex-dg-text is-${now.state}`);
+    if (now.state !== 'ready') {
+      const what = now.many ? 'album' : (DIGEST_WHAT[now.media] || 'file');
+      const why = String(now.reason || '').trim();
+      pane.textContent = now.state === 'working' ? `Lex is reading the ${what}…`
+        : now.state === 'failed' ? `Could not read the ${what}${why ? `: ${why}` : ''}` : `Nothing to read in the ${what}`;
+      if (now.state === 'silent' && why) pane.title = why;
+      return pane;
     }
-    const why = String(opt.reason || '').trim();
-    if (state === 'failed') {
-      fold.append(mark(ALERT_MARK), make('span', 'lex-dg-lead', `${voice ? VOICE_LINES.failed : `Could not read the ${what}`}${why ? `: ${why}` : ''}`));
-      return fold;
-    }
-    if (state === 'silent') {
-      const line = make('span', 'lex-dg-lead', voice ? VOICE_LINES.silent : `Nothing to read in the ${what}`);
-      if (why) line.title = why;
-      fold.append(mark(null), line);
-      return fold;
-    }
-    const head = make('button', 'lex-dg-head');
-    head.type = 'button';
-    const label = opt.media === 'video' ? 'Video and words' : 'Lex digest';
-    const lead = make('span', 'lex-dg-lead', digestLead(markdown));
-    const chev = strokes(DOWN_D, 14);
-    chev.setAttribute('class', 'lex-dg-chev');
-    head.append(mark(null), make('b', '', label), lead, chev);
-    const inner = make('div', 'lex-dg-body');
     const md = make('div', 'lex-digest');
+    // The digest is written in Russian: the language lets a narrow table cell break a long word at a syllable.
     md.lang = 'ru';
     const W = global.WcMarkdown;
-    if (W && typeof W.into === 'function') W.into(md, markdown); else md.textContent = markdown;
+    if (W && typeof W.into === 'function') W.into(md, now.markdown); else md.textContent = now.markdown;
+    // A table wraps its words to the width of the bubble first; what is still wider scrolls in its own box.
     for (const table of md.querySelectorAll('table')) {
       const box = make('div', 'lex-digest-table');
       table.replaceWith(box);
       box.appendChild(table);
     }
-    inner.append(md);
-    fold.append(head, inner);
-    const key = opt.key ? String(opt.key) : '';
-    const paint = (open) => {
-      fold.classList.toggle('is-open', open);
-      head.setAttribute('aria-expanded', String(open));
-      head.setAttribute('aria-label', open ? `${label}: hide` : `${label}: show`);
-      inner.hidden = !open;
-      lead.hidden = open;
-    };
-    paint(!!key && digestOpen.has(key));
-    head.addEventListener('click', (e) => {
+    pane.appendChild(md);
+    return pane;
+  }
+  // The button and the pane as they stand for `key` now: open — the digest at the end of `body`; shut — none.
+  function paintDigest(body, b, key) {
+    const now = digestNow.get(key);
+    const open = !!now && unfolded.has(`digest:${key}`);
+    const wait = !!now && now.state === 'working' && !open;
+    b.classList.toggle('is-open', open);
+    b.classList.toggle('is-waiting', wait);
+    b.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) b.setAttribute('aria-controls', digestId(key)); else b.removeAttribute('aria-controls');
+    b.setAttribute('aria-label', open ? 'Hide the digest' : wait ? 'Lex is reading the file. Show the digest' : 'Show the digest');
+    if (!body) return;
+    const was = body.querySelector(':scope > .lex-dg-text');
+    if (!open) { if (was) was.remove(); return; }
+    const pane = digestPane(now);
+    pane.id = digestId(key);
+    if (was) was.replaceWith(pane); else body.appendChild(pane);
+  }
+  function digestButton(key) {
+    const b = make('button', 'lex-dg-btn');
+    b.type = 'button';
+    const face = make('span', 'lex-voice-tool-face');   // the face 32 × 28 of «→A», in the zone of 44
+    const down = chevron('down');
+    const up = chevron('up');
+    up.classList.add('is-up');
+    const ring = make('span', 'lex-busy-ring is-inline');
+    ring.setAttribute('aria-hidden', 'true');
+    face.append(down, up, ring);
+    b.appendChild(face);
+    b.addEventListener('pointerdown', (e) => e.stopPropagation());
+    b.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      const open = !fold.classList.contains('is-open');
-      if (key) { if (open) digestOpen.add(key); else digestOpen.delete(key); }
-      paint(open);
+      const bub = b.closest('.lex-bubble');
+      const body = bub && bub.querySelector(':scope > .lex-bubble-text.has-digest');
+      holdTop(bub || b, () => {
+        const k = `digest:${key}`;
+        if (unfolded.has(k)) unfolded.delete(k); else unfolded.add(k);
+        paintDigest(body, b, key);
+      });
     });
+    return b;
+  }
+  function digestFold(words, markdown, o) {
+    const opt = o || {};
+    const state = /^(working|failed|silent)$/.test(opt.state) ? opt.state : 'ready';
+    const key = String(opt.key || '');
+    digestNow.set(key, { state, markdown: String(markdown || ''), media: opt.media, many: !!opt.many, reason: opt.reason });
+    const body = make('div', 'lex-bubble-text has-digest');
+    if (words) body.appendChild(global.LexMessage.body(make('div', 'lex-digest-words'), words, { format: 'plain' }));
+    const btn = digestButton(key);
+    paintDigest(body, btn, key);
+    body.lexDigest = { btn };
+    return body;
+  }
+  // The line of a voice message or an audio still being heard, opened under its «→A» (transcriptPart; 03.12.2026: one
+  // height in every state): `working` — «Lex is listening to the voice message…» shimmering; `failed` — the alert and
+  // why; `silent` — «No words in the voice message», still (why — its hint).
+  // o: { state, reason, first }.
+  const VOICE_LINES = { working: 'Lex is listening to the voice message…', failed: 'Could not hear the voice message', silent: 'No words in the voice message' };
+  function digestLine(markdown, o) {
+    const opt = o || {};
+    const state = /^(failed|silent)$/.test(opt.state) ? opt.state : 'working';
+    const fold = make('div', `lex-dg is-${state}${opt.first ? ' is-first' : ''}`);
+    fold.dataset.lexSkip = '';
+    const mark = (ds) => { const m = make('span', 'lex-dg-mark'); m.appendChild(ds ? strokes(ds, 16) : sparkle(16)); return m; };
+    if (state === 'working') {
+      fold.append(mark(null), make('span', 'lex-dg-shim', VOICE_LINES.working));
+      return fold;
+    }
+    const why = String(opt.reason || '').trim();
+    if (state === 'failed') {
+      fold.append(mark(ALERT_MARK), make('span', 'lex-dg-lead', `${VOICE_LINES.failed}${why ? `: ${why}` : ''}`));
+      return fold;
+    }
+    const line = make('span', 'lex-dg-lead', VOICE_LINES.silent);
+    if (why) line.title = why;
+    fold.append(mark(null), line);
     return fold;
   }
 

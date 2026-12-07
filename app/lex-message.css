@@ -254,7 +254,6 @@
 .lex-bubble.has-media { padding-top: 4px; }
 .lex-bubble.has-album { padding-top: 3px; width: min-content; }
 /* An open digest (its table) takes the room of the lane, the photo stays its own size. */
-.lex-bubble.has-album:has(.lex-dg.is-open) { width: fit-content; }
 .lex-photos.lex-album {
   position: relative; display: block; box-sizing: border-box; max-width: calc(100% + 10px); height: auto;
   margin: 0 -5px 6px; overflow: hidden; border-radius: 12px; background: var(--lex-plate);
@@ -329,7 +328,7 @@
    in `--fg`. Under the cursor, pressed, open or with its menu open — `--bg-active`. While the database hears the voice
    «→A» shows the common ring (В7.74); opened, a chevron up. */
 .lex-bubble .lex-voice-tools { flex: none; display: flex; }
-.lex-bubble .lex-voice-speed, .lex-bubble .lex-voice-totext {
+.lex-bubble .lex-voice-speed, .lex-bubble .lex-voice-totext, .lex-bubble .lex-dg-btn {
   -webkit-appearance: none; appearance: none;
   flex: none; display: flex; align-items: flex-start; justify-content: center; box-sizing: border-box;
   min-width: 44px; height: 44px; margin: 0 -4px; padding: 0 6px;
@@ -345,13 +344,13 @@
 }
 .lex-bubble .lex-voice-tool-face { width: 32px; padding: 0; color: var(--fg, var(--lex-plain-fg)); }
 .lex-bubble .lex-voice-tool-face > * { display: none; }
-.lex-bubble .lex-voice-totext:not(.is-open):not(.is-waiting) .lex-voice-tool-face > svg:first-child,
-.lex-bubble .lex-voice-totext.is-open .lex-voice-tool-face > .is-up,
-.lex-bubble .lex-voice-totext.is-waiting .lex-voice-tool-face > .lex-busy-ring { display: block; }
-.lex-bubble :is(.lex-voice-speed, .lex-voice-totext):is(:hover, :active, :focus-visible, .is-open) > span {
+.lex-bubble :is(.lex-voice-totext, .lex-dg-btn):not(.is-open):not(.is-waiting) .lex-voice-tool-face > svg:first-child,
+.lex-bubble :is(.lex-voice-totext, .lex-dg-btn).is-open .lex-voice-tool-face > .is-up,
+.lex-bubble :is(.lex-voice-totext, .lex-dg-btn).is-waiting .lex-voice-tool-face > .lex-busy-ring { display: block; }
+.lex-bubble :is(.lex-voice-speed, .lex-voice-totext, .lex-dg-btn):is(:hover, :active, :focus-visible, .is-open) > span {
   background: var(--bg-active, var(--lex-plate));
 }
-.lex-bubble :is(.lex-voice-speed, .lex-voice-totext):focus-visible { outline: none; }
+.lex-bubble :is(.lex-voice-speed, .lex-voice-totext, .lex-dg-btn):focus-visible { outline: none; }
 /* The speed of the recording of a call (lex-call-card): a zone of 44 that stands 4 past its neighbours on each side, a
    pill 24 high inside — radius 12, 0 8 inside, 12/650 in figures of one width. */
 .lex-call-card .lex-voice-speed {
@@ -614,18 +613,24 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
 .lex-bubble .lex-digest th { font-weight: 600; }
 .lex-bubble .lex-digest del { color: var(--fg-muted); }
 .lex-bubble.is-out .lex-digest del { color: var(--lex-bubble-out-meta); }
-/* The digest of a photo, a video or a document folded (В7.21, the board «Вложения», 29.11.2026): under the file and the
-   person's words a hairline, then one line 44 — the sparkle, «Lex digest», the start of the text, a chevron; the press
-   opens the Markdown of the digest under it, nothing under that (no «Only you see this», 07.12.2026). While the agent
-   reads it — the sparkle and «Lex is reading the photo…» shimmering; failed — the alert and why; nothing to say (silent)
-   — «Nothing to read in the photo», still. A voice message being heard has the same line, opened under its «→A»; its
-   words, once ready, the same place (.lex-voice-words). */
+/* The digest of a photo, a video or a document (В7.21; Gennady 07.12.2026, as the text of a voice message): folded by
+   default, with no line of its own; its button stands in the line of the time at the left (before the reactions) —
+   the face of «→A» (32 × 28, radius 9, `--bg-hover`): a chevron down folded, up open, the common ring while the file is
+   read. Opened, the digest stands under the file and the person's words as plain text 15 `--fg` in Markdown; it never
+   widens the bubble (width 0, min-width 100 %), the bubble grows down only. Read, failed or with nothing to say —
+   opened, one muted line 14. Without the words and shut, the body is empty and takes no room. */
+.lex-bubble .lex-bubble-text.has-digest:empty { display: none; }
+.lex-bubble .lex-dg-text { box-sizing: border-box; width: 0; min-width: 100%; font-size: calc(15px * var(--wc-font-scale, 1)); line-height: 1.35; color: var(--fg, var(--lex-plain-fg)); -webkit-user-select: text; user-select: text; }
+.lex-bubble .lex-digest-words + .lex-dg-text { margin-top: 6px; }
+.lex-bubble .lex-dg-text:not(.is-ready) { font-size: 14px; line-height: 18px; color: var(--fg-muted); }
+.lex-bubble.is-out .lex-dg-text:not(.is-ready) { color: var(--lex-bubble-out-meta); }
+.lex-bubble-foot.has-digest { margin-top: 4px; }
+.lex-bubble .lex-dg-btn { align-items: center; margin: -8px 0 -8px -6px; }
+/* The line of a voice message being heard, opened under its «→A» (.lex-voice-text): the sparkle and «Lex is listening to
+   the voice message…» shimmering; failed — the alert and why; nothing to say (silent) — «No words in the voice message». */
 .lex-bubble .lex-dg { margin: 6px -8px 0; padding: 0 8px; border-top: 1px solid var(--line, var(--lex-plate)); }
 .lex-bubble .lex-dg.is-first { margin-top: 0; border-top: 0; }
-/* Under a photo or a file the folded line takes the width of what is over it and never widens the bubble past it (its
- * start is cut): «reading…» becoming the digest changes no size (03.12.2026). */
-.lex-bubble.has-media .lex-dg:not(.is-open) { box-sizing: border-box; width: 0; min-width: calc(100% + 16px); }
-/* Folded, the line has one height in every state — «reading…», the digest, a failure (03.12.2026): one line of words. */
+/* The line has one height in every state — «listening…», a failure, nothing to say (03.12.2026): one line of words. */
 .lex-bubble .lex-dg-shim { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lex-bubble .lex-dg-mark { flex: none; display: grid; place-items: center; width: 16px; height: 16px; color: var(--fg-muted); }
 .lex-bubble .lex-dg-mark svg { display: block; }
@@ -647,21 +652,10 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
 }
 @keyframes lex-dg-shim { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 @media (prefers-reduced-motion: reduce) { .lex-bubble .lex-dg-shim { animation: none; color: var(--fg-muted); background: none; } }
-.lex-bubble .lex-dg-head {
-  -webkit-appearance: none; appearance: none; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px;
-  margin: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
-}
-.lex-bubble .lex-dg-head b { flex: none; font-size: 14px; line-height: 18px; font-weight: 600; }
 .lex-bubble .lex-dg-lead {
   flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-size: 14px; line-height: 18px; color: var(--fg-muted);
 }
-.lex-bubble .lex-dg.is-open .lex-dg-head b { flex: 1; }
-.lex-bubble .lex-dg-chev { flex: none; color: var(--fg-muted); transition: transform 160ms ease; }
-.lex-bubble .lex-dg.is-open .lex-dg-chev { transform: rotate(180deg); }
-.lex-bubble .lex-dg-head:focus-visible { outline: 2px solid var(--fg-muted); outline-offset: -2px; border-radius: 8px; }
-.lex-bubble .lex-dg-body { padding-bottom: 2px; }
-.lex-bubble .lex-dg-body[hidden] { display: none; }
 .lex-bubble.is-out .lex-dg-lead { color: var(--lex-bubble-out-meta); }
 .lex-bubble .lex-bubble-label {
   display: flex;

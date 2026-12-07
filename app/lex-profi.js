@@ -221,8 +221,8 @@
     return { state: a.state, text: typeof a.text === 'string' ? a.text : '', reason: typeof a.reason === 'string' ? a.reason : '' };
   }
 
-  // The state of the digest of a photo, a video or a document (look.attachment), for its folded line «Lex digest»
-  // under the file (LexMessage.digestFold): { state: working|failed|ready|silent, media, reason, at } or null. A voice message
+  // The state of the digest of a photo, a video or a document (look.attachment), for its button in the line of the time
+  // (LexMessage.digestFold): { state: working|failed|ready|silent, media, reason, at } or null. A voice message
   // and an audio file are not here: their words stand in the voice part's own Transcribe.
   function digestStateOf(look) {
     const a = look && typeof look.attachment === 'object' ? look.attachment : null;
@@ -1533,8 +1533,8 @@
                 // of a person (no rule, no formula).
                 const md = voiceText ? '' : coming ? withoutFileMarks(markdownOf(t, look), stored) : markdownOf(t, look);
                 const formatted = () => M.body(make('div', '', ''), md, { people: true });
-                // A photo, a video or a document: the digest folds into one line «Lex digest» (В7.21); a voice message
-                // keeps its own part.
+                // A photo, a video or a document: the digest stands folded under its button in the line of the time
+                // (В7.21, 07.12.2026); a voice message keeps its own part.
                 if (dg && (dg.state !== 'ready' || said.digest)) {
                   return M.digestFold(words, said.digest, { state: dg.state, media: dg.media, many, reason: dg.reason,
                     at: dg.at || t.authoredAt, key: uid });
