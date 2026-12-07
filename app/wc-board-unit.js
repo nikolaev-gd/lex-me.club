@@ -157,7 +157,7 @@
       if (!u) {
         const made = { slot, id, nav: null, seeded: false, news: new Map(), made: new Set(), open: new Set(), cols: new Map(), pvPaths: new Map(),
           el: null, wait: new Map(), cur: -1, find: null, leafOn: false, pressed: false, back: null, bar: null,
-          hidden: false, canHide: false, panel: null, panelIn: null, peek: null, edge: null, peekOn: false, peekPath: '',
+          hidden: false, canHide: false, panel: null, peek: null, edge: null, peekOn: false, peekPath: '',
           root: null, rootKey: null, ref: null, openSpec: null, kept: false, back0: null,
           // What is open here (wc-board-nav.js); the path set from outside is the layout's (the live checks set it so).
           get path() { return this.nav.path; }, set path(p) { this.nav.seed(p); } };
@@ -833,30 +833,34 @@
         },
       };
     }
-    // ── the list hidden (В7.120, Gennady 04.12.2026, as the sidebar of Notion) ──
-    // The columns before the open thing go; it takes the whole tile. The same button: in the head of the list (right) while
-    // it stands, in the head of the open thing (left, before its title) while hidden. The mouse on the left edge of the tile
-    // (8) or on that button — the list comes over the open thing (next frame, no motion of its own, В6); a row picked or
-    // the mouse away — it goes; the button — it stands again. ⌘\ does the same. Kept in the tile (`hide`), as `split`.
+    // ── the list hidden (В7.120, Gennady 04.12.2026, as the sidebar of Notion; one place 07.12.2026) ──
+    // The columns before the open thing go; it takes the whole tile. One button, one node for the life of the unit, a child
+    // of the unit itself at its top left corner — never moved from head to head (Gennady 07.12.2026: it popped up on the
+    // hover over the feed, blinked as the chat was drawn and lay over the first message; in Docs the list over the page hid
+    // it, so nothing pinned the list). The head under it keeps the room for it: the first list, the open thing while the
+    // list is hidden, the list over it. The mouse on the left edge of the tile (8) or on the button — the list slides in
+    // over the open thing (transform, 200 ms); a row picked or the mouse away — it slides out; the button — it stands
+    // again (pinned), the button again — it hides. ⌘\ does the same. Kept in the tile (`hide`), as `split`.
     const HIDE_KEY = '⌘\\';
-    function panelButton(u, which) {
-      const k = which === 'in' ? 'panelIn' : 'panel';
-      let b = u[k];
+    function panelButton(u) {
+      let b = u.panel;
       if (!b) {
-        b = make('button', `wc-icon-btn lex-board-chat-btn lex-unit-panel${which === 'in' ? ' is-in' : ''}`);
+        b = make('button', 'wc-icon-btn lex-unit-panel');
         b.type = 'button';
+        // The list hides or stands at once; the layout is saved behind it — no ring and no tick on the button (lex-busy.js):
+        // in the Mac app the save took over 500 ms and the button showed «✓» for a second in place of its icon (07.12.2026).
+        b.dataset.lexBusy = 'off';
         b.appendChild(icon(PANEL_D));
         b.addEventListener('click', (e) => { e.stopPropagation(); setHidden(u, !u.hidden); });
-        if (which === 'in') {
-          b.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') peekShow(u, true); });
-          b.addEventListener('pointerleave', (e) => peekLeave(u, e));
-        }
-        u[k] = b;
+        b.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse' && u.hidden) peekShow(u, true); });
+        b.addEventListener('pointerleave', (e) => peekLeave(u, e));
+        u.panel = b;
       }
       const what = u.root === 'docs' ? 'pages' : 'list';
       b.title = `${u.hidden ? 'Show' : 'Hide'} ${what} ${HIDE_KEY}`;
       b.setAttribute('aria-label', `${u.hidden ? 'Show' : 'Hide'} ${what}`);
       b.setAttribute('aria-expanded', String(!u.hidden));
+      b.classList.toggle('is-in', !!u.hidden);
       return b;
     }
     function setHidden(u, on) {
@@ -880,7 +884,7 @@
     function peekLeave(u, e) {
       const to = e && e.relatedTarget;
       const inside = (n) => !!(n && to && (n === to || n.contains(to)));
-      if (inside(u.peek) || inside(u.edge) || inside(u.panelIn) || inside(document.getElementById('wc-menu'))) return;
+      if (inside(u.peek) || inside(u.edge) || inside(u.panel) || inside(document.getElementById('wc-menu'))) return;
       if (!u.peekOn || u.peekTimer) return;
       u.peekTimer = setTimeout(() => { u.peekTimer = null; peekShow(u, false); }, PEEK_HIDE_MS);
     }
@@ -929,8 +933,6 @@
       const pathNow = u.path.join('\n');
       if (!u.hidden || pathNow !== u.peekPath) u.peekOn = false;
       u.peekPath = pathNow;
-      let panelAt = null;
-      let panelInAt = null;
       const chatSlot = u.slot;
       const fixed = ws.reduce((a, w) => a + (w || 0), 0);
       const nFlex = ws.filter((w) => w == null).length || 1;
@@ -1033,27 +1035,9 @@
           // The path folded is no second line under the head any more (05.12.2026: «Messengers › Коля» stood over the feed):
           // the way back is «‹», and «‹» held is the menu of the whole path (pathMenu).
           if (u.bar && u.bar.isConnected) u.bar.remove();
-          // The button of the hidden list (В7.120): the head of the open thing right of the list, left (after «‹» of its
-          // own), under the mouse — the head of the list is its one row of tabs and search (Gennady 05.12.2026, the canvas
-          // «Поиск и вкладки над списком»); the list alone — its own head, right. Hidden — the same place, standing. The
-          // list over the open thing comes under it: the same button stands over the left of its head (room left for it),
-          // a press there keeps the list.
-          head.classList.toggle('lex-unit-head-room', u.hidden && i === 0);
-          const last = i === lay.vis.length - 1;
-          if (u.canHide && !u.hidden && ((last && i > 0) || (i === 0 && lay.vis.length === 1))) {
-            const b = panelButton(u, 'list');
-            if (i > 0) {
-              const at = head.firstChild && head.firstChild.classList && head.firstChild.classList.contains('lex-board-back') ? head.firstChild.nextSibling : head.firstChild;
-              if (b.parentNode !== head || b !== at) head.insertBefore(b, at);
-            } else if (b.parentNode !== head || head.lastChild !== b) head.appendChild(b);
-            panelAt = b;
-          }
-          if (u.hidden && j === 0) {
-            const b = panelButton(u, 'in');
-            const at = head.firstChild && head.firstChild.classList && head.firstChild.classList.contains('lex-board-back') ? head.firstChild.nextSibling : head.firstChild;
-            if (b.parentNode !== head || b !== at) head.insertBefore(b, at);
-            panelInAt = b;
-          }
+          // The button of the list (В7.120) stands at the top left corner of the unit (below): the head under it keeps its
+          // room — the first list, the list over the open thing, and the open thing while the list is hidden.
+          head.classList.toggle('lex-unit-head-room', u.canHide && (i === 0 || (u.hidden && j === 0)));
         }
         // The head of the open thing pulls it out; the passport column — by its own head (the whole screen is marked:
         // its body is no place to start a gesture). The rows of a list say «on board» for what stands as a tile.
@@ -1068,7 +1052,6 @@
         if (u.find && u.find.i === i) filterRows(node, u.find.text);
         if (j < 0) peekCols.push(col); else cols.push(col);
       });
-      for (const [b, at] of [[u.panel, panelAt], [u.panelIn, panelInAt]]) if (b && !at) b.remove();
       // The borders between the columns (wc-board-nav.js splitter): each widens the column on the side away from the one that
       // flexes; its zone lies over that column.
       const row = [];
@@ -1093,9 +1076,19 @@
         if (u.peek.childNodes.length !== peekCols.length || [...u.peek.childNodes].some((n, k) => n !== peekCols[k])) u.peek.replaceChildren(...peekCols);
         row.push(u.edge, u.peek);
       }
+      // The button of the list: first in the row (absolute, over the list that slides in by its z), at the same place in every
+      // state. Not last: the last column must stay :last-child — its head keeps room for ✕ of the whole board (07.12.2026:
+      // the button last left «Close the agent» under that ✕).
+      if (u.canHide) row.unshift(panelButton(u));
       u.el.classList.toggle('is-hidden-list', !!h);
       peekShow(u, u.peekOn);
-      if (u.el.childNodes.length !== row.length || [...u.el.childNodes].some((n, j) => n !== row[j])) u.el.replaceChildren(...row);
+      // In place: a node that stays is not taken out and put back (07.12.2026: the button of the list, under the mouse that
+      // pressed it, was told «enter» again by the browser and slid the list it had just hidden back over the chat).
+      if (u.el.childNodes.length !== row.length || [...u.el.childNodes].some((n, j) => n !== row[j])) {
+        const keep = new Set(row);
+        for (const n of [...u.el.childNodes]) if (!keep.has(n)) n.remove();
+        row.forEach((n, j) => { if (u.el.childNodes[j] !== n) u.el.insertBefore(n, u.el.childNodes[j] || null); });
+      }
       // The chat of a column closed (its level is not in the path any more, or the chat is gone). Gone — its frame goes. Closed
       // by «‹» — its frame stays parked for the next chat pressed in this column (02.12.2026: in a stack every press loaded the
       // whole page anew in a new frame, 0.3–0.9 s; the parked one takes the next chat as a press, from its copy). A chat that
@@ -1376,7 +1369,7 @@
         u.nav.close(true);
         for (const k of [...u.wait.keys()]) loaded(u, k);
         // The node of a page outlives its unit (wc-board-doc.js): the arrow and the path of this one leave it.
-        for (const n of [u.back, u.bar, u.panel, u.panelIn]) if (n) n.remove();
+        for (const n of [u.back, u.bar, u.panel]) if (n) n.remove();
         units.delete(slot);
         if (active === slot) active = null;
       }

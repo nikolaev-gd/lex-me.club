@@ -2817,11 +2817,11 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 .wc-tab:hover:not([aria-selected="true"]) { background: var(--bg-active); }
 .wc-tab[aria-selected="true"] { background: var(--accent); color: var(--accent-fg); cursor: default; }
 .wc-tab:focus-visible { outline: 2px solid var(--line-strong); outline-offset: 2px; }
-/* The folders of Telegram (В7.27, «Вкладки папок»; Gennady 30.11.2026, «Messengers»): words in a row on a hairline, no
- * pills. 44 high, 15/650, 12 inside at the sides, nothing between (the sides are the gap); the chosen word --fg with a bar
- * of 3 under it (its ends round, the width of the word), the others --fg-muted, under the pointer --fg-soft. The number
- * of the unread after the word, 6 from it: a pill 20 high, 12/650, --accent with --accent-fg. Too many — the row scrolls
- * sideways, as Telegram's. */
+/* The folders of Telegram (В7.27, «Вкладки папок»; Gennady 30.11.2026, «Messengers»; 07.12.2026, as Telegram Desktop):
+ * words in a row on a hairline, no pills, no ground. 44 high, 15/650, 12 inside at the sides, nothing between (the sides
+ * are the gap); the chosen word --fg with a thin bar of 2 in --fg under it (the width of the word), the others --fg-muted,
+ * under the pointer --fg-soft. The number of the unread after the word, 6 from it: a small plate 20 high, radius 6,
+ * 12/650, --accent with --accent-fg. Too many — the row scrolls sideways, as Telegram's. */
 .wc-tabs.is-folders { gap: 0; box-shadow: inset 0 -1px 0 var(--line); }
 .wc-tabs.is-folders .wc-tab {
   position: relative;
@@ -2843,19 +2843,16 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   left: 12px;
   right: 12px;
   bottom: 0;
-  height: 3px;
-  border-radius: 2px 2px 0 0;
-  background: var(--accent);
+  height: 2px;
+  border-radius: 1px 1px 0 0;
+  background: var(--fg);
 }
 .wc-tabs.is-folders .wc-tab:focus-visible { outline-offset: -2px; }
-/* The row of tabs with «+» (В7.27, «Ряд вкладок папок»; webchat/wc-tab-row.js): the line across the whole row, the tabs
- * scroll, «+» stands at the right. A tab carried along the row goes after the hand lifted, the others step aside in 120 ms;
- * carried out as a block its word stands at half strength. */
+/* The row of tabs (В7.27, «Ряд вкладок папок»; webchat/wc-tab-row.js): the line across the whole row, the tabs scroll to
+ * its very end — nothing stands after them («Add to the row» is in the menu of a tab, 07.12.2026). A tab carried along the
+ * row goes after the hand lifted, the others step aside in 120 ms; carried out as a block its word stands at half strength. */
 .lex-folder-row { display: flex; min-width: 0; box-shadow: inset 0 -1px 0 var(--line); }
 .lex-folder-row > .wc-tabs.is-folders { flex: 0 1 auto; padding: 0 0 0 4px; box-shadow: none; }
-.lex-folder-row > .wc-icon-btn { flex: none; }
-.lex-folder-row > .wc-icon-btn[hidden] { display: none; }
-.lex-folder-row > .wc-icon-btn svg { width: 20px; height: 20px; }
 .lex-folder-row.is-moving .wc-tab { cursor: grabbing; }
 .lex-folder-row.is-moving .wc-tab:not(.is-lifted) { transition: transform 120ms ease; }
 .wc-tabs.is-folders .wc-tab.is-lifted,
@@ -2875,7 +2872,7 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   height: 20px;
   padding: 0 6px;
   box-sizing: border-box;
-  border-radius: 10px;
+  border-radius: 6px;
   background: var(--accent);
   color: var(--accent-fg);
   font-size: 12px;

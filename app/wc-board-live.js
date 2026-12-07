@@ -629,6 +629,9 @@
       // as any chat tile): its empty place is cut too — the press there is the board's, not the chat's.
       if (head.classList.contains('lex-board-corner-head')) for (const c of head.querySelectorAll(':scope > .lex-board-head-fill')) cut(c, true);
       if (wrap) for (const x of wrap.querySelectorAll(':scope > .lex-board-exit')) cut(x, true);
+      // The button of the list of a unit stands at the unit's corner (wc-board-unit.js, В7.120; 07.12.2026), over the head
+      // of its chat while the list is hidden: a hole of its glass, as a button of the head.
+      if (wrap) for (const x of wrap.querySelectorAll('.lex-board-unit-root > .lex-unit-panel')) cut(x);
       // The holes are cut even-odd, where two holes over each other draw the chat again: grounds that meet or overlap
       // (the row of tabs and the clean view by it) are one hole, their box.
       const one = [];

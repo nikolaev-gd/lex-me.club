@@ -493,17 +493,22 @@
       return search;
     }
 
-    // «+» of the row: a new folder, the built-in tabs that are off it. select(id) — the tab picked in that tile.
-    function plusMenu(anchor, select) {
-      const off = F.off;
-      return UI.menu(anchor, [{ label: 'New folder', icon: 'plus', onSelect: () => dialog({ made: select }) }, off.length ? { separator: true } : null]
-        .concat(off.map((t) => ({ label: t.title, svg: d.mark(t.id), onSelect: () => { F.back(t.id); select(t.id); } }))), { label: 'Add to the row' });
-    }
+    // The menu of a tab (В7.8 at the pointer; right button, a held finger, the menu key, Shift+F10). Every tab, All too,
+    // has «Add to the row ›» — what the «+» after the tabs offered until 07.12.2026 (it went: at the edge where the tabs
+    // are cut it seemed to lie over the last one; Gennady 07.12.2026, as the folders of Telegram and the tabs of Chrome
+    // add from the menu of a tab): a new folder and the built-in tabs that are off the row, read when it opens. The
+    // others: All — «Mark as read»; his folder — «Edit», «Mark as read», «Remove»; a built-in tab — «Mark as read»,
+    // «Remove from the row». What takes a tab off stays last. select(id) — the tab picked in that tile.
     function tabMenu(id, at, select) {
       const read = d.unreadIn(id) > 0 ? { label: 'Mark as read', icon: 'check', onSelect: () => d.markRead(id) } : null;
-      const list = id === 'all' ? [{ label: 'New folder', icon: 'plus', onSelect: () => dialog({ made: select }) }, read]
-        : isOwn(id) ? [{ label: 'Edit', icon: 'pencil', onSelect: () => dialog({ id }) }, read, { label: 'Remove', icon: 'trash', danger: true, onSelect: () => F.remove(id) }]
-          : [read, { label: 'Remove from the row', icon: 'x', onSelect: () => F.remove(id) }];
+      const add = { label: 'Add to the row', icon: 'plus', items: () => {
+        const off = F.off;
+        return [{ label: 'New folder', icon: 'plus', onSelect: () => dialog({ made: select }) }, off.length ? { separator: true } : null]
+          .concat(off.map((t) => ({ label: t.title, svg: d.mark(t.id), onSelect: () => { F.back(t.id); select(t.id); } }))).filter(Boolean);
+      } };
+      const list = id === 'all' ? [add, read]
+        : isOwn(id) ? [{ label: 'Edit', icon: 'pencil', onSelect: () => dialog({ id }) }, read, add, { label: 'Remove', icon: 'trash', danger: true, onSelect: () => F.remove(id) }]
+          : [add, read, { label: 'Remove from the row', icon: 'x', onSelect: () => F.remove(id) }];
       return UI.menu(at, list.filter(Boolean), { label: id === 'all' ? 'All' : F.titleOf(id) });
     }
     // «Add to folder ›» of the menu of a chat (lex-chat-menu.js): his folders, each with its tick, and a new one with it.
@@ -517,7 +522,7 @@
         return list;
       } };
     }
-    return { dialog, plusMenu, tabMenu, chatItem, changed: () => { if (open) open.repaint(); } };
+    return { dialog, tabMenu, chatItem, changed: () => { if (open) open.repaint(); } };
   }
 
   global.WcFolders = { create, ui, isOwn, nameOf, nameKey, placed };

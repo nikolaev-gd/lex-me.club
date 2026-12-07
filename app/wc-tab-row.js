@@ -1,18 +1,20 @@
-// wc-tab-row.js — the row of tabs with «+» (STANDARD.md В7.27, «Ряд вкладок папок»; the mock «Папки Messengers» Gennady took
+// wc-tab-row.js — the row of tabs (STANDARD.md В7.27, «Ряд вкладок папок»; the mock «Папки Messengers» Gennady took
 // 01.12.2026): the tabs of «Messengers» over the list. The page and the Mac app (one build).
 //
-// The tabs are the common ones (WcUI.tabs, look 'folders'); they scroll sideways on a line across the whole row, «+» stands at
-// its right and never scrolls. The hand: 6 px — the tab is lifted and goes along the row, the others step aside, the row
-// scrolls at its edges; 24 px out of the row — it comes out as a block of the board (lex-board.js, `LexBoard.pullFrom`), back
-// over the row — along it again; a release in the row — its new place; Escape, the window left — nothing. All is first and
-// goes nowhere. A finger scrolls the row; held (480 ms) it opens the menu of the tab, moved after the hold it pulls the tab out
-// (the board's own gesture, `data-board-pull-now`). The wheel scrolls the row. ⌥← and ⌥→ move the tab in focus.
+// The tabs are the common ones (WcUI.tabs, look 'folders'); they scroll sideways on a line across the whole row, to its
+// very end: nothing stands after them. «Add to the row» is in the menu of every tab, All too (Gennady 07.12.2026: the «+»
+// that stood after the tabs, at the edge where they are cut, seemed to lie over the last tab, so it went). The hand: 6 px
+// — the tab is lifted and goes along the row, the others step aside, the row scrolls at its edges; 24 px out of the row —
+// it comes out as a block of the board (lex-board.js, `LexBoard.pullFrom`), back over the row — along it again; a release
+// in the row — its new place; Escape, the window left — nothing. All is first and goes nowhere. A finger scrolls the row;
+// held (480 ms) it opens the menu of the tab, moved after the hold it pulls the tab out (the board's own gesture,
+// `data-board-pull-now`). The wheel scrolls the row. ⌥← and ⌥→ move the tab in focus; the menu key and Shift+F10 open
+// the menu of the tab in focus.
 //
 // create(o) — o:
 //   tabs(o)               WcUI.tabs
 //   label                 the name of the row
 //   onSelect(id)          a tab pressed
-//   onPlus(button)        «+» pressed (none — no «+»: a server before the folders)
 //   onMenu(id, at)        the menu of a tab — at: a rectangle or the tab
 //   onMove(id, after)     its new place: after that tab ('all' — the first)
 //   onIdle()              the gesture is over: what came meanwhile may be drawn
@@ -31,7 +33,6 @@
     const el = make('div', 'lex-folder-row');
     const tabs = o.tabs({ label: o.label, look: 'folders', items: [], selected: 'all', onSelect: (id) => o.onSelect(id) });
     el.append(tabs);
-    let plus = null;
     let live = false;
     let hand = null;          // the gesture that goes on
     let drawnOrder = '';
@@ -42,13 +43,6 @@
       if (hand) return;
       const seen = inView();
       tabs.update(items, selected);
-      if (live && !plus && o.onPlus) {
-        plus = global.WcUI.iconBtn('plus', 'Add a folder', () => o.onPlus(plus));
-        plus.classList.add('is-44');
-        plus.setAttribute('aria-haspopup', 'menu');
-        el.append(plus);
-      }
-      if (plus) plus.hidden = !live;
       // A tab picked, or come, comes into view, and stays in it when a number beside it comes; nothing else moves the row.
       const order = `${selected}|${items.map((x) => x.id).join(',')}`;
       if (order !== drawnOrder || seen) { drawnOrder = order; reveal(); }

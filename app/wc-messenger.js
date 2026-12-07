@@ -351,27 +351,19 @@
         onChange: (s) => {
           if (d.search.keep) d.search.keep.write(slot, s.isOpen && s.query ? { q: s.query } : null);
           d.search.changed(slot, s.isOpen && s.at && s.query ? s.words() : null);
-          if (!s.isOpen) x.asked = false;
           lay(x);
         },
       });
-      // The head of the list in a tile (В7.116; Gennady 05.12.2026, the canvas «Поиск и вкладки над списком» — one row):
-      // the tabs, the empty place, the circle of the search 28 at the right. The circle (or ⌘F) makes the row the field of
-      // the search, the whole width; Escape or × — the tabs again (the search closes, wc-messenger lay). A list with no
-      // tabs keeps the field standing.
-      x.loupe = global.WcUI ? global.WcUI.iconBtn('search', 'Search', (e) => { if (e) e.stopPropagation(); x.asked = true; lay(x); x.search.focus(); }, 'lex-search-open') : null;
+      // The head of the list in a tile (В7.116; Gennady 07.12.2026, as Telegram Desktop): one row at the very top — the
+      // button of the list (wc-board-unit.js, its corner) and the field of the search the rest of the width, always
+      // standing; the tabs, if any, under it (patch). ⌘F and the way back from a chat focus the field.
       x.head = make('div', 'lex-today-head lex-search-head');
       x.head.append(x.search.field, make('span', 'lex-board-head-fill'));
-      if (x.loupe) x.head.appendChild(x.loupe);
-      // ⌘F and the way back from a chat focus the field: it stands first.
-      const focus0 = x.search.focus;
-      x.search.focus = (all) => { x.asked = true; lay(x); focus0(all); };
       return x;
     }
     // The list or what is found in its place: the search never touches the rows of the list, they are hidden under it.
-    // The head shows the field while the search is open or asked for (is-find), the tabs and the circle otherwise.
+    // The search open hides the rows and the tabs (lex-section.css, .lex-board-list.is-search).
     function lay(x) {
-      if (x.head) x.head.classList.toggle('is-find', !!x.asked || x.search.isOpen);
       if (!x.card) return;
       // The rows are hidden (display: none) while the search is open, and a hidden node loses its scroll: it is kept here
       // and given back when the search closes — the list stands as it was before (Gennady 07.12.2026).
@@ -475,7 +467,6 @@
       const select = (t) => pickNew(id, st.ask, t);
       st.row = global.WcTabRow.create({
         tabs: d.tabs, label: 'Messengers', onSelect: select,
-        onPlus: d.ui ? (b) => d.ui.plusMenu(b, select) : null,
         onMenu: (t, at) => d.ui.tabMenu(t, at, select),
         onMove: (t, after) => F.move(t, after),
         onIdle: () => { if (d.onChange) d.onChange(); },
@@ -727,15 +718,11 @@
       const tText = want ? rowText(id, o) : '';
       if (!want && st.tabs) { st.tabs.el.remove(); st.tabs = null; st.tabsText = ''; }
       if (want && !st.tabs) { st.tabs = tabsRow(kind, id, o); st.tabsText = tText; }
-      // The tabs of a list with its search stand in its head, left of the circle of the search (one row, В7.116); else
-      // under the head, over the rows.
-      if (st.tabs) {
-        const hd = searched && searched.head;
-        if (hd) { if (st.tabs.el.parentNode !== hd || hd.firstChild !== st.tabs.el) hd.insertBefore(st.tabs.el, hd.firstChild); }
-        else if (st.tabs.el.parentNode !== st.card || st.tabs.el.nextSibling !== st.box) st.card.insertBefore(st.tabs.el, st.box);
-      }
-      if (searched) searched.head.classList.toggle('has-tabs', !!st.tabs);
-      else if (want && st.tabs) {
+      // The tabs stand under the head (its search), over the rows (Gennady 07.12.2026, as Telegram Desktop).
+      if (st.tabs && (st.tabs.el.parentNode !== st.card || st.tabs.el.nextSibling !== st.box)) st.card.insertBefore(st.tabs.el, st.box);
+      // Their words, when they changed (07.12.2026, the motion check tab-row-remove-add: a tab taken off or added stayed
+      // drawn — the row was painted once, at its birth).
+      if (want && st.tabs) {
         st.tabs.ask = o;
         if (tText !== st.tabsText && !st.tabs.row.busy) { paintRow(st.tabs, id, o); st.tabsText = tText; }
       }

@@ -1557,11 +1557,6 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 .lex-board-chat-head > .lex-board-back:hover::before, .lex-board-chat-head > .lex-unit-back:hover::before { background: var(--lex-corner-hover); }
 .lex-board-chat-head > :is(.lex-board-back, .lex-unit-back):is(:hover, :active) { background: none; }
 /* The panel of a unit (В7.120) in the head of its chat: the same square 32, under the mouse, beside «‹». */
-.lex-board-chat-head > .lex-unit-panel { opacity: 0; transition: opacity 120ms ease; }
-.lex-board-chat-head > .lex-unit-panel::before { border-radius: var(--lex-corner-r); background: var(--lex-corner-bg); border: 1px solid var(--lex-corner-line); }
-.lex-board-chat-head > .lex-unit-panel:hover::before { background: var(--lex-corner-hover); }
-.lex-board-block:is(:hover, .is-pointed) .lex-board-chat-head > .lex-unit-panel, .lex-board-chat-head > .lex-unit-panel:focus-visible, .lex-board-chat-head > .lex-unit-panel.is-in { opacity: 1; }
-@media (hover: none) { .lex-board-chat-head > .lex-unit-panel { opacity: 1; } }
 .lex-board-chat-head > .lex-board-back svg, .lex-board-chat-head > .lex-unit-back svg { position: relative; width: 18px; height: 18px; }
 .lex-board-chat-head > .lex-unit-back.has-name { width: 44px; max-width: none; padding: 0; }
 .lex-board-chat-head > .lex-unit-back > .lex-unit-back-name { display: none; }
@@ -1676,7 +1671,8 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 .lex-board-block .lex-board-sec .lex-section > .lex-section-bar .lex-section-head,
 .lex-board-doc-head > :is(.lex-board-doc-title, .lex-board-doc-state:not(:empty)),
 .lex-board-chat-head > .lex-board-tabs.lex-board-glass,
-.lex-board-chat-head > :is(.lex-board-back, .lex-unit-back, .lex-unit-panel, .lex-board-pill, .lex-board-square)::before,
+.lex-board-chat-head > :is(.lex-board-back, .lex-unit-back, .lex-board-pill, .lex-board-square)::before,
+.lex-board-unit-root > .lex-unit-panel.is-in::before,
 .lex-board-chat-head > .lex-board-new,
 .lex-board-ent-back.is-glass::before { box-shadow: var(--lex-corner-shadow); }
 /* The hint of «who is it» (wc-board-chat.js hintOf; Gennady 05.12.2026 ~22:00, the page of variants, «раскрытие 3»): one
@@ -1748,7 +1744,7 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 .lex-board-block > .lex-today.lex-board-list { display: flex; flex-direction: column; overflow: hidden; }
 .lex-board-block > .lex-today.lex-board-list.is-split { flex-direction: row; }
 .lex-board-list-tabs { flex: 0 0 auto; min-width: 0; padding: 0 0 8px; }
-/* The tabs of «Messengers»: the row of tabs with «+» (В7.27, webchat/wc-tab-row.js; wc-app.css, .lex-folder-row). An empty
+/* The tabs of «Messengers»: the row of tabs (В7.27, webchat/wc-tab-row.js; wc-app.css, .lex-folder-row). An empty
  * folder of his says so in the middle of the list. */
 .lex-board-list-rows > .lex-empty { min-height: 100%; }
 .lex-board-list-rows { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 12px 2px; scrollbar-width: thin; }
@@ -1763,33 +1759,9 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 .wc-folder-list .lex-search-group.is-first { padding-top: 8px; }
 .lex-search-head > .lex-board-back { margin: 0 2px 0 -8px; }
 .lex-search-head > .lex-board-head-fill { flex: 0 0 24px; }
-/* The head of a list with tabs in a tile — one row 44 (В7.116; Gennady 05.12.2026, the canvas «Поиск и вкладки над
- * списком»): the tabs as pills 28 at the left (the chosen one filled, no bar under it, no line under the row), the empty
- * place, the circle of the search 28 in its zone 44 at the right. Pressed (or ⌘F) — the row is the field of the search
- * (lex-search.css, 36, × in its zone 44) the whole width, the tabs hidden; Escape or × — the tabs again. */
-.lex-search-head > .lex-search-open { display: none; }
-.lex-search-head.has-tabs { padding: 0 8px; }
-.lex-unit-col:not(:last-child) .lex-search-head.has-tabs { padding-right: 8px; }
-.lex-search-head.has-tabs:not(.is-find) > .lex-search { display: none; }
-.lex-search-head.has-tabs.is-find > .lex-board-list-tabs, .lex-search-head.has-tabs.is-find > .lex-search-open { display: none; }
-.lex-search-head.has-tabs:not(.is-find) > .lex-board-head-fill { flex: 1 1 24px; }
-.lex-search-head > .lex-board-list-tabs { flex: 0 1 auto; min-width: 0; padding: 0; }
-.lex-search-head .lex-folder-row { align-items: center; box-shadow: none; }
-.lex-search-head .wc-tabs.is-folders { gap: 4px; padding: 0; box-shadow: none; }
-.lex-search-head .wc-tabs.is-folders .wc-tab { height: 28px; padding: 0 10px; border-radius: 14px; font-size: 14px; font-weight: 600; transition: background-color 120ms ease, color 120ms ease; }
-.lex-search-head .wc-tabs.is-folders .wc-tab:hover:not([aria-selected="true"]) { background: var(--bg-hover); }
-.lex-search-head .wc-tabs.is-folders .wc-tab[aria-selected="true"] { background: var(--bg-active); color: var(--fg); }
-.lex-search-head .wc-tabs.is-folders .wc-tab[aria-selected="true"]::after { content: none; }
-.lex-search-head .lex-folder-row > .wc-icon-btn { width: 28px; height: 28px; border-radius: 14px; }
-.lex-search-head .lex-folder-row > .wc-icon-btn svg { width: 18px; height: 18px; }
-.lex-search-head.has-tabs:not(.is-find) > .lex-search-open { position: relative; display: inline-flex; flex: 0 0 44px; width: 44px; height: 44px; margin: 0 -8px 0 0; padding: 0;
-  box-sizing: border-box;
-  border: 0; border-radius: 50%; background: none; color: var(--fg-soft, var(--fg)); }
-.lex-search-head > .lex-search-open::before { content: ""; position: absolute; left: 8px; top: 8px; width: 28px; height: 28px; border-radius: 50%; background: var(--bg-hover); transition: background-color 120ms ease; }
-.lex-search-head > .lex-search-open:hover::before { background: var(--bg-active); }
-.lex-search-head > .lex-search-open:is(:hover, :active) { background: none; }
-.lex-search-head > .lex-search-open svg { position: relative; width: 16px; height: 16px; }
-.lex-search-head.is-find { padding-right: 12px; }
+/* The head of a list in a tile (В7.116; Gennady 07.12.2026, as Telegram Desktop): one row at the very top — the button
+ * of the list in its corner (44 of room, .lex-unit-head-room) and the field of the search, always standing; the tabs
+ * under it, words with no pills (wc-app.css, .wc-tabs.is-folders), hidden while the search is open. */
 .lex-board-list.is-search > .lex-board-list-tabs, .lex-board-list.is-search > .lex-board-list-rows:not(.lex-search-found) { display: none; }
 .lex-board-list-rows .lex-section-row.is-picked { background: var(--lex-section-active, rgba(127, 127, 127, .2)); }
 .lex-board-pane-list { display: flex; flex-direction: column; flex: 0 0 clamp(260px, 50%, 560px); min-width: 0; min-height: 0; border-right: 1px solid var(--lex-section-line, rgba(127, 127, 127, .25)); }
@@ -1807,30 +1779,42 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 .lex-unit-col:last-child { border-right: 0; }
 .lex-unit-col.is-flex { flex: 1 1 auto; }
 /* The list hidden (В7.120, wc-board-unit.js; docs/spec/20-chat.md, «Единица: спрятанный список»; Gennady 04.12.2026, as
- * the sidebar of Notion). The button «panel»: icon 18, face 32, zone 44, --fg-muted, under the mouse --bg-hover. Hidden —
- * the open thing has the whole tile; the left edge (8) or the button bring the list over it: --bg-raised, radius 12,
- * --shadow-lg, 8 from the edges of the tile, as wide as the list. Over the live chats (6): 7, as the zones of the hand.
- * It stands in the next frame, no motion of its own (В6). */
+ * the sidebar of Notion; Telegram Desktop and the sidebar button of macOS, 07.12.2026). The button «panel»: one node at the
+ * top left corner of the unit, over everything in it — the list standing, the list over the open thing, the open thing
+ * alone: the same place in every state, never hidden, never drawn anew (Gennady 07.12.2026: it popped up over the feed on
+ * the hover and blinked; in Docs the list over the page hid it). Icon 18, face 32, zone 44, --fg-muted, under the mouse
+ * --bg-hover; over the open thing (the list hidden) its face is the glass of a corner, as the buttons of a chat head. The
+ * head under it keeps 44 of room (lex-unit-head-room). Hidden — the open thing has the whole tile; the left edge (8) or
+ * the button slide the list in over it from the left (transform, 200 ms ease-out; out — 200 ms ease-in; less motion —
+ * at once): --bg-raised, the whole height of the tile from its left edge, radius 12 at the right, --shadow-lg, as wide as
+ * the list. Over the live chats (6): 7, as the zones of the hand; the button 8. */
 .lex-board-block > .lex-today.lex-board-unit-root { position: relative; }
+.lex-board-block > .lex-today.lex-board-unit-root.is-hidden-list { overflow: clip; }
 .lex-unit-col:has(+ .lex-unit-edge) { border-right: 0; }
-.lex-unit-panel { position: relative; flex: 0 0 44px; width: 44px; height: 44px; border-radius: 22px; background: none; color: var(--fg-muted); }
+/* .wc-icon-btn of wc-app.css (36, loaded later) would win at the same weight: the zone is 44 (В7.120). */
+.wc-icon-btn.lex-unit-panel { position: relative; flex: 0 0 44px; width: 44px; height: 44px; border-radius: 22px; background: none; color: var(--fg-muted); }
+.lex-board-unit-root > .lex-unit-panel { position: absolute; left: 0; top: 0; z-index: 8; }
 .lex-unit-panel:hover, .lex-unit-panel:active { background: none; }
 .lex-unit-panel::before { content: ""; position: absolute; inset: 6px; border-radius: 8px; background: transparent; transition: background-color 120ms ease; }
 .lex-unit-panel:hover::before { background: var(--bg-hover); }
 .lex-unit-panel:active::before { background: var(--bg-active); }
+.lex-board-unit-root > .lex-unit-panel.is-in::before { border-radius: var(--lex-corner-r); background: var(--lex-corner-bg); border: 1px solid var(--lex-corner-line); }
+.lex-board-unit-root > .lex-unit-panel.is-in:hover::before { background: var(--lex-corner-hover); }
+.lex-board-unit-root.is-peek > .lex-unit-panel.is-in::before { background: transparent; border-color: transparent; box-shadow: none; }
+.lex-board-unit-root.is-peek > .lex-unit-panel.is-in:hover::before { background: var(--bg-hover); }
 .lex-unit-panel svg { position: relative; width: 18px; height: 18px; }
-.lex-today-head > .lex-unit-panel:last-child { margin-left: auto; }
 .lex-unit-edge { position: absolute; left: 0; top: 0; bottom: 0; z-index: 7; width: 8px; }
-.lex-unit-peek { position: absolute; left: 8px; top: 8px; bottom: 8px; z-index: 7; display: none; flex-direction: row; overflow: hidden;
-  background: var(--bg-raised); border-radius: 12px; box-shadow: var(--shadow-lg); }
-.lex-unit-peek.is-open { display: flex; }
+.lex-unit-peek { position: absolute; left: 0; top: 0; bottom: 0; z-index: 7; display: flex; flex-direction: row; overflow: hidden;
+  background: var(--bg-raised); border-radius: 0 12px 12px 0; box-shadow: var(--shadow-lg);
+  visibility: hidden; pointer-events: none; transform: translateX(-100%);
+  transition: transform 200ms ease-in, visibility 0s linear 200ms; }
+.lex-unit-peek.is-open { visibility: visible; pointer-events: auto; transform: none; transition: transform 200ms ease-out, visibility 0s; }
 .lex-unit-peek > .lex-unit-col { background: var(--bg-raised); }
-.lex-board-unit-root.is-peek .lex-unit-panel.is-in { z-index: 8; }
-/* The head of a live chat stands on z-index 2 (over its feed's place): a stacking context that kept the button under the
- * list (z-index 7) — the list over the chat drops it, so the button stands over the list in its corner (06.12.2026). */
+/* The head of a live chat stands on z-index 2 (over its feed's place): the list over the chat stands over it. */
 .lex-board-unit-root.is-peek .lex-board-pane-chat.is-live > .lex-board-chat-head { z-index: auto; }
-.lex-unit-peek .lex-today-head.lex-unit-head-room { padding-left: 48px; }
-@media (prefers-reduced-motion: reduce) { .lex-unit-panel::before { transition: none; } }
+/* Heavier than the paddings of a chat head (.lex-board-chat.is-live > .lex-board-chat-head and the like): the room is kept. */
+.lex-board-block .lex-board-unit-root .lex-today-head.lex-unit-head-room { padding-left: 44px; }
+@media (prefers-reduced-motion: reduce) { .lex-unit-panel::before, .lex-unit-peek, .lex-unit-peek.is-open { transition: none; } }
 /* The border of two columns (wc-board-nav.js splitter; Gennady 02.12.2026, «Границы колонок»): it takes no room — the line
  * is the column's own 1 px; the hand takes it in a zone of 8 px over the column it widens (never over a chat: its live frame
  * would take the pointer), the line under the hand and in the hand is the strong line, 2 px. */

@@ -849,11 +849,17 @@
           b.title = it.label;
         } else if (o.look === 'folders') {
           const n = Math.max(0, Math.floor(Number(it.unread) || 0));
-          const kids = [el('span.wc-tab-word', { text: it.label })];
-          if (n) kids.push(el('span.wc-tab-count', { text: n > 999 ? '999+' : String(n) }));
-          b.replaceChildren(...kids);
+          // Its word and number are drawn only when they changed (07.12.2026, the motion check tab-row-switch: a press on a
+          // tab drew every word of the row anew).
+          const said = `${it.label}#${n}`;
+          if (b.dataset.said !== said) {
+            const kids = [el('span.wc-tab-word', { text: it.label })];
+            if (n) kids.push(el('span.wc-tab-count', { text: n > 999 ? '999+' : String(n) }));
+            b.replaceChildren(...kids);
+            b.dataset.said = said;
+          }
           b.setAttribute('aria-label', n ? `${it.label}, ${n} unread` : it.label);
-        } else b.textContent = it.label;
+        } else if (b.textContent !== it.label) b.textContent = it.label;
         if (it.pull) { b.dataset.boardPull = '1'; b.dataset.boardPullNow = '1'; b.__boardPull = it.pull; }
         else if (b.__boardPull) { delete b.dataset.boardPull; delete b.dataset.boardPullNow; b.__boardPull = null; }
         b.setAttribute('aria-selected', String(it.id === selected));
