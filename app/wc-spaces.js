@@ -5,9 +5,9 @@
 // A space is a board of tiles of its own (lex-board.js): its own layout, undo and versions. The main one is «Lex» (its id
 // is 'today', the key of its layout): always there, its entry on the rail is the mark of Lex. The other built in ones —
 // People (the chats of the people: Flow and Messengers in one, 29.11.2026), Agents, Docs, News — and the section Calendar,
-// which stands on the rail among them (its own screen), can be taken off the rail (30.11.2026, Gennady: «Чаты, Today
-// удаляем, остальные делаем удаляемыми тоже»): Delete in the entry's own menu, back by undo or «Removed» in ⋯ of the thin
-// bar. Gennady makes his own: «New space» in the rail or in ⋯ asks its name and its mark first (the designer's dialog,
+// which stands on the rail among them (its own screen). People, Agents, Docs and Calendar always stand (07.12.2026: the
+// things from outside go to them); News can be taken off the rail (30.11.2026): Delete in the entry's own menu, back by
+// undo or «Removed» in ⋯ of the thin bar. Gennady makes his own: «New space» in the rail or in ⋯ asks its name and its mark first (the designer's dialog,
 // 29.11.2026), Rename and Delete in the entry's own menu. The section Docs opens from its tiles.
 //
 // Where the list lives. The layout of each space is a key of `user_settings.data.homeLayout` (home_layout.sql: the key is
@@ -19,7 +19,7 @@
 // stays under its key, so undo brings the space back whole, after a reload too. Every change is made on the list as it
 // stands now — one change and its undo never carry another's back.
 //
-//   WcSpaces.BUILTIN, HIDEABLE, KEY, isOwnId(id)
+//   WcSpaces.BUILTIN, FIXED, HIDEABLE, KEY, isOwnId(id)
 //   WcSpaces.ownOf(stored)          → the own spaces of what the door gave: [{ id, name, icon }], valid and once each
 //   WcSpaces.hiddenOf(stored)       → the built in entries taken off the rail: [id], known and once each (never 'today')
 //   WcSpaces.add(own, name, icon)         → { own, id }   — pure: a new list, or null when the change cannot be made
@@ -47,8 +47,12 @@
     // only for an account that has the section News, with the yellow dot of a news not read.
     Object.freeze({ id: 'news', name: 'News' }),
   ]);
-  // What stands on the rail built in and can be taken off it: the spaces but the main one, and the section Calendar.
-  const HIDEABLE = Object.freeze(BUILTIN.filter((s) => s.id !== 'today').concat([Object.freeze({ id: 'calendar', name: 'Calendar' })]));
+  // The four that always stand (Gennady 07.12.2026, where a notification opens: People, Agents, Docs and the section Calendar
+  // are where the things from outside go — each space with its main block on the left, lex-today.js restoreMain): never
+  // taken off the rail; one taken off before comes back (hiddenOf keeps only HIDEABLE).
+  const FIXED = Object.freeze(['people', 'agents', 'docs', 'calendar']);
+  // What stands on the rail built in and can be taken off it: the spaces but the main one and the four above (News).
+  const HIDEABLE = Object.freeze(BUILTIN.filter((s) => s.id !== 'today' && !FIXED.includes(s.id)));
   const KEY = 'spaces';
   // The id of an own space: a key of homeLayout (home_layout.sql), never one of the built in or the list's own key.
   const ID = /^s[a-z0-9]{4,24}$/;
@@ -225,5 +229,5 @@
     };
   }
 
-  global.WcSpaces = { BUILTIN, HIDEABLE, KEY, isOwnId, ownOf, hiddenOf, hide, unhide, taken, add, rename, remove, restore, store };
+  global.WcSpaces = { BUILTIN, FIXED, HIDEABLE, KEY, isOwnId, ownOf, hiddenOf, hide, unhide, taken, add, rename, remove, restore, store };
 })(typeof window !== 'undefined' ? window : globalThis);

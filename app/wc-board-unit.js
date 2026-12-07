@@ -996,9 +996,14 @@
               loaded(u, `leaf|${L.key}`);
               u.nav.refs.set(L.key, c.ref);
               leafRef = isNew(c.ref) ? null : c.ref;
+              // A thing from outside replaced the chat open here (wc-board-nav.js came): its head has «‹ <that chat>»
+              // even where the list stands beside it (Gennady 07.12.2026).
+              const came = !first && !L.pv && L.lv >= u.nav.path.length ? u.nav.cameFrom : null;
+              const cameRef = came ? u.nav.refs.get(came[came.length - 1]) : null;
               node = d.chat.leaf(chatSlot, c.ref, {
                 nav: u.nav, now: u.pressed, archived: c.archived, onAct: L.pv ? actOf(u, L, lay) : null,
-                back: first ? () => backTo(u) : null, backTo: first ? (searchOf(u) && searchOf(u).isOpen ? 'Search' : lay.folded[lay.folded.length - 1].title) : null,
+                back: first || came ? () => backTo(u) : null,
+                backTo: first ? (searchOf(u) && searchOf(u).isOpen ? 'Search' : lay.folded[lay.folded.length - 1].title) : came ? oneLine((cameRef && cameRef.title) || 'the chat before') : null,
                 hold: first ? (anchor) => pathMenu(u, anchor) : null,
                 newChat: root === 'agents' || root === 'agent' ? (a) => newChat(u, a) : (a) => newChatHere(u, L, a),
               });
@@ -1284,8 +1289,11 @@
       if (!place) return false;
       u.nav.refs.set(place.path[place.path.length - 1], ref);
       active = u.slot;
+      // What stood open here goes back by «‹» (wc-board-nav.js came): a thing from outside replaced it.
+      const was = u.nav.path;
       if (fresh) adopt(u, { path: place.path, screen: null }, true);
       else if (!u.nav.pick(place.path)) refresh();
+      if (was.length >= place.path.length) u.nav.came(was);
       return true;
     }
     // A chat asked from outside (a notification, a link): 'open' — it stands open here, 'has' — the lists of this unit hold

@@ -320,6 +320,7 @@
     let path = [];
     let screen = null;        // { kind, key, lv, who, node }
     const refs = new Map();   // a key of the path → what it opens (a chat's ref), this window's only
+    let back = null;          // { path, on }: what stood before a thing from outside replaced it (came), while `on` stands
     const tell = () => { if (d.changed) d.changed(); };
     // The screen goes; its node with it. A card deleted in it is told after the change.
     function drop() {
@@ -340,6 +341,7 @@
       const moved = !same(p, path);
       const other = !sameScreen(nextScreen, screen);
       if (!moved && !other) return false;
+      if (moved && back && !same(p, back.on)) back = null;
       path = p;
       let gone = false;
       if (other) { gone = drop(); screen = nextScreen ? Object.assign({ node: null }, spec(nextScreen)) : null; }
@@ -363,7 +365,16 @@
       // quiet — the board is being drawn: no drawing is asked for.
       close: (quiet) => !!screen && put(path, null, true, quiet),
       // The last level on the screen goes: a level inside the screen, the screen, else the level `lv` (the last of the path).
-      up: (lv) => (inner() && inner().up() ? (nav.moved(), true) : screen ? nav.close() : put(path.slice(0, Math.max(0, (lv == null ? path.length : lv) - 1)), null, true)),
+      up: (lv) => {
+        if (inner() && inner().up()) { nav.moved(); return true; }
+        if (screen) return nav.close();
+        // A thing from outside replaced what stood open here: «‹» brings that back first (Gennady 07.12.2026).
+        if (back && (lv == null || lv >= path.length) && same(path, back.on)) { const p = back.path; back = null; return put(p, null, true); }
+        return put(path.slice(0, Math.max(0, (lv == null ? path.length : lv) - 1)), null, true);
+      },
+      // A thing from outside (a notification, a link) replaced the path `was` (wc-board-unit.js openIn): «‹» leads back to it.
+      came: (was) => { const p = cleanPath(was); back = p.length && !same(p, path) ? { path: p, on: path.slice() } : null; },
+      get cameFrom() { return back ? back.path.slice() : null; },
       canUp: () => !!screen || path.length > 0,
       // What is inside the screen, from the screen itself up: [{ title, go }]; none — [].
       levels: () => (inner() && inner().levels ? inner().levels() : []),

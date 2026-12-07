@@ -17,13 +17,17 @@
 // the tile back with what stood in it.
 // What comes from outside the board — a notification (the Mac's too), a lex:// link (one pressed inside a chat tile too),
 // «Forward to…» a person with no tile, ⌘2, «Sections ▸» of the rail, the chat of Lex the board cannot name — is decided
-// here too, by outside(thing) (Gennady 04.12.2026, rule 3, «Хорошо, сделай»; docs/spec/20-chat.md, «Что приходит
-// снаружи»): it stands on the board of the space on the screen — its tile is lit and shows the right place (wc-app.js
-// lightThing, the order of before: a chat tile, a unit, a section); it does not — it opens in the ONE temporary panel on
-// the right (webchat/wc-board-peek.js), the board narrower beside it and usable; the next one replaces what the panel
-// shows. Lex never adds a tile by itself: «Pin as block» in the panel is Gennady's own act. Before it a thing not on the
-// board was put as a new Small tile in the first free cell, and a full board opened it on the whole place with the toast
-// «The board is full. Remove a block to make room.».
+// here too, by outside(thing), one rule for every way in (Gennady 07.12.2026; docs/spec/20-chat.md, «Что приходит
+// снаружи»). The board never gets a fifth column and never moves for it:
+//   1. it stands open in a tile of the board on the screen (a chat tile, a unit with it open, a section tile; a chat of an
+//      agent — any block of that agent) → that tile is lit (blinks), nothing else changes;
+//   2. else another window of the Mac app holds it, or shows its space → that window comes up and opens it (elsewhere);
+//   3. else the space of its unit — People (the people's chats, a client of Profi.ru, «Who is it»), Agents (the agents'
+//      chats, the alerts of Агент Профи, New orders, Extended Mind, the chats of Lex), Docs — on the screen, then: it stands
+//      there (a list of a unit there names it) → lit; an empty cell → a new Small tile there, lit; no cell → it opens inside
+//      the main block on the left of that space (the messenger, the agents, the pages), lit; its «‹» leads back to what
+//      stood there. A thing with no space of its own (Calendar: its own screen of the rail) — false, the caller's way.
+// Before it (04.12–07.12.2026) a thing not on the board opened in a temporary panel on the right with «Pin as block».
 //
 // Pure: unit(dims) — a list tile of that size is a unit (any size on the board); live(dims) — a tile of that size shows
 // what is open in it live (any size on the board): the two size rules every kind of tile asks, instead of gates of its own.
@@ -34,11 +38,16 @@
 //                            is no unit, the column of a unit) → true when it stands there
 //   section(id, spec)        a section over that tile (wc-board-section.js open) → true when it stands there
 //   page(id, pageId)         a page of Docs in that tile (the unit of Docs picks it, else the section Docs over the tile)
-//   lit(thing, wanted)       a thing from outside that stands on the board (or in the panel already): shown there → true
-//   peek(thing, wanted)      the thing in the temporary panel → true when it stands there
+//   lit(thing, wanted, home) a thing from outside that stands on the board on the screen: shown there and lit → true; home —
+//                            the board is its own space's (a list there that names it takes it too)
+//   spaceOf(thing)           the space of its unit ('people', 'agents', 'docs' …), or null
+//   elsewhere(thing, space)  another window holds it or shows that space: it came up there → true (the Mac app; else none)
+//   toSpace(space, wanted, thing) that space on the screen, drawn and known, its lists read → true
+//   place(thing, wanted)     a new Small tile in a free cell of the board on the screen, lit → true
+//   main(thing, wanted)      inside the main block of the space on the screen, lit → true
 // gives: press(id, what) → true when the tile took it; false — not on the board, or the tile cannot (its caller then does
-// what a window without a board does); outside(thing, wanted) → true when the board or the panel shows it, false — no
-// board on the screen (the caller does what a window without a board does). what: { ref, row? , named? } a chat (named false — the board cannot name its place:
+// what a window without a board does); outside(thing, wanted) → a promise: true when a board shows it (or another press came
+// meanwhile), false — no board on the screen, or the thing has no space (the caller does what a window without a board does). what: { ref, row? , named? } a chat (named false — the board cannot name its place:
 // only a unit's row takes it); { section, … } a section (the spec of wc-board-section.js open); { page } a page of Docs.
 (function (global) {
   'use strict';
@@ -59,10 +68,18 @@
       if (what.section) return !!(d.section && d.section(id, what));
       return false;
     }
-    function outside(thing, wanted) {
+    async function outside(thing, wanted) {
+      const still = () => (wanted ? wanted() : true);
       if (!thing || !on()) return false;
-      if (d.lit && d.lit(thing, wanted)) return true;
-      return !!(d.peek && d.peek(thing, wanted));
+      if (d.lit && d.lit(thing, wanted, false)) return true;
+      const sp = d.spaceOf ? d.spaceOf(thing) : null;
+      if (!sp) return false;
+      if (d.elsewhere && d.elsewhere(thing, sp)) return true;
+      if (!d.toSpace || !await d.toSpace(sp, wanted, thing)) return !still();
+      if (!still()) return true;
+      if (d.lit && d.lit(thing, wanted, true)) return true;
+      if (d.place && await d.place(thing, wanted)) return true;
+      return !!(d.main && await d.main(thing, wanted)) || !still();
     }
     return { press, outside, unit, live };
   }

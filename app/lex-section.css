@@ -1248,7 +1248,7 @@ html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) 
 .lex-board-edges[data-on="nw"] > [data-edge="nw"]::before, .lex-board-edges[data-on="ne"] > [data-edge="ne"]::before,
 .lex-board-edges[data-on="sw"] > [data-edge="sw"]::before, .lex-board-edges[data-on="se"] > [data-edge="se"]::before { opacity: 1; }
 .lex-board.is-grid:focus { outline: none; }
-.lex-board-block > .lex-today, .lex-peek-body > .lex-today { height: 100%; box-sizing: border-box; margin: 0; border-radius: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; background: transparent; }
+.lex-board-block > .lex-today { height: 100%; box-sizing: border-box; margin: 0; border-radius: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; background: transparent; }
 .lex-board-block > .lex-today + .lex-today { margin-top: 0; }
 .lex-board-block > .lex-today > .lex-today-head:first-child { position: sticky; top: 0; z-index: 1; background: none; }
 .lex-board.is-grid:not(.is-still):not(.is-locked) .lex-board-block { cursor: default; }
@@ -1397,7 +1397,7 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 .lex-board.is-grid .lex-board-block.is-float { visibility: visible; z-index: 8; box-shadow: var(--shadow-lg); }
 @media (prefers-reduced-motion: reduce) { .lex-board.is-grid .lex-board-block.is-landed::before { animation: none; } }
 /* One cell (1×1): the mark of the block and its number, nothing else; a press opens what it stands for. */
-.lex-board-block > .lex-today.lex-board-icon, .lex-peek-body > .lex-today.lex-board-icon { display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 0; }
+.lex-board-block > .lex-today.lex-board-icon { display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 0; }
 .lex-board-block > .lex-today.lex-board-icon > .lex-today-head:first-child { position: relative; padding: 0; min-height: 0; justify-content: center; }
 .lex-board-icon-head { position: relative; display: flex; align-items: center; justify-content: center; }
 .lex-board-icon-count {
@@ -1424,7 +1424,7 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 /* ── В7.108 a document tile (webchat/wc-board-doc.js, 29.11.2026) ────────────────────────────────────────────────────
  * The page of Docs alive in a tile: the head — the page's name (a press — the list of pages to pick; the rest of the head
  * drags the tile), the word of saving (no «Docs ›» since 04.12.2026); under it the page as the section draws it (lex-doc-editor.css), scrolling inside the tile. */
-.lex-board-block > .lex-today.lex-board-doc, .lex-peek-body > .lex-today.lex-board-doc { display: flex; flex-direction: column; overflow: hidden; }
+.lex-board-block > .lex-today.lex-board-doc { display: flex; flex-direction: column; overflow: hidden; }
 .lex-board-doc-head { flex: 0 0 auto; gap: 8px; }
 .lex-board-doc-title {
   flex: 0 1 auto;
@@ -1523,7 +1523,7 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
  * window's one thread and one field (wc-board-chat.js moves them in; wc-app.css .is-inside sets their room). A chat block
  * not open: its line and its last messages, a press opens it inside. The block a chat is merged into is lit (is-merge),
  * the chat block a message is carried onto too (is-drop) — the yellow of the line of a place. */
-.lex-board-block > .lex-today.lex-board-chat, .lex-peek-body > .lex-today.lex-board-chat { display: flex; flex-direction: column; overflow: hidden; }
+.lex-board-block > .lex-today.lex-board-chat { display: flex; flex-direction: column; overflow: hidden; }
 /* The head of a chat tile (В7.101, В7.132; Gennady 05.12.2026, the canvas «R2 — маленькая пилюля справа», and the same
  * evening: «Я просил, чтобы там не было сверху шапки… Поставь в уголочек!»): no strip at all. The head lies over the top
  * of the chat (absolute, 52 high) and takes no pointer itself — only its controls do; the feed runs from the top of the
@@ -1648,7 +1648,7 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
  * lex-person.css), pressed while the screen of whom the chat is with is open; the empty place — a double click there puts
  * the tile on the whole board. The chat is a column of its tile (.lex-board-unit), the screen another column right of it
  * (.lex-board-ent; .is-alone — in the chat's place), the list of a wide list left of it. A column hidden is display: none. */
-.lex-board-block > .lex-today.lex-board-unit, .lex-peek-body > .lex-today.lex-board-unit { flex-direction: row; }
+.lex-board-block > .lex-today.lex-board-unit { flex-direction: row; }
 .lex-board-pane-chat[hidden], .lex-board-pane-list[hidden] { display: none; }
 .lex-board-chat-head > .lex-board-back { flex: 0 0 44px; margin-right: -2px; }
 /* The name gets its room first (the review of 29.11.2026: in a chat right of a list at 1000 it shrank to 0): the button keeps
@@ -1745,8 +1745,8 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
  * the list on the left — a third of the block, 260 to 380 — and the chat on the right, a line between them; the chat open
  * is the window's one thread and one field (wc-board-chat.js), with no chat — one grey line in the middle. The line of
  * the chat open stands picked. An empty space says so in the middle of its board (В7.61). */
-.lex-board-block > .lex-today.lex-board-list, .lex-peek-body > .lex-today.lex-board-list { display: flex; flex-direction: column; overflow: hidden; }
-.lex-board-block > .lex-today.lex-board-list.is-split, .lex-peek-body > .lex-today.lex-board-list.is-split { flex-direction: row; }
+.lex-board-block > .lex-today.lex-board-list { display: flex; flex-direction: column; overflow: hidden; }
+.lex-board-block > .lex-today.lex-board-list.is-split { flex-direction: row; }
 .lex-board-list-tabs { flex: 0 0 auto; min-width: 0; padding: 0 0 8px; }
 /* The tabs of «Messengers»: the row of tabs with «+» (В7.27, webchat/wc-tab-row.js; wc-app.css, .lex-folder-row). An empty
  * folder of his says so in the middle of the list. */
@@ -1801,7 +1801,7 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 /* ── The unit «list + open» (webchat/wc-board-unit.js; docs/spec/20-chat.md, «Единица: уровни и путь») ──────────────────
  * A tile of a list is a row of columns, one per level: the lists 300 (down to 260), the leaf (a chat, a page, the chat of
  * a news) the rest, never under 320. The first column carries «‹ <parent>» and the path folded under its head. A column previewed (nothing picked yet) is read only. */
-.lex-board-block > .lex-today.lex-board-unit-root, .lex-peek-body > .lex-today.lex-board-unit-root { display: flex; flex-direction: row; overflow: hidden; padding: 0; }
+.lex-board-block > .lex-today.lex-board-unit-root { display: flex; flex-direction: row; overflow: hidden; padding: 0; }
 .lex-unit-col { position: relative; display: flex; flex-direction: column; flex: 0 0 auto; min-width: 0; min-height: 0; overflow: hidden;
   border-right: 1px solid var(--lex-section-line, rgba(127, 127, 127, .25)); outline: none; }
 .lex-unit-col:last-child { border-right: 0; }
