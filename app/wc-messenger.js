@@ -219,9 +219,11 @@
     // its ladder. With the feed, Flow's part follows the signals for these blocks.
     const frame = feed ? null : S.createFrame({ title: 'Messengers', signals: d.signals, events: EVENTS, check: () => reload() });
 
-    // Room for the list and the chat beside it: two levels by the designer's one rule (LexBoard.levels: 260·(k−1) + 320 ≤
-    // the width of the tile), any size by cells; without the board, eight of the sixteen columns.
-    const twoFit = (dims) => (global.LexBoard && global.LexBoard.levels && dims.width > 0 ? global.LexBoard.levels(dims.width) >= 2 : dims.w >= WIDE_W);
+    // Room for the list and the chat beside it: two parts — on the board by the tile's columns (LexBoard.levels: 4 columns
+    // and more, Gennady 07.12.2026), elsewhere by its pixels (levelsPx: 260·(k−1) + 320 ≤ the width); without either, eight
+    // of the sixteen columns.
+    const LB0 = global.LexBoard;
+    const twoFit = (dims) => (LB0 && dims.cells && dims.cells.w > 0 ? LB0.levels(dims.full ? LB0.COLS : dims.cells.w) >= 2 : LB0 && LB0.levelsPx && dims.width > 0 ? LB0.levelsPx(dims.width) >= 2 : dims.w >= WIDE_W);
     const wide = (kind, dims) => kind !== 'pinned' && kind !== 'lexchats' && !!dims && (dims.full || (dims.size === 'L' && twoFit(dims)));
     const rowsNow = () => (answer && Array.isArray(answer.rows) ? answer.rows : []);
     const ownKeys = (id) => (F ? F.keysOf(id) : null);

@@ -945,8 +945,9 @@ html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) 
 .lex-board-col > .lex-today + .lex-today { margin-top: 0; }
 
 /* ── В7.97 the screen of tiles (lex-board.js; Gennady 04.12.2026, «экран как у айпада», boards 5–8 of the mockup) ──────
- * The board of a wide window is one screen: 4 columns × 2 rows of cells that share the board (8 between cells and 8
- * around), no scroll. A tile stands on whole cells at one of four sizes — Small 1×1, Tall 1×2, Wide 2×1, Large 2×2 — and
+ * The board of a wide window is one screen: 8 columns × 6 rows of cells that share the board (8 between cells and 8
+ * around), no scroll (07.12.2026; 4 × 2 before). A tile stands on whole cells, 2, 3, 4, 5, 6 or 8 columns wide and 2, 3, 4
+ * or 6 rows high, and
  * stays where it was put: nothing moves by itself, nothing glides. A tile is a card of 18 rounded corners on the surface;
  * its place is a transform; a line 1 of --line inside it, --line-strong under the mouse (05.12.2026), 2 of --fg while it is
  * the active one (a press in it; Delete takes it off). It has no ⋯ (05.12.2026); it is moved by its head and sized by any edge or corner (the zones of the hand, no handles at rest;
@@ -1189,6 +1190,8 @@ html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) 
   transition: background-color 120ms ease, color 120ms ease, transform 120ms ease;
 }
 .lex-grid-add-face > svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+/* A cell where no new block (2 × 2) fits over it has no button (lex-board.js paintCells, 07.12.2026). */
+.lex-grid-add[hidden] { display: none; }
 .lex-grid-cell:hover > .lex-grid-add, .lex-grid-add:focus-visible, .lex-grid-cell.is-aimed > .lex-grid-add { opacity: 1; }
 .lex-grid-add:focus-visible { outline: none; }
 .lex-grid-add:focus-visible > .lex-grid-add-face { box-shadow: inset 0 0 0 1px var(--line-strong); }
@@ -1269,7 +1272,7 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 .lex-board-block > .lex-skel > .lex-skel-today { height: 100% !important; }
 /* A row's own ⋯ stands over what else lies at the right of a head (item 16b, 29.11.2026). */
 .lex-board.is-grid .lex-board-block .lex-section-row .lex-section-more { position: relative; z-index: 3; }
-/* The pills of an edge in the hand: the size by its corner («Tall»), the neighbour in the way by the edge. In the grid,
+/* The pills of an edge in the hand: the size by its corner («3/8 × 2/6»), the neighbour in the way by the edge. In the grid,
  * not in the tile (its live chat would cover it); their place is a transform (lex-board.js startEdge). */
 .lex-grid > .lex-board-size, .lex-grid > .lex-board-blocked {
   position: absolute;

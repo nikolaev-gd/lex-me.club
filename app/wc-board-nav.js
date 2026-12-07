@@ -22,12 +22,14 @@
 // then the screen. An operation that
 // changes nothing gives false, and its button is not drawn (canUp).
 //
-// The widths — one rule and one pair of numbers (LexBoard: a list 260 and more, what stands open 320 and more): the columns
-// on the screen are the last levels that fit, each list 260, each open thing (a chat, a page, a screen) 320, the last one
-// 320 whatever it is; four at most. So the place of a screen follows: every level that stands — all; no room for the list —
-// the chat and the screen; no room for both — the screen alone in the chat's place. Alone it has «‹» and no ✕, beside — ✕.
-// How wide each column that stands is — widthsOf (the open thing flexes, the others keep the px set by their border);
-// the border itself — splitter, one part for every tile.
+// How many columns stand — in a tile, by its columns on the board (Gennady 07.12.2026, LexBoard.levels: floor(w / 2),
+// three at most — 2–3 columns one, 4–5 two, 6 and 8 three; o.parts of layoutOf), the same on any screen; in a place that is
+// no tile (the window's own chat) by its pixels, one pair of numbers (a list 260 and more, what stands open 320 and more):
+// the last levels that fit, each list 260, each open thing (a chat, a page, a screen) 320, the last one 320 whatever it
+// is. So the place of a screen follows: every level that stands — all; no room for the list — the chat and the screen; no
+// room for both — the screen alone in the chat's place. Alone it has «‹» and no ✕, beside — ✕. How wide each column that
+// stands is — widthsOf (every column keeps its share of the tile: the parts grow with it); the border itself — splitter,
+// one part for every tile.
 //
 // Pure (node, dev-tools/test-lex-today.mjs): fit, columns, place, screenWidth, colWidths, widthsOf, sideRange, levelsOf, layoutOf, cleanPath,
 // isLeaf, pullOf, create.
@@ -84,10 +86,12 @@
   }
 
   // ── pure: the widths ─────────────────────────────────────────────────────────────────────────────────────────────
-  const fit = (width) => global.LexBoard.levels(width);
+  // parts — the columns a tile may show (LexBoard.levels of its columns on the board); none — by the width (px).
+  const fit = (width, parts) => (parts > 0 ? Math.min(LEVELS_MAX, parts) : global.LexBoard.levelsPx(width));
   const opens = (L) => isLeaf(L.kind) || L.kind === 'ent';
-  // How many of the last levels stand at this width, one at least.
-  function columns(levels, width) {
+  // How many of the last levels stand at this width (or, in a tile, as many as its parts), one at least.
+  function columns(levels, width, parts) {
+    if (parts > 0) return Math.max(1, Math.min(LEVELS_MAX, parts, levels.length));
     const w = Number(width) || 0;
     let n = 0;
     let sum = 0;
@@ -108,12 +112,13 @@
   const screenWidth = (width) => Math.max(LEAF_MIN, Math.min(SCREEN_W, (Number(width) || 0) - LEAF_MIN));
   // What a unit shows at width W: the visible columns, the levels folded into «‹», the groups folded into tabs.
   // o.preview(level) → the key a list shows with nothing picked (the right side is never empty), or null; o.ent — a screen
-  // stands open over the last level: 'chat' (inside the column of its chat) or 'agent' (a column of its own).
+  // stands open over the last level: 'chat' (inside the column of its chat) or 'agent' (a column of its own); o.parts — the
+  // columns of a tile (LexBoard.levels of its columns on the board), none — by the width.
   // → { all, vis, folded, crumbs, tabs, k, pv, screen: 'beside' | 'alone' | null, inside } — crumbs: the path above what
   // stands in the first column.
   function layoutOf(levels, width, o) {
     const opt = o || {};
-    const k = fit(width);
+    const k = fit(width, opt.parts);
     const all = levels.map((L) => Object.assign({}, L));
     const last = () => all[all.length - 1];
     // The groups of Messengers are never a column (Gennady 30.11.2026: «вкладки только наверху», as the folders of
@@ -136,7 +141,7 @@
       pv += 1;
     }
     const list = groups ? all.slice(1) : all;
-    const start = Math.max(0, list.length - columns(list, width));
+    const start = Math.max(0, list.length - columns(list, width, opt.parts));
     let vis = list.slice(start);
     // The chats folded too (one column with a chat open): no tabs stand on the screen, the groups are a level of the path
     // again («Messengers › All»).
@@ -147,18 +152,21 @@
     return { all, vis, folded, crumbs, tabs: groups && start === 0, k, pv, screen, inside };
   }
   // The widths of the visible columns (Gennady 02.12.2026, «Границы колонок»; the model of Telegram Desktop and of the
-  // window splitter of WAI-ARIA): the open thing (a chat, a page, the chat of a letter) flexes — it takes what is left and
-  // every change of the tile's width goes to it alone; the columns beside it (the lists, the screen of whom a chat is with)
-  // keep their own width in px: what Gennady set by their border (o.split: the kind of a column → px; the screen — 'ent'),
-  // else the default — a list 300, a screen 360 beside its chat inside the chat's column, 320 as a column of its own. No
-  // leaf — the last list flexes (a passport beside its agent: the agent's list). Never under the minimums the columns
-  // came by (levels(): a list 260, the open thing 320): when the tile cannot hold what is set, the side columns give way
-  // toward their minimums together, each by its share of what it has over its minimum; a column goes only by levels().
-  // o.ent — a screen stands beside the chat inside the leaf (its width is `ent` of the result).
+  // window splitter of WAI-ARIA; 07.12.2026 — by shares): the open thing (a chat, a page, the chat of a letter) flexes — it
+  // takes what is left; the columns beside it (the lists, the screen of whom a chat is with) keep their SHARE of the tile's
+  // width (o.split: the kind of a column → a share 0–1 set by its border; the screen — 'ent'; a px of before, ≥ 1, is px),
+  // else the default share — a list 0.4 of two columns, 0.3 of three; the screen 0.3. So every column grows with the tile
+  // (Gennady 07.12.2026: «части внутри растут пропорционально»). The minimums of the columns (a list 260, the open thing
+  // 320) are floors while they fit: when the tile cannot hold what is set, the side columns give way toward their minimums
+  // together, each by its share of what it has over its minimum; when not even the minimums fit (a tile of 4 columns on
+  // a narrow window), every column keeps its share and no floor. No leaf — the last list flexes (a passport beside its
+  // agent: the agent's list). o.ent — a screen stands beside the chat inside the leaf (its width is `ent` of the result).
   // → { ws: [px | null (flex)], ent: px | null, flex: the index of the column that flexes, sides: [{ i, key, px, min, want }],
   //     room: the least the flexing column keeps (320; a list — 260) } — sides: the columns of px in order, the screen inside
   // the leaf last (i: 'ent').
-  const LIST_DEF = 300;
+  const LIST_DEF = 0.4;
+  const LIST_DEF3 = 0.3;
+  const ENT_DEF = 0.3;
   function widthsOf(vis, width, o) {
     const opt = o || {};
     const W = Math.max(0, Number(width) || 0);
@@ -170,28 +178,40 @@
     const out = { ws, ent: null, flex, sides: [], room: flex >= 0 && !isLeaf(vis[flex].kind) && vis[flex].kind !== 'ent' ? LIST_MIN : LEAF_MIN };
     if (flex < 0) return out;
     const set = opt.split && typeof opt.split === 'object' ? opt.split : {};
-    const own = (key, def, min) => { const v = Math.round(Number(set[key])); return Math.max(min, Number.isFinite(v) && v > 0 ? v : def); };
+    const listDef = vis.length + (inside ? 1 : 0) >= 3 ? LIST_DEF3 : LIST_DEF;
+    // What a column wants, in px: its share of W (or a px of before), else its default share.
+    const want = (key, def) => { const v = Number(set[key]); return v > 0 && v < 1 ? v * W : v >= 1 ? v : def * W; };
     vis.forEach((L, i) => {
       if (i === flex) return;
       const ent = L.kind === 'ent';
       const min = ent ? LEAF_MIN : LIST_MIN;
       const key = ent ? 'ent' : L.kind;
-      const px = own(key, ent ? LEAF_MIN : LIST_DEF, min);
-      out.sides.push({ i, key, min, px, want: px });
+      const w0 = want(key, ent ? ENT_DEF : listDef);
+      out.sides.push({ i, key, min, px: Math.max(min, w0), want: Math.max(min, w0), raw: w0 });
     });
-    if (inside) { const px = own('ent', SCREEN_W, LEAF_MIN); out.sides.push({ i: 'ent', key: 'ent', min: LEAF_MIN, px, want: px }); }
-    const over = out.sides.reduce((a, x) => a + x.px, 0) + out.room - W;
-    const slack = out.sides.reduce((a, x) => a + x.px - x.min, 0);
-    if (over > 0 && slack > 0) {
-      const k = Math.min(1, over / slack);
-      for (const x of out.sides) x.px = x.min + (x.px - x.min) * (1 - k);
+    if (inside) { const w0 = want('ent', ENT_DEF); out.sides.push({ i: 'ent', key: 'ent', min: LEAF_MIN, px: Math.max(LEAF_MIN, w0), want: Math.max(LEAF_MIN, w0), raw: w0 }); }
+    const mins = out.sides.reduce((a, x) => a + x.min, 0) + out.room;
+    if (mins > W) {
+      // Not even the minimums fit: every side column at its share, the open thing the rest.
+      for (const x of out.sides) { x.px = Math.min(x.raw, W); x.want = x.px; x.min = Math.min(x.min, x.px); }
+      out.room = Math.max(0, W - out.sides.reduce((a, x) => a + x.px, 0));
+    } else {
+      const over = out.sides.reduce((a, x) => a + x.px, 0) + out.room - W;
+      const slack = out.sides.reduce((a, x) => a + x.px - x.min, 0);
+      if (over > 0 && slack > 0) {
+        const k = Math.min(1, over / slack);
+        for (const x of out.sides) x.px = x.min + (x.px - x.min) * (1 - k);
+      }
     }
     for (const x of out.sides) {
+      delete x.raw;
       x.px = Math.floor(x.px);
       if (x.i === 'ent') out.ent = x.px; else ws[x.i] = x.px;
     }
     return out;
   }
+  // The share a column's width in px is of a tile this wide (what a border writes: LexBoard.cleanSplit keeps it).
+  const shareOf = (px, width) => (Number(width) > 0 ? Math.round(Math.min(0.95, Math.max(0.05, Number(px) / Number(width))) * 10000) / 10000 : null);
   // The widths alone: [px | null (flex)] (the screen inside the leaf — widthsOf(…).ent).
   const colWidths = (vis, width, o) => widthsOf(vis, width, o).ws;
   // The px a side column may take by its border now: its minimum, and what leaves the others where they stand and the
@@ -432,5 +452,5 @@
     return () => { const h = was; was = false; return h; };
   }
 
-  global.WcBoardNav = { create, fit, columns, place, screenWidth, colWidths, widthsOf, sideRange, splitter, LIST_DEF, levelsOf, layoutOf, cleanPath, isLeaf, pullOf, pressBack, holdBack, wordOf, WORD };
+  global.WcBoardNav = { create, fit, columns, place, screenWidth, colWidths, widthsOf, shareOf, sideRange, splitter, LIST_DEF, levelsOf, layoutOf, cleanPath, isLeaf, pullOf, pressBack, holdBack, wordOf, WORD };
 })(typeof window !== 'undefined' ? window : globalThis);

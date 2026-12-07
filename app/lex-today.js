@@ -89,7 +89,7 @@
 // setTilePath(id, path) (the path a press picked, no step of undo), setCornerChat(id, ref|null, label) (the chat the corner of Lex holds:
 // with a label — a step of undo, without — none), rekeyChat(id, fromKey, ref) (a letter's chat in its place), retitleChat(id, key, title) (the
 // name of a chat tile once known), and for what comes from outside the board (webchat/wc-board-open.js outside): placeNew(pull)
-// → the id of a new Small tile in the first free cell of the space on the screen (null — no cell free), restoreMain(id, any) —
+// → the id of a new 2 × 2 tile in the first free place of the space on the screen (null — no cell free), restoreMain(id, any) —
 // the main block of the space back on its board. No press inside a tile adds a tile or puts one on the whole board
 // (webchat/wc-board-open.js).
 //
@@ -212,33 +212,33 @@
   // checks every default against the rules of the grid) ──
   const cell = (x, y, w, h) => ({ x, y, w, h });
   const T = (id, x, y, w, h, ref) => Object.assign({ id }, ref ? { ref } : {}, cell(x, y, w, h));
-  // The spaces of the screen 4 × 2 (Gennady 04.12.2026, «экран как у айпада»): every default fills the eight cells, of the
-  // four sizes only. The corner of Lex (`lexmain`, the main chat) holds no cell since 07.12.2026: it is the button L at the
-  // bottom right of every space (lex-board.js, `lex` of the layout), and the tile of the fourth column takes the whole
-  // column, going round the button. Today — Your move Tall, Day, Agents, the widget of the calendar (05.12.2026, in the
-  // place of News, which has its space) and the shopping list Small, the chats of Lex Tall; People — the chats with the
-  // chat open Large, the meeting and what waits Small, a page Tall; Agents — the agents and their chats Tall, what waits
-  // and the chats of Lex Small, a page Tall; Docs — the pages Tall, a page Large, the chats of Lex Tall. A space of its own
-  // starts empty, with the button (EMPTY_LAYOUT).
+  // The spaces of the screen 8 × 6 (Gennady 07.12.2026; the 4 × 2 of 04.12.2026 multiplied: x, w × 2, y, h × 3): every
+  // default fills the board, of the allowed sizes only. The corner of Lex (`lexmain`, the main chat) holds no cell since
+  // 07.12.2026: it is the button L at the bottom right of every space (lex-board.js, `lex` of the layout), and the tile of
+  // the last two columns takes their whole height, going round the button. Today — Your move 2×6, Day, Agents, the widget
+  // of the calendar (05.12.2026, in the place of News, which has its space) and the shopping list 2×3, the chats of Lex
+  // 2×6; People — the chats with the chat open 4×6, the meeting and what waits 2×3, a page 2×6; Agents — the agents and
+  // their chats 2×6, what waits and the chats of Lex 2×3, a page 2×6; Docs — the pages 2×6, a page 4×6, the chats of Lex
+  // 2×6. A space of its own starts empty, with the button (EMPTY_LAYOUT).
   const SPACE_DEFS = {
-    today: { v: 2, cols: [], g: 6, tiles: [
-      T('waiting', 0, 0, 1, 2), T('day', 1, 0, 1, 1), T('agents', 2, 0, 1, 1), T('month', 1, 1, 1, 1),
-      T('shopping', 2, 1, 1, 1), T('lexchats', 3, 0, 1, 2),
+    today: { v: 2, cols: [], g: 7, tiles: [
+      T('waiting', 0, 0, 2, 6), T('day', 2, 0, 2, 3), T('agents', 4, 0, 2, 3), T('month', 2, 3, 2, 3),
+      T('shopping', 4, 3, 2, 3), T('lexchats', 6, 0, 2, 6),
     ] },
-    people: { v: 2, cols: [], g: 6, tiles: [
-      T('messenger', 0, 0, 2, 2), T('meeting', 2, 0, 1, 1), T('waiting', 2, 1, 1, 1), T('dpeoplepage', 3, 0, 1, 2, {}),
+    people: { v: 2, cols: [], g: 7, tiles: [
+      T('messenger', 0, 0, 4, 6), T('meeting', 4, 0, 2, 3), T('waiting', 4, 3, 2, 3), T('dpeoplepage', 6, 0, 2, 6, {}),
     ] },
-    agents: { v: 2, cols: [], g: 6, tiles: [
-      T('agents', 0, 0, 1, 2), T('agentchats', 1, 0, 1, 2), T('waiting', 2, 0, 1, 1), T('lexchats', 2, 1, 1, 1),
-      T('dagentpage', 3, 0, 1, 2, {}),
+    agents: { v: 2, cols: [], g: 7, tiles: [
+      T('agents', 0, 0, 2, 6), T('agentchats', 2, 0, 2, 6), T('waiting', 4, 0, 2, 3), T('lexchats', 4, 3, 2, 3),
+      T('dagentpage', 6, 0, 2, 6, {}),
     ] },
-    docs: { v: 2, cols: [], g: 6, tiles: [
-      T('pages', 0, 0, 1, 2), T('ddocspage', 1, 0, 2, 2, {}), T('lexchats', 3, 0, 1, 2),
+    docs: { v: 2, cols: [], g: 7, tiles: [
+      T('pages', 0, 0, 2, 6), T('ddocspage', 2, 0, 4, 6, {}), T('lexchats', 6, 0, 2, 6),
     ] },
   };
-  const EMPTY_LAYOUT = { v: 2, cols: [], g: 6, tiles: [] };
+  const EMPTY_LAYOUT = { v: 2, cols: [], g: 7, tiles: [] };
   // Every block a space may hold (by its id, or by the kind of a tile that stands many times — lex-board.js KIND_OF). Any
-  // of them takes any of the four sizes and draws for its pixels (Gennady 04.12.2026). `list` — a list of levels (a chat
+  // of them takes any allowed size and draws for its pixels (Gennady 04.12.2026). `list` — a list of levels (a chat
   // carried over it lands nowhere); `rows` — a list of rows, not of levels.
   const LIST = { list: true };
   const KNOWN = {
@@ -476,8 +476,8 @@
     // faces, or one line; medium — the lines that fit; large — everything, scrolling inside. The stored layout is the
     // truth; these defaults stand only for a space that has none stored.
     // News (the designer's, 29.11.2026: «News на видное место»): a space of its own on the rail after Docs — the news
-    // Large, the chats of Lex and what waits Tall beside it (the screen 4 × 2, 04.12.2026; the corner of Lex a button, 07.12.2026).
-    const NEWS_DEF = { v: 2, cols: [], g: 6, tiles: [{ id: 'news', x: 0, y: 0, w: 2, h: 2 }, { id: 'lexchats', x: 2, y: 0, w: 1, h: 2 }, { id: 'waiting', x: 3, y: 0, w: 1, h: 2 }] };
+    // 4 × 6, the chats of Lex and what waits 2 × 6 beside it (the screen 8 × 6, 07.12.2026; the corner of Lex a button, 07.12.2026).
+    const NEWS_DEF = { v: 2, cols: [], g: 7, tiles: [{ id: 'news', x: 0, y: 0, w: 4, h: 6 }, { id: 'lexchats', x: 4, y: 0, w: 2, h: 6 }, { id: 'waiting', x: 6, y: 0, w: 2, h: 6 }] };
     const defOf = (sp) => SPACE_DEFS[sp] || (sp === 'news' ? NEWS_DEF : EMPTY_LAYOUT);
     const LISTS = new Set(['messenger', 'pinned', 'agentchats', 'lexchats']);
     const LB = global.LexBoard;
@@ -1039,6 +1039,13 @@
         overflow: (rest) => spillTo(sp, rest),
         // The iPhone's «Add to Today» writes `today-g4` (TodayBoardAdd.swift): its new chats come onto this screen.
         bridge: sp === 'today',
+        // The board's pixels (a layout of the 4 × 2 read takes the widths of its columns as shares of its tiles by them);
+        // not on the screen yet — the window's.
+        size: () => {
+          const sc = engine.el.querySelector('.lex-board-scroll');
+          if (sc && sc.clientWidth > 0) return { width: sc.clientWidth, height: sc.clientHeight };
+          return global.innerWidth > 0 ? { width: global.innerWidth - 72, height: global.innerHeight - 56 } : null;
+        },
       });
       engine.setLocked(!store.ready);
       engine.setLayout(store.layout, true);
@@ -1066,7 +1073,7 @@
       const b = boardOf(key);
       if (!b) return false;
       if (!b.store.ready) { b.store.load().catch(() => null); return false; }
-      return !!LB.freeSpot(b.store.layout, (size && size.w) || 1, (size && size.h) || 1);
+      return !!LB.freeSpot(b.store.layout, (size && size.w) || LB.NEW.w, (size && size.h) || LB.NEW.h);
     }
     // The blocks of before that do not fit the screen of `sp`: a new space «<name> 2» (or 3, 4 … — the first name not
     // taken), laid there in their order; still more — the next one. Nothing is lost.
@@ -1143,7 +1150,7 @@
       if (there) { if (b.engine.light) b.engine.light(there.id); else lightTile(b, there.id); return true; }
       const t = LB.pullBlock(pull);
       if (!t) return false;
-      // Small, in the free cell nearest to its tile (none — nothing: no tile steps aside).
+      // 2 × 2, in the free place nearest to its tile (none — nothing: no tile steps aside).
       const n = edit(b, (l) => {
         const was = LB.leaving(l, pull);
         const from = LB.blockOf(was, fromId);
@@ -1157,14 +1164,14 @@
       return true;
     }
     // ── what comes from outside the board and stands on no tile (Gennady 07.12.2026; docs/spec/20-chat.md, «Что приходит
-    // снаружи»): its space has an empty cell — a new tile Small in the first free cell (reading order), one step of undo,
+    // снаружи»): its space has room — a new tile 2 × 2 in the first free place (reading order), one step of undo,
     // lit. Nothing else moves; no cell free — nothing (the main block of the space takes it, webchat/wc-app.js). → its id.
     function placeNew(pull) {
       const b = boards.get(space);
       if (!b || !boardOn() || !b.store.ready || !pull) return null;
       const t = pull.block ? Object.assign({}, pull.block) : LB.pullBlock(pull);
       if (!t) return null;
-      const n = LB.add(b.store.layout, Object.assign({}, t, { w: 1, h: 1 }));
+      const n = LB.add(b.store.layout, Object.assign({}, t, { w: LB.NEW.w, h: LB.NEW.h }));
       if (!n) return null;
       // A tile on the whole board goes back to its cells first (as a tile lit from outside does, light).
       if (b.engine.focused) b.engine.unfocus();
@@ -1174,7 +1181,7 @@
     }
     // The main block of a space of its own (People — the messenger, Agents — the agents, Docs — the pages; Gennady 07.12.2026:
     // the four spaces stay, each with its main block on the left): it is not on the board — Lex puts it back at its place of
-    // the default when those cells are free (any — Small in the first free cell too); one step of undo. → true when it
+    // the default when those cells are free (any — 2 × 2 in the first free place too); one step of undo. → true when it
     // stands.
     function restoreMain(id, any) {
       const b = boards.get(space);
@@ -1182,8 +1189,8 @@
       if (!id || !b || !boardOn() || !b.store.ready) return false;
       if (LB.blockOf(b.store.layout, id)) return true;
       const was = def && def.tiles.find((t) => t.id === id);
-      const t = was ? JSON.parse(JSON.stringify(was)) : { id, x: 0, y: 0, w: 1, h: 1 };
-      const n = LB.add(b.store.layout, t, t.x, t.y) || (any ? LB.add(b.store.layout, Object.assign({}, t, { w: 1, h: 1 })) : null);
+      const t = was ? JSON.parse(JSON.stringify(was)) : { id, x: 0, y: 0, w: LB.NEW.w, h: LB.NEW.h };
+      const n = LB.add(b.store.layout, t, t.x, t.y) || (any ? LB.add(b.store.layout, Object.assign({}, t, { w: LB.NEW.w, h: LB.NEW.h })) : null);
       if (n && b.engine.focused) b.engine.unfocus();
       return !!(n && record(space, n, 'Returned the main block', 1));
     }
@@ -1233,15 +1240,15 @@
       };
     }
     // The layout as it is now with the tiles of x back. Nobody moved anything since — every tile where it stood; else theirs
-    // stay where they are, and each comes to its own place, or the free one nearest to it at its size, or Small: nothing
+    // stay where they are, and each comes to its own place, or the free one nearest to it at its size, or 2 × 2: nothing
     // steps aside; no cell at all — it stays off.
     function tilesBack(now, x) {
       let l = JSON.parse(JSON.stringify(now));
       for (const t of x.hit) {
         if (LB.blockOf(l, t.id)) continue;
         const at = LB.freeNear(l, t.w, t.h, t);
-        const small = at ? null : LB.freeNear(l, 1, 1, t);
-        const n = at ? LB.add(l, t, at.x, at.y) : small ? LB.add(l, Object.assign({}, t, { w: 1, h: 1 }), small.x, small.y) : null;
+        const small = at ? null : LB.freeNear(l, LB.NEW.w, LB.NEW.h, t);
+        const n = at ? LB.add(l, t, at.x, at.y) : small ? LB.add(l, Object.assign({}, t, { w: LB.NEW.w, h: LB.NEW.h }), small.x, small.y) : null;
         if (n) l = n;
       }
       return l;
@@ -1267,7 +1274,7 @@
         }, () => {});
       });
     }
-    // A block (or a row pulled out of a list: a new chat block, Small) dropped on the entry of another space, or ⋯ → Move to
+    // A block (or a row pulled out of a list: a new chat block, 2 × 2) dropped on the entry of another space, or ⋯ → Move to
     // space: it leaves this board and stands in the first free cell there (row 0 left to right, then row 1) at its size; no
     // such place — nothing changes. One entry of undo takes back both. The layout of the other space is read first, so that
     // the block is added to what it holds, not to its default.
@@ -1541,7 +1548,7 @@
       get lexUp() { const b = boards.get(space); return !!(b && b.engine.lexUp); },
       // Lex answered in the corner while it was folded into its button: the dot on the button (the corner's own space only).
       lexAnswered(sp) { const b = boards.get(sp || space); return !!(b && b.engine.lexAnswered()); },
-      // A tile of the space on the screen on the whole board — Gennady's own act only (a corner past Large, a double click on
+      // A tile of the space on the screen on the whole board — Gennady's own act only (a double click on
       // the empty place of a head or of a chat's feed); no press inside a tile asks for it (webchat/wc-board-open.js) → true when it stands there.
       focus(id) {
         const b = boards.get(space);
@@ -1556,25 +1563,25 @@
       chatBlocks() { const b = boards.get(space); return b ? b.store.layout.tiles.filter(LB.isChat).map((x) => JSON.parse(JSON.stringify(x))) : []; },
       unmerge(id) { const b = boards.get(space); const n = b && boardOn() ? edit(b, (l, cols, hide) => LB.unmerge(l, id, hide, cols)) : null; return !!(n && record(space, n, 'Unmerged chats', n.tiles.length - b.store.layout.tiles.length)); },
       removeBlock(id) { const b = boards.get(space); const n = b && boardOn() ? edit(b, (l, cols, hide) => LB.remove(l, id, hide, cols)) : null; return !!(n && record(space, n, 'Removed a block', -1)); },
-      // A new tile on the space on the screen (the menu «Add block», the list «Chats» put on the board): Small, in the
-      // cell given, or the first free one (row 0 left to right, then row 1); no free cell — nothing (nothing moves to make
-      // room). → true when it stands.
+      // A new tile on the space on the screen (the menu «Add block», the list «Chats» put on the board): 2 × 2, at the
+      // place given (its top left), or the first free one (row 0 left to right, then row 1 …); no room — nothing (nothing
+      // moves to make room). → true when it stands.
       addTile(t, x, y) {
         const b = boardNow();
-        const s1 = t ? Object.assign({}, t, { w: 1, h: 1 }) : null;
+        const s1 = t ? Object.assign({}, t, { w: LB.NEW.w, h: LB.NEW.h }) : null;
         const n = b && s1 ? (x != null && y != null ? LB.add(b.store.layout, s1, x, y) : LB.add(b.store.layout, s1)) : null;
         const ok = !!(n && record(space, n, 'Added a block', 1));
         if (ok && b.engine.light) b.engine.light(s1.id);
         return ok;
       },
-      // The cell a new block of «Add block» takes: the one asked (the empty cell pressed) while it is free, else the
-      // first free one; null — none on this screen.
+      // The place a new block of «Add block» takes (its top left, 2 × 2): the one asked (the empty place pressed) while it
+      // is free, else a free one over that cell, else the first free one; null — none on this screen.
       freeCell(want) {
         const b = boards.get(space);
         if (!b || !boardOn()) return null;
         const l = b.store.layout;
-        if (want && LB.fits(l, { x: want.x, y: want.y, w: 1, h: 1 })) return { x: want.x, y: want.y };
-        return LB.freeSpot(l, 1, 1);
+        if (want && LB.fits(l, { x: want.x, y: want.y, w: LB.NEW.w, h: LB.NEW.h })) return { x: want.x, y: want.y };
+        return (want && LB.freeOver(l, LB.NEW.w, LB.NEW.h, want)) || LB.freeSpot(l, LB.NEW.w, LB.NEW.h);
       },
       // The slot of «Add block» on the board: where its block will stand while the menu is open (null — none).
       aim(cell) { const b = boards.get(space); if (b && b.engine.aim) b.engine.aim(boardOn() ? cell : null); },
@@ -1589,7 +1596,7 @@
         const m = LB.metrics(scroll.clientWidth, scroll.clientHeight);
         const left = g.left + LB.PAD + cell.x * m.sx;
         const top = g.top + LB.PAD + cell.y * m.sy;
-        return { left, top, right: left + m.cw, bottom: top + m.rh };
+        return { left, top, right: left + LB.spanPx(LB.NEW.w, m.cw), bottom: top + LB.spanPx(LB.NEW.h, m.rh) };
       },
       // What a tile shows changed (the page of a document tile picked in its head): the layout keeps it; undoable.
       setTileRef(id, ref) {
@@ -1764,12 +1771,12 @@
       // A chat dropped onto the board from outside it (a row of the panel «Chats»): a chat tile of its own where it fell.
       dropChat(ref, x, y) {
         const b = boards.get(space);
-        const block = b && boardOn() ? LB.chatBlock([ref], 1, 1) : null;
+        const block = b && boardOn() ? LB.chatBlock([ref]) : null;
         return !!(block && b.engine.dropAt(block, x, y));
       },
       // «Add block»: a tile as it would stand, the cell of the board on the screen, a block of this space shown.
       previewOf,
-      // The sizes a block may take: the four of the screen, any block any of them.
+      // The sizes a block may take: every allowed one of the screen, any block any of them.
       sizesFor() { return LB.SIZES.map((z) => [z.w, z.h]); },
       // The cell of the board on the screen (its pixels).
       cell() { const b = boards.get(space); const el = b && b.engine.el.querySelector('.lex-board-scroll'); const m = el && el.clientWidth ? LB.metrics(el.clientWidth, el.clientHeight) : LB.metrics(); return { cw: m.cw, rh: m.rh }; },

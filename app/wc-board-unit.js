@@ -13,9 +13,10 @@
 //   docs        the tree of the pages in one level (opened as in Notion) → page
 //   news        the news → the chat of a news (its card and the talk with Lex)
 //
-// The width — one rule (Gennady 02.12.2026, «Границы колонок»): the open thing flexes and takes every change of the tile's
-// width; a list keeps its own px — 300, or what its border set (the tile's `split`); a list is never under 260, a leaf
-// under 320; the borders between the columns move by the hand and the keys (wc-board-nav.js splitter), a double click
+// The width — one rule (Gennady 02.12.2026, «Границы колонок»; 07.12.2026 — shares): how many columns stand goes by the
+// tile's columns on the board (LexBoard.levels: 2–3 one, 4–5 two, 6 and 8 three); every column keeps its share of the
+// tile's width — a list 0.4 (0.3 of three), or what its border set (the tile's `split`, a share) — and the open thing takes
+// the rest, so the parts grow with the tile; a list is not under 260, a leaf under 320 while those fit; the borders between the columns move by the hand and the keys (wc-board-nav.js splitter), a double click
 // gives the default back. How many stand, what is open, «‹», ✕ and the ways back — wc-board-nav.js, one place for every
 // tile and the window's chat. The levels that do not fit fold into «‹ <parent>» at the left of the head of the first column; the path folded is a second line under the head;
 // holding «‹» or pressing the path opens the menu of the whole path. The groups of Messengers are never a column: they
@@ -143,6 +144,9 @@
   // «хочет рядом — сам увеличивает плитку»). Before it a list smaller than 4×3 of the cells of before was no unit and
   // its row opened a tile of its own beside it.
   const roomy = (dims) => (global.WcBoardOpen ? global.WcBoardOpen.unit(dims) : !!dims);
+  // The columns a tile of these dims may show side by side: by its columns on the board (dims.cells — the grid's cells;
+  // the whole board — all of them), none — by its pixels.
+  const partsOf = (dims) => (dims && dims.cells && Number(dims.cells.w) > 0 ? global.LexBoard.levels(dims.full ? global.LexBoard.COLS : dims.cells.w) : 0);
 
   function create(d) {
     const S = global.LexSection;
@@ -753,8 +757,9 @@
     }
     // ── the unit ──
     // What the unit shows at a width: its levels, the screen open over them, the columns. Nothing is changed by looking
-    // (stale — the screen open stood over a level that is gone).
-    function look(u, root, block, width) {
+    // (stale — the screen open stood over a level that is gone). parts — the columns it may show, by its columns on the
+    // board (LexBoard.levels of dims.cells.w, Gennady 07.12.2026: 3/8 one block, 4/8 two).
+    function look(u, root, block, width, parts) {
       let full = levelsOf(root, u.path, u.rootKey);
       // A tab that is not in the row any more (a folder of his deleted, a built-in one taken off): All, the chat under it stays.
       if (root === 'messengers' && full[1] && d.lists && d.lists.known()) full[1].key = d.lists.tabIn(full[1].key);
@@ -774,7 +779,7 @@
         const c = chatOf(u, root, leafL, full, block);
         if (c === undefined || (c && c.ref && global.LexBoard.refKey(c.ref) === s.key)) ent = 'chat';
       }
-      const lay = layoutOf(levels, width, { preview: (L) => previewKey(u, root, L, block), ent });
+      const lay = layoutOf(levels, width, { preview: (L) => previewKey(u, root, L, block), ent, parts });
       for (const L of lay.all) L.title = titleOf(u, root, L, lay.all, block, lay);
       return { lay, leafL, stale: !!s && !ent };
     }
@@ -820,13 +825,17 @@
           if (c.x.i === 'ent') c.el.style.setProperty('--lex-ent-w', `${px}px`); else c.el.style.width = `${px}px`;
         },
         clear() { if (u.liveSplit) delete u.liveSplit[key]; },
+        // Kept as shares of the tile's width (Gennady 07.12.2026: a border keeps its share as the tile grows); a px of
+        // before still in the set becomes a share by the width now.
         done(px) {
           const next = Object.assign({}, u.split || {});
+          const sh = (v) => N.shareOf(v, u.width);
           if (px == null) delete next[key];
           else {
-            next[key] = px;
-            for (const x of (u.wd ? u.wd.sides : [])) if (x.key !== key && x.px < x.want) next[x.key] = x.px;
+            next[key] = sh(px);
+            for (const x of (u.wd ? u.wd.sides : [])) if (x.key !== key && x.px < x.want) next[x.key] = sh(x.px);
           }
+          for (const k of Object.keys(next)) if (Number(next[k]) >= 1) next[k] = sh(next[k]);
           if (u.liveSplit) delete u.liveSplit[key];
           const ok = d.setSplit ? d.setSplit(u.id, Object.keys(next).length ? next : null) : false;
           if (!ok) refresh();
@@ -912,7 +921,7 @@
       u.ref = (block && block.ref) || null;
       standAgain(u);
       const width = Math.max(0, Number(dims.width) || 0);
-      const { lay, leafL, stale } = look(u, root, block, width);
+      const { lay, leafL, stale } = look(u, root, block, width, partsOf(dims));
       if (stale) closeEnt(u);
       // The widths: the open thing flexes, the others keep what Gennady set by their borders (the tile's `split`; while a
       // border is in the hand — what it says now), wc-board-nav.js widthsOf.
@@ -1416,7 +1425,7 @@
         if (!roomy(dims)) return 1;
         const u = unitOf(id, block);
         u.rootKey = root === 'agent' ? String(block.ref.agent) : null;
-        return look(u, root, block, Math.max(0, Number(dims.width) || 0)).lay.vis.length;
+        return look(u, root, block, Math.max(0, Number(dims.width) || 0), partsOf(dims)).lay.vis.length;
       },
       // For the live checks: the path of a tile on the screen and what it shows.
       _unit: (id) => { const u = units.get(slotOf(id)); return u ? { path: u.path, cols: u.lay ? u.lay.vis.map((L) => ({ kind: L.kind, key: L.key, pv: !!L.pv, title: L.title })) : [], folded: u.lay ? u.lay.folded.map((L) => L.title) : [], tabs: !!(u.lay && u.lay.tabs) } : null; },

@@ -11,7 +11,7 @@
 // with its list at its side on hover (Notion's «+» menu, the cascading menus of macOS): Chats, Calendar, Docs, Agents, Lex,
 // Profi.ru (only with its section), Shopping list (no list: a press adds it). Typing searches every kind and every line —
 // all the chats of the people, all the pages, all the agents, the chats with Lex — up to 9 rows, the kind at the right;
-// nothing found — «New page “…”». One press puts the block in that cell Small and the menu goes: no «Add», no message
+// nothing found — «New page “…”». One press puts the block at that place 2 × 2 and the menu goes: no «Add», no message
 // (⌘Z takes it back). A block that stands once per space and stands here already says «On the board», and its press
 // lights that tile. Escape, a press outside, a scroll, another space close it.
 //
@@ -44,7 +44,7 @@
   const FOUND_MAX = 9;
   const WIDTH = 280;
   const SUB_WIDTH = 300;
-  const NO_CELL = 'No free cell. Remove or shrink a block.';
+  const NO_CELL = 'No free place. Remove or shrink a block.';
   const FULL = 'Leave full screen to add a block.';
   const atOf = (x) => Date.parse((x && (x.at || x.updated_at)) || '') || 0;
   const byRecent = (a, b) => atOf(b) - atOf(a);
@@ -55,8 +55,8 @@
     const has = (id) => !!(d.has && d.has(id));
     const mark = (id) => (S && S.sectionMark ? S.sectionMark(id, 16) : null);
 
-    // ── what can stand (every new block is Small) ──
-    const builtin = (id, label, m) => ({ key: id, label, mark: m, once: id, make: () => ({ id, x: 0, y: 0, w: 1, h: 1 }), here: (ts) => ts.some((t) => t.id === id) });
+    // ── what can stand (every new block is 2 × 2) ──
+    const builtin = (id, label, m) => ({ key: id, label, mark: m, once: id, make: () => ({ id, x: 0, y: 0, w: global.LexBoard.NEW.w, h: global.LexBoard.NEW.h }), here: (ts) => ts.some((t) => t.id === id) });
     // A folder of chats: a messenger by its id, a section of the people by `tab:<id>` (never the channel of the same id).
     const folder = (f, label, title) => ({
       key: `folder:${f}`, label, mark: f === 'archive' ? 'archive' : 'folder',
@@ -157,7 +157,7 @@
       if (!it.once || !d.preview || !it.make) return false;
       if (!offs.has(it.key)) {
         let node = null;
-        try { node = d.preview(it.make(), { w: 4, h: 2, key: '4x2', wide: false, size: 'M', width: 300, height: 150, full: false, cols: 16, cells: { w: 1, h: 1 }, name: 'Small' }); } catch (_) { node = null; }
+        try { node = d.preview(it.make(), { w: 4, h: 2, key: '4x2', wide: false, size: 'M', width: 300, height: 150, full: false, cols: 16, cells: { w: global.LexBoard.NEW.w, h: global.LexBoard.NEW.h }, name: global.LexBoard.sizeName(global.LexBoard.NEW.w, global.LexBoard.NEW.h) }); } catch (_) { node = null; }
         offs.set(it.key, !node);
       }
       return offs.get(it.key);
