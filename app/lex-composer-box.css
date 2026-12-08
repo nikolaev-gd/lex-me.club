@@ -89,21 +89,24 @@
   --lex-composer-countdown-pad-left: 2px;
   --lex-composer-countdown-lead: 60;     /* секунд до предела — показать отсчёт */
   --lex-composer-discard-ask-after: 60;  /* секунд записи — крестик сначала спрашивает */
-  /* Поле чата Lex (STANDARD.md В7.140, «Вариант 3», решение Геннадия 08.12.2026): одна строка 36, скругление 12,
-     без рамки, зоны «+», микрофона и отправки по 36 вровень с краями поля, значки 18, текст сразу за зоной «+»;
-     16 от боков чата и 10 от его низа, над полем лента тает на 64. Носят страница (её чаты в плитках, угол Lex,
-     окно чата) и айфон; расширение остаётся на окошке выше (отложено, CLAUDE.md). */
-  --lex-composer-compact-height: 36px;
+  /* Поле чата Lex (STANDARD.md В7.140, «Вариант 3», решение Геннадия 08.12.2026; с того же дня — «поле 44, полоса под ним
+     56 как голова»): одна строка 44 (как аватар в списке и кнопка), скругление 12, без рамки, зоны «+», микрофона и
+     отправки по 44 вровень с краями поля, значки 20, круг отправки и голоса 36 (В5), текст сразу за зоной «+»; 16 от боков
+     чата, 6 от его низа и 6 над полем — полоса 56; лента кончается в 68 над низом и тает над полем на 68 (до поля 18).
+     Носят страница (её чаты в плитках, угол Lex, окно чата) и айфон; расширение остаётся на окошке выше (отложено,
+     CLAUDE.md). */
+  --lex-composer-compact-height: 44px;
   --lex-composer-compact-radius: 12px;
   --lex-composer-compact-border: 0px;
   --lex-composer-compact-pad: 0px;
-  --lex-composer-compact-btn: 36px;
-  --lex-composer-compact-icon: 18px;
+  --lex-composer-compact-btn: 44px;
+  --lex-composer-compact-dot: 36px;
+  --lex-composer-compact-icon: 20px;
   --lex-composer-compact-text-x: 0px;
   --lex-composer-compact-out-x: 16px;
-  --lex-composer-compact-out-top: 10px;
-  --lex-composer-compact-out-bottom: 10px;
-  --lex-composer-compact-fade: 64px;
+  --lex-composer-compact-out-top: 6px;
+  --lex-composer-compact-out-bottom: 6px;
+  --lex-composer-compact-fade: 68px;
 }
 /* Страница: поле чата Lex — компактное (числа выше). */
 .wc-composer-wrap {
@@ -112,6 +115,7 @@
   --lex-composer-border: var(--lex-composer-compact-border);
   --lex-composer-pad: var(--lex-composer-compact-pad);
   --lex-composer-btn: var(--lex-composer-compact-btn);
+  --lex-composer-dot: var(--lex-composer-compact-dot);
   --lex-composer-text-x: var(--lex-composer-compact-text-x);
   --lex-composer-out-x: var(--lex-composer-compact-out-x);
   --lex-composer-out-top: var(--lex-composer-compact-out-top);

@@ -538,19 +538,20 @@ html[data-lex-embed] .wc-thread { padding-top: 0; }
 html[data-lex-embed-wait] .wc-thread, html[data-lex-embed-wait] .wc-composer-wrap { visibility: hidden; }
 .wc-embed-wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; text-align: center; font-size: 14px; line-height: 20px; color: var(--lex-section-faint, rgba(127, 127, 127, .8)); cursor: pointer; }
 html[data-lex-embed] .wc-thread .wc-turns { padding-top: 8px; padding-left: 16px; padding-right: 16px; padding-bottom: 0; }
-/* The feed ends 64 over the bottom of the chat (В7.140, the render's padding 0 16 64): its last message (with the place of
- * its row of actions under it, В7.78, where a mouse has it) and its 8, the tail 12, then the band of the field less that 12
- * — 64 with the field of one line, more as the field grows (--wc-composer-h). */
-html[data-lex-embed] .wc-thread { padding-bottom: calc(var(--wc-composer-h, 56px) - 12px); }
+/* The feed ends 68 over the bottom of the chat (В7.140, the render's padding 0 16 68, 08.12.2026): its last message (with
+ * the place of its row of actions under it, В7.78, where a mouse has it) and its 8, the tail 12, then the band of the field
+ * (6 + 44 + 6) less 8 — 68 with the field of one line, 18 over the field, more as the field grows (--wc-composer-h). */
+html[data-lex-embed] .wc-thread { padding-bottom: calc(var(--wc-composer-h, 56px) - 8px); }
 /* The feed of a chat tile runs from the top of the tile under its head (В7.101, В7.140) and on under its field, where it
  * fades into the chat's ground; the bottom follows the band's height (--wc-composer-h, watchBarHeights) as the field
  * grows. */
 html[data-lex-embed] .wc-thread {
-  /* The feed fades into the field (В7.140, 08.12.2026): over the last 64 of the chat — 18 over the field of one line, the
-     field and its 10 under it — and higher with the field when it grows (--wc-composer-h, wc-app.js). No bar behind the field. */
+  /* The feed fades into the field (В7.140, 08.12.2026): over the last 68 of the chat — 18 over the field of one line, the
+     field 44 and its 6 under it — and higher with the field when it grows (--wc-composer-h, wc-app.js; 56 is the band of one
+     line, 6 + 44 + 6). No bar behind the field. */
   --lex-feed-end: calc(100% - var(--wc-composer-h, 56px) + 56px);
-  -webkit-mask-image: linear-gradient(to bottom, var(--fg), var(--fg) calc(var(--lex-feed-end) - var(--lex-composer-compact-fade, 64px)), transparent var(--lex-feed-end));
-  mask-image: linear-gradient(to bottom, var(--fg), var(--fg) calc(var(--lex-feed-end) - var(--lex-composer-compact-fade, 64px)), transparent var(--lex-feed-end));
+  -webkit-mask-image: linear-gradient(to bottom, var(--fg), var(--fg) calc(var(--lex-feed-end) - var(--lex-composer-compact-fade, 68px)), transparent var(--lex-feed-end));
+  mask-image: linear-gradient(to bottom, var(--fg), var(--fg) calc(var(--lex-feed-end) - var(--lex-composer-compact-fade, 68px)), transparent var(--lex-feed-end));
 }
 /* The head of the tile lies over the chat (05.12.2026, Gennady: «Убери эту шапку! Поставь в уголочек!»; wc-board-live.js
  * headIn: --lex-head-over — how far it reaches down): the feed runs from the very top of the tile under its corners, its
@@ -603,11 +604,11 @@ html.lex-board-press .lex-live-frame, html.lex-board-gesture .lex-live-frame { p
 .lex-live-frame.is-ready.is-lifting { opacity: 0.35; }
 .lex-live-frame.is-landed { animation: lex-board-landed 600ms ease-out; }
 /* The preview of a live chat while its frame loads for the first time; never over a chat that is up. It stands as the chat
- * will (В7.140): the feed 16 from the sides under the head of 56, the field 36 (radius 12, the bubble's ground, no line)
- * 16 from the sides and 10 from the bottom, no words in it — the field of the chat has none. */
-.lex-live-wait { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 64px 16px 10px; }
+ * will (В7.140): the feed 16 from the sides under the head of 56, the field 44 (radius 12, the bubble's ground, no line)
+ * 16 from the sides and 6 from the bottom, no words in it — the field of the chat has none. */
+.lex-live-wait { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 64px 16px 6px; }
 .lex-live-wait .lex-tile-peek { gap: 18px; }
-.lex-live-wait .lex-tile-cmp { min-height: 36px; padding: 0; border: 0; border-radius: 12px; background: var(--bg-bubble); }
+.lex-live-wait .lex-tile-cmp { min-height: 44px; padding: 0; border: 0; border-radius: 12px; background: var(--bg-bubble); }
 .lex-live-wait .lex-tile-cmp:hover { background: var(--bg-bubble); }
 .lex-live-wait :is(.lex-tile-cmp-hint, .lex-tile-cmp-send) { visibility: hidden; }
 
@@ -1876,8 +1877,9 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 #wc-input::placeholder { color: var(--composer-hint); }
 
 /* «+» and the microphone (view C, 05.12.2026): flat icons 20 in --fg-muted, no circle, at rest or under the cursor.
-   The zone is square, the inner height of the box (--lex-composer-btn: 36 in a tile); the area under a finger stays 44
-   (::before below). The lit microphone is the filled circle 32 inside the zone (padding + background-clip draw it). */
+   The zone is square, the inner height of the box (--lex-composer-btn: 44 in a chat, В7.140); where a zone is smaller
+   than a finger the area under it stays 44 (::before below). The lit microphone is the filled circle (--lex-composer-dot:
+   36 in a chat) inside the zone (padding + background-clip draw it). */
 .wc-composer-btn {
   position: relative;
   width: var(--lex-composer-btn);
@@ -1888,7 +1890,7 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   color: var(--fg-muted);
   flex: none;
 }
-.wc-composer-btn svg { width: var(--lex-composer-compact-icon, 18px); height: var(--lex-composer-compact-icon, 18px); }
+.wc-composer-btn svg { width: var(--lex-composer-compact-icon, 20px); height: var(--lex-composer-compact-icon, 20px); }
 .wc-composer-btn:is(:hover, :active):not(.is-recording) { background-color: transparent; color: var(--fg); }
 /* A zone smaller than a finger takes the finger by 44 all the same (STANDARD.md, 10.1). */
 :is(.wc-composer-btn, .wc-round)::before {
@@ -1964,7 +1966,7 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 /* ── Live ⇄ send ⇄ stop ───────────────────────────────────────────────────
  * One slot, two occupants, stacked (view C, 05.12.2026): at rest the flat wave
  * of the live conversation (--fg-soft, no circle); with words in the field the
- * filled circle 32 of send (--fg, the arrow in --bg); while Lex answers the
+ * filled circle 36 of send (--lex-composer-dot; --fg, the arrow in --bg); while Lex answers the
  * same circle with a square — Stop. They cross-fade, so the change is
  * something you can watch happen — the owner's rule that every change on
  * screen needs a duration and a curve. The microphone stays beside it.
@@ -2003,7 +2005,7 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   background-color: transparent;
   color: var(--fg-soft);
 }
-.wc-voice-btn svg { width: var(--lex-composer-compact-icon, 18px); height: var(--lex-composer-compact-icon, 18px); }
+.wc-voice-btn svg { width: var(--lex-composer-compact-icon, 20px); height: var(--lex-composer-compact-icon, 20px); }
 .wc-voice-btn:hover { color: var(--fg); }
 /* A live conversation is running: the button is the way back to it, the filled circle. */
 .wc-voice-btn.is-active { background-color: var(--accent); color: var(--accent-fg); }
@@ -2621,9 +2623,9 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
    низ экрана занимает клавиатура: полоски там уже нет, а отступ под неё есть.
    Вместе с 14 pt собственного отступа это давало 48 pt чёрной пустоты между
    окошком ввода и клавиатурой (замерено на iPhone 17 Pro, 2026-08-21).
-   Оставляем 10 pt — столько же, сколько сверху, чтобы окошко не липло к
-   клавише вплотную. */
-.wc-root.is-keyboard .wc-composer-wrap { padding-bottom: 10px; }
+   Оставляем столько же, сколько сверху (`--lex-composer-out-top`: 6 у поля чата,
+   В7.140), чтобы окошко не липло к клавише вплотную. */
+.wc-root.is-keyboard .wc-composer-wrap { padding-bottom: var(--lex-composer-out-top, 10px); }
 
 /* ── Клик по словам в ленте ──────────────────────────────────────────────────
  *
