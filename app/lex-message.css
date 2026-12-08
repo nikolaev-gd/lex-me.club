@@ -1161,7 +1161,9 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
 .lex-q .lex-q-foot {
   display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 6px; line-height: 16px;
 }
-.lex-q .lex-q-foot.has-quiet { justify-content: space-between; margin-top: 0; }
+/* 6 under the last choice: the zone of a chip reaches 6 below its frame (::before), and «Пропустить» must start where
+   that zone ends, or the top of «Пропустить» answers with the last choice (08.12.2026). */
+.lex-q .lex-q-foot.has-quiet { justify-content: space-between; margin-top: 6px; }
 .lex-q .lex-q-time { flex: 0 0 auto; color: var(--fg-muted); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
 .lex-q .lex-q-caption {
   flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
