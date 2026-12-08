@@ -161,13 +161,13 @@
 }
 
 /* A bubble as in Telegram (the canvas «Лента Lex», «Текст», 28.11.2026; В7.1): 16/21, inside 4 at the top, 8 at the
- * sides, 5 at the bottom, radius 15, the corner at the side of the speaker 5 — the tail; no wider than 480 and than 86 %
- * of the lane. The slider «Text size» of the page grows its text with the rest. */
+ * sides, 5 at the bottom, radius 15, the corner at the side of the speaker 5 — the tail; its words no wider than 460 and
+ * than 78 % of the lane (В7.140, «Вариант 3», 08.12.2026). The slider «Text size» of the page grows its text with the rest. */
 .lex-bubble {
   position: relative;
   box-sizing: border-box;
   width: fit-content;
-  max-width: min(480px, 86%);
+  max-width: calc(min(460px, 78%) + 16px);
   padding: 4px 8px 5px;
   border-radius: 15px;
   color: var(--fg, var(--lex-plain-fg));
@@ -840,8 +840,11 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
 .lex-avatar.is-24 { width: 24px; height: 24px; font-size: 12px; }
 .lex-avatar.is-28 { width: 28px; height: 28px; font-size: 12px; }
 .lex-avatar.is-36 { width: 36px; height: 36px; font-size: 15px; }
-.lex-avatar.is-48 { width: 48px; height: 48px; font-size: 18px; }
+.lex-avatar.is-48 { width: var(--lex-row-face, 48px); height: var(--lex-row-face, 48px); font-size: var(--lex-row-face-font, 18px); }
 .lex-avatar.is-96 { width: 96px; height: 96px; font-size: 40px; }
+/* The line of a chat in a list of a tile asks 44 (В7.140: --lex-row-face 44, the letter 17); the head of a chat sizes the
+   photo by its own room — 36 in the panel of a tall chat, 28 in the pill of a low one (--lex-avatar-size, --lex-avatar-font). */
+.lex-avatar.is-sized { width: var(--lex-avatar-size, 40px); height: var(--lex-avatar-size, 40px); font-size: var(--lex-avatar-font, 17px); }
 .lex-avatar > img {
   position: absolute;
   inset: 0;

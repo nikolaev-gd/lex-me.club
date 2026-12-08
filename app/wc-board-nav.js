@@ -156,7 +156,8 @@
   // takes what is left; the columns beside it (the lists, the screen of whom a chat is with) keep their SHARE of the tile's
   // width (o.split: the kind of a column → a share 0–1 set by its border; the screen — 'ent'; a px of before, ≥ 1, is px),
   // else the default share — a list 0.4 of two columns, 0.3 of three; the screen 0.3. So every column grows with the tile
-  // (Gennady 07.12.2026: «части внутри растут пропорционально»). The minimums of the columns (a list 260, the open thing
+  // (Gennady 07.12.2026: «части внутри растут пропорционально»). A unit of chats is the one exception (o.listPx, Gennady
+  // 08.12.2026, «Вариант 3»): its list of two columns stands at 320 until its border is moved. The minimums of the columns (a list 260, the open thing
   // 320) are floors while they fit: when the tile cannot hold what is set, the side columns give way toward their minimums
   // together, each by its share of what it has over its minimum; when not even the minimums fit (a tile of 4 columns on
   // a narrow window), every column keeps its share and no floor. No leaf — the last list flexes (a passport beside its
@@ -179,14 +180,16 @@
     if (flex < 0) return out;
     const set = opt.split && typeof opt.split === 'object' ? opt.split : {};
     const listDef = vis.length + (inside ? 1 : 0) >= 3 ? LIST_DEF3 : LIST_DEF;
-    // What a column wants, in px: its share of W (or a px of before), else its default share.
-    const want = (key, def) => { const v = Number(set[key]); return v > 0 && v < 1 ? v * W : v >= 1 ? v : def * W; };
+    // o.listPx — a list of two columns that stands at so many px by default, not at its share (a unit of chats: 320, В7.140).
+    const listPx = Number(opt.listPx) > 0 && vis.length + (inside ? 1 : 0) === 2 ? Number(opt.listPx) : 0;
+    // What a column wants, in px: its share of W (or a px of before), else its default share (or the default px of a list).
+    const want = (key, def) => { const v = Number(set[key]); return v > 0 && v < 1 ? v * W : v >= 1 ? v : def === 'px' ? listPx : def * W; };
     vis.forEach((L, i) => {
       if (i === flex) return;
       const ent = L.kind === 'ent';
       const min = ent ? LEAF_MIN : LIST_MIN;
       const key = ent ? 'ent' : L.kind;
-      const w0 = want(key, ent ? ENT_DEF : listDef);
+      const w0 = want(key, ent ? ENT_DEF : listPx ? 'px' : listDef);
       out.sides.push({ i, key, min, px: Math.max(min, w0), want: Math.max(min, w0), raw: w0 });
     });
     if (inside) { const w0 = want('ent', ENT_DEF); out.sides.push({ i: 'ent', key: 'ent', min: LEAF_MIN, px: Math.max(LEAF_MIN, w0), want: Math.max(LEAF_MIN, w0), raw: w0 }); }

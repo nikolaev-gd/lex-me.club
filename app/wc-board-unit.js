@@ -926,7 +926,9 @@
       // The widths: the open thing flexes, the others keep what Gennady set by their borders (the tile's `split`; while a
       // border is in the hand — what it says now), wc-board-nav.js widthsOf.
       u.split = (block && block.split) || null;
-      const wOpt = { ent: lay.inside && lay.screen === 'beside', split: Object.assign({}, u.split || {}, u.liveSplit || {}) };
+      // A unit of chats (Messengers, a list of chats) stands its list at 320 until its border is moved (В7.140, «Вариант 3»,
+      // Gennady 08.12.2026: the list 320 beside its chat, Big3 and Small3).
+      const wOpt = { ent: lay.inside && lay.screen === 'beside', split: Object.assign({}, u.split || {}, u.liveSplit || {}), listPx: root === 'messengers' || root === 'chats' ? 320 : 0 };
       const wdAll = N.widthsOf(lay.vis, width, wOpt);
       // The list hidden (В7.120): the columns before the open thing (`h` of them) stand in the list over it, at their own
       // widths; the rest share the tile. Too narrow for two columns — one, as before, and no button.
@@ -950,6 +952,8 @@
         u.el.addEventListener('pointerdown', () => { active = u.slot; }, true);
       }
       u.el.dataset.root = root;
+      // A unit of chats (Messengers, a list of chats): its list wears the look of a list of chats (lex-section.css, В7.140).
+      u.el.classList.toggle('is-chats', root === 'messengers' || root === 'chats');
       u.el.dataset.cols = String(lay.vis.length);
       u.el.setAttribute('aria-label', lay.all[0] ? lay.all[0].title : 'List');
       for (const c of u.cols.values()) c.used = false;

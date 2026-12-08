@@ -609,20 +609,31 @@
         + `<rect width='${W}' height='${H}' mask='url(#m)'/></svg>`;
       return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
     }
+    // A ground that casts a shade (box-shadow of the ground a control draws, its ::before or itself): its hole is masked
+    // by its shadow (shadowMask). The head of a chat casts none since 08.12.2026 (В7.140); the button of the list of a
+    // unit that is no unit of chats still does.
+    function shades(c) {
+      const b = getComputedStyle(c, '::before');
+      if (b && b.content && b.content !== 'none' && b.position === 'absolute') return !!b.boxShadow && b.boxShadow !== 'none';
+      const sh = getComputedStyle(c).boxShadow;
+      return !!sh && sh !== 'none';
+    }
     function holesOf(h, r, k, wrap) {
       const pane = h.parentElement;
       const head = pane && pane.classList.contains('lex-board-pane-chat') ? pane.querySelector(':scope > .lex-board-chat-head') : null;
-      const out = { list: [], grounds: [], over: 0 };
+      const out = { list: [], grounds: [], over: 0, panel: false };
       if (!head) return out;
       const hr = head.getBoundingClientRect();
       if (hr.height > 0 && hr.bottom > r.top && hr.top <= r.top + 1) out.over = Math.round((hr.bottom - r.top) / k);
+      // The head of a tall chat is its panel (lex-section.css @container lex-chat, В7.140): the chat's own page draws it over
+      // its feed (headIn), so the feed runs under it blurred; the frame is cut round its controls only, as a low head's.
+      out.panel = out.over > 0 && getComputedStyle(head).getPropertyValue('--lex-head-panel').trim() === '1';
       const cut = (c, bare) => {
-        // the hint of «who is it» is cut as soon as it is let be seen (visibility), so that it fades in over the hole
-        const g = groundOf(c, c.classList.contains('lex-board-tip'));
+        const g = groundOf(c);
         if (!g || g.x + g.w <= r.left || g.x >= r.right || g.y + g.h <= r.top || g.y >= r.bottom) return;
         const q = { x: (g.x - r.left) / k, y: (g.y - r.top) / k, w: g.w / k, h: g.h / k, r: Math.min(g.rad / k, g.w / k / 2, g.h / k / 2) };
         out.list.push(q);
-        if (!bare && !c.classList.contains('lex-board-tip')) out.grounds.push(q);
+        if (!bare && shades(c)) out.grounds.push(q);
       };
       for (const c of head.children) if (!c.matches('.lex-board-head-fill, .lex-today-title')) cut(c);
       // The head of the corner of Lex is its handle (07.12.2026, Gennady: its window is carried by its head onto the board,
@@ -713,15 +724,19 @@
       return `M${n2(x + r)} ${n2(y)}H${n2(x + w - r)}A${n2(r)} ${n2(r)} 0 0 1 ${n2(x + w)} ${n2(y + r)}V${n2(y + h - r)}A${n2(r)} ${n2(r)} 0 0 1 ${n2(x + w - r)} ${n2(y + h)}H${n2(x + r)}A${n2(r)} ${n2(r)} 0 0 1 ${n2(x)} ${n2(y + h - r)}V${n2(y + r)}A${n2(r)} ${n2(r)} 0 0 1 ${n2(x + r)} ${n2(y)}Z`;
     };
     // The head over the chat told to it: --lex-head-over (its first message comes under the head, wc-app.css; no shade at
-    // its top, 05.12.2026); written only when it changed.
-    function headIn(f, over) {
+    // its top, 05.12.2026) and, when the head is the panel of a tall chat (В7.140), data-lex-head-panel — the chat draws
+    // the panel over its feed itself (wc-app.css); written only when it changed.
+    function headIn(f, over, panel) {
       let doc = null;
       try { doc = f.el.contentDocument; } catch (_) { return; }
       const de = doc && doc.documentElement;
-      if (!de || (f.__headDoc === de && f.__headOver === over)) return;
+      const pn = !!(over && panel);
+      if (!de || (f.__headDoc === de && f.__headOver === over && f.__headPanel === pn)) return;
       f.__headDoc = de;
       f.__headOver = over;
+      f.__headPanel = pn;
       if (over) de.style.setProperty('--lex-head-over', `${over}px`); else de.style.removeProperty('--lex-head-over');
+      de.toggleAttribute('data-lex-head-panel', pn);
     }
     // The height of a frame sized while hidden (the corner of Lex folded), told to the chat in it at once: the chat writes
     // its --wc-vh in a frame of its own (wc-app.js watchKeyboard), and WebKit runs no frames in a hidden iframe for a
@@ -760,7 +775,8 @@
         // when it rises.
         const fw = r && h.closest('.lex-board-block.is-folded');
         if (fw) {
-          rows.push(r.width >= 60 && r.height >= 60 ? { f, r: null, W: h.offsetWidth, H: h.offsetHeight, over: holesOf(h, r, 1, fw).over } : { f, r: null });
+          const ho = r.width >= 60 && r.height >= 60 ? holesOf(h, r, 1, fw) : null;
+          rows.push(ho ? { f, r: null, W: h.offsetWidth, H: h.offsetHeight, over: ho.over, panel: ho.panel } : { f, r: null });
           continue;
         }
         if (r && (r.width < 60 || r.height < 60)) r = null;
@@ -787,12 +803,12 @@
         const edge = full ? null : edgeOf(h, r, k, W, H, clip, wrap);
         rows.push({ f, r, W, H, k, clip, wrap, full, edge, notch: full ? null : notchOf(h, wrap, r, edge, k), holes: holesOf(h, r, k, wrap) });
       }
-      for (const { f, r, W, H, k, clip, wrap, full, edge, notch, holes, over } of rows) {
+      for (const { f, r, W, H, k, clip, wrap, full, edge, notch, holes, over, panel } of rows) {
         const s = f.el.style;
         if (!r) {
           if (s.visibility !== 'hidden') s.visibility = 'hidden';
           if (W && H) { const w0 = `${W}px`; const h0 = `${H}px`; if (s.width !== w0) s.width = w0; if (s.height !== h0) s.height = h0; vhIn(f, H); }
-          if (over != null) headIn(f, over);
+          if (over != null) headIn(f, over, panel);
           paintShown(f, false);
           continue;
         }
@@ -827,7 +843,7 @@
         // The window of the corner always has its head: the room measured while it stood folded at its size stays when a
         // measure of the moment finds none, so its feed does not move when it rises.
         const fl = !!(wrap && wrap.classList.contains('is-float'));
-        headIn(f, holes.over || (fl && f.__headOver) || 0);
+        headIn(f, holes.over || (fl && f.__headOver) || 0, holes.over ? holes.panel : !!(fl && f.__headPanel));
         if (s.visibility !== 'visible') s.visibility = 'visible';
         // The marks of the tile under it (a message carried onto it, a tile merged into it) are drawn on the frame too.
         f.el.classList.toggle('is-drop', !!(wrap && wrap.classList.contains('is-drop')));

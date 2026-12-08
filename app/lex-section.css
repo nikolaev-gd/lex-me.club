@@ -357,7 +357,7 @@
 }
 .lex-face.is-24 { width: 24px; height: 24px; border-radius: 6px; }
 .lex-face.is-40 { width: 40px; height: 40px; border-radius: 10px; }
-.lex-face.is-48 { width: 48px; height: 48px; border-radius: 12px; }
+.lex-face.is-48 { width: var(--lex-row-face, 48px); height: var(--lex-row-face, 48px); border-radius: 12px; }
 .lex-face.is-96 { width: 96px; height: 96px; border-radius: 18px; }
 .lex-face .lex-mark { stroke-width: 1.8; }
 /* The sizes are written here too: a host page sizes every svg (the page: 20 and a line of 1.9). */
@@ -365,6 +365,9 @@
 .lex-face.is-40 .lex-mark { width: 20px; height: 20px; }
 .lex-face.is-48 .lex-mark { width: 24px; height: 24px; }
 .lex-face.is-96 .lex-mark { width: 48px; height: 48px; }
+/* A place that sizes the face by its own room (the head of a chat, В7.140): --lex-avatar-size. */
+.lex-face.is-sized { width: var(--lex-avatar-size, 40px); height: var(--lex-avatar-size, 40px); border-radius: calc(var(--lex-avatar-size, 40px) / 4); }
+.lex-face.is-sized .lex-mark { width: calc(var(--lex-avatar-size, 40px) / 2); height: calc(var(--lex-avatar-size, 40px) / 2); }
 .lex-face.is-quiet { background: var(--lex-section-hover, rgba(127, 127, 127, .14)); color: var(--lex-section-muted, rgba(127, 127, 127, .95)); }
 .lex-face.is-service { background: transparent; }
 .lex-face.is-service > svg { display: block; width: 100%; height: 100%; }
@@ -1529,15 +1532,25 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
  * not open: its line and its last messages, a press opens it inside. The block a chat is merged into is lit (is-merge),
  * the chat block a message is carried onto too (is-drop) — the yellow of the line of a place. */
 .lex-board-block > .lex-today.lex-board-chat { display: flex; flex-direction: column; overflow: hidden; }
-/* The head of a chat tile (В7.101, В7.132; Gennady 05.12.2026, the canvas «R2 — маленькая пилюля справа», and the same
- * evening: «Я просил, чтобы там не было сверху шапки… Поставь в уголочек!»): no strip at all. The head lies over the top
- * of the chat (absolute, 52 high) and takes no pointer itself — only its controls do; the feed runs from the top of the
- * tile under the corners. The live chat is a frame in a layer over the tiles (wc-board-live.js): the frame covers the whole
- * pane and is cut round each control of the head that is shown (its clip-path, holes), so «‹», the pill, the pencil and
- * the tabs are pressed through it and the rest of the corner is the feed's. «‹» stands in its zone 44 at 4 from the top and
- * the left, the pill «who is it» and the pencil end 10 from the right, their centre 26 from the top — the centre of «‹».
- * The pill carries the tile (moved at once); a double click on an empty place of the feed puts it on the whole board. */
-.lex-board-pane-chat.is-live { position: relative; }
+/* The head of a chat tile (В7.101, В7.140; «Вариант 3», Gennady 08.12.2026 — the canvas «Вариант 3: перерисовка», boards
+ * Big3 and Small3). The place of a chat is a ground of its own, --bg-chat: a step under the list beside it, no line
+ * between them. The head lies over the top of the chat (absolute, 56 high) and takes no pointer itself — only its controls
+ * do; the feed runs from the top of the tile under it. Which head it is, the chat's OWN height says, against the window
+ * (a size container on the place of the chat — the top document asks: the frame of the chat cannot, its 50vh is half of
+ * itself):
+ *   taller than half the window — the panel: --bg-chat 92 % over the feed blurred 14 (drawn by the chat's own page, over
+ *     its feed: wc-app.css html[data-lex-head-panel]), no line, no shade; the photo 36 at 16
+ *     from the left, 12 to the name and what is said of him (16/600) over the line of the chat (13 --fg-muted), all
+ *     centred 28 from the top — the axis of the search of the list beside it; the square of Lex 36 at 16 from the right;
+ *   lower — no panel (05.12.2026, «Убери эту шапку! Поставь в уголочек!»): a row 10 from the top and 16 from the sides,
+ *     the pill of the name at the left (36 high, radius 12, --bg-raised with a line 1 of --line, the photo 28 at 3 inside
+ *     the line, 8 to the name 15/600 — the name alone; what is said of him comes into the pill under the mouse), the
+ *     square of Lex 36 at the right.
+ * Every visible 36 stands in a zone 44 high (the finger). The live chat is a frame in a layer over the tiles
+ * (wc-board-live.js): it is cut round each control of the head (its clip-path, holes), so the controls are pressed
+ * through it. The pill carries the tile (moved at once); a double click on an empty
+ * place of the head puts it on the whole board. */
+.lex-board-pane-chat.is-live { position: relative; container: lex-chat / size; background: var(--bg-chat); --lex-corner-r: 12px; }
 .lex-board-pane-chat.is-live > .lex-board-chat-head { position: absolute; top: 0; left: 0; right: 0; z-index: 2; pointer-events: none; }
 .lex-board-pane-chat.is-live > .lex-board-chat-head > * { pointer-events: auto; }
 .lex-board-pane-chat.is-live > .lex-board-chat-head > :is(.lex-board-head-fill, .lex-today-title) { pointer-events: none; }
@@ -1545,8 +1558,7 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
  * its frame gives that place up, wc-board-live.js holesOf): its empty place takes the press, a hand over it. */
 .lex-board-pane-chat.is-live > .lex-board-corner-head > .lex-board-head-fill { pointer-events: auto; cursor: grab; }
 .lex-board-chat-head { flex: 0 0 auto; gap: 8px; padding: 0 6px 0 12px; }
-.lex-board-chat.is-live > .lex-board-chat-head { padding-left: 4px; }
-.lex-board-pane-chat > .lex-board-chat-head { height: 52px; min-height: 0; padding: 4px calc(10px + var(--lex-head-more, 0px)) 4px 4px; gap: 8px; background: transparent; }
+.lex-board-pane-chat > .lex-board-chat-head { height: 56px; min-height: 0; padding: 6px calc(16px + var(--lex-head-more, 0px)) 6px 16px; gap: 8px; background: transparent; }
 /* A tile has no ⋯ (05.12.2026, «Плитка без меню ⋯»): the pill's photo stands 26 from the top and 26 from the right of the
  * tile, the point of «‹» at the left. On the whole board the exit button stands there: the right end of the last head keeps
  * its room. */
@@ -1554,38 +1566,49 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 .lex-board-block .lex-unit-col:not(:last-child) .lex-board-pane-chat > .lex-board-chat-head { --lex-head-more: 0px; }
 /* The ground of «‹», the pencil, the panel of a unit and the row of tabs: the one ground of a corner (--lex-corner-*). */
 .lex-board-glass { background: var(--lex-corner-bg); border: 1px solid var(--lex-corner-line); border-radius: var(--lex-corner-r); }
-/* «‹» and the pencil: a square 32 of the one ground of a corner in the zone 44 («‹»), a square 32 (the pencil, 8 left of the pill). */
-.lex-board-chat-head > .lex-board-back.lex-board-glass, .lex-board-chat-head > .lex-unit-back { position: relative; flex: 0 0 44px; width: 44px; height: 44px; margin: 0; padding: 0; border: 0; background: none;
+/* «‹» and the pencil: a square 36 of the one ground of a corner in a zone 36 × 44 (В7.140). */
+.lex-board-chat-head > .lex-board-back.lex-board-glass, .lex-board-chat-head > .lex-unit-back { position: relative; flex: 0 0 36px; width: 36px; height: 44px; margin: 0; padding: 0; border: 0; background: none;
   -webkit-backdrop-filter: none; backdrop-filter: none; color: var(--fg-soft, var(--fg)); }
-.lex-board-chat-head > .lex-board-back::before, .lex-board-chat-head > .lex-unit-back::before { content: ""; position: absolute; left: 6px; top: 6px; width: 32px; height: 32px; box-sizing: border-box; border-radius: var(--lex-corner-r);
+.lex-board-chat-head > .lex-board-back::before, .lex-board-chat-head > .lex-unit-back::before { content: ""; position: absolute; left: 0; top: 4px; width: 36px; height: 36px; box-sizing: border-box; border-radius: var(--lex-corner-r);
   background: var(--lex-corner-bg); border: 1px solid var(--lex-corner-line); }
 .lex-board-chat-head > .lex-board-back:hover::before, .lex-board-chat-head > .lex-unit-back:hover::before { background: var(--lex-corner-hover); }
 .lex-board-chat-head > :is(.lex-board-back, .lex-unit-back):is(:hover, :active) { background: none; }
 /* The panel of a unit (В7.120) in the head of its chat: the same square 32, under the mouse, beside «‹». */
 .lex-board-chat-head > .lex-board-back svg, .lex-board-chat-head > .lex-unit-back svg { position: relative; width: 18px; height: 18px; }
-.lex-board-chat-head > .lex-unit-back.has-name { width: 44px; max-width: none; padding: 0; }
+.lex-board-chat-head > .lex-unit-back.has-name { width: 36px; max-width: none; padding: 0; }
 .lex-board-chat-head > .lex-unit-back > .lex-unit-back-name { display: none; }
-.lex-board-chat-head > .lex-board-new { flex: 0 0 32px; width: 32px; height: 32px; padding: 0; box-sizing: border-box; border: 1px solid var(--lex-corner-line); border-radius: var(--lex-corner-r); background: var(--lex-corner-bg); color: var(--fg-soft, var(--fg)); opacity: 0; transition: opacity 120ms ease; }
-.lex-board-chat-head > .lex-board-new:hover { background: var(--lex-corner-hover); }
-.lex-board-chat-head > .lex-board-new svg { width: 18px; height: 18px; }
+.lex-board-chat-head > .lex-board-new { position: relative; isolation: isolate; flex: 0 0 36px; width: 36px; height: 44px; padding: 0; box-sizing: border-box; border: 0; border-radius: 0; background: none; color: var(--fg-soft, var(--fg)); opacity: 0; transition: opacity 120ms ease; }
+.lex-board-chat-head > .lex-board-new::before { content: ""; position: absolute; inset: 4px 0; z-index: -1; box-sizing: border-box; border-radius: var(--lex-corner-r); background: var(--lex-corner-bg); border: 1px solid var(--lex-corner-line); }
+.lex-board-chat-head > .lex-board-new:is(:hover, :active) { background: none; }
+.lex-board-chat-head > .lex-board-new:hover::before { background: var(--lex-corner-hover); }
+.lex-board-chat-head > .lex-board-new svg { width: 16px; height: 16px; }
 .lex-board-block:is(:hover, .is-pointed) .lex-board-chat-head > .lex-board-new, .lex-board-chat-head > .lex-board-new:focus-visible, .lex-board-pane-chat:hover > .lex-board-chat-head > .lex-board-new { opacity: 1; }
 @media (hover: none) { .lex-board-chat-head > .lex-board-new { opacity: 1; } }
-/* The pill «who is it» (В7.132): 32 high, padding 0 3 0 12, the name 14/600 --fg, 8, the photo 24 (its centre 26 from the
- * top and the right of the tile). It never changes its width: who it is comes as the hint under the corner (below, «The
- * hint of who is it»). */
+/* The pill «who is it» (В7.140): its ground 36 high in its zone 44, inside 4 at the left (the photo 28 at 3 inside the
+ * line) and 12 at the right, 8 between the photo and the name 15/600 --fg. What is said of him comes into the pill after
+ * the name under the mouse (300 ms), the keys' focus or a first touch: the pill widens; Escape folds it. */
 .lex-board-pill, .lex-board-ent-back.is-glass { position: relative; isolation: isolate; display: inline-flex; align-items: center; box-sizing: border-box; height: 44px; margin: 0;
   border: 0; border-radius: 0; background: none; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
-.lex-board-pill { flex: 0 1 auto; gap: 8px; min-width: 0; max-width: calc(100% - 50px); padding: 0 3px 0 12px; }
-/* The ground of the pill: 32 high in its zone 44, the one ground of a corner (--lex-corner-*). */
-.lex-board-pill::before, .lex-board-ent-back.is-glass::before { content: ""; position: absolute; inset: 6px 0; z-index: -1; box-sizing: border-box; border-radius: var(--lex-corner-r);
+.lex-board-pill { flex: 0 1 auto; gap: 8px; min-width: 0; max-width: calc(100% - 50px); padding: 0 12px 0 4px; }
+/* The ground of the pill: 36 high in its zone 44, the one ground of a corner (--lex-corner-*). */
+.lex-board-pill::before, .lex-board-ent-back.is-glass::before { content: ""; position: absolute; inset: 4px 0; z-index: -1; box-sizing: border-box; border-radius: var(--lex-corner-r);
   background: var(--lex-corner-bg); border: 1px solid var(--lex-corner-line); }
 .lex-board-pill:is(:hover, :active), .lex-board-ent-back.is-glass:is(:hover, :active) { background: none; }
 .lex-board-pill:hover::before, .lex-board-ent-back.is-glass:hover::before { background: var(--lex-corner-hover); }
 .lex-board-pill:focus-visible, .lex-board-ent-back.is-glass:focus-visible { outline: none; }
 .lex-board-pill:focus-visible::before, .lex-board-ent-back.is-glass:focus-visible::before { outline: 2px solid var(--line-strong); outline-offset: 2px; }
-.lex-board-pill.is-still { padding-right: 12px; cursor: inherit; }
-.lex-board-pill-words { display: flex; flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; font-size: 14px; line-height: 20px; }
-.lex-board-pill-name { flex: 0 0 auto; font-weight: 600; color: var(--fg); }
+.lex-board-pill.is-still { cursor: inherit; }
+.lex-board-pill-words { display: flex; flex-direction: column; flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; font-size: 15px; line-height: 20px; }
+.lex-board-pill-line { display: flex; min-width: 0; overflow: hidden; font-weight: 600; color: var(--fg); }
+/* The name never wider than its line: a name too long ends in «…», what is said of him gives way first. */
+.lex-board-pill-name { flex: 0 0 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: var(--fg); }
+/* What is said of him: folded in a low chat, in the pill 300 ms after the mouse rests on it (at once off), in the regular
+   weight and --fg-soft (Small3); in the panel of a tall chat — whole, as the name (Big3: «Анна · куратор проекта» 16/600). */
+.lex-board-pill-about { flex: 0 1 auto; min-width: 0; max-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 400; color: var(--fg-soft); transition: max-width 0s linear; }
+.lex-board-who.has-about:is(:hover, :focus-visible, .is-open):not(.is-shut) .lex-board-pill-about { max-width: 600px; transition-delay: 300ms; }
+/* The line of the chat under the name: the panel of a tall chat only. */
+.lex-board-pill-sub { display: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 13px; line-height: 17px; font-weight: 400; color: var(--fg-muted); }
+.lex-board-pill.is-still { padding: 0 12px; }
 .lex-board-pill.is-still .lex-board-pill-name { flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; }
 /* The square of «who is it» and the buttons beside it (05.12.2026 evening, Gennady: «Заебали эти пилюли — делать их
  * похожими на квадратную кнопку справа (⋯): квадратик с закруглёнными углами… Фон… более матовый»): 32 high, radius
@@ -1594,21 +1617,22 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 .lex-board-pill::before, .lex-board-square::before { border-radius: var(--lex-corner-r); background: var(--lex-corner-bg); }
 .lex-board-pill:hover::before, .lex-board-square:hover::before { background: var(--lex-corner-hover); }
 .lex-board-pill.is-still:hover::before { background: var(--lex-corner-bg); }
-/* «Only the talk with the person» (wc-board-chat.js cleanButton): a square 32 left of «who is it», 8 between them, the
- * spark 20 --fg-muted; on — struck through, --fg on --bg-active. */
-.lex-board-chat-head > .lex-board-square { position: relative; isolation: isolate; flex: 0 0 32px; width: 32px; height: 44px; margin: 0; padding: 0; border: 0;
-  border-radius: 0; background: none; color: var(--fg-muted); }
+/* The square of Lex — «only the talk with the person» (wc-board-chat.js cleanButton; В7.140): 36 in a zone 36 × 44 in the
+ * very corner of the head, the spark 16 --fg-soft; on — struck through, --fg on --bg-active. */
+.lex-board-chat-head > .lex-board-square { position: relative; isolation: isolate; flex: 0 0 36px; width: 36px; height: 44px; margin: 0; padding: 0; border: 0;
+  border-radius: 0; background: none; color: var(--fg-soft); }
 .lex-board-chat-head > .lex-board-square:is(:hover, :active) { background: none; color: var(--fg); }
-.lex-board-square::before { content: ""; position: absolute; inset: 6px 0; z-index: -1; box-sizing: border-box; border: 1px solid var(--lex-corner-line); }
-.lex-board-chat-head:has(> .lex-board-clean) > :is(.lex-board-pill, .lex-board-tabs) { max-width: calc(100% - 90px); }
-.lex-board-square svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.lex-board-square::before { content: ""; position: absolute; inset: 4px 0; z-index: -1; box-sizing: border-box; border: 1px solid var(--lex-corner-line); }
+/* The square of Lex 36 at the right and 8 before it and before the empty place (В7.140). */
+.lex-board-chat-head:has(> .lex-board-clean) > :is(.lex-board-pill, .lex-board-tabs) { max-width: calc(100% - 52px); }
+.lex-board-square svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .lex-board-square.is-on { color: var(--fg); }
 .lex-board-square.is-on::before, .lex-board-square.is-on:hover::before { background: var(--lex-corner-on); }
 .lex-board-square:focus-visible { outline: none; }
 .lex-board-square:focus-visible::before { outline: 2px solid var(--line-strong); outline-offset: 2px; }
-.lex-board-pill-face { flex: 0 0 24px; }
+.lex-board-pill-face { flex: 0 0 auto; --lex-avatar-size: 28px; --lex-avatar-font: 13px; }
 .lex-board-who.lex-board-pill[aria-pressed="true"]::before { background: var(--lex-corner-on); }
-@media (prefers-reduced-motion: reduce) { .lex-board-tip, .lex-board-chat-head > .lex-board-new { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .lex-board-chat-head > .lex-board-new { transition: none; } }
 .lex-board-chat-head > .lex-today-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The place of a live chat in its tile (its frame stands over it, wc-board-live.js); the ring of the tile in work. */
 .lex-board-live-host { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; }
@@ -1621,9 +1645,9 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 .lex-board-chat-head > .wc-find-open { flex: 0 0 auto; }
 .lex-board-chat-head > .wc-find { padding: 0 6px 0 8px; }
 .lex-board-tabs { display: flex; flex: 1 1 auto; gap: 6px; min-width: 0; padding: 4px 0; overflow-x: auto; scrollbar-width: none; }
-/* The tabs of a merged tile stand in the pill's place, on the same ground, as high (В7.132): 32, the radius of a corner. */
-.lex-board-chat-head > .lex-board-tabs.lex-board-glass { flex: 0 1 auto; align-items: center; gap: 2px; height: 32px; box-sizing: border-box; max-width: calc(100% - 50px); padding: 0 3px; border-radius: var(--lex-corner-r); }
-.lex-board-chat-head > .lex-board-tabs > .lex-board-tab { height: 26px; min-height: 0; padding: 0 10px; border-radius: calc(var(--lex-corner-r) - 3px); font-size: 14px; }
+/* The tabs of a merged tile stand in the pill's place, on the same ground, as high (В7.140): 36, the radius of a corner. */
+.lex-board-chat-head > .lex-board-tabs.lex-board-glass { flex: 0 1 auto; align-items: center; gap: 2px; height: 36px; box-sizing: border-box; max-width: calc(100% - 50px); padding: 0 3px; border-radius: var(--lex-corner-r); }
+.lex-board-chat-head > .lex-board-tabs > .lex-board-tab { height: 30px; min-height: 0; padding: 0 10px; border-radius: 8px; font-size: 15px; }
 /* A tab keeps its short name whole and never shrinks (zahod 4: a second tab was cut to «Мар»); the row scrolls sideways. */
 .lex-board-tab { flex: none; white-space: nowrap; }
 /* The tab on the screen opens the screen of whom its chat is with: pressed again — it stands pressed while it is open. */
@@ -1650,7 +1674,7 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
  * (.lex-board-ent; .is-alone — in the chat's place), the list of a wide list left of it. A column hidden is display: none. */
 .lex-board-block > .lex-today.lex-board-unit { flex-direction: row; }
 .lex-board-pane-chat[hidden], .lex-board-pane-list[hidden] { display: none; }
-.lex-board-chat-head > .lex-board-back { flex: 0 0 44px; margin-right: -2px; }
+.lex-board-chat-head > .lex-board-back { flex: 0 0 36px; margin-right: 0; }
 /* The name gets its room first (the review of 29.11.2026: in a chat right of a list at 1000 it shrank to 0): the button keeps
    the face and at least 60 of the name (2 + 36 + 8 + 60 + 10), the name and its line end in «…». It gives way first down
    to that, then the empty place (24, a double click there) goes; a head with no room for the magnifier too hides it. */
@@ -1661,13 +1685,12 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 /* Tabs take the room before the empty place: the place never covers a tab (the review: the tab on the screen half under
    it); the row of tabs scrolls and keeps the tab on the screen in view (wc-board-chat.js headOf). */
 .lex-board-chat-head > .lex-board-tabs { flex: 0 1 auto; }
-.lex-board-block .lex-board-pane-chat:not(:last-child) > .lex-board-chat-head { padding-right: 6px; }
+.lex-board-block .lex-board-pane-chat:not(:last-child) > .lex-board-chat-head { padding-right: 16px; }
 /* A soft shadow under each button of a corner (Gennady 06.12.2026, the page of variants, underlay 1 «мягкая тень у каждой
- * кнопки» — in place of the plate of v1.565.1 and the haze of v1.565.8; STANDARD.md В7.132): every ground 32 of a corner
- * — «who is it» or the row of tabs, the clean view, the pencil, the button of the list, «‹»; in a section, a page of Docs
- * and a list their «‹», title, count, squares and ✕ — casts its own shadow 0 2 8 --shadow under it. No common spot, no
- * plate, no blur. Over a live chat the frame is masked by the same shadows (wc-board-live.js shadowMask), so the shadow
- * lies on the feed as it would on the tile. */
+ * кнопки» — in place of the plate of v1.565.1 and the haze of v1.565.8; STANDARD.md В7.132): in a section, a page of Docs
+ * and a list their «‹», title, count, squares and ✕, and the button of the list of a unit that is no unit of chats, cast
+ * their own shadow 0 2 8 --shadow. No common spot, no plate, no blur. The head of a chat has none since 08.12.2026
+ * (В7.140, below). */
 .lex-board, .lex-board-block { --lex-corner-shadow: 0 2px 8px var(--shadow, var(--lex-dark-shadow)); }
 :is(.lex-board-block > .lex-today, .lex-board-block .lex-unit-col > .lex-today, .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > :is(.lex-today-title:not(:empty), .lex-today-count, .lex-tile-hsub, .lex-today-link, .lex-unit-word),
 :is(.lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-tools > .lex-section-icon, .lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-board-ent-close, .lex-board-block .lex-board-sec .lex-section-slot > .lex-section-head-action)::before,
@@ -1675,25 +1698,68 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 .lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-title,
 .lex-board-block .lex-board-sec .lex-section > .lex-section-bar .lex-section-head,
 .lex-board-doc-head > :is(.lex-board-doc-title, .lex-board-doc-state:not(:empty)),
-.lex-board-chat-head > .lex-board-tabs.lex-board-glass,
-.lex-board-chat-head > :is(.lex-board-back, .lex-unit-back, .lex-board-pill, .lex-board-square)::before,
-.lex-board-unit-root > .lex-unit-panel.is-in::before,
-.lex-board-chat-head > .lex-board-new,
+.lex-board-unit-root:not(.is-chats) > .lex-unit-panel.is-in::before,
 .lex-board-ent-back.is-glass::before { box-shadow: var(--lex-corner-shadow); }
-/* The hint of «who is it» (wc-board-chat.js hintOf; Gennady 05.12.2026 ~22:00, the page of variants, «раскрытие 3»): one
- * line under the corner, 8 under «who is it» and 4 right of its edge: the name 13/600 --fg whole, « · » and
- * what is said of him 13/400 --fg-muted cut with «…»; at most the head less 16. On the ground of a corner with its line,
- * radius 8, inside 4 8. It comes 300 ms after the mouse, the keys' focus or a first touch rests on «who is it», by opacity
- * in 120 ms (visibility lets the live chat cut its hole at once); Escape (is-shut) and the mouse gone take it away in
- * 80 ms. Nothing moves. */
-.lex-board-tip { position: absolute; z-index: 3; top: 50px; right: calc(6px + var(--lex-head-more, 0px)); display: flex; max-width: calc(100% - 16px); box-sizing: border-box;
-  padding: 4px 8px; border: 1px solid var(--lex-corner-line); border-radius: 8px; background: var(--lex-corner-bg); font-size: 13px; line-height: 18px; white-space: nowrap;
-  pointer-events: none; visibility: hidden; opacity: 0; transition: opacity 80ms ease-out, visibility 0s linear 80ms; }
-.lex-board-block .lex-board-pane-chat:not(:last-child) > .lex-board-chat-head > .lex-board-tip { right: 2px; }
-.lex-board-tip-name { flex: 0 0 auto; font-weight: 600; color: var(--fg); }
-.lex-board-tip-about { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg-muted); }
-.lex-board-chat-head > .lex-board-who.has-about:is(:hover, :focus-visible, .is-open):not(.is-shut) ~ .lex-board-tip { visibility: visible; opacity: 1;
-  transition: opacity 120ms ease-out 300ms, visibility 0s linear 300ms; }
+/* No shade under the buttons of the head of a chat (В7.140, Gennady 08.12.2026, «Вариант 3»): they lie on the chat's own
+ * ground, the frame is cut round them bare (wc-board-live.js holesOf: a ground with no shade is no shadow mask). */
+/* ── A tall chat: the panel (В7.140) — the chat's own height over half the window ─────────────────────────────────────── */
+@container lex-chat (height > 50vh) {
+  /* The panel itself is drawn by the chat's own page, over its feed (wc-app.css, html[data-lex-head-panel]): the feed
+     runs under it blurred. The head here only says it is a panel (wc-board-live.js holesOf reads --lex-head-panel and
+     tells the frame) and keeps its controls, each cut out of the frame. */
+  .lex-board-pane-chat.is-live > .lex-board-chat-head { --lex-head-panel: 1; }
+  .lex-board-pane-chat.is-live > .lex-board-chat-head > .lex-board-who { gap: 12px; padding: 0; }
+  .lex-board-pane-chat.is-live > .lex-board-chat-head > .lex-board-who::before { inset: 4px -8px; background: transparent; border-color: transparent; }
+  .lex-board-pane-chat.is-live > .lex-board-chat-head > .lex-board-who:hover::before { background: var(--bg-hover); }
+  .lex-board-pane-chat.is-live > .lex-board-chat-head > .lex-board-who[aria-pressed="true"]::before { background: var(--bg-active); }
+  .lex-board-pane-chat.is-live > .lex-board-chat-head > .lex-board-who > .lex-board-pill-face { --lex-avatar-size: 36px; --lex-avatar-font: 15px; }
+  .lex-board-pane-chat.is-live > .lex-board-chat-head > .lex-board-who .lex-board-pill-words { font-size: 16px; line-height: 21px; }
+  .lex-board-pane-chat.is-live > .lex-board-chat-head > .lex-board-who .lex-board-pill-about { max-width: none; font-weight: 600; color: var(--fg); }
+  .lex-board-pane-chat.is-live > .lex-board-chat-head > .lex-board-who .lex-board-pill-sub { display: block; }
+  /* The name of a chat with no screen: words on the panel, as the name of a person, no pill of its own. */
+  .lex-board-pane-chat.is-live > .lex-board-chat-head > .lex-board-pill.is-still { padding: 0; font-size: 16px; line-height: 21px; }
+  .lex-board-pane-chat.is-live > .lex-board-chat-head > .lex-board-pill.is-still::before { background: transparent; border-color: transparent; }
+}
+/* ── The list of a unit of chats (В7.140; «Вариант 3», the column of Big3 and Small3) ──────────────────────────────────
+ * «Messengers» and a list of chats (wc-board-unit.js marks its root is-chats): no line anywhere — not between the list
+ * and its chat, not under the head or the tabs, not between the rows; the list is the ground of the tile, the chat its
+ * own. The head 56: the button of the list 44 × 36 at 3 from the left (its icon 18 at 16), 3, the field of the search
+ * 36 high, radius 12, the bubble's ground, no line, its icon 16 and words 16 --fg-faint, to 16 from the right, 10 over and
+ * under. The tabs 40 high, the words 15/600 16 from the left and 24 apart, the chosen one --fg with its bar 2. The rows
+ * 8 from the sides and 8 under the tabs, 2 apart: inside 10 × 8, the photo 44, 12 to the words — the name 16/21, the
+ * last message 14/19 --fg-muted, the time 12 --fg-muted ending 16 from the edge; the chosen row white 8 %, radius 10. */
+.lex-board-unit-root.is-chats { --lex-corner-r: 12px; }
+.lex-board-unit-root.is-chats .lex-unit-col { border-right: 0; }
+.lex-board-unit-root.is-chats > .lex-unit-panel { left: 3px; top: 6px; }
+.lex-board-unit-root.is-chats > .lex-unit-panel::before { inset: 4px; border-radius: var(--lex-corner-r); }
+.lex-board-block .lex-board-unit-root.is-chats .lex-today-head.lex-unit-head-room { padding-left: 50px; }
+.lex-board-unit-root.is-chats .lex-unit-col[data-kind="chats"] .lex-today-head:first-child:not(.lex-board-chat-head) { height: 56px; }
+.lex-board-unit-root.is-chats .lex-unit-col[data-kind="chats"] .lex-search-head { padding-right: 0; }
+.lex-board-unit-root.is-chats .lex-unit-col[data-kind="chats"] .lex-search-head > .lex-board-head-fill { flex: 0 0 16px; }
+.lex-board-unit-root.is-chats .lex-unit-col[data-kind="chats"] > .lex-today > .lex-today-head:first-child:not(.lex-board-chat-head) + *,
+.lex-board-unit-root.is-chats .lex-unit-col[data-kind="chats"] > .lex-unit-host > .lex-today > .lex-today-head:first-child:not(.lex-board-chat-head) + * { padding-top: 56px; }
+.lex-board-unit-root.is-chats .lex-unit-col[data-kind="chats"] > .lex-today > .lex-today-head:first-child:not(.lex-board-chat-head) ~ .lex-search-found,
+.lex-board-unit-root.is-chats .lex-unit-col[data-kind="chats"] > .lex-unit-host > .lex-today > .lex-today-head:first-child:not(.lex-board-chat-head) ~ .lex-search-found { padding-top: 56px; scroll-padding-top: 56px; }
+.lex-board-unit-root.is-chats .lex-unit-col[data-kind="chats"] > .lex-today > .lex-today-head:first-child:not(.lex-board-chat-head) + .lex-board-list-rows,
+.lex-board-unit-root.is-chats .lex-unit-col[data-kind="chats"] > .lex-unit-host > .lex-today > .lex-today-head:first-child:not(.lex-board-chat-head) + .lex-board-list-rows { padding-top: 64px; }
+.lex-board-unit-root.is-chats .lex-search { border: 0; border-radius: var(--lex-corner-r); background: var(--bg-bubble); }
+.lex-board-unit-root.is-chats .lex-search.is-focus { box-shadow: inset 0 0 0 1px var(--line-strong); }
+.lex-board-unit-root.is-chats .lex-search > svg { color: var(--fg-faint); }
+.lex-board-unit-root.is-chats .lex-search > .lex-search-input { font-size: 16px; }
+.lex-board-unit-root.is-chats .lex-board-list-tabs { padding: 0; }
+.lex-board-unit-root.is-chats .lex-folder-row { box-shadow: none; }
+.lex-board-unit-root.is-chats .lex-folder-row .wc-tabs.is-folders .wc-tab { height: 40px; font-weight: 600; }
+.lex-board-unit-root.is-chats .lex-unit-col[data-kind="chats"] .lex-board-list-rows { padding: 8px 8px 0; }
+.lex-board-unit-root.is-chats .lex-board-list-rows .lex-section-row.has-lead { --lex-row-face: 44px; --lex-row-face-font: 17px; margin: 0; padding: 0 8px; border-top: 0; }
+.lex-board-unit-root.is-chats .lex-board-list-rows .lex-section-row + .lex-section-row { margin-top: 2px; }
+.lex-board-unit-root.is-chats .lex-board-list-rows .lex-section-row.has-lead > .lex-section-row-main { padding: 10px 0; }
+.lex-board-unit-root.is-chats .lex-board-list-rows .lex-section-row-title { line-height: 21px; opacity: 1; }
+.lex-board-unit-root.is-chats .lex-board-list-rows .lex-section-row-sub, .lex-board-unit-root.is-chats .lex-board-list-rows .lex-section-row-subline { margin-top: 0; line-height: 19px; }
+.lex-board-unit-root.is-chats .lex-board-list-rows .lex-section-row.is-chat .lex-section-row-top { align-items: flex-start; }
+.lex-board-unit-root.is-chats .lex-board-list-rows .lex-section-row-time { line-height: 21px; }
+.lex-board-unit-root.is-chats .lex-board-list-rows .lex-section-row.is-picked { background: var(--bg-hover); }
+.lex-board-unit-root.is-chats .lex-board-list-rows .lex-section-row.has-lead.is-unread::before { top: 29px; left: 1px; }
+.lex-board-unit-root.is-chats .lex-board-list-rows .lex-section-row.has-lead.has-dot::before { top: 29px; left: 1px; }
 .lex-board-list.is-split.has-ent > .lex-board-pane-list { flex: 0 0 280px; }
 .lex-board-ent { display: flex; flex-direction: column; flex: 0 1 var(--lex-ent-w, 360px); min-width: 320px; min-height: 0; border-left: 1px solid var(--lex-section-line, rgba(127, 127, 127, .25)); }
 .lex-board-ent.is-alone { flex: 1 1 auto; min-width: 0; border-left: 0; }
@@ -1841,7 +1907,7 @@ html.lex-split-drag, html.lex-split-drag * { cursor: col-resize !important; }
 .lex-board-block:not(.is-full) .lex-unit-col:last-child > .lex-unit-host > .lex-today > .lex-today-head { padding-right: 12px; }
 .lex-board-block.is-full .lex-unit-col:last-child > .lex-today > .lex-today-head,
 .lex-board-block.is-full .lex-unit-col:last-child > .lex-unit-host > .lex-today > .lex-today-head { padding-right: 44px; }
-.lex-board-block .lex-unit-col:not(:last-child) .lex-board-pane-chat > .lex-board-chat-head { padding-right: 6px; }
+.lex-board-block .lex-unit-col:not(:last-child) .lex-board-pane-chat > .lex-board-chat-head { padding-right: 16px; }
 .lex-unit-leaf { flex-direction: row !important; }
 .lex-unit-leaf > .lex-board-pane-chat { flex: 1 1 auto; }
 .lex-unit-back { flex: 0 0 auto; }

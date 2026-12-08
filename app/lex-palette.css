@@ -28,6 +28,7 @@
   /* Grounds, from the base up. */
   --lex-dark-bg:            #0F1113;  /* base: chat, page, panels, side panel, slide-out menu and chat list */
   --lex-dark-surface:       #181C1F;  /* a card on the base: subtitles block, code, quote, settings sheet */
+  --lex-dark-chat:          #131619;  /* the place of a chat in a tile, its feed, panel and the ground under the field (08.12.2026): between the base and the list */
   --lex-dark-bubble:        #21272A;  /* own message bubble and the message box */
   --lex-dark-raised:        #2A3236;  /* menus, popups, dialogs, tooltips, buttons and pills */
   --lex-dark-raised-hover:  #333D42;  /* a button or pill under the cursor */

@@ -572,7 +572,7 @@
         else if (was) was.remove();
         else if (now) { const unit = old.querySelector(':scope > .lex-unit-back'); old.insertBefore(now, unit ? unit.nextSibling : old.firstChild); }
         // The button of the clean view comes when the frame says its chat can have it (a moment after the head is drawn)
-        // and turns with the view: that button alone, left of the pill (05.12.2026: the motion check saw the head of
+        // and turns with the view: that button alone, in the very corner (05.12.2026: the motion check saw the head of
         // Boris drawn anew 50 ms after the press on him).
         const cleanOf = (x) => x.querySelector(':scope > .lex-board-clean');
         const cw = cleanOf(old);
@@ -589,19 +589,18 @@
           }
         }
         else if (cw) cw.remove();
-        else if (cn) { const pill = old.querySelector(':scope > .lex-board-pill'); if (pill) pill.after(cn); else old.appendChild(cn); }
+        else if (cn) old.appendChild(cn);
       }
       old.__o = head.__o;
       old.__block = head.__block;
       return true;
     }
-    // The head of a chat in a tile (В7.101, В7.132; Gennady 05.12.2026, the canvas «R2 — маленькая пилюля справа»): no band —
-    // no ground, no line and no shade: the feed goes under it to the very top. Left — «‹» only when there is somewhere to
-    // go back to, a glass circle 32 in its zone 44; right — whom the chat is with, the pill (whoButton) whose photo stands
-    // 26 from the top and from the right, as the centre of «‹» on the left — or, where the chat has the clean view, its
-    // square in that corner and the pill 8 left of it; the pencil «New chat» of a chat of Lex or of an agent comes under
-    // the mouse, left of the pill. A merged tile has its tabs on the same glass in the pill's place. The
-    // chat of Lex has no pill: it is known by its mark. No magnifier: the search of a chat is its ⌘F.
+    // The head of a chat in a tile (В7.101, В7.140; «Вариант 3», Gennady 08.12.2026): 56 high over the top of the feed. Left —
+    // «‹» when there is somewhere to go back to, then whom the chat is with (whoButton; a merged tile — its tabs in that
+    // place; a feed or a service — its name, no button); right — the pencil «New chat» of a chat of Lex or of an agent
+    // (under the mouse) and the square of Lex, the clean view of the chat, in the very corner. How it lies over the feed
+    // is the height of the chat's own (lex-section.css): a tall chat — a panel of its own colour, a low one — pills on
+    // the feed. The chat of Lex has no pill: it is known by its mark. No magnifier: the search of a chat is its ⌘F.
     function headOf(block, ref, o) {
       const head = make('div', 'lex-today-head lex-board-chat-head');
       // A head kept in place (sameHead) is handed the latest drawing's own: its buttons read them when pressed.
@@ -619,9 +618,12 @@
         back.__hold = !!o.hold;   // kept in place (keepHead) only while its press holds the same way
         head.appendChild(back);
       }
-      // The empty place of the head: a double click there puts the tile on the whole board (lex-board.js).
-      head.appendChild(make('span', 'lex-board-head-fill'));
-      if (o.newChat) head.appendChild(newChatButton((...a) => (cur().newChat || o.newChat)(...a)));
+      // «Вариант 3» (Gennady 08.12.2026): whom the chat is with at the left, then the empty place of the head — a double
+      // click there puts the tile on the whole board (lex-board.js) — and the buttons at the right: the pencil «New chat»,
+      // the square of Lex (the clean view) in the very corner.
+      const fill = make('span', 'lex-board-head-fill');
+      const right = [];
+      if (o.newChat) right.push(newChatButton((...a) => (cur().newChat || o.newChat)(...a)));
       const chats = block && LB.isChat(block) ? block.chats : null;
       if (chats && chats.length > 1) {
         const bar = make('div', 'lex-board-tabs lex-board-glass');
@@ -650,8 +652,8 @@
           bar.appendChild(tab);
         });
         head.appendChild(bar);
-        // The clean view of the chat on the screen, as in a tile of one chat: in the corner, the tabs left of it (05.12.2026).
-        if (o.who && o.who.clean && o.who.clean.can) head.appendChild(cleanButton(o.who.clean.on, () => { const w = cur().who || o.who; if (w && w.cleanToggle) w.cleanToggle(); }));
+        // The clean view of the chat on the screen, as in a tile of one chat: in the corner (05.12.2026).
+        if (o.who && o.who.clean && o.who.clean.can) right.push(cleanButton(o.who.clean.on, () => { const w = cur().who || o.who; if (w && w.cleanToggle) w.cleanToggle(); }));
         // The tab on the screen stays in view: the row is drawn anew with every paint of the tile and starts at its left.
         requestAnimationFrame(() => {
           const on = bar.querySelector('.lex-board-tab.is-on');
@@ -663,23 +665,22 @@
         });
       } else if (o.who && o.who.screen && o.onWho) {
         head.appendChild(whoButton(o.who, !!o.on, () => (cur().onWho || o.onWho)()));
-        // The clean view in the very corner, «who is it» left of it (Gennady 05.12.2026 ~19:20: «значочек искусственного
-        // интеллекта… справа в углу, а Елена была слева»).
-        if (o.who.clean && o.who.clean.can) head.appendChild(cleanButton(o.who.clean.on, () => { const w = cur().who || o.who; if (w && w.cleanToggle) w.cleanToggle(); }));
-        const tip = hintOf(o.who);
-        if (tip) head.appendChild(tip);
+        // The clean view in the very corner (Gennady 05.12.2026 ~19:20: «значочек искусственного интеллекта… справа в
+        // углу»; 08.12.2026: the name at the left, Lex at the right).
+        if (o.who.clean && o.who.clean.can) right.push(cleanButton(o.who.clean.on, () => { const w = cur().who || o.who; if (w && w.cleanToggle) w.cleanToggle(); }));
       } else if (!o.lex) {
         // A chat with no screen that is no chat of Lex (a feed, a service): its name on the same glass, no button.
         const name = make('span', 'lex-board-pill is-still');
         name.appendChild(make('span', 'lex-board-pill-name', oneLine(ref && ref.title) || 'Chat'));
         head.appendChild(name);
       }
+      head.append(fill, ...right);
       return head;
     }
     // «Only the talk with the person» (05.12.2026, Gennady: «нажал — остались чисто сообщения с человеком, переписка с
     // моделью ушла… кнопочку аккуратненькую, квадратненькую»): the clean view of the chat in the frame (lex-profi.js
-    // toggleAll, the button of the bar of a window) — a square 32 of the same ground as the pill, in the corner right of it; the spark
-    // 20 --fg-muted, struck through and --fg on the ground --bg-active while only the talk with the person shows.
+    // toggleAll, the button of the bar of a window) — the square of Lex 36 (В7.140) in the very corner of the head; the
+    // spark 16 --fg-soft, struck through and --fg on the ground --bg-active while only the talk with the person shows.
     function cleanButton(on, press) {
       const b = make('button', 'wc-icon-btn lex-board-chat-btn lex-board-clean lex-board-square');
       b.type = 'button';
@@ -691,8 +692,8 @@
       b.addEventListener('click', (e) => { e.stopPropagation(); press(); });
       return b;
     }
-    // «New chat» — of a chat of Lex (the corner, a tile of Lex) or with the agent of the chat: a glass circle 32 that comes
-    // under the mouse, left of the pill.
+    // «New chat» — of a chat of Lex (the corner, a tile of Lex) or with the agent of the chat: a square 36 at the right of
+    // the head that comes under the mouse.
     function newChatButton(press) {
       const b = make('button', 'wc-icon-btn lex-board-chat-btn lex-board-new lex-board-glass');
       b.type = 'button';
@@ -702,26 +703,13 @@
       b.addEventListener('click', (e) => { e.stopPropagation(); press(); });
       return b;
     }
-    // The hint of «who is it» (Gennady 05.12.2026 ~22:00, the page of variants: «ты наводишь, и там появляется Елена ·
-    // Обучение нейросетям… давай оставим аккуратненько этот, третий вариант»): one line under the corner — the name whole,
-    // « · » and what is said of him cut with «…». It comes 300 ms after the mouse, the keys' focus or a first touch rests on
-    // «who is it», by opacity (lex-section.css); Escape and the mouse gone take it away. The square itself does not change.
-    // Nothing said of him — no hint: the name is already in the square.
     let escHint = false;
-    function hintOf(who) {
-      const about = oneLine(who && who.about);
-      if (!about) return null;
-      const tip = make('span', 'lex-board-tip');
-      tip.setAttribute('aria-hidden', 'true');
-      tip.appendChild(make('span', 'lex-board-tip-name', oneLine(who.pill || who.name) || 'Chat'));
-      tip.appendChild(make('span', 'lex-board-tip-about', `\u00a0· ${about}`));
-      return tip;
-    }
-    // The pill «who is it» (В7.132, the board R2): at rest — the name 14/600 and the photo 24 right of it (a person — a
-    // circle with the photo or the letter; an agent — a rounded square 6 with its face; a section — its mark), on the one
-    // ground of a corner, 32 high, on the dark plate of the corner. It never changes its width: under the mouse, in the
-    // keys' focus and at a first touch the hint under the corner says who it is (hintOf); Escape takes the hint away. A
-    // press opens the screen of whom the chat is with in the chat's place.
+    // «Who is it» (В7.140, «Вариант 3», Gennady 08.12.2026): the photo first (a person — a circle with the photo or the
+    // letter; an agent — its face; the place sizes it: 36 in the panel of a tall chat, 28 in the pill of a low one), then
+    // the name and what is said of him — «Анна · куратор проекта» — and under them the line of the chat (its messenger,
+    // «Group · …», «Profi.ru»). A low chat shows the name alone on its pill; what is said of him comes into the same pill
+    // 300 ms after the mouse, the keys' focus or a first touch rests on it (the pill widens; lex-section.css); Escape takes
+    // it away. A press opens the screen of whom the chat is with in the chat's place.
     function whoButton(who, on, press) {
       const b = make('button', 'lex-board-who lex-board-pill');
       b.type = 'button';
@@ -731,23 +719,27 @@
       const what = who.screen === 'agent' ? 'the passport' : who.screen === 'group' ? 'the group' : 'the card';
       b.title = `${name}${about ? ` · ${about}` : ''}: ${on ? 'close' : 'open'} ${what}`;
       b.setAttribute('aria-label', `${name}${about ? ` · ${about}` : ''}`);
-      const words = make('span', 'lex-board-pill-words');
-      words.appendChild(make('span', 'lex-board-pill-name', name));
-      if (about) b.classList.add('has-about');
-      b.appendChild(words);
       const M = global.LexMessage;
       let face = null;
       try {
-        if (who.screen === 'agent' && who.agent && global.LexSection && LexSection.agentFace) face = LexSection.agentFace(who.agent.key, { size: 24 });
-        else if (M) face = M.avatar(name, { size: 24, photo: who.photo || null, io: d.fileIo ? d.fileIo() : null });
+        if (who.screen === 'agent' && who.agent && global.LexSection && LexSection.agentFace) face = LexSection.agentFace(who.agent.key, { size: 40 });
+        else if (M) face = M.avatar(name, { size: 36, photo: who.photo || null, io: d.fileIo ? d.fileIo() : null });
       } catch (_) { face = null; }
-      if (face) { face.classList.add('lex-board-pill-face'); b.appendChild(face); }
+      if (face) { face.classList.add('lex-board-pill-face', 'is-sized'); b.appendChild(face); }
+      const words = make('span', 'lex-board-pill-words');
+      const line = make('span', 'lex-board-pill-line');
+      line.appendChild(make('span', 'lex-board-pill-name', name));
+      if (about) { b.classList.add('has-about'); line.appendChild(make('span', 'lex-board-pill-about', `\u00a0· ${about}`)); }
+      words.appendChild(line);
+      const sub = oneLine(who.sub);
+      if (sub) words.appendChild(make('span', 'lex-board-pill-sub', sub));
+      b.appendChild(words);
       // A finger has no mouse: the first touch opens the pill, the next one presses it.
       let touched = 0;
       b.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch' && about && !b.classList.contains('is-open')) touched = Date.now(); });
       b.addEventListener('keydown', (e) => { if (e.key === 'Escape' && b.classList.contains('has-about') && !b.classList.contains('is-shut')) { e.stopPropagation(); b.classList.add('is-shut'); b.classList.remove('is-open'); } });
       b.addEventListener('pointerleave', () => b.classList.remove('is-shut'));
-      // Escape with the mouse resting on the square (the keys elsewhere) takes the hint away too; Escape goes on to its
+      // Escape with the mouse resting on the pill (the keys elsewhere) takes the hint away too; Escape goes on to its
       // other work.
       if (!escHint) {
         escHint = true;

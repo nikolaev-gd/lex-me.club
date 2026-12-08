@@ -46,6 +46,9 @@
   --bg-raised:     #ffffff;
   /* A card on the background: the block of the entries of the sections (В7.62). */
   --bg-surface:    #ffffff;
+  /* The place of a chat (Gennady 08.12.2026, «Вариант 3»): its feed, its panel and the ground under its field — a step
+     under the list beside it (the list white, the chat a grey under the bubble's). */
+  --bg-chat:       #f8f8f9;
   --bg-hover:      rgba(0, 0, 0, .06);
   --bg-active:     rgba(0, 0, 0, .10);
   /* The faintest fill, a step under hover: the face of the button of an empty cell of the board (В7.97). */
@@ -172,6 +175,7 @@
     --bg-sunken:   var(--lex-dark-bg);
     --bg-raised:   var(--lex-dark-raised);
     --bg-surface:  var(--lex-dark-surface);
+    --bg-chat:     var(--lex-dark-chat);
     --bg-hover:    var(--lex-dark-hover);
     --bg-active:   var(--lex-dark-active);
     --bg-wash:     var(--lex-dark-wash);
@@ -215,6 +219,7 @@
   --bg-sunken:   var(--lex-dark-bg);
   --bg-raised:   var(--lex-dark-raised);
   --bg-surface:  var(--lex-dark-surface);
+  --bg-chat:     var(--lex-dark-chat);
   --bg-hover:    var(--lex-dark-hover);
   --bg-active:   var(--lex-dark-active);
   --bg-wash:     var(--lex-dark-wash);
@@ -532,28 +537,52 @@ html[data-lex-embed] .wc-thread { padding-top: 0; }
 /* A chat that is made by its opening, not pressed yet: one grey line, no field (embedWait, wc-app.js). */
 html[data-lex-embed-wait] .wc-thread, html[data-lex-embed-wait] .wc-composer-wrap { visibility: hidden; }
 .wc-embed-wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; text-align: center; font-size: 14px; line-height: 20px; color: var(--lex-section-faint, rgba(127, 127, 127, .8)); cursor: pointer; }
-html[data-lex-embed] .wc-thread .wc-turns { padding-top: 8px; }
-/* The feed of a chat tile comes right under its head, which has no band and no line (В7.101, В7.132; 05.12.2026): its top 8
- * fades out, so a line scrolled up is never cut off sharp. Over its field it fades out in 72 (05.12.2026, the canvas
- * «R2»): solid down to 36 over the top of the field's band, gone 36 under it — over the field nothing of the feed reads,
- * beside it nothing shows. The bottom follows the band's height (--wc-composer-h, watchBarHeights) as the field grows. */
+html[data-lex-embed] .wc-thread .wc-turns { padding-top: 8px; padding-left: 16px; padding-right: 16px; padding-bottom: 0; }
+/* The feed ends 64 over the bottom of the chat (В7.140, the render's padding 0 16 64): its last message (with the place of
+ * its row of actions under it, В7.78, where a mouse has it) and its 8, the tail 12, then the band of the field less that 12
+ * — 64 with the field of one line, more as the field grows (--wc-composer-h). */
+html[data-lex-embed] .wc-thread { padding-bottom: calc(var(--wc-composer-h, 56px) - 12px); }
+/* The feed of a chat tile runs from the top of the tile under its head (В7.101, В7.140) and on under its field, where it
+ * fades into the chat's ground; the bottom follows the band's height (--wc-composer-h, watchBarHeights) as the field
+ * grows. */
 html[data-lex-embed] .wc-thread {
-  --lex-feed-end: calc(100% - var(--wc-composer-h, 88px));
-  -webkit-mask-image: linear-gradient(to bottom, var(--fg), var(--fg) calc(var(--lex-feed-end) - 36px), transparent calc(var(--lex-feed-end) + 36px));
-  mask-image: linear-gradient(to bottom, var(--fg), var(--fg) calc(var(--lex-feed-end) - 36px), transparent calc(var(--lex-feed-end) + 36px));
+  /* The feed fades into the field (В7.140, 08.12.2026): over the last 64 of the chat — 18 over the field of one line, the
+     field and its 10 under it — and higher with the field when it grows (--wc-composer-h, wc-app.js). No bar behind the field. */
+  --lex-feed-end: calc(100% - var(--wc-composer-h, 56px) + 56px);
+  -webkit-mask-image: linear-gradient(to bottom, var(--fg), var(--fg) calc(var(--lex-feed-end) - var(--lex-composer-compact-fade, 64px)), transparent var(--lex-feed-end));
+  mask-image: linear-gradient(to bottom, var(--fg), var(--fg) calc(var(--lex-feed-end) - var(--lex-composer-compact-fade, 64px)), transparent var(--lex-feed-end));
 }
 /* The head of the tile lies over the chat (05.12.2026, Gennady: «Убери эту шапку! Поставь в уголочек!»; wc-board-live.js
  * headIn: --lex-head-over — how far it reaches down): the feed runs from the very top of the tile under its corners, its
  * first message starts under the head. The top is never faded or shaded, scrolled or not, under the mouse or not
  * (Gennady 05.12.2026 ~19:20: «убери вот эту серую полоску наверху»): the buttons lie on the feed itself. */
 html[data-lex-embed][style*="--lex-head-over"] .wc-thread .wc-turns { padding-top: calc(8px + var(--lex-head-over)); }
-html[data-lex-embed] .wc-composer-wrap { --lex-composer-out-x: 8px; --lex-composer-out-bottom: 8px; background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; border-top-color: transparent; }
+/* A line brought into view (a search hit, the line «N new messages») stops under the head, not behind it (Chrome,
+ * «state-aware sticky headers»: scroll-padding-top = the height of what lies over the top of the scroller). */
+html[data-lex-embed][style*="--lex-head-over"] .wc-thread { scroll-padding-top: var(--lex-head-over); }
+/* The panel of a tall chat (В7.140, «Вариант 3», Gennady 08.12.2026; wc-board-live.js headIn: data-lex-head-panel when
+ * the chat is taller than half the window): drawn here, by the chat's own page, over its feed, so the feed runs under it
+ * — the chat's ground at 92 % over the feed blurred 14, as high as the head (--lex-head-over, 56), no line, no shade. The
+ * head of the tile lays its controls over it through the holes of the frame. The blur is a layer of its own twice the
+ * panel's height with its lower half cut off (Josh Comeau, «Next-level frosted glass», joshwcomeau.com/css/backdrop-
+ * filter): it takes in what lies just under the panel too, so a bubble coming up under it is seen through it before it
+ * reaches it. Cut by clip-path, not by mask-image: in a frame Chromium 159 drew the masked half blurred (08.12.2026,
+ * checked in both engines). -webkit- for WebKit (the Mac app). Neither layer takes a press. */
+html[data-lex-embed][data-lex-head-panel] body::before,
+html[data-lex-embed][data-lex-head-panel] body::after { content: ""; position: fixed; top: 0; left: 0; right: 0; pointer-events: none; }
+html[data-lex-embed][data-lex-head-panel] body::before { z-index: 2; height: var(--lex-head-over, 56px); background: color-mix(in srgb, var(--bg-chat) 92%, transparent); }
+html[data-lex-embed][data-lex-head-panel] body::after { z-index: 1; height: calc(2 * var(--lex-head-over, 56px)); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  clip-path: inset(0 0 50% 0); }
+/* The search line of the chat (.wc-topbar.is-finding, z-index 12, its own ground) lies over the panel while it is open. No
+ * :has() on the root here: it is checked again at each word a streaming answer puts in, and the answer of Lex ran late
+ * enough for the budgets of a send during it to fail (08.12.2026, check-budgets send-during-answer). */
+html[data-lex-embed] .wc-composer-wrap { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; border-top-color: transparent; }
 /* A chat over a tile whose notch round the Lex button reaches into its bottom right (the tile in the board's corner, the
  * tile on the whole board; wc-board-live.js notchIn: --lex-notch-x — the notch and its gap from the frame's right edge):
  * the field of 760 in the middle stays as it is while it ends left of the notch; a frame too narrow for that keeps the
  * notch's room on the right only — the field runs from the usual 8 on the left to the notch (Gennady 07.12.2026: not an
  * empty 60 on the left too), its Send and microphone never under the button. */
-html[data-lex-embed][style*="--lex-notch-x"] .wc-composer-wrap { padding-right: max(clamp(8px, calc((760px + 2 * var(--lex-notch-x) - 100%) * 999), var(--lex-notch-x)), env(safe-area-inset-right)); }
+html[data-lex-embed][style*="--lex-notch-x"] .wc-composer-wrap { padding-right: max(clamp(var(--lex-composer-out-x), calc((760px + 2 * var(--lex-notch-x) - 100%) * 999), var(--lex-notch-x)), env(safe-area-inset-right)); }
 /* The microphone is one for the whole window: while another chat (or the voice) records, this one's is out of reach. */
 html[data-lex-mic-elsewhere] #wc-mic, html[data-lex-mic-elsewhere] #wc-talk { opacity: .38; pointer-events: none; }
 /* The layer of the frames over the board (the page's side): never inside a tile, so the board moves its nodes freely. The
@@ -573,8 +602,14 @@ html.lex-board-press .lex-live-frame, html.lex-board-gesture .lex-live-frame { p
 .lex-live-frame.is-swap { box-shadow: inset 0 0 0 2px var(--lex-reply); }
 .lex-live-frame.is-ready.is-lifting { opacity: 0.35; }
 .lex-live-frame.is-landed { animation: lex-board-landed 600ms ease-out; }
-/* The preview of a live chat while its frame loads for the first time; never over a chat that is up. */
-.lex-live-wait { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 0 12px 10px; }
+/* The preview of a live chat while its frame loads for the first time; never over a chat that is up. It stands as the chat
+ * will (В7.140): the feed 16 from the sides under the head of 56, the field 36 (radius 12, the bubble's ground, no line)
+ * 16 from the sides and 10 from the bottom, no words in it — the field of the chat has none. */
+.lex-live-wait { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 64px 16px 10px; }
+.lex-live-wait .lex-tile-peek { gap: 18px; }
+.lex-live-wait .lex-tile-cmp { min-height: 36px; padding: 0; border: 0; border-radius: 12px; background: var(--bg-bubble); }
+.lex-live-wait .lex-tile-cmp:hover { background: var(--bg-bubble); }
+.lex-live-wait :is(.lex-tile-cmp-hint, .lex-tile-cmp-send) { visibility: hidden; }
 
 /* ── Sidebar ─────────────────────────────────────────────────────────────── */
 
@@ -1808,10 +1843,6 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   .wc-quick-keys { display: none; }
 }
 
-/* Wider than a phone: 20px at the sides instead of the module's 12. */
-@media (min-width: 721px) {
-  .wc-composer-wrap { --lex-composer-out-x: 20px; }
-}
 
 /* One rounded box with everything living inside it: #21272A fill (the
  * palette's "message box"), a 10% white hairline that goes stronger on focus.
@@ -1857,7 +1888,7 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   color: var(--fg-muted);
   flex: none;
 }
-.wc-composer-btn svg { width: 20px; height: 20px; }
+.wc-composer-btn svg { width: var(--lex-composer-compact-icon, 18px); height: var(--lex-composer-compact-icon, 18px); }
 .wc-composer-btn:is(:hover, :active):not(.is-recording) { background-color: transparent; color: var(--fg); }
 /* A zone smaller than a finger takes the finger by 44 all the same (STANDARD.md, 10.1). */
 :is(.wc-composer-btn, .wc-round)::before {
@@ -1972,7 +2003,7 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   background-color: transparent;
   color: var(--fg-soft);
 }
-.wc-voice-btn svg { width: 20px; height: 20px; }
+.wc-voice-btn svg { width: var(--lex-composer-compact-icon, 18px); height: var(--lex-composer-compact-icon, 18px); }
 .wc-voice-btn:hover { color: var(--fg); }
 /* A live conversation is running: the button is the way back to it, the filled circle. */
 .wc-voice-btn.is-active { background-color: var(--accent); color: var(--accent-fg); }
@@ -3047,7 +3078,6 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
  * the field stands at the bottom of the block (its body is the positioned box), the thread scrolls above it. */
 .wc-main.is-inside .lex-board-chat-body > .wc-thread { flex: 1 1 auto; padding-top: 0; }
 .wc-main.is-inside .lex-board-chat-body > .wc-thread .wc-turns { padding-top: 8px; }
-.wc-main.is-inside .lex-board-chat-body > .wc-composer-wrap { --lex-composer-out-x: 8px; --lex-composer-out-bottom: 8px; }
 /* In a tile the field stands on the tile's own ground, not on the window's darker glass of the bottom bar (the parent's
  * pass of 29.11.2026: a darker strip under the field read as a field apart from its tile). */
 .wc-main.is-inside .lex-board-chat-body > .wc-composer-wrap { background: var(--lex-section-surface, transparent); -webkit-backdrop-filter: none; backdrop-filter: none; border-top-color: transparent; }
