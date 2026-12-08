@@ -598,7 +598,7 @@
       if (state === 'ждёт') {
         const b = document.createElement('button');
         b.type = 'button';
-        b.className = 'lex-choice lex-brain-cancel';
+        b.className = 'lex-btn lex-choice lex-brain-cancel';
         b.textContent = 'Отменить';
         const note = document.createElement('div');
         note.className = 'lex-brain-send-line';
@@ -635,7 +635,7 @@
     if (yes) {
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = 'lex-choice lex-brain-yes';
+      b.className = 'lex-btn lex-choice lex-brain-yes';
       b.textContent = 'Да';
       b.addEventListener('click', () => {
         b.disabled = true;

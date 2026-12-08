@@ -1762,24 +1762,9 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   color: var(--fg-soft);
 }
 .wc-quick-voice:hover .wc-quick-dot { background: var(--bg-active); }
-.wc-quick-new {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 44px;
-  padding: 0 16px;
-  border: 0;
-  border-radius: 22px;
-  background: var(--accent);
-  color: var(--accent-fg);
-  font: inherit;
-  font-size: 15px;
-  font-weight: 650;
-  line-height: 20px;
-  cursor: pointer;
-}
-.wc-quick-new:hover { background: var(--accent-hover, var(--accent)); }
+/* «New chat» is the main chip (В7.6, Gennady's decision of 08.12.2026: every button with words is a chip): .lex-btn
+   .is-main .has-icon of lex-message.css, 32 seen in the capsule's line of 44; the room round it is the capsule's. */
+.wc-quick-new { flex: none; margin: 0 4px; }
 .wc-quick-capsule svg, .wc-quick-to svg {
   flex: none;
   display: block;
@@ -2736,20 +2721,6 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 .wc-em-text { white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
 .wc-turn-em-status { align-self: center; max-width: 90%; margin: 0 auto; text-align: center; }
 .wc-em-status { color: var(--fg-muted); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
-.wc-em-choices { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 10px; }
-.wc-em-choice, .lex-choice {
-  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
-  max-width: 100%; padding: 9px 14px; border-radius: 14px; text-align: left;
-  border: 1px solid var(--line); background: var(--bg); color: var(--fg);
-  font: inherit; font-size: 15px; cursor: pointer; overflow-wrap: anywhere;
-}
-.wc-em-choice:hover:not(:disabled), .lex-choice:hover:not(:disabled) { background: var(--bg-hover); }
-.wc-em-choice:disabled, .lex-choice:disabled { cursor: default; opacity: 0.55; }
-.wc-em-choice.is-busy, .lex-choice.is-busy { opacity: 1; border-color: var(--fg-muted); }
-.wc-em-choice.is-suggested { border-color: var(--fg-muted); }
-.wc-em-choice-why { font-size: 12px; color: var(--fg-muted); }
-.wc-em-choice-note { font-size: 13px; color: var(--fg-muted); }
-.wc-em-choice-note.is-error { color: var(--danger, #c0392b); }
 /* The place of the earlier history over the first message (wc-thread.js earlierPlace): a line of 1 the reader reaches,
  * the skeletons of three bubbles in it while the history comes (lex-skeleton.css). */
 .wc-earlier { min-height: 1px; }

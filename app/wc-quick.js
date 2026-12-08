@@ -42,14 +42,14 @@
     const main = document.querySelector('.wc-main');
     const wrap = document.querySelector('.wc-composer-wrap');
     if (!main || !wrap) return null;
-    // The capsule: two round icon buttons and the main one, «New chat» (В7.6 look, a pill of 44).
+    // The capsule: two round icon buttons and the main chip «New chat» (В7.6, the chip of lex-message.css).
     const capsule = make('div', 'wc-quick-capsule');
     capsule.hidden = true;
     const mic = make('button', 'wc-quick-btn', ICON.mic);
     mic.type = 'button'; mic.title = 'Dictate'; mic.setAttribute('aria-label', 'Dictate');
     const voice = make('button', 'wc-quick-btn wc-quick-voice', `<span class="wc-quick-dot">${ICON.wave}</span>`);
     voice.type = 'button'; voice.title = 'Voice conversation'; voice.setAttribute('aria-label', 'Voice conversation');
-    const fresh = make('button', 'wc-quick-new', `${ICON.pencil}<span>New chat</span>`);
+    const fresh = make('button', 'wc-quick-new lex-btn is-main has-icon', `${ICON.pencil}<span>New chat</span>`);
     fresh.type = 'button';
     capsule.append(mic, voice, fresh);
     mic.addEventListener('click', () => hooks.onCapsule('dictate'));
