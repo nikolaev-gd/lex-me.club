@@ -63,6 +63,7 @@
   --fg-soft:       rgba(0, 0, 0, .62);
   --fg-muted:      rgba(0, 0, 0, .56);
   --fg-faint:      rgba(0, 0, 0, .40);
+  --fg-dim:        rgba(0, 0, 0, .45);
 
   --line:          rgba(0, 0, 0, .10);
   --line-faint:    rgba(0, 0, 0, .05);  /* lines inside a tile (В7.132): the frame of the tile stays --line */
@@ -186,6 +187,7 @@
     --fg-soft:     var(--lex-dark-fg-soft);
     --fg-muted:    var(--lex-dark-fg-muted);
     --fg-faint:    var(--lex-dark-fg-faint);
+    --fg-dim:      var(--lex-dark-fg-dim);
 
     --line:        var(--lex-dark-line);
     --line-faint:  var(--lex-dark-line-faint);
@@ -230,6 +232,7 @@
   --fg-soft:     var(--lex-dark-fg-soft);
   --fg-muted:    var(--lex-dark-fg-muted);
   --fg-faint:    var(--lex-dark-fg-faint);
+  --fg-dim:      var(--lex-dark-fg-dim);
 
   --line:        var(--lex-dark-line);
   --line-faint:  var(--lex-dark-line-faint);
