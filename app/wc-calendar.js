@@ -17,7 +17,7 @@
 // a question to the server.
 //
 // The parts of the calendar (ios/Lex/STANDARD.md В7.43–В7.46) are drawn here and styled in wc-calendar.css:
-//   В7.43 an event on the hours   eventCard() — .wc-cal-event (.is-pill, .is-google, .is-allday, .is-short, .is-past)
+//   В7.43 an event on the hours   eventCard() — .wc-cal-event (.is-pill, .is-google, .is-allday, .is-short, .is-past, .is-done)
 //   В7.44 the hours and «now»     hoursGrid() — .wc-cal-hours, .wc-cal-hour, .wc-cal-now
 //   В7.45 the days of a week      dayButton() — .wc-cal-day
 //   В7.46 the grid of a month     monthGrid() — .wc-cal-grid, .wc-cal-date
@@ -126,6 +126,10 @@
       readonly: j.readonly != null ? !!j.readonly : source === 'google',
       item: str(j.item), occurrence: str(j.occurrence),
       title: typeof j.title === 'string' ? j.title : '',
+      // A reminder's details (2026-12-08): a few lines of plain text under its short title; `done` — when it was marked
+      // done ({at, ms}, as `start`). A base that does not give them yet — null both.
+      details: typeof j.details === 'string' && j.details.trim() ? j.details.replace(/\s+$/, '') : null,
+      done: dateOf(j.done),
       end: dateOf(j.end), allDay: j.all_day === true,
       person: personOf(j.person),
       deal: j.deal && typeof j.deal === 'object' ? (j.deal.title || null) : null,
@@ -157,6 +161,8 @@
   const whom = (e) => (e.person && e.person.name) || headline(e);
   const shortName = (e) => (e.person && e.person.name ? e.person.name.split(/\s+/)[0] : headline(e));
   const span = (e) => (e.allDay ? 'all day' : (e.end && e.end > e.start ? `${hm(e.start)}–${hm(e.end)}` : hm(e.start)));
+  // «Done · 17:23» of a record marked done today; another day — «Done · 7 декабря, 17:23».
+  const doneWords = (d, now) => `Done · ${sameDay(d, now || new Date()) ? '' : `${d.getDate()} ${MONTH_OF[d.getMonth()]}, `}${hm(d)}`;
   const PLACES = ['zoom', 'telemost', 'meet', 'link'];
   const PLACE_NAMES = { zoom: 'Zoom', telemost: 'Телемост', meet: 'Google Meet', link: 'Own link' };
   // The form has one place more: nothing agreed yet (`unknown`, the base's own word, and its default since 27.11.2026).
@@ -279,10 +285,11 @@
     if (density === 'band') return bandCard(e, o, now);
     const pill = isPill(e);
     const past = (pill ? e.start : endOf(e)) < now;
-    const b = make('button', `wc-cal-event${pill ? ' is-pill' : ''}${isGoogle(e) ? ' is-google' : ''}${past ? ' is-past' : ''} is-${density}`);
+    // A record marked done: quiet and struck through, as a done task in a list (Apple Reminders, Google Tasks).
+    const b = make('button', `wc-cal-event${pill ? ' is-pill' : ''}${isGoogle(e) ? ' is-google' : ''}${past ? ' is-past' : ''}${e.done ? ' is-done' : ''} is-${density}`);
     b.type = 'button';
     b.dataset.id = e.id;
-    b.setAttribute('aria-label', `${headline(e)}, ${span(e)}`);
+    b.setAttribute('aria-label', `${headline(e)}, ${span(e)}${e.done ? ', done' : ''}`);
     b.addEventListener('click', () => o.onOpen && o.onOpen(e));
     if (pill) {
       const icon = make('span', 'wc-cal-event-mark');
@@ -1031,9 +1038,9 @@
       if (data && !events.length) list.appendChild(make('div', 'wc-cal-nothing', 'Nothing here'));
       for (const e of events) {
         const past = (isPill(e) ? e.start : endOf(e)) < now && !e.allDay;
-        const row = make('button', `wc-cal-row${past ? ' is-past' : ''}${isPill(e) || isGoogle(e) ? ' is-plate' : ''}`);
+        const row = make('button', `wc-cal-row${past ? ' is-past' : ''}${isPill(e) || isGoogle(e) ? ' is-plate' : ''}${e.done ? ' is-done' : ''}`);
         row.type = 'button';
-        row.setAttribute('aria-label', `${span(e)}, ${headline(e)}`);
+        row.setAttribute('aria-label', `${span(e)}, ${headline(e)}${e.done ? ', done' : ''}`);
         const icon = make('span', 'wc-cal-row-mark');
         icon.appendChild(kindMark(e, 12));
         row.append(make('span', 'wc-cal-row-time', e.allDay ? 'all day' : hm(e.start)), icon, make('span', 'wc-cal-row-name', headline(e)));
@@ -1127,6 +1134,11 @@
         top.appendChild(p);
       }
       if (cancelled) top.appendChild(make('div', 'wc-cal-cancelled', 'The meeting was cancelled'));
+      if (e.done) {
+        const d = make('div', 'wc-cal-done');
+        d.append(mark('check', 14), document.createTextNode(doneWords(e.done, now)));
+        top.appendChild(d);
+      }
       top.appendChild(make('div', 'wc-cal-sheet-title', headline(e)));
       top.appendChild(make('div', 'wc-cal-sheet-when', `${sheetDay(e.start, now)} · ${span(e)}`));
       const fact = (icon, text) => { const n = make('div', 'wc-cal-fact'); n.append(mark(icon, 14), document.createTextNode(text)); return n; };
@@ -1171,6 +1183,13 @@
           }
         }
         out.push(block);
+      }
+      // The details of a reminder: plain text, its lines kept (textContent — never HTML), before «From».
+      if (e.details) {
+        out.push(label('Details'));
+        const box = make('div', 'wc-cal-sheet-card');
+        box.appendChild(make('div', 'wc-cal-quote wc-cal-details', e.details));
+        out.push(box);
       }
       // Where it came from.
       const words = e.origin && originWords(e.origin);
