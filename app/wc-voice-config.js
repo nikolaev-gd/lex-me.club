@@ -40,7 +40,7 @@
   // Умолчания расширения, значение в значение (`chat-knobs.js:234-236`).
   const VAD_THRESHOLD = 0.75;
   const VAD_PREFIX_PADDING_MS = 300;
-  const VAD_SILENCE_MS = 1500;
+  const VAD_SILENCE_MS = 700;   // Gennady 08.12.2026: «Да, 0,7 с» (was 1500)
 
   // На телефоне динамик и микрофон в одном корпусе — это дальнее поле.
   const DEFAULT_NOISE_REDUCTION = 'far_field';

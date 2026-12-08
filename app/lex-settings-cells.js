@@ -250,7 +250,7 @@
     knobSubtitleAsrParallel: 6,                        // сколько кусков уходит одновременно — одно из SUBTITLE_ASR_PARALLEL
     knobVoiceVadThreshold: 0.75,                       // audio.input.turn_detection.threshold
     knobVoicePrefixPaddingMs: 300,                     // audio.input.turn_detection.prefix_padding_ms
-    knobVoiceSilenceDurationMs: 1500,                  // audio.input.turn_detection.silence_duration_ms
+    knobVoiceSilenceDurationMs: 700,                   // audio.input.turn_detection.silence_duration_ms (1500 until 2026-12-08)
     knobVoiceIdleTimeoutSec: '',                       // → turn_detection.idle_timeout_ms (×1000)
     knobVoiceLiveTurnGapMs: 2000,                      // gpt-live: пауза, после которой — новый пузырь (voice_sessions.live_turn_gap_ms)
     // ── Голос 1.4.5 — прерывание/чувствительность конца (оба провайдера),
