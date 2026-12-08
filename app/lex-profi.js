@@ -1861,7 +1861,8 @@
         const M = global.LexMessage;
         const list = (o && Array.isArray(o.files)) ? o.files : [];
         const media = list.length && M.files ? M.files(list, fileIo, { free: true, view: { who: 'You', at, caption: words } }) : null;
-        return M.bubble({ side: 'out', tone: 'self', text: words, format: 'markdown', ...(media ? { media } : {}),
+        // His words as he typed them (format 'plain', 08.12.2026): every mark a sign, the links, dates and breaks found.
+        return M.bubble({ side: 'out', tone: 'self', text: words, format: 'plain', ...(media ? { media } : {}),
           stamp: M.stamp({ at }) });
       },
 

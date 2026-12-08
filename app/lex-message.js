@@ -226,9 +226,9 @@
   // parser and one dialect (lex-markdown.js): links, dates, bold, lists, every line break. Where it stands decides its look
   // — in a bubble 16/21 (`.lex-bubble`), across the lane 15/21 (`.lex-md`) — not a parser of its own (as Element lays one
   // event body by the layout of its timeline). What a kind of chat has of its own comes by a parameter:
-  //   format   'markdown' (default) — the text with its marks; 'plain' — a text that has none (what a person typed in a
-  //            messenger without formatting, a draft that goes out as typed): every mark stays a sign, the links, dates
-  //            and line breaks are found the same way
+  //   format   'markdown' (default) — the text with its marks; 'plain' — a text that has none (one's own word to Lex in
+  //            every chat, 08.12.2026; what a person typed in a messenger without formatting, a draft that goes out as
+  //            typed): every mark stays a sign, the links, dates and line breaks are found the same way
   //   people   the words of a person from a messenger: no rule (---) and no formula
   //   lex      false — the links to the things of Lex (lex://…, https://lex-me.club/app/?go=…) stay words; by default they
   //            are links in every text but the words of a person (lex-markdown.js goOf)
@@ -790,8 +790,8 @@
     if (o.media) root.appendChild(o.media);
     let body = o.body;
     if (!body) {
-      // The words are the one body of a message (body() above): `format` 'markdown' (one's own word, the mini-feed of a
-      // tile) or, by default, 'plain' — a draft, a quote, a message that goes out as it was typed.
+      // The words are the one body of a message (body() above): `format` 'markdown' (the mini-feed of a tile) or, by
+      // default, 'plain' — one's own word to Lex, a draft, a quote, a message that goes out as it was typed.
       body = global.LexMessage.body(make('div', 'lex-bubble-text'), o.text || '', { format: o.format || 'plain' });
     } else body.classList.add('lex-bubble-text');
     if (o.big) body.classList.add('is-emoji');

@@ -209,6 +209,8 @@
     // Text and news are the one body of a message (LexMessage.body): in one's own bubble it is the node inside it.
     const host = (bubble.querySelector && bubble.querySelector(':scope > .lex-body')) || bubble;
     if (bubble.dataset.lexKind === 'markdown') global.LexMessage.body(host, src);
+    // One's own words: as typed, every mark a sign (format 'plain').
+    else if (bubble.dataset.lexKind === 'plain') global.LexMessage.body(host, src, { format: 'plain' });
     else if (bubble.dataset.lexKind === 'news') global.LexMessage.body(host, src, { role: 'news' });
     // Пузырь «translate» из выбранного материала: красная часть и допечатанное.
     else if (bubble.dataset.lexKind === 'pick') WP.paintPickBubble(bubble, bubble.dataset.lexPick || '', bubble.dataset.lexRest || '');
@@ -446,7 +448,7 @@
       if (!bubble || !slicesHere()) return;
       if (bubble.dataset) {
         bubble.dataset.lexSrc = String(src == null ? '' : src);
-        bubble.dataset.lexKind = (kind === 'markdown' || kind === 'pick' || kind === 'news') ? kind : 'text';
+        bubble.dataset.lexKind = (kind === 'markdown' || kind === 'plain' || kind === 'pick' || kind === 'news') ? kind : 'text';
       }
       sliceBubble(bubble);
     },

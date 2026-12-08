@@ -329,7 +329,7 @@
   function userText(bubble) {
     const src = bubble && bubble.dataset ? bubble.dataset.lexSrc : null;
     if (src != null) return src;
-    // The words as they were written: the body draws them with their marks (LexMessage.body), the source rides on it.
+    // The words as they were written: the body draws them as typed (LexMessage.body, format 'plain'), the source rides on it.
     const own = bubble && bubble.dataset ? bubble.dataset.text : null;
     return (own != null) ? own : ((bubble && bubble.textContent) || '');
   }
@@ -544,9 +544,10 @@
 
   function userTurn(text, images, opts) {
     const bubble = el(OWN_BUBBLE);
-    // Its words are the one body of a message (links, dates, bold, lists, every line break), as a message of a person.
+    // Its words are the one body of a message as typed (format 'plain', 08.12.2026): every mark stays a sign — the stars
+    // a dictation puts for a swear word are not bold — and the links, dates and every line break are found the same way.
     bubble.dataset.text = String(text == null ? '' : text);
-    bubble.append(global.LexMessage.body(el('.lex-bubble-text'), bubble.dataset.text));
+    bubble.append(global.LexMessage.body(el('.lex-bubble-text'), bubble.dataset.text, { format: 'plain' }));
     if (opts && typeof opts.editText === 'string') bubble.dataset.editText = opts.editText;
     // Пузырь «translate» из выбранного материала (решение владельца
     // 2026-09-25): материал красным, пустая строка, допечатанное — без строки
@@ -563,7 +564,7 @@
     // тут нечего. `ready` кладёт на пузырь исходник даже при выключенном
     // режиме: включение посреди беседы иначе нашло бы пузыри без исходника и
     // не смогло бы потом снять с них нарезку.
-    if (global.WcWordPick) WcWordPick.ready(bubble, text, pick ? 'pick' : 'markdown');
+    if (global.WcWordPick) WcWordPick.ready(bubble, text, pick ? 'pick' : 'plain');
     const parts = [];
     if (images && images.length) {
       // The pictures one sends to the model (the board «Вложения», 29.11.2026): squares 96 over the bubble at the right,

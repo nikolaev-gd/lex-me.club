@@ -441,8 +441,9 @@
       const text = String(val('title') == null ? '' : val('title')).trim();
       if (text) {
         const M = global.LexMessage;
-        // The words of the task are the one body of a message (LexMessage.body): links, dates, bold, lists, line breaks.
-        const body = M && M.body ? M.body(make('div', 'lex-agent-entry-text'), text) : make('div', 'lex-agent-entry-text', text);
+        // The words of a line are the one body of a message as typed (LexMessage.body, format 'plain', 08.12.2026): Scribe's
+        // lines are what Gennady said, and the stars a dictation puts for a swear word stay stars; links, dates, breaks found.
+        const body = M && M.body ? M.body(make('div', 'lex-agent-entry-text'), text, { format: 'plain' }) : make('div', 'lex-agent-entry-text', text);
         entry.appendChild(M && M.readMore ? M.readMore(body, { key: `agent:${deps.agent}:${item.id}` }) : body);
       }
       const note = oneLine(val('note'));
