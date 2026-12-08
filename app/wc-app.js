@@ -2341,7 +2341,9 @@
     // nothing taken) and the answer by a press (the same em-answer as in the feed). Read on the signals «calendar» and «em».
     calendar: async (from, to) => {
       const j = await calendarCall('', { from: from.toISOString(), to: to.toISOString() });
-      return (j && Array.isArray(j.events) ? j.events : []).filter((e) => e && !e.twin && e.start)
+      // A meeting Gennady is not at (`gennady: false`, 2026-12-09: his student's lesson) is not his next meeting and not on
+      // the widget of the calendar — as the iPhone's widget, whose read the server cuts (calendar/index.ts).
+      return (j && Array.isArray(j.events) ? j.events : []).filter((e) => e && !e.twin && e.start && !(e.kind === 'meeting' && e.gennady === false))
         .map((e) => ({ at: e.start, end: e.end || null, all_day: e.all_day === true, title: e.title || '', person: e.person || null,
           place: e.place || null, link: e.link || null, deal: e.deal && e.deal.title ? e.deal.title : null,
           // the widget of the calendar: what a record is (its reminders are not drawn) and which, to open its sheet

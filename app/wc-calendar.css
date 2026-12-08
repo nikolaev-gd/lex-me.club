@@ -177,7 +177,8 @@
 /* A record marked done (a reminder's `done`, 2026-12-08): quiet and its name struck through, in the hours and in the list. */
 .wc-cal-event.is-done { opacity: .5; }
 .wc-cal-event.is-done .wc-cal-event-name, .wc-cal-row.is-done .wc-cal-row-name { text-decoration: line-through; }
-.wc-cal-event.is-google { border: 1px solid var(--line); background: var(--bg); color: var(--fg-soft); }
+/* A meeting without Gennady (.is-student, gennady: false, 2026-12-09): his student's schedule — the card of a Google event. */
+.wc-cal-event.is-google, .wc-cal-event.is-student { border: 1px solid var(--line); background: var(--bg); color: var(--fg-soft); }
 .wc-cal-event:focus-visible { outline: 2px solid var(--line-strong); outline-offset: 0; }
 .wc-cal-event-name {
   display: flex;

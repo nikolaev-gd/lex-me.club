@@ -17,7 +17,8 @@
 // a question to the server.
 //
 // The parts of the calendar (ios/Lex/STANDARD.md В7.43–В7.46) are drawn here and styled in wc-calendar.css:
-//   В7.43 an event on the hours   eventCard() — .wc-cal-event (.is-pill, .is-google, .is-allday, .is-short, .is-past, .is-done)
+//   В7.43 an event on the hours   eventCard() — .wc-cal-event (.is-pill, .is-google, .is-student, .is-allday, .is-short, .is-past,
+//                                 .is-done)
 //   В7.44 the hours and «now»     hoursGrid() — .wc-cal-hours, .wc-cal-hour, .wc-cal-now
 //   В7.45 the days of a week      dayButton() — .wc-cal-day
 //   В7.46 the grid of a month     monthGrid() — .wc-cal-grid, .wc-cal-date
@@ -139,6 +140,9 @@
       remindMinutes: Number.isFinite(Number(j.remind_minutes)) && j.remind_minutes != null ? Number(j.remind_minutes) : null,
       notifyPerson: typeof j.notify_person === 'boolean' ? j.notify_person : null,
       loud: kind === 'alarm' || j.loud === true,
+      // Gennady is at the meeting (the base's `gennady`, 2026-12-09); false — his student's lesson with a teacher (isStudent).
+      // No field (Google, a base before it) — true.
+      gennady: j.gennady !== false,
       messages: m ? { willSend: m.will_send === true, whyNot: m.why_not || null, test: m.test === true, channel: m.channel || null,
         reminder: stepOf(m.reminder), link: stepOf(m.link) } : null,
       origin: o ? { kind: String(o.kind), channel: o.channel || null, at: dateOf(o.at), quote: o.quote || null, url: o.url || null } : null,
@@ -149,12 +153,19 @@
   }
   const isGoogle = (e) => e.source === 'google' || e.kind === 'google';
   const isPill = (e) => e.kind === 'reminder' || e.kind === 'alarm';
+  // A meeting Gennady is not at (2026-12-09): his student's schedule, `person` is the student. Drawn paler (the card of a
+  // Google event) with the student's name; the server's widget read and «Today» leave it out; the iPhone rings nothing.
+  const isStudent = (e) => e.kind === 'meeting' && e.gennady === false;
+  const STUDENT_LINE = "Student's schedule — you are not at this meeting";
   const placedByBase = (e) => !!(e.origin && (e.origin.kind === 'message' || e.origin.kind === 'call'));
   const endOf = (e) => (e.end && e.end > e.start ? e.end : new Date(e.start.getTime() + (isPill(e) ? 30 : 15) * 60000));
   function headline(e) {
     if (e.kind === 'reminder') return e.title || 'Reminder';
     if (e.kind === 'alarm') return e.title || 'Alarm';
-    const parts = [e.person && e.person.name, e.title || null].filter(Boolean);
+    // The student's lesson whose title already starts with the student's name («Коля — урок с Полиной»): the title.
+    const name = e.person && e.person.name;
+    if (isStudent(e) && name && e.title && e.title.toLowerCase().startsWith(name.toLowerCase())) return e.title;
+    const parts = [name, e.title || null].filter(Boolean);
     return parts.length ? parts.join(' · ') : (isGoogle(e) ? 'Event' : 'Meeting');
   }
   // The name of a column of three days: the person's name, else the title; of a column of the iPhone's week: the first name.
@@ -287,10 +298,10 @@
     const pill = isPill(e);
     const past = (pill ? e.start : endOf(e)) < now;
     // A record marked done: quiet and struck through, as a done task in a list (Apple Reminders, Google Tasks).
-    const b = make('button', `wc-cal-event${pill ? ' is-pill' : ''}${isGoogle(e) ? ' is-google' : ''}${past ? ' is-past' : ''}${e.done ? ' is-done' : ''} is-${density}`);
+    const b = make('button', `wc-cal-event${pill ? ' is-pill' : ''}${isGoogle(e) ? ' is-google' : ''}${isStudent(e) ? ' is-student' : ''}${past ? ' is-past' : ''}${e.done ? ' is-done' : ''} is-${density}`);
     b.type = 'button';
     b.dataset.id = e.id;
-    b.setAttribute('aria-label', `${headline(e)}, ${span(e)}${e.done ? ', done' : ''}`);
+    b.setAttribute('aria-label', `${headline(e)}, ${span(e)}${e.done ? ', done' : ''}${isStudent(e) ? ", student's schedule" : ''}`);
     b.addEventListener('click', () => o.onOpen && o.onOpen(e));
     if (pill) {
       const icon = make('span', 'wc-cal-event-mark');
@@ -1039,9 +1050,9 @@
       if (data && !events.length) list.appendChild(make('div', 'wc-cal-nothing', 'Nothing here'));
       for (const e of events) {
         const past = (isPill(e) ? e.start : endOf(e)) < now && !e.allDay;
-        const row = make('button', `wc-cal-row${past ? ' is-past' : ''}${isPill(e) || isGoogle(e) ? ' is-plate' : ''}${e.done ? ' is-done' : ''}`);
+        const row = make('button', `wc-cal-row${past ? ' is-past' : ''}${isPill(e) || isGoogle(e) || isStudent(e) ? ' is-plate' : ''}${e.done ? ' is-done' : ''}`);
         row.type = 'button';
-        row.setAttribute('aria-label', `${span(e)}, ${headline(e)}${e.done ? ', done' : ''}`);
+        row.setAttribute('aria-label', `${span(e)}, ${headline(e)}${e.done ? ', done' : ''}${isStudent(e) ? ", student's schedule" : ''}`);
         const icon = make('span', 'wc-cal-row-mark');
         icon.appendChild(kindMark(e, 12));
         row.append(make('span', 'wc-cal-row-time', e.allDay ? 'all day' : hm(e.start)), icon, make('span', 'wc-cal-row-name', headline(e)));
@@ -1134,6 +1145,8 @@
         p.append(M().sparkle(12), document.createTextNode('Placed by the base'));
         top.appendChild(p);
       }
+      // A meeting without Gennady: his student's schedule, he is not at it; nothing rings for it.
+      if (isStudent(e)) top.appendChild(make('div', 'wc-cal-placed wc-cal-student', STUDENT_LINE));
       if (cancelled) top.appendChild(make('div', 'wc-cal-cancelled', 'The meeting was cancelled'));
       if (e.done) {
         const d = make('div', 'wc-cal-done');
@@ -1146,7 +1159,7 @@
       const rep = repeatWords(e.repeatDays, e.repeatUntil);
       if (rep) top.appendChild(fact('repeat', rep));
       if (e.kind === 'meeting' && e.remindMinutes != null) top.appendChild(fact('bell', remindWords(e.remindMinutes)));
-      if (e.loud) top.appendChild(fact('bell', 'Rings like an alarm, even in silent mode'));
+      if (e.loud && !isStudent(e)) top.appendChild(fact('bell', 'Rings like an alarm, even in silent mode'));
       if (e.deal) top.appendChild(fact('deal', `Deal: ${e.deal}`));
       out.push(top);
       // A done reminder: «Mark as not done» (2026-12-08) — the iPhone's widget marks it with its circle, the sheet takes
