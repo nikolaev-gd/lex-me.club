@@ -260,6 +260,7 @@
     open: ['M7 17L17 7', 'M8 7h9v9'],
     cross: ['M6 6l12 12', 'M18 6L6 18'],
     minus: ['M5 12h14'],
+    undo: ['M9 14L4 9l5-5', 'M4 9h11a5 5 0 0 1 0 10h-3'],
   };
   const mark = (name, size) => S().markSvg(PATHS[name] || PATHS.calendar, size || 16, 2);
   const svgText = (name) => mark(name, 20).outerHTML;
@@ -1148,6 +1149,16 @@
       if (e.loud) top.appendChild(fact('bell', 'Rings like an alarm, even in silent mode'));
       if (e.deal) top.appendChild(fact('deal', `Deal: ${e.deal}`));
       out.push(top);
+      // A done reminder: «Mark as not done» (2026-12-08) — the iPhone's widget marks it with its circle, the sheet takes
+      // the mark off; the base rings it again in its time if that is ahead.
+      if (e.kind === 'reminder' && e.done && e.item && !e.readonly && !cancelled) {
+        const row = make('div', 'wc-cal-sheet-buttons');
+        const undo = M().button({ label: 'Mark as not done', icon: mark('undo', 16) });
+        undo.classList.add('wc-cal-undo-done');
+        undo.addEventListener('click', () => undoDone(e, undo));
+        row.appendChild(undo);
+        out.push(row);
+      }
       // Join and Copy link; a meeting with no link says why.
       if (e.kind === 'meeting' || (isGoogle(e) && e.link)) {
         if (e.link && /^https?:\/\//i.test(e.link)) {
@@ -1342,6 +1353,26 @@
       await read(true).catch(() => {});
     }
     const refusalWords = (err) => (err && err.status ? String(err.message || '') : 'No connection to the Lex server.');
+    // «Mark as not done»: the base's op `done` with `undo`; the calendar is read again and the sheet says what the base says.
+    let undoing = false;
+    async function undoDone(e, button) {
+      if (undoing) return;
+      undoing = true;
+      button.disabled = true;
+      const error = sheet && sheet.body.querySelector('.wc-cal-error');
+      if (error) error.hidden = true;
+      try {
+        await deps.call('', null, { op: 'done', item: e.item, undo: true, note: 'Геннадий в листе напоминалки в Lex', lex: { command: S().newOpId() } });
+        mates.tell('changed');
+      } catch (err) {
+        if (error) { error.textContent = refusalWords(err); error.hidden = false; }
+        button.disabled = false;
+        return;
+      } finally {
+        undoing = false;
+      }
+      await read(true).catch(() => {});
+    }
 
     // ── the form (CalForm) ────────────────────────────────────────────────────────────────────────────────────
     function newDraft(kind) {
