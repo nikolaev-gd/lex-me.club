@@ -510,7 +510,11 @@
   //      today in a circle of 13), chosen (big: the chosen day has the circle of the chosen ground), week: [from, to]
   //      (small: the days of the week shown stand on a band), now, busy(key) → bool, onPick(day), head (the name over the
   //      grid), and for the widget: year (the year after the name, grey), current (the name in `--attention`), letters
-  //      (false — no row of the letters), tight }.
+  //      (false — no row of the letters), tight; and for any size but the widget's: weekdays (the seven words of the row
+  //      of the weekdays, from Monday, in place of «пн … вс»: the sheet of the time writes «M T W T F S S»), off(day) →
+  //      bool (the day cannot be picked: faint, not pressed — the sheet of the time, the days past and those over 60 days
+  //      ahead), label(day) (the words a screen reader says for a day, in place of «сб, 21 ноября»), bare (no padding and
+  //      no line under the big grid: it stands inside a card) }.
   // Days of other months are not shown (CalMonthGrid of the iPhone); the past days are faint (not in the widget); today —
   // the circle of the main button (the widget: of `--attention`); a day that has something — the dot 4 under its number.
   const LETTERS = ['П', 'В', 'С', 'Ч', 'П', 'С', 'В'];
@@ -519,7 +523,7 @@
     const now = o.now || new Date();
     const size = o.size || 'small';
     const widget = size === 'widget';
-    const root = make('div', `wc-cal-grid is-${size}${widget && o.tight ? ' is-tight' : ''}`);
+    const root = make('div', `wc-cal-grid is-${size}${widget && o.tight ? ' is-tight' : ''}${o.bare ? ' is-bare' : ''}`);
     if (o.head) {
       const head = make('div', `wc-cal-grid-head${widget && o.current ? ' is-now' : ''}`, o.head);
       if (widget && o.year) head.appendChild(make('span', 'wc-cal-grid-year', String(o.year)));
@@ -528,7 +532,7 @@
     const cells = make('div', 'wc-cal-grid-cells');
     if (widget) {
       if (o.letters !== false) LETTERS.forEach((w, i) => cells.appendChild(make('span', `wc-cal-grid-wd${i >= 5 ? ' is-weekend' : ''}`, w)));
-    } else if (size !== 'year') for (const w of WD) cells.appendChild(make('span', 'wc-cal-grid-wd', w));
+    } else if (size !== 'year') for (const w of (o.weekdays || WD)) cells.appendChild(make('span', 'wc-cal-grid-wd', w));
     const first = new Date(month.getFullYear(), month.getMonth(), 1);
     let n0 = 0;
     for (let i = 0; i < wdOf(first); i++, n0++) cells.appendChild(make('span', 'wc-cal-grid-gap'));
@@ -539,12 +543,15 @@
       const past = day < dayStart(now);
       const inWeek = size === 'small' && o.week && day >= o.week[0] && day <= o.week[1];
       const weekend = widget && wdOf(day) >= 5;
-      const cls = `wc-cal-date${chosen ? ' is-chosen' : ''}${today ? ' is-today' : ''}${past ? ' is-past' : ''}${inWeek ? ' is-week' : ''}${weekend ? ' is-weekend' : ''}`;
+      const off = !widget && size !== 'year' && !!o.off && !!o.off(day);
+      const cls = `wc-cal-date${chosen ? ' is-chosen' : ''}${today ? ' is-today' : ''}${past ? ' is-past' : ''}${inWeek ? ' is-week' : ''}${weekend ? ' is-weekend' : ''}${off ? ' is-off' : ''}`;
       const n = make(size === 'year' ? 'span' : 'button', cls);
       if (size !== 'year') {
         n.type = 'button';
-        n.setAttribute('aria-label', dayWords(day));
-        n.addEventListener('click', () => o.onPick && o.onPick(day));
+        n.setAttribute('aria-label', o.label ? o.label(day) : dayWords(day));
+        n.dataset.day = dayKey(day);
+        if (off) n.disabled = true;
+        n.addEventListener('click', () => { if (!off && o.onPick) o.onPick(day); });
       }
       n.appendChild(make('span', 'wc-cal-date-num', String(day.getDate())));
       if (size !== 'year' && !today && o.busy && o.busy(dayKey(day))) n.appendChild(make('span', 'wc-cal-dot'));

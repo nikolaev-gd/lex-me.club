@@ -348,6 +348,12 @@
 .wc-cal-grid.is-big .wc-cal-date-num { width: 28px; height: 28px; font-size: 15px; font-weight: 600; line-height: 20px; }
 .wc-cal-grid.is-big .wc-cal-date.is-chosen .wc-cal-date-num { background: var(--bg-active); }
 .wc-cal-grid.is-big .wc-cal-date > .wc-cal-dot { top: 38px; }
+/* The big grid inside a card (the sheet of the time, В7.10): no padding and no line of its own. */
+.wc-cal-grid.is-big.is-bare { padding: 0; border-bottom: 0; }
+/* A day that cannot be picked (the sheet of the time: past, or over 60 days ahead): faint, not pressed, no light under the
+   pointer. */
+.wc-cal-date.is-off { color: var(--fg-faint); cursor: default; }
+.wc-cal-date.is-off:hover .wc-cal-date-num { background: transparent; }
 /* The Mac's left column: numbers 12 in cells of 22, the week shown on a band. */
 .wc-cal-grid.is-small .wc-cal-grid-head { margin-bottom: 2px; padding-left: 4px; }
 .wc-cal-grid.is-small .wc-cal-grid-cells { row-gap: 2px; }

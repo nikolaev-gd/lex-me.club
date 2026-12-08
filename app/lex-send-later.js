@@ -1,23 +1,25 @@
 // lex-send-later.js — sending a text to the client of an order chat later, or at once without the
-// model: the ready times, the words of the lines, the menu of a held button and the sheet of the
-// time, one part for every window of the page (lex-profi.js, wc-app.js; styles —
-// lex-send-later.css). The iPhone has the same times and words in Swift
-// (ios/Lex/Lex/SendLater.swift); its menu is the system's (Gennady, 2026-11-14).
+// model: the words of the lines, the menu of a held button and the sheet of the time, one part for
+// every window of the page (lex-profi.js, wc-app.js; styles — lex-send-later.css). The iPhone has
+// the same first time and words in Swift (ios/Lex/Lex/SendLater.swift); its menu is the system's
+// (Gennady, 2026-11-14).
 //
 // What decides lives on the server (supabase/migrations/profi_send_later.sql): a box waits in the
 // state `scheduled` with its time `sendAt`, the watchman of the database sends it when the time
 // comes, by the same path as Send, to the place where the client wrote last at that moment. This
 // file only offers times and names them.
 //
-// The look is the standard of Lex (ios/Lex/STANDARD.md, В7.9 and В7.10; the canvas of the
-// Profi.ru pages, «Чат заказа», screens 5–8, version 20): the menu of a held button is the common
-// menu В7.8 with the chat dimmed (--scrim) around what will leave; the sheet of the time is the
-// common sheet В7.15 with the text as a bubble «went to the client», the ready times, a day and
-// an hour, and the main button that names the chosen time.
+// The look is the standard of Lex (ios/Lex/STANDARD.md, В7.9 and В7.10): the menu of a held button
+// is the common menu В7.8 with the chat dimmed (--scrim) around what will leave; the sheet of the
+// time (the board A2 «Blocks» Gennady approved on 2026-12-08: «nothing but the timer… the cross on
+// the right, the button below, that is all») is the head of the common sheet В7.15, a card with the
+// month (the big grid В7.46, WcCalendar.monthGrid) and a card with the drum of the hour and the
+// minute side by side (one over the other in a narrow sheet), and the main button that names the
+// chosen time.
 //
 // Gives global.LexSendLater:
-//   quick(now)            the ready times: [{ label, at: Date, side }] — side is the grey word on
-//                         the right of a row: the hour for «In 1 hour», the day for the rest
+//   firstAt(now)          the time the sheet opens on: in an hour, up to the next 5 minutes (past
+//                         midnight — tomorrow)
 //   when(at, now)         a time for a line: «today at 18:30», «tomorrow at 09:00», «Thu 19 Nov at 18:00»
 //   stamp(at, now)        the time under a waiting message: «Today, 18:30», «Thu 19 Nov, 18:00»
 //   scheduledLine(at)     the line of a scheduled box: «Scheduled: tomorrow at 09:00.»
@@ -38,7 +40,8 @@
 //                         item of it with `checked: () => boolean` is a tick: a press puts or takes it and the card stays;
 //                         { separator: true } — a line
 //   pick(o)               the sheet of the time: { text, client, at, layer } → Promise<Date|null>; at — the
-//                         time a waiting box already has: «Other time» opens on it
+//                         time a waiting box already has: the sheet opens on it (up to 5 minutes). text and
+//                         client are not shown (the sheet is only the time); the checks read them
 (function (global) {
   'use strict';
 
@@ -48,28 +51,18 @@
 
   const pad = (n) => String(n).padStart(2, '0');
   const dayStart = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
-  const at = (base, days, h, m) => new Date(base.getFullYear(), base.getMonth(), base.getDate() + days, h, m || 0, 0, 0);
   const hm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
   const dayName = (d) => d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '');
   const daysFrom = (n, d) => Math.round((dayStart(d) - dayStart(n)) / (24 * HOUR));
 
-  function quick(now) {
-    const n = now ? new Date(now) : new Date();
-    const inHour = new Date(Math.ceil((n.getTime() + HOUR) / 60000) * 60000);
-    const out = [{ label: 'In 1 hour', at: inHour, side: hm(inHour) }];
-    // Today at 19:00 only while it is still ahead by half an hour.
-    const evening = at(n, 0, 19);
-    if (evening.getTime() - n.getTime() >= HOUR / 2) out.push({ label: 'Today at 19:00', at: evening, side: dayName(evening) });
-    const tomorrow = at(n, 1, 9);
-    out.push({ label: 'Tomorrow at 09:00', at: tomorrow, side: dayName(tomorrow) });
-    // Monday morning from Friday, Saturday and Sunday: the day a working week starts.
-    const wd = n.getDay();
-    if (wd === 5 || wd === 6 || wd === 0) {
-      const monday = at(n, ((8 - wd) % 7) || 7, 9);
-      out.push({ label: 'Monday at 09:00', at: monday, side: dayName(monday) });
-    }
-    return out;
+  // The first time of the sheet: in an hour, up to the next 5 minutes — the drum of the minutes goes by 5.
+  const STEP_MIN = 5;
+  function snap(d) {
+    const t = new Date(d);
+    const extra = (t.getMinutes() % STEP_MIN) * 60000 + t.getSeconds() * 1000 + t.getMilliseconds();
+    return extra ? new Date(t.getTime() - extra + STEP_MIN * 60000) : t;
   }
+  const firstAt = (now) => snap((now ? new Date(now) : new Date()).getTime() + HOUR);
 
   function when(t, now) {
     const d = new Date(t);
@@ -369,17 +362,65 @@
   }
 
   // ── the sheet of the time ───────────────────────────────────────────────────
+  // The board A2 «Blocks» (Gennady, 2026-12-08): the head of the common sheet, then two cards — the month
+  // (the big grid В7.46 of the calendar, WcCalendar.monthGrid) and the drum of the hour and the minute — and
+  // the main button that names the moment. No text of the message, no ready times, no line under the title.
+  // A sheet narrower than 520 inside puts the cards one over the other (lex-send-later.css, @container).
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const WEEKDAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+  const ROW = 40;                         // a row of the drum
+  const mod = (v, n) => ((v % n) + n) % n;
   const toDay = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  function fromFields(day, time) {
-    const a = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(day || ''));
-    const b = /^(\d{2}):(\d{2})/.exec(String(time || ''));
-    if (!a || !b) return null;
-    const d = new Date(+a[1], +a[2] - 1, +a[3], +b[1], +b[2], 0, 0);
-    return Number.isNaN(d.getTime()) ? null : d;
+
+  // One column of the drum: seven rows of 40 around the value (the middle one on the band), round and round.
+  // A spinbutton for the keyboard and a screen reader (the pattern of WAI-ARIA): ↑ and ↓ step, Home and End go
+  // to the ends; the wheel of a mouse and a trackpad step by one row — a trackpad's small deltas add up to a
+  // row first; a press on a row picks it.
+  function drum(label, count, step, value, onChange) {
+    const col = make('div', 'lex-sl-col');
+    col.tabIndex = 0;
+    col.setAttribute('role', 'spinbutton');
+    col.setAttribute('aria-label', label);
+    col.setAttribute('aria-valuemin', '0');
+    col.setAttribute('aria-valuemax', String((count - 1) * step));
+    const cells = [-3, -2, -1, 0, 1, 2, 3].map((k) => {
+      const c = make('div', `lex-sl-cell is-${Math.abs(k)}`);
+      c.setAttribute('aria-hidden', 'true');
+      c.dataset.k = String(k);
+      col.appendChild(c);
+      return c;
+    });
+    let v = mod(value, count);
+    const paint = () => {
+      cells.forEach((c) => { c.textContent = pad(mod(v + Number(c.dataset.k), count) * step); });
+      col.setAttribute('aria-valuenow', String(v * step));
+      col.setAttribute('aria-valuetext', pad(v * step));
+    };
+    const set = (n) => { v = mod(n, count); paint(); onChange(v); };
+    col.addEventListener('keydown', (e) => {
+      const k = { ArrowUp: 1, ArrowDown: -1 }[e.key];
+      if (k) { e.preventDefault(); set(v + k); return; }
+      if (e.key === 'Home') { e.preventDefault(); set(0); }
+      if (e.key === 'End') { e.preventDefault(); set(count - 1); }
+    });
+    let acc = 0;
+    col.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const dy = e.deltaMode === 1 ? e.deltaY * ROW : e.deltaMode === 2 ? e.deltaY * ROW * 7 : e.deltaY;
+      // A notch of a mouse wheel (a row or more at once) is one step; a trackpad's small deltas add up to a row.
+      if (Math.abs(dy) >= ROW) { acc = 0; set(v + Math.sign(dy)); return; }
+      acc += dy;
+      if (Math.abs(acc) >= ROW) { const k = Math.sign(acc); acc = 0; set(v + k); }
+    }, { passive: false });
+    col.addEventListener('click', (e) => {
+      const c = e.target.closest && e.target.closest('.lex-sl-cell');
+      if (c && Number(c.dataset.k)) set(v + Number(c.dataset.k));
+    });
+    paint();
+    return col;
   }
 
-  // The sheet comes from below on the page and in the Mac app too. A ready time sends at once;
-  // the day and the hour below are one choice, and the white button names it.
+  // The sheet comes from below on the page and in the Mac app too; its button names the chosen moment.
   function pick(o) {
     if (closeOpen) closeOpen();
     const opts = o || {};
@@ -392,6 +433,7 @@
       if (opts.layer) { scrim.classList.add(opts.layer); sheet.classList.add(opts.layer); }
       sheet.setAttribute('role', 'dialog');
       sheet.setAttribute('aria-label', 'Schedule message');
+      sheet.tabIndex = -1;
       let done = false;
       const finish = (v) => {
         if (done) return;
@@ -404,84 +446,137 @@
       };
       const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); finish(null); } };
 
-      sheet.appendChild(make('div', 'lex-sl-grip'));
-      const top = make('div', 'lex-sl-top');
-      const words = make('div', 'lex-sl-words');
-      words.append(make('div', 'lex-sl-title', 'Schedule message'),
-        make('div', 'lex-sl-sub', `It leaves by itself at this time, to where ${opts.client || 'the client'} wrote last.`));
-      const x = make('button', 'lex-sl-close');
-      x.type = 'button';
-      x.setAttribute('aria-label', 'Close');
-      x.appendChild(icon('close', 16));
-      x.addEventListener('click', () => finish(null));
-      top.append(words, x);
-      sheet.appendChild(top);
-      // The text that will leave: the common bubble «went to the client» (В7.1), on the right.
-      if (opts.text) {
-        const wrap = make('div', 'lex-sl-text lex-bubbles');
-        wrap.appendChild(global.LexMessage
-          ? global.LexMessage.bubble({ side: 'out', text: opts.text })
-          : make('div', 'lex-bubble is-out', opts.text));
-        sheet.appendChild(wrap);
+      // The head of the common sheet (В7.15): the title 16/650, the cross, the line under them. The windows of
+      // the extension have no WcUI: the same numbers in lex-send-later.css.
+      let head;
+      if (global.WcUI && global.WcUI.sheetHead) head = global.WcUI.sheetHead('Schedule message', () => finish(null));
+      else {
+        head = make('div', 'lex-sl-top');
+        const x = make('button', 'lex-sl-close');
+        x.type = 'button';
+        x.setAttribute('aria-label', 'Close');
+        x.appendChild(icon('close', 20));
+        x.addEventListener('click', () => finish(null));
+        head.append(make('h2', 'lex-sl-title', 'Schedule message'), x);
       }
+      sheet.appendChild(head);
 
-      const list = make('div', 'lex-sl-quick');
-      quick(n).forEach((q, i) => {
-        if (i) list.appendChild(make('div', 'lex-sl-sep'));
-        const b = make('button', 'lex-sl-row');
-        b.type = 'button';
-        b.append(make('span', '', q.label), make('span', 'lex-sl-side', q.side));
-        b.addEventListener('click', () => finish(q.at));
-        list.appendChild(b);
-      });
-      sheet.appendChild(list);
-
-      sheet.appendChild(make('div', 'lex-sl-label', 'Other time'));
-      // A box that already waits opens on its own time; else on the first ready one.
+      // The moment: a box that already waits opens on its own time; else in an hour (up to 5 minutes).
       const had = opts.at ? new Date(opts.at) : null;
-      const first = had && !Number.isNaN(had.getTime()) && had.getTime() > n.getTime() ? had : quick(n)[0].at;
-      const fields = make('div', 'lex-sl-fields');
-      const field = (type, value, ic, label) => {
+      const first = had && !Number.isNaN(had.getTime()) && had.getTime() > n.getTime() ? snap(had) : firstAt(n);
+      let day = dayStart(first);
+      let hour = first.getHours();
+      let min = first.getMinutes() / STEP_MIN;
+      const today = dayStart(n);
+      const lastDay = dayStart(new Date(n.getTime() + MAX_DAYS * 24 * HOUR));
+      const months = (d) => (d.getFullYear() - today.getFullYear()) * 12 + d.getMonth() - today.getMonth();
+      const lastMonth = months(lastDay);
+      let shown = Math.max(0, Math.min(lastMonth, months(day)));
+
+      const body = make('div', 'lex-sl-body');
+      const pair = make('div', 'lex-sl-pair');
+      const monthCard = make('div', 'lex-sl-card lex-sl-month');
+      const drumCard = make('div', 'lex-sl-card lex-sl-drum');
+      pair.append(monthCard, drumCard);
+
+      // The month: its name, ‹ › within the 60 days, the big grid of the calendar.
+      const Cal = global.WcCalendar;
+      const gridBox = make('div', 'lex-sl-grid');
+      // The months have 4–6 rows of weeks: the grid keeps the rows of the longest month within the 60 days,
+      // so the arrows never move the drum, the button or the head of the sheet.
+      let weeks = 0;
+      for (let k = 0; k <= lastMonth; k++) {
+        const f = new Date(today.getFullYear(), today.getMonth() + k, 1);
+        const days = new Date(f.getFullYear(), f.getMonth() + 1, 0).getDate();
+        weeks = Math.max(weeks, Math.ceil(((f.getDay() + 6) % 7 + days) / 7));
+      }
+      gridBox.style.setProperty('--weeks', String(weeks));
+      const title = make('div', 'lex-sl-month-title');
+      const arrow = (text, label, by) => {
+        const b = make('button', 'lex-sl-arrow', text);
+        b.type = 'button';
+        b.setAttribute('aria-label', label);
+        b.addEventListener('click', () => { shown = Math.max(0, Math.min(lastMonth, shown + by)); paintMonth(); });
+        return b;
+      };
+      const prev = arrow('‹', 'Previous month', -1);
+      const next = arrow('›', 'Next month', 1);
+      const off = (d) => d < today || d > lastDay;
+      function paintMonth() {
+        const m = new Date(today.getFullYear(), today.getMonth() + shown, 1);
+        title.textContent = `${MONTHS[m.getMonth()]} ${m.getFullYear()}`;
+        prev.disabled = shown <= 0;
+        next.disabled = shown >= lastMonth;
+        gridBox.replaceChildren(Cal.monthGrid(m, {
+          size: 'big', bare: true, now: n, chosen: day, weekdays: WEEKDAYS, off, label: dayName,
+          // A day pressed moves the circle of the choice in place: the grid is not drawn again.
+          onPick: (d) => {
+            day = d;
+            gridBox.querySelectorAll('.wc-cal-date.is-chosen').forEach((x) => x.classList.remove('is-chosen'));
+            const cell = toDay(d) === toDay(today) ? null : gridBox.querySelector(`[data-day="${toDay(d)}"]`);
+            if (cell) cell.classList.add('is-chosen');
+            paint();
+          },
+        }));
+      }
+      if (Cal && Cal.monthGrid) {
+        const top = make('div', 'lex-sl-month-head');
+        top.append(title, prev, next);
+        monthCard.append(top, gridBox);
+        paintMonth();
+      } else {
+        // The windows of the extension load no calendar: the day is the browser's own field there.
         const wrap = make('label', 'lex-sl-field');
         const inp = make('input');
-        inp.type = type;
-        inp.value = value;
-        inp.setAttribute('aria-label', label);
-        wrap.append(icon(ic, 16), inp);
-        // A press on the field opens the browser's picker of the day or the hour.
-        wrap.addEventListener('click', () => { try { inp.showPicker(); } catch (_) { inp.focus(); } });
-        return { wrap, inp };
-      };
-      const day = field('date', toDay(first), 'calendar', 'Day');
-      day.inp.min = toDay(n);
-      day.inp.max = toDay(new Date(n.getTime() + MAX_DAYS * 24 * HOUR));
-      const time = field('time', hm(first), 'clock', 'Time');
-      fields.append(day.wrap, time.wrap);
-      sheet.appendChild(fields);
+        inp.type = 'date';
+        inp.value = toDay(day);
+        inp.min = toDay(today);
+        inp.max = toDay(lastDay);
+        inp.setAttribute('aria-label', 'Day');
+        inp.addEventListener('input', () => {
+          const a = /^(\d{4})-(\d{2})-(\d{2})$/.exec(inp.value);
+          if (a) { day = new Date(+a[1], +a[2] - 1, +a[3]); paint(); }
+        });
+        wrap.append(icon('calendar', 16), inp);
+        monthCard.appendChild(wrap);
+      }
 
-      const go = make('button', 'lex-sl-go');
-      go.type = 'button';
-      const goText = make('span', '', '');
-      go.append(icon('clock', 16), goText);
-      const chosen = () => fromFields(day.inp.value, time.inp.value);
-      const paint = () => {
+      // The drum: the hours 00–23 and the minutes by 5, a colon between them, the band of the choice behind.
+      const wheel = make('div', 'lex-sl-wheel');
+      const band = make('div', 'lex-sl-band');
+      band.setAttribute('aria-hidden', 'true');
+      const colon = make('div', 'lex-sl-colon', ':');
+      colon.setAttribute('aria-hidden', 'true');
+      wheel.append(band,
+        drum('Hours', 24, 1, hour, (v) => { hour = v; paint(); }),
+        colon,
+        drum('Minutes', 60 / STEP_MIN, STEP_MIN, min, (v) => { min = v; paint(); }));
+      drumCard.appendChild(wheel);
+      body.appendChild(pair);
+
+      // The main button В7.6, the common part (LexMessage.button): the clock 16 before the words that name the moment.
+      const go = global.LexMessage.button({ label: '', main: true, icon: icon('clock', 16) });
+      go.classList.add('lex-sl-go');
+      const goText = go.querySelector('.lex-btn-words');
+      const chosen = () => new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour, min * STEP_MIN, 0, 0);
+      // A moment past, or further than the server takes (60 days from now, by the moment, not the day): off.
+      const ok = (d) => d.getTime() > Date.now() && d.getTime() <= Date.now() + MAX_DAYS * 24 * HOUR;
+      function paint() {
         const d = chosen();
-        const ok = !!d && d.getTime() > Date.now() && d.getTime() <= Date.now() + MAX_DAYS * 24 * HOUR;
-        go.disabled = !ok;
-        goText.textContent = d ? `Schedule: ${when(d)}` : 'Schedule';
-      };
-      day.inp.addEventListener('input', paint);
-      time.inp.addEventListener('input', paint);
-      go.addEventListener('click', () => { const d = chosen(); if (d) finish(d); });
+        go.disabled = !ok(d);
+        goText.textContent = `Schedule: ${when(d)}`;
+      }
+      go.addEventListener('click', () => { const d = chosen(); if (ok(d)) finish(d); else paint(); });
       paint();
-      sheet.appendChild(go);
+      body.appendChild(go);
+      sheet.appendChild(body);
 
       scrim.addEventListener('pointerdown', (e) => { if (e.target === scrim) finish(null); });
       document.body.append(scrim, sheet);
       document.addEventListener('keydown', onKey, true);
-      x.focus({ preventScroll: true });
+      sheet.focus({ preventScroll: true });
     });
   }
 
-  global.LexSendLater = { quick, when, stamp, scheduledLine, menu, pick, icon, MAX_DAYS };
+  global.LexSendLater = { firstAt, when, stamp, scheduledLine, menu, pick, icon, MAX_DAYS };
 })(typeof self !== 'undefined' ? self : globalThis);

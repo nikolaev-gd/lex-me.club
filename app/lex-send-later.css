@@ -1,7 +1,8 @@
 /* lex-send-later.css — the menu of a held button and the sheet of the time in an order chat of
  * Profi.ru (lex-send-later.js). By the standard of Lex (ios/Lex/STANDARD.md, В7.9 and В7.10):
- * the menu is the common menu В7.8, the sheet is the common sheet В7.15, colours are tokens of
- * the page's theme, so the light theme of the page is light here too. */
+ * the menu is the common menu В7.8, the sheet takes the head of the common sheet В7.15 and the big
+ * grid of the month В7.46 (webchat/wc-calendar.css), colours are tokens of the page's theme, so the
+ * light theme of the page is light here too. */
 
 /* ── the menu of a held button (В7.9 = В7.8) ───────────────────────────── */
 .lex-sl-catcher { position: fixed; inset: 0; z-index: 90; background: transparent; }
@@ -61,48 +62,79 @@
 .lex-sl-menu-more svg { width: 16px; height: 16px; }
 .lex-sl-menu-sep { height: 1px; margin: 4px 6px; background: var(--line); }
 
-/* ── the sheet of the time (В7.10 = В7.15) ─────────────────────────────── */
+/* ── the sheet of the time (В7.10; the board A2 «Blocks», 2026-12-08) ──── */
 .lex-sl-scrim { position: fixed; inset: 0; z-index: 93; background: var(--scrim); }
+/* 520 inside, the frame of 1 outside it (В7.15); narrower inside — the cards one over the other (below). */
 .lex-sl-sheet {
   position: fixed; z-index: 94; left: 50%; bottom: 0; transform: translateX(-50%);
-  width: min(480px, 100%); max-height: 92vh; overflow: auto; box-sizing: border-box;
-  padding: 8px 0 calc(16px + env(safe-area-inset-bottom, 0px));
+  box-sizing: content-box; width: min(520px, 100vw - 2px); max-height: 92vh; overflow: auto;
+  padding: 0 0 env(safe-area-inset-bottom, 0px);
   border-radius: 18px 18px 0 0; border: 1px solid var(--line); border-bottom: 0;
   background: var(--bg-raised); color: var(--fg);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--shadow-lg); outline: none;
+  container-type: inline-size;
   font: 15px/1.35 var(--font, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif);
   animation: lex-sl-up .22s ease-out;
 }
+/* The sheet takes the keyboard when it opens (Escape, Tab into it): a ring round the whole sheet says nothing. */
+.lex-sl-sheet:focus, .lex-sl-sheet:focus-visible { outline: none; }
 @keyframes lex-sl-up { from { transform: translate(-50%, 24px); opacity: 0; } to { transform: translate(-50%, 0); opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .lex-sl-sheet { animation: none; } }
-.lex-sl-grip { width: 36px; height: 5px; margin: 0 auto 8px; border-radius: 3px; background: var(--line-strong); }
-/* The head: the title, the line under it, the cross; a line --line across the whole sheet. */
+/* The head where WcUI is not (the windows of the extension): the numbers of WcUI.sheetHead (В7.15) — 60 high, 16 and
+   6 inside, the title 16/650, the cross 44 with its icon 20 --fg-muted, the line under them. */
 .lex-sl-top {
-  display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
-  padding: 0 6px 12px 16px; border-bottom: 1px solid var(--line);
+  height: 60px; box-sizing: border-box; display: flex; align-items: center; gap: 8px;
+  padding: 0 6px 0 16px; border-bottom: 1px solid var(--line);
 }
-.lex-sl-words { min-width: 0; padding-top: 6px; }
-.lex-sl-title { font-size: 16px; font-weight: 650; line-height: 1.25; }
-.lex-sl-sub { margin-top: 4px; font-size: 13px; line-height: 1.35; color: var(--fg-muted); }
+.lex-sl-title { flex: 1; min-width: 0; margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 16px; font-weight: 650; line-height: 20px; }
 .lex-sl-close {
-  flex: 0 0 auto; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 22px;
+  flex: 0 0 auto; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%;
   background: transparent; color: var(--fg-muted); display: flex; align-items: center; justify-content: center; cursor: pointer;
 }
-.lex-sl-close svg { width: 16px; height: 16px; }
-/* The text that will leave: the common bubble «went to the client» (LexMessage.bubble, В7.1), on
- * the right, up to 86 % wide. */
-.lex-sl-text { display: flex; justify-content: flex-end; margin: 12px 16px 0; }
-.lex-sl-text .lex-bubble { max-width: 86%; max-height: 30vh; overflow: auto; }
-.lex-sl-quick { margin: 12px 16px 0; border-radius: 10px; background: var(--bg-bubble); overflow: hidden; }
-.lex-sl-row {
-  width: 100%; height: 44px; box-sizing: border-box; display: flex; align-items: center; justify-content: space-between;
-  padding: 0 12px; border: 0; background: transparent; color: inherit; font: inherit; font-size: 15px; cursor: pointer;
+.lex-sl-close svg { width: 20px; height: 20px; }
+/* The body: 16 inside, 16 between the row of the cards and the button. */
+.lex-sl-body { display: flex; flex-direction: column; gap: 16px; padding: 16px; }
+.lex-sl-pair { display: flex; gap: 12px; align-items: stretch; }
+.lex-sl-card { box-sizing: border-box; padding: 8px; border-radius: 10px; background: var(--bg-bubble); }
+/* The month: its head 44 — the name 15/650 at 8 from the edge, ‹ › 15/600 --fg-muted in zones of 44; the grid 308. */
+.lex-sl-month { flex: 0 0 auto; }
+.lex-sl-month-head { height: 44px; display: flex; align-items: center; }
+.lex-sl-month-title { flex: 1; min-width: 0; padding-left: 8px; font-size: 15px; font-weight: 650; }
+.lex-sl-arrow {
+  flex: 0 0 auto; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; color: var(--fg-muted); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer;
+  transition: background-color 120ms ease;
 }
-.lex-sl-row:hover, .lex-sl-row:focus-visible { background: var(--bg-hover); outline: none; }
-.lex-sl-side { color: var(--fg-muted); font-size: 14px; font-variant-numeric: tabular-nums; }
-.lex-sl-sep { height: 1px; margin: 0 12px; background: var(--line); }
-.lex-sl-label { margin: 16px 16px 0; font-size: 13px; font-weight: 600; color: var(--fg-muted); }
-.lex-sl-fields { margin: 6px 16px 0; display: grid; grid-template-columns: minmax(0, 1fr) 128px; gap: 8px; }
+.lex-sl-arrow:hover, .lex-sl-arrow:focus-visible { background: var(--bg-hover); outline: none; }
+.lex-sl-arrow:disabled { opacity: .5; cursor: default; }
+.lex-sl-arrow:disabled:hover { background: transparent; }
+/* the letters of the days 20 and the rows of weeks 44 of the longest month in reach (--weeks, lex-send-later.js) */
+.lex-sl-grid { width: 308px; min-height: calc(20px + var(--weeks, 5) * 44px); }
+/* The drum: what is left of the width; two columns of 60 and the colon in 16, seven rows of 40, the band of the
+   choice in the middle (40, rounding 8, --bg-active). The middle row 17/650 --fg; ±1 15 --fg-soft; ±2 15 --fg-muted;
+   ±3 15 --fg-faint at 0,5. */
+.lex-sl-drum { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; justify-content: center; }
+.lex-sl-wheel { position: relative; display: flex; justify-content: center; width: 136px; height: 280px; }
+.lex-sl-band { position: absolute; left: 0; right: 0; top: 120px; height: 40px; border-radius: 8px; background: var(--bg-active); }
+.lex-sl-col { position: relative; width: 60px; display: flex; flex-direction: column; cursor: pointer; touch-action: none; user-select: none; }
+.lex-sl-col:focus-visible { outline: 2px solid var(--line-strong); outline-offset: -2px; }
+.lex-sl-cell {
+  height: 40px; display: flex; align-items: center; justify-content: center;
+  font-size: 15px; line-height: 20px; font-variant-numeric: tabular-nums; color: var(--fg-faint); opacity: .5;
+}
+.lex-sl-cell.is-0 { font-size: 17px; font-weight: 650; color: var(--fg); opacity: 1; }
+.lex-sl-cell.is-1 { color: var(--fg-soft); opacity: 1; }
+.lex-sl-cell.is-2 { color: var(--fg-muted); opacity: 1; }
+.lex-sl-colon {
+  position: relative; width: 16px; display: flex; align-items: center; justify-content: center;
+  font-size: 17px; font-weight: 650; color: var(--fg);
+}
+/* A sheet narrower than 520 inside (a narrow window, a phone): the month over the drum, each the whole width. */
+@container (width < 520px) {
+  .lex-sl-pair { flex-direction: column; }
+  .lex-sl-grid { width: auto; }
+}
+/* The day where the calendar is not (the windows of the extension): the browser's own field. */
 .lex-sl-field {
   height: 44px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 12px;
   border-radius: 8px; border: 1px solid var(--line-strong); background: var(--bg-bubble);
@@ -113,19 +145,10 @@
   flex: 1 1 auto; min-width: 0; border: 0; background: transparent; color: var(--fg);
   font: inherit; font-size: 15px; font-variant-numeric: tabular-nums; outline: none;
 }
-/* The browser's own picker mark is hidden: the field has its mark on the left, and a press
- * anywhere on the field opens the picker (lex-send-later.js, showPicker). */
-.lex-sl-field input::-webkit-calendar-picker-indicator { display: none; }
-.lex-sl-field input::-webkit-datetime-edit { padding: 0; }
-/* The button: the main button В7.6 — 44, rounding 12, 15/650, the clock 16. */
-.lex-sl-go {
-  display: flex; align-items: center; justify-content: center; gap: 6px;
-  width: calc(100% - 32px); height: 44px; margin: 16px 16px 0; border: 0; border-radius: 12px;
-  background: var(--accent); color: var(--accent-fg);
-  font: inherit; font-size: 15px; font-weight: 650; cursor: pointer;
-}
-.lex-sl-go svg { width: 16px; height: 16px; }
-.lex-sl-go:disabled { opacity: .5; cursor: default; }
+/* The button is the common main button В7.6 (LexMessage.button, lex-message.css): here only the whole width and figures of one
+   width. */
+/* margin 0: an extension not yet updated injects its old .lex-sl-go (margin 16px 16px 0) into every site, Lex too */
+.lex-sl-go { width: 100%; margin: 0; font-variant-numeric: tabular-nums; }
 
 /* ── a message waiting for its time (lex-profi.js outboxNode) ──────────── */
 .lex-sl-when { display: inline-flex; align-items: center; gap: 4px; }
