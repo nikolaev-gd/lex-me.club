@@ -1076,7 +1076,7 @@
   // not known here (the next answer of the numbers says it).
   function unreadSectionOf(key, line) {
     const k = String(key || '');
-    if (k === '__lex_profi_orders__' || k === BOT_KEY || k.startsWith('__lex_profi__')) return 'profi';
+    if (k === '__lex_profi_orders__' || k === BOT_KEY || k.startsWith('__lex_profi__') || k.startsWith('__lex_profi_order_')) return 'profi';
     if (k === '__lex_em_intake__' || k === '__lex_em_request__') return 'em';
     // the kind of a key is the table's (composer-box.json, LexChatProfile), not a pattern of its own
     if (global.LexChatProfile && global.LexChatProfile.kindOfKey(k) === 'questions') return 'questions';
@@ -2294,7 +2294,7 @@
   // What a tile of the board opens stands in that tile (wc-board-section.js): the section in its own frame, «‹» back to
   // what the tile showed. from — the tile pressed; none (the blocks of a narrow window) — false.
   const inTile = (from, spec) => boardOpen.press(from, Object.assign({ back: tileName(from) }, spec));
-  const TILE_NAMES = { day: 'Day', meeting: 'Next meeting', shopping: 'Shopping list', waiting: 'Your move', agents: 'Agents', news: 'News' };
+  const TILE_NAMES = { day: 'Day', meeting: 'Next meeting', shopping: 'Shopping list', waiting: 'Your move', agents: 'Agents', news: 'News', notifications: 'Notifications' };
   const tileName = (id) => TILE_NAMES[id] || ({ doc: 'the page', pages: 'Docs' })[global.LexBoard.kindOf(id)] || 'the block';
   const today = global.LexToday.create({
     host: document.getElementById('wc-today'),
@@ -2368,6 +2368,21 @@
     head: paintBoardHead,
     // A letter of the small block News, pulled out of its row: its chat once opened here, else the letter itself.
     newsPull: (row) => (row && row.card && boardUnit ? boardUnit.letterPull({ id: String(row.card), title: row.sub || row.title }, newsOpened.get(String(row.card))) : null),
+    // The block «Notifications» (badge_queue.sql): a row pressed takes only itself off and opens what its notification is
+    // about — in that tile, as every press in a tile (the thing a click on its banner shows, thingOf); no board — as that
+    // click opens it. Its × takes it off and opens nothing.
+    openNotice: (r, from) => {
+      dismissNotice(r);
+      const lex = r && r.open && typeof r.open === 'object' ? r.open : null;
+      if (!lex) return;
+      const wanted = todayWanted();
+      thingOf(lex, wanted).then((thing) => {
+        if (!wanted()) return;
+        if (thing && from && boardOn() && boardOpen.press(from, thing.ref ? { ref: thing.ref } : thing)) return;
+        openFromNotification(lex).catch((e) => console.warn('[wc] notice:', e && e.message));
+      }).catch((e) => console.warn('[wc] notice:', e && e.message));
+    },
+    dismissNotice: (r) => dismissNotice(r),
     openAgents: (from) => {
       if (inTile(from, { section: 'agents' })) return;
       showSection('agents', { wanted: todayWanted(), from: mainTarget() })
@@ -3457,6 +3472,18 @@
     const n = macBadgeOf(u);
     if (n != null) shellBadge(Number(n) || 0);
   }
+  // One row of the queue of the number goes (badge_queue.sql, lex_badge_dismiss): out of the block and off the Dock at once,
+  // the answer of its write brings the numbers after it (the signal «unread» tells the other windows and devices).
+  function dismissNotice(r) {
+    if (!r || r.key == null) return;
+    const S = global.LexSection;
+    const key = String(r.key);
+    if (S.dismissHold) S.dismissHold(key);
+    if (shellBadgeSaid != null) shellBadge(Math.max(0, shellBadgeSaid - 1));
+    newsRpc('lex_badge_dismiss', { p_key: key })
+      .then((x) => { if (S.dismissDone) S.dismissDone(key); if (x && x.unread) takeUnread(x.unread, Date.now()); })
+      .catch((e) => { if (S.dismissFailed) S.dismissFailed(key); console.warn('[wc] dismiss:', e && e.message); readUnread(); });
+  }
   // The numbers of the unread (supabase/migrations/unread_counts.sql): at the start, at every signal
   // «unread» of the account (a message came or was seen on any device) and after the channel opens again.
   async function readUnread() {
@@ -4101,6 +4128,12 @@
   // another window sent it here.
   async function openFromNotification(lex, o) {
     if (!lex) return;
+    // A click on a banner of the calendar or of an order (the Mac): that notification is seen — the calendar and New orders
+    // on the screen read none of theirs any more (badge_queue.sql), each goes by itself.
+    if (o && o.shell && typeof lex.ref === 'string' && lex.ref && /^(calendar|profi_order$|profi_failed$)/.test(String(lex.kind || ''))) {
+      newsRpc('lex_badge_dismiss', { p_kind: String(lex.kind), p_ref: lex.ref })
+        .then((x) => { if (x && x.unread) takeUnread(x.unread, Date.now()); }).catch((e) => console.warn('[wc] seen:', e && e.message));
+    }
     shellAsk = { lex, said: !(o && o.shell), here: !!(o && o.here) };
     const ask = shellAsk;
     try {

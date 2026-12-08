@@ -554,6 +554,8 @@
       if (lx) out.lex = (out.lex || []).filter((x) => String(x) !== k);
       if (!n && !no) continue;
       delete out.chats[k];
+      // the rows of the queue of that chat go with its share of the icon (badge_queue.sql: the number is their count)
+      if (Array.isArray(out.queue)) out.queue = out.queue.filter((x) => !x || String(x.chat) !== k);
       if (h.order != null) delete out.orders[h.order];
       const share = h.byMessage ? Math.max(n, no) : 1;
       // the icon loses the chat's share of it (badge_chats), not its number: what did not come was never on it
@@ -569,10 +571,13 @@
   // for (Date.now() before the request); a call without it is a change made here.
   function setUnread(u, asked) {
     if (!u || typeof u !== 'object') return u;
-    u = readHorizon(u, asked);
+    u = queueHorizon(readHorizon(u, asked), asked);
     // a change made here that does not name `lex` keeps the server's last word on it
     const lex = Array.isArray(u.lex) ? u.lex : unreadNow.lex || [];
-    unreadNow = { chats: u.chats || {}, orders: u.orders || {}, sections: u.sections || {}, lex };
+    // the queue of the number on the icon (badge_queue.sql); a server before it has none (null)
+    const queue = Array.isArray(u.queue) ? u.queue.filter((x) => x && x.key != null) : u.queue === undefined && unreadNow.queue ? unreadNow.queue : null;
+    const queueWas = JSON.stringify(unreadNow.queue || null);
+    unreadNow = { chats: u.chats || {}, orders: u.orders || {}, sections: u.sections || {}, lex, queue };
     lexNow = new Set(lex.map(String));
     seedLive(u.live);
     seedLive(u.wait, true);
@@ -589,8 +594,44 @@
     if (typeof document !== 'undefined') document.querySelectorAll(slots).forEach(paintCount);
     // The status dots that say «done» while their chat is unread (В7.136) follow the same numbers.
     if (typeof document !== 'undefined') document.querySelectorAll('.lex-status-dot[data-status-unread], .lex-status-dot[data-status-lex]').forEach(paintStatus);
+    if (JSON.stringify(queue) !== queueWas) for (const fn of queueHeard) { try { fn(queue); } catch (e) { console.warn('[section] queue:', e && e.message); } }
     return u;
   }
+  // ── The queue of the number on the icon (badge_queue.sql, the block «Notifications», 08.12.2026) ──
+  // lex_unread `queue`: one row a unit of the number, the oldest on top, `badge` is their count. A row pressed or crossed
+  // here (dismissHold) is out at once, and the answers asked before its write was done do not put it back (as holdRead).
+  const goneHolds = new Map();   // key of a row → { at, doneAt }
+  const queueHeard = new Set();
+  function queueHorizon(u, asked) {
+    if (!goneHolds.size || !u || !Array.isArray(u.queue)) return u;
+    const now = Date.now();
+    let out = null;
+    for (const [k, h] of goneHolds) {
+      if (now - h.at > READ_HOLD_MS) { goneHolds.delete(k); continue; }
+      if (h.doneAt && asked != null && asked >= h.doneAt) continue;
+      const r = (out || u).queue.find((x) => x && x.key === k);
+      if (!r) continue;
+      if (!out) out = Object.assign({}, u, { badge_chats: Object.assign({}, u.badge_chats || {}) });
+      out.queue = (out.queue || u.queue).filter((x) => x !== r);
+      if (out.badge != null) out.badge = Math.max(0, Number(out.badge) - 1);
+      if (r.section !== 'calendar' && out.badge_mac != null) out.badge_mac = Math.max(0, Number(out.badge_mac) - 1);
+      if (r.chat != null && Number(out.badge_chats[r.chat]) > 0) {
+        out.badge_chats[r.chat] = Number(out.badge_chats[r.chat]) - 1;
+        if (!out.badge_chats[r.chat]) delete out.badge_chats[r.chat];
+      }
+    }
+    return out || u;
+  }
+  // A row of the queue goes here at once (its press or its ×); dismissDone — its write is done, dismissFailed — it was not.
+  function dismissHold(key) {
+    if (key == null) return;
+    goneHolds.set(String(key), { at: Date.now(), doneAt: null });
+    if (Array.isArray(unreadNow.queue)) setUnread(Object.assign({}, unreadNow, { queue: unreadNow.queue.slice() }));
+  }
+  function dismissDone(key) { const h = goneHolds.get(String(key)); if (h && !h.doneAt) h.doneAt = Date.now(); }
+  function dismissFailed(key) { goneHolds.delete(String(key)); }
+  const queue = () => unreadNow.queue || null;
+  const onQueue = (fn) => { if (typeof fn === 'function') queueHeard.add(fn); };
   const unread = () => unreadNow;
   function setSectionUnread(section, n) {
     if (!section) return;
@@ -1862,6 +1903,8 @@
     // MARKS.section: those are the marks the iPhone shares (LexMarks); these the page alone draws.
     folder: ['M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'],
     inbox: ['M4 13l2.5-8h11L20 13v6H4z', 'M4 13h5l1 2h4l1-2h5'],
+    // The block «Notifications» (badge_queue.sql, 08.12.2026): the bell.
+    bell: ['M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9', 'M10.3 21a1.94 1.94 0 0 0 3.4 0'],
     chat: ['M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z'],
     video: ['M4 7h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z', 'M16 10.5l5-3v9l-5-3'],
     pin: ['M12 17v5', 'M9 3h6l-1 7 3 3v2H7v-2l3-3z'],
@@ -2082,7 +2125,7 @@
 
   // AGAIN_MS is the pauses of a failed read: «Flow» (lex-flow.js) tries again by the same ladder.
   global.LexSection = { createFrame, frameOf, peers, row, listTime, markRead, moreButton, openMenu, iconButton, gearButton, make, button, newOpId, keep,
-    count, setUnread, setSectionUnread, unread, holdRead, readDone, readFailed, readHeld, readAnswer, answerDone, answerHeld, lexLast, unreadAtRead, readHorizon, isImportant, markImportant, chatUnread, isMuted, markMuted, isAgentMuted, markAgentMuted,
+    count, setUnread, setSectionUnread, unread, queue, onQueue, dismissHold, dismissDone, dismissFailed, holdRead, readDone, readFailed, readHeld, readAnswer, answerDone, answerHeld, lexLast, unreadAtRead, readHorizon, isImportant, markImportant, chatUnread, isMuted, markMuted, isAgentMuted, markAgentMuted,
     draft, setDrafts, paintDrafts, AGAIN_MS,
     MARKS, markSvg, sectionMark, agentFace, sectionFace, agentState, agentRow, statusDot, agentStatus, chatStatusDot, chatLive, hearChat, isLive, isQueued,
     // Lex writes an answer or a turn waits in the queue in any chat of the account (any window, any device); fn — called when none does any more.

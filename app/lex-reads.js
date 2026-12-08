@@ -119,7 +119,7 @@
     'lex_messengers', 'lex_own_folder_create', 'lex_own_folder_edit', 'lex_own_folder_delete', 'lex_own_folder_restore',
     'lex_messengers_tab_put', 'lex_messengers_tab_off',
     'save_news_settings', 'rename_chat', 'set_chat_hidden', 'chat_act', 'lex_turn_stopped', 'attach_to_turn',
-    'lex_push_register', 'lex_push_unregister', 'lex_push_badge_on', 'lex_push_shown', 'lex_chat_presence',
+    'lex_push_register', 'lex_push_unregister', 'lex_push_badge_on', 'lex_push_shown', 'lex_chat_presence', 'lex_badge_dismiss',
     'lex_live_register', 'lex_notification_set', 'lex_notification_mode_set', 'lex_notification_breakthrough_set',
     'lex_patch_user_settings',
     // the view of the discussion in a chat of a person or an order (chat_discussion_view.sql): a press, never kept

@@ -164,7 +164,7 @@
   // base puts the header into every signal the write gives (lex_signal, chat_open_fast.sql), and the lists of the window
   // do not read themselves again for it — the window shows what it did by itself (the line read, the text sent). One mark
   // for the page and its frames of the board: a frame takes the page's.
-  const ECHO = new Set(['lex_chat_seen', 'profi_send_text']);
+  const ECHO = new Set(['lex_chat_seen', 'profi_send_text', 'lex_badge_dismiss']);
   function echoId() {
     try { if (global.parent && global.parent !== global && global.parent.WcHistory) return global.parent.WcHistory.echoId(); } catch (_) { /* another origin */ }
     if (!global.__lexEcho) global.__lexEcho = `w${Math.random().toString(36).slice(2, 12)}${Date.now().toString(36)}`;

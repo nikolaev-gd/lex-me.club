@@ -243,6 +243,8 @@
   const LIST = { list: true };
   const KNOWN = {
     waiting: { rows: true }, day: true, meeting: true, shopping: true,
+    // The queue of the red number on the icon (badge_queue.sql, Gennady 08.12.2026): what the number counts, row by row.
+    notifications: { rows: true },
     // The widget of the calendar (Gennady 05.12.2026): the months and today and tomorrow on the hours, as the iPhone's.
     month: true,
     agents: LIST, news: LIST, messenger: LIST, pinned: LIST, agentchats: LIST, lexchats: LIST, folder: LIST, pages: LIST,
@@ -485,7 +487,7 @@
     const LINE = 68;      // a line of a list (В7.34, В7.57) with its rule
     const DAYLINE = 44;   // a line of the scale of a day (В7.85)
     const fitOf = (dims, h) => Math.max(1, Math.floor((dims.height - HEAD - 2) / h));
-    const titleOf = { waiting: 'Your move', day: 'Day', agents: 'Agents', news: 'News', shopping: 'Shopping list', meeting: 'Next meeting', month: 'Calendar', lexmain: 'Lex' };
+    const titleOf = { waiting: 'Your move', day: 'Day', agents: 'Agents', news: 'News', shopping: 'Shopping list', meeting: 'Next meeting', month: 'Calendar', lexmain: 'Lex', notifications: 'Notifications' };
     const boards = new Map();   // space → { engine, store }, each made with its first showing
     // The paths of the units pressed since the last write (setTilePath): space → id → path. Written in one change of each
     // layout when the window is hidden or goes (a reload keeps the chat open in its unit). Its path past the 20000 characters
@@ -712,6 +714,8 @@
       // The corner of Lex lives in its tile (wc-board-chat.js live); drawn here only where no chat is live (a copy of the
       // board, a probe of «Add block»): its head «Lex» and the field «Ask Lex…».
       if (id === 'lexmain') return cornerStill();
+      // The queue of the number comes with the numbers of the unread (LexSection.queue), not with the answer of «Today».
+      if (id === 'notifications') return noticesBlock(dims);
       if (!settled || !held) return S.todayPlace(dims.height);
       const view = tileView(id, dims);
       if (view) return view;
@@ -723,6 +727,17 @@
       if (id === 'news') return newsBlock(dims);
       if (id === 'shopping') return shoppingBlock(dims);
       return null;
+    }
+    // The block «Notifications»: the rows of lex_unread `queue`; nothing known yet (a server before it, the numbers not come)
+    // — the empty place at its height.
+    function noticesBlock(dims) {
+      const L = LT();
+      const rows = S.queue ? S.queue() : null;
+      if (!L || !L.notifications || rows == null) return S.todayPlace(dims.height);
+      return L.notifications(lexDims(dims), { rows }, {
+        open: deps.openNotice ? (r) => deps.openNotice(r, 'notifications') : null,
+        dismiss: deps.dismissNotice ? (r) => deps.dismissNotice(r) : null,
+      });
     }
     function cornerStill() {
       const card = S.make('section', 'lex-today lex-board-chat lex-board-corner');
@@ -937,6 +952,8 @@
         return x == null ? null : base + x;
       }
       if (kind === 'doc' || kind === 'pages' || kind === 'entity' || kind === 'section' || LB.isChat(tile)) return null;
+      // the queue's rows and the minute of their times: the same — the same node
+      if (id === 'notifications') return base + textOf([S.queue ? S.queue() : null, Math.floor(Date.now() / 60000)]);
       if (!held) return base;
       const part = { waiting: [held.waiting, questions, agentsBeside()], day: [held.day, hasTile('shopping') ? null : held.shopping, Math.floor(Date.now() / 60000)],
         agents: [held.agents, held.waiting], news: [held.news], shopping: [held.shopping, [...ticked]], meeting: [meetingOf(), Math.floor(Date.now() / 60000)],
@@ -955,10 +972,21 @@
         return blockOf(tile.id, dims, tile, true);
       } catch (e) { console.warn('[today] preview:', e && e.message); return null; }
     }
+    let noticesOnly = false;   // a drawing of the board for the block «Notifications» alone (onQueue)
     function boardOf(sp) {
       if (boards.has(sp)) return boards.get(sp);
       if (!LB) return null;
       const memo = new Map();   // id → { sig, node }: the node of a tile while what it shows is the same
+      // The drawing for the block «Notifications» alone (onQueue): every other tile keeps the node it stands with, even
+      // when the numbers it shows changed — it is drawn again by its own reason (the answer of «Today», a signal), not twice.
+      const standing = new Map();
+      const noticesGuard = (paint) => (id, dims, block) => {
+        const was = noticesOnly && id !== 'notifications' ? standing.get(id) : null;
+        if (was && was.isConnected) return was;
+        const node = paint(id, dims, block);
+        standing.set(id, node);
+        return node;
+      };
       const drawn = {};         // the render of this board: the panel of what came from outside draws its tile by it too
       const engine = LB.create({
         known: KNOWN,
@@ -969,7 +997,7 @@
         // Any line of a chat is pulled out (a mouse at once, a finger by a hold): a person's line and a line of Lex or an
         // agent; and any row of any level of a unit that carries what it is (wc-board-unit.js: a group, an agent, a page).
         rowSel: '[data-board-row], [data-board-pull], .lex-section-row[data-board-open]:not(.lex-board-chat-peek *)',
-        render: (drawn.render = (id, dims, block) => {
+        render: (drawn.render = noticesGuard((id, dims, block) => {
           try {
             // A folder of chats that is not there any more: its tile takes no cells (a signal before the layout's).
             if (block && block.ref && block.ref.folder && deps.lists && deps.lists.gone && deps.lists.gone(block.ref.folder)) { memo.delete(id); return null; }
@@ -996,7 +1024,7 @@
             if (sig != null && node) memo.set(id, { sig, node }); else memo.delete(id);
             return node;
           } catch (e) { console.warn('[today] block:', id, e && e.message); return null; }
-        }),
+        })),
         // A change the check does not let through is not written: the board shows the layout of the account again.
         onChange: (l, label, delta, pull) => { if (!record(sp, l, label, delta, pull)) engine.setLayout(store.layout); },
         // Pulled out of a unit (wave 4): its chat loads at once; a chat let go over a unit that holds it opens there;
@@ -1490,6 +1518,16 @@
       if (!signal || ev === 'calendar' || ev === 'em') { if (layout === 'board') readSide(ev ? (ev === 'em' ? 'questions' : 'meetings') : null); }
       return reload();
     } });
+
+    // The block «Notifications» follows the numbers of the unread (their answer, the signal «unread» that brings them, a row
+    // taken off here): only its own tile is drawn again (sigOf, noticesOnly), no read of «Today» for it.
+    if (S.onQueue) S.onQueue(() => {
+      if (!boardOn() || !hasTile('notifications')) return;
+      const b = boards.get(space);
+      if (!b) return;
+      noticesOnly = true;
+      try { b.engine.refresh(); } finally { noticesOnly = false; }
+    });
 
     return {
       // The main page is on the screen: the blocks stand and follow the server; off — they go and stop following.

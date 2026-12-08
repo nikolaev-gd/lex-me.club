@@ -22,6 +22,7 @@
 //   LexTiles.chat(dims, { title, sub, letter, channel, unread, last, yourMove }, { open })
 //   LexTiles.doc(dims, { title, snippet, edited }, { open })
 //   LexTiles.empty(dims, { icon, title, line, button, onClick })
+//   LexTiles.notifications(dims, { rows }, { open, dismiss })   rows — lex_unread `queue` (badge_queue.sql)
 (function (global) {
   'use strict';
 
@@ -589,6 +590,57 @@
     return c;
   }
 
+  // ── Notifications ──────────────────────────────────────────────────────────
+  // The queue of the red number on the icon (badge_queue.sql, Gennady 08.12.2026): as many rows as the number, the oldest
+  // on top; a row — the face of its kind, the words of its notification, its time and ×. All on the top level: no folds, no
+  // tabs. A press opens its place and takes only its row off; × takes the row off and opens nothing.
+  const CROSS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+  function noticeFace(r) {
+    const o = r.open || {};
+    try {
+      if (r.section === 'calendar') return S().sectionFace('calendar', { size: 40 });
+      if (r.section === 'questions') return S().sectionFace('questions', { size: 40 });
+      if (r.kind === 'profi_order' || r.kind === 'profi_failed' || r.kind === 'profi_busy') return M().avatarMark('profi', 40);
+      if (o.agent) return S().agentFace(o.agent, { size: 40 });
+      return M().avatar(oneLine(r.title) || 'Lex', { size: 40 });
+    } catch (_) { return null; }
+  }
+  function noticeRow(r, act) {
+    const el = S().row({
+      lead: noticeFace(r), title: oneLine(r.title) || 'Lex', sub: r.mark ? 'Marked as unread' : oneLine(r.body),
+      time: r.at ? S().listTime(r.at) : '', onClick: act.open ? () => act.open(r) : null, id: r.key,
+    });
+    el.classList.add('lex-tile-notice');
+    if (act.dismiss) {
+      // the look of the button «⋯» of a line (lex-section-more, В7.11), the cross in it
+      const x = S().iconButton('lex-section-more', CROSS, r.mark ? 'Mark as read' : 'Dismiss', (e) => { e.stopPropagation(); act.dismiss(r); });
+      el.appendChild(x);
+    }
+    return el;
+  }
+  function notifications(dims, d, act) {
+    const z = sizeOf(dims);
+    d = d || {};
+    act = act || {};
+    const rows = arr(d.rows).filter((r) => r.key != null);
+    const n = rows.length;
+    const first = act.open && rows[0] ? () => act.open(rows[0]) : null;
+    if (z.one) {
+      const c = card('notifications', dims, { label: `Notifications: ${n}`, onOpen: first });
+      w1(c, mark('bell', 18), n, n === 1 ? 'Notification' : 'Notifications', { at: n > 0 });
+      return c;
+    }
+    if (!n) {
+      const c = card('notifications', dims, { title: 'Notifications', icon: z.two ? null : mark('bell', 16) });
+      body(c, 'is-fill').appendChild(S().emptyState({ face: S().sectionFace('bell', { size: 48 }), title: 'Nothing waits' }));
+      return c;
+    }
+    const c = card('notifications', dims, { title: 'Notifications', count: n, icon: z.two ? null : mark('bell', 16) });
+    const l = list(body(c));
+    for (const r of rows) l.appendChild(noticeRow(r, act));
+    return c;
+  }
+
   // ── Agents ─────────────────────────────────────────────────────────────────
   const STATE = { wait: 'waiting', run: 'working', done: 'idle' };
   // The state of an agent is the status dot of the lines (В7.136, Gennady 05.12.2026): yellow — it waits for Gennady and
@@ -888,5 +940,5 @@
     return blank(card('empty', dims, { label: o.title || '' }), z, o);
   }
 
-  global.LexTiles = { waiting, day, meeting, shopping, news, agents, folder, chat, doc, empty, peek, peekTurns, TILE_CSS_VERSION, pullable };
+  global.LexTiles = { waiting, day, meeting, shopping, news, agents, notifications, folder, chat, doc, empty, peek, peekTurns, TILE_CSS_VERSION, pullable };
 })(typeof window !== 'undefined' ? window : globalThis);

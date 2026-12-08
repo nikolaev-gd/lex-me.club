@@ -105,7 +105,9 @@
       const own = (d.folders ? d.folders() : []).filter((f) => f && f.id).map((f) => folder(f.id, oneLine(f.title)));
       const chans = [['telegram', 'Telegram'], ['whatsapp', 'WhatsApp'], ['max', 'Max'], ['profi', 'Profi.ru'], ['archive', 'Archive']].map(([f, n]) => folder(f, n));
       out.push({ key: 'chats', label: 'Chats', mark: 'chat', hint: 'Any chat — type its name above.', list: [
-        { it: builtin('messenger', 'All chats', 'chat'), strong: true }, { it: builtin('waiting', 'Your move', 'inbox') }, { it: builtin('pinned', 'Pinned chats', 'pin') },
+        { it: builtin('messenger', 'All chats', 'chat'), strong: true }, { it: builtin('waiting', 'Your move', 'inbox') },
+        // The queue of the red number on the icon (badge_queue.sql, 08.12.2026).
+        { it: builtin('notifications', 'Notifications', 'bell') }, { it: builtin('pinned', 'Pinned chats', 'pin') },
         { group: 'Folders' }, ...chips.concat(own, chans).map((it) => ({ it })),
         { group: 'Recent' }, ...(src.flow ? src.flow.people.slice(0, RECENT).map((it) => ({ it })) : [{ wait: true }]),
       ] });
