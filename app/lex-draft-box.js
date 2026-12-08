@@ -24,7 +24,8 @@
 //   черновик               yellow (is-ask): «Ждёт тебя»; the hold, «Править», «Schedule…», quiet «Отменить»; the line:
 //                          the note of the last failure, red
 //   не отправлено          yellow: «Hold to send again», «Править», «Schedule…», «Отменить»; «Не ушло · <Messenger>. <note>»
-//   ждёт (with a time)     grey (is-wait): «Уйдёт <when> по Москве.»; «Hold to send now» (the hold, op now), «Отменить»
+//   ждёт (with a time)     grey (is-wait): «Уйдёт <when> по Москве.»; «Hold to send now» (the hold, op now), «Править»
+//                          (op text: the task changes where it waits), «Перенести…» (the sheet on its time, op at), «Отменить»
 //   ждёт (now), идёт,      grey: «Отправляется · <Messenger>…», no buttons
 //   отправляется
 //   ушло, отправлено       the blue bubble that went (Copy inside) and the quiet caption «<name> · <Messenger> · <time>»
@@ -316,6 +317,10 @@
           // folders) for that same write: one reading, by the signal — the words of the press stay on the card until
           // that drawing (the budgets card-send, card-schedule: one press, no second reading of the chat).
           if (!u.after && u.busy) u.after = { text: String(u.busy), sig: sigOf((before && before.view) || view) };
+        } else if (d0.follows && saving && r.saved === true && typeof r.words === 'string') {
+          // Edit → Save the server kept (profi_box_text, folder_send_text): the card shows its words already, and a change
+          // touches the chat's section (profi, folders), whose signal draws it — not this window's echo (wc-history.js
+          // ECHO); the same words touch nothing and change nothing. One reading (the budget card-edit-scheduled).
         } else {
           // A box of a chat: the chat is read again while the words of the press still stand under the row.
           try { await d0.refresh(); } catch (_) { /* the next reading of the chat brings it */ }
@@ -828,6 +833,13 @@
     return `${pad(t.getDate())}.${pad(t.getMonth() + 1)}.${t.getFullYear()}, ${hm}`;
   };
   const REPLACED = 'заменено';
+  // «ДД.ММ.ГГГГ ЧЧ:ММ» by Moscow (data.when of a mark, as the database says it) → the moment; null when it is not that.
+  const moscowAt = (when) => {
+    const x = /^(\d{2})\.(\d{2})\.(\d{4}) (\d{2}):(\d{2})$/.exec(String(when || ''));
+    if (!x) return null;
+    const t = new Date(`${x[3]}-${x[2]}-${x[1]}T${x[4]}:${x[5]}:00+03:00`);
+    return Number.isFinite(t.getTime()) ? t : null;
+  };
   function cardOfMark(m, v) {
     const d = m.data || {};
     const s = v.data.state;
@@ -843,17 +855,19 @@
       editLabel: `Сообщение ${name || 'человеку'}`,
       info: [], line: null, hold: null, taps: [], card,
     });
-    // «Schedule…»: the common sheet of the time (lex-send-later.js), then the server confirms the draft at that time, or
-    // moves the time of the task that waits (brain-action «at»).
-    const schedule = {
-      label: 'Schedule…', role: 'schedule',
+    // «Schedule…»: the common sheet of the time (lex-send-later.js), then the server confirms the draft at that time;
+    // «Перенести…» of a task that waits for its time — the same sheet, open on its time, and the server moves the task
+    // (brain-action «at»: moveBox); the words stay.
+    const sheet = (label, had) => ({
+      label, role: 'schedule',
       run: async (press, acts) => {
         const L = global.LexSendLater;
         if (!L || typeof L.pick !== 'function' || typeof acts.at !== 'function') return;
-        const at = await L.pick({ text: out.words, client: name, layer: typeof acts.layer === 'function' ? acts.layer() || null : null });
-        if (at) press('Scheduling…', () => acts.at(at));
+        const at = await L.pick({ text: out.words, client: name, at: had || null, layer: typeof acts.layer === 'function' ? acts.layer() || null : null });
+        if (at) press(had ? 'Переношу…' : 'Scheduling…', () => acts.at(at));
       },
-    };
+    });
+    const schedule = sheet('Schedule…', null);
     if (s === DRAFT || s === NOT_SENT || !KNOWN.has(s) && s !== REPLACED && s !== CANCELLED) {
       const again = s === NOT_SENT;
       card.look = 'ask';
@@ -873,12 +887,14 @@
         : s === NOT_SENT ? { text: `Не ушло${messenger ? ` · ${messenger}` : ''}.${note ? ` ${note}` : ''}`, error: true }
           : { text: `Состояние: ${s}` };
     } else if (s === WAITS && timed) {
-      // Waits for its time: grey — it waits for nobody now.
+      // Waits for its time: grey — it waits for nobody now. The row as a draft's (Gennady, 08.12.2026, as Slack): «Hold to
+      // send now», «Править» (the words change where the task waits, the time stays), «Перенести…» (the time moves, the
+      // words stay), the quiet «Отменить».
       card.look = 'wait';
       out.info.push(`Уйдёт ${d.when} по Москве.`);
       out.hold = { channel: d.channel, act: 'now', words: 'Hold to send now', busy: going,
         label: `Отправить ${name || 'человеку'} сейчас${messenger ? ` в ${messenger}` : ''}. Удерживай, чтобы отправить` };
-      out.taps = [{ label: 'Отменить', role: 'cancel', act: 'cancel', busy: 'Отменяю…', quiet: true }];
+      out.taps = [sheet('Перенести…', moscowAt(d.when)), { label: 'Отменить', role: 'cancel', act: 'cancel', busy: 'Отменяю…', quiet: true }];
     } else if (s === WAITS || s === SENDING || s === RUNNING) {
       card.look = 'wait';
       out.line = { text: going };
@@ -893,7 +909,7 @@
       card.look = 'replaced';
       out.line = { text: 'Заменено новым вариантом.' };
     }
-    out.editable = (s === DRAFT || s === NOT_SENT) && v.editable;
+    out.editable = (s === DRAFT || s === NOT_SENT) ? v.editable : s === WAITS && timed;
     return out;
   }
 
@@ -1062,11 +1078,33 @@
         return answered(s, { test: !!s.test });
       };
       const send = async (w) => (w && w.direct ? sendNow(w) : boxSend(w, null));
+      // A box at a time, or «Reschedule…» of what waits already: the number of its press with the new time moves it
+      // (lex_folder_send_put); a row the watchman took already keeps its way and the press says so.
       const at = async (w, when) => {
-        if (!w || w.direct) return refused('This text has its time: Cancel it and send again.');
+        if (!w) return refused('Nothing to send.');
         if (!(when instanceof Date) || !Number.isFinite(when.getTime())) return refused('No time picked.');
-        return boxSend(w, when);
+        if (w.direct) {
+          const why = closed();
+          if (why) return refused(why);
+          if (!w.op || !String(w.text || '').trim()) return refused('Nothing to send.');
+          const out = await again(() => o.folderSend({ chatKey: o.chatKey(), text: w.text, opId: w.op, sendAt: when.toISOString(),
+            ...(w.quoteUid ? { quoteUid: w.quoteUid } : {}) }), []);
+          const s = out && out.send ? out.send : { state: 'scheduled' };
+          return s.state === 'scheduled' ? answered(s) : refused('It is on its way already: the time does not change.');
+        }
+        const r = await boxSend(w, when);
+        return w.state === 'scheduled' && r && r.ok !== false && r.state !== 'scheduled'
+          ? refused('It is on its way already: the time does not change.') : r;
       };
+      // Edit → Save of the person's own text that waits for its time: the words of the row of its send
+      // (folder_send_text, scheduled_text.sql); a row the watchman took already keeps its words.
+      const directText = async (w, words) => {
+        const r = await again(() => o.rpc('folder_send_text', { p_id: w.id, p_text: words }));
+        const kept = r && typeof r.text === 'string' ? { words: r.text } : {};
+        if (r && r.saved === false) return answered(r, Object.assign(kept, { note: 'Not saved: it is on its way already.' }));
+        return answered(r, kept);
+      };
+      const folderText = (w, words) => (w && w.direct ? directText(w, words) : text(w, words));
       // The person's own text, now or at a time (sendAt: the row waits in Lex, its watchman sends it then), with the
       // files of the field (opts.files — [{path, name, mime, bytes, kind}], uploaded already; LexChatProfile.filesOf):
       // opts.piece — { text, offset }: the words of the quoted message (opts.quote) the text answers, raw (quote_piece.sql);
@@ -1115,7 +1153,7 @@
         if (r && r.state !== 'dropped') return refused('It is on its way already: it cannot be taken back.');
         return answered(r, { putBack: back, taken: !!back });
       };
-      return { kind, schedules: true, later, files, send, text, cancel: cancelSend, direct, at };
+      return { kind, schedules: true, later, files, send, text: folderText, cancel: cancelSend, direct, at };
     }
 
     // An order chat of Profi.ru: the box goes to the monitor, which sends it where the window says. The site takes words

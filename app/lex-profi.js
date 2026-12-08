@@ -394,11 +394,11 @@
   //     a box of the model has «⋯» by it (and the right button on the send): «Schedule…» — the same
   //     text at a time (lex-send-later.js), where the door of the chat has a time (an order chat) — and «Edit» — the
   //     words changed in the box itself;
-  //   scheduled — «Hold to send now» and «Cancel»: the box of the model waits for a send again, the
-  //     person's own text leaves the chat and comes back into the field (deps.putBack). A box of the
-  //     model keeps its «⋯» while it waits (Gennady, 20.11.2026): «Schedule…» changes the time, «Edit»
-  //     the words, the time stays; it may have been born scheduled by the time of its tag
-  //     (<client_text at="…">, profi_box_at.sql);
+  //   scheduled — «Hold to send now», «Edit», «Reschedule…» and «Cancel» (Gennady, 08.12.2026, as Slack): Edit
+  //     changes the words where it waits (the time stays), Reschedule… the time (the words stay); Cancel — the box
+  //     of the model waits for a send again, the person's own text leaves the chat and comes back into the field
+  //     (deps.putBack). The box of the model and the person's own text alike; a box may have been born scheduled by
+  //     the time of its tag (<client_text at="…">, profi_box_at.sql);
   //   the person's own text that did not leave — «Delete» as well.
   // «Cancel» and «Delete» work by a tap, as before: nothing goes to a person by them.
   function boxView(win, deps) {
@@ -413,8 +413,9 @@
     const view = {
       key: `win:${win.id}`,
       data: { window: win.id, state: win.cancelled ? 'cancelled' : win.replaced ? 'replaced' : win.state, direct: win.direct ? 'yes' : null },
-      // A card that waits for its time has «Hold to send now» and «Cancel» only (Gennady, 07.12.2026).
-      editable: canEdit(win) && !win.replaced && !win.cancelled && win.state !== 'scheduled',
+      // A card that waits for its time is edited where it waits, the model's box and the person's own text alike
+      // (Gennady, 08.12.2026, as Slack: «Hold to send now», «Edit», «Reschedule…», «Cancel»).
+      editable: (canEdit(win) || scheduled) && !win.replaced && !win.cancelled,
       editLabel: deps.folder ? 'Message to the person' : 'Message to the client',
       line: line ? { text: line } : null,
       taps: [],
@@ -465,9 +466,28 @@
         }
         view.taps.push({ label: 'Cancel', role: 'cancel', act: 'cancel', busy: 'Cancelling…', quiet: true });
       }
-      // Waiting for its time: «Hold to send now» and «Cancel» — the box of the model waits for a hold again, the person's
-      // own text leaves the chat and comes back into the field.
-      if (scheduled) view.taps.push({ label: 'Cancel', role: 'cancel', act: 'cancel', busy: 'Cancelling…', quiet: true });
+      // Waiting for its time: «Hold to send now», «Edit» (the words change where it waits, the time stays),
+      // «Reschedule…» — the sheet of the time open on its time (the words stay) — and the quiet «Cancel»: the box of the
+      // model waits for a hold again, the person's own text leaves the chat and comes back into the field.
+      if (scheduled) {
+        if (door.schedules) {
+          view.taps.push({
+            label: 'Reschedule…', role: 'schedule',
+            run: async (press) => {
+              const at = await global.LexSendLater.pick({ text: win.text, client: deps.client, at: win.sendAt || null });
+              // a box the watchman took meanwhile keeps its way: the press says so, nothing moves
+              if (at) {
+                press('Rescheduling…', async () => {
+                  const r = await door.at(win, at);
+                  return r && r.ok !== false && r.state && r.state !== 'scheduled'
+                    ? Object.assign({}, r, { ok: false, text: 'It is on its way already: the time does not change.' }) : r;
+                });
+              }
+            },
+          });
+        }
+        view.taps.push({ label: 'Cancel', role: 'cancel', act: 'cancel', busy: 'Cancelling…', quiet: true });
+      }
     }
     if (win.direct && (win.state === 'failed' || win.state === 'ready')) {
       view.taps.push({ label: 'Delete', role: 'delete', act: 'cancel', busy: 'Deleting…', last: true, quiet: true });
@@ -583,7 +603,7 @@
       return root;
     }
     // Waiting for its time: the grey card of a message that waits (lex-draft-box.js, paintCard; 07.12.2026: a message
-    // that has not gone is never a bubble) — «Scheduled: …», «Hold to send now» and «Cancel».
+    // that has not gone is never a bubble) — «Scheduled: …», «Hold to send now», «Edit», «Reschedule…» and «Cancel».
     if (win.state === 'scheduled') {
       const view = boxView(win, deps);
       view.root = 'lex-draft-box lex-profi-box';
@@ -2643,10 +2663,10 @@
           // (paintPresses, 03.12.2026): drawn once as its message, it becomes that message where it stands.
           const sends = ((data && data.sends) || []).filter((s) => s && s.state !== 'dropped');
           const items = sends.filter((s) => s.state === 'scheduled').map((s) => outboxNode({
-            // Waiting for its time (folder-send with sendAt): the person's own text as the order chat draws one — paler,
-            // a dashed frame, the clock and the time where the ticks stand, «Cancel» (its words come back into the
-            // field) and «Hold to send now» (the same number of the press, without a time) — the one window, with the
-            // door of the chat.
+            // Waiting for its time (folder-send with sendAt): the person's own text as the grey card that waits —
+            // «Hold to send now» (the same number of the press, without a time), «Edit» (folder_send_text),
+            // «Reschedule…» (the same number with the new time) and «Cancel» (its words come back into the field) —
+            // the one window, with the door of the chat.
             id: s.id, op: s.op || null, text: s.text || '', state: 'scheduled', sendAt: s.sendAt || null,
             direct: true, outbox: true, to: s.channel || (data && data.replyTo) || null, quoteUid: s.quoteUid || null,
             quote: pendingQuote(s.quoteUid, s.quoteText),
