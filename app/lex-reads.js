@@ -136,7 +136,7 @@
     'lex_turn_steps_of',
     // the moment a chat was last open: taken and written, never shown from a copy
     'lex_chat_seen',
-    // the answer of the model read by the person's own scroll to its end (answer_read_by_scroll.sql): a press, never kept
+    // the answer of the model read by the person's first action in its chat (answer_read_by_scroll.sql): a press, never kept
     'lex_chat_read_answer',
     // what became of a message after a broken connection (chat_turn_fate.sql): asked live, never kept
     'lex_op_state',

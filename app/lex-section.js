@@ -469,7 +469,7 @@
   //   readDone(key) — the write of «seen» is done; readFailed(key) — it failed; readHeld(key) — the chat is read here
   //   and the server has not confirmed it yet (a list's own flag «unread» of that chat is not believed meanwhile)
   // An opening does NOT read the answer of the model that is the last unread word of the chat (answer_read_by_scroll.sql,
-  // Gennady 07.12.2026): its blue dot stays until he himself scrolled to the end of that answer. That read is held the
+  // Gennady 08.12.2026): its blue dot stays until his first action in the open chat after it (wc-thread.js answerCheck). That read is held the
   // same way, apart: readAnswer(key) — the answer is read here (the dot goes at once); answerDone(key, ok) — its write.
   //   answerHeld(key) — the answer is read here and the server has not confirmed it yet.
   const READ_HOLD_MS = 20000;
@@ -499,7 +499,7 @@
   }
   function readDone(key) { const h = readHolds.get(String(key)); if (h && !h.doneAt) h.doneAt = Date.now(); }
   function readFailed(key) { readHolds.delete(String(key)); }
-  // The answer of the model read here by the person's own scroll to its end (or «down», or his own word): the blue dot
+  // The answer of the model read here by the person's first action in its chat (or «down», or his own word): the blue dot
   // goes at once, the answers of the numbers asked before its write was done do not put it back.
   function readAnswer(key) {
     if (key == null) return;

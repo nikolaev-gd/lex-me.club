@@ -1114,8 +1114,8 @@
       if (again) setTimeout(reportPresence, 0);
     } catch (e) { console.warn('[wc] read here:', e && e.message); }
   }
-  // The answer of the model read by Gennady's own scroll to its end, «down» or his own word (answer_read_by_scroll.sql,
-  // Gennady 07.12.2026): the opening and the presence never read it. The blue dot goes here at once, on every list of the
+  // The answer of the model read by Gennady's first action in the chat after it, «down» or his own word (answer_read_by_scroll.sql,
+  // Gennady 08.12.2026): the opening and the presence never read it. The blue dot goes here at once, on every list of the
   // page (a frame tells the page); the one write tells the server and, by its signal, the other devices.
   function answerRead(key) {
     if (!key) return;
@@ -1132,8 +1132,8 @@
     if (!S || !S.readAnswer) return;
     if (phase === 'answer') S.readAnswer(key); else S.answerDone(key, phase === 'answer-done');
   }
-  // The chat on the screen holds the answers of the model under the edge until they are read: every chat where the model
-  // answers — a chat of Lex, of a person, of a group, of an order, of an agent; not a feed, the questions, the news or the
+  // The chat on the screen waits for his action to read an answer of the model (wc-thread.js answerCheck): every chat where
+  // the model answers — a chat of Lex, of a person, of a group, of an order, of an agent; not a feed, the questions, the news or the
   // service chat of Profi.ru. unread — its last answer was not read when it opened (the server's lex_unread.lex). A frame
   // of a tile reads no numbers (readUnread): it asks the page's (07.12.2026: a tile opened with an unread answer showed its
   // end, the frame's own LexSection knew nothing), and the page tells its tiles when the numbers come (answersAgain).
@@ -1144,7 +1144,7 @@
     if (kind === 'feed' || kind === 'questions' || kind === 'news') return null;
     let S = global.LexSection;
     if (embed) { try { if (global.parent !== global && global.parent.LexSection) S = global.parent.LexSection; } catch (_) { /* another origin */ } }
-    // a task chat of an agent: its words are held and read the same way, and one that fits the screen is read at once
+    // a task chat of an agent: the words of its agent are read the same way
     const agent = !!(profiChat && isAgentChat(profiChat) && profiChat.data && profiChat.data.chatKey === key);
     return { key: String(key), unread: !!(S && S.lexLast && S.lexLast(key)), agent };
   }
@@ -1186,10 +1186,6 @@
   const unseen = () => document.visibilityState === 'hidden' || (embed && !embedOn);
   const seenAgain = () => { if (!unseen() && global.LexAccountEvents.back) global.LexAccountEvents.back(); };
   document.addEventListener('visibilitychange', seenAgain);
-  // A task chat of an agent that fits the screen is read when the window is seen again (wc-thread.js heldAnswer).
-  document.addEventListener('visibilitychange', () => {
-    if (!unseen() && profiChat && isAgentChat(profiChat) && global.WcLane) global.WcLane.settle('shown');
-  });
   const quietSignals = Object.assign(Object.create(signals), {
     follow: (events, run, opts) => signals.follow(events, run, Object.assign({
       away: unseen,
@@ -2109,8 +2105,8 @@
     fillTitles: (items) => { WcBus.call('WC_FILL_TITLES', { items }).catch(() => {}); },
     notify: (text) => toast(text, { error: true }),
   });
-  // The base hears that a task chat was read: when he read it to its end (answerRead: his hand at its end, «down», his
-  // word, a chat that fits a screen that is seen) or made it with his first word — never by the opening or a tile coming
+  // The base hears that a task chat was read: when he read it (answerRead: his first action in it after the word, «down»,
+  // his word) or made it with his first word — never by the opening or a tile coming
   // on the screen (Gennady 08.12.2026). Only the chat looked at (a tile of the board not on the screen reads nothing).
   function agentRead(chatKey) {
     if (!seenHere()) return;
@@ -6367,7 +6363,7 @@
   function buildShopping() { return sectionMake.build('shopping', { page: true, back: sectionBack }); }
   function buildDocs() { return sectionMake.build('docs', { page: true, back: sectionBack, paintBar: () => paintThinBar() }); }
   const agentTarget = (agent) => ({ title: agent.name || 'Agents', go: () => showSection('agents', { back: true }) });
-  // A task chat opened: as a chat of a folder, the arrow to the folder of the agent. Read is his scroll to its end (answerRead).
+  // A task chat opened: as a chat of a folder, the arrow to the folder of the agent. Read is his first action in it (answerRead).
   async function openAgentChat(agent, chatKey, wanted) {
     splitWanted = true;
     railRoom = 'agents';
@@ -9234,10 +9230,15 @@
       // The heights of the bars over the lane, taken at once (watchBarHeights).
       bars: () => { if (measureBars) measureBars(); },
       onPickModel: pickModelForAnswer,
-      // An answer of the model is read by his own scroll to its end (WcThread, «An answer of the model not read yet»).
+      // An answer of the model is read by his first action in the chat (WcThread, «An answer of the model not read yet»).
       answerChat,
-      // the window is seen: the page in front, a frame of a tile only while its tile is on the screen
-      answerSeen: () => onScreenNow(),
+      // the window is seen and in front (the focus of the top page: a frame of a tile has none of its own on a move of the
+      // mouse), a frame of a tile only while its tile is on the screen
+      answerSeen: () => {
+        let front = true;
+        try { front = global.top.document.hasFocus(); } catch (_) { front = document.hasFocus(); }
+        return onScreenNow() && front;
+      },
       onAnswerRead: (key) => answerRead(key),
       // Retry under the last answer (23.11.2026, as in claude.ai): the same question asked again. No model given — the
       // model and level of «+» at the press (06.12.2026, wc-backend.js WC_REGENERATE), not those of the old answer.
@@ -9677,9 +9678,6 @@
             // is not read again for its tile coming on the screen: a signal after that reading reads it anyway (07.12.2026,
             // the norm notify-open: the new frame read its chat three times at once).
             if (Date.now() - (chat.readAt || 0) >= SHOWN_FRESH_MS) refreshProfiChat({ look: true }).catch((e) => console.warn('[wc] tile seen:', e && e.message));
-            // a task chat of an agent is read by the scroll of its own lane, not by its tile coming on the screen (08.12.2026):
-            // the lane is laid out again now that it is seen — one that fits is read by it (wc-thread.js heldAnswer)
-            if (isAgentChat(chat) && global.WcLane) global.WcLane.settle('shown');
           });
         }
       } else if (visit) {

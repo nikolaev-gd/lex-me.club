@@ -814,7 +814,7 @@
   // The lines stand already (nothing of them changed): they are not drawn again.
   function remark() {
     if (!global.LexMessage) return;
-    if (!incoming) { for (const n of elTurns.querySelectorAll(':scope > .lex-msg-day, :scope > .lex-msg-new')) n.remove(); return; }
+    if (!incoming) { for (const n of elTurns.querySelectorAll(':scope > .lex-msg-day, :scope > .lex-msg-new:not(.is-answer)')) n.remove(); return; }
     if (!linesStand(incoming.since)) global.LexMessage.mark(elTurns, incoming.since);
   }
   // Would LexMessage.mark put the same lines at the same places? Read as it walks: a day line over the first shown message
@@ -830,6 +830,7 @@
     let newLine = null;
     for (const n of elTurns.children) {
       if (n.classList.contains('lex-msg-day')) { if (dayLine || newLine) return false; dayLine = n; continue; }
+      if (n.classList.contains('is-answer')) continue;   // the line over an answer not read (answerCheck)
       if (n.classList.contains('lex-msg-new')) { if (newLine) return false; newLine = n; continue; }
       if (n.hidden) continue;
       const ms = Date.parse(n.dataset.at || '');
@@ -1857,27 +1858,29 @@
       here.add(n);
     }
   }
-  // What the recorder of jumps says of the chat: its kind and the surface — no names, no keys.
-  // ── An answer of the model not read yet (Gennady 07.12.2026, docs/spec/21-chat-canvas.md «Одно «прочитано»») ──────────
-  // The answer is read only when he himself scrolls the lane to its end: the lane keeps its last lines under the bottom
-  // edge (WcLane, hooks held / reached) — the answer that comes or goes on being written in the open chat, and the one that
-  // was not read when the chat opened. His hand at its end, the button «down» or his own word reads it (hooks.onAnswerRead
-  // → lex_chat_read_answer). An answer read while it is still written is read once it ends with the lane at its end.
-  //   hooks.answerChat() → { key, unread, agent } — the chat holds the answers of the model (unread: its last answer was not
-  //   read when it opened; agent: a task chat of an agent), or null — a chat with none (a feed, the news, the service chat
-  //   of Profi.ru).
-  // A task chat of an agent (Gennady 08.12.2026: the dot of an agent's chat goes when he read it): the held word is the
-  // agent's (its whole branch: model and system, not Gennady's own word), and a chat that fits the screen whole is read at
-  // once when it stands in a window that is seen (hooks.answerSeen) — there is nothing to scroll; a longer one waits for
-  // his hand at its end as every answer does.
-  let ansChat = null;           // { key, unread } of the visit
+  // ── An answer of the model not read yet (Gennady 08.12.2026, docs/spec/21-chat-canvas.md «Одно «прочитано»») ──────────
+  // The lane shows it as any message: whole, at its end. It is read by his first action in this chat after it was written to
+  // its end — the mouse moved over the lane or the field, a press, a key, a wheel, a touch — while the window is seen and in
+  // front (hooks.answerSeen) and its end is on the screen; a long answer, by his own scroll that brings its end there (the
+  // lane's `scrolled(false)`). «Down» and his own word read it wherever its end is. Nothing of the program reads it: the
+  // opening, the chat on the screen, waiting, the lane's own scroll, a mouse event the browser makes up after a scroll (the
+  // pointer did not move). One flag: passive listeners on the lane and the field while an answer waits, taken off at the read
+  // (hooks.onAnswerRead → lex_chat_read_answer, one call). Over the first answer not read in the visit stands the line «New
+  // messages» (LexMessage.newLine, `is-answer`) until the chat is left — none when the line of the person stands over it.
+  //   hooks.answerChat() → { key, unread, agent } — the chat has answers of the model (unread: its last answer was not read
+  //   when it opened; agent: a task chat of an agent, whose word — model and system, not Gennady's — is its answer), or null
+  //   — a chat with none (a feed, the news, the service chat of Profi.ru).
+  let ansChat = null;           // { key, unread, agent } of the visit
   let ansKnown = null;          // the answers standing (not written any more) when the chat opened: not new
   let ansOpen = null;           // the answer not read when the chat opened
   const ansRead = new Set();    // the answers read in this visit (uids)
   const ansReadNodes = new WeakSet();
-  let ansLive = null;           // an answer read while it was written: its read is written once it ends
-  const ANS_SHOWN = 24;         // the first line of an answer shows whatever is held under the edge
-  const ANS_LINES = 56;         // about two lines and a half of its text stay under the edge
+  let ansWait = null;           // the answer that waits for his action
+  let ansLine = null;           // the line «New messages» of the visit, or true — the person's line stands over the answer
+  let ansOn = false;            // the listeners are on
+  let ansAt = null;             // where the pointer was at its last move
+  let ansEnd = null;            // its end is on the screen (null — to be measured: the lane moved or changed since)
+  const ANS_EVENTS = ['pointermove', 'pointerdown', 'wheel', 'keydown', 'touchstart'];
   const uidOfTurn = (n) => n.dataset.uid || '';
   function isModelAnswer(n) {
     // the word of the agent in its task chat (lex-profi.js whoisNode: origin agent_word, by model or system)
@@ -1899,7 +1902,7 @@
     return null;
   }
   const ansIsRead = (n) => ansReadNodes.has(n) || (!!uidOfTurn(n) && ansRead.has(uidOfTurn(n)));
-  // The chat opened: what stands in it is known; its last answer is held when the server says it is not read.
+  // The chat opened: what stands in it is known; its last answer waits when the server says it is not read.
   function answersOpened() {
     const now = hooks.answerChat ? hooks.answerChat() : null;
     // The same visit drawn anew (the list of the server after an answer, no other chat between: clear() forgets the visit):
@@ -1908,13 +1911,12 @@
       ansChat = now;
       const last = lastAnswer();
       if (now.unread && last && !ansIsRead(last)) ansOpen = last;
+      answerCheck();
       return;
     }
+    answerForget();
     ansChat = now;
     ansKnown = new Set();
-    ansOpen = null;
-    ansRead.clear();
-    ansLive = null;
     if (!ansChat || qFeed || rFeed || emLane != null) { ansChat = null; return; }
     // every answer standing (a word of an agent too: its node is not .wc-turn-assistant, isModelAnswer knows it)
     for (const n of elTurns.querySelectorAll(':scope > .wc-turn')) {
@@ -1922,57 +1924,98 @@
     }
     const last = lastAnswer();
     if (ansChat.unread && last) ansOpen = last;
+    answerCheck();
   }
-  // How much of the answer stays under the edge: its foot (the row of actions, the sign of work) and about two lines and
-  // a half of its text, never its first line.
-  function holdPx(n) {
-    const b = n.querySelector(':scope > .wc-bubble') || n.firstElementChild;
-    const tail = b ? Math.max(0, n.getBoundingClientRect().bottom - b.getBoundingClientRect().bottom) : 0;
-    const h = n.getBoundingClientRect().height;
-    return Math.max(Math.min(ANS_LINES, 20), Math.min(tail + ANS_LINES, h - ANS_SHOWN));
+  // Another chat or another visit: nothing of this one stays.
+  function answerForget() {
+    answerArm(false);
+    if (ansLine && ansLine !== true) ansLine.remove();
+    ansChat = null;
+    ansOpen = null;
+    ansWait = null;
+    ansLine = null;
+    ansRead.clear();
   }
-  // Asked by the lane at every settle: the answer it keeps under the edge now.
-  function heldAnswer() {
-    if (!ansChat) return null;
-    if (ansLive) {
-      const n = ansLive;
-      if (!n.isConnected) ansLive = null;
-      else if (!n.classList.contains('is-streaming')) {
-        // the answer read while it was written has ended: read, if the lane is still at its end; else not read again
-        ansLive = null;
-        if (WcLane.following && WcLane.dist() <= 2) Promise.resolve().then(() => answerReadNow(n, 'end'));
-        else { ansReadNodes.delete(n); if (uidOfTurn(n)) ansRead.delete(uidOfTurn(n)); }
+  // After every drawing, the start and the end of an answer: which answer waits for his action; the line over the first
+  // one of the visit (put with the answer in the same change: nothing moves later); the listeners on while one waits written.
+  function answerCheck() {
+    const n = ansChat ? lastAnswer() : null;
+    let wait = null;
+    if (n && !ansIsRead(n)) {
+      const id = uidOfTurn(n);
+      const isNew = n.classList.contains('is-streaming') || !(id && ansKnown && ansKnown.has(id));
+      if (isNew || n === ansOpen || (ansOpen && id && uidOfTurn(ansOpen) === id)) wait = n;
+    }
+    ansWait = wait;
+    ansEnd = null;
+    if (wait && !ansLine) {
+      let over = false;
+      for (let p = wait.previousElementSibling; p && !over; p = p.previousElementSibling) over = p.classList.contains('lex-msg-new');
+      if (over) ansLine = true;
+      else if (global.LexMessage && LexMessage.newLine) {
+        ansLine = LexMessage.newLine();
+        ansLine.classList.add('is-answer');
       }
     }
-    const n = lastAnswer();
-    if (!n || ansIsRead(n)) return null;
-    const id = uidOfTurn(n);
-    const isNew = n.classList.contains('is-streaming') || !(id && ansKnown && ansKnown.has(id));
-    if (!isNew && n !== ansOpen && !(ansOpen && id && uidOfTurn(ansOpen) === id)) return null;
-    // a task chat of an agent that stands whole: nothing is held under the edge (a blank over its first message would
-    // stay after the read and fall at the next send); it is read now when the window is seen, else when it comes on the
-    // screen (settle 'shown': the tile shown, the page visible again)
-    if (ansChat.agent && !n.classList.contains('is-streaming') && WcLane.fits && WcLane.fits()) {
-      if (!hooks.answerSeen || hooks.answerSeen()) answerReadNow(n, 'fits');
-      return null;
+    // the line stands over its answer while the visit lasts (a drawing anew may have taken the node out)
+    if (ansLine && ansLine !== true && !ansLine.isConnected) {
+      const under = ansWait || [...elTurns.children].find((x) => ansLine.dataset.uid && x.dataset.uid === ansLine.dataset.uid);
+      if (under) elTurns.insertBefore(ansLine, under);
     }
-    return { node: n, px: holdPx(n) };
+    if (ansLine && ansLine !== true && wait && uidOfTurn(wait)) ansLine.dataset.uid = uidOfTurn(wait);
+    answerArm(!!wait && !wait.classList.contains('is-streaming'));
+  }
+  function answerArm(on) {
+    if (on === ansOn) return;
+    ansOn = on;
+    ansAt = null;
+    const field = document.querySelector('.wc-composer-wrap');
+    for (const t of [elThread, field]) {
+      if (!t) continue;
+      for (const k of ANS_EVENTS) { if (on) t.addEventListener(k, answerAct, { passive: true }); else t.removeEventListener(k, answerAct); }
+    }
+  }
+  function answerAct(e) {
+    if (e.type === 'pointermove') {
+      // a move the browser makes up after a scroll or a change of the page leaves the pointer where it was: not his
+      const was = ansAt;
+      ansAt = { x: e.screenX, y: e.screenY };
+      const moved = was ? was.x !== ansAt.x || was.y !== ansAt.y : !!(e.movementX || e.movementY);
+      if (!moved) return;
+    }
+    answerTry(e.type);
+  }
+  // His action: the answer that waits is read when it is written to its end, the window is seen and in front, and its end is
+  // on the screen.
+  function answerTry(why) {
+    const n = ansWait;
+    if (!n || !n.isConnected) { answerArm(false); return; }
+    if (n.classList.contains('is-streaming') || (hooks.answerSeen && !hooks.answerSeen())) return;
+    if (ansEnd === null) {
+      const r = elThread.getBoundingClientRect();
+      ansEnd = n.getBoundingClientRect().bottom <= r.bottom - lanePad().bottom + 1;
+    }
+    if (!ansEnd) return;
+    answerArm(false);
+    answerReadNow(n, why);
   }
   function answerReadNow(n, why) {
     const id = uidOfTurn(n);
     ansReadNodes.add(n);
     if (id) ansRead.add(id);
-    if (n.classList.contains('is-streaming')) { ansLive = n; return; }
+    if (ansWait === n) ansWait = null;
     if (ansChat && hooks.onAnswerRead) hooks.onAnswerRead(ansChat.key, id, why);
   }
-  // A press reads the answer held (the button «down», his own word): it is let go before the lane goes to the end.
+  // A press reads the answer that waits (the button «down», his own word), wherever its end is; one still written is read by
+  // his action after its end.
   function answerPressed(why) {
-    const h = heldAnswer();
-    if (!h) return;
-    WcLane.letGo();
-    answerReadNow(h.node, why);
+    const n = ansWait;
+    if (!n || !n.isConnected || n.classList.contains('is-streaming')) return;
+    answerArm(false);
+    answerReadNow(n, why);
   }
 
+  // What the recorder of jumps says of the chat: its kind and the surface — no names, no keys.
   function laneInfo() {
     const d = profiChat && profiChat.data;
     const root = document.documentElement;
@@ -2435,7 +2478,7 @@
     // in it stays read through a repaint; a new visit counts anew and is placed on its new line once.
     const vKey = incoming && incoming.since ? `${incoming.key || ''}|${incoming.since}` : null;
     if (vKey !== visitKey) { visitKey = vKey; seenIds.clear(); placedKey = null; }
-    const newLine = vKey && placedKey !== vKey ? elTurns.querySelector(':scope > .lex-msg-new') : null;
+    const newLine = vKey && placedKey !== vKey ? elTurns.querySelector(':scope > .lex-msg-new:not(.is-answer)') : null;
     if (vKey) { placedKey = vKey; placedSince = { key: incoming.key || '', since: incoming.since }; }
     // After the day lines and the rows of the voice talks: what is off the screen takes them with it.
     if (profiChat) profiChat.paintHidden(elTurns);
@@ -2515,16 +2558,16 @@
         // the reader comes to it.
         // The floating date shows for the reader's hand only: a scroll the lane makes itself (it follows a new line at the
         // end) does not flash it (03.12.2026).
-        scrolled: (bySelf) => { paintDays(!bySelf); paintJump(); fillAbove(false); },
+        // His own scroll is his action: a long answer whose end it brought on the screen is read (answerTry).
+        scrolled: (bySelf) => { paintDays(!bySelf); paintJump(); fillAbove(false); ansEnd = null; if (!bySelf && ansOn) answerTry('scroll'); },
         left: () => paintJump(),
         // The size of the lane (laned) or of what is in it: a picture decoded, the window resized.
         sized: (laned) => {
+          ansEnd = null;
           if (laned) { fillAbove(true); paintDays(false); }
           paintJump();
         },
         info: laneInfo,
-        held: heldAnswer,
-        reached: (node) => answerReadNow(node, 'hand'),
       });
       if (SCROLL_END) elThread.addEventListener('scrollend', () => fillAbove(true), { passive: true });
       // A quote leads to its message (lex-profi.js openQuote knows the messages drawn): drawn before the press is heard.
@@ -2618,8 +2661,7 @@
       WcLane.fresh();
       WcLane.change('clear', () => elTurns.replaceChildren());
       ownTurns.clear();
-      ansChat = null;
-      ansLive = null;
+      answerForget();
       elJump.hidden = true;
       // Another chat: its unread, its typing, its place on the new line are its own.
       visitKey = null;
@@ -2816,7 +2858,7 @@
         list = profiChat.albums(list, { again, shown: new Set(WcThread.shownUids()),
           rerun: () => WcThread.renderTurns(turns, Object.assign({}, opts, WcLane.following ? { keepDrawn: true } : { keepPlace: true })) });
       }
-      WcLane.change(again ? 'read' : 'open', () => { drawTurns(list, opts, again); if (!again) answersOpened(); });
+      WcLane.change(again ? 'read' : 'open', () => { drawTurns(list, opts, again); if (!again) answersOpened(); else answerCheck(); });
       requestAnimationFrame(() => {
         watchSeen();
         paintJump();
@@ -3218,6 +3260,7 @@
       startWork(last);
       live.set(requestId, { turn: last, bubble, text: '', retry });
       syncFeet();
+      answerCheck();
       WcLane.why('beginRetry');
       // Сам узел ответа (истинное значение): по его ключу беседы «заново»
       // отдельного разговора заготовки уходит в её беседу.
@@ -3264,6 +3307,7 @@
       // Пока ответ пишется, «заново» под ним не место — и под предыдущим тоже,
       // он больше не последний.
       syncFeet();
+      answerCheck();
       WcLane.why('beginAssistant');
     },
 
@@ -3272,6 +3316,7 @@
       const entry = live.get(requestId);
       if (!entry || !entry.turn.hidden) return;
       entry.turn.hidden = false;
+      answerCheck();
       WcLane.why('unqueue');
     },
     // It did not go (a file did not upload, Stop while it waited): the place of its answer goes, nothing else.
@@ -3479,7 +3524,11 @@
       // A followed answer the server no longer writes (msg.lost: it died mid-turn, or no word from it
       // for long) ends the same quiet way: no dots and no Stop left, and no red frame for a loss.
       if (!entry.text && (msg.stopped || msg.lost)) {
-        WcLane.change('stop', () => { entry.turn.remove(); syncFeet(); });
+        WcLane.change('stop', () => {
+          if (ansLine && ansLine !== true && ansLine.nextElementSibling === entry.turn) { ansLine.remove(); ansLine = null; }
+          entry.turn.remove();
+          syncFeet();
+        });
         return;
       }
       // An answer that ended without a single token is a failure the reader
@@ -3488,6 +3537,8 @@
         entry.turn.classList.add('wc-turn-error');
         entry.bubble.textContent = 'The teacher sent no answer.';
       }
+      // written to its end: his action reads it from now on
+      answerCheck();
       WcLane.why('done');
     },
 
@@ -3818,8 +3869,8 @@
     // Used when the keyboard opens: the last thing said must stay in view.
     // A send of the window (wc-app.js, lex-profi.js) reads the answer held; o.keep — the lane only goes to its end (a focus).
     scrollToEnd(o) { elJump.hidden = true; if (!(o && o.keep)) answerPressed('send'); WcLane.toEnd(); },
-    // The answer held under the edge now (its node), for the checks.
-    heldAnswer: () => { const h = heldAnswer(); return h ? h.node : null; },
+    // An answer of the model waits for his action (its node), for the checks.
+    answerWaits: () => ansWait,
 
     // Who of the open chat writes or records a voice message now (a signal of the messengers; wc-app.js
     // onTyping): [{ name, act: 'typing' | 'voice' }]; [] or null — nobody. The bubble with the dots under the last
@@ -3912,13 +3963,8 @@
     // Сколько ответов учителя в ленте — первый ход беседы узнаётся по этому.
     answerCount() { return elTurns.querySelectorAll('.wc-turn-assistant').length + held.filter((t) => t.role === 'assistant').length; },
 
-    // The numbers of the unread came after the chat opened (wc-app.js takeUnread): its last answer, not read, is held now.
-    answersAgain() {
-      if (!ansChat || !ansKnown || !elTurns) return;
-      const was = ansOpen;
-      answersOpened();
-      if (ansOpen !== was) WcLane.change('answer', () => {});
-    },
+    // The numbers of the unread came after the chat opened (wc-app.js takeUnread): its last answer, not read, waits now.
+    answersAgain() { if (ansChat && ansKnown && elTurns) answersOpened(); },
   };
 
   global.WcThread = WcThread;

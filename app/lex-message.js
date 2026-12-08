@@ -338,7 +338,8 @@
       const k = `${n.dataset.day || ''}|${n.textContent}`;
       if (old.has(k)) n.remove(); else old.set(k, n);
     }
-    for (const n of host.querySelectorAll(':scope > .lex-msg-new')) n.remove();
+    // the line over an answer of the model not read stays: its chat keeps it for the visit (wc-thread.js answerCheck)
+    for (const n of host.querySelectorAll(':scope > .lex-msg-new:not(.is-answer)')) n.remove();
     const from = toDate(since);
     let day = null;
     let newDone = !from;
