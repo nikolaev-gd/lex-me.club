@@ -1918,9 +1918,19 @@ a.lex-order-title:hover { text-decoration: underline; }
 .lex-draft-box-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .lex-draft-box-foot > .lex-btn { flex: 0 0 auto; }
 .lex-draft-box > .lex-draft-box-info + .lex-draft-box-info { margin-top: -8px; }
-/* A card with its row (ready, scheduled, failed, and the draft waiting for its window): the line keeps its room empty,
-   so «Scheduled …», «Sending…» or a failure come into it and the card stays the height it had. */
-.lex-draft-box.has-line > .lex-draft-box-note:empty { display: block; min-height: 1lh; }
+/* A card with its row (ready, scheduled, failed, and the draft waiting for its window) keeps no empty line under it
+   (Gennady, 08.12.2026): its line of the state stands at the end of the row, where the quiet Cancel is, in the row's
+   height — «Sending…» there, Cancel gone while every button is off — so the card does not move; a failure takes a line
+   of its own under the row. The quiet Cancel goes with the second button before it (the tail), so it never stands
+   alone on a line, as on the iPhone (LexRowFlow). */
+.lex-draft-box-tail { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; }
+.lex-draft-box-tail > .lex-btn { flex: 0 0 auto; }
+.lex-draft-box-tail > .lex-btn.is-quiet { margin-left: auto; }
+:is(.lex-draft-box-foot, .lex-draft-box-tail) > .lex-draft-box-note {
+  display: flex; align-items: center; min-height: 32px; margin-left: auto; text-align: right;
+}
+:is(.lex-draft-box-foot, .lex-draft-box-tail) > .lex-draft-box-note:empty { display: none; }
+.lex-draft-box-tail:has(> .lex-draft-box-note:not(:empty)) > .lex-btn.is-quiet:disabled { display: none; }
 .lex-draft-box.is-card {
   align-items: stretch; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px;
   background: var(--bg-surface, var(--lex-bubble-bot));

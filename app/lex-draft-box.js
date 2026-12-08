@@ -224,8 +224,8 @@
   //               the window yet): the bubble with Copy as it will stand, the row of `hold` (with `wait`) off; the
   //               window that comes is drawn onto this drawing — the same node, the same button turned on
   //     from      the key of the waiting drawing this window takes over (a box of a chat: its place under the answer)
-  //     lineRoom  the line under the row keeps its room empty (a box of the model with its row: ready and scheduled are
-  //               one height)
+  //     lineRoom  a box of the model with its row: its line of the state stands at the end of the row, no empty line
+  //               under it (08.12.2026)
   //     faded     the bubble paler (cancelled)
   //     info      small lines over the row (when it goes, a new person, the files); price — «Price: …» under the bubble
   //     hold      the row that sends: { channel, words, label, fit, busy (the words while the press is on its way),
@@ -402,7 +402,6 @@
       }
       if (view.faded) root.classList.add('is-cancelled');
       if (view.writing) root.classList.add('is-writing');
-      // The line under the row keeps its room while it says nothing: «Scheduled for …», «Sending…», a failure come into it.
       if (view.lineRoom) root.classList.add('has-line');
       for (const [name, value] of Object.entries(view.data || {})) if (value != null) root.dataset[name] = String(value);
       if (view.label) {
@@ -635,7 +634,16 @@
         }
         const taps = (Array.isArray(view.taps) ? view.taps : []).filter((t) => t.wait || typeof t.run === 'function' || typeof a[t.act] === 'function');
         for (const t of taps) if (!t.quiet) foot.append(cardTap(t, held));
-        for (const t of taps) if (t.quiet) foot.append(cardTap(t, held));
+        // The quiet Cancel never stands alone on a line: it goes with the second button before it, as on the iPhone.
+        const quiet = taps.filter((t) => t.quiet).map((t) => cardTap(t, held));
+        let tail = null;
+        if (quiet.length) {
+          const before = foot.lastElementChild;
+          tail = make('div', 'lex-draft-box-tail');
+          if (before && before !== foot.firstElementChild) tail.append(before);
+          tail.append(...quiet);
+          foot.append(tail);
+        }
         if (foot.childElementCount) kids.push(foot);
         if (!line && c.result) {
           const r = make('div', `lex-draft-card-result ${c.result.ok ? 'is-ok' : 'is-no'}`);
@@ -643,8 +651,13 @@
           r.append(resultMark(c.result.ok), make('span', '', c.result.text));
           kids.push(r);
         }
+        // A card with its row keeps no empty line under it (Gennady, 08.12.2026, in place of the room kept since 03.12):
+        // its line of the state stands at the end of the row, where the quiet Cancel is — «Sending…» there in the row's
+        // height (Cancel gone while every button is off), so the card does not move; only a failure, drawn again by the
+        // chat, takes a line of its own under the row.
+        if (view.lineRoom && foot.childElementCount && !(line && line.error)) (tail || foot).append(note);
+        else kids.push(note);
         putNote(note, line);
-        kids.push(note);
         lay(kids);
       }
 
