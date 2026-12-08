@@ -394,7 +394,7 @@
       list.setAttribute('role', 'group');
       list.setAttribute('aria-label', 'Chats');
       const rowOf = (c) => {
-        const r = S.row({ lead: c.face(), title: c.title, sub: c.sub, onClick: () => toggle(c) });
+        const r = S.row({ chat: true, lead: c.face(), title: c.title, sub: c.sub, onClick: () => toggle(c) });
         const b = r.querySelector('.lex-section-row-main');
         const ck = make('span', 'lex-folder-check');
         ck.setAttribute('aria-hidden', 'true');

@@ -315,6 +315,7 @@
     function ordersRow(r) {
       const feed = (answer && answer.feed && typeof answer.feed === 'object') ? answer.feed : {};
       return S.row({
+        chat: true,
         lead: global.LexMessage.avatarMark('profi', 48),
         title: feed.title || r.title || 'New orders', sub: feed.last || oneLine(r.sub) || 'Nothing yet.', strong: true,
         mark: feed.active ? `${feed.active} sending` : '', time: S.listTime(r.at), pinned: !!r.pinned,
@@ -324,6 +325,7 @@
     // The bot's service chat (19.11.2026): the mark of Lex, its last message.
     function botRow(r) {
       return S.row({
+        chat: true,
         lead: global.LexMessage.avatarBrand(48),
         title: r.title || 'Агент Профи', sub: oneLine(r.sub) || 'Nothing yet.', strong: true,
         time: S.listTime(r.at), pinned: !!r.pinned,
@@ -333,6 +335,7 @@
     // «Questions»: the sign of the section, the last question; a section has a dot, never a number (В7.48).
     function questionsRow(r) {
       return S.row({
+        chat: true,
         lead: S.sectionFace('questions', { size: 48 }),
         title: 'Questions', sub: oneLine(r.sub), time: S.listTime(r.at),
         onClick: () => deps.openQuestions(), unread: { section: 'questions' },

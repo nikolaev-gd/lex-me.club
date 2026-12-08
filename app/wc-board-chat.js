@@ -1437,13 +1437,31 @@
       if (num) { top.appendChild(num); w.dataset.unreadHost = ''; }
       w.appendChild(top);
       const title = row && row.querySelector('.lex-section-row-title');
-      w.appendChild(make('div', 'lex-board-chat-w-name', (title && title.textContent) || oneLine(ref.title) || 'Chat'));
+      // The name 600 and the description after « · » in grey, as in the line of a chat (В7.34, LexSection.splitTitle).
+      const full = (title && title.textContent) || oneLine(ref.title) || 'Chat';
+      const split = global.LexSection && LexSection.splitTitle ? LexSection.splitTitle(full) : { name: full, sep: '' };
+      const nameEl = make('div', 'lex-board-chat-w-name', split.name);
+      if (split.sep) nameEl.appendChild(make('span', 'lex-board-chat-w-desc', ` · ${split.rest}`));
+      w.appendChild(nameEl);
       // The last message: the line's own sub, else the last turn of the chat (read once for the preview, previewOf).
+      // Gennady's own last message has no «You:» (08.12.2026, as in the lines of chats): the ticks of the line stand at its
+      // right end — the line's own, or the step of the last turn (LexMessage.ticks); no step known — no tick.
       const sub = row && row.querySelector('.lex-section-row-sub');
-      if (sub && sub.textContent.trim()) { sub.className = 'lex-board-chat-w-last'; w.appendChild(sub); }
-      else if (ref.kind !== 'lex' && global.LexTiles && LexTiles.peekTurns) {
+      const lastLine = (words, tick) => {
+        const l = make('div', 'lex-board-chat-w-lastline');
+        words.className = 'lex-board-chat-w-last';
+        l.appendChild(words);
+        if (tick) l.appendChild(tick);
+        return l;
+      };
+      if (sub && sub.textContent.trim()) {
+        const tick = row.querySelector('.lex-section-row-subline > .lex-ticks');
+        w.appendChild(lastLine(sub, tick ? tick.cloneNode(true) : null));
+      } else if (ref.kind !== 'lex' && global.LexTiles && LexTiles.peekTurns) {
         const last = LexTiles.peekTurns(previewOf(ref)).filter((t) => t.text).pop();
-        if (last) w.appendChild(make('div', 'lex-board-chat-w-last', `${last.out ? 'You: ' : ''}${oneLine(last.text)}`));
+        const M = global.LexMessage;
+        const step = last && last.out && M && M.tickStatus ? M.tickStatus(last) : null;
+        if (last) w.appendChild(lastLine(make('div', null, oneLine(last.text)), step && M.ticks ? M.ticks(step) : null));
       }
       const time = row && row.querySelector('.lex-section-row-time');
       if (time && time.textContent.trim()) w.appendChild(make('div', 'lex-board-chat-w-time', time.textContent));

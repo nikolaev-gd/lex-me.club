@@ -867,6 +867,7 @@
     function chatLine(c, o) {
       const who = (o && o.agent) || current;
       const row = S.row({
+        chat: true,
         id: c.chatKey, title: c.title || 'Chat', lead: (o && o.lead) || null,
         sub: chatSub(c),
         time: S.listTime(c.at), unread: { chat: c.chatKey }, status: { chat: c.chatKey, state: chatStatus(c) },

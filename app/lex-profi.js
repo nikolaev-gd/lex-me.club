@@ -3524,6 +3524,7 @@
           : openOrderOrFeed(c.order, o && o.from ? { from: o.from } : undefined, o && o.fail)),
         end: tick ? tickNode(tick) : null,
         time: global.LexSection.listTime(c.at), pinned: !!c.pinned, bot: c.by === 'bot',
+        chat: true,
         muted: !!c.muted || global.LexSection.isMuted(c.chatKey) === true,
         unread: { order: c.order, number: true },
         // The status dot (В7.136): grey while Lex writes an answer in the order chat; the number stays beside it.
@@ -4013,7 +4014,7 @@
         held.unwatch();
         for (const it of res.items || []) {
           const line = global.LexSection.row({
-            title: it.title, sub: it.paid ? `${Math.round(it.paid)} ₽` : (it.noText ? 'No text' : ''),
+            chat: true, title: it.title, sub: it.paid ? `${Math.round(it.paid)} ₽` : (it.noText ? 'No text' : ''),
             onClick: () => openOrderOrFeed(it.order),
           });
           list.appendChild(line);

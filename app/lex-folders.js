@@ -16,10 +16,10 @@
 
   const newOpId = () => global.LexSection.newOpId();
 
-  // The words under a line: the last message, «You:» before Gennady's.
+  // The words under a line: the last message in one line. Gennady's own has no «You:» before it (08.12.2026, as in
+  // Telegram): the ticks at the right end of the line say it is his.
   function lastWords(c) {
-    const text = String(c.last || '').replace(/\s+/g, ' ').trim();
-    return c.by === 'owner' && text ? `You: ${text}` : text;
+    return String(c.last || '').replace(/\s+/g, ' ').trim();
   }
 
   // deps: folder (its id), title, signals, rpc, limit(chatKey) — the size of a reading of a chat, openChat(chatKey, wanted, held, keep) — a press on a line;
@@ -79,6 +79,7 @@
       const M = global.LexMessage;
       const io = global.LexFileAttach && global.LexFileAttach.webIo;
       const line = global.LexSection.row({
+        chat: true,
         lead: M.avatar(c.title || '?', { size: 48, photo: c.photo, io }),
         title: c.title || 'Chat', sub: lastWords(c), dot: !!c.unread, onClick: () => openChat(c.chatKey, o),
         // The ticks under Gennady's last message, as in the lines of Profi.ru: the step of the ladder `status`

@@ -160,6 +160,10 @@
     el.classList.toggle('is-chat', o.time != null || !!o.pinned);
     el.classList.toggle('has-lead', !!o.lead);
     el.classList.toggle('is-muted', !!o.muted);
+    // chat — the line opens a chat (В7.34, Gennady 08.12.2026 «как в Telegram»): the name 600 in the full colour whether read or
+    // not, the description after « · » 400 in grey, 12 above and below, 6 between the lines. Lines that are not chats (the
+    // shopping list, the pages of Docs, News, Archived) stay as they were.
+    el.classList.toggle('is-chat-line', !!o.chat);
     const main = button(`lex-section-row-main${o.cls ? ` ${o.cls}` : ''}`, null, o.onClick ? (e) => { const f = now().onClick; if (f) f(e); } : null);
     if (o.id != null) main.dataset.id = o.id;
     // With a photo the words go into a block of their own, right of it.
@@ -170,7 +174,7 @@
       main.appendChild(words);
     }
     const top = make('span', 'lex-section-row-top');
-    top.appendChild(make('span', 'lex-section-row-title', o.title));
+    top.appendChild(o.chat ? chatTitle(o.title) : make('span', 'lex-section-row-title', o.title));
     if (o.muted) {
       const bell = make('span', 'lex-section-row-muted');
       bell.innerHTML = MUTED;
@@ -224,6 +228,25 @@
     if (num) { el.dataset.unreadHost = ''; paintCount(num); }
     if (st) { el.dataset.statusHost = ''; paintStatus(st); }
     return el;
+  }
+
+  // The title of a line of a chat: the name before the first « · » (or « | » of a folder chat «Name | topic»), the rest — the
+  // description, its separator drawn « · ». The text of the title stays the whole title (the readers of the line, VoiceOver):
+  // « | » stays in it and is drawn as « · » by the style (.lex-section-row-desc.is-bar).
+  function splitTitle(title) {
+    const t = String(title == null ? '' : title);
+    const at = [' · ', ' | '].map((sep) => [t.indexOf(sep), sep]).filter(([i]) => i > 0).sort((a, b) => a[0] - b[0])[0];
+    return at ? { name: t.slice(0, at[0]), sep: at[1], rest: t.slice(at[0] + at[1].length) } : { name: t, sep: '', rest: '' };
+  }
+  function chatTitle(title) {
+    const n = make('span', 'lex-section-row-title');
+    const p = splitTitle(title);
+    if (!p.sep) { n.textContent = p.name; return n; }
+    n.appendChild(make('span', 'lex-section-row-name', p.name));
+    const desc = make('span', `lex-section-row-desc${p.sep === ' | ' ? ' is-bar' : ''}`);
+    desc.append(make('span', 'lex-section-row-sep', p.sep), p.rest);
+    n.appendChild(desc);
+    return n;
   }
 
   // ── the number of the unread (В7.48) ─────────────────────────────────────────
@@ -1352,6 +1375,7 @@
   function agentRow(o) {
     const el = row({
       id: o.id != null ? o.id : o.key,
+      chat: true,
       lead: agentFace(o.key, { size: 48 }),
       title: o.name || o.key,
       time: o.time || '',
@@ -2127,7 +2151,7 @@
   global.LexSection = { createFrame, frameOf, peers, row, listTime, markRead, moreButton, openMenu, iconButton, gearButton, make, button, newOpId, keep,
     count, setUnread, setSectionUnread, unread, queue, onQueue, dismissHold, dismissDone, dismissFailed, holdRead, readDone, readFailed, readHeld, readAnswer, answerDone, answerHeld, lexLast, unreadAtRead, readHorizon, isImportant, markImportant, chatUnread, isMuted, markMuted, isAgentMuted, markAgentMuted,
     draft, setDrafts, paintDrafts, AGAIN_MS,
-    MARKS, markSvg, sectionMark, agentFace, sectionFace, agentState, agentRow, statusDot, agentStatus, chatStatusDot, chatLive, hearChat, isLive, isQueued,
+    splitTitle, MARKS, markSvg, sectionMark, agentFace, sectionFace, agentState, agentRow, statusDot, agentStatus, chatStatusDot, chatLive, hearChat, isLive, isQueued,
     // Lex writes an answer or a turn waits in the queue in any chat of the account (any window, any device); fn — called when none does any more.
     anyLive: () => liveNow.size > 0, onLiveQuiet: (fn) => { if (typeof fn === 'function') liveQuiet.add(fn); },
     setLiveFate: (fn) => { liveFate = typeof fn === 'function' ? fn : null; }, STAGES, stageWords, liveStage,

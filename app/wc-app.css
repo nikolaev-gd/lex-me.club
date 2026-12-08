@@ -1050,11 +1050,14 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 8px 4px 8px 10px;
+  /* 12 above and below, as every line of a chat (В7.34, 08.12.2026). */
+  padding: 12px 4px 12px 10px;
   border-radius: var(--radius-sm);
   cursor: pointer;
   transition: background .12s;
 }
+/* The quiet lines («Archived», the row back) keep their old 8. */
+.wc-conv.is-quiet { padding-top: 8px; padding-bottom: 8px; }
 .wc-conv:hover { background: var(--bg-hover); }
 .wc-conv.is-active { background: var(--bg-active); }
 
@@ -1065,15 +1068,22 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   white-space: nowrap;
   text-overflow: ellipsis;
   font-size: 14px;
+  /* The name of a chat 600 in the full colour, read or not (В7.34, 08.12.2026): the unread is the status dot. */
+  font-weight: 600;
+  color: var(--fg);
 }
-.wc-conv-title.is-untitled { color: var(--fg-muted); }
+.wc-conv-desc { font-weight: 400; color: var(--fg-muted); }
+.wc-conv-desc.is-bar > .wc-conv-sep { display: none; }
+.wc-conv-desc.is-bar::before { content: '\00a0·\00a0'; }
+/* «Untitled» is not a name: it stays grey and 400. */
+.wc-conv-title.is-untitled { color: var(--fg-muted); font-weight: 400; }
 /* The title and the draft of the chat under it (LexSection.draft): the draft is a second line 13 in grey,
    «Draft:» red (lex-section.css), only while the chat has one. */
 .wc-conv-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .wc-conv-text > .wc-conv-title { flex: none; }
 .wc-conv-text > .lex-draft {
   display: block;
-  margin-top: 2px;
+  margin-top: 6px;
   font-size: 13px;
   color: var(--fg-muted);
   overflow: hidden;
@@ -1092,7 +1102,7 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 .wc-conv-pin svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 /* The archive of the panel (chat_archive.sql): the quiet row «Archived» at the end of the list and the row back at the
    head of the archive — a line of the list in grey, the mark 16 before the words, the number of the archived at the right. */
-.wc-conv.is-quiet .wc-conv-title { color: var(--fg-muted); }
+.wc-conv.is-quiet .wc-conv-title { color: var(--fg-muted); font-weight: 400; }
 .wc-conv-mark { flex: none; display: flex; width: 16px; height: 16px; color: var(--fg-muted); }
 .wc-conv-mark svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .wc-conv-count { flex: none; padding: 0 10px 0 4px; color: var(--fg-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -2567,7 +2577,7 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   .wc-icon-btn { width: 44px; height: 44px; }
   /* The message box's buttons are 44px for a cursor too (lex-composer-box.css). */
   .wc-mode-pill { height: 30px; font-size: 13px; padding: 0 12px; }
-  .wc-conv { padding-top: 11px; padding-bottom: 11px; }
+  .wc-conv { padding-top: 12px; padding-bottom: 12px; }
   /* 40 and not 36: a 36px target inside a list you scroll with the same thumb
      is the one people miss. Measured by dev-tools/webchat-phone-check.mjs,
      which refuses anything under 40. */

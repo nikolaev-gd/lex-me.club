@@ -295,6 +295,7 @@
         if (r.kind === 'orders') {
           // The line «New orders» of Flow (lex-flow.js): the mark of Профи.ру, its number of the unread.
           return S.row({
+            chat: true,
             lead: global.LexMessage.avatarMark('profi', 48),
             title: r.title || 'New orders', sub: oneLine(r.sub) || 'Nothing yet.', strong: true,
             onClick: () => deps.showFeed(from), unread: { chat: '__lex_profi_orders__', number: true },
@@ -303,6 +304,7 @@
         if (r.kind === 'questions') {
           // The section's sign, its title and the last question; a section has a dot, never a number (В7.48).
           return S.row({
+            chat: true,
             lead: S.sectionFace('questions', { size: 48 }),
             title: 'Questions', sub: oneLine(r.sub), time: at(r),
             onClick: () => deps.openQuestions(from), unread: { section: 'questions' },
@@ -484,7 +486,8 @@
     const LISTS = new Set(['messenger', 'pinned', 'agentchats', 'lexchats']);
     const LB = global.LexBoard;
     const HEAD = 44;
-    const LINE = 68;      // a line of a list (В7.34, В7.57) with its rule
+    const LINE = 68;      // a line of a list with a face that is not a chat (News, shopping): 10 + 48 + 10
+    const CHAT_LINE = 72; // a line of a chat (В7.34, В7.57; 12 + 48 + 12 since 08.12.2026)
     const DAYLINE = 44;   // a line of the scale of a day (В7.85)
     const fitOf = (dims, h) => Math.max(1, Math.floor((dims.height - HEAD - 2) / h));
     const titleOf = { waiting: 'Your move', day: 'Day', agents: 'Agents', news: 'News', shopping: 'Shopping list', meeting: 'Next meeting', month: 'Calendar', lexmain: 'Lex', notifications: 'Notifications' };
@@ -553,7 +556,7 @@
         return card;
       }
       // A line of a person's chat can be pulled out onto the board (zahod 3): the engine reads its ref off the line.
-      const rows = (dims.size === 'M' ? list.slice(0, fitOf(dims, LINE)) : list).map((r) => {
+      const rows = (dims.size === 'M' ? list.slice(0, fitOf(dims, CHAT_LINE)) : list).map((r) => {
         const n = waitLine(r);
         const ref = n && r.kind === 'person' && r.line ? LB.chatRef(r.line) : null;
         if (ref) { n.dataset.boardRow = '1'; n.__boardRef = ref; }
@@ -628,7 +631,7 @@
           working.length ? 'working' : 'done today'));
         return card;
       }
-      const card = agentsCard({ working: working.slice(0, fitOf(dims, LINE)), done: doneList.slice(0, Math.max(0, fitOf(dims, LINE) - working.length)) });
+      const card = agentsCard({ working: working.slice(0, fitOf(dims, CHAT_LINE)), done: doneList.slice(0, Math.max(0, fitOf(dims, CHAT_LINE) - working.length)) });
       return card;
     }
     function newsUnread() {

@@ -152,6 +152,7 @@
         // number, В7.48): grey while Lex writes an answer there, blue while its answer is unread.
         const S = global.LexSection;
         line = S.row({
+          chat: true,
           lead: global.LexMessage.avatarBrand(48), title: t.text, sub: '', draft: it.id,
           time: S.listTime(it.updatedAt), pinned: !!it.pinned, unread: { chat: it.id }, status: { chat: it.id },
           onClick: () => open(it),
@@ -175,7 +176,8 @@
           // The title, and under it the draft of the chat while it has one (LexSection.draft, lex-drafts.js):
           // «Draft: <the first words>», as in Telegram; repainted in place by the page.
           el('.wc-conv-text', {}, [
-            el('.wc-conv-title' + (t.untitled ? '.is-untitled' : ''), { text: t.text, title: t.text }),
+            // The title as the line of a chat says it (В7.34): the name 600, the description after « · » in grey.
+            convTitle(t),
             ...(global.LexSection && global.LexSection.draft ? [global.LexSection.draft(it.id)] : []),
           ]),
           ...(it.pinned ? [el('span.wc-conv-pin', { title: 'Pinned' }, [icon('pin')])] : []),
@@ -192,6 +194,16 @@
       // the visible button, not instead of it.
       global.LexChatMenu.attach(line, () => chatMenu(it));
       return line;
+    }
+
+    // The title of a line of the list Chats: the name, and the description after « · » (or « | ») in a span of its own; the
+    // text of the title stays the whole title.
+    function convTitle(t) {
+      const n = el('.wc-conv-title' + (t.untitled ? '.is-untitled' : ''), { title: t.text });
+      const p = global.LexSection && global.LexSection.splitTitle ? global.LexSection.splitTitle(t.text) : { name: t.text, sep: '' };
+      if (!p.sep) { n.textContent = t.text; return n; }
+      n.append(p.name, el('span.wc-conv-desc' + (p.sep === ' | ' ? '.is-bar' : ''), {}, [el('span.wc-conv-sep', { text: p.sep }), p.rest]));
+      return n;
     }
 
     function open(it) {

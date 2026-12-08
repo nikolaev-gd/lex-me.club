@@ -65,6 +65,20 @@
     if (ranges.length) CSS.highlights.set('lex-found', new Highlight(...ranges));
     else CSS.highlights.delete('lex-found');
   }
+  // A range over the text of an element from the character a to b, across its text nodes.
+  const textRange = (el, a, b) => {
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const r = document.createRange();
+    let at = 0;
+    let started = false;
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      const len = n.nodeValue.length;
+      if (!started && a <= at + len) { r.setStart(n, a - at); started = true; }
+      if (started && b <= at + len) { r.setEnd(n, b - at); return r; }
+      at += len;
+    }
+    return null;
+  };
   const rangeOf = (node, a, b) => {
     const r = document.createRange();
     r.setStart(node, a);
@@ -80,13 +94,16 @@
     const face = m.face || {};
     const io = global.LexFileAttach && global.LexFileAttach.webIo;
     const r = S.row({
+      chat: true,
       // The face of the row of that chat (its colour goes by the name).
       lead: M.avatar((m.line && m.line.client) || m.title || face.letter || '?', { size: 48, photo: face.photo, io }),
       title: m.title || 'Chat', sub: ' ', time: S.listTime(m.at), onClick: (o && o.onClick) || (() => {}),
     });
     const sub = r.querySelector('.lex-section-row-sub');
     sub.textContent = '';
-    if (m.who) sub.append(`${m.who}: `);
+    // Who wrote the piece: the member of a group, «Lex:», «To Lex:»; Gennady's own words have no «You:» (08.12.2026, the
+    // lines of chats say it by the ticks; here the piece alone stands).
+    if (m.who && m.who !== 'You') sub.append(`${m.who}: `);
     if (Number(m.voice) >= 0 && m.voice != null) sub.append(make('span', 'lex-section-row-bot', `Voice ${mmss(Number(m.voice))}`), ' ');
     else if (m.where === 'file') sub.append(make('span', 'lex-section-row-bot', 'File'), ' ');
     const hits = [];
@@ -205,10 +222,11 @@
         e.q = query;
         e.ranges = [];
         if (item.marks === 'title' && query) {
+          // The title of a line of a chat is the name and the description in spans of their own (LexSection.row `chat`):
+          // the words are found in its whole text and each piece is marked in the text node it falls in.
           const t = e.row.querySelector('.lex-section-row-title');
-          const text = t && t.firstChild && t.firstChild.nodeType === 3 ? t.firstChild : null;
-          const hits = text ? N().match(text.nodeValue, query) : null;
-          if (hits) e.ranges = hits.map(([a, b]) => rangeOf(text, a, b));
+          const hits = t ? N().match(t.textContent, query) : null;
+          if (hits) e.ranges = hits.map(([a, b]) => textRange(t, a, b)).filter(Boolean);
         } else if (item.marks === 'piece') e.ranges = (e.row.__lexHits || []).map(([n, a, b]) => rangeOf(n, a, b));
       }
       return e;

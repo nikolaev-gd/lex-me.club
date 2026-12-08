@@ -75,7 +75,7 @@
       for (const r of rows) {
         const isQ = r.kind === 'question';
         const line = S.row({
-          id: r.kind, strong: true, cls: `lex-em-feed-${r.kind}`,
+          chat: true, id: r.kind, strong: true, cls: `lex-em-feed-${r.kind}`,
           title: r.title,
           // Questions: how many wait for an answer, and the newest of them.
           mark: isQ && r.open ? String(r.open) : null,

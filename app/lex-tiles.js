@@ -31,7 +31,7 @@
   const S = () => global.LexSection;
   const M = () => global.LexMessage;
   const MSK = 'Europe/Moscow';
-  const LINE = 62;      // a line of a list with a face of 40 and its rule
+  const LINE = 66;      // a line of a chat with a face of 40 and its rule (12 above and below since 08.12.2026, В7.34)
   const HEAD = 44;      // the head of a card (В7.84)
 
   // ── small things ───────────────────────────────────────────────────────────
@@ -218,7 +218,7 @@
         state: 'waiting', text: oneLine(r.sub) || oneLine(r.title), unread: num(r.unread, 0),
         ...(r.waitingUnread != null ? { waitingUnread: num(r.waitingUnread, 0) } : {}), onClick: open });
     } else {
-      el = S().row({ lead: faceOf(r), title: oneLine(r.title), sub: oneLine(r.sub), time: r.due ? '' : time(r.at),
+      el = S().row({ chat: true, lead: faceOf(r), title: oneLine(r.title), sub: oneLine(r.sub), time: r.due ? '' : time(r.at),
         end: r.due ? chip(r.due, r.due === 'today') : null, strong: num(r.unread, 0) > 0, onClick: open });
     }
     el.classList.add('lex-tile-row');
@@ -607,6 +607,7 @@
   }
   function noticeRow(r, act) {
     const el = S().row({
+      chat: true,
       lead: noticeFace(r), title: oneLine(r.title) || 'Lex', sub: r.mark ? 'Marked as unread' : oneLine(r.body),
       time: r.at ? S().listTime(r.at) : '', onClick: act.open ? () => act.open(r) : null, id: r.key,
     });
@@ -745,7 +746,7 @@
     if (rows.length && !z.strip) {
       const l = list(b);
       rows.forEach((r) => {
-        const el = S().row({ lead: chatFace(r, oneLine(r.title) || r.letter || '', 40), title: oneLine(r.title),
+        const el = S().row({ chat: true, lead: chatFace(r, oneLine(r.title) || r.letter || '', 40), title: oneLine(r.title),
           sub: oneLine(r.sub), time: time(r.at), strong: num(r.unread, 0) > 0, end: num(r.unread, 0) > 0 ? badge(num(r.unread, 0)) : null,
           onClick: act.openRow ? () => act.openRow(r) : null });
         el.classList.add('lex-tile-row');
@@ -893,7 +894,9 @@
       const files = arr(t.attachments).filter((a) => a && (a.path || a.url));
       // The wrappers of the server's own (<client_text>, snake_case) are not words of the chat.
       const text = String(t.shown || t.content || '').replace(/<\/?[a-z]+(?:_[a-z]+)+>/gi, '').trim();
-      return { out: t.role === 'assistant' || t.origin === 'folder_out' || t.origin === 'profi_sent', text: text || (files.length ? (files[0].name || 'File') : '') };
+      // status — the step of the ladder of what went out (message_status_ladder.sql), for the tick of a tile's last line.
+      return { out: t.role === 'assistant' || t.origin === 'folder_out' || t.origin === 'profi_sent', text: text || (files.length ? (files[0].name || 'File') : ''),
+        status: typeof t.status === 'string' && t.status ? t.status : null };
     });
   }
   function peek(o) {
