@@ -45,7 +45,7 @@
 //   said(slot, word, data)  a frame says: 'ready' {key}, 'chat' {key, title}, 'focus', 'escape', 'answered' (an answer of
 //                           its own ended while it was not on the screen), 'forward' {payload, rect},
 //                         'carry' {phase, x, y, payload}, 'act' {key} (the first action in a chat held)
-//   link(place)           a link lex:// pressed in a tile: the board opens it → true
+//   link(place, msg)      a link to a thing of Lex pressed in a tile (lex-links.js go): the board opens it → true
 //   pressOf(ref)          what the board knows of a chat pressed: { feed } — the reply of the order waits in New orders
 //                         (the line of lex_flow), or {}
 // gives: tell(slot, place), find(slot, job) (a message the search found: the frame goes to it once its chat stands; job —
@@ -230,7 +230,7 @@
       },
       guard: (win) => guardMicrophone(win),
       // A link of Lex pressed in a tile is the board's (wc-app.js openLexLink) → whether it took it.
-      link(win, place) { return !!(slotOfWin(win) && d.link && d.link(place)); },
+      link(win, place, msg) { return !!(slotOfWin(win) && d.link && d.link(place, msg)); },
     };
     global.LexLiveHost = host;
 

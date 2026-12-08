@@ -2671,9 +2671,9 @@
     on: () => boardOn(),
     stands: (slot) => boardOn() && slot.startsWith(`${today.space}|`) && !!today.block(slot.slice(slot.indexOf('|') + 1)),
     wake: () => today.refresh(),
-    link: (place) => {
+    link: (place, msg) => {
       if (!boardMay() || !boardOn()) return false;
-      openLexLink(place).catch((e) => console.warn('[wc] link of Lex:', e && e.message));
+      openLexLink(place, msg).catch((e) => console.warn('[wc] link of Lex:', e && e.message));
       return true;
     },
     said: (slot, word, data) => {
@@ -3797,6 +3797,7 @@
       const r = thing.ref;
       sp = r.agent || r.kind === 'agent' || r.kind === 'lex' ? 'agents' : 'people';
     } else if (thing.agent && thing.screen) sp = 'agents';
+    else if (thing.folder) sp = 'people';
     else if (thing.block) sp = thing.block.id === 'messenger' ? 'people' : null;
     else sp = { profi: 'agents', em: 'agents', agents: 'agents', docs: 'docs', pages: 'docs', news: 'news' }[thing.section] || null;
     return sp && spaceLives(sp) ? sp : null;
@@ -3821,6 +3822,10 @@
   function lightThing(thing, wanted, home) {
     if (thing.ref) return showChatTile(thing, wanted, home);
     if (thing.agent && thing.screen) return showAgentTile(thing, home);
+    if (thing.folder) {
+      const t = today.tiles().find((x) => x.ref && x.ref.folder === thing.folder && global.LexBoard.kindOf(x.id) === 'folder');
+      return !!t && today.light(t.id);
+    }
     if (thing.block) {
       const t = today.block(thing.block.id);
       return !!t && today.light(t.id);
@@ -3836,6 +3841,7 @@
         : { tile: { kind: 'entity', ref: { screen: 'agent', agent: thing.agent, name: thing.name || thing.agent, at: thing.screen } }, list: true };
     }
     if (thing.block) return { block: thing.block };
+    if (thing.folder) return { tile: { kind: 'folder', ref: { folder: thing.folder, title: thing.title } }, list: true };
     return { tile: { kind: 'section', ref: { section: thing.section } }, list: true };
   }
   // The thing as a new Small tile in the first free cell of the board on the screen, lit. → false: no cell free.
@@ -3859,7 +3865,8 @@
     if (!id || !today.restoreMain(id)) return false;
     syncTiles();
     if (!today.block(id)) return false;
-    if (thing.block) return today.light(id);
+    // A folder with no free cell: the messenger of People, which holds its chats, lit.
+    if (thing.block || thing.folder) return today.light(id);
     if (thing.ref) {
       const ref = listedRef(thing.ref);
       boardSection.close(id);
@@ -3906,6 +3913,7 @@
     }
     if (thing.agent) return [`a:${thing.agent}`];
     if (thing.block) return [`b:${thing.block.id}`];
+    if (thing.folder) return [];
     return thing.section ? [`s:${thing.section}`] : [];
   }
   // Said once per change: the space on the screen and what its board holds (an event of the board, never a timer).
@@ -4050,6 +4058,13 @@
       const feed = item ? 'question' : key.replace(/^__lex_em_|__$/g, '');
       const place = at ? { view: 'chat', chatKey: `__lex_em_${feed}__`, ref: at } : null;
       return feed === 'question' ? { ref: QUESTIONS_REF(), place } : { section: 'em', feed, place };
+    }
+    // A page of Docs and a folder of chats (a link, «?go=doc/…», «?go=folder/…»): the section at it.
+    if (kind === 'doc_page' && lex.page) return { section: 'docs', page: String(lex.page) };
+    // A folder on the board is a tile of its own (a tile «folder» of the people's section, `tab:<section>` — wc-messenger.js).
+    if (kind === 'folder_list' && lex.folder) {
+      const chip = (flow.chips || []).find((c) => c && c.id === `folder:${lex.folder}`);
+      return { folder: `tab:folder:${lex.folder}`, title: (chip && chip.title) || String(lex.folder) };
     }
     if (kind === 'agent_screen' && lex.agent) {
       const agent = String(lex.agent);
@@ -4209,6 +4224,17 @@
       if (!wanted()) return;
       if (item) await openEmFeed('question', wanted, ref || `em:${item}`, back);
       else await openEmFeed(feed, wanted, ref, back);
+      return;
+    }
+    // A page of Docs (a link «?go=doc/<page>»): the section Docs at that page.
+    if (kind === 'doc_page' && lex.page) {
+      const page = String(lex.page);
+      await showSection('docs', { enter: (live) => { if (live && live._open) live._open(page); }, wanted });
+      return;
+    }
+    // A folder of chats (a link «?go=folder/<id>»): its list.
+    if (kind === 'folder_list' && lex.folder && SECTIONS[`folder:${lex.folder}`]) {
+      await showSection(`folder:${lex.folder}`, { wanted });
       return;
     }
     // An agent's own main screen (right Cmd+H of Scribe on the Mac: {kind: 'agent_screen', agent}): the section «Agents»
@@ -5996,29 +6022,201 @@
   }
   // A press on a link of Lex in the words of the question: lex://chat/<ref of a person> — his chat among the chats of a
   // folder; lex://order/<number> — the order chat of Profi.ru. The screen opens them as the press on a notification does.
-  async function openLexLink(place) {
-    const m = /^(chat|order)\/(.{1,100})$/.exec(String(place || ''));
+  // This window's chat goes to a message and lights it (embedFound of a frame, revealMessage of a link): job { key, uid,
+  // talk, words }; null — the words are lit no more.
+  async function foundHere(job) {
+    const mine = ++foundSeq;
+    if (!global.WcFind) return;
+    WcFind.mark(null);
+    if (!job) return;
+    // same — that chat stands; here — and this message is still the one asked for. A page that came is joined to the chat
+    // whoever is asked for by then (its rows are the chat's already); only the jump and the light are this message's.
+    const same = () => state.conversationId === job.key;
+    const here = () => mine === foundSeq && same();
+    const has = () => WcThread.shownUids().includes(job.uid);
+    const frames = () => new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(r)); });
+    const go = () => {
+      const ok = WcThread.showTurn(job.uid, { reveal: true });
+      if (ok) WcFind.mark(job);
+      return ok;
+    };
+    // The feed of this chat stands (its copy, or the answer), after the frame that places it.
+    for (let i = 0; i < 200 && !(here() && WcThread.shownUids().length); i += 1) {
+      if (mine !== foundSeq) return;
+      await new Promise((r) => { setTimeout(r, 50); });
+    }
+    await frames();
+    if (mine !== foundSeq) return;
+    if (!same() || !WcThread.shownUids().length) { toast('The chat did not load', { error: true }); return; }
+    const asked = opening;
+    const put = () => {
+      const pages = WcHistory.pageTurns(job.key);
+      if (!pages.turns.length) return;
+      if (profiChat && profiChat.words) monitorWords(pages.turns).forEach((w, uid) => profiChat.words.set(uid, w));
+      WcThread.addEarlier(pages.turns, { emEarlier: emEarlierOf({ folderMore: pages.more }) });
+    };
+    let paged = false;
+    if (!has()) {
+      let failed = false;
+      try {
+        if (WcHistory.isFolderKey(job.key)) {
+          let page = await WcHistory.pageTo(job.key, job.uid);
+          if (page && page.lost && here()) page = await WcHistory.pageTo(job.key, job.uid);
+          paged = !!(page && page.found);
+          if (paged && same()) put();
+        // An order comes whole with its opening.
+        } else await Promise.resolve(asked).catch(() => {});
+      } catch (e) {
+        console.warn('[wc] found:', e && e.message);
+        failed = true;
+      }
+      if (!here()) return;
+      if (failed) { toast('The message did not load', { error: true }); return; }
+    }
+    if (!has()) { toast('This message is not in the chat'); return; }
+    let hand = false;
+    const ears = new AbortController();
+    const touched = () => { hand = true; ears.abort(); };
+    for (const name of ['wheel', 'pointerdown', 'keydown', 'touchstart']) document.addEventListener(name, touched, { capture: true, passive: true, signal: ears.signal });
+    go();
+    // The readings that go with the opening (the chat's own, the tile coming on the screen) draw the feed again for a
+    // while — one that began before the page came, without it: the message stands where it was put, unless the reader
+    // moved it himself.
+    const turns = document.getElementById('wc-turns');
+    let tries = 0;
+    let busy = false;
+    const over = () => { watch.disconnect(); ears.abort(); };
+    const check = async () => {
+      if (busy) return;
+      busy = true;
+      await frames();
+      busy = false;
+      if (!here()) { over(); return; }
+      if (!has() && paged) put();
+      if (hand || tries > 5 || !has()) return;
+      const th = document.getElementById('wc-thread').getBoundingClientRect();
+      const n = [...turns.querySelectorAll(':scope > .wc-turn[data-uid]')].find((x) => x.dataset.uid === job.uid);
+      const b = n && n.getBoundingClientRect();
+      if (!b || !b.height || b.bottom < th.top + 20 || b.top > th.bottom - 20) { tries += 1; go(); }
+    };
+    const watch = new MutationObserver(check);
+    watch.observe(turns, { childList: true });
+    setTimeout(over, FOUND_WATCH_MS);
+  }
+  // A link to a thing of Lex pressed in the words of a chat (lex-markdown.js → global.__lexGo; Gennady 08.12.2026, «ссылки на
+  // всё», docs/spec/20-chat.md «Ссылка на вещь Lex»), or the address the page was opened at (?go=…, openGoOfAddress).
+  // place — '<kind>/<id>' (lex-links.js go): chat, order, agent, doc, folder, space; msg — a message of the chat. Every
+  // thing opens by the one way in of what comes from outside (openFromNotification → wc-board-open.js outside): on the
+  // screen — lit, else beside; a message — its chat stands on it, lit (revealMessage).
+  async function openLexLink(place, msg) {
+    const m = /^(chat|order|agent|doc|folder|space)\/(.{1,200})$/.exec(String(place || ''));
     if (!m) return;
+    const kind = m[1];
+    const id = m[2];
     // Pressed in a tile: the board opens it (its own tile stays as it stands).
-    if (embed && embed.link && embed.link(global, place)) return;
-    if (m[1] === 'order') {
-      await openFromNotification({ kind: 'profi_message', chatKey: `__lex_profi__${m[2]}`, order: m[2] });
+    if (embed && embed.link && embed.link(global, place, msg)) return;
+    // An order: «order/<number>», or its chat as the journal of the base names it («chat/o:<number>»). The key of an order
+    // chat ends in the number of its session, not of the order (openPlace): «chat/__lex_profi__…» names no order.
+    const orderOf = kind === 'order' ? id : (/^o:([0-9]{1,18})$/.exec(id) || [])[1];
+    if (orderOf) {
+      await openFromNotification({ kind: 'profi_message', chatKey: `__lex_profi__${orderOf}`, order: orderOf });
+      const key = String(state.conversationId || '');
+      if (msg && key.startsWith('__lex_profi__') && profiChat && String(profiChat.order) === String(orderOf)) await revealMessage(key, msg);
       return;
     }
+    if (kind === 'chat' && id.startsWith('__lex_profi__')) { toast('This chat is not in Lex.', { error: true }); return; }
+    if (kind === 'chat') {
+      const lex = await chatOfLink(id);
+      if (!lex) return;
+      await openFromNotification(lex);
+      if (msg) await revealMessage(lex.chatKey, msg);
+      return;
+    }
+    if (kind === 'agent') {
+      const live = ensureSection('agents');
+      let a = live.agentNamed ? live.agentNamed(id) : live.agent(id);
+      if (!a) {
+        await live.readList().catch((e) => console.warn('[wc] agents:', e && e.message));
+        a = live.agentNamed ? live.agentNamed(id) : live.agent(id);
+      }
+      if (!a) { toast('This agent is not in Lex.', { error: true }); return; }
+      await openFromNotification({ kind: 'agent_screen', agent: a.key });
+      return;
+    }
+    if (kind === 'doc') { await openFromNotification({ kind: 'doc_page', page: id }); return; }
+    if (kind === 'folder') {
+      if (!SECTIONS[`folder:${id}`]) await Promise.race([sectionsKnownPromise, new Promise((resolve) => setTimeout(resolve, 6000))]);
+      if (!SECTIONS[`folder:${id}`]) { toast('This folder is not in Lex.', { error: true }); return; }
+      await openFromNotification({ kind: 'folder_list', folder: id });
+      return;
+    }
+    // A space: its board on the screen (a window without the board has no spaces).
+    if (!spaceLives(id)) { toast('This space is not in Lex.', { error: true }); return; }
+    if (!(boardWindow && railMq.matches)) { toast('Spaces stand on a wide window.', { error: true }); return; }
+    if (sectionOn || mode !== 'today') await ontoBoard(() => true);
+    goSpace(id);
+  }
+  // The chat a link names, as a notification names it; null — none (said).
+  async function chatOfLink(ref) {
     // A task chat of an agent (a:<agent>-<n>): found among the chats of that agent, opened over its folder.
-    const task = /^a:([a-z0-9-]{1,40})-[0-9]{1,18}$/.exec(m[2]);
+    const task = /^a:([a-z0-9-]{1,40})-[0-9]{1,18}$/.exec(ref);
     if (task) {
       // its archive too (chat_archive.sql): an archived task chat opens all the same
       const [chats, arch] = await Promise.all([newsRpc('lex_agent_chats', { p_agent: task[1] }),
         newsRpc('lex_agent_archived', { p_agent: task[1] }).catch(() => null)]);
-      const c = [...(Array.isArray(chats) ? chats : []), ...(Array.isArray(arch) ? arch : [])].find((x) => x && x.ref === m[2]);
-      if (!c || !c.chatKey) { toast('This chat is not in Lex.', { error: true }); return; }
-      await openFromNotification({ kind: 'folder_message', chatKey: c.chatKey, agent: task[1] });
-      return;
+      const c = [...(Array.isArray(chats) ? chats : []), ...(Array.isArray(arch) ? arch : [])].find((x) => x && x.ref === ref);
+      if (!c || !c.chatKey) { toast('This chat is not in Lex.', { error: true }); return null; }
+      return { kind: 'folder_message', chatKey: c.chatKey, agent: task[1] };
     }
-    const found = await newsRpc('folder_chat_by_ref', { p_ref: m[2] });
-    if (!found || !found.chatKey) { toast('This person has no chat in Lex.', { error: true }); return; }
-    await openFromNotification({ kind: 'folder_message', chatKey: found.chatKey, folder: found.folder || '' });
+    // A person, a group, a chat of a person not recognized yet (p:…, g:…, n:…): his chat of the folders.
+    if (/^[pgn]:/.test(ref)) {
+      const found = await newsRpc('folder_chat_by_ref', { p_ref: ref });
+      if (!found || !found.chatKey) { toast('This person has no chat in Lex.', { error: true }); return null; }
+      return { kind: 'folder_message', chatKey: found.chatKey, folder: found.folder || '' };
+    }
+    // Any other key of a chat of Lex (a chat of Lex, a feed, a chat of the folders by its key).
+    return { chatKey: ref };
+  }
+  // The message of a link in its chat, once the chat stands: scrolled to the middle of the chat and lit (WcThread.showTurn,
+  // the way of a message the search found). msg — the number of the event of the base (asked of the server: message-at),
+  // the key of its line in the journal, or the uid of the message itself.
+  async function revealMessage(key, msg) {
+    let uid = String(msg || '');
+    if (!key || !uid) return;
+    if (/^[0-9]{1,18}$/.test(uid)) {
+      try {
+        const at = await WcBus.call('WC_MESSAGE_AT', { event: uid, chatKey: key });
+        uid = at && at.uid ? String(at.uid) : '';
+      } catch (e) { toast((e && e.message) || 'The message did not open.', { error: true }); return; }
+      if (!uid) return;
+    } else if (!uid.startsWith('profi:') && uid.indexOf(':') > 0) uid = `profi:${uid}`;
+    const job = { key, uid, words: null };
+    // On the board the chat stands in the frame of a tile: that frame goes to it once its chat stands (wc-board-live.js find).
+    if (boardLive && boardOn()) {
+      for (const end = Date.now() + 8000; Date.now() < end; await new Promise((resolve) => setTimeout(resolve, 100))) {
+        const there = [];
+        boardLive.each((f) => { if (f && f.slot && (f.stands === key || f.key === key)) there.push(f.slot); });
+        if (there.length) { for (const slot of there) boardLive.find(slot, Object.assign({}, job)); return; }
+      }
+    }
+    await foundHere(job);
+  }
+  // The hook of lex-markdown.js: a press on a link to a thing of Lex in any chat of this window.
+  global.__lexGo = (place, msg) => { openLexLink(place, msg).catch((e) => console.warn('[wc] link of Lex:', e && e.message)); };
+  // The page opened at an address of a thing (https://lex-me.club/app/?go=…, from outside Lex): it opens once the page
+  // stands, and the address is the page's own again (a reload does not open it twice).
+  function openGoOfAddress() {
+    if (embed || soloWin || !global.LexLinks || typeof global.LexLinks.go !== 'function') return;
+    const search = String(global.location.search || '');
+    if (!/[?&]go=/.test(search)) return;
+    const go = global.LexLinks.go(`https://lex-me.club/app/${search}`);
+    try {
+      const u = new URL(global.location.href);
+      u.searchParams.delete('go');
+      u.searchParams.delete('msg');
+      global.history.replaceState(global.history.state, '', u.pathname + (u.searchParams.toString() ? `?${u.searchParams}` : '') + u.hash);
+    } catch (_) { /* the address stays */ }
+    if (go) openLexLink(go.place, go.msg).catch((e) => console.warn('[wc] link of Lex:', e && e.message));
   }
 
   // ── The section «Agents» (21.11.2026, wc-agents.js) ───────────────────────────────────────────────────
@@ -8738,6 +8936,8 @@
       WcComposer.focus({ raiseKeyboard: !homeOn() });
       caretThenReveal();
       askShellForPush();
+      // Opened at the address of a thing of Lex (?go=…): that thing, as a press on its link opens it.
+      openGoOfAddress();
     }
   }
 
@@ -9388,7 +9588,7 @@
     agentsScreen: () => (SECTIONS.agents.live ? SECTIONS.agents.live.screen : null),
     agentsSection: () => SECTIONS.agents.live || null,
     // A link lex:// as a press on it in the words of a chat.
-    lexLink: (place) => openLexLink(place),
+    lexLink: (place, msg) => openLexLink(place, msg),
     // The frame of a tile (wc-board-live.js), asked by the page that holds it.
     embedOpen: (place) => {
       // The host opens another chat here: a press — the field takes the cursor as before; a drop — it stays quiet.
@@ -9418,88 +9618,10 @@
         : isAgentNew(place.chatKey) ? newAgentTile(place.chatKey.slice(EMBED_AGENT_NEW.length)) : openFromNotification(place);
       return Promise.resolve(go).catch((e) => console.warn('[wc] tile open:', e && e.message)).then(() => embedTell());
     },
-    // A message the search of the board found (wc-board-live.js find): this chat stands on it, lit as the search in the
-    // chat lights, the words found yellow. job: { key, uid, talk, words }; null — the words are lit no more. Nothing is
-    // marked read by it: the chat is opened by its press, as any other.
-    embedFound: async (job) => {
-      const mine = ++foundSeq;
-      if (!embed || !global.WcFind) return;
-      WcFind.mark(null);
-      if (!job) return;
-      // same — that chat stands; here — and this message is still the one asked for. A page that came is joined to the chat
-      // whoever is asked for by then (its rows are the chat's already); only the jump and the light are this message's.
-      const same = () => state.conversationId === job.key;
-      const here = () => mine === foundSeq && same();
-      const has = () => WcThread.shownUids().includes(job.uid);
-      const frames = () => new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(r)); });
-      const go = () => {
-        const ok = WcThread.showTurn(job.uid, { reveal: true });
-        if (ok) WcFind.mark(job);
-        return ok;
-      };
-      // The feed of this chat stands (its copy, or the answer), after the frame that places it.
-      for (let i = 0; i < 200 && !(here() && WcThread.shownUids().length); i += 1) {
-        if (mine !== foundSeq) return;
-        await new Promise((r) => { setTimeout(r, 50); });
-      }
-      await frames();
-      if (mine !== foundSeq) return;
-      if (!same() || !WcThread.shownUids().length) { toast('The chat did not load', { error: true }); return; }
-      const asked = opening;
-      const put = () => {
-        const pages = WcHistory.pageTurns(job.key);
-        if (!pages.turns.length) return;
-        if (profiChat && profiChat.words) monitorWords(pages.turns).forEach((w, uid) => profiChat.words.set(uid, w));
-        WcThread.addEarlier(pages.turns, { emEarlier: emEarlierOf({ folderMore: pages.more }) });
-      };
-      let paged = false;
-      if (!has()) {
-        let failed = false;
-        try {
-          if (WcHistory.isFolderKey(job.key)) {
-            let page = await WcHistory.pageTo(job.key, job.uid);
-            if (page && page.lost && here()) page = await WcHistory.pageTo(job.key, job.uid);
-            paged = !!(page && page.found);
-            if (paged && same()) put();
-          // An order comes whole with its opening.
-          } else await Promise.resolve(asked).catch(() => {});
-        } catch (e) {
-          console.warn('[wc] found:', e && e.message);
-          failed = true;
-        }
-        if (!here()) return;
-        if (failed) { toast('The message did not load', { error: true }); return; }
-      }
-      if (!has()) { toast('This message is not in the chat'); return; }
-      let hand = false;
-      const ears = new AbortController();
-      const touched = () => { hand = true; ears.abort(); };
-      for (const name of ['wheel', 'pointerdown', 'keydown', 'touchstart']) document.addEventListener(name, touched, { capture: true, passive: true, signal: ears.signal });
-      go();
-      // The readings that go with the opening (the chat's own, the tile coming on the screen) draw the feed again for a
-      // while — one that began before the page came, without it: the message stands where it was put, unless the reader
-      // moved it himself.
-      const turns = document.getElementById('wc-turns');
-      let tries = 0;
-      let busy = false;
-      const over = () => { watch.disconnect(); ears.abort(); };
-      const check = async () => {
-        if (busy) return;
-        busy = true;
-        await frames();
-        busy = false;
-        if (!here()) { over(); return; }
-        if (!has() && paged) put();
-        if (hand || tries > 5 || !has()) return;
-        const th = document.getElementById('wc-thread').getBoundingClientRect();
-        const n = [...turns.querySelectorAll(':scope > .wc-turn[data-uid]')].find((x) => x.dataset.uid === job.uid);
-        const b = n && n.getBoundingClientRect();
-        if (!b || !b.height || b.bottom < th.top + 20 || b.top > th.bottom - 20) { tries += 1; go(); }
-      };
-      const watch = new MutationObserver(check);
-      watch.observe(turns, { childList: true });
-      setTimeout(over, FOUND_WATCH_MS);
-    },
+    // A message the search of the board found (wc-board-live.js find), or a link to a message (revealMessage): this chat
+    // stands on it, lit as the search in the chat lights, the words found yellow. job: { key, uid, talk, words }; null — the
+    // words are lit no more. Nothing is marked read by it: the chat is opened by its press, as any other.
+    embedFound: (job) => (embed ? foundHere(job) : undefined),
     embedLight: (job) => { if (global.WcFind && job) WcFind.mark(job); },
     // Another tile sent a text into the chat that stands here too (wc-app.js tellSent): read it, as its echo would have made it.
     embedChanged: (key) => {

@@ -2169,6 +2169,7 @@
   WcBus.on('WC_NEWS_POST', (m) => WcHistory.newsPost(m.kind, m.body));
   // The card of a person (lex-person.js, В7.41): one door of the server for the card, Edit and the marks.
   WcBus.on('WC_PERSON', (m) => WcHistory.personCard(m.body));
+  WcBus.on('WC_MESSAGE_AT', (m) => WcHistory.messageAt(m.event, m.chatKey));
   // A chat of a folder: Send to the person (folder-send), and one page more of its past.
   WcBus.on('WC_FOLDER_SEND', (m) => WcHistory.folderSend(m.body));
   // A voice message to the person (29.11.2026): the recording uploaded, then folder-send with it — Telegram only.

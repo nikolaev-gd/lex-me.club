@@ -299,6 +299,21 @@
     return out;
   }
 
+  // Which message a number of an event of the base is (supabase/functions/message-at; a link «…&msg=<number>» of the
+  // tools of the base): → { key, uid } — uid as the chat knows it («profi:» + the key of the line of the journal).
+  async function messageAt(event, chatKey) {
+    const token = await A().validToken();
+    if (!token) throw new Error('Sign in again.');
+    const resp = await fetch(A().supabaseUrl() + '/functions/v1/message-at', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: A().anonKey(), Authorization: 'Bearer ' + token },
+      body: JSON.stringify({ event: Number(event), chatKey: chatKey || null }),
+    });
+    const out = await resp.json().catch(() => null);
+    if (!resp.ok) throw new Error((out && out.error) || ('The server of Lex answered ' + resp.status + '.'));
+    return out;
+  }
+
   // ── Sessions ─────────────────────────────────────────────────────────────
   // Not optional bookkeeping: llm-proxy refuses a paid call whose meta carries
   // no session id ('no_session'), so a conversation without a row here cannot
@@ -1397,6 +1412,7 @@
     copies,
     newsPost,
     personCard,
+    messageAt,
     reportStopped,
     motionReport,
     opState,

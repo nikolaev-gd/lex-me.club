@@ -1741,6 +1741,16 @@
         return a;
       },
       agent: (key) => byKey.get(key) || null,
+      // An agent as a link names it (lex-links.js go, «?go=agent/<id or name>»): its key, its id, or its name as the base writes
+      // it (case and ё aside); null — none of the list.
+      agentNamed: (x) => {
+        const fold = (v) => String(v == null ? '' : v).trim().toLowerCase().replace(/ё/g, 'е');
+        const w = fold(x);
+        if (!w) return null;
+        if (byKey.has(String(x))) return byKey.get(String(x));
+        for (const a of byKey.values()) if (fold(a.id) === w || fold(a.key) === w || fold(a.name) === w) return a;
+        return null;
+      },
       // The agent of the screen on top: its folder, its journal, its passport, its instruction or memory; null on the list.
       // The capsule «New chat» on these screens begins a chat with it (wc-app.js openQuick → newAgentChat).
       // profile, talk — where its arrow sends and what its field takes, as the server's list says (LexChatProfile.profileOfAgent).

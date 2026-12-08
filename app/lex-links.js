@@ -168,5 +168,59 @@
     return node;
   }
 
-  global.LexLinks = { bare, pieces, anchor, into, trim, telOf };
+  // ── A link to a thing of Lex (Gennady 08.12.2026, «ссылки на всё») ─────────────────────────────────────────────────
+  // One plain https address, so that it opens outside Lex too (Claude Code, Telegram, a browser), and inside Lex it opens
+  // the thing in place (docs/spec/20-chat.md, «Ссылка на вещь Lex»):
+  //   https://lex-me.club/app/?go=chat/<key of a chat>[&msg=<message>]   a chat (p:…, g:…, n:…, a:<agent>-<n>, any key)
+  //   …?go=order/<number> · agent/<id or name> · doc/<page> · folder/<id> · space/<id>
+  // msg — the number of the event of the base (С123456 without the letter), or the key of its line in the journal
+  // (brain.events.key, «telegram:…:…»), or the uid of the message in Lex («profi:<key>»). The key may come encoded
+  // (encodeURIComponent) or not; «+» stays «+». The old lex://chat/… and lex://order/… are read the same.
+  // go(href) → { kind, id, msg, place: '<kind>/<id>' } | null. iPhone: LexGoLink.swift, the same rules.
+  const GO_KINDS = {
+    chat: /^[^\s&#]{1,200}$/,
+    order: /^[0-9]{1,18}$/,
+    agent: /^[^\n\r&#/]{1,80}$/,
+    doc: /^[A-Za-z0-9_-]{1,64}$/,
+    folder: /^[A-Za-z0-9:_-]{1,64}$/,
+    space: /^[A-Za-z0-9:_-]{1,64}$/,
+  };
+  const GO_HOST = /^https?:\/\/(?:www\.)?lex-me\.club\/app\/?\?([^#\s]*)(?:#.*)?$/i;
+  const dec = (s) => { try { return decodeURIComponent(s); } catch (_) { return null; } };
+  function go(href) {
+    const s = String(href || '');
+    let what = null;
+    let msg = null;
+    if (/^lex:\/\//i.test(s)) what = s.slice(6);
+    else {
+      const q = GO_HOST.exec(s);
+      if (!q) return null;
+      for (const pair of q[1].split('&')) {
+        const eq = pair.indexOf('=');
+        const k = eq < 0 ? pair : pair.slice(0, eq);
+        const v = eq < 0 ? '' : pair.slice(eq + 1);
+        if (k === 'go') what = dec(v);
+        else if (k === 'msg') msg = dec(v);
+      }
+    }
+    if (!what) return null;
+    const slash = what.indexOf('/');
+    if (slash < 1) return null;
+    const kind = what.slice(0, slash).toLowerCase();
+    const id = dec(what.slice(slash + 1));
+    if (!GO_KINDS[kind] || id == null || !GO_KINDS[kind].test(id)) return null;
+    // A person is a uuid (lex_folder_refs): «p:» with anything else names no one.
+    if (kind === 'chat' && /^p:/.test(id) && !/^p:[0-9a-f-]{36}$/i.test(id)) return null;
+    if (msg != null && !/^[^\s&#]{1,200}$/.test(msg)) msg = null;
+    return { kind, id, msg: kind === 'chat' ? msg : null, place: `${kind}/${id}` };
+  }
+  // The address of a thing, as the base writes it (the stand and the checks build theirs by it).
+  function goHref(place, msg) {
+    const slash = String(place).indexOf('/');
+    const kind = String(place).slice(0, slash);
+    const id = String(place).slice(slash + 1);
+    return `https://lex-me.club/app/?go=${kind}/${encodeURIComponent(id)}${msg ? `&msg=${encodeURIComponent(msg)}` : ''}`;
+  }
+
+  global.LexLinks = { bare, pieces, anchor, into, trim, telOf, go, goHref };
 })(typeof window !== 'undefined' ? window : globalThis);

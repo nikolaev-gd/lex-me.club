@@ -230,7 +230,8 @@
   //            messenger without formatting, a draft that goes out as typed): every mark stays a sign, the links, dates
   //            and line breaks are found the same way
   //   people   the words of a person from a messenger: no rule (---) and no formula
-  //   lex      the places of Lex (lex://chat/…, lex://order/…) are links — the words of the agent «Кто это»
+  //   lex      false — the links to the things of Lex (lex://…, https://lex-me.club/app/?go=…) stay words; by default they
+  //            are links in every text but the words of a person (lex-markdown.js goOf)
   //   role     'news' — a letter: «• » is a point of a list, a paragraph that is one bold run is a subheading
   //   streaming, fadeMs, cites, inPlace — of a text still coming (LexMarkdown.into)
   // node — the node the words go into (its children are replaced); none — a new div. Returns the node.
@@ -260,7 +261,7 @@
     const opts = {};
     for (const k of ['streaming', 'fadeMs', 'cites', 'inPlace']) if (k in o) opts[k] = o[k];
     opts.people = !!o.people;
-    opts.lex = !!o.lex;
+    if (typeof o.lex === 'boolean') opts.lex = o.lex;
     md.into(n, src, opts);
     n.classList.add('lex-body');
     if (o.role === 'news') {
@@ -3654,6 +3655,8 @@
   function whoisGo(text, onGo) {
     if (typeof onGo !== 'function') return;
     text.addEventListener('click', (e) => {
+      // The page opens it already (lex-markdown.js onPress → global.__lexGo): one press, one opening.
+      if (e.defaultPrevented) return;
       const a = e.target && e.target.closest ? e.target.closest('a[data-lex-go]') : null;
       if (!a || !text.contains(a)) return;
       e.preventDefault();

@@ -87,8 +87,20 @@
   // It is drawn only where the caller asks for it (render(src, { lex: true })): the words of the agent «Кто это»
   // are the one place that writes such links. The anchor carries the place in data-lex-go and leads nowhere by
   // itself — the part that holds the words opens the place (LexMessage.whois, onGo).
-  const LEX_GO = /^lex:\/\/((?:chat\/(?:p:[0-9a-f-]{36}|[gn]:(?:telegram|max|whatsapp):[^\s)]{1,80}))|(?:order\/[0-9]{1,18}))$/;
-  let lexLinks = false;
+  // Since 08.12.2026 («ссылки на всё»): a link to any thing of Lex — lex://chat|order/… and the plain address
+  // https://lex-me.club/app/?go=<kind>/<id>[&msg=…] (lex-links.js go) — is a link of Lex in every text that is not the
+  // words of a person ({ people: true }): the answers of the models in every chat, the words of the agents. The anchor
+  // keeps its address (it opens in a new tab with ⌘, and anywhere outside Lex) and carries the thing in data-lex-go
+  // (data-lex-msg — the message in a chat); a plain press opens it in place: onPress below hands it to the page
+  // (global.__lexGo). { lex: false } — a text that opens none (the page of a person's card, lex-person.js).
+  let lexLinks = true;
+  const goOf = (href) => (lexLinks && !people && global.LexLinks && typeof global.LexLinks.go === 'function' ? global.LexLinks.go(href) : null);
+  function markGo(a, go) {
+    a.dataset.lexGo = go.place;
+    if (go.msg) a.dataset.lexMsg = go.msg;
+    a.className = a.className ? `${a.className} is-lex-go` : 'is-lex-go';
+    return a;
+  }
   let streaming = false;
   // The sources of an answer (В7.105, LexTurnWork.citesOf): id («С123», «Д12», «Р45») → { n, title, sub }. Given, an id
   // the model wrote in brackets — «[С123]», «[С123, сообщение №5 в чате 7]», «[С1, С2]», «[Д12, кусок 3/10]» — is drawn
@@ -192,15 +204,17 @@
         const a = el('a');
         inline(m[1], a);
         a.className = 'lex-link';
-        const go = m[2].startsWith('lex://') ? LEX_GO.exec(m[2]) : null;
+        // A thing of Lex (lex-links.js go): lex://… and https://lex-me.club/app/?go=… — in the words of Lex, never in the
+        // words of a person (a link a person sent stays his ordinary link).
+        const go = goOf(m[2]);
         if (m[2].startsWith('lex://')) {
-          // A place of Lex: only where asked and only a place that exists; anything else stays as the words say.
-          if (!lexLinks || !go) return document.createTextNode(unescaped(m[1]));
+          // A place of Lex: only where it may open and only a place that is named right; anything else stays as the words say.
+          if (!go) return document.createTextNode(unescaped(m[1]));
           a.href = m[2];
-          a.dataset.lexGo = go[1];
-          return a;
+          return markGo(a, go);
         }
         a.href = m[2];
+        if (go) return markGo(a, go);
         if (!m[2].startsWith('mailto:')) {
           a.target = '_blank';
           // noopener is the one that matters (the opened page must not get a handle on ours); noreferrer follows it.
@@ -231,7 +245,13 @@
         const hit = global.LexLinks ? global.LexLinks.bare(rest) : null;
         return hit ? Object.assign([hit.text], { index: hit.index, href: hit.href }) : null;
       } },
-      make: (m) => global.LexLinks.anchor(m[0], m.href),
+      make: (m) => {
+        const go = goOf(m.href);
+        if (!go) return global.LexLinks.anchor(m[0], m.href);
+        const a = el('a', m[0], 'lex-link');
+        a.href = m.href;
+        return markGo(a, go);
+      },
     },
     // An address of mail opens the letter (А. «Теги и номера»).
     { plain: true, re: /(?<![\p{L}\p{N}_.+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![\p{L}\p{N}_@-])/u,
@@ -819,6 +839,16 @@
       sp.classList.add('is-open');
       sp.removeAttribute('role');
       sp.removeAttribute('aria-label');
+      return;
+    }
+    // A thing of Lex (markGo): the page opens it in place — the chat, the message in it, the order, the agent, the page of
+    // Docs, the folder, the space (wc-app.js openLexLink). ⌘ / Ctrl / Shift / the middle button — the address, as any link;
+    // no page to open it (the extension) — the address too.
+    const goA = t.closest('a[data-lex-go]');
+    if (goA && !(e.metaKey || e.ctrlKey || e.shiftKey || e.button > 0) && typeof global.__lexGo === 'function') {
+      e.preventDefault();
+      e.stopPropagation();
+      global.__lexGo(goA.dataset.lexGo, goA.dataset.lexMsg || null, goA);
       return;
     }
     const a = t.closest('a.lex-link[data-lex-ask]');
