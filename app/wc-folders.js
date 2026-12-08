@@ -2,8 +2,9 @@
 // Messengers»; supabase/migrations/own_folders.sql; docs/spec/20-chat.md, «Вкладки «Messengers» и свои папки»; STANDARD.md
 // В7.27, В7.33, В7.117). The page and the Mac app (one build). Not the folders of the base (lex_folders): those are its sections.
 //
-// The state is the account's: { rev, row: [{ id, title }], off: [{ id, title }], folders: [{ id: 'own:<n>', title, keys }],
-// limits }, All is first always and stands in no list. It comes with lex_flow('all') (field `messengers`) and with the answer
+// The state is the account's: { rev, row: [{ id, title, std }], off: [{ id, title, std }], folders: [{ id: 'own:<n>', title,
+// keys }], limits }, All is first always and stands in no list. `std` — the standard name of a built-in tab; its title is the
+// owner's name over it, when he gave one (lex_messengers_tab_name, 08.12.2026). It comes with lex_flow('all') (field `messengers`) and with the answer
 // of every command; the signal «messengers» {id, rev, by} says that another window changed it — it is read anew
 // (lex_messengers), and the larger rev is taken. A server before it gives none: `known` stays false and nothing of this shows.
 //
@@ -22,8 +23,8 @@
 //   blocks(id)            the tiles of that folder off every space → a function that puts them back
 //   say(text)             a short word of a refusal
 //   onChange()            the state changed
-// gives: known, take(v, fresh), gone(id), deleted(id), row, off, folders, has(id), titleOf(id), keysOf(id), ofChat(key), real(id), whenReal(id), taken(name,
-//   but), create(name, keys), edit(id, { name, add, remove }), toggle(id, key), remove(id), back(id), move(id, after), limits.
+// gives: known, take(v, fresh), gone(id), deleted(id), row, off, folders, has(id), tab(id), titleOf(id), keysOf(id), ofChat(key), real(id), whenReal(id), taken(name,
+//   but), create(name, keys), edit(id, { name, add, remove }), rename(id, name), toggle(id, key), remove(id), back(id), move(id, after), limits.
 // dialog(o), menus — below (WcFolders.ui).
 (function (global) {
   'use strict';
@@ -43,10 +44,11 @@
   const nameOf = (s) => String(s == null ? '' : s).normalize('NFC').replace(/\s+/g, ' ').replace(HIDDEN, '').replace(/ +/g, ' ').trim();
   const nameKey = (s) => nameOf(s).replace(/[­‌‍︎️]/g, '').toLowerCase().replace(/ё/g, 'е').trim();
   const listOf = (v) => (Array.isArray(v) ? v : []).filter((x) => x && typeof x === 'object' && x.id != null);
+  const tabOf = (x) => Object.assign({ id: String(x.id), title: String(x.title || '') }, x.std != null ? { std: String(x.std) } : {});
   const clean = (v) => ({
     rev: Number(v.rev) || 0,
-    row: listOf(v.row).map((x) => ({ id: String(x.id), title: String(x.title || '') })),
-    off: listOf(v.off).map((x) => ({ id: String(x.id), title: String(x.title || '') })),
+    row: listOf(v.row).map(tabOf),
+    off: listOf(v.off).map(tabOf),
     folders: listOf(v.folders).map((x) => ({ id: String(x.id), title: String(x.title || ''), keys: new Set((Array.isArray(x.keys) ? x.keys : []).map(String)) })),
     limits: v.limits && typeof v.limits === 'object' ? v.limits : {},
   });
@@ -242,6 +244,23 @@
       });
       return true;
     }
+    // The owner's name of a built-in tab; empty or its standard name — the standard one again (lex_messengers_tab_name).
+    // His folder is named by edit. o: { undo false — no step, refused(e) }.
+    function rename(id, name, o) {
+      if (isOwn(id)) return edit(id, { name }, Object.assign({ label: 'Renamed a folder' }, o));
+      const t = shown && (tabIn(shown, id) || shown.off.find((x) => x.id === id));
+      if (!t) return false;
+      const opt = o || {};
+      const std = t.std || '';
+      const n = nameOf(name);
+      const to = !nameKey(n) || (std && nameKey(n) === nameKey(std)) ? std : n;
+      if (!to || to === t.title) return false;
+      const was = t.title;
+      run('lex_messengers_tab_name', () => ({ p_id: id, p_name: to === std ? '' : to }), (s) => {
+        for (const x of s.row.concat(s.off)) if (x.id === id) x.title = to;
+      }, { label: 'Renamed a tab', failed: opt.refused, undo: opt.undo === false ? null : () => rename(id, was, { undo: false }) });
+      return true;
+    }
     function toggle(id, key) {
       const f = folder(id);
       if (!f) return;
@@ -324,6 +343,8 @@
       get folders() { return shown ? shown.row.map((t) => folderIn(shown, t.id)).filter(Boolean) : []; },
       get limits() { return Object.assign({ name: NAME_MAX, folders: 30, chats: 500 }, shown && shown.limits); },
       has: (id) => !!(shown && tabIn(shown, id)),
+      // A tab of the row or off it: { id, title, std }.
+      tab: (id) => (shown && (tabIn(shown, id) || shown.off.find((x) => x.id === id))) || null,
       gone,
       deleted,
       folder,
@@ -332,16 +353,21 @@
       real,
       whenReal,
       isNew: (id) => alias.get(id) === '',
-      // The name is another's: All, a tab of the row or off it, another folder.
+      // The name is another's: All, a tab of the row or off it, another folder. but — the folder or the built-in tab named:
+      // its own name and its standard one are its.
       taken(name, but) {
         const k = nameKey(name);
         const f = but && folder(but);
         if (f && nameKey(f.title) === k) return false;
-        return ['All', 'Telegram', 'WhatsApp', 'Max', 'Profi.ru'].concat(shown ? shown.row.concat(shown.off).filter((x) => !f || x.id !== f.id).map((x) => x.title) : [])
+        const t = but && !f && shown ? shown.row.concat(shown.off).find((x) => x.id === but) : null;
+        if (t && (nameKey(t.title) === k || (t.std && nameKey(t.std) === k))) return false;
+        const me = f ? f.id : t ? t.id : null;
+        return ['All', 'Telegram', 'WhatsApp', 'Max', 'Profi.ru'].concat(shown ? shown.row.concat(shown.off).filter((x) => x.id !== me).map((x) => x.title) : [])
           .some((x) => nameKey(x) === k);
       },
       create: createFolder,
       edit,
+      rename,
       toggle,
       remove: (id) => { if (isOwn(id)) dropFolder(id); else off(id); },
       back: (id) => on(id, null),
@@ -493,12 +519,42 @@
       return search;
     }
 
+    // «Rename» of the menu of a tab (08.12.2026, Gennady: «Сделай, чтобы я мог менять название этих групп»): the name alone,
+    // the same field as the window of a folder. A built-in tab: empty — its standard name, which is the placeholder;
+    // renamed — «Reset name» at the left. His folder: a name it must have.
+    function renameDialog(id, o) {
+      const own = isOwn(id);
+      const t = F.tab(id);
+      if (!t) return null;
+      const std = own ? '' : t.std || '';
+      const ctl = { reset: false };
+      const value = o && o.name != null ? o.name : t.title;
+      return UI.prompt(own ? 'Rename folder' : 'Rename tab', value, {
+        okText: 'Save', cls: 'is-rename', maxlength: F.limits.name, placeholder: own ? 'Folder name' : std || 'Tab name', error: (o && o.error) || '',
+        check: (v) => (!own && !nameKey(nameOf(v)) ? '' : badName(F, v, id)),
+        left: !own && std && t.title !== std ? { label: 'Reset name', onClick: () => { ctl.reset = true; } } : null,
+      }).then((v) => {
+        if (ctl.reset) { F.rename(id, ''); return; }
+        if (v == null) return;
+        // The server refused the name (another window took it): the field again, with what stood in it.
+        const refused = (e) => {
+          if (!e || !/^name_/.test(e.hint || '')) return false;
+          const m = document.getElementById('wc-modal');
+          if (m && !m.hidden) return false;
+          setTimeout(() => renameDialog(id, { name: v, error: WORDS[e.hint] }), 0);
+          return true;
+        };
+        F.rename(id, v, { refused });
+      });
+    }
+
     // The menu of a tab (В7.8 at the pointer; right button, a held finger, the menu key, Shift+F10). Every tab, All too,
     // has «Add to the row ›» — what the «+» after the tabs offered until 07.12.2026 (it went: at the edge where the tabs
     // are cut it seemed to lie over the last one; Gennady 07.12.2026, as the folders of Telegram and the tabs of Chrome
     // add from the menu of a tab): a new folder and the built-in tabs that are off the row, read when it opens. The
-    // others: All — «Mark as read»; his folder — «Edit», «Mark as read», «Remove»; a built-in tab — «Mark as read»,
-    // «Remove from the row». What takes a tab off stays last. select(id) — the tab picked in that tile.
+    // others: All — «Mark as read»; his folder — «Rename», «Edit», «Mark as read», «Remove»; a built-in tab — «Rename», «Mark as
+    // read», «Remove from the row» (All has no «Rename», as «All chats» of Telegram). What takes a tab off stays last.
+    // select(id) — the tab picked in that tile.
     function tabMenu(id, at, select) {
       const read = d.unreadIn(id) > 0 ? { label: 'Mark as read', icon: 'check', onSelect: () => d.markRead(id) } : null;
       const add = { label: 'Add to the row', icon: 'plus', items: () => {
@@ -506,9 +562,10 @@
         return [{ label: 'New folder', icon: 'plus', onSelect: () => dialog({ made: select }) }, off.length ? { separator: true } : null]
           .concat(off.map((t) => ({ label: t.title, svg: d.mark(t.id), onSelect: () => { F.back(t.id); select(t.id); } }))).filter(Boolean);
       } };
+      const name = { label: 'Rename', icon: 'pencil', onSelect: () => renameDialog(id) };
       const list = id === 'all' ? [add, read]
-        : isOwn(id) ? [{ label: 'Edit', icon: 'pencil', onSelect: () => dialog({ id }) }, read, add, { label: 'Remove', icon: 'trash', danger: true, onSelect: () => F.remove(id) }]
-          : [add, read, { label: 'Remove from the row', icon: 'x', onSelect: () => F.remove(id) }];
+        : isOwn(id) ? [name, { label: 'Edit', svg: S.markSvg(S.RAIL_MARKS.folder, 16, 2), onSelect: () => dialog({ id }) }, read, add, { label: 'Remove', icon: 'trash', danger: true, onSelect: () => F.remove(id) }]
+          : [name, add, read, { label: 'Remove from the row', icon: 'x', onSelect: () => F.remove(id) }];
       return UI.menu(at, list.filter(Boolean), { label: id === 'all' ? 'All' : F.titleOf(id) });
     }
     // «Add to folder ›» of the menu of a chat (lex-chat-menu.js): his folders, each with its tick, and a new one with it.
@@ -522,7 +579,7 @@
         return list;
       } };
     }
-    return { dialog, tabMenu, chatItem, changed: () => { if (open) open.repaint(); } };
+    return { dialog, renameDialog, tabMenu, chatItem, changed: () => { if (open) open.repaint(); } };
   }
 
   global.WcFolders = { create, ui, isOwn, nameOf, nameKey, placed };

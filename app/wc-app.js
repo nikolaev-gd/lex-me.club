@@ -2052,8 +2052,24 @@
     remember: (undo, label) => today.remember(['*'], undo, label),
     blocks: (id) => today.dropTiles(foldersAt(id)),
     say: (text) => toast(text, { error: true }),
-    onChange: () => { if (lists) lists.foldersChanged(); if (catalog) catalog.refresh(); today.sweep(); },
+    onChange: () => { if (lists) lists.foldersChanged(); if (catalog) catalog.refresh(); today.sweep(); renameChips(); },
   }) : null;
+  // The chips of Flow name a section with a tab as the row names its tab (the owner's name, lex_messengers_tab_name): the
+  // server's next lex_home_sections says the same; till then a rename in this or another window shows here at once.
+  let chipsFrom = null;      // the sections as the server named them
+  let chipsText = '';
+  const chipsNamed = (list) => (Array.isArray(list) ? list : []).map((x) => {
+    const t = x && folders && x.id ? folders.titleOf(`tab:${x.id}`) : '';
+    return t && t !== x.title ? Object.assign({}, x, { title: t }) : x;
+  });
+  function renameChips() {
+    if (!chipsFrom) return;
+    const named = chipsNamed(chipsFrom);
+    const text = JSON.stringify(named.map((x) => x && x.title));
+    if (text === chipsText) return;
+    chipsText = text;
+    flow.setSections(named);
+  }
   const flow = global.LexFlow.create({
     read,
     rpc: newsRpc,
@@ -3008,6 +3024,7 @@
     people: () => (lists && lists.answer && Array.isArray(lists.answer.rows) ? lists.answer.rows : null),
     chips: () => (flow.chips || []),
     folders: () => (folders ? folders.folders.filter((f) => !folders.isNew(f.id)) : []),
+    tabTitle: (id) => (folders ? folders.titleOf(id) : ''),
     pages: () => (boardDoc ? boardDoc.pages() : []),
     // A block the board would not draw is not offered, a block that stands here already is shown, a new page.
     preview: (tile, dims) => today.previewOf(tile, dims),
@@ -3356,7 +3373,10 @@
   async function loadSectionsNow() {
     const draw = (list) => {
       for (const s of Array.isArray(list) ? list : []) if (s && String(s.id || '').startsWith('folder:')) folderSection(s.id, s.title);
-      flow.setSections(list);
+      chipsFrom = list;
+      const named = chipsNamed(list);
+      chipsText = JSON.stringify(named.map((x) => x && x.title));
+      flow.setSections(named);
       paintHome();
       // An entry only for a section this page opens: a section the server names before its screen is built here has none.
       const buttons = (Array.isArray(list) ? list : []).filter((s) => s && !flow.isPeople(s.id) && SECTIONS[s.id]);

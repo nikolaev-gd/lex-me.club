@@ -245,9 +245,13 @@
       if (kind !== 'folder') return KINDS[kind];
       const f = folderOf(o);
       const tab = f.startsWith('tab:') ? f.slice(4) : null;
+      // A tab of the row (a messenger, a section, his folder) is named as the row names it: the owner's name over the
+      // standard one (lex_messengers_tab_name, 08.12.2026).
+      const named = F && !['all', 'waiting', 'lex', 'archive'].includes(f) ? F.titleOf(f) : '';
+      if (named) return named;
       if (!tab && FOLDERS[f]) return FOLDERS[f];
       // A tab of a people's section: the chip's name now (a section renamed renames its tile), else the name it was put with.
-      if (isOwn(f)) return (F && F.titleOf(f)) || oneLine(o && o.ref && o.ref.title) || '';
+      if (isOwn(f)) return oneLine(o && o.ref && o.ref.title) || '';
       const chip = (d.chips ? d.chips() : []).find((c) => c && c.id === (tab || f));
       return chip ? chip.title : oneLine(o && o.ref && o.ref.title) || 'Chats';
     }

@@ -27,6 +27,8 @@
 //                      read yet
 //   chips()            the people's sections with a chip: [{ id, title }]
 //   folders()          the folders of Messengers Gennady made: [{ id: 'own:<n>', title }]
+//   tabTitle(id)       the name of a tab of the row of Messengers ('telegram', 'tab:folder:kolya'…): the owner's over the
+//                      standard one (lex_messengers_tab_name), '' — not in the row nor off it
 //   pages()            the pages of Docs: [{ id, title, parent_id, updated_at }] (wc-board-doc.js), or null while not read
 //   agents()           the agents of the account [{ key, name }], or null while not read
 //   has(id)            the account has that section
@@ -101,9 +103,10 @@
     // The kinds of blocks and their lists: lines ({ it, strong }), captions ({ group }) and lists not read yet ({ wait }).
     function kinds(src) {
       const out = [];
-      const chips = (d.chips ? d.chips() : []).filter((c) => c && c.id).map((c) => folder(`tab:${c.id}`, oneLine(c.title) || c.id, oneLine(c.title)));
+      const named = (id, n) => oneLine(d.tabTitle ? d.tabTitle(id) : '') || n;
+      const chips = (d.chips ? d.chips() : []).filter((c) => c && c.id).map((c) => { const n = named(`tab:${c.id}`, oneLine(c.title)); return folder(`tab:${c.id}`, n || c.id, n); });
       const own = (d.folders ? d.folders() : []).filter((f) => f && f.id).map((f) => folder(f.id, oneLine(f.title)));
-      const chans = [['telegram', 'Telegram'], ['whatsapp', 'WhatsApp'], ['max', 'Max'], ['profi', 'Profi.ru'], ['archive', 'Archive']].map(([f, n]) => folder(f, n));
+      const chans = [['telegram', 'Telegram'], ['whatsapp', 'WhatsApp'], ['max', 'Max'], ['profi', 'Profi.ru'], ['archive', 'Archive']].map(([f, n]) => folder(f, f === 'archive' ? n : named(f, n)));
       out.push({ key: 'chats', label: 'Chats', mark: 'chat', hint: 'Any chat — type its name above.', list: [
         { it: builtin('messenger', 'All chats', 'chat'), strong: true }, { it: builtin('waiting', 'Your move', 'inbox') },
         // The queue of the red number on the icon (badge_queue.sql, 08.12.2026).
