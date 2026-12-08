@@ -1223,6 +1223,10 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
 }
 .lex-whois-msg.is-attention .lex-whois-mark { color: var(--attention, #f2c14b); }
 .lex-whois-msg.is-plain .lex-whois-mark { color: var(--fg-muted); }
+/* A word of an agent about a thing (agent_in_chat.sql, 09.12.2026): the whole message opens its thread — the pointer, the
+ * ring of the focus of a row of it. */
+.lex-whois-msg.is-thread { cursor: pointer; }
+.lex-whois-msg.is-thread:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .lex-whois-msg .lex-whois-mark .lex-sparkle { flex: 0 0 auto; width: 14px; height: 14px; }
 .lex-whois-msg .lex-whois-headline { font-size: 16px; font-weight: 650; line-height: 22px; }
 .lex-whois-msg .lex-whois-headline a { font-weight: inherit; }

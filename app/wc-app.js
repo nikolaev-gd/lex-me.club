@@ -4187,6 +4187,12 @@
   async function openFromNotification(lex, o) {
     if (!lex) return false;
     if (lex.kind === LINK_KIND) { await openLexLink(String(lex.place || ''), lex.msg || null, o); return false; }
+    // A word of an agent in the chat where it happened (agent_in_chat, push-decide.ts): its thread — the task chat of the
+    // agent about the thing — by its link of Lex, as a press on the word opens it (on the board too, not the chat of it).
+    if (lex.kind === 'agent_in_chat' && typeof lex.go === 'string' && /^chat\/a:[a-z0-9_-]{1,40}-[0-9]{1,18}$/.test(lex.go)) {
+      await openLexLink(lex.go, null, o);
+      return false;
+    }
     // A click on a banner of the calendar or of an order (the Mac): that notification is seen — the calendar and New orders
     // on the screen read none of theirs any more (badge_queue.sql), each goes by itself.
     if (o && o.shell && typeof lex.ref === 'string' && lex.ref && /^(calendar|profi_order$|profi_failed$)/.test(String(lex.kind || ''))) {

@@ -1730,6 +1730,24 @@
           if (!still) self.attachWhoisMenu(row, part, t, null, false, whole);
           return row;
         }
+        // A word of an agent of the base about a thing, in the chat where it happened (agent_in_chat.sql, Gennady 08.12.2026;
+        // the agent «Календарь»: «Поставил: …», «Закрыл: …», «у тебя в это время уже …»): the message of the agent (В7.54)
+        // under «Lex · <agent>», its first line bold; a press on it opens its thread — the task chat of the agent about the
+        // thing (look.agent.thread) — as a link of Lex does. No Reply: words to the agent go in its thread.
+        const ag = lookOf(uid).agent;
+        const thread = ag && typeof ag === 'object' && /^a:[a-z0-9_-]{1,40}-[0-9]{1,18}$/.test(String(ag.thread || '')) ? ag.thread : '';
+        if (thread) {
+          const lines = words.split('\n');
+          const head = lines[0].trim();
+          const part = M.whois({ message: true, mark: String(ag.name || '').trim() || 'агент', headline: head,
+            body: M.body(make('div', '', ''), lines.slice(1).join('\n').trim(), { lex: true }), at: t.authoredAt, onGo,
+            thread: () => onGo(`chat/${thread}`) });
+          row.appendChild(part);
+          row.dataset.in = '1';
+          row.dataset.thread = thread;
+          if (!still) self.attachWhoisMenu(row, part, t, null, false);
+          return row;
+        }
         const wait = whoisWaits(uid);
         const rows = self.whoisRows(w);
         // The conclusion may hold a link (who wrote: his Telegram): an inline link, as in the words.

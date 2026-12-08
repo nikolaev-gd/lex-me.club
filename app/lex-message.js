@@ -3756,6 +3756,27 @@
     const foot = make('div', 'lex-whois-foot');
     foot.appendChild(make('span', 'lex-q-time', timeOf(o.at)));
     root.appendChild(foot);
+    // A word of an agent about a thing (`thread`, agent_in_chat.sql): the whole message opens its thread — the task chat
+    // of the agent. A link inside, the button of the menu, a selection made by the press: theirs, not the thread's.
+    if (typeof o.thread === 'function') {
+      root.classList.add('is-thread');
+      root.tabIndex = 0;
+      root.setAttribute('role', 'link');
+      root.setAttribute('aria-label', `${String(o.mark || 'Lex')}: ${headline || String(text.textContent || '').trim()}`);
+      root.addEventListener('click', (e) => {
+        if (e.defaultPrevented || e.button) return;
+        const t = e.target;
+        if (t && t.closest && t.closest('a[href], button, [data-lex-go], .lex-msg-more, .lex-selecting')) return;
+        const sel = global.getSelection && global.getSelection();
+        if (sel && !sel.isCollapsed && root.contains(sel.anchorNode)) return;
+        o.thread();
+      });
+      root.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' || e.target !== root) return;
+        e.preventDefault();
+        o.thread();
+      });
+    }
     return root;
   }
 
