@@ -71,6 +71,17 @@
    * 9.1:1 on the base. The light themes keep their own #1A7F45. */
   --lex-dark-go:            #57C98A;
 
+  /* The voice talk on the whole screen of the iPhone (В7.64–В7.69, Gennady 08.12.2026, the board «Gemini C · Свет по
+   * краям»). The screen is always dark: its ground is black, the light along its edge is blue while Lex listens and
+   * gold while it speaks (the code takes them at 55–80 %), the spot of light inside the pill is their pale pair, the
+   * round buttons of the row are a blue-grey veil over the black. */
+  --lex-dark-voice-ground:    #000000;
+  --lex-dark-voice-blue:      #3C6EFF;
+  --lex-dark-voice-gold:      #FFAA32;
+  --lex-dark-voice-blue-spot: #AAC8FF;
+  --lex-dark-voice-gold-spot: #FFCD64;
+  --lex-dark-voice-button:    rgba(70, 80, 120, .38);
+
   /* The line of a reply inside the message box (В7.26, 01.12.2026, as Telegram's accent): its icon, its bar and «Reply to …»;
    * 5.3:1 on the box (bubble), 6.7:1 on the base. The light themes keep their own #2B5FD9 (4.9:1 on their box). */
   --lex-dark-reply:         #6F95FF;
