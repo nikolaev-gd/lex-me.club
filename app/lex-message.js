@@ -4164,7 +4164,7 @@
         zone.setAttribute('aria-label', `${said}. Press to take it off`);
         zone.setAttribute('aria-pressed', 'true');
         zone.appendChild(pill);
-        zone.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); o.onMine(e); });
+        zone.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); reactCount(e, -1); o.onMine(e); });
         zone.addEventListener('pointerdown', (ev) => ev.stopPropagation());
         row.appendChild(zone);
         continue;
@@ -4220,7 +4220,7 @@
         ev.preventDefault();
         ev.stopPropagation();
         if (held) { held = false; return; }
-        if (takesOff) o.onMine(p.emoji); else names();
+        if (takesOff) { reactCount(p.emoji, -1); o.onMine(p.emoji); } else names();
       });
       zone.addEventListener('contextmenu', (ev) => { ev.preventDefault(); ev.stopPropagation(); names(); });
       zone.addEventListener('pointerdown', (ev) => { held = false; ev.stopPropagation(); });
@@ -4232,26 +4232,84 @@
     return row;
   }
 
-  // The bar of reactions in the menu of a message (В7.38, В7.36): over the items, one row of buttons 44 — 👍 ❤️ 🔥 😂 😮 😢 🙏
-  // and «+» that opens the grid of emoji in the place of the items. A press on an emoji is Gennady's «yes» to it: it
-  // goes to the messenger of the person at once (no hold, no preview); the same emoji again takes it off.
+  // The bar of reactions in the menu of a message (В7.38, В7.36): over the items, one row of buttons 44 — the first seven
+  // emoji of the channel in the order of Gennady's use (reactOrder) — and «+» that opens the rest in place: the row becomes
+  // the first line of one grid, the seven stay where they stood, «+» goes, the items under it hide; no emoji twice. A press
+  // on an emoji is Gennady's «yes» to it: it goes to the messenger of the person at once (no hold, no preview); the same
+  // emoji again takes it off.
   //   reactBar({ channel: 'telegram'|'whatsapp'|'max'|'profi', emoji: [..]|null, mine: emoji|null, pick(emoji|'') })
   //   → the node, or null — '' means «take off». `emoji` — the list of the channel (lex-chat-profile.js, react.emoji): the
-  //   bar and the sheet hold it and nothing else. The menu (LexSendLater.menu) closes on a press of [data-lex-close].
+  //   bar and the grid hold it and nothing else. The menu (LexSendLater.menu) closes on a press of [data-lex-close], a
+  //   press past the card and Escape.
   // The common set: emoji that Telegram's standard reactions hold (WhatsApp takes any emoji, so these pass there too). A
-  // channel with its own list (Max, Profi.ru — react.emoji) gives that one. The bar is the first seven; «+» opens the sheet of 24.
+  // channel with its own list (Max, Profi.ru — react.emoji) gives that one. Either list is sorted by his use, unused ones
+  // after in this standard order; the bar is the first seven, «+» opens all of them once.
   const REACT_QUICK = ['👍', '❤', '🔥', '🤣', '😱', '😢', '🙏'];
   const REACT_SHEET = [...REACT_QUICK, '👎', '🥰', '👏', '😁', '🤔', '🤯', '🎉', '🤩', '👌', '😍', '💯', '👀', '🤝', '😎', '😭', '😡', '🤗'];
   const canonEmoji = (e) => String(e == null ? '' : e).replace(/\uFE0F/g, '').trim();
   // A one-sign symbol shows as a picture, not as a letter, with the selector of emoji after it.
   const shownEmoji = (e) => { const c = canonEmoji(e); return /^[\u00A9\u00AE\u203C\u2049\u2122\u2139\u2190-\u2BFF]$/.test(c) ? `${c}\uFE0F` : c; };
+
+  // The order of reactions by Gennady's use (08.12.2026; the server's count — lex_model_defaults(true).react,
+  // supabase/migrations/react_order.sql): canon emoji → { n — messages that carry his reaction of it, at — when he put it
+  // last }. One holder for a page and its frames (a frame takes its page's holder), so a press in one tile reorders all.
+  //   reactOrder([{ emoji, n, at }], { save, server }) — the count from the server (server: true) or this device's copy;
+  //                                               save(list) keeps it
+  //   reactOrder(holder)                          — a frame shares its page's holder
+  //   reactOrder()                                → the holder ({ map, save, list() })
+  let reactRank = { map: new Map(), save: null, list() { return [...this.map].map(([emoji, r]) => ({ emoji, n: r.n, at: r.at })); } };
+  function reactOrder(v, o) {
+    if (v && typeof v === 'object' && !Array.isArray(v) && v.map && typeof v.map.get === 'function') { reactRank = v; return reactRank; }
+    if (Array.isArray(v)) {
+      const m = new Map();
+      for (const r of v) {
+        const c = canonEmoji(r && r.emoji);
+        if (c && !m.has(c)) m.set(c, { n: Math.max(0, Math.floor(Number(r.n)) || 0), at: String((r && r.at) || '') });
+      }
+      reactRank.map = m;
+    }
+    if (o && typeof o.save === 'function') reactRank.save = o.save;
+    // The server's count came: this device's copy, read later, does not take its place.
+    if (o && o.server) reactRank.server = true;
+    return reactRank;
+  }
+  // A press counts at once (no new question to the server): + for the emoji put, − for the one it replaces or takes off.
+  function reactCount(e, d) {
+    const c = canonEmoji(e);
+    if (!c) return;
+    const r = reactRank.map.get(c) || { n: 0, at: '' };
+    r.n = Math.max(0, r.n + d);
+    if (d > 0) r.at = new Date().toISOString();
+    reactRank.map.set(c, r);
+    if (typeof reactRank.save === 'function') { try { reactRank.save(reactRank.list()); } catch (_) { /* the copy waits */ } }
+  }
+  function reactPicked(mine, c) {
+    if (mine && mine === c) { reactCount(c, -1); return; }
+    if (mine) reactCount(mine, -1);
+    reactCount(c, 1);
+  }
+  // The list sorted by his use: more messages first, a tie — the later first; unused ones after, in the list's own order.
+  function byUse(list) {
+    const m = reactRank.map;
+    if (!m || !m.size) return list;
+    const use = (c) => { const r = m.get(c); return r && r.n > 0 ? r : null; };
+    return list.map((c, i) => ({ c, i, r: use(c) })).sort((a, b) => {
+      const an = a.r ? a.r.n : 0;
+      const bn = b.r ? b.r.n : 0;
+      if (an !== bn) return bn - an;
+      if (an && a.r.at !== b.r.at) return a.r.at < b.r.at ? 1 : -1;
+      return a.i - b.i;
+    }).map((x) => x.c);
+  }
   function reactSet(channel, emoji) {
     if (Array.isArray(emoji) && emoji.length) {
-      const list = emoji.map(canonEmoji);
-      return { quick: list.slice(0, REACT_QUICK.length), grid: list, out: (c) => emoji[list.indexOf(c)] || c };
+      const own = emoji.map(canonEmoji);
+      const list = byUse(own);
+      return { quick: list.slice(0, REACT_QUICK.length), grid: list, out: (c) => emoji[own.indexOf(c)] || c };
     }
+    const list = byUse(REACT_SHEET.map(canonEmoji));
     // What goes out: Telegram's own signs (without the selector), others — as shown.
-    return { quick: REACT_QUICK.map(canonEmoji), grid: REACT_SHEET.map(canonEmoji), out: (c) => (channel === 'telegram' ? c : shownEmoji(c)) };
+    return { quick: list.slice(0, REACT_QUICK.length), grid: list, out: (c) => (channel === 'telegram' ? c : shownEmoji(c)) };
   }
   function reactBar(o) {
     if (!o || typeof o.pick !== 'function') return null;
@@ -4268,49 +4326,55 @@
       b.setAttribute('aria-label', mine === c ? `Take off ${shownEmoji(c)}` : `React ${shownEmoji(c)}`);
       b.setAttribute('aria-pressed', mine === c ? 'true' : 'false');
       if (mine === c) b.classList.add('is-mine');
-      b.addEventListener('click', () => o.pick(mine === c ? '' : set.out(c)));
+      b.addEventListener('click', () => { reactPicked(mine, c); o.pick(mine === c ? '' : set.out(c)); });
       return b;
     };
     for (const c of set.quick) row.appendChild(emojiButton(c));
-    const more = make('button', 'lex-reactbar-btn lex-reactbar-more');
-    more.type = 'button';
-    more.title = 'More emoji';
-    more.setAttribute('aria-label', 'More emoji');
-    more.setAttribute('aria-expanded', 'false');
-    more.appendChild(strokes(['M12 5v14', 'M5 12h14'], 16));
-    row.appendChild(more);
-    const grid = make('div', 'lex-reactbar-grid');
-    grid.hidden = true;
-    for (const c of set.grid) grid.appendChild(emojiButton(c));
-    // «+» swaps the items under the bar for the grid and back; the card stays where it is and does not outgrow
-    // the items it replaces.
-    more.addEventListener('click', () => {
-      const card = root.closest('.lex-sl-menu');
-      const open = grid.hidden;
-      if (open && card) {
-        const h = [...card.querySelectorAll(':scope > .lex-sl-menu-item')].reduce((n, b) => n + b.offsetHeight, 0);
-        grid.style.height = `${Math.max(132, Math.min(220, h))}px`;
-      }
-      grid.hidden = !open;
-      more.setAttribute('aria-expanded', open ? 'true' : 'false');
-      more.classList.toggle('is-open', open);
-      if (card) {
-        card.classList.toggle('is-react-grid', open);
-        const r = card.getBoundingClientRect();
-        if (r.bottom > window.innerHeight - 8) card.style.top = `${Math.max(8, window.innerHeight - 8 - r.height)}px`;
-      }
-    });
-    // The arrows go along the row.
+    const rest = set.grid.filter((c) => !set.quick.includes(c));
+    if (rest.length) {
+      const more = make('button', 'lex-reactbar-btn lex-reactbar-more');
+      more.type = 'button';
+      more.title = 'More emoji';
+      more.setAttribute('aria-label', 'More emoji');
+      more.setAttribute('aria-expanded', 'false');
+      more.appendChild(strokes(['M12 5v14', 'M5 12h14'], 16));
+      row.appendChild(more);
+      // «+» opens the rest in place (Telegram's way): the row becomes the first line of one grid — the seven where they
+      // stood, the eighth in the place of «+» — the items of the card hide, and the card is as high as the grid; a window
+      // too low for it — the grid scrolls inside, and the card moves up to stay in the window. Closing is the menu's: a
+      // press past the card, Escape, a press on an emoji.
+      more.addEventListener('click', () => {
+        const focused = document.activeElement === more;
+        more.remove();
+        for (const c of rest) row.appendChild(emojiButton(c));
+        root.classList.add('is-open');
+        const card = root.closest('.lex-sl-menu');
+        if (card) {
+          card.classList.add('is-react-grid');
+          const room = window.innerHeight - 16 - (card.getBoundingClientRect().height - row.offsetHeight);
+          if (row.scrollHeight > room) row.style.maxHeight = `${Math.max(88, room)}px`;
+          const r = card.getBoundingClientRect();
+          if (r.bottom > window.innerHeight - 8) card.style.top = `${Math.max(8, window.innerHeight - 8 - r.height)}px`;
+        }
+        if (focused && row.children[set.quick.length]) row.children[set.quick.length].focus({ preventScroll: true });
+      });
+    }
+    // The arrows go along the row; in the grid ↑ and ↓ go by its columns.
     row.addEventListener('keydown', (e) => {
-      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+      const grid = root.classList.contains('is-open');
+      const along = e.key === 'ArrowRight' || e.key === 'ArrowLeft';
+      if (!along && !(grid && (e.key === 'ArrowDown' || e.key === 'ArrowUp'))) return;
       const list = [...row.querySelectorAll('button')];
       const at = list.indexOf(document.activeElement);
       if (at < 0) return;
       e.preventDefault();
       e.stopPropagation();
-      list[(at + (e.key === 'ArrowRight' ? 1 : -1) + list.length) % list.length].focus({ preventScroll: true });
+      const cols = grid ? Math.max(1, getComputedStyle(row).gridTemplateColumns.split(' ').length) : 1;
+      const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols }[e.key];
+      const next = along ? (at + step + list.length) % list.length : Math.min(list.length - 1, Math.max(0, at + step));
+      list[next].focus({ preventScroll: true });
     });
-    root.append(row, grid);
+    root.append(row);
     return root;
   }
 
@@ -5105,7 +5169,9 @@
     if (!spec || typeof spec.pick !== 'function') return false;
     const set = reactSet(spec.channel, spec.emoji);
     if (!set.grid.includes(canonEmoji('👍'))) return false;   // the channel has no 👍 of its own
-    spec.pick(canonEmoji(spec.mine) === canonEmoji('👍') ? '' : set.out(canonEmoji('👍')));
+    const mine = canonEmoji(spec.mine);
+    reactPicked(mine, canonEmoji('👍'));
+    spec.pick(mine === canonEmoji('👍') ? '' : set.out(canonEmoji('👍')));
     return true;
   }
   function doubleTapThumb(el, o, fingerNow) {
@@ -5356,7 +5422,7 @@
     NEWS_KINDS, newsKind, newsKindName, newsCard, newsCardRead, newsWhen, newsSource, talkLine,
     CHANNELS, channel, channelName, stamp, bubble, digest, digestFold, digestLine, photos, album, tiles, viewer, fileKind, fileRing, answerFiles, dropZone, files, fileChip, sizeText, durationText, notice, fold, talkMark, setTalkMark, stampOf, eyeOff, sparkle,
     sendHold, editField, avatar, nameTint, memberName, authorName, avatarMark, avatarBrand, button, brief, readMore, FOLD_CHARS, unsent, taskStop, devTaskOf, devTaskRunning, question, whois, questionPack, packTitle, packRows, replyBar, replyIcon, order, orderWords, countdown,
-    quote, quoteName, quoteWords, emojiOnly, reactions, reactBar, forwarded, earlier, sticker, ticks, setTicks, tickStatus, messageSheet, messageIcon,
+    quote, quoteName, quoteWords, emojiOnly, reactions, reactBar, reactOrder, forwarded, earlier, sticker, ticks, setTicks, tickStatus, messageSheet, messageIcon,
     flash, attachMenu, placeMore, openMenu, copyText, plainOf, htmlOf, selectMode, isBusy, setSelfName, selectedIn, selectionReply, menuRetry, morph };
   // The words of a day (Today, Yesterday, a weekday, «November 20») — on a line of its own, apart from the list above.
   global['LexMessage'].dayName = dayName;

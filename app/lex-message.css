@@ -1398,13 +1398,14 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
 .lex-react-mine:focus-visible { outline: none; }
 
 /* The bar of reactions in the menu of a message (В7.38): a row of buttons 44 over the items, the emoji 22 on a radius 8, the
- * one I put stands on --bg-active with a ring; a line --line under the row, 4 each side of it. «+» turns into a cross and
- * the grid of emoji (8 across, buttons 44, one scroll) takes the place of the items. */
+ * one I put stands on --bg-active with a ring; a line --line under the row, 4 each side of it. «+» opens the rest in place:
+ * the row becomes one grid (as many columns of 44 as the card holds — 8, the row's seven first where they stood), the items
+ * and the line under it go, the card is as high as the grid (a window too low — the grid scrolls inside). */
 .lex-reactbar { margin: 0 0 4px; padding: 0 0 4px; border-bottom: 1px solid var(--line); }
 .lex-reactbar-row { display: flex; overflow-x: auto; scrollbar-width: none; }
 .lex-reactbar-row::-webkit-scrollbar { display: none; }
-.lex-reactbar-grid { display: grid; grid-template-columns: repeat(8, 44px); justify-content: center; align-content: start; overflow-y: auto; overflow-x: hidden; margin-top: 4px; }
-.lex-reactbar-grid[hidden] { display: none; }
+.lex-reactbar.is-open { margin: 0; padding: 0; border-bottom: 0; }
+.lex-reactbar.is-open .lex-reactbar-row { display: grid; grid-template-columns: repeat(auto-fill, 44px); justify-content: start; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
 .lex-reactbar-btn {
   -webkit-appearance: none; appearance: none;
   flex: 0 0 44px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0;
@@ -1415,8 +1416,7 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
 .lex-reactbar-btn:hover, .lex-reactbar-btn:focus-visible { background: var(--bg-hover); outline: none; }
 .lex-reactbar-btn:active { background: var(--bg-active); }
 .lex-reactbar-btn.is-mine { background: var(--bg-active); box-shadow: inset 0 0 0 1px var(--line-strong); }
-.lex-reactbar-more svg { width: 16px; height: 16px; transition: transform 120ms ease; }
-.lex-reactbar-more.is-open svg { transform: rotate(45deg); }
+.lex-reactbar-more svg { width: 16px; height: 16px; }
 
 /* Forwarded, edited, deleted (В7.39): «Forwarded from <name>» over the text — the mark 16 --fg-muted
  * and the words 600 --fg-soft, through 6, 2 over what follows; «edited», or a bin 12 and «deleted»,

@@ -8948,10 +8948,24 @@
     // and the default model, side by side. Nothing on the screen waits for them: what they say
     // lies in this page's storage from the last time. The first question waits for them (send,
     // toggleVoice), so a turn never goes out on a default this page is about to replace.
+    // The order of reactions by Gennady's use (LexMessage.reactOrder, В7.38): a frame of a tile shares its page's (a press
+    // in one tile reorders them all, and the frame asks nothing); the page takes this device's copy at once and the
+    // server's count with the model below — the start alone asks for it, never the opening of a chat (refreshPublished).
+    const hostMessage = embed && global.parent && global.parent !== global ? global.parent.LexMessage : null;
+    const reactHere = !(hostMessage && hostMessage.reactOrder) && !!(global.LexMessage && global.LexMessage.reactOrder);
+    if (hostMessage && hostMessage.reactOrder && global.LexMessage && global.LexMessage.reactOrder) {
+      global.LexMessage.reactOrder(hostMessage.reactOrder());
+    } else if (reactHere) {
+      const key = WcBackend.reactOrderKey;
+      global.LexMessage.reactOrder(null, { save: (list) => WcStore.set({ [key]: list }).catch(() => {}) });
+      WcStore.one(key, null).then((v) => {
+        if (Array.isArray(v) && !global.LexMessage.reactOrder().server) global.LexMessage.reactOrder(v);
+      }).catch(() => {});
+    }
     publishedAt = Date.now();
     settingsReady = Promise.all([
       WcBackend.adoptPublished().catch((err) => console.warn('[wc] published settings:', err && err.message)),
-      WcBackend.modelDefaults().catch((err) => console.warn('[wc] model defaults:', err && err.message)),
+      WcBackend.modelDefaults({ react: reactHere }).catch((err) => console.warn('[wc] model defaults:', err && err.message)),
     ]);
     // Дальше набор перечитывается при открытии беседы — см. refreshPublished.
     // Список ЗАГОТОВОК ДЕЙСТВИЙ — здесь же и по той же причине, что настройки

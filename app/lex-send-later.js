@@ -345,16 +345,24 @@
       document.removeEventListener('keydown', onKey, true);
       window.removeEventListener('resize', close);
       window.removeEventListener('scroll', onScroll, true);
+      if (hostDoc) { window.removeEventListener('blur', close); hostDoc.removeEventListener('pointerdown', close, true); }
       if (typeof o.onClose === 'function') o.onClose();
     }
-    // A long card at the side scrolls inside: that is not a scroll of the page.
-    const onScroll = (e) => { if (sub && e && sub.el.contains(e.target)) return; close(); };
+    // A long card at the side scrolls inside, and so do the row and the grid of reactions (В7.38): that is not a scroll of
+    // the page.
+    const onScroll = (e) => { if (e && e.target && e.target.nodeType === 1 && (box.contains(e.target) || (sub && sub.el.contains(e.target)))) return; close(); };
     closeOpen = close;
     catcher.addEventListener('pointerdown', (e) => { e.preventDefault(); close(); });
+    // A menu in the frame of a tile on the board: a press past it may land outside the frame — on the page around it (its
+    // pointerdown), or in another frame (this window loses the focus) — and closes it as a press past the card here does.
+    let hostDoc = null;
+    try { if (window.parent && window.parent !== window && window.parent.document) hostDoc = window.parent.document; } catch (_) { hostDoc = null; }
     setTimeout(() => {
+      if (closeOpen !== close) return;
       document.addEventListener('keydown', onKey, true);
       window.addEventListener('resize', close);
       window.addEventListener('scroll', onScroll, true);
+      if (hostDoc) { window.addEventListener('blur', close); hostDoc.addEventListener('pointerdown', close, true); }
     }, 0);
     const first = box.querySelector('.lex-sl-menu-item.is-checked') || box.querySelector('.lex-sl-menu-item:not(:disabled)');
     if (first) first.focus({ preventScroll: true });

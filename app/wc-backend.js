@@ -263,6 +263,8 @@
   ];
 
   const scoped = (k) => k + '_' + SCOPE;
+  // This device's copy of the order of reactions (modelDefaults({ react })): the bar stands in it before the server answers.
+  const REACT_ORDER_KEY = 'lexReactOrder';
 
   // Ручки диктовки — отдельно от остальных и КАК ЕСТЬ: что из них примет
   // распознавалка, решает сервер (_shared/dictation-fields.ts), один на все
@@ -396,23 +398,34 @@
   // A choice made here is stronger than the server's answer until it has reached the server: the answer of a
   // request that left before the choice, or while its write is still on its way, would put the old model back
   // (the extension closes the same window with dirtyKeys, background.js syncModelDefaults).
-  async function modelDefaults() {
+  //
+  // opts.react — the start of the page asks for the order of reactions by Gennady's use too (`react` of the answer,
+  // supabase/migrations/react_order.sql): it goes to LexMessage.reactOrder and to this device's copy. Only the start asks
+  // for it; the reading on the opening of a chat (refreshPublished) goes without it.
+  async function modelDefaults(opts) {
     const token = await A.validToken();
     if (!token) return { ok: false };
     const asked = Date.now();
+    const withReact = !!(opts && opts.react);
     let resp;
     try {
       resp = await fetch(A.supabaseUrl() + '/rest/v1/rpc/lex_model_defaults', {
         method: 'POST',
         headers: { apikey: A.anonKey(), Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-        body: '{}',
+        body: withReact ? '{"p_react":true}' : '{}',
       });
     } catch (e) { console.warn(TAG, 'model defaults network error:', e && e.message); return { ok: false }; }
     // Сервер ещё без этой функции (выложен раньше кода) — молча остаёмся на
     // том, что уже лежит в ячейке.
+    // A base without the order of reactions yet (the page out before react_order.sql): the model alone, as before.
+    if (!resp.ok && withReact) return modelDefaults();
     if (!resp.ok) { console.warn(TAG, 'model defaults', resp.status); return { ok: false }; }
     const out = await resp.json().catch(() => null);
     if (!out || out.ok !== true || !out.scopes) return { ok: false };
+    if (withReact && Array.isArray(out.react)) {
+      if (global.LexMessage && global.LexMessage.reactOrder) global.LexMessage.reactOrder(out.react, { server: true });
+      WcStore.set({ [REACT_ORDER_KEY]: out.react }).catch(() => {});
+    }
     // The old cell of the order chats on this device: nobody reads it now.
     WcStore.removeQuiet(['activeModelId_profi']).catch(() => {});
     const mine = out.scopes[SCOPE];
@@ -2337,6 +2350,7 @@
     readDictationKnobs,
     adoptPublished,
     modelDefaults,
+    reactOrderKey: REACT_ORDER_KEY,
     activeModelId,
     setOpen,
     currentSessionId: () => sessionId,
