@@ -2607,7 +2607,9 @@
             price: wait && !folder ? priceLine(draftPrice(p)) || null : null,
           });
         });
-        if (want.length !== bubble.children.length || want.some((n, j) => bubble.children[j] !== n)) bubble.replaceChildren(...want);
+        // Laid in place (LexDraftBox.place): a window that stands is never taken out to be put back — the field of an Edit
+        // open in it keeps its caret and what is being typed while another window of the answer changes (08.12.2026).
+        if (want.length !== bubble.children.length || want.some((n, j) => bubble.children[j] !== n)) global.LexDraftBox.place(bubble, want);
       },
 
       // A call with the client (В7.42, profi_calls.sql): its own card over the whole lane — the recording (`call.audio`,
@@ -2696,7 +2698,8 @@
             plate.appendChild(M.notice({ text: 'Closed', at: last || null }));
             items.push(plate);
           }
-          host.replaceChildren(...items);
+          // the windows that stand stay where they are (an Edit open in one keeps its field: LexDraftBox.place)
+          global.LexDraftBox.place(host, items);
           host.hidden = !items.length;
           return;
         }
@@ -2720,7 +2723,7 @@
             edited: () => self.setClean(false) }));
         }
         // The windows that say the same are the same nodes (LexDraftBox.windows): they are not taken out and put back.
-        if (nodes.length !== host.children.length || nodes.some((n, j) => host.children[j] !== n)) host.replaceChildren(...nodes);
+        if (nodes.length !== host.children.length || nodes.some((n, j) => host.children[j] !== n)) global.LexDraftBox.place(host, nodes);
         host.hidden = !nodes.length;
       },
 

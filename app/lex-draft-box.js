@@ -240,6 +240,27 @@
   //          an answer may carry `after` — the words that stand under the row, off, until the chat draws the new state;
   //          `words` — the words of the window as the server keeps them now; `note` — a line of the answer
   //     (below): { ok, text, busy, marks, putBack }; throws Error(why) when the server was not reached.
+  // The nodes of a parent in this order, and only these: a node that stands in its place is never taken out (a node taken
+  // out and put back loses the caret of a field in it, what is being typed or dictated into it, the press of a finger on
+  // it): the others are put around it, the ones that went are taken out. The order of what stands is kept, so a node
+  // moves only when the nodes before it are another order (08.12.2026: the field of Edit through a drawing of its answer).
+  // A node that does have to move (it stood elsewhere) moves by moveBefore where the engine has it (Chrome 133+, the Mac
+  // app): an atomic move keeps its focus; elsewhere insertBefore, as before.
+  function place(parent, nodes) {
+    const keep = new Set(nodes);
+    for (const n of [...parent.childNodes]) if (!keep.has(n)) n.remove();
+    let at = parent.firstChild;
+    for (const n of nodes) {
+      if (at === n) { at = n.nextSibling; continue; }
+      let moved = false;
+      if (typeof parent.moveBefore === 'function' && n.isConnected && parent.isConnected) {
+        try { parent.moveBefore(n, at); moved = true; } catch (_) { /* not movable atomically: inserted below */ }
+      }
+      if (!moved) parent.insertBefore(n, at);
+    }
+    return parent;
+  }
+
   function windows(deps) {
     const d0 = deps || {};
     // What the person typed or was told, by window:
@@ -374,6 +395,11 @@
       // made the window yet) is drawn again ONTO itself: the same node, the same bubble, the same row — the row that stood
       // off and pale becomes the one that sends, nothing is made anew and nothing moves (03.12.2026, «черновик без шума»).
       const prev = was && was.pending && was.node.isConnected && !u.edit && !view.body ? was : null;
+      // A window with Edit open is drawn again ONTO its node with the SAME field in it (08.12.2026: Save stayed off — the
+      // first card of an answer went and Polina wrote meanwhile, their signals drew the answer anew, and each drawing made
+      // a new field in a new node: the one with the caret was taken out of the page, the letters typed till the new one
+      // took the caret were lost, words being dictated or composed broke off). Only what is around the field is new.
+      const editing = !prev && u.edit && u.edit.ed && was && u.edit.root === was.node && !!view.editable ? was : null;
       // A window the server moved on by itself (no press of the person: its last drawing was a still one) keeps the
       // height it stood with — a button row that goes leaves its place, nothing under the window moves.
       const floor = !prev && was && was.sig && was.node.isConnected ? was.node.getBoundingClientRect().height : 0;
@@ -393,8 +419,8 @@
       else if (u.line && u.line.sig !== sigOf(view)) u.line = null;
       if (u.after && u.after.sig !== sigOf(view)) u.after = null;
 
-      const root = prev ? prev.node : make('div', view.root || 'lex-draft-box');
-      if (prev) {
+      const root = prev ? prev.node : editing ? editing.node : make('div', view.root || 'lex-draft-box');
+      if (prev || editing) {
         root.className = view.root || 'lex-draft-box';
         for (const name of Object.keys(root.dataset)) delete root.dataset[name];
         root.removeAttribute('role');
@@ -417,7 +443,7 @@
       // menu, a right button or the menu key asks for the «⋯» of the window or the browser's own, not the answer's.
       // What the window does not fill (its empty side) stays the turn's.
       const own = (e) => e.target !== root;
-      if (!prev) {
+      if (!prev && !editing) {
         root.addEventListener('pointerdown', (e) => {
           if (own(e) && (e.pointerType === 'touch' || e.pointerType === 'pen')) e.stopPropagation();
         });
@@ -667,10 +693,29 @@
       // drawing of the chat again does not lose it.
       function paintEdit() {
         const entry = u.edit;
-        const old = entry.field;
-        const keep = !!entry.fresh || !!(old && old.isConnected && global.document.activeElement === old);
-        const caret = old && old.isConnected ? [old.selectionStart, old.selectionEnd] : null;
-        const note = newNote();
+        // The field of this Edit made by an earlier drawing of the same node: it stays where it stands, with its words, its
+        // caret, its selection and its undo, and what is being typed into it (08.12.2026). Its listeners ask the entry, which
+        // every drawing points at its own words and buttons.
+        const ed = entry.ed && entry.root === root ? entry.ed : null;
+        const old = ed ? null : entry.field;
+        const keep = !ed && (!!entry.fresh || !!(old && old.isConnected && global.document.activeElement === old));
+        const caret = !ed && old && old.isConnected ? [old.selectionStart, old.selectionEnd] : null;
+        const had = ed && ed.field.isConnected && global.document.activeElement === ed.field ? [ed.field.selectionStart, ed.field.selectionEnd] : null;
+        // Its row and its line stand with it (a drawing again lays nothing new where nothing changed): their presses ask the
+        // entry, which this drawing points at its own leave and save.
+        const parts = ed && entry.parts ? entry.parts : (() => {
+          const cancel = M.button({ label: 'Cancel' });
+          cancel.dataset.role = 'edit-cancel';
+          cancel.addEventListener('click', () => { if (u.edit === entry && entry.leave) entry.leave(); });
+          const keepIt = M.button({ label: 'Save', main: true });
+          keepIt.dataset.role = 'edit-save';
+          keepIt.addEventListener('click', () => { if (u.edit === entry && entry.save) entry.save(); });
+          const row = make('div', 'lex-draft-box-foot');
+          row.append(cancel, keepIt);
+          return { note: newNote(), cancelBtn: cancel, saveBtn: keepIt, foot: row };
+        })();
+        entry.parts = parts;
+        const { note, cancelBtn, saveBtn, foot } = parts;
         putNote(note, u.busy ? { text: u.busy } : u.line);
         const changed = () => {
           const typed = entry.text.trim();
@@ -687,49 +732,75 @@
           if (u.busy || !changed()) return;
           press('Saving…', true, () => a.text(entry.text));
         };
-        const ed = M.editField({
+        entry.leave = leave;
+        entry.save = save;
+        cancelBtn.disabled = !!u.busy;
+        saveBtn.disabled = !!u.busy || !changed();
+        // What the field does, by this drawing: its words, its Save, its line.
+        entry.onInput = (v) => {
+          entry.text = v;
+          saveBtn.disabled = !!u.busy || !changed();
+          if (note.textContent) putNote(note, null);
+          u.line = null;
+        };
+        entry.onKey = (e) => {
+          if (e.key === 'Escape') { e.preventDefault(); leave(); }
+          else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); }
+        };
+        let wrap = ed ? entry.wrap : null;
+        const made = ed || M.editField({
           value: entry.text,
           label: view.editLabel || 'Message to the person',
-          onInput: (v) => {
-            entry.text = v;
-            saveBtn.disabled = !!u.busy || !changed();
-            if (note.textContent) putNote(note, null);
-            u.line = null;
-          },
-          onKey: (e) => {
-            if (e.key === 'Escape') { e.preventDefault(); leave(); }
-            else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); }
-          },
+          onInput: (v) => { if (u.edit === entry && entry.onInput) entry.onInput(v); },
+          onKey: (e) => { if (u.edit === entry && entry.onKey) entry.onKey(e); },
         });
-        entry.field = ed.field;
-        // The words become a field in the card itself, where they stood (07.12.2026: no bubble of a draft).
-        const field = make('div', 'lex-draft-card-field');
-        field.append(ed.body);
-        const cancelBtn = M.button({ label: 'Cancel' });
-        cancelBtn.dataset.role = 'edit-cancel';
-        cancelBtn.disabled = !!u.busy;
-        cancelBtn.addEventListener('click', leave);
-        const saveBtn = M.button({ label: 'Save', main: true });
-        saveBtn.dataset.role = 'edit-save';
-        saveBtn.disabled = !!u.busy || !changed();
-        saveBtn.addEventListener('click', save);
-        const foot = make('div', 'lex-draft-box-foot');
-        foot.append(cancelBtn, saveBtn);
+        if (!wrap) {
+          // The words become a field in the card itself, where they stood (07.12.2026: no bubble of a draft).
+          wrap = make('div', 'lex-draft-card-field');
+          wrap.append(made.body);
+        }
+        entry.ed = made;
+        entry.field = made.field;
+        entry.wrap = wrap;
+        entry.root = root;
         root.classList.add('is-card');
         for (const k of ['ask', 'wait', 'replaced', 'sent', 'quiet']) root.classList.toggle(`is-${k}`, cardLook() === k);
         const kids = [cardHead()];
         const q = quoteNode();
         if (q) kids.push(q);
-        kids.push(field);
+        kids.push(wrap);
         const price = priceNode();
         if (price) kids.push(price);
         kids.push(foot, note);
         root.classList.add('is-editing');
-        root.replaceChildren(...kids);
-        if (keep) ed.focus();
+        // The field, its row and its line are never taken out to be put back: the head, the quote and the price are laid onto
+        // the ones that stand (layOnto: the same nodes, what the fresh ones say).
+        // Edit opening on the card keeps its head where it stands (the same words): the rest is laid anew.
+        if (ed) layOnto(root, kids);
+        else {
+          const head = root.querySelector(':scope > .lex-draft-card-head');
+          if (head && M.morph) kids[0] = M.morph(head, kids[0]);
+          place(root, kids);
+        }
+        if (ed) {
+          // a press that failed gives the caret back to the field, where the words are to be mended
+          if (entry.fresh) made.focus();
+          else if (had) {
+            // A caller that puts the window into a node of its own (a list drawn anew, not laid in place) takes the field out
+            // of the page for a moment: the caret comes back where it was at the next frame.
+            global.requestAnimationFrame(() => {
+              if (!made.field.isConnected || global.document.activeElement === made.field) return;
+              made.field.focus({ preventScroll: true });
+              try { made.field.setSelectionRange(had[0], had[1]); } catch (_) { /* no selection */ }
+            });
+          }
+          entry.fresh = false;
+          return;
+        }
+        if (keep) made.focus();
         if (caret && !entry.fresh) {
           global.requestAnimationFrame(() => {
-            if (ed.field.isConnected) { try { ed.field.setSelectionRange(caret[0], caret[1]); } catch (_) { /* no selection */ } }
+            if (made.field.isConnected) { try { made.field.setSelectionRange(caret[0], caret[1]); } catch (_) { /* no selection */ } }
           });
         }
         entry.fresh = false;
@@ -753,13 +824,7 @@
         used.add(old);
         return M.morph(old, f, { own: [...old.classList] });
       });
-      const keep = new Set(want);
-      for (const n of [...root.childNodes]) if (!keep.has(n)) n.remove();
-      let at = root.firstChild;
-      for (const n of want) {
-        if (at === n) { at = n.nextSibling; continue; }
-        root.insertBefore(n, at);
-      }
+      place(root, want);
     }
 
     return {
@@ -1274,5 +1339,5 @@
     };
   }
 
-  global.LexDraftBox = { create, windows, door, again, isBox, boxesOf, aliveIn, sameMarks, look, newOp, head: headOf };
+  global.LexDraftBox = { create, windows, place, door, again, isBox, boxesOf, aliveIn, sameMarks, look, newOp, head: headOf };
 })(typeof window !== 'undefined' ? window : globalThis);
