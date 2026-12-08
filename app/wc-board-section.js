@@ -83,6 +83,10 @@
     const overs = new Map();   // slot → what is open over a tile (wc-board-nav.js)
     const tiles = new Map();   // slot → the section of a tile of its own
     const asked = new Map();   // slot → what a tile not drawn yet is asked for (show)
+    const ups = new Map();     // slot → who takes «‹» on the lowest screen of a section over a tile, instead of the tile (the
+                               // window of Lex in the corner: its stack, wc-board-corner.js)
+    // The window of Lex in the corner: what stands in it came from outside — it is not kept over a reload, not pulled out.
+    const isCorner = (id) => id === global.LexBoard.CORNER;
 
     function screen(spec, o) {
       const el = make('section', 'lex-board-ent lex-board-sec');
@@ -360,8 +364,10 @@
       const w = all.find((n) => n.classList.contains('is-full')) || all[0];
       return w ? w.offsetWidth : 0;
     };
-    function open(id, spec) {
+    // o.up — who takes «‹» (and ✕) of its lowest screen instead of the tile (the window of Lex: the thing under it).
+    function open(id, spec, o) {
       if (!id || !spec || !NAMES[spec.section] || !d.block(id)) return false;
+      if (o && o.up) ups.set(slotOf(id), o.up); else ups.delete(slotOf(id));
       // The tile is that section itself (the shopping list as big as it).
       const own = tiles.get(slotOf(id));
       if (own && own.s.key === spec.section) { if (asks(spec)) own.s.go(spec); return true; }
@@ -379,6 +385,7 @@
     }
     // What stands over a tile, kept on this device; put back at its first drawing.
     const saveOver = (slot) => {
+      if (isCorner(slot.slice(slot.indexOf('|') + 1))) return;
       const nav = overs.get(slot);
       const sc = nav && nav.screen;
       d.kept.write(slot, 'sec', sc ? { spec: keepOf(sc.who.spec), p: sc.node ? sc.node.position() : null } : null);
@@ -393,15 +400,16 @@
     }
     function over(id, dims) {
       const slot = slotOf(id);
-      if (global.LexBoard.kindOf(id) !== 'section') standOver(slot);
+      if (global.LexBoard.kindOf(id) !== 'section' && !isCorner(id)) standOver(slot);
       const nav = overs.get(slot);
       if (!nav || !nav.screen) { if (nav) saveOver(slot); return null; }
       // At any size of the tile (webchat/wc-board-open.js live): what it opened stands in it.
       if (global.WcBoardOpen && !global.WcBoardOpen.live(dims)) return null;
+      const own = () => ups.get(slot) || null;
       const n = nav.entity((sc) => {
         const s = screen(sc.who.spec, {
-          id, slot: `${slot}~sec`, key: sc.key, up: () => nav.up(), close: () => nav.close(), moved: () => {},
-          back: sc.who.name || 'the block', hold: (b) => pathMenu(() => [{ title: sc.who.name || 'Block', go: () => nav.close() }].concat(s.levels()), b),
+          id, slot: `${slot}~sec`, key: sc.key, up: () => (own() ? own()() : nav.up()), close: () => (own() ? own()() : nav.close()), moved: () => {},
+          back: sc.who.name || 'the block', hold: (b) => pathMenu(() => [{ title: sc.who.name || 'Block', go: () => (own() ? own()() : nav.close()) }].concat(s.levels()), b),
           note: () => saveOver(slot),
         });
         if (sc.who.p) s.restore(sc.who.p);
@@ -410,7 +418,7 @@
       });
       if (!n) return null;
       n.place(true);
-      n.pullBy(n.spec.section === 'chats' ? null : { tile: { kind: 'section', ref: { section: n.spec.section } }, list: true, from: { id, leave: nav.leave } });
+      n.pullBy(n.spec.section === 'chats' || isCorner(id) ? null : { tile: { kind: 'section', ref: { section: n.spec.section } }, list: true, from: { id, leave: nav.leave } });
       saveOver(slot);
       return n.box;
     }
@@ -519,7 +527,7 @@
         return null;
       },
       // What stands over a tile goes (a chat of the tile itself is asked for). A section of its own keeps its screens.
-      close(id) { const nav = overs.get(slotOf(id)); return !!(nav && nav.close()); },
+      close(id) { ups.delete(slotOf(id)); const nav = overs.get(slotOf(id)); return !!(nav && nav.close()); },
       // The menu of the section that stands in this tile (its own ⋯ is not drawn there).
       menuItems(id) {
         const hit = screens().find(([slot]) => slot === slotOf(id));

@@ -80,9 +80,10 @@
 //   unitDock(id, ref)      the unit of that tile holds that chat → { path, go() → undo } (wc-board-unit.js dock), or null
 //   raised(space, id, ref) the corner of Lex (id) raised as its window: the keys to its field; or, its chat standing as a
 //                          tile of the board (ref — that chat), that tile lit: its tab picked, the keys to its field
+//   folded(space)          the corner of Lex folded: what came into it from outside goes (wc-board-corner.js clear)
 // create(deps) gives: setActive(on), setLayout('blocks' | 'board'), warm(), lookNow(), shown, answer, layout, and for the
 // board: boardOn(), undo(), canUndo, versions(), pickVersion(i), resetLayout(), isDefaultLayout, unfocus({ key }) (Escape folds the
-// corner of Lex raised over the tile first), focused, busy, lexUp, lexAnswered(space) (the dot of the folded corner),
+// corner of Lex raised over the tile first), focused, busy, lexUp, raiseLex(on), swapLex(), lexAnswered(space) (the dot of the folded corner),
 // for its chats (zahod 3): refresh(), block(id), chatBlocks(), unmerge(id), removeBlock(id), carry(event, spec), and for
 // the spaces (zahod 4): space, spaceName, setSpace(id), carryTo(spec, space), remember(spaces, undo, label) → what forgets the step, dropTiles(match) → undo, sweep(), paneOf(id,
 // dims, block), and for the grid: addTile(tile, x, y), freeCell(cell), aim(cell), tiles(), activate(id), removeActive(), setTileRef(id, ref), and for the unit:
@@ -1041,6 +1042,8 @@
         contentMenu: deps.contentItems ? (id) => deps.contentItems(id) : null,
         // The corner of Lex raised (or the tile of its chat lit by L): the keys go to its field (wc-app.js deps.raised).
         lexRaised: (id, ref) => { if (deps.raised) deps.raised(sp, id, ref || null); },
+        // …folded: what came into it from outside goes (wc-app.js deps.folded → wc-board-corner.js clear).
+        lexFolded: () => { if (deps.folded) deps.folded(sp); },
         // A block or a row dropped on the entry of another space in the rail goes there (zahod 4).
         outside: deps.outside ? {
           // The entry lights only when that space has a free place of this size (its layout read; not read yet — read
@@ -1589,6 +1592,10 @@
       },
       // The corner of Lex stands raised as its window (lex-board.js raiseLex), over any layout.
       get lexUp() { const b = boards.get(space); return !!(b && b.engine.lexUp); },
+      // The window of Lex raised (it grows out of the button) or folded; a new thing in it raised (a dissolve) — the window of
+      // Lex as the place of what has no block (wc-board-corner.js).
+      raiseLex(on) { const b = boards.get(space); return !!(b && boardOn() && b.engine.raiseLex(on)); },
+      swapLex() { const b = boards.get(space); return !!(b && b.engine.swapLex && b.engine.swapLex()); },
       // Lex answered in the corner while it was folded into its button: the dot on the button (the corner's own space only).
       lexAnswered(sp) { const b = boards.get(sp || space); return !!(b && b.engine.lexAnswered()); },
       // A tile of the space on the screen on the whole board — Gennady's own act only (a double click on

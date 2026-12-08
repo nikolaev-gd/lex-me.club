@@ -368,11 +368,26 @@
     }
     // A new chat with an agent in a chat tile, until it has its key (then it is the tile's chat).
     const newIn = (slot) => { const r = chosen.get(slot); return r && isNewRef(r) ? r : null; };
+    // ── a chat from outside in the window of Lex (wc-board-corner.js; Gennady 09.12.2026): no block on the board for it, so
+    // the window of the corner shows it over its own chat — the same live chat as in a tile (its head with «‹ <the one
+    // before>», the card of whom it is with, its feed, its field), in a place of its own (`<corner>~in`: the frame of the
+    // corner's own chat stays as it is, the next guest is asked of this frame — a switch, not a load).
+    const guests = new Map();   // the slot of the corner → { ref, back(), backTo }
+    function guest(slot, g) {
+      if (g && g.ref) guests.set(slot, g);
+      else if (guests.delete(slot) && L) L.sync();
+    }
+    // The place of the chat that stands in the window of Lex now: its guest's, else null (its own chat, or a section).
+    const guestSlot = (slot) => (guests.has(slot) ? `${slot}~in` : null);
     // The chat live in a tile now (and the list pane beside it), or null: the tile draws itself.
     function liveOf(id, dims, block) {
       const slot = slotOf(id);
       const full = !!dims.full;
-      if (LB.isFixed && LB.isFixed(block)) return full || O.live(dims) ? { slot, ref: cornerRef(block), corner: true, pressed: true } : null;
+      if (LB.isFixed && LB.isFixed(block)) {
+        if (!full && !O.live(dims)) return null;
+        const g = guests.get(slot);
+        return g ? { slot: `${slot}~in`, ref: g.ref, guest: g, pressed: true } : { slot, ref: cornerRef(block), corner: true, pressed: true };
+      }
       const pane = d.paneOf ? d.paneOf(id, dims, block) : null;
       if (pane) {
         const ref = chosen.get(slot);
@@ -907,9 +922,9 @@
       if (LB.isChat(block) && isLetter(block.chats[pickedOf(block)])) return letterTile(id, block.chats[pickedOf(block)]);
       standAgain(id, block);
       const lv = liveOf(id, dims, block);
-      save(id, block, dims, lv);
+      if (!lv || !lv.guest) save(id, block, dims, lv);
       if (!lv) { const nav0 = navs.get(slotOf(id)); if (nav0) nav0.close(true); return null; }
-      const { slot, ref, pane, inner, fresh: newOne, corner } = lv;
+      const { slot, ref, pane, inner, fresh: newOne, corner, guest: inCorner } = lv;
       let n = nodes.get(slot);
       // The corner's conversation left it (pulled out, a new chat): a late word of its frame about it is not the corner's.
       if (corner && n && n.ref && !isNewRef(n.ref) && LB.refKey(n.ref) !== LB.refKey(ref)) cornerLeft.set(slot, LB.refKey(n.ref));
@@ -931,7 +946,7 @@
       if (nav.screen && nav.screen.key !== LB.refKey(ref)) nav.close(true);
       // «‹» goes to a level inside the tile only: the chat at the root of a tile on the whole board has none (05.12.2026 —
       // its exit is the button in its head, Escape, a double click on the head, ⋯ «Exit full screen»).
-      const back = newOne ? () => { chosen.delete(slot); d.today.refresh(); } : split || inner ? () => { nav.to(0); } : null;
+      const back = inCorner ? () => inCorner.back() : newOne ? () => { chosen.delete(slot); d.today.refresh(); } : split || inner ? () => { nav.to(0); } : null;
       const who = whoOf(slot, ref);
       // The frame names whom the chat is with once its chat is read: the head asks again a few times until it does.
       const f0 = frame();
@@ -940,15 +955,16 @@
         whoWait.set(slot, (whoWait.get(slot) || 0) + 1);
         setTimeout(() => { if (n.el.isConnected) d.today.refresh(); }, 700);
       }
-      if (!newOne && !corner) nameTile(id, block, ref, who);
-      const head = headOf(newOne || corner ? null : block, corner ? Object.assign({}, ref, { title: cornerTitle(slot, ref) }) : ref, {
+      if (!newOne && !corner && !inCorner) nameTile(id, block, ref, who);
+      const head = headOf(newOne || corner || inCorner ? null : block, corner ? Object.assign({}, ref, { title: cornerTitle(slot, ref) }) : ref, {
         back,
+        backTo: inCorner ? inCorner.backTo : undefined,
         find: peopleChat(ref) ? () => { const app = frame() && L.appOf(frame()); if (app && app.embedFind) app.embedFind(); } : null,
         who,
         lex: corner || lexOwn(ref),
         on: !!nav.screen,
         onWho: who.screen ? () => whoPress(nav, ref, who) : null,
-        newChat: corner ? () => cornerNew(id) : lexOwn(ref) && !isNewRef(ref) && LB.isChat(block) ? () => lexNewIn(slot) : agentNew(ref, who, (a) => newAgentIn(id, a)),
+        newChat: corner ? () => cornerNew(id) : inCorner ? null : lexOwn(ref) && !isNewRef(ref) && LB.isChat(block) ? () => lexNewIn(slot) : agentNew(ref, who, (a) => newAgentIn(id, a)),
       });
       // The corner's head pulls its conversation out (lex-board.js HPULL: a mouse at once, a finger after a hold).
       if (corner) { head.dataset.boardHpull = ''; head.dataset.boardPullNow = '1'; head.classList.add('lex-board-corner-head'); }
@@ -967,6 +983,8 @@
       }
       if (split) n.el.replaceChild(pane, n.el.firstChild);
       n.chat.setAttribute('aria-label', oneLine(ref.title) || 'Chat');
+      // What came from outside into the window of Lex is named by its key (the checks read it: check-board-stays.mjs).
+      if (inCorner) n.el.dataset.cornerKey = LB.refKey(ref); else if (n.el.dataset.cornerKey) delete n.el.dataset.cornerKey;
       n.ref = ref;
       entPlace(n, nav, null);
       const f = L.show(slot, d.placeOf(ref) ? Object.assign({}, ref) : ref, n.host, { now: !!lv.pressed, quiet: hushed(slot) });
@@ -1629,7 +1647,7 @@
 
     return {
       noteClick, took, on, live, chatBlock, sync, leave, forwardMenu, forwardTo, itemsOf, openRef, openIn, openNew, openHere, menuItems, newAgentIn, newAgentRef, escape, get tapped() { return tapped && tapped.blockId; }, adopt,
-      pickOf, said, leaf, dropLeaf, parkLeaf, findIn, openChats, taskRef, focusField, pulled, entTile,
+      pickOf, said, leaf, dropLeaf, parkLeaf, findIn, openChats, taskRef, focusField, pulled, entTile, guest, guestSlot,
       tileOf, showIn, openedIn,
       // What the chat of that slot is asked for once it stands (wc-board-live.js tell).
       tell: (slot, place) => { if (L && L.tell) L.tell(slot, place); },

@@ -765,6 +765,7 @@
     function sync() {
       const on = !!d.on();
       const g = inGesture();
+      const moves = document.documentElement.classList.contains('lex-corner-moves');
       const L = layer.getBoundingClientRect();
       const rows = [];
       for (const f of frames.values()) {
@@ -801,10 +802,19 @@
         if (clip.t + clip.b >= H || clip.l + clip.rt >= W) { rows.push({ f, r: null }); continue; }
         const full = fullOf(h, wrap, r, clip, k);
         const edge = full ? null : edgeOf(h, r, k, W, H, clip, wrap);
-        rows.push({ f, r, W, H, k, clip, wrap, full, edge, notch: full ? null : notchOf(h, wrap, r, edge, k), holes: holesOf(h, r, k, wrap) });
+        // The window of Lex growing out of its button, or a new thing dissolving in it (lex-board.js growLex, swapLex): the
+        // frame is in this layer, not in the window, so it takes the window's opacity here, frame by frame.
+        let fade = null;
+        if (moves && wrap && wrap.classList.contains('is-float')) {
+          fade = 1;
+          for (let e = h; e; e = e.parentElement) { fade *= Number(getComputedStyle(e).opacity) || 0; if (e === wrap) break; }
+        }
+        rows.push({ f, r, W, H, k, clip, wrap, full, edge, fade, notch: full ? null : notchOf(h, wrap, r, edge, k), holes: holesOf(h, r, k, wrap) });
       }
-      for (const { f, r, W, H, k, clip, wrap, full, edge, notch, holes, over, panel } of rows) {
+      for (const { f, r, W, H, k, clip, wrap, full, edge, fade, notch, holes, over, panel } of rows) {
         const s = f.el.style;
+        const op = fade == null || fade >= 0.999 ? '' : String(Math.round(fade * 1000) / 1000);
+        if (s.opacity !== op) s.opacity = op;
         if (!r) {
           if (s.visibility !== 'hidden') s.visibility = 'hidden';
           if (W && H) { const w0 = `${W}px`; const h0 = `${H}px`; if (s.width !== w0) s.width = w0; if (s.height !== h0) s.height = h0; vhIn(f, H); }

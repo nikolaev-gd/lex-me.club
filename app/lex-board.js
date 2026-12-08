@@ -108,7 +108,7 @@
 //   LexBoard.create({ render(id, dims, tile), onChange(layout, label, delta, pull), more(id, anchor, { full }), known, nameOf(id),
 //            addAt({ x, y }), levelsAt(id, dims, tile), rowSel, outside, pulled(id, on, pull), dockable(id, ref),
 //            dock(id, spec), place(pull, fromId), pullMenu(at, items, node), contentMenu(id) → the items of a right click on the
-//            tile's content, window, lexRaised(id) })
+//            tile's content, window, lexRaised(id), lexFolded(id) })
 //        render(id, { w, h, key, size, width, height, full, cells: { w, h }, name }, tile) → the node of the tile, or null —
 //          not drawn (it keeps its cells). w, h, key and size are counted from the pixels in the cells of before (a column
 //          of 72, a row of 118, cellsOf): what a block draws follows its pixels, as it did; cells — its cells of the 8 × 6
@@ -119,7 +119,7 @@
 //          screen) → true when it opened a window of its own (the board does not change)
 //        → { el, layout, setLayout(l, still), refresh(), still(render), focus(id), unfocus(), focused, busy, carry(e, spec),
 //            dropAt(block, x, y), setLocked(on), hidden, cols, aim(cell | null), free, reveal, light, pullItems,
-//            lexUp, raiseLex(on), fold(), lexAnswered() }
+//            lexUp, raiseLex(on) (it grows out of the button), swapLex() (a new thing in it dissolves in), fold(), lexAnswered() }
 //        THE WHOLE BOARD (04.12.2026, docs/spec/20-chat.md, «Полный экран плитки»): a tile stands over the board with its ⋯
 //          (more(id, anchor, { full: true })) and the exit button on the right of its head; the corner of Lex folds into a
 //          button 44 at the bottom right of the board (a dot when Lex answered meanwhile — lexAnswered) and is raised over
@@ -1367,8 +1367,8 @@
       if (n.style.width !== w) n.style.width = w;
       if (n.style.height !== h) n.style.height = h;
     }
-    // Raised it stands at once, folded it goes at once (Gennady 07.12.2026: no growth out of the button — as the window of
-    // the corner stood before).
+    // Raised it grows out of the button L (Gennady 09.12.2026: «раскрывается плавно, вырастая из кнопки L», as the launchers
+    // of chat do; it stood at once 07.12–09.12.2026), folded it goes at once.
     function moveLex(wrap, on) {
       putFloat(wrap);
       wrap.classList.toggle('is-float', !!on);
@@ -1408,6 +1408,44 @@
     // too: visible in the hidden grid), its frame follows it there (wc-board-live.js follows its place) — nothing is drawn
     // anew, no frame moves in the page or loads again. Folded: hidden, only the button is drawn. quiet — no keys moved
     // (leaving the board).
+    // The motion of the window of Lex (ios/Lex/STANDARD.md, В6): it grows out of the button — scale 0.6 → 1 and opacity
+    // 0 → 1 from the middle of the button, 200 ms ease-out; raised already, a new thing in it comes by a dissolve of 120 ms.
+    // Only transform and opacity (the compositor). The live frame of its chat is in a layer of its own (wc-board-live.js):
+    // html.lex-corner-moves makes the layer follow the window in every frame of it and take its opacity. Less motion asked
+    // — at once, nothing moves.
+    const GROW_MS = 200;
+    const SWAP_MS = 120;
+    const EASE_OUT = 'cubic-bezier(0.2, 0, 0, 1)';
+    const lessMotion = () => !!(global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    let moving = 0;
+    function lexMoves(anim) {
+      const de = document.documentElement;
+      moving += 1;
+      de.classList.add('lex-corner-moves');
+      const end = () => { moving -= 1; if (!moving) de.classList.remove('lex-corner-moves'); };
+      anim.finished.then(end, end);
+    }
+    function growLex(wrap) {
+      if (!wrap || typeof wrap.animate !== 'function' || lessMotion() || !lexBtn) return;
+      const w = wrap.getBoundingClientRect();
+      const b = lexBtn.getBoundingClientRect();
+      if (!w.width || !b.width) return;
+      wrap.style.transformOrigin = `${Math.round(b.left + b.width / 2 - w.left)}px ${Math.round(b.top + b.height / 2 - w.top)}px`;
+      const a = wrap.animate([{ transform: 'scale(0.6)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: GROW_MS, easing: EASE_OUT });
+      const done = () => { if (wrap.style.transformOrigin) wrap.style.transformOrigin = ''; };
+      a.finished.then(done, done);
+      lexMoves(a);
+    }
+    // A new thing in the raised window (wc-board-corner.js): its content dissolves in, the window stays.
+    function swapLex() {
+      const wrap = wraps.get(CORNER) || null;
+      if (!lexUp || !wrap || lessMotion()) return false;
+      // Its content is the first child of the wrap (paint: the node of the tile), the rest is the wrap's own.
+      const el = wrap.firstElementChild || wrap;
+      if (typeof el.animate !== 'function') return false;
+      lexMoves(el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: SWAP_MS, easing: 'ease-out' }));
+      return true;
+    }
     function raiseLex(on, quiet) {
       on = !!on && lexShown();
       if (on && showLexTile()) return false;
@@ -1424,8 +1462,11 @@
       if (on) lexDot = false;
       el.classList.toggle('has-lex-up', on);
       if (wrap) moveLex(wrap, on);
+      if (on && wrap && !quiet) growLex(wrap);
       if (lexBtn) { lexBtn.setAttribute('aria-expanded', on ? 'true' : 'false'); lexBtn.lastChild.hidden = !lexDot; }
       if (on && o.lexRaised) o.lexRaised(c.id);
+      // Folded: what came into it from outside goes (wc-board-corner.js clear) — L raises the chat of Lex again.
+      if (!on && o.lexFolded) o.lexFolded(c.id);
       // Folded with the keys in it: they come back to the button (a hidden frame would keep them, Escape lost there).
       if (!on && !quiet && had && lexBtn && lexBtn.isConnected) { try { lexBtn.focus({ preventScroll: true }); } catch (_) { /* gone */ } }
       return true;
@@ -2325,6 +2366,7 @@
       // it was up); Lex answered (the dot on its button while it is folded).
       get lexUp() { return lexUp; },
       raiseLex: (on) => raiseLex(on),
+      swapLex: () => swapLex(),
       fold: () => raiseLex(false),
       lexAnswered() { if (!lexShown() || lexUp) return false; lexDot = true; paintLex(); return true; },
     };
