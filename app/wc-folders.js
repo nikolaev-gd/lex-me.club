@@ -33,7 +33,7 @@
   const READ_AGAIN = [1000, 5000, 15000];
   const NAME_MAX = 24;
   const WORDS = {
-    name_empty: 'Enter a name.', name_long: 'Name is too long.', name_taken: 'Name is taken.', no_folder: 'This folder is gone.',
+    name_empty: 'Enter a name.', name_long: 'Name is too long.', no_folder: 'This folder is gone.',
     no_chat: 'This chat is gone.', no_tab: 'This tab is gone.', too_many_folders: '30 folders at most.', too_many_chats: '500 chats at most.',
     sign_in: 'Sign in again.',
   };
@@ -353,18 +353,8 @@
       real,
       whenReal,
       isNew: (id) => alias.get(id) === '',
-      // The name is another's: All, a tab of the row or off it, another folder. but — the folder or the built-in tab named:
-      // its own name and its standard one are its.
-      taken(name, but) {
-        const k = nameKey(name);
-        const f = but && folder(but);
-        if (f && nameKey(f.title) === k) return false;
-        const t = but && !f && shown ? shown.row.concat(shown.off).find((x) => x.id === but) : null;
-        if (t && (nameKey(t.title) === k || (t.std && nameKey(t.std) === k))) return false;
-        const me = f ? f.id : t ? t.id : null;
-        return ['All', 'Telegram', 'WhatsApp', 'Max', 'Profi.ru'].concat(shown ? shown.row.concat(shown.off).filter((x) => x.id !== me).map((x) => x.title) : [])
-          .some((x) => nameKey(x) === k);
-      },
+      // No name is taken (Gennady 08.12.2026: «сделать так, чтобы ничего не было занято»): two tabs may have one name.
+      taken: () => false,
       create: createFolder,
       edit,
       rename,
@@ -380,7 +370,7 @@
     const n = nameOf(v);
     if (!nameKey(n)) return WORDS.name_empty;
     if ([...n].length > F.limits.name) return WORDS.name_long;
-    return F.taken(n, but) ? WORDS.name_taken : '';
+    return '';
   };
 
   // ── the window of a folder, the menus of the row, the submenu of a chat ──────────────────────────────────────────

@@ -2534,7 +2534,6 @@
       if (v == null) return;
       name = String(v).trim();
       if (!name) { body = 'Enter a name.'; continue; }
-      if (spacesReg.taken(name)) { body = 'Name is taken.'; continue; }
       break;
     }
     const id = spacesReg.add(name, icon);
@@ -2620,8 +2619,7 @@
         name.removeAttribute('role');
         name.removeAttribute('aria-label');
         const text = name.textContent;
-        // A name another space has is not taken: the old one stays.
-        if (keep && !spacesReg.taken(text, id)) {
+        if (keep) {
           const was = spacesReg.rename(id, text);
           if (was != null) today.remember(['*'], () => spacesReg.rename(id, was), 'Renamed a space');
         }

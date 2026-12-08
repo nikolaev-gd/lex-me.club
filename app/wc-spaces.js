@@ -89,11 +89,8 @@
     return out;
   }
   const newId = () => `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  // A name another space has (any case): «Name is taken». A built in one off the rail leaves its name free.
-  const taken = (own, name, except, hidden) => {
-    const n = clean(name).toLowerCase();
-    return BUILTIN.some((s) => !(hidden || []).includes(s.id) && s.name.toLowerCase() === n) || own.some((s) => s.id !== except && s.name.toLowerCase() === n);
-  };
+  // No name is taken (Gennady 08.12.2026): two spaces may have one name.
+  const taken = () => false;
   function add(own, name, icon) {
     if (own.length >= MAX_OWN) return null;
     let id = newId();
