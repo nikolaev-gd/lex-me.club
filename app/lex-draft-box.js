@@ -246,11 +246,19 @@
   // moves only when the nodes before it are another order (08.12.2026: the field of Edit through a drawing of its answer).
   // A node that does have to move (it stood elsewhere) moves by moveBefore where the engine has it (Chrome 133+, the Mac
   // app): an atomic move keeps its focus; elsewhere insertBefore, as before.
+  // The node that holds the caret (a field being typed in, 08.12.2026: Rename of a chat, an item of the shopping list) is
+  // the one that never moves while it stands: the nodes that come after it in the new order and stood before it go after
+  // it, not it before them — WebKit has no moveBefore, and there a field moved loses its caret and its words.
   function place(parent, nodes) {
     const keep = new Set(nodes);
     for (const n of [...parent.childNodes]) if (!keep.has(n)) n.remove();
+    const ae = parent.ownerDocument && parent.ownerDocument.activeElement;
+    const hold = ae && ae !== parent.ownerDocument.body
+      ? nodes.find((n) => n.parentNode === parent && n.contains && n.contains(ae)) || null : null;
     let at = parent.firstChild;
     for (const n of nodes) {
+      // the node held stays; the ones still standing before it come after it in the new order: each is put after it below
+      if (n === hold) { at = n.nextSibling; continue; }
       if (at === n) { at = n.nextSibling; continue; }
       let moved = false;
       if (typeof parent.moveBefore === 'function' && n.isConnected && parent.isConnected) {

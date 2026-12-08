@@ -229,16 +229,17 @@
       for (const o of ops) apply(o, l, homes);
       list = l;
       const seen = new Set();
+      // The rows laid in place (LexDraftBox.place): a row that stays is never taken out to be put back — the text of an item
+      // being edited keeps its field, its caret and its words while another device takes items away, adds or reorders them
+      // (08.12.2026: an item above taken away moved the edited row out and back; the field lost the caret, and its blur
+      // saved half of the words).
       const place = (host, items) => {
-        let at = 0;
-        for (const it of items) {
+        global.LexDraftBox.place(host, items.map((it) => {
           seen.add(it.id);
           const r = rowFor(it);
           r.set(it);
-          if (host.children[at] !== r.el) host.insertBefore(r.el, host.children[at] || null);
-          at += 1;
-        }
-        for (const n of [...host.children].slice(at)) n.remove();
+          return r.el;
+        }));
       };
       place(todoHost, l.todo);
       place(boughtHost, l.bought);
