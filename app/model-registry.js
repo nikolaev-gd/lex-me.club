@@ -861,6 +861,22 @@
       // setup, with historyConfig — without it the model answers it aloud.
       id: 'gemini-3.8-live', apiModel: 'gemini-3.8-live',
       provider: 'google', type: 'voice', label: 'G3.8 ♪ (Gemini 3.8)',
+    },
+    {
+      // Gemini 4 Live — the default voice of Lex since 2026-12-08 (task «Голос
+      // Lex: мгновенный старт на Gemini 4 Live»); 3.8 Live stays in the list,
+      // only the iPhone's sheet leaves it out. aistudio.google.com/docs/pricing,
+      // checked 2026-12-08: the same table as 3.8 Live (text 0.75 / 4.50, audio
+      // 3.00 / 12.00, image 1.00 per 1M tokens). Input 131 072, output 65 536.
+      //   Thinking: always MINIMAL (_shared/gemini-live-setup.ts) — fast answers
+      // and ordinary (blocking) function calls; LOW and up think in the
+      // background and allow only NON_BLOCKING functions, so the depth knob does
+      // not reach it. Live check 2026-12-08 (probe-gemini-live-voice.ts, three
+      // runs each): setup 0.9–1.8 s, first answer sound 1.87–1.98 s after the
+      // end of the phrase (3.8 Live: 1.78–1.88 s) — 1.5 s of it is the silence
+      // the hearing waits for. Same history rule as 3.8 (historyConfig).
+      id: 'gemini-4-live', apiModel: 'gemini-4-live',
+      provider: 'google', type: 'voice', label: 'G4 ♪ (Gemini 4 Live)',
       voiceDefault: true,
     },
     {
