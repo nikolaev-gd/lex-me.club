@@ -163,15 +163,19 @@
 /* A line of a chat (В7.34, `chat` of LexSection.row; Gennady 08.12.2026, «как в Telegram»): the name 600 in the full colour,
    read or not — the unread is told by the number and the dot alone; the description after « · » 400 in grey; 6 between the
    lines. « | » of a folder chat stays in the text and is drawn « · ». */
-.lex-section .lex-section-row.is-chat-line .lex-section-row-title { font-weight: 600; opacity: 1; color: var(--fg-dim, var(--fg-faint, var(--lex-section-muted, rgba(127, 127, 127, .95)))); }
+.lex-section .lex-section-row.is-chat-line .lex-section-row-title { font-weight: 600; opacity: 1; color: var(--lex-section-fg, var(--fg, inherit)); }
+/* A title with a description after « · »: the title takes the grey so the « … » of a cut description is grey; the name stays --fg.
+   A title without « · » (a group, a chat of an agent) is the name alone — all --fg (bug 08.12.2026: it went grey). */
+.lex-section .lex-section-row.is-chat-line .lex-section-row-title.has-desc { color: var(--fg-dim, var(--fg-faint, var(--lex-section-muted, rgba(127, 127, 127, .95)))); }
 .lex-section .lex-section-row.is-chat-line .lex-section-row-name { color: var(--lex-section-fg, var(--fg, inherit)); }
 /* «Untitled» of a chat of Lex not named yet is not a name: 400 in grey. */
 .lex-section .lex-section-row.is-chat-line.is-untitled .lex-section-row-title { font-weight: 400; color: var(--lex-section-muted, rgba(127, 127, 127, .95)); }
 .lex-section .lex-section-row.is-chat-line .lex-section-row-desc { font-weight: 400; color: var(--fg-dim, var(--fg-faint, var(--lex-section-muted, rgba(127, 127, 127, .95)))); }
 /* Gennady 08.12.2026: the description, the « … » of a cut title and the last message in the grey of Telegram's chat list (--fg-dim). */
 .lex-section .lex-section-row.is-chat-line .lex-section-row-sub { color: var(--fg-dim, var(--fg-faint, var(--lex-section-muted, rgba(127, 127, 127, .95)))); }
-.lex-section .lex-section-row-desc.is-bar > .lex-section-row-sep { display: none; }
-.lex-section .lex-section-row-desc.is-bar::before { content: '\00a0·\00a0'; }
+/* No dot between the name and the description (Gennady 08.12.2026: «убери эту точку»): the colour parts them, and 6 of air. */
+.lex-section .lex-section-row-sep { display: none; }
+.lex-section .lex-section-row-desc { margin-left: 6px; }
 .lex-section .lex-section-row.is-chat-line .lex-section-row-sub,
 .lex-section .lex-section-row.is-chat-line .lex-section-row-subline { margin-top: 6px; }
 .lex-section .lex-section-row.is-chat-line .lex-section-row-subline > .lex-section-row-sub { margin-top: 0; }

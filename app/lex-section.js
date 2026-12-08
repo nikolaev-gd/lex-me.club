@@ -242,6 +242,7 @@
     const n = make('span', 'lex-section-row-title');
     const p = splitTitle(title);
     if (!p.sep) { n.textContent = p.name; return n; }
+    n.classList.add('has-desc');
     n.appendChild(make('span', 'lex-section-row-name', p.name));
     const desc = make('span', `lex-section-row-desc${p.sep === ' | ' ? ' is-bar' : ''}`);
     desc.append(make('span', 'lex-section-row-sep', p.sep), p.rest);

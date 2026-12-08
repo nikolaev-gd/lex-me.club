@@ -1075,9 +1075,8 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   font-weight: 600;
   color: var(--fg);
 }
-.wc-conv-desc { font-weight: 400; color: var(--fg-muted); }
-.wc-conv-desc.is-bar > .wc-conv-sep { display: none; }
-.wc-conv-desc.is-bar::before { content: '\00a0·\00a0'; }
+.wc-conv-desc { font-weight: 400; color: var(--fg-dim); margin-left: 6px; }
+.wc-conv-sep { display: none; }
 /* «Untitled» is not a name: it stays grey and 400. */
 .wc-conv-title.is-untitled { color: var(--fg-muted); font-weight: 400; }
 /* The title and the draft of the chat under it (LexSection.draft): the draft is a second line 13 in grey,
