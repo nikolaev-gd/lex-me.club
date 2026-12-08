@@ -16,6 +16,16 @@
 //     call (OpenAI: «may come before or after the Response events»; Google: «no guaranteed ordering»), so the voice
 //     waits for it up to HEARD_WAIT_MS before asking, then asks with what there is.
 //
+//
+// Deeds (2026-12-08, the recipe's `tools.deeds`, asked with meta.voiceDeeds: 1): every call of a declared function goes
+// to the door voice-do as it is (name and arguments) and is answered by its own frame the moment its answer is ready —
+// a quick one never waits for a long one. The quick ones hold the turn as ask_lex did; the long ones (`deeds.slow`,
+// declared NON_BLOCKING to Google by the server) do not: the person talks on, other calls go and are answered, and the
+// late answer goes to the provider (Google: scheduling WHEN_IDLE; a `quiet` one SILENT, OpenAI without response.create)
+// with a word `told` to the door. Only the functions
+// of `deeds.heard` wait for a late transcription; the rest go with what was heard by the call. A recipe without deeds
+// keeps the old way (run), word for word — the extension asks no deeds.
+//
 // This file holds what both voices (voice/gemini-live.js and the OpenAI realtime paths: voice/openai-realtime.js in
 // the extension, webchat/wc-voice.js on the page) share: the runner of the calls, the frames of the answers, the tail
 // of the main chat the voice reads. Asking Lex itself is the surface's (the message LEX_DIRECT_VOICE_ASK, answered by
@@ -57,12 +67,20 @@
     return s.length > TEXT_MAX ? s.slice(0, TEXT_MAX) + CUT_TAIL : s;
   }
 
-  // What the prep of a direct call says about its functions ({names, nonBlocking} — LexDirectMode toolsOf) →
-  // {names: Set, nonBlocking}. Nothing declared — an empty set: a call is then answered with an error.
+  // The door's wait for a quick deed and for a long one (`deeds.slow`), as on the iPhone.
+  const DEED_MS = 20000;
+  const SLOW_DEED_MS = 75000;
+  const nameSet = (list) => new Set(Array.isArray(list) ? list.filter((n) => typeof n === 'string' && n) : []);
+
+  // What the prep of a direct call says about its functions ({names, nonBlocking, deeds?} — LexDirectMode toolsOf) →
+  // {names: Set, nonBlocking, deeds: {door, slow: Set, heard: Set} | null}. Nothing declared — an empty set: a call is
+  // then answered with an error.
   function declared(tools) {
     const names = new Set();
     if (tools && Array.isArray(tools.names)) for (const n of tools.names) if (typeof n === 'string' && n) names.add(n);
-    return { names, nonBlocking: !!(tools && tools.nonBlocking === true) };
+    const dd = tools && tools.deeds && typeof tools.deeds === 'object' ? tools.deeds : null;
+    const deeds = dd ? { door: typeof dd.door === 'string' ? dd.door : '', slow: nameSet(dd.slow), heard: nameSet(dd.heard) } : null;
+    return { names, nonBlocking: !!(tools && tools.nonBlocking === true), deeds };
   }
 
   // The frame of the answers to Google, the server's toolResponseFrame field for field.
@@ -76,6 +94,19 @@
       return r;
     });
     return { toolResponse: { functionResponses } };
+  }
+
+  // The frame of one deed's answer to Google (deeds: every call its own frame). A long function's late answer is
+  // scheduling WHEN_IDLE — beside `response`, as Google's FunctionResponse has it: inside it gemini-4-live closed the
+  // socket with 1007 «Invalid value at tool_response.function_responses[0].scheduling» (probe 08.12.2026). A quick
+  // (blocking) function's answer never has the field. A quiet answer of a long one (the door's `quiet`: e.g. the deed
+  // was cancelled by his «забей») goes SILENT — into the context, nothing said.
+  function geminiDeedFrame(a) {
+    const text = clip(a.text);
+    const r = { name: a.name, response: a.isError ? { error: text } : { output: text } };
+    if (a.id) r.id = a.id;
+    if (a.slow) r.scheduling = a.quiet ? 'SILENT' : 'WHEN_IDLE';
+    return { toolResponse: { functionResponses: [r] } };
   }
 
   // Google's toolCall frame → [{id, name, args}].
@@ -112,9 +143,11 @@
   }
 
   // A response.done whose output holds a function call: the filler's response — the pair stays open for the answer.
-  function responseHasCall(ev) {
+  // holds(name) — whether a call of that function holds the turn (deeds: a long one does not, its filler closes the
+  // pair at once); none — every call does.
+  function responseHasCall(ev, holds) {
     const out = ev && ev.response && Array.isArray(ev.response.output) ? ev.response.output : [];
-    return out.some((o) => o && o.type === 'function_call');
+    return out.some((o) => o && o.type === 'function_call' && (typeof holds !== 'function' || holds(o.name)));
   }
 
   // The usage of two OpenAI responses of one pair, summed field by field (numbers, nested details too).
@@ -146,16 +179,25 @@
     return list.slice(start);
   }
 
-  // The calls of one conversation. o: { tools ({names, nonBlocking} from the prep), ask(question, id, heard) →
-  // Promise<{text, isError}> | null (no door — every call answers an error), log? }. run(fresh, heard?): heard — his
-  // words of the turn, a string or a function giving them (it may wait for a late transcription); read once per batch,
-  // only when a call goes to the door. None — the door gets none.
+  // The calls of one conversation. o: { tools ({names, nonBlocking, deeds?} from the prep), ask(question, id, heard) →
+  // Promise<{text, isError}> | null (no door — every call answers an error), deed(name, args, id, heard, slow) →
+  // Promise<{text, isError, job, client, quiet}> | null (the door voice-do; a recipe with deeds), log? }. run(fresh, heard?):
+  // heard — his words of the turn, a string or a function giving them (it may wait for a late transcription); read once
+  // per batch, only when a call goes to the door. None — the door gets none. each(fresh, heard, onAnswer) — the deeds'
+  // way: every call on its own, onAnswer(answer) as soon as its answer is ready; heard(now) is asked per call, now —
+  // true for a function outside deeds.heard (what was heard by the call, no wait).
   function createRunner(o) {
     const opts = o || {};
     const t = declared(opts.tools);
     const seen = new Set();
     const cancelled = new Set();
     let inFlight = 0;
+    let slowOut = 0;
+    let used = false;
+    const isSlow = (name) => !!(t.deeds && t.deeds.slow.has(name));
+    // Whether a call of the function holds the turn: without deeds every call does (the filler and the answer are one
+    // turn); with deeds only a quick one.
+    const holds = (name) => !t.deeds || !t.deeds.slow.has(name);
     const uuid = () => (global.crypto && typeof global.crypto.randomUUID === 'function')
       ? global.crypto.randomUUID() : 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
     // The calls not answered yet: the same call twice is answered once.
@@ -195,16 +237,56 @@
         return answers;
       } finally { inFlight -= 1; }
     }
+    // The deeds' way: every call goes to the door at once and on its own, its answer → onAnswer the moment it is ready
+    // ({id, name, text, isError, slow, job, client, quiet, cancelled}); a quick call never waits for a long one of the batch.
+    // → a promise of all of them done.
+    function each(fresh, heardOf, onAnswer) {
+      return Promise.all((fresh || []).map(async (f) => {
+        const slow = isSlow(f.name);
+        inFlight += 1;
+        if (slow) slowOut += 1;
+        let a;
+        try {
+          if (!t.names.has(f.name)) a = { text: ERR.noFunction(f.name), isError: true };
+          else if (typeof opts.deed !== 'function') a = { text: ERR.noAsk, isError: true };
+          else {
+            let heard = '';
+            const now = !(t.deeds && t.deeds.heard.has(f.name));
+            try { heard = heardWords(typeof heardOf === 'function' ? await heardOf(now) : heardOf); } catch (_) { heard = ''; }
+            used = true;
+            try { a = (await opts.deed(f.name, f.args || {}, uuid(), heard, slow)) || { text: ERR.broke, isError: true }; }
+            catch (_) { a = { text: ERR.broke, isError: true }; }
+          }
+        } finally {
+          inFlight -= 1;
+          if (slow) slowOut -= 1;
+        }
+        const answer = {
+          id: f.id, name: f.name, text: String(a.text || ''), isError: a.isError === true, slow,
+          job: typeof a.job === 'string' && a.job ? a.job : null,
+          client: a.client && typeof a.client === 'object' ? a.client : null,
+          // Given to the provider without a request to speak (only a long one's: a quick one is blocking).
+          quiet: slow && a.quiet === true,
+          // A cancel may come while the door works.
+          cancelled: !!(f.id && cancelled.has(f.id)),
+        };
+        try { if (typeof onAnswer === 'function') onAnswer(answer); } catch (_) {}
+        return answer;
+      }));
+    }
     return {
-      names: t.names, nonBlocking: t.nonBlocking, take, cancel, run,
+      names: t.names, nonBlocking: t.nonBlocking, deeds: t.deeds, take, cancel, run, each, isSlow, holds,
       inFlight: () => inFlight,
+      slowInFlight: () => slowOut,
+      // Whether a call of this conversation went to the door voice-do (the hang-up word is sent only then).
+      used: () => used,
       any: () => t.names.size > 0,
     };
   }
 
   global.LexVoiceTools = Object.freeze({
-    TEXT_MAX, CUT_TAIL, TAIL_CHARS, ERR, HEARD_MAX, HEARD_WAIT_MS,
-    clip, declared, geminiResponseFrame, geminiCalls, openaiCall, openaiAnswerEvents, responseHasCall, sumUsage, voiceTail,
+    TEXT_MAX, CUT_TAIL, TAIL_CHARS, ERR, HEARD_MAX, HEARD_WAIT_MS, DEED_MS, SLOW_DEED_MS,
+    clip, declared, geminiResponseFrame, geminiDeedFrame, geminiCalls, openaiCall, openaiAnswerEvents, responseHasCall, sumUsage, voiceTail,
     heardWords, waitUntil, createRunner,
   });
 })(typeof self !== 'undefined' ? self : globalThis);

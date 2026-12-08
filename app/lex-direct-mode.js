@@ -820,9 +820,12 @@
     // waits for it — with a long wait (the strong model answers in tens of seconds; the iPhone waits 75 s too).
     const ASK_TIMEOUT_MS = 75000;
     function askLex(body) { return h.call('voice-ask', body, { timeoutMs: ASK_TIMEOUT_MS }); }
+    // The door voice-do (a deed of the direct voice, and its words told and hangup): a request of its own too, the wait
+    // the caller's (a quick deed 20 s, a long one 75 s).
+    function voiceDo(door, body, timeoutMs) { return h.call(door, body, { timeoutMs }); }
     return Object.freeze({
       reload, seeAccount, refresh, ensure, isDirect, prefetch, warm, recipe, slotsFor,
-      voice, report, failure, flush, pending, wipe, askLex,
+      voice, report, failure, flush, pending, wipe, askLex, voiceDo,
       config: () => cfg,
       speech: () => (cfg && cfg.speech) || null,
     });
@@ -849,16 +852,25 @@
     if (/^__lex_standalone__[0-9]+$/.test(k)) return 'standalone';
     return k;
   }
-  // The functions a voice recipe declares → {names, nonBlocking} or null. The server names them in `recipe.tools`
-  // (the main chat's ask_lex, 2026-11-22); a recipe without it — read from Google's setup or OpenAI's session.
+  // The functions a voice recipe declares → {names, nonBlocking, deeds?} or null. The server names them in
+  // `recipe.tools` (the main chat's ask_lex, 2026-11-22); a recipe without it — read from Google's setup or OpenAI's
+  // session. `deeds` (2026-12-08, only to a body with meta.voiceDeeds) — every call goes to the door voice-do
+  // ({v, door, slow, heard}); none — the field is not there at all.
+  function deedsOf(dd) {
+    if (!dd || typeof dd !== 'object' || typeof dd.door !== 'string' || !dd.door) return null;
+    const list = (x) => (Array.isArray(x) ? x.filter((n) => typeof n === 'string' && n) : []);
+    return { v: Number(dd.v) || 1, door: dd.door, slow: list(dd.slow), heard: list(dd.heard) };
+  }
   function toolsOf(rc) {
     if (!rc || typeof rc !== 'object') return null;
     const names = [];
     let nonBlocking = false;
+    let deeds = null;
     const add = (n) => { if (typeof n === 'string' && n && !names.includes(n)) names.push(n); };
     if (rc.tools && Array.isArray(rc.tools.names)) {
       rc.tools.names.forEach(add);
       nonBlocking = rc.tools.nonBlocking === true;
+      deeds = deedsOf(rc.tools.deeds);
     } else {
       const setup = rc.connect && rc.connect.firstFrame && rc.connect.firstFrame.setup;
       for (const t of (setup && Array.isArray(setup.tools)) ? setup.tools : []) {
@@ -870,7 +882,13 @@
       const sess = rc.session || (rc.connect && rc.connect.session) || null;
       for (const t of (sess && Array.isArray(sess.tools)) ? sess.tools : []) if (t && t.type === 'function') add(t.name);
     }
-    return names.length ? { names, nonBlocking } : null;
+    if (!names.length) return null;
+    return deeds ? { names, nonBlocking, deeds } : { names, nonBlocking };
+  }
+  // The door of a deeds recipe ("/functions/v1/llm-proxy/voice-do") → the name of the door host.call() takes.
+  function deedDoorName(door) {
+    const m = /\/llm-proxy\/([A-Za-z0-9_-]+)\/?$/.exec(String(door || ''));
+    return m ? m[1] : 'voice-do';
   }
   // The fields of an OpenAI recipe's session that go in the first session.update once the data channel is open
   // (tools, tool_choice) → {tools, tool_choice} or null.
@@ -904,7 +922,10 @@
       // askLex: "all" — this client answers ask_lex in every chat and with both voices (2026-11-22, as the iPhone):
       // the server then gives a section's chat and the OpenAI voice of the main chat a direct recipe too. It is a
       // part of the key as well: a recipe held without it (the server's way) is not taken for one with it.
+      // voiceDeeds: 1 — this client carries the deeds of the voice (o.deeds: the page; the extension does not ask):
+      // the main chat's recipe then names `tools.deeds`. In the key too, as askLex.
       const meta = Object.assign({ videoId: meta0.videoId || null, surface, askLex: 'all' },
+        o.deeds === 1 ? { voiceDeeds: 1 } : {},
         meta0.newsChat === true ? { newsChat: true } : {}, o.promptMeta(refs) || {});
       const body = {
         model: m.model,
@@ -1018,6 +1039,7 @@
     function end(callId, reason) {
       const c = of(callId);
       if (c && c.ended) return;
+      hangup(callId);
       if (c) c.ended = true;
       if (!c || c.startQueued) enqueue(callId, Object.assign({ end: true }, reason ? { reason } : {}));
       forgetLater(callId);
@@ -1059,7 +1081,68 @@
       log('voice-ask: refused HTTP ' + (r && r.status) + ' ' + (j.stage || '') + ' in ' + ms + ' ms');
       return { text: 'Lex did not answer (HTTP ' + (r && r.status) + ').', isError: true };
     }
-    return { of, prep, started, failed, enqueue, end, voiceCmd, forgetLater, warmVoice, warmList, ask, log };
+    // A deed of the direct voice (LEX_DIRECT_VOICE_DO {callId, name, args, id, heard?}, a recipe with tools.deeds): the
+    // door voice-do with this call's chat → {text, isError, job, client, quiet}. A refusal, a broken line or the wait over is
+    // an error output, as voice-ask's. The log: a line per call — the function, the door's ms, the answer's length,
+    // error or not; never his words or the text.
+    async function deed(m, ctx) {
+      const c = of(m && m.callId);
+      const dd = c && c.tools && c.tools.deeds;
+      if (!dd) return { text: 'Lex cannot be asked from this conversation.', isError: true };
+      const name = String((m && m.name) || '');
+      const slow = dd.slow.includes(name);
+      const heard = typeof m.heard === 'string' ? m.heard.replace(/\s+/g, ' ').trim().slice(0, 4000) : '';
+      const body = {
+        name, args: (m.args && typeof m.args === 'object') ? m.args : {}, chatKey: c.start.chatKey || '', callId: m.callId,
+        id: (typeof m.id === 'string' && m.id) ? m.id : uuid(), heard, asks: 1,
+      };
+      try {
+        const sid = await o.sessionFor(ctx || c.ctx, c.surface);
+        if (Number.isSafeInteger(Number(sid)) && Number(sid) > 0) body.sessionId = Number(sid);
+      } catch (_) {}
+      c.doorUsed = true;
+      const at = Date.now();
+      let r;
+      try { r = await d.voiceDo(deedDoorName(dd.door), body, slow ? 75000 : 20000); } catch (e) {
+        log('voice-do: ' + name + ' broke in ' + (Date.now() - at) + ' ms');
+        return { text: 'Lex did not answer: the line broke.', isError: true };
+      }
+      const j = (r && r.json) || {};
+      const ms = Date.now() - at;
+      if (r && r.status >= 200 && r.status < 300 && typeof j.text === 'string') {
+        const isError = j.isError === true;
+        log('voice-do: ' + name + ' in ' + ms + ' ms (server ' + (j.ms != null ? j.ms : '-') + ' ms), ' + j.text.length + ' chars' + (isError ? ', error' : '') + (j.job ? ', job' : '') + (j.quiet === true ? ', quiet' : ''));
+        return {
+          text: j.text, isError,
+          job: typeof j.job === 'string' && j.job ? j.job : null,
+          client: j.client && typeof j.client === 'object' ? j.client : null,
+          quiet: j.quiet === true,
+        };
+      }
+      log('voice-do: ' + name + ' refused HTTP ' + (r && r.status) + ' ' + (j.stage || '') + ' in ' + ms + ' ms');
+      return { text: 'Lex did not answer (HTTP ' + (r && r.status) + ').', isError: true };
+    }
+    // The door's own words (not from the model; sent and not waited for, never repeated): `told` — a long deed's
+    // answer went to the provider while the conversation was open (else the server lays it in the chat itself in 10 s);
+    // `hangup` — the call ended, sent once and only if a deed of it went to the door.
+    function word(c, callId, name, args) {
+      const body = { name, args, callId, chatKey: c.start.chatKey || '' };
+      d.voiceDo(deedDoorName(c.tools.deeds.door), body, 10000)
+        .then((r) => { if (!r || r.status < 200 || r.status >= 300) log('voice-do: ' + name + ' refused HTTP ' + (r && r.status)); })
+        .catch(() => log('voice-do: ' + name + ' broke'));
+    }
+    function told(m) {
+      const c = of(m && m.callId);
+      if (!c || c.ended || !c.tools || !c.tools.deeds || typeof m.job !== 'string' || !m.job) return;
+      word(c, m.callId, 'told', { job: m.job });
+    }
+    function hangup(callId) {
+      const c = of(callId);
+      if (!c || !c.doorUsed || c.hungUp || !c.tools || !c.tools.deeds) return;
+      c.hungUp = true;
+      word(c, callId, 'hangup', {});
+    }
+    return { of, prep, started, failed, enqueue, end, voiceCmd, forgetLater, warmVoice, warmList, ask, deed, told, hangup, log };
   }
 
   global.LexDirectMode = Object.freeze({

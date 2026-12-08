@@ -159,6 +159,19 @@
     let toolRunner = null;
     let toolHold = false;
     let toolAnswered = false;
+    // Deeds (a recipe with tools.deeds): the quick calls out and not answered yet — only they hold the turn; a long one
+    // (deeds.slow) lets the talk go on and its late answer is a turn of its own («Готово…», a pair without his words).
+    const fastOut = new Set();
+    // Late answers of long deeds sent to Google (WHEN_IDLE) whose «Готово…» turn has not come yet. That turn has no words
+    // of his: its first frame opens no place for his line — otherwise the turn ends without his words and the page
+    // shows «Didn't catch that» above «Готово…» (live run 08.12.2026). lateTurn — the turn now going is such a one.
+    // Only within LATE_TURN_MS of the late frame (its first sound comes 0.66–0.74 s after it, probe 08.12.2026): should
+    // Google fold «Готово…» into a turn of his, a turn much later is not taken for it — his place would then open under
+    // the answer.
+    let lateDue = 0;
+    let lateAt = 0;
+    let lateTurn = false;
+    const LATE_TURN_MS = 20000;
     // Сколько звука ответа этого хода пришло и сколько из него прозвучало до
     // обрыва. Google шлёт текст ответа быстрее, чем звук успевает проиграться:
     // замер 2026-09-26 — перебили на 5,5 с из 16,9 с пришедшего звука, а
@@ -515,9 +528,11 @@
             toolRunner = global.LexVoiceTools.createRunner({
               tools: prep.tools,
               ask: (question, id, heard) => host.send({ type: 'LEX_DIRECT_VOICE_ASK', callId: askCall, question, id, ...(heard ? { heard } : {}) }),
+              deed: (name, args, id, heard) => host.send({ type: 'LEX_DIRECT_VOICE_DO', callId: askCall, name, args, id, ...(heard ? { heard } : {}) }),
             });
             if (Array.isArray(priorTurns)) priorTurns = global.LexVoiceTools.voiceTail(priorTurns);
-            log('direct: functions', Array.from(toolRunner.names).join(', ') + (toolRunner.nonBlocking ? ' (in the background)' : ''));
+            log('direct: functions', Array.from(toolRunner.names).join(', ') + (toolRunner.nonBlocking ? ' (in the background)' : '')
+              + (toolRunner.deeds ? ' — deeds, long: ' + (Array.from(toolRunner.deeds.slow).join(', ') || 'none') : ''));
           }
         } else if (prep && prep.why) {
           log('direct: not this time —', prep.why);
@@ -1010,7 +1025,14 @@
         // v1.13.0: emit синтетический onUserSpeechStarted на ПЕРВОМ serverContent
         // хода — ДО transcript deltas и ДО modelTurn audio. Surface pre-create
         // user bubble — гарантирует порядок user → assistant.
-        if (!speechStartedEmittedThisTurn && !onlyTurnEnd && !closed) {
+        // A turn that opens with the model's own frame while a late answer is due and nothing of his is heard — the
+        // «Готово…» of a long deed: no place for his line. Should his words come in it after all, the place opens then.
+        const hisNow = !!(sc.inputTranscription && visibleText(String(sc.inputTranscription.text || '')));
+        if (lateDue > 0 && performance.now() - lateAt > LATE_TURN_MS) lateDue = 0;
+        if (!speechStartedEmittedThisTurn && !onlyTurnEnd && !closed && lateDue > 0 && !lateTurn && !hisNow && !turnUserText.trim()) {
+          lateTurn = true;
+        }
+        if (!speechStartedEmittedThisTurn && !onlyTurnEnd && !closed && (!lateTurn || hisNow)) {
           speechStartedEmittedThisTurn = true;
           try { cb.onUserSpeechStarted && cb.onUserSpeechStarted({ itemId: `${pairId()}-u` }); } catch (_) {}
         }
@@ -1119,12 +1141,15 @@
       if (data.toolCallCancellation) {
         const ids = Array.isArray(data.toolCallCancellation.ids) ? data.toolCallCancellation.ids : [];
         runner.cancel(ids);
-        toolHold = false;
+        for (const id of ids) fastOut.delete(id);
+        // Deeds: a quick call still out keeps holding the turn.
+        if (!runner.deeds || fastOut.size === 0) toolHold = false;
         log('tools: calls cancelled by Google:', ids.join(', '));
         return;
       }
       const fresh = runner.take(T.geminiCalls(data));
       if (!fresh.length) return;
+      if (runner.deeds) { handleDeeds(runner, fresh); return; }
       toolHold = true;
       toolAnswered = false;
       const at = performance.now();
@@ -1151,6 +1176,64 @@
         bumpIdle();
         log('tools: toolResponse sent +' + ms + ' ms:', answers.map((a) => a.name + (a.isError ? ' (error)' : '') + ' ' + a.text.length + ' chars').join(', ')
           + (live.length < answers.length ? ' — ' + (answers.length - live.length) + ' cancelled, not sent' : ''));
+      });
+    }
+
+    // The deeds' way (a recipe with tools.deeds): every call to the door voice-do on its own, answered by its own frame
+    // as soon as its answer is ready. A quick call holds the turn (its filler and its answer are one pair); a long one
+    // (deeds.slow, NON_BLOCKING at Google) does not — its filler closes the pair, the talk goes on, and its late answer
+    // goes with scheduling WHEN_IDLE (Google lets the model finish and say «Готово…» as a turn of its own, a pair
+    // without his words; a quiet one SILENT — nothing said), then the word `told` with its job. The conversation closed
+    // by then — nothing is sent: the server lays the answer in the chat itself.
+    function handleDeeds(runner, fresh) {
+      const T = global.LexVoiceTools;
+      const sock = ws;
+      const at = performance.now();
+      const quick = fresh.filter((f) => runner.holds(f.name));
+      if (quick.length) {
+        for (const f of quick) if (f.id) fastOut.add(f.id);
+        toolHold = true;
+        toolAnswered = false;
+      }
+      for (const f of fresh) log('tools: toolCall', f.name, 'id', f.id, runner.isSlow(f.name) ? '(long)' : '(quick)');
+      // His words of this turn up to the call (Google's inputTranscription); only a function of deeds.heard waits for a
+      // late transcription, the rest go with what was heard by the call (maybe nothing).
+      const heardAt = turnUserText;
+      const heard = (now) => (now || heardAt.trim()) ? heardAt
+        : T.waitUntil(() => closed || !!turnUserText.trim(), T.HEARD_WAIT_MS).then(() => turnUserText);
+      runner.each(fresh, heard, (a) => {
+        const ms = Math.round(performance.now() - at);
+        if (a.id) fastOut.delete(a.id);
+        if (closed || !sock || ws !== sock || sock.readyState !== WebSocket.OPEN) {
+          log('tools: the answer did not go — the conversation is closed (+' + ms + ' ms):', a.name);
+          return;
+        }
+        if (a.cancelled) {
+          if (!a.slow && fastOut.size === 0 && !toolAnswered) toolHold = false;
+          log('tools: ' + a.name + ' cancelled by Google, not sent (+' + ms + ' ms)');
+          return;
+        }
+        try { sock.send(JSON.stringify(T.geminiDeedFrame(a))); } catch (err) { warn('tools: toolResponse send failed:', err); return; }
+        // A quick answer: the model speaks it next — that turn's end closes the pair. A long one's late answer touches
+        // no hold: «Готово…» is its own turn.
+        if (!a.slow) toolAnswered = true;
+        else if (!a.quiet) { lateDue += 1; lateAt = performance.now(); }
+        bumpIdle();
+        log('tools: toolResponse sent +' + ms + ' ms:', a.name + (a.slow ? (a.quiet ? ' (long, silent)' : ' (long, when idle)') : '') + (a.isError ? ' (error)' : '') + ' ' + a.text.length + ' chars');
+        if (a.job) { try { host.post({ type: 'LEX_DIRECT_VOICE_TOLD', callId: directCall && directCall.callId, job: a.job }); } catch (_) {} }
+        const href = a.client && typeof a.client.open === 'string' ? a.client.open : '';
+        if (href) openAfterAnswer(href, turnIndex);
+      });
+    }
+    // client.open of a deed's answer: opened once the voice has said that answer — its turn ended (the pair closed after
+    // the answer went) and its sound played out — but no later than OPEN_WAIT_MS. Leaving the chat ends the call as any
+    // leaving does.
+    const OPEN_WAIT_MS = 6000;
+    function openAfterAnswer(href, turnAt) {
+      const T = global.LexVoiceTools;
+      T.waitUntil(() => closed || (turnIndex > turnAt && !teacherSpeaking), OPEN_WAIT_MS).then(() => {
+        log('tools: opening the link of the answer');
+        try { cb.onOpenLink && cb.onOpenLink(href); } catch (_) {}
       });
     }
 
@@ -1198,6 +1281,9 @@
       // следующую пару — минимум сверху был бы вторым списанием того же хода.
       const answered = closed && (!!streamedText || teacherSpokeThisTurn);
 
+      // The «Готово…» turn said (the model spoke, no words of his): that late answer is no longer due.
+      if (lateTurn && !userText && streamedText) lateDue = Math.max(0, lateDue - 1);
+      lateTurn = false;
       // Сбросить ход ДО любых await: следующий кадр уже про новый ход.
       turnIndex += 1;
       turnUserText = '';
@@ -1780,6 +1866,8 @@
       // Страница: поток микрофона и «учитель говорит».
       onLocalStream: cfg.onLocalStream,
       onTeacherSpeaking: cfg.onTeacherSpeaking,
+      // A deed's answer names a link of Lex to open (client.open, deeds 2026-12-08): the surface opens it its own way.
+      onOpenLink: cfg.onOpenLink,
     };
   }
 

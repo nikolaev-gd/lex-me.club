@@ -701,7 +701,8 @@
     if (!mode || !global.LexDirectMode) return null;
     if (!directCallsObj) {
       directCallsObj = global.LexDirectMode.createVoiceCalls({
-        direct: mode, asks: 1, promptMeta, sessionFor: (ctx) => Promise.resolve(ctx && ctx.sessionId != null ? ctx.sessionId : null),
+        // deeds: 1 — this page carries the deeds of the voice (the door voice-do, meta.voiceDeeds of the recipe body).
+        direct: mode, asks: 1, deeds: 1, promptMeta, sessionFor: (ctx) => Promise.resolve(ctx && ctx.sessionId != null ? ctx.sessionId : null),
         store: (global.WcDirect && global.WcDirect.store) || null, log,
       });
     }
@@ -819,6 +820,7 @@
     const fresh = d.tools.take([call]);
     if (!fresh.length) return;
     const at = performance.now();
+    if (d.tools.deeds) { directDeeds(d, fresh, channel, at); return; }
     log('tools: function_call', call.name, 'id', call.id, ', question', String((call.args && call.args.question) || '').length, 'chars');
     // His words of this turn up to the call: OpenAI's transcription of his input audio (never the model's text). It
     // runs apart from the answer and may come after the call: wait for his items still being transcribed, a little.
@@ -831,6 +833,62 @@
       bumpDirectIdle();
       log('tools: function_call_output sent +' + ms + ' ms:', answers.map((a) => a.name + (a.isError ? ' (error)' : '') + ' ' + a.text.length + ' chars').join(', '));
     });
+  }
+  // The deeds of the voice (a recipe with tools.deeds, voice/voice-tools.js each): every call to the door voice-do on
+  // its own, its answer to OpenAI as soon as it is ready — a quick one never waits for a long one. Only a function of
+  // deeds.heard waits for his words still being transcribed; the rest go with what was heard by the call.
+  function directDeeds(d, fresh, channel, at) {
+    const T = global.LexVoiceTools;
+    for (const f of fresh) log('tools: function_call', f.name, 'id', f.id, d.tools.isSlow(f.name) ? '(long)' : '(quick)');
+    const heard = (now) => (now ? Promise.resolve() : T.waitUntil(() => direct !== d || !d.turn || d.turn.pending.size === 0, T.HEARD_WAIT_MS))
+      .then(() => (d.turn ? d.turn.userText : ''));
+    d.tools.each(fresh, heard, (a) => directDeedAnswer(d, channel, a, Math.round(performance.now() - at)));
+  }
+  // The one place a deed's answer goes to OpenAI — a long function's late one too: its output at once, then the request
+  // to speak (response.create) only when no response is open and he is not speaking — else at the response.done that
+  // leaves none open (OpenAI refuses a second active response: conversation_already_has_active_response); a response
+  // created after the output reads it anyway. A quiet answer (the door's `quiet`) asks nothing. Then the word `told`
+  // with the job. The conversation closed by then — nothing goes: the server lays the answer in the chat itself.
+  function directDeedAnswer(d, channel, a, ms) {
+    if (direct !== d || !channel || channel.readyState !== 'open') { log('tools: the answer did not go — the conversation is closed (+' + ms + ' ms):', a.name); return; }
+    if (a.cancelled) return;
+    const T = global.LexVoiceTools;
+    d.channel = channel;
+    try { channel.send(JSON.stringify(T.openaiAnswerEvents(a)[0])); } catch (_) { return; }
+    if (!a.quiet) { d.asked += 1; d.createPending = true; directCreate(d); }
+    bumpDirectIdle();
+    log('tools: function_call_output sent +' + ms + ' ms:', a.name + (a.slow ? (a.quiet ? ' (long, quiet)' : ' (long)') : '') + (a.isError ? ' (error)' : '') + ' ' + a.text.length + ' chars');
+    if (a.job && d.calls) d.calls.told({ callId: d.callId, job: a.job });
+    const href = a.client && typeof a.client.open === 'string' ? a.client.open : '';
+    if (href) directOpenAfter(d, href, d.seq);
+  }
+  // Our request is tagged (metadata lex: deed) and counts as open until its response.created: an output added in between
+  // is not read by that response (it is built from the conversation as the request found it), so it waits for that
+  // response's end — a second request then would be refused and the answer never said.
+  function directCreate(d) {
+    if (!d.createPending || direct !== d || d.creating || d.open.size > 0 || d.speaking || !d.channel || d.channel.readyState !== 'open') return;
+    d.createPending = false;
+    d.creating = true;
+    d.createdFor = d.asked;
+    try { d.channel.send(JSON.stringify({ type: 'response.create', response: { metadata: { lex: 'deed' } } })); } catch (_) { d.creating = false; }
+  }
+  // client.open of a deed's answer: opened once the voice has said that answer — the pair after it closed and its sound
+  // stopped — but no later than 6 s. Leaving the chat ends the call as any leaving does (wc-app.js endVoiceOnLeave).
+  function directOpenAfter(d, href, seqAt) {
+    global.LexVoiceTools.waitUntil(() => direct !== d || (d.seq > seqAt && !d.audioOn), 6000).then(() => {
+      if (direct !== d) return;
+      log('tools: opening the link of the answer');
+      openLexHref(href);
+    });
+  }
+  // A link of Lex (lex://…) opened the page's usual way: the parse of lex-links.js, then the press on a link of Lex
+  // (wc-app.js __lexGo → openLexLink).
+  function openLexHref(href) {
+    try {
+      const go = global.LexLinks && typeof global.LexLinks.go === 'function' ? global.LexLinks.go(href) : null;
+      if (go && typeof global.__lexGo === 'function') global.__lexGo(go.place, go.msg || null);
+      else log('tools: the link of the answer is not a link of Lex');
+    } catch (e) { log('tools: the link did not open: ' + (e && e.message)); }
   }
   function clearDirectTimers() {
     if (!direct) return;
@@ -847,9 +905,28 @@
     switch (ev.type) {
       case 'response.created':
         if (ev.response && ev.response.id) d.open.add(ev.response.id);
+        if (ev.response && ev.response.metadata && ev.response.metadata.lex === 'deed') {
+          // Ours: it reads the outputs added before our request; one added since still needs a request at its end.
+          d.creating = false;
+          d.createPending = d.asked > d.createdFor;
+        } else {
+          // His turn's response (or any other): it reads a deed's output added before it — no request of ours.
+          d.speaking = false;
+          d.createPending = false;
+          d.creating = false;
+        }
         break;
       case 'input_audio_buffer.speech_started':
+        // He speaks: his turn's response will read a deed's output — ours would talk over him.
+        d.speaking = true;
         bumpDirectIdle();
+        break;
+      case VoiceEvents.OUTPUT_AUDIO_STARTED:
+        d.audioOn = true;
+        break;
+      case VoiceEvents.OUTPUT_AUDIO_STOPPED:
+      case VoiceEvents.OUTPUT_AUDIO_CLEARED:
+        d.audioOn = false;
         break;
       case 'input_audio_buffer.committed':
         if (!t.userItem && ev.item_id) t.userItem = ev.item_id;
@@ -882,9 +959,12 @@
         const rid = ev.response && ev.response.id;
         if (rid) { d.open.delete(rid); if (d.doneIds.has(rid)) return; d.doneIds.add(rid); }
         bumpDirectIdle();
+        // A deed's output came while this response spoke: the request to speak goes now.
+        if (d.createPending) directCreate(d);
         // The filler's response ended with a function call: the pair waits for the answer's, its usage goes in
-        // with the answer's.
-        if (d.tools && global.LexVoiceTools.responseHasCall(ev)) {
+        // with the answer's. Deeds: only a quick call holds it — a long one's filler closes the pair now, and its late
+        // answer («Готово…», a response of our request) is a pair of its own, without his words.
+        if (d.tools && global.LexVoiceTools.responseHasCall(ev, d.tools.deeds ? d.tools.holds : undefined)) {
           d.heldUsage = global.LexVoiceTools.sumUsage(d.heldUsage || null, (ev.response && ev.response.usage) || null);
           break;
         }
@@ -1127,9 +1207,13 @@
             idleMs: (Number(knobs.voiceIdleTimeoutSec) || 60) * 1000,
             mode: global.WcDirect.mode, calls: dcall.calls, sessionId, convId: dcall.convId,
             heldUsage: null,
+            // Deeds: an answer's request to speak waiting for no response open, ours sent and not created yet, the
+            // outputs that asked to be spoken and how many our request covers; he speaks; the answer's sound plays.
+            createPending: false, creating: false, asked: 0, createdFor: 0, speaking: false, audioOn: false, channel: null,
             tools: (dcall.tools && global.LexVoiceTools) ? global.LexVoiceTools.createRunner({
               tools: dcall.tools,
               ask: async (question, id, heard) => (await dcall.calls.ask({ callId, question, id, ...(heard ? { heard } : {}) }, { sessionId })) || null,
+              deed: async (name, args, id, heard) => (await dcall.calls.deed({ callId, name, args, id, ...(heard ? { heard } : {}) }, { sessionId })) || null,
             }) : null,
           };
           directTurnReset();
@@ -1367,6 +1451,11 @@
           const calls = await directCalls();
           return calls ? await calls.ask(msg, gemSession) : { text: 'Lex cannot be asked from this conversation.', isError: true };
         }
+        // A deed of the direct voice (a recipe with tools.deeds): the door voice-do with this call's chat.
+        if (msg.type === 'LEX_DIRECT_VOICE_DO') {
+          const calls = await directCalls();
+          return calls ? await calls.deed(msg, gemSession) : { text: 'Lex cannot be asked from this conversation.', isError: true };
+        }
         if (msg.type === 'VOICE_CMD' && global.LexDirectMode && global.LexDirectMode.isDirectCallId(msg.callId)) {
           const calls = await directCalls();
           return calls ? calls.voiceCmd(msg) : { ok: false };
@@ -1420,6 +1509,7 @@
     post(msg) {
       if (msg.type === 'LEX_DIRECT_VOICE_STARTED') { directCalls().then((c) => c && c.started(msg.callId, gemSession)); return; }
       if (msg.type === 'LEX_DIRECT_VOICE_FAILED') { directCalls().then((c) => c && c.failed(msg)); return; }
+      if (msg.type === 'LEX_DIRECT_VOICE_TOLD') { directCalls().then((c) => c && c.told(msg)); return; }
       // Прямой разговор отчитывается парами и отбоем — отчёта о сеансе нет.
       if (msg.type === 'VOICE_SESSION_END' && global.LexDirectMode && global.LexDirectMode.isDirectCallId(msg.callId)) return;
       if (msg.type === 'VOICE_CMD') { this.send(msg); return; }
@@ -1593,6 +1683,8 @@
       // по кнопке. Конец по кнопке сюда не доходит — ручка к тому мигу уже
       // снята (stopGemini).
       onDisconnected: ({ reason }) => { if (mine() && !/^gate-/.test(String(reason || ''))) stopGemini({ reason }, true); },
+      // A deed's answer names a link of Lex (client.open): the page opens it its usual way.
+      onOpenLink: (href) => { if (mine()) openLexHref(href); },
     });
     if (stale()) return;
     gem = handle;
@@ -1723,6 +1815,8 @@
     const endingHooks = hooks;
     const endingTurns = state.turns;
     const endingDirect = direct;
+    // Deeds: the word `hangup` to the door at once (if a deed of this call went there), not after the wait below.
+    if (endingDirect && endingDirect.calls && endingCallId) { try { endingDirect.calls.hangup(endingCallId); } catch (_) {} }
     // A direct call hung up while a reply is still being spoken: nobody on
     // the server hears that reply, and its usage comes only over the data
     // channel. OpenAI is told to stop it (response.cancel — its response.done
