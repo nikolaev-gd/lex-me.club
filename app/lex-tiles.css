@@ -142,8 +142,11 @@ section.lex-tile:not(.is-open) { cursor: auto; }
 .lex-tile-btns { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
 /* A choice of a question is the variant of a question (В7.6 `is-left`): the words at the left, a long one wraps — never
  * cut on either side (the live pass, «ело: Частотность…»). */
-.lex-tile-btns > .lex-btn { flex: 0 0 auto; max-width: 100%; padding: 0 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lex-tile-q .lex-tile-btns > .lex-btn { flex: 0 1 auto; min-height: 36px; padding: 8px 14px; white-space: normal; overflow: visible; font-size: 14px; line-height: 18px; }
+/* The chip (lex-message.css) of its own width; a long one is cut with an ellipsis in its words, not on the button: a
+ * button that clips cuts its zone of 44 too. In a question the words wrap and the chip grows (5 over and under). */
+.lex-tile-btns > .lex-btn { flex: 0 0 auto; max-width: 100%; white-space: nowrap; }
+.lex-tile-btns > .lex-btn > .lex-btn-words { overflow: hidden; text-overflow: ellipsis; }
+.lex-tile-q .lex-tile-btns > .lex-btn { flex: 0 1 auto; padding: 5px 12px; white-space: normal; }
 /* Nothing to show on a 2×2: the face, the title, the button at the foot. */
 .lex-tile-body.lex-tile-blank { flex: 1 1 0; min-height: 0; gap: 8px; align-items: flex-start; overflow: hidden; }
 .lex-tile-foot { padding-top: 10px; margin-top: auto; }

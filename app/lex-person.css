@@ -127,7 +127,7 @@
 /* The page's :focus-visible (wc-app.css) gives a focused thing the radius 6: the card keeps its own. */
 .lex-person-edit-btn:focus-visible { outline: 2px solid var(--line-strong); outline-offset: -2px; border-radius: 22px; }
 
-/* Open the chat in: second buttons of 44 (В7.7) of equal width, 6 apart, the mark of the service 18. */
+/* Open the chat in: second chips (В7.7) of equal width, 6 apart, the mark of the service 18. */
 .lex-person-open-row {
   display: flex;
   gap: 6px;
@@ -137,7 +137,6 @@
   flex: 1 1 0;
   flex-direction: row;
   gap: 8px;
-  padding: 0 8px;
 }
 .lex-person-mark { flex: 0 0 auto; display: block; }
 

@@ -9,8 +9,8 @@
 .is-lex-pressed.is-lex-wide { opacity: .75 !important; }
 
 /* 2. The ring 14 in place of a waiting button's words, after 500 ms: the one ring of Lex (the spinner of an agent,
- * В7.57, is the same). The words are hidden, not removed: the button keeps its width. On a button of the accent the
- * ring is clear, its top and right in the colour of the accent's words. */
+ * В7.57, is the same). The words are hidden, not removed: the button keeps its width. On the main chip the ring is
+ * clear, its top and right in the colour of its words (--attention). */
 .is-lex-busy, .is-lex-done { color: transparent !important; cursor: progress !important; }
 .is-lex-busy > :not(.lex-busy-ring), .is-lex-done > :not(.lex-busy-tick) { opacity: 0 !important; }
 .lex-busy-ring {
@@ -29,8 +29,8 @@
 }
 .lex-btn.is-main > .lex-busy-ring, .lex-profi-btn.is-main > .lex-busy-ring, .wc-btn-primary > .lex-busy-ring {
   border-color: transparent;
-  border-top-color: var(--accent-fg, var(--lex-dark-accent-fg));
-  border-right-color: var(--accent-fg, var(--lex-dark-accent-fg));
+  border-top-color: var(--attention, var(--lex-dark-attention));
+  border-right-color: var(--attention, var(--lex-dark-attention));
 }
 /* The ring before the word of the head stands in the line, not over a button. */
 .lex-busy-ring.is-inline { position: static; display: inline-block; flex: 0 0 auto; margin: 0; }
@@ -51,7 +51,7 @@
   pointer-events: none;
 }
 .lex-btn.is-main > .lex-busy-tick, .lex-profi-btn.is-main > .lex-busy-tick, .wc-btn-primary > .lex-busy-tick {
-  border-color: var(--accent-fg, var(--lex-dark-accent-fg));
+  border-color: var(--attention, var(--lex-dark-attention));
 }
 
 /* A common button that waits by a state of its own screen (`.is-busy` of LexMessage.button and the quiet word of a
@@ -78,8 +78,8 @@
 }
 .lex-btn.is-main.is-busy::after {
   border-color: transparent;
-  border-top-color: var(--accent-fg, var(--lex-dark-accent-fg));
-  border-right-color: var(--accent-fg, var(--lex-dark-accent-fg));
+  border-top-color: var(--attention, var(--lex-dark-attention));
+  border-right-color: var(--attention, var(--lex-dark-attention));
 }
 @keyframes lex-busy-late-hide { to { opacity: 0; } }
 @keyframes lex-busy-late-clear { to { color: transparent; } }

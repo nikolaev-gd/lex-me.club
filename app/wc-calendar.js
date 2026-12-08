@@ -1212,7 +1212,7 @@
       if (late) n.appendChild(make('div', 'wc-cal-step-refused', late));
       if (!waits(s)) return n;
       const stop = M().button({ label: 'Don\'t send', icon: mark('cross', 16) });
-      stop.classList.add('wc-cal-danger', 'wc-cal-unsend');
+      stop.classList.add('is-danger', 'wc-cal-danger', 'wc-cal-unsend');
       stop.addEventListener('click', () => unsend(e, s.action));
       const refused = make('div', 'wc-cal-step-refused');
       n.append(stop, refused);
@@ -1288,7 +1288,7 @@
         edit.addEventListener('click', () => openForm(draftOf(e), false));
         const [delWord, ask] = DELETE[e.kind] || DELETE.meeting;
         const del = M().button({ label: delWord, icon: mark('trash', 16) });
-        del.classList.add('wc-cal-danger');
+        del.classList.add('is-danger', 'wc-cal-danger');
         del.addEventListener('click', async () => {
           const repeating = e.repeatDays.length && e.occurrence && e.occurrence !== 'once';
           if (repeating) {

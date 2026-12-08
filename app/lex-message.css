@@ -215,23 +215,14 @@
   white-space: pre-wrap; overflow-wrap: anywhere; caret-color: currentColor;
 }
 
-/* The button that sends a text to a person (В7.23): the second button (В7.7) — 44, radius 12,
-   --bg-hover, the words --fg 15/650, 0 12 inside; in the middle through 8 the mark of the place 18 and
-   the words in one line with an ellipsis. Under the cursor and pressed — --bg-active; while the text is
-   on its way — 0.5. It takes what the row leaves (by «⋯», or by «Cancel» of a scheduled box); `is-fit` —
-   its own width. No hint, no countdown, no fill: a tap only shows the press, a hold sends. */
+/* The button that sends a text to a person (В7.23): the second chip (В7.7, its look with the buttons, «Buttons — the
+   chip» below); in the middle through 8 the mark of the place 18 and the words in one line with an ellipsis. While the
+   text is on its way — 0.5. It takes what the row leaves (by «⋯», or by «Cancel» of a scheduled box); `is-fit` — its own
+   width. No hint, no countdown: a tap only shows the press, a hold sends. */
 .lex-send-hold {
-  -webkit-appearance: none; appearance: none;
-  flex: 1 1 0; min-width: 0; height: 44px; box-sizing: border-box;
-  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  padding: 0 12px; border: 0; border-radius: 12px;
-  background: var(--bg-hover); color: var(--fg, var(--lex-plain-fg));
-  font: inherit; font-size: 15px; font-weight: 650; line-height: 20px;
-  cursor: pointer; transition: background-color 120ms ease;
+  flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: manipulation;
 }
-.lex-send-hold:hover, .lex-send-hold:active, .lex-send-hold:focus-visible { background: var(--bg-active); outline: none; }
-.lex-send-hold:disabled { opacity: .5; cursor: default; background: var(--bg-hover); }
 .lex-send-hold.is-fit { flex: 0 0 auto; }
 .lex-send-hold .lex-channel-icon { flex: none; display: block; width: 18px; height: 18px; }
 .lex-send-hold-words { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -1072,34 +1063,54 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
 .lex-brief.lex-press:hover, .lex-brief.lex-press:active { color: var(--fg-soft); }
 .lex-brief.lex-press:focus-visible { outline: 2px solid var(--line-strong); outline-offset: 2px; }
 
-/* ── Buttons (В7.6, В7.7) ──────────────────────────────────────────────────────
- * The main button — the colour of the main action, one in a row; the second — the ground of a
- * hover. 44 high, radius 12, 15/650. `is-left` — a variant of a question: the words at the left,
- * the height grows with them; a second line 12/400 under the words (`lex-btn-note`). */
-.lex-btn {
+/* ── Buttons — the chip (В5, В7.6, В7.7) ───────────────────────────────────────
+ * Gennady's decision of 08.12.2026: every button with words is a chip (the canvas «Lex — кнопки», view 15). One look
+ * for every button of the page with words — LexMessage.button (.lex-btn), the hold that sends to a person
+ * (.lex-send-hold, its layout further on), the buttons of Profi.ru (.lex-profi-btn) and of the sign-in, the dialogs and
+ * Top up (.wc-btn): visible 32 high, a zone of 44 (::before, 6 over the top and the bottom), 0 12 inside, radius 8, a
+ * frame of 1, no ground, the words 14/500, line 20. The second — the frame of the message box (--line), the words --fg;
+ * the main — the frame --attention at 50 %, the words --attention; the dangerous — the same in --danger. Under the
+ * cursor --bg-hover, pressed --bg-active, 120 ms; off — 0.5. `is-quiet` — the quiet word at the end of a row (13/600
+ * --fg-muted, no frame, 44 high): «Отменить» of the card of a message to a person (В7.51). `is-left` — a variant of a
+ * question: the words at the left, the height grows with them; a second line 12/400 under the words (`lex-btn-note`).
+ * Only tokens: the light theme comes with them. */
+:is(.lex-btn, .lex-send-hold, .lex-profi-btn, .wc-btn) {
   -webkit-appearance: none; appearance: none;
-  display: inline-flex; flex-direction: column; align-items: center; justify-content: center;
-  box-sizing: border-box; min-width: 0; min-height: 44px; padding: 0 12px;
-  border: 0; border-radius: 12px; background: var(--bg-hover); color: var(--fg, var(--lex-plain-fg));
-  font: inherit; font-size: 15px; font-weight: 650; line-height: 20px; text-align: center;
+  position: relative; box-sizing: border-box; min-width: 0; min-height: 32px; margin: 0; padding: 0 12px;
+  border: 1px solid var(--line, var(--lex-dark-line)); border-radius: 8px;
+  background-color: transparent; color: var(--fg, var(--lex-plain-fg));
+  font: inherit; font-size: 14px; font-weight: 500; line-height: 20px; text-align: center;
   cursor: pointer; transition: background-color 120ms ease;
 }
-.lex-btn:hover { background: var(--bg-active); }
-.lex-btn.is-main { background: var(--accent); color: var(--accent-fg); }
-.lex-btn.is-main:hover { background: var(--accent-hover, var(--accent)); }
-.lex-btn:disabled { opacity: .5; cursor: default; }
+/* The zone of a finger and a cursor: 44 high round the visible 32 (the frame of 1 + 7 over the padding box). */
+:is(.lex-btn, .lex-send-hold, .lex-profi-btn, .wc-btn)::before { content: ''; position: absolute; inset: -7px -1px; }
+:is(.lex-btn, .lex-send-hold, .lex-profi-btn, .wc-btn):hover { background-color: var(--bg-hover, var(--lex-dark-hover)); }
+:is(.lex-btn, .lex-send-hold, .lex-profi-btn, .wc-btn):active { background-color: var(--bg-active, var(--lex-dark-active)); }
+:is(.lex-btn.is-main, .lex-send-hold.is-main, .lex-profi-btn.is-main, .wc-btn-primary) {
+  border-color: color-mix(in srgb, var(--attention, var(--lex-dark-attention)) 50%, transparent);
+  color: var(--attention, var(--lex-dark-attention));
+}
+:is(.lex-btn.is-danger, .lex-profi-btn.is-danger, .wc-btn-danger) {
+  border-color: color-mix(in srgb, var(--danger, var(--lex-dark-danger)) 50%, transparent);
+  color: var(--danger, var(--lex-dark-danger));
+}
+:is(.lex-btn, .lex-send-hold, .lex-profi-btn, .wc-btn):disabled { opacity: .5; cursor: default; background-color: transparent; }
+.lex-btn {
+  display: inline-flex; flex-direction: column; align-items: center; justify-content: center;
+}
 .lex-btn.is-busy { opacity: 1; }
-.lex-btn.is-quiet { background: transparent; color: var(--fg-muted); font-size: 13px; font-weight: 600; }
-.lex-btn.is-quiet:hover, .lex-btn.is-quiet:focus-visible { background: transparent; color: var(--fg); }
-.lex-btn.is-left { align-items: flex-start; padding: 10px 12px; text-align: left; }
-.lex-btn.is-left:has(> .lex-btn-note) { padding: 6px 12px; }
-.lex-btn .lex-btn-words { overflow-wrap: anywhere; }
+.lex-btn.is-quiet {
+  min-height: 44px; border: 0; background-color: transparent; color: var(--fg-muted); font-size: 13px; font-weight: 600;
+}
+.lex-btn.is-quiet::before { content: none; }
+.lex-btn.is-quiet:hover, .lex-btn.is-quiet:focus-visible { background-color: transparent; color: var(--fg); }
+.lex-btn.is-left { align-items: flex-start; padding: 5px 12px; text-align: left; }
+.lex-btn .lex-btn-words { max-width: 100%; overflow-wrap: anywhere; }
 .lex-btn .lex-btn-note { font-size: 12px; font-weight: 400; line-height: 16px; }
 /* Stop of a development task under its row mac:<N> while it runs (В7.77): the second button of its own width, 8 under
  * the words; the square 16 of Stop before «Stop». */
 .lex-task-stop { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 8px; }
 .lex-task-stop[hidden], .lex-task-stop-why[hidden] { display: none; }
-.lex-task-stop .lex-btn { padding: 0 16px; }
 .lex-task-stop-why { font-size: 13px; line-height: 18px; color: var(--danger, #ff6b6b); }
 
 /* A press on its way (.is-busy): the common ring of a waiting button, after 500 ms — lex-busy.css, В7.74. */
@@ -1124,7 +1135,7 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
 .lex-unsent-line .lex-unsent-mark { display: inline-block; width: 14px; height: 14px; margin-right: 4px; vertical-align: -2px; color: var(--danger); }
 .lex-unsent-line .lex-unsent-word { color: var(--danger); font-weight: 600; }
 .lex-unsent-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
-.lex-unsent-acts > .lex-btn { flex: none; padding: 0 16px; }
+.lex-unsent-acts > .lex-btn { flex: none; }
 
 /* ── A question of the database (В7.24) ─────────────────────────────────────────
  * The bubble of the other side across the lane: radius 18 18 18 6, inside 10 12 8. The words 15,
@@ -1580,6 +1591,7 @@ a.lex-order-title:hover { text-decoration: underline; }
 .lex-order-countdown > span { position: relative; }
 .lex-order-countdown > .lex-order-countdown-fill {
   position: absolute; top: 0; bottom: 0; left: 0;
+  border-radius: inherit;
   background: color-mix(in srgb, var(--danger) 20%, transparent);
   pointer-events: none;
 }
@@ -1901,8 +1913,7 @@ a.lex-order-title:hover { text-decoration: underline; }
 .lex-draft-box-note.is-error { color: var(--danger); }
 .lex-draft-box-note:empty { display: none; }
 .lex-draft-box-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.lex-draft-box-foot > .lex-btn { flex: 0 0 auto; padding: 0 16px; }
-.lex-draft-box-foot > .lex-btn.is-main { flex: 1 1 0; }
+.lex-draft-box-foot > .lex-btn { flex: 0 0 auto; }
 .lex-draft-box > .lex-draft-box-info + .lex-draft-box-info { margin-top: -8px; }
 /* A card with its row (ready, scheduled, failed, and the draft waiting for its window): the line keeps its room empty,
    so «Scheduled …», «Sending…» or a failure come into it and the card stays the height it had. */
@@ -1925,7 +1936,7 @@ a.lex-order-title:hover { text-decoration: underline; }
 .lex-draft-card-text { color: var(--fg); font-size: 15px; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; }
 .lex-draft-box.is-card.is-replaced .lex-draft-card-text { color: var(--fg-muted); }
 .lex-draft-box.is-card .lex-send-hold { flex: 0 1 auto; }
-.lex-draft-box-foot > .lex-btn.is-quiet { margin-left: auto; padding: 0 12px; }
+.lex-draft-box-foot > .lex-btn.is-quiet { margin-left: auto; }
 .lex-draft-card-caption { color: var(--fg-muted); font-size: 12px; line-height: 16px; }
 .lex-draft-card-line { color: var(--fg-muted); font-size: 13px; line-height: 18px; }
 .lex-draft-card-result { display: flex; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; }
@@ -1933,23 +1944,19 @@ a.lex-order-title:hover { text-decoration: underline; }
 .lex-draft-card-result.is-ok { color: var(--go); }
 .lex-draft-card-result.is-no { color: var(--fg-muted); }
 
-/* «Да» of the card (sendHold({ main: true })): the main button (В7.6) at its own width, 0 18 inside; while it is
-   held a fill of --accent-fg at 18 % runs from the left for the 480 ms of the hold (lex-long-press.js) and goes when
-   it is let go — the hold itself is LexLongPress, the fill only shows it. */
+/* «Да» of the card (sendHold({ main: true })): the main chip (В7.6) at its own width; while it is held a fill of
+   --attention-wash runs inside it from the left for the 480 ms of the hold (lex-long-press.js) and goes when it is let
+   go — the hold itself is LexLongPress, the fill only shows it. The fill is a picture of the ground, so the zone of 44
+   (::before) stays and the corners of 8 clip it; with less motion there is none. */
 .lex-send-hold.is-main {
-  position: relative; overflow: hidden; padding: 0 18px;
-  background: var(--accent); color: var(--accent-fg);
+  background-image: linear-gradient(var(--attention-wash, var(--lex-dark-attention-wash)), var(--attention-wash, var(--lex-dark-attention-wash)));
+  background-repeat: no-repeat; background-position: left center; background-size: 0% 100%;
 }
-.lex-send-hold.is-main:hover, .lex-send-hold.is-main:focus-visible { background: var(--accent-hover, var(--accent)); }
-.lex-send-hold.is-main:disabled { background: var(--accent); }
-.lex-send-hold.is-main::before {
-  content: ""; position: absolute; inset: 0; background: var(--accent-fg); opacity: .18;
-  transform: scaleX(0); transform-origin: left center; pointer-events: none;
+.lex-send-hold.is-main:active:not(:disabled) {
+  background-size: 100% 100%; transition: background-color 120ms ease, background-size 480ms linear;
 }
-.lex-send-hold.is-main:active:not(:disabled)::before { transform: scaleX(1); transition: transform 480ms linear; }
-.lex-send-hold.is-main > .lex-send-hold-words { position: relative; }
 @media (prefers-reduced-motion: reduce) {
-  .lex-send-hold.is-main:active:not(:disabled)::before { transition: none; }
+  .lex-send-hold.is-main:active:not(:disabled) { background-size: 0% 100%; }
 }
 
 /* ── The window of the price of a step (В7.55, 2026-11-21) ────────────────────────────────────────

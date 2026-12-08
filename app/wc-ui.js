@@ -172,10 +172,10 @@
         ? el('input', { type: 'text', value: opts.value || '', maxlength: opts.maxlength || 200, placeholder: opts.placeholder || null })
         : null;
 
-      const okBtn = el('button.wc-btn' + (opts.danger ? '' : '.wc-btn-primary'), {
+      // The dangerous chip for a danger (Delete), else the main one (lex-message.css, «Buttons — the chip»).
+      const okBtn = el('button.wc-btn' + (opts.danger ? '.wc-btn-danger' : '.wc-btn-primary'), {
         type: 'button',
         text: opts.okText || 'OK',
-        style: opts.danger ? { borderColor: 'var(--danger)', color: 'var(--danger)' } : null,
         onclick: () => accept(),
       });
 

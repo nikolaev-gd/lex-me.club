@@ -100,9 +100,10 @@
 //
 // Buttons (В7.6, В7.7) and the questions of the database (2026-11-14, the feed «Questions» of
 // Extended Mind, ios/Lex/STANDARD.md В7.24–В7.26):
-//   button({ label, note, main, left })   the main button (main: true) or the second one, 44 high,
-//                       radius 12, 15/650; `left` — the words at the left, the height grows with
-//                       them (a variant of a question); `note` — a second line 12/400 under the words
+//   button({ label, note, main, danger, left })   the chip (Gennady 08.12.2026): the main (main: true), the dangerous
+//                       (danger: true) or the second one, 32 high in a zone of 44, radius 8, 14/500; `left` — the words
+//                       at the left, the height grows with them (a variant of a question); `note` — a second line 12/400
+//                       under the words
 //   unsent({ note, money, gateRaw, sending, onRetry, onTopUp, onEdit, copy, onDelete })   under the
 //                       person's bubble when Lex did not take the message (В7.47, 2026-11-16): the red
 //                       «Not sent» and the reason, «Top up» (money only), «Retry», «⋯» with «Edit», «Copy»
@@ -3345,13 +3346,14 @@
   }
 
   // ── Buttons (В7.6, В7.7) ─────────────────────────────────────────────────────
-  // The main button — the colour of the main action (--accent), one in a row; the second — the
-  // ground of a hover (--bg-hover). 44 high, radius 12, 15/650. `left` — the words at the left and
+  // The chip (Gennady 08.12.2026, lex-message.css «Buttons — the chip»): the main — the frame and the words of
+  // --attention, one in a row; the second — the frame of the message box, the words --fg; `danger` — --danger. 32 high
+  // in a zone of 44, radius 8, 14/500. `left` — the words at the left and
   // the height growing with them: a variant of a question. `note` — a second line 12/400 under the
   // words («Extended Mind thinks so»). `quiet` — the quiet word at the end of a row (13/600 --fg-muted, no ground, 44
   // high): «Отменить» of the card of a message to a person (В7.51).
   function button(o) {
-    const b = make('button', `lex-btn${o.main ? ' is-main' : ''}${o.quiet ? ' is-quiet' : ''}${o.left ? ' is-left' : ''}${o.icon || o.trail ? ' has-icon' : ''}`);
+    const b = make('button', `lex-btn${o.main ? ' is-main' : ''}${o.danger ? ' is-danger' : ''}${o.quiet ? ' is-quiet' : ''}${o.left ? ' is-left' : ''}${o.icon || o.trail ? ' has-icon' : ''}`);
     b.type = 'button';
     // `icon` — a mark 16 before the words, through 8: the arrow of a reply on «Reply» (В7.37); `trail` — a
     // mark after the words (a chevron).

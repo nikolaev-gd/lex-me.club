@@ -382,28 +382,10 @@ button { font: inherit; color: inherit; }
 
 /* ── Buttons ─────────────────────────────────────────────────────────────── */
 
-.wc-btn {
-  display: block;
-  width: 100%;
-  padding: 11px 14px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  background: transparent;
-  cursor: pointer;
-  font-weight: 500;
-  transition: background .12s;
-}
-.wc-btn:hover { background: var(--bg-hover); }
-.wc-btn:active { background: var(--bg-active); }
-
-.wc-btn-primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-fg);
-}
-.wc-btn-primary:hover { background: var(--accent); filter: brightness(1.07); }
-
-.wc-btn-ghost { border-color: var(--line); }
+/* The buttons of the sign-in, the dialogs and Top up are the chip of the page (../lex-message.css, «Buttons — the
+ * chip»: .wc-btn-ghost the second, .wc-btn-primary the main, .wc-btn-danger the dangerous); in a form they take its
+ * whole width, in a row of a dialog their own. */
+.wc-btn { display: flex; align-items: center; justify-content: center; width: 100%; }
 
 .wc-icon-btn {
   display: inline-flex;
@@ -936,9 +918,9 @@ html[data-lex-titlebar] .wc-main .wc-topbar .wc-icon-btn.lex-profi-clean.is-on {
 /* The person of an order chat (its photo 40 and two lines) overlaps the bar by 2 above and below, as the zones. */
 html[data-lex-titlebar] .wc-main .wc-topbar #wc-profi-person { margin-top: -2px; margin-bottom: -2px; }
 /* The head of a section in the bar (Calendar: the views, the arrows, «Today», «New») — the same plate 32 in a zone of 44
- * over the bar by 2: the strip stays 40 (it was 48 with whole buttons 44). The pill of a view stays a pill (16/22), a
- * button gets the plate's radius 8, an arrow a circle 32. */
-html[data-lex-titlebar] .wc-main .wc-topbar .wc-section-head :is(.wc-tab, .lex-btn) {
+ * over the bar by 2: the strip stays 40 (it was 48 with whole buttons 44). The pill of a view stays a pill (16/22), an
+ * arrow a circle 32; a button is the chip (32, its zone of 44 is its own, lex-message.css). */
+html[data-lex-titlebar] .wc-main .wc-topbar .wc-section-head .wc-tab {
   margin-top: -2px;
   margin-bottom: -2px;
   border: solid transparent;
@@ -946,7 +928,6 @@ html[data-lex-titlebar] .wc-main .wc-topbar .wc-section-head :is(.wc-tab, .lex-b
   background-clip: padding-box;
 }
 html[data-lex-titlebar] .wc-main .wc-topbar .wc-section-head .wc-tab { border-radius: 16px / 22px; }
-html[data-lex-titlebar] .wc-main .wc-topbar .wc-section-head .lex-btn { border-radius: 8px / 14px; }
 html[data-lex-titlebar] .wc-main .wc-topbar .wc-section-head .lex-section-icon {
   margin-top: -2px;
   margin-bottom: -2px;
@@ -1158,12 +1139,12 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 }
 .wc-sections:not([hidden]) + .wc-account { border-top: 0; }
 
-/* The two buttons are the second button of the standard (.lex-btn, В7.7): 44 high, 15/650. Settings takes its own
-   width, Top up balance the rest: with the sum in it the row only fits 276 so (board MenuPhone, 21.11.2026). */
+/* The two buttons are the second chip of the standard (.lex-btn, В7.7). Settings takes its own width, Top up balance
+   the rest: with the sum in it the row only fits 276 so (board MenuPhone, 21.11.2026). */
 .wc-account .lex-btn { flex-direction: row; white-space: nowrap; }
-.wc-account-settings { flex: 0 0 auto; gap: 4px; padding: 0 8px; }
+.wc-account-settings { flex: 0 0 auto; gap: 4px; }
 .wc-account-settings svg { width: 20px; height: 20px; }
-.wc-account-topup { flex: 1 1 auto; justify-content: space-between; gap: 6px; padding: 0 10px; }
+.wc-account-topup { flex: 1 1 auto; justify-content: space-between; gap: 6px; }
 /* The words are not cut: with the sum they take the button to its edge, as on the board. */
 
 .wc-account-balance {
@@ -2400,7 +2381,7 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 .wc-topup-status.is-error { color: var(--danger); }
 
 .wc-modal-actions { display: flex; gap: 8px; justify-content: flex-end; }
-.wc-modal-actions .wc-btn { width: auto; padding: 8px 16px; }
+.wc-modal-actions .wc-btn { width: auto; }
 
 .wc-toast {
   position: fixed;

@@ -7,16 +7,9 @@
 .lex-profi .lex-fold.lex-profi-fold { margin: 16px auto 4px; }
 .lex-profi-text { padding: 16px 0; white-space: pre-wrap; font-size: 14px; }
 
-.lex-profi-btn {
-  -webkit-appearance: none; appearance: none;
-  margin: 0; padding: 7px 14px; border: 1px solid var(--line); border-radius: 10px;
-  background: transparent; color: var(--fg);
-  font: inherit; font-size: 14px; font-weight: 500; line-height: 1.2; cursor: pointer;
-}
-.lex-profi-btn:hover { background: var(--bg-hover); }
-.lex-profi-btn:disabled { opacity: .5; cursor: default; }
-.lex-profi-btn.is-main { border-color: var(--fg); background: var(--fg); color: var(--bg); }
-.lex-profi-btn.is-danger { border-color: var(--danger); color: var(--danger); }
+/* The buttons of Profi.ru are the chip of the page (lex-message.css, «Buttons — the chip»: the second, `is-main` the
+ * main, `is-danger` the dangerous); here only their layout. */
+.lex-profi-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 
 /* The chat of new orders (lex-profi.js drawFeed): every order one message of lex-message.css (В7.29)
  * in a lane of messages, 16 between them and the plates of the days, the newest at the bottom; a
@@ -88,12 +81,7 @@
  * bot's «While you're busy» and the word to Lex on its way. */
 .lex-draft-box.lex-profi-box { margin: 2px 0; }
 .lex-profi-box-foot { display: flex; gap: 6px; margin-top: 6px; }
-.lex-profi-box-foot .lex-profi-btn {
-  flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  min-width: 0; height: 44px; padding: 0 8px; border: 0; border-radius: 12px; background: var(--bg-hover); font-size: 15px; font-weight: 650;
-  white-space: nowrap; overflow: hidden;
-}
-.lex-profi-box-foot .lex-profi-btn.is-main { background: var(--fg); color: var(--bg); }
+.lex-profi-box-foot .lex-profi-btn { flex: 1 1 0; white-space: nowrap; }
 /* Three buttons do not fit a narrow place (a tile): the row wraps there. */
 @container lex-section-place (max-width: 419px) {
   .lex-profi-box-foot { flex-wrap: wrap; }
