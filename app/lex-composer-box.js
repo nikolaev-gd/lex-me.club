@@ -30,6 +30,12 @@
   // them at build time (composer-box.json).
   const HINTS = Object.freeze({
     closed: 'This chat takes no messages now',
+    // The empty field of the iPhone over the tabs (STANDARD.md В7.143, Gennady 09.12.2026); the page keeps no hint.
+    ask: 'Ask Lex',
+    about: 'Ask Lex about {name}',
+    message: 'Message {name}',
+    pages: 'Ask Lex about pages',
+    day: 'Ask Lex about the day',
   });
 
   // to: 'closed' — a chat that takes no text now (in no folder, for reading only);

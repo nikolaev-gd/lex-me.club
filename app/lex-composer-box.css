@@ -107,6 +107,15 @@
   --lex-composer-compact-out-top: 6px;
   --lex-composer-compact-out-bottom: 6px;
   --lex-composer-compact-fade: 68px;
+  /* Поле айфона над вкладками (STANDARD.md В7.143, решение Геннадия 09.12.2026, доски People…ChatAgent холста «Lex на
+     айфоне — финал»): 48 высотой, рамка 1 (`--line`), внутри по 1 — зоны 44 вровень, скругление 12; живой голос, отправка
+     и стоп — квадрат 34 со скруглением 10, залитый `--fg`. Остальные числа — те же, что у компактного поля. Только айфон:
+     страница их не носит. */
+  --lex-composer-phone-height: 48px;
+  --lex-composer-phone-border: 1px;
+  --lex-composer-phone-pad: 1px;
+  --lex-composer-phone-dot: 34px;
+  --lex-composer-phone-dot-radius: 10px;
 }
 /* Страница: поле чата Lex — компактное (числа выше). */
 .wc-composer-wrap {
