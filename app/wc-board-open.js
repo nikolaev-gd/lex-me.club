@@ -27,6 +27,10 @@
 //      there (a list of a unit there names it) → lit; an empty cell → a new Small tile there, lit; no cell → it opens inside
 //      the main block on the left of that space (the messenger, the agents, the pages), lit; its «‹» leads back to what
 //      stood there. A thing with no space of its own (Calendar: its own screen of the rail) — false, the caller's way.
+//   A window of one space (the Mac app, ?window=space) never leaves its space (Gennady 08.12.2026: a link to Агент Профи
+//   pressed in the window of People turned that window into Agents, the agent where the messenger stood): a thing of
+//   another space goes, at step 2, to the window that shows that space, else to the main window, which does step 3 there;
+//   with no window to take it (no Mac app) — a free cell of its own board, else nothing moves and it is said.
 // Before it (04.12–07.12.2026) a thing not on the board opened in a temporary panel on the right with «Pin as block».
 //
 // Pure: unit(dims) — a list tile of that size is a unit (any size on the board); live(dims) — a tile of that size shows
@@ -41,7 +45,10 @@
 //   lit(thing, wanted, home) a thing from outside that stands on the board on the screen: shown there and lit → true; home —
 //                            the board is its own space's (a list there that names it takes it too)
 //   spaceOf(thing)           the space of its unit ('people', 'agents', 'docs' …), or null
-//   elsewhere(thing, space)  another window holds it or shows that space: it came up there → true (the Mac app; else none)
+//   elsewhere(thing, space)  another window holds it or shows that space — or, from a window of one space, the main window
+//                            for a thing of another space: it came up there → true (the Mac app; else none)
+//   stays(space)             this window keeps its own space and cannot show that one (a window of one space)
+//   nowhere(thing)           nothing on this board could take it: said
 //   toSpace(space, wanted, thing) that space on the screen, drawn and known, its lists read → true
 //   place(thing, wanted)     a new Small tile in a free cell of the board on the screen, lit → true
 //   main(thing, wanted)      inside the main block of the space on the screen, lit → true
@@ -75,6 +82,12 @@
       const sp = d.spaceOf ? d.spaceOf(thing) : null;
       if (!sp) return false;
       if (d.elsewhere && d.elsewhere(thing, sp)) return true;
+      // A window of one space with no other window to take it: a free cell here, never another space here.
+      if (d.stays && d.stays(sp)) {
+        if (d.place && await d.place(thing, wanted)) return true;
+        if (still() && d.nowhere) d.nowhere(thing);
+        return true;
+      }
       if (!d.toSpace || !await d.toSpace(sp, wanted, thing)) return !still();
       if (!still()) return true;
       if (d.lit && d.lit(thing, wanted, true)) return true;

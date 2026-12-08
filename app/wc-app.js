@@ -2299,6 +2299,9 @@
     lit: (thing, wanted, home) => { const ok = lightThing(thing, wanted, home); if (ok) shellHere(); return ok; },
     spaceOf: (thing) => spaceOfThing(thing),
     elsewhere: (thing, sp) => elsewhere(thing, sp),
+    // A window of one space never leaves it (Gennady 08.12.2026): a thing of another space is never drawn here.
+    stays: (sp) => !!soloSpace && sp !== soloSpace,
+    nowhere: () => { shellHere(); toast('This window shows its own space only, and its board has no free cell.', { error: true }); },
     toSpace: (sp, wanted, thing) => { shellHere(); return toSpace(sp, wanted, thing); },
     place: (thing, wanted) => placeThing(thing, wanted),
     main: (thing, wanted) => mainThing(thing, wanted),
@@ -2681,8 +2684,8 @@
     on: () => boardOn(),
     stands: (slot) => boardOn() && slot.startsWith(`${today.space}|`) && !!today.block(slot.slice(slot.indexOf('|') + 1)),
     wake: () => today.refresh(),
+    // Always this window's (08.12.2026): a frame that opened it itself put a section inside the tile.
     link: (place, msg) => {
-      if (!boardMay() || !boardOn()) return false;
       openLexLink(place, msg).catch((e) => console.warn('[wc] link of Lex:', e && e.message));
       return true;
     },
@@ -3697,7 +3700,8 @@
   // of that space. The board keeps its four columns and moves nothing else. A thing with no space of its own (Calendar) and a
   // section the board cannot draw go the way of before. A narrow window and a window of one block (?window=doc, chat,
   // chats, folder, calendar) go by openFromNotificationTo, as before. The window of a space (?window=space) holds the board
-  // as the main window does and goes the same way.
+  // as the main window does and goes the same way, but never leaves its space (08.12.2026): a thing of another space goes
+  // to the main window (elsewhere, toMain).
   const boardMay = () => boardWindow && railOn();
   // ── The way back to the board is always seen (Gennady 02.12.2026: «Из блока People чат вообще не должен уходить на весь
   // экран. Если такое всё же случилось, сразу должно быть видно, как вернуться на доску»; docs/spec/20-chat.md, «Чаты на
@@ -3948,6 +3952,8 @@
   // The open in progress came from the shell (a click on a notification): the shell waits for the window that takes it.
   // { lex | thing, said — the shell was told (or waits for nothing), here — opened here by another window: never sent on }
   let shellAsk = null;
+  // A link of Lex sent to another window (sendTo): opened there by openLexLink, as if pressed there.
+  const LINK_KIND = 'lex_link';
   function shellHere() {
     if (!shellAsk || shellAsk.said) return;
     shellAsk.said = true;
@@ -3961,12 +3967,34 @@
     const others = all.filter((w) => w && !w.self && w.space);
     const words = thingHolds(thing);
     const holds = (w) => Array.isArray(w.holds) && words.some((x) => w.holds.includes(x));
-    const to = others.find(holds) || (today.space !== sp ? others.find((w) => w.space === sp) : null);
+    // A window of one space never shows another one (Gennady 08.12.2026): a thing of another space goes to the main window,
+    // which goes to its space there (step 3 of the rule) — whatever that window shows now.
+    const to = others.find(holds) || (today.space !== sp ? others.find((w) => w.space === sp) : null)
+      || (soloSpace && sp !== soloSpace ? all.find((w) => w && w.main && !w.self) : null);
     if (!to) return false;
-    shellAsk.said = true;
-    tellShell(shellAsk.lex ? { word: 'openIn', win: to.win, open: shellAsk.lex } : { word: 'openIn', win: to.win, thing: shellAsk.thing });
+    sendTo(to.win);
     return true;
   }
+  // What is asked goes to that window (main.js openIn: it comes up and opens it there, never sending it on): a link goes as
+  // the link itself, so that its message is found there too.
+  function sendTo(win) {
+    const ask = shellAsk;
+    ask.said = true;
+    ask.away = true;
+    if (ask.link) tellShell({ word: 'openIn', win, open: { kind: LINK_KIND, place: ask.link.place, msg: ask.link.msg || null } });
+    else tellShell(ask.lex ? { word: 'openIn', win, open: ask.lex } : { word: 'openIn', win, thing: ask.thing });
+  }
+  // From a window of one space: the main window of the Mac app takes what this one may not show. → true: sent.
+  function toMain() {
+    if (!soloSpace || !shellSays() || !shellAsk || shellAsk.here) return false;
+    let all = [];
+    try { all = global.__lexShellBoards() || []; } catch (_) { return false; }
+    const main = all.find((w) => w && w.main && !w.self);
+    if (!main) return false;
+    sendTo(main.win);
+    return true;
+  }
+
   const unitIds = () => today.tiles().filter((t) => !global.LexBoard.isChat(t)).map((t) => t.id);
   const unitsWait = (thing) => (thing.ref ? unitIds().some((id) => boardUnit.holds(id, thing.ref) === 'wait')
     : thing.screen ? unitIds().some((id) => boardUnit.holdsScreen(id, thing.agent, thing.screen) === 'wait') : false);
@@ -4155,19 +4183,24 @@
   let opening = null;   // the opening of a chat on its way (a message found waits for its readings, embedFound)
   // o: { shell } — a click on a notification the shell asks where to open (it waits for «raise» or «openIn»); { here } —
   // another window sent it here.
+  // o.link — the link of Lex this is (openLexLink): another window gets the link itself. → true: it went to another window.
   async function openFromNotification(lex, o) {
-    if (!lex) return;
+    if (!lex) return false;
+    if (lex.kind === LINK_KIND) { await openLexLink(String(lex.place || ''), lex.msg || null, o); return false; }
     // A click on a banner of the calendar or of an order (the Mac): that notification is seen — the calendar and New orders
     // on the screen read none of theirs any more (badge_queue.sql), each goes by itself.
     if (o && o.shell && typeof lex.ref === 'string' && lex.ref && /^(calendar|profi_order$|profi_failed$)/.test(String(lex.kind || ''))) {
       newsRpc('lex_badge_dismiss', { p_kind: String(lex.kind), p_ref: lex.ref })
         .then((x) => { if (x && x.unread) takeUnread(x.unread, Date.now()); }).catch((e) => console.warn('[wc] seen:', e && e.message));
     }
-    shellAsk = { lex, said: !(o && o.shell), here: !!(o && o.here) };
+    shellAsk = { lex, said: !(o && o.shell), here: !!(o && o.here), link: (o && o.link) || null };
     const ask = shellAsk;
     try {
       if (boardWindow && railMq.matches
-        && await openOnBoard(lex).catch((e) => { console.warn('[wc] on the board:', e && e.message); return false; })) return;
+        && await openOnBoard(lex).catch((e) => { console.warn('[wc] on the board:', e && e.message); return false; })) return !!ask.away;
+      // A window of one space whose board could not take it (no space of its own, a narrow window): the main window does,
+      // never a section over the board of this space.
+      if (shellAsk === ask && toMain()) return true;
     } finally {
       if (shellAsk === ask) shellHere();
     }
@@ -4179,6 +4212,7 @@
     await going;
     // Opened something else than what stood: the arrow leads back there.
     if (was && (state.conversationId !== wasKey || sectionOn !== wasSection)) sectionBack.cameFrom(was);
+    return false;
   }
   async function openFromNotificationTo(lex) {
     const mine = ++notificationOpens;
@@ -6121,19 +6155,21 @@
   // всё», docs/spec/20-chat.md «Ссылка на вещь Lex»), or the address the page was opened at (?go=…, openGoOfAddress).
   // place — '<kind>/<id>' (lex-links.js go): chat, order, agent, doc, folder, space; msg — a message of the chat. Every
   // thing opens by the one way in of what comes from outside (openFromNotification → wc-board-open.js outside): on the
-  // screen — lit, else beside; a message — its chat stands on it, lit (revealMessage).
-  async function openLexLink(place, msg) {
+  // screen — lit, else beside; a message — its chat stands on it, lit (revealMessage). A window of one space never shows
+  // another space: the link goes to the window that does (o.here — another window sent it here: never sent on).
+  async function openLexLink(place, msg, o) {
     const m = /^(chat|order|agent|doc|folder|space)\/(.{1,200})$/.exec(String(place || ''));
     if (!m) return;
     const kind = m[1];
     const id = m[2];
     // Pressed in a tile: the board opens it (its own tile stays as it stands).
     if (embed && embed.link && embed.link(global, place, msg)) return;
+    const how = { here: !!(o && o.here), link: { place, msg: msg || null } };
     // An order: «order/<number>», or its chat as the journal of the base names it («chat/o:<number>»). The key of an order
     // chat ends in the number of its session, not of the order (openPlace): «chat/__lex_profi__…» names no order.
     const orderOf = kind === 'order' ? id : (/^o:([0-9]{1,18})$/.exec(id) || [])[1];
     if (orderOf) {
-      await openFromNotification({ kind: 'profi_message', chatKey: `__lex_profi__${orderOf}`, order: orderOf });
+      if (await openFromNotification({ kind: 'profi_message', chatKey: `__lex_profi__${orderOf}`, order: orderOf }, how)) return;
       const key = String(state.conversationId || '');
       if (msg && key.startsWith('__lex_profi__') && profiChat && String(profiChat.order) === String(orderOf)) await revealMessage(key, msg);
       return;
@@ -6142,7 +6178,7 @@
     if (kind === 'chat') {
       const lex = await chatOfLink(id);
       if (!lex) return;
-      await openFromNotification(lex);
+      if (await openFromNotification(lex, how)) return;
       if (msg) await revealMessage(lex.chatKey, msg);
       return;
     }
@@ -6154,18 +6190,24 @@
         a = live.agentNamed ? live.agentNamed(id) : live.agent(id);
       }
       if (!a) { toast('This agent is not in Lex.', { error: true }); return; }
-      await openFromNotification({ kind: 'agent_screen', agent: a.key });
+      await openFromNotification({ kind: 'agent_screen', agent: a.key }, how);
       return;
     }
-    if (kind === 'doc') { await openFromNotification({ kind: 'doc_page', page: id }); return; }
+    if (kind === 'doc') { await openFromNotification({ kind: 'doc_page', page: id }, how); return; }
     if (kind === 'folder') {
       if (!SECTIONS[`folder:${id}`]) await Promise.race([sectionsKnownPromise, new Promise((resolve) => setTimeout(resolve, 6000))]);
       if (!SECTIONS[`folder:${id}`]) { toast('This folder is not in Lex.', { error: true }); return; }
-      await openFromNotification({ kind: 'folder_list', folder: id });
+      await openFromNotification({ kind: 'folder_list', folder: id }, how);
       return;
     }
-    // A space: its board on the screen (a window without the board has no spaces).
+    // A space: its board on the screen (a window without the board has no spaces). A window of one space shows only its own:
+    // another one — the main window (the same rule as every thing of another space).
     if (!spaceLives(id)) { toast('This space is not in Lex.', { error: true }); return; }
+    if (soloSpace && id !== soloSpace) {
+      shellAsk = { lex: null, said: true, here: how.here, link: how.link };
+      if (!toMain()) toast('This window shows its own space only.', { error: true });
+      return;
+    }
     if (!(boardWindow && railMq.matches)) { toast('Spaces stand on a wide window.', { error: true }); return; }
     if (sectionOn || mode !== 'today') await ontoBoard(() => true);
     goSpace(id);
