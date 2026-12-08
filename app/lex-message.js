@@ -5261,14 +5261,21 @@
   }
   document.addEventListener('copy', onCopy);
 
-  // A held mouse in a list: a selection is being made.
+  // A held mouse in a list: a selection is being made. A press ends with its pointerup, or without one: a native drag of
+  // a word, a link or a picture (Chromium from 147 sends pointercancel at the drag start and no pointerup after it — the
+  // Mac app's Electron is Chromium 156), the window losing focus during the press, a dragend. A press that ended so held
+  // every redraw of the open chat while the mouse rested over the feed (08.12.2026: a voice message kept «Lex is
+  // listening» with its text ready): any of these ends it, and so does a move of the mouse with no button down.
   let mouseDown = false;
-  document.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse' && e.button === 0) mouseDown = true; }, true);
-  document.addEventListener('pointerup', () => {
+  const mouseFree = () => {
     if (!mouseDown) return;
     mouseDown = false;
     setTimeout(() => document.dispatchEvent(new CustomEvent('lexmessagefree')), 0);
-  }, true);
+  };
+  document.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse' && e.button === 0) mouseDown = true; }, true);
+  for (const t of ['pointerup', 'pointercancel', 'dragstart', 'dragend']) document.addEventListener(t, mouseFree, true);
+  document.addEventListener('pointermove', (e) => { if (mouseDown && e.pointerType === 'mouse' && !(e.buttons & 1)) mouseFree(); }, true);
+  if (typeof global.addEventListener === 'function') global.addEventListener('blur', mouseFree);
   function isBusy(host) {
     if (!host) return false;
     if (host.classList.contains('lex-selecting') || host.querySelector('.is-menu, .is-text-select')) return true;
