@@ -13,7 +13,7 @@
 // is the common menu В7.8 with the chat dimmed (--scrim) around what will leave; the sheet of the
 // time (the board A2 «Blocks» Gennady approved on 2026-12-08: «nothing but the timer… the cross on
 // the right, the button below, that is all») is the head of the common sheet В7.15, a card with the
-// month (the big grid В7.46, WcCalendar.monthGrid) and a card with the drum of the hour and the
+// month (the big grid В7.46, WcCalendar.monthGrid) and a card with the lists of the hour and the
 // minute side by side (one over the other in a narrow sheet), and the main button that names the
 // chosen time.
 //
@@ -55,7 +55,7 @@
   const dayName = (d) => d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '');
   const daysFrom = (n, d) => Math.round((dayStart(d) - dayStart(n)) / (24 * HOUR));
 
-  // The first time of the sheet: in an hour, up to the next 5 minutes — the drum of the minutes goes by 5.
+  // The first time of the sheet: in an hour, up to the next 5 minutes — the list of the minutes goes by 5.
   const STEP_MIN = 5;
   function snap(d) {
     const t = new Date(d);
@@ -363,61 +363,67 @@
 
   // ── the sheet of the time ───────────────────────────────────────────────────
   // The board A2 «Blocks» (Gennady, 2026-12-08): the head of the common sheet, then two cards — the month
-  // (the big grid В7.46 of the calendar, WcCalendar.monthGrid) and the drum of the hour and the minute — and
+  // (the big grid В7.46 of the calendar, WcCalendar.monthGrid) and the lists of the hour and the minute — and
   // the main button that names the moment. No text of the message, no ready times, no line under the title.
   // A sheet narrower than 520 inside puts the cards one over the other (lex-send-later.css, @container).
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const WEEKDAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
-  const ROW = 40;                         // a row of the drum
+  const ROW = 44;                         // a row of a column of the time
   const mod = (v, n) => ((v % n) + n) % n;
   const toDay = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
-  // One column of the drum: seven rows of 40 around the value (the middle one on the band), round and round.
-  // A spinbutton for the keyboard and a screen reader (the pattern of WAI-ARIA): ↑ and ↓ step, Home and End go
-  // to the ends; the wheel of a mouse and a trackpad step by one row — a trackpad's small deltas add up to a
-  // row first; a press on a row picks it.
-  function drum(label, count, step, value, onChange) {
+  // One column of the time: a plain list of rows of 44 that scrolls by itself (no snap, no ring). A row pressed is
+  // chosen in place, blue — the list does not move. A listbox for the keyboard and a screen reader (WAI-ARIA):
+  // ↓ and ↑ choose the next and the previous row that may be chosen, Home and End the first and the last; the list
+  // moves only when the chosen row left the view. `off(i)` — a row that cannot be chosen (a moment past): faint.
+  function column(label, count, step, value, off, onPick) {
     const col = make('div', 'lex-sl-col');
     col.tabIndex = 0;
-    col.setAttribute('role', 'spinbutton');
+    col.setAttribute('role', 'listbox');
     col.setAttribute('aria-label', label);
-    col.setAttribute('aria-valuemin', '0');
-    col.setAttribute('aria-valuemax', String((count - 1) * step));
-    const cells = [-3, -2, -1, 0, 1, 2, 3].map((k) => {
-      const c = make('div', `lex-sl-cell is-${Math.abs(k)}`);
-      c.setAttribute('aria-hidden', 'true');
-      c.dataset.k = String(k);
-      col.appendChild(c);
-      return c;
+    const id = `lex-sl-${label.toLowerCase()}-${Math.random().toString(36).slice(2, 8)}`;
+    const rows = Array.from({ length: count }, (_, i) => {
+      const r = make('div', 'lex-sl-opt', pad(i * step));
+      r.id = `${id}-${i}`;
+      r.setAttribute('role', 'option');
+      r.dataset.v = String(i);
+      col.appendChild(r);
+      return r;
     });
-    let v = mod(value, count);
+    let v = value;
     const paint = () => {
-      cells.forEach((c) => { c.textContent = pad(mod(v + Number(c.dataset.k), count) * step); });
-      col.setAttribute('aria-valuenow', String(v * step));
-      col.setAttribute('aria-valuetext', pad(v * step));
+      rows.forEach((r, i) => {
+        const no = off(i);
+        r.classList.toggle('is-chosen', i === v);
+        r.classList.toggle('is-off', no);
+        r.setAttribute('aria-selected', i === v ? 'true' : 'false');
+        if (no) r.setAttribute('aria-disabled', 'true'); else r.removeAttribute('aria-disabled');
+      });
+      col.setAttribute('aria-activedescendant', rows[v].id);
     };
-    const set = (n) => { v = mod(n, count); paint(); onChange(v); };
+    // The chosen row back into the view, when it left it (the keys only).
+    const keep = () => {
+      const top = rows[v].offsetTop;
+      if (top < col.scrollTop) col.scrollTop = top;
+      else if (top + ROW > col.scrollTop + col.clientHeight) col.scrollTop = top + ROW - col.clientHeight;
+    };
+    const choose = (i, byKey) => { v = i; paint(); if (byKey) keep(); onPick(i); };
+    const next = (from, by) => { for (let i = from + by; i >= 0 && i < count; i += by) if (!off(i)) return i; return -1; };
     col.addEventListener('keydown', (e) => {
-      const k = { ArrowUp: 1, ArrowDown: -1 }[e.key];
-      if (k) { e.preventDefault(); set(v + k); return; }
-      if (e.key === 'Home') { e.preventDefault(); set(0); }
-      if (e.key === 'End') { e.preventDefault(); set(count - 1); }
-    });
-    let acc = 0;
-    col.addEventListener('wheel', (e) => {
+      const to = e.key === 'ArrowDown' ? next(v, 1) : e.key === 'ArrowUp' ? next(v, -1)
+        : e.key === 'Home' ? next(-1, 1) : e.key === 'End' ? next(count, -1) : null;
+      if (to === null) return;
       e.preventDefault();
-      const dy = e.deltaMode === 1 ? e.deltaY * ROW : e.deltaMode === 2 ? e.deltaY * ROW * 7 : e.deltaY;
-      // A notch of a mouse wheel (a row or more at once) is one step; a trackpad's small deltas add up to a row.
-      if (Math.abs(dy) >= ROW) { acc = 0; set(v + Math.sign(dy)); return; }
-      acc += dy;
-      if (Math.abs(acc) >= ROW) { const k = Math.sign(acc); acc = 0; set(v + k); }
-    }, { passive: false });
+      if (to >= 0) choose(to, true);
+    });
     col.addEventListener('click', (e) => {
-      const c = e.target.closest && e.target.closest('.lex-sl-cell');
-      if (c && Number(c.dataset.k)) set(v + Number(c.dataset.k));
+      const r = e.target.closest && e.target.closest('.lex-sl-opt');
+      if (r && !off(Number(r.dataset.v))) choose(Number(r.dataset.v), false);
     });
     paint();
-    return col;
+    // Once, when the sheet is on the page: the chosen row the second from the top.
+    const show = () => { col.scrollTop = Math.max(0, (v - 1) * ROW); };
+    return { el: col, paint, show };
   }
 
   // The sheet comes from below on the page and in the Mac app too; its button names the chosen moment.
@@ -476,14 +482,14 @@
       const body = make('div', 'lex-sl-body');
       const pair = make('div', 'lex-sl-pair');
       const monthCard = make('div', 'lex-sl-card lex-sl-month');
-      const drumCard = make('div', 'lex-sl-card lex-sl-drum');
-      pair.append(monthCard, drumCard);
+      const timeCard = make('div', 'lex-sl-card lex-sl-time');
+      pair.append(monthCard, timeCard);
 
       // The month: its name, ‹ › within the 60 days, the big grid of the calendar.
       const Cal = global.WcCalendar;
       const gridBox = make('div', 'lex-sl-grid');
       // The months have 4–6 rows of weeks: the grid keeps the rows of the longest month within the 60 days,
-      // so the arrows never move the drum, the button or the head of the sheet.
+      // so the arrows never move the time, the button or the head of the sheet.
       let weeks = 0;
       for (let k = 0; k <= lastMonth; k++) {
         const f = new Date(today.getFullYear(), today.getMonth() + k, 1);
@@ -510,14 +516,15 @@
         gridBox.replaceChildren(Cal.monthGrid(m, {
           size: 'big', bare: true, now: n, chosen: day, weekdays: WEEKDAYS, off, label: dayName,
           // A day pressed moves the circle of the choice in place: the grid is not drawn again.
-          onPick: (d) => {
-            day = d;
-            gridBox.querySelectorAll('.wc-cal-date.is-chosen').forEach((x) => x.classList.remove('is-chosen'));
-            const cell = toDay(d) === toDay(today) ? null : gridBox.querySelector(`[data-day="${toDay(d)}"]`);
-            if (cell) cell.classList.add('is-chosen');
-            paint();
-          },
+          onPick: (d) => { day = d; mark(); hours.paint(); minutes.paint(); paint(); },
         }));
+        mark();
+      }
+      // The chosen day — today too — is the blue circle (lex-send-later.css); a day pressed moves it in place.
+      function mark() {
+        gridBox.querySelectorAll('.wc-cal-date.is-chosen').forEach((x) => x.classList.remove('is-chosen'));
+        const cell = gridBox.querySelector(`[data-day="${toDay(day)}"]`);
+        if (cell) cell.classList.add('is-chosen');
       }
       if (Cal && Cal.monthGrid) {
         const top = make('div', 'lex-sl-month-head');
@@ -535,23 +542,25 @@
         inp.setAttribute('aria-label', 'Day');
         inp.addEventListener('input', () => {
           const a = /^(\d{4})-(\d{2})-(\d{2})$/.exec(inp.value);
-          if (a) { day = new Date(+a[1], +a[2] - 1, +a[3]); paint(); }
+          if (a) { day = new Date(+a[1], +a[2] - 1, +a[3]); hours.paint(); minutes.paint(); paint(); }
         });
         wrap.append(icon('calendar', 16), inp);
         monthCard.appendChild(wrap);
       }
 
-      // The drum: the hours 00–23 and the minutes by 5, a colon between them, the band of the choice behind.
+      // The time: the hours 00–23 and the minutes by 5, two lists with a colon between them. On today the hours and
+      // the minutes already past are faint, and so are those after the 60 days on the last day.
+      const at = (h, m) => new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, m * STEP_MIN, 0, 0).getTime();
+      const late = (t) => t <= Date.now() || t > Date.now() + MAX_DAYS * 24 * HOUR;
       const wheel = make('div', 'lex-sl-wheel');
-      const band = make('div', 'lex-sl-band');
-      band.setAttribute('aria-hidden', 'true');
       const colon = make('div', 'lex-sl-colon', ':');
       colon.setAttribute('aria-hidden', 'true');
-      wheel.append(band,
-        drum('Hours', 24, 1, hour, (v) => { hour = v; paint(); }),
-        colon,
-        drum('Minutes', 60 / STEP_MIN, STEP_MIN, min, (v) => { min = v; paint(); }));
-      drumCard.appendChild(wheel);
+      const hours = column('Hours', 24, 1, hour, (h) => late(at(h, 60 / STEP_MIN - 1)) && late(at(h, 0)),
+        (v) => { hour = v; minutes.paint(); paint(); });
+      const minutes = column('Minutes', 60 / STEP_MIN, STEP_MIN, min, (m) => late(at(hour, m)),
+        (v) => { min = v; paint(); });
+      wheel.append(hours.el, colon, minutes.el);
+      timeCard.appendChild(wheel);
       body.appendChild(pair);
 
       // The main button В7.6, the common part (LexMessage.button): the clock 16 before the words that name the moment.
@@ -575,6 +584,8 @@
       document.body.append(scrim, sheet);
       document.addEventListener('keydown', onKey, true);
       sheet.focus({ preventScroll: true });
+      hours.show();
+      minutes.show();
     });
   }
 

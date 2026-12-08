@@ -76,6 +76,10 @@
   font: 15px/1.35 var(--font, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif);
   animation: lex-sl-up .22s ease-out;
 }
+/* The blue of a reply (the pair of lex-message.css, which gives it to the bubbles only): the choice of the day and the time. */
+.lex-sl-sheet { --lex-reply: #2B5FD9; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .lex-sl-sheet { --lex-reply: var(--lex-dark-reply); } }
+:root[data-theme="dark"] .lex-sl-sheet { --lex-reply: var(--lex-dark-reply); }
 /* The sheet takes the keyboard when it opens (Escape, Tab into it): a ring round the whole sheet says nothing. */
 .lex-sl-sheet:focus, .lex-sl-sheet:focus-visible { outline: none; }
 @keyframes lex-sl-up { from { transform: translate(-50%, 24px); opacity: 0; } to { transform: translate(-50%, 0); opacity: 1; } }
@@ -110,26 +114,37 @@
 .lex-sl-arrow:disabled:hover { background: transparent; }
 /* the letters of the days 20 and the rows of weeks 44 of the longest month in reach (--weeks, lex-send-later.js) */
 .lex-sl-grid { width: 308px; min-height: calc(20px + var(--weeks, 5) * 44px); }
-/* The drum: what is left of the width; two columns of 60 and the colon in 16, seven rows of 40, the band of the
-   choice in the middle (40, rounding 8, --bg-active). The middle row 17/650 --fg; ±1 15 --fg-soft; ±2 15 --fg-muted;
-   ±3 15 --fg-faint at 0,5. */
-.lex-sl-drum { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; justify-content: center; }
-.lex-sl-wheel { position: relative; display: flex; justify-content: center; width: 136px; height: 280px; }
-.lex-sl-band { position: absolute; left: 0; right: 0; top: 120px; height: 40px; border-radius: 8px; background: var(--bg-active); }
-.lex-sl-col { position: relative; width: 60px; display: flex; flex-direction: column; cursor: pointer; touch-action: none; user-select: none; }
-.lex-sl-col:focus-visible { outline: 2px solid var(--line-strong); outline-offset: -2px; }
-.lex-sl-cell {
-  height: 40px; display: flex; align-items: center; justify-content: center;
-  font-size: 15px; line-height: 20px; font-variant-numeric: tabular-nums; color: var(--fg-faint); opacity: .5;
+/* The chosen day — today too — a circle 28 of the blue of a reply with the number --accent-fg 600; today not chosen —
+   no circle, the number 15/650 --attention (as today in the head of the days, В7.45). No white --accent circle here. */
+.lex-sl-grid .wc-cal-grid.is-big .wc-cal-date.is-today .wc-cal-date-num,
+.lex-sl-grid .wc-cal-grid.is-big .wc-cal-date.is-today:hover .wc-cal-date-num { background: transparent; color: var(--attention); font-weight: 650; }
+.lex-sl-grid .wc-cal-grid.is-big .wc-cal-date.is-chosen .wc-cal-date-num,
+.lex-sl-grid .wc-cal-grid.is-big .wc-cal-date.is-chosen:hover .wc-cal-date-num { background: var(--lex-reply); color: var(--accent-fg); font-weight: 600; }
+/* The time: what is left of the width; two lists of 60 and the colon 17/650 in 16, rows of 44 that scroll by
+   themselves (no snap, no ring, no fading). A row 15 --fg; the chosen one the blue of a reply, rounding 8, 15/650
+   --accent-fg; under the pointer --bg-hover; a moment past (or after the 60 days) --fg-faint, not pressed. */
+.lex-sl-time { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; justify-content: center; }
+.lex-sl-wheel { display: flex; justify-content: center; width: 136px; height: 308px; }
+.lex-sl-col {
+  position: relative; width: 60px; height: 308px; overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: none; border-radius: 8px; user-select: none;
 }
-.lex-sl-cell.is-0 { font-size: 17px; font-weight: 650; color: var(--fg); opacity: 1; }
-.lex-sl-cell.is-1 { color: var(--fg-soft); opacity: 1; }
-.lex-sl-cell.is-2 { color: var(--fg-muted); opacity: 1; }
+.lex-sl-col::-webkit-scrollbar { display: none; }
+.lex-sl-col:focus { outline: none; }
+.lex-sl-col:focus-visible { outline: 2px solid var(--line-strong); outline-offset: -2px; }
+.lex-sl-opt {
+  height: 44px; display: flex; align-items: center; justify-content: center; border-radius: 8px; cursor: pointer;
+  font-size: 15px; line-height: 20px; font-variant-numeric: tabular-nums; color: var(--fg);
+}
+.lex-sl-opt:hover { background: var(--bg-hover); }
+.lex-sl-opt.is-chosen, .lex-sl-opt.is-chosen:hover { background: var(--lex-reply); color: var(--accent-fg); font-weight: 650; }
+.lex-sl-opt.is-off { color: var(--fg-faint); cursor: default; }
+.lex-sl-opt.is-off:hover { background: transparent; }
 .lex-sl-colon {
-  position: relative; width: 16px; display: flex; align-items: center; justify-content: center;
+  width: 16px; display: flex; align-items: center; justify-content: center;
   font-size: 17px; font-weight: 650; color: var(--fg);
 }
-/* A sheet narrower than 520 inside (a narrow window, a phone): the month over the drum, each the whole width. */
+/* A sheet narrower than 520 inside (a narrow window, a phone): the month over the time, each the whole width. */
 @container (width < 520px) {
   .lex-sl-pair { flex-direction: column; }
   .lex-sl-grid { width: auto; }
