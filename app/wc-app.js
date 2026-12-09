@@ -7478,7 +7478,7 @@
     };
   }
 
-  // ── Выбор модели: под ответом и в меню «+» ───────────────────────────────
+  // ── Выбор модели: в меню «+» ─────────────────────────────────────────────
   //
   // Меню моделей — общее с расширением (model-picker-dropdown.js): все видимые
   // текстовые модели по поставщикам, у каждой подменю уровней размышления.
@@ -7508,15 +7508,6 @@
       choiceRow: choiceRow || null,
       provider: provider || null,
     });
-  }
-
-  // Кнопка модели под последним ответом: переспросить этот ответ выбранной
-  // моделью. Модель — только на этот ответ; модель по умолчанию не меняется.
-  async function pickModelForAnswer(btn, turn) {
-    if (WcThread.isStreaming()) return;
-    let efforts = {};
-    try { efforts = (await WcBus.call('WC_TEXT_MODEL', {})).efforts || {}; } catch (_) { efforts = {}; }
-    openModelMenu(btn, turn.dataset.model || '', efforts, (modelId) => regenerate(turn, modelId));
   }
 
   // Пункт «Text model» в меню «+»: модель по умолчанию для следующих вопросов. Он есть в
@@ -9527,7 +9518,6 @@
     WcThread.init({
       // The heights of the bars over the lane, taken at once (watchBarHeights).
       bars: () => { if (measureBars) measureBars(); },
-      onPickModel: pickModelForAnswer,
       // An answer of the model is read by his first action in the chat (WcThread, «An answer of the model not read yet»).
       answerChat,
       // the window is seen and in front (the focus of the top page: a frame of a tile has none of its own on a move of the
@@ -9538,7 +9528,7 @@
         return onScreenNow() && front;
       },
       onAnswerRead: (key) => answerRead(key),
-      // Retry under the last answer (23.11.2026, as in claude.ai): the same question asked again. No model given — the
+      // Retry of the box of a failed answer (wc-thread.js, LexTurnWork.errorBox): the same question asked again, with the
       // model and level of «+» at the press (06.12.2026, wc-backend.js WC_REGENERATE), not those of the old answer.
       onRetry: (turn) => regenerate(turn, null),
       onEdit: editTurn,
@@ -9612,8 +9602,6 @@
       // The lines of a wide window pin the rail (their own listener, setRailPinned): the drawer stays closed there.
       lines: () => railOn(),
     });
-    // The menu of an answer repeats Retry of its row (29.11.2026): the page asks for it; the extension does not.
-    if (global.LexMessage && typeof global.LexMessage.menuRetry === 'function') global.LexMessage.menuRetry(true);
     // Reply over the words selected in a message (В7.91).
     if (global.LexMessage && typeof global.LexMessage.selectionReply === 'function') global.LexMessage.selectionReply(WcUI.toolbar);
     await WcComposer.init({
@@ -10001,10 +9989,9 @@
       const held = !!(o && o.held);
       if (WcThread.isStreaming() || callGoes() || embedAsks > 0 || queuedSends.size || behindSends.size || (A && A.busy()) || (C && C.isDictating())) return 'now';
       if ([...outbox.values()].some((i) => i && i.state !== 'failed')) return 'now';
-      if (global.LexSpeak && !['idle', 'paused'].includes(LexSpeak.stateOf())) return 'now';
       const media = [...embedMedia].filter((m) => !m.muted && !m.ended && (m.currentSrc || m.srcObject));
       if (media.some((m) => !m.paused)) return 'now';
-      if (media.some((m) => m.currentTime > 0) || (global.LexSpeak && LexSpeak.stateOf() === 'paused')) return 'stay';
+      if (media.some((m) => m.currentTime > 0)) return 'stay';
       if (C && C.voiceDraft()) return 'stay';
       if (!held && (reply || (C && String(C.text() || '').trim()) || (A && A.count()))) return 'stay';
       if (reply && (reply.editUid || reply.ask)) return 'stay';

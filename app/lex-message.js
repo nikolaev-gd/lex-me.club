@@ -3925,9 +3925,7 @@
   const MIC_D = ['M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z', 'M19 11a7 7 0 0 1-14 0', 'M12 18v3'];
   const TRASH_D = ['M4 7h16', 'M10 11v6', 'M14 11v6', 'M6 7l1 13h10l1-13', 'M9 7V4h6v3'];
   const EARLIER_D = ['M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8', 'M3 3v5h5', 'M12 7v5l4 2'];
-  // Listen (lex-speak.js): the speaker of the row under an answer (lex-answer-row.js ICONS.speaker).
-  const SPEAKER_D = 'M4 9h4l5-4v14l-5-4H4zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12';
-  const MESSAGE_ICONS = { reply: REPLY_D, copy: COPY_D, earlier: EARLIER_D, listen: SPEAKER_D };
+  const MESSAGE_ICONS = { reply: REPLY_D, copy: COPY_D, earlier: EARLIER_D };
   // The marks of the items of a message's menu (В7.36): 'reply', 'copy', 'earlier'.
   const messageIcon = (name, size) => strokes(MESSAGE_ICONS[name] || COPY_D, size || 16);
 
@@ -4685,8 +4683,7 @@
   //           { channel, emoji, mine, pick(emoji|'') }: the bar of reactions over the items, В7.38, and 👍 by a double
   //           tap of a finger; editSent may be { note } instead — Edit grey with the note, past the window of
   //           the messenger); ask(part) — Ask Lex about this message; askMany([{ who, text, out }]) — «Ask Lex» in
-  //           the bar of Select; Retry — where the row (o.row) has its Retry, on a surface that called menuRetry(true);
-  //           a given `reply` also swipes: a finger
+  //           the bar of Select; a given `reply` also swipes: a finger
   //           drawn right across the message replies to it; row — the row of
   //           actions under the message (В7.78, an element or a function that finds it): «⋯» is its last button;
   //           without it the part draws the row itself — Copy and «⋯» under the message; foot — the element the row
@@ -4714,8 +4711,7 @@
   const EDIT_D = ['M12 20h9', 'M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z'];
   const TEXT_D = ['M4 7V5h16v2', 'M12 5v14', 'M9 19h6'];
   // Retry: two arrows round a circle, as under an answer (lex-answer-row.js).
-  const RETRY_D = ['M3 12a9 9 0 0 1 15.4-6.4L21 8M21 3v5h-5M21 12a9 9 0 0 1-15.4 6.4L3 16M3 21v-5h5'];
-  Object.assign(MESSAGE_ICONS, { select: SELECT_D, link: LINK_D, edit: EDIT_D, text: TEXT_D, tick: TICK_D, retry: RETRY_D });
+  Object.assign(MESSAGE_ICONS, { select: SELECT_D, link: LINK_D, edit: EDIT_D, text: TEXT_D, tick: TICK_D });
   let selfName = '';
   const setSelfName = (name) => { selfName = String(name || '').trim(); };
   const coarse = () => !!(global.matchMedia && global.matchMedia('(pointer: coarse)').matches);
@@ -4920,25 +4916,8 @@
     return list.map((p) => `${copyHead(p.o)}\n${p.w}`).join('\n\n');
   }
 
-  // Retry in the menu of an answer, by the button Retry of its row (lex-answer-row.js setRetry): the window decides where
-  // that button stands, the menu only repeats it. Off until a surface turns it on (menuRetry).
-  let rowRetry = false;
-  const menuRetry = (on) => { rowRetry = !!on; };
-  // Listen in the menu of an answer (29.11.2026, «Голос и чат у видео»): right after Copy, the same press as Listen of the
-  // row under it (lex-answer-row.js setListen) — only where that row has Listen now.
-  function listenOfRow(o) {
-    const row = typeof o.row === 'function' ? o.row() : o.row;
-    const b = row && row.querySelector ? row.querySelector(':scope > .lex-answer-row-listen') : null;
-    return b && !b.disabled && typeof b._lexOnClick === 'function' ? () => b._lexOnClick(b) : null;
-  }
-  function retryOfRow(o) {
-    const row = typeof o.row === 'function' ? o.row() : o.row;
-    const b = row && row.querySelector ? row.querySelector(':scope > .lex-answer-row-retry') : null;
-    return b && !b.disabled && typeof b._lexOnClick === 'function' ? () => b._lexOnClick(b) : null;
-  }
-
   // The items of the menu, in the one order of every chat (docs/spec/20-chat.md, «Меню сообщения»; the canvas «Действия с
-  // сообщением», 29.11.2026): the bar of reactions, Reply, Copy, Listen, Ask Lex, Retry, Edit, the earlier text, Forward, Copy
+  // сообщением», 29.11.2026): the bar of reactions, Reply, Copy, Ask Lex, Edit, the earlier text, Forward, Copy
   // link, the kind's own items, Select, Select text, Delete. Each item is there only where its place is filled.
   // part — the words selected in the message; at — about where they start in it (selectedAt): Reply takes both.
   function menuItems(el, o, part, at) {
@@ -4952,15 +4931,9 @@
       label: 'Copy', icon: messageIcon('copy', 16), confirm: 'Copied',
       run: () => (part ? copyText(part) : copyText(wholeText(o, el), o.html ? o.html() : '')),
     });
-    const listen = part ? null : listenOfRow(o);
-    if (listen) items.push({ label: 'Listen', icon: messageIcon('listen', 16), run: () => listen() });
     // Ask Lex (29.11.2026): a question to the model about this message, seen by Gennady alone — the line «Ask Lex about
     // this message» over the field; the sparkle in --attention.
     if (o.ask) items.push({ label: 'Ask Lex', icon: sparkle(16), accent: true, run: () => o.ask(part || null) });
-    // Retry of an answer of a model (29.11.2026): only where the row under it (o.row) has Retry now — the same press; and
-    // only on a surface that asked for it (menuRetry(true): the page; the extension keeps its menu as it was).
-    const retry = rowRetry ? retryOfRow(o) : null;
-    if (retry) items.push({ label: 'Retry', icon: messageIcon('retry', 16), run: () => retry() });
     if (o.edit) items.push({ label: 'Edit', icon: messageIcon('edit', 16), run: () => o.edit() });
     // Edit of a message that went to a person: a function — it may be edited now; { note } — the window of its messenger
     // is over: the item stands grey, not pressed, with the term of the window on the right («WhatsApp: 15 min»).
@@ -5449,7 +5422,7 @@
     CHANNELS, channel, channelName, stamp, bubble, digest, digestFold, digestLine, photos, album, tiles, viewer, fileKind, fileRing, answerFiles, dropZone, files, fileChip, sizeText, durationText, notice, fold, talkMark, setTalkMark, stampOf, eyeOff, sparkle,
     sendHold, editField, avatar, nameTint, memberName, authorName, avatarMark, avatarBrand, button, brief, readMore, FOLD_CHARS, unsent, taskStop, devTaskOf, devTaskRunning, question, whois, questionPack, packTitle, packRows, replyBar, replyIcon, order, orderWords, countdown,
     quote, quoteName, quoteWords, emojiOnly, reactions, reactBar, reactOrder, forwarded, earlier, sticker, ticks, setTicks, tickStatus, messageSheet, messageIcon,
-    flash, attachMenu, placeMore, openMenu, copyText, plainOf, htmlOf, selectMode, isBusy, setSelfName, selectedIn, selectionReply, menuRetry, morph };
+    flash, attachMenu, placeMore, openMenu, copyText, plainOf, htmlOf, selectMode, isBusy, setSelfName, selectedIn, selectionReply, morph };
   // The words of a day (Today, Yesterday, a weekday, «November 20») — on a line of its own, apart from the list above.
   global['LexMessage'].dayName = dayName;
 })(typeof window !== 'undefined' ? window : globalThis);

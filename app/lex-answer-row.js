@@ -13,9 +13,9 @@
 //      моделью (сам переспрос и меню — у окна, модуль их не знает).
 // Под своим сообщением впереди всех ещё карандаш правки.
 // С 23.11.2026 строка — строка действий под КАЖДЫМ сообщением чата с Lex, как в claude.ai
-// (ios/Lex/STANDARD.md В7.78): под ответом — копирование, «Listen» (ответ вслух, lex-speak.js), «Retry» (последний
-// ответ, который можно переспросить), версии, модель, «⋯» меню сообщения; под своим сообщением — время, карандаш,
-// копирование, «⋯». Где строка видна (последний ответ — всегда, остальные — по наведению или касанию),
+// (ios/Lex/STANDARD.md В7.78): под ответом — копирование, «⋯» меню сообщения и цена разработчику (страница и программа
+// для Мака, во всех чатах Lex — решение Геннадия 09.12.2026); «Retry», версии и модель под ответом ставит только
+// расширение; под своим сообщением — время, карандаш, копирование, «⋯». Где строка видна (последний ответ — всегда, остальные — по наведению или касанию),
 // решает окно своими стилями; «⋯» в строку ставит LexMessage.attachMenu({ row }).
 //
 // The price of the step (only the developer: the server's show_money) is the last of the row, after «⋯»; in the row of
@@ -46,9 +46,6 @@
     next: 'M10 6l6 6-6 6',
     // Retry: two arrows round a circle, as under an answer of claude.ai (23.11.2026).
     retry: 'M3 12a9 9 0 0 1 15.4-6.4L21 8M21 3v5h-5M21 12a9 9 0 0 1-15.4 6.4L3 16M3 21v-5h5',
-    // Listen (lex-speak.js): a speaker with its waves; while reading — pause.
-    speaker: 'M4 9h4l5-4v14l-5-4H4zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12',
-    pause: 'M9 5v14M15 5v14',
   };
   const COPIED_MS = 1400;
 
@@ -238,8 +235,8 @@
         if (typeof btn._lexOnClick === 'function') btn._lexOnClick(btn);
         try { btn.blur(); } catch (_) { /* noop */ }
       });
-      // After Copy and Listen.
-      const before = row.querySelector(':scope > .lex-answer-row-listen') || row.querySelector(':scope > .lex-answer-row-copy');
+      // After Copy.
+      const before = row.querySelector(':scope > .lex-answer-row-copy');
       row.insertBefore(btn, before ? before.nextSibling : headOf(row));
     }
     if (spec.title) {
@@ -248,82 +245,6 @@
     }
     btn._lexOnClick = spec.onClick;
     return btn;
-  }
-
-  /**
-   * Listen under an answer of Lex (lex-speak.js): the answer read aloud, its words lighting up as they are read.
-   * Between Copy and Retry. The window decides under which answers it stands; the press goes to the window
-   * (LexSpeak.press), and LexSpeak paints the button back through paintListen.
-   * @param {HTMLElement} row строка из create
-   * @param {{title?: string, onClick: (btn: HTMLElement) => void}|null} spec null — no Listen in this row
-   * @returns {HTMLElement|null}
-   */
-  function setListen(row, spec) {
-    if (!row) return null;
-    let btn = row.querySelector(':scope > .lex-answer-row-listen');
-    if (!spec) {
-      if (btn) btn.remove();
-      return null;
-    }
-    if (!btn) {
-      btn = button('lex-answer-row-listen', '');
-      btn._lexLabel = spec.title || 'Listen';
-      paintListen(btn, { mode: 'idle' });
-      btn.addEventListener('click', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        if (typeof btn._lexOnClick === 'function') btn._lexOnClick(btn);
-      });
-      const copy = row.querySelector(':scope > .lex-answer-row-copy');
-      row.insertBefore(btn, copy ? copy.nextSibling : headOf(row));
-    }
-    if (spec.title && spec.title !== btn._lexLabel) {
-      btn._lexLabel = spec.title;
-      if (!btn.classList.contains('is-active')) paintListen(btn, { mode: 'idle' });
-    }
-    btn._lexOnClick = spec.onClick;
-    return btn;
-  }
-
-  /**
-   * The look of Listen: idle — the speaker and «Listen»; loading or playing — pause and «0:04 / 0:12»; paused — the
-   * speaker and the time.
-   * @param {HTMLElement} btn
-   * @param {{mode: 'idle'|'loading'|'playing'|'paused', pos?: number, dur?: number}} st
-   */
-  function paintListen(btn, st) {
-    if (!btn) return;
-    const mode = (st && st.mode) || 'idle';
-    const label = btn._lexLabel || 'Listen';
-    const clock = (sec) => {
-      const s = Math.max(0, Math.floor(Number(sec) || 0));
-      return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
-    };
-    const playing = mode === 'playing' || mode === 'loading';
-    const text = mode === 'idle' ? label : clock(st.pos) + ' / ' + clock(Math.max(st.dur || 0, st.pos || 0));
-    const iconName = playing ? 'pause' : 'speaker';
-    if (btn._lexIcon !== iconName) {
-      const old = btn.querySelector(':scope > .lex-answer-row-icon');
-      const next = icon(iconName);
-      if (old) old.replaceWith(next); else btn.insertBefore(next, btn.firstChild);
-      btn._lexIcon = iconName;
-    }
-    let span = btn.querySelector(':scope > .lex-answer-row-listen-label');
-    if (!span) {
-      span = document.createElement('span');
-      span.className = 'lex-answer-row-listen-label';
-      btn.appendChild(span);
-    }
-    if (span.textContent !== text) span.textContent = text;
-    btn.classList.toggle('is-active', mode !== 'idle');
-    btn.classList.toggle('is-on', playing);
-    btn.classList.toggle('is-loading', mode === 'loading');
-    const aria = mode === 'idle' ? label : playing ? 'Pause' : 'Resume';
-    if (btn.getAttribute('aria-label') !== aria) {
-      btn.setAttribute('aria-label', aria);
-      btn.title = aria;
-    }
-    btn.setAttribute('aria-pressed', playing ? 'true' : 'false');
   }
 
   /**
@@ -679,5 +600,5 @@
     return old;
   }
 
-  global.LexAnswerRow = { create, setModel, setEdit, setRetry, setListen, paintListen, setTime, setPrice, rowOf, setVersions, sync, modelLabel, modelIdOfCharge, copyText, brainMarksNode };
+  global.LexAnswerRow = { create, setModel, setEdit, setRetry, setTime, setPrice, rowOf, setVersions, sync, modelLabel, modelIdOfCharge, copyText, brainMarksNode };
 })(typeof window !== 'undefined' ? window : globalThis);

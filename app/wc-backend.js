@@ -2321,9 +2321,6 @@
     reactOrderKey: REACT_ORDER_KEY,
     activeModelId,
     setOpen,
-    currentSessionId: () => sessionId,
-    // The key of the open chat: the line of a call made from it (the answer read aloud, lex-speak.js) joins its turns.
-    currentChatKey: () => openId,
     TAG,
   };
 })(typeof self !== 'undefined' ? self : globalThis);

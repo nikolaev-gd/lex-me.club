@@ -634,10 +634,9 @@
   }
   const busyNow = () => live.size > 0;
 
-  // Строка под ответом — общий модуль с расширением (lex-answer-row.js):
-  // копирование под каждым ответом, правее переключатель версий, последней —
-  // кнопка модели (под последним ответом). Какой ответ
-  // последний, решает он же (syncFeet ниже).
+  // Строка под ответом — общий модуль с расширением (lex-answer-row.js): в каждом
+  // чате Lex — копирование, «⋯» и цена разработчику (решение Геннадия 09.12.2026;
+  // syncFeet ниже).
   function answerRow(getText, bubbleOf) {
     return global.LexAnswerRow.create({
       getText,
@@ -652,28 +651,6 @@
     });
   }
   const copyAnswer = (bubble) => global.LexMessage.copyText(global.LexMessage.plainOf(bubble), global.LexMessage.htmlOf(bubble));
-  // Listen under an answer (lex-speak.js, В7.78): the server's voice with this page's pass; the calls line up with
-  // the turns of the chat (surface 'standalone', the open chat and its session); a refusal is the page's toast.
-  if (global.LexSpeak) {
-    global.LexSpeak.configure({
-      auth: async () => {
-        const A = global.LexWebAuth;
-        if (!A) return null;
-        return { token: await A.validToken(), anonKey: A.anonKey(), baseUrl: A.supabaseUrl() };
-      },
-      meta: () => {
-        const B = global.WcBackend;
-        return {
-          surface: 'standalone',
-          chatKey: B && B.currentChatKey ? B.currentChatKey() : null,
-          sessionId: B && B.currentSessionId ? B.currentSessionId() : null,
-        };
-      },
-      notify: (message) => toast(message, { error: true }),
-      bodyOf: (turn) => turn.querySelector(':scope > .wc-bubble'),
-      buttonOf: (turn) => turn.querySelector(':scope > .wc-turn-foot > .lex-answer-row > .lex-answer-row-listen'),
-    });
-  }
   // The row under one's own message: Copy — its words as they were written; Edit — the same as Edit of its menu.
   function questionRow(bubble, opts) {
     const row = global.LexAnswerRow.create({
@@ -1273,79 +1250,29 @@
     }
   }
 
-  // Перерисовать строки под ответами: кнопка модели живёт только под
-  // последним ответом, и после каждого добавления, загрузки и отказа её надо
-  // перевесить. Под голосовым ответом строки нет вовсе. Правило «какой
-  // последний» — общее с расширением (LexAnswerRow.sync).
   // Чья беседа у ответа: '' — урок; иначе ключ отдельного разговора заготовки
   // (у ответа, чей кадр ещё не пришёл, — общий знак «отдельный»).
   function threadOfTurn(t) {
     if (!t) return '';
     return t.dataset.threadKey || (t.classList.contains('wc-turn-apart') ? '?apart' : '');
   }
-  // May this answer carry the controls of a model (the model button, Retry)? By its origin, one table for every place.
-  const reasksKind = (t) => !global.LexChatMoney || global.LexChatMoney.kindReasks(t.dataset.origin);
+  // The rows under the answers (Gennady 09.12.2026: one standard for every chat of Lex — the main one, the corner window,
+  // an agent, a person, a group, an order): Copy, «⋯» and the price of the step (to the developer). No Listen, no Retry,
+  // no model button, no switcher of the versions of an answer: the model is chosen in «+». A voice answer has no row:
+  // its price (to the developer) goes into the foot of its own (paintMoney).
   function syncFeet() {
-    const entries = [];
     const turns = [...elTurns.querySelectorAll('.wc-turn-assistant')];
-    // «Последний ответ» — последний В СВОЕЙ беседе: обмены отдельного разговора
-    // стоят в той же ленте и могут оказаться ниже последнего ответа урока, но
-    // переспрос у урока и у каждой беседы заготовки свой (страница переспрашивает
-    // последний ход беседы). В ленте без отдельных разговоров это тот же самый
-    // последний ответ, что и раньше.
-    const lastOf = new Map();
-    for (const t of turns) lastOf.set(threadOfTurn(t), t);
     for (const t of turns) {
+      if (t.classList.contains('wc-turn-news')) continue;
       const foot = t.querySelector('.wc-turn-foot');
-      if (t.classList.contains('wc-turn-news')) { entries.push({ row: null, eligible: false }); continue; }
+      const row = foot ? foot.querySelector('.lex-answer-row') : null;
       if (t.classList.contains('wc-turn-voice')) {
-        // Строки с моделью и копированием под голосовым ответом нет; цена хода
-        // (разработчику) встаёт в свой подвал — paintMoney.
-        const row = foot ? foot.querySelector('.lex-answer-row') : null;
         const price = row && row.querySelector(':scope > .lex-answer-row-price');
         if (price) foot.append(price);
         if (row) row.remove();
-        entries.push({ row: null, eligible: false });
         continue;
       }
-      const row = foot ? foot.querySelector('.lex-answer-row') : null;
-      entries.push({
-        turn: t,
-        row,
-        // A chat of a person or an order has no second version of an answer (the server refuses it): no model button
-        // and no Retry there — Copy and «⋯» only. A word of the system (the summary of the day, «Службы базы», the
-        // summary of a call, a task of development, an origin nobody knows) is not an answer of a model either: the
-        // table of the kinds says so (lex-chat-money.js MESSAGE_KINDS, docs/spec/21-chat-canvas.md).
-        eligible: !!row && !profiChat && lastOf.get(threadOfTurn(t)) === t
-          && reasksKind(t)
-          && !t.classList.contains('is-streaming')
-          && !t.classList.contains('wc-turn-error')
-          && !t.classList.contains('wc-turn-gate'),
-        model: {
-          label: global.LexAnswerRow.modelLabel(t.dataset.model || '') || 'Model',
-          title: 'Choose a model and re-ask',
-          onClick: (btn) => hooks.onPickModel && hooks.onPickModel(btn, t),
-        },
-      });
-    }
-    // Отбор «последний» сделан выше, по беседам; общее правило ленты — только
-    // «готовый текстовый». A row whose button says the same already is not touched.
-    global.LexAnswerRow.sync(entries.filter((e) => {
-      if (!e.row) return false;
-      const btn = e.row.querySelector(':scope > .lex-answer-row-model');
-      return e.eligible ? !btn || btn.textContent !== e.model.label : !!btn;
-    }), { everyAnswer: true });
-    // Retry (23.11.2026, as in claude.ai): where the model button stands — the answer asked again by its own model.
-    for (const e of entries) {
-      if (!e.row) continue;
-      // Listen — under every finished answer of Lex with words (not in a chat with a person), between Copy and Retry.
-      global.LexAnswerRow.setListen(e.row, global.LexSpeak && !profiChat && e.turn
-        && !e.turn.classList.contains('is-streaming') && !e.turn.classList.contains('wc-turn-error')
-        && !e.turn.classList.contains('wc-turn-gate') && (e.turn.dataset.raw || '').trim()
-        ? { title: 'Listen', onClick: () => global.LexSpeak.press(e.turn) } : null);
-      global.LexAnswerRow.setRetry(e.row, e.eligible && hooks.onRetry
-        ? { title: 'Retry', onClick: () => hooks.onRetry(e.turn) } : null);
-      global.LexMessage.placeMore(e.turn);
+      if (row) global.LexMessage.placeMore(t);
     }
     // The last answer of the lane shows its row always; the earlier ones — with the mouse over them or after a touch
     // (wc-app.css). One that is still being written has no row yet, and then none is «last».
@@ -1562,27 +1489,6 @@
     }).catch(() => { /* the steps are a picture of the work: without them the answer stands as it is */ });
   }
 
-  // The switcher of the versions of an answer (‹ 1 / 3 ›; Retry makes a version beside the old one): in the row under
-  // it, next to Retry, always seen (wc-app.css, .has-flip). A press selects that version on the server (select_turn,
-  // hooks.onSwitchVersion) and the chat is read again; while an answer is written it waits.
-  function paintAnswerVersions(turn, t) {
-    const v = t && t.versions;
-    if (!v || v.total < 2 || profiChat || !global.LexAnswerRow || !global.LexAnswerRow.setVersions) return;
-    const row = turn.querySelector(':scope > .wc-turn-foot > .lex-answer-row');
-    if (!row) return;
-    const go = (step) => {
-      const uid = v.uids[v.idx - 1 + step];
-      if (!uid || busyNow() || !hooks.onSwitchVersion) return;
-      hooks.onSwitchVersion(uid, String(t.uid || ''));
-    };
-    global.LexAnswerRow.setVersions(row, {
-      idx: v.idx, total: v.total,
-      onPrev: () => go(-1), onNext: () => go(+1),
-      prevTitle: 'Previous version', nextTitle: 'Next version',
-    });
-    turn.classList.add('has-versions');
-  }
-
   // ── The drawers of the one cell of a message (LexMessage.cells; docs/spec/21-chat-canvas.md, «Одна ячейка сообщения») ──
   // A turn of the main chat — a word of Gennady to a model, an answer of a model, a word of the system, a news — in any
   // chat. ctx.opts — the options of renderTurns. → its node, or null when it shows nothing.
@@ -1701,7 +1607,6 @@
       if (t.uid) turn.dataset.uid = String(t.uid);
       if (t.authoredAt) turn.dataset.at = t.authoredAt;
       if (t.threadKey) markApart(turn, t.threadKey);
-      if (!running && t.origin !== 'news' && t.origin !== 'voice') paintAnswerVersions(turn, t);
       // An answer with no word yet is its dots (wc-app.css): nothing is drawn over them.
       if (profiChat && !(running && !String(t.text || ''))) profiChat.paintAnswer(turn, turn.querySelector('.wc-bubble'), t.text, BODY, running);
       if (!running) markStopped(turn, isStopped(t));
@@ -1810,7 +1715,6 @@
       if (t.model) node.dataset.model = t.model;
       if (t.origin) node.dataset.origin = String(t.origin);
       markStopped(node, isStopped(t));
-      paintAnswerVersions(node, t);
     } else {
       if (!c.contains('wc-turn-user') || t.bubble || t.presetSlot || node.dataset.presetSlot || t.threadKey) return null;
       const bubble = node.querySelector('.wc-bubble');

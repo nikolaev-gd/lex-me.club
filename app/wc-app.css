@@ -1662,15 +1662,12 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 }
 .wc-turn > .wc-turn-foot.is-last > :is(.lex-answer-row, .lex-answer-row-price),
 .wc-turn-user > .wc-turn-foot > .lex-answer-row.has-flip,
-.wc-turn-assistant > .wc-turn-foot > .lex-answer-row.has-flip,
 .wc-turn.is-touched > .wc-turn-foot > :is(.lex-answer-row, .lex-answer-row-price),
 .wc-turn > .wc-turn-foot > .lex-answer-row:focus-within,
 .wc-turn > .wc-turn-foot > .lex-answer-row:has(> .lex-msg-more.is-open),
 .wc-turn > .wc-turn-foot > .lex-answer-row:has(> .is-copied),
 .wc-turn > .wc-turn-foot > .lex-answer-row:has(> .is-step-open),
 .wc-turn > .wc-turn-foot > .lex-answer-row-price.is-step-open,
-/* An answer being read aloud (lex-speak.js): its pause and time stay at hand while the mouse is elsewhere. */
-.wc-turn > .wc-turn-foot > .lex-answer-row:has(> .lex-answer-row-listen.is-active),
 /* A message that waits for its files (wc-thread.js markQueued): the clock «In the queue» where the time is — seen without
    the mouse. */
 .wc-turn-user.is-queued > .wc-turn-foot > .lex-answer-row {
@@ -1680,8 +1677,8 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 }
 /* A message sent while Lex answers (wc-thread.js waitUser, chat_queue.sql): pale until the turn reads it (В7.134). */
 .wc-turn-user.is-waiting > :not(.wc-turn-foot) { opacity: 0.5; }
-/* A row that stops being the last one (a send puts a new answer under it) goes at once: it loses Listen, Retry and the
-   model button in the same moment, and while it faded its «⋯» was seen jumping 108 px to the left (03.12.2026). */
+/* A row that stops being the last one (a send puts a new answer under it) goes at once, without a fade (03.12.2026: its
+   buttons changed in the same moment, and while it faded its «⋯» was seen jumping to the left). */
 .wc-turn > .wc-turn-foot:not(.is-last) > :is(.lex-answer-row, .lex-answer-row-price) { transition: none; }
 /* Not over an answer still being written: its foot stands from the first frame (the place of the sign under the words),
    and a press on its steps or helpers must not bring Copy and «⋯» under words that are not there yet (06.12.2026). */
