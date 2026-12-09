@@ -170,8 +170,12 @@
     ], (id) => (id === 'today' ? deps.onToday && deps.onToday() : deps.onNew && deps.onNew()));
     tiles.setAttribute('aria-label', 'Today and a new chat');
     const chipsHost = make('div', 'lex-flow-chips');
+    // The search of the drawer (09.12.2026, board NB6): the common field of a list (LexSearch, В7.116) over the feed; it
+    // finds among the rows loaded, by their names (no server: the drawer's feed is the list it searches).
+    const searchHost = make('div', 'lex-flow-search');
+    searchHost.hidden = true;
     const body = make('div', 'lex-section-body lex-flow-body');
-    el.append(head, tiles, chipsHost, body);
+    el.append(head, tiles, searchHost, chipsHost, body);
 
     let place = 'column';
     let sections = [];       // the people's sections the server named: [{ id, title, tab }], in its order
@@ -262,6 +266,9 @@
       if (active) { dirty = false; paint(); } else dirty = true;
     }
 
+    // The drawer of a narrow window (09.12.2026, Gennady: «сверху поиск, без вкладок») has no chips: its feed is «All»
+    // whatever chip the column had, also for an account with no sections of people (its chats of Lex).
+    const filterNow = () => (place === 'drawer' ? ALL : selected);
     const tabbed = () => sections.filter((s) => s.tab);
     const known = (id) => sections.length > 0 && (id === ALL || id === WAITING || id === LEX || tabbed().some((s) => s.id === id));
     const label = (t, n) => (n ? `${t} · ${n > 99 ? '99+' : n}` : t);
@@ -273,7 +280,7 @@
     ];
     let chips = null;
     function paintChips() {
-      if (!sections.length) { chips = null; chipsHost.replaceChildren(); return; }
+      if (!sections.length || place === 'drawer') { chips = null; chipsHost.replaceChildren(); return; }
       if (!chips) {
         chips = deps.tabs({ label: 'Filters', items: items(), selected, onSelect: (id) => select(id) });
         chipsHost.replaceChildren(chips);
@@ -290,8 +297,12 @@
       newBtn.hidden = place !== 'column' || archiveOpen || thin;
       moreBtn.hidden = !thin;
       // The drawer has the tiles in place of the head: the head stands there only for the archive and the gear.
-      head.hidden = place === 'drawer' && !archiveOpen && !gear;
-      tiles.hidden = place !== 'drawer';
+      head.hidden = place === 'drawer' && !archiveOpen;
+      gearBtn.hidden = gearBtn.hidden || place === 'drawer';
+      // The drawer has neither the tiles nor a head of its own: the search stands first (09.12.2026).
+      tiles.hidden = true;
+      searchHost.hidden = place !== 'drawer' || archiveOpen;
+      if (!searchHost.hidden) searchOn();
     }
 
     // ── the lines ───────────────────────────────────────────────────────────────
@@ -381,6 +392,70 @@
       }
     }
 
+    // ── the drawer: ⋯ on every row, the search ─────────────────────────────────
+    // A row of the drawer's feed (09.12.2026, board NB6: «лента всех чатов первой плотности с ⋯»): the three dots stand on
+    // every row, always seen (no swipe in the drawer: a swipe closes it); they open the row's own menu of a chat (В7.33,
+    // LexChatMenu — the one its right click and its hold open). A row with no menu (New orders, Агент Профи, Questions)
+    // keeps the place of the dots empty, so the dots and the numbers of every row stand in one column.
+    const VDOTS = ['M12 5h.01M12 12h.01M12 19h.01'];
+    function dressed(line) {
+      if (!line || place !== 'drawer') return line;
+      for (const old of line.querySelectorAll(':scope > .wc-conv-more, :scope > .lex-section-more')) old.remove();
+      const get = line.__lexChatMenu;
+      if (typeof get === 'function' && global.LexChatMenu) {
+        const b = S.button('lex-section-more lex-flow-row-more', null, (e) => {
+          if (e) e.stopPropagation();
+          const o = get();
+          if (!o) return;
+          const r = b.getBoundingClientRect();
+          global.LexChatMenu.open({ ...o, row: line, at: { x: r.left, y: r.bottom } });
+        });
+        b.appendChild(S.markSvg(VDOTS, 16, 2.6));
+        b.title = 'Chat menu';
+        b.setAttribute('aria-label', 'Chat menu');
+        b.setAttribute('aria-haspopup', 'menu');
+        line.appendChild(b);
+      } else line.appendChild(make('span', 'lex-flow-row-more is-empty'));
+      // The mark of Lex on a chat of Lex: 20 high in the circle 40 (its markup carries its own size, 26).
+      const brand = line.querySelector('.lex-avatar.is-brand > svg');
+      if (brand) { brand.style.width = '16px'; brand.style.height = '20px'; }
+      line.classList.add('is-drawer-row');
+      return line;
+    }
+    let search = null;
+    const nameOf = (r) => oneLine([r.title, r.chat && r.chat.title, r.line && r.line.client, r.agent && r.agent.name].filter(Boolean).join(' '));
+    function searchOn() {
+      if (search || !global.LexSearch || !global.LexNameMatch) return;
+      const M = global.LexNameMatch;
+      search = global.LexSearch.create({
+        label: 'Search chats',
+        listClass: 'lex-flow-found',
+        nothing: (q) => `No chat with “${q}”.`,
+        recent: () => [],
+        // The rows of the feed whose name answers, in the feed's order (no server: what the drawer has loaded).
+        names: (q) => shown(rows, ALL, cursor).filter((r) => M.match(nameOf(r), q)).map((r) => {
+          const item = { id: `${r.kind}|${r.key}`, key: String(r.key), title: nameOf(r), sig: textOf(r) };
+          item.row = () => { const n = dressed(lineOf(r)); item.node = n; return n; };
+          return item;
+        }),
+        isPicked: (item) => picked != null && item.key === picked,
+        // The press of a row found does what the row does in the feed: its own press, then the search closes.
+        onPick: (item) => {
+          const n = item.node;
+          if (!n) return;
+          const k = n.__lexSearchItem;
+          n.__lexSearchItem = null;
+          const main = n.querySelector('.lex-section-row-main') || n;
+          main.click();
+          n.__lexSearchItem = k;
+          search.close();
+        },
+        onChange: (s) => el.classList.toggle('is-search', !!(s.isOpen && s.query)),
+      });
+      searchHost.appendChild(search.field);
+      body.after(search.found);
+    }
+
     // ── the Archive ─────────────────────────────────────────────────────────────
     // How many archived chats the chip has: «All» — the three archives, «Lex» — the chats of Lex, a chip of people — its
     // archived chats; Waiting — none.
@@ -389,10 +464,11 @@
       if (!a || typeof a !== 'object') return 0;
       const p = (a.people && typeof a.people === 'object') ? a.people : {};
       const n = (x) => Math.max(0, Math.floor(Number(x) || 0));
-      if (selected === ALL) return n(p.count) + n(a.lex) + n(a.agents);
-      if (selected === LEX) return n(a.lex);
-      if (selected === WAITING) return 0;
-      return n((p.tabs || {})[selected]);
+      const f = filterNow();
+      if (f === ALL) return n(p.count) + n(a.lex) + n(a.agents);
+      if (f === LEX) return n(a.lex);
+      if (f === WAITING) return 0;
+      return n((p.tabs || {})[f]);
     }
     function archivedRow(nArchived) {
       const r = S.row({
@@ -403,6 +479,7 @@
       return r;
     }
     function openArchive() {
+      if (search && search.isOpen) search.close();
       tops.set(selected, body.scrollTop);
       archiveOpen = true;
       archived = null;
@@ -418,9 +495,9 @@
     }
     function readArchived() {
       if (archiveReading) return archiveReading;
-      const want = selected;
+      const want = filterNow();
       archiveReading = Promise.resolve(deps.rpc('lex_flow_archived', { p_filter: want })).then((v) => {
-        if (!archiveOpen || want !== selected) return;
+        if (!archiveOpen || want !== filterNow()) return;
         archived = valid(v) ? v.rows : [];
         paint();
       }).catch((e) => console.warn('[flow] archive:', e && e.message))
@@ -430,7 +507,7 @@
     function paintArchive() {
       const list = make('div', 'lex-section-list');
       for (const r of archived || []) {
-        const line = lineOf(r);
+        const line = dressed(lineOf(r));
         if (line) list.appendChild(line);
       }
       if (list.children.length) body.appendChild(list);
@@ -444,17 +521,21 @@
       paintHead();
       paintChips();
       const top = body.scrollTop;
-      if (!selected || !answer) return;
+      const f = filterNow();
+      if (!f || !answer) return;
       body.replaceChildren();
       lexItems.clear();
       if (archiveOpen) { paintArchive(); markPicked(false); return; }
       const list = make('div', 'lex-section-list');
       const nArchived = archivedCount();
-      if (nArchived) list.appendChild(archivedRow(nArchived));
-      for (const r of shown(rows, selected, cursor)) {
-        const line = lineOf(r);
+      // «Archived · N» stands first over the list of the column, last under the feed of the drawer (its board has no row
+      // over the feed; the archive stays one press away).
+      if (nArchived && place !== 'drawer') list.appendChild(archivedRow(nArchived));
+      for (const r of shown(rows, f, cursor)) {
+        const line = dressed(lineOf(r));
         if (line) list.appendChild(line);
       }
+      if (nArchived && place === 'drawer' && list.children.length) list.appendChild(archivedRow(nArchived));
       if (list.children.length) body.appendChild(list);
       else body.appendChild(S.emptyState({ section: 'flow', title: 'No chats here yet.' }));
       body.scrollTop = top;
@@ -494,7 +575,8 @@
       tellAnswer();
       if (archiveOpen && active) readArchived();
       // The chat open beside the list came in with this read but stands below the portions loaded: read down to it.
-      if (active && picked != null && !shown(rows, selected, cursor).some((r) => String(r.key) === picked)) seek(picked);
+      if (active && picked != null && !shown(rows, filterNow(), cursor).some((r) => String(r.key) === picked)) seek(picked);
+      if (search) search.refresh();
     }
 
     // The next portion of the chats of Lex, while scrolling (one at a time; a failure stops it till the next read).
@@ -525,7 +607,7 @@
       for (let i = 0; i <= 10; i += 1) {
         // Off the screen no portion is read for it: the column coming on looks again (setActive).
         if (mine !== seeking || picked !== key || !active || !rows.some((r) => String(r.key) === key)) return;
-        if (shown(rows, selected, cursor).some((r) => String(r.key) === key)) { markPicked(true); return; }
+        if (shown(rows, filterNow(), cursor).some((r) => String(r.key) === key)) { markPicked(true); return; }
         if (!cursor || moreFailed || archiveOpen) return;
         try { await loadMore(); } catch (_) { return; }
       }
@@ -615,7 +697,7 @@
       fails = 0;
     }
     function sync(fresh) {
-      const on = (active && !!selected) || wanted.size > 0;
+      const on = (active && !!filterNow()) || wanted.size > 0;
       // On the screen again: read anew, unless a read has just answered (warm() at the start, ~0.5 s on the server) or
       // one is in flight — one read at the start, not two. A read that left before Flow went off the screen does not
       // count: a signal it missed while off (a chat opened and read beside the closed drawer) is read now.
@@ -643,8 +725,12 @@
         const top = body.scrollTop;
         place = where === 'drawer' ? 'drawer' : 'column';
         if (host && el.parentNode !== host) host.appendChild(el);
+        const was = el.classList.contains('is-drawer');
         el.classList.toggle('is-drawer', place === 'drawer');
         paintHead();
+        // The drawer and the column draw the rows apart (the feed of the drawer has ⋯ on every row, no chips): a move
+        // between them draws the list again.
+        if (was !== (place === 'drawer')) { if (search && search.isOpen) search.close(); paintChips(); if (answer) repaint(); }
         body.scrollTop = top;
       },
       get place() { return place; },

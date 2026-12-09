@@ -3277,6 +3277,29 @@
     embedSaid = key;
     try { embed.said(global, 'chat', { key: key || null, title: (WcHeader.title && WcHeader.title()) || '' }); } catch (_) { /* the host is going */ }
   }
+  // The ground of the bottom block of the drawer goes round the gear in its corner (09.12.2026, board NB6): the outline of
+  // LexBoard.notchPath with the gear 44 and the gap 6, the block's corners 18, the gear's 10 — set on its size, again when
+  // the size changes (the entries come, the window is turned).
+  let dockSeen = null;
+  let dockSize = '';
+  function paintDock() {
+    const dock = document.getElementById('wc-dock');
+    const ground = dock && dock.querySelector('.wc-dock-ground');
+    if (!dock || !ground || !global.LexBoard || !global.LexBoard.notchPath) return;
+    const fit = () => {
+      const w = dock.clientWidth;
+      const h = dock.clientHeight;
+      const k = `${w}x${h}`;
+      if (!w || !h || k === dockSize) return;
+      dockSize = k;
+      ground.style.clipPath = `path('${global.LexBoard.notchPath(w, h, { notch: true, button: 44, gap: 6, radius: 18, notchRadius: 10 })}')`;
+    };
+    if (!dockSeen && typeof ResizeObserver === 'function') {
+      dockSeen = new ResizeObserver(fit);
+      dockSeen.observe(dock);
+    }
+    fit();
+  }
   function applyHome() {
     embedTell();
     // The arrow back: its floor (the board) comes and goes with what the screen holds.
@@ -3292,7 +3315,6 @@
     if (!main || !bar || !col || !drawer || !side || !blank) return;
     const on = homeOn();
     const ins = !!(boardChat && boardChat.on());
-    const hasFlow = hasPeople() && (!soloWin || soloList);
     // A wide window (the rail): the mode Today is the board in the whole place, Flow — the column «Flow» right of the rail
     // and, right of it, the chat open or the empty state. Narrower: the blocks «Today» on the main page, Flow in the drawer.
     const wide = railOn();
@@ -3300,12 +3322,17 @@
     const board = (on || ins) && wide && mode === 'today' && !column;
     if (root) root.classList.toggle('has-flow', column);
     col.hidden = !column;
-    side.classList.toggle('has-flow', hasFlow && !wide);
-    // The entries of the sections under Flow in the drawer: one compact block, the list keeps the height (В7.90).
-    const secs = document.getElementById('wc-sections');
-    if (secs) secs.classList.toggle('is-compact', hasFlow && !wide);
+    // The drawer of a window without the rail (09.12.2026, Gennady; board NB6): the search, the feed of every chat of the
+    // account (Flow on «All»; an account with no people — its chats of Lex) and under it the bottom block — the entries of
+    // the sections one under another and the gear of Settings in its corner (paintDock). No head, no «New chat», no foot.
+    const feed = !wide && !embed && (!soloWin || soloList);
+    side.classList.toggle('has-flow', feed);
+    side.classList.toggle('is-feed', feed);
     if (column) flow.mount(col, 'column');
-    else if (hasFlow && !wide) flow.mount(drawer, 'drawer');
+    else if (feed) flow.mount(drawer, 'drawer');
+    const secs = document.getElementById('wc-sections');
+    if (secs) secs.classList.toggle('is-dock', feed);
+    if (feed) paintDock();
     // Flow with no chat beside it: the empty state of the part (В7.61) in the place of the chat.
     const empty = column && on;
     if (empty && !blank.firstChild) {
@@ -3318,7 +3345,7 @@
     // The bar has a line of tabs of its own under its buttons only for the feed «Разбор».
     bar.classList.toggle('has-tabs', !document.getElementById('wc-em-tabs').hidden);
     // The list follows the server while it is on the screen: the column, or the drawer open.
-    flow.setActive(column || (hasFlow && !wide && WcSidebar.isOpen()));
+    flow.setActive(column || (feed && WcSidebar.isOpen()));
     flow.pick(flowKey());
     // The blocks «Today» stand on the main page of a narrow window, the board on a wide one in the mode Today.
     today.setLayout(wide ? 'board' : 'blocks');
@@ -8403,6 +8430,8 @@
     rpc: newsRpc,
     // The copies this device kept (lex-reads.js): the screen of notifications stands from its copy.
     kept,
+    // The row «Top up balance» of the settings (the drawer of a narrow window has no foot since 09.12.2026).
+    topUp: () => { if (topUpAction) topUpAction(); },
   });
   function openSettings() { return WcSettings.open(settingsCtx()); }
 

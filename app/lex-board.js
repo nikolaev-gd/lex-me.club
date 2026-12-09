@@ -922,9 +922,16 @@
   // notchPath(w, h, o) → the SVG path data of the outline of a tile w × h (its own pixels), o: { inset — the outline moved in
   // (the line: 0.5, a frame over the tile: 1), notch — round the button or a plain rounded rect, left / top — the box starts
   // there (in the tile's pixels; a frame under the head: its corners there are square), dx / dy — the result in the pixels of
-  // a box at dx, dy of the tile }.
+  // a box at dx, dy of the tile }. The same outline goes round another square in another corner block (09.12.2026, the
+  // bottom block of the drawer of a narrow window and of the iPhone: the gear 44 with a gap 6): o.button — the square's side
+  // (LEX_BTN), o.gap — the gap round it (GAP), o.radius — the block's own corners (TILE_R), o.notchRadius — the square's
+  // radius, the convex corners at the notch (BTN_R); the concave corner is notchRadius + gap, concentric with the square's.
   function notchPath(w, h, o = {}) {
     const i = Number(o.inset) || 0;
+    const B = o.button != null ? Number(o.button) : LEX_BTN;
+    const G = o.gap != null ? Number(o.gap) : GAP;
+    const R = o.radius != null ? Number(o.radius) : TILE_R;
+    const BR = o.notchRadius != null ? Number(o.notchRadius) : BTN_R;
     const dx = Number(o.dx) || 0;
     const dy = Number(o.dy) || 0;
     const n = (v) => +v.toFixed(2);
@@ -934,9 +941,9 @@
     const t = Math.max(i, Number(o.top) || 0);
     const r = w - i;
     const b = h - i;
-    const cv = Math.max(0, TILE_R - i);   // a convex corner moved in is smaller, a concave one larger: the same centres
-    const cn = Math.max(0, BTN_R - i);    // the convex corners at the notch: the button's radius
-    const cc = BTN_R + GAP + i;           // the concave one: concentric with the button's corner
+    const cv = Math.max(0, R - i);        // a convex corner moved in is smaller, a concave one larger: the same centres
+    const cn = Math.max(0, BR - i);       // the convex corners at the notch: the button's radius
+    const cc = BR + G + i;                // the concave one: concentric with the button's corner
     const sqL = l > i + 0.5;
     const sqT = t > i + 0.5;
     const tl = sqL || sqT ? 0 : cv;
@@ -946,8 +953,8 @@
     const arc = (rad, x, y, sweep) => (rad ? ` A ${n(rad)} ${n(rad)} 0 0 ${sweep} ${X(x)} ${Y(y)}` : '');
     let d = `M ${X(l + tl)} ${Y(t)} H ${X(r - tr)}${arc(tr, r, t + tr, 1)}`;
     if (o.notch) {
-      const nx = w - NOTCH - i;
-      const ny = h - NOTCH - i;
+      const nx = w - (B + G) - i;
+      const ny = h - (B + G) - i;
       d += ` V ${Y(ny - cn)}${arc(cn, r - cn, ny, 1)} H ${X(nx + cc)}${arc(cc, nx, ny + cc, 0)} V ${Y(b - cn)}${arc(cn, nx - cn, b, 1)}`;
     } else {
       d += ` V ${Y(b - cv)}${arc(cv, r - cv, b, 1)}`;

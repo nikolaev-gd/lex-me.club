@@ -138,15 +138,23 @@
       });
 
       const body = [
-        // Кто вошёл и сколько на счету — но БЕЗ кнопки пополнения: она
-        // теперь одна, в подвале шторки истории (решение владельца
-        // 2026-08-20). Пополнение открывалось отсюда и оттуда — ровно тот
-        // дубль, который здесь и снимается.
+        // Who is signed in and how much is on the account; the top-up is the row under it.
         LexSettingsFields.identityNode({
           email: account.email,
           emptyLabel: 'Not signed in',
           balance: account.signedIn ? 'Balance ' + fmtMoney(account.balanceUsd) : '',
         }),
+      ];
+      // Top up balance (09.12.2026, the drawer of a narrow window lost its foot — Gennady: «баланс — в настройках»): the row
+      // of the settings with the sum and a button, the one way to the top-up where the window has no rail.
+      if (account.signedIn && ctx && typeof ctx.topUp === 'function') {
+        body.push(LexSettingsFields.fieldNode({
+          label: 'Top up balance',
+          hint: fmtMoney(account.balanceUsd),
+          control: el('button.lex-field-btn#wc-settings-topup', { type: 'button', text: 'Top up', onclick: () => on.topUp() }),
+        }));
+      }
+      body.push(
 
         field('Appearance', 'Light, dark, or follow the system',
           select(THEMES, stored.wcTheme || 'dark', (v) => {
@@ -177,7 +185,7 @@
             WcWordPick.setEnabled(on);
             WcStore.set({ [WcWordPick.STORAGE_KEY]: on });
           })),
-      ];
+      );
       // How the words of an answer come out while it is written (05.12.2026, «спокойный ход ответа»; LexTurnWork.pacer):
       // three looks for Gennady to choose from — word by word with a soft fade, a line at a time, whole paragraphs. The
       // next answer takes it; kept on this device (localStorage), as the iPhone keeps its own.
@@ -227,6 +235,7 @@
       const body = await WcSettings.fields(ctx, {
         notifications: () => { handle.close(); WcSettings.openNotifications(ctx); },
         signOut: () => { handle.close(); ctx.onSignOut(); },
+        topUp: () => { handle.close(); ctx.topUp(); },
       });
       handle = sheet('wc-settings', 'Settings', body);
       // The number of the build in the sheet, by its id (the checks of the page).
@@ -256,6 +265,7 @@
         const nodes = await WcSettings.fields(ctx, {
           notifications: () => { notifications().catch((e) => console.warn('[settings] notifications:', e && e.message)); },
           signOut: () => ctx.onSignOut(),
+          topUp: () => ctx.topUp(),
         });
         // A control under the hand stays: drawn again at the next showing.
         if (dead || !host || (host.contains(document.activeElement) && document.activeElement !== document.body)) return;

@@ -78,6 +78,9 @@
       // Две кнопки — два действия, и каждое ведёт ровно в одно место.
       elSettings.addEventListener('click', () => hooks.onSettings());
       elTopup.addEventListener('click', () => hooks.onTopUp());
+      // The gear in the corner of the bottom block of the drawer of a window without the rail (09.12.2026): the same sheet.
+      const dockGear = document.getElementById('wc-dock-settings');
+      if (dockGear) dockGear.addEventListener('click', () => hooks.onSettings());
       // Visible only mid-call (wc-app.css, .is-voice) — opens the existing
       // Live conversation / Push to talk switcher, anchored to itself.
       elVoiceGear.addEventListener('click', (e) => hooks.onVoiceSettings(e.currentTarget));

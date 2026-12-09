@@ -698,6 +698,8 @@ html.lex-board-gesture .lex-live-grip { pointer-events: none; }
   --lex-section-line-strong: var(--line-strong);
   /* The ground of the rail (В7.88): the window's own. */
   --lex-section-ground: var(--bg);
+  /* The ground of a chat (В7.140) — the search and the bottom block of the drawer (В7.147): one token for both. */
+  --lex-section-chat: var(--bg-chat);
 }
 
 .wc-sidebar-title {
@@ -744,6 +746,27 @@ html.lex-board-gesture .lex-live-grip { pointer-events: none; }
 .wc-sidebar.has-flow .wc-flow-drawer > .lex-flow { flex: 1 1 auto; min-height: 0; }
 .wc-sidebar.has-flow .wc-sidebar-new,
 .wc-sidebar.has-flow .wc-convs { display: none; }
+/* The drawer of a window without the rail (09.12.2026, board NB6; STANDARD.md В7.147): the ground of the window, 12 from
+ * the sides, 8 under the top; no head, no foot — the search, the feed, the bottom block. */
+.wc-sidebar.is-feed { background: var(--bg); padding: calc(env(safe-area-inset-top) + 8px) 12px env(safe-area-inset-bottom); }
+.wc-sidebar.is-feed > .wc-sidebar-head,
+.wc-sidebar.is-feed > .wc-account { display: none; }
+.wc-sidebar.is-feed .wc-flow-drawer > .lex-flow > .lex-flow-head { padding: 0; }
+/* The bottom block (В7.147): 8 under the feed, the entries one under another on --bg-chat, no line, radius 18; the gear of
+ * Settings 44 in its bottom right corner, its own radius 10, the same ground; the block goes round it with a gap of 6
+ * (the clip of its ground, wc-app.js paintDock). The last entry is shorter by the gear and the gap: nothing to press in the
+ * notch. A window with the rail: the entries are hidden, the gear too (the rail has Settings). */
+.wc-dock { display: contents; }
+.wc-dock-ground, .wc-dock-settings { display: none; }
+.wc-sidebar.is-feed .wc-dock { position: relative; display: block; flex: none; min-height: 44px; margin-top: 8px; }
+.wc-sidebar.is-feed .wc-dock-ground { position: absolute; inset: 0; display: block; background: var(--lex-section-chat, var(--bg-chat)); border-radius: 18px; }
+.wc-sidebar.is-feed .wc-dock:has(> .wc-sections[hidden]) > .wc-dock-ground { display: none; }
+.wc-sidebar.is-feed .wc-sections { position: relative; margin: 0; background: transparent; }
+.wc-sidebar.is-feed .wc-dock-settings { position: absolute; right: 0; bottom: 0; display: flex; align-items: center; justify-content: center;
+  width: 44px; height: 44px; margin: 0; padding: 0; border: 0; border-radius: 10px; background: var(--lex-section-chat, var(--bg-chat));
+  color: var(--fg-soft); cursor: pointer; transition: background-color 120ms ease; }
+.wc-sidebar.is-feed .wc-dock-settings svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+@media (hover: hover) { .wc-sidebar.is-feed .wc-dock-settings:hover { background: var(--bg-hover); } }
 /* Flow with no chat beside it: the empty state (В7.61) in the place of the chat, under the bar. */
 .wc-flow-blank { flex: 1 1 auto; min-height: 0; display: flex; align-items: center; justify-content: center;
   padding: var(--wc-topbar-h, 52px) 16px var(--wc-composer-h, 88px); }
@@ -1196,7 +1219,7 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   padding: 8px 12px calc(12px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);
 }
-.wc-sections:not([hidden]) + .wc-account { border-top: 0; }
+.wc-dock:has(> .wc-sections:not([hidden])) + .wc-account { border-top: 0; }
 
 /* The two buttons are the second chip of the standard (.lex-btn, В7.7). Settings takes its own width, Top up balance
    the rest: with the sum in it the row only fits 276 so (board MenuPhone, 21.11.2026). */
