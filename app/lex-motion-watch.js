@@ -319,11 +319,31 @@
     if (isTop) return !!speed;
     try { const h = hub(); return !!(h && h.speedOn && h.speedOn()); } catch (_) { return false; }
   };
-  function speedStart(t, key) {
+  // o (a click on a notification, wc-app.js notifyWatch): { action, chat (its kind), up (ms from the click to the window
+  // up), word() → what the screen shows (a board of a space without the thing, something over the board …), find — false: no
+  // frame of a chat to look for (the page says «shown» itself, speedTake) }.
+  function speedStart(t, key, o) {
     if (off || !isTop) return;
     if (speed) speedClose();
-    speed = { t0: t, key: String(key || ''), calls: [], blocks: [], inp: 0, shown: null, held: null, chat: null, timer: setTimeout(speedClose, SPEED_MS + SPEED_GRACE_MS) };
-    if (key) speedFind(speed, String(key));
+    const x = o || {};
+    speed = { t0: t, key: String(key || ''), calls: [], blocks: [], inp: 0, shown: null, held: null, chat: null, timer: setTimeout(speedClose, SPEED_MS + SPEED_GRACE_MS),
+      action: x.action || 'open-chat', kind: x.chat || null, up: typeof x.up === 'number' ? x.up : null, words: null };
+    if (key && x.find !== false) speedFind(speed, String(key));
+    if (typeof x.word === 'function') speedWords(speed, x.word);
+  }
+  // What the screen showed on the way to the thing, frame by frame until it is shown: [{ word, t }] — one change from what
+  // stood to the thing is two words; each word between is a layer seen on the way (09.12.2026).
+  function speedWords(sp, word) {
+    const say = () => { try { return String(word() || ''); } catch (_) { return ''; } };
+    sp.words = [{ word: say(), t: now() }];
+    const step = () => {
+      if (speed !== sp) return;
+      const w = say();
+      const last = sp.words[sp.words.length - 1];
+      if (w && w !== last.word && sp.words.length < 12) sp.words.push({ word: w, t: now() });
+      if (sp.shown == null && sp.held == null && now() - sp.words[0].t < SHOWN_MAX_MS) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
   }
   // the hub: the frame of the board that holds the chat pressed is on the screen with its messages (a kept frame shown again,
   // or a new one painted) — the chat is shown, whichever comes first, this or the page's act «open-chat»
@@ -390,16 +410,27 @@
     // the answer of the server drew the feed again — that moment; else the drawing from what the device held
     const at = sp.shown != null ? sp.shown : sp.held;
     const ms = at == null || at - sp.t0 > SHOWN_MAX_MS ? -1 : Math.round(at - sp.t0);
-    const row = { kind: 'speed', action: 'open-chat', ms, inp: sp.inp, calls: sp.calls.length, repeats,
+    const row = { kind: 'speed', action: sp.action, ms, inp: sp.inp, calls: sp.calls.length, repeats,
       seen: by.get('lex_chat_seen') || 0, layout: by.get('lex_home_layout_put') || 0, today: by.get('today') || 0,
       top: topN > 1 ? top : '', topN: topN > 1 ? topN : 0,
-      surface: surface(), engine: engine(), chat: sp.chat || chatKind(), version: version(), width: Math.round(global.innerWidth || 0), frame: 'page', n: 1 };
+      surface: surface(), engine: engine(), chat: sp.kind || sp.chat || chatKind(), version: version(), width: Math.round(global.innerWidth || 0), frame: 'page', n: 1 };
     // what held the main thread between the press and the chat shown (Long Animation Frames of every frame of the tab):
     // a record of its own, the same door — ms: the longest frame, inp: all the long frames together, calls: how many,
     // top/topN: the script that took the most of the longest one («function:file», its ms). Names of Lex's own code only.
     const until = at != null ? at : sp.t0 + SPEED_MS;
     const held = sp.blocks.filter((b) => b.start <= until);
     const rows = [row];
+    // a click on a notification: the window up (its own record: ms from the click), and each layer the screen showed between
+    // what stood and the thing — a record of jumps «open-notification · layer:<what> · rerender», px — how long it stood
+    if (sp.up != null) rows.push(Object.assign({}, row, { action: `${sp.action}-up`, ms: Math.max(0, Math.round(sp.up)), inp: 0, calls: 0, repeats: 0, seen: 0, layout: 0, today: 0, top: '', topN: 0 }));
+    if (sp.words && sp.words.length > 2) {
+      const ws = sp.words;
+      for (let i = 1; i < ws.length - 1; i += 1) {
+        const what = String(ws[i].word).split(':')[0].replace(/[^a-z-]/g, '') || 'screen';
+        rows.push({ kind: 'rerender', action: sp.action, sel: `layer:${what}`, px: Math.round(ws[i + 1].t - ws[i].t), n: 1,
+          surface: row.surface, engine: row.engine, chat: row.chat, version: row.version, width: row.width, frame: 'page' });
+      }
+    }
     if (held.length) {
       const worst = held.reduce((m, b) => (b.dur > m.dur ? b : m), held[0]);
       rows.push({ kind: 'speed', action: 'open-chat-block', ms: Math.round(worst.dur), inp: Math.round(held.reduce((n, b) => n + b.dur, 0)), calls: held.length, repeats: 0,

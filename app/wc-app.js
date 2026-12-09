@@ -1378,6 +1378,9 @@
     if (!readOnce(name, args)) return WcBus.call('WC_NEWS_RPC', { name, args });
     let words;
     try { words = `${name}|${signalEpoch}|${JSON.stringify(args || {})}`; } catch (_) { return WcBus.call('WC_NEWS_RPC', { name, args }); }
+    // a reading begun ahead for the screen that asks it now (readAhead): that screen takes it, once
+    const pre = takeAhead(name, args);
+    if (pre) return pre;
     const was = readsInFlight.get(words);
     // the one who joins gets its own copy, taken when the answer came — before the first asker could change it
     if (was) return was.copy.then((raw) => (raw === undefined ? was.p : JSON.parse(raw)));
@@ -1388,6 +1391,37 @@
     p.then(done, done);
     return p;
   };
+  // A reading begun ahead of the screen that will ask it (a click on a notification: New orders read while the window comes
+  // up and the board is made ready, 09.12.2026): the readings of that screen with the same words take its answer — while
+  // it is on its way or for AHEAD_KEEP_MS after it, and only in the epoch of the first of them (a reading after a signal or
+  // a write asks the server anew).
+  const AHEAD_KEEP_MS = 4000;
+  const readsAhead = new Map();   // name|args → { p, copy, until }
+  function readAhead(name, args) {
+    let k;
+    try { k = `${name}|${JSON.stringify(args || {})}`; } catch (_) { return newsRpc(name, args); }
+    const was = readsAhead.get(k);
+    if (was && Date.now() < was.until) return was.p;
+    const p = newsRpc(name, args);
+    const copy = p.then((v) => (v && typeof v === 'object' ? JSON.stringify(v) : undefined), () => undefined);
+    const e = { p, copy, until: Date.now() + 60000 };
+    readsAhead.set(k, e);
+    const done = () => { e.until = Date.now() + AHEAD_KEEP_MS; setTimeout(() => { if (readsAhead.get(k) === e) readsAhead.delete(k); }, AHEAD_KEEP_MS); };
+    p.then(done, () => { if (readsAhead.get(k) === e) readsAhead.delete(k); });
+    return p;
+  }
+  function takeAhead(name, args) {
+    if (!readsAhead.size) return null;
+    let k;
+    try { k = `${name}|${JSON.stringify(args || {})}`; } catch (_) { return null; }
+    const e = readsAhead.get(k);
+    if (!e) return null;
+    // taken: the readings of that screen in the same epoch join it (as a reading in flight); a signal or a write after it —
+    // the server is asked anew
+    if (e.epoch == null) e.epoch = signalEpoch;
+    if (Date.now() >= e.until || e.epoch !== signalEpoch) { readsAhead.delete(k); return null; }
+    return e.copy.then((raw) => (raw === undefined ? e.p : JSON.parse(raw)));
+  }
   const newsPost = (kind, body) => WcBus.call('WC_NEWS_POST', { kind, body });
   const copyText = (text) => navigator.clipboard.writeText(text).then(() => true, () => false);
   // ── What a screen shows: the copy on this device first (lex-reads.js) ──────
@@ -2332,6 +2366,8 @@
   const inTile = (from, spec) => boardOpen.press(from, Object.assign({ back: tileName(from) }, spec));
   const TILE_NAMES = { day: 'Day', meeting: 'Next meeting', shopping: 'Shopping list', waiting: 'Your move', agents: 'Agents', news: 'News', notifications: 'Notifications' };
   const tileName = (id) => TILE_NAMES[id] || ({ doc: 'the page', pages: 'Docs' })[global.LexBoard.kindOf(id)] || 'the block';
+  // What waits for the board (until, below): declared before the board, which says each drawing of its own (onPaint).
+  const boardWaiters = new Set();
   const today = global.LexToday.create({
     host: document.getElementById('wc-today'),
     read: (show) => global.LexReads.twice(() => kept('today', {}), () => WcBus.call('WC_TODAY'), show),
@@ -2473,7 +2509,8 @@
     // The spaces (zahod 4): their names, the lists of chats, the chat open (its line picked), the rail as a place to drop.
     nameOf: (id) => (spacesReg ? spacesReg.nameOf(id) : (id === 'today' ? 'Lex' : '')),
     // A tile that went with the change: what stood in it goes at once.
-    onLayout: () => { Promise.resolve().then(() => { if (!today.busy) syncTiles(); if (catalog) catalog.refresh(); }); },
+    onLayout: () => { Promise.resolve().then(() => { if (!today.busy) syncTiles(); if (catalog) catalog.refresh(); boardMoved(); }); },
+    onPaint: () => boardMoved(),
     lists: listsFor,
     // The grid of tiles (29.11.2026, «Сетка плиток»): «Open as a block» of a row; no ⋯ (05.12.2026) — what a tile's content
     // can do comes by a right click on it (contentItems: its section, its chat; never its size, place or removal).
@@ -3211,7 +3248,13 @@
   function paintHome() {
     if (homeAsked) return;
     homeAsked = true;
-    Promise.resolve().then(() => { homeAsked = false; applyHome(); });
+    Promise.resolve().then(() => { if (!homeAsked) return; homeAsked = false; applyHome(); });
+  }
+  // What paintHome asked, drawn now (a thing from outside is laid on the board in the same task: ontoBoard).
+  function applyHomeNow() {
+    if (!homeAsked) return;
+    homeAsked = false;
+    applyHome();
   }
   // A frame of a tile names its chat to the host when it changes (a new chat got its key, another chat opened in it).
   function embedTell() {
@@ -3817,7 +3860,9 @@
       .catch((e) => { console.warn('[wc] on the board:', e && e.message); return false; })
       .then((ok) => { if (!ok && mine === notificationOpens) cannotShow(thing); return null; });
   }
-  // The board of the space on the screen again, whatever stood over it, drawn and known. → false: it is not.
+  // The board of the space on the screen again, whatever stood over it, drawn and known. → false: it is not. Nothing in it
+  // waits for a frame or a timer when the board is known: what stood over the board goes and the board comes in the same
+  // task as what follows it (showThing), so the screen changes once.
   async function ontoBoard(wanted) {
     if (quick) await closeQuick();
     if (!wanted()) return false;
@@ -3830,25 +3875,52 @@
       splitWanted = false;
       if (sectionOn || !homeOn()) await newConversation();
       paintHome();
+      // the board drawn now, not at the end of the turn (paintHome draws in a microtask): what follows lays the thing on it
+      applyHomeNow();
     }
     return boardReady(8000, wanted);
   }
-  // Drawn, its layout known, no hand on a tile (lex-today.js ready): waited for at most ms.
-  async function boardReady(ms, wanted) {
-    for (const end = Date.now() + ms; !today.ready; await new Promise((resolve) => setTimeout(resolve, 50))) {
-      if (!wanted() || Date.now() > end) return false;
-    }
-    return wanted();
+  // ── What the board waits for comes as events, not by a timer (09.12.2026): every drawing of the board (its layout read,
+  // a gesture over, the lists of chats or the agents read — each draws it) calls boardMoved(), and a wait checks its
+  // condition again then; ms — its cap. → true: it holds; false — the cap, or another press came. ──
+  function boardMoved() { for (const f of [...boardWaiters]) f(); }
+  function until(cond, ms, wanted) {
+    if (!wanted()) return Promise.resolve(false);
+    if (cond()) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      let t = 0;
+      const end = (v) => { boardWaiters.delete(check); clearTimeout(t); resolve(v); };
+      const check = () => { if (!wanted()) end(false); else if (cond()) end(true); };
+      t = setTimeout(() => end(!!(wanted() && cond())), ms);
+      boardWaiters.add(check);
+    });
   }
+  // Drawn, its layout known, no hand on a tile (lex-today.js ready): waited for at most ms.
+  const boardReady = (ms, wanted) => until(() => today.ready, ms, wanted);
   // thing — what is asked for:
   //   { section, agent?, at?, page?, order?, reveal?, feed?, place? }   a section (wc-board-section.js), at what is named
   //   { ref, place? }                  a chat (LexBoard.chatRef); place — what it is asked for once it stands
   //   { agent, name, screen }          a screen of an agent («screen» — its own main one)
   //   { block: { id, w, h } }          a block that stands once (Messengers)
   // → true: it stands on a board, or another press came meanwhile; false — the board cannot take it.
+  // Everything it needs is read first, while the screen stays as it stood (09.12.2026, Gennady: «целые слои открываются
+  // и закрываются»): the layouts of the space on the screen and of the thing's own, and the thing itself — the last messages
+  // of its chat, New orders with its order (ahead); then, in one task, what stood over the board goes, the space of the
+  // thing comes and the thing stands lit in it: one change on the screen, the thing already drawn in it.
   async function showThing(thing, wanted) {
     if (!boardMay() || !boardChat || !boardSection || !boardUnit) return false;
     if (thing.section && !boardSection.NAMES[thing.section]) return false;
+    if (quick) await closeQuick();
+    if (!wanted()) return true;
+    const sp = spaceOfThing(thing);
+    // Standing on this board already: it is lit at once — its reading goes on in its own place, nothing waits for it.
+    const words = thingHolds(thing);
+    const stands = words.length > 0 && boardHolds().some((x) => words.includes(x));
+    const capped = (p) => Promise.race([Promise.resolve(p).catch(() => null), new Promise((resolve) => setTimeout(resolve, AHEAD_MS))]);
+    const read = ahead(thing);
+    await Promise.all([today.knowSpace(today.space), sp ? today.knowSpace(sp) : null, stands ? null : read].map(capped));
+    if (!wanted()) return true;
+    if (!await until(() => !today.busy, 8000, wanted)) return !wanted();
     if (!await ontoBoard(wanted)) return !wanted();
     if (!await unitsRead(thing, wanted)) return true;
     if (!boardOn() || !await boardReady(2000, wanted)) return !wanted();
@@ -3858,8 +3930,22 @@
   // The lists and the agents of the tiles on the screen, when they are still being read (a start, a space just shown): not
   // longer than 4 s. → false: another press came meanwhile.
   async function unitsRead(thing, wanted) {
-    for (const end = Date.now() + 4000; Date.now() < end && wanted() && unitsWait(thing);) await new Promise((resolve) => setTimeout(resolve, 80));
+    await until(() => !unitsWait(thing), 4000, wanted);
     return wanted();
+  }
+  // How long the content of a thing asked from outside is waited for before the one change (its last messages, the feed
+  // with its order): past it the thing comes with what the device holds, the rest after it in place.
+  const AHEAD_MS = 1200;
+  // The reading a thing from outside needs to stand drawn at once, begun at the click (the window comes up meanwhile): the
+  // last messages of a chat for its tile, New orders for the feed at its order. The screen that asks it next joins it
+  // (newsRpc, readsAhead). → a promise of it, or null.
+  function ahead(thing) {
+    if (!thing) return null;
+    try {
+      if (thing.ref && boardChat && boardChat.warm) return boardChat.warm(listedRef(thing.ref));
+      if (thing.section === 'profi' && thing.at === 'feed') return readAhead('profi_feed', { p_limit: 60 });
+    } catch (e) { console.warn('[wc] ahead:', e && e.message); }
+    return null;
   }
   // The space of the unit a thing belongs to (Gennady 07.12.2026): People — the chats with people and groups (Telegram,
   // WhatsApp, Max), a client of Profi.ru in the chat of his order, «Who is it»; Agents — the chats of the agents, the alerts
@@ -3884,8 +3970,9 @@
     if (today.space !== sp) goSpace(sp);
     if (!await boardReady(8000, wanted)) return false;
     if (MAIN_OF[sp] && today.restoreMain(MAIN_OF[sp])) syncTiles();
-    // The tiles of a space just shown are made by its first drawing: a frame for them, then their lists.
-    await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+    // The tiles of a space just shown are made by its drawing, in this same task (lex-today.js setSpace → paint): their
+    // lists are asked at once, with no frame between the space and the thing laid on it (before 09.12.2026 a frame was
+    // waited for here, and the board of the space stood a moment without the thing).
     if (!await unitsRead(thing || {}, wanted)) return false;
     return boardReady(2000, wanted);
   }
@@ -4040,6 +4127,62 @@
     if (ask.link) tellShell({ word: 'openIn', win, open: { kind: LINK_KIND, place: ask.link.place, msg: ask.link.msg || null } });
     else tellShell(ask.lex ? { word: 'openIn', win, open: ask.lex } : { word: 'openIn', win, thing: ask.thing });
   }
+  // The window of the Mac app a click on a notification goes to, decided at once (__lexShellWhere): another window that
+  // holds the thing or shows its space (the rule of elsewhere), from a window of one space the main one; null — this window.
+  // The same rule as the open itself (wc-board-open.js outside: lit here, else elsewhere, else the space here), on what this
+  // window knows at the click; the open after it does not send it on ({ here }).
+  function whereNow(lex) {
+    if (!lex || lex.kind === LINK_KIND || !shellSays()) return null;
+    let all = [];
+    try { all = global.__lexShellBoards() || []; } catch (_) { return null; }
+    const main = soloSpace ? all.find((w) => w && w.main && !w.self) : null;
+    if (!(boardWindow && railMq.matches && boardMay())) return main || null;
+    const thing = thingNow(lex);
+    if (!thing) return main || null;
+    // what has to be read starts now, in parallel with the window coming up
+    ahead(thing);
+    const words = thingHolds(thing);
+    if (words.length && boardHolds().some((x) => words.includes(x))) return null;
+    const sp = spaceOfThing(thing);
+    if (!sp) return main || null;
+    const others = all.filter((w) => w && !w.self && w.space);
+    const holds = (w) => Array.isArray(w.holds) && words.some((x) => w.holds.includes(x));
+    return others.find(holds) || (today.space !== sp ? others.find((w) => w.space === sp) : null)
+      || (soloSpace && sp !== soloSpace ? main : null) || null;
+  }
+  // The live watcher's record of a click on a notification (lex-motion-watch.js, «open-notification»): from the click (the
+  // Mac app's `at`) to the thing on the screen — a chat by its frame with its messages, anything else when the page has drawn
+  // it (notifyShown); the window up (`up` − `at`); what the screen showed on the way, frame by frame.
+  let notifyKey = '';
+  function notifyWatch(lex, o) {
+    const W = global.LexMotionWatch;
+    if (!W || !W.speedStart) return;
+    const at = Number(lex.at) || Date.now();
+    const up = Number(lex.up) || 0;
+    let thing = null;
+    try { thing = boardWindow && railMq.matches && boardMay() ? thingNow(lex) : null; } catch (_) { thing = null; }
+    const key = thing && thing.ref && thing.ref.chatKey ? String(thing.ref.chatKey) : `notify:${Date.now()}`;
+    notifyKey = key;
+    const kind = String(lex.kind || 'chat').replace(/_/g, '-').replace(/[^a-z:-]/g, '').slice(0, 24) || 'other';
+    W.speedStart(at, key, { action: 'open-notification', chat: kind, up: up ? Math.max(0, up - at) : null, find: !!(thing && thing.ref),
+      word: () => (boardOn() ? `board:${today.space}:${today.tiles().length}` : `over:${sectionOn ? 'section' : mode}`) });
+    if (!(thing && thing.ref)) notifyShown(thing, key);
+  }
+  // The thing of a click that is no chat stands drawn: the order in New orders on the screen, else the board lit with it.
+  function notifyShown(thing, key) {
+    const W = global.LexMotionWatch;
+    const t0 = performance.now();
+    const order = thing && thing.section === 'profi' && thing.order ? String(thing.order) : '';
+    const seen = (n) => !!n && n.getClientRects().length > 0;
+    const look = () => {
+      if (notifyKey !== key || performance.now() - t0 > 8000) return;
+      const ok = order ? seen(document.querySelector(`.lex-profi-lane [data-order="${CSS.escape(order)}"]`))
+        : boardOn() ? !!document.querySelector('#wc-today .lex-board-block.is-found') : !homeOn();
+      if (ok) { requestAnimationFrame(() => setTimeout(() => { if (W && W.speedTake) W.speedTake('shown', { t: performance.timeOrigin + performance.now(), key }); }, 0)); return; }
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  }
   // From a window of one space: the main window of the Mac app takes what this one may not show. → true: sent.
   function toMain() {
     if (!soloSpace || !shellSays() || !shellAsk || shellAsk.here) return false;
@@ -4135,19 +4278,38 @@
     if (found) { today.light(found); return boardSection.show(found, thing); }
     return false;
   }
-  // What a notification (a link, a kept place) is about, as a thing of the board; null — nothing to show.
+  // What a notification (a link, a kept place) is about, as a thing of the board; null — nothing to show. The words of
+  // the notification and what this window holds decide it (thingNow); only the chat of a person not recognized yet asks
+  // the server where it lies now, and a screen of an agent this window has not read yet reads the agents.
   async function thingOf(lex, wanted) {
+    const key = typeof lex.chatKey === 'string' ? lex.chatKey : '';
+    if (lex.kind === 'agent_screen' && lex.agent) {
+      const live = ensureSection('agents');
+      if (!live.agent(String(lex.agent))) await live.readList().catch((e) => console.warn('[wc] agents:', e && e.message));
+    }
+    if (!lex.agent && lex.whois === true) {
+      const place = await whoisPlace(lex, key, wanted);
+      if (place) return thingNow(place);
+    }
+    return thingNow(lex);
+  }
+  // The same, at once: no server, no wait (the Mac app asks it at the click, __lexShellWhere). An order chat goes to New
+  // orders while its reply waits there as its line says (listedFeed — the line of the people's lists, 09.12.2026: before,
+  // the feed itself was read before anything moved); a line that says nothing — its chat, and the feed is asked after it
+  // stands (orderLater).
+  function thingNow(lex) {
     const kind = String(lex.kind || '');
     const key = typeof lex.chatKey === 'string' ? lex.chatKey : '';
     const order = lex.order ? String(lex.order) : '';
     if (key === '__lex_calendar__' || kind.startsWith('calendar')) return { section: 'calendar', reveal: lex };
     if (kind === 'profi_order') return { section: 'profi', at: 'feed', order: order || null };
     if (key.startsWith('__lex_profi__') && order) {
-      // Its reply waits in New orders — there, at that order (lex-profi.js orderWaits).
-      if (await ensureSection('profi').orderWaits(order)) return { section: 'profi', at: 'feed', order };
+      // Its reply waits in New orders — there, at that order.
+      const feed = kind === 'profi_call_draft' ? false : listedFeed(order);
+      if (feed === true) return { section: 'profi', at: 'feed', order };
       const ref = Object.assign(key === `__lex_profi__${order}` ? {} : { chatKey: key }, { order, source: 'profi', tab: 'profi', title: 'Chat' });
       // A draft after a call (В7.42): the discussion shown, on the draft.
-      return { ref, place: kind === 'profi_call_draft' ? { view: 'chat', kind, chatKey: key, order } : null };
+      return { ref, place: kind === 'profi_call_draft' ? { view: 'chat', kind, chatKey: key, order } : null, orderLater: feed === undefined ? order : null };
     }
     if (kind === 'profi_alert' || key === BOT_KEY) return { ref: BOT_REF() };
     if (WcHistory.isEmFeedKey(key)) {
@@ -4166,20 +4328,22 @@
     }
     if (kind === 'agent_screen' && lex.agent) {
       const agent = String(lex.agent);
-      const live = ensureSection('agents');
-      if (!live.agent(agent)) await live.readList().catch((e) => console.warn('[wc] agents:', e && e.message));
-      const a = live.agent(agent);
+      const a = ensureSection('agents').agent(agent);
       return { agent, name: (a && a.name) || agent, screen: a && a.screen && global.LexAgentScreen ? 'screen' : 'folder' };
     }
     if (lex.agent && WcHistory.isFolderKey(key)) {
-      const live = ensureSection('agents');
-      const a = live.agent(String(lex.agent));
+      const a = ensureSection('agents').agent(String(lex.agent));
       return { ref: { kind: 'folder_message', chatKey: key, agent: String(lex.agent), title: (a && a.name) || 'Agent' } };
     }
-    const place = await whoisPlace(lex, key, wanted);
-    if (place) return thingOf(place, wanted);
     if (WcHistory.isFolderKey(key) && lex.folder) return { ref: { chatKey: key, folder: String(lex.folder), source: 'folder', title: 'Chat' } };
     return key ? { ref: { kind: 'lex', chatKey: key, title: 'Chat' } } : null;
+  }
+  // An order chat whose line said nothing of its reply: once the chat stands, the feed is asked; its reply waits there — New
+  // orders at it (the one case where the screen changes twice, and only when the feed says what the line could not).
+  function orderLater(order, wanted) {
+    ensureSection('profi').orderWaits(order).then((waits) => {
+      if (waits && wanted()) boardFirst({ section: 'profi', at: 'feed', order }, () => null, true);
+    }).catch(() => {});
   }
   // The chat of a person not recognized yet (`whois`, push-decide.ts) may have gone out of the folders since: the person
   // was confirmed, and his messages go on in his own chat. The server says where the chat lies now, and the click goes
@@ -4234,7 +4398,10 @@
     if (!boardMay()) return false;
     const thing = await thingOf(lex, wanted);
     if (!wanted()) return true;
-    return thing ? showThing(thing, wanted) : false;
+    if (!thing) return false;
+    const ok = await showThing(thing, wanted);
+    if (ok && thing.orderLater && wanted()) orderLater(thing.orderLater, wanted);
+    return ok;
   }
   let opening = null;   // the opening of a chat on its way (a message found waits for its readings, embedFound)
   // o: { shell } — a click on a notification the shell asks where to open (it waits for «raise» or «openIn»); { here } —
@@ -4251,12 +4418,24 @@
     }
     // A click on a banner of the calendar or of an order (the Mac): that notification is seen — the calendar and New orders
     // on the screen read none of theirs any more (badge_queue.sql), each goes by itself.
-    if (o && o.shell && typeof lex.ref === 'string' && lex.ref && /^(calendar|profi_order$|profi_failed$)/.test(String(lex.kind || ''))) {
+    if (o && (o.shell || o.click) && typeof lex.ref === 'string' && lex.ref && /^(calendar|profi_order$|profi_failed$)/.test(String(lex.kind || ''))) {
       newsRpc('lex_badge_dismiss', { p_kind: String(lex.kind), p_ref: lex.ref })
         .then((x) => { if (x && x.unread) takeUnread(x.unread, Date.now()); }).catch((e) => console.warn('[wc] seen:', e && e.message));
     }
     shellAsk = { lex, said: !(o && o.shell), here: !!(o && o.here), link: (o && o.link) || null };
     const ask = shellAsk;
+    // A click (the Mac app): its speed is watched from the click to the thing on the screen, and what the thing needs is
+    // read from now on, while the window comes up (ahead).
+    if (o && (o.shell || o.click)) notifyWatch(lex, o);
+    // A Mac app of before (it asks __lexShellRoute and waits for the word): the window is said at once, by the same rule as
+    // __lexShellWhere, not when the board has laid the thing.
+    if (o && o.shell && !o.here) {
+      let to = null;
+      try { to = whereNow(lex); } catch (_) { to = null; }
+      if (to) { sendTo(to.win); return true; }
+      shellHere();
+    }
+    if (boardWindow && railMq.matches && boardMay()) { try { ahead(thingNow(lex)); } catch (_) { /* thingOf decides */ } }
     try {
       if (boardWindow && railMq.matches
         && await openOnBoard(lex).catch((e) => { console.warn('[wc] on the board:', e && e.message); return false; })) return !!ask.away;
@@ -4315,7 +4494,10 @@
     // and New orders only when its line says the reply waits there (lex.feed) — not by asking the feed first (02.12.2026:
     // every press of an order chat on the board waited for profi_feed before it showed anything).
     if (key.startsWith('__lex_profi__') && order) {
-      const how = lex.press ? { from: 'people', press: true, feed: lex.feed } : { from: 'people', fresh: true };
+      // A notification: its line says whether the reply waits in New orders (listedFeed, as a press takes it); a line that
+      // says nothing — the feed is asked first, as before.
+      const said = lex.press ? lex.feed : listedFeed(order);
+      const how = lex.press || said === false ? { from: 'people', press: true, feed: said } : { from: 'people', fresh: true };
       await ensureSection('profi').openOrder(order, kind === 'profi_call_draft' ? Object.assign(how, { showLex: true }) : how,
         (text) => toast(text, { error: true }));
       return;
@@ -4383,6 +4565,17 @@
   // The Mac app (main.js) asks the main window first where a click on a notification opens: this window says «raise», or
   // «openIn» another window (elsewhere). → true: it will say.
   global.__lexShellRoute = (lex) => { global.__lexShellOpen(lex, { shell: true }); return true; };
+  // The Mac app of 09.12.2026 on asks first, at the click, where it opens — at once, from the words of the notification and
+  // what the windows hold (no server, no wait for the board): { win } — that window; { here: true } — this one. It raises
+  // that window right then and tells it the click (__lexShellOpen with { here, click }); the board makes its one change
+  // after it (Gennady 08.12.2026: «долго, и целые слои открываются и закрываются»; Signal and Telegram raise the window
+  // at the click and route in it). → { here } or { win }.
+  global.__lexShellWhere = (lex) => {
+    try {
+      const to = whereNow(lex);
+      return to ? { win: to.win } : { here: true };
+    } catch (e) { console.warn('[wc] where:', e && e.message); return { here: true }; }
+  };
   // A thing another window sent here (elsewhere): the same rule, never sent on.
   global.__lexShellThing = (thing) => { if (thing && typeof thing === 'object') boardFirst(thing, () => null, true); };
   // Signed in: ask the Mac app for its address and for a click that came before the page.

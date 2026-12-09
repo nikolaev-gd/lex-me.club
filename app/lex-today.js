@@ -1436,6 +1436,9 @@
       }
       host.hidden = false;
       if (!shown) { shown = true; if (deps.onShown) deps.onShown(true); }
+      // Every drawing of the board says so: what waits for the board (its layout read, a gesture over, its lists read —
+      // each draws it) checks again (wc-app.js until).
+      if (deps.onPaint) deps.onPaint();
     }
 
     // ── reading ───────────────────────────────────────────────────────────────
@@ -1754,6 +1757,14 @@
       get ready() { const b = boards.get(space); return !!(boardOn() && b && b.store.ready && !b.engine.busy); },
       // The layout of that space is known (what is kept of its tiles may be put back, webchat/wc-board-kept.js).
       knows(sp) { const b = boards.get(sp); return !!(b && b.store.ready); },
+      // The layout of that space read, if it is not yet (a thing from outside goes there: its board is known before the
+      // screen changes, wc-app.js showThing). → a promise: true — known.
+      knowSpace(sp) {
+        const b = sp ? boardOf(sp) : null;
+        if (!b) return Promise.resolve(false);
+        if (b.store.ready) return Promise.resolve(true);
+        return Promise.resolve(b.store.load()).then(() => !!b.store.ready, () => false);
+      },
       // A tile of the space on the screen brought into view and lit (lex-board.js light); another one on the whole board
       // goes back to its cells first.
       light(id) {

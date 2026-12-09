@@ -1001,7 +1001,7 @@
           if (wait) wait.replaceWith(box); else n.host.appendChild(box);
           wait = box;
         }
-      } else if (wait && f && f.ready) wait.remove();
+      } else if (wait && f && f.ready) waitGone(wait, slot);
       return n.el;
     }
     // ── the chat of a column of a unit «list + open» (wc-board-unit.js) ──
@@ -1081,7 +1081,7 @@
           box.appendChild(LexTiles.peek({ turns: LexTiles.peekTurns(turns), hint: ref.kind === 'lex' ? 'Ask Lex…' : `Message ${shortOf(ref)}…`, onCompose: () => focusField(slot) }));
           if (wait) wait.replaceWith(box); else n.host.appendChild(box);
         }
-      } else if (wait && f && f.ready) wait.remove();
+      } else if (wait && f && f.ready) waitGone(wait, slot);
       return n.el;
     }
     // The chat of a column left (its level closed, another chat picked in its place): its frame goes.
@@ -1223,6 +1223,26 @@
     // Kept for the window's own place: a new chat there got its key (nothing of the board follows it any more).
     function adopt() {}
 
+    // The last messages a tile shows until its frame is up go when the frame stands over them, whole, with its own messages
+    // drawn (wc-board-live.js sync shows a ready frame at its next pass, and it fades in; an order chat draws after its
+    // reading): not before — before 09.12.2026 the tile stood empty for a frame
+    // or two and the chat came out of the empty tile.
+    function waitGone(w, slot) {
+      if (w.__going) return;
+      w.__going = true;
+      const t0 = Date.now();
+      // (at most 3 s: a chat with no messages yet, a frame that does not say)
+      const drop = () => {
+        const f = L && L.frameOf ? L.frameOf(slot) : null;
+        const el = f && f.el;
+        // (a ready frame fades in, lex-board.css: the messages under it stay till it is whole)
+        let drawn = false;
+        try { drawn = !!(el && el.contentDocument && el.contentDocument.querySelector('#wc-turns .wc-turn, #wc-turns .lex-msg')); } catch (_) { drawn = true; /* another origin: as before */ }
+        const up = !!(el && drawn && el.style.visibility === 'visible' && el.classList.contains('is-ready') && Number(getComputedStyle(el).opacity) >= 0.99);
+        if (up || Date.now() - t0 > 3000 || !w.isConnected) w.remove(); else requestAnimationFrame(drop);
+      };
+      drop();
+    }
     // What a live chat says (wc-board-live.js): its chat changed (a new chat got its key), Escape, a forward, a carry.
     function said(slot, word, data) {
       // The tile of a slot (a chat inside a screen of the tile has a slot of its own: «<tile>~…»).
@@ -1230,7 +1250,9 @@
       if (word === 'ready') {
         const n = nodes.get(slot);
         const w = n && n.host.querySelector(':scope > .lex-live-wait');
-        if (w) w.remove();
+        // The frame covers the last messages once the board has placed it and shows it (wc-board-live.js sync): they go then,
+        // not before — before 09.12.2026 the tile stood empty for a frame or two between them.
+        if (w) waitGone(w, slot);
         // The head names whom the chat is with as its frame knows it (the face, the line under the name, the agent).
         whoWait.delete(slot);
         if (n && n.el.isConnected) d.today.refresh();
@@ -1407,17 +1429,19 @@
     }
     // ── a chat block that is not live ────────────────────────────────────────────────────────────────────────────
     const lineOf = (ref) => (ref && ref.kind === 'lex' ? (d.lexLine ? d.lexLine(ref) : null) : d.line(ref));
-    function previewOf(ref) {
+    // ahead — read for a tile not drawn yet (warm): its coming redraws nothing; a drawing that asks it makes it a tile's.
+    function previewOf(ref, ahead) {
       const k = LB.refKey(ref);
       let p = previews.get(k);
-      if (!p) { p = { at: 0, turns: null, reading: null }; previews.set(k, p); }
+      if (!p) { p = { at: 0, turns: null, reading: null, ahead: !!ahead }; previews.set(k, p); }
+      if (!ahead) p.ahead = false;
       // Nothing yet: this device's copy of the chat first (at once), the server's answer after it.
       if (!p.turns && !p.keptAsked && d.keptTurnsOf) {
         p.keptAsked = true;
         Promise.resolve(d.keptTurnsOf(ref)).then((turns) => {
           if (p.turns || !Array.isArray(turns) || !turns.length) return;
           p.turns = turns.slice(-12);
-          d.today.refresh();
+          if (!p.ahead) d.today.refresh();
         }).catch(() => {});
       }
       if (!p.reading && Date.now() - p.at > PREVIEW_MS && d.turnsOf) {
@@ -1425,10 +1449,32 @@
           const before = JSON.stringify(p.turns || null);
           p.turns = Array.isArray(turns) ? turns.slice(-12) : p.turns;
           p.at = Date.now();
-          if (JSON.stringify(p.turns || null) !== before) d.today.refresh();
+          if (JSON.stringify(p.turns || null) !== before && !p.ahead) d.today.refresh();
         }).catch(() => { p.at = Date.now(); }).finally(() => { p.reading = null; });
       }
       return p.turns;
+    }
+    // A chat asked from outside (a click on a notification, 09.12.2026): this device's copy of its last messages read
+    // ahead, so that its tile, when one is put, stands with them in its first frame. Only the copy: the server is read by
+    // the tile that shows them (previewOf) — a chat that opens where it stands reads nothing more for it. → a promise of
+    // them (null — none).
+    function warm(ref) {
+      if (!ref || ref.kind === 'lex' || isNewRef(ref) || !d.keptTurnsOf) return Promise.resolve(null);
+      const k = LB.refKey(ref);
+      let p = previews.get(k);
+      if (!p) { p = { at: 0, turns: null, reading: null, ahead: true }; previews.set(k, p); }
+      if (p.turns) return Promise.resolve(p.turns);
+      if (!p.keptAsked) {
+        p.keptAsked = true;
+        p.kept = Promise.resolve(d.keptTurnsOf(ref)).then((turns) => {
+          if (!p.turns && Array.isArray(turns) && turns.length) {
+            p.turns = turns.slice(-12);
+            if (!p.ahead) d.today.refresh();
+          }
+          return p.turns;
+        }).catch(() => null);
+      }
+      return p.kept || Promise.resolve(p.turns);
     }
     // The face of a chat on the board: of Lex — its mark, of an agent — the face of the agent, a square (В7.56), of a person —
     // the photo (the path of the stored file, chat-files/…: the line's own, else the list's) or the letter (В7.12).
@@ -1648,7 +1694,7 @@
     return {
       noteClick, took, on, live, chatBlock, sync, leave, forwardMenu, forwardTo, itemsOf, openRef, openIn, openNew, openHere, menuItems, newAgentIn, newAgentRef, escape, get tapped() { return tapped && tapped.blockId; }, adopt,
       pickOf, said, leaf, dropLeaf, parkLeaf, findIn, openChats, taskRef, focusField, pulled, entTile, guest, guestSlot,
-      tileOf, showIn, openedIn,
+      tileOf, showIn, openedIn, warm,
       // What the chat of that slot is asked for once it stands (wc-board-live.js tell).
       tell: (slot, place) => { if (L && L.tell) L.tell(slot, place); },
       openFound,

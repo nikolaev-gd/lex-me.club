@@ -3465,6 +3465,12 @@
     // section's list (wc-app.js, the arrow stays out). fail(text) — where a failure is told then (the status line of
     // the section is not on the screen).
     // Inside its own screen alone: scrollIntoView moves the board under a tile with it.
+    // The node stands whole inside the body on the screen.
+    function inView(body, n) {
+      const r = n.getBoundingClientRect();
+      const b = body.getBoundingClientRect();
+      return r.top >= b.top && r.bottom <= b.bottom;
+    }
     function intoBody(body, n, middle) {
       const r = n.getBoundingClientRect();
       const b = body.getBoundingClientRect();
@@ -3884,7 +3890,12 @@
       if (!old) body.replaceChildren(lane);
       const focus = focusOrder && feedEls.get(focusOrder);
       if (focus || fresh) focusOrder = null;
-      if (focus) intoBody(body, focus.n, true);
+      // The order asked for (a notification, a press): in view, moved only as far as it takes (09.12.2026: an order that
+      // came at the end of a feed standing at its end was pulled up to the middle — a jump of 300–400 px under the eyes,
+      // the live watcher saw it). At the end of a feed at its end it stays at the end, as a new message in a chat.
+      if (focus && stick && focus.n === lane.lastElementChild) body.scrollTop = body.scrollHeight;
+      else if (focus && !(old && inView(body, focus.n))) intoBody(body, focus.n, true);
+      else if (focus) { /* it stands in view already */ }
       else if (stick) body.scrollTop = body.scrollHeight;
       else if (anchor) {
         const moved = anchor.n.isConnected ? anchor.n.getBoundingClientRect().top - anchor.top : 0;
