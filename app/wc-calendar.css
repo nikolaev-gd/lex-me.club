@@ -653,5 +653,3 @@ textarea.wc-cal-input { height: auto; min-height: 44px; padding: 12px 0; resize:
 .wc-cal-rplate-name { overflow: hidden; font-size: 16px; font-weight: 600; line-height: 22px; white-space: nowrap; text-overflow: ellipsis; }
 .wc-cal-rplate-sub { overflow: hidden; color: var(--fg-muted); font-size: 13px; line-height: 18px; white-space: nowrap; text-overflow: ellipsis; }
 .wc-cal-rplate-time { flex: 0 0 auto; color: var(--fg-soft); font-size: 15px; line-height: 20px; font-variant-numeric: tabular-nums; }
-/* The switcher in place of the name in the section's own bar (a tile of the board): no empty name beside it. */
-.wc-cal.is-modes .lex-section-title:empty { display: none; }

@@ -880,6 +880,10 @@
         frame.el.classList.toggle('is-modes', !fixed);
         frame.setTitle(fixed === 'reminders' ? 'Reminders' : fixed ? 'Calendar' : '');
         frame.setTools(headNodes());
+        // The name steps aside for the switcher (the bar may stand as the head of a tile, outside the section's node).
+        const tools = (wide ? modeFolders : modeChips).parentNode || headTools.parentNode || plus.parentNode;
+        const name = tools && tools.parentNode ? tools.parentNode.querySelector(':scope > .lex-section-title') : null;
+        if (name) name.style.display = fixed ? '' : 'none';
         top.replaceChildren(...(wide ? [] : [tabs]));
         return;
       }
