@@ -413,6 +413,16 @@
       // The lines of the bar switch the panel: open it, or close it when it is open (В7.76).
       document.getElementById('wc-sidebar-open').addEventListener('click', () => WcSidebar.toggle());
       elScrim.addEventListener('click', () => WcSidebar.toggle(false));
+      // The drawer takes the whole width of the window (Gennady 10.12.2026): no strip of the chat beside it to press, so a
+      // window with a keyboard and a mouse (the narrow Mac app) closes it by Escape too — after a menu or a field took theirs.
+      document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape' || e.defaultPrevented || !WcSidebar.isOpen() || !elSidebar.classList.contains('is-feed')) return;
+        const menu = [...document.querySelectorAll('#wc-menu, #wc-modal, [role="menu"], [role="dialog"], .wc-sheet')]
+          .some((n) => !n.hidden && n.getClientRects().length > 0);
+        if (menu) return;
+        e.preventDefault();
+        WcSidebar.toggle(false);
+      });
     },
 
     setItems(next, active, meta) {

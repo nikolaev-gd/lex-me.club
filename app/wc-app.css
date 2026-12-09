@@ -756,7 +756,9 @@ html.lex-board-gesture .lex-live-grip { pointer-events: none; }
  * safe area + 10). */
 /* The rows under the pocket are not on the screen for the read-ahead (lex-section.js keep: --lex-ahead-cover): each is
  * read when it comes out over the pocket, not because the feed goes on under it. */
-.wc-sidebar.is-feed { background: var(--bg); padding: 0; --lex-ahead-cover: var(--lex-drawer-bottom, 0px); }
+/* The drawer takes the whole width of the window (Gennady 10.12.2026, STANDARD.md 3.1): no strip of the chat beside it;
+   a swipe to the left on it, a chat or an entry chosen and Escape close it. */
+.wc-sidebar.is-feed { background: var(--bg); padding: 0; --lex-ahead-cover: var(--lex-drawer-bottom, 0px); width: 100vw; border-right: 0; box-shadow: none; }
 .wc-sidebar.is-feed > .wc-sidebar-head,
 .wc-sidebar.is-feed > .wc-account { display: none; }
 .wc-sidebar.is-feed::after { content: ''; position: absolute; left: 0; right: 0; top: 0; z-index: 2; height: calc(env(safe-area-inset-top) + 10px);
