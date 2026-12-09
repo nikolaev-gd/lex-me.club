@@ -419,9 +419,9 @@
     if (box.querySelector(':scope > .wc-apart-note')) return;
     const note = el('.wc-apart-note');
     note.setAttribute('role', 'note');
-    note.title = 'A separate conversation with this preset: its own history in this chat. The teacher never sees it — neither in text nor in voice.';
+    note.title = 'A separate conversation with this preset: its own history in this chat. Lex never sees it — neither in text nor in voice.';
     note.innerHTML = APART_EYE;
-    note.append(el('span', { text: "The teacher doesn't see this" }));
+    note.append(el('span', { text: "Lex doesn't see this" }));
     box.prepend(note);
   }
   function unmarkApart(turn) {
@@ -3535,7 +3535,7 @@
       // must see; an empty bubble reads as "the model had nothing to say".
       if (!entry.text) {
         entry.turn.classList.add('wc-turn-error');
-        entry.bubble.textContent = 'The teacher sent no answer.';
+        entry.bubble.textContent = 'Lex sent no answer.';
       }
       // written to its end: his action reads it from now on
       answerCheck();

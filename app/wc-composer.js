@@ -31,11 +31,11 @@
 
   const { menu, toast } = WcUI;
 
-  let elForm, elInput, elSend, elVoice, elMic, elPlus, elModeSplit, elNote;
+  let elForm, elInput, elSend, elVoice, elMic, elPlus, elNote;
   let hooks = {};
   // The field takes no text (a chat that takes no messages now): setHint(…, true).
   let locked = false;
-  // What the field of the open chat has (LexComposer.parts of its profile, setProfile): the presets, the microphone,
+  // What the field of the open chat has (LexComposer.parts of its profile, setProfile): the microphone,
   // the voice button, «new chat», the items of «+», the held arrow. Until a chat gives its profile — the main chat's.
   let parts = null;
   const partsNow = () => parts || (parts = global.LexComposer.parts(null));
@@ -52,166 +52,13 @@
   let currentRequestId = null;
   let voiceActive = false;
 
-  // ── ЗАГОТОВКИ ДЕЙСТВИЙ ────────────────────────────────────────────────────
-  //
-  // Кнопка в композере ОДНА, а заготовок у неё много: каждая — слот ячейки
-  // промптов, со своим именем, своим текстом и своей моделью. Список общий с
-  // расширением по коду (lex-action-presets.js), хранилище и каталог модулю
-  // даёт wc-backend.js. Заготовки стоят пилюлями в ряд, тап по любой сразу
-  // отправляет ЕЁ — без выбора «активной» и без меню (2026-09-01, решение
-  // владельца; раньше здесь была одна пилюля с ▾-меню и стрелкой отправки,
-  // тот же дизайн, что в chat-surface.js до этой же правки).
-  //
-  // ⚠️ СРЕЗА В ТРИ ЗАГОТОВКИ БОЛЬШЕ НЕТ (2026-09-02): ряд показывает всё, что
-  // отдал сервер, лишнее доскролливается вбок (.wc-mode-split, overflow-x).
-  //
-  // ⚠️ Список приходит АСИНХРОННО, а ряд есть с первого кадра. Поэтому он
-  // пересобирается на КАЖДОЕ изменение списка — иначе переименование или
-  // новая заготовка в открытых настройках не долетит до уже открытой
-  // страницы.
-  const PRESETS = () => global.LexActionPresets || null;
-  let presetScope = null;        // 'shorts-main' — из описания ячейки, не литералом
-  let presetPillEls = [];        // текущие кнопки ряда — syncButton() гасит/включает все разом
-  // Заготовка, через которую уйдёт ОБЫЧНАЯ отправка (круглая кнопка, Enter).
-  // Взводит её «Edit» у вопроса, заданного заготовкой: текст ложится в поле, и
-  // правка уходит той же заготовкой (решение владельца 2026-09-21). Её пилюля
-  // подсвечена, пока взведено, — отправка через заготовку не бывает невидимой.
-  // Снимается отправкой, нажатием любой пилюли и опустевшим полем.
-  let armedPresetSlot = null;
   // «Edit» своего вопроса: с какого вопроса начали правку. Отправка несёт его
   // номер, и сервер берёт из того вопроса скрытый блок выбранного слова
-  // (Word/Context/Source) — иначе правленый вопрос ушёл бы учителю без него.
+  // (Word/Context/Source) — иначе правленый вопрос ушёл бы к Lex без него.
+  // The row of action presets under the field is gone (09.12.2026, Gennady: the pills «Native» and «translate» were
+  // what was left of the old product; the presets live in the Chrome extension alone). Picked words go as a plain
+  // question to Lex (the server reads them from `picks`); a question asked by a preset earlier, edited, goes as a plain one.
   let editSourceUid = null;
-
-  // Подпись «Native» — запасная: её отдаёт labelOf(), пока имя первой заготовки
-  // в каталоге не тронуто человеком. У расширения на её месте строка перевода,
-  // здесь переводчика нет — и по решению эта страница показывает английский.
-  const NATIVE_FALLBACK_LABEL = 'Native';
-
-  // Пусто — значит ряда нет ВОВСЕ. Запасной одиночки Native тут больше нет
-  // намеренно (шапка lex-action-presets.js): пилюля без подтверждённого
-  // сервером промпта уводит ход к модели без инструкции.
-  function presetList() {
-    const P = PRESETS();
-    return (P && presetScope) ? P.current(presetScope) : [];
-  }
-
-  const presetLabel = (p) => {
-    const P = PRESETS();
-    return P ? P.labelOf(p, NATIVE_FALLBACK_LABEL) : ((p && p.name) || NATIVE_FALLBACK_LABEL);
-  };
-
-  // Отправка КОНКРЕТНОЙ заготовкой p — той, чью пилюлю нажали. Кнопка
-  // выключена (disabled), пока отправлять нечего или уже идёт стрим —
-  // syncButton() держит это в актуальном состоянии, отдельной проверки
-  // здесь по той же причине, что и раньше, нет.
-  function sendWithPreset(p) {
-    const slotId = p && p.id;
-    // ОТКАЗ ВМЕСТО ОТВЕТА БЕЗ ИНСТРУКЦИИ. Весь смысл заготовки в её промпте, а
-    // на следующих ходах — в её короткой строке: ход без одного из них — не
-    // «чуть хуже», а совсем не то, что просили. Проверка локальная и до
-    // отправки (LexActionPresets.problemOf): слот обязан быть в списке, с
-    // непустым промптом и с короткой строкой. Сервер откажет на то же самое
-    // сам, до денег; здесь — чтобы вопрос не лёг в ленту без ответа.
-    const P = PRESETS();
-    const problem = (P && presetScope) ? P.problemOf(presetScope, slotId) : null;
-    if (problem) {
-      toast(problem === 'noLine'
-        ? '«' + presetLabel(p) + '» has no short line yet — nothing was sent. The owner has to add it in the preset settings.'
-        : '«' + presetLabel(p) + '» has no prompt yet', { error: true });
-      // Взвод НЕ снимается: иначе следующий Enter отправил бы правленый
-      // вопрос заготовки обычным вопросом.
-      return;
-    }
-    armPreset(null);
-    // ⚠️ ЗДЕСЬ ПИСАЛСЯ activeNativePromptId_<scope>. Ключа больше нет
-    // (2026-09-02): «активной» заготовки не бывает, слот едет с ходом.
-    // Модель — тоже готовым значением из строки списка, а не по имени ключа,
-    // которое страница собирала у себя: та копия правила уже расходилась
-    // однажды (врезка в wc-backend.js).
-    // laterOf — пузырь хода сразу строкой и фразой (LexActionPresets.laterOf);
-    // только показ, кадр сервера со строкой перерисует его своей версией.
-    submit({
-      mode: 'native', slotId, modelId: (p && p.modelId) || '',
-      // Режим заготовки из списка — только чтобы сразу подписать пузырь
-      // «учитель этого не видит». Куда ход уйдёт, решает сервер.
-      presetMode: (p && p.mode) || null,
-      // Набор заготовок — чтобы страница узнала заготовку выбранного
-      // материала (pickDefaultOf) и нарисовала её пузырь без строки.
-      presetScope,
-      laterOf: (phrase) => ((P && presetScope && typeof P.laterOf === 'function')
-        ? P.laterOf(presetScope, slotId, phrase) : ''),
-    });
-  }
-
-  // Рисует ряд заново с нуля — проще и надёжнее патча трёх кнопок по месту,
-  // а вызывается редко (сборка + смена списка, не на каждый кадр).
-  function renderPresetPills() {
-    if (!elModeSplit) return;
-    const items = presetList();
-    elModeSplit.innerHTML = '';
-    presetPillEls = items.map((p) => {
-      const lbl = presetLabel(p);
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'wc-mode-pill';
-      if (p.id) btn.dataset.presetId = p.id;
-      btn.title = 'Send as ' + lbl;
-      btn.setAttribute('aria-label', btn.title);
-      btn.textContent = lbl;
-      btn.addEventListener('click', () => sendWithPreset(p));
-      if (armedPresetSlot && p.id === armedPresetSlot) btn.classList.add('is-armed');
-      elModeSplit.appendChild(btn);
-      return btn;
-    });
-    syncButton();   // выставить disabled по текущему полю сразу, не только на input
-  }
-
-  // Взвести (slotId) или снять (null) заготовку обычной отправки. Взводится
-  // и заготовка, которой в ряду уже нет (её удалили после хода): правленый
-  // вопрос заготовки обязан уйти ею или не уйти вовсе, а не обычным вопросом
-  // (решение владельца 2026-09-21, вариант «б»). Отказ даёт submit.
-  function armPreset(slotId) {
-    const next = slotId || null;
-    if (next === armedPresetSlot) return;
-    armedPresetSlot = next;
-    presetPillEls.forEach((btn) => btn.classList.toggle('is-armed', !!next && btn.dataset.presetId === next));
-  }
-
-  // Сборка органа. БЕЗ СЕТИ и без ожидания: ряд обязан быть живым с первого
-  // кадра, а список доедет и перерисуется сам.
-  function initPresets() {
-    const P = PRESETS();
-    const cells = global.LexSettingsCells;
-    if (!P || !cells) return;                       // старая сборка — одна кнопка, как раньше
-    const cell = cells.cellFor('nativePrompts');
-    if (!cell) return;
-    presetScope = (cell.ref && cell.ref.scope) || null;
-    if (!presetScope) return;
-    renderPresetPills();
-    P.onChange((scope) => { if (scope === presetScope) renderPresetPills(); });
-  }
-
-  // ── Список заготовок тянется ПОСЛЕ ВХОДА, а не при сборке композера ──────
-  //
-  // Каталог промптов отвечает только по токену: до входа он даёт 401. А заход
-  // в каталог у модуля ОДИН ЗА ЖИЗНЬ ОКНА (`fetched`) — сходи мы туда на
-  // сборке, ответ был бы 401, список навсегда остался бы одиночкой, и после
-  // входа заготовки не появились бы до перезагрузки страницы. Ровно это и
-  // наблюдалось. Поэтому зовёт эту функцию enterApp() — единственная точка,
-  // через которую страница попадает в приложение, и оба пути (вход руками и
-  // возврат с уже живой сессией) проходят через неё.
-  async function loadPresets() {
-    const P = PRESETS();
-    if (!P || !presetScope) return;
-    // Один заход, публичным действием: список приходит любому вошедшему, и в
-    // нём уже сделаны отбор и порядок. Внутри refresh два шага — сперва
-    // поднимается СОХРАНЁННЫЙ список (ряд обязан быть на месте сразу, даже если
-    // сервер молчит), потом приходит свежий и заменяет его. Ряд перерисовывает
-    // подписка onChange, поэтому ждать здесь нечего.
-    try { await P.refresh(presetScope); } catch (_) { /* остаёмся на сохранённом */ }
-    renderPresetPills();
-  }
 
   // Live conversation or push-to-talk. Remembered across sessions: it is a
   // preference about how a person talks, not a state of this page.
@@ -356,7 +203,7 @@
   // The box's layout and the field's height — one rule for every surface
   // (../lex-composer-box.js, LexComposerBox.fit): one line while what is typed
   // fits, the text above a row of buttons once it does not or once there is
-  // something to send with the presets on show; up to 15 lines, then the text
+  // something to send; up to 15 lines, then the text
   // scrolls inside. A field that is not laid out yet (init() runs while the app
   // is still hidden behind the boot skeleton) is left at the stylesheet's
   // height — fit() handles that: writing a 0 back used to slice the hint's
@@ -416,11 +263,6 @@
     // the server for the turn's next step (chat_queue.sql, «as in Claude Code», 05.12.2026).
     global.LexComposer.sendFace(elSend, { streaming: streaming && !canSend() });
 
-    // The pills send, so they are dead while there is nothing to send; while Lex answers they send too (the message
-    // waits behind the answer).
-    const pillsOff = !canSendText();
-    presetPillEls.forEach((btn) => { btn.disabled = pillsOff; });
-
     elVoice.classList.toggle('is-active', voiceActive);
     elVoice.title = voiceActive
       ? 'Back to the conversation'
@@ -433,8 +275,8 @@
     // chat has is its profile (LexComposer.folded), not a style of the page.
     const slot = elSend.parentElement;
     if (slot) slot.classList.toggle('is-folded', global.LexComposer.folded(partsNow(), sending));
-    // What can be sent decides the layout too (presets live in the row under
-    // the text), so the box is laid out again after every such change.
+    // What can be sent decides the layout too, so the box is laid out again
+    // after every such change.
     autoGrow();
   }
 
@@ -453,30 +295,8 @@
     // A file still on its way to the server does not hold the press (27.11.2026, «sending a file is instant, like a
     // text»): the message stands in the chat at once with the file's card and the clock «In the queue», and goes once
     // the file is in the bucket — the window waits for it (wc-app.js waitFiles), not the field.
-    // Обычная отправка при взведённой заготовке уходит через неё — как нажатие
-    // её пилюли (там же проверка промпта и строки).
-    if (!(opts && opts.mode) && armedPresetSlot) {
-      const p = presetList().find((x) => x.id === armedPresetSlot);
-      if (!p) {
-        // Заготовки больше нет: текст остаётся в поле, взвод тоже — человек
-        // сам решает, стереть ли текст (взвод снимется) или скопировать его.
-        toast('The preset of this question is no longer available — nothing was sent.', { error: true });
-        return;
-      }
-      sendWithPreset(p);
-      return;
-    }
-    // Выбраны слова в ленте — обычная отправка уходит заготовкой по умолчанию
-    // (LexActionPresets.pickDefaultOf, решение владельца 2026-09-23), как
-    // нажатие её пилюли. Взведённая заготовка выше важнее. Не перехватываем
-    // во время живого разговора и когда заготовка неотправима — тогда ход
-    // уходит обычным вопросом, а не отказом.
-    if (!(opts && opts.mode) && !voiceActive
-      && global.WcWordPick && WcWordPick.count() > 0) {
-      const P = PRESETS();
-      const p = (P && presetScope && typeof P.pickDefaultOf === 'function') ? P.pickDefaultOf(presetScope) : null;
-      if (p) { sendWithPreset(p); return; }
-    }
+    // Picked words in the chat go with the plain send: the window adds them to the turn (`picks`), the server builds
+    // the question from them — no preset (09.12.2026).
     const text = elInput.value.trim();
     elInput.value = '';
     wasBegun = false; // cleared by code, no input event: the next chat's first letter asks again
@@ -1157,7 +977,6 @@
       elVoice = document.getElementById('wc-talk');
       elMic = document.getElementById('wc-mic');
       elPlus = document.getElementById('wc-plus');
-      elModeSplit = document.getElementById('wc-mode-split');
       elNote = document.getElementById('wc-composer-note');
 
       try {
@@ -1275,7 +1094,7 @@
         });
       };
       onLongPress(elSend, () => openHold(), {
-        when: () => !streaming && !armedPresetSlot && !!global.LexSendLater
+        when: () => !streaming && !!global.LexSendLater
           && !!(waysOf(elInput.value.trim()) || {}).items,
       });
 
@@ -1285,8 +1104,8 @@
         const begun = !!elInput.value.trim();
         if (begun && !wasBegun) prepareSend();
         wasBegun = begun;
-        // Поле стёрли — взведённая правкой заготовка больше ни к чему.
-        if (!elInput.value.trim()) { armPreset(null); editSourceUid = null; }
+        // Поле стёрли — правка вопроса больше ни к чему.
+        if (!elInput.value.trim()) editSourceUid = null;
       });
 
       // Что делает Enter — решает общий модуль, один на четыре места
@@ -1367,16 +1186,10 @@
 
       autoGrow();
       syncButton();
-      initPresets();
 
       // The window's size is the field's room and the box's width.
       global.addEventListener('resize', autoGrow);
       if (global.visualViewport) global.visualViewport.addEventListener('resize', autoGrow);
-    },
-
-    // Список заготовок из каталога. Зовёт enterApp() — там уже есть токен.
-    loadPresets() {
-      return loadPresets().catch((err) => console.warn('[wc-composer] presets:', err && err.message));
     },
 
     setStreaming(on, requestId) {
@@ -1396,7 +1209,7 @@
       draftStale();
       global.LexComposer.paint({
         root: elForm ? elForm.closest('.wc-main') : null,
-        presets: elModeSplit, mic: elMic, voice: elVoice,
+        mic: elMic, voice: elVoice,
         newChat: document.getElementById('wc-new-chat'),
       }, parts);
       if (elSend) syncButton();
@@ -1453,14 +1266,11 @@
       autoGrow();
       syncButton();
       if (!(opts && opts.quiet)) changed();
-      // Поле очистили снаружи (новая беседа, другая беседа) — взведённая
-      // правкой заготовка к нему больше не относится.
-      if (!elInput.value.trim()) { armPreset(null); editSourceUid = null; }
+      // Поле очистили снаружи (новая беседа, другая беседа) — правка вопроса
+      // к нему больше не относится.
+      if (!elInput.value.trim()) editSourceUid = null;
     },
 
-    // «Edit» вопроса, заданного заготовкой: следующая обычная отправка уйдёт
-    // через неё. null — снять.
-    armPreset(slotId) { armPreset(slotId || null); },
     // «Edit» вопроса: номер вопроса, с которого начали правку (null — снять).
     armEditSource(uid) { editSourceUid = uid ? String(uid) : null; },
 
@@ -1487,7 +1297,7 @@
       locked = !!lock;
       elInput.disabled = locked;
       if (locked !== was) {
-        if (locked) { armPreset(null); editSourceUid = null; LexComposerInput.blur(elInput); }
+        if (locked) { editSourceUid = null; LexComposerInput.blur(elInput); }
         syncButton();
       }
     },

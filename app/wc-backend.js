@@ -503,7 +503,7 @@
     if (id) return id;
     // No published model is a real, reportable state — not something to paper
     // over with a hardcoded default that would then bill a model nobody chose.
-    throw new Error('The teacher is not configured: the published settings name no model ('
+    throw new Error('Lex is not configured: the published settings name no model ('
       + key + '). Publish a set from the extension.');
   }
 
@@ -1055,45 +1055,13 @@
     };
   }
 
-  // ── Каталог заготовок ────────────────────────────────────────────────────
+  // ── Каталог заготовок — его здесь больше нет ──────────────────────────────
   //
-  // Список заготовок общий с расширением по КОДУ (lex-action-presets.js), но
-  // не по способу до него дотянуться: в расширении модуль ходит в service
-  // worker сообщением LEX_PROMPT_ADMIN, а здесь никакого worker'а нет —
-  // страница стучится в ту же edge-функцию сама, своим токеном. Хранилище так
-  // же: там chrome.storage.local, здесь IndexedDB. Обе зависимости отданы
-  // модулю впрыском, чтобы имён этой страницы внутри общего файла не было.
-  //
-  // Право проверяет СЕРВЕР: публичный список пилюль (действие presets) отдаётся
-  // любому вошедшему, редакторские действия — только редактору.
-  if (global.LexActionPresets) {
-    LexActionPresets.configure({
-      kv: { get: (keys) => WcStore.get(keys), set: (obj) => WcStore.set(obj) },
-      // Чей сохранённый список читать. У редактора в нём лежат ЧЕРНОВЫЕ
-      // заготовки, поэтому список чужого аккаунта модуль не берёт вовсе.
-      // Здесь сессия под рукой и сети не нужно — в расширении за тем же
-      // отвечает сообщение LEX_ACCOUNT_ID в service worker.
-      accountId: () => {
-        const s = A.session();
-        return (s && s.user && s.user.id) || null;
-      },
-      // Транспорт общий с расширением (lex-edge-call.js) — раньше эта форма
-      // лежала здесь третьей дословной копией.
-      promptsAdmin: async (body) => {
-        const token = await A.validToken();
-        if (!token) return { error: 'login', status: 401 };
-        return await LexEdgeCall.callEdgeJson('prompts-admin', body, {
-          token, anonKey: A.anonKey(), baseUrl: A.supabaseUrl(),
-        });
-      },
-      // ⚠️ ЗДЕСЬ БЫЛИ `publishKeys` и `publishedKeys` — половина «ключ модели»
-      // у кнопки публикации заготовки и чтение опубликованного набора ради
-      // сверки. Обе сняты 2026-09-02: модель заготовки переехала в каталог, к
-      // её тексту, и публикуется тем же действием, что и он. Серверное
-      // действие settings-publish 'publishKeys' осталось на месте, просто его
-      // больше никто не зовёт.
-    });
-  }
+  // Ряд пилюль заготовок снят со страницы (09.12.2026): список заготовок
+  // (prompts-admin, действие presets) страница не спрашивает и
+  // lex-action-presets.js не грузит. Заготовки живут только в расширении.
+  // nativeTurnConfig выше остался для хода, который уходит снова из очереди
+  // неотправленного прежней сборки.
 
   // ── Dictation ─────────────────────────────────────────────────────────────
   //

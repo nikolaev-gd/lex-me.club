@@ -1755,7 +1755,7 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 }
 .wc-main.is-quick .wc-jump { display: none; }
 /* What the profile of the open chat does not give is not drawn (lex-chat-profile.js; docs/spec/21-chat-canvas.md,
- * «Поле ввода и отправка»): the row of presets, the voice button, «new chat» carry data-profile-off (lex-composer.js
+ * «Поле ввода и отправка»): the voice button, «new chat» carry data-profile-off (lex-composer.js
  * paint, its rule in lex-composer-box.css); «+» offers what the profile gives (LexComposer.plusItems). With the voice
  * button gone the slot is empty while the field is empty, its place kept (wc-composer.js syncButton, LexComposer.folded). */
 /* The list under the capsule ends above it: 16 + 52 + 16. */
@@ -1933,50 +1933,6 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 @media (prefers-reduced-motion: reduce) {
   #wc-mic.is-recording { animation: none; }
 }
-
-/* ── The mode-preset pills ────────────────────────────────────────────────
- * Up to three separate pills (lex-action-presets.js), tap any of them to
- * send with THAT preset immediately — no dropdown, no "active" one to pick
- * first (2026-09-01, mirrors chat-surface.js's .ytvocab-chat-modesplit after
- * the same change there). Each pill carries its own full shell now — 22px
- * tall, 999 radius, --pill-bg inside a --pill-line ring — where before ONE
- * shell held a ▾ zone and a send zone side by side. */
-.wc-mode-split {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  /* Свой скролл, а не общий с композером: длинное имя заготовки свайпается
-     само, микрофон и запись справа с места не сходят. Требует min-width:0 у
-     .wc-composer-left выше. */
-  min-width: 0;
-  max-width: 100%;
-  overflow-x: auto;
-  scrollbar-width: thin;
-}
-.wc-mode-split::-webkit-scrollbar { height: 3px; }
-.wc-mode-split::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.15);
-  border-radius: 3px;
-}
-.wc-mode-pill {
-  display: inline-flex;
-  align-items: center;
-  height: 22px;
-  padding: 0 9px;
-  border: 1px solid var(--pill-line);
-  border-radius: 999px;
-  background: var(--pill-bg);
-  color: var(--pill-fg);
-  font-size: 12px;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background 120ms ease, color 120ms ease, border-color 120ms ease, transform 80ms ease;
-}
-.wc-mode-pill:active { transform: scale(.96); }
-.wc-mode-pill:hover { background: var(--pill-hover); color: var(--fg); }
-.wc-mode-pill[disabled] { opacity: .4; cursor: default; }
-/* Взведена правкой вопроса заготовки: обычная отправка уйдёт через неё. */
-.wc-mode-pill.is-armed { border-color: var(--accent); color: var(--fg); background: var(--pill-hover); }
 
 /* ── Live ⇄ send ⇄ stop ───────────────────────────────────────────────────
  * One slot, two occupants, stacked (view C, 05.12.2026): at rest the flat wave
@@ -2581,7 +2537,6 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
    * built for a cursor, which is precise. */
   .wc-icon-btn { width: 44px; height: 44px; }
   /* The message box's buttons are 44px for a cursor too (lex-composer-box.css). */
-  .wc-mode-pill { height: 30px; font-size: 13px; padding: 0 12px; }
   .wc-conv { padding-top: 12px; padding-bottom: 12px; }
   /* 40 and not 36: a 36px target inside a list you scroll with the same thumb
      is the one people miss. Measured by dev-tools/webchat-phone-check.mjs,
@@ -2740,14 +2695,12 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 @media (prefers-reduced-motion: reduce) {
   .wc-sidebar { transition: none; }
   .wc-round { transition: opacity .01s linear; }
-  .wc-mode-pill { transition: none; }
-  .wc-mode-pill:active { transform: none; }
   .wc-scrim { transition: none; }
   .wc-sheet-card { transition: none; }
   .vocab-word { transition: none; }
 }
 
-/* Отдельный разговор заготовки: над вопросом — строка «The teacher doesn't see
+/* Отдельный разговор заготовки: над вопросом — строка «Lex doesn't see
    this» с перечёркнутым глазом (wc-thread.js markApart). Тот же вид, что в
    расширении: мелко, серым, прижато к стороне человека, вплотную к пузырю. */
 .wc-apart-note {
@@ -2764,8 +2717,7 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 
 /* ── A feed of Extended Mind ─────────────────────────────────────────────────
  * An entry is what the database wrote, whole, as an incoming message: the time and the feed
- * over it, «Answered» on a question the database took the answer of. A feed has no presets,
- * no voice conversation and no second version of an answer: the server refuses them there. */
+ * over it, «Answered» on a question the database took the answer of. A feed has no voice conversation and no second version of an answer: the server refuses them there. */
 .wc-em-text { white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
 .wc-turn-em-status { align-self: center; max-width: 90%; margin: 0 auto; text-align: center; }
 .wc-em-status { color: var(--fg-muted); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
@@ -2773,8 +2725,7 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
  * the skeletons of three bubbles in it while the history comes (lex-skeleton.css). */
 .wc-earlier { min-height: 1px; }
 .wc-earlier > .lex-skel { padding-bottom: 8px; }
-/* A feed of Extended Mind: the whole message box, voice included (2026-11-13); no row of
- * presets and no new chat (its profile, data-profile-off of lex-composer.js), no second version of an answer. */
+/* A feed of Extended Mind: the whole message box, voice included (2026-11-13); no new chat (its profile, data-profile-off of lex-composer.js), no second version of an answer. */
 .wc-main.is-em-feed .lex-answer-row { display: none !important; }
 .lex-em .lex-section-empty { padding: 16px 0; color: var(--fg-muted); font-size: 14px; }
 

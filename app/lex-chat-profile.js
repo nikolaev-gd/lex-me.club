@@ -25,7 +25,9 @@
   // ── The kinds of chats ──────────────────────────────────────────────────────────────────────────────────────────────
   //
   // field   — the field under the chat; null — none (a service chat is read, not written in):
-  //           presets  — the row of presets (the teacher's actions; the server refuses them elsewhere),
+  //           presets  — the row of presets under the field. Off in every kind (09.12.2026, Gennady: the pills «Native» and
+//                      «translate» are what is left of the old product — the presets live in the Chrome extension alone);
+//                      the part stays in the table so an older app reads «none» rather than its own default,
   //           plus     — the items of «+»: material (the page or video of the conversation), image, file, model («Text
   //                      model»). No image and no file — the chat takes no attachment at all: a paste, a drop and a choice
   //                      are refused with one line (LexComposer.refuseFiles),
@@ -43,15 +45,15 @@
   // fold    — the server folds the talk up to the last message that went to the person (lex_*_hidden_discussion).
   const KINDS = {
     main: {
-      field: { presets: true, plus: ['material', 'image', 'file', 'model'], mic: true, voice: true, newChat: true },
+      field: { presets: false, plus: ['material', 'image', 'file', 'model'], mic: true, voice: true, newChat: true },
       send: 'model', hold: null, stop: 'turn', price: 'step', menu: [], ticks: false, talk: false, card: null, fold: false,
     },
     video: {
-      field: { presets: true, plus: ['material', 'image', 'file', 'model'], mic: true, voice: true, newChat: true },
+      field: { presets: false, plus: ['material', 'image', 'file', 'model'], mic: true, voice: true, newChat: true },
       send: 'model', hold: null, stop: 'turn', price: 'step', menu: [], ticks: false, talk: false, card: null, fold: false,
     },
     news: {
-      field: { presets: true, plus: ['material', 'image', 'file', 'model'], mic: true, voice: true, newChat: false },
+      field: { presets: false, plus: ['material', 'image', 'file', 'model'], mic: true, voice: true, newChat: false },
       send: 'model', hold: null, stop: 'turn', price: 'step', menu: [], ticks: false, talk: false, card: null, fold: false,
     },
     // A person from every messenger (a chat of the folders). The talk by voice with Lex too (09.12.2026, Gennady: the voice

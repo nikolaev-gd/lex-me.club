@@ -7083,10 +7083,9 @@
     // page state: it is chosen per message (by which button was pressed), not
     // switched on and left on.
     const mode = (opts && opts.mode) || null;
-    // Какой ЗАГОТОВКОЙ. Кнопка одна, заготовок много (lex-action-presets.js):
-    // слот едет с ходом, а не читается на месте, — человек мог выбрать другую
-    // между нажатием и отправкой, а промпт и модель обязаны относиться к той,
-    // чьё имя он видел на кнопке.
+    // Какой ЗАГОТОВКОЙ. Ряда заготовок на странице нет (09.12.2026); слот бывает
+    // только у хода, который отправляется снова из очереди неотправленного
+    // прежней сборки (opts.mode 'native'), — он уходит той же заготовкой.
     const slotId = (opts && opts.slotId) || null;
     // И на какой МОДЕЛИ. Тоже с ходом, и тоже готовым значением: имя ключа
     // модели заготовки считает сервер (см. handlePresets в prompts-admin), а
@@ -7118,20 +7117,6 @@
     // Заготовка в режиме «отдельный разговор» — подпись «учитель этого не
     // видит» сразу; кадр сервера её подтвердит или снимет (WcThread.settleApart).
     if (mode && opts && opts.presetMode === 'separate') WcThread.markLastUserApart(null);
-    // Ход заготовки: пузырь сразу строкой и фразой, по строке из списка пилюль.
-    // Первый кадр ответа (laterText) перерисует его серверной версией.
-    // Заготовка выбранного материала («translate») со словами — пузырь сразу
-    // словами и допечатанным, без строки; кадр сервера поставит свою версию.
-    const P = global.LexActionPresets;
-    const pickDefault = (turn.picks && mode && slotId && P && typeof P.pickDefaultOf === 'function' && opts && opts.presetScope)
-      ? P.pickDefaultOf(opts.presetScope) : null;
-    if (pickDefault && pickDefault.id === slotId && turn.words) {
-      WcThread.setLastUserPick(turn.words, turn.typed || '');
-    } else {
-      const localLater = (mode && slotId && opts && typeof opts.laterOf === 'function')
-        ? opts.laterOf(turn.visible) : '';
-      if (localLater) WcThread.setLastUserPreset(localLater);
-    }
     WcComposer.refresh();
 
     const requestId = nextRequestId();
@@ -7651,8 +7636,8 @@
   // «Изменить» кладёт вопрос обратно в поле. Свой ход при этом НЕ удаляется:
   // человек ещё не решил отправлять, а исчезнувшее сообщение при передумывании
   // не вернуть. Отправка обычная — она добавит новый ход. Вопрос, заданный
-  // заготовкой, уходит той же заготовкой: её пилюля подсвечивается, и
-  // отправка идёт через неё (решение владельца 2026-09-21).
+  // когда-то заготовкой, уходит обычным вопросом: ряда заготовок на странице
+  // больше нет (09.12.2026).
   function editTurn(text, presetSlot, sourceUid, how) {
     // In place (chat_edit_in_place.sql): the words into the field under the line «Edit message»; the arrow sends a
     // new version of that message, its answer written anew in its place (sendEdit). A question asked by a preset
@@ -7662,7 +7647,6 @@
       return;
     }
     WcComposer.setText(text || '');
-    WcComposer.armPreset(presetSlot || null);
     // С какого вопроса правка: сервер возьмёт из него блок выбранного слова.
     WcComposer.armEditSource(sourceUid || null);
     WcComposer.focus();
@@ -9226,12 +9210,12 @@
       WcBackend.modelDefaults({ react: reactHere }).catch((err) => console.warn('[wc] model defaults:', err && err.message)),
     ]);
     // Дальше набор перечитывается при открытии беседы — см. refreshPublished.
-    // Список ЗАГОТОВОК ДЕЙСТВИЙ — здесь же и по той же причине, что настройки
-    // выше: он отвечает только по токену, а на сборке композера токена ещё нет.
-    // Эта функция и есть «открытие чата» на странице: через неё проходят оба
-    // пути внутрь приложения — вход руками и возврат с живой сессией. Не ждём:
-    // ряд появится сам, когда список доедет.
-    WcComposer.loadPresets();
+    // Список заготовок действий страница больше не спрашивает (09.12.2026): ряда
+    // пилюль нет. Сохранённый список прежних сборок стирается здесь один раз.
+    WcStore.keys().then((ks) => {
+      const old = ks.filter((k) => k.indexOf('lexActionPresets_') === 0);
+      if (old.length) return WcStore.remove(old);
+    }).catch(() => {});
 
     // The first frame of the screen: the rail and the board where they stand at the end (hasPeople from the device).
     paintHome();
@@ -9850,7 +9834,7 @@
     wireGate();
 
     if (WcBackend.stubbed) {
-      WcComposer.note('Stubbed build — there is no real teacher behind these answers.');
+      WcComposer.note('Stubbed build — there is no real Lex behind these answers.');
     }
 
     // A Google redirect comes back with the tokens in the URL fragment; take

@@ -106,7 +106,7 @@
   // What the reader is told, in words, at each stage. A voice session that
   // fails silently is indistinguishable from one that is listening.
   const GATE_TEXT = {
-    login: 'Sign in to talk with the teacher.',
+    login: 'Sign in to talk with Lex.',
     balance: 'Your balance is too low for a voice conversation.',
     cap: 'Voice limit reached. Try again later.',
     // Гонка привязки сессии, пережившая ОДИН автоматический повтор. Про «другое
@@ -128,7 +128,7 @@
     // voice model» на экран не идёт.
     model: 'This voice model is not available for a conversation here.',
     // Промпт по указателям не нашёлся (424) — тот же текст, что у чата.
-    prompt: 'The teacher’s instructions are not published yet. Try again later.',
+    prompt: 'Lex’s instructions are not published yet. Try again later.',
     // Чат заказа, для которого Агент Профи ещё не прислал инструкцию (424 'profi'): голос
     // там говорит с ней. Тот же смысл, что у отказа письменного хода.
     profi: 'The Profi agent has not sent its model and instruction for this chat yet. You were not charged.',
@@ -137,7 +137,7 @@
   // Реплика разговора не дошла до сервера и после повторов (voice/call-server.js):
   // в беседе её нет, и учитель в тексте её не увидит. Тот же текст, что у
   // расширения (voice.status.turnNotSaved).
-  const TURN_NOT_SAVED = 'A phrase from this voice conversation was not saved to the chat — the teacher won’t see it later in text.';
+  const TURN_NOT_SAVED = 'A phrase from this voice conversation was not saved to the chat — Lex won’t see it later in text.';
 
   // Why a conversation ended without the reader ending it, in words — one line
   // per reason the server sends with lex.session.ended (voice-watch and
