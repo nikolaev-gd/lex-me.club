@@ -657,3 +657,11 @@ textarea.wc-cal-input { height: auto; min-height: 44px; padding: 12px 0; resize:
    the period give way first (the bar may stand as the head of a tile, outside the section's node). */
 .lex-section-bar > .lex-section-tools > .wc-tabs.wc-cal-modes, .lex-section-bar > .lex-section-tools > .wc-tabs.wc-cal-tabs { flex: 0 0 auto; }
 .lex-section-bar > .lex-section-tools > .wc-cal-head-words { flex: 0 1 auto; min-width: 0; }
+/* The words of the period squeezed to a sliver stood as a cut letter («с» of «ср, 9 декабря») over «Day»: a head
+   narrower than all of it (a tile of half the board, 788 of the ~900 it needs) has no words at all — the line of the
+   date says the day under it no more on the Mac, and the arrows and «Today» are by it. The bar's tools are the
+   container: they take the room of the bar (flex 1), not their content's. */
+.lex-section-bar > .lex-section-tools:has(> .wc-cal-head-words) { flex: 1 1 0; min-width: 0; container-type: inline-size; }
+@container (max-width: 919px) {
+  .lex-section-bar > .lex-section-tools > .wc-cal-head-words { display: none; }
+}
