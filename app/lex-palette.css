@@ -74,8 +74,8 @@
   /* The voice talk on the whole screen of the iPhone (В7.64–В7.69, Gennady 09.12.2026: the glow from above is the
    * shader React Bits Aurora). The screen is always dark: its ground is black; the glow runs across the width through
    * three stops — left, middle, right — blue while Lex listens, gold while it speaks (the shader mixes the stops in
-   * OKLCH); the spot of light inside the pill is their pale pair, the round buttons of the row are a blue-grey veil
-   * over the black. */
+   * OKLCH); the spot of light inside the window of the bar is their pale pair (the bar itself is the message box's
+   * `bubble` and `line`). */
   --lex-dark-voice-ground:     #000000;
   --lex-dark-voice-blue-left:  #1040FF;
   --lex-dark-voice-blue-mid:   #18C8FF;
@@ -85,7 +85,6 @@
   --lex-dark-voice-gold-right: #FF9A1A;
   --lex-dark-voice-blue-spot:  #96BEFF;
   --lex-dark-voice-gold-spot:  #FFDC82;
-  --lex-dark-voice-button:     rgba(70, 80, 120, .38);
 
   /* The line of a reply inside the message box (В7.26, 01.12.2026, as Telegram's accent): its icon, its bar and «Reply to …»;
    * 5.3:1 on the box (bubble), 6.7:1 on the base. The light themes keep their own #2B5FD9 (4.9:1 on their box). */
