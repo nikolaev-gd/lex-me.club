@@ -238,6 +238,52 @@
     const chatOf = (ref) => (global.LexBoard && LexBoard.refKey ? LexBoard.refKey(ref) : String((ref && ref.chatKey) || ''));
     const idOf = (ref) => chatOf(ref) || JSON.stringify(ref || {});
     const quietUrl = (u, quiet) => (u && quiet ? `${u}&quiet=1` : u);
+    // ── the invisible head (Gennady 09.12.2026: «за шапку, за верхнюю часть любого чата… до нижнего края, там, где пишет
+    // Extended Mind. Это будет шапка невидимая, за которую можно перетаскивать») ─────────────────────────────────────
+    // The head of a chat lies over its frame, and the frame takes every press of its top but the controls cut out of it.
+    // The grip is a transparent strip of the layer over the top of each frame (GRIP high: down to the bottom of the pill of
+    // the name), cut as the frame is (its edge, the holes of the controls), and a press on it is a press on the head under
+    // it: the board's one path (lex-board.js press via __boardPress) moves the tile, pulls the column, or pulls the
+    // conversation of Lex out of its window. It stands in the page before any press: a press begun inside a frame is the
+    // frame's until the button is up (WebKit 266883: no moves reach the page, pointer-events or not), so the frame never
+    // gets the press to give back (VS Code covers its webviews the same way while a sash moves). The feed under it is seen
+    // as before: nothing is drawn, nothing is cut out of the frame. The wheel over it scrolls the chat under it.
+    const GRIP = 46;
+    function gripFor(f, point) {
+      const g = make('div', 'lex-live-grip');
+      g.setAttribute('aria-hidden', 'true');
+      const boardOf = () => { const h = f.head; return h && h.isConnected ? h.closest('.lex-board') : null; };
+      g.addEventListener('pointerdown', (e) => {
+        const b = boardOf();
+        if (b && typeof b.__boardPress === 'function') b.__boardPress(e, f.head);
+      });
+      g.addEventListener('dblclick', () => {
+        const b = boardOf();
+        if (b && typeof b.__boardTwice === 'function') b.__boardTwice(f.head);
+      });
+      // The wheel goes on to the chat under the strip: what it points at in the frame scrolls (its nearest scroller).
+      g.addEventListener('wheel', (e) => {
+        let doc = null;
+        try { doc = f.el.contentDocument; } catch (_) { return; }
+        if (!doc) return;
+        const r = f.el.getBoundingClientRect();
+        const k = f.el.offsetWidth ? r.width / f.el.offsetWidth : 1;
+        let n = doc.elementFromPoint((e.clientX - r.left) / k, (e.clientY - r.top) / k);
+        const win = doc.defaultView;
+        const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? (win ? win.innerHeight : 600) : 1;
+        for (; n && n !== doc.documentElement; n = n.parentElement) {
+          const cs = win.getComputedStyle(n);
+          if (/(auto|scroll)/.test(cs.overflowY) && n.scrollHeight > n.clientHeight + 1) break;
+        }
+        const sc = n && n !== doc.documentElement ? n : doc.querySelector('.wc-thread') || doc.scrollingElement;
+        if (!sc) return;
+        e.preventDefault();
+        sc.scrollBy({ left: e.deltaX * unit, top: e.deltaY * unit, behavior: 'instant' });
+      }, { passive: false });
+      g.addEventListener('mouseenter', () => point(true));
+      g.addEventListener('mouseleave', () => point(false));
+      return g;
+    }
     // The frame of a slot, made the first time its tile shows a chat live.
     // quiet — a chat just pulled out onto the board: its field does not take the cursor by itself (&quiet=1, wc-app.js).
     function frameFor(slot, ref, now, quiet, held) {
@@ -277,6 +323,8 @@
       const point = (on) => { const w = f.host && f.host.closest('.lex-board-block'); if (w) w.classList.toggle('is-pointed', on); };
       el.addEventListener('mouseenter', () => point(true));
       el.addEventListener('mouseleave', () => point(false));
+      f.grip = gripFor(f, point);
+      el.after(f.grip);
       trim();
       return f;
     }
@@ -420,6 +468,7 @@
       if (focused === slot) focused = null;
       clearTimeout(f.waited);
       f.el.remove();
+      if (f.grip) f.grip.remove();
       pump();
     }
     // The queue of loading: the next frame waiting, one on the screen first.
@@ -621,7 +670,7 @@
     function holesOf(h, r, k, wrap) {
       const pane = h.parentElement;
       const head = pane && pane.classList.contains('lex-board-pane-chat') ? pane.querySelector(':scope > .lex-board-chat-head') : null;
-      const out = { list: [], grounds: [], over: 0, panel: false };
+      const out = { list: [], grounds: [], over: 0, panel: false, head };
       if (!head) return out;
       const hr = head.getBoundingClientRect();
       if (hr.height > 0 && hr.bottom > r.top && hr.top <= r.top + 1) out.over = Math.round((hr.bottom - r.top) / k);
@@ -636,9 +685,8 @@
         if (!bare && shades(c)) out.grounds.push(q);
       };
       for (const c of head.children) if (!c.matches('.lex-board-head-fill, .lex-today-title')) cut(c);
-      // The head of the corner of Lex is its handle (07.12.2026, Gennady: its window is carried by its head onto the board,
-      // as any chat tile): its empty place is cut too — the press there is the board's, not the chat's.
-      if (head.classList.contains('lex-board-corner-head')) for (const c of head.querySelectorAll(':scope > .lex-board-head-fill')) cut(c, true);
+      // The empty place of a head is never cut (09.12.2026: the hole of the corner's head showed the tile's ground as a black
+      // bar over the message under it): the grip over the frame (gripFor) takes the press there for the head.
       if (wrap) for (const x of wrap.querySelectorAll(':scope > .lex-board-exit')) cut(x, true);
       // The button of the list of a unit stands at the unit's corner (wc-board-unit.js, В7.120; 07.12.2026), over the head
       // of its chat while the list is hidden: a hole of its glass, as a button of the head.
@@ -761,6 +809,26 @@
       f.__notch = room;
       if (room) de.style.setProperty('--lex-notch-x', `${room}px`); else de.style.removeProperty('--lex-notch-x');
     }
+    // The grip of a frame (gripFor): over the top of the frame, its place, scale and cut the frame's; written only when changed.
+    function gripOff(f) {
+      const g = f.grip;
+      f.head = null;
+      if (g && g.style.visibility !== 'hidden') g.style.visibility = 'hidden';
+    }
+    function gripAt(f, head, w, tr, cp, float) {
+      const g = f.grip;
+      if (!g) return;
+      if (!head) { gripOff(f); return; }
+      f.head = head;
+      const s = g.style;
+      const h = `${GRIP}px`;
+      if (s.width !== w) s.width = w;
+      if (s.height !== h) s.height = h;
+      if (s.transform !== tr) s.transform = tr;
+      if (g.__cp !== cp) { g.__cp = cp; s.clipPath = cp; }
+      if (g.classList.contains('is-float') !== float) g.classList.toggle('is-float', float);
+      if (s.visibility !== 'visible') s.visibility = 'visible';
+    }
     // The place of every frame, read first (all of them, one layout), then written.
     function sync() {
       const on = !!d.on();
@@ -817,6 +885,7 @@
         if (s.opacity !== op) s.opacity = op;
         if (!r) {
           if (s.visibility !== 'hidden') s.visibility = 'hidden';
+          gripOff(f);
           if (W && H) { const w0 = `${W}px`; const h0 = `${H}px`; if (s.width !== w0) s.width = w0; if (s.height !== h0) s.height = h0; vhIn(f, H); }
           if (over != null) headIn(f, over, panel);
           paintShown(f, false);
@@ -855,6 +924,7 @@
         const fl = !!(wrap && wrap.classList.contains('is-float'));
         headIn(f, holes.over || (fl && f.__headOver) || 0, holes.over ? holes.panel : !!(fl && f.__headPanel));
         if (s.visibility !== 'visible') s.visibility = 'visible';
+        gripAt(f, holes.over ? holes.head : null, w, tr, cp, !!(wrap && wrap.classList.contains('is-float')));
         // The marks of the tile under it (a message carried onto it, a tile merged into it) are drawn on the frame too.
         f.el.classList.toggle('is-drop', !!(wrap && wrap.classList.contains('is-drop')));
         f.el.classList.toggle('is-merge', !!(wrap && wrap.classList.contains('is-merge')));

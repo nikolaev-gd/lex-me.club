@@ -1851,12 +1851,14 @@
       setTimeout(() => { card.remove(); src.classList.remove('lex-board-pulled'); }, BACK_MS + 20);
     }
     // from — the node pulled, when the press was another's (pullFrom): armed at once. → { move(ev), cancel() }, or null.
-    function startDrag(e, wrap, from) {
+    // at — the node pressed when the press came through the invisible head of a live chat (wc-board-live.js, its grip
+    // over the frame): the head itself, not armed as a pull from another's gesture is.
+    function startDrag(e, wrap, from, at) {
       const t = wrap.dataset.id === CORNER ? cornerTile() : find(layout, wrap.dataset.id);
       if (!t) return null;
       e.preventDefault();   // no text selection starts from the press
       const r = wrap.getBoundingClientRect();
-      const target = from || e.target;
+      const target = from || at || e.target;
       const pull = target.closest(rowSel);
       // The head of an open column (a leaf, the right level, a screen): its thing comes out by a hold and a move.
       const hp = !pull ? target.closest(HPULL) : null;
@@ -2192,47 +2194,53 @@
       if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
       try { el.focus({ preventScroll: true }); } catch (_) { /* not focusable */ }
     }
-    el.addEventListener('pointerdown', (e) => {
+    // A press on the board, or on the invisible head of a live chat (wc-board-live.js: its grip over the top of the frame
+    // gives the head it lies over as `at`) — one path for every tile and the window of Lex in the corner.
+    function press(e, at) {
       if (e.button === 0 && !busy) {
-        const n = e.target.closest(`${rowSel}, ${HPULL}, .lex-section-row, .lex-press`);
+        const n = at.closest(`${rowSel}, ${HPULL}, .lex-section-row, .lex-press`);
         if (n && el.contains(n)) holdRows(n);
       }
       if (!busy) {
-        const z0 = e.target.closest('.lex-board-edge');
-        const w0 = z0 && grid.contains(z0) ? wraps.get(z0.parentNode.dataset.id) : e.target.closest('.lex-board-block');
-        activate(w0 && grid.contains(w0) && !e.target.closest(FIELD) ? w0.dataset.id : null);
+        const z0 = at.closest('.lex-board-edge');
+        const w0 = z0 && grid.contains(z0) ? wraps.get(z0.parentNode.dataset.id) : at.closest('.lex-board-block');
+        activate(w0 && grid.contains(w0) && !at.closest(FIELD) ? w0.dataset.id : null);
       }
       if (e.button !== 0 || busy || locked) return;
       // A border of a tile: its size.
-      const z = e.target.closest('.lex-board-edge');
+      const z = at.closest('.lex-board-edge');
       if (z && grid.contains(z) && !focusId) { startEdge(e, z.parentNode.dataset.id, z.dataset.edge); return; }
-      const wrap = e.target.closest('.lex-board-block');
+      const wrap = at.closest('.lex-board-block');
       if (!wrap || !(grid.contains(wrap) || (focusEl && focusEl.contains(wrap)))) return;
       // The press of a line of a list (its own button) pulls the line out; any other control is its own.
-      const nd = e.target.closest(NO_DRAG);
-      const row = e.target.closest(rowSel);
-      const host = row || e.target.closest(HPULL);
+      const nd = at.closest(NO_DRAG);
+      const row = at.closest(rowSel);
+      const host = row || at.closest(HPULL);
       // The pill «who is it» of a chat's head carries its tile (05.12.2026: the head has no empty place of its own any more —
       // the feed runs under it); pressed without a move it is itself (the screen of whom the chat is with).
       const pill = nd && nd.matches('.lex-board-pill') && nd.closest(HEAD) && !host;
       if (nd && !pill && !(host && host.contains(nd) && (nd.matches(PULL_MAIN) || nd === host))) return;
       // Only the head moves a tile; only a row (or the head of an open column) comes out. On the whole board only a row.
-      const head = e.target.closest(HEAD);
+      const head = at.closest(HEAD);
       if (!host && !(head && grid.contains(wrap))) return;
       if (focusId && !host) return;
       // The corner of Lex raised over the tile on the whole board: its head pulls nothing out (no grid to drop onto).
       if (focusId && grid.contains(wrap)) return;
-      startDrag(e, wrap);
-    });
+      startDrag(e, wrap, null, at);
+    }
+    el.addEventListener('pointerdown', (e) => press(e, e.target));
+    el.__boardPress = (e, at) => { if (at && el.contains(at)) press(e, at); };
     // A double click on the empty place of a head (not its buttons, not the name of a chat): the tile on the whole board;
     // the same on the head of the tile there, its exit button, Escape or ‹ — back (the corner raised over it: nothing).
-    el.addEventListener('dblclick', (e) => {
-      const wrap = e.target.closest('.lex-board-block');
-      if (!wrap || !e.target.closest(HEAD) || e.target.closest('.lex-board-icon-head')) return;
-      if (e.target.closest(NO_DRAG)) return;
+    function twice(at) {
+      const wrap = at.closest('.lex-board-block');
+      if (!wrap || !at.closest(HEAD) || at.closest('.lex-board-icon-head')) return;
+      if (at.closest(NO_DRAG)) return;
       if (focusId) { if (focusEl && focusEl.contains(wrap)) unfocus(); return; }
       focus(wrap.dataset.id);
-    });
+    }
+    el.addEventListener('dblclick', (e) => twice(e.target));
+    el.__boardTwice = (at) => { if (at && el.contains(at)) twice(at); };
     // The whole board laid anew by the user's own move (the live watcher of jumps hears it as a resize of the window).
     const moved = () => { if (global.LexMotionWatch && global.LexMotionWatch.whole) global.LexMotionWatch.whole(); };
     function focus(id) {

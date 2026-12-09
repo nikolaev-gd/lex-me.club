@@ -1577,9 +1577,8 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 .lex-board-pane-chat.is-live > .lex-board-chat-head { position: absolute; top: 0; left: 0; right: 0; z-index: 2; pointer-events: none; }
 .lex-board-pane-chat.is-live > .lex-board-chat-head > * { pointer-events: auto; }
 .lex-board-pane-chat.is-live > .lex-board-chat-head > :is(.lex-board-head-fill, .lex-today-title) { pointer-events: none; }
-/* The head of the window of the corner of Lex is its handle (07.12.2026: carried by its head onto the board, as a chat tile;
- * its frame gives that place up, wc-board-live.js holesOf): its empty place takes the press, a hand over it. */
-.lex-board-pane-chat.is-live > .lex-board-corner-head > .lex-board-head-fill { pointer-events: auto; cursor: grab; }
+/* The head of a live chat is invisible over its frame: the press on its empty place reaches it through the grip of the layer
+ * (wc-board-live.js gripFor, 09.12.2026), the same for every tile and the window of Lex in the corner. */
 .lex-board-chat-head { flex: 0 0 auto; gap: 8px; padding: 0 6px 0 12px; }
 .lex-board-pane-chat > .lex-board-chat-head { height: 56px; min-height: 0; padding: 6px calc(16px + var(--lex-head-more, 0px)) 6px 16px; gap: 8px; background: transparent; }
 /* A tile has no ⋯ (05.12.2026, «Плитка без меню ⋯»): the pill's photo stands 26 from the top and 26 from the right of the
