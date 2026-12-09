@@ -54,16 +54,17 @@
       field: { presets: true, plus: ['material', 'image', 'file', 'model'], mic: true, voice: true, newChat: false },
       send: 'model', hold: null, stop: 'turn', price: 'step', menu: [], ticks: false, talk: false, card: null, fold: false,
     },
-    // A person from every messenger (a chat of the folders). No talk by voice with Lex here yet (18.11.2026: text only).
+    // A person from every messenger (a chat of the folders). The talk by voice with Lex too (09.12.2026, Gennady: the voice
+    // does what the written chat does, in every chat — an answer to the person goes by a window and his spoken «да»).
     person: {
-      field: { presets: false, plus: ['image', 'file', 'model'], mic: true, voice: false, newChat: false },
+      field: { presets: false, plus: ['image', 'file', 'model'], mic: true, voice: true, newChat: false },
       send: 'model', hold: 'person', stop: 'turn', price: 'step', menu: ['reply', 'edit', 'react', 'sendNow'],
       ticks: true, talk: true, card: 'person', fold: true,
     },
     // A group of Telegram, WhatsApp, Max: the chat of a person in everything (Gennady, 30.11.2026: «это должен быть обычный,
     // стопроцентно обычный чат»); its messages carry their authors. The kind stays for the words that name it («Group»).
     group: {
-      field: { presets: false, plus: ['image', 'file', 'model'], mic: true, voice: false, newChat: false },
+      field: { presets: false, plus: ['image', 'file', 'model'], mic: true, voice: true, newChat: false },
       send: 'model', hold: 'person', stop: 'turn', price: 'step', menu: ['reply', 'edit', 'react', 'sendNow'],
       ticks: true, talk: true, card: 'person', fold: true,
     },
