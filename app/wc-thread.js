@@ -2024,14 +2024,6 @@
     if (Number.isFinite(since)) from(list.findIndex((t) => msOf(t) > since), BEFORE);
     if (opts && opts.focusUid) from(list.findIndex((t) => String(t.uid) === String(opts.focusUid)), BEFORE);
     from(list.findIndex((t) => t.live && t.opId), 1);
-    // The word of the agent «Кто это» that waits in a group is what the arrow answers (lex-profi.js whoisWaiting): it is drawn.
-    const looks = (profiChat && profiChat.data && profiChat.data.kind === 'group' && profiChat.data.looks) || null;
-    if (looks) {
-      for (let i = list.length - 1; i >= 0; i -= 1) {
-        const w = list[i].origin === 'folder_whois' && (looks[String(list[i].uid)] || {}).whois;
-        if (w && w.by === 'model') { if (w.open) from(i, 1); break; }
-      }
-    }
     if (keep) {
       const drawn = new Set([...elTurns.children].map((n) => n.dataset && n.dataset.uid).filter(Boolean));
       from(list.findIndex((t) => t.uid && drawn.has(String(t.uid))), 0);

@@ -120,7 +120,7 @@
 //                       answered or withdrawn — one line, a press unfolds it. o = { at, pending,
 //                       open, onChoice(i), onToggle() }
 //   whois(o)            the message of the agent «Кто это» (В7.54, 21.11.2026, no buttons): o.message — the bubble of
-//                       the other side, 86 %: the mark (sparkle, «Lex», o.mark, o.wait — `--attention`; o.attention —
+//                       the other side, 86 %: the mark (sparkle, «Lex», o.mark; o.attention —
 //                       an attach that stands: the mark, the ground and a rim of `--attention`), o.headline,
 //                       o.rows [{ caption, name, sub, face: { name, photo, io, deal }, href | onPress }] — the lines of
 //                       who is who (a link where it opens something), the words (Markdown the caller drew into `body`,
@@ -3639,8 +3639,8 @@
   //
   // whois({ message: true, …}) — the message of the agent in a chat of a person, a group, an order, a new person: the
   // bubble of the other side (`--lex-bubble-in`, 18 18 18 6, inside 8 12 6, 86 % of the lane), from top to bottom:
-  //   the mark — the sparkle 14, «Lex», and through «·» what it is (`mark`: «присоединил сам», «привязал сам», «нужен
-  //   твой ответ»), 12/600, `--attention` when it waits for a word of Gennady (`wait`), `--fg` else, 4 to the words;
+  //   the mark — the sparkle 14, «Lex», and through «·» what it is (`mark`: «присоединил сам», «привязал сам»), 12/600,
+  //   `--fg` with a mark, `--fg-muted` without one, 4 to the words (no word of the agent waits for Gennady: 09.12.2026);
   //   an attach of the agent that still stands (`attention`, 25.11.2026: «ярко, жёлтым — чтобы я увидел, что он
   //   соединил») — the mark `--attention`, the bubble on `--attention-wash` over `--lex-bubble-in` with a rim 2
   //   `--attention`;
@@ -3726,8 +3726,8 @@
       root.append(head, whoisWords(o), questionFoot(o.at, null, false, null, null));
       return root;
     }
-    const lit = !o.wait && !!o.attention;
-    const root = make('div', `lex-whois-msg${o.wait ? ' is-wait' : lit ? ' is-attention' : o.mark ? '' : ' is-plain'}`);
+    const lit = !!o.attention;
+    const root = make('div', `lex-whois-msg${lit ? ' is-attention' : o.mark ? '' : ' is-plain'}`);
     root.setAttribute('role', 'article');
     const mark = make('div', 'lex-whois-mark');
     mark.append(sparkle(14), make('span', '', 'Lex'));

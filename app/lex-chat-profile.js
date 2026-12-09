@@ -126,7 +126,9 @@
   //          last word (quotesPart below).
   // A channel gets Edit or a reaction only when its executor is proven on the live messenger (the lesson of 2026-11-19);
   // the database of Gennady says the rest again at its door and has the last word (brain.edit_channels, its table): a
-  // broadcast channel and a forum with topics are refused there.
+  // broadcast channel and a bot are refused there. A group of Telegram with topics (a forum) is an ordinary group (Gennady,
+  // 09.12.2026): Lex has no rule of its own for it — its messages carry the same uid, so Edit, a reaction and Reply are those
+  // of a group; whether its field is open is the base's `send` of the chat (brain.folder_chat).
 
   // Profi.ru: the two switches of what the bot does on its site (docs/spec/26-profi.md, «Правка, реакция и цитата на
   // Профи»): a reaction and Edit, each on only after it was proven there. After a change — `node

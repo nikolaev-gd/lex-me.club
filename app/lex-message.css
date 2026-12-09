@@ -1213,7 +1213,6 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
   display: flex; align-items: center; gap: 6px; margin-bottom: 4px;
   color: var(--fg, var(--lex-plain-fg)); font-size: 12px; font-weight: 600; line-height: 16px;
 }
-.lex-whois-msg.is-wait .lex-whois-mark { color: var(--attention); }
 /* An attach of the agent that still stands (25.11.2026): «look here» — the yellow ground over the bubble, a rim 2 and the
  * mark in the yellow; undone or old — the plain bubble. */
 .lex-whois-msg.is-attention {

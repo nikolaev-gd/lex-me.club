@@ -6251,21 +6251,14 @@
 
   // ── The agent «Кто это» (19.11.2026, В7.50; no buttons since 21.11.2026, В7.54) ─────────────────────────
   // Gennady answers the agent in words, and the words go here — to the agent of that case (the edge function folder-whois),
-  // never to the person and never to the assistant. No line stands over the field by itself (Gennady, 01.12.2026): in a group,
-  // while a word of the agent waits, the arrow of a field with no line over it answers that word (whoisTo); in the chat of a
-  // person the arrow with no line is always the assistant's. Reply in the menu of a
+  // never to the person and never to the assistant. No line stands over the field by itself (Gennady, 01.12.2026), and the
+  // arrow with no line is always the assistant's, in the chat of a person and of a group alike (Gennady, 09.12.2026: a group
+  // is a chat like a person's). Reply in the menu of a
   // message of the agent puts the line «Reply to Lex» (the same line as a Reply on a message, В7.26, kept in the draft the
-  // same way), and the words answer that message. Reply on another message is the way to the assistant past a waiting word.
+  // same way), and the words answer that message.
   // The chat of a new person or of a group: the word goes by the chat (the base finds its case); a chat of a person or an
   // order chat, where an attach of the agent stands: the word goes with the turn it answers (`replyTo`).
   const WHOIS_TURN = /^profi:whois:[0-9]{1,18}$/;
-  // The word of the agent a press of the arrow of the field answers now with no line over it, or null. Only the words of
-  // the field themselves: a preset, «Yes» of a draft, Retry of a message to the assistant and a press with no words (a
-  // picture or a file alone) go their own way.
-  function whoisTo(chat, text, opts) {
-    if (reply || !(opts && opts.field) || opts.mode || !String(text || '').trim()) return null;
-    return chat && typeof chat.whoisWaiting === 'function' ? chat.whoisWaiting() : null;
-  }
   // uid — the message of the agent the words answer; r — the line over the field at the press (Reply in the menu), or null:
   // a refusal brings back what stood there, no more.
   async function sendWhois(chat, key, text, uid, r) {
@@ -6970,7 +6963,6 @@
     const chat0 = profiChat;
     const conv0 = state.conversationId;
     const reply0 = replyOfField();
-    const whois0 = whoisTo(chat0, text, opts);
     await settingsReady;
     // A picture put a moment ago is still being read: the message goes with it.
     if (!(opts && Array.isArray(opts.images))) await WcAttach.pictures();
@@ -6987,12 +6979,11 @@
       await sendToAgent(chat0, key0, text, opts, reply0);
       return;
     }
-    // The agent «Кто это»: with the line «Reply to Lex» of its message over the field, and in a group with no line while a
-    // word of it waits, the words go to the agent of that case, nowhere else (a picture or a file of the field stays in it) — in a chat
-    // of a folder and in an order chat.
+    // The agent «Кто это»: with the line «Reply to Lex» of its message over the field the words go to the agent of that case,
+    // nowhere else (a picture or a file of the field stays in it) — in a chat of a folder and in an order chat.
     const line0 = chat0 && reply0 && WHOIS_TURN.test(reply0.quoteUid || '') && typeof chat0.whoisSending === 'function';
-    if (line0 || whois0) {
-      await sendWhois(chat0, key0, text, line0 ? reply0.quoteUid : whois0, line0 ? reply0 : null);
+    if (line0) {
+      await sendWhois(chat0, key0, text, reply0.quoteUid, reply0);
       return;
     }
     // A chat of a folder: the chat of a person or of a group talks with the assistant in correspondence, as an order
@@ -9582,8 +9573,7 @@
     // Reply over the words selected in a message (В7.91).
     if (global.LexMessage && typeof global.LexMessage.selectionReply === 'function') global.LexMessage.selectionReply(WcUI.toolbar);
     await WcComposer.init({
-      // The words of the field itself (`field`): they answer a waiting word of the agent «Кто это» in a group (whoisTo).
-      onSend: (text, o) => send(text, { ...(o || {}), field: true }),
+      onSend: (text, o) => send(text, { ...(o || {}) }),
       // Every change of the field is the draft of its chat (lex-drafts.js).
       onFieldChange: () => saveField(),
       // Stop of an answer, or of the agent of the open task chat: whose — by its number (LexStop.parse, stopFromField).

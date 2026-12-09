@@ -941,8 +941,8 @@
   // lines }) — the line of Ask Lex over the field (29.11.2026): the arrow sends a word to Lex about those messages.
   // the agent «Кто это» (В7.50, В7.54) — deps also gives: go(place) — a press on a link of Lex inside its words or on a
   // line of its message («chat/p:<person>», «order/<number>»): the screen opens that chat. A word of the field goes to
-  // the agent (the page: wc-app.js send, sendWhois) with the line «Reply to Lex» Gennady put by Reply in its menu; in a group
-  // also with no line while a word of the agent waits (whoisWaiting); there are no buttons. whoScreen() — the window's own
+  // the agent (the page: wc-app.js send, sendWhois) only with the line «Reply to Lex» Gennady put by Reply in its menu, in
+  // the chat of a person and of a group alike; there are no buttons. whoScreen() — the window's own
   // chat: the press of the head that opens the screen of whom the chat is with right of it (wc-app.js), or null (a frame
   // of a tile: the sheet of the card, the section Agents).
 // folder — the chat of a person or a group of a folder of chats (Kolya, Other; folder_chats.sql): the same
@@ -1131,23 +1131,16 @@
       return base;
     };
     // The branch «who is this» (19.11.2026, В7.50; no buttons since 21.11.2026, В7.54): a turn of it is drawn from its
-    // look {case, turn, by, kind, headline, writer, rows, ask, open} and from which word of the model is the one that
-    // waits for a word of Gennady — in a group that word says «нужен твой ответ», and the arrow of the field answers it
-    // (whoisWaiting); in a chat of one person nothing waits. A task chat of an agent of the base (a:, the section «Agents», 21.11.2026) is made of such turns alone
-    // (`editor:<n>`): the agent's words, Gennady's, the system's; Gennady just writes words.
+    // look {case, turn, by, kind, headline, writer, rows, ask, open}. Nothing of it waits for a word of Gennady, in the chat of
+    // a person and of a group alike (Gennady, 01.12.2026 and 09.12.2026: a group is a chat like a person's): the arrow with no
+    // line is the assistant's, the way to the agent is Reply in the menu of its message. A task chat of an agent of the base
+    // (a:, the section «Agents», 21.11.2026) is made of such turns alone (`editor:<n>`): the agent's words, Gennady's, the
+    // system's; Gennady just writes words.
     const WHOIS_UID = /^profi:(?:whois|editor):[0-9]{1,18}$/;
     const agent = () => !!(data && data.kind === 'agent');
     const whoisOf = (uid) => {
       const w = lookOf(uid).whois;
       return w && typeof w === 'object' ? w : null;
-    };
-    const lastWhois = () => {
-      let last = 0;
-      for (const l of Object.values((data && data.looks) || {})) {
-        const w = l && typeof l === 'object' ? l.whois : null;
-        if (w && w.by === 'model' && w.open && Number(w.turn) > last) last = Number(w.turn);
-      }
-      return last;
     };
     // The last turn of a case, whoever wrote it: what Lex has not answered yet is a word of Gennady that is the last.
     const lastOfCase = (id) => {
@@ -1157,29 +1150,6 @@
         if (w && w.case === id && Number(w.turn) > last) last = Number(w.turn);
       }
       return last;
-    };
-    // The turn of a case under that number, if the chat holds it.
-    const whoisTurn = (id, n) => {
-      for (const l of Object.values((data && data.looks) || {})) {
-        const w = l && typeof l === 'object' ? l.whois : null;
-        if (w && w.case === id && Number(w.turn) === n) return w;
-      }
-      return null;
-    };
-    // The word of the model that waits for Gennady, only in the chat of a group (Gennady, 01.12.2026: in the chat of a person
-    // the answer is not needed, the arrow is the assistant's): the last open word of the model, the last turn of its case, not an
-    // attach the agent made by itself (it asks nothing), never in a task chat of an agent. A line of the system without
-    // a kind after it («Не получилось применить решение: … Напиши ещё раз, кто это.») changed nothing: the case is still
-    // open, so that word waits again.
-    const whoisWaits = (uid) => {
-      const w = whoisOf(uid);
-      if (!w || !data || data.kind !== 'group' || w.by !== 'model' || !w.open || w.kind === 'attached' || w.kind === 'undone') return false;
-      const n = Number(w.turn);
-      if (!(n > 0) || lastWhois() !== n) return false;
-      const last = lastOfCase(w.case);
-      if (last === n) return true;
-      const after = whoisTurn(w.case, last);
-      return !!(after && after.by === 'system' && !after.kind && after.open);
     };
     // A word of Gennady the server refused, by the uid of the turn it answered: { error } — «Не отправлено: …» stands in
     // red under that message until the next word goes.
@@ -1238,7 +1208,7 @@
     // also from the state of its case: the last word of the model, the last turn, a refused word under it.
     const sigOf = (uid) => JSON.stringify([lookOf(uid), earlierOpen.has(uid), ((data && data.readTurns) || []).includes(uid),
       WHOIS_UID.test(uid)
-        ? [lastWhois(), lastOfCase((whoisOf(uid) || {}).case), whoisNote.get(uid) || null] : null]);
+        ? [lastOfCase((whoisOf(uid) || {}).case), whoisNote.get(uid) || null] : null]);
     // A message drawn again in its place: what the feed itself puts into its row (the price of the step) is put again
     // (deps.redrawn).
     // The node stays (LexMessage.morph, 03.12.2026): only what the fresh drawing says otherwise changes in it — a tick, a
@@ -1661,8 +1631,8 @@
       // The branch «who is this» (19.11.2026, В7.50; no buttons since 21.11.2026, В7.54). A turn of the model is the
       // message of the agent «Кто это»: the mark, the conclusion, the lines of who writes and whom the agent takes him
       // for (a press opens that chat or that card), the reason (Markdown with links: a site opens in a new tab, a place
-      // of Lex — in Lex), what the agent waits for under a line. Gennady answers in words: Reply in the menu of the message; in a
-      // group the arrow of the field too, for a word that waits (whoisWaiting). A word of Gennady in the branch is his bubble to
+      // of Lex — in Lex), what the agent waits for under a line. Gennady answers in words: Reply in the menu of the message,
+      // in a group as in the chat of a person (09.12.2026). A word of Gennady in the branch is his bubble to
       // Lex; a line of the system («Отменено: …») is a plate. The look of a turn is `look.whois`; the person never gets
       // any of it, and the assistant in correspondence never reads it.
       whoisNode(t, o) {
@@ -1748,7 +1718,6 @@
           if (!still) self.attachWhoisMenu(row, part, t, null, false);
           return row;
         }
-        const wait = whoisWaits(uid);
         const rows = self.whoisRows(w);
         // The conclusion may hold a link (who wrote: his Telegram): an inline link, as in the words.
         let headlineBody = null;
@@ -1756,20 +1725,20 @@
           headlineBody = M.body(make('div', '', ''), headline, { lex: true });
         }
         const tied = (w.writer && w.writer.kind === 'group') || (Array.isArray(w.rows) && w.rows.some((r) => r && r.kind === 'deal'));
-        const mark = wait ? 'нужен твой ответ' : kind === 'attached' ? (tied ? 'привязал сам' : 'присоединил сам') : '';
+        const mark = kind === 'attached' ? (tied ? 'привязал сам' : 'присоединил сам') : '';
         // An attach of the agent that still stands (`undo`: the database can still undo it; an undone one loses it) is
         // yellow, «look here» (25.11.2026: Gennady sees at once whom the agent joined here, and says «не он» if not).
         const attention = kind === 'attached' && w.undo === true;
         const part = M.whois({
-          message: true, mark, wait, headline, rows, body, ask, headlineBody, at: t.authoredAt, onGo,
+          message: true, mark, headline, rows, body, ask, headlineBody, at: t.authoredAt, onGo,
           note: whoisNote.get(uid) || null, attention,
         });
         row.appendChild(part);
         // The message comes without the person: it can be new (the «Новые» line, the unread of the chat).
         row.dataset.in = '1';
-        // Reply in its menu: the only way to the agent in the chat of a person, so on every message of it («Записал: …» too); in
-        // a group on a word that waits and on an attach (a word about it goes to the agent with its turn).
-        if (!still) self.attachWhoisMenu(row, part, t, null, wait || kind === 'attached' || !!w.open || !data || data.kind !== 'group');
+        // Reply in its menu: the only way to the agent, so on every message of it («Записал: …» too), in the chat of a person
+        // and of a group alike (09.12.2026).
+        if (!still) self.attachWhoisMenu(row, part, t, null, true);
         return row;
       },
 
@@ -1856,13 +1825,6 @@
       whoisReply(uid) {
         const line = self.whoisLine(uid);
         if (line && typeof deps.reply === 'function') deps.reply(line);
-      },
-
-      // The word of the agent in this group that waits for a word of Gennady now, or null: with no line over the field the
-      // arrow answers it (the page: wc-app.js send). No line stands over the field by itself (Gennady, 01.12.2026).
-      whoisWaiting() {
-        if (agent() || !data) return null;
-        return Object.keys(data.looks || {}).find((u) => WHOIS_UID.test(u) && whoisWaits(u) && drawn.has(u)) || null;
       },
 
       // The turn `uid` of the branch drawn again in its place (a refused word under it).
