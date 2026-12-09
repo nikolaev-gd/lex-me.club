@@ -428,7 +428,9 @@
     if (k === 'folder') return [r.agent ? `agent:${r.agent}` : `folder:${String(r.folder || 'all').replace(/^folder:/, '')}`];
     if (k === 'doc') return r.page ? [`page:${r.page}`] : [];
     if (k === 'entity') return r.screen && (r.agent || r.chatKey) ? [`ent:${r.screen}:${r.agent || r.chatKey}${r.at ? `:${r.at}` : ''}`] : [];
-    if (k === 'section') return r.section ? [`section:${r.section}`] : [];
+    // A section with `at` is its own thing (2026-12-09: the calendar showing only Calendar or only Reminders, pulled out of
+    // its switcher): not the same block as the whole section.
+    if (k === 'section') return r.section ? [`section:${r.section}${r.at ? `:${r.at}` : ''}`] : [];
     if (!MANY_ID.test(t.id)) return [`id:${t.id}`];
     return [];
   }

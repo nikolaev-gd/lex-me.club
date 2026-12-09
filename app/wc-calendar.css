@@ -653,3 +653,7 @@ textarea.wc-cal-input { height: auto; min-height: 44px; padding: 12px 0; resize:
 .wc-cal-rplate-name { overflow: hidden; font-size: 16px; font-weight: 600; line-height: 22px; white-space: nowrap; text-overflow: ellipsis; }
 .wc-cal-rplate-sub { overflow: hidden; color: var(--fg-muted); font-size: 13px; line-height: 18px; white-space: nowrap; text-overflow: ellipsis; }
 .wc-cal-rplate-time { flex: 0 0 auto; color: var(--fg-soft); font-size: 15px; line-height: 20px; font-variant-numeric: tabular-nums; }
+/* A head too narrow for all of it (a tile of half the board): the switcher and the periods never shrink — the words of
+   the period give way first (the bar may stand as the head of a tile, outside the section's node). */
+.lex-section-bar > .lex-section-tools > .wc-tabs.wc-cal-modes, .lex-section-bar > .lex-section-tools > .wc-tabs.wc-cal-tabs { flex: 0 0 auto; }
+.lex-section-bar > .lex-section-tools > .wc-cal-head-words { flex: 0 1 auto; min-width: 0; }

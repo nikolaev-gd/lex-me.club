@@ -757,7 +757,10 @@
         if (ev.pointerId !== e.pointerId) return;
         if (Math.hypot(ev.clientX - sx, ev.clientY - sy) <= 24) return;
         off();
-        global.LexBoard.pullFrom(b, ev);
+        // The pointer is held by the root, not the tab: a capture lost with the tab would end the pull it hands over to
+        // (the same as the row of tabs of Messengers, wc-tab-row.js); the click of the release is not a press of the tab.
+        try { global.document.documentElement.setPointerCapture(ev.pointerId); } catch (_) { /* not a live pointer */ }
+        if (global.LexBoard.pullFrom(b, ev)) global.addEventListener('click', (c) => { c.stopPropagation(); c.preventDefault(); }, { capture: true, once: true });
       }
       global.addEventListener('pointermove', move, true);
       global.addEventListener('pointerup', off, true);
