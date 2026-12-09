@@ -603,11 +603,14 @@
 .lex-entry-icon { flex: 0 0 auto; display: flex; color: var(--lex-section-soft, inherit); }
 .lex-entry-icon .lex-mark { width: 20px; height: 20px; stroke-width: 2; }
 .lex-entry-title { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-/* The bottom block of the drawer (В7.147, wc-app.css .wc-dock): the entries one under another on the ground of the block,
-   no line between them; the last one shorter by the gear 44 and the gap 6 in the block's corner. */
+/* The pocket of the drawer (В7.147, wc-app.css .wc-dock): the entries one under another on its ground, no line between
+   them, muted — the mark 20 --fg-faint centred on the vertical of the photos of the feed (22 in), 12 to the title 15/600
+   --fg-muted, the yellow dot 8 at the right; the last one shorter by 62 (the gear 44, its 6 from the edge, the gap 6 and 6
+   more): nothing to press in the cutout. */
 .lex-entries.is-dock .lex-entry + .lex-entry { border-top: 0; }
-.lex-entries.is-dock .lex-entry { border-radius: 10px; }
-.lex-entries.is-dock .lex-entry:last-child { width: calc(100% - 50px); }
+.lex-entries.is-dock .lex-entry { padding: 0 12px 0 22px; border-radius: 10px; color: var(--fg-muted); }
+.lex-entries.is-dock .lex-entry-icon { color: var(--fg-faint); }
+.lex-entries.is-dock .lex-entry:last-child { width: calc(100% - 62px); }
 /* The compact block (the drawer «Flow» of a narrow window, В7.90): the same entries in cells of three to a row, the mark
    over the title, so the list of the chats keeps most of the height. The order, the titles, the dot — the same. */
 .lex-entries.is-compact { display: flex; flex-wrap: wrap; }
@@ -1554,24 +1557,30 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
   .lex-flow .lex-flow-lex > .wc-conv-more { position: static; margin: 0; align-self: center; opacity: 1; }
 }
 
-/* ── В7.147 the drawer of a narrow window (09.12.2026, Gennady; canvas «Шторка», boards NB6-flat and NB6-search): the
-   search, the feed of every chat in the first density, the bottom block (wc-app.css .wc-dock). No head, no chips, no times.
-   The search: 44, radius 12, no line, the ground of the chat (--lex-section-chat: one token, the block under the feed has it
-   too), the magnifier and the words 16 --fg-faint. The feed: rows 60 (10 over and under), the photo or the face 40, 12 to
-   the words; the name 16/600 one line, the last message 14 --fg-dim one line; at the right the number of a person or the
-   status dot (centred on the row), then ⋯ — a zone 28 × 44, three dots 16 --fg-muted, the menu of the chat. The feed fades
-   out at its end (a mask: whole to 90 %), over the block. */
-.lex-flow.is-drawer .lex-flow-search { flex: 0 0 auto; display: flex; }
+/* ── В7.147 the drawer of a narrow window (09.12.2026, Gennady; canvas «Шторка», board Live-Final): the feed of every chat
+   in the first density from the top of the screen to its bottom, the search its first row, the pocket over its bottom
+   (wc-app.css .wc-dock). No head, no chips, no times.
+   The search: the first row of the feed, inside the scrolling body — it goes up with the rows and stands again only at the
+   very top (as Telegram's list of chats). 44 high, no ground, no line; the magnifier 20 (a line of 2) --fg-faint, its
+   centre on the vertical of the photos of the rows (10 in: 12 of the feed + 10 + 10 = 32), 12 to «Search» 15/600
+   --fg-faint; 4 under it the rows. Typing keeps it: the list goes to its top (lex-flow.js), what it found stands under it
+   in the same scroll.
+   The feed: under the status bar (the body starts at the safe area; the drawer fades what scrolls there, wc-app.css), rows
+   60 (10 over and under), the photo or the face 40, 12 to the words; the name 16/600 one line, the last message 14 --fg-dim
+   one line; at the right the number of a person or the status dot (centred on the row), then ⋯ — a zone 28 × 44, three
+   dots 16 --fg-muted, the menu of the chat. It scrolls on under the pocket to the bottom of the screen (in the cutout round
+   the gear the feed is seen going by — Gennady 09.12.2026); its end stands 14 over the pocket (--lex-drawer-bottom, the
+   pocket's height, set by wc-app.js). */
+.lex-flow.is-drawer .lex-flow-search { flex: 0 0 auto; display: flex; margin-bottom: 4px; }
 .lex-flow.is-drawer .lex-flow-search[hidden] { display: none; }
-.lex-flow.is-drawer .lex-flow-search .lex-search { height: 44px; border: 0; border-radius: 12px; background: var(--lex-section-chat, var(--bg-chat)); }
-.lex-flow.is-drawer .lex-flow-search .lex-search.is-focus { box-shadow: inset 0 0 0 1px var(--lex-section-line-strong, var(--line-strong)); }
-.lex-flow.is-drawer .lex-flow-search .lex-search > svg { color: var(--lex-section-faint, var(--fg-faint)); }
-.lex-flow.is-drawer .lex-flow-search .lex-search-input { height: 42px; font-size: 16px; }
-.lex-flow.is-drawer .lex-flow-body,
-.lex-flow.is-drawer .lex-flow-found { padding: 4px 0 24px;
-  -webkit-mask-image: linear-gradient(var(--lex-section-fg, var(--fg)) 90%, transparent); mask-image: linear-gradient(var(--lex-section-fg, var(--fg)) 90%, transparent); }
-.lex-flow.is-drawer .lex-flow-found { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
-.lex-flow.is-drawer.is-search > .lex-flow-body { display: none; }
+.lex-flow.is-drawer .lex-flow-search .lex-search { height: 44px; padding: 0 0 0 10px; gap: 12px; border: 0; border-radius: 0; background: transparent; }
+.lex-flow.is-drawer .lex-flow-search .lex-search > svg { width: 20px; height: 20px; stroke-width: 2; color: var(--lex-section-faint, var(--fg-faint)); }
+.lex-flow.is-drawer .lex-flow-search .lex-search-input { height: 42px; font-size: 15px; font-weight: 600; }
+.lex-flow.is-drawer .lex-flow-search .lex-search-input::placeholder { color: var(--lex-section-faint, var(--fg-faint)); font-weight: 600; }
+.lex-flow.is-drawer .lex-flow-body { padding: env(safe-area-inset-top) 12px calc(var(--lex-drawer-bottom, 10px) + 14px); }
+.lex-flow.is-drawer:has(> .lex-flow-head:not([hidden])) > .lex-flow-body { padding-top: 4px; }
+.lex-flow.is-drawer .lex-flow-body > .lex-flow-found { flex: none; min-height: 0; overflow: visible; padding: 0; }
+.lex-flow.is-drawer.is-search > .lex-flow-body > :not(.lex-flow-search):not(.lex-flow-found) { display: none; }
 .lex-flow.is-drawer .lex-section-row.is-drawer-row,
 .lex-flow.is-drawer .lex-flow-archived { --lex-row-face: 40px; --lex-row-face-font: 17px; position: relative; display: flex; align-items: center;
   gap: 12px; margin: 0; padding: 0; border-top: 0; border-radius: 10px; }

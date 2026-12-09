@@ -118,6 +118,8 @@
 
   --shadow-sm:     0 1px 2px rgba(0, 0, 0, .06), 0 1px 3px rgba(0, 0, 0, .05);
   --shadow-lg:     0 10px 40px rgba(0, 0, 0, .16), 0 2px 8px rgba(0, 0, 0, .08);
+  /* The shadow that rises from a ground at the bottom over what scrolls above it (the pocket of the drawer, В7.147). */
+  --shadow-up:     0 -10px 18px rgba(0, 0, 0, .16);
 
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
@@ -213,6 +215,7 @@
 
     --shadow-sm:   0 1px 2px var(--lex-dark-shadow);
     --shadow-lg:   0 10px 40px var(--lex-dark-shadow-strong), 0 2px 8px var(--lex-dark-shadow);
+  --shadow-up:   0 -10px 18px var(--lex-dark-shadow-strong);
   }
 }
 
@@ -258,6 +261,7 @@
 
   --shadow-sm:   0 1px 2px var(--lex-dark-shadow);
   --shadow-lg:   0 10px 40px var(--lex-dark-shadow-strong), 0 2px 8px var(--lex-dark-shadow);
+  --shadow-up:   0 -10px 18px var(--lex-dark-shadow-strong);
 }
 
 * { box-sizing: border-box; }
@@ -746,25 +750,38 @@ html.lex-board-gesture .lex-live-grip { pointer-events: none; }
 .wc-sidebar.has-flow .wc-flow-drawer > .lex-flow { flex: 1 1 auto; min-height: 0; }
 .wc-sidebar.has-flow .wc-sidebar-new,
 .wc-sidebar.has-flow .wc-convs { display: none; }
-/* The drawer of a window without the rail (09.12.2026, board NB6; STANDARD.md В7.147): the ground of the window, 12 from
- * the sides, 8 under the top; no head, no foot — the search, the feed, the bottom block. */
-.wc-sidebar.is-feed { background: var(--bg); padding: calc(env(safe-area-inset-top) + 8px) 12px env(safe-area-inset-bottom); }
+/* The drawer of a window without the rail (09.12.2026, Gennady; canvas «Шторка», board Live-Final; STANDARD.md В7.147):
+ * the ground of the window; the feed from the top of the screen to its bottom (its search the first row), the pocket over
+ * its bottom. No head, no foot. Under the status bar the ground fades what scrolls there (the ground → nothing over the
+ * safe area + 10). */
+/* The rows under the pocket are not on the screen for the read-ahead (lex-section.js keep: --lex-ahead-cover): each is
+ * read when it comes out over the pocket, not because the feed goes on under it. */
+.wc-sidebar.is-feed { background: var(--bg); padding: 0; --lex-ahead-cover: var(--lex-drawer-bottom, 0px); }
 .wc-sidebar.is-feed > .wc-sidebar-head,
 .wc-sidebar.is-feed > .wc-account { display: none; }
-.wc-sidebar.is-feed .wc-flow-drawer > .lex-flow > .lex-flow-head { padding: 0; }
-/* The bottom block (В7.147): 8 under the feed, the entries one under another on --bg-chat, no line, radius 18; the gear of
- * Settings 44 in its bottom right corner, its own radius 10, the same ground; the block goes round it with a gap of 6
- * (the clip of its ground, wc-app.js paintDock). The last entry is shorter by the gear and the gap: nothing to press in the
- * notch. A window with the rail: the entries are hidden, the gear too (the rail has Settings). */
+.wc-sidebar.is-feed::after { content: ''; position: absolute; left: 0; right: 0; top: 0; z-index: 2; height: calc(env(safe-area-inset-top) + 10px);
+  background: linear-gradient(var(--bg) 70%, transparent); pointer-events: none; }
+.wc-sidebar.is-feed .wc-flow-drawer > .lex-flow > .lex-flow-head { padding: env(safe-area-inset-top) 12px 0; }
+/* The pocket (В7.147): the whole width of the drawer, from its top to the bottom of the screen, on --bg-chat, no line; at the
+ * left and the right edges its sides rise by 18 with concave corners of 18. The entries of the sections one under another
+ * inside it, 8 from its top; the gear of Settings 44 (radius 10, the same ground) 6 from the right edge, level with the last
+ * entry; round it a cutout open to the right (a gap of 6, concave corners 16, convex 10 at the edge) where the feed is seen
+ * going by. The outline is LexBoard.pocketPath (wc-app.js paintDock), its shadow --shadow-up rises over the feed, and the
+ * feed fades into it (the ground at 85 % over 72). Only the entries and the gear take a press: the rest of the pocket's
+ * box lets the feed have it, the outline itself does not. A window with the rail: no pocket (the rail has Settings). */
 .wc-dock { display: contents; }
 .wc-dock-ground, .wc-dock-settings { display: none; }
-.wc-sidebar.is-feed .wc-dock { position: relative; display: block; flex: none; min-height: 44px; margin-top: 8px; }
-.wc-sidebar.is-feed .wc-dock-ground { position: absolute; inset: 0; display: block; background: var(--lex-section-chat, var(--bg-chat)); border-radius: 18px; }
-.wc-sidebar.is-feed .wc-dock:has(> .wc-sections[hidden]) > .wc-dock-ground { display: none; }
-.wc-sidebar.is-feed .wc-sections { position: relative; margin: 0; background: transparent; }
-.wc-sidebar.is-feed .wc-dock-settings { position: absolute; right: 0; bottom: 0; display: flex; align-items: center; justify-content: center;
+.wc-sidebar.is-feed .wc-dock { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; display: block; box-sizing: border-box;
+  min-height: calc(52px + max(env(safe-area-inset-bottom), 16px)); padding: 8px 0 max(env(safe-area-inset-bottom), 16px); pointer-events: none; }
+.wc-sidebar.is-feed .wc-dock::before { content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: 72px;
+  background: linear-gradient(transparent, color-mix(in srgb, var(--bg) 85%, transparent)); pointer-events: none; }
+.wc-sidebar.is-feed .wc-dock-ground { position: absolute; left: 0; top: -18px; display: block; width: 100%; height: calc(100% + 18px); overflow: visible;
+  filter: drop-shadow(var(--shadow-up)); pointer-events: none; }
+.wc-sidebar.is-feed .wc-dock-ground > path { fill: var(--lex-section-chat, var(--bg-chat)); stroke: none; pointer-events: visiblePainted; }
+.wc-sidebar.is-feed .wc-sections { position: relative; margin: 0; background: transparent; pointer-events: auto; }
+.wc-sidebar.is-feed .wc-dock-settings { position: absolute; right: 6px; top: var(--wc-dock-gear, 8px); display: flex; align-items: center; justify-content: center;
   width: 44px; height: 44px; margin: 0; padding: 0; border: 0; border-radius: 10px; background: var(--lex-section-chat, var(--bg-chat));
-  color: var(--fg-soft); cursor: pointer; transition: background-color 120ms ease; }
+  color: var(--fg-faint); cursor: pointer; pointer-events: auto; transition: background-color 120ms ease; }
 .wc-sidebar.is-feed .wc-dock-settings svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 @media (hover: hover) { .wc-sidebar.is-feed .wc-dock-settings:hover { background: var(--bg-hover); } }
 /* Flow with no chat beside it: the empty state (В7.61) in the place of the chat, under the bar. */

@@ -778,7 +778,8 @@
   // .put(id, v, s)    hold v under the stamp s (the line's look: when it changes, the line is
   //                   read again); null lets the item go
   // .ahead(id, s)     read the item unless it is held under this stamp already
-  // .watch(el, id, s) read it ahead once its line el comes on the screen
+  // .watch(el, id, s) read it ahead once its line el comes on the screen (over the cover of its list, if it has one:
+  //                   --lex-ahead-cover, the pocket of the drawer)
   // .unwatch()        the lines watched so far are gone (a list painted anew)
   // .watcher()        → { watch, unwatch } of its own lines: a second list of the same items
   const AHEAD_AT_ONCE = 2;
@@ -852,9 +853,27 @@
       pump();
     }
 
+    // A line on the screen but under a cover of its list — the pocket of the drawer (В7.147), which the feed scrolls on
+    // under to the bottom of the screen — is not seen yet: it is read when it comes out over the cover. The cover is the
+    // inherited --lex-ahead-cover of the line (px of the bottom of the screen; none — 0), read once when it comes on.
+    function coverOf(el) {
+      try { return parseFloat(getComputedStyle(el).getPropertyValue('--lex-ahead-cover')) || 0; } catch (_) { return 0; }
+    }
     function watcher() {
       const lines = new WeakMap();
       let observer = null;
+      const covered = new Map();   // px of the cover → the observer of the lines under it
+      const seen = (el) => { const line = lines.get(el); if (line) ahead(line.id, line.stamp); };
+      function under(el, px) {
+        let o = covered.get(px);
+        if (!o) {
+          o = new IntersectionObserver((entries) => {
+            for (const en of entries) if (en.isIntersecting) { o.unobserve(en.target); seen(en.target); }
+          }, { rootMargin: `0px 0px -${px}px 0px` });
+          covered.set(px, o);
+        }
+        o.observe(el);
+      }
       function watch(el, id, stamp) {
         if (!el || id == null) return;
         if (typeof IntersectionObserver === 'undefined') { ahead(id, stamp); return; }
@@ -863,8 +882,10 @@
             for (const en of entries) {
               if (!en.isIntersecting) continue;
               observer.unobserve(en.target);
-              const line = lines.get(en.target);
-              if (line) ahead(line.id, line.stamp);
+              const px = coverOf(en.target);
+              const bottom = en.rootBounds ? en.rootBounds.bottom : global.innerHeight;
+              if (px > 0 && en.boundingClientRect.top >= bottom - px) { under(en.target, Math.round(px)); continue; }
+              seen(en.target);
             }
           });
         }
@@ -873,6 +894,7 @@
       }
       function unwatch() {
         if (observer) observer.disconnect();
+        for (const o of covered.values()) o.disconnect();
       }
       return { watch, unwatch };
     }

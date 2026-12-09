@@ -170,8 +170,10 @@
     ], (id) => (id === 'today' ? deps.onToday && deps.onToday() : deps.onNew && deps.onNew()));
     tiles.setAttribute('aria-label', 'Today and a new chat');
     const chipsHost = make('div', 'lex-flow-chips');
-    // The search of the drawer (09.12.2026, board NB6): the common field of a list (LexSearch, В7.116) over the feed; it
-    // finds among the rows loaded, by their names (no server: the drawer's feed is the list it searches).
+    // The search of the drawer (09.12.2026, Gennady, board Live-Final): the common field of a list (LexSearch, В7.116) as the
+    // FIRST ROW of the feed itself — inside the scrolling body, so it goes up with the rows and stands again only at the
+    // very top (as the list of chats of Telegram). It finds among the rows loaded, by their names (no server: the drawer's
+    // feed is the list it searches). In the column it stays over the list, hidden.
     const searchHost = make('div', 'lex-flow-search');
     searchHost.hidden = true;
     const body = make('div', 'lex-section-body lex-flow-body');
@@ -450,11 +452,19 @@
           n.__lexSearchItem = k;
           search.close();
         },
-        onChange: (s) => el.classList.toggle('is-search', !!(s.isOpen && s.query)),
+        onChange: (s) => {
+          el.classList.toggle('is-search', !!(s.isOpen && s.query));
+          // Typing keeps the row on the screen: the list goes to its top, where the field and what it found stand.
+          const q = s.isOpen ? s.query : '';
+          if (place === 'drawer' && q !== typedQuery) body.scrollTop = 0;
+          typedQuery = q;
+        },
       });
       searchHost.appendChild(search.field);
       body.after(search.found);
+      seat();
     }
+    let typedQuery = '';
 
     // ── the Archive ─────────────────────────────────────────────────────────────
     // How many archived chats the chip has: «All» — the three archives, «Lex» — the chats of Lex, a chip of people — its
@@ -517,13 +527,28 @@
     // ── the list ────────────────────────────────────────────────────────────────
     // There is no red line over this list (Gennady, 20.11.2026): a monitor that stopped is told by the bot's alert in its
     // own chat, and a list that did not load keeps the copy on the screen.
+    // The drawer keeps its search row and the list of what it found first in the body (seat): the rows are drawn anew under
+    // them, the field itself never — its words, its caret and its focus stay while the feed follows the base.
+    function seat() {
+      const keep = place === 'drawer' ? [searchHost].concat(search ? [search.found] : []) : [];
+      keep.forEach((n, i) => { if (body.children[i] !== n) body.insertBefore(n, body.children[i] || null); });
+      if (place !== 'drawer') {
+        if (searchHost.parentNode !== el) el.insertBefore(searchHost, chipsHost);
+        if (search && search.found.parentNode !== el) body.after(search.found);
+      }
+      return keep;
+    }
+    function clearBody() {
+      const keep = seat();
+      for (const n of [...body.children]) if (!keep.includes(n)) n.remove();
+    }
     function paint() {
       paintHead();
       paintChips();
       const top = body.scrollTop;
       const f = filterNow();
       if (!f || !answer) return;
-      body.replaceChildren();
+      clearBody();
       lexItems.clear();
       if (archiveOpen) { paintArchive(); markPicked(false); return; }
       const list = make('div', 'lex-section-list');
@@ -727,6 +752,7 @@
         if (host && el.parentNode !== host) host.appendChild(el);
         const was = el.classList.contains('is-drawer');
         el.classList.toggle('is-drawer', place === 'drawer');
+        seat();
         paintHead();
         // The drawer and the column draw the rows apart (the feed of the drawer has ⋯ on every row, no chips): a move
         // between them draws the list again.

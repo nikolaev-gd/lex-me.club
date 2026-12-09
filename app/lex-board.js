@@ -962,6 +962,34 @@
     d += ` H ${X(l + bl)}${arc(bl, l, b - bl, 1)} V ${Y(t + tl)}${arc(tl, l + tl, t, 1)} Z`;
     return d;
   }
+  // pocketPath(w, h, o) → the SVG path data of the pocket at the bottom of the drawer (09.12.2026, Gennady, canvas «Шторка»,
+  // board Live-Final; STANDARD.md В7.147): the whole width w, from its flat top (y 0) to the bottom of the screen (y h); at
+  // the left and the right edges its sides rise by o.rise (18) with concave corners of that radius, as a pocket whose sides
+  // go up (so the path starts at y −rise). At the right edge a cutout open to the right goes round the gear: o.button (44)
+  // square, its right edge o.edge (6) from the drawer's edge, its top o.rowTop (the top of the last row); o.gap (6) on its
+  // left, top and bottom; the concave corners o.notchRadius + gap (16), concentric with the square's left corners; the
+  // convex corners where the cutout meets the edge o.notchRadius (10). The iPhone draws the same outline (`DrawerPocket`,
+  // SidebarView.swift).
+  function pocketPath(w, h, o = {}) {
+    const R = o.rise != null ? Number(o.rise) : TILE_R;
+    const B = o.button != null ? Number(o.button) : 44;
+    const G = o.gap != null ? Number(o.gap) : 6;
+    const E = o.edge != null ? Number(o.edge) : 6;
+    const BR = o.notchRadius != null ? Number(o.notchRadius) : BTN_R;
+    const y = Number(o.rowTop) || 0;
+    const n = (v) => +v.toFixed(2);
+    const cc = BR + G;                     // the concave corner: concentric with the square's left corners
+    const nx = w - E - B - G;              // the cutout's left side
+    const top = y - G;
+    const bottom = y + B + G;
+    let d = `M 0 ${n(-R)} A ${R} ${R} 0 0 0 ${R} 0 H ${n(w - R)} A ${R} ${R} 0 0 0 ${n(w)} ${n(-R)}`;
+    if (o.notch !== false) {
+      d += ` V ${n(top - BR)} A ${BR} ${BR} 0 0 1 ${n(w - BR)} ${n(top)} H ${n(nx + cc)} A ${cc} ${cc} 0 0 0 ${n(nx)} ${n(top + cc)}`;
+      d += ` V ${n(bottom - cc)} A ${cc} ${cc} 0 0 0 ${n(nx + cc)} ${n(bottom)} H ${n(w - BR)} A ${BR} ${BR} 0 0 1 ${n(w)} ${n(bottom + BR)}`;
+    }
+    d += ` V ${n(h)} H 0 Z`;
+    return d;
+  }
   function iconOf(d) {
     const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     s.setAttribute('viewBox', '0 0 24 24');
@@ -2620,5 +2648,5 @@
     isUsual, sizesAt, sizeAt, cleanSplit, wideOf, LIST_MIN, LEAF_MIN, LEVELS_MAX, levels, minOf, fitSize, sizesFor, keyOf, legacyKeys, planLayout, settle, check, textSize, sizeOf, cellsOf, metrics, viewOf, changeIn,
     normalize, convert, fits, blockers, freeCells, place, resize, resizeTo, swap, add, addFit, remove, merge, mergeRef, unmerge, take, append, compact, freeSpot, freeNear, same, chatRef, refKey,
     chatBlock, tile, blockOf, isChat, kindOf, ids, create, store, cleanPath, pullBlock, descOf, pullKey, standingOf, landingOf, withPath,
-    PULL_LIST, PULL_LEAF, held, putRows, leaving, pullFrom, FIXED, CORNER, isFixed, lexOf, lexTileOf, atCorner, notchPath, NOTCH, TILE_R, LEX_BTN };
+    PULL_LIST, PULL_LEAF, held, putRows, leaving, pullFrom, FIXED, CORNER, isFixed, lexOf, lexTileOf, atCorner, notchPath, NOTCH, TILE_R, LEX_BTN, pocketPath };
 })(typeof window !== 'undefined' ? window : globalThis);

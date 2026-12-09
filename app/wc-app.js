@@ -3277,26 +3277,38 @@
     embedSaid = key;
     try { embed.said(global, 'chat', { key: key || null, title: (WcHeader.title && WcHeader.title()) || '' }); } catch (_) { /* the host is going */ }
   }
-  // The ground of the bottom block of the drawer goes round the gear in its corner (09.12.2026, board NB6): the outline of
-  // LexBoard.notchPath with the gear 44 and the gap 6, the block's corners 18, the gear's 10 — set on its size, again when
-  // the size changes (the entries come, the window is turned).
+  // The pocket at the bottom of the drawer (09.12.2026, Gennady; board Live-Final; STANDARD.md В7.147): its outline is
+  // LexBoard.pocketPath — the whole width, the sides rising 18, the cutout open to the right round the gear, level with the
+  // last entry — drawn on its size and again when the size changes (the entries come, the window is turned). The gear
+  // stands level with the last entry (--wc-dock-gear); the feed ends 14 over the pocket (--lex-drawer-bottom on the drawer).
   let dockSeen = null;
   let dockSize = '';
   function paintDock() {
     const dock = document.getElementById('wc-dock');
     const ground = dock && dock.querySelector('.wc-dock-ground');
-    if (!dock || !ground || !global.LexBoard || !global.LexBoard.notchPath) return;
+    const path = ground && ground.querySelector('path');
+    if (!dock || !path || !global.LexBoard || !global.LexBoard.pocketPath) return;
     const fit = () => {
       const w = dock.clientWidth;
       const h = dock.clientHeight;
-      const k = `${w}x${h}`;
+      const secs = document.getElementById('wc-sections');
+      const rows = secs && !secs.hidden ? secs.querySelectorAll('.lex-entry') : [];
+      const last = rows.length ? rows[rows.length - 1] : null;
+      const rowTop = last ? secs.offsetTop + last.offsetTop : 8;
+      const k = `${w}x${h}x${rowTop}`;
       if (!w || !h || k === dockSize) return;
       dockSize = k;
-      ground.style.clipPath = `path('${global.LexBoard.notchPath(w, h, { notch: true, button: 44, gap: 6, radius: 18, notchRadius: 10 })}')`;
+      ground.setAttribute('viewBox', `0 -18 ${w} ${h + 18}`);
+      path.setAttribute('d', global.LexBoard.pocketPath(w, h, { rise: 18, rowTop, button: 44, gap: 6, edge: 6, notchRadius: 10 }));
+      dock.style.setProperty('--wc-dock-gear', `${rowTop}px`);
+      const side = document.getElementById('wc-sidebar');
+      if (side) side.style.setProperty('--lex-drawer-bottom', `${h}px`);
     };
     if (!dockSeen && typeof ResizeObserver === 'function') {
       dockSeen = new ResizeObserver(fit);
       dockSeen.observe(dock);
+      const secs = document.getElementById('wc-sections');
+      if (secs) dockSeen.observe(secs);
     }
     fit();
   }
@@ -3322,9 +3334,10 @@
     const board = (on || ins) && wide && mode === 'today' && !column;
     if (root) root.classList.toggle('has-flow', column);
     col.hidden = !column;
-    // The drawer of a window without the rail (09.12.2026, Gennady; board NB6): the search, the feed of every chat of the
-    // account (Flow on «All»; an account with no people — its chats of Lex) and under it the bottom block — the entries of
-    // the sections one under another and the gear of Settings in its corner (paintDock). No head, no «New chat», no foot.
+    // The drawer of a window without the rail (09.12.2026, Gennady; board Live-Final): the feed of every chat of the account
+    // (Flow on «All»; an account with no people — its chats of Lex), its search the first row, and over its bottom the
+    // pocket — the entries of the sections one under another and the gear of Settings in its cutout (paintDock). No head, no
+    // «New chat», no foot.
     const feed = !wide && !embed && (!soloWin || soloList);
     side.classList.toggle('has-flow', feed);
     side.classList.toggle('is-feed', feed);
