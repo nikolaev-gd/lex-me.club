@@ -56,12 +56,18 @@
         return { kind: 'section', spec };
       }
       if (thing.section && d.section() && d.section().NAMES[thing.section]) return { kind: 'section', spec: Object.assign({}, thing) };
+      // A folder of chats (a link ?go=folder/…): its list, as the section «chats» of a list of the board draws it (the rows of
+      // the lists, a chat pressed opens over it in the same place).
+      if (thing.folder) {
+        const title = String(thing.title || thing.folder).replace(/^(tab:)?folder:/, '');
+        return { kind: 'section', spec: { section: 'chats', title, chats: { what: 'all', kind: 'folder', ref: { folder: thing.folder }, title } } };
+      }
       return null;
     }
-    const keyOf = (e) => (e.kind === 'chat' ? `c:${LB.refKey(e.ref)}` : `s:${e.spec.section}:${e.spec.agent || ''}:${e.spec.at || ''}:${e.spec.page || ''}`);
+    const keyOf = (e) => (e.kind === 'chat' ? `c:${LB.refKey(e.ref)}` : `s:${e.spec.section}:${e.spec.agent || ''}:${e.spec.at || ''}:${e.spec.page || ''}:${(e.spec.chats && e.spec.chats.ref && e.spec.chats.ref.folder) || ''}`);
     function nameOf(e) {
       if (!e) return 'Lex';
-      if (e.kind === 'section') return (e.spec.agent && e.spec.title) || NAMES[e.spec.section] || 'Section';
+      if (e.kind === 'section') return (e.spec.agent && e.spec.title) || (e.spec.chats && e.spec.chats.title) || NAMES[e.spec.section] || 'Section';
       const n = d.nameOf ? d.nameOf(e.ref) : '';
       return n || String(e.ref.title || '').split(/\s[|·]\s/)[0].trim() || 'Chat';
     }

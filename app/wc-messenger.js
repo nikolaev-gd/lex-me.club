@@ -833,7 +833,9 @@
       const live = (r) => (what === 'archived' ? Object.assign({}, r, { archived: false, line: r.line ? Object.assign({}, r.line, { archived: false }) : r.line }) : r);
       const all = (what === 'archived' ? archived : rowsNow()).filter((r) => r && typeof r === 'object');
       const back = new Map(all.map((r) => [live(r), r]));
-      const rows = rowsIn(kind, [...back.keys()], 'all', folder).filter((r) => what === 'archived' || inFilter(r, 'waiting'));
+      // what: 'archived' — its archive, 'waiting' — what waits in it, 'all' — the list itself (a folder with no block of its
+      // own on any screen, in the window of Lex: 09.12.2026)
+      const rows = rowsIn(kind, [...back.keys()], 'all', folder).filter((r) => what === 'archived' || what === 'all' || inFilter(r, 'waiting'));
       return rows.map((x) => {
         const r = back.get(x);
         const n = lineOf(r, null);

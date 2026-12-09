@@ -425,7 +425,11 @@
       const lf = isCorner(id) ? lefts.get(slot) : null;
       const at = isCorner(id) ? keepOf(n.spec) : null;
       if (at) { delete at.back; delete at.title; delete at.chats; }
-      n.pullBy(n.spec.section === 'chats' ? null : isCorner(id) ? (lf ? { tile: { kind: 'section', ref: at }, list: true, from: { id, leave: () => lf() } } : null)
+      // (a folder in the window of Lex comes out as the tile of that folder)
+      const folderOut = n.spec.section === 'chats' && n.spec.chats && n.spec.chats.what === 'all' && n.spec.chats.ref && n.spec.chats.ref.folder
+        ? { kind: 'folder', ref: { folder: n.spec.chats.ref.folder, title: n.spec.chats.title } } : null;
+      n.pullBy(isCorner(id) ? (lf && (folderOut || n.spec.section !== 'chats') ? { tile: folderOut || { kind: 'section', ref: at }, list: true, from: { id, leave: () => lf() } } : null)
+        : n.spec.section === 'chats' ? null
         : { tile: { kind: 'section', ref: { section: n.spec.section } }, list: true, from: { id, leave: nav.leave } });
       saveOver(slot);
       return n.box;

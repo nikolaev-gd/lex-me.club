@@ -134,7 +134,7 @@
   // ── the archived chats or the chats that wait of one list of the board (wc-messenger.js screenOf) ──
   function createChats(d) {
     const S = global.LexSection;
-    const frame = S.createFrame({ title: d.what === 'archived' ? 'Archived' : 'Waiting', cls: 'lex-chats-sec', back: d.back, out: d.out });
+    const frame = S.createFrame({ title: d.title || (d.what === 'archived' ? 'Archived' : d.what === 'all' ? 'Chats' : 'Waiting'), cls: 'lex-chats-sec', back: d.back, out: d.out });
     let leave = null;
     function paint() {
       const rows = d.lists().screenRows(d.what, d.kind, d.ref, d.open);
@@ -143,7 +143,8 @@
       const list = S.make('div', 'lex-section-list');
       list.append(...rows);
       frame.body.replaceChildren(rows.length ? list : d.what === 'archived'
-        ? S.emptyState({ section: 'archive', title: 'No archived chats.' }) : S.emptyState({ section: 'flow', title: 'Nothing is waiting for you.' }));
+        ? S.emptyState({ section: 'archive', title: 'No archived chats.' }) : d.what === 'all' ? S.emptyState({ section: 'flow', title: 'No chats here.' })
+          : S.emptyState({ section: 'flow', title: 'Nothing is waiting for you.' }));
       frame.body.scrollTop = top;
     }
     return {
