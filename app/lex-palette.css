@@ -111,9 +111,9 @@
   --lex-dark-widget-fg:     #DADADA;
   --lex-dark-widget-quiet:  #8E8E93;
 
-  /* The bottom panel of the iPhone (В7.143, Gennady 09.12.2026 — the test of three looks, canvas «Нижняя полоса Lex —
-   * варианты»): the ground of the solid strip, between surface and bubble; the chosen tab; the frame of the strip with
-   * no ground; the shadow under the marks that stand on the list with no ground of their own. */
+  /* The bottom panel of the iPhone (В7.143; the strip on every screen, solid or clear as picked in Settings, Gennady
+   * 10.12.2026): the ground of the solid strip, between surface and bubble; the chosen tab; the frame of the clear strip;
+   * the shadow under the marks that stand on the list with no ground of their own. */
   --lex-dark-panel:         #1C2124;
   --lex-dark-tab-on:        rgba(255, 255, 255, .14);
   --lex-dark-line-outline:  rgba(255, 255, 255, .22);
