@@ -137,6 +137,8 @@
         // Questions is a chat (its feed).
         has('questions') ? { it: chat({ kind: 'lex', chatKey: '__lex_em_question__', title: 'Questions' }, 'Questions', 'questions') } : null,
         { it: builtin('news', 'News', 'news') },
+        // Extended Mind (09.12.2026: «Sections ▸» is gone, a section is a block).
+        has('em') ? { it: section('em', 'Extended Mind', 'spark') } : null,
         { group: 'Recent' }, ...(src.flow ? src.flow.lex.slice(0, RECENT).map((it) => ({ it })) : [{ wait: true }]),
       ] });
       if (has('profi')) {

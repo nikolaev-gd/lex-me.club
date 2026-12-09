@@ -966,10 +966,22 @@
         onWho: who.screen ? () => whoPress(nav, ref, who) : null,
         newChat: corner ? () => cornerNew(id) : inCorner ? null : lexOwn(ref) && !isNewRef(ref) && LB.isChat(block) ? () => lexNewIn(slot) : agentNew(ref, who, (a) => newAgentIn(id, a)),
       });
-      // The corner's head pulls its conversation out (lex-board.js HPULL: a mouse at once, a finger after a hold).
-      if (corner) { head.dataset.boardHpull = ''; head.dataset.boardPullNow = '1'; head.classList.add('lex-board-corner-head'); }
+      // The corner's head pulls its conversation out (lex-board.js HPULL: a mouse at once, a finger after a hold); the head of
+      // a chat that came into the window of Lex from outside pulls that chat out as a chat tile, and the window lets it go
+      // (wc-board-corner.js left; Gennady 09.12.2026).
+      if (corner || inCorner) { head.dataset.boardHpull = ''; head.dataset.boardPullNow = '1'; }
+      // (the head of the window of Lex: its empty place is taken through the invisible grip over the frame, wc-board-live.js)
+      if (corner || inCorner) head.classList.add('lex-board-corner-head');
+
       // A tab or the name under a press stays till it ends (lex-board.js held).
       if (keepHead(n.chat.firstChild, head)) { /* the head on the screen stays */ } else if (!LB.held(n.chat.firstChild)) n.chat.replaceChild(head, n.chat.firstChild);
+      if (inCorner) {
+        n.chat.firstChild.__boardPull = () => {
+          if (isNewRef(ref) || !(ref.chatKey || ref.order)) return null;
+          const c = LB.chatRef(Object.assign({}, ref));
+          return c ? { ref: c, from: { id, leave: () => (inCorner.left ? inCorner.left() : null) } } : null;
+        };
+      }
       if (corner) {
         // What the head carries is read at the press: the corner's chat as the layout holds it then (none — nothing).
         n.chat.firstChild.__boardPull = () => {

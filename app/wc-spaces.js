@@ -50,7 +50,7 @@
   // The four that always stand (Gennady 07.12.2026, where a notification opens: People, Agents, Docs and the section Calendar
   // are where the things from outside go — each space with its main block on the left, lex-today.js restoreMain): never
   // taken off the rail; one taken off before comes back (hiddenOf keeps only HIDEABLE).
-  const FIXED = Object.freeze(['people', 'agents', 'docs', 'calendar']);
+  const FIXED = Object.freeze(['people', 'agents', 'docs']);
   // What stands on the rail built in and can be taken off it: the spaces but the main one and the four above (News).
   const HIDEABLE = Object.freeze(BUILTIN.filter((s) => s.id !== 'today' && !FIXED.includes(s.id)));
   const KEY = 'spaces';

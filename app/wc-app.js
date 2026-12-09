@@ -1895,11 +1895,10 @@
       if (spacesReg) items.push({ label: 'New space', icon: 'plus', onSelect: () => newSpace() });
       // What was taken off the rail (spaceMenu, Delete): a press brings it back. A section the account has no more has no
       // entry to bring back.
-      const gone = spacesReg ? spacesReg.removed.filter((x) => !['news', 'calendar'].includes(x.id) || railSections.some((y) => y && y.id === x.id)) : [];
+      const gone = spacesReg ? spacesReg.removed.filter((x) => x.id !== 'news' || railSections.some((y) => y && y.id === x.id)) : [];
       if (gone.length) items.push({ label: 'Removed', icon: 'archive', items: gone.map((x) => ({ label: x.name, onSelect: () => returnEntry(x.id) })) });
-      // The sections that left the rail (29.11.2026: it holds only the spaces) stay one step away; Calendar too, off it.
-      const more = railSections.filter((x) => x && (x.id !== 'calendar' || (spacesReg && spacesReg.hidden.includes('calendar'))));
-      if (more.length) items.push({ label: 'Sections', icon: 'grid', items: more.map((x) => ({ label: x.title || x.id, onSelect: () => pickSection(x.id) })) });
+      // No «Sections ▸» (Gennady 09.12.2026): a section is a block, put where he wants it by «Add block» above — the menu at a
+      // free cell; ⋯ opens nothing in the window of Lex by itself.
     }
     // A section with items of its own for ⋯ (Docs: New page, Version history, Trash…).
     const live = sectionOn && SECTIONS[sectionOn] && SECTIONS[sectionOn].live;
@@ -2007,7 +2006,13 @@
     if (m === 'flow') showMessengers(); else goMode(m);
   }, true);
   // Messengers of the board on the screen: its tile lit, or put (4×8, as «Add block» puts it).
-  function showMessengers() { boardFirst({ block: { id: 'messenger', w: 4, h: 8 } }, () => { if (!boardMay()) goMode('flow'); }); }
+  // ⌘2 «Messengers»: the messenger lit where it stands on the screen; none — the space People (his own key names a place,
+  // so it may switch the space; a thing from outside never does).
+  function showMessengers() {
+    if (!boardMay()) { goMode('flow'); return; }
+    if (boardOn() && today.block('messenger')) { today.light('messenger'); return; }
+    if (spaceLives('people')) goSpace('people');
+  }
   function sectionEls() {
     return {
       main: document.querySelector('.wc-main'),
@@ -2341,23 +2346,18 @@
   // Where a press inside a tile of the board opens: in that tile, and only there, at any size (wc-board-open.js; Gennady
   // 04.12.2026). No press adds a tile beside or puts a tile on the whole board. What comes from outside the board (a
   // notification, a link, «Forward to…», «Sections ▸», ⌘2) is decided there too (outside): lit where it stands, else on the
-  // board of its space — a free cell, else its main block; no block for it — the window of Lex in the corner (showThing).
+  // board on the screen, in this window or another; no block for it on any screen — the window of Lex in the corner of
+  // this window (showThing). The board itself never changes for it: no space switched to, no tile added.
   const boardOpen = global.WcBoardOpen.create({
     board: () => boardOn(),
     unitPress: (id, row, ref) => !!(boardUnit && boardUnit.press(id, row, ref)),
     chatIn: (id, ref) => !!(boardChat && boardChat.openIn(id, ref)),
     section: (id, spec) => !!(boardSection && boardSection.open(id, spec)),
     page: (id, pid) => !!((boardUnit && boardUnit.pickPage(id, pid)) || (boardSection && boardSection.open(id, { section: 'docs', page: pid, back: tileName(id) }))),
-    // What comes from outside the board (showThing): lit where it stands, else its space — another window, a free cell, the
-    // main block.
-    lit: (thing, wanted, home) => { const ok = lightThing(thing, wanted, home); if (ok) shellHere(); return ok; },
-    spaceOf: (thing) => spaceOfThing(thing),
-    elsewhere: (thing, sp) => elsewhere(thing, sp),
-    // A window of one space never leaves it (Gennady 08.12.2026): a thing of another space is never drawn here.
-    stays: (sp) => !!soloSpace && sp !== soloSpace,
-    toSpace: (sp, wanted, thing) => { shellHere(); return toSpace(sp, wanted, thing); },
-    place: (thing, wanted) => placeThing(thing, wanted),
-    main: (thing, wanted) => mainThing(thing, wanted),
+    // What comes from outside the board (showThing; Gennady 09.12.2026): a block of it open on the screen of this window —
+    // lit there; else on the screen of another window — that window; else the window of Lex in the corner of this one.
+    lit: (thing, wanted) => { const ok = lightThing(thing, wanted); if (ok) shellHere(); return ok; },
+    elsewhere: (thing) => elsewhere(thing),
     // No block for it: the window of Lex in the corner (wc-board-corner.js).
     corner: (thing, wanted) => { if (!wanted() || !boardCorner) return false; shellHere(); return boardCorner.show(thing, wanted); },
   });
@@ -3912,13 +3912,12 @@
     if (thing.section && !boardSection.NAMES[thing.section]) return false;
     if (quick) await closeQuick();
     if (!wanted()) return true;
-    const sp = spaceOfThing(thing);
     // Standing on this board already: it is lit at once — its reading goes on in its own place, nothing waits for it.
     const words = thingHolds(thing);
     const stands = words.length > 0 && boardHolds().some((x) => words.includes(x));
     const capped = (p) => Promise.race([Promise.resolve(p).catch(() => null), new Promise((resolve) => setTimeout(resolve, AHEAD_MS))]);
     const read = ahead(thing);
-    await Promise.all([today.knowSpace(today.space), sp ? today.knowSpace(sp) : null, stands ? null : read].map(capped));
+    await Promise.all([today.knowSpace(today.space), stands ? null : read].map(capped));
     if (!wanted()) return true;
     if (!await until(() => !today.busy, 8000, wanted)) return !wanted();
     if (!await ontoBoard(wanted)) return !wanted();
@@ -3947,42 +3946,12 @@
     } catch (e) { console.warn('[wc] ahead:', e && e.message); }
     return null;
   }
-  // The space of the unit a thing belongs to (Gennady 07.12.2026): People — the chats with people and groups (Telegram,
-  // WhatsApp, Max), a client of Profi.ru in the chat of his order, «Who is it»; Agents — the chats of the agents, the alerts
-  // of Агент Профи, New orders, a screen of an agent, Extended Mind and its questions, the chats of Lex; Docs — the pages.
-  // null — no space of its own (Calendar is a screen of the rail), or that space is not on the rail.
-  function spaceOfThing(thing) {
-    let sp = null;
-    if (thing.ref) {
-      const r = thing.ref;
-      sp = r.agent || r.kind === 'agent' || r.kind === 'lex' ? 'agents' : 'people';
-    } else if (thing.agent && thing.screen) sp = 'agents';
-    else if (thing.folder) sp = 'people';
-    else if (thing.block) sp = thing.block.id === 'messenger' ? 'people' : null;
-    else sp = { profi: 'agents', em: 'agents', agents: 'agents', docs: 'docs', pages: 'docs', news: 'news' }[thing.section] || null;
-    return sp && spaceLives(sp) ? sp : null;
-  }
-  // The main block on the left of a space of its own (wc-spaces.js FIXED): the messenger, the agents, the pages.
-  const MAIN_OF = { people: 'messenger', agents: 'agents', docs: 'pages' };
-  // The space of the thing on the screen, drawn and known, its main block standing, its lists read. → false: not, or another
-  // press came.
-  async function toSpace(sp, wanted, thing) {
-    if (today.space !== sp) goSpace(sp);
-    if (!await boardReady(8000, wanted)) return false;
-    if (MAIN_OF[sp] && today.restoreMain(MAIN_OF[sp])) syncTiles();
-    // The tiles of a space just shown are made by its drawing, in this same task (lex-today.js setSpace → paint): their
-    // lists are asked at once, with no frame between the space and the thing laid on it (before 09.12.2026 a frame was
-    // waited for here, and the board of the space stood a moment without the thing).
-    if (!await unitsRead(thing || {}, wanted)) return false;
-    return boardReady(2000, wanted);
-  }
-  // A thing from outside that stands on the board of the space on the screen: shown there and lit, in the order of before —
-  // a chat tile, a unit, a section. home — the board is the thing's own space: a list there that names it takes it too;
-  // elsewhere only a tile where it stands open does, or a block of its own agent (Gennady 07.12.2026: a person's chat does
-  // not replace what the messenger of another space shows). → false: it stands nowhere.
-  function lightThing(thing, wanted, home) {
-    if (thing.ref) return showChatTile(thing, wanted, home);
-    if (thing.agent && thing.screen) return showAgentTile(thing, home);
+  // A thing from outside that stands open in a block of the board on the screen: shown there and lit — a chat tile, a unit
+  // with it open, a block of its own agent, a section (Gennady 09.12.2026: a list that only holds it does not take it, as on
+  // a space of another before). → false: it stands nowhere.
+  function lightThing(thing, wanted) {
+    if (thing.ref) return showChatTile(thing, wanted, false);
+    if (thing.agent && thing.screen) return showAgentTile(thing, false);
     if (thing.folder) {
       const t = today.tiles().find((x) => x.ref && x.ref.folder === thing.folder && global.LexBoard.kindOf(x.id) === 'folder');
       return !!t && today.light(t.id);
@@ -3992,57 +3961,6 @@
       return !!t && today.light(t.id);
     }
     return showSectionTile(thing);
-  }
-  // What a new tile of the thing is (lex-board.js pullBlock): a chat tile, an agent's screen or folder, the messenger, a
-  // section.
-  function pullOf(thing) {
-    if (thing.ref) return { ref: listedRef(thing.ref), loud: true, fresh: true };
-    if (thing.agent && thing.screen) {
-      return thing.screen === 'folder' ? { tile: { kind: 'folder', ref: { agent: thing.agent } }, list: true }
-        : { tile: { kind: 'entity', ref: { screen: 'agent', agent: thing.agent, name: thing.name || thing.agent, at: thing.screen } }, list: true };
-    }
-    if (thing.block) return { block: thing.block };
-    if (thing.folder) return { tile: { kind: 'folder', ref: { folder: thing.folder, title: thing.title } }, list: true };
-    return { tile: { kind: 'section', ref: { section: thing.section } }, list: true };
-  }
-  // The thing as a new Small tile in the first free cell of the board on the screen, lit. → false: no cell free.
-  function placeThing(thing, wanted) {
-    if (catalog && catalog.isOpen) catalog.close();
-    const id = today.placeNew(pullOf(thing));
-    if (!id) return false;
-    syncTiles();
-    today.light(id);
-    const slot = `${today.space}|${id}`;
-    if (thing.ref) {
-      if (thing.place) boardChat.tell(slot, thing.place);
-      boardChat.focusField(slot, wanted);
-    } else if (thing.section && !Object.keys(thing).every((k) => k === 'section' || !thing[k])) boardSection.show(id, thing);
-    return true;
-  }
-  // No cell free: the thing inside the main block on the left of the space on the screen, lit; its «‹» leads back to what
-  // stood there (wc-board-unit.js openIn). → false: it cannot hold it.
-  async function mainThing(thing, wanted) {
-    const id = MAIN_OF[today.space];
-    if (!id || !today.restoreMain(id)) return false;
-    syncTiles();
-    if (!today.block(id)) return false;
-    // A folder with no free cell: the messenger of People, which holds its chats, lit.
-    if (thing.block || thing.folder) return today.light(id);
-    if (thing.ref) {
-      const ref = listedRef(thing.ref);
-      boardSection.close(id);
-      if (!boardUnit.openIn(id, ref)) return false;
-      today.light(id);
-      const slot = `${today.space}|${id}`;
-      if (thing.place) boardChat.tell(slot, thing.place);
-      boardChat.focusField(slot, wanted);
-      return true;
-    }
-    if (thing.agent && thing.screen) {
-      boardSection.close(id);
-      return !!boardUnit.openScreen(id, thing.agent, thing.screen) && today.light(id);
-    }
-    return !!inTile(id, thing) && today.light(id);
   }
   // ── The windows of the Mac app (several, on different desktops): each says what its board holds, and a thing another
   // window holds — or whose space it shows — opens there (main.js keeps the list, preload.js __lexShellBoards) ──
@@ -4056,6 +3974,8 @@
       out.add(`b:${t.id}`);
       if (t.ref && t.ref.agent) out.add(`a:${t.ref.agent}`);
       if (t.ref && t.ref.section) out.add(`s:${t.ref.section}`);
+      const unit = Object.keys(UNIT_OF).find((sec) => UNIT_OF[sec] === LB.kindOf(t.id));
+      if (unit) out.add(`u:${unit}`);
       const last = Array.isArray(t.path) && t.path.length ? String(t.path[t.path.length - 1]) : '';
       const key = last.includes('|') ? last.split('|').pop() : last;
       if (key && /^__lex_/.test(key)) out.add(`c:${key}`);
@@ -4066,6 +3986,8 @@
     if (c && c.chat) chat(c.chat);
     return [...out];
   }
+  // The units that are a section themselves (showSectionTile): the section → the kind of its tile.
+  const UNIT_OF = { agents: 'agents', news: 'news', docs: 'pages' };
   // The same words for the thing asked: where it would stand open.
   function thingHolds(thing) {
     if (thing.ref) {
@@ -4075,7 +3997,10 @@
     if (thing.agent) return [`a:${thing.agent}`];
     if (thing.block) return [`b:${thing.block.id}`];
     if (thing.folder) return [];
-    return thing.section ? [`s:${thing.section}`] : [];
+    if (!thing.section) return [];
+    // A section asked for nothing inside it: the unit that is that section (Agents, News, the pages) holds it too.
+    const plain = Object.keys(thing).every((k) => k === 'section' || !thing[k]);
+    return [`s:${thing.section}`].concat(plain && UNIT_OF[thing.section] ? [`u:${thing.section}`] : []);
   }
   // Said once per change: the space on the screen and what its board holds (an event of the board, never a timer).
   let boardWords = '';
@@ -4102,21 +4027,22 @@
     shellAsk.said = true;
     tellShell({ word: 'raise' });
   }
-  // Another window of the Mac app holds the thing, or shows its space (this one does not): it opens there. → true.
-  function elsewhere(thing, sp) {
+  // A block of the thing stands on the screen of another window of the Mac app (this one has none): it opens there, that
+  // window comes up (Gennady 09.12.2026: by what the windows show, never by the space). → true.
+  function elsewhere(thing) {
     if (!shellSays() || !shellAsk || shellAsk.here) return false;
-    let all = [];
-    try { all = global.__lexShellBoards() || []; } catch (_) { return false; }
-    const others = all.filter((w) => w && !w.self && w.space);
-    const words = thingHolds(thing);
-    const holds = (w) => Array.isArray(w.holds) && words.some((x) => w.holds.includes(x));
-    // A window of one space never shows another one (Gennady 08.12.2026): a thing of another space goes to the main window,
-    // which goes to its space there (step 3 of the rule) — whatever that window shows now.
-    const to = others.find(holds) || (today.space !== sp ? others.find((w) => w.space === sp) : null)
-      || (soloSpace && sp !== soloSpace ? all.find((w) => w && w.main && !w.self) : null);
+    const to = holderOf(thing);
     if (!to) return false;
     sendTo(to.win);
     return true;
+  }
+  // The other window whose board on the screen holds the thing (main.js boards: what each window's board says), or null.
+  function holderOf(thing) {
+    let all = [];
+    try { all = global.__lexShellBoards() || []; } catch (_) { return null; }
+    const words = thingHolds(thing);
+    if (!words.length) return null;
+    return all.find((w) => w && !w.self && w.space && Array.isArray(w.holds) && words.some((x) => w.holds.includes(x))) || null;
   }
   // What is asked goes to that window (main.js openIn: it comes up and opens it there, never sending it on): a link goes as
   // the link itself, so that its message is found there too.
@@ -4127,28 +4053,24 @@
     if (ask.link) tellShell({ word: 'openIn', win, open: { kind: LINK_KIND, place: ask.link.place, msg: ask.link.msg || null } });
     else tellShell(ask.lex ? { word: 'openIn', win, open: ask.lex } : { word: 'openIn', win, thing: ask.thing });
   }
-  // The window of the Mac app a click on a notification goes to, decided at once (__lexShellWhere): another window that
-  // holds the thing or shows its space (the rule of elsewhere), from a window of one space the main one; null — this window.
-  // The same rule as the open itself (wc-board-open.js outside: lit here, else elsewhere, else the space here), on what this
-  // window knows at the click; the open after it does not send it on ({ here }).
+  // The window of the Mac app a click on a notification goes to, decided at once (__lexShellWhere): the window whose board
+  // on the screen holds a block of the thing (this one first), else the window in front (its window of Lex takes it); null —
+  // this window. The same rule as the open itself (wc-board-open.js outside), on what the windows say at the click; the
+  // open after it does not send it on ({ here }).
   function whereNow(lex) {
     if (!lex || lex.kind === LINK_KIND || !shellSays()) return null;
     let all = [];
     try { all = global.__lexShellBoards() || []; } catch (_) { return null; }
-    const main = soloSpace ? all.find((w) => w && w.main && !w.self) : null;
-    if (!(boardWindow && railMq.matches && boardMay())) return main || null;
+    // No block for it on any screen: the window in front (main.js: the one focused last) — its window of Lex.
+    const front = all.find((w) => w && w.front && !w.self) || null;
+    if (!(boardWindow && railMq.matches && boardMay())) return front;
     const thing = thingNow(lex);
-    if (!thing) return main || null;
+    if (!thing) return front;
     // what has to be read starts now, in parallel with the window coming up
     ahead(thing);
     const words = thingHolds(thing);
     if (words.length && boardHolds().some((x) => words.includes(x))) return null;
-    const sp = spaceOfThing(thing);
-    if (!sp) return main || null;
-    const others = all.filter((w) => w && !w.self && w.space);
-    const holds = (w) => Array.isArray(w.holds) && words.some((x) => w.holds.includes(x));
-    return others.find(holds) || (today.space !== sp ? others.find((w) => w.space === sp) : null)
-      || (soloSpace && sp !== soloSpace ? main : null) || null;
+    return holderOf(thing) || front;
   }
   // The live watcher's record of a click on a notification (lex-motion-watch.js, «open-notification»): from the click (the
   // Mac app's `at`) to the thing on the screen — a chat by its frame with its messages, anything else when the page has drawn
@@ -4439,9 +4361,8 @@
     try {
       if (boardWindow && railMq.matches
         && await openOnBoard(lex).catch((e) => { console.warn('[wc] on the board:', e && e.message); return false; })) return !!ask.away;
-      // A window of one space whose board could not take it (no space of its own, a narrow window): the main window does,
-      // never a section over the board of this space.
-      if (shellAsk === ask && toMain()) return true;
+      // A window of one space below 1100 (no board): the main window does, never a section over the blocks of this space.
+      if (shellAsk === ask && !boardMay() && toMain()) return true;
       // The window with the board on the screen never shows it on its whole place (Gennady 09.12.2026): its block or the
       // window of Lex took it, or there is nothing to show.
       if (boardMay()) { if (shellAsk === ask && !ask.away) cannotShow(lex); return !!ask.away; }

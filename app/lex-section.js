@@ -1961,9 +1961,10 @@
   // setSpaces: hidden — the sections taken off the rail by Gennady (the spaces taken off are not in the list at all).
   // An entry of a space, the mark of Lex among them, is a place to drop a block on (`data-space`, lit `is-drop` while a
   // block is over it).
-  // The section that stands on the rail among the spaces: Calendar, its own screen (29.11.2026). Docs is a space since the
-  // designer's model (29.11.2026); the section Docs, like the others, opens from its tiles and ⋯.
-  const RAIL_SECTIONS = ['calendar'];
+  // The rail with the spaces holds the spaces only (Gennady 09.12.2026: «каждый пункт полосы — пространство», not a section
+  // or an agent): no section stands among them. Calendar stood there as a section 29.11–09.12.2026; it is a block now (its
+  // own space «Календарь» of Gennady's, «Add block»). Without the spaces (a page of before) the rail lists the sections.
+  const RAIL_SECTIONS = [];
   function rail(host, o) {
     o = o || {};
     host.replaceChildren();
@@ -1984,7 +1985,7 @@
     lex.title = 'Lex';
     if (o.mark) lex.appendChild(o.mark);
     // The other spaces and «New space» (zahod 4): only when the page gives the spaces (setSpaces). The built in ones first,
-    // Calendar (a section, standing among the spaces) after them, Gennady's own after those.
+    // Gennady's own after them.
     const spacesBox = make('div', 'lex-rail-entries lex-rail-spaces');
     const ownBox = make('div', 'lex-rail-entries lex-rail-spaces is-own');
     const newSpace = item('is-space is-new-space', RAIL_MARKS.plus, 'New space', 'New space', () => o.onNewSpace && o.onNewSpace());

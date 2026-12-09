@@ -85,6 +85,7 @@
     const asked = new Map();   // slot → what a tile not drawn yet is asked for (show)
     const ups = new Map();     // slot → who takes «‹» on the lowest screen of a section over a tile, instead of the tile (the
                                // window of Lex in the corner: its stack, wc-board-corner.js)
+    const lefts = new Map();   // slot → what a pull of its head out of the window of Lex does (wc-board-corner.js left)
     // The window of Lex in the corner: what stands in it came from outside — it is not kept over a reload, not pulled out.
     const isCorner = (id) => id === global.LexBoard.CORNER;
 
@@ -368,6 +369,7 @@
     function open(id, spec, o) {
       if (!id || !spec || !NAMES[spec.section] || !d.block(id)) return false;
       if (o && o.up) ups.set(slotOf(id), o.up); else ups.delete(slotOf(id));
+      if (o && o.left) lefts.set(slotOf(id), o.left); else lefts.delete(slotOf(id));
       // The tile is that section itself (the shopping list as big as it).
       const own = tiles.get(slotOf(id));
       if (own && own.s.key === spec.section) { if (asks(spec)) own.s.go(spec); return true; }
@@ -418,7 +420,13 @@
       });
       if (!n) return null;
       n.place(true);
-      n.pullBy(n.spec.section === 'chats' || isCorner(id) ? null : { tile: { kind: 'section', ref: { section: n.spec.section } }, list: true, from: { id, leave: nav.leave } });
+      // Out of the window of Lex its head pulls the section out onto the board (its tile, at what it shows), and the window
+      // lets it go (wc-board-corner.js left).
+      const lf = isCorner(id) ? lefts.get(slot) : null;
+      const at = isCorner(id) ? keepOf(n.spec) : null;
+      if (at) { delete at.back; delete at.title; delete at.chats; }
+      n.pullBy(n.spec.section === 'chats' ? null : isCorner(id) ? (lf ? { tile: { kind: 'section', ref: at }, list: true, from: { id, leave: () => lf() } } : null)
+        : { tile: { kind: 'section', ref: { section: n.spec.section } }, list: true, from: { id, leave: nav.leave } });
       saveOver(slot);
       return n.box;
     }
@@ -527,7 +535,7 @@
         return null;
       },
       // What stands over a tile goes (a chat of the tile itself is asked for). A section of its own keeps its screens.
-      close(id) { ups.delete(slotOf(id)); const nav = overs.get(slotOf(id)); return !!(nav && nav.close()); },
+      close(id) { ups.delete(slotOf(id)); lefts.delete(slotOf(id)); const nav = overs.get(slotOf(id)); return !!(nav && nav.close()); },
       // The menu of the section that stands in this tile (its own ⋯ is not drawn there).
       menuItems(id) {
         const hit = screens().find(([slot]) => slot === slotOf(id));

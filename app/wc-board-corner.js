@@ -20,6 +20,9 @@
 // button, 200 ms, ease-out); raised already — the content changes by a dissolve of 120 ms (swapLex), the window does not
 // fold. Less motion asked — at once (ios/Lex/STANDARD.md, В6).
 //
+// What it shows is pulled out onto the board by its head, as any open thing of a tile (09.12.2026): a chat — a chat tile, a
+// section — its tile; it leaves the stack then (left), ⌘Z puts it back.
+//
 // create(d) — d:
 //   today              the board (lex-today.js create): space, lexUp, refresh(), raiseLex(on), swapLex()
 //   chat()             the chats of the board (wc-board-chat.js): guest(slot, g | null), guestSlot(slot), tell(slot, place),
@@ -73,10 +76,10 @@
       const sec = d.section();
       const chat = d.chat();
       if (sec) {
-        if (t && t.kind === 'section') sec.open(CORNER, Object.assign({}, t.spec, { back: backTo }), { up: () => back() });
+        if (t && t.kind === 'section') sec.open(CORNER, Object.assign({}, t.spec, { back: backTo }), { up: () => back(), left: () => left(t) });
         else sec.close(CORNER);
       }
-      if (chat) chat.guest(slotOf(sp), t && t.kind === 'chat' ? { ref: t.ref, back: () => back(), backTo } : null);
+      if (chat) chat.guest(slotOf(sp), t && t.kind === 'chat' ? { ref: t.ref, back: () => back(), backTo, left: () => left(t) } : null);
       d.today.refresh();
     }
     // The cursor into the field of the chat that stands in the window (a section keeps the keys where they are).
@@ -121,6 +124,18 @@
       if (d.today.swapLex) d.today.swapLex();
       focus();
       return true;
+    }
+    // Pulled out of the window onto the board as a block (Gennady 09.12.2026: «всё, что в нём стоит, … вытащить на доску
+    // блоком»; lex-board.js — the head of what the window shows, as a row or a head of a tile): it leaves the stack — the
+    // window shows the one under it, or folds when none is left (as when its own chat is pulled out). → what undoes it.
+    function left(e) {
+      const sp = space();
+      const s = stacks.get(sp);
+      const i = s ? s.indexOf(e) : -1;
+      if (i < 0) return null;
+      s.splice(i, 1);
+      if (s.length) { paint(); if (d.today.swapLex) d.today.swapLex(); } else if (d.today.lexUp) d.today.raiseLex(false); else paint();
+      return () => { if (space() !== sp) return; s.push(e); paint(); if (!d.today.lexUp) d.today.raiseLex(true); };
     }
     // The window folded: the stack goes; the window shows the chat of Lex when it is raised again. Drawn after the turn: a
     // fold may come from inside a drawing of the board (lex-board.js paintLex).
