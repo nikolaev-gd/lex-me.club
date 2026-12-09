@@ -2490,6 +2490,19 @@
       full();
     },
     checkShopping: (id, done) => ensureSection('shopping').check(id, done),
+    // The circle of a reminder of the day (2026-12-09, one way with the lists of the calendar, wc-calendar.js pressCircle):
+    // «seen» to the base at once, «Done» with Undo for 4 s (В7.17); Undo — the reverse, back() brings the row back.
+    seenReminder: (item, back) => {
+      let undone = false;
+      toast('Done', { action: { label: 'Undo', onClick: () => {
+        undone = true;
+        back();
+        calendarCall('', null, { op: 'seen', item, undo: true, note: 'Геннадий нажал Undo в Lex', lex: { command: global.LexSection.newOpId() } })
+          .catch((e) => toast((e && e.status && e.message) || 'No connection to the Lex server.', { error: true }));
+      } } });
+      calendarCall('', null, { op: 'seen', item, note: 'Геннадий в «Сегодня» Lex', lex: { command: global.LexSection.newOpId() } })
+        .catch((e) => { if (undone) return; back(); toast((e && e.status && e.message) || 'No connection to the Lex server.', { error: true }); });
+    },
     // The chats of the board (zahod 3, wc-board-chat.js): the open chat inside its block, a chat block pulled out.
     // A list with room for its levels — the unit «list + open» (wc-board-unit.js) first.
     unit: (id, dims, block) => (boardUnit && railOn() && mode === 'today' ? boardUnit.tile(id, dims, block) : null),
@@ -4566,7 +4579,8 @@
     calendarHead = true;
     main.classList.add('is-cal-head');
     slot.classList.add('is-cal');
-    slot.replaceChildren(WcUI.el('.wc-section-head-title', {}, [spec.title]), ...(spec.nodes || []));
+    // No title: the switcher Calendar · Reminders · All stands in its place (2026-12-09).
+    slot.replaceChildren(...(spec.title ? [WcUI.el('.wc-section-head-title', {}, [spec.title])] : []), ...(spec.nodes || []));
     slot.hidden = false;
   }
   // The head of a news in the bar (В7.32): the source — the mark of its kind and its name, the date and

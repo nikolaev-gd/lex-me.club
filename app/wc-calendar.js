@@ -131,6 +131,9 @@
       // done ({at, ms}, as `start`). A base that does not give them yet — null both.
       details: typeof j.details === 'string' && j.details.trim() ? j.details.replace(/\s+$/, '') : null,
       done: dateOf(j.done),
+      // When Gennady pressed its circle himself — «seen» (2026-12-09, the base's `seen`): no list shows the reminder then.
+      // A reminder an agent closed has `done` and no `seen`: it waits grey and struck through for his press.
+      seen: dateOf(j.seen),
       end: dateOf(j.end), allDay: j.all_day === true,
       person: personOf(j.person),
       deal: j.deal && typeof j.deal === 'object' ? (j.deal.title || null) : null,
@@ -153,6 +156,12 @@
   }
   const isGoogle = (e) => e.source === 'google' || e.kind === 'google';
   const isPill = (e) => e.kind === 'reminder' || e.kind === 'alarm';
+  // The three things the section shows (2026-12-09, the board «Lex — календарь: встречи и напоминалки отдельно»): Calendar
+  // — the meetings only (own, Google, the student's paler) on the grid of hours; Reminders — the reminders and alarms in a
+  // list by days; All — both in one list. A reminder Gennady has seen is in no list; one an agent closed waits for his press.
+  const MODES = [['calendar', 'Calendar'], ['reminders', 'Reminders'], ['all', 'All']];
+  const listed = (e) => e.kind === 'alarm' || (e.kind === 'reminder' && !e.seen);
+  const closedByAgent = (e) => e.kind === 'reminder' && !!e.done && !e.seen;
   // A meeting Gennady is not at (2026-12-09): his student's schedule, `person` is the student. Drawn paler (the card of a
   // Google event) with the student's name; the server's widget read and «Today» leave it out; the iPhone rings nothing.
   const isStudent = (e) => e.kind === 'meeting' && e.gennady === false;
@@ -734,10 +743,34 @@
     }, 60000 - (Date.now() % 60000) + 50);
   }
 
+  // A tab of the switcher pulled out onto the board (lex-board.js pullFrom): moved 24 px away from where it was pressed, it
+  // is handed to the board, which carries it on as a tile of its own (`__boardPull` of WcUI.tabs). Outside a board nothing
+  // takes it: the press stays a press.
+  function pullable(row) {
+    row.addEventListener('pointerdown', (e) => {
+      const b = e.target.closest('.wc-tab');
+      if (!b || !b.__boardPull || e.button !== 0 || e.pointerType === 'touch' || !global.LexBoard || !global.LexBoard.pullFrom) return;
+      const sx = e.clientX;
+      const sy = e.clientY;
+      const off = () => { global.removeEventListener('pointermove', move, true); global.removeEventListener('pointerup', off, true); global.removeEventListener('pointercancel', off, true); };
+      function move(ev) {
+        if (ev.pointerId !== e.pointerId) return;
+        if (Math.hypot(ev.clientX - sx, ev.clientY - sy) <= 24) return;
+        off();
+        global.LexBoard.pullFrom(b, ev);
+      }
+      global.addEventListener('pointermove', move, true);
+      global.addEventListener('pointerup', off, true);
+      global.addEventListener('pointercancel', off, true);
+    });
+  }
+
   // ── The section ──────────────────────────────────────────────────────────────────────────────────────────────
   const WIDE = 760;
   const VIEWS_NARROW = [['day', 'Day'], ['three', '3 days'], ['week', 'Week'], ['month', 'Month'], ['year', 'Year']];
   const VIEWS_WIDE = [['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['year', 'Year']];
+  // The lists (Reminders, All): a day, three days from the chosen one, the week from its Monday — on both widths.
+  const VIEWS_LIST = [['day', 'Day'], ['three', '3 days'], ['week', 'Week']];
   const SAMPLE_WORDS = 'Test data: the base does not give the calendar yet.';
   const SHOWN_KEY = 'lexCalendarShown';
   const SHEET = 'wc-cal-sheet';
@@ -745,7 +778,18 @@
   const MATES = global.LexSection.peers();
 
   function createSection(deps) {
-    let view = 'day';
+    let view = 'day';         // the view of Calendar
+    let lview = 'day';        // the period of the lists Reminders and All
+    // What the section shows (MODES): the page's own section opens on Calendar and has the switcher; a tile pulled out of
+    // the switcher shows only its own (`fixed`, the ref's `at`: 'calendar' | 'reminders'), with its name in its head.
+    let fixed = deps.fixed === 'reminders' || deps.fixed === 'calendar' ? deps.fixed : null;
+    let mode = fixed || 'calendar';
+    const cur = () => (mode === 'calendar' ? view : lview);
+    // The circle of a reminder (2026-12-09): pressed — «seen» at once here (seenAhead: hidden whatever a read before the
+    // base's answer says), its row leaving for 0.8 s + 0.2 s (leaving: the list is not drawn anew meanwhile — paintLater).
+    const seenAhead = new Set();
+    const leaving = new Set();
+    let paintLater = false;
     let selected = dayStart(new Date());
     let wide = false;
     let data = null;          // { mode, version, events }
@@ -764,21 +808,32 @@
 
     // The tools of the head: «+» on a narrow window; the words of the period, the views, the arrows, «Today» and «New» on
     // the Mac's (CalV27). They stand in the bar of the window (deps.head), else in the frame's own bar.
-    const plus = S().iconButton('lex-section-icon', svgText('plus'), 'New', () => openForm(newDraft('meeting'), true));
+    const newKind = () => (mode === 'reminders' ? 'reminder' : 'meeting');
+    const plus = S().iconButton('lex-section-icon', svgText('plus'), 'New', () => openForm(newDraft(newKind()), true));
     const barPrev = S().iconButton('lex-section-icon', svgText('left'), 'Previous', () => move(-1));
     const barNext = S().iconButton('lex-section-icon', svgText('right'), 'Next', () => move(1));
     const barToday = M().button({ label: 'Today' });
     barToday.addEventListener('click', () => goToday());
     const barNew = M().button({ label: 'New', main: true, icon: mark('plus', 16) });
-    barNew.addEventListener('click', () => openForm(newDraft('meeting'), true));
+    barNew.addEventListener('click', () => openForm(newDraft(newKind()), true));
     const headWords = make('div', 'wc-cal-head-words');
     const tabs = UI().tabs({ label: 'Views', items: [], selected: view, onSelect: (id) => setView(id) });
     tabs.classList.add('wc-cal-tabs');
     const headTools = make('div', 'wc-cal-head-tools');
     headTools.append(barPrev, barNext, barToday, barNew);
+    // The switcher Calendar · Reminders · All: chips on a narrow window in place of the name (В7.27), the tabs of folders
+    // on the Mac's (В7.27, «Вкладки папок», as Telegram's folders). Calendar and Reminders come out onto the board as tiles
+    // of their own (pulled out of a tile, lex-board.js pullFrom: moved 24 px off the row); All does not.
+    const modeItems = () => MODES.map(([id, label]) => ({ id, label,
+      pull: id !== 'all' ? { tile: { kind: 'section', ref: { section: 'calendar', at: id } }, list: true } : null }));
+    const modeChips = UI().tabs({ label: 'What the calendar shows', items: modeItems(), selected: mode, onSelect: (id) => setMode(id) });
+    modeChips.classList.add('wc-cal-modes');
+    const modeFolders = UI().tabs({ label: 'What the calendar shows', look: 'folders', items: modeItems(), selected: mode, onSelect: (id) => setMode(id) });
+    modeFolders.classList.add('wc-cal-modes');
+    for (const row of [modeChips, modeFolders]) pullable(row);
 
     const frame = S().createFrame({
-      title: 'Calendar',
+      title: fixed === 'reminders' ? 'Reminders' : 'Calendar',
       cls: 'wc-cal',
       back: deps.back,
       out: deps.out,
@@ -813,24 +868,40 @@
     // The head: narrow — «Calendar» and «+», the views on a row of their own under it (CalV25); wide — the words of the
     // period and the views by the title, the arrows, Today and New at the right (CalV27).
     let headSaid = null;
+    // The nodes of the head: the switcher stands in place of the name (none in a tile of its own — its name stays).
+    const headNodes = () => (wide ? (fixed ? [] : [modeFolders]).concat([headWords, tabs, headTools])
+      : (fixed ? [] : [modeChips]).concat([plus]));
     function syncHead() {
+      const key = `${wide ? 'wide' : 'narrow'}:${fixed || ''}`;
       if (!deps.head) {
-        if (headSaid === wide) return;
-        headSaid = wide;
+        if (headSaid === key) return;
+        headSaid = key;
         frame.el.classList.toggle('is-wide-head', wide);
-        frame.setTools(wide ? [headWords, tabs, headTools] : [plus]);
+        frame.el.classList.toggle('is-modes', !fixed);
+        frame.setTitle(fixed === 'reminders' ? 'Reminders' : fixed ? 'Calendar' : '');
+        frame.setTools(headNodes());
         top.replaceChildren(...(wide ? [] : [tabs]));
         return;
       }
       const on = frame.isShown();
-      const shape = on ? (wide ? 'wide' : 'narrow') : null;
-      if (shape === 'narrow' && tabs.parentNode !== top) top.replaceChildren(tabs);
+      const shape = on ? key : null;
+      if (on && !wide && tabs.parentNode !== top) top.replaceChildren(tabs);
       if (shape === headSaid) return;
       headSaid = shape;
       if (!shape) { deps.head(null); return; }
-      deps.head({ title: 'Calendar', nodes: wide ? [headWords, tabs, headTools] : [plus] });
+      deps.head({ title: fixed === 'reminders' ? 'Reminders' : fixed ? 'Calendar' : null, nodes: headNodes() });
       if (!wide) top.replaceChildren(tabs);
       else top.replaceChildren();
+    }
+    // Calendar · Reminders · All picked: the same day, the period of that thing.
+    function setMode(id) {
+      if (!MODES.some(([m]) => m === id) || id === mode) return;
+      mode = id;
+      modeChips.update(modeItems(), mode);
+      modeFolders.update(modeItems(), mode);
+      scrollAt = null;
+      changed();
+      if (deps.changed) deps.changed();
     }
 
     // ── reading ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -842,7 +913,8 @@
     // The days a view shows lie inside what was read.
     function inside() {
       if (!readSpan) return false;
-      const want = view === 'year' ? null : view === 'month' ? [monthGridStart(selected), addDays(monthGridStart(selected), 42)]
+      const v = cur();
+      const want = v === 'year' ? null : v === 'month' ? [monthGridStart(selected), addDays(monthGridStart(selected), 42)]
         : [daysOf()[0], addDays(daysOf()[daysOf().length - 1], 1)];
       return !!want && want[0] >= readSpan.from && want[1] <= readSpan.to;
     }
@@ -857,6 +929,8 @@
         const events = (Array.isArray(j && j.events) ? j.events : []).map(eventOf).filter((e) => e && !e.twin)
           .sort((a, b) => a.start - b.start || (a.id < b.id ? -1 : 1));
         data = { mode: (j && j.mode) || 'base', version: j && j.version, events };
+        // What the base already says is seen needs no hiding of its own any more.
+        for (const item of [...seenAhead]) if (events.some((e) => e.item === item && e.seen)) seenAhead.delete(item);
         readSpan = want;
         sampleLine();
         paint();
@@ -892,7 +966,9 @@
         deps.call('/settings').then((s) => { settings = s || {}; }).catch(() => {});
       }
     }
-    const filtered = (e) => !wide || (isGoogle(e) ? shown.google : shown[e.kind] !== false);
+    // The grid of Calendar: the meetings only (2026-12-09) — no reminder and no alarm anywhere on it; the Mac's left column
+    // turns the meetings and Google on and off.
+    const filtered = (e) => !isPill(e) && (!wide || (isGoogle(e) ? shown.google : shown.meeting !== false));
     function eventsOn(day) {
       if (!data) return [];
       const nextDay = addDays(day, 1);
@@ -902,20 +978,34 @@
         return e.start >= day && e.start < nextDay;
       });
     }
-    const busy = (key) => { const d = fromKey(key); return !!d && eventsOn(d).length > 0; };
+    const busy = (key) => { const d = fromKey(key); return !!d && (mode === 'calendar' ? eventsOn(d) : listOn(d)).length > 0; };
+    // A thing of a list: Reminders — the reminders not seen and the alarms; All — and the meetings (the student's too).
+    const isSeen = (e) => !!e.seen || (!!e.item && seenAhead.has(e.item));
+    const inList = (e) => (isPill(e) ? e.kind === 'alarm' || !isSeen(e) : mode === 'all');
+    const listOnAll = (day) => !!data && data.events.some((e) => isPill(e) && (e.kind === 'alarm' || !isSeen(e)) && sameDay(e.start, day));
+    function listOn(day) {
+      if (!data) return [];
+      const nextDay = addDays(day, 1);
+      return data.events.filter((e) => {
+        if (!inList(e)) return false;
+        if (e.allDay) return e.start < nextDay && (e.end || new Date(e.start.getTime() + DAY_MS)) > day;
+        return e.start >= day && e.start < nextDay;
+      }).sort((a, b) => (b.allDay ? 1 : 0) - (a.allDay ? 1 : 0) || a.start - b.start);
+    }
 
     // ── what is shown ─────────────────────────────────────────────────────────────────────────────────────────
     function setView(id) {
-      view = id;
+      if (mode === 'calendar') view = id; else lview = id;
       scrollAt = null;
       changed();
       if (deps.changed) deps.changed();
     }
     function step() {
-      if (view === 'day') return { days: 1 };
-      if (view === 'three') return { days: 3 };
-      if (view === 'week') return { days: 7 };
-      if (view === 'month') return { months: 1 };
+      const v = cur();
+      if (v === 'day') return { days: 1 };
+      if (v === 'three') return { days: 3 };
+      if (v === 'week') return { days: 7 };
+      if (v === 'month') return { months: 1 };
       return { months: 12 };
     }
     function move(dir) {
@@ -931,7 +1021,8 @@
     }
     function pick(day, to) {
       selected = dayStart(day);
-      if (to && to !== view) { view = to; scrollAt = null; }
+      if (to && mode === 'calendar' && to !== view) { view = to; scrollAt = null; }
+      if (to && mode !== 'calendar' && VIEWS_LIST.some(([id]) => id === to)) lview = to;
       changed();
     }
     function changed() {
@@ -939,43 +1030,61 @@
       if (!inside()) read(false).catch((e) => console.warn('[calendar] read:', e && e.message));
     }
     // The days a view of hours shows: three — yesterday, the day, tomorrow; the week — from its Monday.
+    // The lists: three days from the chosen one (the board: 9–11 декабря).
     function daysOf() {
-      if (view === 'three') return [addDays(selected, -1), selected, addDays(selected, 1)];
-      if (view === 'week') { const m = weekStart(selected); return [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(m, i)); }
+      const v = cur();
+      if (v === 'three') return mode === 'calendar' ? [addDays(selected, -1), selected, addDays(selected, 1)] : [selected, addDays(selected, 1), addDays(selected, 2)];
+      if (v === 'week') { const m = weekStart(selected); return [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(m, i)); }
       return [selected];
     }
 
     function paintTop() {
       const now = new Date();
-      const items = (wide ? VIEWS_WIDE : VIEWS_NARROW).map(([id, label]) => ({ id, label }));
-      tabs.update(items, view);
+      const v = cur();
+      const items = (mode !== 'calendar' ? VIEWS_LIST : wide ? VIEWS_WIDE : VIEWS_NARROW).map(([id, label]) => ({ id, label }));
+      tabs.update(items, v);
       let words;
-      if (view === 'day') words = dayWords(selected);
-      else if (view === 'three') words = spanWords(addDays(selected, -1), addDays(selected, 1), wide);
-      else if (view === 'week') words = spanWords(weekStart(selected), addDays(weekStart(selected), 6), wide);
-      else if (view === 'month') words = monthWords(selected);
+      if (v === 'day') words = dayWords(selected);
+      else if (v === 'three') { const ds = daysOf(); words = spanWords(ds[0], ds[2], wide); }
+      else if (v === 'week') words = spanWords(weekStart(selected), addDays(weekStart(selected), 6), wide);
+      else if (v === 'month') words = monthWords(selected);
       else words = String(selected.getFullYear());
       // Narrow: the line of the date under the views; wide: the words by the title, the arrows in the head.
       headWords.textContent = words;
       dateRow.hidden = wide;
-      dateRow.classList.toggle('is-big', view === 'month' || view === 'year');
+      dateRow.classList.toggle('is-big', v === 'month' || v === 'year');
       dateWords.replaceChildren(document.createTextNode(words));
-      const onToday = view === 'day' ? sameDay(selected, now)
-        : view === 'three' || view === 'week' ? daysOf().some((d) => sameDay(d, now))
-          : view === 'month' ? selected.getFullYear() === now.getFullYear() && selected.getMonth() === now.getMonth()
+      const onToday = v === 'day' ? sameDay(selected, now)
+        : v === 'three' || v === 'week' ? daysOf().some((d) => sameDay(d, now))
+          : v === 'month' ? selected.getFullYear() === now.getFullYear() && selected.getMonth() === now.getMonth()
             : selected.getFullYear() === now.getFullYear();
-      if (view === 'day' && onToday) dateWords.appendChild(todayMark);
+      // The yellow «Today» by the words: the day, and in the lists any period holding today (the board AllThree).
+      if (onToday && (v === 'day' || mode !== 'calendar')) dateWords.appendChild(todayMark);
       toToday.hidden = onToday;
       syncHead();
     }
 
     function paint() {
       root.classList.toggle('is-wide', wide);
+      root.dataset.mode = mode;
       paintTop();
       paintSide();
+      // A row leaving after its circle: the list waits for it (it is drawn once it is gone — nothing else jumps).
+      if (mode !== 'calendar' && leaving.size && viewHost.dataset.view === `list:${mode}`) { paintLater = true; return; }
+      paintLater = false;
       const keep = viewHost.querySelector('.wc-cal-hours');
       if (keep && scrollAt !== null && hourH) scrollAt = keep.scrollTop / hourH;
+      const keepList = viewHost.querySelector('.wc-cal-rlist');
+      const listTop = keepList && viewHost.dataset.view === `list:${mode}` ? keepList.scrollTop : 0;
       viewHost.replaceChildren();
+      viewHost.classList.remove('is-week');
+      if (mode !== 'calendar') {
+        viewHost.dataset.view = `list:${mode}`;
+        paintList();
+        const scroller = viewHost.querySelector('.wc-cal-rlist');
+        if (scroller && listTop) scroller.scrollTop = listTop;
+        return;
+      }
       viewHost.dataset.view = view;
       if (view === 'month') return paintMonth();
       if (view === 'year') return paintYear();
@@ -1035,6 +1144,109 @@
       scroller.addEventListener('scroll', () => { if (scrollAt !== null || scroller.scrollTop !== Math.round(first * hh)) scrollAt = scroller.scrollTop / hh; }, { passive: true });
     }
 
+    // Reminders and All: a list by days (2026-12-09, the boards Main, RemThree, RemWeek, AllThree, MacRem). The day's head
+    // «ср, 9 декабря» with the yellow «Today» (none in Day: the line of the date says it); a reminder — the row of В7.141
+    // (lex-checklist.js remindRow), an alarm — the same with its mark; in All a meeting — a plate. The line «now» on today
+    // between what passed and what is ahead. A day with nothing is left out; nothing in the whole period — the empty state.
+    function paintList() {
+      const now = new Date();
+      const LC = global.LexChecklist;
+      const list = make('div', 'wc-cal-rlist');
+      let any = false;
+      for (const d of daysOf()) {
+        const evs = listOn(d);
+        if (!evs.length) continue;
+        any = true;
+        const box = make('section', 'wc-cal-rday');
+        const today = sameDay(d, now);
+        if (cur() !== 'day') {
+          const head = make('div', 'wc-cal-rday-head', dayWords(d));
+          if (today) head.appendChild(make('span', 'wc-cal-today', 'Today'));
+          box.appendChild(head);
+        }
+        let nowPut = !today;
+        for (const e of evs) {
+          if (!nowPut && !e.allDay && e.start > now) { box.appendChild(LC.nowLine(hm(now))); nowPut = true; }
+          box.appendChild(isPill(e) ? remindOf(e, now, LC) : plateOf(e, now));
+        }
+        if (!nowPut) box.appendChild(LC.nowLine(hm(now)));
+        list.appendChild(box);
+      }
+      if (!any && data) {
+        const rem = mode === 'reminders';
+        list.appendChild(S().emptyState({
+          section: rem ? 'reminders' : 'calendar',
+          title: rem ? 'Nothing to remind' : 'Nothing planned',
+          line: rem ? 'Tell Lex: «напомни в субботу в 10 позвонить маме»' : 'No meetings and no reminders on these days.',
+          action: { label: rem ? 'New reminder' : 'New meeting', onClick: () => openForm(newDraft(rem ? 'reminder' : 'meeting'), true) },
+        }));
+      }
+      viewHost.appendChild(list);
+    }
+    function remindOf(e, now, LC) {
+      const r = LC.remindRow({
+        title: headline(e), time: hm(e.start), past: e.start < now, closed: closedByAgent(e), alarm: e.kind === 'alarm',
+        onCircle: () => pressCircle(e, r), onOpen: () => openEvent(e),
+      });
+      r.el.dataset.item = e.item || '';
+      return r.el;
+    }
+    // A meeting in All: a plate --bg-surface radius 10 — the mark of the place in the circle's column, the name 16/600, the
+    // place 13 under it, «10:00–11:00» at the right in the time's column; the student's and Google's — no fill, a frame;
+    // what is over — 0.5; all day — «all day» in the time's place.
+    function plateOf(e, now) {
+      const past = !e.allDay && endOf(e) < now;
+      const quiet = isGoogle(e) || isStudent(e);
+      const b = make('button', `wc-cal-rplate${quiet ? ' is-quiet' : ''}${past ? ' is-past' : ''}`);
+      b.type = 'button';
+      const lead = make('span', 'wc-cal-rplate-mark');
+      lead.appendChild(kindMark(e, 18));
+      const words = make('span', 'wc-cal-rplate-words');
+      words.appendChild(make('span', 'wc-cal-rplate-name', headline(e)));
+      const place = isGoogle(e) ? 'Google' : e.place && e.place !== 'unknown' ? (PLACE_NAMES[e.place] || CHANNEL_NAMES[e.place] || (e.place === 'phone' ? 'Phone' : null)) : null;
+      const sub = [place, isStudent(e) ? 'расписание ученика' : null].filter(Boolean).join(' · ');
+      if (sub) words.appendChild(make('span', 'wc-cal-rplate-sub', sub));
+      b.append(lead, words, make('span', 'wc-cal-rplate-time', e.allDay ? 'all day' : span(e)));
+      b.setAttribute('aria-label', `${e.allDay ? 'all day' : span(e)}, ${headline(e)}${isStudent(e) ? ", student's schedule" : ''}`);
+      b.addEventListener('click', () => openEvent(e));
+      return b;
+    }
+    // The circle pressed (one way on every screen: the lists, the day of «Today», the iPhone's widget): the circle fills,
+    // in 0.8 s the row fades and folds; the base hears «seen» at once (an open reminder is done and seen, one an agent
+    // closed only seen). «Done» with Undo stands 4 s at the bottom (В7.17): Undo brings the row back as it was and tells the
+    // base. A repeating reminder is marked as a whole series by the base: its circle opens its sheet instead.
+    function pressCircle(e, r) {
+      const item = e.item;
+      if (!item || leaving.has(item) || e.readonly) return;
+      if (e.repeatDays && e.repeatDays.length) { openEvent(e); return; }
+      const was = { done: e.done };
+      let undone = false;
+      seenAhead.add(item);
+      leaving.add(item);
+      r.press(() => { if (leaving.delete(item)) paint(); });
+      deps.call('', null, { op: 'seen', item, note: 'Геннадий в календаре Lex', lex: { command: S().newOpId() } })
+        .then(() => mates.tell('changed'))
+        .catch((err) => {
+          if (undone) return;
+          undone = true;
+          seenAhead.delete(item);
+          if (leaving.delete(item)) r.back();
+          paint();
+          UI().toast(refusalWords(err), { error: true });
+        });
+      UI().toast('Done', { action: { label: 'Undo', onClick: () => {
+        if (undone) return;
+        undone = true;
+        seenAhead.delete(item);
+        if (leaving.delete(item)) r.back();
+        if (data) for (const x of data.events) if (x.item === item) { x.seen = null; x.done = was.done; }
+        paint();
+        deps.call('', null, { op: 'seen', item, undo: true, note: 'Геннадий нажал Undo в Lex', lex: { command: S().newOpId() } })
+          .then(() => mates.tell('changed'))
+          .catch((err) => UI().toast(refusalWords(err), { error: true }));
+      } } });
+    }
+
     // Month: the grid of the month, the list of the chosen day under it. A press on a number — its day under the grid; on
     // the chosen one again — that day by the hours.
     function paintMonth() {
@@ -1084,26 +1296,48 @@
     }
 
     // The Mac's left column: what to show, and the grid of the month — a press on a number shows its week.
+    // Drawn anew only when what it shows changed (the motion check reminder-circle: the month was drawn again on every
+    // painting of the list).
+    let sideSaid = '';
+    let gridSaid = '';
+    const sideTop = make('div', 'wc-cal-side-top');
+    let sideGrid = null;
     function paintSide() {
-      side.replaceChildren();
       side.hidden = !wide;
-      if (!wide) return;
-      const toggle = (key, title) => S().settingRow({
-        title, id: key,
-        toggle: { on: shown[key] !== false, onChange: (on) => {
-          shown[key] = on;
-          try { localStorage.setItem(SHOWN_KEY, JSON.stringify(shown)); } catch (_) { /* this device only */ }
-          mates.tell('shown', shown);
-          paint();
-        } },
-      });
-      const block = make('div', 'wc-cal-side-top');
-      block.append(S().groupLabel('Calendars'), S().settingsBlock([
-        toggle('meeting', 'Meetings'), toggle('reminder', 'Reminders'), toggle('alarm', 'Alarms'), toggle('google', 'Google · read only'),
-      ]));
-      const ws = view === 'week' ? [weekStart(selected), addDays(weekStart(selected), 6)] : null;
-      const grid = monthGrid(selected, { size: 'small', now: new Date(), busy, week: ws, head: monthWords(selected), onPick: (d) => pick(d, 'week') });
-      side.append(block, grid);
+      if (!wide) { if (sideSaid || gridSaid) { side.replaceChildren(); sideSaid = ''; gridSaid = ''; sideGrid = null; } return; }
+      if (sideTop.parentNode !== side) side.prepend(sideTop);
+      // The reminders and the alarms are the lists' now (2026-12-09): Calendar turns on and off its meetings and Google;
+      // the lists have only the month on the left.
+      const said = [mode, shown.meeting, shown.google].join('|');
+      if (said !== sideSaid) {
+        sideSaid = said;
+        const toggle = (key, title) => S().settingRow({
+          title, id: key,
+          toggle: { on: shown[key] !== false, onChange: (on) => {
+            shown[key] = on;
+            try { localStorage.setItem(SHOWN_KEY, JSON.stringify(shown)); } catch (_) { /* this device only */ }
+            mates.tell('shown', shown);
+            paint();
+          } },
+        });
+        sideTop.replaceChildren(...(mode === 'calendar'
+          ? [S().groupLabel('Calendars'), S().settingsBlock([toggle('meeting', 'Meetings'), toggle('google', 'Google · read only')])] : []));
+      }
+      // The month: drawn anew only when what it shows changed (the motion checks reminder-circle and calendar-modes).
+      const g0 = monthGridStart(selected);
+      const busyKeys = [];
+      // The dot of a day: anything on it — a meeting or a reminder — whatever the switcher shows (the month stays as it is).
+      const busyAny = (k) => { const d = fromKey(k); return !!d && (eventsOn(d).length > 0 || listOnAll(d)); };
+      for (let i = 0; i < 42; i++) { const k = dayKey(addDays(g0, i)); if (busyAny(k)) busyKeys.push(i); }
+      const week = cur() === 'week';
+      const gs = [dayKey(selected), week, dayKey(new Date()), busyKeys.join(',')].join('|');
+      if (gs === gridSaid && sideGrid && sideGrid.parentNode === side) return;
+      gridSaid = gs;
+      const ws = week ? [weekStart(selected), addDays(weekStart(selected), 6)] : null;
+      const grid = monthGrid(selected, { size: 'small', now: new Date(), busy: busyAny, week: ws, head: monthWords(selected),
+        onPick: (d) => pick(d, mode === 'calendar' ? 'week' : cur()) });
+      if (sideGrid && sideGrid.parentNode === side) side.replaceChild(grid, sideGrid); else side.appendChild(grid);
+      sideGrid = grid;
     }
 
     // ── the sheet of a record (CalEvent) ──────────────────────────────────────────────────────────────────────
@@ -1776,7 +2010,7 @@
       const nowWide = w >= WIDE;
       if (nowWide !== wide) {
         wide = nowWide;
-        // The Mac has no «3 days»: its week is wide enough.
+        // The Mac's grid has no «3 days»: its week is wide enough (the lists keep theirs).
         if (wide && view === 'three') view = 'week';
       }
       paint();
@@ -1784,7 +2018,7 @@
     ro.observe(frame.el);
     // «Now» moves by itself while the section is on the screen.
     let clock = null;
-    const tick = () => { if (frame.isShown() && view !== 'month' && view !== 'year') paint(); };
+    const tick = () => { if (frame.isShown() && (mode !== 'calendar' || (view !== 'month' && view !== 'year'))) paint(); };
 
     return {
       el: frame.el,
@@ -1816,10 +2050,23 @@
         frame.destroy();
       },
       // «New» from ⋯ of a tile (wc-app.js): the form of a new record over the section.
-      add() { openForm(newDraft('meeting'), true); },
-      // The view picked (the place of a tile after a reload); the day is always today's.
-      where: () => (view === 'day' ? null : { view }),
-      restore(w) { if (VIEWS_NARROW.some(([id]) => id === w.view)) { view = wide && w.view === 'three' ? 'week' : w.view; changed(); } },
+      add() { openForm(newDraft(newKind()), true); },
+      // A tile pulled out of the switcher (the ref's `at`, wc-section-make.js put): only that thing, its name in its head.
+      fix(at) {
+        if ((at !== 'calendar' && at !== 'reminders') || fixed === at) return;
+        fixed = at;
+        mode = at;
+        headSaid = null;
+        frame.setTitle(at === 'reminders' ? 'Reminders' : 'Calendar');
+        if (frame.isShown()) changed();
+      },
+      // The views picked (the place of a tile after a reload); the day is always today's, the page opens on Calendar.
+      where: () => (view === 'day' && lview === 'day' ? null : { view, lview }),
+      restore(w) {
+        if (VIEWS_NARROW.some(([id]) => id === w.view)) view = wide && w.view === 'three' ? 'week' : w.view;
+        if (VIEWS_LIST.some(([id]) => id === w.lview)) lview = w.lview;
+        changed();
+      },
       // A notification of the calendar: its day, the record open on it. Said before the section is on the screen (the page
       // enters the section with it), it waits for show().
       reveal(lex) {
@@ -1834,7 +2081,16 @@
       const item = lex && lex.item != null ? String(lex.item) : '';
       const at = lex && Number.isFinite(Number(lex.start)) && lex.start != null ? new Date(Number(lex.start)) : null;
       if (at) selected = dayStart(at);
+      // A reminder or an alarm opens in Reminders (the grid has none), a meeting in Calendar — unless the tile is the other.
+      const kind = lex && lex.kind ? String(lex.kind) : '';
+      if (!fixed) {
+        const toList = item && data && data.events.some((x) => x.item === item && isPill(x));
+        mode = toList || kind === 'reminder' || kind === 'alarm' ? 'reminders' : 'calendar';
+        modeChips.update(modeItems(), mode);
+        modeFolders.update(modeItems(), mode);
+      }
       view = 'day';
+      lview = 'day';
       scrollAt = null;
       if (item && lex.manual === true && typeof lex.text === 'string' && lex.text.trim()) manual.set(item, lex.text.trim());
       await read(true).catch((e) => console.warn('[calendar] reveal:', e && e.message));

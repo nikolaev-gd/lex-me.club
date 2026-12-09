@@ -23,6 +23,7 @@
 //                      { agent: key, at } — Agents on a screen of that agent (wc-agents.js at: 'folder', 'passport', 'log',
 //                      'archived', 'screen'; none — its own), { page: id } — Docs at that page, { reveal } — Calendar at an event,
 //                      { order } — New orders at that order, { at: 'feed' | 'settings' } — that screen of Profi.ru,
+//                      { at: 'calendar' | 'reminders' } — the calendar showing only that (a tile pulled out of its switcher),
 //                      { act } — what is done once it stands: News 'refresh' | 'settings', Docs 'trash' | 'versions' |
 //                      'inside' (with page), Calendar 'add'
 //                    where() → what is open inside it, to be put back by restore(w) after a reload; null — as it begins
@@ -321,6 +322,8 @@
           } else {
             // Said before it is on the screen: the calendar is entered on that day.
             if (id === 'calendar' && o.reveal && !back) { live.reveal(o.reveal); o.reveal = null; }
+            // A tile pulled out of the switcher of the calendar: only Calendar or only Reminders (wc-calendar.js fix).
+            if (id === 'calendar' && o.at) live.fix(o.at);
             await live.show({ back });
           }
           if (dead) return;

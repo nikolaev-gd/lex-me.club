@@ -32,6 +32,12 @@
   font-variant-numeric: tabular-nums;
 }
 .wc-section-head.is-cal > .wc-cal-tabs { flex: 0 1 auto; margin: 0 auto; }
+/* The switcher Calendar · Reminders · All (2026-12-09) in place of the name: chips in the middle on a narrow window, the
+   tabs of folders at the left on the Mac's (В7.27). */
+.wc-section-head.is-cal > .wc-cal-modes { flex: 0 1 auto; min-width: 0; }
+.wc-section-head.is-cal > .wc-cal-modes:not(.is-folders) { margin: 0 auto; }
+.wc-section-head.is-cal > .wc-cal-modes.is-folders + .wc-cal-head-words { margin-left: 8px; }
+.wc-cal > .lex-section-bar .wc-cal-modes:not(.is-folders) { margin: 0 auto; }
 .wc-cal-head-tools { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; }
 .wc-cal-head-tools > .lex-btn { padding: 0 16px; }
 .wc-cal-head-tools > .lex-btn.is-main { margin-left: 4px; }
@@ -79,7 +85,7 @@
   font-variant-numeric: tabular-nums;
 }
 .wc-cal-daterow.is-big .wc-cal-date-words { font-size: 18px; line-height: 24px; }
-.wc-cal-today { color: var(--attention); font-size: 13px; font-weight: 600; }
+.wc-cal-today { color: var(--attention); font-size: 15px; font-weight: 600; }
 .wc-cal-daterow > .lex-btn { flex: 0 0 auto; padding: 0 16px; }
 .wc-cal-daterow > .lex-btn[hidden] { display: none; }
 
@@ -620,3 +626,32 @@ textarea.wc-cal-input { height: auto; min-height: 44px; padding: 12px 0; resize:
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
+
+/* ── Reminders and All: the list by days (2026-12-09; the boards Main, RemThree, RemWeek, AllThree, MacRem) ─────────── */
+/* One column: the width of the section on a narrow window, 640 in the middle on the Mac's. The rows are В7.141
+   (lex-checklist.css .lex-remind-*), the line «now» В7.44 of a list. */
+.wc-cal-rlist { flex: 1 1 auto; min-height: 0; box-sizing: border-box; padding: 8px 16px 24px; overflow-y: auto; }
+.wc-cal-root.is-wide .wc-cal-rlist { padding-top: 16px; }
+.wc-cal-root.is-wide .wc-cal-rlist > * { max-width: 640px; margin-right: auto; margin-left: auto; }
+.wc-cal-rday + .wc-cal-rday { margin-top: 12px; }
+/* The head of a day: «ср, 9 декабря» 16/650, the yellow «Today» 15/600 8 after it. */
+.wc-cal-rday-head { display: flex; align-items: baseline; gap: 8px; padding: 10px 0 2px; color: var(--fg); font-size: 16px; font-weight: 650; line-height: 22px; }
+/* A meeting of All: a plate --bg-surface radius 10, its mark in the circle's column, the name 16/600 and the place 13 under
+   it, the time 15 at the right in the time's column; the student's and Google's — no fill, a frame 1 --line; over — 0.5. */
+.wc-cal-rplate {
+  -webkit-appearance: none; appearance: none;
+  display: flex; align-items: center; gap: 12px; width: calc(100% + 16px); min-height: 52px; margin: 2px -8px; padding: 6px 8px;
+  box-sizing: border-box; border: 1px solid transparent; border-radius: 10px; background: var(--bg-surface);
+  color: var(--fg); font: inherit; text-align: left; cursor: pointer;
+}
+.wc-cal-rplate:hover { background: var(--bg-hover); }
+.wc-cal-rplate.is-quiet { border-color: var(--line); background: transparent; }
+.wc-cal-rplate.is-quiet .wc-cal-rplate-name { color: var(--fg-soft); }
+.wc-cal-rplate.is-past { opacity: 0.5; }
+.wc-cal-rplate-mark { flex: 0 0 auto; width: 22px; display: flex; justify-content: center; color: var(--fg-muted); }
+.wc-cal-rplate-words { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
+.wc-cal-rplate-name { overflow: hidden; font-size: 16px; font-weight: 600; line-height: 22px; white-space: nowrap; text-overflow: ellipsis; }
+.wc-cal-rplate-sub { overflow: hidden; color: var(--fg-muted); font-size: 13px; line-height: 18px; white-space: nowrap; text-overflow: ellipsis; }
+.wc-cal-rplate-time { flex: 0 0 auto; color: var(--fg-soft); font-size: 15px; line-height: 20px; font-variant-numeric: tabular-nums; }
+/* The switcher in place of the name in the section's own bar (a tile of the board): no empty name beside it. */
+.wc-cal.is-modes .lex-section-title:empty { display: none; }

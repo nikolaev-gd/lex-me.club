@@ -144,7 +144,7 @@
     const t = now instanceof Date ? now.getTime() : Number(now);
     if (day.day !== moscowDay(t)) return [];
     return day.events.filter((e) => {
-      if (!e || typeof e !== 'object') return false;
+      if (!e || typeof e !== 'object' || !unseen(e)) return false;
       const start = ms(e.at);
       // An event of the whole day without an end lasts the day of its start.
       const end = start == null ? null : endOf(e);
@@ -160,12 +160,15 @@
   };
   // The board's day: every event of today, the past ones too (`day.all`; an older answer has only what is left —
   // `day.events`), each with `past`. None from a copy of another day.
+  // The reminders whose circle was pressed here (2026-12-09): gone from the day at once, whatever a copy still says.
+  const seenHere = new Set();
+  const unseen = (e) => !(e && e.kind === 'reminder' && e.item && seenHere.has(String(e.item)));
   function dayAll(day, now) {
     if (!day || typeof day !== 'object') return [];
     const t = now instanceof Date ? now.getTime() : Number(now);
     if (day.day !== moscowDay(t)) return [];
     const list = Array.isArray(day.all) ? day.all : (Array.isArray(day.events) ? day.events : []);
-    return list.filter((e) => e && typeof e === 'object' && ms(e.at) != null).map((e) => {
+    return list.filter((e) => e && typeof e === 'object' && ms(e.at) != null && unseen(e)).map((e) => {
       const end = endOf(e);
       return Object.assign({}, e, { past: end != null && end <= t });
     });
@@ -343,7 +346,7 @@
       list.forEach((e, i) => {
         const start = ms(e.at);
         const time = e.all_day === true ? 'all day' : hm(start);
-        rows.push(S.dayLine({
+        rows.push(dayRow(e, {
           time, title: oneLine(e.title), now: i === nearest,
           label: `${time}, ${oneLine(e.title)}${i === nearest ? ', next' : ''}`,
           onClick: () => deps.openCalendar(null),   // the day of today, as on the iPhone (TodayBlocks.swift)
@@ -374,7 +377,7 @@
       const nearest = ahead >= 0 ? ahead : list.findIndex((e) => !e.past);
       list.forEach((e, i) => {
         const time = e.all_day === true ? 'all day' : hm(ms(e.at));
-        rows.push(S.dayLine({
+        rows.push(dayRow(e, {
           time, title: oneLine(e.title), now: i === nearest, past: e.past,
           label: `${time}, ${oneLine(e.title)}${i === nearest ? ', next' : ''}${e.past ? ', over' : ''}`,
           onClick: () => deps.openCalendar(ms(e.at)),
@@ -420,6 +423,40 @@
         card.insertBefore(empty, after ? after.nextSibling : card.querySelector('.lex-today-head.is-next'));
       }
       return card;
+    }
+    // The line of a thing of the day: a reminder — the row of В7.141 with its circle (one way on every screen: the lists of
+    // the calendar, the day here, the iPhone's widget); a meeting — the line of the day (В7.89).
+    const leavingHere = new Set();
+    let paintLater = false;
+    function dayRow(e, o) {
+      const LC = global.LexChecklist;
+      if (!(e && e.kind === 'reminder' && e.item && !e.repeat && LC && LC.remindRow && deps.seenReminder)) return S.dayLine(o);
+      const item = String(e.item);
+      const r = LC.remindRow({
+        title: o.title, time: o.time, past: !!e.past, closed: e.closed === true, label: o.label,
+        onCircle: () => seeIt(item, r), onOpen: o.onClick,
+      });
+      r.el.dataset.item = item;
+      return r.el;
+    }
+    // The circle pressed: filled at once, the row leaves in 0.8 s (the day is not drawn anew meanwhile); the base hears
+    // «seen» (deps.seenReminder: its «Done» with Undo); Undo or a refusal brings the row back as it was.
+    function seeIt(item, r) {
+      if (leavingHere.has(item) || seenHere.has(item)) return;
+      leavingHere.add(item);
+      r.press(() => {
+        if (!leavingHere.delete(item)) return;
+        seenHere.add(item);
+        paint();
+      });
+      let back = false;
+      deps.seenReminder(item, () => {
+        if (back) return;
+        back = true;
+        if (leavingHere.delete(item)) r.back();
+        seenHere.delete(item);
+        paint();
+      });
     }
     // A purchase marked on the board: drawn bought at once, the change goes the section's way; a press again takes it back.
     function tick(id) {
@@ -577,7 +614,7 @@
       const nearest = timed >= 0 ? timed : 0;
       const lineOf = (e, i) => {
         const time = e.all_day === true ? 'all day' : hm(ms(e.at));
-        return S.dayLine({ time, title: oneLine(e.title), now: i === nearest,
+        return dayRow(e, { time, title: oneLine(e.title), now: i === nearest,
           label: `${time}, ${oneLine(e.title)}${i === nearest ? ', next' : ''}`, onClick: () => deps.openCalendar(ms(e.at)) });
       };
       const shop = sections.shopping !== false && shopping && Number(shopping.count) > 0 ? shopping : null;
@@ -602,7 +639,7 @@
         whole.slice(from, from + room).forEach((e, k) => {
           const i = from + k;
           const time = e.all_day === true ? 'all day' : hm(ms(e.at));
-          rows.push(S.dayLine({ time, title: oneLine(e.title), now: i === next, past: e.past,
+          rows.push(dayRow(e, { time, title: oneLine(e.title), now: i === next, past: e.past,
             label: `${time}, ${oneLine(e.title)}${i === next ? ', next' : ''}${e.past ? ', over' : ''}`,
             onClick: () => deps.openCalendar(ms(e.at)) }));
         });
@@ -900,6 +937,7 @@
             // «Calendar ›», an event and a press on a small day: the section Calendar in this tile, at that event.
             openCalendar: (at) => deps.openCalendar(at == null ? null : (typeof at === 'number' ? at : ms(at)), id),
             openShopping: () => deps.openShopping(id),
+            row: (x, o) => dayRow(Object.assign({}, x.e, { past: x.past }), Object.assign({}, o, { onClick: o.onClick || undefined })),
           });
         }
         if (id === 'month' && sections.calendar !== false) return calWidget(dims);
@@ -1378,6 +1416,9 @@
     }
 
     function paint() {
+      // A row of a reminder leaving after its circle: the day waits for it (drawn once it is gone, nothing jumps).
+      if (leavingHere.size) { paintLater = true; return; }
+      paintLater = false;
       host.classList.toggle('is-board', layout === 'board');
       if (layout === 'board') { paintBoard(); return; }
       if (deps.lists) deps.lists.setActive(false);

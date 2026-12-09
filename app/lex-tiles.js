@@ -350,7 +350,8 @@
       tl.appendChild(hr);
     }
     for (const x of xs) {
-      if (x.allDay) continue;
+      // No reminder on the hours (2026-12-09: the grid holds the meetings only; the reminders are the list's).
+      if (x.allDay || x.e.kind === 'reminder' || x.e.kind === 'alarm') continue;
       const a = Math.max(from, mskHour(x.start));
       const len = x.end ? Math.max(0.5, (x.end - x.start) / 3600000) : 1;
       if (a >= to) continue;
@@ -418,7 +419,7 @@
     const titleNode = [make('span', 'lex-tile-dow', p.dow), ` ${p.date} ${p.month}`];
     const c = card('day', dims, { titleNode, sub: left, link: act.openCalendar ? { label: 'Calendar', onClick: openCal } : null });
     // The hours shown: the working day, stretched to the first and the last event and to now.
-    const hours = xs.filter((x) => !x.allDay).flatMap((x) => [mskHour(x.start), x.end ? mskHour(x.end) : mskHour(x.start) + 1]);
+    const hours = xs.filter((x) => !x.allDay && x.e.kind !== 'reminder').flatMap((x) => [mskHour(x.start), x.end ? mskHour(x.end) : mskHour(x.start) + 1]);
     const nowH = today ? mskHour(now) : null;
     let from = Math.floor(Math.min(z.h >= 8 ? 8 : 9, ...hours, ...(nowH != null ? [nowH] : [])));
     let to = Math.ceil(Math.max(z.h >= 8 ? 21 : 20, ...hours.map((h) => h + 0.5), ...(nowH != null ? [nowH + 0.5] : [])));
@@ -430,8 +431,12 @@
       a.appendChild(timeline(xs, from, to, nowH, openEv));
       groupOf(b, today ? 'Today' : p.weekday, xs.length || null);
       const l = make('div', 'lex-tile-daylines');
-      xs.forEach((x) => l.appendChild(S().dayLine({ time: x.allDay ? 'all day' : hm(x.start), title: x.title, now: x.isNow, past: x.past,
-        onClick: act.openCalendar ? () => act.openCalendar(x.e.at) : null })));
+      // act.row(x) — the line of the caller (lex-today.js: a reminder is the row of В7.141 with its circle).
+      xs.forEach((x) => {
+        const o = { time: x.allDay ? 'all day' : hm(x.start), title: x.title, now: x.isNow, past: x.past,
+          onClick: act.openCalendar ? () => act.openCalendar(x.e.at) : null };
+        l.appendChild(act.row ? act.row(x, o) : S().dayLine(o));
+      });
       if (!xs.length) l.appendChild(make('div', 'lex-tile-quiet', 'Nothing today.'));
       b.appendChild(l);
       if (shop) { groupOf(b, 'Shopping on the way'); b.appendChild(shopLine()); }
@@ -439,6 +444,15 @@
     }
     const b = body(c, 'is-fill');
     b.appendChild(timeline(xs, from, to, nowH, openEv));
+    // The reminders of the day under the hours (2026-12-09: not on them), the rows of the caller with their circles.
+    const rem = act.row ? xs.filter((x) => x.e.kind === 'reminder') : [];
+    if (rem.length) {
+      groupOf(b, 'Reminders', rem.length);
+      const l = make('div', 'lex-tile-daylines');
+      rem.forEach((x) => l.appendChild(act.row(x, { time: hm(x.start), title: x.title, past: x.past,
+        onClick: act.openCalendar ? () => act.openCalendar(x.e.at) : null })));
+      b.appendChild(l);
+    }
     if (shop && z.h >= 8) { groupOf(b, 'Shopping on the way'); b.appendChild(shopLine()); }
     return c;
   }

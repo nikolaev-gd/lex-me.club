@@ -2393,6 +2393,15 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 }
 .wc-toast[hidden] { display: none; }
 .wc-toast.is-error { background: var(--danger); color: #fff; }
+/* With an action (WcUI.toast opts.action, В7.17): the word-button 15/600 12 after the words, the line takes the press. */
+.wc-toast.is-act { display: flex; align-items: center; gap: 12px; padding: 0 4px 0 16px; }
+.wc-toast.is-act[hidden] { display: none; }
+.wc-toast-act {
+  -webkit-appearance: none; appearance: none;
+  min-height: 44px; padding: 0 12px; border: 0; border-radius: 999px;
+  background: transparent; color: var(--bg); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer;
+}
+.wc-toast-act:hover { background: color-mix(in srgb, var(--bg) 14%, transparent); }
 
 /* ── Звонок ──────────────────────────────────────────────────────────────
  *

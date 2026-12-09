@@ -129,14 +129,27 @@
 
   // ── Toast ────────────────────────────────────────────────────────────────
   let toastTimer = null;
+  // opts.action — { label, onClick }: one word-button after the words («Undo», 2026-12-09: the circle of a reminder, as
+  // Todoist), 12 after them; a press runs it and the line goes at once. With an action the line stands 4 s (opts.ms).
+  // A new line takes the place of the one standing, its action with it (one at a time).
   function toast(message, opts) {
     const node = document.getElementById('wc-toast');
-    node.textContent = message;
+    const act = opts && opts.action && opts.action.label ? opts.action : null;
+    node.replaceChildren(document.createTextNode(message));
     node.classList.toggle('is-error', !!(opts && opts.error));
+    node.classList.toggle('is-act', !!act);
+    const hide = () => { node.hidden = true; if (toastTimer) clearTimeout(toastTimer); toastTimer = null; };
+    if (act) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'wc-toast-act';
+      b.textContent = act.label;
+      b.addEventListener('click', () => { hide(); if (act.onClick) act.onClick(); });
+      node.appendChild(b);
+    }
     node.hidden = false;
     if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { node.hidden = true; toastTimer = null; },
-      (opts && opts.ms) || (opts && opts.error ? 5200 : 2600));
+    toastTimer = setTimeout(hide, (opts && opts.ms) || (act ? 4000 : opts && opts.error ? 5200 : 2600));
   }
 
   // ── Modal: confirm and prompt ────────────────────────────────────────────
