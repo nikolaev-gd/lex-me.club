@@ -99,7 +99,7 @@
         const act = (name) => chatAct(c, name, o);
         global.LexChatMenu.attach(line, () => ({
           // Mark as read or unread by the one number of the chat (chat_read_one.sql), as its line shows it.
-          title: c.title, pinned: !!c.pinned, unread: global.LexSection.chatUnread(c.chatKey) > 0, act,
+          title: c.title, pinned: !!c.pinned, unread: global.LexSection.chatUnread(c.chatKey) > 0 || global.LexSection.lexLast(c.chatKey), act,
           muted: global.LexSection.isMuted(c.chatKey),
           // Archive or Unarchive: the server's word of the line (chat_archive.sql); a server without it — no item
           archived: typeof c.archived === 'boolean' ? c.archived : undefined,

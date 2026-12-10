@@ -257,7 +257,7 @@
   // the signal «unread»). Every number on the page is a slot that names what it counts, and a new answer
   // repaints them all in place: no list has to be drawn again for it. The host of a slot (an element with
   // data-unread-host — a line, a chat of the list Chats, a button of a section) gets the class has-count.
-  let unreadNow = { chats: {}, orders: {}, sections: {}, lex: [] };
+  let unreadNow = { chats: {}, orders: {}, sections: {}, lex: [], ask: [] };
   // The chats whose last unread word is an answer of Lex (lex_unread.lex, status_dot_lex_last.sql): their line shows the
   // blue status dot «done» in place of the number of the person (Gennady, 05.12.2026: «если ответила моделька —
   // точечка, если ответил человек — число»). The key stands by itself: an answer counts in no number while the position
@@ -265,6 +265,11 @@
   // (readHorizon).
   let lexNow = new Set();
   const lexLast = (chat) => chat != null && lexNow.has(String(chat));
+  // The yellow ones among them (lex_unread.ask, notification_levels.sql, 10.12.2026): the colour of a dot is the kind of the
+  // event, not who sent it — a word that waits for Gennady (a question of the base, a draft after a call, an agent that
+  // waits) is yellow «waiting», the rest blue «done». A subset of `lex`: a key read here leaves both at once.
+  let askNow = new Set();
+  const askLast = (chat) => lexLast(chat) && askNow.has(String(chat));
   // A section whose unread the numbers of the server do not count (News: lex_unread has no letters) — the page's own
   // count of it (setSectionUnread: the letters not read in the answer of Today); the slot shows the larger of the two.
   const ownSections = {};
@@ -450,7 +455,11 @@
     // so is a task chat with a word of its agent not read, whatever the position of its notifications (agent_dot_read_by_scroll.sql)
     const unreadN = d.statusUnread != null ? unreadOf({ chat: d.statusUnread }) || (lexLast(d.statusUnread) ? 1 : 0)
       : d.statusLex != null && lexLast(d.statusLex) ? 1 : 0;
-    const s = d.statusBase === 'waiting' && (d.statusUnread == null || unreadN > 0) ? 'waiting'
+    // the dot of the line is yellow when the kind of its unread word waits for Gennady (lex_unread.ask) — not on a task chat
+    // of an agent: its colour is its state (waiting — yellow, else blue), as before
+    const dotKey = d.statusUnread != null ? d.statusUnread : d.statusLex;
+    const asks = d.statusBase == null && unreadN > 0 && askLast(dotKey);
+    const s = (d.statusBase === 'waiting' && (d.statusUnread == null || unreadN > 0)) || asks ? 'waiting'
       : d.statusBase === 'working' || isLive(d.statusChat) ? 'working'
         : isQueued(d.statusChat) ? 'queued'
           : d.statusBase === 'done' || unreadN > 0 ? 'done' : null;
@@ -532,7 +541,7 @@
     h.lexAt = Date.now();
     h.lexDoneAt = null;
     readHolds.set(k, h);
-    if (lexNow.has(k)) setUnread(Object.assign({}, unreadNow, { lex: [...lexNow].filter((x) => x !== k) }));
+    if (lexNow.has(k)) setUnread(Object.assign({}, unreadNow, { lex: [...lexNow].filter((x) => x !== k), ask: [...askNow].filter((x) => x !== k) }));
   }
   function answerDone(key, ok) {
     const h = readHolds.get(String(key));
@@ -575,11 +584,12 @@
         out = Object.assign({}, u, { chats: Object.assign({}, u.chats), orders: Object.assign({}, u.orders), sections: Object.assign({}, u.sections) });
         if (bc) out.badge_chats = Object.assign({}, bc);
       }
-      if (lx) out.lex = (out.lex || []).filter((x) => String(x) !== k);
+      if (lx) {
+        out.lex = (out.lex || []).filter((x) => String(x) !== k);
+        if (Array.isArray(out.ask)) out.ask = out.ask.filter((x) => String(x) !== k);
+      }
       if (!n && !no) continue;
       delete out.chats[k];
-      // the rows of the queue of that chat go with its share of the icon (badge_queue.sql: the number is their count)
-      if (Array.isArray(out.queue)) out.queue = out.queue.filter((x) => !x || String(x.chat) !== k);
       if (h.order != null) delete out.orders[h.order];
       const share = h.byMessage ? Math.max(n, no) : 1;
       // the icon loses the chat's share of it (badge_chats), not its number: what did not come was never on it
@@ -587,7 +597,8 @@
       if (bc) delete out.badge_chats[k];
       if (h.section && Number(out.sections[h.section]) > 0) out.sections[h.section] = Math.max(0, Number(out.sections[h.section]) - share);
       if (out.badge != null) out.badge = Math.max(0, Number(out.badge) - icon);
-      if (h.section !== 'calendar' && out.badge_mac != null) out.badge_mac = Math.max(0, Number(out.badge_mac) - icon);
+      // badge_mac is badge (notification_levels.sql: the calendar counts on the Mac too)
+      if (out.badge_mac != null) out.badge_mac = Math.max(0, Number(out.badge_mac) - icon);
     }
     return out || u;
   }
@@ -595,14 +606,15 @@
   // for (Date.now() before the request); a call without it is a change made here.
   function setUnread(u, asked) {
     if (!u || typeof u !== 'object') return u;
-    u = queueHorizon(readHorizon(u, asked), asked);
-    // a change made here that does not name `lex` keeps the server's last word on it
+    u = readHorizon(u, asked);
+    // a change made here that does not name `lex` or `ask` keeps the server's last word on them; a server before `ask`
+    // (notification_levels.sql) has every dot blue
     const lex = Array.isArray(u.lex) ? u.lex : unreadNow.lex || [];
-    // the queue of the number on the icon (badge_queue.sql); a server before it has none (null)
-    const queue = Array.isArray(u.queue) ? u.queue.filter((x) => x && x.key != null) : u.queue === undefined && unreadNow.queue ? unreadNow.queue : null;
-    const queueWas = JSON.stringify(unreadNow.queue || null);
-    unreadNow = { chats: u.chats || {}, orders: u.orders || {}, sections: u.sections || {}, lex, queue };
+    const ask = Array.isArray(u.ask) ? u.ask : Array.isArray(u.lex) ? [] : unreadNow.ask || [];
+    const marksWas = textOfMarks(unreadNow);
+    unreadNow = { chats: u.chats || {}, orders: u.orders || {}, sections: u.sections || {}, lex, ask };
     lexNow = new Set(lex.map(String));
+    askNow = new Set(ask.map(String));
     seedLive(u.live);
     seedLive(u.wait, true);
     // an answer of the server says the shares (or, before badge_only_delivered.sql, has none); a change made here keeps them
@@ -618,44 +630,15 @@
     if (typeof document !== 'undefined') document.querySelectorAll(slots).forEach(paintCount);
     // The status dots that say «done» while their chat is unread (В7.136) follow the same numbers.
     if (typeof document !== 'undefined') document.querySelectorAll('.lex-status-dot[data-status-unread], .lex-status-dot[data-status-lex]').forEach(paintStatus);
-    if (JSON.stringify(queue) !== queueWas) for (const fn of queueHeard) { try { fn(queue); } catch (e) { console.warn('[section] queue:', e && e.message); } }
+    if (textOfMarks(unreadNow) !== marksWas) for (const fn of marksHeard) { try { fn(unreadNow); } catch (e) { console.warn('[section] marks:', e && e.message); } }
     return u;
   }
-  // ── The queue of the number on the icon (badge_queue.sql, the block «Notifications», 08.12.2026) ──
-  // lex_unread `queue`: one row a unit of the number, the oldest on top, `badge` is their count. A row pressed or crossed
-  // here (dismissHold) is out at once, and the answers asked before its write was done do not put it back (as holdRead).
-  const goneHolds = new Map();   // key of a row → { at, doneAt }
-  const queueHeard = new Set();
-  function queueHorizon(u, asked) {
-    if (!goneHolds.size || !u || !Array.isArray(u.queue)) return u;
-    const now = Date.now();
-    let out = null;
-    for (const [k, h] of goneHolds) {
-      if (now - h.at > READ_HOLD_MS) { goneHolds.delete(k); continue; }
-      if (h.doneAt && asked != null && asked >= h.doneAt) continue;
-      const r = (out || u).queue.find((x) => x && x.key === k);
-      if (!r) continue;
-      if (!out) out = Object.assign({}, u, { badge_chats: Object.assign({}, u.badge_chats || {}) });
-      out.queue = (out.queue || u.queue).filter((x) => x !== r);
-      if (out.badge != null) out.badge = Math.max(0, Number(out.badge) - 1);
-      if (r.section !== 'calendar' && out.badge_mac != null) out.badge_mac = Math.max(0, Number(out.badge_mac) - 1);
-      if (r.chat != null && Number(out.badge_chats[r.chat]) > 0) {
-        out.badge_chats[r.chat] = Number(out.badge_chats[r.chat]) - 1;
-        if (!out.badge_chats[r.chat]) delete out.badge_chats[r.chat];
-      }
-    }
-    return out || u;
-  }
-  // A row of the queue goes here at once (its press or its ×); dismissDone — its write is done, dismissFailed — it was not.
-  function dismissHold(key) {
-    if (key == null) return;
-    goneHolds.set(String(key), { at: Date.now(), doneAt: null });
-    if (Array.isArray(unreadNow.queue)) setUnread(Object.assign({}, unreadNow, { queue: unreadNow.queue.slice() }));
-  }
-  function dismissDone(key) { const h = goneHolds.get(String(key)); if (h && !h.doneAt) h.doneAt = Date.now(); }
-  function dismissFailed(key) { goneHolds.delete(String(key)); }
-  const queue = () => unreadNow.queue || null;
-  const onQueue = (fn) => { if (typeof fn === 'function') queueHeard.add(fn); };
+  // The marks of the rows (the numbers, the dots and their colours): who follows them hears every change (onMarks) — the block
+  // «Notifications» of Today, which shows the rows of the feed that have one (lex-today.js). The queue of the icon of before
+  // (badge_queue.sql, lex_unread.queue) is gone: the icon is the sum of the yellow numbers of the feed (notification_levels.sql).
+  const marksHeard = new Set();
+  function textOfMarks(u) { try { return JSON.stringify([u.chats || {}, u.orders || {}, u.lex || [], u.ask || []]); } catch (_) { return ''; } }
+  const onMarks = (fn) => { if (typeof fn === 'function') marksHeard.add(fn); return () => marksHeard.delete(fn); };
   const unread = () => unreadNow;
   function setSectionUnread(section, n) {
     if (!section) return;
@@ -1465,7 +1448,8 @@
   //   menu:   { value, tone, onOpen(anchor) } — the words of the choice 15 and the up-down mark; the press opens the menu
   //           with notes (WcUI.menu with `note` items, В7.60) at the button. `tone` colours the words: 'attention' (the
   //           yellow: a choice that asks for care, «Alarm» of the notifications), 'faint' (a choice that turns a thing
-  //           off, «Off»); none — the soft grey
+  //           off, «Off»); none — the soft grey. dot: 'waiting' | 'done' — the status dot 6 of that colour before the
+  //           words (В7.136: «Dot» of a kind of notifications, its colour the kind's)
   //   toggle: { on, onChange(on) } — the switch 52 × 32
   //   go:     { value, onClick() } — a way inside Lex: the words 15 and the chevron; the whole row is the button
   // o: { title, note, menu | toggle | go, id }.
@@ -1489,17 +1473,22 @@
         const b = button('lex-setting-menu', null, () => o.menu.onOpen && o.menu.onOpen(b));
         b.setAttribute('aria-haspopup', 'menu');
         b.setAttribute('aria-label', `${o.title}: ${o.menu.value}`);
-        b.append(make('span', 'lex-setting-value-words', String(o.menu.value || '')), markSvg(UPDOWN, 16, 2));
+        const words = make('span', 'lex-setting-value-words', String(o.menu.value || ''));
+        const dot = statusDot(null);
+        dot.classList.add('lex-setting-dot');
+        b.append(dot, words, markSvg(UPDOWN, 16, 2));
         const tone = (t) => {
           b.classList.toggle('is-attention', t === 'attention');
           b.classList.toggle('is-faint', t === 'faint');
         };
         tone(o.menu.tone);
+        dot.set(o.menu.dot || null);
         el.appendChild(b);
-        el.setValue = (v, t) => {
-          b.firstChild.textContent = String(v || '');
+        el.setValue = (v, t, d) => {
+          words.textContent = String(v || '');
           b.setAttribute('aria-label', `${o.title}: ${v}`);
           tone(t);
+          dot.set(d || null);
         };
       } else if (o.toggle) {
         const sw = toggle(o.toggle.on, (on, input) => o.toggle.onChange && o.toggle.onChange(on, input), o.title);
@@ -1553,10 +1542,13 @@
   // ── В7.59 the rows of the kinds of notifications (24.11.2026) ───────────────────────────────────────────────
   // One row per kind of notification with one menu of positions (В7.60; the board NotifMenu), the same where the
   // kinds are shown: the screen Settings → Notifications and the block «Notifications» of the settings of Profi.ru
-  // (the iPhone: `NotificationKindsList`). The server keeps what it kept (notification_modes.sql, profi_bot_chat.sql):
-  // a mode — 'banner' or 'none' — and the switch «breakthrough»; the positions are read from the two:
+  // (the iPhone: `NotificationKindsList`). The server keeps what it kept (notification_modes.sql, profi_bot_chat.sql,
+  // notification_levels.sql): a mode — 'banner', 'dot' or 'none' — and the switch «breakthrough»; the four positions
+  // (the four levels, Gennady 09–10.12.2026) are read from the two:
   //   Alarm  = mode 'banner' and breakthrough on — rings even in silent mode and focus;
-  //   Banner = mode 'banner' and breakthrough off;
+  //   Banner = mode 'banner' and breakthrough off — a notification and the count;
+  //   Dot    = mode 'dot' — a dot on its line: no notification, no count; its colour is the kind's (`dot`: yellow — it
+  //            waits for Gennady, blue — done), the status dot of a line (В7.136) beside the word «Dot» of the row;
   //   Off    = mode 'none'.
   // «Count only» is gone (Gennady, 04.12.2026, badge_only_delivered.sql: what comes as a notification counts on the
   // icon, what does not come does not); a 'count' an older server still says is shown as Off. The rows of the agents
@@ -1565,21 +1557,26 @@
   const KIND_POSITIONS = [
     { id: 'alarm', label: 'Alarm', note: 'Rings even in silent mode and focus', icon: 'bellRing', tone: 'attention' },
     { id: 'banner', label: 'Banner', note: 'A notification and the count', icon: 'bell' },
-    { id: 'none', label: 'Off', note: 'Neither', icon: 'bellOff', tone: 'faint' },
+    { id: 'dot', label: 'Dot', note: 'A dot on its line: no notification, no count', icon: 'dot' },
+    { id: 'none', label: 'Off', note: 'Nothing', icon: 'bellOff', tone: 'faint' },
   ];
   const offMode = (m) => m === 'none' || m === 'count';
   // A row of one chat or one agent set apart (`level`, chat_read_one.sql: the levels below the kinds — the agent, the
-  // chat): Banner, Off, and «As the rest» — the own position goes, the one above holds (its note says which).
+  // chat): Banner, Dot, Off, and «As the rest» — the own position goes, the one above holds (its note says which).
   const LEVEL_INHERIT = { id: 'inherit', label: 'As the rest', icon: 'bell' };
   const kindPositionOf = (k) => {
-    if (k.level === true) return offMode(k.mode) ? 'none' : 'banner';
+    if (k.level === true) return offMode(k.mode) ? 'none' : k.mode === 'dot' ? 'dot' : 'banner';
     const loud = k.breakthrough === true;
     if (k.switch_only === true) return loud ? 'alarm' : 'banner';
     const mode = k.mode || 'banner';
     if (offMode(mode)) return 'none';
+    if (mode === 'dot') return 'dot';
     return loud ? 'alarm' : 'banner';
   };
-  const positionWord = (m) => (offMode(m) ? 'Off' : 'Banner');
+  const positionWord = (m) => (offMode(m) ? 'Off' : m === 'dot' ? 'Dot' : 'Banner');
+  // The status dot beside «Dot» (В7.136): the kind's colour — yellow «waiting» or blue «done»; a row with no colour
+  // of its own (a chat or an agent set apart) — none.
+  const dotStateOf = (k) => (k && k.dot === 'yellow' ? 'waiting' : k && k.dot === 'blue' ? 'done' : null);
   const kindChoicesOf = (k) => {
     if (k.level === true) {
       return [...KIND_POSITIONS.filter((p) => p.id !== 'alarm'),
@@ -1658,7 +1655,7 @@
       const row = settingRow({
         title: k.title, note: k.hint || '', id: keyOf(k),
         menu: {
-          value: pos.label, tone: pos.tone,
+          value: pos.label, tone: pos.tone, dot: pos.id === 'dot' ? dotStateOf(k) : null,
           onOpen: (anchor) => o.menu(anchor, kindChoicesOf(k).map((p) => ({
             label: p.label, note: p.note, checked: p.id === pos.id,
             ...(p.mark ? { svg: markSvg(p.mark, 18, 2) } : { icon: p.icon }),
@@ -1676,7 +1673,7 @@
       const plan = kindPlanOf(k, to.id);
       if (!plan.length || busy.has(key)) return;
       busy.add(key);
-      row.setValue(to.label, to.tone);
+      row.setValue(to.label, to.tone, to.id === 'dot' ? dotStateOf(k) : null);
       let fresh = null;
       let landed = 0;
       try {
@@ -1695,7 +1692,7 @@
       } catch (_) {
         if (!fresh && landed) fresh = await o.rpc('lex_notification_modes', {}).catch(() => null);
         if (Array.isArray(fresh) && fresh.length) paint(fresh);
-        else row.setValue(from.label, from.tone);
+        else row.setValue(from.label, from.tone, from.id === 'dot' ? dotStateOf(k) : null);
         o.tell('The choice did not reach the server. Try again.', true);
       } finally {
         busy.delete(key);
@@ -2174,7 +2171,7 @@
 
   // AGAIN_MS is the pauses of a failed read: «Flow» (lex-flow.js) tries again by the same ladder.
   global.LexSection = { createFrame, frameOf, peers, row, listTime, markRead, moreButton, openMenu, iconButton, gearButton, make, button, newOpId, keep,
-    count, setUnread, setSectionUnread, unread, queue, onQueue, dismissHold, dismissDone, dismissFailed, holdRead, readDone, readFailed, readHeld, readAnswer, answerDone, answerHeld, lexLast, unreadAtRead, readHorizon, isImportant, markImportant, chatUnread, isMuted, markMuted, isAgentMuted, markAgentMuted,
+    count, setUnread, setSectionUnread, unread, onMarks, askLast, holdRead, readDone, readFailed, readHeld, readAnswer, answerDone, answerHeld, lexLast, unreadAtRead, readHorizon, isImportant, markImportant, chatUnread, isMuted, markMuted, isAgentMuted, markAgentMuted,
     draft, setDrafts, paintDrafts, AGAIN_MS,
     splitTitle, MARKS, markSvg, sectionMark, agentFace, sectionFace, agentState, agentRow, statusDot, agentStatus, chatStatusDot, chatLive, hearChat, isLive, isQueued,
     // Lex writes an answer or a turn waits in the queue in any chat of the account (any window, any device); fn — called when none does any more.

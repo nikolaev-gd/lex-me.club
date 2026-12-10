@@ -76,6 +76,8 @@
   const NOTIFY = [
     { value: 'all', label: 'All messages', note: 'A banner and a number for every message' },
     { value: 'waiting', label: 'Only questions', note: 'A banner and a number only when it asks you' },
+    // the dot of its line only (notification_levels.sql, 10.12.2026; the default of an agent): lex_agent_notify_set 'dot'
+    { value: 'dot', label: 'Dots only', note: 'A dot on its line, no banner and no number' },
     { value: 'none', label: 'Never', note: 'No banner, no number, no dot' },
   ];
   // What the pause stops (pause_main of the base): the Profi agent, the teacher, the assistant go on with their main work.
@@ -884,7 +886,7 @@
           title: c.title || 'Chat',
           window: { kind: 'folder_message', chatKey: c.chatKey, agent },
           pinned: null,
-          unread: (Number((S.unread().chats || {})[c.chatKey]) || 0) > 0,
+          unread: (Number((S.unread().chats || {})[c.chatKey]) || 0) > 0 || S.lexLast(c.chatKey),
           // A base before the archive gives no flag, and the menu has no Archive.
           archived: typeof c.archived === 'boolean' ? c.archived : undefined,
           // Mute of this one chat (chat_read_one.sql): absent while the server has none

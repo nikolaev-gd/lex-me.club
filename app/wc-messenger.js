@@ -189,7 +189,7 @@
     function reload() {
       if (feed) return Promise.resolve(feed.answer);
       if (reading) return reading;
-      reading = Promise.resolve(d.read('lex_flow', { p_filter: 'all' }, (v, isFresh) => {
+      reading = Promise.resolve(d.read('lex_flow', { p_filter: 'all', p_calendar: true }, (v, isFresh) => {
         if (!valid(v)) return;
         if (F) F.take(v.messengers, isFresh);
         if (!isFresh && answer) return;

@@ -102,6 +102,9 @@
     bell: 'M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0',
     countOne: 'M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0M10.5 9.5L12.5 8v8',
     bellOff: 'M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7M10.3 21a1.94 1.94 0 0 0 3.4 0M2 2l20 20',
+    // «Dot» (notification_levels.sql, 10.12.2026): a dot on its line, no banner, no count — a round dot, drawn by the strokes
+    // of two circles one in the other (the icons are strokes, never a fill).
+    dot: 'M12 8.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7zM12 10.5a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3z',
     // A voice talk in the feed (docs/spec/30-voice.md, «Разговор в ленте»): the chevron of its row, «Didn't catch
     // that», «Connection lost», the card «Lex can't hear you».
     chevronDown: 'M6 9l6 6 6-6',

@@ -504,6 +504,8 @@
 .lex-setting-menu.is-attention > .lex-setting-value-words { color: var(--lex-section-attention, var(--attention, #8a5f00)); }
 .lex-setting-menu.is-faint > .lex-setting-value-words { color: var(--lex-section-faint, rgba(127, 127, 127, .8)); }
 .lex-setting-menu .lex-mark, .lex-setting-value .lex-mark { width: 16px; height: 16px; stroke-width: 2; color: var(--lex-section-muted, rgba(127, 127, 127, .95)); }
+/* «Dot» of a kind of notifications (notification_levels.sql): the status dot 6 of the kind's colour (В7.136) before the word */
+.lex-setting-menu > .lex-setting-dot { margin: 0 2px 0 0; }
 
 /* В7.118 a group of settings: the label over its blocks, 6 under it (none over it: the screen's gap is over it); the foot
  * under a block 13 muted, 6 over it; the lead of a screen 15 soft; 14 at the sides, as the words of a row. */

@@ -175,6 +175,7 @@
   const rpc = (name, args, signal) => (ECHO.has(name)
     ? rest('/rest/v1/rpc/' + name, { method: 'POST', ...(signal ? { signal } : {}), headers: { 'Content-Type': 'application/json', 'x-lex-echo': echoId() }, body: JSON.stringify(args || {}) })
     : name === 'lex_flow' && flowFirstAsk(args) ? flowFirst(args, signal)
+    : name === 'lex_flow' ? flowPlain(args, signal)
     : post('/rest/v1/rpc/' + name, args || {}, null, signal));
 
   // «Flow» by its changes (supabase/migrations/flow_changes.sql, 03.12.2026; docs/spec/20-chat.md, «Поток»): the first
@@ -183,7 +184,24 @@
   // row). The rows come lean (lex_flow_lean) and are put back here (flowExpand), so every part of the page — Flow, the
   // lists of the board, the copy on the device — takes the rows of lex_flow as before. The next portions (a cursor) are
   // lex_flow itself. A base without lex_flow_changes (the standby side, one of before) answers 404: lex_flow, as before.
-  const flowFirstAsk = (args) => !args || Object.keys(args).every((k) => k === 'p_filter');
+  // p_calendar (notification_levels.sql, 10.12.2026): the row «Calendar» in the feed; a base before it knows no such
+  // argument (404 PGRST202) — the feed is asked without it from then on, the drawer stays as before.
+  const flowFirstAsk = (args) => !args || Object.keys(args).every((k) => k === 'p_filter' || k === 'p_calendar');
+  let calendarOld = false;
+  const noCalendar = (e) => !!e && (e.status === 404 || /PGRST202|p_calendar/.test(String(e.message || '')));
+  const flowArgs = (args) => {
+    const a = Object.assign({}, args || {});
+    if (calendarOld) delete a.p_calendar;
+    return a;
+  };
+  // lex_flow itself (the next portions, a base without lex_flow_changes): without p_calendar on a base before it.
+  async function flowPlain(args, signal) {
+    try { return await post('/rest/v1/rpc/lex_flow', flowArgs(args), null, signal); } catch (e) {
+      if (calendarOld || !(args && 'p_calendar' in args) || !noCalendar(e)) throw e;
+      calendarOld = true;
+      return post('/rest/v1/rpc/lex_flow', flowArgs(args), null, signal);
+    }
+  }
   const FLOW_MARK = /^[0-9a-f]{12}$/;
   let flowHeld = null;   // { account, filter, rows }: the rows of the last answer, put back, each with its mark h
   let flowOld = false;
@@ -216,7 +234,7 @@
   }
   async function flowFirst(args, signal, whole) {
     const filter = (args && args.p_filter) || 'all';
-    if (flowOld) return post('/rest/v1/rpc/lex_flow', args || {}, null, signal);
+    if (flowOld) return flowPlain(args, signal);
     const who = accountId();
     let rows = null;
     if (!whole) {
@@ -229,14 +247,23 @@
       }
     }
     let out;
+    const ask = () => rest('/rest/v1/rpc/lex_flow_changes', {
+      method: 'POST', ...(signal ? { signal } : {}), headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(Object.assign({ p_filter: filter, p_have: rows ? rows.map((x) => x.h).join('') : '' },
+        args && args.p_calendar === true && !calendarOld ? { p_calendar: true } : {})),
+    });
     try {
-      out = await rest('/rest/v1/rpc/lex_flow_changes', {
-        method: 'POST', ...(signal ? { signal } : {}), headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ p_filter: filter, p_have: rows ? rows.map((x) => x.h).join('') : '' }),
-      });
+      out = await ask();
     } catch (e) {
-      if (e && e.status === 404) { flowOld = true; return post('/rest/v1/rpc/lex_flow', args || {}, null, signal); }
-      throw e;
+      // a base before p_calendar: the same ask without it (its rows, marked as before, stand)
+      if (e && e.status === 404 && !calendarOld && args && args.p_calendar === true) {
+        calendarOld = true;
+        try { out = await ask(); } catch (e2) {
+          if (e2 && e2.status === 404) { flowOld = true; return flowPlain(args, signal); }
+          throw e2;
+        }
+      } else if (e && e.status === 404) { flowOld = true; return flowPlain(args, signal); }
+      else throw e;
     }
     if (!out || typeof out !== 'object') return out;
     let next;

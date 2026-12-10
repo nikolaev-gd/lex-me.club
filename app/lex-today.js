@@ -247,7 +247,8 @@
   const LIST = { list: true };
   const KNOWN = {
     waiting: { rows: true }, day: true, meeting: true, shopping: true,
-    // The queue of the red number on the icon (badge_queue.sql, Gennady 08.12.2026): what the number counts, row by row.
+    // The rows of the feed with a yellow number or a dot (notification_levels.sql, 10.12.2026): what the icon counts and what
+    // waits quietly, row by row.
     notifications: { rows: true },
     // The widget of the calendar (Gennady 05.12.2026): the months and today and tomorrow on the hours, as the iPhone's.
     month: true,
@@ -755,7 +756,7 @@
       // The corner of Lex lives in its tile (wc-board-chat.js live); drawn here only where no chat is live (a copy of the
       // board, a probe of «Add block»): its head «Lex» and the field «Ask Lex…».
       if (id === 'lexmain') return cornerStill();
-      // The queue of the number comes with the numbers of the unread (LexSection.queue), not with the answer of «Today».
+      // The rows of the feed with a mark come with the feed and the numbers (deps.notices), not with the answer of «Today».
       if (id === 'notifications') return noticesBlock(dims);
       if (!settled || !held) return S.todayPlace(dims.height);
       const view = tileView(id, dims);
@@ -769,17 +770,19 @@
       if (id === 'shopping') return shoppingBlock(dims);
       return null;
     }
-    // The block «Notifications»: the rows of lex_unread `queue`; nothing known yet (a server before it, the numbers not come)
-    // — the empty place at its height.
+    // The block «Notifications» (contract §6 of notification_levels.sql, 10.12.2026): the one feed of the drawer (lex_flow,
+    // the read of Flow — deps.notices) with only the rows that have a yellow number or a dot, in its order; each drawn as the
+    // drawer draws it, with ⋯ (the menu of the row: Mark as read and the rest), no cross. The feed not read yet — the empty
+    // place at its height; nothing marked — the empty state of before.
     function noticesBlock(dims) {
       const L = LT();
-      const rows = S.queue ? S.queue() : null;
+      const N = deps.notices;
+      if (N && N.want && !noticesWanted) { noticesWanted = true; N.want(true); }
+      const rows = N && N.rows ? N.rows() : null;
       if (!L || !L.notifications || rows == null) return S.todayPlace(dims.height);
-      return L.notifications(lexDims(dims), { rows }, {
-        open: deps.openNotice ? (r) => deps.openNotice(r, 'notifications') : null,
-        dismiss: deps.dismissNotice ? (r) => deps.dismissNotice(r) : null,
-      });
+      return L.notifications(lexDims(dims), { rows, count: N.numbers ? N.numbers() : 0 }, { line: N.line });
     }
+    let noticesWanted = false;
     function cornerStill() {
       const card = S.make('section', 'lex-today lex-board-chat lex-board-corner');
       card.setAttribute('aria-label', 'Lex');
@@ -994,8 +997,8 @@
         return x == null ? null : base + x;
       }
       if (kind === 'doc' || kind === 'pages' || kind === 'entity' || kind === 'section' || LB.isChat(tile)) return null;
-      // the queue's rows and the minute of their times: the same — the same node
-      if (id === 'notifications') return base + textOf([S.queue ? S.queue() : null, Math.floor(Date.now() / 60000)]);
+      // the rows with a mark and their marks, and the minute of their times: the same — the same node
+      if (id === 'notifications') return base + textOf([deps.notices && deps.notices.rows ? (deps.notices.rows() || []).map((r) => [r.kind, r.key, r.at, r.sub, r.title, r.pinned]) : null, S.unread ? [S.unread().chats, S.unread().lex, S.unread().ask] : null, Math.floor(Date.now() / 60000)]);
       if (!held) return base;
       const part = { waiting: [held.waiting, questions, agentsBeside()], day: [held.day, hasTile('shopping') ? null : held.shopping, Math.floor(Date.now() / 60000)],
         agents: [held.agents, held.waiting], news: [held.news], shopping: [held.shopping, [...ticked]], meeting: [meetingOf(), Math.floor(Date.now() / 60000)],
@@ -1014,12 +1017,12 @@
         return blockOf(tile.id, dims, tile, true);
       } catch (e) { console.warn('[today] preview:', e && e.message); return null; }
     }
-    let noticesOnly = false;   // a drawing of the board for the block «Notifications» alone (onQueue)
+    let noticesOnly = false;   // a drawing of the board for the block «Notifications» alone (deps.notices.on)
     function boardOf(sp) {
       if (boards.has(sp)) return boards.get(sp);
       if (!LB) return null;
       const memo = new Map();   // id → { sig, node }: the node of a tile while what it shows is the same
-      // The drawing for the block «Notifications» alone (onQueue): every other tile keeps the node it stands with, even
+      // The drawing for the block «Notifications» alone (deps.notices.on): every other tile keeps the node it stands with, even
       // when the numbers it shows changed — it is drawn again by its own reason (the answer of «Today», a signal), not twice.
       const standing = new Map();
       const noticesGuard = (paint) => (id, dims, block) => {
@@ -1569,9 +1572,9 @@
       return reload();
     } });
 
-    // The block «Notifications» follows the numbers of the unread (their answer, the signal «unread» that brings them, a row
-    // taken off here): only its own tile is drawn again (sigOf, noticesOnly), no read of «Today» for it.
-    if (S.onQueue) S.onQueue(() => {
+    // The block «Notifications» follows the feed and the marks of its rows (an answer of lex_flow, the numbers of the unread,
+    // a row read here): only its own tile is drawn again (sigOf, noticesOnly), no read of «Today» for it.
+    if (deps.notices && deps.notices.on) deps.notices.on(() => {
       if (!boardOn() || !hasTile('notifications')) return;
       const b = boards.get(space);
       if (!b) return;
@@ -1601,6 +1604,8 @@
           // The held height is of one showing: the next one hugs the cards.
           hold = 0;
           paint();
+          // the block «Notifications» off the screen: the feed is not followed for it any more
+          if (noticesWanted && deps.notices && deps.notices.want) { noticesWanted = false; deps.notices.want(false); }
         }
       },
       // 'board' on a wide window, 'blocks' over the list of the people: the same answer drawn again in the other way.

@@ -935,7 +935,12 @@
       const take = (j) => {
         const events = (Array.isArray(j && j.events) ? j.events : []).map(eventOf).filter((e) => e && !e.twin)
           .sort((a, b) => a.start - b.start || (a.id < b.id ? -1 : 1));
+        // The same days and the same records as on the screen (the read of a section opened by a notification or by the row
+        // «Calendar» of the feed, its copy just drawn): nothing to draw again — the hours stay the nodes they are.
+        const same = !!data && !!readSpan && readSpan.from.getTime() === want.from.getTime() && readSpan.to.getTime() === want.to.getTime() && JSON.stringify(data.events) === JSON.stringify(events)
+          && data.mode === ((j && j.mode) || 'base') && data.version === (j && j.version) && drawnOf() === drawnAs;
         data = { mode: (j && j.mode) || 'base', version: j && j.version, events };
+        if (same) { readSpan = want; refreshSheet(); return; }
         // What the base already says is seen needs no hiding of its own any more.
         for (const item of [...seenAhead]) if (events.some((e) => e.item === item && e.seen)) seenAhead.delete(item);
         readSpan = want;
@@ -1071,7 +1076,12 @@
       syncHead();
     }
 
+    // What the view on the screen was drawn for (the day, the mode, the views, the width): a read with the same records skips
+    // drawing again only when the screen already shows that (a reveal that moved the day or the mode is drawn).
+    let drawnAs = '';
+    const drawnOf = () => [selected && selected.getTime(), mode, view, lview, wide, scrollAt === null ? 'top' : 'kept'].join('|');
     function paint() {
+      drawnAs = drawnOf();
       root.classList.toggle('is-wide', wide);
       root.dataset.mode = mode;
       paintTop();

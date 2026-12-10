@@ -204,7 +204,7 @@
       // The notifications of the account, for every device: the Mac app and the iPhone show them, the page
       // shows the numbers. Their own screen in the place of this one.
       if (ctx && ctx.rpc) {
-        body.push(field('Notifications', 'For each kind: alarm, banner or off',
+        body.push(field('Notifications', 'For each kind: alarm, banner, dot or off',
           el('button.lex-field-btn', {
             type: 'button', text: 'Open',
             onclick: () => on.notifications(),

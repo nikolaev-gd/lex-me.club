@@ -1110,8 +1110,9 @@
       today.markRead(key);
       const c = state.conversations.find((x) => x && x.id === key);
       if (c && c.unread) { c.unread = false; WcSidebar.setItems(state.conversations, state.conversationId, { error: state.convsError, done: state.convsDone }); }
-      // The server hears where the device is now, not at the next tick (3 s): its notifications of this chat go too.
-      if (again) setTimeout(reportPresence, 0);
+      // The server hears where the device is once the chat's own «seen» is written (readSettled), not at the next tick (3 s):
+      // its notifications of this chat go too. Not before it (10.12.2026, notice-open): a presence that reached the base first
+      // read the chat itself and its `unread` (no echo) made the window read the numbers a second time.
     } catch (e) { console.warn('[wc] read here:', e && e.message); }
   }
   // The answer of the model read by Gennady's first action in the chat after it, «down» or his own word (answer_read_by_scroll.sql,
@@ -1155,6 +1156,7 @@
     const S = global.LexSection;
     if (S && S.readDone) { if (ok) S.readDone(key); else S.readFailed(key); }
     readUnread();
+    setTimeout(reportPresence, 0);
   }
   // A text sent from this window to a person (an order chat, a chat of the folders): its line in the lists at once; the other
   // tiles of the same chat read it (the frame that sent reads its own).
@@ -2149,6 +2151,16 @@
       () => showProfi('feed', order || null).catch((e) => console.warn('[wc] flow feed:', e && e.message))),
     showBot: () => boardFirst({ ref: BOT_REF() }, () => openBotChat().catch((e) => console.warn('[wc] flow bot:', e && e.message))),
     openQuestions: () => boardFirst({ ref: QUESTIONS_REF() }, () => openQuestions()),
+    // The row «Calendar» (contract §3, notification_levels.sql): the calendar on the day of its last event — the section at
+    // live.reveal(lex), the way a press on that event's banner opens it (openFromNotificationTo) — and the row read at once.
+    // A press in Flow: no arrow back (as every row of the feed), the board first where the window has one.
+    openCalendar: (open) => {
+      calendarRead();
+      const lex = Object.assign({ kind: 'calendar', chatKey: CALENDAR_KEY }, open && typeof open === 'object' ? open : { start: Date.now() });
+      boardFirst({ section: 'calendar', reveal: lex }, () => showSection('calendar', { enter: (live) => live.reveal(lex) })
+        .catch((e) => console.warn('[wc] flow calendar:', e && e.message)));
+    },
+    markRead: (key, act) => markRowRead(key, act),
     openAgent: (agent, chatKey) => {
       boardFirst({ ref: { kind: 'folder_message', chatKey, agent: String(agent && agent.key ? agent.key : agent), title: 'Agent' } },
         () => openAgentBeside(agent, chatKey).catch((e) => toast('The chat did not open. ' + ((e && e.message) || ''), { error: true })));
@@ -2170,6 +2182,46 @@
   function agentRead(chatKey) {
     if (!seenHere()) return;
     agentsCall({ op: 'read', chatKey }).catch((e) => console.warn('[wc] agent read:', e && e.message));
+  }
+  // A row of the block «Notifications» of Today: the row of the drawer, naming its chat for the board as the lists of the
+  // board name theirs (wc-messenger.js lineOf) — a press opens that chat in this tile and only there (wc-board-chat.js),
+  // not in the window and then again in the tile. «Calendar», «New orders», «Questions» open as in the feed.
+  function noticeLine(r) {
+    const n = flow.feed.line ? flow.feed.line(r) : null;
+    if (!n || !r) return n;
+    const title = String(r.title || '').replace(/\s+/g, ' ').trim();
+    let ref = null;
+    if (r.kind === 'lex') ref = { chatKey: String(r.key), title: title || 'Chat', kind: 'lex' };
+    else if (r.kind === 'agent') {
+      const agent = String((r.agent && r.agent.key) || (r.face && r.face.agent) || '');
+      if (agent) ref = { kind: 'folder_message', chatKey: String(r.key), agent, title: String(r.sub || '').replace(/\s+/g, ' ').trim() || title || 'Chat' };
+    } else if (r.kind === 'person' && r.line && global.LexBoard) ref = global.LexBoard.chatRef(r.line);
+    if (ref) { n.dataset.boardOpen = '1'; n.__boardRef = ref; }
+    return n;
+  }
+  // The row «Calendar» read by its opening (lex_chat_seen with p_open, contract §3): its yellow number and its dot go here at
+  // once — the Dock and the chips with them (readHere, readAnswer) — and the write confirms it.
+  const CALENDAR_KEY = '__lex_calendar__';
+  function calendarRead() {
+    const S = global.LexSection;
+    if (S && S.readAnswer) S.readAnswer(CALENDAR_KEY);
+    seenWrite(CALENDAR_KEY, true).then(() => { if (S && S.answerDone) S.answerDone(CALENDAR_KEY, true); },
+      (e) => { if (S && S.answerDone) S.answerDone(CALENDAR_KEY, false); console.warn('[wc] calendar seen:', e && e.message); });
+  }
+  // Mark as read or Mark as unread of the rows «Calendar» and «New orders» (their ⋯, contract §3): chat_act with the row's
+  // key; read — the number and the dot go here at once, as an opening takes them.
+  async function markRowRead(key, act) {
+    if (!key || (act !== 'read' && act !== 'unread')) return;
+    const S = global.LexSection;
+    if (act === 'read') { readHere(key, true); if (S && S.readAnswer) S.readAnswer(key); }
+    try {
+      // the base says `unread` after it (chat_act is no echo write): the numbers are read by that signal, not twice
+      await newsRpc('chat_act', { p_op_id: S.newOpId(), p_chat_key: key, p_act: act });
+      if (act === 'read') { if (S && S.answerDone) S.answerDone(key, true); if (S && S.readDone) S.readDone(key); }
+    } catch (e) {
+      if (act === 'read') { if (S && S.answerDone) S.answerDone(key, false); readSettled(key, false); }
+      toast('It did not work. Try again.', { error: true });
+    }
   }
   // The task chat of an agent opened from Flow or from the board: it stands beside the list, no folder beside it (the
   // folder is the section's: the rail's Agents). The arrow is the press's (none from Flow, «Today» from the board).
@@ -2447,21 +2499,16 @@
     head: paintBoardHead,
     // A letter of the small block News, pulled out of its row: its chat once opened here, else the letter itself.
     newsPull: (row) => (row && row.card && boardUnit ? boardUnit.letterPull({ id: String(row.card), title: row.sub || row.title }, newsOpened.get(String(row.card))) : null),
-    // The block «Notifications» (badge_queue.sql): a row pressed takes only itself off and opens what its notification is
-    // about — in that tile, as every press in a tile (the thing a click on its banner shows, thingOf); no board — as that
-    // click opens it. Its × takes it off and opens nothing.
-    openNotice: (r, from) => {
-      dismissNotice(r);
-      const lex = r && r.open && typeof r.open === 'object' ? r.open : null;
-      if (!lex) return;
-      const wanted = todayWanted();
-      thingOf(lex, wanted).then((thing) => {
-        if (!wanted()) return;
-        if (thing && from && boardOn() && boardOpen.press(from, thing.ref ? { ref: thing.ref } : thing)) return;
-        openFromNotification(lex).catch((e) => console.warn('[wc] notice:', e && e.message));
-      }).catch((e) => console.warn('[wc] notice:', e && e.message));
+    // The block «Notifications» (contract §6 of notification_levels.sql, 10.12.2026): the rows of the one feed (lex_flow, the
+    // read of Flow — no read of its own) that have a yellow number or a dot, in the order of the feed, drawn as the drawer
+    // draws them (with ⋯); a row pressed opens as in the feed. It follows the answers of the feed and the marks.
+    notices: {
+      rows: () => (flow.feed.marked ? flow.feed.marked() : null),
+      numbers: () => (flow.feed.numbers ? flow.feed.numbers() : 0),
+      line: (r) => noticeLine(r),
+      want: (on) => flow.feed.want('notices', on),
+      on: (fn) => { flow.feed.onAnswer(fn); if (global.LexSection.onMarks) global.LexSection.onMarks(fn); },
     },
-    dismissNotice: (r) => dismissNotice(r),
     openAgents: (from) => {
       if (inTile(from, { section: 'agents' })) return;
       boardFirst({ section: 'agents' }, () => showSection('agents', { wanted: todayWanted(), from: mainTarget() })
@@ -3639,18 +3686,6 @@
     const n = macBadgeOf(u);
     if (n != null) shellBadge(Number(n) || 0);
   }
-  // One row of the queue of the number goes (badge_queue.sql, lex_badge_dismiss): out of the block and off the Dock at once,
-  // the answer of its write brings the numbers after it (the signal «unread» tells the other windows and devices).
-  function dismissNotice(r) {
-    if (!r || r.key == null) return;
-    const S = global.LexSection;
-    const key = String(r.key);
-    if (S.dismissHold) S.dismissHold(key);
-    if (shellBadgeSaid != null) shellBadge(Math.max(0, shellBadgeSaid - 1));
-    newsRpc('lex_badge_dismiss', { p_key: key })
-      .then((x) => { if (S.dismissDone) S.dismissDone(key); if (x && x.unread) takeUnread(x.unread, Date.now()); })
-      .catch((e) => { if (S.dismissFailed) S.dismissFailed(key); console.warn('[wc] dismiss:', e && e.message); readUnread(); });
-  }
   // The numbers of the unread (supabase/migrations/unread_counts.sql): at the start, at every signal
   // «unread» of the account (a message came or was seen on any device) and after the channel opens again.
   async function readUnread() {
@@ -4385,17 +4420,25 @@
   async function openFromNotification(lex, o) {
     if (!lex) return false;
     if (lex.kind === LINK_KIND) { await openLexLink(String(lex.place || ''), lex.msg || null, o); return false; }
-    // A word of an agent in the chat where it happened (agent_in_chat, push-decide.ts): its thread — the task chat of the
-    // agent about the thing — by its link of Lex, as a press on the word opens it (on the board too, not the chat of it).
+    // A word of an agent in the chat where it happened (agent_in_chat, push-decide.ts). A banner of before (it carries `go`,
+    // the task chat of the agent about the thing): that thread by its link of Lex, as before.
     if (lex.kind === 'agent_in_chat' && typeof lex.go === 'string' && /^chat\/a:[a-z0-9_-]{1,40}-[0-9]{1,18}$/.test(lex.go)) {
       await openLexLink(lex.go, null, o);
       return false;
     }
-    // A click on a banner of the calendar or of an order (the Mac): that notification is seen — the calendar and New orders
-    // on the screen read none of theirs any more (badge_queue.sql), each goes by itself.
-    if (o && (o.shell || o.click) && typeof lex.ref === 'string' && lex.ref && /^(calendar|profi_order$|profi_failed$)/.test(String(lex.kind || ''))) {
-      newsRpc('lex_badge_dismiss', { p_kind: String(lex.kind), p_ref: lex.ref })
-        .then((x) => { if (x && x.unread) takeUnread(x.unread, Date.now()); }).catch((e) => console.warn('[wc] seen:', e && e.message));
+    // Since notification_levels.sql (contract §4, 10.12.2026): the chat of the person (or of the order) where the agent said
+    // it, standing on that word (`ref`, the uid of its turn) — as a link of Lex with its message opens (openLexLink,
+    // revealMessage: the chat's own way to a message, no scroll of its own). A press on the word itself opens the task chat.
+    if (lex.kind === 'agent_in_chat' && typeof lex.chatKey === 'string' && lex.chatKey) {
+      const order = lex.order != null && lex.order !== '' ? String(lex.order) : '';
+      const to = order ? { kind: 'profi_message', chatKey: lex.chatKey, order }
+        : { kind: 'folder_message', chatKey: lex.chatKey, ...(lex.folder ? { folder: String(lex.folder) } : {}) };
+      if (await openFromNotification(to, o)) return true;
+      const ref = typeof lex.ref === 'string' && lex.ref ? lex.ref : '';
+      if (!ref) return false;
+      const key = order && String(state.conversationId || '').startsWith('__lex_profi__') ? String(state.conversationId) : lex.chatKey;
+      await revealMessage(key, ref);
+      return false;
     }
     shellAsk = { lex, said: !(o && o.shell), here: !!(o && o.here), link: (o && o.link) || null };
     const ask = shellAsk;

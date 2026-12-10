@@ -22,7 +22,9 @@
 //   LexTiles.chat(dims, { title, sub, letter, channel, unread, last, yourMove }, { open })
 //   LexTiles.doc(dims, { title, snippet, edited }, { open })
 //   LexTiles.empty(dims, { icon, title, line, button, onClick })
-//   LexTiles.notifications(dims, { rows }, { open, dismiss })   rows — lex_unread `queue` (badge_queue.sql)
+//   LexTiles.notifications(dims, { rows, count }, { line })   rows — the rows of the feed with a number or a dot (lex_flow),
+//                                                       count — the sum of their yellow numbers (the number of the icon);
+//                                                       line(r) — the row as the drawer draws it (lex-flow.js feed.line)
 (function (global) {
   'use strict';
 
@@ -605,44 +607,23 @@
   }
 
   // ── Notifications ──────────────────────────────────────────────────────────
-  // The queue of the red number on the icon (badge_queue.sql, Gennady 08.12.2026): as many rows as the number, the oldest
-  // on top; a row — the face of its kind, the words of its notification, its time and ×. All on the top level: no folds, no
-  // tabs. A press opens its place and takes only its row off; × takes the row off and opens nothing.
-  const CROSS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
-  function noticeFace(r) {
-    const o = r.open || {};
-    try {
-      if (r.section === 'calendar') return S().sectionFace('calendar', { size: 40 });
-      if (r.section === 'questions') return S().sectionFace('questions', { size: 40 });
-      if (r.kind === 'profi_order' || r.kind === 'profi_failed' || r.kind === 'profi_busy') return M().avatarMark('profi', 40);
-      if (o.agent) return S().agentFace(o.agent, { size: 40 });
-      return M().avatar(oneLine(r.title) || 'Lex', { size: 40 });
-    } catch (_) { return null; }
-  }
-  function noticeRow(r, act) {
-    const el = S().row({
-      chat: true,
-      lead: noticeFace(r), title: oneLine(r.title) || 'Lex', sub: r.mark ? 'Marked as unread' : oneLine(r.body),
-      time: r.at ? S().listTime(r.at) : '', onClick: act.open ? () => act.open(r) : null, id: r.key,
-    });
-    el.classList.add('lex-tile-notice');
-    if (act.dismiss) {
-      // the look of the button «⋯» of a line (lex-section-more, В7.11), the cross in it
-      const x = S().iconButton('lex-section-more', CROSS, r.mark ? 'Mark as read' : 'Dismiss', (e) => { e.stopPropagation(); act.dismiss(r); });
-      el.appendChild(x);
-    }
-    return el;
-  }
+  // The rows of the one feed of the drawer that have a mark (notification_levels.sql, contract §6, 10.12.2026): a yellow
+  // number — what the icon counts — or a status dot — what waits quietly, yellow or blue; in the order of the feed. A row is
+  // the row of the drawer itself (act.line: its face, its words, its number or dot, ⋯ with Mark as read and the rest of the
+  // menu of its chat); a press opens what it opens there. No queue of its own and no cross: a row goes when it is read.
+  // The number of the head is the number of the icon: the sum of the yellow numbers of the rows — the dots count nothing; 0
+  // — no number. All on the top level: no folds, no tabs. Nothing marked — the empty state of before.
   function notifications(dims, d, act) {
     const z = sizeOf(dims);
     d = d || {};
     act = act || {};
-    const rows = arr(d.rows).filter((r) => r.key != null);
+    const rows = arr(d.rows).filter((r) => r && r.key != null);
     const n = rows.length;
-    const first = act.open && rows[0] ? () => act.open(rows[0]) : null;
+    const count = Math.max(0, Math.floor(Number(d.count) || 0));
     if (z.one) {
-      const c = card('notifications', dims, { label: `Notifications: ${n}`, onOpen: first });
-      w1(c, mark('bell', 18), n, n === 1 ? 'Notification' : 'Notifications', { at: n > 0 });
+      const first = rows[0] && act.line ? () => { const l = act.line(rows[0]); const m = l && (l.querySelector('.lex-section-row-main') || l); if (m) m.click(); } : null;
+      const c = card('notifications', dims, { label: `Notifications: ${count}`, onOpen: first });
+      w1(c, mark('bell', 18), count, count === 1 ? 'Notification' : 'Notifications', { at: count > 0 });
       return c;
     }
     if (!n) {
@@ -650,9 +631,14 @@
       body(c, 'is-fill').appendChild(S().emptyState({ face: S().sectionFace('bell', { size: 48 }), title: 'Nothing waits' }));
       return c;
     }
-    const c = card('notifications', dims, { title: 'Notifications', count: n, icon: z.two ? null : mark('bell', 16) });
+    const c = card('notifications', dims, { title: 'Notifications', ...(count ? { count } : {}), icon: z.two ? null : mark('bell', 16) });
     const l = list(body(c));
-    for (const r of rows) l.appendChild(noticeRow(r, act));
+    for (const r of rows) {
+      const el = act.line ? act.line(r) : null;
+      if (!el) continue;
+      el.classList.add('lex-tile-notice');
+      l.appendChild(el);
+    }
     return c;
   }
 
