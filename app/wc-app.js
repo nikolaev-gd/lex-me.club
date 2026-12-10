@@ -7223,6 +7223,30 @@
   // them at its step with the words, the quote and the preset.
   // requestId → { opId, text, key (of the field), conv (the chat), reply (the line over the field), images, files }
   const behindSends = new Map();
+  // A press of the cross or Send now on a message whose send is still on its way (its bubble and buttons stand at once, the
+  // server has no row of it yet) waits for the server's answer to that send (10.12.2026, the stand of copy-stand.ts --cc:
+  // Send now pressed 40 ms after the send got «late» and did nothing; the cross so early would have said «Lex already has
+  // this message» and brought the bubble back). opId → the waiting presses; true — the server has it in its queue.
+  const ackWaits = new Map();
+  function serverHas(op) {
+    if (![...behindSends.values()].some((q) => String(q.opId) === op)) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const done = (ok) => { clearTimeout(limit); resolve(ok); };
+      // The send never answered: the press is let go (the send's own failure gives the words back).
+      const limit = setTimeout(() => {
+        const l = ackWaits.get(op);
+        if (l && l.includes(done)) l.splice(l.indexOf(done), 1);
+        resolve(false);
+      }, 15000);
+      ackWaits.set(op, [...(ackWaits.get(op) || []), done]);
+    });
+  }
+  function settleAck(q, ok) {
+    const l = ackWaits.get(String(q.opId));
+    if (!l) return;
+    ackWaits.delete(String(q.opId));
+    for (const f of l) f(ok);
+  }
   // again — a message the server refused as a turn of its own because Lex already answers there (onBusy): its bubble
   // stands pale already, it goes with its own number, pictures and files to its chat.
   async function sendQueued(text, opts, key0, reply0, again) {
@@ -7318,6 +7342,7 @@
     if (msg.type === 'STREAM_SERVER_TURN' && q && msg.queueFree) {
       // The answer was over when it came: it runs now as a turn of its own — this page's answer.
       behindSends.delete(msg.requestId);
+      settleAck(q, false);
       if (state.conversationId !== q.conv) return;
       WcThread.unwait(q.opId);
       ownOps.add(q.opId);
@@ -7329,6 +7354,11 @@
     }
     if (msg.type === 'STREAM_QUEUED' && q) {
       behindSends.delete(msg.requestId);
+      settleAck(q, msg.state === 'queued');
+      // Its pictures and files stay here while it waits: a Stop gives them back to the field (onQueueSignal, returned).
+      if (msg.state === 'queued' && ((q.images && q.images.length) || (q.files && q.files.length))) {
+        waitingKept.set(String(q.opId), { conv: q.conv, images: q.images || [], files: q.files || [] });
+      }
       // Taken, removed or failed before this answer came: the chat as the server has it.
       if (msg.state !== 'queued' && state.conversationId === q.conv) {
         WcThread.whenFree('queued', () => reloadOpenChat(q.conv, { force: true }));
@@ -7338,6 +7368,7 @@
     if (msg.type === 'STREAM_ERROR' && q) {
       // Refused (no money, no network): the bubble leaves, the words go back into the field of their chat.
       behindSends.delete(msg.requestId);
+      settleAck(q, false);
       if (state.conversationId === q.conv) WcThread.unwait(q.opId, { drop: true });
       giveBack(q.key, q.text, q.reply);
       // Its pictures and files back in the field too, while that field is still the field of its chat.
@@ -7364,11 +7395,43 @@
       if (state.conversationId === key && !state.requestId && WcThread.waitingOps().length) reloadOpenChat(key, { force: true });
     }, 2500);
   }
+  // The pictures and files of this page's messages waiting behind an answer, by their number: Stop gives them back.
+  const waitingKept = new Map();
+  // Stop sent nothing (09.12.2026, chat_queue_steer.sql lex_queue_return): the message went back into the field of its chat.
+  // Its words are in the chat's draft on the server (the signal «drafts» brings them into the field); a field that missed
+  // them (its words changed here a moment before) gets them here, each on its own paragraph. Its pictures and files come
+  // back on this page, which has them.
+  function onReturned(op, p) {
+    const key = String((p && p.chat) || '');
+    const text = String((p && p.text) || '').trim();
+    WcThread.unwait(op, { drop: true });
+    const kept = waitingKept.get(op);
+    waitingKept.delete(op);
+    if (kept && kept.conv === fieldKey) {
+      if (kept.images.length) WcAttach.restore({ images: kept.images });
+      if (kept.files.length) void WcAttach.putBack(kept.files);
+    }
+    if (!text || !key) return;
+    if (global.LexDrafts) global.LexDrafts.pull();
+    setTimeout(() => {
+      if (key !== fieldKey) {
+        const D = global.LexDrafts;
+        const d = D && D.get(key);
+        if (D && !(d && d.text && d.text.includes(text))) D.put(key, { text: d && d.text && d.text.trim() ? `${d.text.trimEnd()}\n\n${text}` : text, reply: (d && d.reply) || null });
+        return;
+      }
+      const now = WcComposer.text();
+      if (now.includes(text)) return;
+      WcComposer.setText(now.trim() ? `${now.trimEnd()}\n\n${text}` : text);
+    }, 1200);
+  }
   // The signal «chat» about a message behind the answer (lex_queue_put, lex_queue_drop): one sent on another device stands
-  // pale at the end at once; one removed is gone. true — the signal was about that and nothing else is to be done.
+  // pale at the end at once; one removed is gone; one Stop gave back goes to the field (onReturned). true — the signal was
+  // about that and nothing else is to be done.
   function onQueueSignal(p) {
     const queuedOp = p && p.queued ? String(p.queued) : '';
     if (!queuedOp) return false;
+    if (p.state === 'returned') { onReturned(queuedOp, p); return true; }
     if (p.state === 'queued') {
       // A message of this page stands already, with what it carries. Another device's: drawn, and drawn again with its
       // pictures and files once they land on it (attach_to_turn signals them: p.attachments).
@@ -7381,15 +7444,42 @@
     if (p.state === 'dropped') { WcThread.unwait(queuedOp, { drop: true }); return true; }
     return false;
   }
-  // Delete in the menu of a waiting message: out of the queue, while the answer has not read it.
+  // The cross of a waiting message (and Delete in its menu): it leaves at once; the server takes it back while the model has
+  // not read it — from the queue, or from Claude Code's own queue (llm-proxy queue-drop, chat_queue_steer.sql). The model had
+  // it: the bubble comes back, and the line says so honestly — read, or in its hands and read at its next step.
   async function dropQueued(opId) {
     const key = state.conversationId;
+    const op = String(opId);
+    if (global.LexMotionWatch) global.LexMotionWatch.act('drop-waiting');
+    WcThread.holdWaiting(op, true);
+    if (!(await serverHas(op))) {
+      WcThread.holdWaiting(op, false);
+      if (WcThread.waitingOps().includes(op)) toast('Not removed: the server did not answer.', { error: true });
+      return;
+    }
     let r = null;
-    try { r = await WcHistory.rpc('lex_queue_drop', { p_op_id: String(opId) }); } catch (_) { r = null; }
-    const status = r && (r.status || (typeof r === 'string' ? r : null));
-    if (status === 'ok') { WcThread.unwait(opId, { drop: true }); return; }
-    toast(status === 'late' ? 'Lex has already read this message.' : 'Not removed: the server did not answer.', { error: true });
-    if (status === 'late' && key) reloadOpenChat(key, { force: true });
+    try { r = await WcBus.call('WC_QUEUE_STEER', { what: 'drop', op }); } catch (_) { r = null; }
+    const status = r && r.status;
+    if (status === 'ok') { waitingKept.delete(op); WcThread.unwait(op, { drop: true }); return; }
+    WcThread.holdWaiting(op, false);
+    toast(status === 'late' ? (r.read ? 'Lex has already read this message.' : 'Lex already has this message — it reads it at its next step.')
+      : 'Not removed: the server did not answer.', { error: true });
+    // Read, and this screen did not see it taken (an answer it follows by the server's read): the chat as the server has it.
+    if (status === 'late' && r.read && key) setTimeout(() => { if (WcThread.waitingOps().includes(op)) reloadOpenChat(key, { force: true }); }, 1500);
+  }
+  // Send now of a waiting message (09.12.2026, as in Claude Code): the model stops what it does and reads it at once
+  // (llm-proxy queue-now → the service of Claude Code, interrupt with send_now). The bubble turns ordinary when the turn
+  // takes it (STREAM_TOOK, or the chat read anew for an answer followed by the server's read).
+  async function sendNowQueued(opId) {
+    const op = String(opId);
+    if (!(await serverHas(op))) { WcThread.sendNowFree(op); return; }
+    let r = null;
+    try { r = await WcBus.call('WC_QUEUE_STEER', { what: 'now', op }); } catch (_) { r = null; }
+    const status = r && r.status;
+    if (status === 'now' || status === 'read') return;
+    WcThread.sendNowFree(op);
+    if (status === 'next_step') toast('Lex reads it at its next step.');
+    else if (status !== 'late') toast('Not sent now: the server did not answer.', { error: true });
   }
 
   // ── Привязанная страница ─────────────────────────────────────────────────
@@ -7732,7 +7822,7 @@
       assistantUid: f.uid,
       userUid: global.LexTurnId ? global.LexTurnId.userTurnUid(f.opId) : null,
     });
-    WcBus.call('WC_FOLLOW', { requestId: f.requestId, opId: f.opId, chatKey: state.conversationId, text: f.text, stepSeq: f.stepSeq, stepDone: f.stepDone === true })
+    WcBus.call('WC_FOLLOW', { requestId: f.requestId, opId: f.opId, chatKey: state.conversationId, text: f.text, stepSeq: f.stepSeq, stepDone: f.stepDone === true, uid: f.uid || null })
       .catch((err) => console.warn('[wc] follow:', err && err.message));
   }
 
@@ -9515,6 +9605,7 @@
       onStopCurrent: () => { stopFromField(state.requestId); },
       // Delete of a message that waits behind the answer (chat_queue.sql lex_queue_drop).
       onDropQueued: (op) => { dropQueued(op); },
+      onSendNowQueued: (op) => { sendNowQueued(op); },
       // The thread got its first word or was cleared: the main page gives way or comes back.
       onEmpty: paintHome,
       // The name of the owner of the account: the greeting of the empty chat with the model, the mentions of him in a
@@ -9738,7 +9829,12 @@
         }
         // An answer followed on the server after a break (wc-backend.js followAfterBreak): what the
         // screen lacks of it comes from the chat as the server wrote it.
-        if (msg.type === 'STREAM_DONE' && msg.followed && state.conversationId) catchUpOpenChat(state.conversationId);
+        // The followed answer moved on (the turn read a message waiting behind it: its words go into a new answer, the
+        // closed one is whole on the server): the chat as the server has it, and the new answer is followed from there.
+        if (msg.type === 'STREAM_DONE' && msg.moved && state.conversationId) {
+          const key = state.conversationId;
+          WcThread.whenFree('moved', () => reloadOpenChat(key, { force: true }));
+        } else if (msg.type === 'STREAM_DONE' && msg.followed && state.conversationId) catchUpOpenChat(state.conversationId);
         if (msg.type === 'STREAM_DONE' && profiChat && !refusedChat) readChatAfterEnd(profiChat);
         // After every listener of this end: the thread has let the answer go.
         if (refusedChat) queueMicrotask(readRefused);

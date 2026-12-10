@@ -110,12 +110,13 @@
   //   'none'                       — the server does not have the message
   //   'silent'                     — the server was not heard (SILENT_UNKNOWN_MS / SILENT_KNOWN_MS)
   //   'quit'                       — the window let it go (o.open() said no), or stop(how) — how
+  //   'moved'                      — the turn read a message waiting behind it: the answer of the number is a new row
   // Never two readings at once: what comes during one makes one more after it, not one each. After a
   // reading that went, one timer waits for the deadline (quietMs); after one that failed, for the
   // next step of the ladder, never past the moment the server counts as not heard. The timer is a
   // deadline, not a question: every signal and every reading moves it.
   function follow(o) {
-    const seen = { text: String((o.seen && o.seen.text) || ''), stepSeq: o.seen && o.seen.stepSeq != null ? o.seen.stepSeq : null, stepDone: !!(o.seen && o.seen.stepDone) };
+    const seen = { text: String((o.seen && o.seen.text) || ''), stepSeq: o.seen && o.seen.stepSeq != null ? o.seen.stepSeq : null, stepDone: !!(o.seen && o.seen.stepDone), uid: (o.seen && o.seen.uid) || null };
     let over = false;
     let busy = false;
     let again = false;
@@ -144,6 +145,12 @@
       if (s.status === 'none') { end('none', s); return; }
       known = true;
       if (s.status === 'begun') {
+        // The turn read a message that waited behind it (chat_queue.sql lex_queue_take): the answer of this number is a new
+        // row now and the one shown is closed, whole, on the server. Its content does not continue the shown words — the
+        // window reads the chat anew (09.12.2026: the bubble stood cut at the last read, «…ещё не соглас»).
+        const uid = s.answer_uid ? String(s.answer_uid) : '';
+        if (uid && seen.uid && uid !== seen.uid) { end('moved', s); return; }
+        if (uid && !seen.uid) seen.uid = uid;
         if (!begun) { begun = true; if (o.onBegun) o.onBegun(); }
         const n = next(seen, s);
         if (n.text) { seen.text += n.text; if (o.onText) o.onText(n.text); }

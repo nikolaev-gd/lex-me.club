@@ -1879,7 +1879,7 @@
     const run = global.LexTurnFollow.follow({
       op: fate.opId,
       chat: fate.chatKey,
-      seen: { text: fate.text, stepSeq: fate.stepSeq, stepDone: !!fate.stepDone },
+      seen: { text: fate.text, stepSeq: fate.stepSeq, stepDone: !!fate.stepDone, uid: fate.uid || null },
       known: !!fate.follow,
       read: () => WcHistory.opState(fate.opId),
       signals: global.WcSignals || null,
@@ -1912,6 +1912,9 @@
       if (r.end === 'stopped here') end = { type: 'STREAM_DONE', requestId, stopped: true };
       else if (r.end === 'done' || r.end === 'stopped') end = { type: 'STREAM_DONE', requestId, stopped: r.end === 'stopped', followed: true };
       else if (r.end === 'lost') end = lost;
+      // The turn read a message waiting behind it: the answer followed is closed, its words go on in a new one (the page
+      // reads the chat anew and follows that one).
+      else if (r.end === 'moved') end = { type: 'STREAM_DONE', requestId, followed: true, moved: true };
       else if (r.end === 'none') end = fate.follow ? lost : Object.assign({}, broken, { error: NOT_THERE });
       else if (r.end === 'silent') {
         // No word from the server: no connection. Retry with the same number is safe; the turn is
@@ -1950,7 +1953,7 @@
       }
       if (f.quit) f.quit();
     }
-    turnFates.set(m.requestId, { opId, chatKey: m.chatKey || null, text, stepSeq: m.stepSeq == null ? null : m.stepSeq, stepDone: m.stepDone === true, follow: true });
+    turnFates.set(m.requestId, { opId, chatKey: m.chatKey || null, text, stepSeq: m.stepSeq == null ? null : m.stepSeq, stepDone: m.stepDone === true, follow: true, uid: m.uid || null });
     serverOps.set(m.requestId, opId);
     followAfterBreak(m.requestId, null).catch((err) => {
       console.warn(TAG, 'following an answer:', err && err.message);
@@ -1958,6 +1961,16 @@
       WcBus.broadcast({ type: 'STREAM_DONE', requestId: m.requestId, followed: true, lost: true });
     });
     return { ok: true };
+  });
+  // The cross and Send now of a message waiting behind the answer (llm-proxy queue-drop / queue-now, chat_queue_steer.sql):
+  // { status, read? } as the server answers; { status: 'error' } — no answer.
+  WcBus.on('WC_QUEUE_STEER', async (m) => {
+    const what = m && m.what === 'now' ? 'now' : 'drop';
+    if (!m || !m.op) return { status: 'error' };
+    try {
+      const r = await directDoor(`${A.supabaseUrl()}/functions/v1/llm-proxy/queue-${what}`, { op: String(m.op) }, 10000);
+      return r && r.status === 200 && r.json && r.json.status ? r.json : { status: 'error' };
+    } catch (_) { return { status: 'error' }; }
   });
   // The person left the chat of a followed answer: no end comes on the screen; the chat open again
   // follows the answer anew from the server's read.

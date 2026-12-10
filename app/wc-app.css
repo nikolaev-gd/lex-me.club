@@ -1719,6 +1719,12 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 }
 /* A message sent while Lex answers (wc-thread.js waitUser, chat_queue.sql): pale until the turn reads it (В7.134). */
 .wc-turn-user.is-waiting > :not(.wc-turn-foot) { opacity: 0.5; }
+/* Its «Send now» and cross around the clock (wc-thread.js waitActs, 09.12.2026): buttons of the row of actions
+   (lex-answer-row.css), «Send now» a word of 12/600, the cross an icon of the row. */
+.wc-turn-foot .wc-wait-now { padding: 0 6px; font-size: 12px; font-weight: 600; }
+.wc-turn-foot .wc-wait-now:disabled { opacity: 0.5; pointer-events: none; }
+/* The cross pressed: gone at once, back if the model had it already (wc-app.js dropQueued). */
+.wc-turn-user.is-waiting.is-dropping { display: none; }
 /* A row that stops being the last one (a send puts a new answer under it) goes at once, without a fade (03.12.2026: its
    buttons changed in the same moment, and while it faded its «⋯» was seen jumping to the left). */
 .wc-turn > .wc-turn-foot:not(.is-last) > :is(.lex-answer-row, .lex-answer-row-price) { transition: none; }

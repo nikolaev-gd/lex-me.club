@@ -1342,6 +1342,31 @@
     else BODY.into(entry.bubble, shown, opts);
     WcLane.why('chunk');
   }
+  // «Send now» and the cross of a message waiting behind the answer (09.12.2026, chat_queue_steer.sql): in the row of its foot,
+  // around the clock, seen without the mouse while it waits; gone with the clock when the model reads it (markQueued off).
+  function waitActs(turn, row, mark) {
+    if (row.querySelector(':scope > .wc-wait-act')) return;
+    const now = document.createElement('button');
+    now.type = 'button';
+    now.className = 'lex-answer-row-btn wc-wait-act wc-wait-now';
+    now.textContent = 'Send now';
+    now.title = 'Lex stops what it does and reads this message now';
+    now.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (now.disabled || !hooks.onSendNowQueued) return;
+      now.disabled = true;
+      hooks.onSendNowQueued(turn.dataset.op);
+    });
+    const drop = document.createElement('button');
+    drop.type = 'button';
+    drop.className = 'lex-answer-row-btn wc-wait-act wc-wait-drop';
+    drop.title = 'Remove';
+    drop.setAttribute('aria-label', 'Remove');
+    drop.innerHTML = '<svg class="lex-answer-row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+    drop.addEventListener('click', (e) => { e.stopPropagation(); if (hooks.onDropQueued) hooks.onDropQueued(turn.dataset.op); });
+    mark.before(now);
+    mark.after(drop);
+  }
   // The pace of an answer's words (LexTurnWork.pacer; the look — Settings, «Text while answering»): one per answer, made at
   // its first words, starting from what is on the screen already (an answer followed from the server's read).
   function paceOf(entry) {
@@ -2897,7 +2922,7 @@
         return;
       }
       turn.classList.toggle('is-queued', !!on);
-      if (!on) { if (mark) mark.remove(); return; }
+      if (!on) { if (mark) mark.remove(); if (row) for (const b of row.querySelectorAll(':scope > .wc-wait-act')) b.remove(); return; }
       if (!row || !global.LexMessage || typeof global.LexMessage.ticks !== 'function') return;
       if (!mark) {
         mark = global.LexMessage.ticks('queued');
@@ -2905,8 +2930,25 @@
         const price = row.querySelector(':scope > .lex-answer-row-price.is-start');
         if (time || price) (time || price).after(mark); else row.prepend(mark);
       } else global.LexMessage.setTicks(mark, 'queued');
+      if (turn.classList.contains('is-waiting') && turn.dataset.op) waitActs(turn, row, mark);
+    },
+    // The cross of a waiting message, pressed: the bubble leaves at once (hold) and comes back if the model had it (late).
+    holdWaiting(opId, on) {
+      const node = elTurns.querySelector(`:scope > .wc-turn-user.is-waiting[data-op="${CSS.escape(String(opId))}"]`);
+      if (!node) return false;
+      WcLane.change('hold-waiting', () => { node.classList.toggle('is-dropping', !!on); syncFeet(); });
+      return true;
+    },
+    // Send now of a waiting message is over (the server said it is read at the next step, or did not answer): it can be
+    // pressed again.
+    sendNowFree(opId) {
+      const node = elTurns.querySelector(`:scope > .wc-turn-user.is-waiting[data-op="${CSS.escape(String(opId))}"]`);
+      const b = node && node.querySelector(':scope > .wc-turn-foot > .lex-answer-row > .wc-wait-now');
+      if (b) b.disabled = false;
     },
     // ── A message sent while Lex answers (chat_queue.sql, 05.12.2026) ────────────────────────────────────────────
+    // Until the model reads it, its foot has «Send now» before the clock and the cross after it (09.12.2026, «как в Claude
+    // Code»; chat_queue_steer.sql): the cross takes it back, Send now gives it to the model at once (waitActs).
     // It stands at the end at once, pale, with the clock «In the queue», until the turn reads it at its next step (took)
     // or it goes as the next turn. data-op — its number: the server's frame and the menu's Delete find it by it.
     // Its pictures and files stand in it (07.12.2026): o.images [{src, width, height}], o.files (LexMessage.files).
@@ -2983,8 +3025,11 @@
     took(requestId, t) {
       const entry = live.get(requestId);
       if (!entry || !t) return;
-      const qs = Array.isArray(t.questions) && t.questions.length ? t.questions
-        : (Array.isArray(t.ops) ? t.ops : []).map((op) => ({ op }));
+      // Only a question with its number is a message: lex_queue_take (chat_queue_whole.sql) puts an empty {} after each one
+      // without attachments (`array || object || '{}'` appends both), and drawn it stood as an empty bubble under the
+      // message (10.12.2026, the stand of copy-stand.ts --cc).
+      const named = Array.isArray(t.questions) ? t.questions.filter((q) => q && q.op) : [];
+      const qs = named.length ? named : (Array.isArray(t.ops) ? t.ops : []).map((op) => ({ op }));
       WcLane.change('took', () => {
         const w = works.get(entry.turn);
         // the turn goes on: its sign moves to the new answer as it is (one sign, its wave not restarted)
