@@ -190,11 +190,16 @@
     const live = !!(o && o.live);
     const ms = h.status === 'running' && live && h.at ? h.ms + Math.max(0, Date.now() - h.at) : h.ms;
     const out = [];
-    if (!(o && o.fold)) { if (h.status === 'done') out.push('готово'); else if (h.status === 'stopped') out.push('остановлен'); }
+    if (!(o && o.fold)) { if (h.status === 'done') out.push('готово'); else if (h.status === 'stopped') out.push(stopWords(h)); }
     const n = Math.max(Number(h.steps) || 0, h.list ? h.list.length : 0);
     if (n) out.push(stepCountWords(n));
     if (ms > 0 || h.status === 'running') out.push(helpTime(ms));
     return out.length ? ` · ${out.join(' · ')}` : '';
+  }
+  // «остановлен», and why when the server says it (10.12.2026, Send now: «остановлен: ты попросил ответить сейчас»).
+  function stopWords(h) {
+    const why = /^остановлен:\s*(.+)$/i.exec(String((h && h.error) || '').trim());
+    return why ? `остановлен: ${why[1]}` : 'остановлен';
   }
   // «Не вышло: сайт не пустил программу» — the reason in its own words, a capital lowered unless a short word in capitals.
   function failWords(h) {
