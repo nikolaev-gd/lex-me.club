@@ -1123,7 +1123,8 @@
     const list = items.slice(0, ALBUM_MAX);
     const lay = albumLayout(list.length);
     const root = make('div', `lex-photos lex-album${list.length > 1 ? ' is-many' : ''}`);
-    root.style.width = `${lay.w}px`;
+    // Its width outside a bubble (the photos of a press); in a bubble it takes the bubble's width (lex-message.css).
+    root.style.setProperty('--lex-album-w', `${lay.w}px`);
     root.style.aspectRatio = `${lay.w} / ${lay.h}`;
     root.dataset.albumW = String(lay.w);
     list.forEach((p, i) => {

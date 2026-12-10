@@ -242,13 +242,17 @@
    Telegram (albumLayout in lex-message.js: the cells in shares of the album, 2 apart), 3 inside the bubble, the outer
    corners round 12 (the bubble's 15 less 3), the inner ones square. A photo with nothing under it carries its time over
    its bottom right corner on the veil of the palette. A press opens the viewer (В7.107). */
-.lex-bubble.has-media { padding-top: 4px; }
-.lex-bubble.has-album { padding-top: 3px; width: min-content; }
-/* An open digest (its table) takes the room of the lane, the photo stays its own size. */
+/* A message with a file is a whole bubble (Gennady 10.12.2026: «полноценный широкий пузырь, как у обычного сообщения»): as
+   wide as the widest text bubble of the lane (`.lex-bubble` max-width) from its first frame, a photo, an album, a video, a
+   document or a voice message alike; the photos and the video fill it, the words and the digest under them have its whole
+   width. A video message (кружок) and a sticker stay bare. */
+.lex-bubble.has-media { padding-top: 4px; width: 100%; }
+.lex-bubble.has-album { padding-top: 3px; }
 .lex-photos.lex-album {
-  position: relative; display: block; box-sizing: border-box; max-width: calc(100% + 10px); height: auto;
+  position: relative; display: block; box-sizing: border-box; width: var(--lex-album-w, 320px); max-width: calc(100% + 10px); height: auto;
   margin: 0 -5px 6px; overflow: hidden; border-radius: 12px; background: var(--lex-plate);
 }
+.lex-bubble .lex-photos.lex-album { width: calc(100% + 10px); }
 .lex-bubble.has-album .lex-photos.lex-album:last-child { margin-bottom: -2px; }
 .lex-bubble .lex-files > .lex-album:last-child { margin-bottom: 0; }
 .lex-photos.lex-album .lex-photo {
@@ -365,7 +369,7 @@
    or `round`): a circle 200 with a ring of what was played round it. */
 .lex-bubble .lex-video {
   position: relative; display: grid; place-items: center; overflow: hidden;
-  width: 300px; max-width: calc(100% + 10px); aspect-ratio: 16 / 9; max-height: 360px;
+  width: calc(100% + 10px); aspect-ratio: 16 / 9; max-height: 360px;
   margin: 0 -5px 6px; border-radius: 12px; background: var(--lex-plate);
 }
 .lex-bubble .lex-files > .lex-video:last-child { margin-bottom: 0; }
@@ -393,7 +397,7 @@
   width: 200px; height: 200px; max-width: none; aspect-ratio: 1; margin: 0 auto 6px; border-radius: 50%;
 }
 .lex-bubble.has-media:has(> .lex-files > .lex-video.is-round:only-child),
-.lex-bubble.has-media:has(> .lex-video.is-round) { background: none; padding: 0; }
+.lex-bubble.has-media:has(> .lex-video.is-round) { width: fit-content; background: none; padding: 0; }
 .lex-bubble .lex-video.is-round .lex-video-bar { display: none; }
 .lex-bubble .lex-video.is-round .lex-video-meta { top: auto; bottom: 14px; left: 50%; transform: translateX(-50%); }
 .lex-bubble .lex-video-ring {

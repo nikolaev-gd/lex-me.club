@@ -19,7 +19,9 @@
   // The words under a line: the last message in one line. Gennady's own has no «You:» before it (08.12.2026, as in
   // Telegram): the ticks at the right end of the line say it is his.
   function lastWords(c) {
-    return String(c.last || '').replace(/\s+/g, ' ').trim();
+    // what the database read off a photo or out of a document is not the person's words (LexProfi.listWords)
+    const P = global.LexProfi;
+    return P && P.listWords ? P.listWords(c.last) : String(c.last || '').replace(/\s+/g, ' ').trim();
   }
 
   // deps: folder (its id), title, signals, rpc, limit(chatKey) — the size of a reading of a chat, openChat(chatKey, wanted, held, keep) — a press on a line;

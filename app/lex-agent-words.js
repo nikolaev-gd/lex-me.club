@@ -57,10 +57,27 @@
   // The words of an action: its subject in one line, else the word of its kind; no action — nothing.
   const actionWords = (x) => (x ? oneLine(withoutOrderNo(x.subject)) || kindWord(x.kind) : '');
 
-  // Any words the screens show as text (a chat's title, a preview, a question, a row of Today): one line, no order number.
-  const shown = (s) => oneLine(withoutOrderNo(s));
+  // What the database read off the files of a message and left in its text (10.12.2026, Gennady: «наш разбор, а не слова
+  // клиента»): the text on a photo «[фото, текст на нём: …]» — numbered on Profi, «[фото 1, текст на нём: …] [фото 2,
+  // текст на нём: …]» — and the text of a document under «[текст файла]», «[полный текст документа «…»]»,
+  // «[документ к сообщению №…]» (to the end). The bubble folds it (readOff in lex-profi.js, ProfiDigest.swift on the
+  // iPhone); a line of a list drops it: a photo keeps its mark «[фото]», a cut line its mark too (withoutReadings).
+  const READ_PHOTO = /\[фото(?: (\d{1,2}))?, текст на нём: ([\s\S]*?)\](?=\s*(?:\[фото(?: \d{1,2})?, текст на нём: |\[(?:текст файла|полный текст документа)|$))/g;
+  const READ_DOC = /^\[(?:текст файла|полный текст документа[^\]\n]*|документ к сообщению №[^\]\n]*)\][ \t]*\n?([\s\S]*)$/m;
+  const READ_CUT = /\[фото(?: (\d{1,2}))?, текст на нём: [\s\S]*$/;
+  const photoMark = (_, n) => (n ? `[фото ${n}]` : '[фото]');
+  const withoutReadings = (text) => {
+    let s = String(text == null ? '' : text).replace(READ_PHOTO, photoMark).replace(READ_CUT, photoMark);
+    const doc = READ_DOC.exec(s);
+    if (doc) s = s.slice(0, doc.index);
+    return s;
+  };
+
+  // Any words the screens show as text (a chat's title, a preview, a question, a row of Today): one line, no order number,
+  // nothing the database read off a file.
+  const shown = (s) => oneLine(withoutOrderNo(withoutReadings(s)));
 
   // ORDER_NO is the pattern itself: the iPhone's build takes it into composer-box.json (dev-tools/ios-composer-box.mjs),
   // so the iPhone cuts the same numbers with the same words.
-  root.LexAgentWords = { KIND_WORDS, kindWord, actionWords, withoutOrderNo, shown, ORDER_NO };
+  root.LexAgentWords = { KIND_WORDS, kindWord, actionWords, withoutOrderNo, shown, ORDER_NO, READ_PHOTO, READ_DOC, withoutReadings };
 })(typeof window !== 'undefined' ? window : globalThis);

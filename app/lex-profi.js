@@ -170,7 +170,8 @@
     if (has(['image'])) {
       // a link of Profi to the photo whose stored copy now stands over the text («[[фото](https://cdn…)]»)
       s = s.replace(/\[фото(?: \d+)?\]\(https?:\/\/[^\s)]+\)/g, '').replace(/\[(\s*,\s*)*\]/g, '');
-      s = s.replace(/\[фото(, текста на нём нет|, текст с картинки не прочитан)?\][ \t]*/g, '');
+      // «[фото]», «[фото 1, фото 2]» (Profi numbers the photos of a message), «[фото, текста на нём нет]»
+      s = s.replace(/\[фото(?: \d{1,2})?(?:, фото(?: \d{1,2})?)*(, текста на нём нет|, текст с картинки не прочитан)?\][ \t]*/g, '');
     }
     if (has(['video'])) s = s.replace(/\[(видео|кружок)(, [^\]\n]*)?\][ \t]*/g, '');
     if (has(['file', 'video', 'audio'])) s = s.replace(/^\[файл: [^\]\n]*\][ \t]*/gm, '');
@@ -234,18 +235,47 @@
     return { state: silent ? 'silent' : a.state, media, reason: typeof a.reason === 'string' ? a.reason : '', at: a.at || null };
   }
 
-  // The person's own words of a message whose file the digest reads (as `ownWords` in ProfiView.swift): what the
-  // database put there about the file goes — the marks of the file, the text read off a photo (it stands at the end,
-  // «[фото, текст на нём: …]», as the agent cuts it), the text of a document, and all of a voice message, a video note
-  // or a video (its words are what was said in it). What is left is the caption the person wrote.
+  // What the database read off the files of a message and put into its text (10.12.2026, Gennady: «наш разбор, а не слова
+  // клиента»; the marks — LexAgentWords.READ_PHOTO and READ_DOC, lex-agent-words.js, one file for the page and the server):
+  // the text on a photo — numbered on Profi, with the clock and the battery of the phone's screen — and the text of a
+  // document. As readOff in ProfiDigest.swift. → { own, read, photo }: the rest of the text, and what was read as Markdown
+  // ('' — nothing): one part as it is, several — each under «**Photo N**»; every line break stays (LexMessage.body).
+  function readOff(text) {
+    const W = global.LexAgentWords;
+    if (!W || !W.READ_PHOTO) return { own: String(text || ''), read: '', photo: false };
+    const parts = [];
+    let s = String(text || '').replace(W.READ_PHOTO, (_, n, body) => {
+      if (body.trim()) parts.push({ n: n ? Number(n) : 0, text: body.trim() });
+      return '';
+    });
+    const photo = parts.length > 0;
+    const doc = W.READ_DOC.exec(s);
+    if (doc) {
+      if (doc[1].trim()) parts.push({ n: 0, text: doc[1].trim() });
+      s = s.slice(0, doc.index);
+    }
+    const read = parts.length > 1 || (parts[0] && parts[0].n)
+      ? parts.map((p, i) => `**Photo ${p.n || i + 1}**\n${p.text}`).join('\n\n')
+      : parts.length ? parts[0].text : '';
+    return { own: s.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim(), read, photo };
+  }
+
+  // The line of a chat in a list (its last message): what the database read off a file is not the person's words there
+  // either (LexAgentWords.withoutReadings).
+  function listWords(text) {
+    const W = global.LexAgentWords;
+    return (W && W.withoutReadings ? W.withoutReadings(text) : String(text || '')).replace(/\s+/g, ' ').trim();
+  }
+
+  // The person's own words of a message whose file the digest reads (as `ownWords` in ProfiDigest.swift): what the
+  // database put there about the file goes — the marks of the file, what it read off a photo or out of a document
+  // (readOff), and all of a voice message, a video note or a video (its words are what was said in it). What is left is
+  // the caption the person wrote.
   function ownWords(text, digest, files) {
     if (/^(voice|audio|video)$/.test(digest.media) || files.some((f) => /^(voice|audio|video)$/.test(f.kind))) return '';
-    let s = String(text || '')
-      .replace(/\[фото, текст на нём: [\s\S]*$/, '')
-      .replace(/\[(текст файла|полный текст документа[^\]\n]*)\][\s\S]*$/, '')
-      .replace(/\[документ к сообщению №[^\]\n]*\][\s\S]*$/, '');
+    let s = readOff(text).own;
     s = withoutFileMarks(s, files.length ? files : [{ kind: digest.media === 'image' ? 'image' : 'file' }]);
-    return s.replace(/\[фото(, текста на нём нет|, текст с картинки не прочитан)?\][ \t]*/g, '')
+    return s.replace(/\[фото(?: \d{1,2})?(, текста на нём нет|, текст с картинки не прочитан)?\][ \t]*/g, '')
       .replace(/^\[(файл|текста в файле нет|текста нет)[^\]\n]*\][ \t]*/gm, '')
       .replace(/\n{3,}/g, '\n\n').trim();
   }
@@ -863,10 +893,19 @@
   }
 
   // The words of a message with the digest of its file (digestOf): { own, digest } — the person's own words and the
-  // Markdown of the digest ('' — none); without a digest `own` is wordsOf(t). The quote and Copy take both.
+  // Markdown of the digest ('' — none). Without a digest, what the database read off its files and left in the text
+  // (readOff: an older message, a message of Profi's site whose look has no digest) is the digest, `read` — { media }:
+  // it stands folded under the same button (LexMessage.digestFold), never as the person's words; otherwise `own` is
+  // wordsOf(t). The quote and Copy take both.
   function partsOf(t, look) {
     const digest = digestOf(look);
-    if (!digest) return { own: wordsOf(t), digest: '' };
+    if (!digest) {
+      const words = wordsOf(t);
+      const r = readOff(words);
+      if (!r.read) return { own: words, digest: '' };
+      const media = r.photo || photosOf(t.attachments).length || storedFilesOf(t.attachments).some((f) => f.kind === 'image') ? 'image' : 'file';
+      return { own: ownWords(words, { media }, storedFilesOf(t.attachments)), digest: r.read, read: { media } };
+    }
     const out = t.origin === 'profi_sent' || t.origin === 'folder_out';
     const shots = !out ? photosOf(t.attachments) : [];
     const text = shots.length ? withoutPhotoLinks(t.text, shots) : String(t.text || '');
@@ -1486,8 +1525,13 @@
             // row of the sound, not as the words of the bubble; the row also knows whether it came to Gennady and when.
             // A fresh voice message of the person the base has not heard yet: its line «Lex is listening…» stands from the
             // first frame, of the one height of the line its words take (03.12.2026).
-            const voiceText = voiceTextOf(look, stored) || (!out && !look.attachment && stored.some((f) => (f.kind === 'voice' || f.kind === 'audio') && f.path)
-              && Date.now() - (Date.parse(t.authoredAt || '') || 0) < 10 * 60 * 1000 ? { state: 'working', text: '', reason: '' } : null);
+            // An older voice message whose look has no word of the database (10.12.2026): what it heard stands in the text
+            // («Голосовое, 0:06» and the words) — the same folded text under «→A», not the words of the bubble.
+            const sound = stored.some((f) => (f.kind === 'voice' || f.kind === 'audio') && f.path);
+            const heard = sound && !look.attachment ? said.own.trim() : '';
+            const voiceText = voiceTextOf(look, stored) || (!out && !look.attachment && sound
+              && Date.now() - (Date.parse(t.authoredAt || '') || 0) < 10 * 60 * 1000 && !heard ? { state: 'working', text: '', reason: '' } : null)
+              || (heard ? { state: 'ready', text: heard, reason: '' } : null);
             const words = voiceText ? '' : said.own;
             // The viewer of a photo (В7.107) names who sent it, when, and the caption.
             const view = { who: out ? 'You' : author || (data && data.client) || '', at: t.authoredAt, caption: words };
@@ -1501,8 +1545,12 @@
             // Every chat kind (Gennady's decision 03.12.2026): the line comes at once with the attachment, folded, of one height.
             const waits = !out && !look.attachment && !voiceText && (shots.length > 0 || stored.some((f) => f.kind === 'file' || f.kind === 'image' || f.kind === 'video'))
               && Date.now() - (Date.parse(t.authoredAt || '') || 0) < 10 * 60 * 1000;
-            const dg = M.digestFold && !voiceText ? (digestStateOf(look)
-              || (waits ? { state: 'working', media: shots.length || stored.some((f) => f.kind === 'image') ? 'image' : stored.some((f) => f.kind === 'video') ? 'video' : 'file', reason: '', at: null } : null)) : null;
+            // What the database read off the files and left in the text (said.read): ready under the same button,
+            // unless the digest of the agent is still on its way (its ring) — failed or silent, the reading is what there is.
+            const state = digestStateOf(look);
+            const dg = M.digestFold && !voiceText ? (said.read && (!state || state.state !== 'working')
+              ? { state: 'ready', media: said.read.media, reason: '', at: null }
+              : state || (waits ? { state: 'working', media: shots.length || stored.some((f) => f.kind === 'image') ? 'image' : stored.some((f) => f.kind === 'video') ? 'video' : 'file', reason: '', at: null } : null)) : null;
             const many = shots.length + stored.filter((f) => f.kind === 'image').length > 1;
             let media = press && press.media ? press.media : parts[0] || null;
             if (!press && parts.length > 1) {
@@ -3505,7 +3553,7 @@
       const tick = global.LexMessage.tickStatus(c, c.tick);   // the step of the ladder, a server before it — `tick`
       const line = global.LexSection.row({
         lead: global.LexMessage.avatar(c.client || c.title, { photo: c.photo, io: fileIo, size: 48 }),
-        title: c.title, sub: plainLinks(c.last || ''), dot: c.unread,
+        title: c.title, sub: listWords(plainLinks(c.last || '')), dot: c.unread,
         onClick: () => (o && o.feed && c.feed ? o.feed(c.order)
           : openOrderOrFeed(c.order, o && o.from ? { from: o.from } : undefined, o && o.fail)),
         end: tick ? tickNode(tick) : null,
@@ -4204,5 +4252,5 @@
 
   // boxNode — also for the check of a box on a page of its own (dev-tools/check-profi-box.mjs).
   global.LexProfi = { isChatKey, splitAnswer, createSection, monitorOf, REPORTS, createChat, chatName, newOpId, boxNode, outboxNode, busyNode, busyCommand,
-    storedFilesOf, withoutFileMarks, digestOf, voiceTextOf, digestStateOf, ownWords, agentWorks };
+    storedFilesOf, withoutFileMarks, digestOf, voiceTextOf, digestStateOf, ownWords, readOff, listWords, agentWorks };
 })(typeof window !== 'undefined' ? window : globalThis);
