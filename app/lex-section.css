@@ -1991,6 +1991,9 @@ html.lex-split-drag, html.lex-split-drag * { cursor: col-resize !important; }
 .lex-unit-col > .lex-today, .lex-unit-col > .lex-unit-host, .lex-unit-col > .lex-unit-leaf, .lex-unit-col > .lex-unit-empty {
   display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden; margin: 0; border-radius: 0; background: transparent; }
 .lex-unit-host > .lex-today { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden; margin: 0; border-radius: 0; background: transparent; }
+/* The empty place right of a list (nothing picked; Gennady 11.12.2026: darker, as under an open chat, so the edge of the
+ * list shows): the ground of a live chat (--bg-chat, .lex-board-pane-chat.is-live). */
+.lex-unit-col > .lex-unit-empty.lex-unit-blank { background: var(--bg-chat); }
 .lex-unit-col .lex-board-list-rows, .lex-unit-col .lex-unit-read { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .lex-unit-col .lex-today-head { flex: 0 0 auto; }
 .lex-board-block:not(.is-full) .lex-unit-col:last-child > .lex-today > .lex-today-head,
