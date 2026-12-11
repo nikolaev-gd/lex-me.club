@@ -13,9 +13,8 @@
 //   · a list (Messengers, a folder, Agent chats, Agents, News) of any size — the unit «list + open»
 //     (wc-board-unit.js): the chat pressed is a column of its own (leaf), each with its own place and slot, a stack with
 //     «‹» when the tile is narrow; the list keeps its own (each list its own, whatever stands in other tiles — no other
-//     tile is lit); nothing pressed yet — the chat that waits, the same live chat with the same head, feed, field and
-//     menus (Gennady 30.11.2026: «разницы быть не должно»), only its «seen» waits for the first action inside it, which
-//     presses it (decision of 29.11.2026: no chat is marked read without a press; wc-board-live.js `held`);
+//     tile is lit); nothing pressed yet — no chat: the place stands empty, «Pick a chat in the list.» (Gennady 11.12.2026:
+//     a tab switched or Lex opened anew opens no chat by itself, so nothing is marked read without a press);
 //   · a tile that is no unit («Your move», «Next meeting») — the chat pressed in it stands in its place, «‹» brings
 //     back what it showed.
 // No press inside a tile adds a tile beside it or puts a tile on the whole board (before 04.12.2026 a small list added
@@ -1019,10 +1018,8 @@
     // ── the chat of a column of a unit «list + open» (wc-board-unit.js) ──
     // leaf(slot, ref, o) — the chat live in a column of its own: its head (o.back — «‹ o.backTo»), its frame in its own
     // place (`.lex-board-live-host`, L.show with { now } for a chat pressed), the screen of whom it is with in its place
-    // (entPlace). The same node for the slot each time. o: { nav, back, backTo, hold, now,
-    // archived, onAct } — nav: what is open in the unit; onAct(key): nobody pressed this chat yet (wc-board-live.js `held`);
-    // called by the first action in it — in its frame, its head, or the place of its frame while that loads — with the key
-    // its frame holds (or null).
+    // (entPlace). The same node for the slot each time. o: { nav, back, backTo, hold, now, archived } — nav: what is open
+    // in the unit. A unit shows a chat only pressed (Gennady 11.12.2026: nothing picked — its place stands empty).
     function leaf(slot, ref, o) {
       if (!L || !ref) return null;
       let n = nodes.get(slot);
@@ -1032,20 +1029,13 @@
         chat.append(make('div'), host);
         const el = make('div', 'lex-unit-leaf is-live');
         el.append(chat);
-        const made = { el, chat, host, split: false, slot, leaf: true, onAct: null };
-        n = made;
-        // Its frame is loading: a press on its still copy is a press of the chat, the cursor comes with its field.
-        host.addEventListener('click', () => { if (made.onAct) made.onAct(null); });
-        host.addEventListener('contextmenu', (e) => { e.preventDefault(); if (made.onAct) made.onAct(null); });
+        n = { el, chat, host, split: false, slot, leaf: true };
         nodes.set(slot, n);
       }
       const k = LB.refKey(ref);
       const nav = o.nav;
       const open = nav.screen && nav.screen.kind === 'chat' && nav.screen.key === k;
-      n.onAct = o.onAct || null;
       n.named = o.named || null;
-      // A press of the head is an action in the chat too; what the press does itself (the search, the card) keeps the cursor.
-      const acted = () => { if (n.onAct) { hush.add(slot); n.onAct(null); } };
       const frame = () => L.frameOf(slot);
       const who = whoOf(slot, ref);
       const f0 = frame();
@@ -1058,14 +1048,13 @@
         back: o.back || null,
         backTo: o.backTo,
         hold: o.hold || null,
-        find: peopleChat(ref) ? () => { acted(); const app = frame() && L.appOf(frame()); if (app && app.embedFind) app.embedFind(); } : null,
+        find: peopleChat(ref) ? () => { const app = frame() && L.appOf(frame()); if (app && app.embedFind) app.embedFind(); } : null,
         who,
         lex: lexOwn(ref),
         on: !!open,
-        onWho: who.screen ? () => { acted(); whoPress(nav, ref, who); } : null,
+        onWho: who.screen ? () => whoPress(nav, ref, who) : null,
         newChat: agentNew(ref, who, o.newChat),
       });
-      head.addEventListener('click', acted);
       if (keepHead(n.chat.firstChild, head)) { /* the head on the screen stays */ }
       // «‹», the name or the magnifier under a press stays till it ends (lex-board.js held).
       else if (!LB.held(n.chat.firstChild)) {
@@ -1082,7 +1071,7 @@
       n.chat.setAttribute('aria-label', oneLine(ref.title) || 'Chat');
       n.ref = ref;
       if (open || !nav.screen) entPlace(n, nav, o.hold);
-      const f = L.show(slot, d.placeOf(ref) ? Object.assign({}, ref) : ref, n.host, o.onAct ? { held: true } : { now: !!o.now, quiet: hushed(slot) });
+      const f = L.show(slot, d.placeOf(ref) ? Object.assign({}, ref) : ref, n.host, { now: !!o.now, quiet: hushed(slot) });
       let wait = n.host.querySelector(':scope > .lex-live-wait');
       if (f && !f.ready && global.LexTiles && LexTiles.peek) {
         const turns = ref.kind !== 'lex' && !isNewRef(ref) ? previewOf(ref) : null;
@@ -1272,7 +1261,6 @@
       // The clean view of the chat changed (its button in the head, a message sent to the person): the head says it anew.
       if (word === 'clean') { const n = nodes.get(slot); if (n && n.el.isConnected) d.today.refresh(); }
       // The first action in a chat nobody pressed yet: its unit picks it (the path of the tile), the frame stays as it is.
-      if (word === 'act') { const n = nodes.get(slot); if (n && n.onAct) { hush.add(slot); n.onAct(data.key || null); } }
       // Another chat in use: the tile «Next meeting» follows it.
       if ((word === 'act' || word === 'focus') && slot !== inUse) {
         inUse = slot;

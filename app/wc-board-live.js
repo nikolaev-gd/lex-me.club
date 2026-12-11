@@ -14,7 +14,8 @@
 //   · «seen» — a frame begins its visit only while its tile is on the screen (shown), never first in a gesture (a chat
 //     carried is read once it stands), and ends it when hidden; a chat nobody pressed yet (`held`: the column of a
 //     unit that shows what waits) is the same live chat, only its visit waits for the first action inside it — a press, a
-//     key, the right button (the frame says 'act'); a scroll and a hover are none;
+//     key, the right button (the frame says 'act'); a scroll and a hover are none. Since 11.12.2026 no part of the board
+//     shows a chat held (a unit shows a chat only pressed, wc-board-unit.js): the way stays, nobody takes it;
 //   · a new version of the page — the page takes it (all frames with it), a frame never reloads itself;
 //   · the microphone — one at a time for the whole window (the voice, a voice message, a dictation): while one
 //     records, the microphone of every other is out of reach (html[data-lex-mic-elsewhere]).

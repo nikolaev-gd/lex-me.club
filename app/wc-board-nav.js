@@ -111,7 +111,9 @@
   // The width of a screen beside a chat of a window this wide: the chat keeps its own 320 first.
   const screenWidth = (width) => Math.max(LEAF_MIN, Math.min(SCREEN_W, (Number(width) || 0) - LEAF_MIN));
   // What a unit shows at width W: the visible columns, the levels folded into «‹», the groups folded into tabs.
-  // o.preview(level) → the key a list shows with nothing picked (the right side is never empty), or null; o.ent — a screen
+  // o.preview(level) → the key a list shows with nothing picked (a letter of News, a page of Pages), or null; o.blank(level)
+  // → true: nothing picked in that list leaves the next column empty (a list of chats, Agents — Gennady 11.12.2026: no chat
+  // opens by itself), a level { kind, lv, key: null, pv: true, blank: true } that takes the leaf's room; o.ent — a screen
   // stands open over the last level: 'chat' (inside the column of its chat) or 'agent' (a column of its own); o.parts — the
   // columns of a tile (LexBoard.levels of its columns on the board), none — by the width.
   // → { all, vis, folded, crumbs, tabs, k, pv, screen: 'beside' | 'alone' | null, inside } — crumbs: the path above what
@@ -131,11 +133,14 @@
     // stand as they stood. A screen of an agent over its list (its passport) is still a column of its own.
     if (opt.ent && all.length && !inside) all.push({ kind: 'ent', lv: all.length, of: last().lv });
     let pv = 0;
-    while (all.length < room && all.length && !opens(last()) && opt.preview) {
+    while (all.length < room && all.length && !opens(last()) && (opt.preview || opt.blank)) {
       const P = last();
-      const key = opt.preview(P);
       const kind = CHILD[P.kind];
-      if (!key || !kind) break;
+      if (!kind) break;
+      // Nothing picked in a list of chats (or of agents): its place on the right stands empty until a row is pressed.
+      if (opt.blank && opt.blank(P)) { all.push({ kind, lv: all.length, key: null, pv: true, blank: true }); pv += 1; break; }
+      const key = opt.preview ? opt.preview(P) : null;
+      if (!key) break;
       P.pvKey = key;
       all.push({ kind, lv: all.length, key, pv: true });
       pv += 1;

@@ -20,10 +20,9 @@
 // with something unread; small — that number big and the faces; medium — the tabs and the lines that fit; large — the
 // tabs and every line, scrolling inside. «Messengers» and «Agent chats» six twelfths wide or more and large (or on the
 // whole board) are WIDE: the list on the left, the chat open on the right, as Telegram on a computer; the chat pane
-// without a chat open shows the top chat of «Your move» (else the first row) as a chat tile not open does — its line,
-// its last messages as bubbles and the field (LexTiles.peek), read only, nothing marked read (d.turnsOf); a press on the
-// line or the field opens it inside the block. Only with no row at
-// all it says «Pick a chat on the left.». Narrower — the list, and a chat opens inside the block with ‹.
+// shows the chat picked as a chat tile not open does — its line, its last messages as bubbles and the field
+// (LexTiles.peek), read only, nothing marked read (d.turnsOf); none picked — «Pick a chat on the left.» (Gennady
+// 11.12.2026: no chat opens by itself). Narrower — the list, and a chat opens inside the block with ‹.
 //
 // create(d) — d:
 //   read(name, args, show)  the window's way of reading, the copy first (lex-reads.js)
@@ -148,8 +147,6 @@
     for (let i = 0; i < text.length; i += 1) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193); }
     return (h >>> 0).toString(36);
   }
-  // The row of «Your move» on top, else the first row: what the chat pane of a wide block shows with no chat open.
-  const topOf = (rows) => rows.find((r) => inFilter(r, 'waiting') && r.waiting) || rows[0] || null;
 
   function create(d0) {
     // Who else draws the rows (the screens «Archived» and «Waiting» of a list, screenRows): told with the board.
@@ -579,8 +576,7 @@
       if (wide(kind, dims)) {
         card.classList.add('is-split');
         const chat = make('div', 'lex-board-pane-chat');
-        // No chat open: the top chat of «Your move» (else the first row), read only (decision of 29.11.2026, the live
-        // review §5 — no empty half). Opening it here would mark it read and take the window's one thread into the tile.
+        // No chat picked: the half stands empty (Gennady 11.12.2026, as a unit of chats: no chat opens by itself).
         const top = previewRow(kind, id, o);
         const look = top ? previewOf(top, id, dims) : null;
         if (look) { chat.classList.add('is-preview'); chat.appendChild(look); }
@@ -621,18 +617,13 @@
       }, true);
     }
 
-    // The row the chat pane of a wide block shows with no chat open in it.
-    // A chat of the list picked but open in another tile (the live chat of the board is one, wc-board-chat.js): the pane
-    // shows that chat as it stands, not «Pick a chat on the left» (the live pass of 29.11.2026: a press in a tile left the
-    // list's half empty).
+    // The row the chat pane of a wide block shows: the chat of the list picked, read only (the live chat of the board is
+    // one, wc-board-chat.js); none picked — none.
     function previewRow(kind, id, o) {
+      if (!(o && o.picked)) return null;
       const rows = rowsIn(kind, rowsFor(kind, o), tabNow(kind, id, o), folderOf(o));
-      if (o && o.picked) {
-        const want = String(o.picked);
-        const hit = rows.find((r) => keyOf(r) === want || String(r.key) === want);
-        if (hit) return hit;
-      }
-      return topOf(rows);
+      const want = String(o.picked);
+      return rows.find((r) => keyOf(r) === want || String(r.key) === want) || null;
     }
     // Its look, as a chat tile not open (wc-board-chat.js chatBlock): its line, and under it its last messages, read only.
     // A press on the line opens the chat inside the block, as the same row in the list does.
@@ -815,14 +806,6 @@
       return tabsNow().map((t) => ({ id: t.id, label: t.label,
         unread: rowsIn('messenger', rowsNow(), t.id).filter((r) => unreadOf(r) > 0).length }));
     }
-    // The key of the chat a list shows with nothing picked (the top of «Your move», else the first row), or null.
-    // free(ref) — the chat stands on the board in no tile of its own: such a chat first, any other only when none is left.
-    function previewKey(kind, id, o, free) {
-      const all = rowsIn(kind, rowsFor(kind, o), tabNow(kind, id, o), folderOf(o));
-      const rest = free ? all.filter((x) => free(refOf(x))) : all;
-      const r = topOf(rest.length ? rest : all);
-      return r ? openKeyOf(r) : null;
-    }
 
     // ── «Archived» and «Waiting» of a list (⋯ of its tile, wc-section-make.js createChats) ──
     // The rows of a list — its kind and its ref — that wait for Gennady, or that are archived, drawn as its own lines; a
@@ -893,7 +876,6 @@
       find,
       has,
       groups,
-      previewKey,
       // A block of these stands on the screen: the list is read and follows the server; off — it stops following.
       setActive(on) {
         on = !!on;

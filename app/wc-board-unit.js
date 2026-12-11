@@ -21,15 +21,18 @@
 // tile and the window's chat. The levels that do not fit fold into «‹ <parent>» at the left of the head of the first column; the path folded is a second line under the head;
 // holding «‹» or pressing the path opens the menu of the whole path. The groups of Messengers are never a column: they
 // stand as tabs over the chats, as the folders of Telegram (Gennady 30.11.2026), and a tab pulled out is a folder 4×8.
-// The right side is never empty: nothing picked — the first thing that waits for Gennady. A chat stands there as the same
-// live chat a press opens (Gennady 30.11.2026: no difference between a chat pressed and one that stands by itself), only
-// nothing of it is marked read until the first action inside it — a press, a key, the right button —, which picks it: its
-// frame stays as it is. A news is its card (its chat does not exist until it is opened, which marks it read). A tile of one column is a stack: a row opens
+// Nothing picked in a list of chats (Messengers, a list or a folder of chats, Agents, an agent) — the place on the right
+// stands empty, the empty state of the part says «Pick a chat in the list.» (Gennady 11.12.2026: «когда я переключаюсь между
+// вкладками или открываю с нуля, чат открывается не выбранным — пустое окно справа, чтобы у меня не терялись
+// непрочитанные»; as Telegram Desktop and WhatsApp): a tab switched, a reload — no chat opens until a row is pressed, so
+// nothing is marked read by itself. Pages and News show their first page and their first unread letter there (a letter is
+// its card: its chat does not exist until it is opened, which marks it read). A tile of one column is a stack: a row opens
 // in its place, «‹» brings the list back (Gennady's choice of 29.11.2026; he widens the tile to have it beside). A list of
 // any of the four sizes is a unit (Gennady 04.12.2026, webchat/wc-board-open.js): no row opens a tile of its own beside it.
 //
-// The path is kept in the tile (`path` of the layout, lex-board.js cleanPath: up to four keys of 160) and survives a reload;
-// it is written only by a press (a row, a tab, «‹», the menu of the path), never by a preview, and it is no step of undo.
+// The path is kept in the tile (`path` of the layout, lex-board.js cleanPath: up to four keys of 160) and survives a reload —
+// a unit of chats opens it without its chat (opened: the tab, the folder, the agent stand); it is written only by a press
+// (a row, a tab, «‹», the menu of the path), never by a preview, and it is no step of undo.
 // The window's own path wins over the layout's after the first drawing (another window's path does not pull this one).
 //
 // Each column climbs the ladder of loading on its own (lex-skeleton.js, В7.87): 0.5 s of nothing, then the skeleton of its
@@ -53,7 +56,7 @@
 // create(d) — d:
 //   space()                 the space on the screen
 //   kindOf(id)              the kind of a tile (LexBoard.kindOf)
-//   lists                   the lists of chats (wc-messenger.js create): patch, find, groups, previewKey, title, known
+//   lists                   the lists of chats (wc-messenger.js create): patch, find, groups, title, known
 //   chat                    the chats of the board (wc-board-chat.js create): leaf, dropLeaf, findIn, taskRef
 //   doc                     the tiles of Docs (wc-board-doc.js create): kids, hasKids, pageOf, titleOf, known, read, page
 //   agents()                the section Agents (wc-agents.js): agents(), folderOf(key), agentLine(a, open), line(c, o),
@@ -155,11 +158,22 @@
     const slotOf = (id) => `${d.space ? d.space() : 'today'}|${id}`;
     const refresh = () => { if (d.refresh) d.refresh(); };
 
+    // The path of a tile as a window opens it (the first drawing, a reload, the path of another window): a unit of chats —
+    // Messengers, a list or a folder of chats, Agents, an agent — keeps its levels down to the list (the tab, the agent),
+    // never the chat (Gennady 11.12.2026: «когда я переключаюсь между вкладками или открываю с нуля, чат открывается не
+    // выбранным — пустое окно справа»). Pages and News keep the whole path.
+    function opened(root, path) {
+      if (root !== 'messengers' && root !== 'chats' && root !== 'agents' && root !== 'agent') return path;
+      const ls = levelsOf(root, path);
+      const out = [];
+      for (let i = 0; i < path.length && i + 1 < ls.length && ls[i + 1].kind !== 'chat'; i += 1) out.push(path[i]);
+      return out;
+    }
     function unitOf(id, block) {
       const slot = slotOf(id);
       let u = units.get(slot);
       if (!u) {
-        const made = { slot, id, nav: null, seeded: false, news: new Map(), made: new Set(), open: new Set(), cols: new Map(), pvPaths: new Map(),
+        const made = { slot, id, nav: null, seeded: false, news: new Map(), made: new Set(), open: new Set(), cols: new Map(),
           el: null, wait: new Map(), cur: -1, find: null, leafOn: false, pressed: false, back: null, bar: null,
           hidden: false, canHide: false, panel: null, peek: null, edge: null, peekOn: false, peekPath: '',
           root: null, rootKey: null, ref: null, openSpec: null, kept: false, back0: null,
@@ -173,8 +187,11 @@
       // The layout's path is the seed (the first drawing, a reload) and stays it until this window presses: a board whose
       // default holds the tile (People) is drawn before its layout is known, the path comes with the layout after it.
       // After a press this window's own path stands.
-      const seed = block ? cleanPath(block.path) : null;
-      if (!u.seeded || (!u.pressed && seed && seed.join('\n') !== u.path.join('\n'))) { u.nav.seed(seed || []); u.seeded = true; u.find = null; }
+      // A unit of chats takes the path without its chat (opened): the tab, the folder, the agent stand, no chat opens by
+      // itself (Gennady 11.12.2026); compared so too, a chat this window shows is not dropped by its own path coming back.
+      const root0 = block ? rootOf(d.kindOf(id), block.ref) : null;
+      const seed = block ? opened(root0, cleanPath(block.path)) : null;
+      if (!u.seeded || (!u.pressed && seed && seed.join('\n') !== opened(root0, u.path).join('\n'))) { u.nav.seed(seed || []); u.seeded = true; u.find = null; }
       return u;
     }
     // What is open set on the screen only — the layout gets its path in the board's own change (a head pulled out: the
@@ -191,40 +208,22 @@
     const pathTo = (u, lv) => (u.lay ? u.lay.all.slice(1, lv + 1).map((L) => L.key) : u.path.slice(0, lv));
     // The key picked in level lv.
     const pick = (u, lv, key) => u.nav.pick(pathTo(u, lv).concat([key]));
-    // The first action in a chat that stands by itself (L.pv): the path takes the chat its frame shows — the one the hand
-    // is in, also when the list names another by now.
-    function actOf(u, L, lay) {
-      if (u.pvPaths.size > 24) u.pvPaths.clear();
-      u.pvPaths.set(L.key, lay.all.slice(1, L.lv + 1).map((x) => x.key));
-      return (key) => { const path = u.pvPaths.get(key) || u.pvPaths.get(L.key); if (path) { active = u.slot; u.nav.pick(path); } };
-    }
     const listKind = (root, id) => (root === 'messengers' ? 'messenger' : (d.kindOf(id) === 'folder' ? 'folder' : d.kindOf(id)));
 
     // ── the data of the levels ──
     function agentsList() { const A = d.agents ? d.agents() : null; return A ? A.agents() : null; }
     function agentOf(key) { const l = agentsList(); return l ? l.find((a) => a && a.key === key) || null : null; }
     function folderOf(key) { const A = d.agents ? d.agents() : null; return A ? A.folderOf(key) : null; }
-    // The key a list shows with nothing picked: the first that waits for Gennady.
+    // The key a list shows with nothing picked: the first page of Pages, the first unread letter of News. A list of chats
+    // and Agents show nothing (blankOf): the right side stands empty until a row is pressed (Gennady 11.12.2026).
     function previewKey(u, root, L, block) {
       if (L.kind === 'groups') return 'all';
-      // What stands on the board as a tile of its own is not shown a second time while the list has another (a chat pulled
-      // out of its column is gone from it).
+      // What stands on the board as a tile of its own is not shown a second time while the list has another (a page
+      // pulled out of its column is gone from it).
       const LB = global.LexBoard;
       const on = d.onBoard ? d.onBoard() : null;
       const free = (spec) => { const k = on && spec && LB && LB.pullKey ? LB.pullKey(spec) : ''; return !k || !on.has(k); };
       const pickFree = (list, specOfOne) => { const rest = list.filter((x) => x && free(specOfOne(x))); return rest.length ? rest : list; };
-      if (L.kind === 'chats') return d.lists ? d.lists.previewKey(listKind(root, u.id), u.id, listOpts(u, root, L, block), (ref) => !!ref && free({ ref })) : null;
-      if (L.kind === 'agents') {
-        const l = pickFree(agentsList() || [], (a) => ({ tile: { kind: 'folder', ref: { agent: a.key } }, list: true }));
-        const w = l.find((a) => a && (a.state === 'waiting' || Number(a.waiting) > 0)) || l[0];
-        return w ? w.key : null;
-      }
-      if (L.kind === 'agent') {
-        const f = folderOf(L.key);
-        const list = pickFree(f ? f.chats : [], (c) => ({ ref: { kind: 'folder_message', chatKey: c.chatKey, agent: L.key } }));
-        const w = list.find((c) => c && c.state === 'waiting') || dayGroups(list)[0] && dayGroups(list)[0].items[0];
-        return w ? w.chatKey : null;
-      }
       if (L.kind === 'tree') {
         const top = d.doc && d.doc.known() ? pickFree(d.doc.kids(null), (x) => ({ tile: { kind: 'doc', ref: { page: x.id } } }))[0] : null;
         return top ? top.id : null;
@@ -237,6 +236,8 @@
       }
       return null;
     }
+    // The lists whose nothing picked leaves the next column empty (layoutOf blank): every list of chats and Agents.
+    const blankOf = (L) => L.kind === 'chats' || L.kind === 'agents' || L.kind === 'agent';
     function listOpts(u, root, L, block, lay) {
       const o = { ref: block && block.ref, picked: null, slot: u.slot };
       if (root === 'messengers') {
@@ -438,15 +439,27 @@
       loaded(u, `chats|${L.lv}`);
       const c = cached(u, `chats|${L.lv}|${root === 'messengers' ? '' : L.key || ''}`, () => ({ el: make('div', 'lex-unit-host') }));
       const o = Object.assign(listOpts(u, root, L, block, lay), { picked: sel });
+      // The host stays the list's parent (wc-messenger.js patch keeps its rows while the card stands in it). Only the row
+      // of the chat a column on the right shows stands picked: nothing stands there unpressed.
       d.lists.patch(c.el, listKind(root, u.id), u.id, dims, o);
-      // The host stays the list's parent (wc-messenger.js patch keeps its rows while the card stands in it).
-      const card = c.el.firstChild;
-      // The row of the chat a column on the right shows stands picked; the one previewed is only outlined.
-      if (card) for (const r of card.querySelectorAll('.lex-board-list-rows:not(.lex-search-found) > .lex-section-row')) {
-        const main = r.querySelector('.lex-section-row-main');
-        const key = r.__boardRef ? (r.__boardRef.chatKey || (r.__boardRef.order ? `__lex_profi__${r.__boardRef.order}` : '')) : (main && main.dataset.id);
-        r.classList.toggle('is-preview-pick', !!L.pvKey && key === L.pvKey && key !== sel);
-      }
+      return c.el;
+    }
+    // The place right of a list nothing is picked in (Gennady 11.12.2026; layoutOf blank): the empty state of the part
+    // (В7.61), as Flow has beside it — the name of the list and what to do. The same node while its words stand.
+    function blankCol(u, L, lay) {
+      const P = lay.all[L.lv - 1];
+      // The name of the list (Messengers over its tabs: the same for every tab — a tab switched changes nothing here).
+      const title = oneLine((P && P.title) || '') || 'Chats';
+      const agent = L.kind === 'agent';
+      const line = agent ? 'Pick an agent in the list.' : 'Pick a chat in the list.';
+      const c = cached(u, `blank|${L.kind}`, () => {
+        const el = make('div', 'lex-unit-empty lex-unit-blank');
+        el.appendChild(S.emptyState({ section: agent ? 'agents' : 'messengers', title, line }));
+        return { el };
+      });
+      // Another list over it (another agent): only its name changes in place.
+      const t = c.el.querySelector('.lex-empty-title');
+      if (t && t.textContent !== title) t.textContent = title;
       return c.el;
     }
     function agentsCol(u, L, sel) {
@@ -461,7 +474,7 @@
           ? u.nav.open(screenOf(a, L.lv + 1, 'screen'), pathTo(u, L.lv).concat([a.key])) : pick(u, L.lv, a.key)));
         // Held and moved: the agent as a unit of its own, «agent → chat» (a folder tile of the agent 4×8, wave 4).
         pullable(r, { tile: { kind: 'folder', ref: { agent: a.key } }, list: true });
-        return markPicked(r, a.key === sel, a.key === L.pvKey);
+        return markPicked(r, a.key === sel);
       });
       putRows(c.box, rows.length ? rows : [S.emptyState({ section: 'agents', title: 'No agents yet' })]);
       return c.el;
@@ -536,7 +549,7 @@
           const r = A.line(ch, { agent: { key: a.key, name: a.name || a.key }, open: () => { u.nav.refs.set(ch.chatKey, ref); pick(u, L.lv, ch.chatKey); } });
           // Held and moved: the task chat as a chat tile 4×4 (its press stays the unit's).
           pullable(r, { ref });
-          rows.push(markPicked(r, ch.chatKey === sel, ch.chatKey === L.pvKey));
+          rows.push(markPicked(r, ch.chatKey === sel));
         }
       }
       putRows(c.box, rows.length ? rows : [S.emptyState({ face: S.agentFace(a.key, { size: 48, quiet: true }), title: 'No chats yet', line: 'New chat in the head starts one.' })]);
@@ -779,8 +792,8 @@
         const c = chatOf(u, root, leafL, full, block);
         if (c === undefined || (c && c.ref && global.LexBoard.refKey(c.ref) === s.key)) ent = 'chat';
       }
-      const lay = layoutOf(levels, width, { preview: (L) => previewKey(u, root, L, block), ent, parts });
-      for (const L of lay.all) L.title = titleOf(u, root, L, lay.all, block, lay);
+      const lay = layoutOf(levels, width, { preview: (L) => previewKey(u, root, L, block), blank: blankOf, ent, parts });
+      for (const L of lay.all) L.title = L.blank ? '' : titleOf(u, root, L, lay.all, block, lay);
       return { lay, leafL, stale: !!s && !ent };
     }
     // ── over a reload (d.kept) ──
@@ -971,7 +984,7 @@
       // head pulls it out (wave 4); «Open as a block» of ⋯ does the same.
       const picked = u.path.length;
       const isPicked = (L) => !L.pv && L.lv > 0 && L.lv <= picked && L.kind !== 'ent';
-      const openL = [...lay.vis].reverse().find((L) => L.kind === 'ent' || isPicked(L) || (L.pv && isLeaf(L.kind))) || null;
+      const openL = [...lay.vis].reverse().find((L) => L.kind === 'ent' || isPicked(L) || (L.pv && !L.blank && isLeaf(L.kind))) || null;
       // The list picked last beside a leaf nobody pressed: its head pulls it too.
       const listL = openL && openL.pv ? [...lay.vis].reverse().find(isPicked) || null : null;
       const onBoard = d.onBoard ? d.onBoard() : null;
@@ -991,7 +1004,8 @@
         let leafBack = false;
         let leafRef = null;
         try {
-          if (L.kind === 'chats') node = chatsCol(u, root, L, block, lay, Object.assign({}, dims, { width: colW, size: 'L' }), sel);
+          if (L.blank) node = blankCol(u, L, lay);
+          else if (L.kind === 'chats') node = chatsCol(u, root, L, block, lay, Object.assign({}, dims, { width: colW, size: 'L' }), sel);
           else if (L.kind === 'agents') node = agentsCol(u, L, sel);
           else if (L.kind === 'agent') node = agentCol(u, L, sel, colW);
           else if (L.kind === 'tree') node = treeCol(u, L, sel);
@@ -1016,7 +1030,7 @@
               const came = !first && !L.pv && L.lv >= u.nav.path.length ? u.nav.cameFrom : null;
               const cameRef = came ? u.nav.refs.get(came[came.length - 1]) : null;
               node = d.chat.leaf(chatSlot, c.ref, {
-                nav: u.nav, now: u.pressed, archived: c.archived, onAct: L.pv ? actOf(u, L, lay) : null,
+                nav: u.nav, now: u.pressed, archived: c.archived,
                 back: first || came ? () => backTo(u) : null,
                 backTo: first ? (searchOf(u) && searchOf(u).isOpen ? 'Search' : lay.folded[lay.folded.length - 1].title) : came ? oneLine((cameRef && cameRef.title) || 'the chat before') : null,
                 hold: first ? (anchor) => pathMenu(u, anchor) : null,
