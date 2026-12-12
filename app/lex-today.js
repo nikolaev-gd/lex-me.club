@@ -1070,7 +1070,9 @@
             if (over) { memo.delete(id); return over; }
             // A list with room for its levels is a unit «list + open» (wc-board-unit.js): its columns, the same node.
             // A block as big as its section is that section (the shopping list).
-            const whole = deps.whole && held && held.sections ? deps.whole(id, dims) : null;
+            // (before the answer of «Today» too: the section stands from the first frame — a tile of another look stood
+            // there first, 12.12.2026)
+            const whole = deps.whole && (!held || held.sections) ? deps.whole(id, dims) : null;
             if (whole) { memo.delete(id); return whole; }
             const unit = deps.unit ? deps.unit(id, dims, block) : null;
             if (unit) { memo.delete(id); return unit; }

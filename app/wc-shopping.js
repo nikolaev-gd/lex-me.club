@@ -184,6 +184,7 @@
     box.append(todoHost, fresh.el, boughtHost, empty);
     frame.body.appendChild(box);
     frame.body.classList.add('lex-shopping-body');
+    frame.body.style.visibility = 'hidden';
     // A press on the empty place under the list puts the cursor in the row of a new item (as Reminders on the Mac).
     frame.body.addEventListener('click', (e) => {
       if (e.target === frame.body || e.target === box || e.target === empty || empty.contains(e.target)) fresh.focus();
@@ -251,6 +252,13 @@
       } else head.remove();
       // Nothing known yet (no copy, no answer): no «Nothing to buy» — the ladder of loading holds the place.
       empty.hidden = !server || l.todo.length > 0 || l.bought.length > 0;
+      // …and no row «New item» either: standing alone at the top it went down under the items when the list came (166 px
+      // in a tile on the board, 12.12.2026); it comes with the list, in its place under the items.
+      fresh.el.hidden = !server && !ops.length && !line;
+      // The body stands unseen until the list is known (its copy, else the answer): the line under the head («Test list of
+      // a stand.», a word of the network) and the rows come into it in one frame, nothing in it moves (12.12.2026: 78 px).
+      // The ladder of loading shows it again when its skeleton comes (read, below).
+      if (server || ops.length || line) frame.body.style.visibility = '';
       const waiting = ops.filter((o) => !o.hold).length;
       if (offline && waiting) frame.say(waiting === 1 ? 'No network: 1 change waits to be sent.' : `No network: ${waiting} changes wait to be sent.`);
       else frame.say(l.mode === 'sample' ? 'Test list of a stand.' : '');
@@ -311,7 +319,7 @@
       const K = global.LexSkeleton;
       const wait = !server && K ? K.ladder(box, {
         skeleton: () => K.list(K.settingRow, 4),
-        put: (n) => box.insertBefore(n, fresh.el),
+        put: (n) => { frame.body.style.visibility = ''; box.insertBefore(n, fresh.el); },
         shown: () => frame.isShown(),
         retry: () => { look().catch(() => {}); },
       }) : null;
