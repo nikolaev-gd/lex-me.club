@@ -2713,19 +2713,9 @@
             // a session of Claude Code gives the step in words (stage_text, as the main chat's grey line)
             live.appendChild(global.LexSection.liveStage({ stage: data.agent.stage || null, text: data.agent.stage_text || null }));
             items.push(live);
-          } else if (agent() && data.agent && data.agent.state === 'closed' && M && M.notice) {
-            // A closed task chat ends with the plate «Closed · HH:MM» (board AgChatWaiting, В7.3), as on the iPhone
-            // (FolderOutboxView): the mirror keeps no time of the closing, so the time is the last message's — the agent
-            // closes a chat with its last word. A word of Gennady after it opens the chat again (the state moves).
-            let last = '';
-            drawn.forEach((t) => {
-              const at = t && t.authoredAt;
-              if (at && (!last || Date.parse(at) > Date.parse(last))) last = at;
-            });
-            const plate = make('div', 'wc-turn lex-profi-msg lex-agent-closed');
-            plate.appendChild(M.notice({ text: 'Closed', at: last || null }));
-            items.push(plate);
           }
+          // A closed task chat ends with the agent's last word: no plate «Closed» (Gennady 12.12.2026, the dots as in the
+          // Claude app) — its blue dot in the list says it is done and unread.
           // the windows that stand stay where they are (an Edit open in one keeps its field: LexDraftBox.place)
           global.LexDraftBox.place(host, items);
           host.hidden = !items.length;
@@ -3226,16 +3216,17 @@
         // wrote by last (a group: its own); the clean view (the talk with the assistant) and the card for both (the
         // profile says `card: 'person'`; personOpen).
         // A task chat of an agent (board AgChat, 22.11.2026): the face of the agent 40 (В7.56), the title of the chat, under it
-        // «<the agent> · Working | Waiting for you | Closed» («Waiting for you» in yellow); a press opens the passport of
-        // the agent (deps.agentPassport); no clean view.
+        // «<the agent> · Agent is working | Waiting for you» («Waiting for you» in yellow); a closed chat — the agent's name
+        // alone (Gennady 12.12.2026: no «Closed»); a press opens the passport of the agent (deps.agentPassport); no clean view.
         if (folder && agent() && global.LexSection && global.LexSection.agentFace) {
           const ag = (data && data.agent) || {};
           const name = self.name();
-          const STATE = { waiting: 'Waiting for you', working: 'Working', closed: 'Closed' };
+          const STATE = { waiting: 'Waiting for you', working: 'Agent is working' };
           const words = make('div', 'lex-profi-person-words', '');
           const line = make('div', 'lex-profi-person-channel', '');
           line.appendChild(document.createTextNode(ag.name || ag.key || ''));
-          const st = data && data.chatKey ? STATE[ag.state] || STATE.working : '';
+          // a closed chat and the empty one of «New chat» say nothing after the name; a state the page does not know — working
+          const st = data && data.chatKey && ag.state !== 'closed' && ag.state !== 'new' ? STATE[ag.state] || STATE.working : '';
           if (st) line.append(' · ', make('span', ag.state === 'waiting' ? 'lex-profi-agent-wait' : '', st));
           words.append(make('div', 'lex-profi-person-name', name), line);
           person.append(global.LexSection.agentFace(ag.key || '', { size: 40 }), words);

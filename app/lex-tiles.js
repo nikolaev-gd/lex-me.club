@@ -217,8 +217,7 @@
     let el;
     if (r.kind === 'agent') {
       el = S().agentRow({ key: (r.face && r.face.agent) || r.key, name: oneLine(r.title) || r.key, time: time(r.at),
-        state: 'waiting', text: oneLine(r.sub) || oneLine(r.title), unread: num(r.unread, 0),
-        ...(r.waitingUnread != null ? { waitingUnread: num(r.waitingUnread, 0) } : {}), onClick: open });
+        state: 'waiting', text: oneLine(r.sub) || oneLine(r.title), unread: num(r.unread, 0), onClick: open });
     } else {
       el = S().row({ chat: true, lead: faceOf(r), title: oneLine(r.title), sub: oneLine(r.sub), time: r.due ? '' : time(r.at),
         end: r.due ? chip(r.due, r.due === 'today') : null, strong: num(r.unread, 0) > 0, onClick: open });
@@ -675,12 +674,11 @@
 
   // ── Agents ─────────────────────────────────────────────────────────────────
   const STATE = { wait: 'waiting', run: 'working', done: 'idle' };
-  // The state of an agent is the status dot of the lines (В7.136, Gennady 05.12.2026): yellow — it waits for Gennady and
-  // a chat of it is unread (08.12.2026: a waiting agent whose chats are read has no dot — r.unreadWait false), grey
-  // breathing — it works, blue — done today. A line of the list has it at the right of its second line (agentRow); a face
+  // The state of an agent is the status dot of the lines (В7.136, Gennady 05.12.2026): yellow — it waits for Gennady, read
+  // or not (12.12.2026), grey breathing — it works, blue — done today. A line of the list has it at the right of its second line (agentRow); a face
   // of the small tile has it on its corner.
   const STATUS = { wait: 'waiting', run: 'working', done: 'done' };
-  const statusOf = (r) => (r.state === 'wait' && r.unreadWait === false ? null : STATUS[r.state] || 'done');
+  const statusOf = (r) => STATUS[r.state] || 'done';
   function stateMark(r) {
     const n = S().statusDot(statusOf(r));
     n.classList.add('lex-tile-dot');
@@ -699,7 +697,7 @@
     if (z.one) {
       const c = card('agents', dims, { label: `Agents: ${summary}`, onOpen: openAll });
       w1(c, mark('agents', 18), need || run, need ? 'Need you' : 'Working', { cls: need ? 'is-at' : '',
-        dot: rows.some((r) => r.state === 'wait' && r.unreadWait !== false) });
+        dot: rows.some((r) => r.state === 'wait') });
       return c;
     }
     if (!rows.length) {

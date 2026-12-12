@@ -989,9 +989,7 @@
           const waitingAgents = (held.waiting && Array.isArray(held.waiting.rows) ? held.waiting.rows : []).filter((r) => r && r.kind === 'agent');
           const seen = new Set();
           const rows = [];
-          // unreadWait — a chat of it that waits is unread: its yellow dot (Gennady 08.12.2026); a server before waitingUnread —
-          // an unread chat of it at all
-          for (const r of waitingAgents) { if (seen.has(r.key)) continue; seen.add(r.key); rows.push({ key: r.key, title: r.title, text: oneLine(r.sub), at: r.at, state: 'wait', chatKey: r.chatKey || (r.line && r.line.chatKey), unreadWait: r.waitingUnread != null ? Number(r.waitingUnread) > 0 : Number(r.unread) > 0 }); }
+          for (const r of waitingAgents) { if (seen.has(r.key)) continue; seen.add(r.key); rows.push({ key: r.key, title: r.title, text: oneLine(r.sub), at: r.at, state: 'wait', chatKey: r.chatKey || (r.line && r.line.chatKey) }); }
           for (const r of (Array.isArray(a.working) ? a.working : [])) { if (!r || !r.key || seen.has(r.key)) continue; seen.add(r.key); rows.push({ key: r.key, title: r.title, text: oneLine(r.stageText) || oneLine(r.title), at: r.at, state: 'run', chatKey: r.chatKey }); }
           for (const r of (Array.isArray(a.done) ? a.done : [])) { if (!r || !r.key || seen.has(r.key)) continue; seen.add(r.key); rows.push({ key: r.key, title: r.title, text: oneLine(r.text || r.result), at: r.at, state: 'done', chatKey: r.chatKey }); }
           return L.agents(D, { rows }, {

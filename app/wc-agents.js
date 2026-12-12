@@ -710,15 +710,14 @@
 
     // ── the first screen: the agents (board AgList) ───────────────────────────────────────────────────────────
     // A line: the face 48, the name, the time of the last event, the state line (В7.57) and the status dot of the agent
-    // as a whole (В7.136, Gennady 05.12.2026 and 08.12.2026: yellow while a chat of it waits and is unread, grey while one
-    // works, blue while one is unread — LexSection.agentStatus); the bold name while a chat of it is unread. The second line is never empty: the
+    // as a whole (В7.136, Gennady 05.12.2026 and 12.12.2026: yellow while a chat of it waits for him, read or not, grey while
+    // one works, blue while one is unread — LexSection.agentStatus); the bold name while a chat of it is unread. The second line is never empty: the
     // question of a waiting agent (no «Waiting for you:» — the dot says it), what a working one does or did last.
     // A paused agent is dimmed as a whole.
     function lineOf(a) {
       const state = stateOf(a);
       const o = { key: a.key, name: a.name || a.key, time: S.listTime(timeOf(a)), state, unread: Number(a.unread) || 0,
         waiting: Number(a.waiting) || 0, working: Number(a.working) || 0,
-        ...(a.waiting_unread != null ? { waitingUnread: Number(a.waiting_unread) || 0 } : {}),
         onClick: () => (a.screen && global.LexAgentScreen ? openMain(a) : openFolder(a)) };
       if (state === 'waiting') o.text = waitWords.get(a.key) || actionWords(a.last_action) || oneLine(a.goal);
       else if (state === 'working') o.text = oneLine(a.stage_text || a.stageText) || actionWords(a.last_action) || oneLine(a.goal);
@@ -853,9 +852,9 @@
 
     // ── the folder of an agent ────────────────────────────────────────────────────────────────────────────────
     // The task chats in one list (27.11.2026). The state of a chat is its status dot (В7.136, Gennady 05.12.2026 and
-    // 08.12.2026): yellow while it waits for Gennady AND has a word of the agent he has not read; grey, breathing, while the
-    // agent works; blue while a closed one is unread (the slot of its unread, read again at every signal); none when it is
-    // read — closed or waiting. Read — he himself read the chat to its end (wc-thread.js, heldAnswer). The second line says what
+    // 12.12.2026, as the side panel of the Claude app): yellow while it waits for Gennady — read or not, until he answers;
+    // grey, breathing, while the agent works; blue while a closed one is unread (the slot of its unread, read again at every
+    // signal); none when a closed one is read. Read — he himself read the chat to its end (wc-thread.js, heldAnswer). The second line says what
     // the agent says: the last word of a waiting or closed chat, the step of a working one — or its last word, or the
     // title of the task — never empty, never «Waiting for you:» or a stage word. The bold title is the unread's. The time
     // at the right. On a wide window the line of the chat on the right stands picked.

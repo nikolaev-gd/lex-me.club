@@ -313,14 +313,14 @@
   // 08.12.2026, Gennady: «слишком крупные»):
   //   working — grey (--fg-muted), its opacity breathes 1 → .35 → 1 in 1.4 s (still under «Reduce motion»): an agent or
   //             Lex works in the chat now — the live sign of the work, read or not;
-  //   waiting — yellow (--attention): the agent waits for Gennady's word AND the chat has a word of the agent he has not
-  //             read (Gennady 08.12.2026, it replaced «read or not» of 05.12.2026): read to its end — no dot, though the
-  //             agent still waits;
+  //   waiting — yellow (--attention): the agent asked Gennady and waits for his word — read or not, until he answers
+  //             (Gennady 12.12.2026, as the side panel of the Claude app; it replaced «only while unread» of 08.12.2026);
   //   queued  — a ring 2 of grey (--fg-muted), its middle empty, never moving: the turn of Lex in the chat waits in the
   //             queue for a free place of the model (2026-12-05, Gennady: «процесс просто стоит… чтобы она стояла и
   //             отличалась от серенькой мигающей… чёрную точку какую-нибудь»; in the dark theme a dark dot in a grey rim);
-  //   done    — blue (--lex-reply, the blue of the palette): the work is done and Gennady has not read it;
-  //   none    — no dot: read (done, or waiting).
+  //   done    — blue (--lex-reply, the blue of the palette): the work is done (a task chat: closed) and Gennady has not
+  //             read it;
+  //   none    — no dot: done and read.
   // The dot is an image with its word for a reader of the screen (role img, aria-label Working | Waiting for you | Done):
   // the colour is not the only sign. Failed and Paused keep their words (agentState).
   const STATUS_WORDS = { working: 'Working', waiting: 'Waiting for you', queued: 'In queue', done: 'Done' };
@@ -446,10 +446,9 @@
     paintStatus(n);
     return n;
   }
-  // waiting (unread) > working (the list's or Lex's live work) > queued (Lex's turn waits for a place) > done (unread) > none.
-  // The bold title of an unread chat goes with it. A line that carries its chat's unread (a task chat of an agent) is
-  // yellow only while that chat is unread (Gennady 08.12.2026); a line without it (an agent as a whole: agentStatus) says
-  // its own state.
+  // waiting > working (the list's or Lex's live work) > queued (Lex's turn waits for a place) > done (unread) > none.
+  // The bold title of an unread chat goes with it. A task chat of an agent that waits is yellow read or not, until Gennady
+  // answers and its state moves (Gennady 12.12.2026); a closed one is blue while unread, then nothing.
   function paintStatus(n) {
     const d = n.dataset;
     // a chat of Lex answered and not read is «done» by the same key (its answer counts in no number: status_dot_answer_off.sql);
@@ -460,7 +459,7 @@
     // of an agent: its colour is its state (waiting — yellow, else blue), as before
     const dotKey = d.statusUnread != null ? d.statusUnread : d.statusLex;
     const asks = d.statusBase == null && unreadN > 0 && askLast(dotKey);
-    const s = (d.statusBase === 'waiting' && (d.statusUnread == null || unreadN > 0)) || asks ? 'waiting'
+    const s = d.statusBase === 'waiting' || asks ? 'waiting'
       : d.statusBase === 'working' || isLive(d.statusChat) ? 'working'
         : isQueued(d.statusChat) ? 'queued'
           : d.statusBase === 'done' || unreadN > 0 ? 'done' : null;
@@ -471,15 +470,12 @@
     // stands (or the number of the person — has-count) the ticks are not shown (lex-section.css).
     if (host) host.classList.toggle('has-status', !!s);
   }
-  // The state of an agent's line as a whole (Gennady, 05.12.2026; the yellow — 08.12.2026): yellow while a chat of it waits
-  // and is unread (waitingUnread, lex_agents_local.waiting_unread), else grey while one works, else blue while one is unread,
-  // else nothing — an agent that waits and whose chats are all read has no dot. a: { state, waiting, working, unread,
-  // waitingUnread } of the list of agents; a server before waiting_unread — a waiting agent with an unread chat.
+  // The state of an agent's line as a whole (Gennady, 05.12.2026; the yellow — 12.12.2026): yellow while a chat of it waits
+  // for Gennady, read or not, else grey while one works, else blue while one is unread, else nothing. a: { state, waiting,
+  // working, unread } of the list of agents.
   function agentStatus(a) {
     a = a || {};
-    const waitUnread = a.waitingUnread != null ? Number(a.waitingUnread) > 0
-      : (a.state === 'waiting' || Number(a.waiting) > 0) && Number(a.unread) > 0;
-    if (waitUnread) return 'waiting';
+    if (a.state === 'waiting' || Number(a.waiting) > 0) return 'waiting';
     if (a.state === 'working' || Number(a.working) > 0) return 'working';
     return Number(a.unread) > 0 ? 'done' : null;
   }
@@ -1378,9 +1374,9 @@
     return n;
   }
   // A line of the list of agents: the face 48, the name, the time, the state line, the status dot of the agent as a whole
-  // (В7.136, agentStatus: yellow while a chat of it waits and is unread, grey while one works, blue while one is unread)
+  // (В7.136, agentStatus: yellow while a chat of it waits, grey while one works, blue while one is unread)
   // and the bold name while a chat of it is unread; a paused agent is dimmed as a whole. o: { key, name, time, state, text,
-  // reason, unread (number of the chats unread), waiting, working, waitingUnread (numbers of its chats), status (its own,
+  // reason, unread (number of the chats unread), waiting, working (numbers of its chats), status (its own,
   // over agentStatus),
   // onClick, more, id }.
   function agentRow(o) {

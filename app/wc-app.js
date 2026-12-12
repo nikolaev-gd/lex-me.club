@@ -5571,7 +5571,8 @@
     const M = global.LexMessage;
     const where = data.replyTo && M && M.CHANNELS && M.CHANNELS[data.replyTo] ? M.CHANNELS[data.replyTo].name : '';
     const ag = data.agent && data.agent.key ? { key: String(data.agent.key), name: String(data.agent.name || data.agent.key) } : null;
-    const AG = { waiting: 'Waiting for you', working: 'Working', closed: 'Closed' };
+    // a closed chat — the agent's name alone (Gennady 12.12.2026: no «Closed», its dot says it)
+    const AG = { waiting: 'Waiting for you', working: 'Agent is working' };
     const sub = kind === 'agent' ? (ag ? `${ag.name}${AG[data.agent.state] ? ` · ${AG[data.agent.state]}` : ''}` : '') : kind === 'group' ? (where ? `Group · ${where}` : 'Group')
       : kind === 'order' ? 'Profi.ru' : where;
     // What the pill of the head says after the name under the mouse (В7.132): a person — his position (the row's own

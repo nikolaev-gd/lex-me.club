@@ -449,7 +449,7 @@
       const open = () => deps.openAgent(who, r.key);
       const line = deps.agentLine ? deps.agentLine(c, { agent: who, lead: S.agentFace(key, { size: 48 }), open, after }) : null;
       return line || S.agentRow({
-        key, name: who.name, time: S.listTime(r.at), state: c.state === 'waiting' ? 'waiting' : 'working',
+        key, name: who.name, time: S.listTime(r.at), state: c.state === 'waiting' || c.state === 'working' ? c.state : 'idle',
         text: oneLine(r.sub) || oneLine(r.title), unread: Number(r.unread) || 0, id: r.key, onClick: open,
       });
     }
