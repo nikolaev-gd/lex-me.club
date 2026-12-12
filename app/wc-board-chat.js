@@ -1311,7 +1311,7 @@
       thread.append(lane, make('div', 'wc-thread-tail'), make('div', 'lex-live-rest'));
       if (item && turns.length) drawCopy(lane, ref, item, turns);
       const wrap = make('div', 'wc-composer-wrap');
-      wrap.appendChild(fieldCopy(lex));
+      wrap.appendChild(fieldCopy(lex, ref.chatKey || null));
       main.append(thread, wrap);
       box.appendChild(main);
       // A press on the copy puts the cursor into its field at once: what is typed from the press on stands there and goes
@@ -1323,6 +1323,8 @@
         if (!input) return;
         e.preventDefault();
         input.focus({ preventScroll: true });
+        // the cursor after the draft, as the chat's own field puts it
+        try { input.setSelectionRange(input.value.length, input.value.length); } catch (_) { /* none */ }
       });
       // The chat of the frame takes the cursor itself as it stands (a chat pressed): the words go over at that very moment,
       // before any key could land in its field after them.
@@ -1369,12 +1371,19 @@
     // voice button kept (a chat of a person has none: its place folded; wc-composer.js syncButton). No words in it.
     const PLUS_D = 'M12 5v14M5 12h14';
     const MIC = ['M5 11a7 7 0 0 0 14 0M12 18v4'];
-    function fieldCopy(lex) {
+    // The draft of the chat stands in it as the frame's field will hold it (LexDrafts, its words; 12.12.2026 — before it the
+    // field of the copy stood empty and the words came with the frame), with the send button in place of the voice's.
+    function fieldCopy(lex, key) {
+      const D = global.LexDrafts;
+      let draft = '';
+      try { const d = key && D && D.get ? D.get(key) : null; draft = d && typeof d.text === 'string' ? d.text : ''; } catch (_) { draft = ''; }
+      const sending = !!draft.trim();
       const form = make('div', 'wc-composer');
       const input = make('textarea', 'wc-input-copy');
       input.rows = 1;
       input.setAttribute('aria-label', 'Message');
       input.setAttribute('enterkeyhint', 'send');
+      if (draft) { input.value = draft; input.dataset.draft = '1'; input.__draft = draft; }
       const acts = make('div', 'wc-composer-actions');
       const left = make('div', 'wc-composer-left');
       const plus = make('span', 'wc-icon-btn wc-composer-btn');
@@ -1387,11 +1396,20 @@
       for (const [a, v] of [['x', 9], ['y', 2], ['width', 6], ['height', 12], ['rx', 3]]) rect.setAttribute(a, v);
       ms.insertBefore(rect, ms.firstChild);
       mic.appendChild(ms);
-      const slotEl = make('div', `wc-send-slot${lex ? '' : ' is-folded'}`);
+      // the slot as wc-composer.js syncButton leaves it: words to send — the round send; none — the voice of a chat of Lex,
+      // or nothing (folded) in a chat with no voice
+      const slotEl = make('div', `wc-send-slot${lex || sending ? '' : ' is-folded'}`);
       if (lex) {
         const talk = make('span', 'wc-round wc-voice-btn');
+        talk.dataset.off = sending ? '1' : '0';
         talk.appendChild(icon('M4 10v4M8 6v12M12 3v18M16 6v12M20 10v4'));
         slotEl.appendChild(talk);
+      }
+      if (lex || sending) {
+        const send = make('span', 'wc-round wc-send');
+        send.dataset.off = sending ? '0' : '1';
+        send.appendChild(icon('M12 19V5M5 12l7-7 7 7'));
+        slotEl.appendChild(send);
       }
       right.append(mic, slotEl);
       acts.append(left, right);
@@ -1462,7 +1480,9 @@
     function handOver(w, f, leaving, held) {
       const input = w && w.querySelector('.wc-input-copy');
       if (!input) return;
-      const typed = input.value;
+      // (a copy that stood with the chat's draft: only what was typed after it goes over — the draft is the field's own)
+      const base = input.dataset.draft === '1' && input.__draft != null ? input.__draft : '';
+      const typed = base && input.value.startsWith(base) ? input.value.slice(base.length) : input.value;
       const there = leaving || document.activeElement === input;
       if (!typed && !there) return;
       input.value = '';

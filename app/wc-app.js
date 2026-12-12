@@ -8998,9 +8998,23 @@
   // и заставка снимаются в разные моменты. Скелет — как только решено, что
   // показывать; заставка — когда каретка встала в поле, чтобы человек увидел
   // сразу конечный вид, а не подпрыгивающий от клавиатуры экран.
+  // The place of the last time still opening past placeFirstFrame's 1.5 s (a chat left open over the window, its server
+  // slow): the ground stays until it stands, at most PLACE_HOLD_MS more — never the main page for a moment, then the chat
+  // (12.12.2026, Gennady: no stand-in of another look than what takes its place; measured: ground → main page 1 s → chat).
+  const PLACE_HOLD_MS = 3000;
   function hideBoot() {
     const b = document.getElementById('wc-boot');
-    if (b) b.hidden = true;
+    if (!b) return;
+    if (!placeOpening) { b.hidden = true; return; }
+    const t0 = Date.now();
+    // (the chat of the place on the screen with its messages: it stands, whatever of its opening is still on its way)
+    const stands = () => !!state.conversationId && !!document.querySelector('#wc-turns > .wc-turn');
+    // (the chat that stood is placed by its lane in its next frames — at its end or on its new line: the ground goes after
+    // two frames, over a chat already in its place)
+    const off = () => { b.hidden = true; };
+    const later = () => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(() => requestAnimationFrame(off)) : setTimeout(off, 32));
+    const look = () => { if (!placeOpening || Date.now() - t0 > PLACE_HOLD_MS) off(); else if (stands()) later(); else setTimeout(look, 30); };
+    look();
   }
 
   // ── Разговор с родной оболочкой ────────────────────────────────────────────
