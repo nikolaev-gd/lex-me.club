@@ -513,6 +513,9 @@
   // calendar), an agent's chat none, as before.
   let badgeChatsNow = null;
   const iconShareOf = (bc, k, h, n) => (bc ? Number(bc[k]) || 0 : h.section === 'agents' ? 0 : h.byMessage ? n : 1);
+  // The shares of the icon now, for the block «Notifications» of Today (its yellow numbers, Gennady 12.12.2026: the icon
+  // shows 2 — the block shows which rows they are): a copy, or null — a server before badge_chats.
+  const iconShares = () => (badgeChatsNow ? Object.assign({}, badgeChatsNow) : null);
   function holdRead(key, o) {
     if (key == null) return { n: 0 };
     const k = String(key);
@@ -2172,7 +2175,7 @@
 
   // AGAIN_MS is the pauses of a failed read: «Flow» (lex-flow.js) tries again by the same ladder.
   global.LexSection = { createFrame, frameOf, peers, row, listTime, markRead, moreButton, openMenu, iconButton, gearButton, make, button, newOpId, keep,
-    count, setUnread, setSectionUnread, unread, onMarks, askLast, holdRead, readDone, readFailed, readHeld, readAnswer, answerDone, answerHeld, lexLast, unreadAtRead, readHorizon, isImportant, markImportant, chatUnread, isMuted, markMuted, isAgentMuted, markAgentMuted,
+    count, setUnread, setSectionUnread, unread, iconShares, onMarks, askLast, holdRead, readDone, readFailed, readHeld, readAnswer, answerDone, answerHeld, lexLast, unreadAtRead, readHorizon, isImportant, markImportant, chatUnread, isMuted, markMuted, isAgentMuted, markAgentMuted,
     draft, setDrafts, paintDrafts, AGAIN_MS,
     splitTitle, MARKS, markSvg, sectionMark, agentFace, sectionFace, agentState, agentRow, statusDot, agentStatus, chatStatusDot, chatLive, hearChat, isLive, isQueued,
     // Lex writes an answer or a turn waits in the queue in any chat of the account (any window, any device); fn — called when none does any more.

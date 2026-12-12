@@ -798,7 +798,7 @@
       if (N && N.want && !noticesWanted) { noticesWanted = true; N.want(true); }
       const rows = N && N.rows ? N.rows() : null;
       if (!L || !L.notifications || rows == null) return S.todayPlace(dims.height);
-      return L.notifications(lexDims(dims), { rows, count: N.numbers ? N.numbers() : 0 }, { line: N.line });
+      return L.notifications(lexDims(dims), { rows, count: N.numbers ? N.numbers() : 0 }, { line: N.line, share: N.share });
     }
     let noticesWanted = false;
     function cornerStill() {
@@ -1016,7 +1016,7 @@
       }
       if (kind === 'doc' || kind === 'pages' || kind === 'entity' || kind === 'section' || LB.isChat(tile)) return null;
       // the rows with a mark and their marks, and the minute of their times: the same — the same node
-      if (id === 'notifications') return base + textOf([deps.notices && deps.notices.rows ? (deps.notices.rows() || []).map((r) => [r.kind, r.key, r.at, r.sub, r.title, r.pinned]) : null, S.unread ? [S.unread().chats, S.unread().lex, S.unread().ask] : null, Math.floor(Date.now() / 60000)]);
+      if (id === 'notifications') return base + textOf([deps.notices && deps.notices.rows ? (deps.notices.rows() || []).map((r) => [r.kind, r.key, r.at, r.sub, r.title, r.pinned]) : null, S.unread ? [S.unread().chats, S.unread().lex, S.unread().ask] : null, S.iconShares ? S.iconShares() : null, Math.floor(Date.now() / 60000)]);
       if (!held) return base;
       // (the questions not read yet draw as none: the same node when they come back empty)
       const part = { waiting: [held.waiting, Array.isArray(questions) && questions.length ? questions : null, agentsBeside()], day: [held.day, hasTile('shopping') ? null : held.shopping, Math.floor(Date.now() / 60000)],

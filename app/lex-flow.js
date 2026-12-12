@@ -161,6 +161,18 @@
     const k = markKeyOf(r);
     return S.lexLast && S.lexLast(k) ? 0 : (S.chatUnread ? S.chatUnread(k) : 0);
   }
+  // A row's share of the number on the icon (lex_unread `badge_chats`: only what came as a notification), the yellow number
+  // of the row in the block «Notifications» (Gennady 12.12.2026); null — a server before the shares. «New orders» carries
+  // the units of its orders (`__lex_profi_order_<order>__`), «Questions» the chat of the questions.
+  const ORDER_UNIT = '__lex_profi_order_';
+  function shareOf(r, bc) {
+    if (!bc || !r || r.archived) return bc ? 0 : null;
+    const at = (k) => Math.max(0, Math.floor(Number(bc[k]) || 0));
+    if (r.kind === 'orders') return Object.keys(bc).reduce((n, k) => n + (k.startsWith(ORDER_UNIT) ? at(k) : 0), at(ORDERS_KEY));
+    if (r.kind === 'questions') return at('__lex_em_question__');
+    return at(markKeyOf(r));
+  }
+  const sharesNow = () => (global.LexSection && global.LexSection.iconShares ? global.LexSection.iconShares() : null);
   const unreadOfSection = (id) => {
     const u = (global.LexSection && global.LexSection.unread()) || {};
     return Math.max(0, Math.floor(Number((u.sections || {})[id]) || 0));
@@ -949,8 +961,15 @@
         onAnswer(fn) { answerFns.add(fn); return () => answerFns.delete(fn); },
         // The rows of the feed with a mark now (a yellow number or a dot), in its order; null — no answer yet.
         marked: () => (answer ? rows.filter(marked) : null),
-        // The sum of the yellow numbers of those rows — the number of the icon (the dots count nothing).
-        numbers: () => (answer ? rows.filter(marked).reduce((n, r) => n + numberOf(r), 0) : 0),
+        // The number of the head: the sum of the rows' shares of the icon; a server before the shares — the sum of the
+        // yellow numbers of the rows, as before (the dots count nothing).
+        numbers: () => {
+          if (!answer) return 0;
+          const bc = sharesNow();
+          return rows.filter(marked).reduce((n, r) => n + (bc ? shareOf(r, bc) : numberOf(r)), 0);
+        },
+        // A row's yellow number in the block «Notifications»: its share of the icon (0 — none, its dot stays); null — unknown.
+        share: (r) => shareOf(r, sharesNow()),
         // A row as the drawer draws it, with its ⋯ (the block «Notifications» of Today).
         line: (r) => (r && typeof r === 'object' ? dressed(lineOf(r), true) : null),
       },

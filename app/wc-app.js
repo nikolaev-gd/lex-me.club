@@ -2534,6 +2534,7 @@
       rows: () => (flow.feed.marked ? flow.feed.marked() : null),
       numbers: () => (flow.feed.numbers ? flow.feed.numbers() : 0),
       line: (r) => noticeLine(r),
+      share: (r) => (flow.feed.share ? flow.feed.share(r) : null),
       want: (on) => flow.feed.want('notices', on),
       on: (fn) => { flow.feed.onAnswer(fn); if (global.LexSection.onMarks) global.LexSection.onMarks(fn); },
     },

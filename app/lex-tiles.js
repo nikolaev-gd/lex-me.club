@@ -637,9 +637,40 @@
       const el = act.line ? act.line(r) : null;
       if (!el) continue;
       el.classList.add('lex-tile-notice');
+      if (act.share) noticeShare(el, act.share(r));
       l.appendChild(el);
     }
     return c;
+  }
+  // The yellow number of a row of «Notifications» is its share of the number on the icon (Gennady 12.12.2026: «на иконке 2 —
+  // и в блоке видно, какие это»), whatever kind the row is — a person, an agent, a chat of Lex, the services. It stands in
+  // a slot of its own, with no key of the live numbers (their repaint does not touch it; the block is drawn anew when the
+  // marks change). A row with a share: its own number and its status dot give place to it. A row without one keeps its dot;
+  // a number of its own (a person whose message came with no notification) turns into the dot — so the numbers of the
+  // block always add up to the icon. share null — a server before the shares: the row as the drawer draws it.
+  function noticeShare(el, share) {
+    if (share == null) return;
+    const own = el.querySelector('.lex-section-count:not(.is-dot)');
+    if (!(share > 0)) {
+      if (own) {
+        own.dataset.dot = '';
+        own.classList.add('is-dot');
+        own.textContent = '';
+        own.setAttribute('aria-label', 'Unread');
+        const host = own.closest('[data-unread-host]');
+        if (host && !own.hidden) { host.classList.remove('has-count'); host.classList.add('has-dot'); }
+      }
+      return;
+    }
+    const n = S().make('span', 'lex-section-count lex-tile-share', share > 99 ? '99+' : String(share));
+    n.setAttribute('aria-label', `${share} on the icon`);
+    const at = own || el.querySelector('.lex-section-count, .lex-status-dot');
+    for (const x of el.querySelectorAll('.lex-section-count, .lex-status-dot')) if (x !== at) x.remove();
+    const place = at ? at.parentNode : el.querySelector('.lex-section-row-subline') || el.querySelector('.lex-section-row-top');
+    if (at) at.replaceWith(n); else if (place) place.appendChild(n);
+    el.dataset.unreadHost = '';
+    el.classList.remove('has-dot');
+    el.classList.add('has-count');
   }
 
   // ── Agents ─────────────────────────────────────────────────────────────────
