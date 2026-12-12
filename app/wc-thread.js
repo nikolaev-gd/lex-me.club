@@ -1880,6 +1880,11 @@
     if (wait && !ansLine) {
       let over = false;
       for (let p = wait.previousElementSibling; p && !over; p = p.previousElementSibling) over = p.classList.contains('lex-msg-new');
+      // The answer to his own message sent in this visit: sending into a chat is having seen it (as Telegram clears the
+      // unread mark on a send, 12.12.2026) — no «New messages» between his message and its answer.
+      let before = wait.previousElementSibling;
+      while (before && !before.classList.contains('wc-turn')) before = before.previousElementSibling;
+      if (!over && before && before.classList.contains('wc-turn-user') && ownTurns.has(before)) over = true;
       if (over) ansLine = true;
       else if (global.LexMessage && LexMessage.newLine) {
         ansLine = LexMessage.newLine();

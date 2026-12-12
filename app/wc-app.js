@@ -695,6 +695,14 @@
   let pressLadder = null;
   // The settings of the start (enterApp): a turn waits for them, nothing on the screen does.
   let settingsReady = Promise.resolve();
+  // The longest the first frames of the launch keep the screen of the start (enterApp): the shell with its field comes then
+  // whatever the server does. 1 s — the limit of a person's flow of thought (NN/g); the copies of the device stand well
+  // before it.
+  const BOOT_CAP_MS = 1000;
+  // The way back of the network says nothing in the head for this long (lex-busy.js GRACE_MS, the same rule).
+  const NET_GRACE_MS = 1000;
+  // settingsReady is in (send shows the bubble at once while it is not: sendEarly).
+  let settingsIn = true;
   // ── Read ahead on a hover (the system of loading, 27.11.2026) ─────────────
   // The pointer of a mouse rests on the line of a chat with Lex or on the entry of a section longer than 200 ms: that
   // chat or section is read now, into the copy (lex-reads.js) — a press after it opens from the copy, with no ladder.
@@ -851,6 +859,9 @@
     // A chat of a section may come with everything already (opts.loaded: the item the section
     // holds or has just read, lex_chat_open): then nothing is asked of the server here.
     const loaded = opts && opts.loaded;
+    // The recorder of speed (LexBusy.speed): the press → the messages of the chat on the screen → fresh from the server.
+    const sp = (!(opts && opts.again) && id !== state.conversationId && global.LexBusy && global.LexBusy.speed)
+      ? global.LexBusy.speed.act('open_chat', { fromInput: true }) : null;
     const mine = ++openSeq;
     const current = () => openSeq === mine && !(opts && opts.wanted && !opts.wanted());
     // The chat stands on the screen: the first frame of it, from the copy or from the answer.
@@ -895,6 +906,7 @@
       frame();
       if (opts && opts.profi) opts.profi.words = monitorWords(r.turns);
       paintConversation(r, Object.assign({}, opts, again ? { keepPlace: true } : {}, kept ? { kept: true } : {}));
+      if (sp) { if (kept) sp.visible(); else sp.fresh(true, copy ? 'copy, then server' : (loaded ? 'held' : 'server')); }
       syncTitle();
       syncAttachment();
       paintAddressee();
@@ -926,6 +938,8 @@
     let answer;
     let answered = false;
     let copy = null;
+    // the opening is over (openWait.done): the server's chat painted, or no answer
+    let settleOpen = () => {};
     if (loaded) {
       answer = WcBus.call('WC_ADOPT_CONVERSATION', { id, conversation: loaded.conversation, money: loaded.money, marks: loaded.marks });
     } else {
@@ -934,7 +948,12 @@
       // (openWait in send): its context is the server's, not the copy's.
       answer = WcBus.call('WC_LOAD_CONVERSATION', { id });
       answer.then(() => { answered = true; }, () => { answered = true; });
-      openWait = { id, done: answer.then((x) => !!(x && x.ok), () => false) };
+      // done — the server's chat is PAINTED (12.12.2026), not only come: a turn sent the moment it came went before the
+      // paint of the opening, and the paint drew the server's chat without it — the bubble went from the screen.
+      const ow = { id, in: false, done: null };
+      ow.done = new Promise((res) => { settleOpen = (ok) => { settleOpen = () => {}; ow.in = true; res(!!ok); }; });
+      answer.then(() => setTimeout(() => settleOpen(true), 4000), () => settleOpen(false));
+      openWait = ow;
       // The chat read anew where it stands (opts.again: a signal of its answers): the screen is newer
       // than any copy — an answer just ended stands whole on it, its copy still holds it cut — so the
       // copy is not drawn over it; the server's answer repaints it in its place.
@@ -956,22 +975,26 @@
     // The ladder's end: a failed answer shows the empty state where the feed is missing (no red line); a chat left
     // meanwhile takes the ladder away.
     const gone = () => { if (wait) wait.stop(); };
+    let deferred = false;
+    try {
     try {
       r = await answer;
     } catch (err) {
+      if (sp) sp.fail('error');
       if (wait && current()) { wait.fail(); return; }
       gone();
       if (current()) toast((copy ? 'The chat is shown as it was the last time: ' : 'Could not open the chat: ') + (err && err.message), { error: true });
       return;
     }
     if (!r || !r.ok) {
+      if (sp) sp.fail('not ok');
       if (wait && current()) { wait.fail(); return; }
       gone();
       if (current() && !copy) toast('The chat did not open', { error: true });
       return;
     }
     if (isServiceKey(id) && !(r.turns || []).length) r.turns = await botTurnsBefore();
-    if (!current()) { gone(); return; }
+    if (!current()) { if (sp) sp.fail('left'); gone(); return; }
     if (loaded) beginVisitFrom(id, loaded.since);
     else await beginVisit(id);
     if (!current()) { gone(); return; }
@@ -984,11 +1007,13 @@
       && !r.turns.some((t) => t && t.live && t.opId)
       && !(global.LexMessage && LexMessage.devTaskRunning && LexMessage.devTaskRunning(r.turns))) {
       if (r.money && global.LexChatMoney) WcThread.paintMoney(global.LexChatMoney.normalize(r.money));
+      if (sp) sp.fresh(true, 'copy was fresh');
       return;
     }
-    if (wait) { wait.done(() => { if (current()) { stand(r, false); taken(); } }); return; }
+    if (wait) { deferred = true; wait.done(() => { if (current()) { stand(r, false); taken(); } settleOpen(true); }); return; }
     stand(r, !!copy || again);
     taken();
+    } finally { if (!deferred) settleOpen(!!(r && r.ok)); }
   }
 
   // The bot's words on a server before profi_bot_turns.sql (its chat has no turns there): read from its table
@@ -5293,18 +5318,36 @@
       setReply((d && d.reply) || null, { quiet: true });
     } finally { restoring -= 1; }
   }
+  // A send pressed before the page gave the field to any chat (a tile's frame opening its chat) waits for that chat:
+  // fieldGiven resolves when takeField gives the field to one (at most `ms`).
+  const fieldWaiters = new Set();
+  function fieldGiven(ms) {
+    if (fieldKey !== null) return Promise.resolve(true);
+    return new Promise((res) => {
+      const t = setTimeout(() => { fieldWaiters.delete(done); res(false); }, ms);
+      const done = () => { clearTimeout(t); res(true); };
+      fieldWaiters.add(done);
+    });
+  }
   function takeField(next) {
     const D = global.LexDrafts;
     const key = next || null;
     if (key === fieldKey) return;
     // The chat left: its draft goes to the server now, not in a moment.
     if (fieldKey && D) D.flush();
+    // The field takes words before the page has given it to any chat (12.12.2026, «ready first», as Claude.ai's field
+    // before its app boots): a tile's frame opening its chat, the start of the page. Words typed then are the first
+    // chat's — they stay in the field and become its draft, unless that chat has a draft of its own.
+    const early = fieldKey === null && !restoring ? String(WcComposer.text() || '') : '';
     restoring += 1;
     try {
       WcAttach.detach();
       fieldKey = key;
-      const d = key && D ? D.get(key) : null;
+      const d0 = key && D ? D.get(key) : null;
+      const d = early.trim() && !(d0 && d0.text && d0.text.trim()) ? Object.assign({}, d0 || {}, { text: early }) : d0;
       fillField(d);
+      if (d !== d0 && key && D) D.put(key, { text: early, reply: (d0 && d0.reply) || null });
+      if (key !== null && fieldWaiters.size) { const ws = [...fieldWaiters]; fieldWaiters.clear(); for (const w of ws) w(); }
       WcAttach.arrive();
       if (d && d.attach) WcAttach.restore(d.attach);
     } finally { restoring -= 1; }
@@ -6986,6 +7029,51 @@
     if (WcThread.isEmpty()) WcComposer.focus({ raiseKeyboard: !homeOn() });
   }
 
+  // The bubble of a message at its press while the turn waits for the page (send): only on the way that sends a turn to
+  // the model from this chat (not an agent's door, a line of «Кто это», a preset in a folder, a message behind a running
+  // answer — those draw their own), and only while something is not in yet: the start's settings, the server's answer of
+  // the chat open. null — nothing to wait for: the turn's own bubble stands in this frame.
+  function sendEarly(text, opts, chat0, reply0) {
+    const words = String(text || '').trim();
+    if (!words || (opts && (opts.opId || opts.mode || Array.isArray(opts.images) || Array.isArray(opts.files)))) return null;
+    const w = openWait;
+    const waits = !settingsIn || (w && w.id === state.conversationId && !w.in);
+    if (!waits || state.requestId) return null;
+    const profile = chat0 && chat0.data && global.LexChatProfile ? global.LexChatProfile.profileOf(chat0.data.chatKey, chat0.data) : null;
+    if (profile && profile.send === 'agent') return null;
+    if (chat0 && reply0 && WHOIS_TURN.test(reply0.quoteUid || '')) return null;
+    if (profiChat && profiChat.folder && (!profiChat.data || !profiChat.data.send) && !(profile && profile.hold !== 'person')) return null;
+    if (WcAttach.count && WcAttach.count()) return null;
+    const node = WcThread.appendUser(words, [], {});
+    WcThread.markQueued(node, true);
+    pinToEnd(node);
+    return node;
+  }
+  // The bubble of a message sent before the chat's history is on the screen (sendEarly, the field before its chat): the
+  // newest thing of the chat, so it stands at the bottom, right over the field, and the skeleton or the history comes
+  // above it (messenger order) — where the turn's own bubble will stand: nothing jumps when the history lands. The
+  // lane is made a column as tall as the thread for the while (its inline style), the bubble is pushed to its end; both
+  // go back when the bubble leaves (the turn's own takes its place, the history is drawn).
+  function pinToEnd(node) {
+    const turns = document.getElementById('wc-turns');
+    const thread = document.getElementById('wc-thread');
+    if (!node || !turns || !thread) return;
+    const cs = getComputedStyle(thread);
+    const room = thread.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0);
+    if (!(room > 0) || turns.scrollHeight >= room) return;
+    const was = { display: turns.style.display, flexDirection: turns.style.flexDirection, minHeight: turns.style.minHeight };
+    turns.style.display = 'flex';
+    turns.style.flexDirection = 'column';
+    turns.style.minHeight = `${Math.floor(room)}px`;
+    node.style.marginTop = 'auto';
+    node.style.order = '1';
+    const back = () => { Object.assign(turns.style, was); mo.disconnect(); };
+    const mo = new MutationObserver(() => { if (!node.isConnected) back(); });
+    mo.observe(turns, { childList: true });
+  }
+  // The send of a turn → its record of speed, until the server takes the turn (STREAM_SERVER_TURN) or it fails.
+  const sendActs = new Map();
+
   async function send(text, opts) {
     // The line of Edit stands over the field: the arrow edits that message at the person (19.11.2026).
     if (reply && reply.editUid) { await (reply.editTurn ? sendEdit(text) : submitEdit(text)); return; }
@@ -6998,6 +7086,15 @@
     }
     // Sent from the field over a dimmed screen (В7.64): the screen becomes the new chat first, then the words go to it.
     if (quick) await quickCommit();
+    // The field took the words before the page gave it to a chat (a tile's frame opening its chat, 12.12.2026): the words
+    // stand as a bubble at once and the send waits for that chat (4 s at most), then goes to it as any send.
+    if (fieldKey === null && String(text || '').trim()) {
+      const pre = WcThread.appendUser(String(text).trim(), [], {});
+      WcThread.markQueued(pre, true);
+      pinToEnd(pre);
+      await fieldGiven(4000);
+      WcThread.removeTurn(pre);
+    }
     // Whose words these are is fixed at the press: the chat on the screen then. A turn that waits for
     // the start's settings and finds another chat on the screen does not go anywhere — its words go
     // back into the draft of their own chat (giveBack). Before, the chat was read after the wait, and
@@ -7006,10 +7103,25 @@
     const chat0 = profiChat;
     const conv0 = state.conversationId;
     const reply0 = replyOfField();
+    // The recorder of speed (LexBusy.speed): the press → its bubble on the screen → the server took the turn.
+    const act = (global.LexBusy && global.LexBusy.speed) ? global.LexBusy.speed.act('send', { fromInput: true }) : null;
+    // The bubble at once (12.12.2026, as Telegram and Claude.ai: the message stands at the press with its clock, and goes
+    // when the page is ready). Right after the start or the opening of a chat the turn waits for the start's settings
+    // and for the server's answer of the chat (openWait below): its words stand meanwhile as the bubble of a message on
+    // its way («In the queue»); the turn's own bubble takes its place in the same frame. A way that does not send
+    // (another chat opened, no connection) takes it away and gives the words back to their draft — nothing lost, nothing
+    // twice: only the turn below mints the number of the message.
+    const early = sendEarly(text, opts, chat0, reply0);
+    if (early && act) act.visible();
+    const dropEarly = (why) => {
+      if (early) WcThread.removeTurn(early);
+      if (act && why) act.fail(why);
+    };
     await settingsReady;
     // A picture put a moment ago is still being read: the message goes with it.
     if (!(opts && Array.isArray(opts.images))) await WcAttach.pictures();
     if (fieldKey !== key0 || profiChat !== chat0 || state.conversationId !== conv0) {
+      dropEarly('another chat');
       giveBack(key0, text || '', reply0);
       toast('Not sent: another chat was opened. The words are in the draft of their chat.', { error: true });
       return;
@@ -7019,6 +7131,8 @@
     const profile0 = chat0 && chat0.data && global.LexChatProfile
       ? global.LexChatProfile.profileOf(chat0.data.chatKey, chat0.data) : null;
     if (profile0 && profile0.send === 'agent' && !(opts && opts.mode)) {
+      dropEarly();
+      if (act) act.fresh(true, 'agent');
       await sendToAgent(chat0, key0, text, opts, reply0);
       return;
     }
@@ -7026,6 +7140,8 @@
     // nowhere else (a picture or a file of the field stays in it) — in a chat of a folder and in an order chat.
     const line0 = chat0 && reply0 && WHOIS_TURN.test(reply0.quoteUid || '') && typeof chat0.whoisSending === 'function';
     if (line0) {
+      dropEarly();
+      if (act) act.fresh(true, 'whois');
       await sendWhois(chat0, key0, text, reply0.quoteUid, reply0);
       return;
     }
@@ -7033,12 +7149,14 @@
     // chat (the text to the person or the group goes by a hold of the arrow, sendMenu, or from a box). A
     // chat in no folder or for reading only takes no text (the field is locked); a preset has no place here.
     if (profiChat && profiChat.folder && (opts && opts.mode)) {
+      dropEarly('preset in a folder');
       giveBack(key0, text || '', reply0);
       toast('Presets are not in the chats of folders.', { error: true });
       return;
     }
     // A chat whose held arrow sends to nobody (an agent's) is not asked whether a person takes messages.
     if (profiChat && profiChat.folder && !(profile0 && profile0.hold !== 'person') && (!profiChat.data || !profiChat.data.send)) {
+      dropEarly('chat takes no messages');
       giveBack(key0, text || '', reply0);
       toast('This chat takes no messages now.', { error: true });
       return;
@@ -7054,6 +7172,7 @@
         if (again && again.ok && state.conversationId === w.id) { paintConversation(again, { keepPlace: true }); fresh = true; }
       } catch (err) { console.warn('[wc] chat again before the turn:', err && err.message); }
       if (!fresh) {
+        dropEarly('no connection');
         giveBack(key0, text || '', reply0);
         toast('No connection to the server: the message was not sent.', { error: true });
         return;
@@ -7063,6 +7182,8 @@
     // Lex answers in this chat now (05.12.2026, «as in Claude Code»): the message waits on the server behind the answer —
     // the turn reads it at its next step, or it goes as the next turn (sendQueued). Retry of a message that did not go
     // keeps its own way.
+    // (the bubble shown at the press gives way to the pale one of the queue)
+    if (state.requestId && !(opts && opts.opId)) { dropEarly(); if (act) act.fresh(true, 'queued behind the answer'); }
     if (state.requestId && !(opts && opts.opId)) {
       await sendQueued(text, opts, key0, reply0);
       return;
@@ -7087,7 +7208,7 @@
     const turn = global.WcWordPick
       ? WcWordPick.takeTurn(text)
       : { visible: String(text || '').trim(), sent: String(text || '').trim(), picks: null };
-    if (!turn.visible && !images.length && !fileEnts.length) return;
+    if (!turn.visible && !images.length && !fileEnts.length) { dropEarly('empty'); return; }
     // 'native' or nothing. The mode rides with the turn rather than living as
     // page state: it is chosen per message (by which button was pressed), not
     // switched on and left on.
@@ -7123,12 +7244,16 @@
     const userNode = WcThread.appendUser(turn.visible,
       images.filter((i) => i.previewUrl).map((i) => ({ src: i.previewUrl, width: i.width, height: i.height })),
       { presetSlot: mode ? slotId : null, files: shownFiles, opId });
+    // The bubble shown at the press gives way to the turn's own in the same frame.
+    dropEarly();
+    if (act) act.visible();
     // Заготовка в режиме «отдельный разговор» — подпись «учитель этого не
     // видит» сразу; кадр сервера её подтвердит или снимет (WcThread.settleApart).
     if (mode && opts && opts.presetMode === 'separate') WcThread.markLastUserApart(null);
     WcComposer.refresh();
 
     const requestId = nextRequestId();
+    if (act) sendActs.set(requestId, act);
     state.requestId = requestId;
     // The line of a reply goes with this message and leaves the box.
     const replyNow = state.conversationId === EM_QUESTIONS_KEY ? reply : null;
@@ -9115,7 +9240,9 @@
     signals.follow(['chats'], async (signal) => {
       if (!signal) {
         if (chatsFirst) { chatsFirst = false; return; }
-        await refreshConversations();
+        // The catch-up after a break of the channel: «Updating…» in the head while it runs past its grace (lex-busy.js).
+        const caught = (global.LexBusy && global.LexBusy.catchUp) ? global.LexBusy.catchUp() : () => {};
+        try { await refreshConversations(); } finally { caught(); }
         catchUpOpenChat(state.conversationId);
         return;
       }
@@ -9154,12 +9281,22 @@
     });
     // The network came back: «Connecting…» in the head of the chat while the channel of the signals opens again, then
     // «Updating…» while the open chat is read again, then its own line (STANDARD.md В6 «Загрузка»; while there is no
-    // network the head says «Waiting for network…» by lex-busy.js).
+    // network the head says «Waiting for network…» by lex-busy.js). As every word of the connection (lex-busy.js, rule 3,
+    // 12.12.2026): nothing for the first second — a way back quicker than that is no news —, then each word 0.5 s at least.
     global.addEventListener('online', async () => {
       if (!global.WcHeader || !WcHeader.setNet) return;
-      WcHeader.setNet('connecting');
-      // Each word stands long enough to be read (0.5 s), however fast the way back is.
-      const shortest = new Promise((res) => setTimeout(res, 500));
+      let phase = 'connecting';
+      let shownAt = null;
+      const grace = setTimeout(() => { shownAt = Date.now(); WcHeader.setNet(phase); }, NET_GRACE_MS);
+      const put = async (p) => {
+        if (shownAt == null) { phase = p; return; }
+        // Each word stands long enough to be read (0.5 s), however fast the way back is.
+        const left = 500 - (Date.now() - shownAt);
+        if (left > 0) await new Promise((res) => setTimeout(res, left));
+        phase = p;
+        shownAt = Date.now();
+        WcHeader.setNet(p);
+      };
       const live = await new Promise((res) => {
         if (signals.isLive && signals.isLive()) { res(true); return; }
         let off = null;
@@ -9167,16 +9304,15 @@
         off = signals.onLive((on) => { if (on) { clearTimeout(t); if (off) off(); res(true); } });
         if (signals.wake) signals.wake();
       });
-      await shortest;
-      if (navigator.onLine === false) { WcHeader.setNet(null); return; }
-      WcHeader.setNet('updating');
-      const readable = new Promise((res) => setTimeout(res, 500));
+      if (navigator.onLine === false) { clearTimeout(grace); WcHeader.setNet(null); return; }
+      await put('updating');
       const key = state.conversationId;
       try {
         if (key && WcHistory.isFolderKey(key)) await refreshFolderChat({ payload: { chatKey: key } });
         else if (key) { catchUpOpenChat(key); await new Promise((res) => setTimeout(res, 900)); }
       } catch (_) { /* the chat reads itself at the next signal */ }
-      await readable;
+      clearTimeout(grace);
+      if (shownAt != null) await put(null);
       WcHeader.setNet(null);
       if (!live) console.warn('[wc] signals: not open again within 6 s of the network');
     });
@@ -9270,7 +9406,9 @@
       global.LexSection.setDrafts((key) => global.LexDrafts.line(key));
       global.LexDrafts.onChange(draftsChanged);
       signals.follow(['drafts'], () => { global.LexDrafts.pull(); });
-      global.LexDrafts.pull();
+      // the server's drafts — the second wave of the start: this device's copy stands in the first frame
+      if (global.LexBusy && global.LexBusy.afterStart) global.LexBusy.afterStart(() => global.LexDrafts.pull());
+      else global.LexDrafts.pull();
       // Hidden or closed: what was typed goes to the server now.
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'hidden') global.LexDrafts.flush();
@@ -9297,10 +9435,15 @@
       }).catch(() => {});
     }
     publishedAt = Date.now();
-    settingsReady = Promise.all([
+    settingsIn = false;
+    // The second wave of the start (LexBusy.afterStart, 12.12.2026): the first screen does not need them; a send in the
+    // meantime stands its bubble at once and goes when they are in (sendEarly).
+    const wave = (fn) => new Promise((res) => { if (global.LexBusy && global.LexBusy.afterStart) global.LexBusy.afterStart(() => res(fn())); else res(fn()); });
+    settingsReady = wave(() => Promise.all([
       WcBackend.adoptPublished().catch((err) => console.warn('[wc] published settings:', err && err.message)),
       WcBackend.modelDefaults({ react: reactHere }).catch((err) => console.warn('[wc] model defaults:', err && err.message)),
-    ]);
+    ]));
+    settingsReady.then(() => { settingsIn = true; });
     // Дальше набор перечитывается при открытии беседы — см. refreshPublished.
     // Список заготовок действий страница больше не спрашивает (09.12.2026): ряда
     // пилюль нет. Сохранённый список прежних сборок стирается здесь один раз.
@@ -9321,13 +9464,28 @@
     //
     // `finally`, а не просто по порядку: не доехало — всё равно показываем, что
     // есть. Запертый навсегда скелет хуже неполного экрана.
+    // The recorder of speed (LexBusy.speed): the load of the page → the list on the screen → the list fresh from the server.
+    const startAct = (global.LexBusy && global.LexBusy.speed && !embed) ? global.LexBusy.speed.act('start', { at: 0 }) : null;
     try {
-      await Promise.all([firstFrameOf(refreshAccount), firstFrameOf(refreshConversations)]);
+      // The first frames have BOOT_CAP_MS, no more (12.12.2026): with the copies of this device they stand at once; with
+      // none (the first start here) or a server that does not answer, the shell with its field comes at the cap and the
+      // list fills where it stands (its ladder of loading) — never a splash with no end.
+      await Promise.race([
+        Promise.all([firstFrameOf(refreshAccount), firstFrameOf((first) => {
+          const going = refreshConversations(first);
+          if (startAct) Promise.resolve(going).then(() => startAct.fresh(true, state.conversations.length ? 'list' : 'empty'), () => startAct.fail('list'));
+          return going;
+        })]),
+        new Promise((res) => setTimeout(res, BOOT_CAP_MS)),
+      ]);
       // The place it was left (the chat of the last time, from its copy): its first frame stands before the skeleton of
       // the launch goes — the first thing seen is that chat, not the main page that gives way to it.
       await placeFirstFrame();
     } finally {
       hideBoot();
+      if (startAct) startAct.visible();
+      // the first screen stood: the second wave of the start goes (LexBusy.afterStart)
+      if (global.LexBusy && global.LexBusy.started) global.LexBusy.started();
       composerReady = true;
       // Курсор ДО снятия заставки, а не после: на телефоне фокус поднимает
       // клавиатуру, и человек, увидевший экран раньше неё, увидел бы, как чат
@@ -9780,6 +9938,19 @@
     watchKeyboard();
     watchBarHeights();
 
+    // The recorder of speed (lex-busy.js LexBusy.speed, 12.12.2026): its rows go through the base's door of this page; the
+    // screen of a row is the kind of the chat open, or the section, or the board's mode. A frame of a tile hands its rows
+    // to the window and sends nothing itself.
+    if (global.LexBusy && global.LexBusy.speed) {
+      global.LexBusy.speed.configure({
+        send: (rows, o) => WcHistory.speedReport(rows, o),
+        screen: () => {
+          if (state.conversationId || profiChat) { const p = openProfile(); return 'chat:' + (p && p.kind ? p.kind : 'main'); }
+          if (sectionOn) return 'section:' + String(sectionOn).slice(0, 30);
+          return (embed ? 'tile:' : 'home:') + mode;
+        },
+      });
+    }
     // The quiet watcher of jumps (lex-motion-watch.js; docs/spec/80-devtools.md, «Тихий наблюдатель скачков»): its windows open
     // around the beginning and the end of an answer; it sends its batches through the base's door of this page.
     if (global.LexMotionWatch) {
@@ -9799,6 +9970,12 @@
         onQueuedStream(msg);
       }
       if (msg.type === 'STREAM_BUSY') onBusy(msg);
+      // The record of speed of a send: the server took the turn (the head of its answer), or the turn failed.
+      if (sendActs.has(msg.requestId)) {
+        const a = sendActs.get(msg.requestId);
+        if (msg.type === 'STREAM_SERVER_TURN' || msg.type === 'STREAM_CHUNK' || msg.type === 'STREAM_DONE') { sendActs.delete(msg.requestId); a.fresh(true, 'server took it'); }
+        else if (msg.type === 'STREAM_ERROR' || msg.type === 'STREAM_QUEUED') { sendActs.delete(msg.requestId); if (msg.type === 'STREAM_ERROR') a.fail('error'); else a.fresh(true, 'queued'); }
+      }
       if (msg.type === 'WC_TURN_UIDS') {
         turnUids.set(msg.requestId, { userUid: msg.userUid, assistantUid: msg.assistantUid });
       } else if (msg.type === 'STREAM_SERVER_TURN') {

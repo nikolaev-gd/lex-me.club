@@ -1164,7 +1164,8 @@
     return directMode;
   }
   const directKick = () => { directReady().then((d) => d.ensure()).then(() => directMode.warm()).then(() => directMode.flush()).catch(() => {}); };
-  directKick();
+  // the second wave of the start (LexBusy.afterStart): the first screen does not need the key door
+  if (global.LexBusy && global.LexBusy.afterStart) global.LexBusy.afterStart(directKick); else directKick();
   // A frame of a tile whose chat is off the screen fetches nothing ahead at a return to the app: its turn comes when its
   // tile is on the screen (WC_LOOKED above). Ten kept chats made ten sets of recipes under the first press (04.12.2026).
   try { document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && ccLooked) directKick(); }); } catch (_) {}
@@ -1239,8 +1240,10 @@
     write: (v) => { try { global.localStorage.setItem('lexDictationCatalog', JSON.stringify(v)); } catch (_) { /* storage off */ } },
   });
   // Заранее, при загрузке страницы: на нажатии микрофона каталог тогда уже в
-  // памяти. Не вошёл ещё — не страшно, нажатие прочитает его само.
-  global.LexDictationCatalog.load();
+  // памяти. Не вошёл ещё — не страшно, нажатие прочитает его само. Второй волной старта (LexBusy.afterStart): первому
+  // экрану каталог не нужен.
+  const secondWave = (fn) => { if (global.LexBusy && global.LexBusy.afterStart) global.LexBusy.afterStart(fn); else fn(); };
+  secondWave(() => global.LexDictationCatalog.load());
 
   WcBus.on('WC_DICTATE', async (m) => {
     const token = await A.validToken();

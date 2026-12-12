@@ -227,6 +227,7 @@
     let more = [];           // the rows of the next portions
     let cursor = null;       // the next portion; null — no more
     let depth = 0;           // how many next portions were read
+    let starts = [];         // the cursor each next portion was read from, in order (reload reads them all at once)
     let epoch = 0;           // a new first portion: a next portion asked before it is not taken
     let rows = [];
     let drawn = '';
@@ -656,8 +657,9 @@
       if (reveal && on && place === 'column' && typeof on.scrollIntoView === 'function' && body.offsetParent) on.scrollIntoView({ block: 'nearest' });
     }
 
-    function commit(first, extra, cur, leftAt) {
+    function commit(first, extra, cur, leftAt, chain) {
       epoch += 1;
+      if (Array.isArray(chain)) starts = chain.slice(0, depth);
       // The row of tabs of «Messengers» and the folders of the account come with the first portion (webchat/wc-folders.js).
       if (deps.messengers) deps.messengers(first.messengers, leftAt > 0);
       answer = withLocal(first);
@@ -689,6 +691,7 @@
           more = more.concat(r.rows);
           cursor = r.cursor || null;
           depth += 1;
+          starts.push(at);
           rows = mergePinned();
           drawn = drawnText();
           repaint();
@@ -735,34 +738,43 @@
         });
       }
       const leftAt = Date.now();
+      // The recorder of speed (LexBusy.speed, lex-busy.js): the read of the list → its rows on the screen, fresh.
+      const sp = (global.LexBusy && global.LexBusy.speed) ? global.LexBusy.speed.act('list_refresh') : null;
+      // The next portions, from where each was read the last time: asked together with the first one.
+      const ahead = (depth > 0 && starts.length === depth)
+        ? starts.map((at) => Promise.resolve(deps.rpc('lex_flow', Object.assign({}, READ, { p_cursor_at: at.at, p_cursor_id: at.id }))).then((r) => ({ at, r }), () => ({ at, r: null })))
+        : null;
       reading = (async () => {
         const first = await deps.read('lex_flow', READ, (v, fresh) => {
           // The copy draws the first frame; it never covers a list on the screen.
           if (!fresh && !answer && valid(v)) commit(v, [], v.cursor, 0);
         });
         if (!valid(first)) throw new Error('no answer');
-        // As many portions as were on the screen, so the list does not shrink.
+        // As many portions as were on the screen, so the list does not shrink — read at once with the first, not one
+        // after another (12.12.2026: a list of five portions took five round trips).
         let extra = [];
         let cur = first.cursor || null;
+        let chain = [];
         try {
-          for (let i = 0; i < depth && cur; i += 1) {
-            const r = await deps.rpc('lex_flow', Object.assign({}, READ, { p_cursor_at: cur.at, p_cursor_id: cur.id }));
-            if (!valid(r)) break;
-            extra = extra.concat(r.rows);
-            cur = r.cursor || null;
-          }
+          const got = await portionsAgain(first, ahead);
+          extra = got.rows;
+          cur = got.cursor;
+          chain = got.starts;
         } catch (e) {
           console.warn('[flow] portions again:', e && e.message);
           extra = more;
           cur = cursor;
+          chain = starts.slice();
         }
-        commit(first, extra, cur, leftAt);
+        commit(first, extra, cur, leftAt, chain);
       })().then(() => {
+        if (sp) sp.fresh(true, depth ? `${depth + 1} portions` : '1 portion');
         fails = 0;
         readAt = Date.now();
         readLeft = leftAt;
         stopAgain();
       }, (e) => {
+        if (sp) sp.fail('read');
         if (wait) wait.fail();
         console.warn('[flow] read:', e && e.message);
         readAgain();
@@ -773,6 +785,63 @@
         else if (nearEnd()) loadMore();
       });
       return reading;
+    }
+    // The next portions read again at once (reload): each from the cursor it was read from the last time. The keys of the
+    // list go down by (at, id); a chat that moved up is gone from its old portion and stands in the first, a chat gone
+    // makes its portion reach one row further (the same row twice — taken once). The one gap: new chats on the top push
+    // the end of the first portion up — the rows between its new end and the old start of the second are read from the
+    // new end (one more call, the rest in order as before when they are more than a portion). No reads ahead
+    // (depth 0, or the chain unknown): the portions one after another, as before.
+    const above = (a, b) => {
+      const ta = Date.parse(a.at), tb = Date.parse(b.at);
+      if (ta !== tb) return ta > tb;
+      return Number(a.id) > Number(b.id);
+    };
+    const same = (a, b) => !!a && !!b && String(a.at) === String(b.at) && String(a.id) === String(b.id);
+    async function portionsAgain(first, ahead) {
+      const seen = new Set((first.rows || []).map((r) => String(r && r.key)));
+      const out = [];
+      const take = (list) => { for (const r of list || []) { const k = String(r && r.key); if (seen.has(k)) continue; seen.add(k); out.push(r); } };
+      let cur = first.cursor || null;
+      const chain = [];
+      if (!ahead) {
+        for (let i = 0; i < depth && cur; i += 1) {
+          const r = await deps.rpc('lex_flow', Object.assign({}, READ, { p_cursor_at: cur.at, p_cursor_id: cur.id }));
+          if (!valid(r)) break;
+          chain.push(cur);
+          take(r.rows);
+          cur = r.cursor || null;
+        }
+        return { rows: out, cursor: cur, starts: chain };
+      }
+      const pages = await Promise.all(ahead);
+      // The gap over the second portion: from the new end of the first down to where the second was read from.
+      let guard = 0;
+      while (cur && pages.length && pages[0].r && !same(cur, pages[0].at) && above(cur, pages[0].at) && guard < depth) {
+        guard += 1;
+        const r = await deps.rpc('lex_flow', Object.assign({}, READ, { p_cursor_at: cur.at, p_cursor_id: cur.id }));
+        if (!valid(r)) break;
+        chain.push(cur);
+        take(r.rows);
+        cur = r.cursor || null;
+      }
+      for (const p of pages) {
+        if (!p.r || !valid(p.r)) {
+          // A portion that did not come: the rest from where the list stands now, one after another.
+          for (let i = chain.length; i < depth && cur; i += 1) {
+            const r = await deps.rpc('lex_flow', Object.assign({}, READ, { p_cursor_at: cur.at, p_cursor_id: cur.id }));
+            if (!valid(r)) break;
+            chain.push(cur);
+            take(r.rows);
+            cur = r.cursor || null;
+          }
+          return { rows: out, cursor: cur, starts: chain };
+        }
+        chain.push(p.at);
+        take(p.r.rows);
+        cur = p.r.cursor || null;
+      }
+      return { rows: out, cursor: cur, starts: chain };
     }
     function stopAgain() {
       if (againTimer) { clearTimeout(againTimer); againTimer = null; }

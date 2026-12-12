@@ -11,10 +11,14 @@
 //      and takes no second press; the other buttons of its row go 0.5 and take no press. A shown ring stays 200 ms
 //      at least; done well — a tick for 1 s, then the words again.
 //   3. A WIDE THING THAT WAITS (a row of a list, an item of a closed menu, anything gone from the screen) SHOWS
-//      NOTHING FOR 3 s, then the word of the head: «Updating…», «Connecting…» (the server of Lex does not answer),
-//      «Waiting for network…» (the device has no network — that word stands while there is none, wait or not).
-//      The place of the word is the line of waiting of the head (wordPlace below); the ladder of a screen without
-//      a copy (lex-skeleton.js, В7.87) puts its word there too (slow()).
+//      NOTHING: the screen it opens is the answer. The word of the head is never the time of a request (12.12.2026, as
+//      Telegram, Element, Signal and NN/g do: a word for the whole screen over one slow request is a lie about the
+//      connection). It tells the state of the connection only: «Waiting for network…» (the device has no network),
+//      «Connecting…» (the server of Lex does not answer), «Updating…» (the catch-up after a reconnect, while it runs —
+//      catchUp()). A state shorter than GRACE_MS shows nothing (a blip of Wi-Fi is not news); a word shown stays
+//      MIN_WORD_MS at least, so it can be read; «Connecting…» and «Updating…» say nothing on the first connection after
+//      the launch (Mattermost's initialAppSession) — the screen stood from the copy, the first answer is no reconnect.
+//      The place of the word is the line of waiting of the head (wordPlace below).
 //   4. AN UPDATE AFTER THE COPY IS NEVER A WAIT. A screen that stood from the copy on the device (lex-reads.js,
 //      twice) calls settle(): the press's waits end there, and the request that updates the screen behind it is
 //      no wait of the press any more.
@@ -38,7 +42,8 @@
 
   const DELAY_MS = 500;      // a wait shorter than this shows nothing on a button
   const MIN_SHOW_MS = 200;   // a shown ring stays at least this long
-  const WORD_MS = 3000;      // a wide wait shows the word of the head after this
+  const GRACE_MS = 1000;     // a state of the connection shorter than this shows no word (Element «Syncing» > 1 s, NN/g 1 s)
+  const MIN_WORD_MS = 500;   // a word shown stays at least this long (Element X), so it can be read
   const DONE_MS = 1000;      // the tick of a button done well
   const ARM_MS = 400;        // a request started this soon after a press belongs to it
   const SETTLE_MS = 1500;    // settle() ends the waits of a press this young — the copy stood for it
@@ -57,7 +62,7 @@
   // Their own states: the message box (the arrow becomes Stop), the dictation bar, the voice screen.
   const AUTO_OFF = '[data-lex-busy="off"], .wc-composer, .ytvocab-chat-input-wrapper, .lex-dictation-bar, .wc-voice-screen';
   const LEX_URL = /\/(rest|functions|storage)\/v1\//;
-  const QUIET_URL = /\/functions\/v1\/(llm-proxy|voice-|dictation|transcribe|realtime)|lex_chat_presence|lex_missed_summary|lex_changes_since/;
+  const QUIET_URL = /\/functions\/v1\/(llm-proxy|voice-|dictation|transcribe|realtime)|lex_chat_presence|lex_missed_summary|lex_changes_since|lex_speed_report|lex_motion_report/;
   const QUIET_TYPE = /^(CHAT_MESSAGE|STOP_STREAM|LEX_CHAT_PRESENCE|LEX_DIRECT_VOICE|LEX_VOICE|VOICE_|DICTATION|LEX_DICTATION|LEX_TRANSCRIBE|TRANSCRIBE|GET_|LEX_HAS_VALID_TOKEN|LEX_OP_STATE|LEX_LOG|LOG_)/;
 
   // 'all' — the page of Lex, where everything is Lex (`data-scope="all"` on its script tag); 'lex' — the panel of
@@ -127,21 +132,33 @@
   }
 
   // ── 2. The word of the head ──────────────────────────────────────────────
-  // Why the screen waits picks the word, not how long: no network on the device — «Waiting for network…» (it
-  // stands while there is none); the server of Lex did not answer the last request — «Connecting…»; else a wait
-  // longer than 3 s — «Updating…». slow() counts one wait longer than 3 s until its stop().
+  // The state of the connection picks the word, never the time of a request: no network on the device — «Waiting for
+  // network…» (it stands while there is none); a request to the server of Lex failed on the way (no answer at all) —
+  // «Connecting…» until one answers; a catch-up after a reconnect runs (catchUp()) — «Updating…». The state must last
+  // GRACE_MS before its word shows; a shown word stays MIN_WORD_MS. Until the first answer of the server after the
+  // launch, only «Waiting for network…» may show. slow() is the wait of a screen with no copy (lex-skeleton.js): it is
+  // counted, and puts no word up any more.
   let slowCount = 0;
   let offline = typeof navigator !== 'undefined' && navigator.onLine === false;
   let unreachable = false;
+  let catchUps = 0;
+  let connected = false;      // the server of Lex answered once since the launch
   const listeners = new Set();
   const places = [];   // { el, when } — the last one whose when() holds shows the word
-  let lastWord = null;
+  let lastWord = null;        // the word on the screen
+  let shownAt = 0;
+  let graceTimer = null;
+  let holdTimer = null;
 
-  function word() {
+  // The word the state asks for now (before the grace and the hold).
+  function wanted() {
     if (offline) return WORDS.offline;
-    if (!slowCount) return null;
-    return unreachable ? WORDS.connecting : WORDS.updating;
+    if (!connected) return null;
+    if (unreachable) return WORDS.connecting;
+    if (catchUps > 0) return WORDS.updating;
+    return null;
   }
+  function word() { return lastWord; }
   function paintPlaces(w) {
     let taken = false;
     // A place with when() (a section with its own bar) goes before the place of the whole window; the latest first.
@@ -168,22 +185,57 @@
       }
     }
   }
-  function changed() {
-    const w = word();
+  function show(w) {
     paintPlaces(w);
     if (w === lastWord) return;
+    if (w && !lastWord) shownAt = now();
     lastWord = w;
     document.documentElement.classList.toggle('is-lex-word', !!w);
     for (const fn of listeners) { try { fn(w); } catch (_) { /* a listener's own trouble */ } }
   }
+  function changed() {
+    const w = wanted();
+    if (w === lastWord) {
+      if (graceTimer) { clearTimeout(graceTimer); graceTimer = null; }
+      if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+      paintPlaces(w);
+      return;
+    }
+    if (!w) {
+      // The state is over: the word goes, after MIN_WORD_MS on the screen.
+      if (graceTimer) { clearTimeout(graceTimer); graceTimer = null; }
+      if (holdTimer) return;
+      const left = MIN_WORD_MS - (now() - shownAt);
+      if (left > 0) holdTimer = setTimeout(() => { holdTimer = null; show(wanted()); }, left);
+      else show(null);
+      return;
+    }
+    if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+    // A word is up already: another state of the connection takes its place at once. None is up: the state waits its
+    // grace first (a blip of the network shows nothing).
+    if (lastWord) { show(w); return; }
+    if (graceTimer) return;
+    graceTimer = setTimeout(() => { graceTimer = null; const v = wanted(); if (v) show(v); }, GRACE_MS);
+  }
   function slow() {
     let done = false;
     slowCount++;
-    changed();
     return function stop() {
       if (done) return;
       done = true;
       slowCount--;
+    };
+  }
+  // A catch-up after a reconnect (the channel of the signals opened again, the network came back): «Updating…» while it
+  // runs, if it runs longer than the grace. → stop().
+  function catchUp() {
+    let done = false;
+    catchUps++;
+    changed();
+    return function stop() {
+      if (done) return;
+      done = true;
+      catchUps--;
       changed();
     };
   }
@@ -199,10 +251,11 @@
     places.push(p);
     el.dataset.lexWord = '';
     el.hidden = true;
-    paintPlaces(word());
-    return () => { const i = places.indexOf(p); if (i >= 0) places.splice(i, 1); paintPlaces(word()); };
+    paintPlaces(lastWord);
+    return () => { const i = places.indexOf(p); if (i >= 0) places.splice(i, 1); paintPlaces(lastWord); };
   }
   function setUnreachable(on) {
+    if (!on && !connected) { connected = true; changed(); }
     if (unreachable === on) return;
     unreachable = on;
     changed();
@@ -218,6 +271,7 @@
   let armed = null;                // { el, at, waits: Set of stop() }
   let lastPress = null;            // the same record, kept after the arming window for settle()
   let quietDepth = 0;
+  let lexInFlight = 0;             // the requests to the server of Lex on their way now (streams and quiet calls apart)
 
   // The other buttons of the row of a waiting button go 0.5 and take no press.
   function rowOf(el) {
@@ -267,16 +321,15 @@
   }
 
   // One wait. A small control on the screen shows the ring after DELAY_MS; anything else (wide, gone, no element)
-  // shows nothing and counts toward the word of the head after WORD_MS.
+  // shows nothing: the word of the head is the connection's, never a request's (rule 3).
   // opts: { block: false — the control keeps taking presses (and gets no tick); cap: ms }.
   // stop(ok) — ok true: done well, the tick shows where the ring stood.
   function start(target, opts) {
     const o = opts || {};
     const el = (target && target.nodeType === 1) ? target : null;
     let done = false;
-    let shown = null; // 'ring' | 'slow'
+    let shown = null; // 'ring'
     let shownAt = 0;
-    let slowStop = null;
     const show = () => {
       if (done) return;
       if (el && isShown(el) && !isWide(el)) {
@@ -286,21 +339,13 @@
         ringOn(el);
       }
     };
-    const toWord = () => {
-      if (done || shown === 'ring') return;
-      shown = 'slow';
-      slowStop = slow();
-    };
     const timer = setTimeout(show, DELAY_MS);
-    const wordTimer = setTimeout(toWord, WORD_MS);
     const capTimer = o.cap ? setTimeout(() => stop(), o.cap) : null;
     function stop(ok) {
       if (done) return;
       done = true;
       clearTimeout(timer);
-      clearTimeout(wordTimer);
       if (capTimer) clearTimeout(capTimer);
-      if (shown === 'slow') { slowStop(); return; }
       if (shown !== 'ring') return;
       const tick = ok === true && o.block !== false;
       const off = () => { ringOff(el, tick); if (!ringCount.get(el)) delete el.dataset.lexBusyPass; };
@@ -333,7 +378,7 @@
       return;
     }
     // The screen may change under the word: its place goes where the screen now has it.
-    if (lastWord) [60, 600].forEach((ms) => setTimeout(() => paintPlaces(word()), ms));
+    if (lastWord) [60, 600].forEach((ms) => setTimeout(() => paintPlaces(lastWord), ms));
     if (c.closest(AUTO_OFF)) { armed = null; return; }
     armed = { el: c, at: now(), waits: new Set() };
     lastPress = armed;
@@ -357,18 +402,383 @@
     p.waits.clear();
   }
 
+  // ── 4. The recorder of speed (12.12.2026) ────────────────────────────────
+  // Every request of the page and the Mac app to the server of Lex goes through wrapFetch: each gets an id of its own
+  // (the header X-Request-Id where the gateway lets it through — /rest/v1 and /storage/v1; the edge functions answer
+  // their own preflight with a fixed list, so there the id stays on this side), and is timed: total by Resource Timing
+  // (by the wall clock where there is none), the time to the headers, the server's own time from Server-Timing, the
+  // status and the bytes, the network of the device, whether a person's input came 0.8 s before it (tap) and the screen.
+  // Key actions (act()) are timed the same way: from the press until it is visible, and until it is fresh from the
+  // server. The rows wait in memory and go in ONE call a minute, and when the window hides or closes (a keepalive
+  // fetch), to lex_speed_report (p_rows jsonb). The call is quiet: no wait of a press, not recorded itself. Not sent —
+  // the rows are kept in localStorage (at most KEEP_MAX) and go with the next call; the screen never waits for them.
+  // On in the page of lex-me.club and in the Mac app only (not the extension, not the stand: `__lexSpeed = { on: true }`
+  // turns it on there, `{ keep: true }` keeps the rows and sends nothing, `{ off: true }` turns it off).
+  //   LexBusy.speed.configure({ send(rows, { keepalive }) → Promise, screen() → name })   the page's wiring (wc-app.js)
+  //   LexBusy.speed.act(name, { at? }) → { visible(), fresh(ok, detail), fail(detail) }    a key action
+  //   LexBusy.speed.rows()   the rows waiting (for the checks)
+  const SPEED_FLUSH_MS = 60000;
+  const SPEED_TAP_MS = 800;
+  const SPEED_ROWS_MAX = 400;     // rows of one call
+  const SPEED_KEEP_MAX = 600;     // rows kept on the device while the call does not go
+  const SPEED_ACT_MAX_MS = 30000; // an action not fresh by then is closed as it is
+  const SPEED_STORE = 'lexSpeedRows';
+  const SPEED_QUIET = /lex_speed_report|lex_motion_report/;
+  const HEADER_OK = /\/(rest|storage)\/v1\//;
+  const speedCfg = (() => { try { return global.__lexSpeed || null; } catch (_) { return null; } })();
+  let lastInputAt = -1e9;
+  const speed = (() => {
+    let shellPlat = '';
+    try { const sh = global.__lexShell || (global.top && global.top.__lexShell); shellPlat = (sh && sh.platform) || ''; } catch (_) { /* another origin */ }
+    const host = (global.location && global.location.hostname) || '';
+    let surface = shellPlat === 'macos' ? 'mac' : (shellPlat ? null : (/(^|\.)lex-me\.club$/.test(host) ? 'web' : null));
+    if (speedCfg && speedCfg.on && !surface) surface = shellPlat === 'macos' ? 'mac' : 'web';
+    if (speedCfg && speedCfg.off) surface = null;
+    try { if (global.__lexMotionWatch && global.__lexMotionWatch.off && !(speedCfg && speedCfg.on)) surface = null; } catch (_) { /* none */ }
+    return { on: !!surface && scope === 'all', surface };
+  })();
+  // A frame of a tile hands its rows to the window's top (one call a minute for the whole window).
+  const speedHub = (() => {
+    try { if (global.top && global.top !== global && global.top.LexBusy && global.top.LexBusy.speed) return global.top.LexBusy.speed; } catch (_) { /* another origin */ }
+    return null;
+  })();
+  let speedDeps = null;
+  let speedBuf = [];
+  let speedTimer = null;
+  let speedSending = false;
+  const pendingReqs = [];         // requests waiting for their Resource Timing entry
+  let inFlight = 0;               // requests to the server of Lex on their way now
+  let lastReqAt = -1e9;
+  const liveActs = new Set();
+
+  function newRid() {
+    try { if (global.crypto && crypto.randomUUID) return crypto.randomUUID(); } catch (_) { /* not secure */ }
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+      const r = Math.random() * 16 | 0;
+      return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
+    });
+  }
+  function speedDevice() {
+    try {
+      let d = global.localStorage.getItem('lexSpeedDevice');
+      if (!d) { d = newRid(); global.localStorage.setItem('lexSpeedDevice', d); }
+      return d;
+    } catch (_) { return null; }
+  }
+  function appVersion() {
+    const b = global.WC_BUILD || (() => { try { return global.top.WC_BUILD; } catch (_) { return null; } })();
+    return String((b && (b.release || b.version)) || 'dev').slice(0, 24);
+  }
+  // The network of the device in the words of speed_requests.net (speed_watch.sql): wifi, cellular, wired, offline,
+  // unknown. A desktop browser does not say the kind of its network (navigator.connection.type): unknown.
+  function netNow() {
+    if (global.navigator && navigator.onLine === false) return 'offline';
+    const t = String((global.navigator && navigator.connection && navigator.connection.type) || '');
+    if (t === 'wifi' || t === 'cellular') return t;
+    if (t === 'ethernet') return 'wired';
+    return 'unknown';
+  }
+  function screenNow() {
+    try { if (speedDeps && speedDeps.screen) return String(speedDeps.screen() || '').slice(0, 40) || null; } catch (_) { /* none */ }
+    return null;
+  }
+  function callName(url) {
+    const m = /\/rest\/v1\/rpc\/([A-Za-z0-9_]{1,60})/.exec(url);
+    if (m) return m[1];
+    const f = /\/functions\/v1\/([A-Za-z0-9_-]{1,60})/.exec(url);
+    if (f) return f[1];
+    const t = /\/rest\/v1\/([A-Za-z0-9_]{1,60})/.exec(url);
+    if (t) return 'rest:' + t[1];
+    if (/\/storage\/v1\//.test(url)) return 'storage';
+    return 'other';
+  }
+  // Server-Timing: the `dur` of `total` (or of `app`), else the sum of the durs.
+  function serverMs(list) {
+    if (!list || !list.length) return null;
+    const pick = list.find((x) => x.name === 'total') || list.find((x) => x.name === 'app');
+    if (pick) return Math.round(pick.duration);
+    let sum = 0;
+    for (const x of list) sum += Number(x.duration) || 0;
+    return sum > 0 ? Math.round(sum) : null;
+  }
+  function parseServerTiming(h) {
+    if (!h) return null;
+    const out = [];
+    for (const part of String(h).split(',')) {
+      const name = part.split(';')[0].trim();
+      const m = /dur=([0-9.]+)/.exec(part);
+      if (name && m) out.push({ name, duration: Number(m[1]) });
+    }
+    return out;
+  }
+  function addRow(row) {
+    if (!speed.on) return;
+    if (speedHub && speedHub.push) { try { speedHub.push([row]); return; } catch (_) { /* the top is gone: keep it here */ } }
+    speedBuf.push(row);
+    if (speedBuf.length > SPEED_KEEP_MAX) speedBuf.splice(0, speedBuf.length - SPEED_KEEP_MAX);
+    if (!speedTimer && !(speedCfg && speedCfg.keep)) speedTimer = setTimeout(() => { speedTimer = null; flushSpeed(false); }, SPEED_FLUSH_MS);
+  }
+  function baseRow(t) {
+    return { t, at: new Date().toISOString(), surface: speed.surface, app_version: appVersion(), device: speedDevice() };
+  }
+  // Resource Timing: the entry of a request by its address and start; it gives the whole time and the bytes.
+  function takeEntry(e) {
+    for (let i = 0; i < pendingReqs.length; i += 1) {
+      const r = pendingReqs[i];
+      if (r.url !== e.name || Math.abs(e.startTime - r.t0) > 120) continue;
+      pendingReqs.splice(i, 1);
+      clearTimeout(r.timer);
+      r.row.total_ms = Math.round(e.responseEnd - e.startTime) || r.row.total_ms;
+      if (e.responseStart > 0) r.row.ttfb_ms = Math.round(e.responseStart - e.startTime);
+      const sm = serverMs(e.serverTiming);
+      if (sm != null) r.row.server_ms = sm;
+      const bytes = e.transferSize || e.encodedBodySize || 0;
+      if (bytes) r.row.bytes = bytes;
+      addRow(r.row);
+      return;
+    }
+  }
+  if (speed.on && typeof PerformanceObserver === 'function') {
+    try {
+      new PerformanceObserver((list) => { for (const e of list.getEntries()) if (pendingReqs.length) takeEntry(e); })
+        .observe({ type: 'resource', buffered: false });
+    } catch (_) { /* no Resource Timing: the wall clock */ }
+  }
+  // A request to the server of Lex: its id (in the header where it may go), its timing into a row.
+  function speedRequest(win, input, init, url) {
+    if (!speed.on || SPEED_QUIET.test(url)) return { input, init, done: null };
+    const rid = newRid();
+    let args = { input, init };
+    if (HEADER_OK.test(url)) {
+      try {
+        const base = (init && init.headers) || (input && typeof input === 'object' && input.headers) || undefined;
+        const h = new Headers(base);
+        h.set('X-Request-Id', rid);
+        args = { input, init: Object.assign({}, init || {}, { headers: h }) };
+      } catch (_) { /* the request goes as it is */ }
+    }
+    const t0 = now();
+    const method = String((init && init.method) || (input && typeof input === 'object' && input.method) || 'GET').toUpperCase();
+    const row = Object.assign(baseRow('req'), {
+      rid, name: callName(url), method, status: null, total_ms: null, server_ms: null, ttfb_ms: null, bytes: null,
+      net: netNow(), tap: (t0 - lastInputAt) <= SPEED_TAP_MS, screen: screenNow(), error: null,
+    });
+    for (const a of liveActs) if (a.rids.length < 20) a.rids.push(rid);
+    inFlight += 1;
+    lastReqAt = t0;
+    const done = (res, err) => {
+      const t1 = now();
+      inFlight = Math.max(0, inFlight - 1);
+      lastReqAt = t1;
+      row.total_ms = Math.round(t1 - t0);
+      row.ttfb_ms = Math.round(t1 - t0);
+      if (res) {
+        row.status = res.status;
+        try {
+          const sm = serverMs(parseServerTiming(res.headers.get('server-timing')));
+          if (sm != null) row.server_ms = sm;
+          const len = Number(res.headers.get('content-length'));
+          if (len) row.bytes = len;
+        } catch (_) { /* headers not readable */ }
+        // The whole time and the bytes come with the entry of Resource Timing, when the body is read (5 s at most).
+        const r = { url, t0, row, timer: null };
+        r.timer = setTimeout(() => { const i = pendingReqs.indexOf(r); if (i >= 0) { pendingReqs.splice(i, 1); addRow(row); } }, 5000);
+        pendingReqs.push(r);
+      } else {
+        row.status = 0;
+        row.error = String((err && (err.name === 'AbortError' ? 'abort' : err.message)) || 'failed').slice(0, 120);
+        addRow(row);
+      }
+    };
+    return { input: args.input, init: args.init, done };
+  }
+  // A key action: from its start (a press, the load) until it is visible, and until it is fresh from the server.
+  // The moment a frame drawn now is on the screen: requestAnimationFrame → setTimeout (a hidden window: 250 ms at most).
+  function afterFrame(fn) {
+    let ran = false;
+    const run = () => { if (!ran) { ran = true; fn(now()); } };
+    try { if (global.requestAnimationFrame) requestAnimationFrame(() => setTimeout(run, 0)); } catch (_) { /* none */ }
+    setTimeout(run, 250);
+  }
+  // o.at — its start (performance.now(); 0 — the load of the page); o.fromInput — the person's input of the last 0.8 s
+  // when there was one (a press that opened a chat), else now.
+  function act(name, o) {
+    let at0 = (o && Number.isFinite(o.at)) ? o.at : now();
+    if (o && o.fromInput && now() - lastInputAt <= SPEED_TAP_MS) at0 = lastInputAt;
+    const a = { rids: [], visibleAt: null, over: false };
+    if (!speed.on) return { visible() {}, fresh() {}, fail() {}, get open() { return false; } };
+    liveActs.add(a);
+    const close = (ok, detail, at) => {
+      if (a.over) return;
+      a.over = true;
+      clearTimeout(a.cap);
+      liveActs.delete(a);
+      const t = Number.isFinite(at) ? at : now();
+      addRow(Object.assign(baseRow('act'), {
+        name, visible_ms: a.visibleAt == null ? null : Math.round(a.visibleAt - at0),
+        fresh_ms: ok == null ? null : Math.round(t - at0), ok: ok == null ? null : !!ok,
+        // detail is an object (speed_actions.detail jsonb): { why } — what made it fresh, or why it failed
+        detail: detail == null ? null : { why: String(detail).slice(0, 120) }, rids: a.rids.slice(),
+      }));
+    };
+    a.cap = setTimeout(() => close(null, 'not fresh in 30 s'), SPEED_ACT_MAX_MS);
+    return {
+      visible() { if (a.over || a.seen) return; a.seen = true; afterFrame((t) => { if (a.visibleAt == null) a.visibleAt = t; }); },
+      // at — the moment it was fresh, when known before now (the last request of a return); else the next frame.
+      fresh(ok, detail, at) {
+        if (a.over || a.ending) return;
+        a.ending = true;
+        if (Number.isFinite(at)) { if (a.visibleAt == null) a.visibleAt = at; close(ok !== false, detail, at); return; }
+        afterFrame((t) => { if (a.visibleAt == null) a.visibleAt = t; close(ok !== false, detail); });
+      },
+      fail(detail) { close(false, detail); },
+      get open() { return !a.over && !a.ending; },
+    };
+  }
+  function loadKept() {
+    try { const v = JSON.parse(global.localStorage.getItem(SPEED_STORE) || '[]'); return Array.isArray(v) ? v : []; } catch (_) { return []; }
+  }
+  function saveKept(rows) {
+    try {
+      if (rows.length) global.localStorage.setItem(SPEED_STORE, JSON.stringify(rows.slice(-SPEED_KEEP_MAX)));
+      else global.localStorage.removeItem(SPEED_STORE);
+    } catch (_) { /* full: the oldest go */ }
+  }
+  // ONE call with every row waiting (those kept from before first). The kept rows are one store for every window of the
+  // device (the Mac app has several): a window takes them out before it sends — two windows never send the same rows —
+  // and puts back what did not go.
+  async function flushSpeed(keepalive) {
+    if (!speed.on || speedHub || (speedCfg && speedCfg.keep)) return;
+    if (speedTimer) { clearTimeout(speedTimer); speedTimer = null; }
+    if (speedSending && !keepalive) return;
+    const rows = loadKept().concat(speedBuf);
+    speedBuf = [];
+    saveKept([]);
+    if (!rows.length) return;
+    const putBack = (list) => { if (list.length) saveKept(loadKept().concat(list)); };
+    if (!speedDeps || !speedDeps.send) { putBack(rows); return; }
+    const batch = rows.slice(-SPEED_ROWS_MAX);
+    const rest = rows.slice(0, Math.max(0, rows.length - SPEED_ROWS_MAX));
+    // keepalive bodies are cut at 64 KB: a closing window sends what fits, the rest stays kept.
+    const body = keepalive ? fitBody(batch) : batch;
+    putBack(rest.concat(batch.slice(0, batch.length - body.length)));
+    // A window that closes may not live to hear the answer: what it sends stays kept until the answer says taken (a
+    // close is rare, a row twice is better than a row lost).
+    if (keepalive) putBack(body);
+    speedSending = true;
+    try {
+      const r = await quiet(() => speedDeps.send(body, { keepalive: !!keepalive }));
+      if (r === false) throw new Error('not taken');
+      if (keepalive) { const sent = new Set(body.map((x) => JSON.stringify(x))); saveKept(loadKept().filter((x) => !sent.has(JSON.stringify(x)))); }
+    } catch (_) {
+      if (!keepalive) putBack(body);   // kept on the device; the next call takes them
+    } finally {
+      speedSending = false;
+    }
+    if (loadKept().length && !speedTimer) speedTimer = setTimeout(() => { speedTimer = null; flushSpeed(false); }, SPEED_FLUSH_MS);
+  }
+  function fitBody(rows) {
+    let out = rows;
+    while (out.length > 1 && JSON.stringify(out).length > 60000) out = out.slice(Math.ceil(out.length / 2));
+    return out;
+  }
+  // ── 5. The second wave of the start (12.12.2026) ─────────────────────────
+  // What the first screen does not need (the catalog of dictation, the key door of the model, the published settings and
+  // the model defaults, the drafts of the server) waits until the first screen stood (started(), wc-app.js after the
+  // screen of the start went), and goes then, after a frame: the burst of the start was 33 requests at once against a pool
+  // of 10. Never longer than START_WAVE_MS (nobody said started — it goes anyway). The panel of the extension has no such
+  // start: there it goes at once.
+  const START_WAVE_MS = 2500;
+  const WAVE_QUIET_MS = 5000;     // the second wave waits for the first to be mostly answered, this long at most
+  let startedOn = scope !== 'all';
+  const afterStartList = [];
+  function started() {
+    if (startedOn) return;
+    startedOn = true;
+    const list = afterStartList.splice(0);
+    const go = () => { for (const fn of list) { try { fn(); } catch (_) { /* its own trouble */ } } };
+    // The first wave (what the first screen asked for) is mostly answered — at most two requests still on their way —
+    // or WAVE_QUIET_MS passed: then the second, so the two do not crowd the pool of the server together.
+    const t0 = now();
+    const look = () => { if (lexInFlight <= 2 || now() - t0 >= WAVE_QUIET_MS) afterFrame(go); else setTimeout(look, 50); };
+    afterFrame(look);
+  }
+  function afterStart(fn) {
+    if (typeof fn !== 'function') return;
+    if (startedOn) { setTimeout(fn, 0); return; }
+    afterStartList.push(fn);
+  }
+  setTimeout(started, START_WAVE_MS);
+
+  function installSpeed() {
+    if (!speed.on) return;
+    const input = () => { lastInputAt = now(); };
+    document.addEventListener('pointerdown', input, true);
+    document.addEventListener('keydown', input, true);
+    if (speedHub) return;
+    // `return`: the window seen again (the tab, the Mac app in front) → its frame on the screen → fresh: the requests it
+    // made on coming back are over (none on the way for 600 ms; none at all in 1.5 s — nothing to read).
+    let hiddenAt = null;
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') { hiddenAt = now(); flushSpeed(true); return; }
+      if (hiddenAt == null || now() - hiddenAt < 1000) { hiddenAt = null; return; }
+      hiddenAt = null;
+      const a = act('return');
+      a.visible();
+      const t0 = now();
+      let quietSince = null;
+      const look = setInterval(() => {
+        const t = now();
+        if (!a.open) { clearInterval(look); return; }
+        if (inFlight > 0) { quietSince = null; return; }
+        if (lastReqAt < t0 && t - t0 >= 1500) { clearInterval(look); a.fresh(true, 'nothing to read'); return; }
+        if (lastReqAt >= t0) {
+          if (quietSince == null) quietSince = t;
+          if (t - quietSince >= 600) { clearInterval(look); a.fresh(true, 'read', lastReqAt); }
+        }
+      }, 200);
+    });
+    global.addEventListener && global.addEventListener('pagehide', () => flushSpeed(true));
+    if (loadKept().length) speedTimer = setTimeout(() => { speedTimer = null; flushSpeed(false); }, SPEED_FLUSH_MS);
+  }
+  const speedApi = Object.freeze({
+    configure(o) { speedDeps = Object.assign({}, speedDeps || {}, o || {}); },
+    act,
+    push(rows) { for (const r of rows || []) addRow(r); },
+    flush: () => flushSpeed(false),
+    rows: () => loadKept().concat(speedBuf),
+    get on() { return speed.on; },
+    get surface() { return speed.surface; },
+  });
+
   // A request of the page to the server of Lex, within ARM_MS of a press: that press waits for its headers
   // (a stream's body is not waited for). Every request to the server of Lex tells whether it is reachable.
   function wrapFetch(win) {
     const orig = win && win.fetch;
     if (typeof orig !== 'function' || orig.__lexBusy) return;
-    const wrapped = function fetch(input) {
-      const p = orig.apply(win, arguments);
+    const wrapped = function fetch(input, init) {
+      let url = '';
+      let rec = null;
       try {
-        const url = typeof input === 'string' ? input : (input && input.url) || String(input || '');
+        url = typeof input === 'string' ? input : (input && input.url) || String(input || '');
+        if (LEX_URL.test(url)) rec = speedRequest(win, input, init, url);
+      } catch (_) { rec = null; }
+      const p = (rec && rec.done) ? orig.call(win, rec.input, rec.init) : orig.apply(win, arguments);
+      try {
+        if (LEX_URL.test(url) && !QUIET_URL.test(url)) {
+          lexInFlight += 1;
+          const off = () => { lexInFlight = Math.max(0, lexInFlight - 1); };
+          p.then(off, off);
+        }
         if (LEX_URL.test(url)) {
-          p.then(() => setUnreachable(false), (err) => {
+          // The server of Lex answered — reachable; no answer at all, or its gateway says the server behind it does
+          // not (502/503/504) — «Connecting…» once the grace is over.
+          p.then((res) => {
+            setUnreachable(!!(res && (res.status === 502 || res.status === 503 || res.status === 504)) && !offline);
+            if (rec && rec.done) rec.done(res, null);
+          }, (err) => {
             if (!(err && err.name === 'AbortError') && !offline) setUnreachable(true);
+            if (rec && rec.done) rec.done(null, err);
           });
           const press = pressOfNow();
           if (press && !QUIET_URL.test(url)) pressWait(press, p);
@@ -420,6 +830,8 @@
     global.addEventListener && global.addEventListener('online', onNet);
     global.addEventListener && global.addEventListener('offline', onNet);
     wrapFetch(global);
+    installSpeed();
+    if (offline) changed();
     try {
       if (global.chrome && chrome.runtime && chrome.runtime.id) wrapSend(chrome.runtime, 'sendMessage');
     } catch (_) { /* not the extension */ }
@@ -448,12 +860,16 @@
     quiet,
     settle,
     slow,
+    catchUp,
+    started,
+    afterStart,
     word,
     wordPlace,
     onWord(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     thinkSign,
+    speed: speedApi,
     WORDS,
     // For the tests (dev-tools/test-lex-busy.mjs, check-lex-busy.mjs).
-    _: { controlOf, DELAY_MS, MIN_SHOW_MS, WORD_MS, DONE_MS, ARM_MS, LEX_URL, QUIET_URL, QUIET_TYPE },
+    _: { controlOf, DELAY_MS, MIN_SHOW_MS, GRACE_MS, MIN_WORD_MS, DONE_MS, ARM_MS, LEX_URL, QUIET_URL, QUIET_TYPE },
   });
 })(typeof self !== 'undefined' ? self : globalThis);

@@ -126,6 +126,8 @@
     'chat_view_set',
     // the quiet watcher of jumps (lex-motion-watch.js, motion_jolts.sql): a batch of jumps, or the question of its switch
     'lex_motion_report',
+    // the recorder of speed (lex-busy.js LexBusy.speed): a batch of rows of requests and key actions, never kept
+    'lex_speed_report',
     // subscription or API tokens of Claude (claude_route.sql): asked at the «+», never kept
     'lex_claude_route',
     // Stop under a running development task of Lex (dev_tasks.sql): a press, never kept

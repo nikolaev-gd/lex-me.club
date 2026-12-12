@@ -579,6 +579,25 @@
     return rest('/rest/v1/rpc/lex_motion_report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
   }
 
+  // The recorder of speed (lex-busy.js LexBusy.speed, 12.12.2026): its rows of requests and key actions in one call
+  // (lex_speed_report). A window that hides or closes sends with keepalive (the body under 64 KB). A refusal throws:
+  // the rows stay kept on the device for the next call.
+  function speedReport(rows, o) {
+    const body = JSON.stringify({ p_rows: Array.isArray(rows) ? rows : [] });
+    if (o && o.keepalive) {
+      const s = A().session();
+      const token = s && s.access_token;
+      if (!token) return Promise.reject(new Error('no session'));
+      return fetch(A().supabaseUrl() + '/rest/v1/rpc/lex_speed_report', {
+        method: 'POST',
+        keepalive: true,
+        headers: { 'Content-Type': 'application/json', apikey: A().anonKey(), Authorization: 'Bearer ' + token },
+        body,
+      }).then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return true; });
+    }
+    return rest('/rest/v1/rpc/lex_speed_report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }).then(() => true);
+  }
+
   // What became of a message by its number (lex_op_state, chat_turn_fate.sql): {status: 'none'}
   // — the server does not have it; 'pending' — still being taken; 'begun' — written, with the
   // answer's text and state (streaming, done, stopped).
@@ -1442,6 +1461,7 @@
     messageAt,
     reportStopped,
     motionReport,
+    speedReport,
     opState,
     turnStepsOf,
     attach,

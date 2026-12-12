@@ -452,9 +452,9 @@
     async function refresh() {
       if (busy) return;
       setBusy(true);
-      // «Updating…» only after 3 s, as every wait of Lex (STANDARD.md В7.74, the ladder of loading): a quick round says
-      // nothing at all.
-      const slowWord = setTimeout(() => { if (busy) setStatus('Updating…'); }, 3000);
+      // The wait of this press is the ring on its button (lex-busy.js, after 500 ms, for the whole round), never a word
+      // over the section: the word of the head tells the connection only (12.12.2026). A quick round shows nothing.
+      const stopRing = (global.LexBusy && global.LexBusy.start) ? global.LexBusy.start(refreshBtn) : () => {};
       const round = newOpId();
       let failed = [];
       let stopped = null;
@@ -482,7 +482,7 @@
       } catch (e) {
         end = ['Refresh failed. ' + ((e && e.message) || ''), true];
       }
-      clearTimeout(slowWord);
+      stopRing(!end[1]);
       setBusy(false);
       setStatus(...end);
     }
