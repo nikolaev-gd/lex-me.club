@@ -40,7 +40,7 @@
 
   function build() {
     const main = document.querySelector('.wc-main');
-    const wrap = document.querySelector('.wc-composer-wrap');
+    const wrap = document.querySelector('.wc-composer-wrap:not(.lex-live-copy *)');
     if (!main || !wrap) return null;
     // The capsule: two round icon buttons and the main chip «New chat» (В7.6, the chip of lex-message.css).
     const capsule = make('div', 'wc-quick-capsule');

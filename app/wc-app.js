@@ -360,12 +360,15 @@
   const refreshConversations = (onFirst) => loadConversations(true, typeof onFirst === 'function' ? onFirst : null);
   // The last turns of a chat of a person, read only, nothing taken (the chat tiles of the board, the preview of a wide list).
   const turnsOfRead = (r) => (r && r.chat && r.chat.conversation && Array.isArray(r.chat.conversation.turns) ? r.chat.conversation.turns : null);
-  const boardTurnsOf = (ref) => (ref.order
-    ? newsRpc('profi_item', { p_order: Number(ref.order) }).then(turnsOfRead)
-    : newsRpc('folder_item', { p_chat_key: ref.chatKey, p_limit: 12 }).then(turnsOfRead));
+  // The item itself (boardItemOf, boardKeptItemOf): the still copy of a live tile draws the chat from it (wc-board-chat.js copyIn).
+  const boardItemOf = (ref) => (ref.order
+    ? newsRpc('profi_item', { p_order: Number(ref.order) })
+    : newsRpc('folder_item', { p_chat_key: ref.chatKey, p_limit: 12 }));
+  const boardTurnsOf = (ref) => boardItemOf(ref).then(turnsOfRead);
   // The same from this device's copy of the chat (no server): what a live tile shows while its chat starts.
-  const boardKeptTurnsOf = (ref) => (ref.order ? kept('profi_item', { p_order: Number(ref.order) })
-    : kept('folder_item', { p_chat_key: ref.chatKey })).then(turnsOfRead).catch(() => null);
+  const boardKeptItemOf = (ref) => (ref.order ? kept('profi_item', { p_order: Number(ref.order) })
+    : kept('folder_item', { p_chat_key: ref.chatKey })).catch(() => null);
+  const boardKeptTurnsOf = (ref) => boardKeptItemOf(ref).then(turnsOfRead).catch(() => null);
   const loadMoreConversations = () => loadConversations(false);
 
   function currentItem() {
@@ -530,7 +533,14 @@
     const empty = document.getElementById('wc-empty');
     if (empty) empty.hidden = true;
     const L = global.LexSkeleton;
-    pressLadder = L.ladder(turns, { skeletonAt: L.LADDER.CHAT_SKELETON_MS, skeleton: () => L.bubbles(L.MAX_BUBBLES) });
+    pressLadder = L.ladder(turns, { skeletonAt: L.LADDER.CHAT_SKELETON_MS, skeleton: () => chatSkeleton(true) });
+  }
+  // The skeleton stands for the chat it waits for (12.12.2026, Gennady: no stand-in of another look than what takes its
+  // place; STANDARD.md В7.87): a chat of a person, a group or an order — the bubbles of its feed (their colours of the
+  // theme, lex-skeleton.css); a chat of Lex has no bubbles — the lines of its answers (plain).
+  function chatSkeleton(bubbles) {
+    const L = global.LexSkeleton;
+    return bubbles ? L.bubbles(L.MAX_BUBBLES) : L.list(L.plain, 3);
   }
   function pressFailed() { if (pressLadder) pressLadder.fail(); }
   function endVisit() {
@@ -932,7 +942,7 @@
       const turns = document.getElementById('wc-turns');
       wait = global.LexSkeleton.ladder(turns, {
         skeletonAt: global.LexSkeleton.LADDER.CHAT_SKELETON_MS,
-        skeleton: () => global.LexSkeleton.bubbles(global.LexSkeleton.MAX_BUBBLES),
+        skeleton: () => chatSkeleton(!!(opts && opts.profi)),
         retry: () => { if (wait) wait.stop(); openConversation(id, Object.assign({}, opts, { again: false })).catch(() => {}); },
       });
     };
@@ -2912,6 +2922,8 @@
     listed: (ref) => listedLine(ref),
     keptTurnsOf: (ref) => boardKeptTurnsOf(ref),
     turnsOf: (ref) => boardTurnsOf(ref),
+    keptItemOf: (ref) => boardKeptItemOf(ref),
+    itemOf: (ref) => boardItemOf(ref),
     forwardOf: (uid) => (profiChat && typeof profiChat.forwardOf === 'function' ? profiChat.forwardOf(uid) : null),
     copyFile: (path, key, name) => global.LexFileAttach.webCopy(path, key, name).then((r) => (r && r.ok ? r : null)),
     back: () => goMode('today'),
@@ -8878,7 +8890,7 @@
   // moment somebody types a second line.
   function watchBarHeights() {
     const topbar = document.querySelector('.wc-topbar');
-    const composer = document.querySelector('.wc-composer-wrap');
+    const composer = document.querySelector('.wc-composer-wrap:not(.lex-live-copy *)');
     if (!topbar || !composer) return;
     const root = document.documentElement;
     // Same guard as the keyboard watcher: writing an unchanged value still
@@ -9013,6 +9025,40 @@
       const h = global.webkit && global.webkit.messageHandlers && global.webkit.messageHandlers.lexshell;
       if (h && typeof h.postMessage === 'function') h.postMessage('ready');
     } catch (_) { /* в браузере моста нет — и не надо */ }
+  }
+
+  // The first real frame stands (12.12.2026, Gennady: «ничего не должно показывать заглушку другого вида, чем то, что её
+  // сменит»): the word `framed` to the shell — the launch cover of its window goes then, not at `ready`
+  // (macos/electron/launchcover.js). Stands: the board laid out (its tiles, no skeleton of Today) and every chat tile on the
+  // screen standing — its frame up, or its still copy drawn with what the chat will show (wc-board-chat.js copyIn,
+  // data-drawn); off the board, what the boot put there (the chat of the place, placeFirstFrame) is real. At most
+  // FRAMED_MS: what has not come by then does not keep the window covered (the shell has its own deadline too).
+  const FRAMED_MS = 2000;
+  let framedSent = false;
+  function firstFrameStands() {
+    if (placeOpening) return false;
+    if (!boardOn()) return true;
+    const today = document.getElementById('wc-today');
+    if (!today || !today.querySelector('.lex-board-block') || today.querySelector('.lex-skel-today')) return false;
+    for (const h of today.querySelectorAll('.lex-board-live-host')) {
+      if (!h.getClientRects().length) continue;
+      const w = h.querySelector(':scope > .lex-live-wait');
+      if (w && w.dataset.drawn !== '1') return false;
+    }
+    return true;
+  }
+  function shellFramedSoon() {
+    let h = null;
+    try { h = global.webkit && global.webkit.messageHandlers && global.webkit.messageHandlers.lexshell; } catch (_) { h = null; }
+    if (framedSent || embed || !h || typeof h.postMessage !== 'function' || typeof requestAnimationFrame !== 'function') return;
+    const t0 = Date.now();
+    const look = () => {
+      if (framedSent) return;
+      if (!firstFrameStands() && Date.now() - t0 < FRAMED_MS) { requestAnimationFrame(look); return; }
+      framedSent = true;
+      try { h.postMessage('framed'); } catch (_) { /* gone */ }
+    };
+    requestAnimationFrame(look);
   }
 
   // Поставить курсор и, когда каретка встанет (или когда станет ясно, что за
@@ -9529,6 +9575,7 @@
       // на нём. `caretThenReveal` рядом — для тех случаев, когда не сработал.
       WcComposer.focus({ raiseKeyboard: !homeOn() });
       caretThenReveal();
+      shellFramedSoon();
       askShellForPush();
       // Opened at the address of a thing of Lex (?go=…): that thing, as a press on its link opens it.
       openGoOfAddress();
@@ -9537,12 +9584,17 @@
 
   // The kept place opened, until its first frame (the frame of its chat, or the end of the opening), at most 1.5 s: a
   // place that opens no chat (a section, New orders) or a server that is slow does not keep the launch waiting.
+  // placeOpening — the kept place still opening past those 1.5 s: the first frame of the launch is not its own yet (a slow
+  // chat — the board would be seen, then the chat; firstFrameStands waits for it, the shell's cover with it).
+  let placeOpening = false;
   function placeFirstFrame() {
     return new Promise((done) => {
       const end = () => { clearTimeout(t); onFramed = null; done(); };
       const t = setTimeout(end, 1500);
-      onFramed = end;
-      Promise.resolve().then(() => restoreScreenPlace()).then(end, end);
+      placeOpening = true;
+      const opened = () => { placeOpening = false; end(); };
+      onFramed = opened;
+      Promise.resolve().then(() => restoreScreenPlace()).then(opened, opened);
     });
   }
 

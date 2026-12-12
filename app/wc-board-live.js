@@ -1009,6 +1009,29 @@
       drop,
       sync: kick,
       frameOf: (slot) => frames.get(slot) || null,
+      // What the frame over a host is told of the head over it and of the notch (headIn, notchIn), measured as sync does:
+      // { over, panel, notch } — the still copy of its chat under it stands with the same (wc-board-chat.js copyIn); null —
+      // the host is not laid out.
+      roomOf(h) {
+        const r = h && h.isConnected ? h.getBoundingClientRect() : null;
+        if (!r || r.width < 60 || r.height < 60) return null;
+        const W = h.offsetWidth || Math.round(r.width);
+        const H = h.offsetHeight || Math.round(r.height);
+        let k = r.width / W;
+        if (Math.abs(k - 1) < 0.005) k = 1;
+        const wrap = h.closest('.lex-board-block');
+        const c = (h.closest('.lex-board-scroll') || h.closest('#wc-today') || layer).getBoundingClientRect();
+        const clip = { t: Math.max(0, c.top - r.top) / k, l: Math.max(0, c.left - r.left) / k, b: Math.max(0, r.bottom - c.bottom) / k, rt: Math.max(0, r.right - c.right) / k };
+        const holes = holesOf(h, r, k, wrap);
+        let notch = 0;
+        try {
+          const full = fullOf(h, wrap, r, clip, k);
+          const edge = full ? null : edgeOf(h, r, k, W, H, clip, wrap);
+          const nt = full ? null : notchOf(h, wrap, r, edge, k);
+          notch = full ? full.room : nt ? nt.room : 0;
+        } catch (_) { notch = 0; }
+        return { over: holes.over || 0, panel: !!holes.panel, notch: notch || 0 };
+      },
       each: (fn) => { for (const f of [...frames.values()]) fn(f); },
       appOf,
       // The name of the chat of people in a frame, as in the list ({ key, name }); null — none.

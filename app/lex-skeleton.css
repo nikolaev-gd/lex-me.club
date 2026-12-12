@@ -39,24 +39,28 @@
 .lex-skel-lines { flex: 1 1 auto; min-width: 0; }
 .lex-skel-lines .is-name { width: 40%; }
 
-/* Bubbles (В7.1): the person's on the left, the one that went out on the right; 2 apart, a chat at most 8. */
+/* Bubbles (В7.1): the person's on the left, the one that went out on the right; 2 apart, a chat at most 8. The shape of the
+ * bubble of the chat (lex-message.css .lex-bubble: radius 15, the tail 5, no wider than 460 and 78 % of the column) and its
+ * colours of the theme — the feed of the skeleton takes --lex-bubble-in / --lex-bubble-out as .lex-bubbles does
+ * (lex-message.css), light in a light theme (12.12.2026: they fell back to the dark ones). */
 .lex-skel-feed { display: flex; flex-direction: column; gap: 8px; padding: 8px 0; }
 .lex-skel-msg { display: flex; }
 .lex-skel-msg.is-out { justify-content: flex-end; }
 .lex-skel-bubble {
   box-sizing: border-box;
   width: 62%;
-  max-width: 86%;
+  max-width: calc(min(460px, 78%) + 16px);
   padding: 10px 12px;
-  border-radius: 18px;
+  border-radius: 15px;
   background: var(--lex-bubble-in, var(--lex-dark-bubble));
 }
-.lex-skel-bubble.is-in { border-bottom-left-radius: 6px; }
-.lex-skel-bubble.is-out { width: 48%; border-bottom-right-radius: 6px; background: var(--lex-bubble-out, var(--lex-dark-bubble-out)); }
+.lex-skel-bubble.is-in { border-bottom-left-radius: 5px; }
+.lex-skel-bubble.is-out { width: 48%; border-bottom-right-radius: 5px; background: var(--lex-bubble-out, var(--lex-dark-bubble-out)); }
 .lex-skel-msg.is-short .lex-skel-bubble { width: 36%; }
 
-/* A message without a bubble (В7.13). */
+/* A message without a bubble (В7.13); the answers of a chat of Lex one under another (wc-app.js chatSkeleton). */
 .lex-skel-plain { padding: 4px 0; }
+.lex-skel-list > .lex-skel-plain + .lex-skel-plain { margin-top: 18px; }
 
 /* A line of a setting (В7.59): the name and, at the right, the short value. */
 .lex-skel-setting { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 0 12px; }

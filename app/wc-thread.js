@@ -1903,7 +1903,7 @@
     if (on === ansOn) return;
     ansOn = on;
     ansAt = null;
-    const field = document.querySelector('.wc-composer-wrap');
+    const field = document.querySelector('.wc-composer-wrap:not(.lex-live-copy *)');
     for (const t of [elThread, field]) {
       if (!t) continue;
       for (const k of ANS_EVENTS) { if (on) t.addEventListener(k, answerAct, { passive: true }); else t.removeEventListener(k, answerAct); }

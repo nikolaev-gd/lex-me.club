@@ -183,7 +183,7 @@
    (#wc-input, wc-app.css) сбрасывает шрифт через font: inherit. Высоту ставит
    LexComposerBox.fit: строка, а с текстом — сколько строк набрано, до предела. */
 :is(.ytvocab-explain-panel, .ytvocab-pron-mini-chat) .ytvocab-chat-textarea,
-.wc-composer #wc-input {
+.wc-composer #wc-input, .lex-live-copy .wc-composer .wc-input-copy {
   grid-column: 2;
   grid-row: var(--lex-composer-row, 1);
   box-sizing: border-box;

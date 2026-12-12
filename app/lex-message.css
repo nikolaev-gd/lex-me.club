@@ -109,7 +109,8 @@
  * The list of turns carries `lex-bubbles`: the other person on the left, what went to them on
  * the right, a notice of a service and the day line as plates in the middle. The colours are
  * the page's palette (lex-palette.css) in the dark and their light pairs here. */
-.lex-bubbles, .lex-bubble, .lex-notice, .lex-fold, .lex-stamp, .lex-q, .lex-reply, .lex-ncard, .lex-call-card {
+/* The skeleton of a feed of bubbles (lex-skeleton.css, В7.87) takes the same colours: it stands for these bubbles. */
+.lex-bubbles, .lex-bubble, .lex-notice, .lex-fold, .lex-stamp, .lex-q, .lex-reply, .lex-ncard, .lex-call-card, .lex-skel-feed {
   --lex-bubble-in: #F0F0F1;
   --lex-reply: #2B5FD9;
   --lex-bubble-out: #DCE8FB;
@@ -128,7 +129,7 @@
   :root:not([data-theme="light"]) .lex-notice, :root:not([data-theme="light"]) .lex-fold,
   :root:not([data-theme="light"]) .lex-stamp, :root:not([data-theme="light"]) .lex-q,
   :root:not([data-theme="light"]) .lex-reply, :root:not([data-theme="light"]) .lex-ncard,
-  :root:not([data-theme="light"]) .lex-call-card {
+  :root:not([data-theme="light"]) .lex-call-card, :root:not([data-theme="light"]) .lex-skel-feed {
     --lex-bubble-in: var(--lex-dark-bubble);
     --lex-reply: var(--lex-dark-reply);
     --lex-bubble-out: var(--lex-dark-bubble-out);
@@ -145,7 +146,8 @@
 }
 :root[data-theme="dark"] .lex-bubbles, :root[data-theme="dark"] .lex-bubble, :root[data-theme="dark"] .lex-notice,
 :root[data-theme="dark"] .lex-fold, :root[data-theme="dark"] .lex-stamp, :root[data-theme="dark"] .lex-q,
-:root[data-theme="dark"] .lex-reply, :root[data-theme="dark"] .lex-ncard, :root[data-theme="dark"] .lex-call-card {
+:root[data-theme="dark"] .lex-reply, :root[data-theme="dark"] .lex-ncard, :root[data-theme="dark"] .lex-call-card,
+:root[data-theme="dark"] .lex-skel-feed {
   --lex-bubble-in: var(--lex-dark-bubble);
   --lex-reply: var(--lex-dark-reply);
   --lex-bubble-out: var(--lex-dark-bubble-out);
