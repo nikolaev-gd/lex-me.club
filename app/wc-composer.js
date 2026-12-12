@@ -452,7 +452,8 @@
       if (!want) { grower.forget(); return false; }
       if (!res || !res.ok) { grower.forget(); toast('Could not transcribe', { error: true }); return false; }
       const text = (res.text || '').trim();
-      if (!text) { grower.forget(); toast('Nothing was recognised'); return false; }
+      // Silence: the bar goes back with nothing said and nothing shown (Gennady 12.12.2026); a failure above is the toast.
+      if (!text) { grower.forget(); return false; }
       return placeFinal(text);
     };
     // Ручки уезжают КАК ЕСТЬ: что из них примет распознавалка, решает сервер
@@ -923,7 +924,7 @@
       });
       const r = await WcBus.call('WC_DICTATE', { base64, mimeType: blob.type, durationMs, requestId });
       const text = (r && r.text || '').trim();
-      if (!text) { toast('Nothing was recognised'); return false; }
+      if (!text) return false;   // silence: nothing shown (12.12.2026)
       // Не затирает набранное: рос текст — итог встаёт на его место; не рос —
       // дописывается к набранному через пробел.
       grower.finish(text);
