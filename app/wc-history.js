@@ -128,10 +128,11 @@
     const resp = await going;
     if (!resp.ok) {
       const body = await resp.text().catch(() => '');
-      // status — the HTTP word; hint — the base's own word of a refusal (PostgREST, `hint`).
+      // status — the HTTP word; hint — the base's own word of a refusal (PostgREST, `hint`); body — the whole answer, for
+      // the words of a refused send (LexErrorText.sendRefusal: `message` of the base, cut off at 160 in the message).
       let hint = '';
       try { hint = String((JSON.parse(body) || {}).hint || ''); } catch (_) { hint = ''; }
-      throw Object.assign(new Error('HTTP ' + resp.status + ' ' + path.split('?')[0] + ' ' + body.slice(0, 160)), { status: resp.status, hint });
+      throw Object.assign(new Error('HTTP ' + resp.status + ' ' + path.split('?')[0] + ' ' + body.slice(0, 160)), { status: resp.status, hint, body: body.slice(0, 4000) });
     }
     if (resp.status === 204) return null;
     const text = await resp.text();
@@ -626,7 +627,7 @@
   // The menu of a chat (lex-chat-menu.js, В7.33): pin, unpin, read, unread, delete — the common door
   // of every list (chat_states.sql). Delete hides a chat of the model as set_chat_hidden did.
   const chatAct = (chatKey, act) =>
-    post('/rest/v1/rpc/chat_act', { p_op_id: (global.crypto && global.crypto.randomUUID ? global.crypto.randomUUID() : String(Date.now()) + Math.random()), p_chat_key: chatKey, p_act: act });
+    post('/rest/v1/rpc/chat_act', { p_op_id: (global.LexTurnId ? global.LexTurnId.newOpId() : String(Date.now()) + Math.random()), p_chat_key: chatKey, p_act: act });
 
   // ── Попросить сервер придумать имя ───────────────────────────────────────
   //
@@ -874,25 +875,21 @@
   // (fetch threw) and a gateway 502/503/504 without the server's own words (the worker restarting). An answer of
   // folder-send itself — a refusal or «the database does not answer» with its words — is final. When every try
   // failed, the error says so in plain words and carries network: true; the caller keeps the opId for the next press.
-  const FOLDER_SEND_WAITS = [1000, 3000, 6000];
+  // The repeat is the one of every door (LexDraftBox.again: 1, 3 and 6 s, then «No connection to the server of Lex.
+  // Press again: it will not go twice.», network: true), 12.12.2026; here only what counts as «no answer».
+  const folderNoAnswer = (err) => !!err && (([502, 503, 504].includes(err.status) && !err.ownWords)
+    || (err.status == null && !/^Sign in/.test(String(err.message || ''))));
+  // The first try goes straight, as before (a send that got its answer costs nothing more); a try without an answer
+  // goes on by the one repeat, after 1 s, then 3 and 6 s.
   async function folderSend(body) {
-    for (let i = 0; ; i++) {
-      try {
-        return await edge('folder-send', body);
-      } catch (err) {
-        const gateway = err && [502, 503, 504].includes(err.status) && !err.ownWords;
-        const network = err && err.status == null && !/^Sign in/.test(String(err.message || ''));
-        if (!gateway && !network) throw err;
-        if (i >= FOLDER_SEND_WAITS.length) {
-          const out = new Error('No connection to the server of Lex. Press Send again: the text will not go twice.');
-          out.network = true;
-          out.cause = err;
-          console.warn('[wc] folder-send: no answer after ' + (i + 1) + ' tries:', err && err.message);
-          throw out;
-        }
-        console.warn('[wc] folder-send: try ' + (i + 1) + ' got no answer (' + ((err && err.message) || err) + '), again');
-        await new Promise((r) => setTimeout(r, FOLDER_SEND_WAITS[i]));
-      }
+    try {
+      return await edge('folder-send', body);
+    } catch (err) {
+      const D = global.LexDraftBox;
+      if (!folderNoAnswer(err) || !D || typeof D.again !== 'function') throw err;
+      console.warn('[wc] folder-send: no answer (' + ((err && err.message) || err) + '), again');
+      await new Promise((r) => setTimeout(r, 1000));
+      return D.again(() => edge('folder-send', body), [3000, 6000], folderNoAnswer);
     }
   }
   // A voice message to a person (29.11.2026): a recording of Gennady's voice goes from the chat of a person as a voice
@@ -919,8 +916,8 @@
   }
   const VOICE_EXT = { 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/aac': 'aac',
                       'audio/mpeg': 'mp3', 'audio/wav': 'wav' };
-  const newVoiceOp = () => (global.LexSection && typeof global.LexSection.newOpId === 'function'
-    ? global.LexSection.newOpId()
+  const newVoiceOp = () => (global.LexTurnId && typeof global.LexTurnId.newOpId === 'function'
+    ? global.LexTurnId.newOpId()
     : 'voice-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10));
   // folderSendVoice(chatKey, blob, durationSec, opts?) → { send, opId, file } — the answer of folder-send and what to
   // keep for Retry. The recording goes into the person's attachments (attach-upload, kind file: the type of the

@@ -32,6 +32,8 @@
   // всю схему — сервер опознаёт повтор именно по нему и на повторе не идёт к
   // модели второй раз. Та же формулировка стоит у голосового reportId в
   // background.js, и она там не для красоты.
+  // The one generator of the number of a press on the page (12.12.2026): LexSection.newOpId, LexDraftBox.newOp and
+  // WcHistory call it. Any number keeps the one rule of every door (op_id_one_rule.sql, _shared/op-id.ts).
   function newOpId() {
     if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID();
     return `op-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;

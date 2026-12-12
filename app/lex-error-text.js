@@ -50,6 +50,7 @@
     'err.chat.chatMoved': 'This chat has changed on another device — the latest version is on screen now. Nothing was sent.',
     'err.provider.busy': 'The service is overloaded right now. Please try again in a minute.',
     'err.provider.generic': 'The answer did not come through. Please try again.',
+    'err.send.refused': 'The server of Lex did not take it. Try again.',
   };
 
   // Подстановка `{min}` / `{max}` в запасном тексте — тем же видом скобок, что
@@ -279,7 +280,42 @@
     return t('err.provider.busy');
   }
 
+  // ── Отказ отправки человеку ───────────────────────────────────────────────
+  //
+  // Одно чтение отказа для ЛЮБОЙ двери, которая шлёт человеку (12.12.2026): чат
+  // заказа Profi.ru (profi_send, profi_send_at, profi_send_text — база через
+  // PostgREST), чат папок (folder-send), окошко базы. Слова сервера — `message`
+  // базы (PostgREST), иначе `error` функции; их нет — `err.send.refused`. Не
+  // `err.provider.generic`: тот про ответ модели, а отправка, которой отказали,
+  // показывала сырое «HTTP 400 /rest/v1/rpc/profi_send_text {…}». Айфон читает
+  // так же (LexError.sendWords), слово в слово.
+  function sendRefusal(raw) {
+    if (raw && typeof raw === 'object' && typeof raw.body === 'string') {
+      const own = wordsOf(raw.body);
+      if (own) return own;
+    }
+    const s = str(raw).trim();
+    if (!s) return t('err.send.refused');
+    if (!/^HTTP \d/.test(s)) return s;   // уже человеческие слова (folder-send, «No connection…»)
+    const at = s.indexOf('{');
+    const own = at < 0 ? '' : wordsOf(s.slice(at));
+    return own || t('err.send.refused');
+  }
+  function wordsOf(body) {
+    try {
+      const o = JSON.parse(body);
+      const w = o && (o.message || o.error);
+      return typeof w === 'string' && w.trim() ? w.trim() : '';
+    } catch (_) {
+      // обрезанное тело (сообщение ошибки несёт 160 знаков): слова — что успело прийти
+      const m = /"(?:message|error)"\s*:\s*"((?:[^"\\]|\\.)+)/.exec(String(body || ''));
+      if (!m) return '';
+      try { return JSON.parse('"' + m[1] + '"').trim(); } catch (_e) { return m[1].trim(); }
+    }
+  }
+
   global.LexErrorText = Object.freeze({
+    sendRefusal,
     auth,
     topup,
     provider,

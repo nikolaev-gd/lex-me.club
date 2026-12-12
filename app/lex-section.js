@@ -69,6 +69,7 @@
   const gearButton = (onClick) => iconButton('lex-section-gear lex-section-icon', GEAR, 'Settings', onClick);
 
   function newOpId() {
+    if (global.LexTurnId && typeof global.LexTurnId.newOpId === 'function') return global.LexTurnId.newOpId();   // the one generator
     if (global.crypto && global.crypto.randomUUID) return global.crypto.randomUUID();
     return 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16));
   }

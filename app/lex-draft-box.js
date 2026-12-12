@@ -1054,13 +1054,26 @@
     || /Failed to fetch|Load failed|NetworkError|network connection was lost/i.test(String(err.message || ''))
     || /^HTTP 50[234]\b/.test(String(err.message || '')));
   const NO_CONNECTION = 'No connection to the server of Lex. Press again: it will not go twice.';
-  async function again(call, waits) {
+  // A refusal of the server in its own words (12.12.2026): `message` of the base, `error` of a function, else
+  // «The server of Lex did not take it.» — never the raw «HTTP 400 /rest/v1/rpc/… {…}». One reading for every door and
+  // surface (LexErrorText.sendRefusal; the iPhone's LexError.sendWords). The status and the rest stay on the error.
+  function refusal(err) {
+    const E = global.LexErrorText;
+    if (!err || !E || typeof E.sendRefusal !== 'function') return err;
+    const words = E.sendRefusal(err);
+    if (words === String(err.message || '')) return err;
+    return Object.assign(new Error(words), { status: err.status, hint: err.hint, body: err.body, raw: err.message, cause: err });
+  }
+  // retryIf(err) — the caller's own word for «no answer» (WcHistory.folderSend: a gateway without the function's words);
+  // the repeat, its pauses and its words stay this one (12.12.2026: folder-send had a loop and words of its own).
+  async function again(call, waits, retryIf) {
     const list = Array.isArray(waits) ? waits : AGAIN_WAITS;
+    const lost = (err) => noAnswer(err) || (typeof retryIf === 'function' && !!retryIf(err));
     for (let i = 0; ; i++) {
       try {
         return await call();
       } catch (err) {
-        if (!noAnswer(err)) throw err;
+        if (!lost(err)) throw refusal(err);
         if (i >= list.length) {
           const out = new Error(err && err.network ? String(err.message || NO_CONNECTION) : NO_CONNECTION);
           out.network = true;
@@ -1071,6 +1084,7 @@
     }
   }
   function newOp() {
+    if (global.LexTurnId && typeof global.LexTurnId.newOpId === 'function') return global.LexTurnId.newOpId();   // the one generator
     const c = global.crypto;
     if (c && typeof c.randomUUID === 'function') return c.randomUUID();
     return `op-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;

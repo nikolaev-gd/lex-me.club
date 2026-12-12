@@ -2838,7 +2838,7 @@
         // held off the field until the server took the text, then dropped; a refusal gives them back with the words (Edit).
         const fieldDone = (field) => { if (field && typeof deps.fieldDone === 'function') deps.fieldDone(field); };
         const sendNow = (field) => {
-          const op = opKey(newOpId());   // a UUID, as profi_send_text checks (lex_profi_check_op)
+          const op = opKey(newOpId());   // any number of the one rule (op_id_one_rule.sql: lex_op_id_ok, _shared/op-id.ts)
           const local = self.localSend({ op, text, quoteUid: quoteUid || null, quoteText: (piece && piece.text) || null });
           if (quoteUid && typeof deps.replyDone === 'function') deps.replyDone();
           if (global.WcThread && typeof global.WcThread.scrollToEnd === 'function') global.WcThread.scrollToEnd();

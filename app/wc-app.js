@@ -3792,6 +3792,8 @@
   }
   // The words of a refusal for a notification of the Mac: the server's own message, not its code.
   function refusalWords(err) {
+    // The one reading of a refused send (lex-error-text.js, sendRefusal); the lines below — a page without it.
+    if (global.LexErrorText && typeof global.LexErrorText.sendRefusal === 'function') return global.LexErrorText.sendRefusal(err).slice(0, 200);
     const raw = String((err && err.message) || '');
     const m = raw.match(/\{[\s\S]*\}\s*$/);
     if (m) {
