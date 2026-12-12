@@ -21,9 +21,9 @@
 //     of its own on both paths (the live recognizer's ScriptProcessor hands out
 //     4096 samples at 24 kHz, ~170 ms a frame — slower than the 100 ms the wave
 //     must answer in);
-//   - the muted tail: the words the live recognizer may still rewrite are
-//     painted --fg-muted on a mirror under the textarea, while the field still
-//     holds the dictation's last write (no edit of the person since);
+//   - no muted tail (Gennady 12.12.2026, «убрать эту серость»): the words the
+//     live recognizer may still rewrite stand in --fg as the rest; `tail()` is
+//     kept for its callers and paints nothing;
 //   - the last minute (board 9): the host names the moment this recording
 //     stops by its own limit (deadline(at)); countdown-lead seconds before it
 //     «0:59»…«0:00» stands between the wave and Stop (the wave gets shorter).
@@ -201,9 +201,6 @@
       button('stop', 'Stop recording', () => call('onStop')),
       sendBtn,
     );
-    const mirror = document.createElement('div');
-    mirror.className = 'lex-dictation-mirror';
-    mirror.setAttribute('aria-hidden', 'true');
 
     let on = false;
     let k = null;
@@ -214,8 +211,6 @@
     let timer = null;
     let sampled = 0;
     let peak = 0;
-    let painted = null;     // the value the tail was painted for
-    let mutedLen = 0;
     let resizeObs = null;
     let levelFn = null;     // start(null, { level }) — a level without a microphone (the canvas)
     let startedAt = 0;      // when this recording began (the cross asks after discard-ask-after s)
@@ -375,51 +370,10 @@
       ctx = null; analyser = null; buf = null;
     }
 
-    // ── The muted tail ─────────────────────────────────────────────────────
-    const COPY = ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch', 'fontVariant', 'fontFeatureSettings',
-      'lineHeight', 'letterSpacing', 'wordSpacing', 'textIndent', 'textTransform', 'tabSize', 'whiteSpace', 'wordBreak',
-      'overflowWrap', 'paddingTop', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderBottomWidth',
-      'borderLeftWidth', 'borderRightWidth', 'boxSizing', 'direction', 'textAlign'];
-    function clearTail() {
-      painted = null;
-      mutedLen = 0;
-      box.classList.remove('lex-dictation-tail');
-      mirror.textContent = '';
-    }
-    function renderTail() {
-      if (painted === null) return;
-      const v = painted;
-      const cut = v.length - mutedLen;
-      const st = getComputedStyle(field);
-      COPY.forEach((p) => { mirror.style[p] = st[p]; });
-      // A scrollbar of the field takes its width off the text: the mirror wraps the same.
-      const bar = field.offsetWidth - field.clientWidth
-        - (parseFloat(st.borderLeftWidth) || 0) - (parseFloat(st.borderRightWidth) || 0);
-      mirror.style.paddingRight = ((parseFloat(st.paddingRight) || 0) + Math.max(0, bar)) + 'px';
-      mirror.style.width = field.offsetWidth + 'px';
-      mirror.style.height = field.offsetHeight + 'px';
-      const a = document.createElement('span');
-      a.textContent = v.slice(0, cut);
-      const b = document.createElement('span');
-      b.className = 'lex-dictation-soft';
-      // A field that ends with a line break shows the empty line under it; a div does not.
-      b.textContent = v.slice(cut) + (v.endsWith('\n') ? '​' : '');
-      mirror.replaceChildren(a, b);
-      mirror.scrollTop = field.scrollTop;
-      box.classList.add('lex-dictation-tail');
-    }
-    // The dictation wrote `value` into the field; its last `muted` characters may
-    // still change. Painted only while the field still holds exactly that.
-    function tail(value, muted) {
-      const v = String(value == null ? '' : value);
-      const m = Math.min(Number(muted) || 0, v.length);
-      if (!on || m <= 0 || field.value !== v) { clearTail(); return; }
-      painted = v;
-      mutedLen = m;
-      renderTail();
-    }
-    field.addEventListener('input', () => { if (painted !== null && field.value !== painted) clearTail(); });
-    field.addEventListener('scroll', () => { if (painted !== null) mirror.scrollTop = field.scrollTop; });
+    // ── No muted tail (12.12.2026) ─────────────────────────────────────────
+    // The words the live recognizer may still rewrite stand in --fg as the rest: the
+    // grey tail of 22.11.2026 is gone on every surface. Kept for its callers.
+    function tail() {}
 
     // ── On and off ─────────────────────────────────────────────────────────
     // start(stream[, { level }]): the bar on, the wave from this stream's level.
@@ -428,7 +382,6 @@
     function start(stream, o) {
       if (!box) return;
       if (!el.parentNode) box.appendChild(el);
-      if (!mirror.parentNode) box.insertBefore(mirror, field);
       field.classList.add('lex-dictation-field');
       box.classList.add('lex-dictation-box');
       stop();
@@ -462,7 +415,7 @@
         listen(stream);
         timer = setInterval(loop, Math.max(1, Math.round(k.tick / PER_TICK)));
         if (typeof ResizeObserver === 'function') {
-          resizeObs = new ResizeObserver(() => { if (on) { fill(); renderTail(); } });
+          resizeObs = new ResizeObserver(() => { if (on) fill(); });
           resizeObs.observe(wave);
         }
       } else {
@@ -476,7 +429,6 @@
       levelFn = null;
       sampled = 0;
       peak = 0;
-      clearTail();
       endsAt = null;
       showCountdown(null);
       clockOn = false;

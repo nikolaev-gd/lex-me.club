@@ -15,8 +15,7 @@
  * field stays under the wave and takes typing); several lines — the bar under
  * the text. */
 
-.lex-dictation-bar,
-.lex-dictation-mirror { display: none; }
+.lex-dictation-bar { display: none; }
 
 /* The box's own buttons («+», presets, microphone, voice, send) step aside. */
 .lex-dictation-box.is-dictating > :is(.wc-composer-actions, .ytvocab-chat-input-actions) { display: none; }
@@ -187,27 +186,4 @@
 }
 .lex-dictation-countdown[hidden] { display: none; }
 
-/* ── The words the recognizer may still rewrite ───────────────────────────
- * A mirror of the field in its own cell, under it, with the same font, padding
- * and wrapping (the script copies them): the settled words --fg, the tail
- * --fg-muted. The field's own letters go see-through while the tail is painted;
- * its caret and selection stay. */
-.lex-dictation-box.lex-dictation-tail > .lex-dictation-mirror {
-  display: block;
-  grid-row: var(--lex-composer-row, 1);
-  grid-column: 2;
-  justify-self: start;
-  align-self: center;
-  margin: 0;
-  overflow: hidden;
-  border-style: solid;
-  border-color: transparent;
-  color: var(--fg);
-  pointer-events: none;
-}
-.lex-dictation-box.lex-dictation-tail.is-multiline > .lex-dictation-mirror { grid-column: 1 / -1; }
-.lex-dictation-mirror .lex-dictation-soft { color: var(--fg-muted); }
-.lex-dictation-box.lex-dictation-tail > .lex-dictation-field {
-  -webkit-text-fill-color: transparent;
-  caret-color: var(--fg);
-}
+/* No muted tail (Gennady 12.12.2026): the words the recognizer may still rewrite are --fg as the rest. */
