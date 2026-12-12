@@ -1128,6 +1128,10 @@
           if (!store.ready) return;
           engine.setLayout(l);
           if (sp !== space) return;
+          // The lists of chats are read while one of them stands on the board: a layout that brings one (a change, another
+          // window) turns them on at once — before 12.12.2026 only a drawing of the whole board did, and a «Messengers» put on
+          // a board with no list stood unread.
+          if (deps.lists && boardOn()) deps.lists.setActive(LB.ids(l).some((id) => LISTS.has(id) || LB.kindOf(id) === 'folder'));
           paintEmpty(); if (deps.onLayout) deps.onLayout(); sweep();
           // A tile put now («Add block», ⌘Z, another window) whose data was never read: read it at once, not at the next
           // signal (the widget of the calendar stood empty till then).

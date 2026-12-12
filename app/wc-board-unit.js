@@ -435,7 +435,9 @@
       return row;
     }
     function chatsCol(u, root, L, block, lay, dims, sel) {
-      if (d.lists && !d.lists.known()) return ladder(u, `chats|${L.lv}`, titleOf(u, root, L, [], block, lay), null);
+      // «Messengers» not read yet: its own card stands at once (its search, its tabs; skeleton rows — wc-messenger.js patch),
+      // the other lists wait on the ladder of the column.
+      if (d.lists && !d.lists.known() && root !== 'messengers') return ladder(u, `chats|${L.lv}`, titleOf(u, root, L, [], block, lay), null);
       loaded(u, `chats|${L.lv}`);
       const c = cached(u, `chats|${L.lv}|${root === 'messengers' ? '' : L.key || ''}`, () => ({ el: make('div', 'lex-unit-host') }));
       const o = Object.assign(listOpts(u, root, L, block, lay), { picked: sel });

@@ -774,6 +774,7 @@
       words.appendChild(line);
       const sub = oneLine(who.sub);
       if (sub) words.appendChild(make('span', 'lex-board-pill-sub', sub));
+      else if (who.subWait) words.appendChild(make('span', 'lex-board-pill-sub is-wait', '\u00a0'));
       b.appendChild(words);
       // A finger has no mouse: the first touch opens the pill, the next one presses it.
       let touched = 0;
@@ -851,6 +852,9 @@
         name, title: (listed && oneLine((live && live.key === key && live.name) || (ref && ref.title !== 'Chat' && ref.title))) || name,
         photo: (who && who.photo) || photoOf(ref),
         sub: oneLine(who && who.sub) || (isNewRef(ref) && ref.name ? oneLine(ref.name) : '') || (!who ? listedSub(kind, ref) : ''),
+        // A person's or a group's chat whose line under the name is not known yet (no frame, no kept word, no list read):
+        // the line's place stands empty, so the name does not move up when it comes (12.12.2026: 9 px at every launch).
+        subWait: !who && (kind === 'person' || kind === 'group'),
       };
     }
     // Before its frame names whom the chat is with: the line under the name as the frame will say it (wc-app.js

@@ -869,9 +869,13 @@
           // tab drew every word of the row anew).
           const said = `${it.label}#${n}`;
           if (b.dataset.said !== said) {
-            const kids = [el('span.wc-tab-word', { text: it.label })];
-            if (n) kids.push(el('span.wc-tab-count', { text: n > 999 ? '999+' : String(n) }));
-            b.replaceChildren(...kids);
+            // The word stays its node when only the number comes or goes (12.12.2026: the tabs of a list read after its
+            // card stood got their numbers, and each word was drawn anew).
+            let w = b.querySelector(':scope > .wc-tab-word');
+            if (!w) { b.replaceChildren(); w = el('span.wc-tab-word', { text: it.label }); b.appendChild(w); } else if (w.textContent !== it.label) w.textContent = it.label;
+            let c = b.querySelector(':scope > .wc-tab-count');
+            const t = n > 999 ? '999+' : String(n);
+            if (n && !c) { c = el('span.wc-tab-count', { text: t }); b.appendChild(c); } else if (n && c.textContent !== t) c.textContent = t; else if (!n && c) c.remove();
             b.dataset.said = said;
           }
           b.setAttribute('aria-label', n ? `${it.label}, ${n} unread` : it.label);

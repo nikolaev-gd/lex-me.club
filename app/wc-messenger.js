@@ -768,9 +768,15 @@
           if (st.empty) st.empty.replaceWith(n); else st.box.appendChild(n);
           st.empty = n;
         }
+      } else if (!order.length && !answer && global.LexSkeleton && LexSkeleton.list && LexSkeleton.chatRow) {
+        // The list not read yet (12.12.2026): the card stands whole — its search, its row of tabs — and only its rows wait,
+        // as skeleton rows in their place; before, the unit drew a plain title over the skeleton and the real card came
+        // 60–300 ms later with its tabs, pushing the rows down.
+        if (st.empty && !st.empty.__skel) { st.empty.remove(); st.empty = null; }
+        if (!st.empty) { st.empty = LexSkeleton.list(() => LexSkeleton.chatRow(), 8); st.empty.__skel = true; st.box.appendChild(st.empty); }
       } else if (!order.length) {
         const words = answer ? emptyWords(kind, o) : '';
-        if (st.empty && st.empty.__own) { st.empty.remove(); st.empty = null; }
+        if (st.empty && (st.empty.__own || st.empty.__skel)) { st.empty.remove(); st.empty = null; }
         if (!st.empty) { st.empty = make('div', 'lex-today-empty', words); st.box.appendChild(st.empty); } else st.empty.textContent = words;
       }
     }

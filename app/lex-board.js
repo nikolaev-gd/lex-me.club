@@ -1282,7 +1282,12 @@
     }
     // The whole board: every tile asked for its node (the owner gives the same node when nothing of it changed — the
     // wrap then stays as it is), every tile to its place.
+    // The board has no size yet (not on the screen, or its place not laid out): nothing is placed — tiles placed by the
+    // cells of a board of another size stood there for the first frames and went 200–380 px when it got its own (12.12.2026,
+    // the launch: the motion check's boot-new-version); the first size it gets paints it (the ResizeObserver below).
+    let unsized = false;
     function paint() {
+      if (typeof global.ResizeObserver === 'function' && !(scroll.clientWidth || el.clientWidth)) { unsized = true; return; }
       measure();
       const restore = keepState();
       const next = new Map();
@@ -1582,8 +1587,9 @@
       let raf = 0;
       new global.ResizeObserver(() => {
         const k = `${scroll.clientWidth}x${scroll.clientHeight}`;
-        if (k === was || !scroll.clientWidth) return;
-        const first = !was;
+        if ((k === was && !unsized) || !scroll.clientWidth) return;
+        const first = !was || unsized;
+        unsized = false;
         was = k;
         const go = () => { raf = 0; if (busy) { wanted = true; return; } paint(); };
         if (first) { go(); return; }

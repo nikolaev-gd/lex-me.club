@@ -67,7 +67,8 @@
   // A chat whose tile is not on the board on the screen (another space, a section, a chat on the whole place) falls asleep
   // after this: its frame goes, and with it the copy of the app it holds (Gennady 30.11.2026; it was 15 minutes, and only
   // when the window took the focus). Long enough to look into another space and back with the chats alive.
-  const SLEEP_MS = 150000;
+  // (a check may shorten it for its page: window.__lexSleepMs before the page — dev-tools/motion-scenarios.mjs)
+  const SLEEP_MS = Number(global.__lexSleepMs) > 0 ? Number(global.__lexSleepMs) : 150000;
   const SYNC_MS = 450;              // after a change the layer follows the hosts for this long (the board's moves)
   // Frames load three at a time, the ones on the screen first: ten frames at once ask the server for ~1100 files together
   // and the browser refuses part of them (net::ERR_INSUFFICIENT_RESOURCES — measured 29.11.2026: a tile stayed empty).
