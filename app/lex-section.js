@@ -2057,7 +2057,8 @@
           spaceMenu(b, s.id);
           (s.own ? ownBox : spacesBox).appendChild(b);
         }
-        newSpace.hidden = !o.onNewSpace;
+        // (the list not known yet — `pending`: «New space» waits for it, so it does not stand first and move down)
+        newSpace.hidden = !o.onNewSpace || !!(opts && opts.pending);
         // The rail holds only the spaces (29.11.2026): Flow is People now (its list stays behind the mark of Lex and
         // ⌘2), the sections other than Calendar are tiles of the boards and stand in ⋯ of the thin bar.
         flow.hidden = true;

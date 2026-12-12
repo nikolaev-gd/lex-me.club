@@ -266,6 +266,7 @@
     const hush = new Set();
     const hushed = (slot) => hush.delete(slot);
     const whoWait = new Map(); // slot → how many times its head waited for its frame to name whom the chat is with
+    const whoKept = new Map(); // slot → what its frame last said of whom the chat is with (whoOf)
     let inUse = null;          // the slot of the chat in use (pressed last), for the tile «Next meeting»
     let opening = false;       // openRef is clicking a section's line
     let rowAt = null;          // { blockId, at }: a row of a tile pressed last (the second click of a double click is swallowed)
@@ -395,9 +396,11 @@
       // A chat tile is live at any size (wc-board-open.js): Small too, its feed and its field in place.
       if (LB.isChat(block)) {
         if (!full && !O.live(dims)) return null;
-        if (!full && landing.has(slot)) return null;
+        // Still landing (land): the tile stands as the live chat will — its head, its last messages and its field — but its
+        // frame does not load yet (12.12.2026: the small static card stood there till the landing ended, then the live chat).
+        const still = !full && landing.has(slot);
         const n = newIn(slot);
-        return n ? { slot, ref: n, fresh: true, pressed: true } : { slot, ref: block.chats[pickedOf(block)], pressed: full || fresh.has(slot) };
+        return n ? { slot, ref: n, fresh: true, pressed: true, still } : { slot, ref: block.chats[pickedOf(block)], pressed: full || fresh.has(slot), still };
       }
       // A tile that is no unit with a chat pressed in it («Your move», a list too): the chat stands in the tile in place of
       // what it showed, at any size, «‹» brings that back.
@@ -559,6 +562,9 @@
         if (noBack) for (const b of x.querySelectorAll(':scope > .lex-board-back:not(.lex-unit-back), :scope > .lex-board-clean')) b.remove();
         for (const img of x.querySelectorAll('.lex-avatar > img')) img.remove();
         for (const f of x.querySelectorAll('.has-photo')) f.classList.remove('has-photo');
+        // the photo that came after the head stood (its frame read the chat) is put into the face in place (keepHead): the
+        // head is the same head (12.12.2026: it was drawn anew when the photo came)
+        for (const f of x.querySelectorAll('.lex-avatar[data-photo]')) f.removeAttribute('data-photo');
         // the pill opened by a touch or folded by Escape is the same pill (В7.132)
         for (const p of x.querySelectorAll('.lex-board-pill')) p.classList.remove('is-open', 'is-shut');
         return x.outerHTML;
@@ -568,9 +574,26 @@
     // The head on the screen stays when the fresh drawing says the same; the tile put on the whole board or back (a double
     // click on the head, Escape, «‹») changes only its «‹»: that button alone comes or goes, the rest — the face, the name,
     // the photo already shown — stays (03.12.2026: the live watcher saw the head drawn anew at each such move, 44 a day).
+    // The pill's words alone changed (the line under the name or «· about» came — the lists or the frame said it after the
+    // head stood): the words are put into the same pill, the head stays (12.12.2026: it was drawn anew at each launch).
+    function samePill(old, head) {
+      const a = old.querySelector('.lex-board-pill-words');
+      const b = head.querySelector('.lex-board-pill-words');
+      if (!a || !b || a.outerHTML === b.outerHTML) return false;
+      const x = old.cloneNode(true); const y = head.cloneNode(true);
+      for (const n of [x, y]) {
+        const w = n.querySelector('.lex-board-pill-words'); if (w) w.remove();
+        const p = n.querySelector('.lex-board-who'); if (p) { p.removeAttribute('title'); p.removeAttribute('aria-label'); p.classList.remove('has-about'); }
+      }
+      if (!sameHead(x, y, true)) return false;
+      const po = old.querySelector('.lex-board-who'); const pn = head.querySelector('.lex-board-who');
+      a.replaceWith(b);
+      if (po && pn) { for (const k of ['title', 'aria-label']) po.setAttribute(k, pn.getAttribute(k) || ''); po.classList.toggle('has-about', pn.classList.contains('has-about')); }
+      return true;
+    }
     function keepHead(old, head) {
       if (!sameHead(old, head)) {
-        if (!sameHead(old, head, true)) return false;
+        if (!sameHead(old, head, true) && !samePill(old, head)) return false;
         const mine = (x) => x.querySelector(':scope > .lex-board-back:not(.lex-unit-back)');
         const was = mine(old);
         const now = mine(head);
@@ -605,6 +628,10 @@
         else if (cw) cw.remove();
         else if (cn) old.appendChild(cn);
       }
+      // The face: a photo came (or went) — that face alone is put anew in its place; a photo already shown stays.
+      const fw = old.querySelector('.lex-avatar');
+      const fn = head.querySelector('.lex-avatar');
+      if (fw && fn && (fw.dataset.photo || '') !== (fn.dataset.photo || '')) fw.replaceWith(fn);
       old.__o = head.__o;
       old.__block = head.__block;
       return true;
@@ -784,6 +811,10 @@
       let who = null;
       try { who = app && app.embedWho ? app.embedWho() : null; } catch (_) { who = null; }
       if (who && who.chatKey !== key) who = null;
+      // What the frame said of whom the chat is with stays while the frame sleeps or loads again (12.12.2026: the head fell
+      // back to the name and a letter, then grew the line and the photo again at every return of a slept tile).
+      if (who) whoKept.set(slot, who);
+      else { const k0 = whoKept.get(slot); if (k0 && k0.chatKey === key) who = k0; }
       const P = global.LexChatProfile;
       let kind = who && who.kind;
       if (!kind) {
@@ -819,8 +850,19 @@
         pill, about: about && about !== pill ? about : '',
         name, title: (listed && oneLine((live && live.key === key && live.name) || (ref && ref.title !== 'Chat' && ref.title))) || name,
         photo: (who && who.photo) || photoOf(ref),
-        sub: oneLine(who && who.sub) || (isNewRef(ref) && ref.name ? oneLine(ref.name) : ''),
+        sub: oneLine(who && who.sub) || (isNewRef(ref) && ref.name ? oneLine(ref.name) : '') || (!who ? listedSub(kind, ref) : ''),
       };
+    }
+    // Before its frame names whom the chat is with: the line under the name as the frame will say it (wc-app.js
+    // whoOfWindow) — a person's messenger, «Group · <messenger>» — from the line of the lists on the device.
+    function listedSub(kind, ref) {
+      if (kind !== 'person' && kind !== 'group') return '';
+      let line = null;
+      try { line = d.listed ? d.listed(ref) : null; } catch (_) { line = null; }
+      const M = global.LexMessage;
+      const ch = line && (line.replyTo || line.channel);
+      const where = ch && M && M.CHANNELS && M.CHANNELS[ch] ? M.CHANNELS[ch].name : '';
+      return kind === 'group' ? (where ? `Group · ${where}` : 'Group') : where;
     }
     // The name the line of a chat says (the lists of the board), or ''.
     function lineName(ref) {
@@ -900,6 +942,8 @@
       if (LB.isChat(block) && v.tab && !tabs.has(id)) { const i = block.chats.findIndex((c) => LB.refKey(c) === v.tab); if (i > 0) tabs.set(id, i); }
       if (!LB.isChat(block) && v.chat && !chosen.has(slot)) chosen.set(slot, v.chat);
       if (v.card && v.card.who) navOf(slot).stand(v.card);
+      // Whom the chat is with, as its frame said it last time: the head stands with it from the first frame after a reload.
+      if (v.who && v.who.chatKey && !whoKept.has(slot)) whoKept.set(slot, v.who);
     }
     // What is open in the tile is kept, on the whole board too (the tile comes back from there with it).
     function save(id, block, dims, lv) {
@@ -911,6 +955,11 @@
       if (!LB.isChat(block) && ref && !isNewRef(ref) && lv) v.chat = ref;
       const card = lv && navs.has(slot) ? cardOf(navOf(slot)) : null;
       if (card && card.key === LB.refKey(lv.ref)) v.card = card;
+      // What the frame said of whom this chat is with (whoOf): the next launch's head says it at once (12.12.2026).
+      const wk = lv && lv.ref ? whoKept.get(slot) : null;
+      if (wk && wk.chatKey && wk.chatKey === String(lv.ref.chatKey || '')) {
+        v.who = { kind: wk.kind || null, chatKey: wk.chatKey, person: wk.person || null, name: wk.name || '', photo: wk.photo || null, sub: wk.sub || '', agent: wk.agent || null, about: wk.about || '' };
+      }
       d.kept.write(slot, 'chat', Object.keys(v).length ? v : null);
     }
     // A chat of Lex itself (not a feed, a service or a letter of News): its head has no pill (В7.132).
@@ -947,13 +996,7 @@
       // its exit is the button in its head, Escape, a double click on the head, ⋯ «Exit full screen»).
       const back = inCorner ? () => inCorner.back() : newOne ? () => { chosen.delete(slot); d.today.refresh(); } : split || inner ? () => { nav.to(0); } : null;
       const who = whoOf(slot, ref);
-      // The frame names whom the chat is with once its chat is read: the head asks again a few times until it does.
-      const f0 = frame();
-      if (who.fromFrame || !(f0 && f0.ready) || who.kind === 'main' || isNewRef(ref)) whoWait.delete(slot);
-      else if ((whoWait.get(slot) || 0) < 6) {
-        whoWait.set(slot, (whoWait.get(slot) || 0) + 1);
-        setTimeout(() => { if (n.el.isConnected) d.today.refresh(); }, 700);
-      }
+      // (whom the chat is with comes by its frame's word «who» — said(), below; no drawing of the board again on a timer)
       if (!newOne && !corner && !inCorner) nameTile(id, block, ref, who);
       const head = headOf(newOne || corner || inCorner ? null : block, corner ? Object.assign({}, ref, { title: cornerTitle(slot, ref) }) : ref, {
         back,
@@ -998,7 +1041,8 @@
       if (inCorner) n.el.dataset.cornerKey = LB.refKey(ref); else if (n.el.dataset.cornerKey) delete n.el.dataset.cornerKey;
       n.ref = ref;
       entPlace(n, nav, null);
-      const f = L.show(slot, d.placeOf(ref) ? Object.assign({}, ref) : ref, n.host, { now: !!lv.pressed, quiet: hushed(slot) });
+      // (a tile still landing: no frame yet — the waiting look below stands, the frame comes when the landing is over)
+      const f = lv.still ? { ready: false } : L.show(slot, d.placeOf(ref) ? Object.assign({}, ref) : ref, n.host, { now: !!lv.pressed, quiet: hushed(slot) });
       // Until the frame is up: the chat's last messages and its field (read only), the frame covers them when it comes.
       // Drawn again when the last messages come (the device's copy, then the server's answer).
       let wait = n.host.querySelector(':scope > .lex-live-wait');
@@ -1038,12 +1082,7 @@
       n.named = o.named || null;
       const frame = () => L.frameOf(slot);
       const who = whoOf(slot, ref);
-      const f0 = frame();
-      if (who.fromFrame || !(f0 && f0.ready) || who.kind === 'main' || isNewRef(ref)) whoWait.delete(slot);
-      else if ((whoWait.get(slot) || 0) < 6) {
-        whoWait.set(slot, (whoWait.get(slot) || 0) + 1);
-        setTimeout(() => { if (n.el.isConnected) d.today.refresh(); }, 700);
-      }
+      // (whom the chat is with comes by its frame's word «who» — said(), below; no drawing of the board again on a timer)
       const head = headOf(null, ref, {
         back: o.back || null,
         backTo: o.backTo,
@@ -1258,6 +1297,8 @@
         whoWait.delete(slot);
         if (n && n.el.isConnected) d.today.refresh();
       }
+      // The frame knows whom its chat is with, or it changed (wc-app.js embedWhoTell): the head says it, once.
+      if (word === 'who') { const n = nodes.get(slot); if (n && n.el.isConnected) d.today.refresh(); }
       // The clean view of the chat changed (its button in the head, a message sent to the person): the head says it anew.
       if (word === 'clean') { const n = nodes.get(slot); if (n && n.el.isConnected) d.today.refresh(); }
       // The first action in a chat nobody pressed yet: its unit picks it (the path of the tile), the frame stays as it is.

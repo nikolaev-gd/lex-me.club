@@ -758,7 +758,7 @@
       if (id === 'lexmain') return cornerStill();
       // The rows of the feed with a mark come with the feed and the numbers (deps.notices), not with the answer of «Today».
       if (id === 'notifications') return noticesBlock(dims);
-      if (!settled || !held) return S.todayPlace(dims.height);
+      if (!settled || !held) return placeOf(id, dims);
       const view = tileView(id, dims);
       if (view) return view;
       const now = new Date();
@@ -769,6 +769,24 @@
       if (id === 'news') return newsBlock(dims);
       if (id === 'shopping') return shoppingBlock(dims);
       return null;
+    }
+    // A tile of «Today» before its answer (12.12.2026, «ничто не показывает заглушку, которая выглядит иначе»): its own head as
+    // it will stand — the same drawing of LexTiles with no data, its numbers left out — over an empty body; never a box with
+    // no head that gets one when the answer comes. Its size is the tile's: nothing under it moves.
+    function placeOf(id, dims) {
+      const L = LT();
+      const fn = L && { waiting: L.waiting, day: L.day, agents: L.agents, news: L.news, shopping: L.shopping }[id];
+      if (!fn || dims.size === 'icon') return S.todayPlace(dims.height);
+      try {
+        const act = id === 'day' ? { openCalendar: (at) => deps.openCalendar(at == null ? null : (typeof at === 'number' ? at : ms(at)), id) } : {};
+        const c = fn(lexDims(dims), id === 'day' ? { events: [] } : {}, act);
+        if (!c || !c.firstChild) return S.todayPlace(dims.height);
+        for (const x of [...c.children].slice(1)) x.remove();
+        for (const x of c.firstChild.querySelectorAll('.lex-tile-hsub, .lex-today-count, .lex-tile-badge')) x.remove();
+        c.classList.add('is-place');
+        c.setAttribute('aria-busy', 'true');
+        return c;
+      } catch (_) { return S.todayPlace(dims.height); }
     }
     // The block «Notifications» (contract §6 of notification_levels.sql, 10.12.2026): the one feed of the drawer (lex_flow,
     // the read of Flow — deps.notices) with only the rows that have a yellow number or a dot, in its order; each drawn as the
@@ -1000,7 +1018,8 @@
       // the rows with a mark and their marks, and the minute of their times: the same — the same node
       if (id === 'notifications') return base + textOf([deps.notices && deps.notices.rows ? (deps.notices.rows() || []).map((r) => [r.kind, r.key, r.at, r.sub, r.title, r.pinned]) : null, S.unread ? [S.unread().chats, S.unread().lex, S.unread().ask] : null, Math.floor(Date.now() / 60000)]);
       if (!held) return base;
-      const part = { waiting: [held.waiting, questions, agentsBeside()], day: [held.day, hasTile('shopping') ? null : held.shopping, Math.floor(Date.now() / 60000)],
+      // (the questions not read yet draw as none: the same node when they come back empty)
+      const part = { waiting: [held.waiting, Array.isArray(questions) && questions.length ? questions : null, agentsBeside()], day: [held.day, hasTile('shopping') ? null : held.shopping, Math.floor(Date.now() / 60000)],
         agents: [held.agents, held.waiting], news: [held.news], shopping: [held.shopping, [...ticked]], meeting: [meetingOf(), Math.floor(Date.now() / 60000)],
         // The widget moves its line «now» itself (WcCalendar.widget, the page's clock): the same events — the same node.
         month: [calDays] }[id];
@@ -1101,8 +1120,12 @@
         // The key of the layout in the account is the store's (LB.keyOf: the free sizes have their own; the old key `sp` is
         // read once, the first time).
         read: (show, key) => (deps.layout ? deps.layout.read(show, key || sp) : Promise.resolve()),
+        // The device's copy alone, read at once at the launch (the keys of before beside the server's answer, not after it).
+        peek: (key) => (deps.layout && deps.layout.peek ? deps.layout.peek(key || sp) : Promise.resolve(null)),
         put: (body) => (deps.layout ? deps.layout.put(body) : Promise.resolve(null)),
         onLayout: (l) => {
+          // (before the layout is known nothing goes to the engine: onReady puts what stands then)
+          if (!store.ready) return;
           engine.setLayout(l);
           if (sp !== space) return;
           paintEmpty(); if (deps.onLayout) deps.onLayout(); sweep();
@@ -1111,7 +1134,18 @@
           if (boards.get(sp) && boards.get(sp).store.ready && ((calDays === null && hasAny('month')) || (meetings === null && hasAny('meeting')))) readSide('meetings');
         },
         // Nothing can be moved before the layout of the account is known: a move would write the default over it.
-        onReady: () => { engine.setLocked(false); if (sp === space) { readSide(); if (boardOn()) paint(); } },
+        // The board took no layout before (the engine stood empty): the account's now, the default too when it is the account's.
+        onReady: () => {
+          engine.setLocked(false);
+          // The board on the screen is put in its place first (empty), then its tiles are drawn: the cells are measured as
+          // they stand — tiles drawn off the screen came at another size and were drawn anew a frame later.
+          if (sp === space && boardOn()) paint();
+          engine.setLayout(store.layout, true);
+          if (sp !== space) return;
+          readSide();
+          if (deps.onLayout) deps.onLayout();
+          sweep();
+        },
         // Blocks of before that have no cell on this screen: a space of their own, «<name> 2» (deps.overflow).
         overflow: (rest) => spillTo(sp, rest),
         // The iPhone's «Add to Today» writes `today-g4` (TodayBoardAdd.swift): its new chats come onto this screen.
@@ -1125,7 +1159,9 @@
         },
       });
       engine.setLocked(!store.ready);
-      engine.setLayout(store.layout, true);
+      // Until the layout of the account is known the engine holds no tile: the default is no stand-in for it (12.12.2026,
+      // Gennady: on every launch the stock tiles stood half a second before his own).
+      engine.setLayout(store.ready ? store.layout : EMPTY_LAYOUT, true);
       const b = { engine, store, render: drawn.render };
       boards.set(sp, b);
       return b;
@@ -1404,7 +1440,8 @@
     let emptyEl = null;
     function paintEmpty() {
       const b = boards.get(space);
-      const on = !!(b && layout === 'board' && active && !b.store.layout.tiles.length);
+      // Only the account's own answer says a space is empty: not the default of an own space before its layout is known.
+      const on = !!(b && b.store.ready && layout === 'board' && active && !b.store.layout.tiles.length);
       if (!on) { if (emptyEl) emptyEl.remove(); return; }
       if (!emptyEl) {
         emptyEl = S.make('div', 'lex-board-empty');
@@ -1462,7 +1499,13 @@
       const now = new Date();
       if (deps.head) deps.head(S.boardHead({ date: dayWords(now), title: (deps.nameOf && deps.nameOf(space)) || 'Lex' }));
       const b = boardNow();
-      if (b) {
+      if (b && !b.store.ready) {
+        // The layout of the account not known yet: the place of the board stays bare (no tile of the default, no «This space
+        // is empty», no board of the space left) — the account's board comes into it once (12.12.2026).
+        if (host.firstChild) host.replaceChildren();
+        if (deps.lists) deps.lists.setActive(false);
+        paintEmpty();
+      } else if (b) {
         // The skeleton of the ladder stands until something is known; then the board takes its place. A space that holds
         // none of the blocks of the answer of «Today» does not wait for it.
         const ids = LB.ids(b.store.layout);
@@ -1489,7 +1532,7 @@
     let reading = null;
     // The board on the screen holds a block of the answer of «Today»: a board of chats, lists, pages, screens and sections
     // stands at once (before 30.11.2026 the skeleton took its place until the answer came).
-    const boardWaits = () => { const b = boardNow(); return !!b && LB.ids(b.store.layout).some((id) => !LISTS.has(id) && LB.kindOf(id) === id); };
+    const boardWaits = () => { const b = boardNow(); return !!b && b.store.ready && LB.ids(b.store.layout).some((id) => !LISTS.has(id) && LB.kindOf(id) === id); };
     // The ladder of the empty place (lex-skeleton.js): climbed only while the main page is on the screen and nothing is
     // known; the skeleton stands in the place of the two empty cards, at their heights.
     let wait = null;
@@ -1503,11 +1546,13 @@
         skeleton: () => {
           // Each in a list of one, as the blocks' cards stand: the list is what breathes them (lex-skeleton.css).
           // The board: a skeleton card at the place and the height of each block of the layout (lex-board.js still).
-          if (layout === 'board') { const b = boardNow(); if (b && !boardWaits()) return null; if (b) return b.engine.still((id, dims) => K.list(() => K.todayCard(dims.height), 1)); }
+          // The board: never over the whole board (its live chats, its lists stand as they are, 12.12.2026); each tile of
+          // «Today» holds its own head and waits inside itself (placeOf).
+          if (layout === 'board') return null;
           let i = 0;
           return K.list(() => K.todayCard(heights[i++]), heights.length);
         },
-        put: (n) => { if (!settled && active && (layout !== 'board' || boardWaits())) host.replaceChildren(n); },
+        put: (n) => { if (!settled && active && layout !== 'board') host.replaceChildren(n); },
         shown: () => active && !host.hidden,
         empty: () => null,
       });

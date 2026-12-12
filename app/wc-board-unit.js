@@ -184,9 +184,9 @@
         u = made;
         units.set(slot, u);
       }
-      // The layout's path is the seed (the first drawing, a reload) and stays it until this window presses: a board whose
-      // default holds the tile (People) is drawn before its layout is known, the path comes with the layout after it.
-      // After a press this window's own path stands.
+      // The layout's path is the seed (the first drawing, a reload) and stays it until this window presses; a layout read
+      // again (another window) brings its path. Since 12.12.2026 no board is drawn before its layout is known (lex-today.js
+      // paintBoard). After a press this window's own path stands.
       // A unit of chats takes the path without its chat (opened): the tab, the folder, the agent stand, no chat opens by
       // itself (Gennady 11.12.2026); compared so too, a chat this window shows is not dropped by its own path coming back.
       const root0 = block ? rootOf(d.kindOf(id), block.ref) : null;
@@ -490,15 +490,10 @@
       active = u.slot;
       u.nav.toggle(screenOf(a, L.lv, at), over.every((k, i) => k === kept[i]) ? kept : over);
     }
-    function agentCol(u, L, sel, colW) {
-      const list = agentsList();
-      if (list && !agentOf(L.key)) return gone('This agent was removed', 'Its chats are gone with it.', u.id);
-      const f = folderOf(L.key);
-      if (!f) return ladder(u, `agent|${L.key}`, titleOf(u, null, L), null);
-      loaded(u, `agent|${L.key}`);
-      const a = agentOf(L.key) || { key: L.key, name: L.key };
-      const c = cached(u, `agent|${L.lv}|${L.key}`, () => listCard(''));
-      // The head: the face and the name › (the passport, one more level right), Activity, New chat.
+    // The head of an agent's column: the face and the name › (the passport, one more level right), Activity, New chat. The
+    // same head stands over the column while its chats are read (12.12.2026: a plain title over the skeleton rows stood
+    // there first, a head of another look and height).
+    function agentHead(u, L, a, colW) {
       const head = make('div', 'lex-today-head lex-unit-agent-head');
       const who = make('button', 'lex-profi-person lex-board-who lex-unit-who');
       who.type = 'button';
@@ -530,8 +525,41 @@
       const tools = make('div', 'lex-unit-agent-tools');
       if (colW >= 310) tools.appendChild(btn(CLOCK_D, 'Activity', () => toggleScreen(u, L, a, 'log')));
       head.append(tools, btn(NEW_D, 'New chat', () => newChat(u, a)));
-      // A head under a press stays till it ends, as the rows do.
-      if (!global.LexBoard.held(c.head)) {
+      return head;
+    }
+    function agentCol(u, L, sel, colW) {
+      const list = agentsList();
+      if (list && !agentOf(L.key)) return gone('This agent was removed', 'Its chats are gone with it.', u.id);
+      const f = folderOf(L.key);
+      if (!f) {
+        const el = ladder(u, `agent|${L.key}`, titleOf(u, null, L), null);
+        const a0 = agentOf(L.key);
+        // The agent known, its chats not yet: its real head over the skeleton rows (the word of the wait goes into it).
+        if (a0 && el.firstChild && !el.firstChild.classList.contains('lex-unit-agent-head')) {
+          const h0 = agentHead(u, L, a0, colW);
+          const word = el.firstChild.querySelector('.lex-unit-word');
+          if (word) h0.appendChild(word);
+          el.replaceChild(h0, el.firstChild);
+          u.agentHead0 = { key: `agent|${L.lv}|${L.key}`, head: h0 };
+        }
+        return el;
+      }
+      loaded(u, `agent|${L.key}`);
+      const a = agentOf(L.key) || { key: L.key, name: L.key };
+      const c = cached(u, `agent|${L.lv}|${L.key}`, () => {
+        const x = listCard('');
+        // The head that stood over the wait is the same node here: the column's look does not change when its chats come.
+        const h0 = u.agentHead0 && u.agentHead0.key === `agent|${L.lv}|${L.key}` ? u.agentHead0.head : null;
+        if (h0) { const w0 = h0.querySelector('.lex-unit-word'); if (w0) w0.remove(); x.el.replaceChild(h0, x.head); x.head = h0; }
+        u.agentHead0 = null;
+        return x;
+      });
+      const head = agentHead(u, L, a, colW);
+      // A head under a press stays till it ends, as the rows do; a head that says the same stays as it stands (12.12.2026:
+      // it was a new node at every drawing of the board).
+      // (a face whose picture loaded is the same face: its <img> and `has-photo` are left out of the comparison)
+      const bare = (x) => { const y = x.cloneNode(true); for (const i of y.querySelectorAll('img')) i.remove(); for (const f of y.querySelectorAll('.has-photo')) f.classList.remove('has-photo'); return y.outerHTML; };
+      if (!global.LexBoard.held(c.head) && !(c.head && c.head.parentNode === c.el && bare(c.head) === bare(head))) {
         c.el.replaceChild(head, c.el.firstChild);
         c.head = head;
       }

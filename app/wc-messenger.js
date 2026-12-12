@@ -464,7 +464,7 @@
     // The row: the common part (webchat/wc-tab-row.js), one node for the life of the card; `row.ask` — what it was drawn for last.
     function tabsRow(kind, id, o) {
       if (kind !== 'messenger' || !d.tabs || !global.WcTabRow || (o && o.noTabs)) return null;
-      if (tabsNow().length < 2 && !(F && F.known)) return null;
+      if (tabsNow().length < 2 && !F) return null;
       const box = make('div', 'lex-board-list-tabs');
       const st = { el: box, ask: o };
       const select = (t) => pickNew(id, st.ask, t);
@@ -584,7 +584,7 @@
         card.append(pane(kind, id, dims, o), chat);
         return card;
       }
-      const tabsH = kind === 'messenger' && (tabsNow().length > 1 || (F && F.known)) ? TABS_H : 0;
+      const tabsH = kind === 'messenger' && (tabsNow().length > 1 || !!F) ? TABS_H : 0;
       const room = dims.size === 'M' ? Math.max(1, Math.floor((dims.height - HEAD - tabsH - 2) / LINE)) : Infinity;
       // «Messengers» with its search: one card for the life of the tile, patched in place — the field, the words typed and
       // the caret stay through every drawing.
@@ -710,8 +710,10 @@
         st.headText = hText;
       }
       if (searched) seat(searched, st.card, st.box, o && o.picked);
-      // The tabs of «Messengers»: the row stands for the life of the card, only its words change; not under a hand.
-      const want = kind === 'messenger' && !(o && o.noTabs) && (tabsNow().length > 1 || !!(F && F.known));
+      // The tabs of «Messengers»: the row stands for the life of the card, only its words change; not under a hand. It
+      // stands from the first frame, while the folders are not known yet too (12.12.2026: it came 40 px over the rows a moment
+      // after them and pushed them down) — «All» first, the other tabs come into it in place.
+      const want = kind === 'messenger' && !(o && o.noTabs) && (tabsNow().length > 1 || !!F);
       const tText = want ? rowText(id, o) : '';
       if (!want && st.tabs) { st.tabs.el.remove(); st.tabs = null; st.tabsText = ''; }
       if (want && !st.tabs) { st.tabs = tabsRow(kind, id, o); st.tabsText = tText; }

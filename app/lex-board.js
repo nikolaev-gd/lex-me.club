@@ -1034,8 +1034,33 @@
     const b = node && node.closest ? node.closest('.lex-board') : null;
     return b && b.__boardPullFrom ? b.__boardPullFrom(node, ev) : null;
   }
+  // A row drawn again with the same content keeps its node (12.12.2026: the columns of a unit were drawn anew at every
+  // drawing of the board — the motion check's «rerender» at each launch, and the live watcher's): what it carries for the
+  // hands (`__boardRef`, `__boardPull`, … of it and of its parts) comes from the new drawing; only a row whose look changed
+  // is put anew, in its place.
+  const sameRow = (a, b) => !!a && !!b && a.nodeType === 1 && b.nodeType === 1 && a.outerHTML === b.outerHTML;
+  function adoptOwn(from, to) {
+    const take = (x, y) => { for (const k of Object.keys(x)) if (k.startsWith('__')) y[k] = x[k]; };
+    take(from, to);
+    const a = from.getElementsByTagName('*');
+    const b = to.getElementsByTagName('*');
+    if (a.length === b.length) for (let i = 0; i < a.length; i += 1) take(a[i], b[i]);
+  }
   function putRows(box, nodes) {
     if (held(box)) return false;
+    const was = [...box.childNodes];
+    if (was.length === nodes.length && was.length && nodes.every((n, i) => sameRow(was[i], n))) {
+      nodes.forEach((n, i) => adoptOwn(n, was[i]));
+      return true;
+    }
+    // The same rows in their places stay; the rest are put anew in order.
+    const out = nodes.map((n, i) => (sameRow(was[i], n) ? (adoptOwn(n, was[i]), was[i]) : n));
+    if (out.some((n, i) => n === was[i])) {
+      for (const x of was) if (!out.includes(x)) x.remove();
+      out.forEach((n, i) => { if (box.childNodes[i] !== n) box.insertBefore(n, box.childNodes[i] || null); });
+      while (box.childNodes.length > out.length) box.lastChild.remove();
+      return true;
+    }
     box.replaceChildren(...nodes);
     return true;
   }
@@ -2419,12 +2444,19 @@
 
 
   // ── The layout in the account ────────────────────────────────────────────────────────────────────────────────────
-  // o: { space, def, known, read(show, key), put(body), signals, onLayout(l), onReady(), overflow(tiles) → Promise,
-  //      bridge }. bridge — the iPhone's «Add to Today» writes the key of before (`<space>-g4`, ios/Lex/Lex/TodayBoardAdd.swift,
+  // o: { space, def, known, read(show, key), peek(key) → Promise of the device's copy only (or null), put(body), signals,
+  //      onLayout(l), onReady(), overflow(tiles) → Promise, bridge }. bridge — the iPhone's «Add to Today» writes the key of before (`<space>-g4`, ios/Lex/Lex/TodayBoardAdd.swift,
   //      dev-tools/ios-composer-box.mjs): once this key is written, a chat tile that appears there later (an id not in
   //      `seen4`) comes onto the screen 2 × 2 in the first free place; no free place — it waits for one.
   // The screen 8 × 6 lives under a key of its own (keyOf, `<space>-g7`); the keys of before (`<space>-g6`, `<space>-g5`, `<space>-g4`,
   // `<space>`) are read while it was never written, and never written nor deleted (Gennady 04.12.2026: «старый ключ не удалять»).
+  // A layout read from a key of before is written once under the screen's own key, as the server gave it (12.12.2026,
+  // Gennady: «ничего не показывает заглушку, которая выглядит иначе»): the next launch reads it at once, no conversion and no
+  // three more answers of the server first. Before that a launch drew the default, waited for the server's «never written»,
+  // then read the keys of before one by one — every launch, for good (the owner's News and four own spaces, 11.12.2026).
+  // Nothing is shown before the layout of the account is known (`ready`): the copy of the key on the device, else the copy
+  // of a key of before on the device — read at once beside the server's answer, not after it — else the server's answer.
+  // The owner draws nothing of the board until then (lex-today.js paintBoard): the default is never a stand-in.
   function store(o) {
     const space = o.space || 'today';
     const key = keyOf(space);
@@ -2489,7 +2521,27 @@
     function takeOld(v, fresh) {
       if (!v || typeof v !== 'object' || dirty || written(stored)) return;
       old = v;
-      spill(convert(v.layout, def, known, sizeNow()), fresh);
+      const r = convert(v.layout, def, known, sizeNow());
+      spill(r, fresh);
+      // The server's own answer: what fits is written under the screen's key now (what does not fit went with spill).
+      if (fresh && !r.rest.length && !dirty && !moving) { dirty = { layout: clone(r.layout), label: 'The layout of before' }; flush(); }
+    }
+    // Does a key of before hold a layout (the bare key — any layout; the others — written with one)?
+    const oldOk = (i, v) => (i === olds.length - 1 ? !!(v && typeof v === 'object' && v.layout) : written(v) && !!v.layout);
+    // The device's copies at the launch, read at once (o.peek): the screen's key; none written — the keys of before, newest
+    // first. What they hold stands at once; the server's answers follow as before.
+    function peekAll() {
+      if (!o.peek) return Promise.resolve();
+      return Promise.resolve(o.peek(key)).then((v) => {
+        if (written(v) || written(stored)) return null;
+        return Promise.all(olds.map((k) => Promise.resolve(o.peek(k)).catch(() => null))).then((list) => {
+          if (written(stored) || old) return;
+          const i = list.findIndex((v2, j) => oldOk(j, v2));
+          if (i < 0) return;
+          takeOld(list[i], false);
+          isReady();
+        });
+      }).catch((e) => console.warn('[board] layout copy:', e && e.message));
     }
     // The keys of before, newest first: the first one written is read (`<space>-g4`, then `<space>`).
     function readOld(i) {
@@ -2497,8 +2549,7 @@
       let got = false;
       return Promise.resolve(o.read((v, isFresh) => {
         if (written(stored)) return;
-        const ok = i === olds.length - 1 ? !!(v && typeof v === 'object' && v.layout) : written(v) && !!v.layout;
-        if (ok) { got = true; takeOld(v, !!isFresh); isReady(); }
+        if (oldOk(i, v)) { got = true; takeOld(v, !!isFresh); isReady(); }
       }, olds[i])).catch((e) => console.warn('[board] old layout read:', e && e.message)).then(() => (got ? null : readOld(i + 1)));
     }
     // The chat tiles the iPhone put under the key of before since this screen took it (o.bridge): 2 × 2, first free place.
@@ -2532,13 +2583,21 @@
       return Promise.resolve(o.read((v, isFresh) => { if (isFresh) fromBridge(v); }, bridgeKey))
         .catch((e) => console.warn('[board] iPhone layout read:', e && e.message));
     }
+    let fails = 0;
     function load() {
       if (reading) return reading;
+      if (!ready) peekAll();
       reading = Promise.resolve(o.read((v, isFresh) => {
         if (!isFresh && written(stored)) return;
         if (written(v)) { take(v, !!isFresh); isReady(); } else if (isFresh && !written(stored)) stored = v && typeof v === 'object' ? v : null;
-      }, key)).then(async (x) => { if (!written(stored)) await readOld(0); else await readBridge(); isReady(); return x; },
-        (e) => { isReady(); console.warn('[board] layout read:', e && e.message); throw e; })
+      }, key)).then(async (x) => { fails = 0; if (!written(stored)) await readOld(0); else await readBridge(); isReady(); return x; },
+        (e) => {
+          console.warn('[board] layout read:', e && e.message);
+          // Nothing known (no copy, the server failed): asked again a few times before the default stands — a board that
+          // never stands is worse than the default, a default drawn at the first failure is a stand-in.
+          if (!ready && fails < 3) { fails += 1; setTimeout(() => { if (!ready) load().catch(() => null); }, 800 * fails); } else isReady();
+          throw e;
+        })
         .finally(() => { reading = null; });
       return reading;
     }

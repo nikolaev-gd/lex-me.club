@@ -620,6 +620,7 @@
     // the speed of a press (lex-motion-watch.js): the feed of this chat is laid — from what the device held (a copy, a
     // chat the section read ahead) or by the answer of the server
     if (global.LexMotionWatch && global.LexMotionWatch.painted) global.LexMotionWatch.painted(state.conversationId, { held: !!(opts && (opts.kept || opts.loaded)), again: !!(opts && opts.keepPlace) });
+    embedWhoTell();
     followRunning();
     // A development task running in this chat: the field's Stop is its Stop while nothing else answers.
     paintAgentStop();
@@ -1726,7 +1727,9 @@
     });
     rail.setSections(railSections);
     if (spacesReg) {
-      rail.setSpaces(spacesReg.list, railOff());
+      // The rail of the spaces from the first frame; «New space» stands once the list is known (its copy, else the server):
+      // before 12.12.2026 it stood alone under the mark for a moment and went 192 px down when the spaces came.
+      rail.setSpaces(spacesReg.list, Object.assign({}, railOff(), { pending: !spacesReg.ready }));
       spacesReg.watch();
       spacesReg.load();
     }
@@ -2589,6 +2592,8 @@
     layout: {
       read: (show, space) => global.LexReads.twice(() => kept('lex_home_layout', { p_space: space || 'today' }),
         () => WcBus.call('WC_HOME_LAYOUT', { space: space || 'today' }), show),
+      // The device's copy alone (the launch reads the copies of the keys of before at once, beside the server's answer).
+      peek: (space) => kept('lex_home_layout', { p_space: space || 'today' }),
       put: (body) => WcBus.call('WC_HOME_LAYOUT_PUT', { body }),
     },
     // The spaces (zahod 4): their names, the lists of chats, the chat open (its line picked), the rail as a place to drop.
@@ -2901,6 +2906,9 @@
     openKey: () => (sectionOn ? null : state.conversationId || null),
     line: (ref) => flow.line(Object.assign({}, ref, { photo: listedPhoto(ref) })),
     photo: (ref) => listedPhoto(ref),
+    // The line of a person's chat as the lists hold it (the device's copy, then the server's): the head of its tile says
+    // from its first frame what the frame will say (its messenger under the name), not less (12.12.2026).
+    listed: (ref) => listedLine(ref),
     keptTurnsOf: (ref) => boardKeptTurnsOf(ref),
     turnsOf: (ref) => boardTurnsOf(ref),
     forwardOf: (uid) => (profiChat && typeof profiChat.forwardOf === 'function' ? profiChat.forwardOf(uid) : null),
@@ -3340,6 +3348,19 @@
     if (!homeAsked) return;
     homeAsked = false;
     applyHome();
+  }
+  // A frame of a tile says whom its chat is with once that is known or changed (the name, the line under it, the photo —
+  // whoOfWindow): the head of its tile says it at once (12.12.2026; before, the board drew itself again every 700 ms, up
+  // to six times, waiting for it).
+  let embedWhoSaid = '';
+  function embedWhoTell() {
+    if (!embed) return;
+    let w = null;
+    try { w = whoOfWindow(); } catch (_) { w = null; }
+    const said = w ? JSON.stringify(w) : '';
+    if (!said || said === embedWhoSaid) return;
+    embedWhoSaid = said;
+    try { embed.said(global, 'who', { key: w.chatKey }); } catch (_) { /* the host is going */ }
   }
   // A frame of a tile names its chat to the host when it changes (a new chat got its key, another chat opened in it).
   function embedTell() {
@@ -4251,6 +4272,12 @@
     const is = sameChat(ref);
     const r = (a && Array.isArray(a.rows) ? a.rows : []).find((x) => x && x.kind === 'person' && x.line && is(x.line));
     return (r && ((r.face && r.face.photo) || r.line.photo)) || null;
+  }
+  function listedLine(ref) {
+    const a = (lists && lists.answer) || (flow.feed && flow.feed.answer);
+    const is = sameChat(ref);
+    const r = (a && Array.isArray(a.rows) ? a.rows : []).find((x) => x && (x.kind === 'person' || x.kind === 'group') && x.line && is(x.line));
+    return r ? r.line : null;
   }
   // Whether the reply of an order waits in New orders, as the line of lex_flow says (`feed`); undefined — no line.
   function listedFeed(order) {
@@ -5926,6 +5953,7 @@
       chat.words = words;
       WcThread.repaintKeepingPlace(r.turns, { newsHead, incoming: incomingOpts(), follow: true });
       if (global.LexMotionWatch && global.LexMotionWatch.painted) global.LexMotionWatch.painted(data.chatKey, { again: true });
+      embedWhoTell();
       followRunning();
       if (r.money && global.LexChatMoney) WcThread.paintMoney(global.LexChatMoney.normalize(r.money));
       restoreUnsent(r).catch((err) => console.warn('[wc] unsent:', err && err.message));
@@ -6137,6 +6165,7 @@
       chat.words = words;
       WcThread.repaintKeepingPlace(WcHistory.earlierOf(data.chatKey, r.turns), { newsHead, incoming: incomingOpts(), emEarlier: emEarlierOf(r), follow: true });
       if (global.LexMotionWatch && global.LexMotionWatch.painted) global.LexMotionWatch.painted(data.chatKey, { again: true });
+      embedWhoTell();
       followRunning();
       paintAgentStop();
       paintFolderMoney();
