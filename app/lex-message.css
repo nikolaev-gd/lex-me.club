@@ -1887,15 +1887,6 @@ a.lex-order-title:hover { text-decoration: underline; }
 .lex-select-btn.is-ask { color: var(--attention); }
 @media (max-width: 480px) { .lex-select-bar .lex-select-btn { padding: 0 12px; } .lex-select-bar { gap: 4px; } }
 
-/* Swipe right — Reply (29.11.2026, a finger): the message lets the page scroll up and down and takes a sideways drag
-   itself; the round mark of a reply 32 on --bg-raised at its left grows clear as it goes (lex-message.js swipeToReply). */
-.lex-swipe-reply { touch-action: pan-y; }
-.lex-swipe-mark {
-  position: fixed; z-index: 60; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
-  background: var(--bg-raised); color: var(--fg-muted); border: 1px solid var(--line); box-sizing: border-box;
-  opacity: 0; pointer-events: none; transition: transform .12s ease-out;
-}
-.lex-swipe-mark.is-full { color: var(--fg); }
 /* A face that opens on a press (pressFace): its words select with a mouse, like a <button> it presses. */
 .lex-press { -webkit-user-select: text; user-select: text; }
 @media (pointer: fine) { .lex-press { cursor: pointer; } }

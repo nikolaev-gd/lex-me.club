@@ -4684,8 +4684,7 @@
   //           { channel, emoji, mine, pick(emoji|'') }: the bar of reactions over the items, В7.38, and 👍 by a double
   //           tap of a finger; editSent may be { note } instead — Edit grey with the note, past the window of
   //           the messenger); ask(part) — Ask Lex about this message; askMany([{ who, text, out }]) — «Ask Lex» in
-  //           the bar of Select; a given `reply` also swipes: a finger
-  //           drawn right across the message replies to it; row — the row of
+  //           the bar of Select; row — the row of
   //           actions under the message (В7.78, an element or a function that finds it): «⋯» is its last button;
   //           without it the part draws the row itself — Copy and «⋯» under the message; foot — the element the row
   //           stands under when the message is more than `el` (an agent's word with its files) }
@@ -5110,12 +5109,12 @@
         openMenu(el, { anchor: el, finger: true, at: { x: e.clientX, y: e.clientY } });
       }, { when: () => finger && !el.classList.contains('is-text-select') });
     }
-    // Swipe right — Reply (29.11.2026): a message that has Reply (the key `reply` given, its value read at the touch).
-    const swipe = 'reply' in o ? swipeToReply(el, o, () => hold) : null;
+    // No swipe to Reply (taken off 12.12.2026, Gennady: on the iPhone the swipe to the right goes back; one way on both
+    // surfaces): Reply is the menu's.
     // A double tap of a finger — 👍 (29.11.2026): a message that has the bar of reactions (`react`).
     if ('react' in o) doubleTapThumb(el, o, () => finger);
     return { open: (how) => openMenu(el, how || { anchor: more }), more,
-      detach: () => { if (hold) hold.detach(); if (swipe) swipe.detach(); MENU.delete(el); more.remove(); if (foot) { foot.remove(); footHost.removeAttribute('data-lex-foot'); } } };
+      detach: () => { if (hold) hold.detach(); MENU.delete(el); more.remove(); if (foot) { foot.remove(); footHost.removeAttribute('data-lex-foot'); } } };
   }
 
   // What a touch or a press on it is not a gesture of the message: a link, a picture, a video, a field, a button, a quote.
@@ -5125,41 +5124,6 @@
     if (t && t.closest && t.closest(NOT_A_GESTURE)) return false;
     return !el.closest('.lex-selecting') && !el.classList.contains('is-text-select') && !el.classList.contains('is-menu');
   };
-
-  // Swipe right on a message with Reply (a finger, pointer:coarse): the bubble goes after the finger, at most 90; the round
-  // mark of a reply at its left grows clear by 56, where letting go replies (lex-long-press.js swipe). The hold stops.
-  function swipeToReply(el, o, holdOf) {
-    const LP = global.LexLongPress;
-    if (!LP || typeof LP.swipe !== 'function') return null;
-    el.classList.add('lex-swipe-reply');
-    const full = LP.SWIPE_REPLY_PX || 56;
-    let mark = null;
-    const drop = () => { if (mark) { mark.remove(); mark = null; } };
-    return LP.swipe(el, () => { if (o.reply) o.reply(null); }, {
-      when: (e) => coarse() && !!o.reply && gestureFree(el, e),
-      start: () => {
-        const h = holdOf();
-        if (h && h.cancel) h.cancel();
-        drop();
-        const r = el.getBoundingClientRect();
-        mark = make('span', 'lex-swipe-mark');
-        mark.setAttribute('aria-hidden', 'true');
-        mark.appendChild(strokes(REPLY_D, 18));
-        Object.assign(mark.style, { left: `${Math.max(4, r.left + 4)}px`, top: `${r.top + r.height / 2 - 16}px` });
-        document.body.appendChild(mark);
-      },
-      move: (d) => {
-        if (!mark) return;
-        mark.style.opacity = String(Math.min(1, d / full));
-        mark.style.transform = `scale(${d >= full ? 1.15 : 0.7 + 0.3 * d / full})`;
-        mark.classList.toggle('is-full', d >= full);
-      },
-      end: (reply) => {
-        drop();
-        if (reply && global.navigator && global.navigator.vibrate) { try { global.navigator.vibrate(8); } catch (_) {} }
-      },
-    });
-  }
 
   // 👍 by a double tap of a finger: the same as a press on 👍 in the bar of reactions — it goes to the messenger at once;
   // 👍 already mine — it is taken off; another emoji of mine — 👍 in its place (one own reaction). A double click of a

@@ -105,7 +105,7 @@
 
     return {
       didFire: () => fired,
-      // The hold stops before it fires (a swipe of the same finger has begun).
+      // The hold stops before it fires.
       cancel: clear,
       detach: () => {
         clear();
@@ -116,75 +116,5 @@
     };
   }
 
-  // Swipe right — reply (29.11.2026, the canvas «Действия с сообщением»): a finger drawn to the right across a message
-  // takes it along, at most SWIPE_MAX_PX; let go at SWIPE_REPLY_PX or further — the reply to it. The swipe is a swipe
-  // only when the finger went more than MOVE_TOLERANCE_PX and mostly sideways (|dx| > SWIPE_SLOPE·|dy|); otherwise it is
-  // a scroll, and the finger is left alone. A finger, never a mouse: a mouse drawn across a message selects its words.
-  const SWIPE_MAX_PX = 90;
-  const SWIPE_REPLY_PX = 56;
-  const SWIPE_SLOPE = 1.4;
-
-  // swipe(el, fire, opts) → { detach() }
-  //   opts.when(e) — has the swipe a reason at this touch (asked at the touch); opts.start() — it has begun (the caller
-  //   stops its hold); opts.move(d) — the message stands d px to the right now; opts.end(reply) — let go, reply: d ≥
-  //   SWIPE_REPLY_PX. fire() — the reply. The click that follows a swipe is swallowed (capture phase).
-  function swipe(el, fire, opts) {
-    if (!el || typeof fire !== 'function') return { detach: () => {} };
-    const o = opts || {};
-    let st = null;
-    let swallow = 0;
-    const bound = [];
-    const on = (type, fn, how) => { el.addEventListener(type, fn, how); bound.push([type, fn, how]); };
-    const put = (d, smooth) => {
-      el.style.transition = smooth ? 'transform .18s ease-out' : '';
-      el.style.transform = d ? `translateX(${d}px)` : '';
-    };
-    on('pointerdown', (e) => {
-      st = null;
-      if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
-      if (e.button != null && e.button !== 0) return;
-      if (typeof o.when === 'function' && !o.when(e)) return;
-      st = { id: e.pointerId, x: e.clientX, y: e.clientY, on: false, d: 0 };
-    });
-    on('pointermove', (e) => {
-      if (!st || e.pointerId !== st.id) return;
-      const dx = e.clientX - st.x;
-      const dy = e.clientY - st.y;
-      if (!st.on) {
-        if (Math.abs(dx) <= MOVE_TOLERANCE_PX && Math.abs(dy) <= MOVE_TOLERANCE_PX) return;
-        if (!(dx > MOVE_TOLERANCE_PX && Math.abs(dx) > SWIPE_SLOPE * Math.abs(dy))) { st = null; return; }
-        st.on = true;
-        if (typeof o.start === 'function') o.start();
-      }
-      if (e.cancelable) e.preventDefault();
-      st.d = Math.max(0, Math.min(dx, SWIPE_MAX_PX));
-      put(st.d, false);
-      if (typeof o.move === 'function') o.move(st.d);
-    });
-    const finish = (e, up) => {
-      if (!st || (e && e.pointerId !== st.id)) return;
-      const was = st;
-      st = null;
-      if (!was.on) return;
-      const reply = !!up && was.d >= SWIPE_REPLY_PX;
-      put(0, true);
-      setTimeout(() => { if (!st) el.style.transition = ''; }, 220);
-      if (typeof o.end === 'function') o.end(reply);
-      swallow = Date.now() + CLICK_TAIL_MS;
-      if (reply) fire();
-    };
-    on('pointerup', (e) => finish(e, true));
-    on('pointercancel', (e) => finish(e, false));
-    on('click', (e) => {
-      if (swallow && Date.now() < swallow) { swallow = 0; e.preventDefault(); e.stopPropagation(); }
-    }, true);
-    return {
-      detach: () => {
-        st = null;
-        bound.splice(0).forEach(([type, fn, how]) => el.removeEventListener(type, fn, how));
-      },
-    };
-  }
-
-  global.LexLongPress = { attach, swipe, HOLD_MS, SWIPE_MAX_PX, SWIPE_REPLY_PX };
+  global.LexLongPress = { attach, HOLD_MS };
 })(typeof self !== 'undefined' ? self : globalThis);
