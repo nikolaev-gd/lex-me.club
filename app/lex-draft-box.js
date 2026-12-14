@@ -282,7 +282,7 @@
     const ui = new Map();
     const drawn = new Map();
     const uiOf = (k) => {
-      if (!ui.has(k)) ui.set(k, { edit: null, line: null, busy: null, after: null, live: {} });
+      if (!ui.has(k)) ui.set(k, { edit: null, line: null, busy: null, after: null, saved: null, live: {} });
       return ui.get(k);
     };
     const sigOf = (view) => JSON.stringify([(view.data && view.data.state) || '', view.line ? view.line.text : '']);
@@ -309,20 +309,25 @@
       // The line takes the state of the first drawing after the answer (`build`): sig null until then.
       const keyed = { sig: null };
       u.after = null;
+      // Save closed the field at once with the typed words on the card (`save` of paintEdit): a refusal opens it again on them.
+      const typed = saving ? u.saved : null;
+      u.saved = null;
       if (!r || typeof r !== 'object') {
         u.line = Object.assign({ text: `${saving ? 'Not saved' : 'Not done'}. ${why}`.trim(), error: true }, keyed);
+        if (typed != null) u.edit = { text: typed, field: null, fresh: true };
       } else if (r.ok === false && !r.busy) {
         const reason = String(r.text || '').trim();
         u.line = Object.assign({ text: saving ? `Not saved. ${reason}`.trim() : (reason || 'Not done.'), error: true }, keyed);
+        if (typed != null) u.edit = { text: typed, field: null, fresh: true };
       } else {
         // Done, or another press is being handled (busy): what the answer says is the window.
         // The answer may say the words the server keeps now (Save: its text; it has already gone: the text as it went)
         // and a line of its own («Not saved: the text has already gone.»): the window shows them until the chat
         // draws it anew.
         u.line = r.note ? Object.assign({ text: String(r.note), error: false }, keyed) : null;
-        if (typeof r.words === 'string') {
+        if (typeof r.words === 'string' || (typed != null && r.saved !== false)) {
           const d = drawn.get(k);
-          if (d) d.view = Object.assign({}, d.view, { words: r.words });
+          if (d) d.view = Object.assign({}, d.view, { words: typeof r.words === 'string' ? r.words : typed });
         }
         if (r.after && !r.busy) u.after = { text: String(r.after), sig: sigOf((before && before.view) || view) };
         if (saving && r.ok !== false) u.edit = null;
@@ -418,7 +423,8 @@
       const live = u.live || (u.live = {});
       const a = {};
       for (const name of Object.keys(acts || {})) a[name] = (...x) => entry.acts[name](...x);
-      const words = typeof view.words === 'string' ? view.words : '';
+      // While Save is on its way the card shows the words it took (`u.saved`), not the server's earlier ones.
+      let words = u.saved != null && !u.edit ? u.saved : typeof view.words === 'string' ? view.words : '';
       const files = Array.isArray(view.files) ? view.files : [];
       const editable = !!view.editable && typeof a.text === 'function';
       // A window that cannot change any more has no Edit open; a line made under another state is not this window's.
@@ -736,9 +742,18 @@
           // back to what the window is: the card (a message to a person), or the person's own text on its way
           if (view.card || (!view.body && !view.none)) paintCard(); else paintView();
         };
+        // Save does not wait for the server (14.12.2026, Gennady: the field stood till the answer, then the card jumped): the
+        // field closes at once, the card shows the typed words with «Saving…» under the row; a refusal opens the field again
+        // on them with the line in red (`act`).
         const save = () => {
           if (u.busy || !changed()) return;
-          press('Saving…', true, () => a.text(entry.text));
+          const typedNow = entry.text;
+          u.saved = typedNow;
+          words = typedNow;
+          u.edit = null;
+          u.line = null;
+          if (view.card || (!view.body && !view.none)) paintCard(); else paintView();
+          press('Saving…', true, () => a.text(typedNow));
         };
         entry.leave = leave;
         entry.save = save;
