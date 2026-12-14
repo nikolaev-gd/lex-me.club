@@ -1424,7 +1424,9 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
 }
 .lex-reactbar-btn:hover, .lex-reactbar-btn:focus-visible { background: var(--bg-hover); outline: none; }
 .lex-reactbar-btn:active { background: var(--bg-active); }
-.lex-reactbar-btn.is-mine { background: var(--bg-active); box-shadow: inset 0 0 0 1px var(--line-strong); }
+/* His own reaction in the bar (14.12.2026, one mark with the iPhone's strip, LexReact.image): the plate --bg-active in a ring 2
+ * of --accent — seen at once; the plate with a thin --line-strong frame was barely seen on the iPhone's glass. */
+.lex-reactbar-btn.is-mine { background: var(--bg-active); box-shadow: inset 0 0 0 2px var(--accent); }
 .lex-reactbar-more svg { width: 16px; height: 16px; }
 
 /* Forwarded, edited, deleted (В7.39): «Forwarded from <name>» over the text — the mark 16 --fg-muted

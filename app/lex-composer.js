@@ -32,6 +32,10 @@
 //   sendFace(el, { streaming, can }) → the round button: an arrow (Send) or a square (Stop), its title and its words
 //   folded(parts, sending) → the slot of the voice is empty: nothing to send and no voice button in this chat (its place
 //       stays — the slot never changes its size, so the field does not move)
+//   micWays(canVoice) → what a press of the microphone (not recording) offers: null — it dictates at once (every chat
+//       where no voice message goes); else the two ways of a chat whose answer goes to Telegram (Gennady 14.12.2026):
+//       [{ way: 'text', label: 'Dictate text' }, { way: 'voice', label: 'Record voice message' }] — the words into the
+//       field, or a voice message alone (no recognizer, no words)
 (function (root) {
   'use strict';
 
@@ -169,5 +173,13 @@
 
   const folded = (ps, sending) => !sending && !ps.voice;
 
-  root.LexComposer = { PLUS, FILES_STAY, NO_FILES, filesGoWords, filesAloneWords, filesAlone, parts, paint, plusItems, refuseFiles, dropWords, holdWays, sendFace, folded };
+  // The choice at the microphone (14.12.2026): in a chat where a voice message goes to the person, a press first asks what
+  // the recording is — words for the field or a voice message — instead of doing both at once. Elsewhere no choice.
+  const MIC_WAYS = Object.freeze([
+    Object.freeze({ way: 'text', label: 'Dictate text', icon: 'mic' }),
+    Object.freeze({ way: 'voice', label: 'Record voice message', icon: 'wave' }),
+  ]);
+  const micWays = (canVoice) => (canVoice ? MIC_WAYS.slice() : null);
+
+  root.LexComposer = { PLUS, FILES_STAY, NO_FILES, filesGoWords, filesAloneWords, filesAlone, parts, paint, plusItems, refuseFiles, dropWords, holdWays, sendFace, folded, micWays };
 })(typeof window !== 'undefined' ? window : globalThis);

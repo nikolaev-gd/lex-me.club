@@ -36,9 +36,10 @@
 //     (handlers.dismissAsk);
 //   - the clock of a voice message (29.11.2026, only when the host asks for it:
 //     start(stream, { clock: true })): a red dot and the time recorded, «0:07»,
-//     between the cross and the wave — the recording is kept as a voice message
-//     to a person, not only as words. The last-minute countdown stays where it
-//     is, by Stop;
+//     between the cross and the wave — the recording is a voice message to a
+//     person, not words (since 14.12.2026 the host records one or the other,
+//     chosen at the microphone). The last-minute countdown stays where it is,
+//     by Stop; the question of the cross speaks of the voice message;
 //   - the levels of the whole recording (levels()): one height per tick from
 //     the start, for the wave of the voice draft (draft() below).
 //
@@ -81,12 +82,13 @@
     return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
   }
   // The question of the cross (one wording on every surface, board 8): whole
-  // minutes, «1 min» under two.
-  function askText(elapsedMs) {
+  // minutes, «1 min» under two. voice — the recording is a voice message
+  // (start(…, { clock: true })): no text is lost, the voice message is.
+  function askText(elapsedMs, voice) {
     const min = Math.max(1, Math.floor(elapsedMs / 60000));
     return {
       title: 'The recording is ' + min + ' min long.',
-      body: 'Its text will be lost.',
+      body: voice ? 'The voice message will be lost.' : 'Its text will be lost.',
       discard: 'Discard Recording',
       keep: 'Keep Recording',
     };
@@ -318,7 +320,7 @@
       asking = true;
       const mine = session;
       let answer;
-      try { answer = h.ask(askText(elapsed)); } catch (e) { answer = false; console.warn('[lex-dictation-bar] ask', e && e.message); }
+      try { answer = h.ask(askText(elapsed, clockOn)); } catch (e) { answer = false; console.warn('[lex-dictation-bar] ask', e && e.message); }
       Promise.resolve(answer).then((yes) => {
         if (session !== mine) return;
         asking = false;
