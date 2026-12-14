@@ -154,7 +154,7 @@
     body.dataset.noDrag = '1';
     body.dataset.boardScroll = '1';   // the board keeps its place when a change of width moves it to another column
     el.append(make('div'), body);
-    const e = { key: o.key, screen: who.screen, who, el, alone: null, inFull: false, title: null, back: null, stop: null, card: null, pull: null };
+    const e = { key: o.key, screen: who.screen, who, el, alone: null, inFull: false, title: null, back: null, edit: null, stop: null, card: null, pull: null };
     e.whole = (on) => { if (e.inFull === !!on) return; e.inFull = !!on; if (e.alone != null) paint(); };
     // What its head pulls out (wave 4, lex-board.js `data-board-hpull`): the screen as a tile of its own, or nothing.
     const mark = (head) => {
@@ -175,6 +175,7 @@
         head.appendChild(back);
         if (e.title) head.appendChild(make('h3', 'lex-today-title', e.title));
         head.appendChild(make('span', 'lex-board-head-fill'));
+        if (e.edit && global.LexPerson && global.LexPerson.headEdit) head.appendChild(global.LexPerson.headEdit(e.edit));
       } else {
         if (e.back) head.classList.add('is-over');   // a screen over the card: its name and ✕ that returns to the card
         head.appendChild(make('h3', 'lex-today-title', e.title || N.WORD[e.screen] || 'Card'));
@@ -187,6 +188,7 @@
         x.setAttribute('aria-label', x.title);
         x.appendChild(icon(CLOSE_D));
         x.addEventListener('click', (ev) => { ev.stopPropagation(); if (e.back) e.back(); else o.close(); });
+        if (e.edit && !e.back && global.LexPerson && global.LexPerson.headEdit) head.appendChild(global.LexPerson.headEdit(e.edit));
         head.appendChild(x);
       }
       el.replaceChild(head, el.firstChild);
@@ -223,7 +225,10 @@
         io: deps.fileIo ? deps.fileIo() : null,
         // A chat of a messenger whose card the server does not know shows what the chat knows; an order — the words.
         bare: who.folder ? { name: who.name, photo: who.photo, who: who.sub || null } : null,
-        title: (t, back) => { e.title = t; e.back = back || null; if (e.alone != null) paint(); },
+        // edit — «Edit» of the card (15.12.2026): its button stands in the head, before the ✕
+        title: (t, back, edit) => { e.title = t; e.back = back || null; e.edit = edit || null; if (e.alone != null) paint(); },
+        // the card says another name (Edit of the name): «‹ <name>» of the head says it too
+        named: (n) => { if (n === who.name) return; who.name = n; el.setAttribute('aria-label', `${n}: ${N.WORD[who.screen] || 'Card'}`); if (e.alone != null) paint(); },
       });
       e.card = m;
       e.stop = () => m.stop();

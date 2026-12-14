@@ -255,6 +255,27 @@
   resize: vertical;
 }
 .lex-person-notes-field:focus { outline: none; border-color: var(--line-strong); border-radius: 8px; }
+/* Edit of the name (15.12.2026): «Name» 13 `--fg-muted` over one field of 44 — the field of the notes, one line. */
+.lex-person-rename > .lex-person-label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.lex-person-name-field {
+  height: 44px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg-bubble);
+  color: var(--fg);
+  font: inherit;
+  font-size: 16px;
+  line-height: 22px;
+}
+.lex-person-name-field:focus { outline: none; border-color: var(--line-strong); border-radius: 8px; }
+/* «Edit» in the head of the box: the button of the notes, before the ✕. */
+.lex-person-head-edit { margin-right: 2px; }
 .lex-person-error {
   font-size: 13px;
   line-height: 18px;

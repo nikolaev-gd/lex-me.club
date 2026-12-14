@@ -102,6 +102,17 @@
     return n;
   }
 
+  // «Edit» of the head of the box (the sheet В7.15, the screen of the person on the board): the button of «Your notes»
+  // — the pencil 16 and the word 15/600, 44 high — before the ✕. edit — { label, onClick }.
+  function headEdit(edit) {
+    const b = make('button', 'lex-person-edit-btn lex-person-head-edit');
+    b.type = 'button';
+    b.append(icon('pencil', 16), make('span', '', edit.label || 'Edit'));
+    b.setAttribute('aria-label', 'Edit the name');
+    b.addEventListener('click', (e) => { e.stopPropagation(); edit.onClick(); });
+    return b;
+  }
+
   // When the database changed the card last: «Updated today at 15:12», «Updated yesterday at 09:40», «Updated 26 Nov
   // at 18:00», another year — «Updated 26 Nov 2025 at 18:00». The iPhone says the same (PersonCardPage.swift).
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -328,11 +339,59 @@
     return form;
   }
 
+  // Edit of the name (Gennady, 15.12.2026): «Name» 13 over one field of 44, the words under it, Cancel and Done. The
+  // name is Lex's own: the database of Gennady keeps it, the messengers and Profi.ru keep theirs, no one is told.
+  function nameNode(card, onSave, onCancel) {
+    const form = make('form', 'lex-person-edit lex-person-rename');
+    form.noValidate = true;
+    const label = make('label', 'lex-person-label', 'Name');
+    const field = make('input', 'lex-person-name-field');
+    field.type = 'text';
+    field.value = (card.edit && card.edit.name) || card.name || '';
+    field.maxLength = 120;
+    field.autocomplete = 'off';
+    field.spellcheck = false;
+    field.setAttribute('aria-label', 'Name');
+    label.appendChild(field);
+    const err = make('div', 'lex-person-error');
+    err.setAttribute('role', 'alert');
+    err.hidden = true;
+    const M = global.LexMessage;
+    const cancel = M.button({ label: 'Cancel' });
+    const done = M.button({ label: 'Done', main: true });
+    done.type = 'submit';
+    const empty = () => { done.disabled = !field.value.trim(); };
+    field.addEventListener('input', empty);
+    empty();
+    cancel.addEventListener('click', onCancel);
+    const buttons = make('div', 'lex-person-buttons');
+    buttons.append(cancel, done);
+    form.append(label, make('div', 'lex-person-note', RENAME_HINT), err, buttons);
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!field.value.trim()) return;
+      done.disabled = true;
+      err.hidden = true;
+      try {
+        await onSave(field.value.trim());
+      } catch (x) {
+        err.textContent = (x && x.message) || 'Not saved. Try again.';
+        err.hidden = false;
+        done.disabled = false;
+      }
+    });
+    setTimeout(() => { field.focus(); field.select(); }, 0);
+    return form;
+  }
+  const RENAME_HINT = 'Only in Lex. Telegram, WhatsApp and Profi.ru keep their own names, and no one is told.';
+
   // The card in a box of the page: the sheet of open(), or the screen of the person beside a chat on the board
   // (webchat/wc-board-chat.js, «Экран сущности из шапки»). The load ladder, the notes, Mute, Delete and Restore are the same
   // in both. o — as open(), and title(words, back) — the head of the box says «Your notes» while they are edited and the
   // name of the person while the page of his card is open (null — back to its own word); `back` — what the ✕ of the box
-  // does meanwhile instead of closing it (the page of the card goes back to Contact).
+  // does meanwhile instead of closing it (the page of the card goes back to Contact); `edit` — { label, onClick }: the
+  // button «Edit» of the head, before its ✕, while the card itself stands and its name can be edited (card.edit.can).
+  // named(name) — the name the card says now (a new one after Done), for a head that names the person.
   // → { card (the card on the screen now, or null), stop() — the box is gone: nothing paints into it any more }.
   function mount(box, o) {
     const UI = global.WcUI;
@@ -366,7 +425,12 @@
         return;
       }
       box.replaceChildren(cardNode(card, act, o.io));
+      // «Edit» in the head of the box (15.12.2026): the name of a person the database knows
+      if (o.title) o.title(null, null, card && card.edit && card.edit.can && !card.bare && !card.deleted ? EDIT : null);
+      // the name the card says now (a new one after Done): the head of the box that names the person takes it
+      if (o.named && card && card.name && !card.bare) o.named(card.name);
     };
+    const EDIT = { label: 'Edit', onClick: () => act('rename') };
     const fail = (e) => UI.toast((e && e.message) || 'The server of Lex did not answer.', { error: true });
     // The server's card over the one on the screen: the same card is not drawn again (what is on the screen — the tick
     // of a copied phone, the place read — stays as it is).
@@ -408,6 +472,22 @@
         };
         box.replaceChildren(notesNode(card, async (text) => {
           const r = await o.call({ op: 'note', chatKey: o.chatKey, text, opId: newOp() });
+          card = r.card;
+          back();
+        }, back));
+        return;
+      }
+      if (what === 'rename') {
+        // the name becomes a field: «Edit contact» in the head, its ✕ — Cancel, as Cancel under the field
+        if (!card || !card.edit || !card.edit.can || editing) return;
+        editing = true;
+        const back = () => {
+          editing = false;
+          paint();
+        };
+        if (o.title) o.title('Edit contact', back, null);
+        box.replaceChildren(nameNode(card, async (name) => {
+          const r = await o.call({ op: 'edit', chatKey: o.chatKey, name, opId: newOp() });
           card = r.card;
           back();
         }, back));
@@ -497,15 +577,23 @@
     }
     global.addEventListener('keydown', onKey, true);
     m = mount(sheet.body, Object.assign({}, o, {
-      title: (t, goBack) => {
+      title: (t, goBack, edit) => {
         back = goBack || null;
         const h = head();
         if (h) h.textContent = t || 'Contact';
         if (x) { x.title = back ? 'Back to Contact' : 'Close'; x.setAttribute('aria-label', x.title); }
+        // «Edit» before the ✕ (15.12.2026), while the card stands and its name can be edited
+        if (x) {
+          const was = x.parentNode.querySelector('.lex-person-head-edit');
+          if (was) was.remove();
+          if (edit) x.parentNode.insertBefore(headEdit(edit), x);
+          if (back && h && t === 'Edit contact') x.title = 'Cancel';
+          x.setAttribute('aria-label', x.title);
+        }
       },
     }));
     return sheet;
   }
 
-  global.LexPerson = { open, mount, cardNode, pageNode, notesNode, firstWord, updatedWords };
+  global.LexPerson = { open, mount, cardNode, pageNode, notesNode, nameNode, headEdit, firstWord, updatedWords };
 })(typeof window !== 'undefined' ? window : globalThis);
