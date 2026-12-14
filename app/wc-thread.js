@@ -683,6 +683,7 @@
       who: () => 'Lex',
       at: () => turn.dataset.at || null,
       host: elTurns,
+      select: true,   // a finger held on an answer selects its words (LexMessage.attachMenu, the kind «answer»)
     }, o || {}));
   }
 
@@ -776,6 +777,7 @@
       who: () => (look && look.title) || 'Extended Mind',
       at: () => t.authoredAt || null,
       host: elTurns,
+      select: true,   // a record of the feed is words with no plate: a finger selects them (the kind «answer»)
     });
     if (look) {
       turn.dataset.lane = look.lane;

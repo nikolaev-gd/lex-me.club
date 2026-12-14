@@ -4687,7 +4687,9 @@
   //           the bar of Select; row — the row of
   //           actions under the message (В7.78, an element or a function that finds it): «⋯» is its last button;
   //           without it the part draws the row itself — Copy and «⋯» under the message; foot — the element the row
-  //           stands under when the message is more than `el` (an agent's word with its files) }
+  //           stands under when the message is more than `el` (an agent's word with its files); select — the kind
+  //           «answer» of the one rule of a long press (14.12.2026, an answer of Lex or an agent, a record of a feed): a
+  //           finger held on it selects its words in place and opens no menu }
   //   placeMore(el)       «⋯» of `el` back to the end of its row (after the window painted or changed the row)
   //   copyText(plain, html)   onto the clipboard: both kinds when html is given → Promise<bool>
   //   plainOf(node)       the words of a formatted text without its marks: lists with «• » and «1. »
@@ -5102,7 +5104,10 @@
       }
     });
     let hold = null;
-    if (global.LexLongPress) {
+    // An answer of Lex or of an agent, a record of a feed (`o.select`, the kind «answer» of the one rule of a long press,
+    // Gennady 14.12.2026; the iPhone's LexMessageKind): a finger held on its words selects them in place — the browser's own
+    // handles and menu — and no menu of ours opens; the right button, «⋯» and the key still open it.
+    if (global.LexLongPress && !o.select) {
       hold = global.LexLongPress.attach(el, (e) => {
         if (el.closest('.lex-selecting') || el.classList.contains('is-text-select')) return;
         if (global.navigator && global.navigator.vibrate) { try { global.navigator.vibrate(8); } catch (_) {} }

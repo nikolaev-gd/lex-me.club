@@ -19,10 +19,10 @@
 //
 // ── A voice message to a person (29.11.2026; the choice 14.12.2026) ──────────
 // In a chat of a person whose answer goes to Telegram (hooks.voice().can —
-// WcHistory.canSendVoice) a press of the microphone first asks what to record
-// (LexComposer.micWays, a menu at the microphone): «Dictate text» is the
-// dictation of every other chat — words into the field, nothing kept; «Record
-// voice message» records a voice alone (startVoice): the bar shows the time
+// WcHistory.canSendVoice) a press of the microphone dictates as in every chat —
+// words into the field, nothing kept; a long press (a right click) opens one
+// item at the microphone (LexComposer.micWays), «Record voice message»: a
+// voice alone (startVoice), the bar shows the time
 // recorded and the wave, no recognizer runs and no words come, and after Stop a
 // voice draft stands over the field (LexDictationBar.draft). It goes only by the
 // held arrow — «Send voice to … now» in the menu of the held Send (or of the
@@ -771,24 +771,33 @@
   }
 
   // A press of the microphone — the field's button and every way into it from outside (WcComposer.dictate): recording —
-  // it stops; a chat where a voice message goes — the choice first (LexComposer.micWays, the page's menu at the
-  // microphone); elsewhere — the dictation at once.
+  // it stops; otherwise the dictation at once, in every chat (Gennady 14.12.2026).
   let micMenu = null;
   let micMenuClosedAt = 0;
   function pressMic() {
     if (busy()) { stopRecording(); return; }
     if (locked) return;
-    // The press that closed the menu (a press outside it) does not open it again at once.
+    // The press that closed the menu (a press outside it) does not dictate.
     if (performance.now() - micMenuClosedAt < 400) return;
+    startRecording();
+  }
+  // A long press or a right click of the microphone, not recording: in a chat where a voice message goes to the person —
+  // the menu «Record voice message» (LexComposer.micWays); elsewhere nothing. → whether the menu opened.
+  let micMenuAt = 0;
+  function micVoiceMenu() {
+    if (busy() || locked) return false;
     const ways = global.LexComposer.micWays(!!voiceTarget());
-    if (!ways) { startRecording(); return; }
-    WcHaptics.tap();
+    if (!ways) return false;
+    // A long press of a finger brings the system's contextmenu too: one menu for the one gesture.
+    if (performance.now() - micMenuAt < 800) return true;
+    micMenuAt = performance.now();
     micMenu = menu(elMic, ways.map((w) => ({
       label: w.label,
       icon: w.icon,
       // Inside the press of the item: the microphone is asked within the person's gesture (WebKit).
       onSelect: () => { if (busy() || locked) return; if (w.way === 'voice') startVoice(); else startRecording(); },
     })), { label: 'Microphone', onClose: () => { micMenuClosedAt = performance.now(); micMenu = null; } });
+    return true;
   }
 
   // Возвращает обещание: встал ли итог этой записи в поле (голосовое — всегда нет: слов у него нет).
@@ -1245,7 +1254,10 @@
       // нажал — горит, нажал ещё раз — погасла. Промежуточного «занята» у неё
       // нет, и расшифровка, которая ещё доезжает с прошлого нажатия, новое
       // нажатие не блокирует — она доделывается сама и дописывает свой текст.
-      elMic.addEventListener('click', () => { pressMic(); });
+      // A press dictates; a long press (a right click) — the menu of a voice message where one goes (micVoiceMenu).
+      const micPress = onLongPress(elMic, () => { micVoiceMenu(); });
+      elMic.addEventListener('click', () => { if (micPress.didFire()) return; pressMic(); });
+      elMic.addEventListener('contextmenu', (e) => { if (micVoiceMenu()) e.preventDefault(); });
 
       // Long press on the round button chooses how talking works; a plain tap
       // does it.
@@ -1355,7 +1367,7 @@
 
     // The microphone of the field, pressed from outside it: the capsule of a new chat (wc-app.js, В7.64) opens the field
     // and starts the dictation the field's own button starts. A dictation going on is left as it is.
-    // The same press as the field's own (pressMic): in a chat where a voice message goes, the choice first.
+    // The same press as the field's own (pressMic): the dictation at once.
     dictate() { if (!busy() && !locked) pressMic(); },
     // A dictation or a voice recording going on is dropped: no transcription, no words, no draft (see dropRecording).
     cancelDictation() { if (busy()) dropRecording(); },
