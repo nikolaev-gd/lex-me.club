@@ -27,6 +27,10 @@
 //   menuRow()            an item of a menu (В7.8): the square 16 of its icon and the bar of its label, 34 high
 //   orderMessage()       a message of an order of Profi.ru (В7.29): the grey part of the client (bars 14 / 10 / 12)
 //                        and the blue part of the answer 40 high
+//   draftCard()          the card of a message to a person (В7.51, 14.12.2026, board 1г): its frame (1 --line, radius
+//                        14, 12 14 inside, 10 between parts, --bg-surface), the bar of the head 12 on 45 %, the bars of
+//                        the words 14 / 14 / 14 / 14 / 12 (60 %) 7 apart, three bars of chips 32 (radius 8) 190, 52, 96
+//                        wide, 8 apart
 //   newsCard()           a card of News (В7.31): a bubble 18 18 18 6, bars 10 / 14 / 12
 //   todayCard(height)    a card «Today» (В7.84): the place of its size (described; the screens take it later)
 //   list(make, n)        n skeletons of one part in a column
@@ -113,6 +117,15 @@
     client.append(bar(14), bar(10), bar(12, 'is-last'));
     const answer = make('lex-skel-order-answer');
     n.append(client, answer);
+    return n;
+  }
+  function draftCard() {
+    const n = root('lex-skel-draft');
+    const words = make('lex-skel-draft-words');
+    words.append(bar(14), bar(14), bar(14), bar(14), bar(12, 'is-last'));
+    const row = make('lex-skel-draft-row');
+    for (const w of [190, 52, 96]) { const c = make('lex-skel-bar is-chip'); c.style.width = `${w}px`; row.append(c); }
+    n.append(bar(12, 'is-head'), words, row);
     return n;
   }
   function newsCard() {
@@ -239,7 +252,7 @@
 
   global.LexSkeleton = Object.freeze({
     LADDER, MAX_BUBBLES,
-    chatRow, bubble, bubbles, plain, settingRow, menuRow, orderMessage, newsCard, todayCard, list,
+    chatRow, bubble, bubbles, plain, settingRow, menuRow, orderMessage, draftCard, newsCard, todayCard, list,
     ladder,
   });
 })(typeof self !== 'undefined' ? self : globalThis);

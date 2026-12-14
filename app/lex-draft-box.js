@@ -84,6 +84,10 @@
   // only (holdOf → sendHold), never a tap of the card's row.
   const SENDS = new Set(['send', 'now']);
   const ALIVE_OLD = new Set([WAITS, RUNNING]);
+  // How many pieces of a text in pieces the messenger took already — the field of a mark's data and of a box of a chat
+  // (KONTRAKT-kuski.md, 14.12.2026: `pieces_sent` of the sends of the base, brain.folder_sends and brain.actions_view).
+  // A place whose server does not say it (the order chat of Profi.ru) counts nothing and says no «2 of 3».
+  const SENT_PIECES = 'pieces_sent';
 
   function make(tag, cls, text) {
     const n = document.createElement(tag);
@@ -167,6 +171,38 @@
     return c ? c.name : '';
   }
   const sendingWords = (messenger) => (messenger ? `Sending to ${messenger}…` : 'Sending…');
+
+  // ── the words of a card in pieces (В7.51, Gennady 14.12.2026) ──────────────
+  // The main button says how many messages go: «Hold to send 3 messages to Елена», «Hold to send 2 messages again»,
+  // «Hold to send 3 messages now»; one piece — the words as they were. The label read from the screen says it too.
+  function manyHold(h, n) {
+    if (!h || n < 2) return h;
+    const M = global.LexMessage;
+    const words = String(h.words || '').replace(/^Hold to send(?=$| )/, `Hold to send ${n} messages`);
+    const label = String(h.label || '').replace(/^Send(?=$| )/, `Send ${n} messages`)
+      .replace(/^Отправить(?= )/, `Отправить ${M && M.piecesWord ? M.piecesWord(n) : n}`);
+    return Object.assign({}, h, { words, label });
+  }
+  // The line while the pieces go one after another (board 1а): «Sending 2 of 3 to Profi.ru…», «Отправляется 2 из 3 · Telegram…».
+  function piecesGoing(text, k, n) {
+    const t = String(text || '');
+    if (n < 2) return t;
+    if (/^Sending(?=$| |…)/.test(t)) return t.replace(/^Sending/, `Sending ${k} of ${n}`);
+    if (/^Отправляется(?=$| |…)/.test(t)) return t.replace(/^Отправляется/, `Отправляется ${k} из ${n}`);
+    return t;
+  }
+  // The line of a card in pieces that waits for its time (board 1в): «All 3 go one after another.», «Все 3 уйдут подряд.»
+  const piecesAtOnce = (n, ru) => (n < 2 ? '' : ru ? `Все ${n} уйдут подряд.` : `All ${n} go one after another.`);
+  const piecesIn = (text) => {
+    const M = global.LexMessage;
+    return M && M.piecesOf ? Math.max(1, M.piecesOf(text).length) : 1;
+  };
+  // How many pieces of a card the base has sent (the contract KONTRAKT-kuski.md): the field of a mark and of a box.
+  const piecesSent = (o) => {
+    if (!o || o[SENT_PIECES] == null) return null;
+    const n = Number(o[SENT_PIECES]);
+    return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  };
 
   // The line under the row, from the mark alone: { text, error } or null.
   function lineOf(m) {
@@ -333,7 +369,11 @@
         if (saving && r.ok !== false) u.edit = null;
         // r.taken — the server took the text off its way (Cancel or Delete of the person's own text): the field takes it
         // even with words of its own in it, before them, so that nothing is lost.
-        if (r.putBack && typeof d0.putBack === 'function') { try { d0.putBack(String(r.putBack), r.taken ? { taken: true } : undefined); } catch (_) { /* the field is not there */ } }
+        // (a text in pieces comes back as its words, paragraphs between the pieces: the sign of a cut never reaches the field)
+        if (r.putBack && typeof d0.putBack === 'function') {
+          const back = global.LexMessage && global.LexMessage.plainPieces ? global.LexMessage.plainPieces(String(r.putBack)) : String(r.putBack);
+          try { d0.putBack(back, r.taken ? { taken: true } : undefined); } catch (_) { /* the field is not there */ }
+        }
       }
       // The field of Edit is still open (the call failed, the server refused): the caret goes back into it, where the
       // words are to be mended — the button that was pressed is drawn anew and the focus would be lost.
@@ -426,7 +466,11 @@
       // While Save is on its way the card shows the words it took (`u.saved`), not the server's earlier ones.
       let words = u.saved != null && !u.edit ? u.saved : typeof view.words === 'string' ? view.words : '';
       const files = Array.isArray(view.files) ? view.files : [];
-      const editable = !!view.editable && typeof a.text === 'function';
+      // A card some of whose pieces went has no Edit (the base, KONTRAKT-kuski.md: a text changed after a failure in the
+      // middle is a new text, and the pieces that went would go again): only «Hold to send N messages again».
+      const someGone = (Number(view.sent) || 0) > 0 && global.LexMessage && global.LexMessage.piecesOf
+        && global.LexMessage.piecesOf(words).length > 1;
+      const editable = !!view.editable && typeof a.text === 'function' && !someGone;
       // A window that cannot change any more has no Edit open; a line made under another state is not this window's.
       if (!editable) u.edit = null;
       if (u.line && u.line.sig === null) u.line.sig = sigOf(view);
@@ -467,9 +511,14 @@
         });
       }
 
+      // line.lead — the first words of a failure in --danger 600, the reason after them --fg-muted («Not sent to
+      // Profi.ru.» and why, board 1б): the line of a card that did not go.
       const putNote = (note, line) => {
-        note.textContent = line ? line.text : '';
+        const lead = line && line.lead && String(line.text || '').startsWith(line.lead) ? line.lead : '';
+        if (lead) note.replaceChildren(make('b', 'lex-draft-box-lead', lead), String(line.text).slice(lead.length));
+        else note.textContent = line ? line.text : '';
         note.classList.toggle('is-error', !!(line && line.error));
+        note.classList.toggle('has-lead', !!lead);
       };
       const newNote = () => {
         const note = make('div', 'lex-draft-box-note');
@@ -493,7 +542,7 @@
 
       // Edit opens on the window as it stands now (an item of a menu opened before the window was drawn again).
       const startEdit = () => {
-        u.edit = { text: words, field: null, fresh: true };
+        u.edit = { text: gone && M.joinPieces ? M.joinPieces(left) : words, field: null, fresh: true };
         u.line = null;
         if (!root.isConnected) { repaint(k); return; }
         paintEdit();
@@ -598,7 +647,26 @@
         const c = view.card || {};
         return c.look || (c.ask ? 'ask' : 'wait');
       };
-      const cardHead = () => headOf(Object.assign({}, view.card || {}, { ask: cardLook() === 'ask' }));
+      const cardHead = (n) => headOf(Object.assign({}, view.card || {}, { ask: cardLook() === 'ask' },
+        n > 1 ? { kind: M.piecesWord(n) } : {}));
+      // The pieces of the words (В7.51, 14.12.2026): what has gone already (view.sent — how many pieces the base sent,
+      // KONTRAKT-kuski.md) is not the card's any more; one piece is the words as they were.
+      let all = [];
+      let gone = 0;
+      let left = [];
+      // counted again when Save shows the typed words before the server answers (u.saved)
+      const recount = () => {
+        all = M.piecesOf ? M.piecesOf(words) : [words];
+        gone = Math.max(0, Math.min(Number(view.sent) || 0, all.length - 1));
+        left = all.slice(gone);
+      };
+      recount();
+      const textNode = () => {
+        if (left.length <= 1) return make('div', 'lex-draft-card-text', left.length ? left[0] : files.join('\n'));
+        const box = make('div', 'lex-draft-card-text has-pieces');
+        left.forEach((p, i) => { if (i) box.append(M.pieceRule()); box.append(make('div', 'lex-draft-card-piece', p)); });
+        return box;
+      };
       // A button of the card's row: a tap; nothing goes to a person by it. t.run(press) — a tap that asks something first
       // (Schedule…: the sheet of the time), then presses; t.quiet — the quiet word at the end of the row (Cancel).
       const cardTap = (t, held) => {
@@ -625,7 +693,8 @@
         const held = u.busy || (u.after ? u.after.text : null);
         root.classList.add('is-card');
         for (const k of ['ask', 'wait', 'replaced', 'sent', 'quiet']) root.classList.toggle(`is-${k}`, look === k);
-        const line = held ? { text: held } : (u.line || view.line || null);
+        const said = held ? { text: held } : (u.line || view.line || null);
+        const line = said && view.going && all.length > 1 && view.sent != null ? Object.assign({}, said, { text: piecesGoing(said.text, gone + 1, all.length) }) : said;
         const lay = (kids) => { root.classList.remove('is-editing'); if (prev) layOnto(root, kids); else root.replaceChildren(...kids); };
         if (look === 'quiet') {
           // One quiet line; a line of a press (a refusal) stands under it.
@@ -635,25 +704,26 @@
         }
         if (look === 'sent') {
           // What went: the bubble of what went, with Copy (В7.22), and whom, where and when under it.
-          const copy = copyFn && words ? async () => copyFn(words) : undefined;
-          const kids = [M.bubble({ side: 'out', text: words || files.join('\n'), copy, quote: quoteNode() })];
+          // In pieces: a bubble each, as they went (Copy — of its own words).
+          const kids = (all.length ? all : [files.join('\n')]).map((p, i) => M.bubble({
+            side: 'out', text: p, copy: copyFn && p ? async () => copyFn(p) : undefined, quote: i ? null : quoteNode() }));
           if (c.caption) kids.push(make('div', 'lex-draft-card-caption', c.caption));
           putNote(note, u.line || null);
           kids.push(note);
           lay(kids);
           return;
         }
-        const kids = [cardHead()];
-        const q = quoteNode();
+        const kids = [cardHead(left.length)];
+        const q = gone ? null : quoteNode();
         if (q) kids.push(q);
-        kids.push(make('div', 'lex-draft-card-text', words || files.join('\n')));
+        kids.push(textNode());
         const price = priceNode();
         if (price) kids.push(price);
         for (const text of view.info || []) kids.push(make('div', 'lex-draft-box-info', text));
         const foot = make('div', 'lex-draft-box-foot');
         const h = view.hold;
         if (h && (typeof a[h.act || 'send'] === 'function' || h.wait)) {
-          const { send } = holdOf(Object.assign({}, h, { main: true }), null);
+          const { send } = holdOf(Object.assign({}, manyHold(h, left.length), { main: true }), null);
           if (held) send.disabled = true;
           if (h.tip) {
             send.addEventListener('click', () => {
@@ -672,7 +742,10 @@
           b.addEventListener('click', () => { if (live.edit) live.edit(); });
           foot.append(b);
         }
-        const taps = (Array.isArray(view.taps) ? view.taps : []).filter((t) => t.wait || typeof t.run === 'function' || typeof a[t.act] === 'function');
+        // Some pieces went (someGone): no «Schedule…» either — a send at a time is a new task of the whole text for the base,
+        // and the pieces that went would go again (KONTRAKT-kuski.md); only the hold «… again» and the quiet Cancel stay.
+        const taps = (Array.isArray(view.taps) ? view.taps : []).filter((t) => t.wait || typeof t.run === 'function' || typeof a[t.act] === 'function')
+          .filter((t) => !(someGone && t.role === 'schedule'));
         for (const t of taps) if (!t.quiet) foot.append(cardTap(t, held));
         // The quiet Cancel never stands alone on a line: it goes with the second button before it, as on the iPhone.
         const quiet = taps.filter((t) => t.quiet).map((t) => cardTap(t, held));
@@ -698,6 +771,19 @@
         if (view.lineRoom && foot.childElementCount && !(line && line.error)) (tail || foot).append(note);
         else kids.push(note);
         putNote(note, line);
+        // The pieces that went, where the lane has no message of its own for them (the main chat, the chats of agents —
+        // view.goneAbove): blue bubbles over the card, as the echo of the channel stands over it in a chat of a person
+        // (board 1а); the card holds what has not gone.
+        root.classList.toggle('has-gone', !!(gone && view.goneAbove));
+        if (gone && view.goneAbove) {
+          const col = make('div', 'lex-draft-card-gone');
+          all.slice(0, gone).forEach((p, i) => col.append(M.bubble({
+            side: 'out', text: p, copy: copyFn ? async () => copyFn(p) : undefined, quote: i ? null : quoteNode() })));
+          const frame = make('div', 'lex-draft-card-frame');
+          frame.append(...kids);
+          lay([col, frame]);
+          return;
+        }
         lay(kids);
       }
 
@@ -731,9 +817,12 @@
         entry.parts = parts;
         const { note, cancelBtn, saveBtn, foot } = parts;
         putNote(note, u.busy ? { text: u.busy } : u.line);
+        // The words of Edit are the pieces that have not gone (all of them, but after a failure in the middle); Save keeps
+        // the ones that went before them, so the base still knows how many went.
+        const whole = () => (gone ? M.joinPieces(all.slice(0, gone).concat(M.piecesOf(entry.text))) : entry.text);
         const changed = () => {
           const typed = entry.text.trim();
-          return typed !== '' && typed !== words.trim();
+          return typed !== '' && whole().trim() !== (M.joinPieces ? M.joinPieces(all) : words).trim();
         };
         const leave = () => {
           if (u.busy) return;
@@ -747,9 +836,11 @@
         // on them with the line in red (`act`).
         const save = () => {
           if (u.busy || !changed()) return;
-          const typedNow = entry.text;
+          // the whole text: the pieces that went before what was typed (none — what was typed)
+          const typedNow = whole();
           u.saved = typedNow;
           words = typedNow;
+          recount();
           u.edit = null;
           u.line = null;
           if (view.card || (!view.body && !view.none)) paintCard(); else paintView();
@@ -770,12 +861,20 @@
           if (e.key === 'Escape') { e.preventDefault(); leave(); }
           else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); }
         };
+        // The head says how many messages the pieces of Edit are while the scissors cut them.
+        entry.onCount = (n) => {
+          const kind = root.querySelector(':scope > .lex-draft-card-head > .lex-draft-card-kind');
+          if (kind) kind.textContent = n > 1 ? M.piecesWord(n) : ((view.card && view.card.kind) || 'Сообщение');
+        };
         let wrap = ed ? entry.wrap : null;
-        const made = ed || M.editField({
+        // One field per piece, the scissors between paragraphs, «Join» between fields (LexMessage.editPieces, which makes
+        // each field by editField).
+        const made = ed || M.editPieces({
           value: entry.text,
           label: view.editLabel || 'Message to the person',
           onInput: (v) => { if (u.edit === entry && entry.onInput) entry.onInput(v); },
           onKey: (e) => { if (u.edit === entry && entry.onKey) entry.onKey(e); },
+          onCount: (n) => { if (u.edit === entry && entry.onCount) entry.onCount(n); },
         });
         if (!wrap) {
           // The words become a field in the card itself, where they stood (07.12.2026: no bubble of a draft).
@@ -788,8 +887,8 @@
         entry.root = root;
         root.classList.add('is-card');
         for (const k of ['ask', 'wait', 'replaced', 'sent', 'quiet']) root.classList.toggle(`is-${k}`, cardLook() === k);
-        const kids = [cardHead()];
-        const q = quoteNode();
+        const kids = [cardHead(made.count ? made.count() : left.length)];
+        const q = gone ? null : quoteNode();
         if (q) kids.push(q);
         kids.push(wrap);
         const price = priceNode();
@@ -951,10 +1050,14 @@
     const going = `Отправляется${messenger ? ` · ${messenger}` : ''}…`;
     const timed = !!(d.when && !d.now);
     const card = { who: name, messenger, edited: !!d.owner_edited, editWord: 'Править' };
+    // In pieces (14.12.2026): the pieces that went are blue bubbles over the card (the lane of the main chat has no echo
+    // of them), the card holds the rest.
+    const n = piecesIn(v.words);
     const out = Object.assign({}, v, {
       label: `Сообщение ${name || 'человеку'}${messenger ? ` · ${messenger}` : ''}`,
       editLabel: `Сообщение ${name || 'человеку'}`,
       info: [], line: null, hold: null, taps: [], card,
+      sent: piecesSent(d), goneAbove: true,
     });
     // «Schedule…»: the common sheet of the time (lex-send-later.js), then the server confirms the draft at that time;
     // «Перенести…» of a task that waits for its time — the same sheet, open on its time, and the server moves the task
@@ -969,10 +1072,15 @@
       },
     });
     const schedule = sheet('Schedule…', null);
-    if (s === DRAFT || s === NOT_SENT || !KNOWN.has(s) && s !== REPLACED && s !== CANCELLED) {
+    if (s === NOT_SENT && d.pieces_unknown === true) {
+      // A piece went to the messenger with no answer (KONTRAKT-kuski.md): a second send is not safe — grey, no row, the
+      // words of the server, as a box of a chat that is «unknown».
+      card.look = 'wait';
+      out.line = { text: `Не ушло${messenger ? ` · ${messenger}` : ''}.${note ? ` ${note}` : ''}`, error: true, lead: `Не ушло${messenger ? ` · ${messenger}` : ''}.` };
+    } else if (s === DRAFT || s === NOT_SENT || !KNOWN.has(s) && s !== REPLACED && s !== CANCELLED) {
       const again = s === NOT_SENT;
       card.look = 'ask';
-      if (timed) out.info.push(`Уйдёт ${d.when} по Москве.`);
+      if (timed) out.info.push(`Уйдёт ${d.when} по Москве.${n > 1 ? ` ${piecesAtOnce(n, true)}` : ''}`);
       if (d.fresh && name) out.info.push(`Новый человек: «${name}» — добавлю, когда сообщение уйдёт.`);
       if (v.files.length) out.info.push(`Файлы: ${v.files.join(', ')}`);
       if (s === DRAFT || s === NOT_SENT) {
@@ -985,20 +1093,22 @@
         out.taps = [schedule, { label: 'Отменить', role: 'cancel', act: 'cancel', busy: 'Отменяю…', quiet: true }];
       }
       out.line = s === DRAFT ? (note ? { text: note, error: true } : null)
-        : s === NOT_SENT ? { text: `Не ушло${messenger ? ` · ${messenger}` : ''}.${note ? ` ${note}` : ''}`, error: true }
+        : s === NOT_SENT ? { text: `Не ушло${messenger ? ` · ${messenger}` : ''}.${note ? ` ${note}` : ''}`, error: true,
+          lead: `Не ушло${messenger ? ` · ${messenger}` : ''}.` }
           : { text: `Состояние: ${s}` };
     } else if (s === WAITS && timed) {
       // Waits for its time: grey — it waits for nobody now. The row as a draft's (Gennady, 08.12.2026, as Slack): «Hold to
       // send now», «Править» (the words change where the task waits, the time stays), «Перенести…» (the time moves, the
       // words stay), the quiet «Отменить».
       card.look = 'wait';
-      out.info.push(`Уйдёт ${d.when} по Москве.`);
+      out.info.push(`Уйдёт ${d.when} по Москве.${n > 1 ? ` ${piecesAtOnce(n, true)}` : ''}`);
       out.hold = { channel: d.channel, act: 'now', words: 'Hold to send now', busy: going,
         label: `Отправить ${name || 'человеку'} сейчас${messenger ? ` в ${messenger}` : ''}. Удерживай, чтобы отправить` };
       out.taps = [sheet('Перенести…', moscowAt(d.when)), { label: 'Отменить', role: 'cancel', act: 'cancel', busy: 'Отменяю…', quiet: true }];
     } else if (s === WAITS || s === SENDING || s === RUNNING) {
       card.look = 'wait';
       out.line = { text: going };
+      out.going = true;
     } else if (SENT.includes(s)) {
       const t = sentTime(m);
       card.look = 'sent';
@@ -1010,7 +1120,7 @@
       card.look = 'replaced';
       out.line = { text: 'Заменено новым вариантом.' };
     }
-    out.editable = (s === DRAFT || s === NOT_SENT) ? v.editable : s === WAITS && timed;
+    out.editable = (s === DRAFT || (s === NOT_SENT && d.pieces_unknown !== true)) ? v.editable : s === WAITS && timed;
     return out;
   }
 
@@ -1376,5 +1486,6 @@
     };
   }
 
-  global.LexDraftBox = { create, windows, place, door, again, isBox, boxesOf, aliveIn, sameMarks, look, newOp, head: headOf };
+  global.LexDraftBox = { create, windows, place, door, again, isBox, boxesOf, aliveIn, sameMarks, look, newOp, head: headOf,
+    pieces: { many: manyHold, going: piecesGoing, atOnce: piecesAtOnce, count: piecesIn, sent: piecesSent, FIELD: SENT_PIECES } };
 })(typeof window !== 'undefined' ? window : globalThis);

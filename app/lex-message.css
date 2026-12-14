@@ -205,10 +205,51 @@
 /* The words of a card being changed in place (В7.20, Edit → Save; lex-draft-box.js paintEdit): a field with the
    letters of the card's words inside a frame --line-strong, radius 12, 8 12 inside, the whole width of the card; it
    grows with the words. */
-.lex-draft-card-field {
-  box-sizing: border-box; padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: 12px;
-  color: var(--fg); font-size: 15px; line-height: 1.45;
+.lex-draft-card-field { box-sizing: border-box; color: var(--fg); font-size: 15px; line-height: 1.45; }
+
+/* Edit in pieces (В7.51, Gennady 14.12.2026, board 1 «Ножницы в правке»; LexMessage.editPieces): one field per piece, each
+   in the frame of the card's field (--line-strong, radius 12, 8 12 inside), 6 apart, «Join» (the second chip) between
+   two of them with 4 over it. The scissors stand over the blank line between two paragraphs of a field: a row of 20,
+   unseen until the pointer is over it or the keyboard is on it — a dashed line --line-strong, the scissors 16 and
+   «Split here» 13 --fg-soft, a dashed line; it shows by opacity in 120 ms. A finger has no hover: the pale scissors 16 at
+   the right (--fg-muted, 0.7), no words and no line, a zone of 44; the words keep 20 at the right for them. */
+.lex-edit-pieces { display: flex; flex-direction: column; gap: 6px; }
+.lex-edit-piece { box-sizing: border-box; padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: 12px; }
+.lex-edit-pieces .lex-edit-body { position: relative; }
+.lex-edit-mirror {
+  position: absolute; left: 0; top: 0; width: 100%; visibility: hidden; pointer-events: none;
+  white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; letter-spacing: inherit;
 }
+.lex-edit-cuts { position: absolute; left: 0; top: 0; width: 100%; height: 0; }
+.lex-edit-cut {
+  -webkit-appearance: none; appearance: none;
+  position: absolute; left: 0; right: 0; display: flex; align-items: center; gap: 8px; height: 20px; margin: 0; padding: 0;
+  border: 0; background: none; color: var(--fg-soft); font: inherit; font-size: 13px; line-height: 18px; cursor: pointer;
+  opacity: 0; transition: opacity 120ms ease;
+}
+.lex-edit-cut:hover, .lex-edit-cut:focus-visible { opacity: 1; outline: none; }
+.lex-edit-cut > svg { flex: none; width: 16px; height: 16px; }
+.lex-edit-cut-line { flex: 1 1 auto; border-top: 1px dashed var(--line-strong); }
+.lex-edit-join { display: flex; justify-content: center; padding: 4px 0; }
+@media (hover: none) {
+  .lex-edit-pieces .lex-edit-body { padding-right: 20px; }
+  .lex-edit-mirror { width: calc(100% - 20px); }
+  .lex-edit-cut {
+    left: auto; right: -12px; width: 44px; height: 44px; margin-top: -12px; justify-content: center; border-radius: 12px;
+    color: var(--fg-muted); opacity: 0.7;
+  }
+  .lex-edit-cut:active { opacity: 1; background: color-mix(in srgb, var(--fg) 8%, transparent); }
+  .lex-edit-cut-line, .lex-edit-cut-words { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .lex-edit-cut { transition: none; } }
+
+/* The pieces of a card (В7.51): the words of each piece 15/1.45 as one text, a rule between two — a dashed line 1
+   --attention 45 %, 10 over it and 10 under it; on a grey card (on its way, scheduled) — --fg 18 %. */
+.lex-draft-card-text.has-pieces { white-space: normal; }
+.lex-draft-card-piece { white-space: pre-line; }
+.lex-piece-rule { padding: 10px 0; }
+.lex-piece-rule::before { content: ''; display: block; border-top: 1px dashed color-mix(in srgb, var(--attention) 45%, transparent); }
+.lex-draft-box.is-card:not(.is-ask) .lex-piece-rule::before { border-top-color: color-mix(in srgb, var(--fg) 18%, transparent); }
 .lex-draft-card-field .lex-bubble-edit {
   -webkit-appearance: none; appearance: none;
   display: block; box-sizing: border-box; width: 100%; margin: 0; padding: 0;
@@ -1940,6 +1981,18 @@ a.lex-order-title:hover { text-decoration: underline; }
   background: var(--bg-surface, var(--lex-bubble-bot));
 }
 .lex-draft-box.is-card.is-ask { border-color: color-mix(in srgb, var(--attention) 45%, transparent); }
+/* Pieces that went where the lane has no echo of them (the main chat, the chats of agents; board 1а): blue bubbles over the
+   card, 12 over it, 4 apart; the frame is the card's own then. */
+.lex-draft-box.is-card.has-gone { padding: 0; border: 0; background: none; gap: 12px; }
+.lex-draft-card-gone { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.lex-draft-card-frame {
+  display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 12px 14px;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--bg-surface, var(--lex-bubble-bot));
+}
+.lex-draft-box.is-card.has-gone.is-ask > .lex-draft-card-frame { border-color: color-mix(in srgb, var(--attention) 45%, transparent); }
+/* A card that did not go: «Not sent to Profi.ru.» 600 --danger, the reason after it --fg-muted (board 1б, as В7.47). */
+.lex-draft-box-note.has-lead { color: var(--fg-muted); }
+.lex-draft-box-lead { color: var(--danger); font-weight: 600; }
 .lex-draft-box.is-card.is-sent, .lex-draft-box.is-card.is-quiet { padding: 0; border: 0; background: none; }
 .lex-draft-box.is-card.is-sent { align-items: flex-end; gap: 4px; }
 .lex-draft-box.is-card.is-quiet { gap: 4px; }

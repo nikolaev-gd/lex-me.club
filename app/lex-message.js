@@ -956,6 +956,224 @@
     return { body, field, grow, focus };
   }
 
+  // ── A message to a person in pieces (В7.51, Gennady 14.12.2026, the canvas «Отправка сообщения кусками», boards 1, 1а–1г) ──
+  // The owner cuts a long message of the card into several in Edit, with the scissors between its paragraphs, and sends
+  // them with one hold: the pieces go one after another, each its own message. The pieces live in ONE text — a line of
+  // one form feed (U+000C) between them, `piece1 + "\n\f\n" + piece2` (the contract with the base, KONTRAKT-kuski.md):
+  // the doors of the card keep the text as they did, and the base cuts it by the sign. A person never sees the sign:
+  // no field, no bubble, no copy has it. A line «---» cuts nothing. A text without the sign is one piece, as it was.
+  const CUT = '\f';
+  function piecesOf(text) {
+    const t = String(text == null ? '' : text);
+    if (!t.includes(CUT)) return t.trim() ? [t] : [];
+    return t.split(CUT).map((p) => p.trim()).filter(Boolean);
+  }
+  const joinPieces = (list) => (Array.isArray(list) ? list : []).map((p) => String(p || '').trim()).filter(Boolean).join(`\n${CUT}\n`);
+  // The words of the pieces for a place that shows them as one text (Copy, the sheet of the time): paragraphs.
+  const plainPieces = (text) => piecesOf(text).join('\n\n');
+  // «3 сообщения» — the head of the card names how many messages go (the head is Russian in every place of Lex).
+  function piecesWord(n) {
+    const a = n % 10;
+    const b = n % 100;
+    const w = a === 1 && b !== 11 ? 'сообщение' : a >= 2 && a <= 4 && (b < 12 || b > 14) ? 'сообщения' : 'сообщений';
+    return `${n} ${w}`;
+  }
+
+  // The rule between two pieces of a card (В7.51): a dashed line 1, --attention 45 % (grey on a grey card — the card's
+  // own style), 10 over it and 10 under it; a screen reader hears «Next message». It is the only dashed line of a card.
+  function pieceRule() {
+    const rule = make('div', 'lex-piece-rule');
+    rule.setAttribute('role', 'separator');
+    rule.setAttribute('aria-label', 'Next message');
+    return rule;
+  }
+
+  // The scissors 16 (the mark of «Split here»).
+  function scissors() {
+    const m = svg('0 0 24 24', 16);
+    for (const cy of [6, 18]) m.appendChild(shape('circle', { cx: 6, cy, r: 3, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8 }));
+    m.appendChild(shape('path', { d: 'M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round' }));
+    return m;
+  }
+
+  // The blank lines that part two paragraphs of a piece (not one before the first or after the last): where the
+  // scissors stand. at — the start of the blank line, head/tail — where the two pieces end and begin.
+  function cutsOf(text) {
+    const out = [];
+    const re = /\n(?:[ \t]*\n)+/g;
+    let m;
+    while ((m = re.exec(text))) {
+      const tail = m.index + m[0].length;
+      if (text.slice(0, m.index).trim() && text.slice(tail).trim()) out.push({ at: m.index + 1, head: m.index, tail });
+    }
+    return out;
+  }
+
+  // Edit of a card in pieces (В7.51, board 1): one field per piece (editField — its caret, undo, dictation stay the
+  // browser's own), each in the frame of the card's field. Between paragraphs of a piece — the scissors: a row of 20
+  // over the blank line, unseen until the pointer is over it or it has the focus of the keyboard: a dashed line
+  // (--line-strong), the scissors 16 and «Split here» 13 --fg-soft, a dashed line; it shows by opacity in 120 ms. A press
+  // cuts the field in two there. Between two fields — «Join» (the second chip, В7.7), 4 over it, the fields 6 apart. A
+  // finger has no pointer over anything (hover: none): the pale scissors 16 at the right of the blank line, --fg-muted
+  // 0.7, no words and no line, a zone of 44 (the iPhone's look, board «1. Айфон»).
+  // The row stands over the blank line of the textarea, measured by a mirror of its words (the mirror-div measure of
+  // textarea-caret-position): again on every input and every change of the width.
+  //   editPieces({ value, label, onInput(text), onKey, onCount(n) }) → { body, field, fields(), grow(), focus() }
+  //     value and onInput — the whole text, the pieces joined by the sign; field — the field with the caret, else the
+  //     last; onCount — the number of pieces changed (the head of the card says it).
+  function editPieces(o) {
+    const body = make('div', 'lex-edit-pieces');
+    const list = [];
+    const say = () => { if (o.onInput) o.onInput(joinPieces(list.map((p) => p.ed.field.value))); };
+    const told = { n: 0 };
+    const count = () => {
+      if (told.n === list.length) return;
+      told.n = list.length;
+      if (o.onCount) o.onCount(list.length);
+    };
+    const watch = typeof global.ResizeObserver === 'function'
+      ? new global.ResizeObserver((all) => { for (const e of all) { const p = list.find((x) => x.wrap === e.target); if (p) measure(p); } })
+      : null;
+
+    function measure(p) {
+      const field = p.ed.field;
+      if (!field.isConnected) return;
+      const text = field.value;
+      const cuts = cutsOf(text);
+      const mirror = p.mirror;
+      mirror.replaceChildren();
+      const marks = [];
+      let from = 0;
+      for (const c of cuts) {
+        mirror.append(document.createTextNode(text.slice(from, c.at)));
+        const s = make('span', '', '​');
+        mirror.append(s);
+        marks.push(s);
+        from = c.at;
+      }
+      mirror.append(document.createTextNode(`${text.slice(from)}​`));
+      const top = mirror.getBoundingClientRect().top;
+      const rows = cuts.map((c, i) => {
+        const r = marks[i].getBoundingClientRect();
+        return { cut: c, y: Math.round(r.top - top + r.height / 2 - 10) };
+      });
+      // The rows are laid onto the ones that stand (a press of the keyboard on a row keeps its focus while typing goes on).
+      const old = [...p.layer.children];
+      rows.forEach((r, i) => {
+        const b = old[i] || cutButton(p);
+        b.style.top = `${r.y}px`;
+        b.lexCut = r.cut;
+        if (!old[i]) p.layer.append(b);
+      });
+      for (const b of old.slice(rows.length)) b.remove();
+    }
+
+    function cutButton(p) {
+      const b = make('button', 'lex-edit-cut');
+      b.type = 'button';
+      b.setAttribute('aria-label', 'Split here');
+      b.append(make('span', 'lex-edit-cut-line'), scissors(), make('span', 'lex-edit-cut-words', 'Split here'), make('span', 'lex-edit-cut-line'));
+      // the field keeps its caret when the pointer presses the row: the press is the click, not a focus
+      b.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') e.preventDefault(); });
+      b.addEventListener('click', () => { if (b.lexCut) split(p, b.lexCut); });
+      return b;
+    }
+
+    function piece(text) {
+      const wrap = make('div', 'lex-edit-piece');
+      const p = { wrap, ed: null, layer: make('div', 'lex-edit-cuts'), mirror: make('div', 'lex-edit-mirror') };
+      p.mirror.setAttribute('aria-hidden', 'true');
+      p.ed = editField({
+        value: text,
+        label: o.label,
+        onInput: () => { measure(p); say(); },
+        onKey: o.onKey,
+      });
+      p.ed.body.append(p.mirror, p.layer);
+      wrap.append(p.ed.body);
+      if (watch) watch.observe(wrap);
+      const settle = (left) => {
+        if (wrap.isConnected) { measure(p); return; }
+        if (left > 0) global.requestAnimationFrame(() => settle(left - 1));
+      };
+      settle(20);
+      return p;
+    }
+
+    // The fields and the «Join» between them, in their order; a field that stands is never taken out.
+    function lay() {
+      const kids = [];
+      list.forEach((p, i) => {
+        if (i) kids.push(p.joinRow || (p.joinRow = make('div', 'lex-edit-join')));
+        kids.push(p.wrap);
+      });
+      // «Join» of the field i joins it with the one before it
+      list.forEach((p, i) => {
+        if (!i || !p.joinRow) return;
+        if (!p.joinRow.firstChild) {
+          const b = button({ label: 'Join' });
+          b.dataset.role = 'join';
+          b.addEventListener('click', () => { const k = list.indexOf(p); if (k > 0) join(k - 1); });
+          p.joinRow.append(b);
+        }
+      });
+      const want = new Set(kids);
+      for (const n of [...body.children]) if (!want.has(n)) n.remove();
+      kids.forEach((n, i) => { if (body.children[i] !== n) body.insertBefore(n, body.children[i] || null); });
+      count();
+    }
+
+    function split(p, c) {
+      const k = list.indexOf(p);
+      if (k < 0) return;
+      const text = p.ed.field.value;
+      const head = text.slice(0, c.head).replace(/\s+$/, '');
+      const tail = text.slice(c.tail).replace(/^\s+/, '');
+      p.ed.field.value = head;
+      p.ed.grow();
+      const next = piece(tail);
+      list.splice(k + 1, 0, next);
+      lay();
+      measure(p);
+      // the caret goes to the start of the new message, where the owner goes on
+      global.requestAnimationFrame(() => {
+        next.ed.grow();
+        measure(next);
+        next.ed.field.focus({ preventScroll: true });
+        next.ed.field.setSelectionRange(0, 0);
+      });
+      say();
+    }
+
+    function join(k) {
+      const a = list[k];
+      const b = list[k + 1];
+      if (!a || !b) return;
+      const left = a.ed.field.value.replace(/\s+$/, '');
+      a.ed.field.value = `${left}\n\n${b.ed.field.value.replace(/^\s+/, '')}`;
+      list.splice(k + 1, 1);
+      if (watch) watch.unobserve(b.wrap);
+      lay();
+      a.ed.grow();
+      measure(a);
+      a.ed.field.focus({ preventScroll: true });
+      a.ed.field.setSelectionRange(left.length, left.length);
+      say();
+    }
+
+    for (const t of (piecesOf(o.value).length ? piecesOf(o.value) : [''])) list.push(piece(t));
+    lay();
+    const active = () => list.map((p) => p.ed.field).find((f) => f === global.document.activeElement) || list[list.length - 1].ed.field;
+    return {
+      body,
+      get field() { return active(); },
+      fields: () => list.map((p) => p.ed.field),
+      grow: () => { for (const p of list) { p.ed.grow(); measure(p); } },
+      focus: () => list[list.length - 1].ed.focus(),
+      count: () => list.length,
+    };
+  }
+
   // The button that sends a text to a person (В7.23, Gennady's decision of 2026-11-16: «пусть это
   // просто будет обычное долгое нажатие … коснувшись, оно не уходило»). The second button (В7.7): 44
   // high, radius 12, --bg-hover, the words 15/650; in the middle the mark 18 of the place it goes to
@@ -5390,7 +5608,7 @@
   global.LexMessage = { grow, cells, cell: drawCell, body, message, entry, intake, task, taskWords, dayLine, newLine, mark, timeOf, dayOf, call, callLength,
     NEWS_KINDS, newsKind, newsKindName, newsCard, newsCardRead, newsWhen, newsSource, talkLine,
     CHANNELS, channel, channelName, stamp, bubble, digest, digestFold, digestLine, photos, album, tiles, viewer, fileKind, fileRing, answerFiles, dropZone, files, fileChip, sizeText, durationText, notice, fold, talkMark, setTalkMark, stampOf, eyeOff, sparkle,
-    sendHold, editField, avatar, nameTint, memberName, authorName, avatarMark, avatarBrand, button, brief, readMore, FOLD_CHARS, unsent, taskStop, devTaskOf, devTaskRunning, question, whois, questionPack, packTitle, packRows, replyBar, replyIcon, order, orderWords, countdown,
+    sendHold, editField, editPieces, piecesOf, joinPieces, plainPieces, piecesWord, pieceRule, avatar, nameTint, memberName, authorName, avatarMark, avatarBrand, button, brief, readMore, FOLD_CHARS, unsent, taskStop, devTaskOf, devTaskRunning, question, whois, questionPack, packTitle, packRows, replyBar, replyIcon, order, orderWords, countdown,
     quote, quoteName, quoteWords, emojiOnly, reactions, reactBar, reactOrder, forwarded, earlier, sticker, ticks, setTicks, tickStatus, messageSheet, messageIcon,
     flash, attachMenu, placeMore, openMenu, copyText, plainOf, htmlOf, selectMode, isBusy, setSelfName, selectedIn, selectionReply, morph };
   // The words of a day (Today, Yesterday, a weekday, «November 20») — on a line of its own, apart from the list above.

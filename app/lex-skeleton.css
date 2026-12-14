@@ -97,6 +97,17 @@
 .lex-skel .lex-skel.lex-skel-today { animation: lex-skel-breathe 1.6s ease-in-out infinite; animation-delay: var(--lex-skel-phase, 0ms); }
 .is-lex-word .lex-skel .lex-skel.lex-skel-today { animation: none; }
 
+/* The card of a message to a person (В7.51, board 1г): its frame stands still, its bars breathe. */
+.lex-skel-draft {
+  display: flex; flex-direction: column; gap: 10px; box-sizing: border-box; padding: 12px 14px;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--bg-surface, var(--lex-dark-surface));
+}
+.lex-skel-draft .lex-skel-bar.is-head { width: 45%; }
+.lex-skel-draft-words { display: flex; flex-direction: column; gap: 7px; }
+.lex-skel-draft-words .is-last { width: 60%; }
+.lex-skel-draft-row { display: flex; gap: 8px; }
+.lex-skel-bar.is-chip { flex: none; height: 32px; border-radius: 8px; }
+
 /* The real thing in place of the skeleton: a fade of 120 ms, nothing moves. */
 .lex-skel-swap > * { animation: lex-skel-in .12s ease-out both; }
 

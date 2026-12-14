@@ -440,7 +440,13 @@
     // place of the client's latest message.
     const to = win.to || deps.replyTo || null;
     const card = Object.assign(cardOf(deps, to), { edited: !!win.edited && !win.direct });
+    const P = global.LexDraftBox.pieces;
+    const n = P ? P.count(win.text) : 1;
     const view = {
+      // In pieces (В7.51, 14.12.2026): the pieces that went stand in the chat as its messages (the echo of the channel), the
+      // card holds the rest; «Sending 2 of 3 to Profi.ru…» while they go.
+      sent: P ? P.sent(win) : 0,
+      going: win.state === 'queued' || win.state === 'sending',
       key: `win:${win.id}`,
       data: { window: win.id, state: win.cancelled ? 'cancelled' : win.replaced ? 'replaced' : win.state, direct: win.direct ? 'yes' : null },
       // A card that waits for its time is edited where it waits, the model's box and the person's own text alike
@@ -468,7 +474,7 @@
       view.line = null;
     } else if (open) {
       card.look = 'ask';
-      if (view.line && win.state === 'failed') view.line.error = true;
+      if (view.line && win.state === 'failed') Object.assign(view.line, { error: true, lead: failedLead(win, deps.group) });
     } else if (win.state === 'failed' || win.state === 'unknown') {
       // not gone, and a second send is not safe (the monitor may have sent it): grey, no row, the reason in the line
       card.look = 'wait';
@@ -489,7 +495,7 @@
           view.taps.push({
             label: 'Schedule…', role: 'schedule',
             run: async (press) => {
-              const at = await global.LexSendLater.pick({ text: win.text, client: deps.client, at: null });
+              const at = await global.LexSendLater.pick({ text: plainOf(win.text), client: deps.client, at: null });
               if (at) press('Scheduling…', () => door.at(win, at));
             },
           });
@@ -504,7 +510,7 @@
           view.taps.push({
             label: 'Reschedule…', role: 'schedule',
             run: async (press) => {
-              const at = await global.LexSendLater.pick({ text: win.text, client: deps.client, at: win.sendAt || null });
+              const at = await global.LexSendLater.pick({ text: plainOf(win.text), client: deps.client, at: win.sendAt || null });
               // a box the watchman took meanwhile keeps its way: the press says so, nothing moves
               if (at) {
                 press('Rescheduling…', async () => {
@@ -524,6 +530,7 @@
     }
     // A press of «Schedule…» the server has no row of yet (laterPress, 03.12.2026): the same card, its row drawn off and
     // the line of a press on its way — nothing to cancel or send yet.
+    if (scheduled && n > 1 && view.line && P) view.line.text = `${view.line.text} ${P.atOnce(n, false)}`;
     if (win.pressing) {
       if (view.hold) view.hold.wait = true;
       view.taps = [];
@@ -531,6 +538,18 @@
       view.line = { text: 'Scheduling…' };
     }
     return view;
+  }
+
+  // The first words of the line of a box that did not go (board 1б: «Not sent to Profi.ru.» --danger 600, the reason
+  // --fg-muted) — the same words as stateWords.
+  function failedLead(win, group) {
+    const ch = win.channel ? placeName(win.channel) : '';
+    return group != null ? `Not sent to ${`the group ${group}`.trim()}${ch ? ` in ${ch}` : ''}.` : `Not sent${ch ? ` to ${ch}` : ''}.`;
+  }
+  // The words of a text in pieces as one text (the sign of a cut is never shown, copied or put back into the field).
+  function plainOf(text) {
+    const M = global.LexMessage;
+    return M && M.plainPieces ? M.plainPieces(text) : String(text || '');
   }
 
   // The words of the row that sends a box, and what a screen reader names it.
@@ -596,7 +615,7 @@
       const root = make('div', 'lex-profi-msg is-sent lex-profi-outbox-item lex-unsent');
       root.dataset.window = String(win.id);
       const body = make('div', '', '');
-      body.textContent = win.text;
+      body.textContent = plainOf(win.text);
       root.appendChild(M.bubble({ side: 'out', body, quote: quote() }));
       const door = deps.door();
       const cancel = async () => {
@@ -623,10 +642,10 @@
           deps.refresh();
         } : null,
         onEdit: deps.putBack ? async () => {
-          if (!deps.putBack(win.text)) return;
+          if (!deps.putBack(plainOf(win.text))) return;
           await cancel();
         } : null,
-        copy: () => win.text || '',
+        copy: () => plainOf(win.text),
         onDelete: () => { cancel(); },
       });
       root.appendChild(part);
@@ -644,7 +663,7 @@
     }
     // On its way (queued): his bubble with the clock where the ticks will stand.
     const body = make('div', '', '');
-    body.textContent = win.text;
+    body.textContent = plainOf(win.text);
     const fl = outboxFiles(win.files);
     if (fl) body.appendChild(fl);
     let stamp = null;
@@ -2258,10 +2277,10 @@
             if (deps.reload) deps.reload();
           } : null,
           onEdit: deps.putBack ? async () => {
-            if (!deps.putBack(win.text)) return;
+            if (!deps.putBack(plainOf(win.text))) return;
             await cancel();
           } : null,
-          copy: () => win.text || '',
+          copy: () => plainOf(win.text),
           onDelete: () => { cancel(); },
         });
         return part;
