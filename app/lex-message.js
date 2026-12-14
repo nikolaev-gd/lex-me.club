@@ -1783,6 +1783,36 @@
     return b;
   }
 
+  // ── Voice messages one after another (В7.21; Gennady 14.12.2026: «одно слушаю, следующее сразу пускается, как в
+  // Телеграме») ──
+  // A voice message that plays to its end starts the voice message of the next message of the chat by itself — from
+  // anyone, in any messenger, at the one speed — and the chain goes on through voice messages in a row and stops at the
+  // first message that is not one (a text, a photo, a call). The next one plays whether it was heard or not and loses its
+  // dot as it starts; the feed does not scroll after it (Telegram-iOS: PeerMessagesMediaPlaylist.swift,
+  // ChatHistoryListNode.swift — unlike Telegram, which jumps over texts to the next voice message anywhere later, the chain
+  // stops at a text: Gennady's rule). Only a voice message (`kind` voice) chains: an audio file plays alone, a recording of
+  // a call never chains. A pause, another sound, or a chat that left the page (its row is gone) ends it. «The next message»
+  // is the next drawn turn of the feed (`.wc-turn`), past day lines and other marks between turns. The iPhone has the same
+  // rule (ios/Lex/Lex/Parts/VoiceChain.swift).
+  const voiceRows = new Map();   // path → { f, io } of its last drawing: what the next row plays
+  function voiceBoxOf(path, near) {
+    if (near && near.isConnected && near.dataset.path === path) return near;
+    for (const b of document.querySelectorAll('.lex-voice-box[data-path]')) if (b.dataset.path === path) return b;
+    return null;
+  }
+  function voiceAfter(near, path) {
+    const box = voiceBoxOf(path, near);
+    if (!box) return null;
+    const turn = box.closest('.wc-turn');
+    const own = turn ? [...turn.querySelectorAll('.lex-voice-box[data-kind="voice"]')] : [box];
+    const k = own.indexOf(box);
+    if (k >= 0 && k + 1 < own.length) return own[k + 1];
+    if (!turn) return null;
+    let n = turn.nextElementSibling;
+    while (n && !(n.classList.contains('wc-turn') && n.getClientRects().length)) n = n.nextElementSibling;
+    return n ? n.querySelector('.lex-voice-box[data-kind="voice"]') : null;
+  }
+
   // ── The one sound of the page (В7.21, В7.42) ───────────────────────────────
   // One sound plays at a time on the whole page, as in a messenger: a voice message, an audio, the recording of a call.
   // It lives here, by the path of its file, not in the row that shows it: a chat draws its rows again (an order chat
@@ -1793,8 +1823,9 @@
   // from the same place, twice at most. A stream another sound paused keeps its place and goes on from it; a voice
   // message starts again from its beginning, as before.
   //   sound.state(path)                → { mine, playing, loading, waiting, failed, time, total }
-  //   sound.toggle(f, io, { stream })  — play or pause
-  //   sound.seek(f, io, share, { stream }) — to that share of the sound; not playing yet — it starts there
+  //   sound.toggle(f, io, { stream, row })  — play or pause; `row` — the box of the voice message pressed: when it plays to
+  //                                          its end, the voice message of the next message plays (`voiceAfter`)
+  //   sound.seek(f, io, share, { stream, row }) — to that share of the sound; not playing yet — it starts there
   //   sound.watch(root, paint)         — paint() at every change while root stands in the page
   const STREAM_S = 6 * 3600;
   const sound = (() => {
@@ -1838,7 +1869,7 @@
     }
     function open(f, io, o, at) {
       release();
-      const c = { path: f.path, f, io, stream: !!(o && o.stream), audio: null, at: at || 0, failed: false, waiting: false, tries: 0 };
+      const c = { path: f.path, f, io, stream: !!(o && o.stream), row: (o && o.row) || null, audio: null, at: at || 0, failed: false, waiting: false, tries: 0 };
       cur = c;
       emit();
       Promise.resolve(source(c)).then((url) => {
@@ -1854,7 +1885,15 @@
         on('loadedmetadata', emit);
         on('waiting', () => { c.waiting = true; emit(); });
         on('playing', () => { c.waiting = false; emit(); });
-        on('ended', () => { kept.delete(c.path); release(); emit(); });
+        on('ended', () => {
+          kept.delete(c.path);
+          release();
+          emit();
+          // The voice message of the next message plays on by itself, at the same speed.
+          const next = !c.stream && f.kind === 'voice' ? voiceAfter(c.row, c.path) : null;
+          const v = next && voiceRows.get(next.dataset.path);
+          if (v && !cur) open(v.f, v.io, { row: next }, 0);
+        });
         on('error', () => {
           // A stream gets a new link and goes on where it was; a file the page cannot play stops.
           if (!c.stream || c.tries >= 2) { c.failed = true; c.audio = null; emit(); return; }
@@ -2281,7 +2320,7 @@
     };
     paint();
     sound.watch(root, paint);
-    btn.addEventListener('click', () => { if (f.path) sound.toggle(f, io); });
+    btn.addEventListener('click', () => { if (f.path) sound.toggle(f, io, { row: box }); });
     // A press or a drag along the column (the wave over the line, the time under it: the zone 44 of В5) shows the place
     // at once and moves the sound there when let go.
     const shareAt = (e) => {
@@ -2301,7 +2340,7 @@
       if (drag == null) return;
       const s = shareAt(e);
       drag = null;
-      sound.seek(f, io, Math.min(s, 0.999));
+      sound.seek(f, io, Math.min(s, 0.999), { row: box });
       paint();
     });
     col.addEventListener('pointercancel', () => { drag = null; paint(); });
@@ -2316,6 +2355,11 @@
     // with another state of the text (heard → ready) leaves the row of the sound as it stands.
     const box = make('div', 'lex-voice-box');
     box.append(root, tools);
+    if (f.path) {
+      box.dataset.path = f.path;
+      box.dataset.kind = f.kind === 'voice' ? 'voice' : 'audio';
+      voiceRows.set(f.path, { f, io });
+    }
     const t = transcriptOf(f);
     if (t) {
       voiceTexts.set(f.path, { f, t });

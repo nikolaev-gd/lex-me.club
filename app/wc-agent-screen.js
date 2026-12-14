@@ -72,18 +72,21 @@
     return n >= 10 ? `${Math.round(n)} h` : `${(Math.round(n * 10) / 10).toFixed(1)} h`;
   }
   const count = (n) => `${Number(n) || 0} ${Number(n) === 1 ? 'dictation' : 'dictations'}`;
+  // The formatters are made once per kind (a new Intl.DateTimeFormat is ~0.7 ms, LexSection.listTime says why).
+  const fmts = {};
+  const fmt = (k, o) => fmts[k] || (fmts[k] = new Intl.DateTimeFormat('en-GB', o));
   function weekWords(w) {
     const f = new Date(`${w.from}T12:00:00`);
     const t = new Date(`${w.to}T12:00:00`);
     if (Number.isNaN(f.getTime()) || Number.isNaN(t.getTime())) return `${w.from || ''} – ${w.to || ''}`;
-    const day = (d) => new Intl.DateTimeFormat('en-GB', { day: 'numeric' }).format(d);
-    const month = (d) => new Intl.DateTimeFormat('en-GB', { month: 'short' }).format(d);
+    const day = (d) => fmt('day', { day: 'numeric' }).format(d);
+    const month = (d) => fmt('month', { month: 'short' }).format(d);
     return f.getMonth() === t.getMonth() ? `${day(f)}–${day(t)} ${month(t)}` : `${day(f)} ${month(f)} – ${day(t)} ${month(t)}`;
   }
   function monthWords(m) {
     const d = new Date(`${m.month}-15T12:00:00`);
     if (Number.isNaN(d.getTime())) return String(m.month || '');
-    return new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric' }).format(d);
+    return fmt('monthYear', { month: 'long', year: 'numeric' }).format(d);
   }
 
   function create(deps) {

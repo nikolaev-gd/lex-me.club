@@ -1716,7 +1716,13 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   transition: opacity 0.12s ease, visibility 0s;
 }
 /* A message sent while Lex answers (wc-thread.js waitUser, chat_queue.sql): pale until the turn reads it (В7.134). */
-.wc-turn-user.is-waiting > :not(.wc-turn-foot) { opacity: 0.5; }
+/* Send now pressed (wc-thread.js sendNowLook): an ordinary sent message from the press, the pale fading out softly. */
+.wc-turn-user.is-waiting > :not(.wc-turn-foot) { opacity: 0.5; transition: opacity 0.25s ease; }
+.wc-turn-user.is-waiting.is-now > :not(.wc-turn-foot) { opacity: 1; }
+/* …and its row goes in the same frame, the mouse over it or not, until the turn reads it (took takes is-now off): its
+   buttons and clock leave it, and the row of the last message (shown always) slid its time 129 px at the press (the
+   motion check, 14.12.2026). By the id: the rules that show the row of the last turn and of a hovered one weigh as much. */
+#wc-turns > .wc-turn-user.is-now > .wc-turn-foot > .lex-answer-row { visibility: hidden; opacity: 0; transition: none; }
 /* Its «Send now» and cross around the clock (wc-thread.js waitActs, 09.12.2026): buttons of the row of actions
    (lex-answer-row.css), «Send now» a word of 12/600, the cross an icon of the row. */
 .wc-turn-foot .wc-wait-now { padding: 0 6px; font-size: 12px; font-weight: 600; }

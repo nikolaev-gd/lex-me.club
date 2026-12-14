@@ -141,11 +141,14 @@
     return list.map((a, i) => ({ a, i })).sort((x, y) => rank(x.a) - rank(y.a) || at(y.a) - at(x.a) || x.i - y.i).map((x) => x.a);
   }
 
-  // «21 Nov», «21 Nov, 17:26» — the dates of the passport and of the instruction are English, as on the boards.
+  // «21 Nov», «21 Nov, 17:26» — the dates of the passport and of the instruction are English, as on the boards. The
+  // formatter is made once (a new one is ~0.7 ms, LexSection.listTime says why).
+  let dayMonthEn = null;
   function enDate(at, withTime) {
     const d = new Date(at);
     if (!at || Number.isNaN(d.getTime())) return '';
-    const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' }).format(d);
+    if (!dayMonthEn) dayMonthEn = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
+    const day = dayMonthEn.format(d);
     if (!withTime) return day;
     const pad = (x) => String(x).padStart(2, '0');
     return `${day}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;

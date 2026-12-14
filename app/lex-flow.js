@@ -4,11 +4,13 @@
 // stand in one list by time, the pinned ones first. The part is mounted in one of two places (`mount`):
 //   · the drawer (#wc-sidebar of a narrow window, or of any window of an account with no sections of people) — the whole
 //     list, «All», with the row «Calendar» (lex_flow p_calendar, 10.12.2026) and ⋯ on every row;
-//   · the column 300 right of the rail of a wide window — the main page People: the chats of the people only (kind
-//     'person': people, groups, clients of Profi.ru; Gennady 09–10.12.2026, docs/spec/20-chat.md «Главная на компьютере») under
-//     the chips All · Waiting · <the sections of the people with a tab, named and ordered by the server: Clients, Kolya>;
-//     no chip «Lex». The chats of Lex, the task chats of the agents, «New orders», «Агент Профи», «Questions» and
-//     «Calendar» are in the drawer and in their own sections. A section without a tab (Other) has its chats in «All» only.
+//   · the column 300 right of the rail of a wide window (the window of the list of chats) — under the chips All · Waiting ·
+//     People · <the sections of the people with a tab, named and ordered by the server: Clients, Kolya> (Gennady
+//     14.12.2026, as the iPhone's People; docs/spec/20-chat.md «Главная на компьютере»): «All» — every row by time, people,
+//     New orders, the agents' task chats, the chats of Lex (the portions read while scrolling); «Waiting» — the rows with a
+//     mark and the chats read but not answered (`notices`: numbers first, then yellow dots, then blue ones); «People» — the
+//     chats of the people only (kind 'person'), what «All» was till then; a section — its people. No chip «Lex». A
+//     section without a tab (Other) has its chats in «All» and «People» only.
 // It replaced the main page of the people (lex-people.js, 19.11–28.11.2026): its tabs are the chips, its list is this list.
 //
 // The data is one read of the server, `lex_flow` (supabase/migrations/flow_feed.sql), with the filter 'all': the chips cut
@@ -28,7 +30,8 @@
 // of Lex — the line of the conversations (wc-sidebar.js createRows, look 'flow'); «New orders», «Агент Профи» and
 // «Questions» and «Calendar» — the lines below (LexSection.row); «New orders» and «Calendar» have ⋯ with Mark as read or
 // Mark as unread only (chat_act). The numbers on the chips are the device's: how many chats of people of the chip have
-// something unread now (LexSection.unread: one per chat, as the tabs counted), Waiting — how many of them wait (В7.48).
+// something unread now (LexSection.unread: one per chat, as the tabs counted; «All» counts its people), Waiting — how many
+// of its rows have a yellow number (В7.48).
 // The row «Archived» opens the archive of the chip in the same place (lex_flow_archived: the people in the column; the
 // people, the chats of Lex, the task chats in the drawer), the arrow of the head brings the list back.
 //
@@ -71,6 +74,13 @@
   const ALL = 'all';
   const WAITING = 'waiting';
   const LEX = 'lex';
+  // The column's word «People» (Gennady 14.12.2026): the chats of the people of every section — what «All» was before «All»
+  // took every chat. Its rows are those of the server's filter 'all' (no filter of its own on the server).
+  const PEOPLE = 'people';
+  // «Read but not answered» (Gennady 14.12.2026, docs/spec/20-chat.md «Слова People: All, Waiting, People»): a personal
+  // chat or a chat of an open order of Profi.ru whose last message is the person's, nothing unread, not muted, while that
+  // message is younger than this. One number: the window of the yellow dot of Waiting.
+  const OWES_MS = 7 * 24 * 3600 * 1000;
   const EVENTS = ['profi', 'folders', 'unread', 'chats', 'agent_screen'];
   // The one key of the calendar in the numbers (lex_unread: a number in `chats`, or a dot in `lex`) and in the feed.
   const CALENDAR_KEY = '__lex_calendar__';
@@ -116,7 +126,7 @@
   // The rows a chip shows now (the rule of the portions above). people — the column, the main page People: the chats of
   // the people of the chip, all at once (the portions carry chats of Lex only, which it never shows).
   function shown(rows, f, cursor, people) {
-    if (people) return rows.filter((r) => isPerson(r) && inFilter(r, f));
+    if (people) return rows.filter((r) => isPerson(r) && inFilter(r, f === PEOPLE ? ALL : f));
     const mine = rows.filter((r) => inFilter(r, f));
     if (!cursor || (f !== ALL && f !== LEX)) return mine;
     const lex = rows.filter((r) => r.kind === 'lex' && !r.pinned).map((r) => ms(r.at)).filter((x) => !Number.isNaN(x));
@@ -139,8 +149,9 @@
   // unread; Waiting — how many of them wait. The chips stand over the people only (the column).
   function chipCount(rows, f) {
     if (f === LEX) return 0;
-    if (f === WAITING) return rows.filter((r) => isPerson(r) && inFilter(r, WAITING) && r.waiting).length;
-    return rows.filter((r) => isPerson(r) && inFilter(r, f) && unreadOf(r) > 0).length;
+    if (f === WAITING) { const bc = sharesNow(); return rows.filter((r) => noticeOf(r, bc) === 'number').length; }
+    const g = f === PEOPLE ? ALL : f;
+    return rows.filter((r) => isPerson(r) && inFilter(r, g) && unreadOf(r) > 0).length;
   }
   // The key a row's number and dot stand under (lex_unread `chats`, `lex`): a person's chat, else the row's own key.
   const markKeyOf = (r) => (isPerson(r) && r.line && r.line.chatKey ? String(r.line.chatKey) : String(r.key));
@@ -177,6 +188,52 @@
     const u = (global.LexSection && global.LexSection.unread()) || {};
     return Math.max(0, Math.floor(Number((u.sections || {})[id]) || 0));
   };
+  // «Read but not answered» (OWES_MS above): the person wrote last, the chat is read, Gennady has not answered. Personal
+  // chats and open orders of Profi.ru only — a group's last word is not Gennady's turn; muted and archived chats never.
+  function owesAnswer(r, now) {
+    if (!isPerson(r) || r.archived || !r.line) return false;
+    const l = r.line;
+    if (l.by !== 'client') return false;
+    if (l.source === 'profi' ? !!l.closed : (l.kind && l.kind !== 'person')) return false;
+    const S = global.LexSection;
+    if (l.muted || (S && S.isMuted && l.chatKey && S.isMuted(l.chatKey))) return false;
+    if (unreadOf(r) > 0) return false;
+    const at = ms(l.at || r.at);
+    return !Number.isNaN(at) && (now == null ? Date.now() : now) - at <= OWES_MS;
+  }
+  // The mark of a row in Waiting and in the block «Notifications» (Gennady 14.12.2026): 'number' — a yellow number (its
+  // share of the icon; a server before the shares — its own number), 'waiting' — a yellow dot (a kind that waits, a
+  // person's number that came with no notification, Questions, or «read but not answered»), 'done' — a blue dot; null —
+  // not in the list.
+  function noticeOf(r, bc, now) {
+    if (!r || r.archived) return null;
+    if (marked(r)) {
+      const share = shareOf(r, bc);
+      if (share == null ? numberOf(r) > 0 : share > 0) return 'number';
+      // a dot of its own: its colour; a number that came with no notification, Questions, Mark as unread — yellow
+      const S = global.LexSection;
+      const k = markKeyOf(r);
+      if (r.kind !== 'questions' && S && S.lexLast && S.lexLast(k)) return S.askLast && S.askLast(k) ? 'waiting' : 'done';
+      return 'waiting';
+    }
+    return owesAnswer(r, now) ? 'waiting' : null;
+  }
+  // The rows of Waiting and of the block «Notifications», in their order: the numbers first, then the yellow dots, then the
+  // blue ones; inside each, the freshest first (a pin does not lift a row here), then the order of the feed.
+  const RANK = { number: 0, waiting: 1, done: 2 };
+  function notices(rows, bc, now) {
+    return rows.map((r, i) => ({ r, i, n: noticeOf(r, bc, now) })).filter((x) => x.n).sort((a, b) => {
+      const k = RANK[a.n] - RANK[b.n];
+      if (k) return k;
+      const x = ms(a.r.at);
+      const y = ms(b.r.at);
+      const xn = Number.isNaN(x);
+      const yn = Number.isNaN(y);
+      if (xn !== yn) return xn ? 1 : -1;
+      if (!xn && x !== y) return y - x;
+      return a.i - b.i;
+    }).map((x) => x.r);
+  }
 
   // A read younger than this stands for «read on coming on the screen».
   const FRESH_MS = 5000;
@@ -328,14 +385,18 @@
     // The drawer of a narrow window (09.12.2026, Gennady: «сверху поиск, без вкладок») has no chips: its feed is «All»
     // whatever chip the column had, also for an account with no sections of people (its chats of Lex).
     const filterNow = () => (place === 'drawer' ? ALL : selected);
-    // The column is the main page People: the chats of the people only, under their chips (contract §5, 10.12.2026).
-    const people = () => place === 'column';
+    // The column's words (Gennady 14.12.2026, as the iPhone's People): «All» — every chat by time, people, agents, Lex;
+    // «Waiting» — the rows with a mark (`notices`); «People» and the sections — the chats of the people only.
+    const people = () => place === 'column' && selected !== ALL && selected !== WAITING;
+    // The rows the list shows now: Waiting of the column — the notices in their order; else the rule of the chip.
+    const rowsNow = () => (place === 'column' && filterNow() === WAITING ? notices(rows, sharesNow()) : shown(rows, filterNow(), cursor, people()));
     const tabbed = () => sections.filter((s) => s.tab);
-    const known = (id) => sections.length > 0 && (id === ALL || id === WAITING || tabbed().some((s) => s.id === id));
+    const known = (id) => sections.length > 0 && (id === ALL || id === WAITING || id === PEOPLE || tabbed().some((s) => s.id === id));
     const label = (t, n) => (n ? `${t} · ${n > 99 ? '99+' : n}` : t);
     const items = () => [
       { id: ALL, label: label('All', chipCount(rows, ALL)) },
       { id: WAITING, label: label('Waiting', chipCount(rows, WAITING)) },
+      { id: PEOPLE, label: label('People', chipCount(rows, PEOPLE)) },
       ...tabbed().map((s) => ({ id: s.id, label: label(s.title, chipCount(rows, s.id)) })),
     ];
     let chips = null;
@@ -561,7 +622,8 @@
       const n = (x) => Math.max(0, Math.floor(Number(x) || 0));
       const f = filterNow();
       // the column (People): its people only; the drawer: the three archives
-      if (f === ALL) return n(p.count) + (people() ? 0 : n(a.lex) + n(a.agents));
+      if (f === ALL) return n(p.count) + n(a.lex) + n(a.agents);
+      if (f === PEOPLE) return n(p.count);
       if (f === LEX) return n(a.lex);
       if (f === WAITING) return 0;
       return n((p.tabs || {})[f]);
@@ -592,7 +654,7 @@
     function readArchived() {
       if (archiveReading) return archiveReading;
       const want = filterNow();
-      archiveReading = Promise.resolve(deps.rpc('lex_flow_archived', { p_filter: want })).then((v) => {
+      archiveReading = Promise.resolve(deps.rpc('lex_flow_archived', { p_filter: want === PEOPLE ? ALL : want })).then((v) => {
         if (!archiveOpen || want !== filterNow()) return;
         archived = valid(v) ? v.rows.filter((r) => !people() || isPerson(r)) : [];
         paint();
@@ -642,8 +704,14 @@
       // «Archived · N» stands first over the list of the column, last under the feed of the drawer (its board has no row
       // over the feed; the archive stays one press away).
       if (nArchived && place !== 'drawer') list.appendChild(archivedRow(nArchived));
-      for (const r of shown(rows, f, cursor, people())) {
+      // Waiting of the column: each row carries its mark — the yellow number of its share of the icon, or its dot (the same
+      // as in the block «Notifications», LexTiles.noticeMark).
+      const waitingNow = place === 'column' && f === WAITING;
+      const bc = waitingNow ? sharesNow() : null;
+      const T = global.LexTiles;
+      for (const r of rowsNow()) {
         const line = dressed(lineOf(r));
+        if (line && waitingNow && T && T.noticeMark) T.noticeMark(line, noticeOf(r, bc), shareOf(r, bc));
         if (line) list.appendChild(line);
       }
       if (nArchived && place === 'drawer' && list.children.length) list.appendChild(archivedRow(nArchived));
@@ -687,7 +755,7 @@
       tellAnswer();
       if (archiveOpen && active) readArchived();
       // The chat open beside the list came in with this read but stands below the portions loaded: read down to it.
-      if (active && picked != null && !shown(rows, filterNow(), cursor, people()).some((r) => String(r.key) === picked)) seek(picked);
+      if (active && picked != null && !rowsNow().some((r) => String(r.key) === picked)) seek(picked);
       if (search) search.refresh();
     }
 
@@ -721,8 +789,8 @@
       for (let i = 0; i <= 10; i += 1) {
         // Off the screen no portion is read for it: the column coming on looks again (setActive).
         if (mine !== seeking || picked !== key || !active || !rows.some((r) => String(r.key) === key)) return;
-        if (shown(rows, filterNow(), cursor, people()).some((r) => String(r.key) === key)) { markPicked(true); return; }
-        if (!cursor || moreFailed || archiveOpen || people()) return;
+        if (rowsNow().some((r) => String(r.key) === key)) { markPicked(true); return; }
+        if (!cursor || moreFailed || archiveOpen || people() || (place === 'column' && filterNow() === WAITING)) return;
         try { await loadMore(); } catch (_) { return; }
       }
     }
@@ -959,8 +1027,11 @@
           if ((wanted.size > 0) !== was) sync(true);
         },
         onAnswer(fn) { answerFns.add(fn); return () => answerFns.delete(fn); },
-        // The rows of the feed with a mark now (a yellow number or a dot), in its order; null — no answer yet.
-        marked: () => (answer ? rows.filter(marked) : null),
+        // The rows of the feed with a mark now (a yellow number or a dot) and the chats read but not answered, in the order
+        // of Waiting (`notices`: numbers, yellow dots, blue dots, the freshest first in each); null — no answer yet.
+        marked: () => (answer ? notices(rows, sharesNow()) : null),
+        // The mark of a row there: 'number', 'waiting' (a yellow dot), 'done' (a blue dot) or null.
+        notice: (r) => noticeOf(r, sharesNow()),
         // The number of the head: the sum of the rows' shares of the icon; a server before the shares — the sum of the
         // yellow numbers of the rows, as before (the dots count nothing).
         numbers: () => {
@@ -978,8 +1049,12 @@
       // Flow is on the screen (the column, or the drawer open) and follows the server.
       get active() { return active; },
       closeArchive() { closeArchive(); },
-      // The numbers of the unread came: the chips count again (the lines repaint their own slots).
-      repaintChips() { if (sections.length) paintChips(); },
+      // The numbers of the unread came: the chips count again (the lines repaint their own slots); Waiting of the column is
+      // drawn again — its rows and their order are the marks.
+      repaintChips() {
+        if (!sections.length) return;
+        if (place === 'column' && selected === WAITING && !archiveOpen) repaint(); else paintChips();
+      },
       // The read of the start: a read in flight (the list came on the screen first) answers it.
       warm() { return reload(true); },
       reload,
@@ -1037,5 +1112,5 @@
   }
 
   // The pure rules, for the check of the part (dev-tools/test-lex-flow.mjs).
-  global.LexFlow = { create, isPeopleSection, merge, shown, chipCount, marked, CALENDAR_KEY, CHIPS: { ALL, WAITING, LEX } };
+  global.LexFlow = { create, isPeopleSection, merge, shown, chipCount, marked, notices, noticeOf, owesAnswer, OWES_MS, CALENDAR_KEY, CHIPS: { ALL, WAITING, LEX, PEOPLE } };
 })(typeof window !== 'undefined' ? window : globalThis);

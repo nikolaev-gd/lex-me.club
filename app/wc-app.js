@@ -2538,13 +2538,15 @@
     // A letter of the small block News, pulled out of its row: its chat once opened here, else the letter itself.
     newsPull: (row) => (row && row.card && boardUnit ? boardUnit.letterPull({ id: String(row.card), title: row.sub || row.title }, newsOpened.get(String(row.card))) : null),
     // The block «Notifications» (contract §6 of notification_levels.sql, 10.12.2026): the rows of the one feed (lex_flow, the
-    // read of Flow — no read of its own) that have a yellow number or a dot, in the order of the feed, drawn as the drawer
+    // read of Flow — no read of its own) that have a yellow number or a dot, and the chats read but not answered, in the
+    // order of Waiting (numbers, yellow dots, blue dots; Gennady 14.12.2026), drawn as the drawer
     // draws them (with ⋯); a row pressed opens as in the feed. It follows the answers of the feed and the marks.
     notices: {
       rows: () => (flow.feed.marked ? flow.feed.marked() : null),
       numbers: () => (flow.feed.numbers ? flow.feed.numbers() : 0),
       line: (r) => noticeLine(r),
       share: (r) => (flow.feed.share ? flow.feed.share(r) : null),
+      notice: (r) => (flow.feed.notice ? flow.feed.notice(r) : null),
       want: (on) => flow.feed.want('notices', on),
       on: (fn) => { flow.feed.onAnswer(fn); if (global.LexSection.onMarks) global.LexSection.onMarks(fn); },
     },
@@ -7681,18 +7683,21 @@
     if (status === 'late' && r.read && key) setTimeout(() => { if (WcThread.waitingOps().includes(op)) reloadOpenChat(key, { force: true }); }, 1500);
   }
   // Send now of a waiting message (09.12.2026, as in Claude Code): the model stops what it does and reads it at once
-  // (llm-proxy queue-now → the service of Claude Code, interrupt with send_now). The bubble turns ordinary when the turn
-  // takes it (STREAM_TOOK, or the chat read anew for an answer followed by the server's read).
+  // (llm-proxy queue-now → the service of Claude Code, interrupt with send_now). The bubble is an ordinary sent one at the
+  // press (WcThread.sendNowLook; Gennady 14.12.2026: it lagged, waited as if loading and landed abruptly) and the turn
+  // takes it where it stands (STREAM_TOOK, or the chat read anew). When the model reads it — now, at its next step, read
+  // already — is not shown; only a server that does not answer gives it back pale, with the error.
   async function sendNowQueued(opId) {
     const op = String(opId);
-    if (!(await serverHas(op))) { WcThread.sendNowFree(op); return; }
+    WcThread.sendNowLook(op, true);
+    if (global.WcHaptics) WcHaptics.tap();
     let r = null;
-    try { r = await WcBus.call('WC_QUEUE_STEER', { what: 'now', op }); } catch (_) { r = null; }
-    const status = r && r.status;
-    if (status === 'now' || status === 'read') return;
-    WcThread.sendNowFree(op);
-    if (status === 'next_step') toast('Lex reads it at its next step.');
-    else if (status !== 'late') toast('Not sent now: the server did not answer.', { error: true });
+    if (await serverHas(op)) {
+      try { r = await WcBus.call('WC_QUEUE_STEER', { what: 'now', op }); } catch (_) { r = null; }
+    }
+    if (r && r.status) return;
+    WcThread.sendNowLook(op, false);
+    toast('Not sent now: the server did not answer.', { error: true });
   }
 
   // ── Привязанная страница ─────────────────────────────────────────────────

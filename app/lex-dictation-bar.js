@@ -12,7 +12,10 @@
 //   the round button   → the send arrow: stop, wait for the final text, send.
 // No text yet — one line: × | wave | ■ | ↑ (the field is still there, under the
 // wave, and takes typing). Text — the text on top and the bar under it
-// (LexComposerBox.fit reads the class `is-dictating`).
+// (LexComposerBox.fit reads the class `is-dictating`). The page and the Mac app
+// ask for no text at all until Stop (handlers.hideText, Gennady 14.12.2026): one
+// line however much is said, the words typed before hidden too, no typing; Stop
+// shows the field with all of it, the arrow sends with no frame of it.
 //
 // The bar does not record and does not send: the host (webchat/wc-composer.js,
 // dictation.js) owns the microphone, the recognizer and the send path, and gets
@@ -155,7 +158,8 @@
   // onLayout() — lay the box out again (the host's own fit with its room),
   // ask({ title, body, discard, keep }) → Promise<boolean> — the host's dialog
   //   (В7.16) with a destructive «discard» and a «keep»; true — discard,
-  // dismissAsk() — close that dialog (the recording ended under it).
+  // dismissAsk() — close that dialog (the recording ended under it),
+  // hideText — the words of a dictation stay hidden until its Stop (setQuiet below; the page and the Mac app).
   // Without ask the cross discards at once, however long the recording.
   function attach(field, handlers) {
     let me = bars.get(field);
@@ -223,6 +227,20 @@
     let clockOn = false;    // the clock of a voice message stands (start option `clock`)
     let clockSec = -1;      // the second it shows
     let trail = [];         // every height pushed since the start (levels())
+    let quiet = false;      // the words of the field are hidden (handlers.hideText): the box wears `is-dictation-quiet`
+    let held = false;       // …past the end of the recording, until releaseQuiet() (the arrow sends them)
+    let wasReadOnly = false;
+
+    // The words of a dictation are hidden until its Stop (Gennady 14.12.2026, the page and the Mac app — the host asks by
+    // handlers.hideText; the windows of the extension keep the words growing over the bar): the box is one line, the
+    // field's text and caret are transparent and it takes no typing (typing into words not seen). A voice message has no
+    // words and hides nothing.
+    function setQuiet(yes) {
+      if (yes === quiet) return;
+      quiet = yes;
+      if (yes) { wasReadOnly = field.readOnly; field.readOnly = true; } else { field.readOnly = wasReadOnly; }
+      box.classList.toggle('is-dictation-quiet', yes);
+    }
 
     const reduced = () => !!(global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches);
     const step = () => k.bar + k.gap;
@@ -406,6 +424,8 @@
       const fromBox = !!had && had !== field && box.contains(had)
         && !!lastOut && lastOut.from === field && lastOut.to === had && Date.now() - lastOut.at < 15000;
       box.classList.add('is-dictating');
+      held = false;
+      setQuiet(!!h.hideText && !clockOn);
       if (fromBox) { try { field.focus({ preventScroll: true }); } catch (_) { /* noop */ } }
       call('onLayout');
       k = numbers(box);
@@ -444,7 +464,18 @@
       }
       if (!on) return;
       on = false;
+      if (!held) setQuiet(false);
       box.classList.remove('is-dictating');
+      call('onLayout');
+    }
+    // The arrow of the bar: the words stay hidden through the end of the recording and its final, until the host has sent
+    // them (the field is empty then) or found nothing to send (they show as they are) — no frame of the final before the
+    // send.
+    function holdQuiet() { if (quiet) held = true; }
+    function releaseQuiet() {
+      held = false;
+      if (on || !quiet) return;
+      setQuiet(false);
       call('onLayout');
     }
 
@@ -462,6 +493,7 @@
       clockSec = -1;
       clockEl.hidden = !clockOn;
       if (clockOn) tickClock();
+      if (clockOn && quiet) { setQuiet(false); call('onLayout'); }
       fill();
     }
 
@@ -473,6 +505,9 @@
       deadline,
       clock: showClock,
       levels: () => trail.slice(),
+      holdQuiet,
+      releaseQuiet,
+      isQuiet: () => quiet,
       // The send arrow of the bar: the host gives it a hold of its own (the menu of the held arrow).
       sendButton: () => sendBtn,
       isOn: () => on,

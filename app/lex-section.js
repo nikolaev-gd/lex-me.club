@@ -728,7 +728,10 @@
   }
 
   // The time of a line of a chat (В7.34), the device's day: today — the hour, yesterday — «Вчера»,
-  // this year — the day and the month, before — the date.
+  // this year — the day and the month, before — the date. The formatter is made once: a new Intl.DateTimeFormat costs
+  // ~0.7 ms (V8, 14.12.2026), and every row of every list asked for one on each refresh by a signal (as the iPhone's
+  // ISO formatters, ios/Lex/Lex/LexISO.swift).
+  let dayMonthRu = null;
   function listTime(at, now) {
     const d = at instanceof Date ? at : new Date(at);
     if (!at || Number.isNaN(d.getTime())) return '';
@@ -739,7 +742,8 @@
     if (days <= 0) return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
     if (days === 1) return 'Вчера';
     if (d.getFullYear() === n.getFullYear()) {
-      return new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' }).format(d);
+      if (!dayMonthRu) dayMonthRu = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' });
+      return dayMonthRu.format(d);
     }
     return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`;
   }

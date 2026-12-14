@@ -51,6 +51,7 @@
   const PRESETS = '.ytvocab-chat-modesplit, .wc-mode-split';
   const MULTI = 'is-multiline';
   const DICTATING = 'is-dictating';
+  const QUIET = 'is-dictation-quiet';
 
   function num(style, name, fallback) {
     const v = parseFloat(style.getPropertyValue(name));
@@ -93,7 +94,9 @@
   //                the box wears its class `is-dictating`. While recording the
   //                row of buttons is the bar: an empty field is one line with
   //                the wave in the field's place, any text — the text above the
-  //                bar (Gennady's boards of 22.11.2026).
+  //                bar (Gennady's boards of 22.11.2026). A dictation whose words
+  //                are hidden (`is-dictation-quiet`, lex-dictation-bar.js) is
+  //                one line whatever the field holds (Gennady 14.12.2026).
   //
   // Which layout fits is decided by laying the text out on one line and
   // measuring: everything happens in one task, before the browser paints, so
@@ -109,10 +112,12 @@
     const pad = (parseFloat(fs.paddingTop) || 0) + (parseFloat(fs.paddingBottom) || 0);
     const canSend = (typeof o.canSend === 'boolean') ? o.canSend : text.trim().length > 0;
     const recording = (typeof o.recording === 'boolean') ? o.recording : box.classList.contains(DICTATING);
+    const quiet = box.classList.contains(QUIET);
 
     // An empty field is one line whatever its hint: a long hint is cut with an
     // ellipsis (lex-composer-box.css), not wrapped into a second line of the box.
-    if (!text && (recording || !(canSend && presetsOn(box)))) {
+    // So is the field of a dictation whose words are hidden.
+    if (quiet || (!text && (recording || !(canSend && presetsOn(box))))) {
       box.classList.remove(MULTI);
       field.style.height = 'auto';
       if (!field.scrollHeight) { field.style.height = ''; return; }   // not laid out yet

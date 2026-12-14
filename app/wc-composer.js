@@ -830,6 +830,9 @@
       onStop: () => { stopRecording(); },
       onSend: sendRecording,
       onLayout: () => { autoGrow(); },
+      // No words until Stop (Gennady 14.12.2026): he dictates to Lex up to half an hour and needs the text only to edit
+      // it or to send it to a person. The windows of the extension (dictation.js) keep the words growing over the bar.
+      hideText: true,
       // Крестик на записи от минуты (доска 8): общий диалог страницы (В7.16), запись
       // идёт, пока он открыт; кончилась сама — полоса закрывает его (dismissAsk).
       ask: (q) => {
@@ -893,6 +896,9 @@
     sendWaiting = true;
     const wasLive = !!live;
     let placed = false;
+    // The words stay hidden through the final and the send: no frame of the field between them (14.12.2026).
+    const bar = dictBar();
+    bar.holdQuiet();
     try {
       const done = stopRecording();
       placed = await (wasLive
@@ -900,9 +906,10 @@
         : done);
     } catch (_) { placed = false; }
     sendWaiting = false;
-    // While Lex answers the dictated words go too: they wait behind the answer (chat_queue.sql).
-    if (!placed) return;
-    submit();
+    // While Lex answers the dictated words go too: they wait behind the answer (chat_queue.sql). submit() empties the
+    // field before its first await; nothing sent — the field shows what it holds.
+    if (placed) submit();
+    bar.releaseQuiet();
   }
 
   // The bar's arrow held while the recording is kept as a voice message: stop, wait for the words and the draft, then the
@@ -1210,6 +1217,8 @@
       elInput.addEventListener('keydown', (e) => {
         if (LexComposerInput.enterSends(e)) {
           e.preventDefault();
+          // A dictation with its words hidden: Enter is the bar's arrow (what is not seen is not sent half-said).
+          if (elInput.parentElement && elInput.parentElement.classList.contains('is-dictation-quiet')) { sendRecording(); return; }
           if (streaming && !canSend()) return;
           submit();
         }

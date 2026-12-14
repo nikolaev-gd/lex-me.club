@@ -798,7 +798,7 @@
       if (N && N.want && !noticesWanted) { noticesWanted = true; N.want(true); }
       const rows = N && N.rows ? N.rows() : null;
       if (!L || !L.notifications || rows == null) return S.todayPlace(dims.height);
-      return L.notifications(lexDims(dims), { rows, count: N.numbers ? N.numbers() : 0 }, { line: N.line, share: N.share });
+      return L.notifications(lexDims(dims), { rows, count: N.numbers ? N.numbers() : 0 }, { line: N.line, share: N.share, notice: N.notice });
     }
     let noticesWanted = false;
     function cornerStill() {

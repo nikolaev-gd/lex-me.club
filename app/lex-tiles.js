@@ -22,9 +22,11 @@
 //   LexTiles.chat(dims, { title, sub, letter, channel, unread, last, yourMove }, { open })
 //   LexTiles.doc(dims, { title, snippet, edited }, { open })
 //   LexTiles.empty(dims, { icon, title, line, button, onClick })
-//   LexTiles.notifications(dims, { rows, count }, { line })   rows — the rows of the feed with a number or a dot (lex_flow),
-//                                                       count — the sum of their yellow numbers (the number of the icon);
-//                                                       line(r) — the row as the drawer draws it (lex-flow.js feed.line)
+//   LexTiles.notifications(dims, { rows, count }, { line, share, notice })   rows — the rows of the feed with a number or a
+//                                                       dot and the chats read but not answered, in the order of Waiting
+//                                                       (lex-flow.js feed.marked); count — the sum of their yellow numbers
+//                                                       (the number of the icon); line(r) — the row as the drawer draws
+//                                                       it (feed.line); notice(r) — its mark: number, waiting, done
 (function (global) {
   'use strict';
 
@@ -607,7 +609,9 @@
 
   // ── Notifications ──────────────────────────────────────────────────────────
   // The rows of the one feed of the drawer that have a mark (notification_levels.sql, contract §6, 10.12.2026): a yellow
-  // number — what the icon counts — or a status dot — what waits quietly, yellow or blue; in the order of the feed. A row is
+  // number — what the icon counts — or a status dot — what waits quietly, yellow or blue — and the chats read but not
+  // answered (a yellow dot), in the order of Waiting (Gennady 14.12.2026): the numbers first, the freshest on top, then the
+  // yellow dots, then the blue ones; a pin does not lift a row here. A row is
   // the row of the drawer itself (act.line: its face, its words, its number or dot, ⋯ with Mark as read and the rest of the
   // menu of its chat); a press opens what it opens there. No queue of its own and no cross: a row goes when it is read.
   // The number of the head is the number of the icon: the sum of the yellow numbers of the rows — the dots count nothing; 0
@@ -636,7 +640,7 @@
       const el = act.line ? act.line(r) : null;
       if (!el) continue;
       el.classList.add('lex-tile-notice');
-      if (act.share) noticeShare(el, act.share(r));
+      noticeMark(el, act.notice ? act.notice(r) : null, act.share ? act.share(r) : null);
       l.appendChild(el);
     }
     return c;
@@ -670,6 +674,26 @@
     el.dataset.unreadHost = '';
     el.classList.remove('has-dot');
     el.classList.add('has-count');
+  }
+
+  // The mark of a row of Waiting (the column of the list of chats, lex-flow.js) and of «Notifications» (Gennady 14.12.2026):
+  // level 'number' — the yellow number of its share of the icon (noticeShare); 'waiting' or 'done' — its own number turns
+  // into the dot and a row with no mark drawn gets the status dot of the level; null (an older page) — the share as before.
+  function noticeMark(el, level, share) {
+    if (!el) return;
+    if (!level || level === 'number') { noticeShare(el, share); return; }
+    noticeShare(el, share == null ? null : 0);
+    noticeDot(el, level);
+  }
+  // A row of «Notifications» with a dot and no mark of its own drawn (a chat read but not answered): the status dot of its
+  // level in the place of the number (В7.136), as a line of a list carries it.
+  function noticeDot(el, level) {
+    if (el.querySelector('.lex-section-count:not([hidden]), .lex-status-dot:not([hidden])')) return;
+    const place = el.querySelector('.lex-section-row-subline') || el.querySelector('.lex-section-row-top');
+    if (!place) return;
+    const d = S().statusDot(level);
+    d.classList.add('lex-tile-notice-dot');
+    place.appendChild(d);
   }
 
   // ── Agents ─────────────────────────────────────────────────────────────────
@@ -972,5 +996,5 @@
     return blank(card('empty', dims, { label: o.title || '' }), z, o);
   }
 
-  global.LexTiles = { waiting, day, meeting, shopping, news, agents, notifications, folder, chat, doc, empty, peek, peekTurns, TILE_CSS_VERSION, pullable };
+  global.LexTiles = { waiting, day, meeting, shopping, news, agents, notifications, noticeMark, folder, chat, doc, empty, peek, peekTurns, TILE_CSS_VERSION, pullable };
 })(typeof window !== 'undefined' ? window : globalThis);

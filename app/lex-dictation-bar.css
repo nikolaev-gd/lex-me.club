@@ -13,7 +13,8 @@
  * While the box wears `is-dictating` (set by the bar), its own row of buttons
  * steps aside and the bar takes it: one line — the bar over the field's row (the
  * field stays under the wave and takes typing); several lines — the bar under
- * the text. */
+ * the text. The page and the Mac app hide the words until Stop
+ * (`is-dictation-quiet`): always one line, no typing. */
 
 .lex-dictation-bar { display: none; }
 
@@ -30,6 +31,17 @@
   pointer-events: none;
 }
 .lex-dictation-box.is-dictating.is-multiline > .lex-dictation-bar { grid-row: calc(var(--lex-composer-row, 1) + 1); }
+
+/* The words of a dictation hidden until its Stop (the page and the Mac app, lex-dictation-bar.js `hideText`, Gennady
+   14.12.2026): the field is one line (LexComposerBox.fit) and nothing in it is seen — the words, the caret, the hint, a
+   selection — while it records and while its arrow sends; it takes no typing then (readOnly). */
+.lex-dictation-box.is-dictation-quiet > .lex-dictation-field {
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  caret-color: transparent;
+}
+.lex-dictation-box.is-dictation-quiet > .lex-dictation-field::placeholder { color: transparent; -webkit-text-fill-color: transparent; }
+.lex-dictation-box.is-dictation-quiet > .lex-dictation-field::selection { background: transparent; }
 
 /* An empty field under the wave shows no caret and no words; the first key
    pressed opens the text above the bar and its caret (LexComposerBox.fit). */

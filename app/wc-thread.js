@@ -2946,12 +2946,15 @@
       WcLane.change('hold-waiting', () => { node.classList.toggle('is-dropping', !!on); syncFeet(); });
       return true;
     },
-    // Send now of a waiting message is over (the server said it is read at the next step, or did not answer): it can be
-    // pressed again.
-    sendNowFree(opId) {
+    // Send now of a waiting message (wc-app.js sendNowQueued): on — an ordinary sent message from the press: not pale (a
+    // soft fade, wc-app.css), no clock, no Send now and no cross; it stays the waiting node for the logic (took moves it,
+    // the server's list does not draw it twice). off — the server did not answer: pale again, its buttons back.
+    sendNowLook(opId, on) {
       const node = elTurns.querySelector(`:scope > .wc-turn-user.is-waiting[data-op="${CSS.escape(String(opId))}"]`);
-      const b = node && node.querySelector(':scope > .wc-turn-foot > .lex-answer-row > .wc-wait-now');
-      if (b) b.disabled = false;
+      if (!node) return false;
+      node.classList.toggle('is-now', !!on);
+      this.markQueued(node, !on);
+      return true;
     },
     // ── A message sent while Lex answers (chat_queue.sql, 05.12.2026) ────────────────────────────────────────────
     // Until the model reads it, its foot has «Send now» before the clock and the cross after it (09.12.2026, «как в Claude
@@ -3010,7 +3013,7 @@
       const node = elTurns.querySelector(`:scope > .wc-turn-user.is-waiting[data-op="${CSS.escape(String(opId))}"]`);
       if (!node) return null;
       if (o && o.drop) { ownTurns.delete(node); WcLane.change('unwait', () => { node.remove(); syncFeet(); }); return null; }
-      node.classList.remove('is-waiting');
+      node.classList.remove('is-waiting', 'is-now');
       this.markQueued(node, false);
       return node;
     },
@@ -3052,7 +3055,7 @@
         for (const q of qs) {
           const op = String(q.op || '');
           let n = elTurns.querySelector(`:scope > .wc-turn-user[data-op="${CSS.escape(op)}"]`);
-          if (n) { n.classList.remove('is-waiting'); this.markQueued(n, false); }
+          if (n) { n.classList.remove('is-waiting', 'is-now'); this.markQueued(n, false); }
           else {
             const atts = Array.isArray(q.attachments) ? q.attachments : [];
             n = userTurn(String(q.text || ''), [], { files: global.LexFileAttach ? global.LexFileAttach.filesOf(atts) : [] });
