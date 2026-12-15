@@ -4851,13 +4851,16 @@
   // Карточки по виду источника», a news — board «Новость 1. Текст, потом разговор».
   //
   // A kind of source is its mark and its word: what the server says in `kind` (the letter's own
-  // `source`). Only the letters of newsletters exist today ('email'). Reddit (its section and the
-  // number of comments in the line under the title), a video (a frame 16:9 with the corners 10 over
-  // the top line, the play button 52, the length on a plate) and sites come with their sources, not
-  // before: nothing of them is drawn or made up here. A kind this file does not know yet gets the
-  // mark of a page and its own id as the word.
+  // `source`): the letters of newsletters ('email', the tab «AI») and the articles of two sites
+  // ('3dnews', 'point', 15.12.2026). Reddit (its section and the number of comments in the line under
+  // the title) and a video (a frame 16:9 with the corners 10 over the top line, the play button 52,
+  // the length on a plate) come with their sources, not before: nothing of them is drawn or made up
+  // here. A kind this file does not know yet gets the mark of a page and its own id as the word. A
+  // mark is a key of INTAKE_MARKS.
   const NEWS_KINDS = {
-    email: { name: 'Рассылки', mark: 'mail' },
+    email: { name: 'AI', mark: 'mail' },
+    '3dnews': { name: '3DNews', mark: 'notion' },
+    point: { name: 'Point.md', mark: 'notion' },
   };
   const PAGE_MARK = [['path', { d: 'M7 3h7l5 5v13H7z' }], ['path', { d: 'M14 3v5h5' }]];
   function newsKind(id, size) {
