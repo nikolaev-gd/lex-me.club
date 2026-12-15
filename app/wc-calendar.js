@@ -1632,16 +1632,18 @@
       if (ro) title.textContent = headline(e);
       else {
         title.rows = 1;
-        title.value = d.title;
+        // A meeting with no title of its own says what the calendar says of it («Елена»); it is written only when edited.
+        const shownTitle = isNew ? '' : (e.title || headline(e));
+        title.value = isNew ? d.title : shownTitle;
         const fit = () => { title.style.height = 'auto'; title.style.height = `${title.scrollHeight}px`; };
         title.addEventListener('input', fit);
         requestAnimationFrame(fit);
         title.placeholder = e.kind === 'meeting' ? 'Title' : 'What to remind';
         title.setAttribute('aria-label', 'Title');
-        const commit = () => { const v = title.value.trim(); if (isNew) { d.title = title.value; return; } if (v && v !== e.title) change({ title: v }, { title: v }); else title.value = e.title; };
+        const commit = () => { const v = title.value.trim(); if (isNew) { d.title = title.value; return; } if (v && v !== shownTitle) change({ title: v }, { title: v }); else title.value = shownTitle; };
         title.addEventListener('input', () => { if (isNew) d.title = title.value; });
         title.addEventListener('change', commit);
-        title.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); title.blur(); } if (ev.key === 'Escape' && !isNew) { title.value = e.title; title.blur(); } });
+        title.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); title.blur(); } if (ev.key === 'Escape' && !isNew) { title.value = shownTitle; title.blur(); } });
       }
       box.appendChild(title);
       const when = make('div', 'wc-cal-cwhen');
