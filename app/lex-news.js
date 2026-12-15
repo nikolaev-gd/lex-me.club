@@ -538,10 +538,10 @@
       },
       // The person went to another chat: the card being opened stays marked, nothing moves.
       stopOpening: frame.stopOpening,
-      // Show the feed. Entering the section (its line, a notification) reads the feed anew
-      // and stands on the newest item (Gennady, 2026-11-14 — before, it stood on the card the
-      // person had stopped at, somewhere in the middle). The way back from a card or the
-      // settings (opts.back) reads what came and keeps the place.
+      // Show the feed. Entering the section (its line, a notification) stands on the newest item
+      // (Gennady, 2026-11-14 — before, it stood on the card the person had stopped at, somewhere in
+      // the middle); only the first entry reads the feed. The way back from a card or the settings
+      // (opts.back) reads what came and keeps the place.
       async show(opts) {
         const back = !!(opts && opts.back);
         frame.stopOpening();
@@ -566,8 +566,21 @@
             retry: () => { wait.stop(); feed.show(opts).catch(() => {}); },
           }) : null;
           try {
+            // The card under the head of the copy holds its place: letters newer than the copy wait above it, behind the
+            // button «New items», and are not pushed in over what stands (15.12.2026).
+            const firstOf = () => { const n = blocksEl.querySelector('.lex-news-block'); return n ? n.dataset.letter : null; };
+            const stoodId = fromCopy ? topCard() : null;
+            const stood = cardNodeOf(stoodId);
+            const was = stood ? stood.getBoundingClientRect().top : 0;
+            const copyFirst = fromCopy ? firstOf() : null;
             await load({ wait });
-            scroller.scrollTop = 0;
+            const now = cardNodeOf(stoodId);
+            if (now && copyFirst && firstOf() !== copyFirst) {
+              scroller.scrollTop += now.getBoundingClientRect().top - was;
+              fresh.hidden = false;
+            } else {
+              scroller.scrollTop = 0;
+            }
             lastSaved = topCard();
             if (frame.isShown()) frame.watch();
           } catch (e) {
@@ -582,13 +595,13 @@
         frame.watch();
         if (frame.screen !== 'home') return;
         if (back) { await backToFeed(); return; }
-        if (busy) { scroller.scrollTop = 0; return; }
-        try {
-          await load();
-        } catch (e) {
-          console.warn('[news] feed:', e && e.message);
-        }
+        // A feed read before stands as it stood and goes to its top in the frame of the press: nothing is read again and
+        // nothing moves after (Gennady, 15.12.2026: «каждый раз с нуля обновляет»). Until then every entry repainted the
+        // whole feed with the server's answer and put it on its top again half a second after the press. What came
+        // meanwhile — one letter read, the button «New items»; Refresh reads it all.
         scroller.scrollTop = 0;
+        if (busy) return;
+        lookForNew().catch((e) => console.warn('[news] look:', e && e.message));
       },
       hide() {
         if (!scroller.hidden) savedTop = scroller.scrollTop;
