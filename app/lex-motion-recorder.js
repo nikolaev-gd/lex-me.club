@@ -50,7 +50,12 @@
 
     const KEY_ATTRS = ['data-uid', 'data-flow-key', 'data-key', 'data-chat-key', 'data-id', 'data-unread-chat', 'data-turn-uid', 'data-order'];
     const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'LINK', 'META', 'BR', 'WBR', 'TEMPLATE', 'NOSCRIPT', 'HEAD', 'TITLE', 'OPTION']);
-    const RECENT = 30;          // frames: removed-and-back, hidden-and-shown within this many frames count (≈ 0.5 s)
+    // Removed-and-back, hidden-and-shown, emptied-and-filled count when they come back within half a second — by the clock
+    // AND within 30 frames (half a second at 60 Hz). By frames alone a loaded Mac (11 frames a second, 16.12.2026) took a
+    // scene's own leave and return 0.9 s apart for a flicker: the head of News in news-reopen-narrow, red on main only
+    // under load.
+    const RECENT = 30;
+    const RECENT_MS = 500;
     const raf = window.requestAnimationFrame.bind(window);
     const now = () => performance.now();
 
@@ -310,7 +315,7 @@
         const p = prev.get(el);
         if (!p) {
           const hd = hidden.get(el);
-          if (hd && frame - hd.frame <= RECENT) {
+          if (hd && frame - hd.frame <= RECENT && ms - hd.ms <= RECENT_MS) {
             put({ kind: 'flicker', el, frame, ms, px: Math.round(box.h), frames: frame - hd.frame, note: `hidden ${frame - hd.frame} frame(s), then shown again` });
           }
           hidden.delete(el);
@@ -329,9 +334,9 @@
         if (cur.has(el) || !el.isConnected) continue;
         const r = el.getBoundingClientRect();
         const gone = (r.width < 1 && r.height < 1) || !visible(el);
-        if (gone && !hidden.has(el)) hidden.set(el, { frame, box: p });
+        if (gone && !hidden.has(el)) hidden.set(el, { frame, ms, box: p });
       }
-      for (const [el, hd] of hidden) if (frame - hd.frame > RECENT || !el.isConnected) hidden.delete(el);
+      for (const [el, hd] of hidden) if (frame - hd.frame > RECENT || ms - hd.ms > RECENT_MS || !el.isConnected) hidden.delete(el);
       // only the outermost of what moved together (a child that moved by its own amount is told apart)
       const movedBy = new Map();
       for (const m of moved) movedBy.set(m.el, m);
@@ -439,8 +444,8 @@
             if (n.nodeType !== 1) continue;
             const box = prev.get(n);
             if (box) { s.gone += 1; if (keyOf(n)) s.keys.add(keyOf(n)); else s.sigs.add(sigOf(n)); }
-            for (const k of keyedIn(n)) { const b = prev.get(k); if (b) removed.set(keyOf(k), { node: k, frame: f, box: b, sig: sigOf(k) }); }
-            if (box && box.h >= 8 && !keyOf(n)) removed.set(`sig:${sigOf(n)}`, { node: n, frame: f, box, sig: sigOf(n) });
+            for (const k of keyedIn(n)) { const b = prev.get(k); if (b) removed.set(keyOf(k), { node: k, frame: f, ms, box: b, sig: sigOf(k) }); }
+            if (box && box.h >= 8 && !keyOf(n)) removed.set(`sig:${sigOf(n)}`, { node: n, frame: f, ms, box, sig: sigOf(n) });
           }
           for (const n of m.addedNodes) {
             if (n.nodeType !== 1) continue;
@@ -464,9 +469,9 @@
           }
         }
         // emptied now, filled later
-        if (t.nodeType === 1 && t.childElementCount === 0 && s.gone >= 2) emptied.set(t, { frame: f, n: s.gone, sigs: s.sigs });
+        if (t.nodeType === 1 && t.childElementCount === 0 && s.gone >= 2) emptied.set(t, { frame: f, ms, n: s.gone, sigs: s.sigs });
         const e = emptied.get(t);
-        if (e && s.came > 0 && t.childElementCount > 0 && f > e.frame && f - e.frame <= RECENT && !told) {
+        if (e && s.came > 0 && t.childElementCount > 0 && f > e.frame && f - e.frame <= RECENT && ms - e.ms <= RECENT_MS && !told) {
           const same = s.added.filter((n) => e.sigs.has(sigOf(n))).length;
           put({ kind: 'rerender', el: t, frame: f, ms, px: e.n, note: `emptied (${e.n} visible children) and filled again ${f - e.frame} frame(s) later${same ? `, ${same} the same as before` : ', with new content'}` });
           emptied.delete(t);
@@ -477,7 +482,7 @@
           if (!keyOf(n)) cand.push([`sig:${sigOf(n)}`, n]);
           for (const [k, node] of cand) {
             const r = removed.get(k);
-            if (!r || r.node === node || f - r.frame > RECENT) continue;
+            if (!r || r.node === node || f - r.frame > RECENT || ms - r.ms > RECENT_MS) continue;
             removed.delete(k);
             if (told) continue;
             const same = r.sig === sigOf(node);
@@ -485,8 +490,8 @@
           }
         }
       }
-      for (const [k, r] of removed) if (f - r.frame > RECENT) removed.delete(k);
-      for (const [t, e] of emptied) if (f - e.frame > RECENT) emptied.delete(t);
+      for (const [k, r] of removed) if (f - r.frame > RECENT || ms - r.ms > RECENT_MS) removed.delete(k);
+      for (const [t, e] of emptied) if (f - e.frame > RECENT || ms - e.ms > RECENT_MS) emptied.delete(t);
     }
 
     // ── the result ──

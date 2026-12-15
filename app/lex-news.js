@@ -149,7 +149,7 @@
   }
 
   // ── the feed ────────────────────────────────────────────────────────────────
-  const KEPT_LETTERS = 50;
+  const KEPT_LETTERS = 60;   // the first pages of the three kinds, 20 letters each
   const PAGE_MAX = 50;   // the most letters list_news gives at once
   // The feeds of this window: a card read, a letter processed, a setting saved in one is seen in the others.
   const FEEDS = global.LexSection.peers ? global.LexSection.peers() : null;
@@ -186,8 +186,10 @@
     empty.hidden = true;
     scroller.append(blocksEl, empty);
 
-    let more = null;
-    let loading = false;
+    // The cursor of the next page of each kind ('all' — the one feed of the extension) and the kinds reading one now.
+    let moreBy = {};
+    const moreOf = (k) => moreBy[k] || null;
+    const loadingKinds = new Set();
     let busy = false;
     let opened = false;
     let savedTop = 0;
@@ -365,36 +367,54 @@
       if (filling || dead) return;
       filling = true;
       try {
-        for (let tries = 0; tries < 5 && more && !dead; tries += 1) {
-          const short = kind === 'all' ? rowsOf('all') < FILL_ROWS : kindsNow.some((k) => rowsOf(k) < FILL_ROWS);
-          if (!short) break;
-          await loadMore();
+        for (const k of words ? kindsNow : ['all']) {
+          for (let tries = 0; tries < 5 && moreOf(k) && !dead && rowsOf(k) < FILL_ROWS; tries += 1) await loadMore(k);
         }
       } finally {
         filling = false;
       }
     }
 
-    async function load(opts) {
-      const stand = !!(opts && opts.toAnchor);
-      // The anchor is the page's. A feed in a place of its own reads again as many letters as it shows.
-      const shows = deps.place && stand ? blocksEl.querySelectorAll('.lex-news-block').length : 0;
-      const r = await deps.rpc('list_news', {
+    // One page of the feed: a kind of its own (p_kind, news_kind_pages.sql, 15.12.2026) — its own first page and its own
+    // cursor, so that Point.md (about 90 articles a day) no longer takes the page of AI — or every kind together ('all',
+    // the extension, which shows them in one feed). A feed in a place of its own reads again as many letters as it shows.
+    async function readPage(k, stand) {
+      const own = k !== 'all';
+      const shows = deps.place && stand
+        ? [...blocksEl.querySelectorAll('.lex-news-block')].filter((b) => !own || b.dataset.kind === k).length : 0;
+      const r = await deps.rpc('list_news', Object.assign({
         p_limit: Math.max(20, Math.min(PAGE_MAX, shows)),
         p_to_anchor: stand && !deps.place,
-      });
-      while (r.more && (r.blocks || []).length < shows) {
-        const next = await deps.rpc('list_news', { p_limit: PAGE_MAX, p_before_at: r.more.beforeAt, p_before_id: r.more.beforeId });
+      }, own ? { p_kind: k } : null));
+      r.blocks = r.blocks || [];
+      while (r.more && r.blocks.length < shows) {
+        const next = await deps.rpc('list_news', Object.assign({ p_limit: PAGE_MAX, p_before_at: r.more.beforeAt, p_before_id: r.more.beforeId }, own ? { p_kind: k } : null));
         r.blocks.push(...(next.blocks || []));
         r.more = next.more || null;
       }
+      return r;
+    }
+
+    // The feed: the first page of every kind of the big words, read together in one go (three small reads side by side);
+    // a press on a word reads nothing after it.
+    async function load(opts) {
+      const stand = !!(opts && opts.toAnchor);
+      const kinds = words ? KIND_ORDER : ['all'];
+      const pages = await Promise.all(kinds.map((k) => readPage(k, stand)));
+      const r = { blocks: [], more: null, anchor: null };
+      for (const p of pages) {
+        r.blocks.push(...p.blocks);
+        if (p.anchor && !r.anchor) r.anchor = p.anchor;
+      }
       if (dead) return r;
-      // The ladder of a first opening without the copy (lex-skeleton.js): the cards come when the skeleton has stood.
+      // The ladder of a first opening without the copy (lex-skeleton.js): the rows come when the skeleton has stood.
       if (opts && opts.wait) await new Promise((resolve) => opts.wait.done(resolve));
-      paint(r.blocks || [], false);
-      more = r.more || null;
+      paint(r.blocks, false);
+      moreBy = {};
+      kinds.forEach((k, i) => { moreBy[k] = pages[i].more || null; });
       fresh.hidden = true;
-      keptBlocks = (r.blocks || []).slice(0, KEPT_LETTERS);
+      // The copy holds the first page of each kind, as it was read.
+      keptBlocks = r.blocks.slice(0, KEPT_LETTERS);
       keep(r.anchor || lastSaved);
       fillKinds().catch((e) => console.warn('[news] fill:', e && e.message));
       return r;
@@ -428,17 +448,26 @@
       scroller.scrollTop = 0;
     });
 
-    async function loadMore() {
-      if (!more || loading) return;
-      loading = true;
+    // The next page of one kind: its own cursor, its letters only. A page that brought no row of the kind (letters that
+    // were not processed are not in the feed) reads the next one, up to three, so that the feed never stops on it.
+    async function loadMore(k) {
+      k = k || shownKind();
+      if (!moreOf(k) || loadingKinds.has(k)) return;
+      loadingKinds.add(k);
       try {
-        const r = await deps.rpc('list_news', { p_limit: 20, p_before_at: more.beforeAt, p_before_id: more.beforeId });
-        paint(r.blocks || [], true);
-        more = r.more || null;
+        for (let empty = 0; empty < 3 && moreOf(k) && !dead; empty += 1) {
+          const m = moreOf(k);
+          const was = rowsOf(k);
+          const r = await deps.rpc('list_news', Object.assign({ p_limit: 20, p_before_at: m.beforeAt, p_before_id: m.beforeId },
+            k !== 'all' ? { p_kind: k } : null));
+          paint(r.blocks || [], true);
+          moreBy[k] = r.more || null;
+          if (rowsOf(k) > was) break;
+        }
       } catch (e) {
         console.warn('[news] next page:', e && e.message);
       } finally {
-        loading = false;
+        loadingKinds.delete(k);
       }
     }
 
@@ -460,7 +489,7 @@
     }
 
     function noteScroll() {
-      if (scroller.scrollTop + scroller.clientHeight > scroller.scrollHeight - 400) loadMore();
+      if (scroller.scrollTop + scroller.clientHeight > scroller.scrollHeight - 400) loadMore(shownKind());
       clearTimeout(saveTimer);
       saveTimer = setTimeout(() => {
         const id = topCard();
@@ -651,7 +680,12 @@
           try {
             // The card under the head of the copy holds its place: letters newer than the copy wait above it, behind the
             // button «New items», and are not pushed in over what stands (15.12.2026).
-            const firstOf = () => { const n = blocksEl.querySelector('.lex-news-block'); return n ? n.dataset.letter : null; };
+            // The newest letter of the open kind: the feed shows one kind at a time, and the kinds stand one after another.
+            const firstOf = () => {
+              const k = shownKind();
+              const n = [...blocksEl.querySelectorAll('.lex-news-block')].find((b) => k === 'all' || b.dataset.kind === k);
+              return n ? n.dataset.letter : null;
+            };
             const stoodId = fromCopy ? topCard() : null;
             const stood = cardNodeOf(stoodId);
             const was = stood ? stood.getBoundingClientRect().top : 0;
@@ -664,8 +698,9 @@
               const k = shownKind();
               let n = 0;
               for (const b of blocksEl.querySelectorAll('.lex-news-block')) {
+                if (k !== 'all' && b.dataset.kind !== k) continue;
                 if (b.dataset.letter === copyFirst) break;
-                if (k === 'all' || b.dataset.kind === k) n += Number(b.dataset.rows || 0);
+                n += Number(b.dataset.rows || 0);
               }
               freshNum.textContent = n > 99 ? '99+' : String(n);
               fresh.hidden = n === 0;

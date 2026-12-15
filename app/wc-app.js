@@ -3128,11 +3128,11 @@
   let newsCardsReading = null;
   function boardNewsCards() {
     if (!newsCardsReading && Date.now() - newsCardsAt > 30000) {
-      // 50 letters, the most list_news gives at once: the letters of newsletters and the articles of two sites share them, so
-      // every kind of the big words has its rows (15.12.2026).
-      newsCardsReading = newsRpc('list_news', { p_limit: 50 }).then((r) => {
+      // A page of each kind of the big words, side by side (p_kind, news_kind_pages.sql): one page of every kind together was
+      // Point.md's alone — about 90 articles a day — and AI had one letter in it (15.12.2026).
+      newsCardsReading = Promise.all(['email', '3dnews', 'point'].map((k) => newsRpc('list_news', { p_limit: 30, p_kind: k }))).then((pages) => {
         const cards = [];
-        for (const b of (r && Array.isArray(r.blocks) ? r.blocks : [])) {
+        for (const b of pages.flatMap((r) => (r && Array.isArray(r.blocks) ? r.blocks : []))) {
           for (const c of (b && Array.isArray(b.cards) ? b.cards : [])) {
             if (!c || c.id == null) continue;
             cards.push({ id: String(c.id), title: c.title || '', description: c.description || '', body: c.body || '', read: !!c.read, link: c.sourceUrl || null,
