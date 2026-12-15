@@ -1654,17 +1654,13 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 /* The head of a chat tile (В7.101, В7.140; «Вариант 3», Gennady 08.12.2026 — the canvas «Вариант 3: перерисовка», boards
  * Big3 and Small3). The place of a chat is a ground of its own, --bg-chat: a step under the list beside it, no line
  * between them. The head lies over the top of the chat (absolute, 56 high) and takes no pointer itself — only its controls
- * do; the feed runs from the top of the tile under it. Which head it is, the chat's OWN height says, against the window
- * (a size container on the place of the chat — the top document asks: the frame of the chat cannot, its 50vh is half of
- * itself):
- *   taller than half the window — the panel: --bg-chat 92 % over the feed blurred 14 (drawn by the chat's own page, over
- *     its feed: wc-app.css html[data-lex-head-panel]), no line, no shade; the photo 36 at 16
- *     from the left, 12 to the name and what is said of him (16/600) over the line of the chat (13 --fg-muted), all
- *     centred 28 from the top — the axis of the search of the list beside it; the square of Lex 36 at 16 from the right;
- *   lower — no panel (05.12.2026, «Убери эту шапку! Поставь в уголочек!»): a row 10 from the top and 16 from the sides,
- *     the pill of the name at the left (36 high, radius 12, --bg-raised with a line 1 of --line, the photo 28 at 3 inside
- *     the line, 8 to the name 15/600 — the name alone; what is said of him comes into the pill under the mouse), the
- *     square of Lex 36 at the right.
+ * do; the feed runs from the top of the tile under it. At any height of the chat it is one head with no panel
+ * (05.12.2026 for a low chat, «Убери эту шапку! Поставь в уголочек!»; 15.12.2026 for a tall one, «вот эта полоска наверху,
+ * её не должно быть нигде» — the panel 92 % of a tall chat is gone): a row 10 from the top and 16 from the sides, the
+ * pill of the name at the left (36 high, radius 12, --bg-raised with a line 1 of --line, the photo 28 at 3 inside the
+ * line, 8 to the name 15/600 — the name alone; what is said of him comes into the pill under the mouse), the square of
+ * Lex 36 at the right. (The size container on the place of the chat is kept as it was: no rule asks it any more, but its
+ * size containment holds the place's box from its content, and taking it away would move the layout of the tile.)
  * Every visible 36 stands in a zone 44 high (the finger). The live chat is a frame in a layer over the tiles
  * (wc-board-live.js): it is cut round each control of the head (its clip-path, holes), so the controls are pressed
  * through it. The pill carries the tile (moved at once); a double click on an empty
@@ -1824,24 +1820,9 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 .lex-board-ent-back.is-glass::before { box-shadow: var(--lex-corner-shadow); }
 /* No shade under the buttons of the head of a chat (В7.140, Gennady 08.12.2026, «Вариант 3»): they lie on the chat's own
  * ground, the frame is cut round them bare (wc-board-live.js holesOf: a ground with no shade is no shadow mask). */
-/* ── A tall chat: the panel (В7.140) — the chat's own height over half the window ─────────────────────────────────────── */
-@container lex-chat (height > 50vh) {
-  /* The panel itself is drawn by the chat's own page, over its feed (wc-app.css, html[data-lex-head-panel]): the feed
-     runs under it blurred. The head here only says it is a panel (wc-board-live.js holesOf reads --lex-head-panel and
-     tells the frame) and keeps its controls, each cut out of the frame. */
-  .lex-board-pane-chat.is-live > .lex-board-chat-head { --lex-head-panel: 1; }
-  .lex-board-pane-chat.is-live > .lex-board-chat-head > .lex-board-who { gap: 12px; padding: 0; }
-  .lex-board-pane-chat.is-live > .lex-board-chat-head > .lex-board-who::before { inset: 4px -8px; background: transparent; border-color: transparent; }
-  .lex-board-pane-chat.is-live > .lex-board-chat-head > .lex-board-who:hover::before { background: var(--bg-hover); }
-  .lex-board-pane-chat.is-live > .lex-board-chat-head > .lex-board-who[aria-pressed="true"]::before { background: var(--bg-active); }
-  .lex-board-pane-chat.is-live > .lex-board-chat-head > .lex-board-who > .lex-board-pill-face { --lex-avatar-size: 36px; --lex-avatar-font: 15px; }
-  .lex-board-pane-chat.is-live > .lex-board-chat-head > .lex-board-who .lex-board-pill-words { font-size: 16px; line-height: 21px; }
-  .lex-board-pane-chat.is-live > .lex-board-chat-head > .lex-board-who .lex-board-pill-about { max-width: none; font-weight: 600; color: var(--fg); }
-  .lex-board-pane-chat.is-live > .lex-board-chat-head > .lex-board-who .lex-board-pill-sub { display: block; }
-  /* The name of a chat with no screen: words on the panel, as the name of a person, no pill of its own. */
-  .lex-board-pane-chat.is-live > .lex-board-chat-head > .lex-board-pill.is-still { padding: 0; font-size: 16px; line-height: 21px; }
-  .lex-board-pane-chat.is-live > .lex-board-chat-head > .lex-board-pill.is-still::before { background: transparent; border-color: transparent; }
-}
+/* ── A tall chat has no panel (15.12.2026, Gennady: «вот эта полоска наверху, её не должно быть нигде») ────────────────
+ * Its head is the low chat's at any height: «‹», the pill of whom the chat is with and the buttons on their own grounds
+ * over the feed, which runs under them; no band, no blur, no shade (the same rule as the head of the iPhone, В7.149). */
 /* ── The list of a unit of chats (В7.140; «Вариант 3», the column of Big3 and Small3) ──────────────────────────────────
  * «Messengers» and a list of chats (wc-board-unit.js marks its root is-chats): no line anywhere — not between the list
  * and its chat, not under the head or the tabs, not between the rows; the list is the ground of the tile, the chat its

@@ -65,7 +65,7 @@
 //                          { over(x, y, el, kind, room(space) → bool) → space, clear() }); an entry lights only when
 //                          room(space) — a free place of the block's size there; a drop carries the block there (carryTo)
 // and for the grid of tiles (29.11.2026, «Сетка плиток» of docs/PLAN-HOME-BLOCKS.md):
-//   menu(anchor, items)    a menu (WcUI.menu): «Open as a block» of a row (a right click). A tile has no menu of its own
+//   menu(anchor, items)    a menu (WcUI.menu): the content of a tile (a right click). A tile has no menu of its own
 //                          (05.12.2026, «Плитка без меню ⋯»): a press makes it active, Delete takes it off (removeActive)
 //   spaces()               the spaces [{ id, name }]
 //   tileOf(kind, id, dims, tile)  the node of a document tile or of the pages (webchat/wc-board-doc.js)
@@ -1888,8 +1888,6 @@
       },
       // «Open as a block» (wave 4): the thing a row or a head carries, as a tile of its own beside its tile.
       openAsBlock(fromId, pull) { return placeBeside(space, fromId, pull); },
-      // The items «Open as a block» for a node of the board on the screen (the common menu of a chat asks, lex-chat-menu.js).
-      pullItems(node) { const b = boards.get(space); return b && boardOn() && b.engine.pullItems ? b.engine.pullItems(node) : []; },
       // The blocks of the space on the screen («Add block» marks what stands here already).
       tiles() { const b = boards.get(space); return b ? b.store.layout.tiles.map((x) => JSON.parse(JSON.stringify(x))) : []; },
       // The active tile (lex-board.js activate, «Плитка без меню ⋯»): a press told by a live chat of the space on the screen

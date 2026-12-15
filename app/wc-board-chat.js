@@ -649,8 +649,8 @@
     // «‹» when there is somewhere to go back to, then whom the chat is with (whoButton; a merged tile — its tabs in that
     // place; a feed or a service — its name, no button); right — the pencil «New chat» of a chat of Lex or of an agent
     // (under the mouse) and the square of Lex, the clean view of the chat, in the very corner. How it lies over the feed
-    // is the height of the chat's own (lex-section.css): a tall chat — a panel of its own colour, a low one — pills on
-    // the feed. The chat of Lex has no pill: it is known by its mark. No magnifier: the search of a chat is its ⌘F.
+    // is one for every height (15.12.2026, Gennady: «вот эта полоска наверху, её не должно быть нигде»): pills on the
+    // feed, no panel. The chat of Lex has no pill: it is known by its mark. No magnifier: the search of a chat is its ⌘F.
     function headOf(block, ref, o) {
       const head = make('div', 'lex-today-head lex-board-chat-head');
       // A head kept in place (sameHead) is handed the latest drawing's own: its buttons read them when pressed.
@@ -755,7 +755,7 @@
     }
     let escHint = false;
     // «Who is it» (В7.140, «Вариант 3», Gennady 08.12.2026): the photo first (a person — a circle with the photo or the
-    // letter; an agent — its face; the place sizes it: 36 in the panel of a tall chat, 28 in the pill of a low one), then
+    // letter; an agent — its face; 28 in its pill), then
     // the name and what is said of him — «Анна · куратор проекта» — and under them the line of the chat (its messenger,
     // «Group · …», «Profi.ru»). A low chat shows the name alone on its pill; what is said of him comes into the same pill
     // 300 ms after the mouse, the keys' focus or a first touch rests on it (the pill widens; lex-section.css); Escape takes
@@ -1446,9 +1446,8 @@
       const room = (r) => {
         set('--lex-head-over', r.over);
         set('--lex-notch-x', r.notch);
-        box.toggleAttribute('data-lex-head-panel', !!(r.over && r.panel));
       };
-      room(rooms.get(slot) || { over: 56, panel: false, notch: 0 });
+      room(rooms.get(slot) || { over: 56, notch: 0 });
       const place = () => {
         if (!box.isConnected) return;
         const r = L && L.roomOf ? L.roomOf(box.parentElement) : null;
@@ -1464,7 +1463,7 @@
       if (typeof requestAnimationFrame === 'function') requestAnimationFrame(place);
       if (typeof ResizeObserver !== 'function') return;
       const ro = new ResizeObserver(() => { if (!box.isConnected && box.__placed) { ro.disconnect(); return; } box.__placed = true; place(); });
-      // the column too: a message that folds its long words (Read more) or takes its picture's height changes the column
+      // the column too: a message that folds its long words (Show more) or takes its picture's height changes the column
       ro.observe(thread);
       ro.observe(lane);
     }
@@ -1740,11 +1739,33 @@
     // ahead, so that its tile, when one is put, stands with them in its first frame. Only the copy: the server is read by
     // the tile that shows them (previewOf) — a chat that opens where it stands reads nothing more for it. → a promise of
     // them (null — none).
-    function warm(ref) {
+    // want — the notification is about a message (the uid of its turn, 14.12.2026): the chat is drawn only with it — a copy
+    // that lacks it is not, the server's whole chat is read first (d.wantedItemOf: the copy again only when that fails or
+    // takes long), and the copy the frame opens from holds it after that read.
+    function warm(ref, want) {
       if (!ref || ref.kind === 'lex' || isNewRef(ref) || !d.keptTurnsOf) return Promise.resolve(null);
       const k = LB.refKey(ref);
       let p = previews.get(k);
       if (!p) { p = { at: 0, turns: null, reading: null, ahead: true }; previews.set(k, p); }
+      if (want && d.wantedItemOf && !(turnsOfItem(p.item) || []).some((t) => t && t.turn_uid === want)) {
+        if (p.wanted === want && p.kept) return p.kept;
+        p.wanted = want;
+        p.keptAsked = true;
+        const go = Promise.resolve(d.wantedItemOf(ref, want)).then((got) => {
+          const turns = turnsOfItem(got);
+          if (Array.isArray(turns) && turns.length) {
+            p.turns = turns.slice(-12);
+            p.item = got;
+            if (!p.ahead) d.today.refresh();
+          }
+          return p.turns;
+        }).catch(() => p.turns);
+        p.kept = go;
+        // (no reading of the tile's own meanwhile: it would draw the copy, then the server's end of the chat over it)
+        const r = go.then(() => { if (p.reading === r) p.reading = null; });
+        p.reading = r;
+        return go;
+      }
       if (p.turns) return Promise.resolve(p.turns);
       if (!p.keptAsked) {
         p.keptAsked = true;

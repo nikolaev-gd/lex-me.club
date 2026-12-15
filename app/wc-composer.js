@@ -215,6 +215,7 @@
   // descenders off until the first keystroke.
   function autoGrow() {
     global.LexComposerBox.fit(elInput, { canSend: canSend(), room: fieldRoom });
+    placePlate();
   }
 
   // How tall the field may get: the room between the top bar and the bottom
@@ -259,6 +260,7 @@
     // анимацию: pointer-events закрывает только палец и мышь.
     elSend.disabled = !sending;
     elVoice.disabled = sending || locked;
+    syncPlate();
     // A field that takes no text: nothing in the box works — no dictation, no files, no voice.
     elForm.classList.toggle('is-locked', locked);
     if (elMic) elMic.disabled = locked;
@@ -558,6 +560,7 @@
 
   // The dictation: words into the field, no voice kept (a voice message is startVoice).
   async function startRecording() {
+    recChat = typeof hooks.recordingChat === 'function' ? hooks.recordingChat() : null;
     const intent = armIntent(null);
     prepareSend();
     // The sound from the press (Gennady 23.11.2026: «the start of the phrase is lost»): the audio graph rises
@@ -776,7 +779,7 @@
   let micMenu = null;
   let micMenuClosedAt = 0;
   function pressMic() {
-    if (busy()) { stopRecording(); return; }
+    if (busy()) { stopPressed(); return; }
     if (locked) return;
     // The press that closed the menu (a press outside it) does not dictate.
     if (performance.now() - micMenuClosedAt < 400) return;
@@ -821,6 +824,66 @@
     return (r && r.__done) || Promise.resolve(false);
   }
 
+  // ── A recording pinned to its chat: the plate «→ Name» (В7.157; Gennady 14.12.2026, the canvas «Низ чата айфона», board 9)
+  //
+  // The field is one per window: a chat opened while a dictation runs takes the field, and the words of the dictation grow
+  // in the draft of their own chat (makeGrower). Then the plate over the buttons, 8 over the box, names that chat: a click
+  // leads back (the recording goes on there); the arrow sends the words to Lex in that chat and the chat on the screen stays
+  // (hooks.sendAway — the page's send of a message behind an answer, sendQueued); Stop leads there, the words in its field.
+  // The page keeps its Stop of an answer on the round button: it has no strip to free. Lengths and flags in the log only.
+  let recChat = null;   // the chat of the recording as the page named it at the press (hooks.recordingChat): key, title, go
+  let plate = null;
+  const awayNow = () => !!(recChat && busy() && !voiceRec && fieldKeyNow() !== recChat.key);
+  function stopPressed() {
+    const away = awayNow() ? recChat : null;
+    const done = stopRecording();
+    Promise.resolve(done).then(() => {
+      syncPlate();
+      if (away && typeof away.go === 'function') { console.debug('[Lex] dict: Stop away, to its chat'); away.go(); }
+    });
+  }
+  function syncPlate() {
+    if (!awayNow()) { if (plate) plate.hidden = true; return; }
+    if (!plate) {
+      plate = document.createElement('button');
+      plate.type = 'button';
+      plate.className = 'wc-return-plate';
+      plate.id = 'wc-return-plate';
+      plate.appendChild(document.createElement('span')).className = 'wc-return-plate-pill';
+      plate.addEventListener('click', (e) => {
+        e.preventDefault();
+        if (recChat && typeof recChat.go === 'function') { console.debug('[Lex] dict: the plate pressed'); recChat.go(); }
+      });
+      (elForm.parentElement || elForm).appendChild(plate);
+    }
+    const name = String(recChat.title || 'Lex');
+    plate.firstChild.textContent = `→ ${name}`;
+    plate.setAttribute('aria-label', `Back to ${name}`);
+    plate.hidden = false;
+    placePlate();
+  }
+  // Centred over the buttons of the box while it fits them; wider — it ends where they end and grows left, no wider than
+  // the box (a long name is cut with «…», the arrow stays).
+  function placePlate() {
+    if (!plate || plate.hidden) return;
+    const host = plate.offsetParent || plate.parentElement;
+    if (!host) return;
+    // The buttons on the right as they stand: while it records, Stop and the arrow of the bar; else the box's own.
+    const shown = (sel) => [...(elForm.parentElement || elForm).querySelectorAll(sel)].map((e) => e.getBoundingClientRect()).filter((b) => b.width > 0);
+    const btns = shown('.lex-dictation-stop, .lex-dictation-send');
+    const rs = btns.length ? btns : shown('.wc-composer-right');
+    if (!rs.length) return;
+    const r = { left: Math.min(...rs.map((b) => b.left)), right: Math.max(...rs.map((b) => b.right)) };
+    r.width = r.right - r.left;
+    const h = host.getBoundingClientRect();
+    const f = elForm.getBoundingClientRect();
+    plate.style.maxWidth = `${Math.round(f.width)}px`;
+    plate.style.bottom = `${Math.round(h.bottom - f.top)}px`;   // the button's 8 under the pill: the pill 8 over the box
+    const w = plate.offsetWidth;
+    const end = w <= r.width ? r.left + r.width / 2 + w / 2 : r.right;
+    plate.style.right = `${Math.round(h.right - end)}px`;
+  }
+
   // ── Полоса диктовки (lex-dictation-bar.js) ───────────────────────────────
   //
   // Крестик, волна, стоп и отправка на местах «+», поля, микрофона и круглой
@@ -828,7 +891,7 @@
   function dictBar() {
     const bar = global.LexDictationBar.attach(elInput, {
       onCancel: cancelRecording,
-      onStop: () => { stopRecording(); },
+      onStop: stopPressed,
       onSend: sendRecording,
       onLayout: () => { autoGrow(); },
       // No words until Stop (Gennady 14.12.2026): he dictates to Lex up to half an hour and needs the text only to edit
@@ -896,6 +959,7 @@
     if (voiceRec || (arming && arming.voice)) { holdRecording(); return; }
     sendWaiting = true;
     const wasLive = !!live;
+    const away = awayNow() ? recChat : null;   // pressed in another chat: the words go to theirs, this chat stays
     let placed = false;
     // The words stay hidden through the final and the send: no frame of the field between them (14.12.2026).
     const bar = dictBar();
@@ -909,8 +973,10 @@
     sendWaiting = false;
     // While Lex answers the dictated words go too: they wait behind the answer (chat_queue.sql). submit() empties the
     // field before its first await; nothing sent — the field shows what it holds.
-    if (placed) submit();
+    if (placed && away) { if (typeof hooks.sendAway === 'function') hooks.sendAway(away); }
+    else if (placed) submit();
     bar.releaseQuiet();
+    syncPlate();
   }
 
   // The bar's arrow held while the recording is kept as a voice message: stop, wait for the words and the draft, then the
@@ -1323,6 +1389,9 @@
     // The attachment strip changes what "empty" means, so it has to be able to
     // ask for a re-check.
     refresh() { draftStale(); if (elSend) syncButton(); },
+
+    // Another chat took the field (wc-app.js takeField): a recording of the chat left names it in the plate (В7.157).
+    fieldMoved() { if (elSend) syncPlate(); },
 
     // The profile of the open chat (LexChatProfile; the page gives it at every way into and out of a chat): what the
     // field has is drawn from it (LexComposer.paint), «+» and the held arrow read it.

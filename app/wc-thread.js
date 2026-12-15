@@ -547,7 +547,12 @@
     // Its words are the one body of a message as typed (format 'plain', 08.12.2026): every mark stays a sign — the stars
     // a dictation puts for a swear word are not bold — and the links, dates and every line break are found the same way.
     bubble.dataset.text = String(text == null ? '' : text);
-    bubble.append(global.LexMessage.body(el('.lex-bubble-text'), bubble.dataset.text, { format: 'plain' }));
+    const words = global.LexMessage.body(el('.lex-bubble-text'), bubble.dataset.text, { format: 'plain' });
+    // Long words fold by their lines (Show more, В7.82; Gennady 14.12.2026: «мои сообщения часто очень длинные»): the
+    // word on a line of its own under them — the time is in the row under the bubble. Kept open by the words.
+    const M = global.LexMessage;
+    bubble.append(M.readMore && M.mayFold && M.mayFold(bubble.dataset.text)
+      ? M.readMore(words, { key: `own:${bubble.dataset.text}` }) : words);
     if (opts && typeof opts.editText === 'string') bubble.dataset.editText = opts.editText;
     // Пузырь «translate» из выбранного материала (решение владельца
     // 2026-09-25): материал красным, пустая строка, допечатанное — без строки
@@ -1703,7 +1708,7 @@
 
   // ── Only what changed is drawn (30.11.2026, docs/spec/20-chat.md, «Как лента рисует себя») ─────────────────────────
   // A chat read again (a signal, a new message, an edit) is laid over the one on the screen: a message whose turn says
-  // the same keeps its very node — its selection, its open «Read more», its playing sound, its focus; only a message
+  // the same keeps its very node — its selection, its open «Show more», its playing sound, its focus; only a message
   // that is new, changed or gone is drawn or taken off. What a node was drawn from is its signature: the turn as the
   // server gave it (without what is put on the node afterwards: the model, the pictures' fresh addresses, whether an Edit
   // goes in place), the chat it belongs to and the few words of that chat its drawer reads. No signature — a node of a

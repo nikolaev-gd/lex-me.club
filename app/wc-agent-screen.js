@@ -16,7 +16,7 @@
 //                     item's `acts` — what it may do (the base decides). run shell with on:"device" — only on the Mac
 //                     whose `__lexShell.device` is the item's `device`; elsewhere the line says `device_label` («On Mac
 //                     Kenneth»). `open: true` (29.11.2026, Scribe's history as the old program had it) — a line is open
-//                     (В7.114): the meta line, the whole text (Read more over 1000 signs), the note, and the actions as
+//                     (В7.114): the meta line, the whole text (Show more past 17 lines), the note, and the actions as
 //                     a row of icon buttons under it instead of «⋯»; an action with `audio` (a shell act) is a player
 //                     in the row (the Mac sends the sound), with `options` — a menu whose value goes with the press
 //          a block's `title` — a group label over it («History», «Totals»)
@@ -336,7 +336,7 @@
     }
     // ── В7.114 an open line (Scribe's history, 29.11.2026) ─────────────────────────────────────────────────────
     // Over the text the meta line 13 (time · length · recognizer · price · on which Mac) and the state in its colour;
-    // the text 16 whole and selectable (over 1000 signs — Read more, В7.82); the note of a failure 13; under it a row of
+    // the text 16 whole and selectable (past 17 lines — Show more, В7.82); the note of a failure 13; under it a row of
     // icon buttons В7.11 (zone 44, icon 18, `--fg-muted`): the player (play/pause, the line of time, «0:12 / 1:59»),
     // Copy, Recognize again (the menu of the recognizers), Save audio, Delete. Nothing is behind «⋯».
     const busy = new Map();   // id → the time «Recognize again» was pressed (the line says «Recognizing…»)

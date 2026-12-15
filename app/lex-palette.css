@@ -66,6 +66,7 @@
 
   /* Red with a meaning: an error, ending a voice talk, leaving. The light themes keep their own #D93A3A. */
   --lex-dark-danger:        #FF6B6B;
+  --lex-dark-on-danger:     #FFFFFF;  /* the sign on a red button: the square of the Stop of the live card (2026-12-14) */
 
   /* Green with a meaning: the question mark of an order the bot is not sure of (board «Плашки», 2026-11-27);
    * 9.1:1 on the base. The light themes keep their own #1A7F45. */

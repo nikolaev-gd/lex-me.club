@@ -123,6 +123,41 @@
   }
   const inFilter = (r, f) => Array.isArray(r.filters) && r.filters.includes(f);
   const isPerson = (r) => !!r && r.kind === 'person';
+  // THE TABS OF THE ACCOUNT (Gennady 15.12.2026: a chat put into «Клиенты» on the page stood in no tab of the iPhone).
+  // The chips after All · Waiting · People are the account's row of tabs — the row of «Messengers» (own_folders.sql,
+  // `lex_messengers`, the field `messengers` of the first portion): his folders (`own:<n>`), the sections he keeps
+  // (`tab:profi`, `tab:folder:<id>`), the messengers (telegram, whatsapp, max, profi), in his order, by his names. The chip
+  // of a section keeps the section's id (`profi`, `folder:kolya`: the server's filter of the row); his folder and a
+  // messenger are chips of their own ids. A chat stands in a tab by one rule, the rule of the blocks of the board
+  // (webchat/wc-messenger.js rowsOf) and of the iPhone (`FlowStore.tabsOf`): his folder — its keys (the key of the row of
+  // lex_flow: chatKey, 'profi:<order>'), a section — the server's filter, a messenger — the channel of the chat (Profi.ru by
+  // its source: the filter `profi` of the server). What a person's row stands in besides the server's filters is laid into
+  // its `filters`, so the chips, their numbers and the lists read them as they read the rest. A server before the row (no
+  // `messengers`) — the chips of the sections, as before.
+  const CHANNELS = ['telegram', 'whatsapp', 'max'];
+  const memberKey = (r) => { const l = r && r.line; return !l ? '' : l.source === 'profi' || l.order ? `profi:${l.order}` : String(l.chatKey || ''); };
+  const channelOf = (r) => { const l = r && r.line; return !l ? '' : l.source === 'profi' || l.order ? 'profi' : String(l.channel || '').toLowerCase(); };
+  // The id of the chip of a tab of the row: a section by its own id, the rest by theirs.
+  const chipOf = (id) => (String(id).startsWith('tab:') ? String(id).slice(4) : String(id));
+  // The chips a row stands in besides the server's filters (tabs = { row: [{ id }], keysOf(id) → Set | null }).
+  function tabsOf(r, tabs) {
+    if (!isPerson(r) || !tabs || !Array.isArray(tabs.row)) return [];
+    return tabs.row.map((t) => String(t.id)).filter((id) => {
+      if (id.startsWith('own:')) { const k = tabs.keysOf ? tabs.keysOf(id) : null; return !!k && k.has(memberKey(r)); }
+      return CHANNELS.includes(id) && channelOf(r) === id;
+    });
+  }
+  // The rows with the tabs of the account laid into their filters (the server's own kept in `served`).
+  function withTabs(rows, tabs) {
+    if (!tabs) return rows;
+    return rows.map((r) => {
+      if (!isPerson(r)) return r;
+      const served = Array.isArray(r.served) ? r.served : (Array.isArray(r.filters) ? r.filters : []);
+      return Object.assign({}, r, { served, filters: served.concat(tabsOf(r, tabs)) });
+    });
+  }
+  // The rule of the tabs, for its check (dev-tools/test-lex-flow.mjs) — a global of its own, beside LexFlow.
+  global.LexFlowTabs = { tabsOf, withTabs, chipOf };
   // The rows a chip shows now (the rule of the portions above). people — the column, the main page People: the chats of
   // the people of the chip, all at once (the portions carry chats of Lex only, which it never shows).
   function shown(rows, f, cursor, people) {
@@ -288,7 +323,17 @@
     el.append(head, tiles, searchHost, chipsHost, body);
 
     let place = 'column';
-    let sections = [];       // the people's sections the server named: [{ id, title, tab }], in its order
+    let sections = [];       // the chips after All · Waiting · People: [{ id, title, tab }] — the row of tabs of the account, else `served`
+    let served = [];         // the people's sections the server named (lex_home_sections), in its order
+    let rowTabs = null;      // the row of tabs of the account: { row: [{ id, title }], keysOf(id) } (setTabs), or null — not known
+    // The chips: the row of tabs of the account when it is known (the sections stay, without a chip of their own), else the
+    // sections the server named. An account with no section of people has no chips.
+    const chipList = () => {
+      if (!rowTabs || !served.length) return served;
+      const seen = new Set();
+      const chips = rowTabs.row.map((x) => ({ id: chipOf(x.id), title: x.title, tab: true })).filter((x) => !seen.has(x.id) && seen.add(x.id));
+      return served.filter((s) => !seen.has(s.id)).map((s) => Object.assign({}, s, { tab: false })).concat(chips);
+    };
     let selected = null;
     let chosen = null;       // the chip pressed since «New chat» or a notification last put «All»
     let active = false;
@@ -308,7 +353,7 @@
       if (!o || !!r.pinned === o.on) return r;
       return Object.assign({}, r, { pinned: o.on, chat: r.chat ? Object.assign({}, r.chat, { pinned: o.on }) : r.chat });
     }));
-    const mergePinned = () => merge({ rows: withPins((answer && answer.rows) || []) }, withPins(more));
+    const mergePinned = () => merge({ rows: withTabs(withPins((answer && answer.rows) || []), rowTabs) }, withPins(more));
     // What this window did to a chat of a person and shows at once (02.12.2026, «Своё эхо»): read here, or a text sent
     // to the client. key (the chat's key) → { read, sent: { text, at }, until }. The echo of that write reads no list
     // (wc-app.js), so the line takes it here; a later answer of the server that has it already takes the mark off.
@@ -987,13 +1032,25 @@
       // A row of lex_flow drawn as this list draws it (the lists and folders of the board, wc-messenger.js).
       rowOf: (r) => lineOf(r),
       // The people's sections with a chip: [{ id, title }] (the folders a tile of the board can show).
-      get chips() { return sections.filter((s) => s.tab).map((s) => ({ id: s.id, title: s.title })); },
+      get chips() { return served.filter((s) => s.tab).map((s) => ({ id: s.id, title: s.title })); },
       // The account has chats with people (decision 14): «Today» and «Flow» are its.
       get hasPeople() { return sections.length > 0; },
       get hasTabs() { return sections.length > 0; },
       setSections(list) {
-        sections = (Array.isArray(list) ? list : []).filter((s) => s && isPeopleSection(s.id))
+        served = (Array.isArray(list) ? list : []).filter((s) => s && isPeopleSection(s.id))
           .map((s) => ({ id: s.id, title: s.title || s.id, tab: s.tab !== false }));
+        sections = chipList();
+        select(known(chosen) ? chosen : ALL, true);
+      },
+      // The row of tabs of the account (webchat/wc-folders.js, what it shows now — a command laid over the server's state):
+      // t = { row: [{ id, title }], keysOf(id) }, null — not known (a server before it). The chips and what a row stands in.
+      setTabs(t) {
+        const next = t && Array.isArray(t.row) ? { row: t.row.map((x) => ({ id: String(x.id), title: String(x.title || '') })), keysOf: t.keysOf } : null;
+        const sig = (v) => (v ? JSON.stringify(v.row.map((x) => [x.id, x.title, x.id.startsWith('own:') && v.keysOf ? [...(v.keysOf(x.id) || [])].sort() : 0])) : '');
+        if (sig(next) === sig(rowTabs)) return;
+        rowTabs = next;
+        sections = chipList();
+        rows = mergePinned();
         select(known(chosen) ? chosen : ALL, true);
       },
       select,

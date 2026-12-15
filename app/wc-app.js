@@ -369,6 +369,30 @@
   const boardKeptItemOf = (ref) => (ref.order ? kept('profi_item', { p_order: Number(ref.order) })
     : kept('folder_item', { p_chat_key: ref.chatKey })).catch(() => null);
   const boardKeptTurnsOf = (ref) => boardKeptItemOf(ref).then(turnsOfRead).catch(() => null);
+  // ── A notification of a message opens its chat with that message in its first frame (14.12.2026, Gennady: the chat
+  // stood from the copy read before the message came, then the server's reading put the bubble at the end and the feed rose
+  // by its height; Telegram and Signal write the message into the device's database before the banner shows, so the chat
+  // has it in its first frame — Telegram-iOS NotificationService.swift). The notification names the turn of its message
+  // (`ref`, push-decide.ts). The copy that holds that turn opens at once, as before; one that lacks it is not drawn: the
+  // chat is read first (the read is kept as the chat's copy by the call layer, lex-reads.js), while what stands on the
+  // screen stays. A read that failed or took longer than FRESH_MAX_MS — the copy, as before; the server's answer comes
+  // after it in place. A press is no notification: it opens from the copy at once. The iPhone keeps the same rule.
+  const FRESH_MAX_MS = 3000;
+  const wantOf = (lex) => (lex && !lex.press && typeof lex.ref === 'string' && lex.ref ? lex.ref : '');
+  const holdsTurn = (item, uid) => {
+    const turns = turnsOfRead(item);
+    return !!turns && turns.some((t) => t && (t.turn_uid === uid || t.uid === uid));
+  };
+  // The server's answer, or null on a failure or past FRESH_MAX_MS (the read goes on and lands in the copy).
+  const freshOrNull = (read) => Promise.race([Promise.resolve().then(read).catch(() => null),
+    new Promise((resolve) => setTimeout(() => resolve(null), FRESH_MAX_MS))]);
+  // The whole chat (the same read as its opening, so the copy its frame opens from holds it too).
+  const chatItemRead = (ref) => (ref.order ? newsRpc('profi_item', { p_order: Number(ref.order) })
+    : newsRpc('folder_item', { p_chat_key: ref.chatKey, p_limit: WcHistory.folderLimit(ref.chatKey) }));
+  // The item a chat of the board asked by a notification draws from (wc-board-chat.js warm): the copy that holds the
+  // message, else the server's, else the copy.
+  const boardWantedItemOf = (ref, want) => boardKeptItemOf(ref).then((copy) => (holdsTurn(copy, want) ? copy
+    : freshOrNull(() => chatItemRead(ref)).then((got) => (got && got.chat ? got : copy))));
   const loadMoreConversations = () => loadConversations(false);
 
   function currentItem() {
@@ -2173,7 +2197,7 @@
     remember: (undo, label) => today.remember(['*'], undo, label),
     blocks: (id) => today.dropTiles(foldersAt(id)),
     say: (text) => toast(text, { error: true }),
-    onChange: () => { if (lists) lists.foldersChanged(); if (catalog) catalog.refresh(); today.sweep(); renameChips(); },
+    onChange: () => { if (lists) lists.foldersChanged(); if (catalog) catalog.refresh(); today.sweep(); renameChips(); tabsToFlow(); },
   }) : null;
   // The chips of Flow name a section with a tab as the row names its tab (the owner's name, lex_messengers_tab_name): the
   // server's next lex_home_sections says the same; till then a rename in this or another window shows here at once.
@@ -2183,6 +2207,13 @@
     const t = x && folders && x.id ? folders.titleOf(`tab:${x.id}`) : '';
     return t && t !== x.title ? Object.assign({}, x, { title: t }) : x;
   });
+  // The chips of Flow are the row of tabs of the account (lex-flow.js setTabs, 15.12.2026): what the row shows now, a
+  // command of this window laid over the server's state; not known (a server before it) — the sections, as before.
+  let flowMade = false;
+  function tabsToFlow() {
+    if (!flowMade) return;
+    flow.setTabs(folders && folders.known ? { row: folders.row, keysOf: (id) => folders.keysOf(id) } : null);
+  }
   function renameChips() {
     if (!chipsFrom) return;
     const named = chipsNamed(chipsFrom);
@@ -2245,6 +2276,8 @@
     fillTitles: (items) => { WcBus.call('WC_FILL_TITLES', { items }).catch(() => {}); },
     notify: (text) => toast(text, { error: true }),
   });
+  flowMade = true;
+  tabsToFlow();
   // The base hears that a task chat was read: when he read it (answerRead: his first action in it after the word, «down»,
   // his word) or made it with his first word — never by the opening or a tile coming
   // on the screen (Gennady 08.12.2026). Only the chat looked at (a tile of the board not on the screen reads nothing).
@@ -2663,7 +2696,7 @@
     onLayout: () => { Promise.resolve().then(() => { if (!today.busy) syncTiles(); if (catalog) catalog.refresh(); boardMoved(); }); },
     onPaint: () => boardMoved(),
     lists: listsFor,
-    // The grid of tiles (29.11.2026, «Сетка плиток»): «Open as a block» of a row; no ⋯ (05.12.2026) — what a tile's content
+    // The grid of tiles (29.11.2026, «Сетка плиток»): a row goes out by a drag; no ⋯ (05.12.2026) — what a tile's content
     // can do comes by a right click on it (contentItems: its section, its chat; never its size, place or removal).
     menu: (anchor, items) => WcUI.menu(anchor, items),
     contentItems: (id) => tileContentItems(id),
@@ -2973,6 +3006,7 @@
     keptTurnsOf: (ref) => boardKeptTurnsOf(ref),
     turnsOf: (ref) => boardTurnsOf(ref),
     keptItemOf: (ref) => boardKeptItemOf(ref),
+    wantedItemOf: (ref, want) => boardWantedItemOf(ref, want),
     itemOf: (ref) => boardItemOf(ref),
     forwardOf: (uid) => (profiChat && typeof profiChat.forwardOf === 'function' ? profiChat.forwardOf(uid) : null),
     copyFile: (path, key, name) => global.LexFileAttach.webCopy(path, key, name).then((r) => (r && r.ok ? r : null)),
@@ -3225,7 +3259,7 @@
     return items.concat(chat.filter((x) => !items.some((y) => y.label === x.label)));
   }
   // …and what the tile itself opens: a chat tile — its chat on the whole place, Unmerge of a merged one, its own window
-  // (boardChat.itemsOf); a unit — «Open as a block» of what stands open in it; any other tile — its own window.
+  // (boardChat.itemsOf); a unit — its «Activity» when its head has no room; any other tile — its own window.
   function tileOwnItems(t) {
     if (global.LexBoard.isChat(t)) return boardChat && boardChat.itemsOf ? boardChat.itemsOf(t) : [];
     const pull = boardUnit ? boardUnit.blockItems(t.id) : [];
@@ -3257,8 +3291,6 @@
   }
   // «Add to folder ›» of the menu of a chat: a folder made there is picked in the tile of the row of tabs the line stands in.
   if (global.LexChatMenu && folderUi) global.LexChatMenu.folders = (key, row) => folderUi.chatItem(key, lists.tabOf(row) || (() => {}));
-  // «Open as a block» in the menu of a line of a tile of the board (wave 4): the line pulled out without a mouse.
-  if (global.LexChatMenu) global.LexChatMenu.more = (row) => (row && row.closest && row.closest('#wc-today') ? today.pullItems(row) : []);
   // «Add block» (Gennady 05.12.2026, variant A): the menu at the empty cell pressed, the cell kept as the slot.
   catalog = global.WcBoardAdd ? global.WcBoardAdd.create({
     tiles: () => today.tiles(),
@@ -4117,7 +4149,8 @@
     // Standing on this board already: it is lit at once — its reading goes on in its own place, nothing waits for it.
     const words = thingHolds(thing);
     const stands = words.length > 0 && boardHolds().some((x) => words.includes(x));
-    const capped = (p) => Promise.race([Promise.resolve(p).catch(() => null), new Promise((resolve) => setTimeout(resolve, AHEAD_MS))]);
+    // (a chat asked for a message its copy lacks waits for the server's reading of it: FRESH_MAX_MS)
+    const capped = (p) => Promise.race([Promise.resolve(p).catch(() => null), new Promise((resolve) => setTimeout(resolve, thing.want ? FRESH_MAX_MS + 100 : AHEAD_MS))]);
     const read = ahead(thing);
     await Promise.all([today.knowSpace(today.space), stands ? null : read].map(capped));
     if (!wanted()) return true;
@@ -4143,7 +4176,7 @@
   function ahead(thing) {
     if (!thing) return null;
     try {
-      if (thing.ref && boardChat && boardChat.warm) return boardChat.warm(listedRef(thing.ref));
+      if (thing.ref && boardChat && boardChat.warm) return boardChat.warm(listedRef(thing.ref), thing.want || '');
       if (thing.section === 'profi' && thing.at === 'feed') return readAhead('profi_feed', { p_limit: 60 });
     } catch (e) { console.warn('[wc] ahead:', e && e.message); }
     return null;
@@ -4419,7 +4452,7 @@
     }
     if (!lex.agent && lex.whois === true) {
       const place = await whoisPlace(lex, key, wanted);
-      if (place) return thingNow(place);
+      if (place) return thingNow(wantOf(lex) ? Object.assign(place, { ref: lex.ref }) : place);
     }
     return thingNow(lex);
   }
@@ -4439,7 +4472,7 @@
       if (feed === true) return { section: 'profi', at: 'feed', order };
       const ref = Object.assign(key === `__lex_profi__${order}` ? {} : { chatKey: key }, { order, source: 'profi', tab: 'profi', title: 'Chat' });
       // A draft after a call (В7.42): the discussion shown, on the draft.
-      return { ref, place: kind === 'profi_call_draft' ? { view: 'chat', kind, chatKey: key, order } : null, orderLater: feed === undefined ? order : null };
+      return { ref, place: kind === 'profi_call_draft' ? { view: 'chat', kind, chatKey: key, order } : null, orderLater: feed === undefined ? order : null, want: wantOf(lex) };
     }
     if (kind === 'profi_alert' || key === BOT_KEY) return { ref: BOT_REF() };
     if (WcHistory.isEmFeedKey(key)) {
@@ -4465,7 +4498,7 @@
       const a = ensureSection('agents').agent(String(lex.agent));
       return { ref: { kind: 'folder_message', chatKey: key, agent: String(lex.agent), title: (a && a.name) || 'Agent' } };
     }
-    if (WcHistory.isFolderKey(key) && lex.folder) return { ref: { chatKey: key, folder: String(lex.folder), source: 'folder', title: 'Chat' } };
+    if (WcHistory.isFolderKey(key) && lex.folder) return { ref: { chatKey: key, folder: String(lex.folder), source: 'folder', title: 'Chat' }, want: wantOf(lex) };
     return key ? { ref: { kind: 'lex', chatKey: key, title: 'Chat' } } : null;
   }
   // An order chat whose line said nothing of its reply: once the chat stands, the feed is asked; its reply waits there — New
@@ -4551,8 +4584,10 @@
     // revealMessage: the chat's own way to a message, no scroll of its own). A press on the word itself opens the task chat.
     if (lex.kind === 'agent_in_chat' && typeof lex.chatKey === 'string' && lex.chatKey) {
       const order = lex.order != null && lex.order !== '' ? String(lex.order) : '';
+      // (its `ref` goes with it: the chat opens with that word in its first frame — wantOf)
       const to = order ? { kind: 'profi_message', chatKey: lex.chatKey, order }
         : { kind: 'folder_message', chatKey: lex.chatKey, ...(lex.folder ? { folder: String(lex.folder) } : {}) };
+      if (wantOf(lex)) to.ref = lex.ref;
       if (await openFromNotification(to, o)) return true;
       const ref = typeof lex.ref === 'string' && lex.ref ? lex.ref : '';
       if (!ref) return false;
@@ -4635,6 +4670,7 @@
       // says nothing — the feed is asked first, as before.
       const said = lex.press ? lex.feed : listedFeed(order);
       const how = lex.press || said === false ? { from: 'people', press: true, feed: said } : { from: 'people', fresh: true };
+      if (wantOf(lex)) how.want = wantOf(lex);
       await ensureSection('profi').openOrder(order, kind === 'profi_call_draft' ? Object.assign(how, { showLex: true }) : how,
         (text) => toast(text, { error: true }));
       return;
@@ -4685,12 +4721,12 @@
     }
     const now = await whoisPlace(lex, key, wanted);
     if (!wanted()) return;
-    if (now) { await openFromNotificationTo(now); return; }
+    if (now) { await openFromNotificationTo(wantOf(lex) ? Object.assign(now, { ref: lex.ref }) : now); return; }
     // A message of a folder (folder_message): its chat, as a press on its line on the main page opens it.
     const folderId = lex.folder ? `folder:${lex.folder}` : '';
     if (WcHistory.isFolderKey(key) && SECTIONS[folderId]) {
       ensureSection(folderId);
-      await openFolderChat(folderId, key, wanted, null, null);
+      await openFolderChat(folderId, key, wanted, null, null, undefined, wantOf(lex));
       return;
     }
     // Any other chat: a conversation with the model, with the arrow to the main page when there is one.
@@ -5467,6 +5503,7 @@
       if (d && d.attach) WcAttach.restore(d.attach);
     } finally { restoring -= 1; }
     paintAddressee();
+    if (typeof WcComposer.fieldMoved === 'function') WcComposer.fieldMoved();
   }
   // A new chat got its key from the server (its first message, the voice, the dictation): the draft
   // typed meanwhile is that chat's.
@@ -5950,6 +5987,18 @@
         if (keep) keep(copy);
       }
     }
+    // A notification of a message (opts.want, the uid of its turn) that what is held lacks: the device's copy, when it
+    // holds it, else the server's answer first (FRESH_MAX_MS) — the copy only when that fails.
+    const want = opts && typeof opts.want === 'string' ? opts.want : '';
+    if (want && held && held.chat && !holdsTurn(held, want)) {
+      const copy = held === heldNow ? await kept('profi_item', { p_order: order }).catch(() => null) : null;
+      const got = holdsTurn(copy, want) ? copy : await freshOrNull(() => newsRpc('profi_item', { p_order: order }));
+      if (!wanted()) return;
+      if (got && got.chatKey && got.chat) {
+        held = got;
+        if (keep) keep(got);
+      }
+    }
     if (held && held.chatKey && held.chat) {
       const chat = makeProfiChat(order, held, keep, opts);
       await WcBus.call('WC_PROFI_CHAT', { key: held.chatKey, modelId: held.modelId, order });
@@ -6163,7 +6212,8 @@
   // The section of the folder chat opened last (placeNow: the place the window comes back to).
   let folderOfChat = null;
   // back — the way back from the chat: the main page, or the folder of its agent (the section «Agents»).
-  async function openFolderChat(sectionId, key, wanted, heldNow, keepIt, backTo) {
+  // want — a notification of a message (the uid of its turn): a copy without it is not drawn (openProfiOrder, FRESH_MAX_MS).
+  async function openFolderChat(sectionId, key, wanted, heldNow, keepIt, backTo, want) {
     folderOfChat = { key, sectionId };
     const back = backTo || mainTarget();
     // A copy read before more came unread than it holds (read ahead with 80, the chat has 150 unread now) is not shown:
@@ -6179,6 +6229,16 @@
       if (copy && copy.chatKey && copy.chat && !short(copy)) {
         held = copy;
         if (keepIt) keepIt(copy);
+      }
+    }
+    if (want && held && held.chat && !holdsTurn(held, want)) {
+      const copy = held === heldNow ? await kept('folder_item', { p_chat_key: key }).catch(() => null) : null;
+      const got = holdsTurn(copy, want) && !short(copy) ? copy
+        : await freshOrNull(() => newsRpc('folder_item', { p_chat_key: key, p_limit: WcHistory.folderLimit(key) }));
+      if (!wanted()) return;
+      if (got && got.chatKey && got.chat) {
+        held = got;
+        if (keepIt) keepIt(got);
       }
     }
     if (held && held.chatKey && held.chat) {
@@ -6394,7 +6454,9 @@
     const d = chat && chat.data;
     if (!d || !d.chatKey) return { key: state.conversationId || null, can: false };
     const quote = (reply && reply.quoteUid) || null;
-    const can = !!(chat.folder && global.WcHistory && typeof WcHistory.canSendVoice === 'function')
+    // A chat of a person in a folder, or an order chat of Profi.ru (14.12.2026: a chat of a client is a chat of a person):
+    // where the answer goes decides (WcHistory.canSendVoice).
+    const can = !!(global.WcHistory && typeof WcHistory.canSendVoice === 'function')
       && !(reply && reply.editUid) && !(quote && WHOIS_TURN.test(quote)) && WcHistory.canSendVoice(d, quote);
     const group = d.kind === 'group';
     const at = typeof chat.attachedAddress === 'function' ? chat.attachedAddress('telegram') : '';
@@ -6415,11 +6477,15 @@
     if (!chat || !chat.data || !chat.data.chatKey || !rec || !rec.blob) return false;
     const key = chat.data.chatKey;
     const chip = { kind: 'voice', name: 'Voice message', mime: rec.blob.type || 'audio/webm', bytes: rec.blob.size, local: true };
+    // An order chat (order_chat_media.sql): the bubble carries the number of its press from the start — the server's window
+    // of this number ('profi:direct:<op>') takes its place, as with words sent now (lex-profi.js sendNow).
+    const order = !chat.folder;
+    let opId = order && global.LexTurnId && typeof global.LexTurnId.newOpId === 'function' ? global.LexTurnId.newOpId() : null;
     const local = typeof chat.localSend === 'function' ? chat.localSend({ text: '', files: [chip],
+      ...(opId ? { op: String(opId).toLowerCase() } : {}),
       quoteUid: quoteUid || null, quoteText: (piece && piece.text) || null }) : null;
     if (quoteUid && reply && reply.quoteUid === quoteUid) setReply(null);
     WcThread.scrollToEnd();
-    let opId = null;
     let file = null;
     const failed = (note) => {
       if (!local) { toast('Not sent. ' + note, { error: true }); return; }
@@ -6450,7 +6516,8 @@
       if (out && out.file) file = out.file;
       if (out && out.send && out.send.test) toast('The folder is in the test mode: the voice message went to your test chat.');
       if (local) chat.localSet(local, { state: 'taken' });
-      refreshFolderChat().catch((e) => console.warn('[wc] folder chat:', e && e.message));
+      const again = order ? refreshProfiChat() : refreshFolderChat();
+      Promise.resolve(again).catch((e) => console.warn('[wc] chat after a voice:', e && e.message));
       return true;
     };
     return go();
@@ -6657,10 +6724,12 @@
       if (!c || !c.chatKey) { toast('This chat is not in Lex.', { error: true }); return null; }
       return { kind: 'folder_message', chatKey: c.chatKey, agent: task[1] };
     }
-    // A person, a group, a chat of a person not recognized yet (p:…, g:…, n:…): his chat of the folders.
+    // A person, a group, a chat of a person not recognized yet (p:…, g:…, n:…): his chat of the folders; a client of
+    // Profi.ru lives in the chat of his order — the server gives his latest one (folder_chat_by_ref_order.sql).
     if (/^[pgn]:/.test(ref)) {
       const found = await newsRpc('folder_chat_by_ref', { p_ref: ref });
       if (!found || !found.chatKey) { toast('This person has no chat in Lex.', { error: true }); return null; }
+      if (found.order) return placeOfMoved(found);
       return { kind: 'folder_message', chatKey: found.chatKey, folder: found.folder || '' };
     }
     // Any other key of a chat of Lex (a chat of Lex, a feed, a chat of the folders by its key).
@@ -7195,6 +7264,48 @@
   // The send of a turn → its record of speed, until the server takes the turn (STREAM_SERVER_TURN) or it fails.
   const sendActs = new Map();
 
+  // The profile of a chat (LexChatProfile): where its arrow and its held arrow send.
+  function profileOfChat(chat) {
+    return chat && chat.data && global.LexChatProfile ? global.LexChatProfile.profileOf(chat.data.chatKey, chat.data) : null;
+  }
+  // Where the arrow of a chat sends its words: 'agent' — the door of an agent not turned yet; 'whois' — the line «Reply to
+  // Lex» of «Кто это» over the field; 'refused' — a folder chat that takes no messages now; 'lex' — a turn to Lex. One answer
+  // for the arrow of the field (send) and for the arrow of a recording pressed in another chat (sendAway).
+  function arrowWay(chat, rep, profile = profileOfChat(chat)) {
+    if (profile && profile.send === 'agent') return 'agent';
+    if (chat && rep && WHOIS_TURN.test(rep.quoteUid || '') && typeof chat.whoisSending === 'function') return 'whois';
+    // A chat whose held arrow sends to nobody (an agent's) is not asked whether a person takes messages.
+    if (chat && chat.folder && !(profile && profile.hold !== 'person') && (!chat.data || !chat.data.send)) return 'refused';
+    return 'lex';
+  }
+  // The chat of the field now, as a recording begun in it names it for the plate «→ Name» (wc-composer.js, В7.157): its key,
+  // its conversation, its name, the way back to it and whether its arrow sends to Lex. null — a chat with no way back yet (a
+  // new chat not sent: its first word makes it).
+  function fieldChatNow() {
+    const key = fieldKey;
+    const conv = state.conversationId;
+    if (!key || key === newChatKey() || !conv) return null;
+    const chat = profiChat;
+    const titleEl = document.querySelector('#wc-chat-title .wc-chat-title-main') || document.getElementById('wc-chat-title');
+    const title = (chat && chat.data && (chat.data.title || chat.data.client)) || (titleEl && titleEl.textContent.trim()) || 'Lex';
+    const order = chat && chat.order && String(conv).startsWith('__lex_profi__') ? String(chat.order) : null;
+    return { key, conv, title, lex: arrowWay(chat, replyOfField()) === 'lex', go: () => openLexLink(order ? `order/${order}` : `chat/${conv}`) };
+  }
+  // The arrow of a recording pressed while another chat holds the field (Gennady 14.12.2026, board 9: «ты остаёшься, где
+  // был»): the words — grown in the draft of their chat (wc-composer.js makeGrower) — go to Lex in that chat by the page's
+  // send of a message to a chat by its key (sendQueued, «queue»: now, or behind an answer being written there), and the chat
+  // on the screen stays. The answer comes there with the mark of the new. A chat whose arrow does not send to Lex opens with
+  // the words in its field. Nothing goes to a person (В7.23). Lengths only in the log.
+  function sendAway(t) {
+    const D = global.LexDrafts;
+    const d = D && t && t.key ? D.get(t.key) : null;
+    const text = String((d && d.text) || '').trim();
+    if (!t || !text) return;
+    if (!t.lex) { t.go(); return; }
+    D.put(t.key, { text: '', reply: (d && d.reply) || null, attach: (d && d.attach) || null });
+    console.debug(`[Lex] send away: ${text.length} chars to a chat not on the screen`);
+    void sendQueued(text, null, t.key, null, { opId: global.LexTurnId.newOpId(), conv: t.conv, images: [], files: [], away: true });
+  }
   async function send(text, opts) {
     // The line of Edit stands over the field: the arrow edits that message at the person (19.11.2026).
     if (reply && reply.editUid) { await (reply.editTurn ? sendEdit(text) : submitEdit(text)); return; }
@@ -7249,9 +7360,9 @@
     }
     // Where the arrow of a chat sends is its profile: to the model by the one way below. A task chat of an agent the
     // server has not turned yet sends its words by the door of the agents.
-    const profile0 = chat0 && chat0.data && global.LexChatProfile
-      ? global.LexChatProfile.profileOf(chat0.data.chatKey, chat0.data) : null;
-    if (profile0 && profile0.send === 'agent' && !(opts && opts.mode)) {
+    const profile0 = profileOfChat(chat0);
+    const way0 = arrowWay(chat0, reply0, profile0);
+    if (way0 === 'agent' && !(opts && opts.mode)) {
       dropEarly();
       if (act) act.fresh(true, 'agent');
       await sendToAgent(chat0, key0, text, opts, reply0);
@@ -7259,8 +7370,7 @@
     }
     // The agent «Кто это»: with the line «Reply to Lex» of its message over the field the words go to the agent of that case,
     // nowhere else (a picture or a file of the field stays in it) — in a chat of a folder and in an order chat.
-    const line0 = chat0 && reply0 && WHOIS_TURN.test(reply0.quoteUid || '') && typeof chat0.whoisSending === 'function';
-    if (line0) {
+    if (way0 === 'whois') {
       dropEarly();
       if (act) act.fresh(true, 'whois');
       await sendWhois(chat0, key0, text, reply0.quoteUid, reply0);
@@ -7276,7 +7386,7 @@
       return;
     }
     // A chat whose held arrow sends to nobody (an agent's) is not asked whether a person takes messages.
-    if (profiChat && profiChat.folder && !(profile0 && profile0.hold !== 'person') && (!profiChat.data || !profiChat.data.send)) {
+    if (way0 === 'refused') {
       dropEarly('chat takes no messages');
       giveBack(key0, text || '', reply0);
       toast('This chat takes no messages now.', { error: true });
@@ -7554,7 +7664,7 @@
       progress: typeof e.progress === 'function' ? (cb) => e.progress(cb) : undefined });
     // In the clean view of a chat of a person, a group or an order this message and its answer are seen, as a message sent
     // when Lex is quiet (lex-profi.js, fresh): else its pale bubble and its answer stand hidden (07.12.2026, Gennady's order chat).
-    if (profiChat && profiChat.newTalk) profiChat.newTalk([global.LexTurnId.userTurnUid(opId), global.LexTurnId.assistantTurnUid(opId)]);
+    if (profiChat && profiChat.newTalk && !(again && again.away)) profiChat.newTalk([global.LexTurnId.userTurnUid(opId), global.LexTurnId.assistantTurnUid(opId)]);
     const node = again ? null : WcThread.waitUser(turn.visible, opId, {
       images: images.filter((i) => i.previewUrl).map((i) => ({ src: i.previewUrl, width: i.width, height: i.height })),
       files: shownFiles,
@@ -7588,7 +7698,7 @@
     }
     try {
       await WcBus.call('WC_SEND', {
-        requestId, opId, pressedAt: Date.now(), conversationId: conv, queue: true,
+        requestId, opId, pressedAt: Date.now(), conversationId: conv, queue: true, ...(again && again.away ? { away: true } : {}),
         text: turn.sent, picks: turn.picks || null, pickFrom: null, images, files,
         mode, slotId: (opts && opts.slotId) || null,
         modelId: (opts && typeof opts.modelId === 'string') ? opts.modelId : '',
@@ -10054,6 +10164,8 @@
       // own chat's draft (wc-composer.js makeGrower).
       fieldKey: () => fieldKey,
       draftOf: (key) => (global.LexDrafts && key ? LexDrafts.get(key) : null),
+      recordingChat: () => fieldChatNow(),
+      sendAway: (t) => sendAway(t),
       wordsElsewhere: (key, text) => {
         const D = global.LexDrafts;
         if (!D || !key) return;

@@ -57,6 +57,8 @@
   // the interface is not on the stack.
   let sessionId = null;
   let sessionInFlight = null;
+  // The session of each chat opened here (WC_LOAD_CONVERSATION): a turn to a chat that is not the open one takes its own.
+  const sessionOfChat = new Map();
 
   function ensureSession() {
     if (sessionId != null) return Promise.resolve(sessionId);
@@ -788,6 +790,7 @@
     // lex_em_feed_open (WC_EM_FEED).
     const sid = (emFeed && emFeed.key === m.id) ? emFeed.sessionId : WcHistory.sessionIdOfKey(m.id);
     if (sid != null && opens()) sessionId = sid;
+    if (sid != null) sessionOfChat.set(m.id, sid);
 
     // Деньги беседы (list_chat_money): модель каждого ответа — для подписи
     // кнопки модели под ответом (реплика её не несёт), и, разработчику, цены
@@ -1437,6 +1440,8 @@
     // that the conversation is not a row anywhere — which is why a brand-new
     // chat has no id for the sidebar to show.
     let convId = m.conversationId;
+    let awayTurns = null;
+    let awaySession = null;
     if (!convId) {
       // The session row made while the message was written (WC_PREPARE), when there is one.
       const ahead = preparedSession;
@@ -1446,6 +1451,12 @@
       const sid = await ensureSession();
       convId = WcHistory.keyForSession(sid);
       setOpen(convId, []);
+    } else if (openId !== convId && m.away) {
+      // A turn to a chat not on the screen (the arrow of a recording pressed in another chat, wc-app.js sendAway): its own
+      // list, the open chat's state untouched — what the page has open (openId, its session, its turns) stays the open
+      // chat's for its dictation and its next turn. The turn is paid and written under its chat's session (turnSessionId).
+      awayTurns = normalizeTurns((await WcHistory.conversation(convId)).lesson);
+      awaySession = sessionOfChat.get(convId) ?? ((emFeed && emFeed.key === convId) ? emFeed.sessionId : WcHistory.sessionIdOfKey(convId));
     } else if (openId !== convId) {
       // Opened from history in another tab, or the page reloaded mid-thread.
       const conv = await WcHistory.conversation(convId);
@@ -1462,7 +1473,7 @@
     // ответ переезжают из списка урока в беседу заготовки.
     const apartOwn = (m.threadKey && global.LexApart && global.LexApart.belongsTo(m.threadKey, convId)) ? m.threadKey : null;
     let writeKey = apartOwn || convId;
-    let buf = apartOwn ? (openApart.get(apartOwn) || []) : openTurns;
+    let buf = apartOwn ? (openApart.get(apartOwn) || []) : (awayTurns || openTurns);
     if (apartOwn && !openApart.has(apartOwn)) openApart.set(apartOwn, buf);
 
     const prompt = await WcStore.get(['activeChatPromptId']);
@@ -1790,6 +1801,7 @@
         ...(!m.picks && m.pickFrom ? { pickBlockFrom: String(m.pickFrom) } : {}),
         surface: 'standalone',
         source: 'webchat',
+        ...(awaySession != null ? { turnSessionId: awaySession } : {}),
         asks: 1,   // this build draws the window of a button (ask:<n>, lex-draft-box.js): the base may put one
         turnIndex: buf.length - 1,
         // An order chat is built by the server: the monitor writes turns into it too. So is

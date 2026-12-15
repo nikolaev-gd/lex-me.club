@@ -2345,7 +2345,11 @@
           // old raw read misattributed a superchat call on a video tab to the video
           // session, and sent null off-video → finalizeCall dropped it unbilled
           // (calls.session_id is NOT NULL). See docs/BILLING-METERING-DESIGN.md §2.4.
-          sessionId: lessonSessionId != null ? lessonSessionId : resolveCallSessionId(sessionTab, surfaceForProxy, bucketForProxy),
+          // A turn of the page to a chat that is not the open one names that chat's session (chatOptions.turnSessionId,
+          // webchat/wc-backend.js runSend): paid and written there, the open chat's own session untouched.
+          sessionId: lessonSessionId != null ? lessonSessionId
+            : (chatOptions && Number.isSafeInteger(chatOptions.turnSessionId) && chatOptions.turnSessionId > 0) ? chatOptions.turnSessionId
+              : resolveCallSessionId(sessionTab, surfaceForProxy, bucketForProxy),
           videoId: extractRealVideoId(videoId),
           // ── Материал урока ───────────────────────────────────────────────
           // Ключ беседы ЦЕЛИКОМ и НЕОБРЕЗАННЫЙ: по его форме сервер решает, что

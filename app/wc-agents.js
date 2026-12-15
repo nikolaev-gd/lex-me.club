@@ -1790,7 +1790,7 @@
       },
       agentLine(a, open) {
         const row = S.agentRow(Object.assign(lineOf(a), { onClick: open }));
-        // The menu of its line in the section, and «Open as a block» of the board (lex-chat-menu.js `more`).
+        // The menu of its line in the section (lex-chat-menu.js).
         if (global.LexChatMenu) global.LexChatMenu.attach(row, () => menuOf(a));
         return row;
       },

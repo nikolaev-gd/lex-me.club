@@ -207,7 +207,7 @@
     const src = bubble.dataset.lexSrc;
     if (src == null) return;
     // Text and news are the one body of a message (LexMessage.body): in one's own bubble it is the node inside it.
-    const host = (bubble.querySelector && bubble.querySelector(':scope > .lex-body')) || bubble;
+    const host = (bubble.querySelector && bubble.querySelector(':scope > .lex-body, :scope > .lex-more > .lex-more-text > .lex-body')) || bubble;
     if (bubble.dataset.lexKind === 'markdown') global.LexMessage.body(host, src);
     // One's own words: as typed, every mark a sign (format 'plain').
     else if (bubble.dataset.lexKind === 'plain') global.LexMessage.body(host, src, { format: 'plain' });

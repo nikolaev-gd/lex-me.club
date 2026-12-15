@@ -44,8 +44,8 @@
 //     the row pales and stays, the board does not change a frame. Over a free cell — a slot «Release to place here»; let go
 //     there — a tile 2 × 2 stands over it and its frame lights for a moment; let go anywhere else or Escape — the card flies
 //     back. Over the middle of a chat tile — a tab of it; over the middle of a unit that holds the chat (o.dockable) — it
-//     opens there (o.dock); the thing on this screen already — that tile is lit, no second one. A right click or the key
-//     of the menu — «Open as a block» (o.place);
+//     opens there (o.dock); the thing on this screen already — that tile is lit, no second one. No «Open as a block» in a
+//     menu (Gennady 15.12.2026): only the drag (o.place);
 //   • no ⋯ and no menu of a tile (Gennady 05.12.2026, «Плитка без меню ⋯»): a press in a tile (anywhere but a field) makes
 //     it the active one — its frame 2 of --fg; Delete or Backspace then takes it off (the owner's o.remove, onKey), ⌘Z
 //     brings it back to the same cells at the same size; a press elsewhere or Escape — none is active;
@@ -118,7 +118,7 @@
 //        window — a block or a row let go beyond the edge of the window: window({ kind, id, block, ref }, { x, y } on the
 //          screen) → true when it opened a window of its own (the board does not change)
 //        → { el, layout, setLayout(l, still), refresh(), still(render), focus(id), unfocus(), focused, busy, carry(e, spec),
-//            dropAt(block, x, y), setLocked(on), hidden, cols, aim(cell | null), free, reveal, light, pullItems,
+//            dropAt(block, x, y), setLocked(on), hidden, cols, aim(cell | null), free, reveal, light,
 //            lexUp, raiseLex(on) (it grows out of the button), swapLex() (a new thing in it dissolves in), fold(), lexAnswered() }
 //        THE WHOLE BOARD (04.12.2026, docs/spec/20-chat.md, «Полный экран плитки»): a tile stands over the board with its ⋯
 //          (more(id, anchor, { full: true })) and the exit button on the right of its head; the corner of Lex folds into a
@@ -2049,27 +2049,9 @@
       c.move(ev);
       return { cancel: c.cancel };
     };
-    // «Open as a block» (no mouse): the menu of a row, the head of a column — the thing as a tile of its own (o.place), or
-    // the tile it stands in lit. → [] when that node carries nothing.
-    function pullItems(n) {
-      const src = n && n.closest ? n.closest(`${rowSel}, ${HPULL}`) : null;
-      const wrap = src && src.closest('.lex-board-block');
-      if (!src || !wrap || !(grid.contains(wrap) || (focusEl && focusEl.contains(wrap))) || !o.place) return [];
-      const spec = specOf(src);
-      if (!spec || (!spec.wait && !pullBlock(spec))) return [];
-      const from = wrap.dataset.id;
-      const run = () => {
-        unfocus();
-        if (!spec.wait) { o.place(spec, from); return; }
-        Promise.resolve(typeof src.__boardArm === 'function' ? src.__boardArm() : null).then(() => {
-          const s = specOf(src);
-          if (s && !s.wait && pullBlock(s)) o.place(s, from);
-        }).catch(() => {});
-      };
-      return [{ label: 'Open as a block', icon: 'open', run, onSelect: run }];
-    }
     // A right click in a tile: the menu of its content (o.contentMenu — its section, its chat; never its size, place or
-    // removal, 05.12.2026), under «Open as a block» of a row. A field, a link and a word picked keep the browser's menu.
+    // removal, 05.12.2026). No «Open as a block» (Gennady 15.12.2026): a row or a head goes out as a block only by a drag.
+    // A field, a link and a word picked keep the browser's menu.
     const contentAt = (n) => {
       if (!o.contentMenu || !n || !n.closest) return [];
       if (n.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), a[href], .lex-board-edges')) return [];
@@ -2078,18 +2060,16 @@
       if (!wrap || !(grid.contains(wrap) || (focusEl && focusEl.contains(wrap))) || !wrap.dataset.id) return [];
       return o.contentMenu(wrap.dataset.id) || [];
     };
-    // A row's «Open as a block» first, the content's items under it (a line between).
-    const withContent = (pull, n) => { const more = contentAt(n); return pull.length && more.length ? pull.concat([{ separator: true }], more) : pull.length ? pull : more; };
     el.addEventListener('contextmenu', (e) => {
       if (e.defaultPrevented || busy || !o.pullMenu || e.shiftKey) return;
-      const items = withContent(pullItems(e.target), e.target);
+      const items = contentAt(e.target);
       if (!items.length) return;
       e.preventDefault();
       o.pullMenu({ x: e.clientX, y: e.clientY }, items, e.target);
     });
     el.addEventListener('keydown', (e) => {
       if (e.defaultPrevented || busy || !o.pullMenu || !(e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10'))) return;
-      const items = withContent(pullItems(e.target), e.target);
+      const items = contentAt(e.target);
       if (!items.length) return;
       e.preventDefault();
       const r = e.target.getBoundingClientRect();
@@ -2436,8 +2416,6 @@
       reveal: (id) => wraps.has(id),
       // A tile lit for a moment (the thing asked for stands here already).
       light: (id) => lightUp(id),
-      // «Open as a block» of the menu of a row or a head (the common menu of a chat asks it, lex-chat-menu.js).
-      pullItems,
       // The corner of Lex over the tile on the whole board: raised or not; raise or fold it; fold it (Escape: true when
       // it was up); Lex answered (the dot on its button while it is folded).
       get lexUp() { return lexUp; },

@@ -672,13 +672,12 @@
     function holesOf(h, r, k, wrap) {
       const pane = h.parentElement;
       const head = pane && pane.classList.contains('lex-board-pane-chat') ? pane.querySelector(':scope > .lex-board-chat-head') : null;
-      const out = { list: [], grounds: [], over: 0, panel: false, head };
+      const out = { list: [], grounds: [], over: 0, head };
       if (!head) return out;
       const hr = head.getBoundingClientRect();
       if (hr.height > 0 && hr.bottom > r.top && hr.top <= r.top + 1) out.over = Math.round((hr.bottom - r.top) / k);
-      // The head of a tall chat is its panel (lex-section.css @container lex-chat, В7.140): the chat's own page draws it over
-      // its feed (headIn), so the feed runs under it blurred; the frame is cut round its controls only, as a low head's.
-      out.panel = out.over > 0 && getComputedStyle(head).getPropertyValue('--lex-head-panel').trim() === '1';
+      // A tall chat has no panel either (15.12.2026, Gennady: «вот эта полоска наверху, её не должно быть нигде»): its head
+      // is the low chat's — its controls on their own grounds over the feed, the frame cut round them.
       const cut = (c, bare) => {
         const g = groundOf(c);
         if (!g || g.x + g.w <= r.left || g.x >= r.right || g.y + g.h <= r.top || g.y >= r.bottom) return;
@@ -773,20 +772,16 @@
       const r = b.r || 0;
       return `M${n2(x + r)} ${n2(y)}H${n2(x + w - r)}A${n2(r)} ${n2(r)} 0 0 1 ${n2(x + w)} ${n2(y + r)}V${n2(y + h - r)}A${n2(r)} ${n2(r)} 0 0 1 ${n2(x + w - r)} ${n2(y + h)}H${n2(x + r)}A${n2(r)} ${n2(r)} 0 0 1 ${n2(x)} ${n2(y + h - r)}V${n2(y + r)}A${n2(r)} ${n2(r)} 0 0 1 ${n2(x + r)} ${n2(y)}Z`;
     };
-    // The head over the chat told to it: --lex-head-over (its first message comes under the head, wc-app.css; no shade at
-    // its top, 05.12.2026) and, when the head is the panel of a tall chat (В7.140), data-lex-head-panel — the chat draws
-    // the panel over its feed itself (wc-app.css); written only when it changed.
-    function headIn(f, over, panel) {
+    // The head over the chat told to it: --lex-head-over (its first message comes under the head, wc-app.css; no shade
+    // and no band at its top, 05.12.2026 and 15.12.2026); written only when it changed.
+    function headIn(f, over) {
       let doc = null;
       try { doc = f.el.contentDocument; } catch (_) { return; }
       const de = doc && doc.documentElement;
-      const pn = !!(over && panel);
-      if (!de || (f.__headDoc === de && f.__headOver === over && f.__headPanel === pn)) return;
+      if (!de || (f.__headDoc === de && f.__headOver === over)) return;
       f.__headDoc = de;
       f.__headOver = over;
-      f.__headPanel = pn;
       if (over) de.style.setProperty('--lex-head-over', `${over}px`); else de.style.removeProperty('--lex-head-over');
-      de.toggleAttribute('data-lex-head-panel', pn);
     }
     // The height of a frame sized while hidden (the corner of Lex folded), told to the chat in it at once: the chat writes
     // its --wc-vh in a frame of its own (wc-app.js watchKeyboard), and WebKit runs no frames in a hidden iframe for a
@@ -847,7 +842,7 @@
         const fw = r && h.closest('.lex-board-block.is-folded');
         if (fw) {
           const ho = r.width >= 60 && r.height >= 60 ? holesOf(h, r, 1, fw) : null;
-          rows.push(ho ? { f, r: null, W: h.offsetWidth, H: h.offsetHeight, over: ho.over, panel: ho.panel } : { f, r: null });
+          rows.push(ho ? { f, r: null, W: h.offsetWidth, H: h.offsetHeight, over: ho.over } : { f, r: null });
           continue;
         }
         if (r && (r.width < 60 || r.height < 60)) r = null;
@@ -881,7 +876,7 @@
         }
         rows.push({ f, r, W, H, k, clip, wrap, full, edge, fade, notch: full ? null : notchOf(h, wrap, r, edge, k), holes: holesOf(h, r, k, wrap) });
       }
-      for (const { f, r, W, H, k, clip, wrap, full, edge, fade, notch, holes, over, panel } of rows) {
+      for (const { f, r, W, H, k, clip, wrap, full, edge, fade, notch, holes, over } of rows) {
         const s = f.el.style;
         const op = fade == null || fade >= 0.999 ? '' : String(Math.round(fade * 1000) / 1000);
         if (s.opacity !== op) s.opacity = op;
@@ -889,7 +884,7 @@
           if (s.visibility !== 'hidden') s.visibility = 'hidden';
           gripOff(f);
           if (W && H) { const w0 = `${W}px`; const h0 = `${H}px`; if (s.width !== w0) s.width = w0; if (s.height !== h0) s.height = h0; vhIn(f, H); }
-          if (over != null) headIn(f, over, panel);
+          if (over != null) headIn(f, over);
           paintShown(f, false);
           continue;
         }
@@ -924,7 +919,7 @@
         // The window of the corner always has its head: the room measured while it stood folded at its size stays when a
         // measure of the moment finds none, so its feed does not move when it rises.
         const fl = !!(wrap && wrap.classList.contains('is-float'));
-        headIn(f, holes.over || (fl && f.__headOver) || 0, holes.over ? holes.panel : !!(fl && f.__headPanel));
+        headIn(f, holes.over || (fl && f.__headOver) || 0);
         if (s.visibility !== 'visible') s.visibility = 'visible';
         gripAt(f, holes.over ? holes.head : null, w, tr, cp, !!(wrap && wrap.classList.contains('is-float')));
         // The marks of the tile under it (a message carried onto it, a tile merged into it) are drawn on the frame too.
@@ -1011,7 +1006,7 @@
       sync: kick,
       frameOf: (slot) => frames.get(slot) || null,
       // What the frame over a host is told of the head over it and of the notch (headIn, notchIn), measured as sync does:
-      // { over, panel, notch } — the still copy of its chat under it stands with the same (wc-board-chat.js copyIn); null —
+      // { over, notch } — the still copy of its chat under it stands with the same (wc-board-chat.js copyIn); null —
       // the host is not laid out.
       roomOf(h) {
         const r = h && h.isConnected ? h.getBoundingClientRect() : null;
@@ -1031,7 +1026,7 @@
           const nt = full ? null : notchOf(h, wrap, r, edge, k);
           notch = full ? full.room : nt ? nt.room : 0;
         } catch (_) { notch = 0; }
-        return { over: holes.over || 0, panel: !!holes.panel, notch: notch || 0 };
+        return { over: holes.over || 0, notch: notch || 0 };
       },
       each: (fn) => { for (const f of [...frames.values()]) fn(f); },
       appOf,

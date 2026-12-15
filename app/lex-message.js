@@ -818,8 +818,9 @@
     if (corner && !o.quote) body.prepend(corner);
     // The body of a digest stands even empty (its button opens the digest into it); hidden while empty.
     if (!o.media || body.lexDigest || (body.textContent || '').trim()) root.appendChild(body);
-    // A folded text (Read more, В7.82): its word stands on the line of the time, at the left, the reactions after it
-    // through 8; the stamp stays at the right, on the last line when the reactions wrap.
+    // A text that may fold (Show more, В7.82): its word stands on the line of the time, at the left, the reactions after
+    // it through 8; the stamp stays at the right, on the last line when the reactions wrap. The word is hidden until the
+    // measure says the text folds (readMore), so the line is the same either way.
     const more = body.lexMore;
     const dg = body.lexDigest;
     if (dg && o.stamp) {
@@ -831,7 +832,7 @@
       if (o.reactions) start.appendChild(o.reactions);
       foot.append(start, o.stamp);
       root.appendChild(foot);
-    } else if (more && more.over && o.stamp) {
+    } else if (more && (more.maybe || more.over) && o.stamp) {
       const row = more.btn.parentNode;
       const foot = make('div', 'lex-bubble-foot has-more');
       const start = make('div', 'lex-bubble-foot-start');
@@ -840,6 +841,24 @@
       if (row && row !== start) row.remove();
       foot.append(start, o.stamp);
       root.appendChild(foot);
+      // A text that turns out not to fold, with no reactions under it, keeps its time in its last line (В7.1): the stamp
+      // leaves the line of the word for the corner — in the same measure, before the frame is painted.
+      if (!o.reactions) {
+        const stamp = o.stamp;
+        more.onFit = (over) => {
+          if (over) {
+            if (stamp.parentNode !== foot) foot.appendChild(stamp);
+            foot.hidden = false;
+            root.classList.remove('has-inline-stamp');
+            return;
+          }
+          foot.hidden = true;
+          if (stamp.parentNode !== root) foot.after(stamp);
+          const words = body.querySelector(':scope > .lex-more-text > *') || body;
+          if (!root.classList.contains('is-bare') && !o.after && !root.classList.contains('has-inline-stamp') && stampRoom(words, stamp)) root.classList.add('has-inline-stamp');
+        };
+        if (more.known) more.onFit(more.over);
+      }
     } else if (o.reactions) {
       const foot = make('div', 'lex-bubble-foot');
       foot.appendChild(o.reactions);
@@ -1021,12 +1040,13 @@
   }
 
   // Edit of a card in pieces (В7.51, board 1): one field per piece (editField — its caret, undo, dictation stay the
-  // browser's own), each in the frame of the card's field. Between paragraphs of a piece — the scissors: a row of 20
+  // browser's own), each where its piece stands on the card, no frame of its own (14.12.2026: Edit in place, nothing
+  // moves or wraps anew). Between paragraphs of a piece — the scissors: a row of 20
   // over the blank line, unseen until the pointer is over it or it has the focus of the keyboard: a dashed line
   // (--line-strong), the scissors 16 and «Split here» 13 --fg-soft, a dashed line; it shows by opacity in 120 ms. A press
-  // cuts the field in two there. Between two fields — «Join» (the second chip, В7.7), 4 over it, the fields 6 apart. A
-  // finger has no pointer over anything (hover: none): the pale scissors 16 at the right of the blank line, --fg-muted
-  // 0.7, no words and no line, a zone of 44 (the iPhone's look, board «1. Айфон»).
+  // cuts the field in two there. Between two fields — the rule of the pieces with «Join» (the second chip, В7.7) in its
+  // middle. A finger has no pointer over anything (hover: none): the pale scissors 16 at the right end of the blank line,
+  // --fg-muted 0.7, no words and no line, a zone of 44 (the iPhone's look).
   // The row stands over the blank line of the textarea, measured by a mirror of its words (the mirror-div measure of
   // textarea-caret-position): again on every input and every change of the width.
   //   editPieces({ value, label, onInput(text), onKey, onCount(n) }) → { body, field, fields(), grow(), focus() }
@@ -1055,18 +1075,27 @@
       mirror.replaceChildren();
       const marks = [];
       let from = 0;
+      // two marks a cut: the end of the paragraph over the blank line (how far its last line goes) and the blank line
+      const ends = [];
       for (const c of cuts) {
-        mirror.append(document.createTextNode(text.slice(from, c.at)));
+        mirror.append(document.createTextNode(text.slice(from, c.head)));
+        const e = make('span', '', '​');
+        mirror.append(e);
+        ends.push(e);
+        mirror.append(document.createTextNode(text.slice(c.head, c.at)));
         const s = make('span', '', '​');
         mirror.append(s);
         marks.push(s);
         from = c.at;
       }
       mirror.append(document.createTextNode(`${text.slice(from)}​`));
-      const top = mirror.getBoundingClientRect().top;
+      const box = mirror.getBoundingClientRect();
+      const top = box.top;
+      const lh = parseFloat(getComputedStyle(field).lineHeight) || 21.75;
+      const touch = !!(global.matchMedia && global.matchMedia('(hover: none)').matches);
       const rows = cuts.map((c, i) => {
         const r = marks[i].getBoundingClientRect();
-        return { cut: c, y: Math.round(r.top - top + r.height / 2 - 10) };
+        return { cut: c, y: Math.round(r.top - top + r.height / 2 - 10), free: Math.max(0, box.right - ends[i].getBoundingClientRect().right) };
       });
       // The rows are laid onto the ones that stand (a press of the keyboard on a row keeps its focus while typing goes on).
       const old = [...p.layer.children];
@@ -1074,9 +1103,23 @@
         const b = old[i] || cutButton(p);
         b.style.top = `${r.y}px`;
         b.lexCut = r.cut;
+        // A finger: the zone of 44 never lies on a letter (14.12.2026) — the blank line on its whole width, over it only
+        // past the end of the line above, under it only past the words (12 to the right of them); a tap at the end of a
+        // neighbouring line puts the caret there.
+        b.style.clipPath = touch ? cutZone(r.free, lh) : '';
         if (!old[i]) p.layer.append(b);
       });
       for (const b of old.slice(rows.length)) b.remove();
+    }
+
+    // The zone of the scissors on a finger (44 × 44, its middle on the blank line, 12 past the words): a polygon by the
+    // free width at the end of the line over the blank line and the height of a line.
+    function cutZone(free, lh) {
+      const text = 32;
+      const ax = Math.max(0, Math.min(text, text - free + 4));
+      const a = 22 - lh / 2;
+      const b = 22 + lh / 2;
+      return `polygon(${ax}px 0, 44px 0, 44px 44px, ${text}px 44px, ${text}px ${b}px, 0 ${b}px, 0 ${a}px, ${ax}px ${a}px)`;
     }
 
     function cutButton(p) {
@@ -1122,10 +1165,17 @@
       list.forEach((p, i) => {
         if (!i || !p.joinRow) return;
         if (!p.joinRow.firstChild) {
-          const b = button({ label: 'Join' });
+          // «Join» — the quiet word in the middle of the rule of the pieces, the rule of its height (21): the fields stand
+          // where the pieces stood on the card, nothing under it moves as Edit opens (Gennady 14.12.2026). The whole row is
+          // its press.
+          const b = button({ label: 'Join', quiet: true });
           b.dataset.role = 'join';
-          b.addEventListener('click', () => { const k = list.indexOf(p); if (k > 0) join(k - 1); });
-          p.joinRow.append(b);
+          const press = () => { const k = list.indexOf(p); if (k > 0) join(k - 1); };
+          b.addEventListener('click', (e) => { e.stopPropagation(); press(); });
+          p.joinRow.addEventListener('click', press);
+          const rules = [pieceRule(), pieceRule()];
+          for (const r of rules) r.setAttribute('aria-hidden', 'true');
+          p.joinRow.append(rules[0], b, rules[1]);
         }
       });
       const want = new Set(kids);
@@ -1827,7 +1877,7 @@
   // ── The one sound of the page (В7.21, В7.42) ───────────────────────────────
   // One sound plays at a time on the whole page, as in a messenger: a voice message, an audio, the recording of a call.
   // It lives here, by the path of its file, not in the row that shows it: a chat draws its rows again (an order chat
-  // every few seconds, a call at every press of «Read more»), and a new row of the same file shows the same sound —
+  // every few seconds, a call at every press of «Show more»), and a new row of the same file shows the same sound —
   // playing, where it is, at its speed. A voice message is fetched whole (`io.blob`); the recording of a call (30–60
   // minutes) streams by a signed link (`io.link`, 6 hours): it starts at once and a press on its line moves it without
   // fetching what lies before. A stream that fails (its link ran out, the network went) takes a new link and goes on
@@ -2854,7 +2904,7 @@
   }
   // A message on the screen becomes what a fresh drawing of it says, where it stands (03.12.2026, «сообщение целиком»; as
   // morphdom and idiomorph do): the same node keeps its place, its size until the words change, its listeners, an open
-  // «Read more», a playing sound; only what differs changes — a tick, a reaction, the time, an edited word, the digest
+  // «Show more», a playing sound; only what differs changes — a tick, a reaction, the time, an edited word, the digest
   // of a file. A part that says the same is not touched; a part of another kind is put in its place.
   //   own   the classes of the outer node its drawer sets (the rest of them are put by others: the run, the talk)
   //   keep  the classes of the parts others put into the node (the price, the mark of the talk): they stay
@@ -2863,12 +2913,12 @@
   const MORPH_LATE = ['src', 'href', 'poster', 'srcset'];
   // The row of a message (Copy and «⋯», attachMenu) is the node's own: its buttons serve the node they were made for.
   const MORPH_KEEP = ['lex-answer-row-price', 'lex-talk-mark', 'lex-talk-mark-room', 'wc-turn-foot', 'wc-turn-price', 'lex-msg-foot'];
-  // Parts whose buttons serve the part itself (the digest line, Read more, a sound, a video, a file, a quote): one that says
+  // Parts whose buttons serve the part itself (the digest line, Show more, a sound, a video, a file, a quote): one that says
   // otherwise is put in place whole — its room is the same, and its buttons are its own.
   const MORPH_WHOLE = ['lex-dg', 'lex-dg-text', 'lex-voice', 'lex-video', 'lex-file', 'lex-quote'];
   function morph(old, fresh, o) {
     if (!old || !fresh || old === fresh) return fresh || old;
-    // «Read more» stands in the foot of the bubble, apart from its words: it goes with them.
+    // «Show more» stands in the foot of the bubble, apart from its words: it goes with them.
     const freshMore = fresh.querySelector ? fresh.querySelector('.lex-more-btn') : null;
     // The outer node is the one the caller says it is (the bubble of a press has no uid yet): only its kind is asked.
     if (old.nodeType !== 1 || old.tagName !== fresh.tagName) { old.replaceWith(fresh); return fresh; }
@@ -2969,69 +3019,54 @@
     return b;
   }
 
-  // ── Read more (В7.82, 25.11.2026; the look of 27.11.2026) ───────────────────
-  // A long text stands folded, as in WhatsApp (docs/spec/21-chat-canvas.md, «Длинный текст: «Read more»»). WhatsApp cuts
-  // by characters, not lines: here a text of more than FOLD_CHARS.over characters shows its first FOLD_CHARS.show, cut at
-  // the end of a word, and «…» in the colour of the text. A character is a code point of the text that is seen
-  // (`Array.from`), as `LexFold` counts them on the iPhone (`unicodeScalars`): the marks of Markdown and the addresses of
-  // links do not count. The line «who is this» in the bar over a chat folds by lines (BAR_LINES): its work is to keep the
-  // bar low at any width.
+  // ── Show more (В7.82; Gennady's decision of 14.12.2026, «как в приложении Claude») ──────────────────────────────────
+  // A long text stands folded by its lines, as in the app Claude (docs/spec/21-chat-canvas.md, «Длинный текст: «Show
+  // more»»): a text taller than FOLD_LINES.over lines shows its first FOLD_LINES.show, the last of them fading out, and
+  // the small grey word «Show more»; a press shows it whole on its place, «Show less» folds it back. A text that would hide
+  // one or two lines stands whole. The text stays whole in the page — clipped, not cut — so a search of the page, a
+  // selection and a copy find all of it (the complaint against ChatGPT's folds, community.openai.com 1380477).
+  // The line «who is this» in the bar over a chat folds at three lines (BAR_LINES): its work is to keep the bar low.
   //   readMore(body, { lines: 'text' | 'bar', key, open, onToggle(open) }) → the element; its word is `element.lexMore.btn`
-  //   body      the text, a node; its own look stays (`pre-wrap`, Markdown, links). It is cut in place: what is cut off
-  //             is kept and comes back when the text opens, with its links and their presses.
+  //   body      the text, a node; its own look stays (`pre-wrap`, Markdown, links).
   //   key       the message the state belongs to (its uid): an unfolded text stays so while the page lives — every
   //             repaint of the chat draws it unfolded again. No key — the node alone keeps it.
   //   open, onToggle — the caller keeps the state itself: onToggle gets the new state and the caller draws again.
-  // The word stands on a line of its own under the text, 2 below it; `bubble()` moves it to its line of the time, at the
-  // left (the stamp stays at the right). The press holds the top of the bubble where it stands (holdTop).
-  const FOLD_CHARS = { over: 1000, show: 800 };
+  // Only a text that may be that long (mayFold: FOLD_LINES.chars a line in the narrowest bubble) is measured — by one
+  // ResizeObserver, after the layout and before the paint — and it stands clamped at FOLD_LINES.show lines from the
+  // start, so a long text never stands tall for a frame. `element.lexMore.maybe` says it may fold: `bubble()` then puts
+  // the word on its line of the time, at the left (the stamp stays at the right), hidden until the measure says it folds.
+  // Elsewhere the word stands on a line of its own under the text, 2 below it. The press holds the top of the bubble
+  // where it stands (holdTop).
+  const FOLD_LINES = { show: 14, over: 17, chars: 24 };
   const BAR_LINES = 3;
   const unfolded = new Set();
-  const scalars = (s) => Array.from(String(s || ''));
-  // How many code points of the text stay: the end of the last word at or before `show` (the last space or line break
-  // there, and no space at its end); no space — `show` exactly.
-  function foldKeep(text, show) {
-    const sc = scalars(text);
-    if (sc.length <= show) return sc.length;
-    let keep = show;
-    for (let i = show; i > 0; i -= 1) if (/\s/.test(sc[i])) { keep = i; break; }
-    while (keep > 0 && /\s/.test(sc[keep - 1])) keep -= 1;
-    return keep || show;
+  // What the last measure of a text said, by its key: a repaint of the message draws it the same at once (morph keeps the
+  // old node and takes the classes of the fresh one — a fresh one that forgot the fold would unfold the old).
+  const foldOver = new Map();
+  // Whether the words may be taller than FOLD_LINES.over lines in the narrowest bubble: each line of the text takes at
+  // least one line, and one line of the bubble per FOLD_LINES.chars code points (as `LexFold.mayFold` on the iPhone).
+  function mayFold(text) {
+    const s = String(text || '');
+    if (s.length <= FOLD_LINES.over) return false;
+    let lines = 0;
+    for (const part of s.split('\n')) {
+      lines += Math.max(1, Math.ceil(Array.from(part).length / FOLD_LINES.chars));
+      if (lines > FOLD_LINES.over) return true;
+    }
+    return false;
   }
-  // Cuts the node in place after `keep` code points of its text and puts «…» there; returns what puts it back.
-  function cutText(body, keep) {
-    const walker = document.createTreeWalker(body, 4 /* NodeFilter.SHOW_TEXT */);
-    const nodes = [];
-    for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n);
-    const full = nodes.map((n) => n.nodeValue).join('');
-    const off = scalars(full).slice(0, keep).join('').length;
-    let acc = 0;
-    let target = null;
-    let local = 0;
-    for (const n of nodes) {
-      const len = n.nodeValue.length;
-      if (acc + len >= off) { target = n; local = off - acc; break; }
-      acc += len;
+  // One ResizeObserver for every text that may fold: its call comes after the layout and before the paint.
+  let foldSeen = null;
+  const foldFits = new WeakMap();
+  function watchFold(node, fit) {
+    if (typeof ResizeObserver !== 'function') return;
+    if (!foldSeen) {
+      foldSeen = new ResizeObserver((list) => {
+        for (const e of list) { const f = foldFits.get(e.target); if (f) f(e); }
+      });
     }
-    if (!target) return () => {};
-    const undo = [];
-    const was = target.nodeValue;
-    target.nodeValue = was.slice(0, local);
-    undo.push(() => { target.nodeValue = was; });
-    const dots = make('span', 'lex-more-dots', '…');
-    dots.setAttribute('aria-hidden', 'true');
-    target.parentNode.insertBefore(dots, target.nextSibling);
-    undo.push(() => dots.remove());
-    // Everything after the cut goes, level by level up to the text itself; each level comes back after its anchor.
-    for (let at = dots; at && at !== body; at = at.parentNode) {
-      const rest = [];
-      for (let s = at.nextSibling; s; s = s.nextSibling) rest.push(s);
-      if (!rest.length) continue;
-      const anchor = at;
-      for (const s of rest) s.remove();
-      undo.push(() => anchor.after(...rest));
-    }
-    return () => { for (let i = undo.length - 1; i >= 0; i -= 1) undo[i](); };
+    foldFits.set(node, fit);
+    foldSeen.observe(node);
   }
   // The feed holds the top of what opens or folds (В7.82: «Лента держит верх пузыря и не прыгает»): its scroller moves by
   // as much as the top moved.
@@ -3053,10 +3088,10 @@
     const moved = box.getBoundingClientRect().top - before;
     if (Math.abs(moved) > 0.5) scroller.scrollTop += moved;
   }
-  // The word of a fold: «Read more», «Read less» — 650 in `--attention`, the size of its text; no ground, no frame; its
-  // zone is 44, unseen.
+  // The word of a fold: «Show more», «Show less» — small and grey, 13/18 600 in `--fg-muted` (on the blue of what went
+  // out — the colour of its stamp); no ground, no frame; its zone is 44, unseen.
   function moreWord(label) {
-    const btn = make('button', 'lex-more-btn', label);
+    const btn = make('button', 'lex-more-btn', label || 'Show more');
     btn.type = 'button';
     // A press on the word is not a press on what holds it (the line «who is this» opens the card).
     btn.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -3071,22 +3106,21 @@
     root.appendChild(box);
     const key = o.key != null && o.key !== '' ? String(o.key) : null;
     let open = o.open != null ? !!o.open : !!(key && unfolded.has(key));
-    const btn = moreWord('Read more');
+    const btn = moreWord('Show more');
     const row = make('div', 'lex-more-row');
     row.appendChild(btn);
-    const more = { btn, over: false };
+    const may = !bar && mayFold(body.textContent);
+    const more = { btn, over: false, maybe: may };
     root.lexMore = more;
-    let restore = null;
-    const keep = bar ? 0 : foldKeep(body.textContent, FOLD_CHARS.show);
-    if (!bar) more.over = scalars(body.textContent).length > FOLD_CHARS.over;
+    let measured = false;
+    const known = may && key ? foldOver.get(key) : undefined;
+    if (known !== undefined) { more.over = known; measured = true; more.known = true; }
     const paint = () => {
       root.classList.toggle('is-folded', more.over && !open);
       root.classList.toggle('is-open', more.over && open);
-      if (!bar) {
-        if (more.over && !open && !restore) restore = cutText(body, keep);
-        if ((open || !more.over) && restore) { restore(); restore = null; }
-      }
-      btn.textContent = open ? 'Read less' : 'Read more';
+      // Clamped from the start, until the measure says the text is short.
+      root.classList.toggle('is-clamped', may && (more.over || !measured));
+      btn.textContent = open ? 'Show less' : 'Show more';
       btn.setAttribute('aria-expanded', open ? 'true' : 'false');
       btn.hidden = !more.over;
       if (btn.parentNode === row || !btn.parentNode) {
@@ -3122,6 +3156,22 @@
           fit();
         }).observe(root);
       }
+    } else if (may) {
+      // Taller than FOLD_LINES.over lines of its own line height: folded. Read after the layout (the observer), so the
+      // read costs no layout of its own; measured again when the width or the words change.
+      watchFold(root, () => {
+        if (!root.isConnected || !root.getClientRects().length) return;
+        const cs = getComputedStyle(body);
+        const lh = parseFloat(cs.lineHeight) || (parseFloat(cs.fontSize) || 16) * 1.3;
+        const over = body.scrollHeight > lh * FOLD_LINES.over + 1;
+        if (key) foldOver.set(key, over);
+        if (measured && over === more.over) return;
+        measured = true;
+        more.over = over;
+        more.known = true;
+        paint();
+        if (more.onFit) more.onFit(over);
+      });
     }
     return root;
   }
@@ -3132,8 +3182,8 @@
   // the chat. On top, one row: the play button 44, «Call with <name>» and under it the place in its colour with the start
   // («WhatsApp · today 18:00»), at the right the length («32:14»; playing — «8:12 / 32:14» and the speed of the voice
   // messages). Under it the line of the sound over the whole width — a press or a drag moves the recording — and the short
-  // summary with «Read more» always on a line of its own: it opens the detailed summary in place (under a line from edge
-  // to edge), «Read less» at its end folds it; the recording plays on. No transcript anywhere. The sound is the one sound
+  // summary with «Show more» always on a line of its own: it opens the detailed summary in place (under a line from edge
+  // to edge), «Show less» at its end folds it; the recording plays on. No transcript anywhere. The sound is the one sound
   // of the page (`sound`, shared with the voice messages), streamed by its link. No recording (`audio` absent, every call
   // before 27.11.2026) — a quiet circle with a receiver, no line, «32 min». While the summary is written — a ring and
   // «Lex is writing the summary…»; failed — «Lex could not write the summary.» in grey; both without the word.
@@ -3278,7 +3328,7 @@
       return root;
     }
     root.appendChild(make('div', 'lex-call-short', o.short));
-    // «Read more» always: it opens the detailed summary, not the rest of the words (В7.42).
+    // «Show more» always: it opens the detailed summary, not the rest of the words (В7.42).
     const details = make('div', 'lex-call-details');
     const sections = Array.isArray(o.sections) ? o.sections : [];
     if (sections.length) {
@@ -3300,14 +3350,14 @@
     }
     const key = o.key ? `call:${o.key}` : null;
     let open = key && unfolded.has(key) ? true : !!o.open;
-    const word = moreWord('Read more');
+    const word = moreWord('Show more');
     const row = make('div', 'lex-call-more');
     row.appendChild(word);
     root.append(details, row);
     const paintOpen = () => {
       details.hidden = !open;
       row.classList.toggle('is-open', open);
-      word.textContent = open ? 'Read less' : 'Read more';
+      word.textContent = open ? 'Show less' : 'Show more';
       word.setAttribute('aria-expanded', open ? 'true' : 'false');
     };
     paintOpen();
@@ -3379,7 +3429,7 @@
   //   sections [{ title, text, links: [{ name, url }] }] — the blocks of the order as Profi shows them: a title 13/600
   //           and its text (or its files, each name a link), after `text`
   //   note    the last line 12 (when the order was left, its reviews: the server's words)
-  //   fold    a key: the text and the blocks fold at their lines (Read more, В7.82) under this key
+  //   fold    a key: the text and the blocks fold at their lines (Show more, В7.82) under this key
   //   side    'in' — the first message of the client in an order chat (25.11.2026): as wide as a bubble of the
   //           other person, not the whole lane
   //   pay     what the reply costs, after the client and the budget
@@ -3691,7 +3741,7 @@
   // ── «Who is this» under the bar of a chat (В7.52, 2026-11-20) ────────────────
   // One or two phrases about the person the chat is with — his post, his company, what he does, where he came
   // from. The database of Lex writes them (the cards of people kept up to date after a message and a call); the
-  // part shows them as they came: 13 `--fg-muted`, three lines, then «… Read more» (В7.82). It stands under the bar
+  // part shows them as they came: 13 `--fg-muted`, three lines, then «… Show more» (В7.82). It stands under the bar
   // of the chat on a line of its own, as wide as the thread, and does not scroll with it; no words — no line (the
   // caller draws nothing: null). `onOpen` — a press opens the card of the person (an order chat, В7.41): the line
   // is then a button with a zone of 44. The card shows the same words whole as its first block (lex-person.js).
@@ -3699,7 +3749,7 @@
     const words = String(text == null ? '' : text).trim();
     if (!words) return null;
     const open = o && o.onOpen;
-    // The words fold at three lines with «Read more» at their end (В7.82, 25.11.2026): a press on the word shows them
+    // The words fold at three lines with «Show more» under them (В7.82, 25.11.2026): a press on the word shows them
     // whole in the bar, anywhere else on the line — the card. The line is a press face then, not a <button>: the word
     // inside it is a button of its own.
     const n = open ? pressFace('div', 'lex-brief') : make('div', 'lex-brief');
@@ -5890,7 +5940,7 @@
     newsRow, newsRowRead, newsRowLook, newsAgo, newsDayRu, newsWhenRu, newsArticleParts, newsArticleTop, newsGallery, newsArticleText,
     newsTranslating, newsFavicon, newsSourcePill,
     CHANNELS, channel, channelName, stamp, bubble, digest, digestFold, digestLine, photos, album, tiles, viewer, fileKind, fileRing, answerFiles, dropZone, files, fileChip, sizeText, durationText, notice, fold, talkMark, setTalkMark, stampOf, eyeOff, sparkle,
-    sendHold, editField, editPieces, piecesOf, joinPieces, plainPieces, piecesWord, pieceRule, avatar, nameTint, memberName, authorName, avatarMark, avatarBrand, button, brief, readMore, FOLD_CHARS, unsent, taskStop, devTaskOf, devTaskRunning, question, whois, questionPack, packTitle, packRows, replyBar, replyIcon, order, orderWords, countdown,
+    sendHold, editField, editPieces, piecesOf, joinPieces, plainPieces, piecesWord, pieceRule, avatar, nameTint, memberName, authorName, avatarMark, avatarBrand, button, brief, readMore, FOLD_LINES, mayFold, unsent, taskStop, devTaskOf, devTaskRunning, question, whois, questionPack, packTitle, packRows, replyBar, replyIcon, order, orderWords, countdown,
     quote, quoteName, quoteWords, emojiOnly, reactions, reactBar, reactOrder, forwarded, earlier, sticker, ticks, setTicks, tickStatus, messageSheet, messageIcon,
     flash, attachMenu, placeMore, openMenu, copyText, plainOf, htmlOf, selectMode, isBusy, setSelfName, selectedIn, selectionReply, morph };
   // The words of a day (Today, Yesterday, a weekday, «November 20») — on a line of its own, apart from the list above.

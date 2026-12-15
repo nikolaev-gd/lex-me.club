@@ -202,19 +202,23 @@
 .lex-bubble .lex-bubble-copy:hover, .lex-bubble .lex-bubble-copy:focus-visible { color: var(--fg, var(--lex-plain-fg)); outline: none; }
 .lex-bubble .lex-bubble-copy svg { display: block; width: 16px; height: 16px; stroke-width: 2; }
 
-/* The words of a card being changed in place (В7.20, Edit → Save; lex-draft-box.js paintEdit): a field with the
-   letters of the card's words inside a frame --line-strong, radius 12, 8 12 inside, the whole width of the card; it
+/* The words of a card being changed in place (В7.20, Edit → Save; lex-draft-box.js paintEdit; Gennady 14.12.2026 — no
+   field of its own, as iMessage edits a bubble where it stands): the words become editable where they stand, in their
+   own letters, at their own width, no frame, no ground, no inset — nothing moves or wraps anew as Edit opens; the field
    grows with the words. */
 .lex-draft-card-field { box-sizing: border-box; color: var(--fg); font-size: 15px; line-height: 1.45; }
 
-/* Edit in pieces (В7.51, Gennady 14.12.2026, board 1 «Ножницы в правке»; LexMessage.editPieces): one field per piece, each
-   in the frame of the card's field (--line-strong, radius 12, 8 12 inside), 6 apart, «Join» (the second chip) between
-   two of them with 4 over it. The scissors stand over the blank line between two paragraphs of a field: a row of 20,
-   unseen until the pointer is over it or the keyboard is on it — a dashed line --line-strong, the scissors 16 and
-   «Split here» 13 --fg-soft, a dashed line; it shows by opacity in 120 ms. A finger has no hover: the pale scissors 16 at
-   the right (--fg-muted, 0.7), no words and no line, a zone of 44; the words keep 20 at the right for them. */
-.lex-edit-pieces { display: flex; flex-direction: column; gap: 6px; }
-.lex-edit-piece { box-sizing: border-box; padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: 12px; }
+/* Edit in pieces (В7.51, Gennady 14.12.2026, board 1 «Ножницы в правке», in place since the same evening;
+   LexMessage.editPieces): one field per piece, each where its piece stands on the card, no frame of its own; between
+   two — the rule of the pieces as on the card (21), «Join» the quiet word in its middle, the whole row its press: nothing
+   under it moves as Edit opens. The scissors stand
+   over the blank line between two paragraphs of a field: a row of 20, unseen until the pointer is over it or the
+   keyboard is on it — a dashed line --line-strong, the scissors 16 and «Split here» 13 --fg-soft, a dashed line; it
+   shows by opacity in 120 ms. A finger has no hover: the pale scissors 16 at the right end of the blank line (the line
+   is empty: the mark covers no letter), --fg-muted 0.7, no words and no line, a zone of 44 that goes 12 past the words and
+   lies on no letter (its clip-path, LexMessage.editPieces `cutZone`). */
+.lex-edit-pieces { display: flex; flex-direction: column; }
+.lex-edit-piece { box-sizing: border-box; }
 .lex-edit-pieces .lex-edit-body { position: relative; }
 .lex-edit-mirror {
   position: absolute; left: 0; top: 0; width: 100%; visibility: hidden; pointer-events: none;
@@ -230,10 +234,11 @@
 .lex-edit-cut:hover, .lex-edit-cut:focus-visible { opacity: 1; outline: none; }
 .lex-edit-cut > svg { flex: none; width: 16px; height: 16px; }
 .lex-edit-cut-line { flex: 1 1 auto; border-top: 1px dashed var(--line-strong); }
-.lex-edit-join { display: flex; justify-content: center; padding: 4px 0; }
+.lex-edit-join { display: flex; align-items: center; gap: 8px; height: 21px; cursor: pointer; }
+.lex-edit-join > .lex-piece-rule { flex: 1 1 auto; padding: 0; }
+.lex-edit-join > .lex-btn.is-quiet { min-height: 0; height: 21px; padding: 0 4px; line-height: 16px; }
+.lex-edit-join:hover > .lex-btn.is-quiet { color: var(--fg); }
 @media (hover: none) {
-  .lex-edit-pieces .lex-edit-body { padding-right: 20px; }
-  .lex-edit-mirror { width: calc(100% - 20px); }
   .lex-edit-cut {
     left: auto; right: -12px; width: 44px; height: 44px; margin-top: -12px; justify-content: center; border-radius: 12px;
     color: var(--fg-muted); opacity: 0.7;
@@ -677,7 +682,7 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
 }
 .lex-bubble .lex-dg.is-failed .lex-dg-mark { color: var(--danger); }
 /* The text of a voice message, opened by «→A»: 6 under the row, across it, 15 `--fg`; the line while it is heard, or its
-   words as the text of any message (07.12.2026); a long text folds by Read more (В7.82). It wraps to the width of the row
+   words as the text of any message (07.12.2026); a long text folds by its lines with Show more (В7.82). It wraps to the width of the row
    and never widens the bubble; the words take at least the room of the line they replace (38 + 6 = 44). */
 .lex-bubble .lex-voice-text { box-sizing: border-box; width: 0; min-width: 100%; margin-top: 6px; font-size: calc(15px * var(--wc-font-scale, 1)); line-height: 1.35; color: var(--fg, var(--lex-plain-fg)); }
 .lex-bubble .lex-voice-text > .lex-dg { margin-top: -6px; }
@@ -800,8 +805,8 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
  * 13 --fg-muted: the place in its colour, « · today 18:00»; at the right 13 --fg-muted in figures of one width — the
  * length, playing «8:12 / 32:14» — and the speed of the voice messages. The line of the sound 16 under it over the
  * whole width: 6 high, radius 3, --lex-track, the played part --fg, a knob 14 while it plays; its zone is 44 high. The
- * short summary 14 under it 15/20, «Read more» on a line of its own 2 under it; open — a line from edge to edge, the
- * sections, «Read less» 8 under them. No recording — a quiet circle with a receiver, no line, «32 min». */
+ * short summary 14 under it 15/20, «Show more» on a line of its own 2 under it; open — a line from edge to edge, the
+ * sections, «Show less» 8 under them. No recording — a quiet circle with a receiver, no line, «32 min». */
 .lex-call-card {
   box-sizing: border-box; width: 100%; margin: 8px 0; padding: 16px; border-radius: 18px;
   background: var(--bg-surface, var(--lex-bubble-in)); box-shadow: inset 0 0 0 1px var(--line);
@@ -1106,7 +1111,7 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
   font: inherit; font-size: 13px; font-weight: 400; line-height: 18px; text-align: left;
 }
 .lex-brief-words { overflow-wrap: anywhere; }
-/* Three lines, then «… Read more» (В7.82): the word opens the words in the bar, the rest of the line the card. */
+/* Three lines, then «… Show more» (В7.82): the word opens the words in the bar, the rest of the line the card. */
 .lex-brief.lex-press { cursor: pointer; transition: color 120ms ease; }
 .lex-brief.lex-press::after { content: ''; position: absolute; inset: -10px 0; }
 .lex-brief.lex-press .lex-more { position: relative; z-index: 1; }
@@ -1613,7 +1618,7 @@ a.lex-order-title:hover { text-decoration: underline; }
 .lex-order-text { margin-top: 6px; }
 /* The order as the first message of the client in an order chat (25.11.2026): as wide as a bubble of the other person;
  * «Chat on Profi» after the budget, a line of what the order is, its blocks (a title 13/600 `--fg-muted` 8 over, the
- * text 2 under it, long text folded — Read more, В7.82), the files as links, the line when it was left 12. */
+ * text 2 under it, long text folded by its lines — Show more, В7.82), the files as links, the line when it was left 12. */
 .lex-order.is-in { width: fit-content; max-width: 86%; min-width: min(280px, 86%); margin-right: auto; }
 .lex-order-link { color: inherit; text-decoration: underline; }
 .lex-order-link:hover { color: var(--fg, var(--lex-plain-fg)); }
@@ -2170,6 +2175,13 @@ a.lex-order-title:hover { text-decoration: underline; }
 .lex-draft-card-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; color: var(--fg-muted); font-size: 13px; line-height: 18px; }
 .lex-draft-card-head > svg { flex: none; width: 16px; height: 16px; }
 .lex-draft-card-who { color: var(--fg); font-weight: 600; }
+/* The head of a message to a person (Gennady 14.12.2026, «вариант B»): one line «Имя · Канал» — the name 15/600 --fg, « · канал»
+   --fg-muted, an ellipsis when it does not fit; the words 8 under it. */
+.lex-draft-card-head.is-one {
+  display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-size: 15px; line-height: 20px; margin-bottom: -2px;
+}
+.lex-draft-card-head.is-one > .lex-draft-card-who + .lex-draft-card-where::before { content: ' · '; }
 .lex-draft-card-wait {
   margin-left: auto; padding: 2px 8px; border-radius: 10px;
   background: var(--attention-wash); color: var(--attention); font-size: 12px; font-weight: 600; line-height: 16px;
@@ -2290,32 +2302,56 @@ a.lex-order-title:hover { text-decoration: underline; }
 .lex-step-popup.is-dark .lex-step-popup-foot { border-top-color: var(--lex-dark-line); }
 
 
-/* ── Read more (В7.82; the look of 27.11.2026) ───────────────────────────────────
- * A long text folded as in WhatsApp, by characters (FOLD_CHARS of lex-message.js): the first 800 cut at the end of a
- * word and «…» in the colour of the text; the line «who is this» — three lines and «…». The word «Read more», open —
- * «Read less» in the same place: 650 in --attention, the size of its text, no ground, no frame; its zone 44 round it is
- * unseen. In a bubble it stands on the line of the time at the left, on one line of letters with the stamp, 2 under the
- * text, the reactions after it through 8 (.lex-bubble-foot.has-more); elsewhere on a line of its own 2 under the text.
- * It is never selected with the words, nor copied with them. */
-.lex-more { min-width: 0; }
+/* ── Show more (В7.82; Gennady's decision of 14.12.2026, «как в приложении Claude») ───────────────────────────────
+ * A long text folded by its lines (FOLD_LINES of lex-message.js): taller than 17 lines, it shows its first 14, the last
+ * of them fading out (a gradient in the colour of the ground over it, or a mask where the ground is not known: the words
+ * stay in the page whole, for a search, a selection and a copy); the line «who is
+ * this» — three lines and «…». The word «Show more», open — «Show less» in the same place: 13/18 600 in --fg-muted (on
+ * the blue of what went out — the colour of its stamp, --lex-bubble-out-meta), no ground, no frame; its zone 44 round it
+ * is unseen. In a bubble it stands on the line of the time at the left, on one line of letters with the stamp, 2 under
+ * the text, the reactions after it through 8 (.lex-bubble-foot.has-more); elsewhere on a line of its own 2 under the
+ * text. It is never selected with the words, nor copied with them.
+ * `is-clamped` — a text that may fold stands at 14 lines from the start, until the measure says it is short;
+ * `is-folded` — it folds: the fade; `is-open` — open, whole. */
+.lex-more { min-width: 0; --lex-fold-lines: 14; }
 .lex-more-text { min-width: 0; }
 .lex-more-row { margin-top: 2px; }
+.lex-more.is-clamped:not(.is-open) > .lex-more-text > * {
+  max-height: calc(var(--lex-fold-lines) * 1lh); overflow: hidden;
+}
+.lex-more.is-folded:not(.is-bar) > .lex-more-text > * {
+  -webkit-mask-image: linear-gradient(to bottom, currentColor calc(100% - 1.25lh), transparent);
+  mask-image: linear-gradient(to bottom, currentColor calc(100% - 1.25lh), transparent);
+}
+/* Where the ground is known — a bubble, the card of an order (--lex-fold-ground) — the fade is a gradient laid over the
+ * last line in the colour of the ground, not a mask: a mask makes the words of every folded message raster again as the
+ * feed scrolls (14.12.2026, Chrome trace of a lane of 40 folded messages scrolled 6 s: raster 116–123 ms with the mask,
+ * 24–28 without; docs/DESIGN-RULES.md, «Дешёвое затухание»). The mask stays only for a ground that is not known. */
+.lex-bubble.is-in, .lex-order { --lex-fold-ground: var(--lex-bubble-in); }
+.lex-bubble.is-out { --lex-fold-ground: var(--lex-bubble-out); }
+.lex-bubble.is-self { --lex-fold-ground: var(--lex-bubble-self); }
+.lex-bubble.is-bot { --lex-fold-ground: var(--lex-bubble-bot); }
+:is(.lex-bubble, .lex-order) .lex-more.is-folded:not(.is-bar) > .lex-more-text { position: relative; }
+:is(.lex-bubble, .lex-order) .lex-more.is-folded:not(.is-bar) > .lex-more-text > * { -webkit-mask-image: none; mask-image: none; }
+:is(.lex-bubble, .lex-order) .lex-more.is-folded:not(.is-bar) > .lex-more-text::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1.25lh; pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--lex-fold-ground));
+}
 .lex-more-btn {
   -webkit-appearance: none; appearance: none;
   position: relative; display: inline-block; margin: 0; padding: 0; border: 0; background: none;
-  font: inherit; font-weight: 650; color: var(--attention, #f2c14b); cursor: pointer; text-align: left;
+  font: inherit; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--fg-muted, var(--lex-section-muted, rgba(127, 127, 127, .95)));
+  cursor: pointer; text-align: left; vertical-align: top;
   -webkit-user-select: none; user-select: none;
 }
+.lex-bubble.is-out .lex-more-btn { color: var(--lex-bubble-out-meta); }
 .lex-more-btn[hidden] { display: none; }
 /* The hit area 44; a word that waits (`.is-lex-late-busy`, disabled) gives its ::after to the common ring (lex-busy.css). */
-.lex-more-btn:not(.is-lex-late-busy)::after { content: ''; position: absolute; inset: -12px -6px; }
+.lex-more-btn:not(.is-lex-late-busy)::after { content: ''; position: absolute; inset: -13px -6px; }
 .lex-more-btn:hover { text-decoration: underline; }
 .lex-more-btn:focus-visible { outline: 2px solid var(--line-strong); outline-offset: 2px; border-radius: 4px; }
-.lex-more-dots { font-weight: 400; color: var(--fg, var(--lex-plain-fg)); -webkit-user-select: none; user-select: none; }
 .lex-more.is-bar.is-folded > .lex-more-text > * {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
 }
-.lex-brief .lex-more-dots { color: inherit; }
 .lex-bubble-foot.has-more { align-items: flex-end; align-items: last baseline; margin-top: 2px; }
 .lex-bubble-foot-start { display: flex; flex-wrap: wrap; align-items: center; align-items: last baseline; gap: 8px; min-width: 0; }
-.lex-bubble-foot.has-more .lex-more-btn { font-size: 15px; line-height: 20px; }

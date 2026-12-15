@@ -915,20 +915,32 @@
   // Safari and on the iPhone) into OGG Opus itself; WhatsApp and Max are refused by folder-send and by the base in words.
   //
   // canSendVoice(chat, quoteUid?) — sync: does a voice message go from this chat now. `chat` is the chat of the page
-  // ({data}) or its data (folder_open: ref, send, replyTo, channels {uid: channel}); with a quote — the quoted
-  // message's messenger, as the text would go (lex-profi.js, `where`). A group — by its own messenger.
+  // ({data}) or its data (folder_open: ref, send, replyTo, channels {uid: channel}; profi_open of an order chat: replyTo,
+  // channels); with a quote — the quoted message's messenger, as the text would go (lex-profi.js, `where`). A group — by
+  // its own messenger. One rule for every chat of a person (14.12.2026, Gennady: a chat of a client of Profi.ru is a chat of
+  // a person, Profi.ru only a folder): the voice goes where the answer goes — an order chat too, when its answer goes to
+  // Telegram (order_chat_media.sql). In an order chat a message with no messenger named is a message of the site of
+  // Profi.ru: an answer to it goes there (lex_profi_box_to), and the site takes no voice.
   const VOICE_CHANNELS = ['telegram'];
+  const isOrderKey = (key) => typeof key === 'string' && kindOfKey(key) === 'order';
+  // Does a chat send its own files and a voice to the person (folder-send): a chat of the folders, an order chat.
+  const isPersonSendKey = (key) => isFolderKey(key) || isOrderKey(key);
   function voiceChannel(chat, quoteUid) {
     const d = chat && chat.data && typeof chat.data === 'object' ? chat.data : chat;
     if (!d || typeof d !== 'object') return null;
     const g = /^g:([a-z]+):/.exec(String(d.ref || ''));
     if (g) return g[1];
-    return (quoteUid && d.channels && d.channels[quoteUid]) || d.replyTo || d.channel || null;
+    if (quoteUid) {
+      const q = d.channels && d.channels[quoteUid];
+      if (q) return q;
+      if (isOrderKey(d.chatKey)) return 'profi';
+    }
+    return d.replyTo || d.channel || null;
   }
   function canSendVoice(chat, quoteUid) {
     const d = chat && chat.data && typeof chat.data === 'object' ? chat.data : chat;
     if (!d || typeof d !== 'object' || d.send === false) return false;
-    if (d.chatKey != null && !isFolderKey(d.chatKey)) return false;
+    if (d.chatKey != null && !isPersonSendKey(d.chatKey)) return false;
     return VOICE_CHANNELS.includes(voiceChannel(d, quoteUid));
   }
   const VOICE_EXT = { 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/aac': 'aac',
@@ -945,7 +957,7 @@
   // WhatsApp yet…»); a recording that did not upload — err.upload = true. Call it only on Gennady's own press of Send.
   async function folderSendVoice(chatKey, blob, durationSec, opts) {
     const o = opts || {};
-    if (!isFolderKey(chatKey)) throw new Error('A voice message goes only from a chat of a person.');
+    if (!isPersonSendKey(chatKey)) throw new Error('A voice message goes only from a chat of a person.');
     const opId = typeof o.opId === 'string' && o.opId ? o.opId : newVoiceOp();
     let file = o.file && typeof o.file.path === 'string' && o.file.path ? o.file : null;
     const sec = Number(durationSec);

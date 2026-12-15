@@ -119,10 +119,20 @@
   const resultMark = (ok) => mark(ok ? 'M5 12.5l4.5 4.5L19 7' : 'M6 6l12 12M18 6L6 18', 'lex-draft-card-result-mark');
 
   // The head of the card (paintCard; also the message the agent of Profi.ru sends by itself while he is busy,
-  // lex-profi.js busyNode): the mark of a message, «Сообщение», whom, the messenger, «изменено тобой» when the words are
-  // his own now, and at the right «Ждёт тебя» while it waits for him.
+  // lex-profi.js busyNode). A message to a person (Gennady 14.12.2026, «вариант B»: «только будет кому и куда. И желательно на
+  // одной строчке»): one line, whom and where — «Константин Гагарин · WhatsApp», the name 15/600 --fg, « · канал» --fg-muted,
+  // an ellipsis when it does not fit; no mark, no «Сообщение», no «Ждёт тебя» (the yellow frame says it waits for him), no
+  // «изменено тобой», and no «3 сообщения» (the hold says how many go). Any other card (the button «Разрешение»): the mark,
+  // what it is, whom, and «Ждёт тебя» at the right while it waits for him.
   function headOf(c) {
     const head = make('div', 'lex-draft-card-head');
+    if (!c.kind || c.kind === 'Сообщение') {
+      head.classList.add('is-one');
+      if (c.who) head.append(make('b', 'lex-draft-card-who', c.who));
+      if (c.messenger) head.append(make('span', 'lex-draft-card-where', c.messenger));
+      head.title = [c.who, c.messenger].filter(Boolean).join(' · ');
+      return head;
+    }
     head.append(cardMark(), make('span', 'lex-draft-card-kind', c.kind || 'Сообщение'));
     if (c.who) head.append(make('b', 'lex-draft-card-who', c.who));
     if (c.messenger) head.append(make('span', 'lex-draft-card-where', c.messenger));
@@ -647,8 +657,8 @@
         const c = view.card || {};
         return c.look || (c.ask ? 'ask' : 'wait');
       };
-      const cardHead = (n) => headOf(Object.assign({}, view.card || {}, { ask: cardLook() === 'ask' },
-        n > 1 ? { kind: M.piecesWord(n) } : {}));
+      // The head of a message is whom and where only (14.12.2026): how many pieces go, the hold says.
+      const cardHead = () => headOf(Object.assign({}, view.card || {}, { ask: cardLook() === 'ask' }));
       // The pieces of the words (В7.51, 14.12.2026): what has gone already (view.sent — how many pieces the base sent,
       // KONTRAKT-kuski.md) is not the card's any more; one piece is the words as they were.
       let all = [];

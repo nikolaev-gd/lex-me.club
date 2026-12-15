@@ -182,7 +182,9 @@
     if (want) placeAsked(want, r.top, st);
     else if (hold && hold.node.isConnected && shown(hold.node)) {
       standAt(st + (hold.node.getBoundingClientRect().top - r.top) - hold.y);
-      follow = atVeryEnd();
+      // A press that left a blank under the end (a list shut under its chip) does not take the follow back: the blank would
+      // close a moment later and the lane slide down (14.12.2026, «30 sources»); it goes unseen (trim).
+      follow = atVeryEnd() && !reserve;
     } else if (glide) chase();
     else if (follow) {
       let room = 0;

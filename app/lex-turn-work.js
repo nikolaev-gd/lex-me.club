@@ -1164,8 +1164,16 @@
   // presses are heard, the feed).
   function sources(deps) {
     const state = new Map();   // uid → { mark, node, open, lit }
+    // A press opens or shuts the list under its chip, and the chip stands where the finger was: the lane's owner holds it
+    // (WcLane.change o.node), as the steps do (still). Without it the lane at its end followed the list to its bottom
+    // (14.12.2026, «30 sources»).
+    function hold(c, fn) {
+      const head = c.node && c.node.querySelector ? c.node.querySelector('.lex-src-head') : null;
+      const lane = global.WcLane && head && head.closest ? head.closest('#wc-thread') : null;
+      if (lane && global.WcLane.owns(lane)) global.WcLane.change('sources', fn, { node: head }); else fn();
+    }
     function paint(c) {
-      const node = sourcesView(c.mark, { open: c.open, lit: c.lit, onToggle: () => { c.open = !c.open; c.lit = 0; paint(c); } });
+      const node = sourcesView(c.mark, { open: c.open, lit: c.lit, onToggle: () => hold(c, () => { c.open = !c.open; c.lit = 0; paint(c); }) });
       // The same node keeps its place (the marks of the answer are not built anew for an open or a shut list); a mark that
       // says more is laid onto it (LexMessage.morph): the rows that say the same are not touched.
       const M = global.LexMessage;

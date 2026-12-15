@@ -50,7 +50,7 @@
 // of the open thing — the last level really picked or the passport beside it (`data-board-hpull`): pulled by it, the thing
 // moves out and the unit shows the level above (as Finder), in the board's one change. A row whose thing stands on the
 // board as a tile of its own says «on board». dock(id, ref) — a chat let go over this unit opens here when its lists hold
-// it; blockItems(id) — «Open as a block» for ⋯ of the tile.
+// it; blockItems(id) — the unit's own items of the menu of the tile («Activity»).
 //
 // Pure (node, dev-tools/test-lex-today.mjs): rootOf, dayGroups.
 // create(d) — d:
@@ -1417,8 +1417,8 @@
       u.made.add(ref.chatKey);
       u.nav.pick(u.path.slice(0, last).concat([ref.chatKey]));
     }
-    // «Open as a block» of ⋯ of the tile: the open thing of the unit (as its head pulls it), or nothing.
-    // And the lists picked above it, by name, nearest first («Open Telegram as a block»).
+    // The items of the unit's own in the menu of the tile: «Activity» when its head has no room for the clock. No «Open as a
+    // block» (Gennady 15.12.2026): the open thing goes out as a block only by its head pulled.
     function blockItems(id) {
       const u = units.get(slotOf(id));
       if (!u || !u.el || !u.el.isConnected || !d.openAsBlock) return [];
@@ -1429,10 +1429,6 @@
       if (L && (!clock || clock.offsetTop > clock.parentNode.offsetTop + 10)) {
         const a = agentOf(L.key) || { key: L.key, name: L.key };
         out.push({ label: 'Activity', onSelect: () => toggleScreen(u, L, a, 'log') });
-      }
-      if (u.openSpec) out.push({ label: 'Open as a block', icon: 'open', onSelect: () => d.openAsBlock(id, u.openSpec) });
-      for (const x of (u.levelSpecs || []).slice().reverse()) {
-        out.push({ label: x.title ? `Open ${x.title} as a block` : 'Open the list as a block', icon: 'open', onSelect: () => d.openAsBlock(id, x.spec) });
       }
       return out;
     }

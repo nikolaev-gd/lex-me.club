@@ -1414,7 +1414,7 @@
       // The order is the first message of the client (Gennady, 25.11.2026; docs/PLAN-CHAT-UNIFY.md, «Карточка заказа»): the
       // message of an order (LexMessage.order, В7.29) as wide as a bubble of the client, at the top of the chat, before
       // everything that came after it. The title opens the order on the site of Profi; «Chat on Profi» after the
-      // budget; then what the order is, its blocks (the description folds at its lines — Read more, В7.82 — its files
+      // budget; then what the order is, its blocks (the description folds at its lines — Show more, В7.82 — its files
       // are links to the files themselves), and last the server's words when the order was left. The server gives no
       // hour of the order (only «Заказ оставлен … назад»), so the head has no time: those words are its time. A chat of
       // a folder has no order: null.
@@ -1583,7 +1583,7 @@
               // A group of a folder: the name of who wrote over his message, as Telegram has it — in the colour of his
               // letter, over the first message of his run only (series, lex-profi.css .is-joined-prev).
               label: author ? M.authorName(author) : null,
-              // A long text — the person's words or the digest of a file — folds at its lines (Read more, В7.82); the
+              // A long text — the person's words or the digest of a file — folds at its lines (Show more, В7.82); the
               // state is the message's while the page lives. A copy in the sheet of a message stands whole.
               body: (() => {
                 // With its formatting (markdownOf) the words are the one body of a message (LexMessage.body), the words
@@ -1909,8 +1909,11 @@
         const list = (o && Array.isArray(o.files)) ? o.files : [];
         const media = list.length && M.files ? M.files(list, fileIo, { free: true, view: { who: 'You', at, caption: words } }) : null;
         // His words as he typed them (format 'plain', 08.12.2026): every mark a sign, the links, dates and breaks found.
-        return M.bubble({ side: 'out', tone: 'self', text: words, format: 'plain', ...(media ? { media } : {}),
-          stamp: M.stamp({ at }) });
+        // Long ones fold by their lines (Show more, В7.82; Gennady 14.12.2026: «мои сообщения часто очень длинные»).
+        const folds = !!(M.readMore && M.mayFold && M.mayFold(words));
+        const body = folds ? M.readMore(M.body(make('div', '', ''), words, { format: 'plain' }), { key: `own:${words}` }) : null;
+        return M.bubble({ side: 'out', tone: 'self', text: words, format: 'plain', ...(body ? { body } : {}),
+          ...(media ? { media } : {}), stamp: M.stamp({ at }) });
       },
 
       // Lex «thinks»: the assistant waiting for its first word — the sign «Lex thinks» alone (LexBusy.thinkSign, В7.137) in
@@ -2660,7 +2663,7 @@
       },
 
       // A call with the client (В7.42, profi_calls.sql): its own card over the whole lane — the recording (`call.audio`,
-      // streamed by its link), the line of the sound, the short summary and «Read more» to the detailed one — or a plate
+      // streamed by its link), the line of the sound, the short summary and «Show more» to the detailed one — or a plate
       // for a missed call and a call without a recording (В7.3). Its view rides in the turn ({kind: 'call'}); no
       // transcript is asked for. The one place a call is drawn on the page: the order chat, the chat of a person and of
       // a group. It is the conversation with the client, so the clean view keeps it (lex-profi-msg).
@@ -3734,7 +3737,7 @@
         title: 'Не уверен, что заказ подходит',
         text: it.why || (state === 'countdown' ? 'Отмени, если заказ не подходит.' : 'Отклик не отправлен: отправь или ответь сам.'),
       } : null;
-      // A long description folds at its lines (Read more, В7.82), as the order at the top of its chat does.
+      // A long description folds at its lines (Show more, В7.82), as the order at the top of its chat does.
       // Why the order fits, once the feed gives it (`fit`, a field of its own — never the doubt of `why`): «Fits» under the facts.
       const fit = !it.uncertain && typeof it.fit === 'string' && it.fit.trim() ? { text: it.fit.trim() } : null;
       const node = M.order({ ...base, text: it.description, fold: `feed:${it.order}`, reply: it.draft, ask, fit,

@@ -568,20 +568,7 @@ html[data-lex-embed-wait] .wc-thread, html[data-lex-embed-wait] .wc-composer-wra
 /* A line brought into view (a search hit, the line «N new messages») stops under the head, not behind it (Chrome,
  * «state-aware sticky headers»: scroll-padding-top = the height of what lies over the top of the scroller). */
 :is(html[data-lex-embed], .lex-live-copy)[style*="--lex-head-over"] .wc-thread { scroll-padding-top: var(--lex-head-over); }
-/* The panel of a tall chat (В7.140, «Вариант 3», Gennady 08.12.2026; wc-board-live.js headIn: data-lex-head-panel when
- * the chat is taller than half the window): drawn here, by the chat's own page, over its feed, so the feed runs under it
- * — the chat's ground at 92 % over the feed blurred 14, as high as the head (--lex-head-over, 56), no line, no shade. The
- * head of the tile lays its controls over it through the holes of the frame. The blur is a layer of its own twice the
- * panel's height with its lower half cut off (Josh Comeau, «Next-level frosted glass», joshwcomeau.com/css/backdrop-
- * filter): it takes in what lies just under the panel too, so a bubble coming up under it is seen through it before it
- * reaches it. Cut by clip-path, not by mask-image: in a frame Chromium 159 drew the masked half blurred (08.12.2026,
- * checked in both engines). -webkit- for WebKit (the Mac app). Neither layer takes a press. */
-html[data-lex-embed][data-lex-head-panel] body::before, .lex-live-copy[data-lex-head-panel]::before,
-html[data-lex-embed][data-lex-head-panel] body::after, .lex-live-copy[data-lex-head-panel]::after { content: ""; position: fixed; top: 0; left: 0; right: 0; pointer-events: none; }
-html[data-lex-embed][data-lex-head-panel] body::before, .lex-live-copy[data-lex-head-panel]::before { z-index: 2; height: var(--lex-head-over, 56px); background: color-mix(in srgb, var(--bg-chat) 92%, transparent); }
-html[data-lex-embed][data-lex-head-panel] body::after, .lex-live-copy[data-lex-head-panel]::after { z-index: 1; height: calc(2 * var(--lex-head-over, 56px)); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
-  clip-path: inset(0 0 50% 0); }
-/* The search line of the chat (.wc-topbar.is-finding, z-index 12, its own ground) lies over the panel while it is open. No
+/* The search line of the chat (.wc-topbar.is-finding, z-index 12, its own ground) lies over the head while it is open. No
  * :has() on the root here: it is checked again at each word a streaming answer puts in, and the answer of Lex ran late
  * enough for the budgets of a send during it to fail (08.12.2026, check-budgets send-during-answer). */
 :is(html[data-lex-embed], .lex-live-copy) .wc-composer-wrap { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; border-top-color: transparent; }
@@ -625,9 +612,9 @@ html.lex-board-gesture .lex-live-grip { pointer-events: none; }
  * должно показывать заглушку другого вида, чем то, что её сменит»): the chat as its frame will draw it — the same parts
  * (.wc-main > .wc-thread > .wc-turns, the cells of the chat, .wc-composer-wrap) under the same rules: every rule of a chat
  * in a tile above names .lex-live-copy beside html[data-lex-embed], and the copy carries what the frame's root is told
- * (--lex-head-over, data-lex-head-panel, --lex-notch-x, --wc-composer-h, --wc-topbar-h). The frame lays over it and
- * nothing moves. It is a still picture: nothing in it takes a press but its field (it opens the chat). contain: paint —
- * the panel of a tall chat (position: fixed above) stands in the copy, as in the frame's window. */
+ * (--lex-head-over, --lex-notch-x, --wc-composer-h, --wc-topbar-h). The frame lays over it and nothing moves. It is a
+ * still picture: nothing in it takes a press but its field (it opens the chat). contain: paint — what stands fixed in a
+ * chat stands in the copy, as in the frame's window. */
 .lex-live-wait { position: absolute; inset: 0; overflow: hidden; overflow: clip; contain: paint; }
 .lex-live-copy > .wc-main { height: 100%; }
 /* The page's own states (.wc-main.is-home, .is-section, .is-agents-split, .wc-root.is-voice — the window that holds the
@@ -1321,9 +1308,26 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
      where there is nothing to avoid, so this costs nothing elsewhere. */
   padding: calc(9px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
            9px max(12px, env(safe-area-inset-left));
-  /* The words of the thread end at this band: they never stand under the icons. */
+  /* The main page («Today») keeps its ground fading under the buttons, as the main page of the iPhone does. */
   background: linear-gradient(to bottom, var(--bg) calc(100% - 10px), transparent);
 }
+/* A chat in the main column wears no band (15.12.2026, Gennady: «вот эта полоска наверху, её не должно быть нигде»; the
+ * same rule as the head of the iPhone, В7.149, and the head of a chat on the board): the bar is clear, the thread runs on
+ * under its buttons; whom the chat is with and the title of a feed stand on a plate of the same ground as the buttons —
+ * 44 high, radius 12, 4 before the face, 16 before words and after them — so the words that run under them stay
+ * readable. The thin bar and the bar of a tile of the board are the window's, not a chat's: they keep theirs. */
+.wc-main:not(.is-home):not(.is-thin):not(.is-tile-bar) .wc-topbar:not(.is-finding) { background: none; }
+.wc-main:not(.is-home):not(.is-thin):not(.is-tile-bar) .wc-topbar > :is(#wc-profi-person, #wc-chat-title):not([hidden]) {
+  box-sizing: border-box; min-height: 44px; padding: 2px 16px 2px 4px; border-radius: 12px;
+  background-color: var(--bg-raised); box-shadow: inset 0 0 0 1px var(--line);
+}
+/* The buttons of the bar in a chat stand on the same ground as the pill of a chat's head on the board (--bg-raised, a line
+ * 1 of --line): the glass alone let the words under them through. A switch that is on keeps its own look. */
+.wc-main:not(.is-home):not(.is-thin):not(.is-tile-bar) .wc-topbar .wc-icon-btn:not([hidden]):not(.is-on) {
+  background-color: var(--bg-raised); box-shadow: inset 0 0 0 1px var(--line);
+}
+.wc-main:not(.is-home):not(.is-thin):not(.is-tile-bar) .wc-topbar > #wc-chat-title:not([hidden]) { padding-left: 16px; display: flex; flex-direction: column; justify-content: center; }
+.wc-main:not(.is-home):not(.is-thin):not(.is-tile-bar) .wc-topbar > #wc-profi-person[aria-pressed="true"] { background-color: var(--bg-active); }
 
 /* Подложка — под самими кнопками. У полосы своей видимой плашки нет: её фон —
    цвет экрана, поэтому лента кончается у нижнего края без шва, а до значков не
@@ -3230,3 +3234,38 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 /* A press on another chat in a tile (wc-app.js embedOpen): the chat that stood is hidden while the new one is read and drawn. */
 #wc-thread.is-leaving #wc-turns { opacity: 0; transition: opacity 50ms linear 100ms; will-change: opacity; }
 @media (prefers-reduced-motion: reduce) { #wc-thread.is-leaving #wc-turns { transition: opacity 1ms linear 200ms; } }
+
+/* The plate «→ Name» (В7.157, the page's code): a dictation runs for the chat whose field it began in while another chat
+   holds the field. Over the buttons of the box, 8 over it, centred on them while it fits (wc-composer.js placePlate); the
+   pill 28 high, radius 14, `--bg-raised` in a frame 1 of `--line-strong` (the iPhone's lineTile), the words 13 `--fg-soft`,
+   12 at the sides; a long name is cut with «…». The button around it takes 44 of height for the finger and the mouse. */
+.wc-return-plate {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+.wc-return-plate[hidden] { display: none; }
+.wc-return-plate-pill {
+  box-sizing: border-box;
+  max-width: 100%;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--bg-raised);
+  color: var(--fg-soft);
+  font-size: 13px;
+  line-height: 26px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wc-return-plate:hover .wc-return-plate-pill { color: var(--fg); }
