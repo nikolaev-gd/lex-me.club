@@ -1193,6 +1193,9 @@
       const l = rowLine({ chatKey: key });
       const section = unreadSectionOf(key, l);
       const took = S.holdRead ? S.holdRead(key, { order: l && l.order != null ? l.order : null, section, byMessage: section === 'questions' || section === 'calendar', again: !!again }) : { n: 0 };
+      // A dot is news (Gennady 15.12.2026, 17:45): the opening takes the dot of the model's word too, the yellow as the blue —
+      // the server reads it with the opening (server_config.answer_read_by_scroll off, answer_read_on_open.sql).
+      if (again && S.readAnswer) S.readAnswer(key);
       // the Dock loses the chat's share of the icon (badge_chats): a chat whose notifications did not come takes nothing
       if (took.badge > 0 && shellBadgeSaid != null) shellBadge(Math.max(0, shellBadgeSaid - took.badge));
       flow.markLocal(key, { read: true });

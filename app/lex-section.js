@@ -459,10 +459,18 @@
     // of an agent: its colour is its state (waiting — yellow, else blue), as before
     const dotKey = d.statusUnread != null ? d.statusUnread : d.statusLex;
     const asks = d.statusBase == null && unreadN > 0 && askLast(dotKey);
-    const s = d.statusBase === 'waiting' || asks ? 'waiting'
-      : d.statusBase === 'working' || isLive(d.statusChat) ? 'working'
-        : isQueued(d.statusChat) ? 'queued'
-          : d.statusBase === 'done' || unreadN > 0 ? 'done' : null;
+    // A line of «All» (lex-flow.js `allMark`, Gennady 15.12.2026): a dot is news. Yellow only on a task chat of an agent
+    // whose word is unread; grey only while a model works there; blue only a word of a model unread; no ring of the queue.
+    // `quiet` — a line that shows numbers only (New orders, Агент Профи, the calendar).
+    const rule = d.statusRule;
+    const s = rule === 'quiet' ? null
+      : rule === 'all' ? (d.statusBase === 'waiting' && (unreadN > 0 || (d.statusChat != null && lexLast(d.statusChat))) ? 'waiting'
+        : d.statusBase === 'working' || isLive(d.statusChat) ? 'working'
+          : unreadN > 0 || (d.statusBase != null && d.statusChat != null && (lexLast(d.statusChat) || unreadOf({ chat: d.statusChat }) > 0)) ? 'done' : null)
+      : d.statusBase === 'waiting' || asks ? 'waiting'
+        : d.statusBase === 'working' || isLive(d.statusChat) ? 'working'
+          : isQueued(d.statusChat) ? 'queued'
+            : d.statusBase === 'done' || unreadN > 0 ? 'done' : null;
     n.set(s);
     const host = n.closest('[data-status-host]');
     if (host && (d.statusUnread != null || d.statusLex != null)) host.classList.toggle('is-strong-unread', unreadN > 0);
@@ -2219,7 +2227,7 @@
   global.LexSection = { createFrame, frameOf, peers, row, listTime, markRead, moreButton, openMenu, iconButton, gearButton, make, button, newOpId, keep,
     count, setUnread, setSectionUnread, unread, iconShares, onMarks, askLast, holdRead, readDone, readFailed, readHeld, readAnswer, answerDone, answerHeld, lexLast, unreadAtRead, readHorizon, isImportant, markImportant, chatUnread, isMuted, markMuted, isAgentMuted, markAgentMuted,
     draft, setDrafts, paintDrafts, AGAIN_MS,
-    splitTitle, MARKS, markSvg, sectionMark, agentFace, sectionFace, agentState, agentRow, statusDot, agentStatus, chatStatusDot, chatLive, hearChat, isLive, isQueued,
+    splitTitle, MARKS, markSvg, sectionMark, agentFace, sectionFace, agentState, agentRow, statusDot, agentStatus, chatStatusDot, statusRepaint: paintStatus, chatLive, hearChat, isLive, isQueued,
     // Lex writes an answer or a turn waits in the queue in any chat of the account (any window, any device); fn — called when none does any more.
     anyLive: () => liveNow.size > 0, onLiveQuiet: (fn) => { if (typeof fn === 'function') liveQuiet.add(fn); },
     setLiveFate: (fn) => { liveFate = typeof fn === 'function' ? fn : null; }, STAGES, stageWords, liveStage,

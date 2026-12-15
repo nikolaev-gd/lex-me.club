@@ -767,7 +767,8 @@
   // into the dot and a row with no mark drawn gets the status dot of the level; null (an older page) — the share as before.
   function noticeMark(el, level, share) {
     if (!el) return;
-    if (!level || level === 'number') { noticeShare(el, share); return; }
+    // a number of the people with no share (a message that came with no notification) keeps its own number (15.12.2026)
+    if (!level || level === 'number') { if (level !== 'number' || share > 0) noticeShare(el, share); return; }
     noticeShare(el, share == null ? null : 0);
     noticeDot(el, level);
   }

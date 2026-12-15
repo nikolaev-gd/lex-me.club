@@ -78,10 +78,6 @@
   // The column's word «People» (Gennady 14.12.2026): the chats of the people of every section — what «All» was before «All»
   // took every chat. Its rows are those of the server's filter 'all' (no filter of its own on the server).
   const PEOPLE = 'people';
-  // «Read but not answered» (Gennady 14.12.2026, docs/spec/20-chat.md «Слова People: All, Waiting, People»): a personal
-  // chat or a chat of an open order of Profi.ru whose last message is the person's, nothing unread, not muted, while that
-  // message is younger than this. One number: the window of the yellow dot of Waiting.
-  const OWES_MS = 7 * 24 * 3600 * 1000;
   const EVENTS = ['profi', 'folders', 'unread', 'chats', 'agent_screen'];
   // The one key of the calendar in the numbers (lex_unread: a number in `chats`, or a dot in `lex`) and in the feed.
   const CALENDAR_KEY = '__lex_calendar__';
@@ -224,35 +220,41 @@
     const u = (global.LexSection && global.LexSection.unread()) || {};
     return Math.max(0, Math.floor(Number((u.sections || {})[id]) || 0));
   };
-  // «Read but not answered» (OWES_MS above): the person wrote last, the chat is read, Gennady has not answered. Personal
-  // chats and open orders of Profi.ru only — a group's last word is not Gennady's turn; muted and archived chats never.
-  function owesAnswer(r, now) {
-    if (!isPerson(r) || r.archived || !r.line) return false;
-    const l = r.line;
-    if (l.by !== 'client') return false;
-    if (l.source === 'profi' ? !!l.closed : (l.kind && l.kind !== 'person')) return false;
-    const S = global.LexSection;
-    if (l.muted || (S && S.isMuted && l.chatKey && S.isMuted(l.chatKey))) return false;
-    if (unreadOf(r) > 0) return false;
-    const at = ms(l.at || r.at);
-    return !Number.isNaN(at) && (now == null ? Date.now() : now) - at <= OWES_MS;
-  }
-  // The mark of a row in Waiting and in the block «Notifications» (Gennady 14.12.2026): 'number' — a yellow number (its
-  // share of the icon; a server before the shares — its own number), 'waiting' — a yellow dot (a kind that waits, a
-  // person's number that came with no notification, Questions, or «read but not answered»), 'done' — a blue dot; null —
-  // not in the list.
-  function noticeOf(r, bc, now) {
+  // The one rule of the marks (Gennady 15.12.2026, 17:25 and 17:45; docs/spec/20-chat.md «Порядок All»; FlowRules.swift
+  // `allMark`): a mark is news, and an opened chat takes it at once.
+  //   'number'  — a share of the number on the icon (badge_chats), on a row of any kind, a chat of Lex too; else the
+  //               unread of the people (a person's chat, New orders, Агент Профи, the calendar);
+  //   'waiting' — the yellow dot: only a task chat of an agent where Claude Code waits for his word, while that word is unread;
+  //   'working' — the grey dot: only while a model works in the chat (an agent's task, an answer of Lex being written);
+  //   'done'    — the blue dot: only a word of a model he has not read (an agent's, an answer of Lex, Lex's word in a
+  //               person's chat, a question of Lex);
+  //   'none'    — nothing: a person's chat read (answered or not), a quiet event of the calendar, the queue.
+  // null — an archived row: its own marks.
+  function allMark(r, bc) {
     if (!r || r.archived) return null;
-    if (marked(r)) {
-      const share = shareOf(r, bc);
-      if (share == null ? numberOf(r) > 0 : share > 0) return 'number';
-      // a dot of its own: its colour; a number that came with no notification, Questions, Mark as unread — yellow
-      const S = global.LexSection;
-      const k = markKeyOf(r);
-      if (r.kind !== 'questions' && S && S.lexLast && S.lexLast(k)) return S.askLast && S.askLast(k) ? 'waiting' : 'done';
-      return 'waiting';
+    const S = global.LexSection;
+    const k = markKeyOf(r);
+    const share = marked(r) ? shareOf(r, bc) || 0 : 0;
+    const own = r.kind === 'person' || r.kind === 'orders' || r.kind === 'bot' || r.kind === 'calendar' ? numberOf(r) : 0;
+    if (Math.max(share, own) > 0) return 'number';
+    const unread = marked(r);
+    const live = !!(S && S.isLive && S.isLive(k));
+    if (r.kind === 'agent') {
+      const st = r.agent && r.agent.state;
+      if (unread && (st === 'waiting' || (S && S.askLast && S.askLast(k)))) return 'waiting';
+      if (st === 'working' || live) return 'working';
+      return unread ? 'done' : 'none';
     }
-    return owesAnswer(r, now) ? 'waiting' : null;
+    if (r.kind === 'lex') return live ? 'working' : unread ? 'done' : 'none';
+    if (r.kind === 'questions') return unread ? 'done' : 'none';
+    if (r.kind === 'person') return S && S.lexLast && S.lexLast(k) ? 'done' : live ? 'working' : 'none';
+    return 'none';
+  }
+  // The mark of a row in the block «Notifications» (Gennady 14.12.2026): the marks of «All» that are news — a number, a
+  // yellow dot, a blue dot; null — not in the block.
+  function noticeOf(r, bc) {
+    const m = allMark(r, bc);
+    return m === 'number' || m === 'waiting' || m === 'done' ? m : null;
   }
   // ── «All»: what waits first (Gennady 15.12.2026; docs/spec/20-chat.md «Порядок All»; FlowRules.swift `tier`, `arrange`) ──
   // The tiers: pinned, a number, a yellow dot, a blue dot, the rest (by the last activity).
@@ -264,23 +266,12 @@
     const S = global.LexSection;
     return !!(S && S.isMuted && S.isMuted(markKeyOf(r)));
   }
-  // The mark a row shows in «All» (the marks Waiting gave): 'number' — a share of the icon or a number of its own (Questions —
-  // a dot, never a number, В7.48); 'waiting' — a yellow dot (a kind that waits, a chat read but not answered); 'done' — blue;
-  // null — the row's own marks.
-  // A chat of Lex shows no number (В7.48), its unread is the blue dot: it stands with the blue ones, not over them.
-  function allMark(r, bc, now) {
-    if (!r || r.archived) return null;
-    const n = noticeOf(r, bc, now);
-    if (n === 'number' || numberOf(r) > 0) return r.kind === 'lex' ? 'done' : 'number';
-    return n;
-  }
-  // The tier of a row by its mark: pinned first whatever it shows; a muted or archived row with the rest; an agent that
-  // waits — yellow, read or not (В7.153).
+  // The tier of a row by its mark: pinned first whatever it shows; a muted or archived row with the rest; the grey dot of
+  // the work and no mark — the rest.
   function tierOf(r, mark) {
     if (r.pinned) return TIER.pinned;
     if (r.archived || mutedRow(r)) return TIER.rest;
-    if (mark) return TIER[mark];
-    return r.kind === 'agent' && r.agent && r.agent.state === 'waiting' ? TIER.waiting : TIER.rest;
+    return mark === 'number' || mark === 'waiting' || mark === 'done' ? TIER[mark] : TIER.rest;
   }
   const idOf = (r) => `${r.kind}|${r.key}`;
   // «All» in its order: by the tier the row had when the list opened (seats: id → { tier, at }), unless its time moved since
@@ -399,7 +390,7 @@
     // repaints only the slots of the lines (no list drawn again under the person).
     let allDrawn = '';
     // (the numbers and a line's own dots repaint in their slots; only the dots `noticeMark` puts on a line need a drawing)
-    const allSig = (all) => all.rows.map((r) => { const m = all.marks.get(idOf(r)); return m === 'number' || !m ? idOf(r) : `${idOf(r)}:${m}`; }).join('|');
+    const allSig = (all) => all.rows.map((r) => { const m = all.marks.get(idOf(r)); return !m || m === 'none' ? idOf(r) : `${idOf(r)}:${m}`; }).join('|');
     // Pin and Unpin of a chat of Lex, shown at once (as Mute is): key → { on, at }. `at` is the moment the server took the
     // press (Infinity while it is on its way); a read that left after it is the server's word and takes the mark off.
     const pins = new Map();
@@ -506,7 +497,7 @@
       }
       const tier = (r) => (tiers.has(idOf(r)) ? tiers.get(idOf(r)) : TIER.rest);
       const list = shown(rows, ALL, cursor, false, (r) => opening.has(idOf(r)) && tier(r) < TIER.rest);
-      return { rows: arrange(list, seats, tier), marks };
+      return { rows: arrange(list, seats, tier), marks, bc };
     }
     function freeze() {
       needsFreeze = false;
@@ -866,6 +857,7 @@
         for (const r of all ? all.rows : rowsNow()) {
           const line = dressed(lineOf(r));
           const m = all ? all.marks.get(idOf(r)) : null;
+          if (line && all) allDots(line, r, m, all.bc);
           if (line && (m === 'waiting' || m === 'done') && T && T.noticeMark) T.noticeMark(line, m, null);
           if (line) list.appendChild(line);
         }
@@ -880,6 +872,24 @@
       if (deps.fillTitles) {
         const pending = [...lexItems.values()].filter((it) => it.titlePending);
         if (pending.length) deps.fillTitles(pending);
+      }
+    }
+    // A line of «All» (Gennady 15.12.2026): its own status dot follows the rule of «All» (lex-section.js paintStatus,
+    // `statusRule`) — the lines that show numbers only have none; a share of the icon on a chat of Lex, of an agent or
+    // Questions stands as its number (they have no number of their own).
+    function ruleDots(line, r) {
+      const quiet = r.kind === 'orders' || r.kind === 'bot' || r.kind === 'calendar';
+      for (const d of line.querySelectorAll('.lex-status-dot')) {
+        d.dataset.statusRule = quiet ? 'quiet' : 'all';
+        if (S.statusRepaint) S.statusRepaint(d);
+      }
+      return line;
+    }
+    function allDots(line, r, m, bc) {
+      ruleDots(line, r);
+      const T = global.LexTiles;
+      if (m === 'number' && (r.kind === 'lex' || r.kind === 'agent' || r.kind === 'questions') && T && T.noticeMark) {
+        T.noticeMark(line, 'number', shareOf(r, bc) || 0);
       }
     }
     function markPicked(reveal) {
@@ -1218,7 +1228,7 @@
         // A row's yellow number in the block «Notifications»: its share of the icon (0 — none, its dot stays); null — unknown.
         share: (r) => shareOf(r, sharesNow()),
         // A row as the drawer draws it, with its ⋯ (the block «Notifications» of Today).
-        line: (r) => (r && typeof r === 'object' ? dressed(lineOf(r), true) : null),
+        line: (r) => { const el = r && typeof r === 'object' ? dressed(lineOf(r), true) : null; return el ? ruleDots(el, r) : null; },
       },
       get archiveOpen() { return archiveOpen; },
       get titlesRev() { return titlesRev; },
@@ -1289,5 +1299,5 @@
   }
 
   // The pure rules, for the check of the part (dev-tools/test-lex-flow.mjs).
-  global.LexFlow = { create, isPeopleSection, merge, shown, chipCount, marked, notices, noticeOf, owesAnswer, allMark, tierOf, arrange, TIER, OWES_MS, CALENDAR_KEY, CHIPS: { ALL, WAITING, LEX, PEOPLE } };
+  global.LexFlow = { create, isPeopleSection, merge, shown, chipCount, marked, notices, noticeOf, allMark, tierOf, arrange, TIER, CALENDAR_KEY, CHIPS: { ALL, WAITING, LEX, PEOPLE } };
 })(typeof window !== 'undefined' ? window : globalThis);
