@@ -4842,6 +4842,7 @@
   // while the translation is on its way. No «Open in the browser», no three dots: the link to the original is the last
   // line of the text, «Process again» of a letter is in the hold menu of its row in the feed. null — the bar as it was.
   let newsBar = null;
+  const newsBarAway = () => !!embed || boardOn();
   function paintNewsBar(x) {
     const main = document.querySelector('.wc-main');
     const box = document.getElementById('wc-chat-title');
@@ -4888,7 +4889,10 @@
       // The words of the article changed (EN/RU, a translation that came): word picking counts them again.
       onText: (node, words) => { if (global.WcWordPick && words) WcWordPick.ready(node, words, 'news'); },
       // The source of the news and its two buttons stand in this bar, while this chat is on the screen.
-      onHead: (x) => { if (state.conversationId === chatKey) paintNewsBar(x); },
+      onHead: (x) => { if (state.conversationId === chatKey) paintNewsBar(newsBarAway() ? null : x); },
+      // A block of the board (a chat in its frame) has no window bar of its own: the source and EN/RU stand over the
+      // article (lex-news.js paintBar).
+      inlineBar: () => newsBarAway(),
       onPaint: () => WcThread.keepAtBottom(),
       reload: async (title) => {
         if (state.conversationId !== chatKey || !sectionEls().host.hidden || WcThread.isStreaming()) return;

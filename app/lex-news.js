@@ -706,6 +706,10 @@
     const root = make('header', 'lex-news-chat-head');
     root.hidden = true;
     const top = deps.onHead ? null : make('div', 'lex-news-chat-top');
+    // The source and the switch EN/RU over the article itself, where the window's bar is not on the screen (a block of the
+    // board on the page and in the Mac app, deps.inlineBar() true): the same pill and the same button as in the bar.
+    const bar = make('div', 'lex-news-chat-bar');
+    bar.hidden = true;
     const art = make('div', 'lex-narticle-top');
     const note = make('div', 'lex-news-chat-note');
     note.setAttribute('role', 'status');
@@ -714,7 +718,7 @@
     waiting.classList.add('lex-news-translating');
     waiting.hidden = true;
     if (top) root.appendChild(top);
-    root.append(art, note, waiting);
+    root.append(bar, art, note, waiting);
     let busy = false;
     let cur = null;          // the head shown now
     let original = false;    // the letter's own words stand (EN pressed)
@@ -753,6 +757,26 @@
       }
       busy = false;
       say(...end);
+    }
+
+    // The pill of the source and the switch EN/RU over the article, when the window's bar is away (the board).
+    function paintBar(head) {
+      const inline = !!(deps.inlineBar && deps.inlineBar());
+      bar.hidden = !inline;
+      if (!inline) { bar.replaceChildren(); return; }
+      const kids = [M().newsSourcePill({ kind: head.kind || 'email', name: head.sourceLabel || head.newsletter || 'News',
+        icon: M().newsFavicon(head.kind || 'email', [head.sourceUrl, head.webUrl]) })];
+      const l = lang();
+      if (l) {
+        // The common button with an icon of a section (В7.11), its words for the icon.
+        const b = global.LexSection.iconButton('lex-section-icon lex-news-lang', l.on ? 'RU' : 'EN', l.on ? 'Show in Russian' : 'Show the original', null);
+        b.setAttribute('aria-pressed', String(!!l.on));
+        b.classList.toggle('is-pale', !!l.pale);
+        b.disabled = !l.can;
+        b.addEventListener('click', () => l.toggle());
+        kids.push(b);
+      }
+      bar.replaceChildren(...kids);
     }
 
     // The source of the news over the title: the extension draws it here (its bar is full), the look it had.
@@ -846,6 +870,7 @@
       }, art);
       waiting.hidden = !(head.translating && !o);
       if (top) paintTop(head);
+      paintBar(head);
       root.hidden = false;
       writeText(fade);
       if (deps.onHead) deps.onHead({ head, lang: lang(), processAgain: () => processAgain(head.letterId), isBusy: () => busy });

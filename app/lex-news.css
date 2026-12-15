@@ -77,6 +77,12 @@
 .lex-news-chat-head > .lex-news-translating[hidden] { display: none; }
 /* The extension's bar is full: the source of the news, «Open in the browser» and the three dots stand
    over the title, as the head of the screen stands on the page and the iPhone. */
+/* The source and EN/RU over the article in a block of the board (the window's bar is away): the pill at the left, the
+   switch — the common button with an icon of a section (В7.11), its words 15/600 — at the right; 24 over the title. */
+.lex-news-chat-head .lex-news-chat-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 24px; }
+.lex-news-chat-head .lex-news-chat-bar[hidden] { display: none; }
+.lex-news-chat-head .lex-news-lang { font-size: 15px; font-weight: 600; line-height: 20px; }
+.lex-news-chat-head .lex-news-lang.is-pale, .lex-news-chat-head .lex-news-lang:disabled { color: var(--fg-faint); }
 .lex-news-chat-head .lex-news-chat-top { display: flex; align-items: center; gap: 4px; margin: 0 -10px 12px 0; }
 .lex-news-chat-head .lex-news-chat-top > :first-child { flex: 1 1 auto; min-width: 0; }
 .lex-news-chat-head .lex-news-chat-note { margin-top: 12px; color: var(--lex-section-muted, rgba(127, 127, 127, .95)); font-size: 13px; }
