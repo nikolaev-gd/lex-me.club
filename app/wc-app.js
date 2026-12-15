@@ -6200,9 +6200,18 @@
       // The door of the chat (LexDraftBox.door): its boxes and the held arrow go to the person by folder-send. A press of a
       // card that went is this window's own send (tellSent): the server's waves of it are read as one (SENT_QUIET_MS). A press
       // at a time is one write and one signal, no waves: the chat reads it at once (the card grey at ~0.2 s, budget card-schedule).
+      // The send is this window's own from the press, as the field's (sendToFolderNow tells it before its write): the base's
+      // first `folders` wave of it comes «at once» (the live journal of 04.12.2026) and may come before the answer — heard as
+      // another's, it read the chat at once (16.12.2026: the budget card-send red now and then, folder_item 3; always with the
+      // server's answer 150 ms late). A press that did not go gives the quiet back.
       folderSend: async (body) => {
-        const out = await WcBus.call('WC_FOLDER_SEND', { body });
-        if (out && out.send && body && body.chatKey && !body.sendAt) tellSent(String(body.chatKey), body.text);
+        const now = !!(body && body.chatKey && !body.sendAt);
+        const was = sentUntil;
+        if (now) sentUntil = Math.max(sentUntil, Date.now() + OWN_MS);
+        let out;
+        try { out = await WcBus.call('WC_FOLDER_SEND', { body }); } catch (e) { if (now) sentUntil = was; throw e; }
+        if (out && out.send && now) tellSent(String(body.chatKey), body.text);
+        else if (now) sentUntil = was;
         return out;
       },
       // The agent «Кто это» (В7.50, В7.54): a link of Lex in its words or a line of its message opens that chat; a word

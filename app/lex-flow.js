@@ -166,7 +166,9 @@
     if (!cursor || (f !== ALL && f !== LEX)) return mine;
     const lex = rows.filter((r) => r.kind === 'lex' && !r.pinned && !r.held).map((r) => ms(r.at)).filter((x) => !Number.isNaN(x));
     const edge = lex.length ? Math.min(...lex) : -Infinity;
-    return mine.filter((r) => r.pinned || (keep && keep(r)) || ms(r.at) >= edge);
+    // only the chats of Lex come by portions: every other chat came in the first one and stands always (Gennady
+    // 15.12.2026, 22:10: «В All должно быть всё»)
+    return mine.filter((r) => r.kind !== 'lex' || r.pinned || (keep && keep(r)) || ms(r.at) >= edge);
   }
   // Something unread in a row now: the live numbers (LexSection.unread), the row's own until they came.
   function unreadOf(r) {
@@ -258,7 +260,10 @@
   }
   // ── «All»: what waits first (Gennady 15.12.2026; docs/spec/20-chat.md «Порядок All»; FlowRules.swift `tier`, `arrange`) ──
   // The tiers: pinned, a number, a yellow dot, a blue dot, the rest (by the last activity).
-  const TIER = { pinned: -1, number: 0, waiting: 1, done: 2, rest: 3 };
+  // At work (Gennady 15.12.2026, 22:10: «рабочие, которые сейчас думают, — на самом верху») — under the pinned only.
+  // late — a row a later portion brought (a chat of Lex older than the rows on the screen): under them all until the next
+  // opening seats it; a portion never puts a row in the middle of the list.
+  const TIER = { pinned: -2, working: -1, number: 0, waiting: 1, done: 2, rest: 3, late: 4 };
   // A muted chat: its marks show, they do not lift it (the coordinator's decision 15.12.2026, as Element and Mattermost).
   function mutedRow(r) {
     if (!r) return false;
@@ -271,8 +276,19 @@
   function tierOf(r, mark) {
     if (r.pinned) return TIER.pinned;
     if (r.archived || mutedRow(r)) return TIER.rest;
+    if (workingRow(r)) return TIER.working;
     return mark === 'number' || mark === 'waiting' || mark === 'done' ? TIER[mark] : TIER.rest;
   }
+  // A model or an agent works in the chat now — an agent's task at work, or Lex writing an answer in a chat of Lex, of an
+  // agent or of a person (the grey dot) — whatever mark the row shows (FlowRules.swift `working`).
+  function workingRow(r) {
+    const S = global.LexSection;
+    if (S && S.isLive && S.isLive(markKeyOf(r))) return true;
+    // the server's «working» of an agent's task counts while the chat moved lately: a task that died mid-work stays
+    // «working» for days and must not hold the top (FlowRules.swift `workingFresh`)
+    return r.kind === 'agent' && !!r.agent && r.agent.state === 'working' && Date.now() - ms(r.at) < WORKING_FRESH_MS;
+  }
+  const WORKING_FRESH_MS = 2 * 3600 * 1000;
   const idOf = (r) => `${r.kind}|${r.key}`;
   // «All» in its order: by the tier the row had when the list opened (seats: id → { tier, at }), unless its time moved since
   // (new activity) or it is new — then its live one; a row that came up live (Mark as unread) goes up. Inside a tier the
@@ -383,6 +399,14 @@
     // window back from the background, the first answer.
     let seats = null;
     let needsFreeze = true;
+    // An opening takes its seats from its fresh answer too (Gennady 15.12.2026, 20:53: the chats read on the Mac stood on
+    // top of his All with no mark — the seats came from what the window had when it opened, and the fresh answer did not
+    // take them again): `openingAt` — the last opening, whose fresh answer within OPEN_WAIT_MS takes the seats once more
+    // (`open`, `answered`); `answeredOnce` — the server answered once (the copy of the device takes no seats).
+    // FlowStore+All.swift does the same.
+    let openingAt = 0;
+    let answeredOnce = false;
+    const OPEN_WAIT_MS = 1000;
     // While the column draws «All»: its rows are drawn bare (no face at the left: `blank`, the words of a task chat as Flow's).
     let barePaint = false;
     let bareSub = '';
@@ -480,7 +504,10 @@
     // «Waiting» — the rows with a mark (`notices`); «People» and the sections — the chats of the people only.
     const people = () => place === 'column' && selected !== ALL;
     // «All» of the column: in the order of what waits (`arrange` by the seats of the opening), each row with its mark.
-    const allOrdered = () => place === 'column' && filterNow() === ALL;
+    // Every word of the column — «All», «People», a section — draws its rows with the marks and in the order of «All»
+    // (Gennady 15.12.2026, 21:25: the words are folders as full as All); «Lex» and «Waiting» keep their own rule.
+    const ownOrder = (f) => !f || f === LEX || f === WAITING;
+    const allOrdered = () => place === 'column' && !ownOrder(filterNow());
     function allNow() {
       const bc = sharesNow();
       const now = Date.now();
@@ -493,14 +520,18 @@
         const m = allMark(r, bc, now);
         if (m) marks.set(idOf(r), m);
         const late = !opening.has(idOf(r)) && !(seats && seats.has(idOf(r))) && !r.pinned;
-        tiers.set(idOf(r), late ? TIER.rest : tierOf(r, m));
+        tiers.set(idOf(r), late ? TIER.late : tierOf(r, m));
       }
       const tier = (r) => (tiers.has(idOf(r)) ? tiers.get(idOf(r)) : TIER.rest);
-      const list = shown(rows, ALL, cursor, false, (r) => opening.has(idOf(r)) && tier(r) < TIER.rest);
+      const f = filterNow();
+      const list = f === ALL
+        ? shown(rows, ALL, cursor, false, (r) => opening.has(idOf(r)) && tier(r) < TIER.rest)
+        : shown(rows, f, cursor, people());
       return { rows: arrange(list, seats, tier), marks, bc };
     }
     function freeze() {
       needsFreeze = false;
+      openingAt = 0;
       const bc = sharesNow();
       seats = new Map(rows.map((r) => [idOf(r), { tier: tierOf(r, allMark(r, bc)), at: r.at || null }]));
     }
@@ -509,8 +540,28 @@
     if (global.document && global.document.addEventListener) {
       global.document.addEventListener('visibilitychange', () => {
         if (global.document.visibilityState !== 'visible') { needsFreeze = true; return; }
-        if (active && answer && needsFreeze) { freeze(); repaint(); }
+        // back: an opening — what was read elsewhere meanwhile comes with the read its signals ask (`answered`)
+        if (active && answer && needsFreeze) { open(); repaint(); }
       });
+    }
+    // An opening of «All»: the seats at once from what the window has (the chats read here), and once more from its fresh
+    // answer within OPEN_WAIT_MS (`answered`: what was read elsewhere slides); before the server's first answer — from it.
+    function open() {
+      if (!answeredOnce) { needsFreeze = true; return; }
+      freeze();
+      openingAt = Date.now();
+    }
+    // A read answered (`commit`): the first answer of the server takes the seats; so does the fresh answer of an opening —
+    // a read that left after it, within OPEN_WAIT_MS (a later one moves nothing: a row a finger reaches for stays).
+    function answered(leftAt) {
+      if (!(leftAt > 0)) return;
+      answeredOnce = true;
+      if (!active) return;
+      if (needsFreeze) { freeze(); return; }
+      const o = openingAt;
+      if (!o || leftAt < o) return;
+      openingAt = 0;
+      if (Date.now() - o <= OPEN_WAIT_MS) freeze();
     }
     // The rows the list shows now: «All» of the column in the order of what waits; else the rule of the chip.
     const rowsNow = () => (allOrdered() ? allNow().rows : shown(rows, filterNow(), cursor, people()));
@@ -528,7 +579,7 @@
       if (!chips) {
         // «All» pressed again (Gennady 15.12.2026): it takes its order anew, as an opening of the list
         chips = deps.tabs({ label: 'Filters', items: items(), selected, onSelect: (id) => select(id),
-          onAgain: (id) => { if (id === ALL && !archiveOpen) { freeze(); repaint(); } } });
+          onAgain: (id) => { if (!ownOrder(id) && !archiveOpen) { freeze(); repaint(); } } });
         chipsHost.replaceChildren(chips);
       } else chips.update(items(), selected);
     }
@@ -893,7 +944,7 @@
       const all = allOrdered() ? allNow() : null;
       allDrawn = all ? allSig(all) : '';
       const T = global.LexTiles;
-      barePaint = !!all;
+      barePaint = !!all && filterNow() === ALL;   // the people of a section keep their faces
       try {
         for (const r of all ? all.rows : rowsNow()) {
           const line = dressed(lineOf(r));
@@ -956,8 +1007,8 @@
       moreFailed = false;
       for (const [key, o] of pins) if (leftAt > o.at) pins.delete(key);
       rows = mergePinned();
-      // The first answer on the screen: the order of «All» is taken from it.
-      if (needsFreeze && active) freeze();
+      // The first answer of the server, or the fresh answer of an opening: the order of «All» is taken from it, once.
+      answered(leftAt);
       const text = drawnText();
       if (text !== null && text === drawn) return;
       drawn = text;
@@ -1171,7 +1222,7 @@
       selected = id;
       if (!quiet && id) chosen = id;
       // A chip pressed (and «All» pressed again): «All» takes its order anew.
-      if (!quiet && id === ALL) freeze();
+      if (!quiet && !ownOrder(id)) freeze();
       if (changed && archiveOpen) closeArchive(true);
       paint();
       if (changed) body.scrollTop = tops.get(selected) || 0;
@@ -1235,8 +1286,8 @@
         const top = tops.get(`shown:${selected}`);
         if (!on) tops.set(`shown:${selected}`, body.scrollTop);
         active = !!on;
-        // The list came on the screen: «All» takes its order anew.
-        if (active && answer) { freeze(); dirty = true; }
+        // The list came on the screen: «All» takes its order anew — now, and from the read of its coming (`open`).
+        if (active && answer) { open(); dirty = true; }
         else if (active) needsFreeze = true;
         if (active && dirty && answer) { dirty = false; paint(); }
         // Coming on: read anew if old; going off reads nothing (the lists that want the answer keep what they have).
@@ -1320,6 +1371,9 @@
       pick(key) {
         const was = picked;
         picked = key == null ? null : String(key);
+        // The chat left — closed, or another opened — was read beside the list: the rows take their seats now and it
+        // slides down to its place (Gennady 15.12.2026, 21:25; while it is open beside the list it stands).
+        if (was != null && picked !== was && answer && active && answeredOnce) { freeze(); repaint(); }
         markPicked(picked !== was);
         if (picked != null && picked !== was) seek(picked);
       },

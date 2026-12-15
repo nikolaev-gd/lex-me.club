@@ -46,6 +46,7 @@
       // A tab picked, or come, comes into view, and stays in it when a number beside it comes; nothing else moves the row.
       const order = `${selected}|${items.map((x) => x.id).join(',')}`;
       if (order !== drawnOrder || seen) { drawnOrder = order; reveal(); }
+      edges();
     }
     function inView() {
       const b = tabs.querySelector('[aria-selected="true"]');
@@ -59,10 +60,19 @@
       if (l - EDGE < tabs.scrollLeft) tabs.scrollLeft = Math.max(0, l - EDGE);
       else if (l + b.offsetWidth + EDGE > tabs.scrollLeft + tabs.clientWidth) tabs.scrollLeft = l + b.offsetWidth + EDGE - tabs.clientWidth;
     }
+    // A row wider than its place fades its cut tabs at the edge they go under, on the side there is more of it (the hub
+    // 15.12.2026, 23:30: with the numbers on the tabs the row of a narrow tile goes past its edge — «вкладка за краем видна
+    // частично, край затемнён»; wc-app.css `.lex-folder-row.fade-end`/`.fade-start`). The iPhone's big words do the same.
+    function edges() {
+      const more = tabs.scrollWidth - tabs.clientWidth;
+      el.classList.toggle('fade-end', more > 1 && tabs.scrollLeft < more - 1);
+      el.classList.toggle('fade-start', more > 1 && tabs.scrollLeft > 1);
+    }
+    tabs.addEventListener('scroll', edges, { passive: true });
     // The row comes on the screen, or its tile takes another width: the tab picked is in view.
     if (typeof ResizeObserver === 'function') {
       let was = 0;
-      new ResizeObserver(() => { const w = tabs.clientWidth; if (w && w !== was && !hand) reveal(); was = w; }).observe(tabs);
+      new ResizeObserver(() => { const w = tabs.clientWidth; if (w && w !== was && !hand) reveal(); was = w; edges(); }).observe(tabs);
     }
 
     // The click of the release of a carry is no press of a tab.

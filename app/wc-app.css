@@ -2875,6 +2875,19 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
  * row goes after the hand lifted, the others step aside in 120 ms; carried out as a block its word stands at half strength. */
 .lex-folder-row { display: flex; min-width: 0; box-shadow: inset 0 -1px 0 var(--line); }
 .lex-folder-row > .wc-tabs.is-folders { flex: 0 1 auto; padding: 0 0 0 4px; box-shadow: none; }
+/* A row wider than its place: its cut tabs fade at the edge they go under (wc-tab-row.js `edges`). */
+.lex-folder-row.fade-end > .wc-tabs.is-folders {
+  -webkit-mask-image: linear-gradient(to right, var(--fg) calc(100% - 24px), transparent);
+  mask-image: linear-gradient(to right, var(--fg) calc(100% - 24px), transparent);
+}
+.lex-folder-row.fade-start > .wc-tabs.is-folders {
+  -webkit-mask-image: linear-gradient(to left, var(--fg) calc(100% - 24px), transparent);
+  mask-image: linear-gradient(to left, var(--fg) calc(100% - 24px), transparent);
+}
+.lex-folder-row.fade-start.fade-end > .wc-tabs.is-folders {
+  -webkit-mask-image: linear-gradient(to right, transparent, var(--fg) 24px, var(--fg) calc(100% - 24px), transparent);
+  mask-image: linear-gradient(to right, transparent, var(--fg) 24px, var(--fg) calc(100% - 24px), transparent);
+}
 .lex-folder-row.is-moving .wc-tab { cursor: grabbing; }
 .lex-folder-row.is-moving .wc-tab:not(.is-lifted) { transition: transform 120ms ease; }
 .wc-tabs.is-folders .wc-tab.is-lifted,

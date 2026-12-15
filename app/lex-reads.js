@@ -127,6 +127,9 @@
     'lex_patch_user_settings',
     // the view of the discussion in a chat of a person or an order (chat_discussion_view.sql): a press, never kept
     'chat_view_set',
+    // a folder chat read by its fingerprint — only what changed since the copy (folder_item_known, 16.12.2026): the
+    // iPhone merges the answer into the copy it holds (ChatStore+FolderFresh.swift), so the answer itself is not kept
+    'folder_item_known',
     // the quiet watcher of jumps (lex-motion-watch.js, motion_jolts.sql): a batch of jumps, or the question of its switch
     'lex_motion_report',
     // the recorder of speed (lex-busy.js LexBusy.speed): a batch of rows of requests and key actions, never kept
