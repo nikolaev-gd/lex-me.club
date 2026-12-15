@@ -36,6 +36,12 @@
 //       (every chat where no voice message goes); else, in a chat whose answer goes to Telegram, one item:
 //       [{ way: 'voice', label: 'Record voice message' }] — a voice message alone (no recognizer, no words). A plain press
 //       dictates at once everywhere (Gennady 14.12.2026)
+//   newChatWay(parts, o) → the item «Send to new chat» of the held arrow (Gennady 15.12.2026), or null. Every chat whose
+//       field takes words has it (parts.field, not o.locked) — the main chat, a person, a group, an order, an agent, a feed,
+//       a news — after the chat's own ways, while the field holds words (o.words) or files (o.files), no line stands over it
+//       (o.line: Reply, Edit, Ask Lex, «Reply to Lex» — they belong to this chat) and the field is not a new chat's already
+//       (o.fresh: a tap does the same there). The words and files go as the first message of a new chat of Lex, a turn of
+//       the model — never to a person (wc-app.js sendToNewChat; the iPhone — ChatScreen.newChatOffered)
 (function (root) {
   'use strict';
 
@@ -180,5 +186,15 @@
   ]);
   const micWays = (canVoice) => (canVoice ? MIC_WAYS.slice() : null);
 
-  root.LexComposer = { PLUS, FILES_STAY, NO_FILES, filesGoWords, filesAloneWords, filesAlone, parts, paint, plusItems, refuseFiles, dropWords, holdWays, sendFace, folded, micWays };
+  // «Send to new chat» (Gennady 15.12.2026: «при долгом нажатии — чтобы я мог отправить в новую сессию, то есть открыть
+  // просто новый чат у себя в Lex»). The icon is the pencil over a sheet of «New chat».
+  const NEW_CHAT_LABEL = 'Send to new chat';
+  function newChatWay(ps, o) {
+    const x = o || {};
+    if (!ps || !ps.field || x.locked || x.line || x.fresh) return null;
+    if (!x.words && !((Number(x.files) || 0) > 0)) return null;
+    return { label: NEW_CHAT_LABEL, icon: 'newChat', newChat: true };
+  }
+
+  root.LexComposer = { PLUS, FILES_STAY, NO_FILES, NEW_CHAT_LABEL, filesGoWords, filesAloneWords, filesAlone, parts, paint, plusItems, refuseFiles, dropWords, holdWays, sendFace, folded, micWays, newChatWay };
 })(typeof window !== 'undefined' ? window : globalThis);

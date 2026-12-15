@@ -1179,8 +1179,9 @@
       // the text to the client at once, without the model, or at a time (lex-profi.js
       // sendMenu). The menu is the one of the whole of Lex (lex-send-later.js): the chat dims
       // around the field, the arrow gets a ring. An item that took the text clears the field;
-      // one that did not (the person closed the sheet, the server refused) leaves it. A chat
-      // without such ways has no hold at all: a long press sends as before.
+      // one that did not (the person closed the sheet, the server refused) leaves it. Every chat
+      // whose field takes words adds «Send to new chat» last (15.12.2026, newChatOf below); a
+      // field with nothing for any way has no hold at all: a long press sends as before.
       // Only a chat whose profile has a hold has one (LexComposer.holdWays). The files in the field go with the words
       // where the door carries them (a chat of the folders: `files: 'go'` — the item gets them, uploaded, as
       // run(text, { files }), and they leave the field kept in the bucket); in an order chat they do not go without the
@@ -1202,13 +1203,30 @@
         return global.LexComposer.holdWays(ps, hooks.sendMenu(text, alone ? { filesAlone: true, what } : undefined),
           { files: n, words: !!text, what });
       };
-      // The voice draft adds its own item first («Send voice to … now»), with or without words in the field.
+      // «Send to new chat» (Gennady 15.12.2026): every chat whose field takes words adds it after its own ways — the words and
+      // files of the field go as the first message of a new chat of Lex (LexComposer.newChatWay; wc-app.js sendToNewChat).
+      // hooks.newChatFrom() says what of this chat takes it away: a line over the field, the field of a new chat already.
+      const newChatOf = (text) => {
+        if (typeof hooks.toNewChat !== 'function') return null;
+        const from = (typeof hooks.newChatFrom === 'function' && hooks.newChatFrom()) || {};
+        return global.LexComposer.newChatWay(partsNow(), { words: !!text, files: global.WcAttach ? WcAttach.count() : 0,
+          locked, line: !!from.line, fresh: !!from.fresh });
+      };
+      // The voice draft adds its own item first («Send voice to … now»), with or without words in the field. The ways to
+      // the person and the voice are off while Lex answers here, as before; «Send to new chat» stays — the arrow stands
+      // then with words (a tap waits behind the answer), and it comes last, under a line.
       const waysOf = (text) => {
-        const ways = textWays(text);
-        const vw = voiceWay();
-        if (!vw) return ways;
-        const base = ways && Array.isArray(ways.items) ? ways : { head: (voiceNow() || {}).head || '', items: [] };
-        return Object.assign({}, base, { items: [vw].concat(base.items) });
+        const ways = streaming ? null : textWays(text);
+        const vw = streaming ? null : voiceWay();
+        const nc = newChatOf(text);
+        if (!nc) {
+          if (!vw) return ways;
+          const base = ways && Array.isArray(ways.items) ? ways : { head: (voiceNow() || {}).head || '', items: [] };
+          return Object.assign({}, base, { items: [vw].concat(base.items) });
+        }
+        const base = ways && Array.isArray(ways.items) ? ways : { head: vw ? ((voiceNow() || {}).head || '') : '', items: [] };
+        const own = vw ? [vw].concat(base.items) : base.items.slice();
+        return Object.assign({}, base, { items: own.concat(own.length ? [{ separator: true }] : [], [nc]) });
       };
       // The words a held send took leave the field (and, where the door keeps no files, its files too). The voice draft
       // stays: it is not the recording of these words (14.12.2026).
@@ -1230,10 +1248,23 @@
           lit: elForm,
           ring: elSend,
           head: ways.head,
-          items: ways.items.map((it) => ({
+          items: ways.items.map((it) => (it.separator ? { separator: true } : {
             label: it.label,
             icon: it.icon,
             run: async () => {
+              // «Send to new chat» (Gennady 15.12.2026): the words, pictures and files of the field leave it at the press —
+              // this chat's draft is empty then — and go as the first message of a new chat of Lex (hooks.toNewChat,
+              // wc-app.js sendToNewChat): a turn of the model, never a send to the person. A picture still being read is
+              // waited for, as a plain send waits for it.
+              if (it.newChat) {
+                if (global.WcAttach && typeof WcAttach.pictures === 'function') await WcAttach.pictures();
+                const images = global.WcAttach ? WcAttach.take() : [];
+                const files = global.WcAttach ? WcAttach.takeFiles() : [];
+                if (elInput.value.trim() === text) clearHeld(false);
+                try { await hooks.toNewChat(text, { images, files }); }
+                catch (err) { toast((err && err.message) || 'Not sent.', { error: true }); }
+                return;
+              }
               // «Send voice to … now» (Gennady's «yes» for this recording): the draft leaves the field at the press and
               // stands at the end of the chat (hooks.sendVoice: the clock, then Retry where it did not go). The words and
               // files of the field stay: they are not this voice (14.12.2026).
@@ -1279,9 +1310,30 @@
           })),
         });
       };
-      onLongPress(elSend, () => openHold(), {
-        when: () => !streaming && !!global.LexSendLater
-          && !!(waysOf(elInput.value.trim()) || {}).items,
+      // The hold (a finger, the mouse held 480 ms) and a right click of the arrow open the same menu, as the Send of Telegram
+      // Desktop opens its send menu on a right click (tdesktop menu_send.cpp, QEvent::ContextMenu) and a long press on the
+      // phone. Only while the arrow stands (not the square of Stop) and the chat has a way for what the field holds.
+      const holdable = () => !!global.LexSendLater && !(streaming && !canSend())
+        && !!(waysOf(elInput.value.trim()) || {}).items;
+      // Ctrl and the button of a Mac's mouse is its right button: the menu opens by `contextmenu` at once, so the hold under
+      // it does not start, and the click that may follow it does not send (as the held button of a draft, lex-message.js).
+      // Registered before the hold's own listeners: its `when` reads it at the same pointerdown.
+      let ctrlDown = false;
+      let menuByClickAt = -1e9;
+      elSend.addEventListener('pointerdown', (e) => { ctrlDown = !!e.ctrlKey; });
+      elSend.addEventListener('click', (e) => {
+        if (performance.now() - menuByClickAt < 1000) { e.preventDefault(); e.stopPropagation(); menuByClickAt = -1e9; }
+      }, true);
+      const sendHold = onLongPress(elSend, () => openHold(), { when: () => !ctrlDown && holdable() });
+      elSend.addEventListener('contextmenu', (e) => {
+        // The arrow has no menu of the browser's. A long touch brings `contextmenu` too: the hold opens the menu there. The
+        // mark of a hold is not asked for the mouse: a hold let go over the menu it opened never clears it on the arrow
+        // (glaz 15.12.2026: a right click after a held press opened nothing).
+        e.preventDefault();
+        if (e.pointerType === 'touch' || e.pointerType === 'pen' || (e.pointerType !== 'mouse' && sendHold && sendHold.didFire())) return;
+        if (!holdable()) return;
+        menuByClickAt = performance.now();
+        openHold();
       });
 
       elInput.addEventListener('input', () => {

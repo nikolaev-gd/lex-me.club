@@ -26,7 +26,8 @@
 //   menu(o)               the menu of a held button: { anchor, align: 'right'|'left', at: {x, y}, head,
 //                         lit, ring, choice, plain, onClose,
 //                         items: [{ label, icon: 'clock'|'pencil'|'pin'|…|Node, checked, danger, run() }] }
-//                         an item { bar: Node } is the bar of reactions (LexMessage.reactBar), first over the items
+//                         an item { bar: Node } is the bar of reactions (LexMessage.reactBar), first over the items;
+//                         { separator: true } — a line between groups of items
 //                         choice — a menu to pick one of several (the speed of a voice message, В7.21):
 //                         nothing will leave, so nothing is dimmed; 200 wide; the picked item is
 //                         brighter, with a check on the right. plain — the menu of a chat in a list
@@ -95,6 +96,8 @@
   const PATHS = {
     clock: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M12 7v5l3 2'],
     pencil: ['M12 20h9', 'M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z'],
+    // «Send to new chat» of the held arrow (15.12.2026): the pencil over a sheet, the two paths of «New chat» of the head.
+    newChat: ['M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7', 'M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4Z'],
     send: ['M22 2L11 13', 'M22 2l-7 20-4-9-9-4z'],
     close: ['M6 6l12 12', 'M18 6L6 18'],
     calendar: ['M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z', 'M16 3v4', 'M8 3v4', 'M3 10h18'],
@@ -161,6 +164,13 @@
       box.setAttribute('aria-label', o.head);
     }
     o.items.forEach((it) => {
+      // A line between groups of items (the held arrow: the ways to the person, then «Send to new chat»).
+      if (it.separator) {
+        const l = make('div', 'lex-sl-menu-sep');
+        l.setAttribute('role', 'separator');
+        box.appendChild(l);
+        return;
+      }
       // The bar of reactions of a message (В7.38): a node of its own over the items; a press on one of its buttons that
       // carries [data-lex-close] closes the menu after the button has done its work.
       if (it.bar) {

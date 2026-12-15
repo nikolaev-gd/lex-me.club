@@ -2965,6 +2965,11 @@
       openLexLink(place, msg).catch((e) => console.warn('[wc] link of Lex:', e && e.message));
       return true;
     },
+    // «Send to new chat» in a tile: the new chat is this window's (sendToNewChat), the tile keeps its chat.
+    newChat: (text, take) => {
+      sendToNewChat(text, take).catch((e) => console.warn('[wc] new chat of a tile:', e && e.message));
+      return true;
+    },
     said: (slot, word, data) => {
       if (word === 'focus' || word === 'act') boardPress = 'chat';
       if (word === 'key' && data && data.k === 'hide') { if (boardUnit) boardUnit.hideKey(slot); return; }
@@ -7255,6 +7260,31 @@
     }
   }
 
+  // «Send to new chat» of the held arrow and of a right click on it (Gennady 15.12.2026: «отправить в новую сессию, то
+  // есть открыть просто новый чат у себя в Lex»): the words, pictures and files of the field — taken off the field of the
+  // chat on the screen by the press (wc-composer.js), so that chat's draft is empty — go as the first message of a new chat
+  // of Lex, which takes the screen. From any chat: Lex, a person, a group, an order, an agent, a feed, a news. The way is
+  // «New chat»'s (newConversation, the main page put on «All» at its top), then the plain send: a turn of the model in the
+  // new chat, never folder-send — nothing goes to a person; the server makes the chat with that turn and names it. A draft
+  // «New chat» had (words typed over the main page and left) is not this message's: it is put aside for the send and back
+  // after it, so the field of the new chat is empty and the next «New chat» finds its words.
+  const draftHas = (d) => !!(d && ((d.text && String(d.text).trim()) || d.reply || d.attach));
+  async function sendToNewChat(text, take) {
+    const D = global.LexDrafts;
+    const aside = D ? D.get(newChatKey()) : null;
+    const had = draftHas(aside);
+    if (had) D.put(newChatKey(), { text: '', reply: null, attach: null });
+    console.debug(`[Lex] send to new chat: ${String(text || '').length} chars, ${(take && take.images || []).length} pictures, ${(take && take.files || []).length} files`);
+    if (!embed) homeToAll();
+    await newConversation();
+    try {
+      await send(text, { images: (take && take.images) || [], files: (take && take.files) || [] });
+    } finally {
+      // Back where it was — unless the send gave its words back there (it did not go before the chat had its key).
+      if (had && !draftHas(D.get(newChatKey()))) D.put(newChatKey(), aside);
+    }
+  }
+
   // ── Клавиатура и боковая панель ──────────────────────────────────────────
   //
   // Единственная точка, где решается судьба курсора/клавиатуры у поля ввода
@@ -10257,6 +10287,14 @@
       // Holding the arrow: in an order chat the text goes to the client at once, without the
       // model, or at a time (lex-profi.js sendMenu); other chats have no such ways.
       sendMenu: (text, opts) => (profiChat && !(reply && (reply.editUid || reply.ask)) ? profiChat.sendMenu(text, opts) : null),
+      // «Send to new chat» in that menu, in every chat (Gennady 15.12.2026; LexComposer.newChatWay): not under a line over
+      // the field (Reply, Edit, Ask Lex, «Reply to Lex» — they are this chat's), not in the field of a new chat already or
+      // over a dimmed screen (a tap does the same there). The way — sendToNewChat.
+      newChatFrom: () => ({ line: !!reply, fresh: !!quick || fieldKey === newChatKey() }),
+      // A frame of a tile hands the words to the page (Gennady 15.12.2026, through the main chat: «шапка с именем человека
+      // над беседой Lex путает»): the new chat opens where a chat of Lex opens from the list, the tile keeps its own chat.
+      toNewChat: (text, take) => (embed && typeof embed.newChat === 'function' && embed.newChat(global, text, take)
+        ? Promise.resolve() : sendToNewChat(text, take)),
       // Under the line of Ask Lex the arrow sends an empty field too: the default question goes (send above).
       emptySend: () => !!(reply && reply.ask),
       // The voice message to a person (29.11.2026): whether the dictation of this chat is kept as one, and the item of the

@@ -47,6 +47,8 @@
 //                           its own ended while it was not on the screen), 'forward' {payload, rect},
 //                         'carry' {phase, x, y, payload}, 'act' {key} (the first action in a chat held)
 //   link(place, msg)      a link to a thing of Lex pressed in a tile (lex-links.js go): the board opens it → true
+//   newChat(text, take)   «Send to new chat» of a tile's held arrow: the page makes the new chat of Lex with the words and the
+//                         files of that field ({ images, files }), the tile keeps its chat → true
 //   pressOf(ref)          what the board knows of a chat pressed: { feed } — the reply of the order waits in New orders
 //                         (the line of lex_flow), or {}
 // gives: tell(slot, place), find(slot, job) (a message the search found: the frame goes to it once its chat stands; job —
@@ -233,6 +235,9 @@
       guard: (win) => guardMicrophone(win),
       // A link of Lex pressed in a tile is the board's (wc-app.js openLexLink) → whether it took it.
       link(win, place, msg) { return !!(slotOfWin(win) && d.link && d.link(place, msg)); },
+      // «Send to new chat» of the held arrow in a tile (15.12.2026): the new chat of Lex is the page's — it opens where a
+      // chat of Lex opens from the list of chats, and the tile keeps its own chat (wc-app.js sendToNewChat) → whether it took it.
+      newChat(win, text, take) { return !!(slotOfWin(win) && d.newChat && d.newChat(text, take)); },
     };
     global.LexLiveHost = host;
 

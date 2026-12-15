@@ -184,10 +184,14 @@
   }
   // The number of a chip (В7.48: a number only where people write): how many of its chats of people have something
   // unread. The chips stand over the people only (the column).
-  function chipCount(rows, f) {
+  // The number of a word: how many of its chats of people show a number in «All» (`allMark` with the icon's shares, bc) —
+  // the count the rows show, so a row with «1» never stands under a word with none (16.12.2026, the simulator of train 3:
+  // a chat read while the model's answer in it stayed unread kept its share of the icon — «1» on the row, none on the
+  // word). FlowRules.swift `chipCount` — the same.
+  function chipCount(rows, f, bc) {
     if (f === LEX || f === WAITING) return 0;
     const g = f === PEOPLE ? ALL : f;
-    return rows.filter((r) => isPerson(r) && inFilter(r, g) && unreadOf(r) > 0).length;
+    return rows.filter((r) => isPerson(r) && inFilter(r, g) && allMark(r, bc) === 'number').length;
   }
   // The key a row's number and dot stand under (lex_unread `chats`, `lex`): a person's chat, else the row's own key.
   const markKeyOf = (r) => (isPerson(r) && r.line && r.line.chatKey ? String(r.line.chatKey) : String(r.key));
@@ -568,11 +572,14 @@
     const tabbed = () => sections.filter((s) => s.tab);
     const known = (id) => sections.length > 0 && (id === ALL || id === PEOPLE || tabbed().some((s) => s.id === id));
     const label = (t, n) => (n ? `${t} · ${n > 99 ? '99+' : n}` : t);
-    const items = () => [
-      { id: ALL, label: label('All', chipCount(rows, ALL)) },
-      { id: PEOPLE, label: label('People', chipCount(rows, PEOPLE)) },
-      ...tabbed().map((s) => ({ id: s.id, label: label(s.title, chipCount(rows, s.id)) })),
-    ];
+    const items = () => {
+      const bc = sharesNow();
+      return [
+        { id: ALL, label: label('All', chipCount(rows, ALL, bc)) },
+        { id: PEOPLE, label: label('People', chipCount(rows, PEOPLE, bc)) },
+        ...tabbed().map((s) => ({ id: s.id, label: label(s.title, chipCount(rows, s.id, bc)) })),
+      ];
+    };
     let chips = null;
     function paintChips() {
       if (!sections.length || place === 'drawer') { chips = null; chipsHost.replaceChildren(); return; }
