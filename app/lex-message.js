@@ -5030,13 +5030,18 @@
     let out = kept.join('\n').replace(/\n{3,}/g, '\n\n').trim();
     // A site's text often starts with its lead word for word: the lead stands over the pictures as a level of its own (the
     // board A), so that first paragraph is not said twice. The same as `NewsArticleParts.split` of the iPhone.
+    // A lead the first paragraph holds inside it (a letter's «Главное: …», a lead cut short with «…») is not drawn over the
+    // pictures: `leadSaid` — the text says it already.
     const plain = (x) => String(x || '').replace(/\[([^\]\n]*)\]\([^)\s]*\)/g, '$1').replace(/[*_]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
-    if (lead && plain(lead)) {
+    let leadSaid = false;
+    const l = plain(lead).replace(/(…|\.\.\.)$/, '').trim();
+    if (l) {
       const cut = out.indexOf('\n\n');
-      const first = cut < 0 ? out : out.slice(0, cut);
-      if (plain(first) === plain(lead)) out = cut < 0 ? '' : out.slice(cut + 2).trim();
+      const first = plain(cut < 0 ? out : out.slice(0, cut));
+      if (first === l) out = cut < 0 ? '' : out.slice(cut + 2).trim();
+      else if (first.includes(l)) leadSaid = true;
     }
-    return { pictures, text: out };
+    return { pictures, text: out, leadSaid };
   }
 
   // The top of an article (the board A): the title 28/600 on a line of 34; 12 under it the author, the reading time and the

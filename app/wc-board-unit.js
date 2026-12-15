@@ -774,7 +774,7 @@
       const parts = M.newsArticleParts(x.body || '', x.description || '');
       const by = [x.author, x.minutes > 0 && global.LexNews ? `${global.LexNews.minutesWord(x.minutes)} чтения` : '', x.at ? M.newsWhenRu(x.at) : '']
         .filter(Boolean).join(' · ');
-      body.appendChild(M.newsArticleTop({ title: oneLine(x.title), by, lead: x.description ? oneLine(x.description) : '', pictures: parts.pictures }));
+      body.appendChild(M.newsArticleTop({ title: oneLine(x.title), by, lead: x.description && !parts.leadSaid ? oneLine(x.description) : '', pictures: parts.pictures }));
       const text = make('div', 'lex-unit-read-text');
       if (global.LexNews && global.LexNews.renderText) global.LexNews.renderText(text, x.body || '', x.description || '');
       else for (const p of String(parts.text).split(/\n{2,}/)) if (p.trim()) text.appendChild(make('p', 'lex-unit-read-p', p.trim()));

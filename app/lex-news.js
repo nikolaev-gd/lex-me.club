@@ -841,7 +841,7 @@
       M().newsArticleTop({
         title: o ? o.title : head.title,
         by: readLine(head),
-        lead: o ? o.description : head.description,
+        lead: parts.leadSaid ? '' : (o ? o.description : head.description),
         pictures: parts.pictures,
       }, art);
       waiting.hidden = !(head.translating && !o);
