@@ -5952,6 +5952,9 @@
     chat.data = data;
     paintProfiBar();
     paintProfiOutbox(chat);
+    // whom the chat is with, to the head of its tile: a new name of the client (Edit of the name in the card, 15.12.2026)
+    // comes with the same messages, so the head is told before the feed's own early return
+    embedWhoTell();
     // An answer being written or a voice conversation going on (its bubbles are not on the
     // server yet, a redraw would take them off): the boxes only; the chat is read again when
     // the conversation ends (toggleVoice, onDisconnected).
