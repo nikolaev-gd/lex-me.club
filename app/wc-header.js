@@ -137,8 +137,7 @@
         elHeadWord = document.createElement('span');
         elHeadWord.className = 'wc-head-word';
         elHeadWord.hidden = true;
-        // The word of lex-busy.js stands here while the head of a person is on the screen; else under the bar.
-        if (global.LexBusy && LexBusy.wordPlace) LexBusy.wordPlace(elHeadWord, () => !!(head && !head.hidden && head.isConnected && elHeadWord.isConnected));
+        // The pill of the connection is the window's (#wc-wait, 14.12.2026): this place stays empty and hidden.
       }
       if (!elHeadLive) {
         elHeadLive = document.createElement('span');

@@ -8,6 +8,10 @@
  * Selectors start with a class of this module so the styles of a host page (YouTube, any
  * site under the small window) do not reach in. */
 
+/* A screen of a section that is a chat (`push({ chat: true })`: New orders) stands on the ground of a chat, in a tile and
+ * in a window — one look with the iPhone (Gennady 14.12.2026: «один модуль»; there `SectionHeadLayer(ground: bgChat)`). */
+.lex-section.is-chat { background: var(--bg-chat); }
+
 .lex-section {
   position: relative;
   display: flex;

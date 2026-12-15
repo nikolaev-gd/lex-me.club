@@ -908,7 +908,9 @@
       if (!W || !W.widget || !W.eventOf) return null;
       if (!Array.isArray(calDays)) return S.todayPlace(dims.height);
       const events = calDays.map((e) => W.eventOf({ id: e.id || `${e.at}|${e.title}`, start: e.at, end: e.end, all_day: e.all_day, title: e.title,
-        person: e.person, kind: e.kind, source: e.source, item: e.item, occurrence: e.occurrence })).filter(Boolean);
+        person: e.person, kind: e.kind, source: e.source, item: e.item, occurrence: e.occurrence,
+        // the words of a block (15.12.2026): what about, the deal, the messenger of the meeting's messages
+        about: e.about, deal: e.deal ? { title: e.deal } : null, messages: e.channel ? { channel: e.channel } : null })).filter(Boolean);
       const card = S.make('section', 'lex-today lex-tile is-month');
       card.setAttribute('aria-label', titleOf.month);
       // The head of a tile moves it (lex-board.js HEAD): here it is the whole widget, its days and meetings are buttons.

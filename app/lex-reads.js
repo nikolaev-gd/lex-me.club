@@ -66,6 +66,9 @@
     list_turns: { by: ['p_chat_key'], limit: 40 },        // a chat
     list_chat_money: { by: ['p_chat_key'], limit: 40 },   // its prices and its total
     lex_chat_marks: { by: ['p_chat_key'], limit: 40 },    // the marks under its answers
+    // the steps of its answers (В7.99): a call names some answers, so it is never kept as it comes (first); the page
+    // keeps the chat's steps merged itself (wc-history.js keepSteps), the iPhone too (AnswerWork.keep)
+    lex_turn_steps_of: { by: ['p_chat_key'], first: ['p_turn_uids'], limit: 40 },
     profi_home: {},                                       // Profi.ru: the list
     profi_feed: {},                                       //   the new orders
     profi_bot_chat: { by: ['p_limit'], limit: 2 },        //   the bot's service chat: its last message and the chat
@@ -134,8 +137,6 @@
     'lex_dev_stop',
     // Delete in the menu of a message waiting behind the answer (chat_queue.sql, В7.134): a press, never kept
     'lex_queue_drop',
-    // the steps of the answers on the screen (chat_turn_steps_of.sql, В7.99): asked live, the chat keeps them till a reload
-    'lex_turn_steps_of',
     // the moment a chat was last open: taken and written, never shown from a copy
     'lex_chat_seen',
     // the answer of the model read by the person's first action in its chat (answer_read_by_scroll.sql): a press, never kept

@@ -592,7 +592,11 @@
       }
       if (!sameHead(x, y, true)) return false;
       const po = old.querySelector('.lex-board-who'); const pn = head.querySelector('.lex-board-who');
-      a.replaceWith(b);
+      // The same node of the words takes the new ones (14.12.2026, the motion check notify-far-order-chat: the words put
+      // anew while the window of Lex grew moved 114–172 px on their own, apart from the head they stand in).
+      // Only what differs changes (LexMessage.morph): the line of the name that says the same stays the same node.
+      const M = global.LexMessage;
+      if (M && M.morph) { a.className = b.className; M.morph(a, b); } else a.replaceWith(b);
       if (po && pn) { for (const k of ['title', 'aria-label']) po.setAttribute(k, pn.getAttribute(k) || ''); po.classList.toggle('has-about', pn.classList.contains('has-about')); }
       return true;
     }

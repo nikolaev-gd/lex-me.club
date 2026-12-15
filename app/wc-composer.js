@@ -658,6 +658,7 @@
     // расшифровку, следующая уже может писаться, и общий массив они бы делили.
     const myChunks = [];
     const myStartedAt = Date.now();
+    const myKey = fieldKeyNow();   // the words of this recording are this chat's, whatever the field holds at its Stop
     recStartedAt = myStartedAt;
     // Чем кончилась эта запись: встал ли итог в поле. Его ждёт отправка во
     // время записи (sendRecording); крестик отвечает «нет» сразу.
@@ -678,7 +679,7 @@
       const blob = new Blob(myChunks, { type: rec.mimeType || 'audio/webm' });
       const cap = capture();
       if (blob.size < cap.minBlobBytes || durationMs < cap.minDurationMs) { syncButton(); doneWith(false); return; }
-      doneWith(await transcribe(blob, durationMs));
+      doneWith(await transcribe(blob, durationMs, myKey));
     };
     rec.start();
     micRecording();
@@ -958,9 +959,31 @@
   // на страницу), каждая запись — его участник; итог прошлой записи, пришедший,
   // пока растёт новая, рост новой не останавливает. Здесь — только мост к полю.
   const growField = global.LexDictationGrow.field();
-  function makeGrower() {
+  // Whose the field is (wc-app.js `fieldKey`): a recording belongs to the chat whose field it began in. Another chat took
+  // the field meanwhile (a chat switch while it records or while its words are on their way) — its words never land in
+  // that chat's field: they grow in the draft of their own chat (hooks.draftOf / hooks.wordsElsewhere), as the iPhone's
+  // pinned recording does (DictationPin.swift, 15.12.2026). Before this the final was appended to the new chat's field.
+  const fieldKeyNow = () => (typeof hooks.fieldKey === 'function' ? hooks.fieldKey() : null);
+  function makeGrower(keyAt) {
     const id = growField.begin();
+    const key = keyAt !== undefined ? keyAt : fieldKeyNow();
+    let away = null;   // the field of the recording's chat once another chat holds the field
+    const isHere = () => away === null && (key === null || fieldKeyNow() === key);
+    const current = () => {
+      if (isHere()) return elInput.value || '';
+      if (away === null) {
+        const d = typeof hooks.draftOf === 'function' ? hooks.draftOf(key) : null;
+        away = (d && d.text) || '';
+        console.debug('[Lex] dict: the field went to another chat, the words stay with theirs');
+      }
+      return away;
+    };
     const put = (v, focus) => {
+      if (!isHere()) {
+        away = v;
+        if (typeof hooks.wordsElsewhere === 'function') hooks.wordsElsewhere(key, v);
+        return;
+      }
       elInput.value = v;
       autoGrow();
       syncButton();
@@ -977,35 +1000,36 @@
       // распознавалка); остальное красится приглушённым, пока поле — ровно
       // наша запись (lex-dictation-bar.js). Нет числа — набело всё.
       push(sofar, settledLen) {
-        const v = growField.push(id, sofar, elInput.value || '');
+        const v = growField.push(id, sofar, current());
         if (v === null) return;
         put(v, false);
+        if (!isHere()) return;
         const settled = Number.isInteger(settledLen) ? Math.min(Math.max(settledLen, 0), sofar.length) : sofar.length;
         dictBar().tail(v, v.endsWith(sofar) ? sofar.length - settled : 0);
       },
       // Итог «стоп»: на место выросшего куска, куска нет — в конец.
-      finish(text) { put(growField.finish(id, text, elInput.value || ''), true); },
+      finish(text) { put(growField.finish(id, text, current()), true); },
       // Крестик: кусок этой записи уходит из поля (null — поле не трогать).
       discard() {
-        const v = growField.discard(id, elInput.value || '');
+        const v = growField.discard(id, current());
         if (v !== null) put(v, true);
       },
       // Итог конца, объявленного сервером: только на место выросшего; старый
       // сервер без потолка в «готов» — не ставим (см. модуль).
       serverFinal(text, hasCap) {
-        const v = growField.serverFinal(id, text, elInput.value || '', { hasCap: !!hasCap });
+        const v = growField.serverFinal(id, text, current(), { hasCap: !!hasCap });
         if (v !== null) put(v, true);
       },
       forget() { growField.forget(id); },
     };
   }
 
-  async function transcribe(blob, durationMs) {
+  async function transcribe(blob, durationMs, keyAt) {
     // Кнопку не трогает: запись кончилась на «стоп», и доезжающий текст —
     // забота сервера и поля, а не кнопки.
     const requestId = (global.crypto && global.crypto.randomUUID)
       ? global.crypto.randomUUID() : String(Date.now()) + Math.random();
-    const grower = makeGrower();
+    const grower = makeGrower(keyAt);
     // Подписка заводится ДО отправки и снимается в любом исходе: иначе она
     // пережила бы свой запрос и дописывала бы в поле чужие куски.
     const unsub = WcBus.subscribe((msg) => {

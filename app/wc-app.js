@@ -949,6 +949,8 @@
     let answer;
     let answered = false;
     let copy = null;
+    // the visit begun beside the copy (an incoming chat): the server's frame waits for the same one
+    let visitAsk = null;
     // the opening is over (openWait.done): the server's chat painted, or no answer
     let settleOpen = () => {};
     if (loaded) {
@@ -968,8 +970,18 @@
       // The chat read anew where it stands (opts.again: a signal of its answers): the screen is newer
       // than any copy — an answer just ended stands whole on it, its copy still holds it cut — so the
       // copy is not drawn over it; the server's answer repaints it in its place.
+      // A service chat or a feed (the bot's, a feed of Extended Mind — messages come there without him; a chat of a person
+      // or an order comes with its item and its moment, loaded): its visit — the moment it was last
+      // open, from the opening's one «seen» — is asked beside the copy and waited for at most 0.3 s, so the copy's frame
+      // stands with its days and «N new messages» under the head (14.12.2026; before, the copy drew it at its end with no
+      // line and the server's frame moved it up to the line). The same one write, only earlier; a slower one — as before.
+      const feedish = isServiceKey(id) || (!!global.LexChatProfile && ['feed', 'questions'].includes(global.LexChatProfile.kindOfKey(id)));
+      if (!(opts && opts.again) && feedish) visitAsk = beginVisit(id);
+      const visitFirst = visitAsk ? Promise.race([visitAsk.catch(() => {}), new Promise((res) => setTimeout(res, 300))]) : null;
       if (!(opts && opts.again)) copy = await Promise.race([
-        WcBus.call('WC_LOAD_CONVERSATION', { id, kept: true }).catch(() => null),
+        // The copy with its steps (14.12.2026): the first frame stands whole — words, price, sources, «N шагов».
+        Promise.all([WcBus.call('WC_LOAD_CONVERSATION', { id, kept: true }).catch(() => null), WcHistory.stepsKept(id), visitFirst])
+          .then(([c, steps]) => { if (c && steps) WcThread.seedSteps(steps); return c; }),
         answer.then(() => null, () => null),
       ]);
       if (copy && copy.ok && current()) {
@@ -1006,8 +1018,12 @@
     }
     if (isServiceKey(id) && !(r.turns || []).length) r.turns = await botTurnsBefore();
     if (!current()) { if (sp) sp.fail('left'); gone(); return; }
+    // The server's frame stands with the steps of its answers (14.12.2026): a chat of a section from the copy of its
+    // steps; a chat of Lex reads the ones neither the screen nor the copy knows beside its visit, at most 0.6 s.
+    const steps = loaded ? WcHistory.stepsKept(id).then((m) => WcThread.seedSteps(m)) : stepsFirst(id, r.turns, 600);
     if (loaded) beginVisitFrom(id, loaded.since);
-    else await beginVisit(id);
+    else await (visitAsk || beginVisit(id));
+    await steps;
     if (!current()) { gone(); return; }
     // A chat that came with its item (read only) is taken once it stands painted: one write.
     const taken = () => { if (loaded && !reread) takeVisitSoon(id); };
@@ -1025,6 +1041,22 @@
     stand(r, !!copy || again);
     taken();
     } finally { if (!deferred) settleOpen(!!(r && r.ok)); }
+  }
+
+  // The steps of the answers of a chat of Lex that neither the screen nor the copy knows, read before its server's frame
+  // (14.12.2026, «без догрузки»): one call, kept into the chat's copy, at most `ms` — a slower answer is drawn as before.
+  function stepsFirst(id, turns, ms) {
+    const kind = global.LexChatProfile ? global.LexChatProfile.kindOfKey(id) : 'main';
+    if (kind !== 'main' || isServiceKey(id) || WcHistory.isEmFeedKey(id)) return null;
+    const uids = (turns || []).filter((t) => t && t.role === 'assistant' && t.uid && !(t.live && t.opId)
+      && t.origin !== 'voice' && t.origin !== 'news' && !WcThread.stepsKnown(t.uid)).map((t) => t.uid).slice(0, 200);
+    if (!uids.length) return null;
+    const read = WcHistory.turnStepsOf(id, uids).then((got) => {
+      if (!got || typeof got !== 'object') return;
+      WcHistory.keepSteps(id, uids, got);
+      WcThread.seedSteps(Object.fromEntries(uids.map((u) => [u, Array.isArray(got[u]) ? got[u] : []])));
+    }).catch(() => {});
+    return Promise.race([read, new Promise((res) => setTimeout(res, ms))]);
   }
 
   // The bot's words on a server before profi_bot_turns.sql (its chat has no turns there): read from its table
@@ -1480,8 +1512,7 @@
   const sectionBack = global.LexBack.createBack(() => document.getElementById('wc-news-back'), () => boardFloor());
   // The corner of the bar (В7.76): the three lines, the arrow right of them.
   global.LexBack.corner(document.getElementById('wc-sidebar-open'), document.getElementById('wc-news-back'));
-  // The line of waiting of the head (lex-busy.js, В7.74): the word stands in the bar of the window, a section with a bar
-  // of its own takes it under its title (lex-section.js).
+  // The pill of the connection (lex-busy.js, В7.74, 14.12.2026): one place for the whole window, under its bar.
   if (global.LexBusy && global.LexBusy.wordPlace) global.LexBusy.wordPlace(document.getElementById('wc-wait'));
   // The factory of the sections (wc-section-make.js): what a section needs of the window wherever it stands. Here is only the
   // page's own place: `build` below gives the arrow, the head in the bar of the window and where a chat opens on the page.
@@ -2492,12 +2523,17 @@
     // the section reads), «Your move» — the open questions of Lex with their choices (the feed of questions, read only,
     // nothing taken) and the answer by a press (the same em-answer as in the feed). Read on the signals «calendar» and «em».
     calendar: async (from, to) => {
+      const noOrderNo = (x) => (typeof x === 'string' && window.LexAgentWords ? window.LexAgentWords.withoutOrderNo(x) : x);
       const j = await calendarCall('', { from: from.toISOString(), to: to.toISOString() });
       // A meeting Gennady is not at (`gennady: false`, 2026-12-09: his student's lesson) is not his next meeting and not on
       // the widget of the calendar — as the iPhone's widget, whose read the server cuts (calendar/index.ts).
       return (j && Array.isArray(j.events) ? j.events : []).filter((e) => e && !e.twin && e.start && !(e.kind === 'meeting' && e.gennady === false))
-        .map((e) => ({ at: e.start, end: e.end || null, all_day: e.all_day === true, title: e.title || '', person: e.person || null,
-          place: e.place || null, link: e.link || null, deal: e.deal && e.deal.title ? e.deal.title : null,
+        // No Profi.ru order number in a word of «Next meeting» and the widget (lex-agent-words.js; the server cuts it already).
+        .map((e) => ({ at: e.start, end: e.end || null, all_day: e.all_day === true, title: noOrderNo(e.title || ''),
+          person: e.person && typeof e.person === 'object' ? { ...e.person, name: noOrderNo(e.person.name) } : null,
+          place: e.place || null, link: e.link || null, deal: e.deal && e.deal.title ? noOrderNo(e.deal.title) : null,
+          // the block of the widget: what the meeting is about and where the person writes (calendar-words.ts, 15.12.2026)
+          about: e.about || null, channel: (e.messages && e.messages.channel) || null,
           // the widget of the calendar: what a record is (its reminders are not drawn) and which, to open its sheet
           id: e.id || null, kind: e.kind || null, source: e.source || null, item: e.item || null, occurrence: e.occurrence || null }));
     },
@@ -9905,8 +9941,12 @@
         const key = state.conversationId;
         if (!key || !uids || !uids.length) return null;
         const got = await WcHistory.turnStepsOf(key, uids, o);
+        // Into the chat's copy of steps (not the helpers' read: the copy holds what the first frame draws).
+        if (!(o && o.helpers)) WcHistory.keepSteps(key, uids, got);
         return state.conversationId === key ? got : null;
       },
+      // An answer streamed here ended: its steps into the chat's copy (wc-history.js keepSteps).
+      onKeepSteps: (uid, rows) => { const key = state.conversationId; if (key && uid) WcHistory.keepSteps(key, [uid], { [uid]: rows }); },
       // An edit in place that brought not a word: the old message is back on the screen; why — in a line.
       onEditBack: (why) => { if (why) toast(why, { error: true }); },
       // «Send to … now» in the menu of a word to Lex: the answer still being written to it stops.
@@ -9975,6 +10015,16 @@
       onSend: (text, o) => send(text, { ...(o || {}) }),
       // Every change of the field is the draft of its chat (lex-drafts.js).
       onFieldChange: () => saveField(),
+      // A recording belongs to the chat whose field it began in: another chat taking the field leaves its words in their
+      // own chat's draft (wc-composer.js makeGrower).
+      fieldKey: () => fieldKey,
+      draftOf: (key) => (global.LexDrafts && key ? LexDrafts.get(key) : null),
+      wordsElsewhere: (key, text) => {
+        const D = global.LexDrafts;
+        if (!D || !key) return;
+        const was = D.get(key);
+        D.put(key, { text, reply: (was && was.reply) || null, attach: (was && was.attach) || null });
+      },
       // Stop of an answer, or of the agent of the open task chat: whose — by its number (LexStop.parse, stopFromField).
       onStop: stopFromField,
       onVoice: (o) => toggleVoice(o),

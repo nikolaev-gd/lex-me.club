@@ -1466,7 +1466,20 @@
     if (!w || !uid || turn.classList.contains('is-streaming')) return;
     if (stepsCache.size > 2000) stepsCache.clear();
     stepsCache.set(uid, w.rows());
+    // The answer streamed here goes into the chat's copy of steps too: the next opening draws them in its first frame.
+    if (hooks.onKeepSteps) hooks.onKeepSteps(uid, w.rows());
   }
+  // The first frame of a chat stands with its steps (14.12.2026, «без догрузки»; docs/spec/20-chat.md, «Первый кадр
+  // чата»): the chat's copy of steps (wc-history.js stepsKept) and what the opening read before its frame go into
+  // stepsCache before the turns are painted, so paintSteps draws them in the same frame. An answer drawn by the stream
+  // of this page keeps its own.
+  function seedSteps(map) {
+    if (!map || typeof map !== 'object') return;
+    for (const uid of Object.keys(map)) if (Array.isArray(map[uid]) && !stepsCache.has(uid)) stepsCache.set(uid, map[uid]);
+  }
+  // Known, or asked by a paint and on its way: the opening does not ask it again.
+  const stepsAsking = new Set();
+  const stepsKnown = (uid) => stepsCache.has(uid) || stepsAsking.has(uid);
   // The steps of an answer as they were drawn last: the same are not drawn again.
   const stepSigs = new WeakMap();
   function setSteps(t, rows, running) {
@@ -1499,7 +1512,10 @@
     }
     if (!want.length) return;
     const ask = ++stepsAsked;
-    Promise.resolve(hooks.onReadSteps(want.slice(0, 200))).then((got) => {
+    const asking = want.slice(0, 200);
+    asking.forEach((u) => stepsAsking.add(u));
+    const done = () => asking.forEach((u) => stepsAsking.delete(u));
+    Promise.resolve(hooks.onReadSteps(asking)).finally(done).then((got) => {
       if (!got || typeof got !== 'object') return;
       for (const uid of want.slice(0, 200)) {
         const rows = Array.isArray(got[uid]) ? got[uid] : [];
@@ -1633,6 +1649,9 @@
       // Уид реплики: по нему встаёт цена хода (paintMoney).
       if (t.uid) turn.dataset.uid = String(t.uid);
       if (t.authoredAt) turn.dataset.at = t.authoredAt;
+      // A word of the bot of Profi.ru (its service chat) came without him: it counts for «N new messages» (14.12.2026, as
+      // the iPhone's bot chat; LexMessage.mark, unreadTurns).
+      if (t.origin === 'profi_bot') turn.dataset.in = '1';
       if (t.threadKey) markApart(turn, t.threadKey);
       // An answer with no word yet is its dots (wc-app.css): nothing is drawn over them.
       if (profiChat && !(running && !String(t.text || ''))) profiChat.paintAnswer(turn, turn.querySelector('.wc-bubble'), t.text, BODY, running);
@@ -2454,6 +2473,8 @@
   }
 
   const WcThread = {
+    seedSteps,
+    stepsKnown,
     init(h) {
       hooks = h || {};
       elThread = document.getElementById('wc-thread');

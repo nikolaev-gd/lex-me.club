@@ -3456,7 +3456,7 @@
     let report = null;
 
     function go(id, title) {
-      frame.push({ id, title });
+      frame.push({ id, title, chat: id === 'feed' });   // New orders is a chat: its ground (lex-section.css .is-chat)
       syncHead();
       paint();
     }
@@ -3485,12 +3485,6 @@
     // section's list (wc-app.js, the arrow stays out). fail(text) — where a failure is told then (the status line of
     // the section is not on the screen).
     // Inside its own screen alone: scrollIntoView moves the board under a tile with it.
-    // The node stands whole inside the body on the screen.
-    function inView(body, n) {
-      const r = n.getBoundingClientRect();
-      const b = body.getBoundingClientRect();
-      return r.top >= b.top && r.bottom <= b.bottom;
-    }
     function intoBody(body, n, middle) {
       const r = n.getBoundingClientRect();
       const b = body.getBoundingClientRect();
@@ -3846,11 +3840,16 @@
       // A feed screen just opened is empty: what this window read the last time goes on it at
       // once; with nothing read yet — the copy this device kept. The server's answer comes after.
       if (lastFeed && !frame.body.childElementCount) drawFeed(lastFeed, false);
-      await readKept('profi_feed', { p_limit: 60 }, (r, fresh) => {
-        if (!r) return;
-        lastFeed = r;
-        if (fresh || !frame.body.childElementCount) drawFeed(r, fresh);
-      }, () => !lastFeed);
+      try {
+        await readKept('profi_feed', { p_limit: 60 }, (r, fresh) => {
+          if (!r) return;
+          lastFeed = r;
+          if (fresh || !frame.body.childElementCount) drawFeed(r, fresh);
+        }, () => !lastFeed);
+      } finally {
+        // No answer of the server, and the copy was held back for an order it lacks: the copy, as it is.
+        if (frame.screen === 'feed' && !frame.body.childElementCount && lastFeed) { focusOrder = null; drawFeed(lastFeed, false); }
+      }
     }
 
     // fresh — the server's answer just now: the clock of the countdowns is taken from it, and the
@@ -3869,13 +3868,18 @@
         }
         return;
       }
+      // A notification of an order the copy does not hold (an order that came after this window read the feed): the copy is
+      // not drawn — it would stand somewhere and move to the order when the server brings it; the server's feed is drawn
+      // at the order once (14.12.2026). paintFeed draws the copy after all if the server does not answer.
+      if (!old && !fresh && focusOrder && !(r.items || []).some((it) => it.order === focusOrder)) return;
       const stick = !body.childElementCount || feedAtEnd(body);
       if (fresh) clockOffset = (r.now || Date.now() / 1000) - Date.now() / 1000;
       if (focusOrder) opened.add(focusOrder);
       const items = r.items || [];
       const before = feedEls;
       feedEls = new Map();
-      if (!items.length) { body.replaceChildren(make('div', 'lex-profi-empty', 'No orders yet.')); return; }
+      // Nothing yet: the empty state of every section (В7.61), the face of the Profi agent — as on the iPhone (SectionEmpty).
+      if (!items.length) { body.replaceChildren(global.LexSection.emptyState({ face: global.LexSection.agentFace('profi', { size: 48, quiet: true }), title: 'No orders yet.' })); return; }
       // The lane stays and every order keeps its node (03.12.2026, «без скачков»: before, every reading — each signal of
       // the bot — emptied the screen and drew all the orders anew, and the reader lost his place): an order that says the
       // same is not touched, one that changed takes its fresh drawing in place, a new one is put at its place, a gone one
@@ -3909,17 +3913,67 @@
       LM.mark(lane);
       if (!old) body.replaceChildren(lane);
       const focus = focusOrder && feedEls.get(focusOrder);
+      // The order asked for is let go once it stands here; a fresh feed without it — it is not there to go to.
       if (focus || fresh) focusOrder = null;
-      // The order asked for (a notification, a press): in view, moved only as far as it takes (09.12.2026: an order that
-      // came at the end of a feed standing at its end was pulled up to the middle — a jump of 300–400 px under the eyes,
-      // the live watcher saw it). At the end of a feed at its end it stays at the end, as a new message in a chat.
-      if (focus && stick && focus.n === lane.lastElementChild) body.scrollTop = body.scrollHeight;
-      else if (focus && !(old && inView(body, focus.n))) intoBody(body, focus.n, true);
-      else if (focus) { /* it stands in view already */ }
+      // Where New orders stand (14.12.2026, the rule of Gennady; docs/DESIGN-RULES.md, «Где встаёт чат»), one placer:
+      // the order a notification or a press names — its top just under the head; a plain open — the first order still
+      // waiting for him (Send or Cancel), else the end. Placed once and held there while the heights settle (Read more,
+      // the windows of a draft, a fresh drawing) until his own hand moves the feed (holdFeed). An order at the end of a feed
+      // stands at the end: the feed cannot bring it higher (09.12.2026: pulled to the middle, it jumped 300–400 px).
+      if (focus) holdFeed(body, focus.n);
+      else if (!old) {
+        const w = items.find(orderWaitsHere);
+        holdFeed(body, w ? feedEls.get(w.order).n : null);
+      } else if (feedHeld && feedHeld.body === body) placeHeld();
       else if (stick) body.scrollTop = body.scrollHeight;
       else if (anchor) {
         const moved = anchor.n.isConnected ? anchor.n.getBoundingClientRect().top - anchor.top : 0;
         if (moved) body.scrollTop += moved;
+      }
+    }
+    // An order still waiting for him: its reply counts down or waits for Send (as orderWaits asks the feed).
+    const orderWaitsHere = (it) => (it.actions || []).some((a) => a === 'cancel' || a === 'send');
+    // The place New orders were put at (14.12.2026): { body, n } — the node whose top stands just under the head (the
+    // padding the body keeps for its floating head), n null — the end. Held by a ResizeObserver of the lane (its call
+    // comes after the layout, before the paint: a height that settles moves nothing on the screen) and by every drawing of
+    // the feed, until his own hand moves it (the wheel, a finger, a key, a press, the scrollbar).
+    let feedHeld = null;
+    const feedHands = new WeakSet();
+    function placeHeld() {
+      const h = feedHeld;
+      if (!h || !h.body.isConnected || (h.n && !h.n.isConnected)) { feedHeld = null; return; }
+      const { body } = h;
+      if (!h.n) body.scrollTop = body.scrollHeight;
+      else {
+        const s = getComputedStyle(body);
+        const pad = parseFloat(s.scrollPaddingTop) || parseFloat(s.paddingTop) || 0;
+        // not laid out yet (a window still hidden): placed at its first frame on the screen
+        if (!body.offsetHeight) { h.tries = (h.tries || 0) + 1; if (h.tries < 120) requestAnimationFrame(placeHeld); return; }
+        // In the feed's own points, by the offsets (the window of Lex grows by a scale: the screen's points are not the
+        // feed's, and a place measured on the screen while it grows is put right again by a point or two under the eyes).
+        let y = 0;
+        let e = h.n;
+        for (; e && e !== body; e = e.offsetParent) y += e.offsetTop;
+        if (e !== body) { const b = body.getBoundingClientRect(); y = body.scrollTop + (h.n.getBoundingClientRect().top - b.top) / (b.height ? b.height / body.offsetHeight : 1); }
+        const to = Math.max(0, Math.min(Math.round(y - pad), body.scrollHeight - body.clientHeight));
+        if (Math.abs(to - body.scrollTop) >= 1) body.scrollTop = to;
+      }
+      h.put = body.scrollTop;
+    }
+    function holdFeed(body, n) {
+      feedHeld = { body, n: n || null, put: null };
+      placeHeld();
+      if (feedHands.has(body)) return;
+      feedHands.add(body);
+      const free = () => { if (feedHeld && feedHeld.body === body) feedHeld = null; };
+      for (const e of ['wheel', 'touchstart', 'keydown', 'pointerdown']) body.addEventListener(e, free, { passive: true });
+      // the scrollbar: a scroll that is not the one the placer wrote
+      body.addEventListener('scroll', () => { const h = feedHeld; if (h && h.body === body && h.put != null && Math.abs(body.scrollTop - h.put) > 1) feedHeld = null; }, { passive: true });
+      if (typeof ResizeObserver === 'function') {
+        const ro = new ResizeObserver(() => { if (feedHeld && feedHeld.body === body) placeHeld(); });
+        ro.observe(body);
+        const lane = body.querySelector(':scope > .lex-profi-lane');
+        if (lane) ro.observe(lane);
       }
     }
     // The first node of the lane the reader sees at the top of the feed, and where it stands on the screen.
@@ -4219,7 +4273,7 @@
         const ids = (Array.isArray(w.ids) ? w.ids : []).filter((x) => x === 'feed' || x === 'settings');
         if (!ids.length) return;
         frame.reset();
-        for (const id of ids) { if (id === 'settings') { kinds = null; focusBlock = null; } frame.push({ id, title: id === 'feed' ? feedTitle() : 'Settings' }); }
+        for (const id of ids) { if (id === 'settings') { kinds = null; focusBlock = null; } frame.push({ id, title: id === 'feed' ? feedTitle() : 'Settings', chat: id === 'feed' }); }
         syncHead();
         paint();
       },
@@ -4238,7 +4292,7 @@
         frame.reset();
         if (screen === 'feed') {
           focusOrder = order || null;
-          frame.push({ id: 'feed', title: feedTitle() });
+          frame.push({ id: 'feed', title: feedTitle(), chat: true });
         } else if (screen === 'report') {
           // a report of the day (the menu Today of the Profi agent's main screen): order — its name
           const r = REPORTS.find((x) => x[0] === order) || REPORTS[0];

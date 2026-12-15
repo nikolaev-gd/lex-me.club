@@ -617,6 +617,23 @@
   // chat_turn_helpers.sql), read only when the steps of an answer with a helper are opened (STANDARD.md В7.138).
   const turnStepsOf = (chatKey, uids, o) =>
     post('/rest/v1/rpc/lex_turn_steps_of', Object.assign({ p_chat_key: chatKey, p_turn_uids: uids }, o && o.helpers ? { p_with_helpers: true } : {}));
+  // The copy of a chat's steps on this device (14.12.2026, «без догрузки»; docs/spec/20-chat.md, «Первый кадр чата»): a call
+  // names some answers, so the call layer keeps none of it (lex-reads.js, first: p_turn_uids); the chat's steps are
+  // kept here merged — every answer read, [] for one with none — and its first frame draws them (wc-app.js).
+  // stepsKept(chatKey) → { uid: rows } or null; keepSteps(chatKey, uids, got) — what one call said of these answers.
+  const stepsKept = (chatKey) => copies.kept('lex_turn_steps_of', { p_chat_key: chatKey }).catch(() => null);
+  let stepsWrites = Promise.resolve();
+  function keepSteps(chatKey, uids, got) {
+    if (!chatKey || !Array.isArray(uids) || !uids.length || !got || typeof got !== 'object') return stepsWrites;
+    // One after another: two answers of the same chat ending together must not write over each other.
+    stepsWrites = stepsWrites.then(async () => {
+      const had = await stepsKept(chatKey);
+      const all = Object.assign({}, had && typeof had === 'object' ? had : {});
+      for (const u of uids) all[u] = Array.isArray(got[u]) ? got[u] : [];
+      await copies.keep('lex_turn_steps_of', { p_chat_key: chatKey }, all);
+    }).catch(() => {});
+    return stepsWrites;
+  }
 
   // Скрытие, а не удаление: строки в public.video_chat_turns не трогаются
   // никогда. И оно теперь ОБЩЕЕ для всех устройств, а не своё у каждого, —
@@ -1461,6 +1478,8 @@
     speedReport,
     opState,
     turnStepsOf,
+    stepsKept,
+    keepSteps,
     attach,
     newUid,
     TAG,

@@ -958,9 +958,8 @@
     const isShown = () => root.isConnected && !root.closest('[hidden]');
     let dropWord = null;
     let dead = false;
-    if (global.LexBusy && global.LexBusy.wordPlace) {
-      dropWord = global.LexBusy.wordPlace(waitWord, () => isShown() && bar.offsetParent !== null && getComputedStyle(bar).display !== 'none');
-    }
+    // The pill of the connection is the window's (#wc-wait, 14.12.2026): the section's own place stays empty.
+    waitWord.hidden = true;
 
     // What the section says. The watch says nothing here: a lost connection is no red line (Gennady, 20.11.2026).
     let said = [''];
@@ -1043,6 +1042,8 @@
       paintHead(top().head);
       tools.hidden = stack.length > 1 || !!top().head;
       root.classList.toggle('is-inner', stack.length > 1);
+      // A screen that is a chat stands on the ground of a chat, in a tile and in a window, as on the iPhone (14.12.2026).
+      root.classList.toggle('is-chat', !!top().chat);
       // The arrow is the window's, one for everything on the screen: a section that is not on the screen does not write
       // it. A chat opened over a hidden section has its own way back, and a read of the section meanwhile (its list
       // answering late at the start of the Mac app, a model chosen in the chat) once put the section's own «back» there
@@ -1078,7 +1079,8 @@
       from.body.hidden = true;
       const body = own(make('div', 'lex-section-body'));
       root.appendChild(body);
-      stack.push({ id: screen.id, title: screen.title, body, head: screen.head || null });
+      // screen.chat — the screen is a chat, not a list (New orders): the ground of a chat under it (`.lex-section.is-chat`).
+      stack.push({ id: screen.id, title: screen.title, body, head: screen.head || null, chat: !!screen.chat });
       say('');
       paintScreen();
       return body;

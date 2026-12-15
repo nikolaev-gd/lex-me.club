@@ -13,12 +13,16 @@
 //   3. A WIDE THING THAT WAITS (a row of a list, an item of a closed menu, anything gone from the screen) SHOWS
 //      NOTHING: the screen it opens is the answer. The word of the head is never the time of a request (12.12.2026, as
 //      Telegram, Element, Signal and NN/g do: a word for the whole screen over one slow request is a lie about the
-//      connection). It tells the state of the connection only: «Waiting for network…» (the device has no network),
-//      «Connecting…» (the server of Lex does not answer), «Updating…» (the catch-up after a reconnect, while it runs —
-//      catchUp()). A state shorter than GRACE_MS shows nothing (a blip of Wi-Fi is not news); a word shown stays
-//      MIN_WORD_MS at least, so it can be read; «Connecting…» and «Updating…» say nothing on the first connection after
-//      the launch (Mattermost's initialAppSession) — the screen stood from the copy, the first answer is no reconnect.
-//      The place of the word is the line of waiting of the head (wordPlace below).
+//      connection). It tells the state of the connection only (Gennady, 14.12.2026: a calm glass pill, «Updating…» gone):
+//      «No internet» (the device has no network; a mark that does not turn), «Connecting…» (the server of Lex does not
+//      answer; a small ring). The catch-up after a reconnect says nothing — the screens stand from the copy; a request
+//      begun before the window was hidden is no news of the connection when it fails after it is seen again. A state shorter than GRACE_MS (3 s, Gennady's decision of 12.12.2026: «если связи нет дольше 3–5
+//      секунд»; Stream Chat waits 5 s) shows nothing — a blip of Wi-Fi and the reconnect of a window seen again are not
+//      news; a word shown stays MIN_WORD_MS (1.5 s) at least, so late answers mixed with timeouts do not make it blink;
+//      the time the window was hidden does not count (14.12.2026: the grace starts when it is seen again); «Connecting…»
+//      and «Updating…» say nothing on the first connection after the launch (Mattermost's initialAppSession) — the screen
+//      stood from the copy, the first answer is no reconnect.
+//      The place of the pill is the one of the window (#wc-wait, wordPlace below), over the top of the window.
 //   4. AN UPDATE AFTER THE COPY IS NEVER A WAIT. A screen that stood from the copy on the device (lex-reads.js,
 //      twice) calls settle(): the press's waits end there, and the request that updates the screen behind it is
 //      no wait of the press any more.
@@ -42,8 +46,8 @@
 
   const DELAY_MS = 500;      // a wait shorter than this shows nothing on a button
   const MIN_SHOW_MS = 200;   // a shown ring stays at least this long
-  const GRACE_MS = 1000;     // a state of the connection shorter than this shows no word (Element «Syncing» > 1 s, NN/g 1 s)
-  const MIN_WORD_MS = 500;   // a word shown stays at least this long (Element X), so it can be read
+  const GRACE_MS = 3000;     // a state of the connection shorter than this shows no word (decision of 12.12.2026: 3–5 s)
+  const MIN_WORD_MS = 1500;  // a word shown stays at least this long, so it can be read and does not blink
   const DONE_MS = 1000;      // the tick of a button done well
   const ARM_MS = 400;        // a request started this soon after a press belongs to it
   const SETTLE_MS = 1500;    // settle() ends the waits of a press this young — the copy stood for it
@@ -51,7 +55,11 @@
   const TOUCH_MS = 60;       // a finger dims the thing after this, a scroll cancels first
   const PRESSED_MIN_MS = 100;
   const WIDE_PX = 200;       // wider than this — a row: its wait shows nothing until the word
-  const WORDS = Object.freeze({ updating: 'Updating…', connecting: 'Connecting…', offline: 'Waiting for network…' });
+  // The mark of «No internet»: Wi-Fi struck through, 12, in the colour of the words (currentColor).
+  const OFFLINE_SVG = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" '
+    + 'stroke-linecap="round"><path d="M2 8.8a15 15 0 0 1 20 0M5.2 12.4a10 10 0 0 1 13.6 0M8.6 15.9a5 5 0 0 1 6.8 0"/>'
+    + '<circle cx="12" cy="19.4" r="1" fill="currentColor" stroke="none"/><path d="M3.5 3.5l17 17"/></svg>';
+  const WORDS = Object.freeze({ connecting: 'Connecting…', offline: 'No internet' });
 
   // The panel of Lex inside a page of another site; on the page of Lex everything is Lex (configure).
   const LEX_SEL = '[data-lex-busy-host], .ytvocab-popup, .ytvocab-chat-surface, [class^="lex-"], [class*=" lex-"]';
@@ -141,7 +149,7 @@
   let slowCount = 0;
   let offline = typeof navigator !== 'undefined' && navigator.onLine === false;
   let unreachable = false;
-  let catchUps = 0;
+  let hiddenAt = 0;           // when the window was hidden last: a request begun before it says nothing of the connection
   let connected = false;      // the server of Lex answered once since the launch
   const listeners = new Set();
   const places = [];   // { el, when } — the last one whose when() holds shows the word
@@ -155,7 +163,6 @@
     if (offline) return WORDS.offline;
     if (!connected) return null;
     if (unreachable) return WORDS.connecting;
-    if (catchUps > 0) return WORDS.updating;
     return null;
   }
   function word() { return lastWord; }
@@ -175,13 +182,21 @@
       p.el.textContent = '';
       p.el.hidden = !text;
       if (text) {
-        const ring = document.createElement('span');
-        ring.className = 'lex-busy-ring is-inline';
-        ring.setAttribute('aria-hidden', 'true');
+        // The pill: a small ring while it connects, a mark that does not turn while there is no network.
+        let mark;
+        if (text === WORDS.offline) {
+          mark = document.createElement('span');
+          mark.className = 'lex-busy-offline';
+          mark.innerHTML = OFFLINE_SVG;
+        } else {
+          mark = document.createElement('span');
+          mark.className = 'lex-busy-ring is-inline';
+        }
+        mark.setAttribute('aria-hidden', 'true');
         const t = document.createElement('span');
         t.className = 'lex-busy-word-text';
         t.textContent = text;
-        p.el.append(ring, t);
+        p.el.append(mark, t);
       }
     }
   }
@@ -193,7 +208,16 @@
     document.documentElement.classList.toggle('is-lex-word', !!w);
     for (const fn of listeners) { try { fn(w); } catch (_) { /* a listener's own trouble */ } }
   }
+  function hiddenNow() { return typeof document !== 'undefined' && document.visibilityState === 'hidden'; }
   function changed() {
+    // A hidden window shows no word and counts no grace: seen again, the state of then waits its whole grace.
+    if (hiddenNow()) {
+      hiddenAt = now();
+      if (graceTimer) { clearTimeout(graceTimer); graceTimer = null; }
+      if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+      if (lastWord) show(null);
+      return;
+    }
     const w = wanted();
     if (w === lastWord) {
       if (graceTimer) { clearTimeout(graceTimer); graceTimer = null; }
@@ -226,18 +250,10 @@
       slowCount--;
     };
   }
-  // A catch-up after a reconnect (the channel of the signals opened again, the network came back): «Updating…» while it
-  // runs, if it runs longer than the grace. → stop().
+  // A catch-up after a reconnect: silent since 14.12.2026 (the screens stand from the copy and change in place, no
+  // «Updating…»). Kept as a door for its callers. → stop().
   function catchUp() {
-    let done = false;
-    catchUps++;
-    changed();
-    return function stop() {
-      if (done) return;
-      done = true;
-      catchUps--;
-      changed();
-    };
+    return function stop() {};
   }
   // The line of waiting of the head: el is filled with the ring 14 and the word, and hidden without it. when() —
   // whether this place stands for the screen now (a section with its own bar): the latest place whose when() holds
@@ -773,11 +789,14 @@
         if (LEX_URL.test(url)) {
           // The server of Lex answered — reachable; no answer at all, or its gateway says the server behind it does
           // not (502/503/504) — «Connecting…» once the grace is over.
+          const began = now();
           p.then((res) => {
             setUnreachable(!!(res && (res.status === 502 || res.status === 503 || res.status === 504)) && !offline);
             if (rec && rec.done) rec.done(res, null);
           }, (err) => {
-            if (!(err && err.name === 'AbortError') && !offline) setUnreachable(true);
+            // A request begun before the window was hidden, or failing while it is hidden: the sleep, not the network.
+            const stale = began <= hiddenAt || hiddenNow();
+            if (!(err && err.name === 'AbortError') && !offline && !stale) setUnreachable(true);
             if (rec && rec.done) rec.done(null, err);
           });
           const press = pressOfNow();
@@ -829,6 +848,7 @@
     document.addEventListener('click', onClick, true);
     global.addEventListener && global.addEventListener('online', onNet);
     global.addEventListener && global.addEventListener('offline', onNet);
+    document.addEventListener('visibilitychange', changed);
     wrapFetch(global);
     installSpeed();
     if (offline) changed();

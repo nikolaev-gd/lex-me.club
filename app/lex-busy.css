@@ -88,18 +88,34 @@
 /* The other buttons of the row of a waiting button: 0.5, no press. */
 .is-lex-row-wait { opacity: .5 !important; pointer-events: none !important; }
 
-/* 3. The line of waiting of the head: the ring 14 and, 8 to its right, the word 13 (В7.74). */
+/* 3. The pill of the connection (Gennady 14.12.2026, the study's variant A; the iPhone: LexWaitWord): a calm glass capsule 28
+ * high — the glass of the head (--glass and --glass-blur), a hairline --line — the mark 12 and, 6 to its right, the word
+ * 13/600 in --fg, 12 from its ends. «Connecting…» has the small ring, «No internet» a mark that does not turn. It takes no
+ * press: the window under it keeps working. */
 .lex-busy-word {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 28px;
   min-width: 0;
+  padding: 0 12px;
+  border: 1px solid var(--line, var(--lex-dark-line));
+  border-radius: 14px;
+  background-color: var(--glass, var(--lex-dark-glass));
+  -webkit-backdrop-filter: var(--glass-blur, blur(20px));
+  backdrop-filter: var(--glass-blur, blur(20px));
+  color: var(--fg, var(--lex-dark-fg));
   font-size: 13px;
+  font-weight: 600;
   line-height: 16px;
-  color: var(--lex-section-muted, var(--lex-dark-fg-muted));
   white-space: nowrap;
+  pointer-events: none;
   animation: lex-busy-word-in .2s ease-out;
 }
+.lex-busy-word > .lex-busy-ring.is-inline { width: 12px; height: 12px; }
+.lex-busy-offline { display: inline-flex; flex: 0 0 auto; width: 12px; height: 12px; overflow: hidden; }
+.lex-busy-offline > svg { display: block; width: 12px !important; height: 12px !important; }
 .lex-busy-word[hidden] { display: none; }
 .lex-busy-word-text { overflow: hidden; text-overflow: ellipsis; }
 @keyframes lex-busy-word-in { from { opacity: 0; } to { opacity: 1; } }

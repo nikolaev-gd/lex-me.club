@@ -26,29 +26,35 @@
 
   const oneLine = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
   // A Profi.ru order number is never shown to Gennady (his rule: the order goes by its title or the client's name). The
-  // base's words (an agent's subject, its journal, a question) can carry one: «Татьяна (заказ №96462107)». An order's
-  // number has at least six digits; «урок №3» stays. One rule for the page and the server (today-parts.ts uses it):
-  // a bracket that holds a number goes whole; a bare one goes with its word «заказ…» and the preposition before it
-  // («Готово по заказу 96462107.» → «Готово.», «№96462107 — Анна» → «Анна»); the dangling marks left are tidied.
-  const ORDER_NO = String.raw`(?:(?<!\p{L})(?:по|к|для|из|на|от|с|в|for|of)\s+)?(?<!\p{L})(?:заказ(?:ами|ах|ам|ов|ом|а|у|е|ы)?|order)(?!\p{L})\s*(?:№|#|no\.?)?\s*\d{6,}|(?:№|#)\s*\d{6,}`;
-  const ORDER_IN_BRACKETS = new RegExp(String.raw`\s*[(\[][^()\[\]\uE000]*?(?:${ORDER_NO})[^()\[\]\uE000]*?[)\]]`, 'giu');
+  // base's words (an agent's subject, its journal, a question, the name of a person or a deal of the calendar) can carry
+  // one: «Татьяна (заказ №96462107)». One rule for the page, the server and the iPhone (today-parts.ts, calendar-read.ts,
+  // OrderNoRule.swift): a number after the word «заказ…»/«order» goes whatever its length when a sign stands before it
+  // («Заказ №123»), without one from six digits, from three when the number stands as a label (before «:», «—», a bracket, a comma, a
+  // dot or the end: «Заказ 123: настройка бота» → «настройка бота»; «Оплатил заказ 1500 ₽», «в заказе 120 позиций» stay); a bare «№»/«#» —
+  // from six digits («урок №3», «счёт № 131», «школа №5» stay), or cut short by «…» («№96…», a number a line clipped).
+  // A bracket that holds a number goes whole (an unclosed one at the end too: «Елена (заказ №96…» → «Елена»); a bare
+  // one goes with its word and the preposition before it («Готово по заказу 96462107.» → «Готово.», «№96462107 — Анна»
+  // → «Анна»); the dangling marks left are tidied.
+  const ORDER_NO = String.raw`(?:(?<!\p{L})(?:по|к|для|из|на|от|с|в|for|of)\s+)?(?<!\p{L})(?:заказ(?:ами|ах|ам|ов|ом|а|у|е|ы)?|order)(?!\p{L})\s*(?:(?:№|#|no\.?)\s*\d+|\d{6,}|\d{3,5}(?=\s*(?:[:)\]—–,.]|$)))(?:…|\.{3})?|(?:№|#)\s*(?:\d{6,}(?:…|\.{3})?|\d+(?:…|\.{3}))`;
+  const ORDER_IN_BRACKETS = new RegExp(String.raw`\s*[(\[][^()\[\]\uE000]*?(?:${ORDER_NO})[^()\[\]\uE000]*?(?:[)\]]|$)`, 'giu');
   const ORDER_BARE = new RegExp(String.raw`(?:${ORDER_NO})`, 'giu');
   // An address stays as it is (a link to the order may hold its number): it is set aside under a mark the steps do not
   // touch (U+E000 n U+E001; a bracket never reaches over it), the words around it are cleaned, the address comes back.
   const URL_PART = /https?:\/\/\S+/g;
   const withoutOrderNo = (text) => {
     const s = String(text == null ? '' : text);
-    if (!/\d{6,}/.test(s)) return s;
+    if (!/\d/.test(s)) return s;
     const urls = [];
     const marked = s.replace(URL_PART, (u) => `\uE000${urls.push(u) - 1}\uE001`);
-    return marked
-      .replace(ORDER_IN_BRACKETS, '')
-      .replace(ORDER_BARE, '')
+    const cut = marked.replace(ORDER_IN_BRACKETS, '').replace(ORDER_BARE, '');
+    // Nothing cut — the words as they came: the tidying below is only for the marks a cut left dangling.
+    if (cut === marked) return s;
+    return cut
       .replace(/\(\s*\)|\[\s*\]/g, '')
       .replace(/\s+([,.;:!?])/g, '$1')
       .replace(/([,;:])(?:\s*[,;:])+/g, '$1')
-      .replace(/[\s,;:—–-]+$/u, '')
-      .replace(/^[\s,;:—–-]+/u, '')
+      .replace(/[\s,;:·—–-]+$/u, '')
+      .replace(/^[\s,;:·—–-]+/u, '')
       .replace(/\s{2,}/g, ' ')
       .trim()
       .replace(/\uE000(\d+)\uE001/g, (_, n) => urls[Number(n)]);

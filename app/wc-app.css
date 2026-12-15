@@ -977,8 +977,8 @@ html.lex-board-gesture .lex-live-grip { pointer-events: none; }
 .wc-root.has-rail.is-rail-pinned .wc-main.is-tile-bar .wc-topbar { left: -74px; padding-left: 82px; }
 /* The views and the arrows of the calendar on their line under the row, 16 from the window's edges as before. */
 .wc-main.is-tile-bar .wc-section-head.is-cal { margin: 4px -2px 0; padding: 0 8px; }
-/* The line of waiting of the head (.wc-wait) stands in the middle of the row, on the ground of the window. */
-.wc-main.is-tile-bar .wc-wait { top: 5px; background: var(--bg); }
+/* The pill of the connection (.wc-wait) stands in the middle of the row of a window of tiles. */
+.wc-main.is-tile-bar .wc-wait { top: 4px; }
 /* The board stands under the row with its own 8 round the cells: 4 under the row and 4 of the board's 8 are the 36. */
 .wc-main.is-tile-bar .wc-today.is-board { padding-top: calc(var(--wc-topbar-h, 36px) - 8px); }
 
@@ -2908,17 +2908,15 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 .lex-bubbles > .wc-turn-q { margin-bottom: 16px; }
 .lex-bubbles > .wc-turn-pack.is-each { display: flex; flex-direction: column; gap: 16px; }
 .wc-chat-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-/* The line of waiting of the head (lex-busy.js, LexBusy.wordPlace; STANDARD.md В7.74): the second line of the bar of
- * the window, in the middle under it — the ring 14 and the word 13; it takes no press. */
+/* The pill of the connection (lex-busy.js, LexBusy.wordPlace; STANDARD.md В7.74; 14.12.2026): the one place of the window,
+ * in the middle 4 under its bar, over what is there; the pill is its own glass (lex-busy.css); it takes no press. */
 .wc-wait {
   position: absolute;
-  top: calc(100% - 8px);
+  top: calc(100% + 4px);
   left: 50%;
+  z-index: 5;
   transform: translateX(-50%);
   max-width: calc(100% - 32px);
-  padding: 2px 10px;
-  border-radius: 10px;
-  background: var(--bg);
   pointer-events: none;
 }
 .wc-chat-title[hidden] { display: none !important; }

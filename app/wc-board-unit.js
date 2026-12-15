@@ -333,7 +333,7 @@
       head.appendChild(word);
       const place = make('div', 'lex-unit-wait-body');
       el.append(head, place);
-      const stopWord = B && B.wordPlace ? B.wordPlace(word, () => word.isConnected) : null;
+      const stopWord = null;   // the pill of the connection is the window's (#wc-wait, 14.12.2026): no word in a block
       const lad = K && K.ladder ? K.ladder(place, {
         skeleton: () => (K.list && K.chatRow ? K.list(() => K.chatRow(), 6) : null),
         put: (n) => place.replaceChildren(n),

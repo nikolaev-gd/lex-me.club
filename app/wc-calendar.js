@@ -102,10 +102,14 @@
   }
   const dateOf = (v) => { const ms = msOf(v); return Number.isFinite(ms) ? new Date(ms) : null; };
   const str = (v) => (v == null || v === '' ? null : String(v));
+  // The words shown never carry a Profi.ru order number (2026-12-15; lex-agent-words.js `withoutOrderNo`, the one rule of
+  // the page, the server and the iPhone): the base names a client «Елена (заказ №96825323)» to tell namesakes apart. The
+  // server cuts it already (calendar-words.ts); this is for a server before it and an answer kept in the page.
+  const cut = (s) => (typeof s === 'string' && global.LexAgentWords ? global.LexAgentWords.withoutOrderNo(s) : s);
   function personOf(j) {
     if (!j || typeof j !== 'object' || str(j.id) == null || typeof j.name !== 'string') return null;
-    return { id: String(j.id), name: j.name, line: j.line || null, channel: j.channel || null,
-      hasChat: j.has_chat !== false, personal: j.personal === true };
+    return { id: String(j.id), name: cut(j.name), line: cut(j.line) || null, channel: j.channel || null,
+      hasChat: j.has_chat !== false, personal: j.personal === true, source: j.source || null };
   }
   function stepOf(j) {
     if (!j || typeof j !== 'object') return null;
@@ -126,7 +130,7 @@
       id, source, kind, start,
       readonly: j.readonly != null ? !!j.readonly : source === 'google',
       item: str(j.item), occurrence: str(j.occurrence),
-      title: typeof j.title === 'string' ? j.title : '',
+      title: typeof j.title === 'string' ? cut(j.title) : '',
       // A reminder's details (2026-12-08): a few lines of plain text under its short title; `done` — when it was marked
       // done ({at, ms}, as `start`). A base that does not give them yet — null both.
       details: typeof j.details === 'string' && j.details.trim() ? j.details.replace(/\s+$/, '') : null,
@@ -136,7 +140,9 @@
       seen: dateOf(j.seen),
       end: dateOf(j.end), allDay: j.all_day === true,
       person: personOf(j.person),
-      deal: j.deal && typeof j.deal === 'object' ? (j.deal.title || null) : null,
+      deal: j.deal && typeof j.deal === 'object' ? (cut(j.deal.title) || null) : null,
+      // What the meeting is about (2026-12-15, the server's `about`: the deal or the person's Profi.ru order).
+      about: typeof j.about === 'string' && j.about.trim() ? cut(j.about.trim()) : null,
       place: j.place || null, link: j.link || null,
       repeatDays: rep && Array.isArray(rep.days) ? rep.days.map(Number).filter((n) => n >= 1 && n <= 7).sort() : [],
       repeatUntil: rep && rep.until ? String(rep.until) : null,
@@ -375,18 +381,38 @@
   }
   // The time as the widget writes it: «9:00», «18:30» (the hour without its nought, as the iPhone's widget).
   const hmShort = (d) => `${d.getHours()}:${pad(d.getMinutes())}`;
+  // The words of a block of the widget's hours, as the iPhone's (CalendarEventWords.swift, Gennady's sketch 15.12.2026):
+  // whom and where from — «Елена · Profi.ru»; what about — the server's `about`, the deal, a title of its own.
+  const SOURCES = { profi: 'Profi.ru', telegram: 'Telegram', whatsapp: 'WhatsApp', max: 'Max' };
+  function sourceName(e) {
+    if (e.person && e.person.source === 'profi') return 'Profi.ru';
+    return SOURCES[(e.messages && e.messages.channel) || (e.person && e.person.channel) || ''] || null;
+  }
+  function whoLine(e) {
+    if (!e.person || !e.person.name) return headline(e);
+    return [e.person.name, sourceName(e)].filter(Boolean).join(' · ');
+  }
+  function aboutLine(e) {
+    if (e.about) return e.about;
+    if (e.deal) return e.deal;
+    const name = e.person && e.person.name;
+    return name && e.title && e.title.toLowerCase() !== name.toLowerCase() ? e.title : null;
+  }
   function bandCard(e, o, now) {
     const tall = (o.height || 0) >= 34;
-    // The name takes two lines where they fit under the time (4 + 13 + 2 × 16 + 4), else one cut by «…».
-    const two = tall && (o.height || 0) >= 53;
-    // A meeting over is not drawn by the widget at all (widgetEvents): no grey block of the past.
-    const b = make('button', `wc-cal-event is-band is-${o.tone === 'next' ? 'next' : 'today'}${tall ? ' is-tall' : ''}${two ? ' is-two' : ''}`);
+    const about = tall ? aboutLine(e) : null;
+    // What about takes two lines where they fit under the name (4 + 16 + 2 × 15 + 4), else one cut by «…»; with nothing
+    // to say about it the name takes the two.
+    const two = tall && (o.height || 0) >= 52;
+    // A meeting over is not drawn by the widget at all (widgetEvents): no grey block of the past. No time of its own: the
+    // hours on the left say it (Gennady's sketch, 15.12.2026).
+    const b = make('button', `wc-cal-event is-band is-${o.tone === 'next' ? 'next' : 'today'}${tall ? ' is-tall' : ''}${two ? ' is-two' : ''}${about ? ' has-about' : ''}`);
     b.type = 'button';
     b.dataset.id = e.id;
     b.setAttribute('aria-label', `${headline(e)}, ${span(e)}`);
     b.addEventListener('click', () => o.onOpen && o.onOpen(e));
-    const end = endOf(e);
-    b.append(make('span', 'wc-cal-event-time', tall ? `${hmShort(e.start)}–${hmShort(end)}` : hmShort(e.start)), make('span', 'wc-cal-event-name', headline(e)));
+    b.append(make('span', 'wc-cal-event-name', whoLine(e)));
+    if (about) b.append(make('span', 'wc-cal-event-about', about));
     return b;
   }
   // An event of the whole day: a line in a frame, the page of a calendar and the title; «all day» at the right (Day).
