@@ -276,8 +276,8 @@
     { re: { exec: (rest) => (people ? null : FORMULA.exec(rest)) }, make: (m) => formula(rawTex(m[1] || m[2]), 'lex-md-math') },
     // The names of Telegram in a text (А. «Упоминание», «Теги и номера»): @name, #tag, $TICKER, /command@bot. They
     // are marked, not linked: Lex has no place they would open. A phone is a link that calls (lex-links.js).
-    // A time with its day, «16:00 по Москве, 3 декабря» (Telegram's date): a dashed line under it (А. «Дата и время»).
-    // The same rule as the iPhone's (LexMarkdownInline.swift).
+    // A time with its day, «16:00 по Москве, 3 декабря» (А. «Дата и время»): kept whole as plain text — no line under
+    // it, no tap (15.12.2026). The same rule as the iPhone's (LexMarkdownInline.swift).
     { plain: true, re: /(?<![\d:])\d{1,2}:\d{2}(?: по [А-ЯЁ][а-яё]+)?(?:,? \d{1,2} (?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря))?(?![\d:])/,
       make: (m) => el('span', m[0], 'lex-md-date') },
     { plain: true, re: /(?<![\p{L}\p{N}_@.\/-])(?:@[A-Za-z][A-Za-z0-9_]{3,31}|#[\p{L}_][\p{L}\p{N}_]{1,63}|\$[A-Z]{3,8}(?![A-Za-z0-9])|\/[a-z][a-z0-9_]{1,31}(?:@[A-Za-z][A-Za-z0-9_]{3,31})?(?=$|[\s,.!?;:)]))(?![\p{L}\p{N}_])/u,
@@ -619,7 +619,11 @@
     const node = el(ordered ? 'ol' : 'ul');
     // An ordered list counts from the number of its first item: «5. …» shows 5, 6, 7 (Б. «Нумерация с 5»).
     const start = ordered ? parseInt(first[2], 10) : 1;
-    if (start !== 1) node.setAttribute('start', String(start));
+    if (start !== 1) {
+      node.setAttribute('start', String(start));
+      // The number at the edge is drawn by lex-markdown.css from its own counter (one way in Chrome and Safari).
+      node.setAttribute('style', `counter-reset: lex-md-n ${start - 1}`);
+    }
     let tasks = 0;
     let count = 0;
     let last = null;

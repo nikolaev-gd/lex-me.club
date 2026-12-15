@@ -1941,7 +1941,7 @@ a.lex-order-title:hover { text-decoration: underline; }
   text-underline-offset: 3px;
 }
 .lex-md.lex-narticle-text li + li { margin-top: 6px; }
-.lex-md.lex-narticle-text ul > li::marker { color: var(--fg-muted, var(--lex-section-muted)); }
+.lex-md.lex-narticle-text ul > li::before { color: var(--fg-muted, var(--lex-section-muted)); }
 /* The translation on its way: the sign «Lex thinks» and the words 15/20 --fg-muted, 8 apart. */
 .lex-ntranslating { display: flex; align-items: center; gap: 8px; color: var(--fg-muted, var(--lex-section-muted)); font-size: 15px; line-height: 20px; }
 /* The source of an article in its head: the face 32 radius 10 on --bg-raised (the site's icon 18 or the mark of its kind
