@@ -158,11 +158,13 @@
   // The rows a chip shows now (the rule of the portions above). people — the column, the main page People: the chats of
   // the people of the chip, all at once (the portions carry chats of Lex only, which it never shows).
   // keep(r) — a row «All» keeps past the edge of the portions, as a pinned one: a row that waits (a tier under the rest).
+  // The edge is the last chat of Lex the portions brought: a chat the server holds in the first answer for its mark
+  // (`held`, badge_rows_in_all.sql — older than the portion) does not move it.
   function shown(rows, f, cursor, people, keep) {
     if (people) return rows.filter((r) => isPerson(r) && inFilter(r, f === PEOPLE ? ALL : f));
     const mine = rows.filter((r) => inFilter(r, f));
     if (!cursor || (f !== ALL && f !== LEX)) return mine;
-    const lex = rows.filter((r) => r.kind === 'lex' && !r.pinned).map((r) => ms(r.at)).filter((x) => !Number.isNaN(x));
+    const lex = rows.filter((r) => r.kind === 'lex' && !r.pinned && !r.held).map((r) => ms(r.at)).filter((x) => !Number.isNaN(x));
     const edge = lex.length ? Math.min(...lex) : -Infinity;
     return mine.filter((r) => r.pinned || (keep && keep(r)) || ms(r.at) >= edge);
   }
