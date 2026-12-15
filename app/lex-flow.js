@@ -202,9 +202,12 @@
   function numberOf(r) {
     const S = global.LexSection;
     if (!S || !r || r.archived || r.kind === 'questions') return 0;
-    if (isPerson(r) && r.line && r.line.source === 'profi') return unreadOf(r);
     const k = markKeyOf(r);
-    return S.lexLast && S.lexLast(k) ? 0 : (S.chatUnread ? S.chatUnread(k) : 0);
+    // the last unread word is Lex's: the blue dot, no number — a client of Profi.ru as any person (status_dot_lex_last.sql,
+    // Gennady 05.12.2026 «ответила моделька — точечка»; FlowRules.swift `ownNumber`)
+    if (S.lexLast && S.lexLast(k)) return 0;
+    if (isPerson(r) && r.line && r.line.source === 'profi') return unreadOf(r);
+    return S.chatUnread ? S.chatUnread(k) : 0;
   }
   // A row's share of the number on the icon (lex_unread `badge_chats`: only what came as a notification), the yellow number
   // of the row in the block «Notifications» (Gennady 12.12.2026); null — a server before the shares. «New orders» carries
@@ -241,12 +244,7 @@
     if (Math.max(share, own) > 0) return 'number';
     const unread = marked(r);
     const live = !!(S && S.isLive && S.isLive(k));
-    if (r.kind === 'agent') {
-      const st = r.agent && r.agent.state;
-      if (unread && (st === 'waiting' || (S && S.askLast && S.askLast(k)))) return 'waiting';
-      if (st === 'working' || live) return 'working';
-      return unread ? 'done' : 'none';
-    }
+    if (r.kind === 'agent') return (S && S.chatDot && S.chatDot({ chat: k, state: r.agent && r.agent.state, unread, agent: true })) || 'none';
     if (r.kind === 'lex') return live ? 'working' : unread ? 'done' : 'none';
     if (r.kind === 'questions') return unread ? 'done' : 'none';
     if (r.kind === 'person') return S && S.lexLast && S.lexLast(k) ? 'done' : live ? 'working' : 'none';

@@ -39,6 +39,10 @@
 //   read(name, args, show, empty)
 //                          the window's way to read what a screen shows (lex-reads.js, twice):
 //                          the copy this device kept in the first frame, the server's answer after
+//   feedRead()             New orders came on the screen (its line pressed, a notification, a tile, an order whose
+//                          reply waits there): the line is read as a chat is at its opening — its number goes here at
+//                          once, the server sees its orders' notifications (new_orders_read_on_open.sql). The orders
+//                          themselves stay as they are
 (function (global) {
   'use strict';
 
@@ -3460,9 +3464,13 @@
 
     function go(id, title) {
       frame.push({ id, title, chat: id === 'feed' });   // New orders is a chat: its ground (lex-section.css .is-chat)
+      if (id === 'feed') feedOpened();
       syncHead();
       paint();
     }
+    // New orders on the screen is read as a chat at its opening (Gennady 15.12.2026: «он должен работать так же, как все
+    // остальные»): the window reads its line (deps.feedRead); the orders, their state and buttons are not touched.
+    function feedOpened() { if (typeof deps.feedRead === 'function') deps.feedRead(); }
 
     const monitor = monitorOf(deps);
     const { command, waitResult } = monitor;
@@ -4296,6 +4304,7 @@
         if (screen === 'feed') {
           focusOrder = order || null;
           frame.push({ id: 'feed', title: feedTitle(), chat: true });
+          feedOpened();
         } else if (screen === 'report') {
           // a report of the day (the menu Today of the Profi agent's main screen): order — its name
           const r = REPORTS.find((x) => x[0] === order) || REPORTS[0];

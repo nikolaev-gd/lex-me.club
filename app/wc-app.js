@@ -527,6 +527,15 @@
       throw err;
     }
   }
+  // «New orders» read by its opening, as a chat (new_orders_read_on_open.sql; Gennady 15.12.2026: «он должен работать так
+  // же, как все остальные»): its feed came on the screen — its line pressed, a notification, its tile, an order whose
+  // reply waits there (lex-profi.js feedRead) — its number and its dot go here at once, and the write reads its orders'
+  // notifications on the server. A window not on the screen reads nothing; the orders themselves are not touched.
+  const NEW_ORDERS_KEY = '__lex_profi_orders__';
+  function newOrdersRead() {
+    if (!onScreenNow()) return;
+    seenWrite(NEW_ORDERS_KEY, true).catch((e) => console.warn('[wc] new orders seen:', e && e.message));
+  }
   // The opening's write of «seen», after the chat is painted (web.dev, «Optimize INP»: the paint first, the rest after):
   // before 02.12.2026 the press wrote it inside the read of the chat (profi_item, folder_item with p_take) and once more
   // beside it, the two waited for each other on one row, and the chat waited for both.
@@ -1561,6 +1570,8 @@
       account: () => { try { const x = WcAuth.session(); const id = (x && x.user && x.user.id) || ''; return soloWin ? `${id}:window` : id; } catch (_) { return ''; } },
     },
     em: { get held() { return emHeld; }, idOf: (chatKey) => emIdOfKey.get(chatKey) },
+    // New orders on the screen, in the window or in a tile, reads its line (lex-profi.js feedRead)
+    feedRead: () => newOrdersRead(),
     has: (id) => hasSection(id),
     settings: () => settingsCtx(),
     lists: () => lists,
@@ -6739,7 +6750,16 @@
       if (found.order) return placeOfMoved(found);
       return { kind: 'folder_message', chatKey: found.chatKey, folder: found.folder || '' };
     }
-    // Any other key of a chat of Lex (a chat of Lex, a feed, a chat of the folders by its key).
+    // A chat of a folder by its key (__lex_folder__…): the chat of its folder, as a press on its line of «All» opens it — the
+    // folder from that line at once, else the server's word where the chat lies now (folder_chat_live). Never a chat of Lex by
+    // its key: it stood with no name and no face, the person's words as one's own (15.12.2026, as on the iPhone).
+    if (WcHistory.isFolderKey(ref)) {
+      const line = rowLine({ chatKey: ref });
+      if (line && line.folder) return { kind: 'folder_message', chatKey: ref, folder: String(line.folder) };
+      const now = placeOfMoved(await newsRpc('folder_chat_live', { p_chat_key: ref }).catch(() => null));
+      if (now) return now;
+    }
+    // Any other key of a chat of Lex (a chat of Lex, a feed, a chat of the folders in no folder).
     return { chatKey: ref };
   }
   // The message of a link in its chat, once the chat stands: scrolled to the middle of the chat and lit (WcThread.showTurn,

@@ -226,6 +226,8 @@
         confirm: ui.confirm,
         // The gear of New orders in a place of its own: the screen of Агент Профи (its settings since 02.12.2026).
         settings: p.openAgentSettings || null,
+        // New orders on the screen — in the window or in a tile — reads its line (new_orders_read_on_open.sql).
+        feedRead: base.feedRead || null,
       }),
       agents: (p, place) => {
         if (!agents) {

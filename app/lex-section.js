@@ -446,31 +446,46 @@
     paintStatus(n);
     return n;
   }
+  // The one rule of the dot of a chat (Gennady 15.12.2026, 17:25–17:45: «Жёлтые точки у нас могут быть только тогда, когда
+  // Claude Code мне прислал жёлтую точку… Синенькие тоже — только когда есть ответ от модели»; «зашёл — они всегда
+  // закрываются»; docs/spec/20-chat.md «Отметки All»; the iPhone — ChatDot.swift): yellow — only a task chat of an agent that
+  // waits for his word (its state `waiting`, or its unread word asks — lex_unread.ask), while that word is unread; grey —
+  // while a model works there; blue — a word of a model not read; null — nothing. An opened chat takes its yellow and its
+  // blue at once (readHorizon). Every line of a task chat asks it: «All» (lex-flow.js `allMark`), Flow, the folder of an
+  // agent; an agent as a whole — agentStatus. o: { chat (its key), state (its word in the folder), unread, agent }.
+  function chatDot(o) {
+    o = o || {};
+    if (o.unread && (o.state === 'waiting' || (o.agent && askLast(o.chat)))) return 'waiting';
+    if (o.state === 'working' || isLive(o.chat)) return 'working';
+    return o.unread ? 'done' : null;
+  }
   // waiting > working (the list's or Lex's live work) > queued (Lex's turn waits for a place) > done (unread) > none.
-  // The bold title of an unread chat goes with it. A task chat of an agent that waits is yellow read or not, until Gennady
-  // answers and its state moves (Gennady 12.12.2026); a closed one is blue while unread, then nothing.
+  // The bold title of an unread chat goes with it. A task chat of an agent (a line with its key and its state): by chatDot —
+  // yellow only while its word is unread; a dot given whole (an agent as a whole — agentStatus) stands as given.
   function paintStatus(n) {
     const d = n.dataset;
     // a chat of Lex answered and not read is «done» by the same key (its answer counts in no number: status_dot_answer_off.sql);
     // so is a task chat with a word of its agent not read, whatever the position of its notifications (agent_dot_read_by_scroll.sql)
     const unreadN = d.statusUnread != null ? unreadOf({ chat: d.statusUnread }) || (lexLast(d.statusUnread) ? 1 : 0)
       : d.statusLex != null && lexLast(d.statusLex) ? 1 : 0;
-    // the dot of the line is yellow when the kind of its unread word waits for Gennady (lex_unread.ask) — not on a task chat
-    // of an agent: its colour is its state (waiting — yellow, else blue), as before
+    // The kind of a word gives no yellow by itself (15.12.2026): an unread word that asks (lex_unread.ask) on a line that is
+    // not a task chat of an agent is blue, as any word of a model.
     const dotKey = d.statusUnread != null ? d.statusUnread : d.statusLex;
-    const asks = d.statusBase == null && unreadN > 0 && askLast(dotKey);
+    const keyed = dotKey != null || d.statusChat != null;
     // A line of «All» (lex-flow.js `allMark`, Gennady 15.12.2026): a dot is news. Yellow only on a task chat of an agent
     // whose word is unread; grey only while a model works there; blue only a word of a model unread; no ring of the queue.
     // `quiet` — a line that shows numbers only (New orders, Агент Профи, the calendar).
     const rule = d.statusRule;
     const s = rule === 'quiet' ? null
-      : rule === 'all' ? (d.statusBase === 'waiting' && (unreadN > 0 || (d.statusChat != null && lexLast(d.statusChat))) ? 'waiting'
-        : d.statusBase === 'working' || isLive(d.statusChat) ? 'working'
-          : unreadN > 0 || (d.statusBase != null && d.statusChat != null && (lexLast(d.statusChat) || unreadOf({ chat: d.statusChat }) > 0)) ? 'done' : null)
-      : d.statusBase === 'waiting' || asks ? 'waiting'
-        : d.statusBase === 'working' || isLive(d.statusChat) ? 'working'
-          : isQueued(d.statusChat) ? 'queued'
-            : d.statusBase === 'done' || unreadN > 0 ? 'done' : null;
+      : rule === 'all' ? (d.statusBase != null ? chatDot({ chat: d.statusChat, state: d.statusBase, agent: true,
+        unread: unreadN > 0 || (d.statusChat != null && (lexLast(d.statusChat) || unreadOf({ chat: d.statusChat }) > 0)) })
+        : isLive(d.statusChat) ? 'working' : unreadN > 0 ? 'done' : null)
+      : keyed && (d.statusBase === 'waiting' || d.statusBase === 'working')
+        ? chatDot({ chat: d.statusChat != null ? d.statusChat : dotKey, state: d.statusBase, agent: true, unread: unreadN > 0 })
+        : d.statusBase === 'waiting' ? 'waiting'
+          : d.statusBase === 'working' || isLive(d.statusChat) ? 'working'
+            : isQueued(d.statusChat) ? 'queued'
+              : d.statusBase === 'done' || unreadN > 0 ? 'done' : null;
     n.set(s);
     const host = n.closest('[data-status-host]');
     if (host && (d.statusUnread != null || d.statusLex != null)) host.classList.toggle('is-strong-unread', unreadN > 0);
@@ -478,12 +493,16 @@
     // stands (or the number of the person — has-count) the ticks are not shown (lex-section.css).
     if (host) host.classList.toggle('has-status', !!s);
   }
-  // The state of an agent's line as a whole (Gennady, 05.12.2026; the yellow — 12.12.2026): yellow while a chat of it waits
-  // for Gennady, read or not, else grey while one works, else blue while one is unread, else nothing. a: { state, waiting,
-  // working, unread } of the list of agents.
+  // The state of an agent as a whole — its line (Gennady, 05.12.2026; the yellow — 15.12.2026, the rule of chatDot over its
+  // chats): yellow while a chat of it waits for Gennady and its word is unread (`waiting_unread` of the list of agents,
+  // agent_dot_read_by_scroll.sql; a server before it — a chat waits and one is unread), else grey while one works, else
+  // blue while one is unread, else nothing. a: { state, waiting, working, unread, waitingUnread } of the list of agents;
+  // the iPhone — LineStatus.agent.
   function agentStatus(a) {
     a = a || {};
-    if (a.state === 'waiting' || Number(a.waiting) > 0) return 'waiting';
+    const wu = a.waitingUnread != null ? a.waitingUnread : a.waiting_unread;
+    const waits = wu != null ? Number(wu) > 0 : (a.state === 'waiting' || Number(a.waiting) > 0) && Number(a.unread) > 0;
+    if (waits) return 'waiting';
     if (a.state === 'working' || Number(a.working) > 0) return 'working';
     return Number(a.unread) > 0 ? 'done' : null;
   }
@@ -2227,7 +2246,7 @@
   global.LexSection = { createFrame, frameOf, peers, row, listTime, markRead, moreButton, openMenu, iconButton, gearButton, make, button, newOpId, keep,
     count, setUnread, setSectionUnread, unread, iconShares, onMarks, askLast, holdRead, readDone, readFailed, readHeld, readAnswer, answerDone, answerHeld, lexLast, unreadAtRead, readHorizon, isImportant, markImportant, chatUnread, isMuted, markMuted, isAgentMuted, markAgentMuted,
     draft, setDrafts, paintDrafts, AGAIN_MS,
-    splitTitle, MARKS, markSvg, sectionMark, agentFace, sectionFace, agentState, agentRow, statusDot, agentStatus, chatStatusDot, statusRepaint: paintStatus, chatLive, hearChat, isLive, isQueued,
+    splitTitle, MARKS, markSvg, sectionMark, agentFace, sectionFace, agentState, agentRow, statusDot, agentStatus, chatDot, chatStatusDot, statusRepaint: paintStatus, chatLive, hearChat, isLive, isQueued,
     // Lex writes an answer or a turn waits in the queue in any chat of the account (any window, any device); fn — called when none does any more.
     anyLive: () => liveNow.size > 0, onLiveQuiet: (fn) => { if (typeof fn === 'function') liveQuiet.add(fn); },
     setLiveFate: (fn) => { liveFate = typeof fn === 'function' ? fn : null; }, STAGES, stageWords, liveStage,
