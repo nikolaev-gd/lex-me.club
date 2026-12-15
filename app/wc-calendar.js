@@ -64,16 +64,23 @@
   const dayWords = (d) => `${WD[wdOf(d)]}, ${d.getDate()} ${MONTH_OF[d.getMonth()]}`;
   // «чт 19 ноября» — where a thing was found.
   const dayPlain = (d) => `${WD[wdOf(d)]} ${d.getDate()} ${MONTH_OF[d.getMonth()]}`;
-  // The head of a list of a day: «Today, сб 21 ноября», «Tomorrow, вс 22 ноября», «Yesterday, пт 20 ноября», «пн, 23 ноября».
+  // The dates of the calendar are Russian, its words English (28-calendar.md, «Вход в календарь»; Gennady 15.12.2026 — one
+  // language for the dates of a card). The head of a list of a day: «Сегодня, сб 21 ноября», «Завтра, вс 22 ноября»,
+  // «Вчера, пт 20 ноября», «пн, 23 ноября».
   function dayTitle(d, now) {
     const n = now || new Date();
-    if (sameDay(d, n)) return `Today, ${dayPlain(d)}`;
-    if (sameDay(d, addDays(n, 1))) return `Tomorrow, ${dayPlain(d)}`;
-    if (sameDay(d, addDays(n, -1))) return `Yesterday, ${dayPlain(d)}`;
+    if (sameDay(d, n)) return `Сегодня, ${dayPlain(d)}`;
+    if (sameDay(d, addDays(n, 1))) return `Завтра, ${dayPlain(d)}`;
+    if (sameDay(d, addDays(n, -1))) return `Вчера, ${dayPlain(d)}`;
     return dayWords(d);
   }
-  // The day of an open record: «Today, 21 ноября», else «сб, 21 ноября».
-  const sheetDay = (d, now) => (sameDay(d, now || new Date()) ? `Today, ${d.getDate()} ${MONTH_OF[d.getMonth()]}` : dayWords(d));
+  // The day of an open record: «Сегодня, 21 ноября», «Завтра, 22 ноября», else «сб, 21 ноября» (as the iPhone's Cal.sheetDay).
+  const sheetDay = (d, now) => {
+    const n = now || new Date();
+    if (sameDay(d, n)) return `Сегодня, ${d.getDate()} ${MONTH_OF[d.getMonth()]}`;
+    if (sameDay(d, addDays(n, 1))) return `Завтра, ${d.getDate()} ${MONTH_OF[d.getMonth()]}`;
+    return dayWords(d);
+  };
   // «16–22 ноября», «30 ноября – 6 декабря»; with the year on the Mac: «16–22 ноября 2026».
   function spanWords(a, b, year) {
     const y = year ? ` ${b.getFullYear()}` : '';
@@ -771,20 +778,17 @@
   // The calendars of this window: a record changed in one, what is shown chosen in one — the others show it.
   const MATES = global.LexSection.peers();
   const WD_CELL = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
-  const EN_WD = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-  const EN_WD3 = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-  const EN_MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-  const EN_MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   // «9:00» — the hours of the scale and of a block, no zero in front (as the widget, 05.12.2026).
   const clockOf = (d) => `${d.getHours()}:${pad(d.getMinutes())}`;
-  // «Today», «Tomorrow», «Wednesday, 16 December» — the heads of the days of the month's list (the board Month).
+  // «Сегодня», «Завтра», «Среда, 16 декабря» — the heads of the days of the month's list (a date: Russian, as the iPhone's).
   function listDayWords(d, now) {
-    if (sameDay(d, now)) return 'Today';
-    if (sameDay(d, addDays(now, 1))) return 'Tomorrow';
-    return `${EN_WD[wdOf(d)]}, ${d.getDate()} ${EN_MONTH[d.getMonth()]}`;
+    if (sameDay(d, now)) return 'Сегодня';
+    if (sameDay(d, addDays(now, 1))) return 'Завтра';
+    return `${WD_FULL[wdOf(d)]}, ${d.getDate()} ${MONTH_OF[d.getMonth()]}`;
   }
-  // «Tue, 15 Dec» — the day of a pill of a card.
-  const pillDay = (d) => `${EN_WD3[wdOf(d)]}, ${d.getDate()} ${EN_MON[d.getMonth()]}`;
+  // «Вт, 15 дек.» — the day of a pill of a card (the iPhone's `CalPill.words`, ru «EEEEEE, d MMM»).
+  const RU_MON = ['янв.', 'февр.', 'мар.', 'апр.', 'мая', 'июн.', 'июл.', 'авг.', 'сент.', 'окт.', 'нояб.', 'дек.'];
+  const pillDay = (d) => `${WD[wdOf(d)].charAt(0).toUpperCase()}${WD[wdOf(d)].slice(1)}, ${d.getDate()} ${RU_MON[d.getMonth()]}`;
   // «in 4 h 40 min» — a meeting of today ahead; «now» — going on; null otherwise.
   function soonWords(e, now) {
     if (!sameDay(e.start, now) || e.allDay) return null;
@@ -1871,7 +1875,7 @@
       }
       const day = (v) => { const t = fromKey(v); if (!t) return; const s = new Date(t.getFullYear(), t.getMonth(), t.getDate(), d.start.getHours(), d.start.getMinutes()); change({ start: s }, { start: d.allDayReminder ? dateValue(s) : s.toISOString() }); };
       const at = (v) => { const s = atTime(d.start, v); change({ start: s }, { start: s.toISOString() }); };
-      const rows = [row('', [rowIcon('clock'), rowWords('Date'), valuePill(sameDay(d.start, new Date()) ? `Today, ${d.start.getDate()} ${EN_MON[d.start.getMonth()]}` : pillDay(d.start), 'date', dateValue(d.start), day, 'The day')])];
+      const rows = [row('', [rowIcon('clock'), rowWords('Date'), valuePill(pillDay(d.start), 'date', dateValue(d.start), day, 'The day')])];
       if (!d.allDayReminder) {
         rows.push(row('', [rowIcon(null), rowWords('Time'), valuePill(hm(d.start), 'time', hm(d.start), at, 'The time')]));
         if (e.kind === 'alarm') rows.push(repeatRow(d));
