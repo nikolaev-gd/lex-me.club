@@ -1267,7 +1267,8 @@
       shopping: ['M3 4h2l2.4 11h10.2L20 7H6.2', 'M7.5 19a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0', 'M15.5 19a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0'],
       questions: ['M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0', 'M9.6 9.2a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.4v.6', 'M12 16.8h.01'],
       em: ['M12 4a3 3 0 0 0-5.6 1.2A3 3 0 0 0 4 10a3 3 0 0 0 .8 5.2A3.2 3.2 0 0 0 12 17z', 'M12 4a3 3 0 0 1 5.6 1.2A3 3 0 0 1 20 10a3 3 0 0 1-.8 5.2A3.2 3.2 0 0 1 12 17z', 'M12 4v16'],
-      news: ['M5 5h11v14H6a2 2 0 0 1-2-2V6a1 1 0 0 1 1-1z', 'M16 9h3a1 1 0 0 1 1 1v7a2 2 0 0 1-4 0', 'M8 9h4', 'M8 13h4'],
+      // News — «N-молния» (Gennady 15.12.2026, the canvas «News: новый вид», board NewIcons).
+      news: ['M6 20V4', 'M18 20V4', 'M6 4l6.5 9H10l8 7'],
       // The archive of a list (2026-11-23, chat_archive.sql): a box with its lid — the face of the row «Archived».
       archive: ['M3 4h18v4H3z', 'M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8', 'M10 12h4'],
       // Docs (28.11.2026): a page with its folded corner — the page and the iPhone both have the section.
@@ -1749,6 +1750,44 @@
     return n;
   }
 
+  // ── В7.152 the big words at the top of a list (15.12.2026, the page's pair of LexBigTabs) ──────────────────────
+  // The head of a list as on the main page of the iPhone: the kinds of what the list holds as words in a row, the chosen
+  // one --fg, the others --fg-dim, a press — another kind (nothing is read, nothing moves but the list). On the page the
+  // words stand where the title of a section stands, at its size — 18/650 (В2: «заголовок раздела на странице»), so the
+  // section looks like every other screen of the page; each word a zone of 44, 16 apart. The first user — the feed of News
+  // («AI · 3DNews · Point.md», the board A2). o = { items: [{ id, label }], selected, onSelect(id), label } →
+  // the node, with update(items, selected).
+  function bigWords(o) {
+    const n = make('div', 'lex-big-words');
+    n.setAttribute('role', 'tablist');
+    if (o.label) n.setAttribute('aria-label', o.label);
+    let sel = o.selected;
+    n.update = (items, selected) => {
+      if (selected !== undefined) sel = selected;
+      const list = items || [];
+      // The same words: only the chosen one changes, nothing is drawn anew.
+      const kids = [...n.children];
+      if (kids.length === list.length && kids.every((x, i) => x.dataset.id === list[i].id && x.textContent === list[i].label)) {
+        for (const x of kids) { const on = x.dataset.id === sel; x.classList.toggle('is-on', on); x.setAttribute('aria-selected', String(on)); }
+        return;
+      }
+      n.replaceChildren(...list.map((it) => {
+        const b = button(`lex-big-word${it.id === sel ? ' is-on' : ''}`, it.label, () => {
+          if (it.id === sel) return;
+          sel = it.id;
+          for (const x of n.children) { const on = x.dataset.id === sel; x.classList.toggle('is-on', on); x.setAttribute('aria-selected', String(on)); }
+          if (o.onSelect) o.onSelect(it.id);
+        });
+        b.dataset.id = it.id;
+        b.setAttribute('role', 'tab');
+        b.setAttribute('aria-selected', String(it.id === sel));
+        return b;
+      }));
+    };
+    n.update(o.items, sel);
+    return n;
+  }
+
   // ── В7.61 the empty state of a section ──────────────────────────────────────
   // One for every section: in the middle of the screen the face of the section (or of an agent) 48 on the hover wash,
   // the line 16/600, one line 14 in the faint grey under it, and when needed one second button (В7.7).
@@ -2186,6 +2225,6 @@
     setLiveFate: (fn) => { liveFate = typeof fn === 'function' ? fn : null; }, STAGES, stageWords, liveStage,
     groupLabel, orderButton, toggle, settingRow, settingsBlock, settingsGroup, settingsFoot, settingsLead, actionButton, actionsRow, kindsList, kindsSummary,
     kindPositions: { POSITIONS: KIND_POSITIONS, positionOf: kindPositionOf, choicesOf: kindChoicesOf, planOf: kindPlanOf },
-    aboutBlock, emptyState, entries, ENTRY_ORDER, ENTRY_TITLES, todayCard, todayPlace, dayLine, shoppingLine, TODAY_FOLD, TODAY_PLACE,
+    aboutBlock, emptyState, bigWords, entries, ENTRY_ORDER, ENTRY_TITLES, todayCard, todayPlace, dayLine, shoppingLine, TODAY_FOLD, TODAY_PLACE,
     rail, RAIL_MARKS, SPACE_ICONS, spaceMark, board, boardHead };
 })(typeof window !== 'undefined' ? window : globalThis);

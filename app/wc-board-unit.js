@@ -229,7 +229,10 @@
         return top ? top.id : null;
       }
       if (L.kind === 'news') {
-        const cards = d.news ? d.news.cards() : null;
+        // The first unread news of the kind the big words show (newsCol).
+        const all = d.news ? d.news.cards() : null;
+        const mine = all && u.newsKind ? all.filter((x) => (x.kind || 'email') === u.newsKind) : all;
+        const cards = mine && mine.length ? mine : all;
         const list = cards ? pickFree(cards, (x) => newsPull(u, x)) : null;
         const c = list ? list.find((x) => !x.read) || list[0] : null;
         return c ? c.id : null;
@@ -673,27 +676,47 @@
       const el = d.doc.page(`${u.id}~unit`, Object.assign({}, dims, { width: colW }), L.key, (pid) => pick(u, L.lv - 1, pid));
       return el;
     }
+    // The list of News (15.12.2026, the board A2): its head is the big words of the kinds of source — «AI · 3DNews ·
+    // Point.md», one at a time, the letters of newsletters first (LexSection.bigWords) — on the ground of a corner, no «News»
+    // and no «N new»; the rows are LexMessage.newsRow: no bubble, no line, no dot, three looks by the kind. A press on a word
+    // shows that kind's rows at once, nothing is read.
+    const NEWS_KIND_ORDER = ['email', '3dnews', 'point'];
     function newsCol(u, L, sel) {
       const cards = d.news ? d.news.cards() : null;
       if (!cards) return ladder(u, 'news', 'News', null);
       loaded(u, 'news');
-      const c = cached(u, 'news|0', () => listCard('News'));
-      const n = cards.filter((x) => !x.read).length;
-      let cnt = c.head.querySelector('.lex-today-count');
-      if (!cnt) { cnt = make('span', 'lex-today-count'); c.head.appendChild(cnt); }
-      cnt.textContent = n ? `${n} new` : 'All read';
+      const M = global.LexMessage;
+      const c = cached(u, 'news|0', () => listCard(''));
+      const seen = [];
+      for (const x of cards) if (!seen.includes(x.kind || 'email')) seen.push(x.kind || 'email');
+      const kinds = NEWS_KIND_ORDER.filter((k) => seen.includes(k)).concat(seen.filter((k) => !NEWS_KIND_ORDER.includes(k)));
+      if (!kinds.length) kinds.push('email');
+      if (!kinds.includes(u.newsKind)) u.newsKind = kinds[0];
+      const items = kinds.map((k) => ({ id: k, label: M.newsKindName(k) }));
+      const old = c.head.querySelector('.lex-today-count');
+      if (old) old.remove();
+      c.h.hidden = true;
       const selCard = sel ? String(sel).split('|')[0] : null;
-      const rows = cards.map((x) => {
-        const r = S.row({
-          lead: S.sectionFace('news', { size: 48 }), title: oneLine(x.title) || 'News', sub: oneLine(x.source), time: x.at ? S.listTime(x.at) : '',
-          dot: !x.read, id: `unit:news:${x.id}`, onClick: () => openNews(u, L.lv, x),
+      const fill = () => {
+        const rows = cards.filter((x) => (x.kind || 'email') === u.newsKind).map((x) => {
+          const r = M.newsRow({ kind: x.kind || 'email', title: oneLine(x.title) || 'News', sub: x.description ? oneLine(x.description) : '',
+            picture: x.thumbUrl || null, time: x.at ? M.newsAgo(x.at) : '', read: !!x.read, onOpen: () => openNews(u, L.lv, x) });
+          r.dataset.id = `unit:news:${x.id}`;
+          // Held and moved: the letter as a chat tile 4×4. The hold opens nothing (nothing is marked read): the letter opens
+          // (open_news_item) once its tile stands on the board in view.
+          pullable(r, () => newsPull(u, x));
+          return markPicked(r, x.id === selCard, x.id === L.pvKey);
         });
-        // Held and moved: the letter as a chat tile 4×4. The hold opens nothing (nothing is marked read): the letter opens
-        // (open_news_item) once its tile stands on the board in view.
-        pullable(r, () => newsPull(u, x));
-        return markPicked(r, x.id === selCard, x.id === L.pvKey);
-      });
-      putRows(c.box, rows.length ? rows : [make('div', 'lex-today-empty', 'No news.')]);
+        const name = M.newsKindName(u.newsKind);
+        putRows(c.box, rows.length ? rows : [S.emptyState({ section: 'news', title: `No news from ${name} yet.`,
+          line: u.newsKind === 'email' ? 'News comes with the letters of newsletters.' : 'New articles come once an hour.' })]);
+      };
+      let words = c.head.querySelector('.lex-big-words');
+      if (!words) {
+        words = S.bigWords({ label: 'Kind of source', items, selected: u.newsKind, onSelect: (id) => { u.newsKind = id; c.box.scrollTop = 0; fill(); if (u.nav) u.nav.to(L.lv); refresh(); } });
+        c.head.prepend(words);
+      } else words.update(items, u.newsKind);
+      fill();
       return c.el;
     }
     // The pull of a letter: its chat once known (opened in this window), else not yet.
@@ -731,25 +754,31 @@
       if (!x) return null;
       const c = cached(u, `newspv|${x.id}`, () => ({ el: make('section', 'lex-today lex-unit-preview'), sig: '', card: null }));
       c.card = x;
-      const sig = JSON.stringify([x.title, x.description, x.body, x.source, x.link]);
+      const sig = JSON.stringify([x.title, x.description, x.body, x.source, x.link, x.at]);
       if (c.sig === sig) return c.el;
       c.sig = sig;
+      const M = global.LexMessage;
+      // The head: the source as the head of an article has it (the face with the site's icon and the name, the board A).
       const head = make('div', 'lex-today-head');
-      head.appendChild(make('h3', 'lex-today-title', oneLine(x.source) || 'News'));
+      const pill = M.newsSourcePill({ kind: x.kind || 'email', name: oneLine(x.source) || 'News', icon: M.newsFavicon(x.kind || 'email', [x.link]) });
+      pill.classList.add('lex-unit-word');
+      head.appendChild(pill);
       const scroll = make('div', 'lex-unit-read');
       scroll.dataset.boardScroll = '1';
       // Its words are selected, as in its chat: the hand there moves no tile (the head does).
       scroll.dataset.noDrag = '1';
       const body = make('div', 'lex-unit-read-card');
       scroll.appendChild(body);
-      body.appendChild(make('p', 'lex-unit-read-title', oneLine(x.title)));
-      if (x.description) body.appendChild(make('p', 'lex-unit-read-sub', oneLine(x.description)));
-      // The text of the letter as the section News draws it (LexNews.renderText): paragraphs, bold, points, links as links.
+      // The article as its chat shows it (the board A): the top — the title, the line of the reading time and the time, the
+      // lead, every picture — and the text in its own look (LexNews.renderText → LexMessage.newsArticleText).
+      const parts = M.newsArticleParts(x.body || '', x.description || '');
+      const by = [x.author, x.minutes > 0 && global.LexNews ? `${global.LexNews.minutesWord(x.minutes)} чтения` : '', x.at ? M.newsWhenRu(x.at) : '']
+        .filter(Boolean).join(' · ');
+      body.appendChild(M.newsArticleTop({ title: oneLine(x.title), by, lead: x.description ? oneLine(x.description) : '', pictures: parts.pictures }));
       const text = make('div', 'lex-unit-read-text');
-      if (global.LexNews && global.LexNews.renderText) global.LexNews.renderText(text, x.body || '');
-      else for (const p of String(x.body || '').split(/\n{2,}/)) if (p.trim()) text.appendChild(make('p', 'lex-unit-read-p', p.trim()));
+      if (global.LexNews && global.LexNews.renderText) global.LexNews.renderText(text, x.body || '', x.description || '');
+      else for (const p of String(parts.text).split(/\n{2,}/)) if (p.trim()) text.appendChild(make('p', 'lex-unit-read-p', p.trim()));
       body.appendChild(text);
-      const M = global.LexMessage;
       // The menu of the letter — the same as in its chat (wc-thread.js newsTurn): Copy, Select, Copy link.
       if (M && M.attachMenu) {
         M.attachMenu(body, {

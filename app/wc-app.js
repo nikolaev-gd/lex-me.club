@@ -3075,13 +3075,16 @@
   let newsCardsReading = null;
   function boardNewsCards() {
     if (!newsCardsReading && Date.now() - newsCardsAt > 30000) {
-      newsCardsReading = newsRpc('list_news', { p_limit: 20 }).then((r) => {
+      // 50 letters, the most list_news gives at once: the letters of newsletters and the articles of two sites share them, so
+      // every kind of the big words has its rows (15.12.2026).
+      newsCardsReading = newsRpc('list_news', { p_limit: 50 }).then((r) => {
         const cards = [];
         for (const b of (r && Array.isArray(r.blocks) ? r.blocks : [])) {
           for (const c of (b && Array.isArray(b.cards) ? b.cards : [])) {
             if (!c || c.id == null) continue;
             cards.push({ id: String(c.id), title: c.title || '', description: c.description || '', body: c.body || '', read: !!c.read, link: c.sourceUrl || null,
-              source: b.title || '', at: b.at || null, letter: b.id });
+              source: b.sourceLabel || b.title || '', at: b.at || null, letter: b.id, kind: b.kind || 'email', thumbUrl: c.thumbUrl || null,
+              author: c.author || null, minutes: c.minutes || null });
           }
         }
         const before = JSON.stringify(newsCardsNow);
@@ -3177,7 +3180,7 @@
       { label: 'News settings', icon: 'gear', onSelect: () => tileOpen(id, { section: 'news', act: 'settings' }) },
     ];
     const card = letter ? (newsCardsNow || []).find((c) => c.id === letter) : null;
-    if (card && card.letter) {
+    if (card && card.letter && (card.kind || 'email') === 'email') {
       items.push({ label: 'Process again', icon: 'retry', onSelect: () => said(global.LexNews.processLetter(newsPost, card.letter).then(({ said: words }) => {
         newsCardsAt = 0;
         boardNewsCards();
@@ -4737,9 +4740,12 @@
       head: paintNewsHead,
     });
   }
-  // The head of the feed of News in the bar (ios/Lex/STANDARD.md В7.18, 2026-11-15): «News» 18/650,
-  // Refresh and the gear as buttons with an icon of 44; null — the bar as it was.
+  // The head of the feed of News in the bar (15.12.2026, the board A2; В7.152): the big words of the kinds of source
+  // «AI · 3DNews · Point.md» by the three stripes where the title of a section stands, at its size 18/650
+  // (LexSection.bigWords) — no «News» over them; Refresh (the page has no pull of the feed) and the gear on the right as
+  // buttons with an icon of 44. null — the bar as it was.
   let newsHeadNow = null;   // the head of the feed now: its Refresh and its gear are also items of ⋯ of the thin bar
+  let newsHeadNodes = null; // its nodes in the bar: { words, refresh, title }
   function paintNewsHead(spec) {
     const main = document.querySelector('.wc-main');
     const slot = document.getElementById('wc-section-head');
@@ -4749,12 +4755,23 @@
     main.classList.toggle('is-news-feed', !!spec);
     newsHeadNow = spec || null;
     if (!spec) { slot.replaceChildren(); slot.hidden = true; return; }
-    const refresh = WcUI.iconBtn('refresh', 'Refresh', () => spec.refresh(), 'is-44');
-    refresh.disabled = !!spec.busy;
-    slot.replaceChildren(
-      WcUI.el('.wc-section-head-title', {}, [spec.title]),
-      refresh,
-      WcUI.iconBtn('gear', 'Settings', () => spec.settings(), 'is-44'));
+    // The nodes stay while the head is News's: a press on a word, a round of Refresh change them in place (nothing is drawn
+    // anew in the bar, the scene news-kind-narrow of the motion check).
+    const has = newsHeadNodes && newsHeadNodes.words.parentNode === slot;
+    if (!has) {
+      const words = global.LexSection.bigWords({ label: 'Kind of source', items: [], selected: null, onSelect: (id) => { if (newsHeadNow) newsHeadNow.onKind(id); } });
+      const refresh = WcUI.iconBtn('refresh', 'Refresh', () => { if (newsHeadNow) newsHeadNow.refresh(); }, 'is-44');
+      const title = WcUI.el('.wc-section-head-title', {}, ['']);
+      newsHeadNodes = { words, refresh, title };
+      slot.replaceChildren(words, title, refresh, WcUI.iconBtn('gear', 'News settings', () => { if (newsHeadNow) newsHeadNow.settings(); }, 'is-44'));
+    }
+    const n = newsHeadNodes;
+    const withWords = !!(spec.kinds && spec.kinds.length);
+    n.words.update(spec.kinds || [], spec.kind);
+    n.words.hidden = !withWords;
+    n.title.textContent = spec.title || '';
+    n.title.hidden = withWords;
+    n.refresh.disabled = !!spec.busy;
     slot.hidden = false;
   }
   // ── Calendar ─────────────────────────────────────────────────────────────
@@ -4783,9 +4800,11 @@
     slot.replaceChildren(...(spec.title ? [WcUI.el('.wc-section-head-title', {}, [spec.title])] : []), ...(spec.nodes || []));
     slot.hidden = false;
   }
-  // The head of a news in the bar (В7.32): the source — the mark of its kind and its name, the date and
-  // the time under them — in place of the title of a chat, «Open in the browser» (no web version — no
-  // button) and the three dots with «Process again» on the right. null — the bar as it was.
+  // The head of an article in the bar (В7.32, the board A, 15.12.2026): the source — the face 32 with the site's icon (a
+  // letter of a newsletter: the envelope) and its name (LexMessage.newsSourcePill) — in place of the title of a chat; on
+  // the right the switch EN/RU of a translated card only: «EN» while the Russian words stand, «RU» in the original, pale
+  // while the translation is on its way. No «Open in the browser», no three dots: the link to the original is the last
+  // line of the text, «Process again» of a letter is in the hold menu of its row in the feed. null — the bar as it was.
   let newsBar = null;
   function paintNewsBar(x) {
     const main = document.querySelector('.wc-main');
@@ -4804,30 +4823,34 @@
     const h = x.head;
     newsBar = { letterId: h.letterId, x };
     main.classList.add('is-news-chat');
-    box.replaceChildren(global.LexMessage.newsSource({
-      kind: h.kind || 'email', source: h.newsletter, at: h.at || null, timeText: h.at ? undefined : (h.date || ''),
+    const M = global.LexMessage;
+    box.replaceChildren(M.newsSourcePill({
+      kind: h.kind || 'email', name: h.sourceLabel || h.newsletter || 'News',
+      icon: M.newsFavicon(h.kind || 'email', [h.sourceUrl, h.webUrl]),
     }));
     box.hidden = false;
     const btns = [];
-    if (h.webUrl) {
-      btns.push(WcUI.el('a.wc-icon-btn.is-44.wc-news-web', {
-        href: h.webUrl, target: '_blank', rel: 'noopener noreferrer', title: 'Open in the browser', 'aria-label': 'Open in the browser',
-      }, [WcUI.icon('open')]));
+    const lang = x.lang;
+    if (lang) {
+      const b = WcUI.el('button.wc-icon-btn.is-44.wc-news-lang', {
+        type: 'button', title: lang.on ? 'Show in Russian' : 'Show the original',
+        'aria-label': lang.on ? 'Show in Russian' : 'Show the original', 'aria-pressed': String(!!lang.on),
+      }, [lang.on ? 'RU' : 'EN']);
+      b.classList.toggle('is-pale', !!lang.pale);
+      b.disabled = !lang.can;
+      b.addEventListener('click', () => lang.toggle());
+      btns.push(b);
     }
-    const more = WcUI.iconBtn('dots', 'More', () => {
-      if (x.isBusy()) return;
-      WcUI.menu(more, [{ label: 'Process again', icon: 'refresh', onSelect: () => x.processAgain() }]);
-    }, 'is-44');
-    more.setAttribute('aria-haspopup', 'menu');
-    btns.push(more);
     tools.replaceChildren(...btns);
   }
   // What stands over the first message of a news chat. Reading the chat again leaves
   // the arrow back to the feed as it was.
-  function newsHead(head) {
+  function newsHead(text, head) {
     const chatKey = state.conversationId;
     return global.LexNews.createChatHead({
-      chatKey, head, rpc: newsRpc, post: newsPost, read,
+      chatKey, head, text: text || '', rpc: newsRpc, post: newsPost, read, signals: echoFree,
+      // The words of the article changed (EN/RU, a translation that came): word picking counts them again.
+      onText: (node, words) => { if (global.WcWordPick && words) WcWordPick.ready(node, words, 'news'); },
       // The source of the news and its two buttons stand in this bar, while this chat is on the screen.
       onHead: (x) => { if (state.conversationId === chatKey) paintNewsBar(x); },
       onPaint: () => WcThread.keepAtBottom(),
@@ -4845,7 +4868,7 @@
     if (WcThread.isStreaming()) return false;
     leaveSection();
     resetMoney();
-    WcThread.renderTurns([{ role: 'assistant', origin: 'news', text }], { newsHead: () => newsHead(head) });
+    WcThread.renderTurns([{ role: 'assistant', origin: 'news', text }], { newsHead: (words) => newsHead(words, head) });
     sectionEls().main.classList.add('is-news-opening');
     sectionBack.cameFrom(sectionTarget('news'));
     WcHeader.setTitle(title);

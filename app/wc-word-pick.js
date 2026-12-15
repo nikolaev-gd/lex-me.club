@@ -211,7 +211,8 @@
     if (bubble.dataset.lexKind === 'markdown') global.LexMessage.body(host, src);
     // One's own words: as typed, every mark a sign (format 'plain').
     else if (bubble.dataset.lexKind === 'plain') global.LexMessage.body(host, src, { format: 'plain' });
-    else if (bubble.dataset.lexKind === 'news') global.LexMessage.body(host, src, { role: 'news' });
+    // The text of a news is an article in its own look (LexMessage.newsArticleText, 15.12.2026), not the body of an answer.
+    else if (bubble.dataset.lexKind === 'news') global.LexMessage.newsArticleText(bubble, src);
     // Пузырь «translate» из выбранного материала: красная часть и допечатанное.
     else if (bubble.dataset.lexKind === 'pick') WP.paintPickBubble(bubble, bubble.dataset.lexPick || '', bubble.dataset.lexRest || '');
     else bubble.textContent = src;

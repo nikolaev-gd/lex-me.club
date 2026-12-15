@@ -691,18 +691,24 @@
   // answer. The one body with the role of a letter (only its bold, links and points are marks); the row under it — Copy and «⋯» only: no model
   // wrote it, so there is nothing to repeat with another model. Under it
   // «Обсуждение с Lex»: the talk with the model starts there (ios/Lex/STANDARD.md В7.32).
+  // The first message of a news: the article (В7.32, the board A, 15.12.2026) — its head over it (the title, the lead, the
+  // pictures), its text in its own look (LexNews.renderText → LexMessage.newsArticleText), never the body of an answer. The
+  // head takes the node of the text (lexBind): the switch EN/RU and a translation that came put other words there.
   function newsTurn(text, head) {
-    const bubble = el('.wc-bubble');
-    global.LexNews.renderText(bubble, text);
+    const bubble = el('.wc-bubble.wc-news-text');
+    const words = global.LexNews.renderText(bubble, text);
     const talk = global.LexNews.talkLine ? global.LexNews.talkLine() : null;
-    const foot = el('.wc-turn-foot', {}, [answerRow(() => text || '', () => bubble)]);
+    const foot = el('.wc-turn-foot', {}, [answerRow(() => turn.dataset.raw || '', () => bubble)]);
     const turn = el('.wc-turn.wc-turn-assistant.wc-turn-news', {}, [head, bubble, foot, talk]);
     turn.dataset.raw = text || '';
-    // A news: its words without the line of its source; Copy link — the address of the source.
-    const source = /\[Source\]\((https?:[^)\s]+)\)/.exec(text || '');
-    answerMenu(turn, bubble, { html: null, who: () => 'News', link: source ? () => source[1] : null,
+    // A news: its words without the line of its source; Copy link — the address of the source (the last link: «[Source]»
+    // of a letter, «Источник: [3DNews](…)» of a site).
+    const links = [...String(text || '').matchAll(/\]\((https?:[^)\s]+)\)/g)];
+    const source = links.length ? links[links.length - 1][1] : null;
+    answerMenu(turn, bubble, { html: null, who: () => 'News', link: source ? () => source : null,
       row: () => foot.querySelector(':scope > .lex-answer-row') });
-    if (text && global.WcWordPick) WcWordPick.ready(bubble, text, 'news');
+    if (words && global.WcWordPick) WcWordPick.ready(bubble, words, 'news');
+    if (head && head.lexBind) head.lexBind(bubble);
     return { turn, bubble };
   }
 
@@ -1614,7 +1620,7 @@
       // question stands alone (docs/spec/20-chat.md, «Остановка хода»).
       if (!running && !String(t.text || '').trim() && t.origin !== 'news' && t.origin !== 'voice') return null;
       const { turn } = t.origin === 'news'
-        ? newsTurn(t.text, opts && opts.newsHead ? opts.newsHead() : null)
+        ? newsTurn(t.text, opts && opts.newsHead ? opts.newsHead(t.text) : null)
         : assistantTurn(t.text);
       if (running) {
         turn.classList.add('is-streaming');

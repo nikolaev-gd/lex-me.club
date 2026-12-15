@@ -1795,6 +1795,177 @@ a.lex-order-title:hover { text-decoration: underline; }
   background: var(--line, var(--lex-section-line));
 }
 
+/* ── News in its new look (15.12.2026, the feed A2 and the article A; ios/Lex/STANDARD.md В7.31–В7.32) ──
+ * A row of the feed (LexMessage.newsRow): no bubble, no card, no line between rows — the air is the row's own padding.
+ * A letter: the title 17/22 and 6 under it the line 15/20 --fg-muted, two lines, 18 16. 3DNews: the title 20/26, 16.
+ * Point.md: the picture 40 % at the left, 160:104, radius 10, 14 to the title 16/21 (four lines) and 6 under it the time
+ * 12/16 --fg-faint, 12 16. A news read: the title --fg-muted, the line --fg-faint. Under the mouse the row is washed. */
+.lex-nrow {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 18px 16px;
+  border: 0;
+  background: none;
+  color: var(--fg, var(--lex-plain-fg));
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .lex-nrow:hover { background: var(--bg-hover, var(--lex-plate)); }
+}
+.lex-nrow:active { background: var(--bg-active, var(--lex-plate)); }
+.lex-nrow:focus-visible { outline: 2px solid var(--line-strong, var(--lex-plate-fg)); outline-offset: -2px; }
+.lex-nrow .lex-nrow-title { display: block; color: var(--fg, var(--lex-plain-fg)); font-size: 17px; font-weight: 400; line-height: 22px; overflow-wrap: anywhere; }
+.lex-nrow .lex-nrow-sub {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin-top: 6px;
+  color: var(--fg-muted, var(--lex-section-muted));
+  font-size: 15px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.lex-nrow.is-headline { padding: 16px; }
+.lex-nrow.is-headline .lex-nrow-title { font-size: 20px; line-height: 26px; }
+.lex-nrow.is-picture { display: flex; align-items: flex-start; gap: 14px; padding: 12px 16px; }
+.lex-nrow .lex-nrow-pic {
+  position: relative;
+  flex: 0 0 40%;
+  max-width: 240px;
+  aspect-ratio: 160 / 104;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--bg-raised, var(--lex-plate));
+}
+.lex-nrow .lex-nrow-pic > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.lex-nrow .lex-nrow-words { display: block; flex: 1 1 auto; min-width: 0; }
+.lex-nrow.is-picture .lex-nrow-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+  font-size: 16px;
+  line-height: 21px;
+}
+.lex-nrow .lex-nrow-time { display: block; margin-top: 6px; color: var(--fg-faint, var(--lex-section-muted)); font-size: 12px; line-height: 16px; }
+/* The row of Copy and «⋯» of a mouse (attachMenu, .lex-msg-foot) stands in the air under the words of the row, not under
+ * the row: the 36 between two news stay 36 (the board A2), the marks level with the words. */
+@media (hover: hover) and (pointer: fine) {
+  .lex-nrow[data-lex-foot][data-lex-foot] { margin-bottom: 0; }
+  .lex-nrow > .lex-msg-foot { top: auto; bottom: -6px; left: 8px; }
+  .lex-nrow.is-picture > .lex-msg-foot { bottom: -10px; }
+}
+.lex-nrow.is-read .lex-nrow-title { color: var(--fg-muted, var(--lex-section-muted)); }
+.lex-nrow.is-read .lex-nrow-sub { color: var(--fg-faint, var(--lex-section-muted)); }
+
+/* The article (LexMessage.newsArticleTop, newsGallery, newsArticleText, newsTranslating): the title 28/600 on 34; 12 under
+ * it the author line 15/20 --fg-muted; 16 under it the lead 20/28 --fg-soft; 24 under it the gallery. */
+.lex-narticle-top { display: block; color: var(--fg, var(--lex-plain-fg)); text-align: left; }
+.lex-narticle-top .lex-narticle-title {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  font-family: inherit;
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 34px;
+  letter-spacing: normal;
+  text-transform: none;
+  overflow-wrap: anywhere;
+}
+.lex-narticle-top .lex-narticle-by { margin-top: 12px; color: var(--fg-muted, var(--lex-section-muted)); font-size: 15px; line-height: 20px; }
+.lex-narticle-top .lex-narticle-lead { margin-top: 16px; color: var(--fg-soft, var(--lex-plate-fg)); font-size: 20px; line-height: 28px; overflow-wrap: anywhere; }
+.lex-narticle-top .lex-ngal { margin-top: 24px; }
+/* The text right after the top of an article (the preview of a letter on the board): 24 under it. */
+.lex-narticle-top + .lex-narticle-text { margin-top: 24px; }
+/* The gallery: one picture at a time across the block, 440:248, swiped sideways; «1 / N» 13/600 in a plate 24 at the
+ * bottom right 12 from the edges, the dots 6 10 under it, the caption 14/20 --fg-muted 8 under that. */
+.lex-ngal { display: block; }
+.lex-ngal .lex-ngal-frame { position: relative; overflow: hidden; border-radius: 10px; background: var(--bg-raised, var(--lex-plate)); }
+.lex-ngal .lex-ngal-track {
+  display: flex;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.lex-ngal .lex-ngal-track::-webkit-scrollbar { display: none; }
+.lex-ngal .lex-ngal-cell { flex: 0 0 100%; aspect-ratio: 440 / 248; scroll-snap-align: start; }
+.lex-ngal .lex-ngal-cell > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.lex-ngal .lex-ngal-count {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 12px;
+  background: var(--lex-dark-veil-strong);
+  color: var(--lex-dark-fg);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 24px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.lex-ngal .lex-ngal-dots { display: flex; justify-content: center; gap: 6px; margin-top: 10px; }
+.lex-ngal .lex-ngal-dots > i { width: 6px; height: 6px; border-radius: 50%; background: var(--fg-dim, var(--lex-section-muted)); }
+.lex-ngal .lex-ngal-dots > i.is-on { background: var(--fg-soft, var(--lex-plate-fg)); }
+.lex-ngal .lex-ngal-cap { margin-top: 8px; color: var(--fg-muted, var(--lex-section-muted)); font-size: 14px; line-height: 20px; }
+.lex-ngal .lex-ngal-cap[hidden] { display: none; }
+/* The text of an article — its own look, not the body of an answer: 17/26 --fg, paragraphs 20 apart; a subheading (a
+ * paragraph that is one bold run) 17/600, 28 over it and 10 under it; links a word in --fg-soft, underlined. */
+.lex-md.lex-narticle-text { color: var(--fg, var(--lex-plain-fg)); font-size: 17px; line-height: 26px; }
+.lex-md.lex-narticle-text > * + * { margin-top: 20px; }
+.lex-md.lex-narticle-text > p.is-head { font-weight: 600; }
+.lex-md.lex-narticle-text > p.is-head strong { font-weight: inherit; }
+.lex-md.lex-narticle-text > * + p.is-head { margin-top: 28px; }
+.lex-md.lex-narticle-text > p.is-head + * { margin-top: 10px; }
+.lex-md.lex-narticle-text strong { font-weight: 600; }
+.lex-md.lex-narticle-text a {
+  color: var(--fg-soft, var(--lex-plate-fg));
+  font-weight: 400;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.lex-md.lex-narticle-text li + li { margin-top: 6px; }
+.lex-md.lex-narticle-text ul > li::marker { color: var(--fg-muted, var(--lex-section-muted)); }
+/* The translation on its way: the sign «Lex thinks» and the words 15/20 --fg-muted, 8 apart. */
+.lex-ntranslating { display: flex; align-items: center; gap: 8px; color: var(--fg-muted, var(--lex-section-muted)); font-size: 15px; line-height: 20px; }
+/* The source of an article in its head: the face 32 radius 10 on --bg-raised (the site's icon 18 or the mark of its kind
+ * 16 in --fg-soft) and the name 16/600, 8 apart. */
+.lex-nsrc-pill { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.lex-nsrc-pill .lex-nsrc-face {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: var(--bg-raised, var(--lex-plate));
+  color: var(--fg-soft, var(--lex-plate-fg));
+}
+.lex-nsrc-pill .lex-nsrc-face > img { display: block; width: 18px; height: 18px; border-radius: 4px; object-fit: contain; }
+.lex-nsrc-pill .lex-nsrc-face > svg { display: block; width: 16px; height: 16px; }
+.lex-nsrc-pill .lex-nsrc-pill-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fg, var(--lex-section-fg));
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 /* ── The one menu of a message, copy and selection (block 2, 2026-11-18; docs/spec/20-chat.md, «Меню сообщения»)
    Every word of a message selects and copies, as in a messenger; what is not the words (the line of the channel
    and the time, Copy, reactions, «⋯») is never part of a selection. */

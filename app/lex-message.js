@@ -146,6 +146,17 @@
 //                       and the time under them. o = { kind, source, at | timeText }; newsWhen(at) — the
 //                       words of that date
 //   talkLine(text)      a line with words in the middle — «Обсуждение с Lex» under the text of a news
+// News in its new look (15.12.2026, the feed A2 and the article A; the iPhone's Parts/News.swift, part for part):
+//   newsRow(o)          a row of the feed: no bubble, no line, no dot; three looks by the kind (newsRowLook) — a letter,
+//                       a headline (3DNews), a picture at the left (Point.md). o = { kind | look, title, sub, picture,
+//                       time, read, onOpen }; newsRowRead(row) — read now; newsAgo(at) — «2 часа назад», «Вчера»
+//   newsArticleParts(text, lead)  { pictures, text }: the pictures `![caption](url)` of a site out of its text (and its
+//                       first paragraph when it is the lead word for word)
+//   newsArticleTop(o, node) the title 28, the author line 15, the lead 20, the gallery (newsGallery(pictures))
+//   newsArticleText(node, text)  the text of an article in its own look (never the body of an answer)
+//   newsTranslating()   «Перевожу на русский» with the sign «Lex thinks»
+//   newsSourcePill(o)   the source in the head of an article: the face 32 with the site's icon (newsFavicon) and the name
+//   newsWhenRu(at), newsDayRu(at)   «Сегодня, 18:33», «12 ноября»
 //   replyBar({ head, text, edit, ask, onClose })   the line of a reply, the top row inside the message box: the
 //                       message the next one answers (Reply), the one being edited, the one Lex is asked about
 //
@@ -4929,6 +4940,223 @@
     return n;
   }
 
+  // ── News in its new look (15.12.2026, ios/Lex/STANDARD.md В7.31–В7.32) ──────────────────────
+  // Gennady's choice on the canvas «Разделы Lex по стандарту», page «News: новый вид — варианты 15.12»: the feed A2
+  // «Воздух без линий» and the article A, one look for every source. The same parts as the iPhone's Parts/News.swift
+  // (LexNewsRow, NewsArticleParts, NewsArticleTop, NewsGallery, NewsArticleText, NewsTranslating, NewsSourcePill), with
+  // the same numbers.
+  //
+  // The words of a time in Russian: «Сегодня», «Вчера», «12 ноября» (the year when it is not this one); a row of a site
+  // says «2 часа назад» within a day (newsAgo), the head of an article «Сегодня, 18:33» (newsWhenRu).
+  const RU_MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября',
+    'ноября', 'декабря'];
+  function newsDayRu(at, now) {
+    const d = toDate(at);
+    if (!d) return '';
+    const n = now ? toDate(now) : new Date();
+    const start = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+    const days = Math.round((start(n) - start(d)) / 86400000);
+    if (days === 0) return 'Сегодня';
+    if (days === 1) return 'Вчера';
+    const base = `${d.getDate()} ${RU_MONTHS[d.getMonth()]}`;
+    return d.getFullYear() === n.getFullYear() ? base : `${base} ${d.getFullYear()}`;
+  }
+  const newsWhenRu = (at) => (toDate(at) ? `${newsDayRu(at)}, ${timeOf(at)}` : '');
+  function newsAgo(at, now) {
+    const d = toDate(at);
+    if (!d) return '';
+    const n = now ? toDate(now) : new Date();
+    const s = (n.getTime() - d.getTime()) / 1000;
+    if (s < 60) return 'только что';
+    if (s < 86400 && typeof Intl !== 'undefined' && Intl.RelativeTimeFormat) {
+      const f = new Intl.RelativeTimeFormat('ru', { numeric: 'always' });
+      return s < 3600 ? f.format(-Math.floor(s / 60), 'minute') : f.format(-Math.floor(s / 3600), 'hour');
+    }
+    return newsDayRu(d, n);
+  }
+
+  // A row of the feed (В7.31, the board A2): one news, no bubble, no line between rows, no time, sender, dot or red; the
+  // whole row one button. Three looks by the kind of source:
+  //   letter   (a letter of a newsletter) — the title 17/22 --fg, 6 under it the line 15/20 --fg-muted, two lines; 18 16
+  //   headline (3DNews) — the title 20/26 alone; 16
+  //   picture  (Point.md) — the picture at the left, 40 % of the row, 160:104, radius 10; 14 to the right the title 16/21
+  //            (four lines), 6 under it the time 12/16 --fg-faint («2 часа назад»); 12 16
+  // A news read: the title --fg-muted, the line --fg-faint.
+  //   o = { kind | look, title, sub, picture, time, read, onOpen }; newsRowRead(row) — read now
+  const newsRowLook = (kind) => (kind === '3dnews' ? 'headline' : kind === 'point' ? 'picture' : 'letter');
+  function newsRow(o) {
+    const look = o.look || newsRowLook(o.kind);
+    const b = pressFace('div', `lex-nrow is-${look}${o.read ? ' is-read' : ''}`);
+    if (look === 'picture') {
+      const pic = make('span', 'lex-nrow-pic');
+      if (o.picture) pic.appendChild(newsImage(o.picture));
+      const words = make('span', 'lex-nrow-words');
+      words.appendChild(make('span', 'lex-nrow-title', o.title || ''));
+      if (o.time) words.appendChild(make('span', 'lex-nrow-time', o.time));
+      b.append(pic, words);
+    } else {
+      b.appendChild(make('span', 'lex-nrow-title', o.title || ''));
+      if (look === 'letter' && o.sub) b.appendChild(make('span', 'lex-nrow-sub', o.sub));
+    }
+    if (o.onOpen) b.addEventListener('click', o.onOpen);
+    return b;
+  }
+  function newsRowRead(row) { if (row) row.classList.add('is-read'); }
+
+  // A picture of a news from another site: lazy, no address of the page goes with it, gone when it does not load (the
+  // place keeps its ground).
+  function newsImage(src) {
+    const img = make('img', 'lex-nimg');
+    img.alt = '';
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    img.referrerPolicy = 'no-referrer';
+    img.addEventListener('error', () => img.remove(), { once: true });
+    img.src = src;
+    return img;
+  }
+
+  // What the text of an article holds besides its words: the pictures of a site stand in paragraphs of their own,
+  // `![caption](url)` (news_sites.sql) — they go together into the gallery over the text, not in it. → { pictures:
+  // [{ url, caption }], text } — the text without them, two empty lines where a picture stood become one.
+  const PICTURE_LINE = /^\s*!\[([^\]\n]*)\]\((https?:\/\/[^\s)]+)\)\s*$/;
+  function newsArticleParts(text, lead) {
+    const pictures = [];
+    const kept = [];
+    for (const line of String(text || '').split('\n')) {
+      const m = PICTURE_LINE.exec(line);
+      if (m) { if (!pictures.some((p) => p.url === m[2])) pictures.push({ url: m[2], caption: m[1] }); } else kept.push(line);
+    }
+    let out = kept.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    // A site's text often starts with its lead word for word: the lead stands over the pictures as a level of its own (the
+    // board A), so that first paragraph is not said twice. The same as `NewsArticleParts.split` of the iPhone.
+    const plain = (x) => String(x || '').replace(/\[([^\]\n]*)\]\([^)\s]*\)/g, '$1').replace(/[*_]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+    if (lead && plain(lead)) {
+      const cut = out.indexOf('\n\n');
+      const first = cut < 0 ? out : out.slice(0, cut);
+      if (plain(first) === plain(lead)) out = cut < 0 ? '' : out.slice(cut + 2).trim();
+    }
+    return { pictures, text: out };
+  }
+
+  // The top of an article (the board A): the title 28/600 on a line of 34; 12 under it the author, the reading time and the
+  // time 15/20 --fg-muted in one line; 16 under it the lead — the subheading of the news, a level of its own — 20/28
+  // --fg-soft; 24 under it every picture of the source in the gallery (newsGallery). o = { title, by, lead, pictures };
+  // node — the node to draw into again (the switch EN/RU, the translation that came), none — a new one.
+  function newsArticleTop(o, node) {
+    const n = node || make('div', 'lex-narticle-top');
+    const kids = [make('h2', 'lex-narticle-title', o.title || '')];
+    if (o.by) kids.push(make('div', 'lex-narticle-by', o.by));
+    if (o.lead) kids.push(make('div', 'lex-narticle-lead', o.lead));
+    if (o.pictures && o.pictures.length) kids.push(newsGallery(o.pictures));
+    n.replaceChildren(...kids);
+    return n;
+  }
+
+  // The pictures of an article across its block (the boards A, 3DNews, Point.md): one at a time, 440:248, swiped sideways
+  // (a press on the right or left half of the picture with a mouse); with more than one — «1 / N» 13/600 in a plate 24
+  // rgba(0,0,0,.55) at the bottom right, 12 from the edges, and the dots 6 (--fg-dim, the shown one --fg-soft) 10 under
+  // it; the caption of the picture shown 14/20 --fg-muted 8 under it. pictures — [{ url, caption }].
+  function newsGallery(pictures) {
+    const root = make('div', 'lex-ngal');
+    const frame = make('div', 'lex-ngal-frame');
+    const track = make('div', 'lex-ngal-track');
+    for (const p of pictures) {
+      const cell = make('div', 'lex-ngal-cell');
+      cell.appendChild(newsImage(p.url));
+      track.appendChild(cell);
+    }
+    frame.appendChild(track);
+    root.appendChild(frame);
+    const many = pictures.length > 1;
+    const count = many ? make('span', 'lex-ngal-count') : null;
+    const dots = many ? make('div', 'lex-ngal-dots') : null;
+    if (many) {
+      frame.appendChild(count);
+      for (let i = 0; i < pictures.length; i += 1) dots.appendChild(make('i', ''));
+      dots.setAttribute('aria-hidden', 'true');
+      root.appendChild(dots);
+    }
+    const cap = make('div', 'lex-ngal-cap');
+    root.appendChild(cap);
+    let shown = -1;
+    const show = (i) => {
+      if (i === shown) return;
+      shown = i;
+      if (many) {
+        count.textContent = `${i + 1} / ${pictures.length}`;
+        [...dots.children].forEach((d, k) => d.classList.toggle('is-on', k === i));
+      }
+      cap.textContent = pictures[i].caption || '';
+      cap.hidden = !pictures[i].caption;
+    };
+    show(0);
+    if (many) {
+      track.addEventListener('scroll', () => {
+        const w = track.clientWidth || 1;
+        show(Math.max(0, Math.min(pictures.length - 1, Math.round(track.scrollLeft / w))));
+      }, { passive: true });
+      frame.addEventListener('click', (e) => {
+        const r = frame.getBoundingClientRect();
+        const next = e.clientX > r.left + r.width / 2 ? shown + 1 : shown - 1;
+        if (next < 0 || next >= pictures.length) return;
+        track.scrollTo({ left: next * track.clientWidth, behavior: 'smooth' });
+      });
+    }
+    return root;
+  }
+
+  // The text of an article — its own look, not the body of an answer of a model (Gennady 15.12.2026: more air, less
+  // bold): 17/26 --fg, paragraphs 20 apart; a paragraph that is one bold run (a subheading of the letter) 17/600 with 28
+  // over it and 10 under it; lists with dots; links a word in --fg-soft, underlined. The one parser of lex-markdown.js
+  // with the marks of a letter (only bold, links and points, newsText). node — the node (its children are replaced).
+  function newsArticleText(node, text) {
+    const n = node || make('div', '');
+    const md = global.LexMarkdown;
+    if (!md || typeof md.into !== 'function') n.textContent = String(text || '');
+    else md.into(n, newsText(String(text == null ? '' : text)), { people: false });
+    n.classList.add('lex-narticle-text');
+    for (const p of n.querySelectorAll(':scope > p')) {
+      const kids = [...p.childNodes].filter((c) => c.nodeType !== 3 || c.nodeValue.trim());
+      p.classList.toggle('is-head', kids.length === 1 && kids[0].nodeName === 'STRONG');
+    }
+    return n;
+  }
+
+  // The translation of a letter is still on its way (the board «Перевод ещё идёт»): the sign «Lex thinks» (В7.137) and
+  // «Перевожу на русский» 15/20 --fg-muted over the letter's own words.
+  function newsTranslating() {
+    const n = make('div', 'lex-ntranslating');
+    n.setAttribute('role', 'status');
+    if (global.LexBusy && global.LexBusy.thinkSign) n.appendChild(global.LexBusy.thinkSign());
+    n.appendChild(make('span', 'lex-ntranslating-words', 'Перевожу на русский'));
+    return n;
+  }
+
+  // The icon of a site, from the address of its article: https://<host>/favicon.ico; a letter of a newsletter has none.
+  function newsFavicon(kind, urls) {
+    if (kind === 'email') return null;
+    for (const u of urls || []) {
+      try { const h = u ? new URL(u).host : ''; if (h) return `https://${h}/favicon.ico`; } catch (_) { /* not an address */ }
+    }
+    return null;
+  }
+
+  // The source of an article in its head (the board A): the face 32, radius 10, on --bg-raised with the site's icon
+  // (a letter of a newsletter — the envelope, the mark of its kind) and the name 16/600. o = { kind, name, icon }.
+  function newsSourcePill(o) {
+    const n = make('div', 'lex-nsrc-pill');
+    const face = make('span', 'lex-nsrc-face');
+    const mark = () => face.replaceChildren(newsKind(o.kind, 16));
+    if (o.icon) {
+      const img = newsImage(o.icon);
+      img.addEventListener('error', mark, { once: true });
+      face.appendChild(img);
+    } else mark();
+    n.append(face, make('span', 'lex-nsrc-pill-name', o.name || ''));
+    return n;
+  }
+
   // ── The one menu of a message, copy and selection (block 2, 2026-11-18) ─────────────────────
   // Gennady, 2026-11-17: «из чата нельзя скопировать вообще ничего» — every text of every chat is selected and
   // copied as in a messenger, and every message has one menu, the same on the page, in the Mac app and in the
@@ -5654,6 +5882,8 @@
 
   global.LexMessage = { grow, cells, cell: drawCell, body, message, entry, intake, task, taskWords, dayLine, newLine, mark, timeOf, dayOf, call, callLength,
     NEWS_KINDS, newsKind, newsKindName, newsCard, newsCardRead, newsWhen, newsSource, talkLine,
+    newsRow, newsRowRead, newsRowLook, newsAgo, newsDayRu, newsWhenRu, newsArticleParts, newsArticleTop, newsGallery, newsArticleText,
+    newsTranslating, newsFavicon, newsSourcePill,
     CHANNELS, channel, channelName, stamp, bubble, digest, digestFold, digestLine, photos, album, tiles, viewer, fileKind, fileRing, answerFiles, dropZone, files, fileChip, sizeText, durationText, notice, fold, talkMark, setTalkMark, stampOf, eyeOff, sparkle,
     sendHold, editField, editPieces, piecesOf, joinPieces, plainPieces, piecesWord, pieceRule, avatar, nameTint, memberName, authorName, avatarMark, avatarBrand, button, brief, readMore, FOLD_CHARS, unsent, taskStop, devTaskOf, devTaskRunning, question, whois, questionPack, packTitle, packRows, replyBar, replyIcon, order, orderWords, countdown,
     quote, quoteName, quoteWords, emojiOnly, reactions, reactBar, reactOrder, forwarded, earlier, sticker, ticks, setTicks, tickStatus, messageSheet, messageIcon,

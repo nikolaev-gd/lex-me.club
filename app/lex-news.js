@@ -68,10 +68,11 @@
   }
   // The line of a long read on a card: «Длинное чтение, 18 минут».
   const longLine = (card) => (card && card.long && card.minutes > 0 ? `Длинное чтение, ${minutesWord(card.minutes)}` : '');
-  // The line under the title of a news: the author when the letter names one, and the reading time —
-  // «Mike Taylor, 18 минут чтения».
-  const readLine = (head) => [head && head.author, head && head.minutes > 0 ? `${minutesWord(head.minutes)} чтения` : '']
-    .filter(Boolean).join(', ');
+  // The line under the title of an article (the board A): the author when the letter names one, the reading time and the
+  // time of the letter through « · » — «Rowan Cheung · 4 минуты чтения · Сегодня, 18:33» (the iPhone's NewsWords.read).
+  const readLine = (head) => [head && head.author, head && head.minutes > 0 ? `${minutesWord(head.minutes)} чтения` : '',
+    head && head.at ? M().newsWhenRu(head.at) : (head && head.date) || '']
+    .filter(Boolean).join(' · ');
   // Under the text of a news: where the talk with the model starts.
   const talkLine = () => {
     const n = M().talkLine('Обсуждение с Lex');
@@ -89,11 +90,22 @@
   // Heads of chats a card opened: the feed knows them, so no call is needed to show one.
   const knownHeads = new Map();
 
-  // The first message of a news chat: the words of the letter. Since 07.12.2026 («одно тело сообщения») they are the one
-  // body of a message (LexMessage.body, the one parser of lex-markdown.js) with the role of a letter: «• » is a point of
-  // a list and a paragraph that is one bold run is a subheading 16/650 (ios/Lex/STANDARD.md В7.32). host — the node.
-  function renderText(host, text) {
-    M().body(host, text, { role: 'news' });
+  // The first message of a news chat: the text of the article in its own look (15.12.2026, the board A) —
+  // LexMessage.newsArticleText, not the body of an answer of a model; the pictures of a site (`![caption](url)`) are not in
+  // it: they stand in the gallery of the head. host — the node. Returns the words drawn (what word picking counts).
+  function renderText(host, text, lead) {
+    const words = M().newsArticleParts(text, lead).text;
+    M().newsArticleText(host, words);
+    return words;
+  }
+
+  // The first message of a news chat as the server writes it (lex_news_message, news_sites.sql): the text and the line
+  // «[Source](link)», unless the text ends with that link itself («Источник: [3DNews](link)» of a site). The card on
+  // screen before its chat comes is the same words, so nothing changes when the chat comes.
+  function messageOf(body, sourceUrl) {
+    const b = String(body || '');
+    if (!sourceUrl || b.endsWith(`${sourceUrl})`)) return b;
+    return `${b}\n\n[Source](${sourceUrl})`;
   }
 
   // Words of the text without the addresses of its links and without its marks: what
@@ -158,16 +170,17 @@
       signals: deps.signals,
       events: ['news'],
       check: () => lookForNew(),
-      onBack: () => backToFeed(),
+      // Back to the feed from its settings; from the screen of a prompt back to the settings, nothing more.
+      onBack: (to) => { if (to === 'home') return backToFeed(); if (settings) settings.closePrompt(); return undefined; },
     });
     const fresh = button('lex-news-fresh', 'New items');
     fresh.hidden = true;
     frame.el.appendChild(fresh);
     const scroller = frame.body;
-    // The cards stand as bubbles: the day line between two days is a plate (lex-message.css).
-    const blocksEl = make('div', 'lex-news-blocks lex-bubbles');
-    // The one empty state of a section (В7.61): the face of News, one line.
-    const empty = global.LexSection.emptyState({ section: 'news', title: 'Nothing here yet.' });
+    // The rows of the feed A2 (15.12.2026): no bubbles, no lines, no day lines — the air is the rows' own padding.
+    const blocksEl = make('div', 'lex-news-blocks');
+    // The one empty state of a section (В7.61): the face of News, «No news from Point.md yet.» and when they come.
+    let empty = make('div', 'lex-news-empty');
     empty.hidden = true;
     scroller.append(blocksEl, empty);
 
@@ -179,27 +192,33 @@
     let saveTimer = null;
     let lastSaved = null;
     let keptBlocks = null;
-    // The kind of source the row of tabs shows, 'all' — every kind.
-    let kind = 'all';
-    let kindsRow = null;
+    // The kind of source the big words show (В7.152, the board A2): one at a time, no «Всё», the letters of newsletters
+    // first. A window with the head in its bar (the page) and a feed in a place of its own (a tile) show the words; the
+    // extension has neither and shows every kind in one feed, as before ('all').
+    const words = !!(deps.head || deps.place);
+    let kind = words ? 'email' : 'all';
+    let kindsNow = [];
+    let ownWords = null;   // the words in the section's own bar (a tile), when the window does not take the head
     let settings = null;   // the block of the settings while its screen is open
     const mates = FEEDS && FEEDS.join((what, data) => {
       if (what === 'read') {
         const node = cardNodeOf(data);
-        if (node) M().newsCardRead(node);
+        if (node) M().newsRowRead(node);
       } else if (what === 'letters') {
         if (opened && frame.isShown() && frame.screen === 'home') reread();
       } else if (what === 'settings' && settings) settings.take(data);
     });
     const tell = (what, data) => { if (mates) mates.tell(what, data); };
 
-    const setStatus = (text, isError) => frame.say(text, isError, busy);
+    // What the feed says is never red (Gennady 15.12.2026: «красного в ленте не бывает никогда»): a letter that did not
+    // come out is named in grey, as on the iPhone.
+    const setStatus = (text) => frame.say(text, false, busy);
 
     // The head in the window's own bar: on the first screen of the section, while it is shown.
     function syncHead() {
       if (!deps.head) return;
       deps.head(frame.isShown() && frame.screen === 'home'
-        ? { title: 'News', busy, refresh, settings: openSettings }
+        ? { title: 'News', kinds: kindItems(), kind: shownKind(), onKind: pickKind, busy, refresh, settings: openSettings }
         : null);
     }
     function setBusy(v) {
@@ -211,7 +230,7 @@
     // The menu of a held card (В7.9): the card is lit, «Process again» over it. The extension has
     // no common menu of a held button: there the menu of the section, the one its three dots had.
     function holdMenu(node, block) {
-      if (busy) return;
+      if (busy || (block.kind || 'email') !== 'email') return;
       if (global.LexSendLater && global.LexSendLater.menu) {
         global.LexSendLater.menu({
           anchor: node, lit: node, align: 'left',
@@ -222,22 +241,22 @@
       }
     }
 
-    // One news — one card (В7.31): the whole card opens it, a hold (or the right button of the
-    // mouse) gives «Process again».
+    // One news — one row (В7.31, the board A2): the whole row opens it; a hold (or the right button of the mouse) gives the
+    // one menu of a message, and a letter of a newsletter its «Process again» (a site has nothing to process).
     function cardNode(card, block) {
-      const node = M().newsCard({
-        kind: block.kind || 'email',
-        source: block.title,
-        author: card.author || null,
-        at: block.at || null,
-        // A server before 2026-11-15 gives no moment, only the day: the day stands for the time.
-        timeText: block.at ? undefined : (block.date || ''),
+      const k = block.kind || 'email';
+      const node = M().newsRow({
+        kind: k,
         title: card.title,
         sub: card.description,
-        foot: longLine(card),
-        unread: !card.read,
+        picture: card.thumbUrl || null,
+        // The little time of a row with a picture: «2 часа назад», then «Вчера», «12 ноября»; a server before
+        // 2026-11-15 gives only the day.
+        time: block.at ? M().newsAgo(block.at) : (block.date || ''),
+        read: !!card.read,
       });
       node.dataset.id = card.id;
+      const again = k === 'email';
       // The common menu of a message (block 2, 2026-11-18): Copy (the title and the line under it), Select, Copy
       // link (the source of the news), Process again. A hold, the right button of a mouse, «⋯» for a mouse.
       if (M().attachMenu) {
@@ -246,8 +265,8 @@
           who: () => block.title || 'News',
           at: () => block.at || null,
           host: () => frame.el,
-          link: card.sourceUrl ? () => card.sourceUrl : null,
-          items: () => (busy ? [] : [{ label: 'Process again', icon: againIcon(), run: () => processAgain(block) }]),
+          link: card.sourceUrl || block.webUrl ? () => card.sourceUrl || block.webUrl : null,
+          items: () => (busy || !again ? [] : [{ label: 'Process again', icon: againIcon(), run: () => processAgain(block) }]),
         });
       } else {
         const hold = global.LexLongPress ? global.LexLongPress.attach(node, () => holdMenu(node, block)) : null;
@@ -258,46 +277,71 @@
       return node;
     }
 
-    // A letter has no header of its own: the feed is one list of cards, the newest letter on top,
-    // its cards in the order of the letter. It stays a node only so that a next page does not bring
-    // a letter twice, and for the day lines: its moment is the letter's.
+    // A letter has no header of its own: the feed is one list of rows, the newest letter on top, its rows in the order of
+    // the letter. It stays a node only so that a next page does not bring a letter twice. A letter whose processing failed
+    // is not in the feed (Gennady 15.12.2026: «красного в ленте не бывает никогда»): it stays on the server and is tried
+    // again as before; «Process again» of a card stays in its menu.
     function blockNode(block) {
       const art = make('article', 'lex-news-block');
       art.dataset.letter = String(block.id);
       art.dataset.kind = block.kind || 'email';
       if (block.at) art.dataset.at = block.at;
-      if (block.state === 'failed') {
-        const row = make('div', 'lex-news-failed', `${block.title} was not processed. ${block.error || ''} `);
-        row.appendChild(button('lex-news-failed-again', 'Process again', () => processAgain(block)));
-        art.appendChild(row);
-      }
       for (const c of block.cards || []) art.appendChild(cardNode(c, block));
+      art.dataset.rows = String((block.cards || []).length);
       return art;
     }
 
-    // The row of kinds of source over the feed: only when the feed holds two kinds or more, so with
-    // the letters of newsletters alone there is no row. «Всё» and a tab per kind.
-    function syncKinds() {
-      const kinds = [...new Set([...blocksEl.querySelectorAll('.lex-news-block')].map((n) => n.dataset.kind))];
-      if (kinds.length < 2 || !deps.tabs) {
-        if (kindsRow) { kindsRow.remove(); kindsRow = null; }
-        if (kind !== 'all') { kind = 'all'; showKind(); }
-        return;
-      }
-      if (kind !== 'all' && !kinds.includes(kind)) kind = 'all';
-      const items = [{ id: 'all', label: 'Всё' }, ...kinds.map((k) => ({ id: k, label: M().newsKindName(k) }))];
-      if (kindsRow) { kindsRow.update(items, kind); return; }
-      kindsRow = deps.tabs({
-        label: 'Kind of source', items, selected: kind,
-        onSelect: (id) => { kind = id; showKind(); scroller.scrollTop = 0; if (deps.changed) deps.changed(); },
-      });
-      kindsRow.classList.add('lex-news-kinds');
-      frame.el.insertBefore(kindsRow, frame.el.querySelector('.lex-section-body'));
+    // The kinds of the feed in the order of the big words — AI, 3DNews, Point.md, then a kind this file does not know; a
+    // kind stands when the feed holds a news of it. The same order as the iPhone's NewsKind.order.
+    const KIND_ORDER = ['email', '3dnews', 'point'];
+    function kindsOf() {
+      const seen = [];
+      for (const b of blocksEl.querySelectorAll('.lex-news-block')) if (b.dataset.rows !== '0' && !seen.includes(b.dataset.kind)) seen.push(b.dataset.kind);
+      const all = KIND_ORDER.filter((k) => seen.includes(k)).concat(seen.filter((k) => !KIND_ORDER.includes(k)));
+      return all.length ? all : ['email'];
     }
-    // The cards of the other kinds leave the screen; the day lines stand over what is shown.
+    const shownKind = () => (kind === 'all' ? 'all' : kindsNow.includes(kind) ? kind : kindsNow[0] || 'email');
+    const kindItems = () => (words ? kindsNow.map((k) => ({ id: k, label: M().newsKindName(k) })) : []);
+    const rowsOf = (k) => [...blocksEl.querySelectorAll('.lex-news-block')]
+      .filter((b) => k === 'all' || b.dataset.kind === k).reduce((n, b) => n + Number(b.dataset.rows || 0), 0);
+    // Another kind: its rows, its own top, at once; nothing is read for it (the feed filled its kinds after it came).
+    function pickKind(id) {
+      if (!words || id === kind) return;
+      kind = id;
+      showKind();
+      scroller.scrollTop = 0;
+      syncHead();
+      if (ownWords) ownWords.update(kindItems(), shownKind());
+      if (deps.changed) deps.changed();
+      fillKinds();
+    }
+    function syncKinds() {
+      kindsNow = kindsOf();
+      if (!words) return;
+      if (deps.head) { syncHead(); return; }
+      // A tile: the words in the section's own bar, where its title stood (lex-news.css).
+      if (!ownWords) {
+        ownWords = global.LexSection.bigWords({ label: 'Kind of source', items: kindItems(), selected: shownKind(), onSelect: pickKind });
+        ownWords.classList.add('lex-news-words');
+        const bar = frame.el.querySelector('.lex-section-bar');
+        const tools = bar && bar.querySelector('.lex-section-tools');
+        if (bar) bar.insertBefore(ownWords, tools || null);
+        frame.el.classList.add('has-words');
+      } else ownWords.update(kindItems(), shownKind());
+    }
+    // The rows of the other kinds leave the screen; an empty kind shows the empty state of the section.
     function showKind() {
-      for (const b of blocksEl.querySelectorAll('.lex-news-block')) b.hidden = kind !== 'all' && b.dataset.kind !== kind;
-      M().mark(blocksEl, null);
+      const k = shownKind();
+      for (const b of blocksEl.querySelectorAll('.lex-news-block')) b.hidden = k !== 'all' && b.dataset.kind !== k;
+      const none = !rowsOf(k);
+      const name = M().newsKindName(k === 'all' ? 'email' : k);
+      const next = none ? global.LexSection.emptyState({ section: 'news',
+        title: k === 'all' ? 'Nothing here yet.' : `No news from ${name} yet.`,
+        line: k === 'email' ? 'News comes with the letters of newsletters.' : k === 'all' ? '' : 'New articles come once an hour.',
+      }) : make('div', 'lex-news-empty');
+      next.hidden = !none;
+      empty.replaceWith(next);
+      empty = next;
     }
 
     function paint(blocks, append) {
@@ -308,7 +352,24 @@
       }
       syncKinds();
       showKind();
-      empty.hidden = !!blocksEl.querySelector('.lex-news-block');
+    }
+
+    // A kind with few news in the letters read so far: the next pages come, until each kind holds a screen or there is no
+    // more (the iPhone's fillKind). After the feed came, not on a press: a press on a word reads nothing.
+    const FILL_ROWS = 12;
+    let filling = false;
+    async function fillKinds() {
+      if (filling || dead) return;
+      filling = true;
+      try {
+        for (let tries = 0; tries < 5 && more && !dead; tries += 1) {
+          const short = kind === 'all' ? rowsOf('all') < FILL_ROWS : kindsNow.some((k) => rowsOf(k) < FILL_ROWS);
+          if (!short) break;
+          await loadMore();
+        }
+      } finally {
+        filling = false;
+      }
     }
 
     async function load(opts) {
@@ -332,6 +393,7 @@
       fresh.hidden = true;
       keptBlocks = (r.blocks || []).slice(0, KEPT_LETTERS);
       keep(r.anchor || lastSaved);
+      fillKinds().catch((e) => console.warn('[news] fill:', e && e.message));
       return r;
     }
 
@@ -367,7 +429,7 @@
       }
     }
 
-    const cardNodeOf = (itemId) => (itemId ? blocksEl.querySelector(`.lex-ncard[data-id="${itemId}"]`) : null);
+    const cardNodeOf = (itemId) => (itemId ? blocksEl.querySelector(`.lex-nrow[data-id="${itemId}"]`) : null);
 
     function standOn(itemId) {
       const node = cardNodeOf(itemId);
@@ -378,7 +440,7 @@
     // screen. The top card goes to the server when scrolling stops.
     function topCard() {
       const top = scroller.getBoundingClientRect().top;
-      for (const c of blocksEl.querySelectorAll('.lex-ncard')) {
+      for (const c of blocksEl.querySelectorAll('.lex-nrow')) {
         if (c.offsetParent && c.getBoundingClientRect().bottom > top + 1) return c.dataset.id;
       }
       return null;
@@ -401,21 +463,26 @@
     // behind it comes after: it writes the mark and brings the field and earlier turns.
     function openCard(card, block, node) {
       savedTop = scroller.scrollTop;
-      M().newsCardRead(node);
+      M().newsRowRead(node);
       card.read = true;
       tell('read', card.id);
       lastSaved = card.id;
       return frame.open(async (wanted) => {
+        // What the feed holds of the article: its head is on screen in the same frame (the switch EN/RU too: the feed says
+        // translated and translating); the letter's own words of a translated card come with the next reading.
         const head = {
-          letterId: block.id, title: card.title, newsletter: block.title, date: block.date,
-          at: block.at || null, kind: block.kind || 'email', minutes: card.minutes || null,
-          author: card.author || null, webUrl: block.webUrl || null,
+          letterId: block.id, title: card.title, newsletter: block.title, sourceLabel: block.sourceLabel || block.title,
+          date: block.date, at: block.at || null, kind: block.kind || 'email', minutes: card.minutes || null,
+          author: card.author || null, webUrl: block.webUrl || null, sourceUrl: card.sourceUrl || null,
+          description: card.description || null, thumbUrl: card.thumbUrl || null,
+          translated: !!card.translated, translating: !!card.translating,
         };
-        const text = card.body ? card.body + (card.sourceUrl ? `\n\n[Source](${card.sourceUrl})` : '') : '';
+        const text = card.body ? messageOf(card.body, card.sourceUrl) : '';
         const shown = !!text && deps.showCard({ id: card.id, text, head, title: card.title }) !== false;
         let r;
         try {
           r = await deps.rpc('open_news_item', { p_op_id: newOpId(), p_item_id: card.id });
+          if (!r || !r.chatKey) throw new Error('The server gave no chat.');
         } catch (e) {
           if (!shown) throw e;
           if (wanted()) deps.cardFailed((e && e.message) || '');
@@ -424,7 +491,7 @@
         knownHeads.set(r.chatKey, head);
         // Back in the feed by now, or on another card: this one stays marked, nothing moves.
         if (wanted()) deps.openChat({ chatKey: r.chatKey, title: r.title, shown, wanted });
-      }, 'The news did not open.');
+      }, 'The news did not open.', (text) => setStatus(text));
     }
 
     // The letter stays where it stood, whatever new cards it got.
@@ -491,7 +558,10 @@
     // The settings are a screen of the section: the arrow leads back to the feed.
     async function openSettings() {
       savedTop = scroller.scrollTop;
-      const block = createSettings(deps, (v) => tell('settings', v));
+      const block = createSettings(deps, (v) => tell('settings', v), {
+        prompt: (title) => frame.push({ id: 'prompt', title }),
+        back: () => frame.pop(),
+      });
       settings = block;
       const body = frame.push({ id: 'settings', title: 'Settings' });
       syncHead();
@@ -619,29 +689,38 @@
     return feed;
   }
 
-  // ── the head of a news ──────────────────────────────────────────────────────
-  // The news is its text first, then the talk (В7.32). Over the first message and outside it: the
-  // title 22/650, under it 13 in grey the author and the reading time («Mike Taylor, 18 минут
-  // чтения»), and the line of a round of Process again. So the message stays the words of the letter,
-  // and word picking counts them as ever. Where the news came from — the mark of the kind and the
-  // name of the source, the date and the time, «Open in the browser» and the three dots with «Process
-  // again» — stands in the head of the screen: a window with a bar of its own takes them through
-  // deps.onHead({ head, processAgain, isBusy }) (the page, the Mac app); the extension's bar is full, so
-  // there they stand here, over the title. The server answers null for a chat that is not news, and
-  // then nothing shows. A window gives chatKey, rpc, post and reload.
+  // ── the head of a news: the article (В7.32, the board A, 15.12.2026) ────────
+  // The news is its article first, then the talk. Over the first message and outside it: the top of the article
+  // (LexMessage.newsArticleTop — the title 28, the line «Rowan Cheung · 4 минуты чтения · Сегодня, 18:33», the lead, every
+  // picture of the source in the gallery), «Перевожу на русский» while the translation of a letter is on its way, and the
+  // line of a round of Process again. The first message itself is the text of the article in its own look
+  // (LexMessage.newsArticleText, never the body of an answer): the window draws it (renderText) and hands its node over
+  // (root.lexBind), so the switch EN/RU and a translation that came put other words there — by a fade, nothing jumps.
+  // Where the news came from — the face with the site's icon and its name — and the switch EN/RU stand in the head of the
+  // screen: a window with a bar of its own takes them through deps.onHead({ head, lang, processAgain, isBusy }) (the page,
+  // the Mac app); the extension's bar is full, so there the source stands here, over the title. The server answers null for
+  // a chat that is not news, and then nothing shows. A window gives chatKey, rpc, post, reload, text (the words of the first
+  // turn), signals (the signal «news» of a translation that came) and onText(node, words) (the words changed: word picking
+  // counts them again).
   function createChatHead(deps) {
     const root = make('header', 'lex-news-chat-head');
     root.hidden = true;
     const top = deps.onHead ? null : make('div', 'lex-news-chat-top');
-    const title = make('h2', 'lex-news-chat-title');
-    const meta = make('div', 'lex-news-chat-meta');
-    meta.hidden = true;
+    const art = make('div', 'lex-narticle-top');
     const note = make('div', 'lex-news-chat-note');
     note.setAttribute('role', 'status');
     note.hidden = true;
+    const waiting = M().newsTranslating();
+    waiting.classList.add('lex-news-translating');
+    waiting.hidden = true;
     if (top) root.appendChild(top);
-    root.append(title, meta, note);
+    root.append(art, note, waiting);
     let busy = false;
+    let cur = null;          // the head shown now
+    let original = false;    // the letter's own words stand (EN pressed)
+    let textNode = null;     // the first message: the text of the article
+    let textNow = null;      // the words in it now
+    let follower = null;     // the signal «news» while a translation is on its way
 
     const say = (text, isError) => {
       note.textContent = text || '';
@@ -667,7 +746,7 @@
         end = r.said;
         if (r.changed) {
           knownHeads.delete(deps.chatKey);
-          await deps.reload(title.textContent);
+          await deps.reload(cur ? cur.title : '');
         }
       } catch (e) {
         end = ['Process again failed. ' + ((e && e.message) || ''), true];
@@ -676,10 +755,10 @@
       say(...end);
     }
 
-    // The source of the news, as the head of a screen: the extension draws it here.
+    // The source of the news over the title: the extension draws it here (its bar is full), the look it had.
     function paintTop(head) {
       top.replaceChildren(M().newsSource({
-        kind: head.kind || 'email', source: head.newsletter, at: head.at || null,
+        kind: head.kind || 'email', source: head.sourceLabel || head.newsletter, at: head.at || null,
         timeText: head.at ? undefined : (head.date || ''),
       }));
       if (head.webUrl) {
@@ -697,181 +776,214 @@
       ], root, 'lex-section-icon'));
     }
 
-    function paint(head) {
-      title.textContent = head.title || '';
-      const words = readLine(head);
-      meta.textContent = words;
-      meta.hidden = !words;
-      if (top) paintTop(head);
-      root.hidden = false;
-      if (deps.onHead) deps.onHead({ head, processAgain: () => processAgain(head.letterId), isBusy: () => busy });
+    // The words of the article now: the letter's own words when EN is pressed; else the first message of the chat as it is
+    // (after a Process again of a chat he wrote in, the first message stays what it was — 25-news.md), and the Russian text
+    // of the head once a translation came while the article was open (or when there is no first message to show).
+    let translatedHere = false;
+    const own = () => (original && cur && cur.original ? cur.original : null);
+    const wordsNow = () => {
+      const o = own();
+      if (o) return o.text || '';
+      return (translatedHere ? cur && cur.text : deps.text) || (cur && cur.text) || deps.text || '';
+    };
+
+    // The lead over the pictures: the one the first paragraph of the text is not to repeat.
+    const leadNow = () => { const o = own(); return (o ? o.description : cur && cur.description) || ''; };
+
+    // The text of the article into the first message: by a fade when other words take the place of those on screen.
+    function writeText(fade) {
+      if (!textNode) return;
+      const words = M().newsArticleParts(wordsNow(), leadNow()).text;
+      if (words === textNow) return;
+      const first = textNow == null;
+      textNow = words;
+      const put = () => {
+        M().newsArticleText(textNode, words);
+        const turn = textNode.closest && textNode.closest('.wc-turn');
+        if (turn) turn.dataset.raw = wordsNow();
+        if (deps.onText) deps.onText(textNode, words);
+      };
+      if (first || !fade || !textNode.animate) { put(); return; }
+      textNode.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, easing: 'ease-out' }).finished
+        .catch(() => {}).then(() => { put(); textNode.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: 'ease-in' }); });
     }
 
-    const known = deps.head || knownHeads.get(deps.chatKey);
-    if (known) {
-      paint(known);
-      return root;
+    // The switch EN/RU: only a translated card (or one whose translation is on its way). Pale while it is on its way.
+    const lang = () => {
+      if (!cur || !(cur.translated || cur.translating)) return null;
+      return { on: original, can: !!cur.original, pale: !!cur.translating && !cur.translated, toggle };
+    };
+    function toggle() {
+      if (!cur || !cur.original) return;
+      original = !original;
+      paint(cur, true);
     }
-    let painted = false;
+
+    // A translation on its way: the article reads its head again at the signal «news» (the database's signals,
+    // account_signals.sql) until the Russian words come.
+    function watchTranslation() {
+      const on = !!(cur && cur.translating && deps.signals && deps.signals.follow);
+      if (!on) { if (follower) { follower.stop(); follower = null; } return; }
+      if (follower) return;
+      follower = deps.signals.follow(['news'], async () => {
+        if (!root.isConnected) { if (follower) { follower.stop(); follower = null; } return; }
+        const h = await deps.rpc('news_chat_head', { p_chat_key: deps.chatKey });
+        if (!h || !root.isConnected) return;
+        if (!h.translating && h.text) translatedHere = true;
+        paint(h, true);
+      }, {});
+    }
+
+    function paint(head, fade) {
+      cur = head;
+      const o = own();
+      const parts = M().newsArticleParts(wordsNow(), leadNow());
+      M().newsArticleTop({
+        title: o ? o.title : head.title,
+        by: readLine(head),
+        lead: o ? o.description : head.description,
+        pictures: parts.pictures,
+      }, art);
+      waiting.hidden = !(head.translating && !o);
+      if (top) paintTop(head);
+      root.hidden = false;
+      writeText(fade);
+      if (deps.onHead) deps.onHead({ head, lang: lang(), processAgain: () => processAgain(head.letterId), isBusy: () => busy });
+      watchTranslation();
+    }
+
+    // The window's first message: the node of the text of the article, drawn by renderText; from now on its words are the
+    // head's (the switch, a translation that came).
+    root.lexBind = (node) => {
+      textNode = node;
+      textNow = M().newsArticleParts(deps.text || '').text;
+      if (cur) writeText(false);
+    };
+
+    const known = deps.head || knownHeads.get(deps.chatKey);
+    if (known) paint(known);
+    // The whole head (the letter's own words, the Russian text, the lead) — the window's way, the copy first.
+    let painted = !!known;
     readOf(deps)('news_chat_head', { p_chat_key: deps.chatKey }, (head, fresh, same) => {
       if (!head || same) return;
+      const first = !painted;
       painted = true;
-      paint(head);
-      if (deps.onPaint) deps.onPaint();
+      paint(Object.assign({}, known || {}, head), !first);
+      if (first && deps.onPaint) deps.onPaint();
     }, () => !painted)
       .catch((e) => console.warn('[news] head:', e && e.message));
     return root;
   }
 
   // ── settings ────────────────────────────────────────────────────────────────
-  // Everything is on the server and the same on every device; this block only
-  // shows it and sends what changed. It stands behind the gear of the feed.
-  function createSettings(deps, onSaved) {
+  // Everything is on the server and the same on every device; this block only shows it and sends what changed. It stands
+  // behind the gear of the feed. The look approved 15.12.2026 (the board «Настройки — один уровень»): the face of News and
+  // its name, then Processing (its model — «Cuts a letter into news» —, «Prompt ›») and Translation (its model — «Translates
+  // into Russian» —, «Prompt ›»), then Cost (the last 30 days). «Prompt ›» is the second level, never deeper: the whole
+  // prompt in a field, Save — the main button — and Reset: the prompt the server gives a new account, saved at once. No
+  // sources, no newsletters, no forwarding address on the screen (they stay on the server, as the server functions do).
+  // The parts are В7.59: LexSection.settingRow, settingsBlock, settingsGroup, aboutBlock. screens — { prompt(title) → the
+  // body of a screen over this one, back() }: the frame of the feed.
+  function createSettings(deps, onSaved, screens) {
+    const S = global.LexSection;
     const root = make('div', 'lex-news-settings');
     let state = null;
+    let promptOpen = null;   // { key, area, note } while the screen of a prompt is open
 
     const save = async (patch) => {
       state = await deps.rpc('save_news_settings', { p_op_id: newOpId(), p_patch: patch });
       if (onSaved) onSaved(state);
       return state;
     };
-    const field = (label) => {
-      const f = make('div', 'lex-news-field');
-      f.appendChild(make('div', 'lex-news-field-label', label));
-      return f;
-    };
     const note = make('div', 'lex-news-note');
-    const say = (t, isError) => { note.textContent = t || ''; note.classList.toggle('is-error', !!isError); };
+    note.setAttribute('role', 'status');
+    const sayIn = (n, t, isError) => { n.textContent = t || ''; n.classList.toggle('is-error', !!isError); };
+    const say = (t, isError) => sayIn(note, t, isError);
+    const label = (id) => (deps.modelLabel ? deps.modelLabel(id) : id) || id || '';
 
-    function senderRow(s, list) {
-      const row = make('div', 'lex-news-sender');
-      const name = make('input', 'lex-news-input');
-      name.placeholder = 'Name';
-      name.value = s.name || '';
-      const addr = make('input', 'lex-news-input');
-      addr.placeholder = 'sender@example.com';
-      addr.value = s.address || '';
-      addr.type = 'email';
-      const del = make('button', 'lex-news-mini', '×');
-      del.type = 'button';
-      del.setAttribute('aria-label', 'Remove');
-      const push = () => saveSenders(list);
-      name.addEventListener('change', push);
-      addr.addEventListener('change', push);
-      del.addEventListener('click', () => { row.remove(); push(); });
-      row.append(name, addr, del);
+    // A model row of the common model menu, saved under `key` at once.
+    function modelRow(key, words) {
+      const row = S.settingRow({
+        id: key, title: 'Model', note: words,
+        menu: {
+          value: label(state[key]),
+          onOpen: (anchor) => deps.pickModel(anchor, state[key], async (id) => {
+            try {
+              await save({ [key]: id });
+              row.setValue(label(state[key]));
+              say('Saved.');
+            } catch (e) {
+              say('Not saved. ' + ((e && e.message) || ''), true);
+            }
+          }),
+        },
+      });
       return row;
     }
+    const promptRow = (key, title) => S.settingRow({ id: `${key}-open`, title: 'Prompt', go: { value: '', onClick: () => openPrompt(key, title) } });
 
-    async function saveSenders(list) {
-      const senders = [...list.querySelectorAll('.lex-news-sender')].map((r) => {
-        const [n, a] = r.querySelectorAll('input');
-        return { name: n.value.trim(), address: a.value.trim() };
-      }).filter((s) => s.address);
-      try {
-        await save({ senders });
-        say('Saved.');
-      } catch (e) {
-        say('Not saved. ' + ((e && e.message) || ''), true);
-      }
+    function costLine() {
+      const spent = state.cost || { usd: 0, letters: 0 };
+      const money = global.LexChatMoney && global.LexChatMoney.format ? global.LexChatMoney.format(spent.usd) : `$${Number(spent.usd || 0).toFixed(2)}`;
+      return `${money}, ${spent.letters} ${spent.letters === 1 ? 'letter' : 'letters'}`;
     }
 
     function paint() {
-      root.replaceChildren();
-      const addr = field('Forwarding address');
-      const line = make('div', 'lex-news-address');
-      line.appendChild(make('code', 'lex-news-address-value', state.address));
-      const copy = make('button', 'lex-news-mini', 'Copy');
-      copy.type = 'button';
-      copy.addEventListener('click', async () => {
-        const ok = await deps.copy(state.address);
-        say(ok ? 'Address copied.' : 'The browser refused the clipboard.', !ok);
-      });
-      line.appendChild(copy);
-      addr.appendChild(line);
-
-      const model = modelField('Processing model', 'modelId');
-
-      // What the letters took from the balance in 30 days, the server counts it.
-      const cost = field('Processing cost');
-      const spent = state.cost || { usd: 0, letters: 0 };
-      cost.appendChild(make('div', 'lex-news-cost',
-        `Last 30 days: ${global.LexChatMoney.format(spent.usd)}, ${spent.letters} ${spent.letters === 1 ? 'letter' : 'letters'}`));
-
-      const senders = field('Newsletters');
-      const list = make('div', 'lex-news-senders');
-      for (const s of state.senders || []) list.appendChild(senderRow(s, list));
-      const add = make('button', 'lex-news-mini', 'Add newsletter');
-      add.type = 'button';
-      add.addEventListener('click', () => {
-        const row = senderRow({}, list);
-        list.appendChild(row);
-        row.querySelector('input').focus();
-      });
-      senders.append(list, add);
-
-      const prompt = promptField('Processing prompt', 'prompt');
-
-      // The translation of the cards into Russian: its own model and prompt, behind one row (a small screen of its own).
-      const translation = field('Translation');
-      const open = make('button', 'lex-news-model', 'Model and prompt ›');
-      open.type = 'button';
-      open.addEventListener('click', () => { say(''); paintTranslation(); });
-      translation.appendChild(open);
-
-      root.append(addr, model, cost, senders, prompt, translation, note);
+      const top = make('div', 'lex-news-settings-top');
+      top.append(S.sectionFace('news', { size: 48 }), make('div', 'lex-news-settings-name', 'News'));
+      root.replaceChildren(top,
+        S.settingsGroup('Processing', [S.settingsBlock([modelRow('modelId', 'Cuts a letter into news'), promptRow('prompt', 'Processing prompt')])]),
+        S.settingsGroup('Translation', [S.settingsBlock([modelRow('translateModelId', 'Translates into Russian'), promptRow('translatePrompt', 'Translation prompt')])]),
+        S.settingsGroup('Cost', [S.aboutBlock(null, [{ caption: 'Last 30 days', value: costLine() }])]),
+        note);
     }
 
-    // A model button of the common menu, saved under `key` at once.
-    function modelField(label, key) {
-      const f = field(label);
-      const pick = make('button', 'lex-news-model', deps.modelLabel ? deps.modelLabel(state[key]) : state[key]);
-      pick.type = 'button';
-      pick.addEventListener('click', () => deps.pickModel(pick, state[key], async (id) => {
-        try {
-          await save({ [key]: id });
-          pick.textContent = deps.modelLabel ? deps.modelLabel(state[key]) : state[key];
-          say('Saved.');
-        } catch (e) {
-          say('Not saved. ' + ((e && e.message) || ''), true);
-        }
-      }));
-      f.appendChild(pick);
-      return f;
-    }
-
-    // A prompt in a field and its «Save prompt», saved under `key`.
-    function promptField(label, key) {
-      const f = field(label);
+    // The second level: the whole prompt to read and edit, Save and Reset.
+    function openPrompt(key, title) {
+      if (!screens || !state) return;
+      say('');
+      const body = screens.prompt(title);
+      const box = make('div', 'lex-news-prompt-screen');
       const area = make('textarea', 'lex-news-prompt');
       area.value = state[key] || '';
-      area.rows = 10;
-      const savePrompt = make('button', 'lex-news-mini', 'Save prompt');
-      savePrompt.type = 'button';
-      savePrompt.addEventListener('click', async () => {
+      area.rows = 14;
+      area.setAttribute('aria-label', title);
+      const said = make('div', 'lex-news-note');
+      said.setAttribute('role', 'status');
+      const B = M().button;
+      const saveBtn = B({ label: 'Save', main: true });
+      const resetBtn = B({ label: 'Reset' });
+      const defKey = key === 'prompt' ? 'defaultPrompt' : 'defaultTranslatePrompt';
+      resetBtn.disabled = !state[defKey];
+      const put = async (text) => {
         try {
-          await save({ [key]: area.value });
-          say('Saved.');
+          await save({ [key]: text });
+          sayIn(said, 'Saved.');
         } catch (e) {
-          say('Not saved. ' + ((e && e.message) || ''), true);
+          sayIn(said, 'Not saved. ' + ((e && e.message) || ''), true);
         }
+      };
+      saveBtn.addEventListener('click', () => put(area.value));
+      resetBtn.addEventListener('click', () => {
+        const d = state && state[defKey];
+        if (!d) return;
+        area.value = d;
+        put(d);
       });
-      f.append(area, savePrompt);
-      return f;
-    }
-
-    function paintTranslation() {
-      root.replaceChildren();
-      const back = make('button', 'lex-news-mini', '‹ Settings');
-      back.type = 'button';
-      back.addEventListener('click', () => { say(''); paint(); });
-      root.append(back, modelField('Translation model', 'translateModelId'), promptField('Translation prompt', 'translatePrompt'), note);
+      const row = make('div', 'lex-news-prompt-buttons');
+      row.append(saveBtn, resetBtn);
+      box.append(area, row, said);
+      body.appendChild(box);
+      promptOpen = { key, area };
+      area.focus();
     }
 
     return {
       el: root,
       // Saved in another place of this window; what is being typed here stays.
       take(v) { if (v && state && !root.contains(document.activeElement)) { state = v; paint(); } },
+      // The screen of a prompt is gone (the arrow): the settings stand again.
+      closePrompt() { promptOpen = null; },
       async load() {
         await readOf(deps)('news_settings', {}, (v, fresh, same) => {
           if (!v || same) return;

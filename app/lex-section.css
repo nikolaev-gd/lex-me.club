@@ -558,6 +558,42 @@
 @media (prefers-reduced-motion: reduce) { .lex-switch-track, .lex-switch-knob { transition: none; } }
 
 /* В7.61 the empty state: in the middle of the screen. */
+/* В7.152 the big words at the top of a list (LexSection.bigWords, 15.12.2026): the kinds in a row where the title of a
+ * section stands, at its size 18/650; the chosen one --fg, the others --fg-dim; each word a zone of 44, the words 16 apart. */
+.lex-big-words { display: flex; flex: 1 1 auto; align-items: center; gap: 16px; min-width: 0; overflow: hidden; white-space: nowrap; }
+.lex-big-words .lex-big-word {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: none;
+  height: 44px;
+  margin: 0 -6px;
+  padding: 0 6px;
+  border: 0;
+  background: none;
+  color: var(--fg-dim, var(--lex-section-muted));
+  font: inherit;
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 24px;
+  cursor: pointer;
+}
+.lex-big-words .lex-big-word.is-on { color: var(--fg, var(--lex-section-fg)); cursor: default; }
+@media (hover: hover) {
+  .lex-big-words .lex-big-word:not(.is-on):hover { color: var(--fg-muted, var(--lex-section-muted)); }
+}
+.lex-big-words .lex-big-word:focus-visible { outline: 2px solid var(--line-strong, var(--lex-section-line)); outline-offset: -2px; }
+
+/* Over a list of a unit of the board (News, 15.12.2026) the words lie on the one ground of a corner, as the title of every
+ * list there, so the rows that scroll under them do not show through: 32 high, the words 15/600, the others --fg-faint
+ * (--fg-dim does not read on the ground of a corner). */
+:is(.lex-board-block > .lex-today, .lex-board-block .lex-unit-col > .lex-today, .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > .lex-big-words {
+  flex: 0 1 auto; height: 32px; box-sizing: border-box; margin-right: auto; padding: 0 10px; gap: 14px; border: 1px solid var(--lex-corner-line);
+  border-radius: var(--lex-corner-r); background: var(--lex-corner-bg); }
+:is(.lex-board-block > .lex-today, .lex-board-block .lex-unit-col > .lex-today, .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > .lex-big-words .lex-big-word {
+  height: 32px; margin: 0 -4px; padding: 0 4px; color: var(--fg-faint, var(--lex-section-muted)); font-size: 15px; font-weight: 600; line-height: 20px; }
+:is(.lex-board-block > .lex-today, .lex-board-block .lex-unit-col > .lex-today, .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > .lex-big-words .lex-big-word.is-on {
+  color: var(--fg, var(--lex-section-fg)); }
+
 .lex-empty {
   flex: 1 1 auto;
   display: flex;
