@@ -1,20 +1,15 @@
-// wc-calendar.js — the section «Calendar» of the page and the Mac app (22.11.2026, supabase/functions/calendar).
+// wc-calendar.js — the calendar of the page and the Mac app (supabase/functions/calendar; the new calendar 15.12.2026).
 //
-// The calendar of the base, as the iPhone has it (ios/Lex/Lex/CalendarView.swift, CalendarStore.swift,
-// ios/Lex/LexLive/CalendarModel.swift): the same data, the same words (the common words of the calendar), the same
-// parts drawn by this page. The boards: the canvas «Calendar: варианты» (CalV01, CalV09, CalV12, CalV17, CalV21, CalV25,
-// CalV27) and «Calendar» (CalEvent, CalForm).
-//
-// A narrow window (the iPhone's size, under 760 wide) has the row of the views on top — Day · 3 days · Week · Month ·
-// Year (В7.27) — the line of the date with its arrows, and the view. A wide window (the Mac) has «Calendars» and the
-// grid of the month on the left, the week in the middle, and Day · Week · Month · Year, the arrows, «Today» and «New»
-// on top. The whole working day 08:00–22:00 stands on the screen without scrolling (Gennady): the height of an hour
-// is the height of the hours' box divided by 14; the night is above and below it, the box opens on 08:00.
-//
-// A meeting opens in the common sheet (В7.15) with the decision on top when a message did not go; «New» and «Edit»
-// open the form in the same sheet. What the server says comes on the signal «calendar» of the base (the frame's watch);
-// nothing is asked on a timer. The line «now» moves by itself once a minute — that is the clock of this page, not
-// a question to the server.
+// The calendar of the base, the same as the iPhone's tab Calendar (the boards «Lex — календарь заново» of 15.12.2026:
+// Day, DayBusy, DayEmpty, DayLoading, WeekA, Views, Month, MonthMac, Meet, Rem): the head — the pill of the month with
+// the leaf Day · Month · Year and Show, and «+»; the week strip; the day — the meetings as the widget's white blocks
+// over their hours, what is over gone, the reminders under a thin line; the week — seven columns by a second press on
+// the chosen day; the month — the grid and a quiet list in a narrow tile, the meetings in the days over a wide one
+// (MonthMac, the Mac's own); the year. A meeting and a reminder open in the same tile, the next level with the arrow
+// back (the session's decision, as the iPhone's sheet: a card in the tile, never a window over Lex). The old calendar —
+// the switcher Calendar · Reminders · All, the row Day · 3 days · Week · Month · Year, the sheet and the form — is gone.
+// What the server says comes on the signal «calendar» of the base (the frame's watch); nothing is asked on a timer.
+// The line «now» moves by itself once a minute — that is the clock of this page, not a question to the server.
 //
 // The parts of the calendar (ios/Lex/STANDARD.md В7.43–В7.46) are drawn here and styled in wc-calendar.css:
 //   В7.43 an event on the hours   eventCard() — .wc-cal-event (.is-pill, .is-google, .is-student, .is-allday, .is-short, .is-past,
@@ -22,14 +17,20 @@
 //   В7.44 the hours and «now»     hoursGrid() — .wc-cal-hours, .wc-cal-hour, .wc-cal-now
 //   В7.45 the days of a week      dayButton() — .wc-cal-day
 //   В7.46 the grid of a month     monthGrid() — .wc-cal-grid, .wc-cal-date
+// and the new ones of 15.12.2026 (styled in the same file):
+//   В7.159 the head               .wc-cal-head, .wc-cal-pill, .wc-cal-plus; the leaf .wc-cal-views
+//   В7.160 the day and the week   .wc-cal-scale, .wc-cal-dblk.is-band, .wc-cal-wgrid, .wc-cal-wblk.is-band (strip — В7.145)
+//   В7.161 the month over a tile  .wc-cal-mwide, .wc-cal-mcell, .wc-cal-mstrip.is-band
+//   В7.162 the cards              .wc-cal-card (Person, Time and place, Alerts, Delete)
 //
 // createSection(deps) — deps:
 //   back                 the arrow of the window (lex-back.js)
 //   signals              the channel of the database's signals (lex-account-events.js)
-//   call(sub, query, body)   the edge function calendar: sub '', '/item', '/people', '/settings'; body — a POST
+//   call(sub, query, body)   the edge function calendar: sub '', '/item', '/people', '/settings', '/unsend'; body — a POST
 //   kept(span)           the copy of the days { from, to } this device kept (lex-reads.js, `calendar`), or null
-//   head(spec)           the head in the bar of the window (wc-app.js paintCalendarHead): { title, nodes } — «Calendar» and
-//                        the section's own nodes; null — the bar as it was. Without it the frame's own bar holds them.
+//   head(spec)           the head in the bar of the window (wc-app.js paintCalendarHead): { title, nodes } — the pill and
+//                        «+» on the first screen; null — the bar as it was. Without it the frame's own bar holds them.
+//   changed()            the view or the day changed (the place of a tile keeps where())
 (function (global) {
   'use strict';
 
@@ -43,7 +44,6 @@
   const WD = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'];
   const MONTH_OF = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
   const MONTH = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
-  const MONTH_SHORT = ['янв.', 'февр.', 'мар.', 'апр.', 'мая', 'июня', 'июля', 'авг.', 'сент.', 'окт.', 'нояб.', 'дек.'];
   const DAY_MS = 86400000;
   const pad = (n) => String(n).padStart(2, '0');
   const hm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -62,8 +62,6 @@
   }
   // «сб, 21 ноября»
   const dayWords = (d) => `${WD[wdOf(d)]}, ${d.getDate()} ${MONTH_OF[d.getMonth()]}`;
-  // «сб, 21 нояб.»
-  const dayShortWords = (d) => `${WD[wdOf(d)]}, ${d.getDate()} ${MONTH_SHORT[d.getMonth()]}`;
   // «чт 19 ноября» — where a thing was found.
   const dayPlain = (d) => `${WD[wdOf(d)]} ${d.getDate()} ${MONTH_OF[d.getMonth()]}`;
   // The head of a list of a day: «Today, сб 21 ноября», «Tomorrow, вс 22 ноября», «Yesterday, пт 20 ноября», «пн, 23 ноября».
@@ -84,13 +82,6 @@
     return `${a.getDate()} ${MONTH_OF[a.getMonth()]} – ${b.getDate()} ${MONTH_OF[b.getMonth()]}${y}`;
   }
   const monthWords = (d) => `${MONTH[d.getMonth()]} ${d.getFullYear()}`;
-  // «1 hour», «30 minutes», «1 h 30 min»
-  function lengthWords(min) {
-    const m = Math.max(0, Math.round(min));
-    if (m < 60) return `${m} minutes`;
-    if (m % 60 === 0) return m === 60 ? '1 hour' : `${m / 60} hours`;
-    return `${Math.floor(m / 60)} h ${m % 60} min`;
-  }
 
   // ── The data of the contract (CalendarModel.swift) ─────────────────────────────────────────────────────────
   function msOf(v) {
@@ -108,8 +99,11 @@
   const cut = (s) => (typeof s === 'string' && global.LexAgentWords ? global.LexAgentWords.withoutOrderNo(s) : s);
   function personOf(j) {
     if (!j || typeof j !== 'object' || str(j.id) == null || typeof j.name !== 'string') return null;
-    return { id: String(j.id), name: cut(j.name), line: cut(j.line) || null, channel: j.channel || null,
-      hasChat: j.has_chat !== false, personal: j.personal === true, source: j.source || null };
+    // The channel: the base's `chat.channel` (the contract of 15.12.2026), else the old `channel`.
+    return { id: String(j.id), name: cut(j.name), line: cut(j.line) || null, channel: (j.chat && typeof j.chat === 'object' && j.chat.channel) || j.channel || null,
+      hasChat: j.has_chat !== false, personal: j.personal === true, source: j.source || null,
+      // The key of his chat in Lex (2026-12-15, the contract of the new calendar): his card and its channels (person-card).
+      chatKey: typeof j.chat_key === 'string' && j.chat_key ? j.chat_key : null };
   }
   function stepOf(j) {
     if (!j || typeof j !== 'object') return null;
@@ -157,16 +151,16 @@
       origin: o ? { kind: String(o.kind), channel: o.channel || null, at: dateOf(o.at), quote: o.quote || null, url: o.url || null } : null,
       googleURL: j.google && typeof j.google === 'object' ? (j.google.url || null) : null,
       twin: str(j.twin),
+      // The alerts of a meeting (2026-12-15, `event.alerts`): null — a base before them (the card makes them of the old
+      // fields); `alerts_auto` — the list the base made of the old fields itself. A reminder «for the day»: a date, no time.
+      alerts: Array.isArray(j.alerts) ? j.alerts.map(alertOf).filter(Boolean) : null,
+      alertsAuto: j.alerts_auto === true,
+      allDayReminder: j.all_day_reminder === true,
       version: j.version != null ? Number(j.version) : null,
     };
   }
   const isGoogle = (e) => e.source === 'google' || e.kind === 'google';
   const isPill = (e) => e.kind === 'reminder' || e.kind === 'alarm';
-  // The three things the section shows (2026-12-09, the board «Lex — календарь: встречи и напоминалки отдельно»): Calendar
-  // — the meetings only (own, Google, the student's paler) on the grid of hours; Reminders — the reminders and alarms in a
-  // list by days; All — both in one list. A reminder Gennady has seen is in no list; one an agent closed waits for his press.
-  const MODES = [['calendar', 'Calendar'], ['reminders', 'Reminders'], ['all', 'All']];
-  const listed = (e) => e.kind === 'alarm' || (e.kind === 'reminder' && !e.seen);
   const closedByAgent = (e) => e.kind === 'reminder' && !!e.done && !e.seen;
   // A meeting Gennady is not at (2026-12-09): his student's schedule, `person` is the student. Drawn paler (the card of a
   // Google event) with the student's name; the server's widget read and «Today» leave it out; the iPhone rings nothing.
@@ -177,9 +171,11 @@
   function headline(e) {
     if (e.kind === 'reminder') return e.title || 'Reminder';
     if (e.kind === 'alarm') return e.title || 'Alarm';
-    // The student's lesson whose title already starts with the student's name («Коля — урок с Полиной»): the title.
+    // A title that already starts with the person's name or first name («Коля — урок с Полиной», «Володя · созвон» of
+    // Володя Петров): the title, the name not said twice.
     const name = e.person && e.person.name;
-    if (isStudent(e) && name && e.title && e.title.toLowerCase().startsWith(name.toLowerCase())) return e.title;
+    const first = name ? name.split(/\s+/)[0].toLowerCase() : '';
+    if (name && e.title && (e.title.toLowerCase().startsWith(name.toLowerCase()) || (first && e.title.toLowerCase().startsWith(first)))) return e.title;
     const parts = [name, e.title || null].filter(Boolean);
     return parts.length ? parts.join(' · ') : (isGoogle(e) ? 'Event' : 'Meeting');
   }
@@ -187,16 +183,12 @@
   const whom = (e) => (e.person && e.person.name) || headline(e);
   const shortName = (e) => (e.person && e.person.name ? e.person.name.split(/\s+/)[0] : headline(e));
   const span = (e) => (e.allDay ? 'all day' : (e.end && e.end > e.start ? `${hm(e.start)}–${hm(e.end)}` : hm(e.start)));
-  // «Done · 17:23» of a record marked done today; another day — «Done · 7 декабря, 17:23».
-  const doneWords = (d, now) => `Done · ${sameDay(d, now || new Date()) ? '' : `${d.getDate()} ${MONTH_OF[d.getMonth()]}, `}${hm(d)}`;
   const PLACES = ['zoom', 'telemost', 'meet', 'link'];
   const PLACE_NAMES = { zoom: 'Zoom', telemost: 'Телемост', meet: 'Google Meet', link: 'Own link' };
   // The form has one place more: nothing agreed yet (`unknown`, the base's own word, and its default since 27.11.2026).
   const FORM_PLACES = ['unknown'].concat(PLACES);
   const FORM_PLACE_NAMES = Object.assign({ unknown: 'Not agreed' }, PLACE_NAMES);
   const CHANNEL_NAMES = { telegram: 'Telegram', whatsapp: 'WhatsApp', max: 'Max', profi: 'Профи.ру' };
-  const KIND_TITLES = { meeting: 'Meeting', reminder: 'Reminder', alarm: 'Alarm', google: 'Google Calendar' };
-  const kindTitle = (e) => (isGoogle(e) ? KIND_TITLES.google : KIND_TITLES[e.kind] || 'Meeting');
   // The messages to the person on a card: all went — «Sent»; one did not — «Not sent»; else nothing.
   function sentWord(e) {
     const m = e.kind === 'meeting' && e.messages;
@@ -251,10 +243,6 @@
     if (u) out += ` until ${u.getDate()} ${MONTH_OF[u.getMonth()]}`;
     return out;
   }
-  const remindWords = (m) => (m <= 0 ? 'No reminder, only the message 5 minutes before'
-    : m >= 60 ? 'Reminds an hour before' : `Reminds ${m} minutes before`);
-  // The row «Remind» of the form: null — the base counts it by how soon the meeting is (Auto).
-  const remindLabel = (m) => (m == null ? 'Auto' : m <= 0 ? 'No reminder' : m >= 60 ? '1 hour before' : `${m} minutes before`);
   function originWords(o) {
     const when = o.at ? `, ${dayPlain(o.at)}` : '';
     if (o.kind === 'message') return `The base found the agreement in ${CHANNEL_NAMES[o.channel] || 'a chat'}${when}`;
@@ -291,8 +279,6 @@
   const mark = (name, size) => S().markSvg(PATHS[name] || PATHS.calendar, size || 16, 2);
   const svgText = (name) => mark(name, 20).outerHTML;
   const placeMark = (p, size) => mark(p === 'link' ? 'link' : 'video', size || 12);
-  const kindMark = (e, size) => (e.kind === 'alarm' ? mark('clock', size) : e.kind === 'reminder' ? mark('bell', size)
-    : isGoogle(e) ? mark('calendar', size) : e.place ? placeMark(e.place, size) : mark('calendar', size));
   const make = (tag, cls, text) => S().make(tag, cls, text);
 
   // ── В7.43 an event on the hours ──────────────────────────────────────────────────────────────────────────────
@@ -769,100 +755,133 @@
     }, 60000 - (Date.now() % 60000) + 50);
   }
 
-  // A tab of the switcher pulled out onto the board (lex-board.js pullFrom): moved 24 px away from where it was pressed, it
-  // is handed to the board, which carries it on as a tile of its own (`__boardPull` of WcUI.tabs). Outside a board nothing
-  // takes it: the press stays a press.
-  function pullable(row) {
-    row.addEventListener('pointerdown', (e) => {
-      const b = e.target.closest('.wc-tab');
-      if (!b || !b.__boardPull || e.button !== 0 || e.pointerType === 'touch' || !global.LexBoard || !global.LexBoard.pullFrom) return;
-      const sx = e.clientX;
-      const sy = e.clientY;
-      const off = () => { global.removeEventListener('pointermove', move, true); global.removeEventListener('pointerup', off, true); global.removeEventListener('pointercancel', off, true); };
-      function move(ev) {
-        if (ev.pointerId !== e.pointerId) return;
-        if (Math.hypot(ev.clientX - sx, ev.clientY - sy) <= 24) return;
-        off();
-        // The pointer is held by the root, not the tab: a capture lost with the tab would end the pull it hands over to
-        // (the same as the row of tabs of Messengers, wc-tab-row.js); the click of the release is not a press of the tab.
-        try { global.document.documentElement.setPointerCapture(ev.pointerId); } catch (_) { /* not a live pointer */ }
-        if (global.LexBoard.pullFrom(b, ev)) global.addEventListener('click', (c) => { c.stopPropagation(); c.preventDefault(); }, { capture: true, once: true });
-      }
-      global.addEventListener('pointermove', move, true);
-      global.addEventListener('pointerup', off, true);
-      global.addEventListener('pointercancel', off, true);
-    });
+  // ── The calendar of a tile (2026-12-15, the boards «Lex — календарь заново»: Day, DayBusy, DayEmpty, DayLoading, WeekA,
+  // Views, Month, MonthMac, Meet, Rem; ios/Lex/STANDARD.md В7.159–В7.162) ───────────────────────────────────────────
+  // The same calendar as the iPhone's tab Calendar, in a tile of the board (and in the page's own place): the head — the
+  // pill of the month and «+» (В7.159); the week strip (В7.145); the day — the meetings as the widget's white blocks over
+  // their hours, the reminders under a thin line (В7.160, В7.141); the week — seven columns under the cells of the strip,
+  // by a second press on the chosen day (В7.160); the month — the grid and a quiet list in a narrow tile, the whole tile
+  // with the meetings in the days in a wide one (В7.161); the year as it was (В7.46). A meeting and a reminder open in the
+  // same tile, the next level with the arrow back (В7.162) — never a window over Lex. There is no other calendar screen.
+  const WIDE_MONTH = 720;          // a tile at least this wide draws the month over the whole tile (the board MonthMac)
+  const SAMPLE_WORDS = 'Test data: the base does not give the calendar yet.';
+  const SHOW_KEY = 'lexCalendarShow';
+  const VIEW_KEY = 'lexCalendarView';
+  const VIEWS = ['day', 'week', 'month', 'year'];
+  // The calendars of this window: a record changed in one, what is shown chosen in one — the others show it.
+  const MATES = global.LexSection.peers();
+  const WD_CELL = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+  const EN_WD = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  const EN_WD3 = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const EN_MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const EN_MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  // «9:00» — the hours of the scale and of a block, no zero in front (as the widget, 05.12.2026).
+  const clockOf = (d) => `${d.getHours()}:${pad(d.getMinutes())}`;
+  // «Today», «Tomorrow», «Wednesday, 16 December» — the heads of the days of the month's list (the board Month).
+  function listDayWords(d, now) {
+    if (sameDay(d, now)) return 'Today';
+    if (sameDay(d, addDays(now, 1))) return 'Tomorrow';
+    return `${EN_WD[wdOf(d)]}, ${d.getDate()} ${EN_MONTH[d.getMonth()]}`;
+  }
+  // «Tue, 15 Dec» — the day of a pill of a card.
+  const pillDay = (d) => `${EN_WD3[wdOf(d)]}, ${d.getDate()} ${EN_MON[d.getMonth()]}`;
+  // «in 4 h 40 min» — a meeting of today ahead; «now» — going on; null otherwise.
+  function soonWords(e, now) {
+    if (!sameDay(e.start, now) || e.allDay) return null;
+    if (e.start <= now) return endOf(e) > now ? 'now' : null;
+    const min = Math.round((e.start - now) / 60000);
+    return min >= 60 ? `in ${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}` : `in ${Math.max(1, min)} min`;
   }
 
-  // ── The section ──────────────────────────────────────────────────────────────────────────────────────────────
-  const WIDE = 760;
-  const VIEWS_NARROW = [['day', 'Day'], ['three', '3 days'], ['week', 'Week'], ['month', 'Month'], ['year', 'Year']];
-  const VIEWS_WIDE = [['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['year', 'Year']];
-  // The lists (Reminders, All): a day, three days from the chosen one, the week from its Monday — on both widths.
-  const VIEWS_LIST = [['day', 'Day'], ['three', '3 days'], ['week', 'Week']];
-  const SAMPLE_WORDS = 'Test data: the base does not give the calendar yet.';
-  const SHOWN_KEY = 'lexCalendarShown';
-  const SHEET = 'wc-cal-sheet';
-  // The calendars of this window: a record changed in one, the kinds shown in one — the others show them.
-  const MATES = global.LexSection.peers();
+  // ── Alerts of a meeting (the contract of 15.12.2026, `event.alerts`) ────────────────────────────────────────────────
+  // { id, minutes, send: 'none' | 'reminder' | 'link', link: 'zoom' | 'telemost' | 'meet' | 'own' | null, loud } and,
+  // read only, at, text, state, why_not. A base that does not give them yet — up to two from the old fields: the
+  // reminder (`remind_minutes` > 0) and the link 5 minutes before (the base's message `link`).
+  const ALERT_TIMES = [5, 15, 30, 60, 120, 180, 1440];
+  const ALERT_TIME_WORDS = { 5: '5 min', 15: '15 min', 30: '30 min', 60: '1 hour', 120: '2 hours', 180: '3 hours', 1440: '1 day' };
+  const LINK_NAMES = { zoom: 'Zoom', telemost: 'Телемост', meet: 'Google Meet', own: 'Own link' };
+  function alertOf(j) {
+    if (!j || typeof j !== 'object' || !Number.isFinite(Number(j.minutes))) return null;
+    const send = j.send === 'reminder' || j.send === 'link' ? j.send : 'none';
+    return { id: str(j.id), minutes: Math.max(0, Math.round(Number(j.minutes))), send,
+      link: send === 'link' && ['zoom', 'telemost', 'meet', 'own'].includes(j.link) ? j.link : null, loud: j.loud === true,
+      at: dateOf(j.at), text: typeof j.text === 'string' && j.text.trim() ? j.text.trim() : null,
+      state: str(j.state), whyNot: str(j.why_not) || str(j.reason), action: str(j.action) };
+  }
+  function alertsFromOld(e, settings) {
+    const out = [];
+    const m = e.messages;
+    const sends = !!(e.person && e.notifyPerson !== false && (!m || m.willSend));
+    const rm = e.remindMinutes == null ? Number(settings && settings.remind_minutes) || 30 : e.remindMinutes;
+    if (rm > 0) {
+      const s = m && m.reminder;
+      out.push({ id: 'reminder', minutes: rm, send: sends ? 'reminder' : 'none', link: null, loud: !!e.loud,
+        at: s ? s.at : null, text: null, state: s ? s.state : null, whyNot: s ? s.reason : null, action: s ? s.action : null });
+    }
+    if (m && m.link) {
+      out.push({ id: 'link', minutes: 5, send: 'link', link: null, loud: false,
+        at: m.link.at, text: null, state: m.link.state, whyNot: m.link.reason, action: m.link.action });
+    }
+    return out;
+  }
+  // «1 day before», «3 hours before · 13:00», «5 minutes before · 15:55».
+  function alertWhen(a, start) {
+    const m = a.minutes;
+    let w;
+    if (m === 0) w = 'At the start';
+    else if (m % 1440 === 0) w = `${m / 1440} ${m === 1440 ? 'day' : 'days'} before`;
+    else if (m % 60 === 0) w = `${m / 60} ${m === 60 ? 'hour' : 'hours'} before`;
+    else if (m > 60) w = `${Math.floor(m / 60)} h ${m % 60} min before`;
+    else w = `${m} ${m === 1 ? 'minute' : 'minutes'} before`;
+    return m && m < 1440 && start ? `${w} · ${hm(new Date(start.getTime() - m * 60000))}` : w;
+  }
 
   function createSection(deps) {
-    let view = 'day';         // the view of Calendar
-    let lview = 'day';        // the period of the lists Reminders and All
-    // What the section shows (MODES): the page's own section opens on Calendar and has the switcher; a tile pulled out of
-    // the switcher shows only its own (`fixed`, the ref's `at`: 'calendar' | 'reminders'), with its name in its head.
-    let fixed = deps.fixed === 'reminders' || deps.fixed === 'calendar' ? deps.fixed : null;
-    let mode = fixed || 'calendar';
-    const cur = () => (mode === 'calendar' ? view : lview);
-    // The circle of a reminder (2026-12-09): pressed — «seen» at once here (seenAhead: hidden whatever a read before the
-    // base's answer says), its row leaving for 0.8 s + 0.2 s (leaving: the list is not drawn anew meanwhile — paintLater).
-    const seenAhead = new Set();
-    const leaving = new Set();
-    let paintLater = false;
+    let view = 'day';
+    try { const v = localStorage.getItem(VIEW_KEY); if (v === 'month' || v === 'year') view = v; } catch (_) { /* memory only */ }
     let selected = dayStart(new Date());
-    let wide = false;
     let data = null;          // { mode, version, events }
     let readSpan = null;      // { from, to } of what was read
     let settings = null;
-    let hourH = 0;
-    let scrollAt = null;      // the hour at the top of the hours, kept for the next painting; null — the working day's start
-    let pendingReveal = null; // a notification that opened the section before it was on the screen
+    let wideMonth = false;
+    let pendingReveal = null;
+    // The circle of a reminder: pressed — «seen» at once here, its row leaving for 0.8 s + 0.2 s (not drawn anew meanwhile).
+    const seenAhead = new Set();
+    const leaving = new Set();
     const manual = new Map(); // «Send it yourself»: the text of a notification, by meeting (memory only)
-    let shown = { meeting: true, reminder: true, alarm: true, google: true };
-    try { shown = Object.assign(shown, JSON.parse(localStorage.getItem(SHOWN_KEY) || '{}')); } catch (_) { /* defaults */ }
-
+    let show = { meetings: true, reminders: true, done: true };
+    try { show = Object.assign(show, JSON.parse(localStorage.getItem(SHOW_KEY) || '{}')); } catch (_) { /* defaults */ }
     const mates = MATES.join((what, v) => {
-      if (what === 'shown') { shown = Object.assign({}, v); if (frame.isShown()) paint(); } else if (frame.isShown()) frame.lookNow();
+      if (what === 'show') { show = Object.assign({}, v); if (frame.isShown()) paint(); } else if (frame.isShown()) frame.lookNow();
     });
 
-    // The tools of the head: «+» on a narrow window; the words of the period, the views, the arrows, «Today» and «New» on
-    // the Mac's (CalV27). They stand in the bar of the window (deps.head), else in the frame's own bar.
-    const newKind = () => (mode === 'reminders' ? 'reminder' : 'meeting');
-    const plus = S().iconButton('lex-section-icon', svgText('plus'), 'New', () => openForm(newDraft(newKind()), true));
-    const barPrev = S().iconButton('lex-section-icon', svgText('left'), 'Previous', () => move(-1));
-    const barNext = S().iconButton('lex-section-icon', svgText('right'), 'Next', () => move(1));
-    const barToday = M().button({ label: 'Today' });
-    barToday.addEventListener('click', () => goToday());
-    const barNew = M().button({ label: 'New', main: true, icon: mark('plus', 16) });
-    barNew.addEventListener('click', () => openForm(newDraft(newKind()), true));
-    const headWords = make('div', 'wc-cal-head-words');
-    const tabs = UI().tabs({ label: 'Views', items: [], selected: view, onSelect: (id) => setView(id) });
-    tabs.classList.add('wc-cal-tabs');
-    const headTools = make('div', 'wc-cal-head-tools');
-    headTools.append(barPrev, barNext, barToday, barNew);
-    // The switcher Calendar · Reminders · All: chips on a narrow window in place of the name (В7.27), the tabs of folders
-    // on the Mac's (В7.27, «Вкладки папок», as Telegram's folders). Calendar and Reminders come out onto the board as tiles
-    // of their own (pulled out of a tile, lex-board.js pullFrom: moved 24 px off the row); All does not.
-    const modeItems = () => MODES.map(([id, label]) => ({ id, label,
-      pull: id !== 'all' ? { tile: { kind: 'section', ref: { section: 'calendar', at: id } }, list: true } : null }));
-    const modeChips = UI().tabs({ label: 'What the calendar shows', items: modeItems(), selected: mode, onSelect: (id) => setMode(id) });
-    modeChips.classList.add('wc-cal-modes');
-    const modeFolders = UI().tabs({ label: 'What the calendar shows', look: 'folders', items: modeItems(), selected: mode, onSelect: (id) => setMode(id) });
-    modeFolders.classList.add('wc-cal-modes');
-    for (const row of [modeChips, modeFolders]) pullable(row);
+    // ── the head (В7.159): the pill of the month with the leaf of today, «+» ──
+    const pill = make('button', 'wc-cal-pill');
+    pill.type = 'button';
+    const faceBox = make('span', 'wc-cal-face');
+    const pillWords = make('span', 'wc-cal-pill-words');
+    pill.append(faceBox, pillWords);
+    pill.addEventListener('click', () => openViews());
+    const plus = S().iconButton('lex-section-icon wc-cal-plus', svgText('plus'), 'New', () => newMenu(plus));
+    const head = make('div', 'wc-cal-head');
+    head.append(pill, plus);
+    function faceNode(n) {
+      const NS = 'http://www.w3.org/2000/svg';
+      const s = document.createElementNS(NS, 'svg');
+      s.setAttribute('viewBox', '0 0 32 32');
+      s.setAttribute('width', '32');
+      s.setAttribute('height', '32');
+      s.setAttribute('aria-hidden', 'true');
+      const add = (tag, attrs) => { const c = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) c.setAttribute(k, v); s.appendChild(c); return c; };
+      add('rect', { x: 0, y: 0, width: 32, height: 32, rx: 8, class: 'wc-cal-face-ground' });
+      add('rect', { x: 7, y: 6, width: 18, height: 4, rx: 2, class: 'wc-cal-face-band' });
+      const t = add('text', { x: 16, y: 26, 'text-anchor': 'middle', 'font-size': 9, 'font-weight': 700, class: 'wc-cal-face-num' });
+      t.textContent = String(n);
+      return s;
+    }
 
     const frame = S().createFrame({
-      title: fixed === 'reminders' ? 'Reminders' : 'Calendar',
+      title: 'Calendar',
       cls: 'wc-cal',
       back: deps.back,
       out: deps.out,
@@ -870,89 +889,37 @@
       // The base (or another device) changed the calendar: calendar.sql gives the open Lex its signal «calendar».
       events: ['calendar'],
       check: () => read(true),
-      tools: deps.head ? [] : [plus],
+      tools: deps.head ? [] : [head],
     });
     const { say } = frame;
-
-    // The body is one root of this section; the frame's first screen holds it.
+    frame.el.classList.add('is-new');
     const root = make('div', 'wc-cal-root');
-    const side = make('aside', 'wc-cal-side');
-    const main = make('div', 'wc-cal-main');
-    const top = make('div', 'wc-cal-top');
-    const dateRow = make('div', 'wc-cal-daterow');
+    const strip = make('div', 'wc-cal-strip');
     const viewHost = make('div', 'wc-cal-view');
-    main.append(top, dateRow, viewHost);
-    root.append(side, main);
+    root.append(strip, viewHost);
     frame.body.appendChild(root);
+    frame.body.classList.add('wc-cal-body');
 
-    const dateWords = make('div', 'wc-cal-date-words');
-    const todayMark = make('span', 'wc-cal-today', 'Today');
-    const toToday = M().button({ label: 'Today' });
-    toToday.classList.add('wc-cal-to-today');
-    toToday.addEventListener('click', () => goToday());
-    const prev = S().iconButton('lex-section-icon', svgText('left'), 'Previous', () => move(-1));
-    const next = S().iconButton('lex-section-icon', svgText('right'), 'Next', () => move(1));
-    dateRow.append(dateWords, toToday, prev, next);
-
-    // The head: narrow — «Calendar» and «+», the views on a row of their own under it (CalV25); wide — the words of the
-    // period and the views by the title, the arrows, Today and New at the right (CalV27).
+    // The head in the bar of the window (the page's own place, wc-app.js paintCalendarHead): on the first screen only.
     let headSaid = null;
-    // The nodes of the head: the switcher stands in place of the name (none in a tile of its own — its name stays).
-    const headNodes = () => (wide ? (fixed ? [] : [modeFolders]).concat([headWords, tabs, headTools])
-      : (fixed ? [] : [modeChips]).concat([plus]));
     function syncHead() {
-      const key = `${wide ? 'wide' : 'narrow'}:${fixed || ''}`;
-      if (!deps.head) {
-        if (headSaid === key) return;
-        headSaid = key;
-        frame.el.classList.toggle('is-wide-head', wide);
-        frame.el.classList.toggle('is-modes', !fixed);
-        frame.setTitle(fixed === 'reminders' ? 'Reminders' : fixed ? 'Calendar' : '');
-        frame.setTools(headNodes());
-        // The name steps aside for the switcher (the bar may stand as the head of a tile, outside the section's node).
-        const tools = (wide ? modeFolders : modeChips).parentNode || headTools.parentNode || plus.parentNode;
-        const name = tools && tools.parentNode ? tools.parentNode.querySelector(':scope > .lex-section-title') : null;
-        if (name) name.style.display = fixed ? '' : 'none';
-        top.replaceChildren(...(wide ? [] : [tabs]));
-        return;
-      }
-      const on = frame.isShown();
-      const shape = on ? key : null;
-      if (on && !wide && tabs.parentNode !== top) top.replaceChildren(tabs);
+      if (!deps.head) return;
+      const shape = frame.isShown() && frame.screen === 'home' ? 'home' : null;
       if (shape === headSaid) return;
       headSaid = shape;
-      if (!shape) { deps.head(null); return; }
-      deps.head({ title: fixed === 'reminders' ? 'Reminders' : fixed ? 'Calendar' : null, nodes: headNodes() });
-      if (!wide) top.replaceChildren(tabs);
-      else top.replaceChildren();
+      deps.head(shape ? { title: null, nodes: [head] } : null);
     }
-    // Calendar · Reminders · All picked: the same day, the period of that thing.
-    function setMode(id) {
-      if (!MODES.some(([m]) => m === id) || id === mode) return;
-      mode = id;
-      modeChips.update(modeItems(), mode);
-      modeFolders.update(modeItems(), mode);
-      scrollAt = null;
-      changed();
-      if (deps.changed) deps.changed();
-    }
+    frame.onMoved(() => syncHead());
 
-    // ── reading ───────────────────────────────────────────────────────────────────────────────────────────────
+    // ── reading ──
     // The window a day needs: from a week before the grid of its month, eight weeks (the base gives 62 days at most).
     function spanOf(d) {
       const from = addDays(monthGridStart(d), -7);
       return { from, to: addDays(from, 56) };
     }
-    // The days a view shows lie inside what was read.
-    function inside() {
-      if (!readSpan) return false;
-      const v = cur();
-      const want = v === 'year' ? null : v === 'month' ? [monthGridStart(selected), addDays(monthGridStart(selected), 42)]
-        : [daysOf()[0], addDays(daysOf()[daysOf().length - 1], 1)];
-      return !!want && want[0] >= readSpan.from && want[1] <= readSpan.to;
-    }
     function sampleLine() { say(data && data.mode === 'sample' ? SAMPLE_WORDS : ''); }
     let reading = 0;
+    let drawnAs = '';
     async function read(force) {
       const want = spanOf(selected);
       if (!force && readSpan && readSpan.from.getTime() === want.from.getTime()) return;
@@ -961,22 +928,18 @@
       const take = (j) => {
         const events = (Array.isArray(j && j.events) ? j.events : []).map(eventOf).filter((e) => e && !e.twin)
           .sort((a, b) => a.start - b.start || (a.id < b.id ? -1 : 1));
-        // The same days and the same records as on the screen (the read of a section opened by a notification or by the row
-        // «Calendar» of the feed, its copy just drawn): nothing to draw again — the hours stay the nodes they are.
-        const same = !!data && !!readSpan && readSpan.from.getTime() === want.from.getTime() && readSpan.to.getTime() === want.to.getTime() && JSON.stringify(data.events) === JSON.stringify(events)
-          && data.mode === ((j && j.mode) || 'base') && data.version === (j && j.version) && drawnOf() === drawnAs;
+        const same = !!data && !!readSpan && readSpan.from.getTime() === want.from.getTime() && readSpan.to.getTime() === want.to.getTime()
+          && JSON.stringify(data.events) === JSON.stringify(events) && data.mode === ((j && j.mode) || 'base') && drawnOf() === drawnAs;
         data = { mode: (j && j.mode) || 'base', version: j && j.version, events };
-        if (same) { readSpan = want; refreshSheet(); return; }
-        // What the base already says is seen needs no hiding of its own any more.
-        for (const item of [...seenAhead]) if (events.some((e) => e.item === item && e.seen)) seenAhead.delete(item);
         readSpan = want;
+        if (same) { refreshCard(); return; }
+        for (const item of [...seenAhead]) if (events.some((e) => e.item === item && e.seen)) seenAhead.delete(item);
         sampleLine();
         paint();
-        refreshSheet();
+        refreshCard();
       };
-      // The copy of these days this device kept draws them at once (lex-reads.js, `calendar`), and the update after it is
-      // never a wait (LexBusy.settle); no copy — the grid stands empty in its first frame and the ladder of loading gives
-      // the word of the head at 3 s (lex-skeleton.js; the days themselves are known, no skeleton over them).
+      // The copy of these days this device kept draws them at once (lex-reads.js, `calendar`); no copy — the skeleton of
+      // the day after 500 ms (DayLoading), the word of the head at 3 s (lex-skeleton.js ladder).
       if (!data && deps.kept) {
         const c = await deps.kept(span).catch(() => null);
         if (c && typeof c === 'object' && mine === reading && !data) {
@@ -991,273 +954,514 @@
         j = await deps.call('', { from: span.from, to: span.to, alarms: '1' });
       } catch (e) {
         if (wait) wait.stop();
-        // A refusal of the server stands in the status line with its words; a call that did not go says nothing
-        // (the screen keeps what it has, the frame tries again on the next signal).
         if (e && e.status) { say(String(e.message || ''), true); return; }
         throw e;
       }
       if (wait) wait.stop();
-      // A later read (another period) was asked meanwhile: its answer is the one the screen shows.
       if (mine !== reading) return;
       take(j);
-      if (!settings) {
-        deps.call('/settings').then((s) => { settings = s || {}; }).catch(() => {});
-      }
+      if (!settings) deps.call('/settings').then((s) => { settings = s || {}; }).catch(() => {});
     }
-    // The grid of Calendar: the meetings only (2026-12-09) — no reminder and no alarm anywhere on it; the Mac's left column
-    // turns the meetings and Google on and off.
-    const filtered = (e) => !isPill(e) && (!wide || (isGoogle(e) ? shown.google : shown.meeting !== false));
-    function eventsOn(day) {
-      if (!data) return [];
-      const nextDay = addDays(day, 1);
-      return data.events.filter((e) => {
-        if (!filtered(e)) return false;
-        if (e.allDay) return e.start < nextDay && (e.end || new Date(e.start.getTime() + DAY_MS)) > day;
-        return e.start >= day && e.start < nextDay;
-      });
-    }
-    const busy = (key) => { const d = fromKey(key); return !!d && (mode === 'calendar' ? eventsOn(d) : listOn(d)).length > 0; };
-    // A thing of a list: Reminders — the reminders not seen and the alarms; All — and the meetings (the student's too).
+    const inSpan = (a, b) => !!readSpan && a >= readSpan.from && b <= readSpan.to;
+
+    // ── what a day holds ──
     const isSeen = (e) => !!e.seen || (!!e.item && seenAhead.has(e.item));
-    const inList = (e) => (isPill(e) ? e.kind === 'alarm' || !isSeen(e) : mode === 'all');
-    const listOnAll = (day) => !!data && data.events.some((e) => isPill(e) && (e.kind === 'alarm' || !isSeen(e)) && sameDay(e.start, day));
-    function listOn(day) {
-      if (!data) return [];
-      const nextDay = addDays(day, 1);
-      return data.events.filter((e) => {
-        if (!inList(e)) return false;
-        if (e.allDay) return e.start < nextDay && (e.end || new Date(e.start.getTime() + DAY_MS)) > day;
-        return e.start >= day && e.start < nextDay;
-      }).sort((a, b) => (b.allDay ? 1 : 0) - (a.allDay ? 1 : 0) || a.start - b.start);
+    const isMeeting = (e) => !isPill(e);
+    // The meetings of a day on the hours: not over yet (a meeting leaves at its end, the one going on stays to its end).
+    function meetingsOn(day, now) {
+      if (!data || !show.meetings) return [];
+      const next = addDays(day, 1);
+      return data.events.filter((e) => isMeeting(e) && !e.allDay && e.start < next && endOf(e) > day && endOf(e) > now);
+    }
+    function allDayOn(day) {
+      if (!data || !show.meetings) return [];
+      const next = addDays(day, 1);
+      return data.events.filter((e) => isMeeting(e) && e.allDay && e.start < next && endOf(e) > day);
+    }
+    // The reminders of a day: «for the day» first, then by their time; a seen one only with «Done reminders».
+    function remindersOn(day) {
+      if (!data || !show.reminders) return [];
+      const next = addDays(day, 1);
+      return data.events.filter((e) => isPill(e) && e.start >= day && e.start < next && (e.kind === 'alarm' || !isSeen(e) || show.done || leaving.has(e.item)))
+        .sort((a, b) => (b.allDayReminder ? 1 : 0) - (a.allDayReminder ? 1 : 0) || a.start - b.start);
     }
 
-    // ── what is shown ─────────────────────────────────────────────────────────────────────────────────────────
-    function setView(id) {
-      if (mode === 'calendar') view = id; else lview = id;
-      scrollAt = null;
-      changed();
-      if (deps.changed) deps.changed();
-    }
-    function step() {
-      const v = cur();
-      if (v === 'day') return { days: 1 };
-      if (v === 'three') return { days: 3 };
-      if (v === 'week') return { days: 7 };
-      if (v === 'month') return { months: 1 };
-      return { months: 12 };
-    }
-    function move(dir) {
-      const s = step();
-      selected = s.days ? addDays(selected, dir * s.days) : new Date(selected.getFullYear(), selected.getMonth() + dir * s.months,
-        Math.min(selected.getDate(), 28));
-      changed();
-    }
-    function goToday() {
-      selected = dayStart(new Date());
-      scrollAt = null;
-      changed();
-    }
-    function pick(day, to) {
-      selected = dayStart(day);
-      if (to && mode === 'calendar' && to !== view) { view = to; scrollAt = null; }
-      if (to && mode !== 'calendar' && VIEWS_LIST.some(([id]) => id === to)) lview = to;
-      changed();
-    }
-    function changed() {
-      paint();
-      if (!inside()) read(false).catch((e) => console.warn('[calendar] read:', e && e.message));
-    }
-    // The days a view of hours shows: three — yesterday, the day, tomorrow; the week — from its Monday.
-    // The lists: three days from the chosen one (the board: 9–11 декабря).
-    function daysOf() {
-      const v = cur();
-      if (v === 'three') return mode === 'calendar' ? [addDays(selected, -1), selected, addDays(selected, 1)] : [selected, addDays(selected, 1), addDays(selected, 2)];
-      if (v === 'week') { const m = weekStart(selected); return [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(m, i)); }
-      return [selected];
-    }
-
-    function paintTop() {
+    // ── painting ──
+    const drawnOf = () => [selected.getTime(), view, wideMonth, frame.el.clientWidth, JSON.stringify(show)].join('|');
+    function paint() {
+      if (leaving.size) return;     // a row leaves: the list is drawn when it is gone
+      drawnAs = drawnOf();
       const now = new Date();
-      const v = cur();
-      const items = (mode !== 'calendar' ? VIEWS_LIST : wide ? VIEWS_WIDE : VIEWS_NARROW).map(([id, label]) => ({ id, label }));
-      tabs.update(items, v);
-      let words;
-      if (v === 'day') words = dayWords(selected);
-      else if (v === 'three') { const ds = daysOf(); words = spanWords(ds[0], ds[2], wide); }
-      else if (v === 'week') words = spanWords(weekStart(selected), addDays(weekStart(selected), 6), wide);
-      else if (v === 'month') words = monthWords(selected);
-      else words = String(selected.getFullYear());
-      // Narrow: the line of the date under the views; wide: the words by the title, the arrows in the head.
-      headWords.textContent = words;
-      dateRow.hidden = wide;
-      dateRow.classList.toggle('is-big', v === 'month' || v === 'year');
-      dateWords.replaceChildren(document.createTextNode(words));
-      const onToday = v === 'day' ? sameDay(selected, now)
-        : v === 'three' || v === 'week' ? daysOf().some((d) => sameDay(d, now))
-          : v === 'month' ? selected.getFullYear() === now.getFullYear() && selected.getMonth() === now.getMonth()
-            : selected.getFullYear() === now.getFullYear();
-      // The yellow «Today» by the words: the day, and in the lists any period holding today (the board AllThree).
-      if (onToday && (v === 'day' || mode !== 'calendar')) dateWords.appendChild(todayMark);
-      toToday.hidden = onToday;
+      // The leaf of today, drawn anew only when the day changed (not on every painting).
+      if (faceBox.dataset.day !== String(now.getDate())) { faceBox.replaceChildren(faceNode(now.getDate())); faceBox.dataset.day = String(now.getDate()); }
+      pillWords.textContent = view === 'year' ? String(selected.getFullYear())
+        : `${MONTH[selected.getMonth()]}${selected.getFullYear() !== now.getFullYear() || (view === 'month' && wideMonth) ? ` ${selected.getFullYear()}` : ''}`;
+      pill.setAttribute('aria-label', `${pillWords.textContent}. Views`);
+      root.className = `wc-cal-root is-${view}${view === 'month' && wideMonth ? ' is-wide' : ''}`;
+      strip.hidden = view === 'month' || view === 'year';
+      if (!strip.hidden) paintStrip(now);
+      const scrollTop = frame.body.scrollTop;
+      viewHost.replaceChildren();
+      if (view === 'day') paintDay(now);
+      else if (view === 'week') paintWeek(now);
+      else if (view === 'month') (wideMonth ? paintMonthWide : paintMonth)(now);
+      else paintYear(now);
+      frame.body.scrollTop = scrollTop;
       syncHead();
     }
 
-    // What the view on the screen was drawn for (the day, the mode, the views, the width): a read with the same records skips
-    // drawing again only when the screen already shows that (a reveal that moved the day or the mode is drawn).
-    let drawnAs = '';
-    const drawnOf = () => [selected && selected.getTime(), mode, view, lview, wide, scrollAt === null ? 'top' : 'kept'].join('|');
-    function paint() {
-      drawnAs = drawnOf();
-      root.classList.toggle('is-wide', wide);
-      root.dataset.mode = mode;
-      paintTop();
-      paintSide();
-      // A row leaving after its circle: the list waits for it (it is drawn once it is gone — nothing else jumps).
-      if (mode !== 'calendar' && leaving.size && viewHost.dataset.view === `list:${mode}`) { paintLater = true; return; }
-      paintLater = false;
-      const keep = viewHost.querySelector('.wc-cal-hours');
-      if (keep && scrollAt !== null && hourH) scrollAt = keep.scrollTop / hourH;
-      const keepList = viewHost.querySelector('.wc-cal-rlist');
-      const listTop = keepList && viewHost.dataset.view === `list:${mode}` ? keepList.scrollTop : 0;
-      viewHost.replaceChildren();
-      viewHost.classList.remove('is-week');
-      if (mode !== 'calendar') {
-        viewHost.dataset.view = `list:${mode}`;
-        paintList();
-        const scroller = viewHost.querySelector('.wc-cal-rlist');
-        if (scroller && listTop) scroller.scrollTop = listTop;
+    // The week strip (В7.145): a press on a day — its day; a second press on the chosen day — its week (Gennady
+    // 15.12.2026: «нажал… ещё раз… показывает неделю»); in the week no day is chosen, today's weekday is yellow.
+    // The seven cells stand once; a painting only says their days and which is chosen (nothing removed, nothing added).
+    const cells = [];
+    function paintStrip(now) {
+      const from = weekStart(selected);
+      if (!cells.length) {
+        for (let i = 0; i < 7; i++) {
+          const b = make('button', 'wc-cal-cell');
+          b.type = 'button';
+          const wd = make('span', 'wc-cal-cell-wd', WD_CELL[i]);
+          const num = make('span', 'wc-cal-cell-num');
+          b.append(wd, num);
+          b.addEventListener('click', () => {
+            const d = b.__day;
+            if (view === 'day' && sameDay(d, selected)) setView('week');
+            else pick(d, 'day');
+          });
+          cells.push({ b, num });
+          strip.appendChild(b);
+        }
+      }
+      cells.forEach(({ b, num }, i) => {
+        const d = addDays(from, i);
+        b.__day = d;
+        const on = view === 'day' && sameDay(d, selected);
+        if (num.textContent !== String(d.getDate())) num.textContent = String(d.getDate());
+        b.classList.toggle('is-on', on);
+        b.classList.toggle('is-today', view === 'week' && sameDay(d, now));
+        b.setAttribute('aria-label', `${dayWords(d)}${on ? ', chosen — press again for the week' : ''}`);
+        if (on) b.setAttribute('aria-pressed', 'true'); else b.removeAttribute('aria-pressed');
+      });
+    }
+
+    // ── the day (В7.160): the scale of the widget, one column ──
+    // The hours run from the first to the last meeting not over; a block from 4 under the line of its hour to 4 over the
+    // line of its end (not under 14), what is lower than 34 — one line «14:30 Елена · обучение ИИ»; «now» — a line 2
+    // `--attention` with its time in the column of the hours. Then air, one thin line, and the reminders (В7.141).
+    const LABEL_W = 40;   // the column of the hours: the time 34 wide and 6 to the lines
+    function hourFit(n) { return Math.max(24, Math.min(40, Math.floor(300 / Math.max(1, n)))); }
+    function paintDay(now) {
+      const box = make('div', 'wc-cal-dview');
+      if (!data) {
+        // Not read yet and no copy: nothing for 500 ms, then the skeleton of the day (В7.87, the board DayLoading).
+        viewHost.appendChild(box);
+        setTimeout(() => { if (!data && box.isConnected) box.appendChild(daySkeleton()); }, 500);
         return;
       }
-      viewHost.dataset.view = view;
-      if (view === 'month') return paintMonth();
-      if (view === 'year') return paintYear();
-      return paintHours();
-    }
-
-    // Day, 3 days, Week: the head of the days (several), the events of the whole day, the hours.
-    function paintHours() {
-      const now = new Date();
-      const days = daysOf();
-      const many = days.length > 1;
-      viewHost.classList.toggle('is-week', view === 'week');
-      if (many) {
-        const row = make('div', 'wc-cal-days');
-        row.appendChild(make('span', 'wc-cal-days-gap'));
-        for (const d of days) row.appendChild(dayButton(d, { now, onPick: (x) => pick(x, 'day') }));
-        viewHost.appendChild(row);
+      const meets = meetingsOn(selected, now);
+      const allDay = allDayOn(selected);
+      for (const e of allDay) box.appendChild(allDayStrip(e));
+      if (!meets.length) box.appendChild(make('div', 'wc-cal-quiet', 'No meetings'));
+      else box.appendChild(dayScale(meets, now));
+      const rems = remindersOn(selected);
+      if (rems.length) {
+        box.appendChild(make('div', 'wc-cal-sep'));
+        box.appendChild(remindList(rems, now));
       }
-      const allDay = days.map((d) => eventsOn(d).filter((e) => e.allDay));
-      if (allDay.some((a) => a.length)) {
-        if (many) {
-          const row = make('div', 'wc-cal-allday');
-          row.appendChild(make('span', 'wc-cal-allday-label', 'all day'));
-          for (const list of allDay) {
-            const cell = make('div', 'wc-cal-allday-cell');
-            for (const e of list) cell.appendChild(allDayLine(e, { compact: true, onOpen: openEvent }));
-            row.appendChild(cell);
-          }
-          viewHost.appendChild(row);
-        } else {
-          const box = make('div', 'wc-cal-allday-one');
-          for (const e of allDay[0]) box.appendChild(allDayLine(e, { onOpen: openEvent }));
-          viewHost.appendChild(box);
-        }
-      } else if (many) {
-        viewHost.lastChild.classList.add('is-last');
-      }
-      const scroller = make('div', 'wc-cal-hours');
-      viewHost.appendChild(scroller);
-      // Nothing on the day: one line over the hours.
-      if (!many && data && !days.some((d) => eventsOn(d).length)) viewHost.appendChild(make('div', 'wc-cal-nothing', 'Nothing here'));
-      // The height of an hour: the whole working day 08:00–22:00 in the box, not lower than 40 (a small window scrolls).
-      const h = scroller.clientHeight;
-      if (!h) return;   // not on the screen yet (warm): painted when shown
-      hourH = Math.max(40, Math.floor((h - 2 * PAD) / 14));
-      const label = view === 'week' && !wide ? 40 : 44;
-      const colW = (scroller.clientWidth - 16 - label - 8) / days.length;
-      const density = !many ? 'full' : colW >= 200 ? 'full' : colW >= 90 ? 'mid' : 'tight';
-      scroller.appendChild(hoursGrid({ days, eventsOn: (d) => eventsOn(d), hourH, now, density, wide, onOpen: openEvent }));
-      // Opens on 08:00; when now is outside the working day of a day shown — an hour before now.
-      let first = 8;
-      if (days.some((d) => sameDay(d, now)) && (now.getHours() < 8 || now.getHours() >= 22)) first = Math.max(0, Math.min(now.getHours() - 1, 10));
-      // The place is kept as an hour, not as pixels: the height of an hour changes with the box (a line «all day» came).
-      scroller.scrollTop = Math.round((scrollAt === null ? first : scrollAt) * hourH);
-      if (scrollAt !== null) scrollAt = scroller.scrollTop / hourH;
-      const hh = hourH;
-      scroller.addEventListener('scroll', () => { if (scrollAt !== null || scroller.scrollTop !== Math.round(first * hh)) scrollAt = scroller.scrollTop / hh; }, { passive: true });
+      viewHost.appendChild(box);
     }
-
-    // Reminders and All: a list by days (2026-12-09, the boards Main, RemThree, RemWeek, AllThree, MacRem). The day's head
-    // «ср, 9 декабря» with the yellow «Today» (none in Day: the line of the date says it); a reminder — the row of В7.141
-    // (lex-checklist.js remindRow), an alarm — the same with its mark; in All a meeting — a plate. The line «now» on today
-    // between what passed and what is ahead. A day with nothing is left out; nothing in the whole period — the empty state.
-    function paintList() {
-      const now = new Date();
-      const LC = global.LexChecklist;
-      const list = make('div', 'wc-cal-rlist');
-      let any = false;
-      for (const d of daysOf()) {
-        const evs = listOn(d);
-        if (!evs.length) continue;
-        any = true;
-        const box = make('section', 'wc-cal-rday');
-        const today = sameDay(d, now);
-        if (cur() !== 'day') {
-          const head = make('div', 'wc-cal-rday-head', dayWords(d));
-          if (today) head.appendChild(make('span', 'wc-cal-today', 'Today'));
-          box.appendChild(head);
-        }
-        let nowPut = !today;
-        for (const e of evs) {
-          if (!nowPut && !e.allDay && e.start > now) { box.appendChild(LC.nowLine(hm(now))); nowPut = true; }
-          box.appendChild(isPill(e) ? remindOf(e, now, LC) : plateOf(e, now));
-        }
-        if (!nowPut) box.appendChild(LC.nowLine(hm(now)));
-        list.appendChild(box);
-      }
-      if (!any && data) {
-        const rem = mode === 'reminders';
-        list.appendChild(S().emptyState({
-          section: rem ? 'reminders' : 'calendar',
-          title: rem ? 'Nothing to remind' : 'Nothing planned',
-          line: rem ? 'Tell Lex: «напомни в субботу в 10 позвонить маме»' : 'No meetings and no reminders on these days.',
-          action: { label: rem ? 'New reminder' : 'New meeting', onClick: () => openForm(newDraft(rem ? 'reminder' : 'meeting'), true) },
-        }));
-      }
-      viewHost.appendChild(list);
-    }
-    function remindOf(e, now, LC) {
-      const r = LC.remindRow({
-        title: headline(e), time: hm(e.start), past: e.start < now, closed: closedByAgent(e), alarm: e.kind === 'alarm',
-        onCircle: () => pressCircle(e, r), onOpen: () => openEvent(e),
-      });
-      r.el.dataset.item = e.item || '';
-      return r.el;
-    }
-    // A meeting in All: a plate --bg-surface radius 10 — the mark of the place in the circle's column, the name 16/600, the
-    // place 13 under it, «10:00–11:00» at the right in the time's column; the student's and Google's — no fill, a frame;
-    // what is over — 0.5; all day — «all day» in the time's place.
-    function plateOf(e, now) {
-      const past = !e.allDay && endOf(e) < now;
-      const quiet = isGoogle(e) || isStudent(e);
-      const b = make('button', `wc-cal-rplate${quiet ? ' is-quiet' : ''}${past ? ' is-past' : ''}`);
+    function allDayStrip(e) {
+      const b = make('button', 'wc-cal-dblk is-band is-one is-allday');
       b.type = 'button';
-      const lead = make('span', 'wc-cal-rplate-mark');
-      lead.appendChild(kindMark(e, 18));
-      const words = make('span', 'wc-cal-rplate-words');
-      words.appendChild(make('span', 'wc-cal-rplate-name', headline(e)));
-      const place = isGoogle(e) ? 'Google' : e.place && e.place !== 'unknown' ? (PLACE_NAMES[e.place] || CHANNEL_NAMES[e.place] || (e.place === 'phone' ? 'Phone' : null)) : null;
-      const sub = [place, isStudent(e) ? 'расписание ученика' : null].filter(Boolean).join(' · ');
-      if (sub) words.appendChild(make('span', 'wc-cal-rplate-sub', sub));
-      b.append(lead, words, make('span', 'wc-cal-rplate-time', e.allDay ? 'all day' : span(e)));
-      b.setAttribute('aria-label', `${e.allDay ? 'all day' : span(e)}, ${headline(e)}${isStudent(e) ? ", student's schedule" : ''}`);
+      b.style.cssText = 'position: relative; width: 100%; height: 20px; margin-bottom: 2px;';
+      b.append(make('span', 'wc-cal-dblk-time', 'all day'), make('span', 'wc-cal-dblk-name', headline(e)));
       b.addEventListener('click', () => openEvent(e));
       return b;
     }
-    // The circle pressed (one way on every screen: the lists, the day of «Today», the iPhone's widget): the circle fills,
-    // in 0.8 s the row fades and folds; the base hears «seen» at once (an open reminder is done and seen, one an agent
-    // closed only seen). «Done» with Undo stands 4 s at the bottom (В7.17): Undo brings the row back as it was and tells the
-    // base. A repeating reminder is marked as a whole series by the base: its circle opens its sheet instead.
+    // id → { col, cols } of the meetings of a day (placesOf, the iPhone's CalLayout).
+    function placeMap(list, day, H) {
+      const m = new Map();
+      for (const x of placesOf(list, day, H)) m.set(x.e.id, { col: x.column, cols: x.columns });
+      return m;
+    }
+    function hoursOfDay(e, day) { return Math.max(0, Math.min(24, (e.getTime() - day.getTime()) / 3600000)); }
+    function dayScale(meets, now) {
+      const day = selected;
+      const from = Math.floor(Math.min(...meets.map((e) => hoursOfDay(e.start, day))));
+      const to = Math.max(from + 1, Math.ceil(Math.max(...meets.map((e) => hoursOfDay(endOf(e), day)))));
+      const H = hourFit(to - from);
+      const sc = make('div', 'wc-cal-scale');
+      sc.style.height = `${(to - from) * H + 2}px`;
+      const nowH = sameDay(now, day) ? hoursOfDay(now, day) : null;
+      const showNow = nowH != null && nowH >= from && nowH <= to;
+      for (let h = from; h <= to; h++) {
+        const y = (h - from) * H;
+        const line = make('div', 'wc-cal-hl');
+        line.style.top = `${y}px`;
+        sc.appendChild(line);
+        if (showNow && Math.abs((nowH - h) * H) < 14) continue;
+        const t = make('span', 'wc-cal-ht', `${h % 24}:00`);
+        t.style.top = `${y}px`;
+        sc.appendChild(t);
+      }
+      // Meetings at one time and meetings back to back stand side by side, sharing the column (as the widget).
+      const places = placeMap(meets, day, H);
+      for (const e of meets) {
+        const p = places.get(e.id) || { col: 0, cols: 1 };
+        const s = Math.max(hoursOfDay(e.start, day), from);
+        const en = Math.min(hoursOfDay(endOf(e), day), to);
+        const top = (s - from) * H + 4;
+        const hh = Math.max(14, (en - s) * H - 8);
+        const one = hh < 34;
+        const b = make('button', `wc-cal-dblk is-band${one ? ' is-one' : ''}${sameDay(e.start, day) ? '' : ' is-cont'}`);
+        b.type = 'button';
+        b.style.top = `${Math.round(top)}px`;
+        b.style.height = `${Math.round(hh)}px`;
+        b.style.left = `calc(${LABEL_W}px + (100% - ${LABEL_W}px) * ${p.col / p.cols} + ${p.col ? 1 : 0}px)`;
+        b.style.width = `calc((100% - ${LABEL_W}px) / ${p.cols} - ${p.cols > 1 ? 2 : 0}px)`;
+        const time = one ? clockOf(e.start) : `${clockOf(e.start)}–${clockOf(endOf(e))}${e.place && PLACE_NAMES[e.place] ? ` · ${PLACE_NAMES[e.place]}` : ''}`;
+        b.append(make('span', 'wc-cal-dblk-time', time), make('span', 'wc-cal-dblk-name', headline(e)));
+        b.setAttribute('aria-label', `${span(e)}, ${headline(e)}`);
+        b.addEventListener('click', () => openEvent(e));
+        sc.appendChild(b);
+      }
+      if (showNow) {
+        const y = (nowH - from) * H;
+        const l = make('div', 'wc-cal-nowl');
+        l.style.top = `${Math.round(y) - 1}px`;
+        const t = make('span', 'wc-cal-ht is-now', clockOf(now));
+        t.style.top = `${Math.round(y)}px`;
+        sc.append(l, t);
+        // «now» moves by the minute here, with no read: the clock of the page draws the day again.
+        sc.__tick = () => { if (view === 'day' && frame.isShown()) paint(); };
+        clockOn(sc);
+      }
+      return sc;
+    }
+    function remindList(rems, now) {
+      const LC = global.LexChecklist;
+      const list = make('div', 'wc-cal-rems');
+      if (!LC) return list;
+      const today = sameDay(selected, now);
+      let lineAt = -1;
+      if (today) { rems.forEach((e, i) => { if (!e.allDayReminder && e.start <= now) lineAt = i; }); }
+      const firstTimed = rems.findIndex((e) => !e.allDayReminder);
+      rems.forEach((e, i) => {
+        if (today && i === (lineAt < 0 ? firstTimed : -2)) list.appendChild(LC.nowLine(hm(now)));
+        list.appendChild(remindOf(e, now, LC));
+        if (today && i === lineAt) list.appendChild(LC.nowLine(hm(now)));
+      });
+      if (today && firstTimed < 0) list.appendChild(LC.nowLine(hm(now)));
+      return list;
+    }
+    function remindOf(e, now, LC) {
+      const seen = isSeen(e) && !leaving.has(e.item);
+      const r = LC.remindRow({
+        title: headline(e), time: e.allDayReminder ? '' : hm(e.start), past: !e.allDayReminder && e.start < now,
+        closed: closedByAgent(e) || seen, alarm: e.kind === 'alarm',
+        onCircle: () => (seen ? unsee(e) : pressCircle(e, r)), onOpen: () => openEvent(e),
+        label: `${headline(e)}${e.allDayReminder ? ', for the day' : `, ${hm(e.start)}`}${seen ? ', done' : ''}`,
+      });
+      if (seen) r.check();
+      r.el.dataset.item = e.item || '';
+      return r.el;
+    }
+    function daySkeleton() {
+      const n = make('div', 'wc-cal-skel');
+      const sc = make('div', 'wc-cal-scale');
+      sc.style.height = `${7 * 40}px`;
+      for (let i = 0; i < 8; i++) { const l = make('div', 'wc-cal-hl'); l.style.top = `${i * 40}px`; sc.appendChild(l); }
+      for (const [t, h] of [[4, 52], [74, 68], [204, 14]]) {
+        const b = make('div', 'wc-cal-skel-blk');
+        b.style.top = `${t}px`;
+        b.style.height = `${h}px`;
+        sc.appendChild(b);
+      }
+      n.append(sc, make('div', 'wc-cal-sep'));
+      for (const w of [62, 78, 54, 70]) {
+        const r = make('div', 'wc-cal-skel-row');
+        const bar = make('span', 'wc-cal-skel-bar');
+        bar.style.width = `${w}%`;
+        r.append(make('span', 'wc-cal-skel-ring'), bar);
+        n.appendChild(r);
+      }
+      return n;
+    }
+
+    // ── the week (В7.160): seven columns under the cells of the strip ──
+    // An hour of 58, the hours from the first to the last meeting of the week not over; the same white blocks, in them
+    // who and with whom (the person over the rest of the title), no hour; what is over is gone; no reminders.
+    function paintWeek(now) {
+      const box = make('div', 'wc-cal-week');
+      const from = weekStart(selected);
+      const cols = [];
+      for (let i = 0; i < 7; i++) cols.push(meetingsOn(addDays(from, i), now).filter((e) => sameDay(e.start, addDays(from, i))));
+      const all = cols.flat();
+      if (!data) { viewHost.appendChild(box); return; }
+      if (!all.length) { box.appendChild(make('div', 'wc-cal-quiet', 'No meetings this week')); viewHost.appendChild(box); return; }
+      const hOf = (d) => d.getHours() + d.getMinutes() / 60;
+      const lo = Math.floor(Math.min(...all.map((e) => hOf(e.start))));
+      const hi = Math.max(lo + 1, Math.ceil(Math.max(...all.map((e) => (sameDay(endOf(e), e.start) ? hOf(endOf(e)) : 24)))));
+      const H = 58;
+      const grid = make('div', 'wc-cal-wgrid');
+      grid.style.height = `${(hi - lo) * H + 2}px`;
+      for (let h = lo; h <= hi; h++) {
+        const t = make('span', 'wc-cal-wk-hour is-scale', String(h % 24));
+        t.style.top = `${(h - lo) * H}px`;
+        grid.appendChild(t);
+      }
+      cols.forEach((list, i) => {
+        const col = make('div', 'wc-cal-wcol');
+        for (let h = lo; h <= hi; h++) { const l = make('div', 'wc-cal-hl'); l.style.top = `${(h - lo) * H}px`; col.appendChild(l); }
+        const day = addDays(from, i);
+        const places = placeMap(list, day, H);
+        for (const e of list) {
+          const p = places.get(e.id) || { col: 0, cols: 1 };
+          const s = hOf(e.start);
+          const en = sameDay(endOf(e), e.start) ? hOf(endOf(e)) : 24;
+          const hh = Math.max(14, (en - s) * H - 8);
+          const b = make('button', 'wc-cal-wblk is-band');
+          b.type = 'button';
+          b.style.top = `${Math.round((s - lo) * H + 4)}px`;
+          b.style.height = `${Math.round(hh)}px`;
+          b.style.left = `calc(100% * ${p.col / p.cols})`;
+          b.style.width = `calc(100% / ${p.cols} - ${p.cols > 1 ? 2 : 0}px)`;
+          const [who, what] = whoWhat(e);
+          b.appendChild(make('span', 'wc-cal-wblk-who', who));
+          // Under the name as many lines of what as the block holds (4 + 15 + 1 over them, lines of 13; the last may touch
+          // the bottom edge by 2), up to three, «…» only where the height ends.
+          const lines = Math.floor((hh - 18) / 13);
+          if (what && lines > 0) { const w = make('span', 'wc-cal-wblk-what', what); w.style.webkitLineClamp = String(Math.min(3, lines)); b.appendChild(w); }
+          b.setAttribute('aria-label', `${dayWords(day)}, ${span(e)}, ${headline(e)}`);
+          b.addEventListener('click', () => openEvent(e));
+          col.appendChild(b);
+        }
+        if (sameDay(day, now)) {
+          const nh = hOf(now);
+          if (nh >= lo && nh <= hi) { const l = make('div', 'wc-cal-nowl'); l.style.top = `${Math.round((nh - lo) * H) - 1}px`; col.appendChild(l); }
+        }
+        grid.appendChild(col);
+      });
+      box.appendChild(grid);
+      viewHost.appendChild(box);
+    }
+    // «Коля» over «Полина»: the person, else the title before « — » or « · », and the rest under it.
+    function whoWhat(e) {
+      const t = headline(e);
+      const m = /^(.+?)\s+[—·-]\s+(.+)$/.exec(t);
+      if (e.person && e.person.name) {
+        const first = e.person.name.split(/\s+/)[0];
+        const rest = m && m[1].startsWith(first) ? m[2] : (e.about || (t !== e.person.name ? t : null));
+        return [first, rest];
+      }
+      return m ? [m[1], m[2]] : [t, null];
+    }
+
+    // ── the month in a narrow tile (В7.46 with a quiet list, the board Month) ──
+    function busyDay(d, now) {
+      if (!data) return false;
+      const next = addDays(d, 1);
+      return data.events.some((e) => e.start < next && endOf(e) > d && endOf(e) > now && (isMeeting(e) ? show.meetings : show.reminders && !isSeen(e)));
+    }
+    function paintMonth(now) {
+      const box = make('div', 'wc-cal-mnarrow');
+      const first = new Date(selected.getFullYear(), selected.getMonth(), 1);
+      // The grid is the common big one (В7.46): a press on a day — that day.
+      const grid = monthGrid(first, { size: 'big', bare: true, now, weekdays: WD_CELL, busy: (key) => { const d = fromKey(key); return !!d && d >= dayStart(now) && busyDay(d, now); },
+        onPick: (d) => pick(d, 'day') });
+      box.appendChild(grid);
+      box.appendChild(make('div', 'wc-cal-sep'));
+      // The quiet list: from today (or the first of a month ahead) to the end of the month, the hour and the name in a row.
+      const list = make('div', 'wc-cal-mlist');
+      const start = first > dayStart(now) ? first : dayStart(now);
+      const end = new Date(first.getFullYear(), first.getMonth() + 1, 1);
+      for (let d = start; d < end; d = addDays(d, 1)) {
+        const items = meetingsOn(d, now).filter((e) => sameDay(e.start, d)).concat(remindersOn(d).filter((e) => !isSeen(e) && e.kind !== 'alarm'))
+          .sort((a, b) => a.start - b.start);
+        if (!items.length) continue;
+        list.appendChild(make('div', 'wc-cal-mlist-head', listDayWords(d, now)));
+        for (const e of items) {
+          const r = make('button', 'wc-cal-mrow');
+          r.type = 'button';
+          r.appendChild(make('span', 'wc-cal-mrow-time', e.allDayReminder ? '' : hm(e.start)));
+          if (isPill(e)) r.appendChild(make('span', 'wc-cal-ring is-18'));
+          r.appendChild(make('span', 'wc-cal-mrow-name', headline(e)));
+          r.setAttribute('aria-label', `${e.allDayReminder ? 'for the day' : hm(e.start)}, ${headline(e)}`);
+          r.addEventListener('click', () => openEvent(e));
+          list.appendChild(r);
+        }
+      }
+      if (data && !list.childNodes.length) list.appendChild(make('div', 'wc-cal-quiet', 'Nothing ahead this month'));
+      box.appendChild(list);
+      viewHost.appendChild(box);
+    }
+
+    // ── the month over a wide tile (В7.161, the board MonthMac) ──
+    // The meetings read in the days: white strips 20 «10:00 Коля — Полина» 12/600, the reminders with a circle 12; what
+    // does not fit — «ещё N» (as FullCalendar's dayMaxEvents: true — the cell's height decides, the line itself not
+    // counted among them); a press on a day — that day.
+    function paintMonthWide(now) {
+      const box = make('div', 'wc-cal-mwide');
+      const first = new Date(selected.getFullYear(), selected.getMonth(), 1);
+      const from = weekStart(first);
+      const last = new Date(first.getFullYear(), first.getMonth() + 1, 0);
+      const weeks = Math.ceil((wdOf(first) + last.getDate()) / 7);
+      const letters = make('div', 'wc-cal-mwide-wd');
+      for (const w of WD_CELL) letters.appendChild(make('span', '', w));
+      const grid = make('div', 'wc-cal-mwide-grid');
+      grid.style.gridTemplateRows = `repeat(${weeks}, minmax(0, 1fr))`;
+      box.append(letters, grid);
+      viewHost.appendChild(box);
+      // The rows that fit: measured once the grid stands in the tile.
+      const cellH = Math.max(60, Math.floor((frame.body.clientHeight - 28 - 16) / weeks) || 120);
+      const fit = Math.max(1, Math.floor((cellH - 38 - 4) / 22));
+      for (let i = 0; i < weeks * 7; i++) {
+        const d = addDays(from, i);
+        const inMonth = d.getMonth() === first.getMonth();
+        const cell = make('div', `wc-cal-mcell${inMonth ? '' : ' is-out'}`);
+        grid.appendChild(cell);
+        if (!inMonth) continue;
+        const past = d < dayStart(now);
+        const today = sameDay(d, now);
+        const hit = make('button', 'wc-cal-mcell-hit');
+        hit.type = 'button';
+        hit.addEventListener('click', () => pick(d, 'day'));
+        cell.appendChild(hit);
+        cell.appendChild(make('span', `wc-cal-mcell-num${today ? ' is-today' : ''}${past ? ' is-past' : ''}`, String(d.getDate())));
+        if (past) continue;
+        // The meetings by their time, the reminders of the day under them (the board MonthMac).
+        const items = meetingsOn(d, now).filter((e) => sameDay(e.start, d))
+          .concat(remindersOn(d).filter((e) => !isSeen(e) && e.kind !== 'alarm').sort((a, b) => a.start - b.start));
+        const room = items.length > fit ? fit - 1 : fit;
+        for (const e of items.slice(0, room)) {
+          if (isPill(e)) {
+            const r = make('span', 'wc-cal-mrem');
+            r.append(make('span', 'wc-cal-ring is-12'), make('span', 'wc-cal-mrem-name', headline(e)));
+            cell.appendChild(r);
+            continue;
+          }
+          const s = make('span', 'wc-cal-mstrip is-band');
+          s.append(make('span', 'wc-cal-mstrip-time', e.allDay ? 'all day' : hm(e.start)), make('span', 'wc-cal-mstrip-name', headline(e)));
+          cell.appendChild(s);
+        }
+        if (items.length > room) cell.appendChild(make('span', 'wc-cal-mmore', `ещё ${items.length - room}`));
+        // The whole cell is one press — its day; a reader of the screen hears what the day holds.
+        hit.setAttribute('aria-label', `${dayWords(d)}${items.length ? `: ${items.map((e) => `${e.allDayReminder ? '' : `${hm(e.start)} `}${headline(e)}`).join(', ')}` : ''}`);
+      }
+    }
+
+    // ── the year, as it was (В7.46): a press on a month — its month ──
+    function paintYear(now) {
+      const box = make('div', 'wc-cal-year');
+      for (let m = 0; m < 12; m++) {
+        const month = new Date(selected.getFullYear(), m, 1);
+        const current = now.getFullYear() === month.getFullYear() && now.getMonth() === m;
+        const b = make('button', `wc-cal-year-month${current ? ' is-now' : ''}`);
+        b.type = 'button';
+        b.setAttribute('aria-label', monthWords(month));
+        b.appendChild(monthGrid(month, { size: 'year', now, head: MONTH[m] }));
+        b.addEventListener('click', () => pick(current ? now : month, 'month'));
+        box.appendChild(b);
+      }
+      viewHost.appendChild(box);
+    }
+
+    // ── moving ──
+    function setView(v) {
+      if (!VIEWS.includes(v)) return;
+      view = v;
+      try { localStorage.setItem(VIEW_KEY, v === 'week' ? 'day' : v); } catch (_) { /* memory only */ }
+      if (deps.changed) deps.changed();
+      changed();
+    }
+    function pick(day, v) {
+      selected = dayStart(day);
+      if (v) view = v;
+      if (deps.changed) deps.changed();
+      changed();
+    }
+    // A step of the view: a week (the day and the week), a month, a year — the trackpad's sideways swipe and the arrows of
+    // the keyboard (the boards have no arrows: the iPhone swipes).
+    function step(dir) {
+      if (view === 'month') selected = new Date(selected.getFullYear(), selected.getMonth() + dir, 1);
+      else if (view === 'year') selected = new Date(selected.getFullYear() + dir, 0, 1);
+      else selected = addDays(selected, 7 * dir);
+      changed();
+    }
+    // The days a view shows: the day (and its week strip), the week, the grid of the month; the year shows no record.
+    function shownDays() {
+      if (view === 'year') return null;
+      if (view === 'month') { const a = monthGridStart(selected); return [a, addDays(a, 42)]; }
+      const a = weekStart(selected);
+      return [a, addDays(a, 7)];
+    }
+    // Inside the days already read the view stands at once, nothing asked; outside them it is read first.
+    function changed() {
+      paint();
+      const want = shownDays();
+      if (!want || inSpan(want[0], want[1])) return;
+      read(false).catch((e) => console.warn('[calendar] read:', e && e.message));
+    }
+    let swipe = 0;
+    let swipeTimer = 0;
+    root.addEventListener('wheel', (ev) => {
+      if (Math.abs(ev.deltaX) <= Math.abs(ev.deltaY) || frame.screen !== 'home') return;
+      ev.preventDefault();
+      swipe += ev.deltaX;
+      clearTimeout(swipeTimer);
+      swipeTimer = setTimeout(() => { swipe = 0; }, 250);
+      if (Math.abs(swipe) < 80) return;
+      const dir = swipe > 0 ? 1 : -1;
+      swipe = -1e6 * dir;   // one step per gesture
+      step(dir);
+    }, { passive: false });
+    frame.el.tabIndex = -1;
+    frame.el.addEventListener('keydown', (ev) => {
+      if (frame.screen !== 'home' || ev.target.closest('input, textarea, [contenteditable]')) return;
+      if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') { ev.preventDefault(); step(ev.key === 'ArrowLeft' ? -1 : 1); }
+    });
+
+    // ── the leaf of the pill (В7.159, the board Views): View — Day, Month, Year; Show — Meetings, Reminders, Done ──
+    const VIEW_ICONS = {
+      day: ['M7 4h10a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3z', 'M8 9h8', 'M8 13h8', 'M8 17h5'],
+      month: ['M6 7h.01', 'M12 7h.01', 'M18 7h.01', 'M6 12h.01', 'M12 12h.01', 'M18 12h.01', 'M6 17h.01', 'M12 17h.01'],
+      year: ['M5 3h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z', 'M15 3h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z',
+        'M5 13h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2z', 'M15 13h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2z'],
+    };
+    function openViews() {
+      const body = frame.push({ id: 'views', title: 'Calendar' });
+      body.classList.add('wc-cal-body');
+      const box = make('div', 'wc-cal-views');
+      const tiles = make('div', 'wc-cal-vtiles');
+      for (const [id, label] of [['day', 'Day'], ['month', 'Month'], ['year', 'Year']]) {
+        const t = make('button', `wc-cal-vtile${view === id || (id === 'day' && view === 'week') ? ' is-on' : ''}`);
+        t.type = 'button';
+        t.append(S().markSvg(VIEW_ICONS[id], 24, id === 'month' ? 3 : 2), make('span', '', label));
+        t.addEventListener('click', () => { frame.pop(); setView(id === 'day' ? 'day' : id); });
+        tiles.appendChild(t);
+      }
+      const rows = [['meetings', 'Meetings'], ['reminders', 'Reminders'], ['done', 'Done reminders']].map(([k, title]) => S().settingRow({ title, id: k,
+        toggle: { on: show[k] !== false, onChange: (on) => {
+          show = Object.assign({}, show, { [k]: on });
+          try { localStorage.setItem(SHOW_KEY, JSON.stringify(show)); } catch (_) { /* memory only */ }
+          mates.tell('show', show);
+          paint();
+        } } }));
+      box.append(S().settingsGroup('View', [tiles]), S().settingsGroup('Show', [S().settingsBlock(rows)]));
+      body.appendChild(box);
+    }
+
+    // ── «+»: a new meeting, reminder or alarm on the chosen day, in the same tile ──
+    function newMenu(anchor) {
+      UI().menu(anchor, [
+        { label: 'Meeting', svg: mark('calendar', 18), onSelect: () => openNew('meeting') },
+        { label: 'Reminder', svg: mark('bell', 18), onSelect: () => openNew('reminder') },
+        { label: 'Alarm', svg: mark('clock', 18), onSelect: () => openNew('alarm') },
+      ]);
+    }
+
+    // ── the circle of a reminder (one way on every screen; В7.141) ──
+    const refusalWords = (err) => (err && err.status ? String(err.message || '') : 'No connection to the Lex server.');
     function pressCircle(e, r) {
       const item = e.item;
       if (!item || leaving.has(item) || e.readonly) return;
@@ -1266,7 +1470,9 @@
       let undone = false;
       seenAhead.add(item);
       leaving.add(item);
-      r.press(() => { if (leaving.delete(item)) paint(); });
+      const keep = show.done;   // with «Done reminders» the row stays, filled and struck through
+      // Kept: filled and struck through where it stands — nothing is drawn anew, nothing under it moves.
+      if (keep) { r.check(); r.el.classList.add('is-closed'); leaving.delete(item); } else r.press(() => { if (leaving.delete(item)) paint(); });
       deps.call('', null, { op: 'seen', item, note: 'Геннадий в календаре Lex', lex: { command: S().newOpId() } })
         .then(() => mates.tell('changed'))
         .catch((err) => {
@@ -1289,273 +1495,527 @@
           .catch((err) => UI().toast(refusalWords(err), { error: true }));
       } } });
     }
+    // A seen one shown under «Done reminders»: its filled circle takes the mark off.
+    function unsee(e) {
+      if (!e.item || e.readonly) return;
+      seenAhead.delete(e.item);
+      if (data) for (const x of data.events) if (x.item === e.item) { x.seen = null; x.done = null; }
+      paint();
+      deps.call('', null, { op: 'seen', item: e.item, undo: true, note: 'Геннадий снял отметку в Lex', lex: { command: S().newOpId() } })
+        .then(() => { mates.tell('changed'); return read(true); })
+        .catch((err) => UI().toast(refusalWords(err), { error: true }));
+    }
 
-    // Month: the grid of the month, the list of the chosen day under it. A press on a number — its day under the grid; on
-    // the chosen one again — that day by the hours.
-    function paintMonth() {
+    // ── the cards (В7.162): a meeting and a reminder in the same tile, the arrow back ──
+    let card = null;          // { id, body, e, draft, isNew, open: index of the alert open, src: bool }
+    const personCards = new Map(); // chat_key → { card } of person-card: asked once per person
+    const sendOf = (e) => { const s = e && e.person && (e.person.channel || (e.messages && e.messages.channel)); return CHANNEL_NAMES[s] || null; };
+    function openEvent(e, opts) {
+      if (card && frame.screen === 'card') frame.pop();
+      const body = frame.push({ id: 'card', title: e.kind === 'reminder' ? 'Reminder' : e.kind === 'alarm' ? 'Alarm' : isGoogle(e) ? 'Google Calendar' : 'Meeting' });
+      body.classList.add('wc-cal-body');
+      card = { body, e, draft: draftOf(e), isNew: false, open: -1, src: false, cancelled: !!(opts && opts.cancelled), alerts: null };
+      paintCard();
+      tickCard();
+    }
+    function openNew(kind) {
+      const e = newEvent(kind);
+      if (card && frame.screen === 'card') frame.pop();
+      const body = frame.push({ id: 'card', title: kind === 'reminder' ? 'New reminder' : kind === 'alarm' ? 'New alarm' : 'New meeting' });
+      body.classList.add('wc-cal-body');
+      card = { body, e, draft: draftOf(e), isNew: true, open: -1, src: false, alerts: null };
+      paintCard();
+      const t = body.querySelector('.wc-cal-ctitle');
+      if (t) t.focus();
+    }
+    frame.onMoved(() => { if (card && frame.screen !== 'card' && frame.screen !== 'people') card = null; });
+    function newEvent(kind) {
       const now = new Date();
-      const box = make('div', 'wc-cal-month');
-      box.appendChild(monthGrid(selected, {
-        size: 'big', chosen: selected, now, busy,
-        onPick: (d) => (sameDay(d, selected) ? pick(d, 'day') : pick(d)),
-      }));
-      const list = make('div', 'wc-cal-list');
-      list.appendChild(make('div', 'wc-cal-list-head', dayTitle(selected, now)));
-      const events = eventsOn(selected);
-      if (data && !events.length) list.appendChild(make('div', 'wc-cal-nothing', 'Nothing here'));
-      for (const e of events) {
-        const past = (isPill(e) ? e.start : endOf(e)) < now && !e.allDay;
-        const row = make('button', `wc-cal-row${past ? ' is-past' : ''}${isPill(e) || isGoogle(e) || isStudent(e) ? ' is-plate' : ''}${e.done ? ' is-done' : ''}`);
-        row.type = 'button';
-        row.setAttribute('aria-label', `${span(e)}, ${headline(e)}${e.done ? ', done' : ''}${isStudent(e) ? ", student's schedule" : ''}`);
-        const icon = make('span', 'wc-cal-row-mark');
-        icon.appendChild(kindMark(e, 12));
-        row.append(make('span', 'wc-cal-row-time', e.allDay ? 'all day' : hm(e.start)), icon, make('span', 'wc-cal-row-name', headline(e)));
-        const sent = sentWord(e);
-        if (sent && sent.failed) row.appendChild(make('span', 'wc-cal-row-bad', 'Not sent'));
-        row.addEventListener('click', () => openEvent(e));
-        list.appendChild(row);
+      let start = sameDay(selected, now) ? new Date(now.getFullYear(), now.getMonth(), now.getDate(), Math.min(now.getHours() + 1, 23), 0)
+        : new Date(selected.getFullYear(), selected.getMonth(), selected.getDate(), 10, 0);
+      if (start < now) start = new Date(now.getTime() + 3600000);
+      const minutes = Math.max(15, Number(settings && settings.minutes) || 60);
+      return { id: 'new', kind, source: 'own', start, end: kind === 'meeting' ? new Date(start.getTime() + minutes * 60000) : null,
+        readonly: false, item: null, occurrence: null, title: '', details: null, done: null, seen: null, allDay: false, person: null,
+        deal: null, about: null, place: kind === 'meeting' ? (FORM_PLACES.includes(settings && settings.place) ? settings.place : 'unknown') : null,
+        link: null, repeatDays: [], repeatUntil: null, remindMinutes: null, notifyPerson: null, loud: kind === 'alarm', gennady: true,
+        messages: null, origin: null, googleURL: null, twin: null, version: null, alerts: null, alertsAuto: true, allDayReminder: false };
+    }
+    function draftOf(e) {
+      return { title: e.title, start: e.start, end: e.end || new Date(e.start.getTime() + 3600000), repeatDays: e.repeatDays.slice(),
+        repeatUntil: e.repeatUntil, place: e.place || 'unknown', link: e.place === 'link' ? (e.link || '') : '', person: e.person,
+        loud: !!e.loud, allDayReminder: !!e.allDayReminder, command: S().newOpId() };
+    }
+    // The alerts the card shows and edits: the read's, else those of the old fields.
+    const alertsKnown = () => !!(data && data.events.some((x) => Array.isArray(x.alerts)));
+    function cardAlerts() {
+      if (!card.alerts) {
+        const e = card.e;
+        card.alerts = (Array.isArray(e.alerts) ? e.alerts : card.isNew ? [] : alertsFromOld(e, settings)).map((a) => Object.assign({}, a));
       }
-      box.appendChild(list);
-      viewHost.appendChild(box);
+      return card.alerts;
+    }
+    // After a read: the record open in the card, drawn again when what the base says about it changed.
+    function refreshCard() {
+      if (!card || card.isNew || !data) return;
+      const now = data.events.find((x) => x.id === card.e.id) || data.events.find((x) => x.item && x.item === card.e.item && x.occurrence === card.e.occurrence);
+      if (!now || JSON.stringify(now) === JSON.stringify(card.e)) return;
+      if (card.body.contains(document.activeElement) && document.activeElement.matches('input, textarea')) return;
+      card.e = now;
+      card.draft = draftOf(now);
+      card.alerts = null;
+      paintCard();
+    }
+    // A change of a field: a new record keeps it until «Add»; a record of the base is written at once (op update with what
+    // changed only), the calendar read again, the card drawn from what the base says.
+    let saving = 0;
+    async function change(patch, fields) {
+      Object.assign(card.draft, patch);
+      if (card.isNew) { paintCard(); return; }
+      const e = card.e;
+      if (!e.item || e.readonly) return;
+      const body = Object.assign({ op: 'update', item: e.item, lex: { command: S().newOpId() } }, fields);
+      const mine = ++saving;
+      paintCard();
+      try {
+        await deps.call('', null, body);
+        mates.tell('changed');
+      } catch (err) {
+        if (mine === saving) cardError(refusalWords(err));
+        card.draft = draftOf(e);
+        card.alerts = null;
+        paintCard();
+        return;
+      }
+      await read(true).catch(() => {});
+    }
+    function cardError(text) {
+      const n = card && card.body.querySelector('.wc-cal-error');
+      if (n) { n.textContent = text; n.hidden = !text; }
+    }
+    // The alerts written: the whole list where the base knows them; else the old fields of the first one.
+    function saveAlerts() {
+      const list = cardAlerts();
+      if (card.isNew) { paintCard(); return; }
+      if (alertsKnown() || Array.isArray(card.e.alerts)) {
+        change({}, { alerts: list.map((a) => Object.assign(a.id ? { id: a.id } : {}, { minutes: a.minutes, send: a.send, link: a.send === 'link' ? a.link : null, loud: !!a.loud })) });
+        return;
+      }
+      const first = list.find((a) => a.id !== 'link') || null;
+      const f = { remind_minutes: first ? first.minutes : 0, loud: !!(first && first.loud) };
+      if (card.e.person) f.notify_person = !!list.find((a) => a.send !== 'none');
+      change({}, f);
     }
 
-    // Year: twelve months, three in a row; the current month's name in `--attention`, today in the circle. A press on a
-    // month — its grid.
-    function paintYear() {
+    function paintCard() {
+      if (!card) return;
+      const { e, draft: d, isNew } = card;
       const now = new Date();
-      const box = make('div', 'wc-cal-year');
-      for (let m = 0; m < 12; m++) {
-        const month = new Date(selected.getFullYear(), m, 1);
-        const current = now.getFullYear() === month.getFullYear() && now.getMonth() === m;
-        const b = make('button', `wc-cal-year-month${current ? ' is-now' : ''}`);
-        b.type = 'button';
-        b.setAttribute('aria-label', monthWords(month));
-        b.appendChild(monthGrid(month, { size: 'year', now, head: MONTH[m] }));
-        b.addEventListener('click', () => pick(current ? now : month, 'month'));
-        box.appendChild(b);
-      }
-      viewHost.appendChild(box);
-    }
-
-    // The Mac's left column: what to show, and the grid of the month — a press on a number shows its week.
-    // Drawn anew only when what it shows changed (the motion check reminder-circle: the month was drawn again on every
-    // painting of the list).
-    let sideSaid = '';
-    let gridSaid = '';
-    const sideTop = make('div', 'wc-cal-side-top');
-    let sideGrid = null;
-    function paintSide() {
-      side.hidden = !wide;
-      if (!wide) { if (sideSaid || gridSaid) { side.replaceChildren(); sideSaid = ''; gridSaid = ''; sideGrid = null; } return; }
-      if (sideTop.parentNode !== side) side.prepend(sideTop);
-      // The reminders and the alarms are the lists' now (2026-12-09): Calendar turns on and off its meetings and Google;
-      // the lists have only the month on the left.
-      const said = [mode, shown.meeting, shown.google].join('|');
-      if (said !== sideSaid) {
-        sideSaid = said;
-        const toggle = (key, title) => S().settingRow({
-          title, id: key,
-          toggle: { on: shown[key] !== false, onChange: (on) => {
-            shown[key] = on;
-            try { localStorage.setItem(SHOWN_KEY, JSON.stringify(shown)); } catch (_) { /* this device only */ }
-            mates.tell('shown', shown);
-            paint();
-          } },
-        });
-        sideTop.replaceChildren(...(mode === 'calendar'
-          ? [S().groupLabel('Calendars'), S().settingsBlock([toggle('meeting', 'Meetings'), toggle('google', 'Google · read only')])] : []));
-      }
-      // The month: drawn anew only when what it shows changed (the motion checks reminder-circle and calendar-modes).
-      const g0 = monthGridStart(selected);
-      const busyKeys = [];
-      // The dot of a day: anything on it — a meeting or a reminder — whatever the switcher shows (the month stays as it is).
-      const busyAny = (k) => { const d = fromKey(k); return !!d && (eventsOn(d).length > 0 || listOnAll(d)); };
-      for (let i = 0; i < 42; i++) { const k = dayKey(addDays(g0, i)); if (busyAny(k)) busyKeys.push(i); }
-      const week = cur() === 'week';
-      const gs = [dayKey(selected), week, dayKey(new Date()), busyKeys.join(',')].join('|');
-      if (gs === gridSaid && sideGrid && sideGrid.parentNode === side) return;
-      gridSaid = gs;
-      const ws = week ? [weekStart(selected), addDays(weekStart(selected), 6)] : null;
-      const grid = monthGrid(selected, { size: 'small', now: new Date(), busy: busyAny, week: ws, head: monthWords(selected),
-        onPick: (d) => pick(d, mode === 'calendar' ? 'week' : cur()) });
-      if (sideGrid && sideGrid.parentNode === side) side.replaceChild(grid, sideGrid); else side.appendChild(grid);
-      sideGrid = grid;
-    }
-
-    // ── the sheet of a record (CalEvent) ──────────────────────────────────────────────────────────────────────
-    let sheet = null;
-    // Its own sheet only: the window has one place for a sheet, another calendar may hold it now.
-    const closeSheet = () => { if (sheet) { const s = sheet; sheet = null; if (s.body.isConnected) s.close(); } };
-    function copyButton(label, text, icon) {
-      const b = M().button({ label, icon: mark(icon || 'copy', 16) });
-      b.addEventListener('click', async () => {
-        let ok = false;
-        try { await navigator.clipboard.writeText(text); ok = true; } catch (_) { ok = false; }
-        if (!ok) return;
-        const words = b.querySelector('.lex-btn-words');
-        words.textContent = 'Copied';
-        setTimeout(() => { words.textContent = label; }, 1500);
-      });
-      return b;
-    }
-    const label = (text) => make('div', 'wc-cal-sheet-label', text);
-    function eventBody(e, cancelled) {
-      const out = [];
-      const now = new Date();
+      const top = card.body.scrollTop;
+      const box = make('div', `wc-cal-card is-${e.kind}`);
+      const ro = e.readonly || isGoogle(e);
       // The decision on top: a message to the person did not go.
-      const m = e.kind === 'meeting' && e.messages && e.messages.willSend ? e.messages : null;
-      const failedLink = m && m.link && m.link.state === 'failed' ? m.link : null;
-      const failedRem = m && m.reminder && m.reminder.state === 'failed' ? m.reminder : null;
-      const failed = failedLink || failedRem;
+      const failed = e.kind === 'meeting' && e.messages && e.messages.willSend && [e.messages.link, e.messages.reminder].find((s) => s && s.state === 'failed');
       if (failed) {
         const band = make('div', 'wc-cal-band');
         const t = make('div', 'wc-cal-band-title');
-        t.append(mark('alert', 16), document.createTextNode(failedLink ? 'The link did not go' : 'The reminder did not go'));
+        t.append(mark('alert', 16), document.createTextNode(failed === e.messages.link ? 'The link did not go' : 'The reminder did not go'));
         const reason = failed.reason ? String(failed.reason).replace(/[.\s]+$/, '') : '';
         band.append(t, make('div', 'wc-cal-band-line', reason ? `${reason}. Send it yourself.` : 'Send it yourself.'));
-        out.push(band);
+        box.appendChild(band);
       }
-      const top = make('div', 'wc-cal-sheet-top');
-      if (placedByBase(e)) {
-        const p = make('div', 'wc-cal-placed');
-        p.append(M().sparkle(12), document.createTextNode('Placed by the base'));
-        top.appendChild(p);
+      if (isStudent(e)) box.appendChild(make('div', 'wc-cal-placed wc-cal-student', STUDENT_LINE));
+      if (card.cancelled) box.appendChild(make('div', 'wc-cal-cancelled', 'The meeting was cancelled'));
+      // The title is edited right in the card (the boards Meet and Rem: no «⋯», no Edit).
+      // (a field of as many lines as the title takes: a long one wraps, as on the boards; Return ends the editing)
+      const title = make(ro ? 'div' : 'textarea', 'wc-cal-ctitle');
+      if (ro) title.textContent = headline(e);
+      else {
+        title.rows = 1;
+        title.value = d.title;
+        const fit = () => { title.style.height = 'auto'; title.style.height = `${title.scrollHeight}px`; };
+        title.addEventListener('input', fit);
+        requestAnimationFrame(fit);
+        title.placeholder = e.kind === 'meeting' ? 'Title' : 'What to remind';
+        title.setAttribute('aria-label', 'Title');
+        const commit = () => { const v = title.value.trim(); if (isNew) { d.title = title.value; return; } if (v && v !== e.title) change({ title: v }, { title: v }); else title.value = e.title; };
+        title.addEventListener('input', () => { if (isNew) d.title = title.value; });
+        title.addEventListener('change', commit);
+        title.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); title.blur(); } if (ev.key === 'Escape' && !isNew) { title.value = e.title; title.blur(); } });
       }
-      // A meeting without Gennady: his student's schedule, he is not at it; nothing rings for it.
-      if (isStudent(e)) top.appendChild(make('div', 'wc-cal-placed wc-cal-student', STUDENT_LINE));
-      if (cancelled) top.appendChild(make('div', 'wc-cal-cancelled', 'The meeting was cancelled'));
-      if (e.done) {
-        const d = make('div', 'wc-cal-done');
-        d.append(mark('check', 14), document.createTextNode(doneWords(e.done, now)));
-        top.appendChild(d);
-      }
-      top.appendChild(make('div', 'wc-cal-sheet-title', headline(e)));
-      top.appendChild(make('div', 'wc-cal-sheet-when', `${sheetDay(e.start, now)} · ${span(e)}`));
-      const fact = (icon, text) => { const n = make('div', 'wc-cal-fact'); n.append(mark(icon, 14), document.createTextNode(text)); return n; };
-      const rep = repeatWords(e.repeatDays, e.repeatUntil);
-      if (rep) top.appendChild(fact('repeat', rep));
-      if (e.kind === 'meeting' && e.remindMinutes != null) top.appendChild(fact('bell', remindWords(e.remindMinutes)));
-      if (e.loud && !isStudent(e)) top.appendChild(fact('bell', 'Rings like an alarm, even in silent mode'));
-      if (e.deal) top.appendChild(fact('deal', `Deal: ${e.deal}`));
-      out.push(top);
-      // A done reminder: «Mark as not done» (2026-12-08) — the iPhone's widget marks it with its circle, the sheet takes
-      // the mark off; the base rings it again in its time if that is ahead.
-      if (e.kind === 'reminder' && e.done && e.item && !e.readonly && !cancelled) {
-        const row = make('div', 'wc-cal-sheet-buttons');
-        const undo = M().button({ label: 'Mark as not done', icon: mark('undo', 16) });
-        undo.classList.add('wc-cal-undo-done');
-        undo.addEventListener('click', () => undoDone(e, undo));
-        row.appendChild(undo);
-        out.push(row);
-      }
-      // Join and Copy link; a meeting with no link says why.
-      if (e.kind === 'meeting' || (isGoogle(e) && e.link)) {
-        if (e.link && /^https?:\/\//i.test(e.link)) {
-          const row = make('div', 'wc-cal-sheet-buttons');
-          const join = M().button({ label: 'Join', main: true, icon: placeMark(e.place, 16) });
-          join.addEventListener('click', () => { try { global.open(e.link, '_blank', 'noopener'); } catch (_) { /* the shell */ } });
-          row.append(join, copyButton('Copy link', e.link));
-          out.push(row);
-        } else if (e.kind === 'meeting') {
-          out.push(make('div', 'wc-cal-sheet-note', !e.place ? 'No place chosen.' : e.place === 'unknown' ? 'Place not agreed — no link will be sent.' : 'This place has no link in the base settings: only the reminder goes to the person.'));
-        }
-      }
+      box.appendChild(title);
+      const when = make('div', 'wc-cal-cwhen');
+      const startD = d.start;
+      const whenWords = e.kind === 'meeting' || isGoogle(e)
+        ? `${sheetDay(startD, now)} · ${e.allDay ? 'all day' : `${hm(startD)}–${hm(d.end)}`}`
+        : `${sheetDay(startD, now)} · ${d.allDayReminder ? 'for the day' : hm(startD)}`;
+      when.appendChild(make('span', 'wc-cal-cwhen-words', whenWords));
+      const soon = !isNew && (e.kind === 'meeting' || isGoogle(e)) ? soonWords(e, now) : null;
+      if (soon) when.appendChild(make('span', 'wc-cal-tag', soon));
+      if (e.kind !== 'meeting' && e.done && e.seen) when.appendChild(make('span', 'wc-cal-tag is-go', `Done · ${hm(e.seen)}`));
+      box.appendChild(when);
+      if (e.kind === 'reminder' && !isNew && !ro && e.item) box.appendChild(doneButton(e));
+      if (e.kind === 'meeting' && !isStudent(e)) box.appendChild(personGroup(e, d));
+      if (e.kind === 'meeting' || isGoogle(e)) box.appendChild(timeGroup(e, d, ro));
+      else box.appendChild(whenGroup(e, d));
       // «Send it yourself»: the text of a message the base does not send itself, from the tap on its notification.
       const own = e.item && manual.get(e.item);
-      if (own) {
-        out.push(label('Send it yourself'));
-        const box = make('div', 'wc-cal-sheet-card');
-        box.append(make('div', 'wc-cal-quote', own), copyButton('Copy', own));
-        out.push(box);
-      }
-      // What goes to the person.
-      if (e.kind === 'meeting' && (e.person || e.messages)) {
-        out.push(label('Messages to the person'));
-        const ms = e.messages;
-        const ch = ms && CHANNEL_NAMES[ms.channel];
-        if (ms && ms.willSend && ms.test) out.push(make('div', 'wc-cal-sheet-note', `Check: the messages go to your test chat${ch ? ` in ${ch}` : ''}, not to the person.`));
-        const block = make('div', 'wc-cal-steps');
-        if (!ms) block.appendChild(make('div', 'wc-cal-step is-quiet', e.notifyPerson === false ? `Not sent: ${whyNot('off')}` : 'Reminder — queued'));
-        else if (!ms.willSend) block.appendChild(make('div', 'wc-cal-step is-quiet', `Not sent: ${whyNot(ms.whyNot)}`));
-        else {
-          for (const [name, s] of [['Reminder', ms.reminder], ['Link', ms.link]]) {
-            if (s) block.appendChild(stepRow(e, name, s, ch));
-          }
-        }
-        out.push(block);
-      }
-      // The details of a reminder: plain text, its lines kept (textContent — never HTML), before «From».
-      if (e.details) {
-        out.push(label('Details'));
-        const box = make('div', 'wc-cal-sheet-card');
-        box.appendChild(make('div', 'wc-cal-quote wc-cal-details', e.details));
-        out.push(box);
-      }
-      // Where it came from.
-      const words = e.origin && originWords(e.origin);
-      if (words) {
-        out.push(label('From'));
-        const box = make('div', 'wc-cal-sheet-card');
-        box.appendChild(make('div', 'wc-cal-origin', words));
-        if (e.origin.quote) box.appendChild(make('div', 'wc-cal-quote', `«${e.origin.quote}»`));
-        if (e.origin.url) {
-          const icon = (e.origin.channel && M().channel(e.origin.channel)) || mark('open', 16);
-          const b = M().button({ label: 'Open the chat', icon });
-          b.addEventListener('click', () => { try { global.open(e.origin.url, '_blank', 'noopener'); } catch (_) { /* the shell */ } });
-          box.appendChild(b);
-        }
-        out.push(box);
-      }
+      if (own) box.appendChild(group('Send it yourself', [make('div', 'wc-cal-msg', own), copyButton('Copy', own)]));
+      if (e.kind === 'meeting' && !isStudent(e)) box.appendChild(alertsGroup(e, d));
+      if (e.details) box.appendChild(group('Details', [make('div', 'wc-cal-msg', e.details)]));
+      const src = sourceNode(e);
+      if (src) box.appendChild(src);
       if (isGoogle(e)) {
-        out.push(make('div', 'wc-cal-sheet-note', 'A Google Calendar event: view only here.'));
+        box.appendChild(make('div', 'wc-cal-note', 'A Google Calendar event: view only here.'));
         if (e.googleURL) {
           const b = M().button({ label: 'Open in Google Calendar', icon: mark('calendar', 16) });
           b.addEventListener('click', () => { try { global.open(e.googleURL, '_blank', 'noopener'); } catch (_) { /* the shell */ } });
-          out.push(b);
+          box.appendChild(b);
         }
       }
-      return out;
+      const error = make('div', 'wc-cal-error');
+      error.hidden = true;
+      box.appendChild(error);
+      if (isNew) {
+        const add = M().button({ label: e.kind === 'meeting' ? 'Add meeting' : e.kind === 'alarm' ? 'Add alarm' : 'Add reminder', main: true });
+        add.classList.add('wc-cal-wide-btn');
+        add.addEventListener('click', () => create(add));
+        box.appendChild(add);
+      } else if (!ro && e.item && !card.cancelled) box.appendChild(deleteButton(e));
+      card.body.replaceChildren(box);
+      card.body.scrollTop = top;
     }
-    // One step of the messages to the person. A message that waits in the queue counts down, with «Don't send» under it
-    // (30.11.2026): the second it goes at is the base's, the seconds are drawn by the clock of this page.
-    const STEP_MARKS = { failed: 'alert', sent: 'check', cancelled: 'minus', skipped: 'minus' };
+    const group = (title, nodes) => { const g = S().settingsGroup(title, nodes); g.classList.add('wc-cal-group'); return g; };
+    function copyButton(label, text) {
+      const b = M().button({ label, icon: mark('copy', 16) });
+      b.addEventListener('click', async () => {
+        const ok = await navigator.clipboard.writeText(text).then(() => true, () => false);
+        if (!ok) return;
+        const w = b.querySelector('.lex-btn-words');
+        if (w) { w.textContent = 'Copied'; setTimeout(() => { w.textContent = label; }, 1500); }
+      });
+      return b;
+    }
+    // «Done» — the main button of a reminder; «Mark as not done» after it (the board Rem).
+    function doneButton(e) {
+      // «Done» — the main button of the board Rem: white (`--fg`) with the words of the ground; «Mark as not done» — framed.
+      const seen = isSeen(e);
+      const b = make('button', `wc-cal-done${seen ? ' is-undo' : ''}`, seen ? 'Mark as not done' : 'Done');
+      b.type = 'button';
+      b.addEventListener('click', async () => {
+        b.disabled = true;
+        const body = seen ? { op: 'seen', item: e.item, undo: true, note: 'Геннадий в карточке напоминалки в Lex' }
+          : { op: 'seen', item: e.item, note: 'Геннадий в карточке напоминалки в Lex' };
+        try {
+          await deps.call('', null, Object.assign(body, { lex: { command: S().newOpId() } }));
+          if (seen && e.done && !e.seen) await deps.call('', null, { op: 'done', item: e.item, undo: true, note: body.note, lex: { command: S().newOpId() } });
+          if (!seen) seenAhead.add(e.item); else seenAhead.delete(e.item);
+          mates.tell('changed');
+        } catch (err) { cardError(refusalWords(err)); b.disabled = false; return; }
+        await read(true).catch(() => {});
+      });
+      return b;
+    }
+    // A pill of a value (the boards Meet, Rem: «Tue, 15 Dec», «16:00»): the system's own picker of a day or an hour.
+    function valuePill(words, type, value, onPick, label) {
+      const b = make('label', 'wc-cal-val');
+      b.appendChild(make('span', 'wc-cal-val-words', words));
+      const input = make('input', 'wc-cal-val-input');
+      input.type = type;
+      input.value = value;
+      input.setAttribute('aria-label', label);
+      input.addEventListener('change', () => { if (input.value) onPick(input.value); });
+      input.addEventListener('click', () => { try { input.showPicker(); } catch (_) { /* the field takes the keys */ } });
+      b.appendChild(input);
+      return b;
+    }
+    const dateValue = (t) => `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`;
+    const atTime = (day, value) => { const [h, m] = String(value).split(':').map(Number); return new Date(day.getFullYear(), day.getMonth(), day.getDate(), h || 0, m || 0); };
+    function row(cls, nodes) { const n = make('div', `lex-setting wc-cal-row${cls ? ` ${cls}` : ''}`); n.append(...nodes.filter(Boolean)); return n; }
+    const rowIcon = (name) => { const s = make('span', 'wc-cal-row-icon'); if (name) s.appendChild(mark(name, 18)); return s; };
+    const rowWords = (t, sub) => { const w = make('span', 'wc-cal-row-words'); w.appendChild(make('span', 'wc-cal-row-title', t)); if (sub) w.appendChild(make('span', 'wc-cal-row-sub', sub)); return w; };
+    // Person (the board Meet): the card of the person — the letter, the name, who he is ›; under it a button for every
+    // channel of his — Telegram, WhatsApp, Profi.ru, Call (his card of person-card by `person.chat_key`; without the key —
+    // one button of the meeting's channel).
+    function personGroup(e, d) {
+      const p = d.person;
+      if (!p) {
+        if (!card.isNew) return make('span');
+        const add = S().settingRow({ title: 'Person', go: { value: 'Add', onClick: () => openPeople() } });
+        return group('Person', [S().settingsBlock([add])]);
+      }
+      const first = make('button', 'lex-setting wc-cal-row wc-cal-person');
+      first.type = 'button';
+      first.append(M().avatar(p.name, { size: 36 }), rowWords(p.name, p.line || (sendOf(e) ? `Client · ${sendOf(e)}` : null)));
+      if (p.chatKey || card.isNew) first.appendChild(S().markSvg(['M9 6l6 6-6 6'], 16, 2));
+      first.addEventListener('click', () => {
+        if (card.isNew) { openPeople(); return; }
+        if (p.chatKey && global.LexPerson && global.WcBus) global.LexPerson.open({ chatKey: p.chatKey, name: p.name, call: (body) => global.WcBus.call('WC_PERSON', { body }) });
+      });
+      const chips = make('div', 'lex-setting wc-cal-row wc-cal-chips');
+      // The channels of his card (person-card by `chat_key`), asked once per person while the calendar lives: a card
+      // drawn again (an alert opened, a field changed, a signal of the base) takes them from here, nothing asked.
+      const known = p.chatKey ? personCards.get(p.chatKey) : null;
+      const fromCard = (c) => {
+        const list = (Array.isArray(c.open) ? c.open : []).map((o) => chip(o.label, o.channel, () => global.open(o.url, '_blank', 'noopener')));
+        if (c.phone) {
+          const tel = 'tel:' + String(c.phone).replace(/[^\d+]/g, '');
+          list.push(chip('Call', null, () => { if (global.LexLinks && global.LexLinks.open) global.LexLinks.open(tel); else global.open(tel); }));
+        }
+        return list;
+      };
+      const ready = known && known.card ? fromCard(known.card) : [];
+      if (ready.length) chips.append(...ready);
+      else {
+        const one = CHANNEL_NAMES[p.channel];
+        if (one) chips.appendChild(chip(one === 'Профи.ру' ? 'Profi.ru' : one, null, e.origin && e.origin.channel === p.channel && e.origin.url ? () => global.open(e.origin.url, '_blank', 'noopener') : null));
+      }
+      if (p.chatKey && global.WcBus && !known) {
+        const entry = { card: null };
+        personCards.set(p.chatKey, entry);
+        global.WcBus.call('WC_PERSON', { body: { op: 'card', chatKey: p.chatKey } }).then((r) => {
+          const c = r && (r.card || r);
+          if (!c || typeof c !== 'object') { personCards.delete(p.chatKey); return; }
+          entry.card = c;
+          const list = fromCard(c);
+          if (list.length && chips.isConnected) chips.replaceChildren(...list);
+        }).catch(() => personCards.delete(p.chatKey));
+      }
+      return group('Person', [S().settingsBlock([first, chips.childNodes.length || p.chatKey ? chips : null])]);
+    }
+    function chip(label, channel, onClick) {
+      const b = make('button', 'wc-cal-chip');
+      b.type = 'button';
+      b.textContent = label;
+      if (onClick) b.addEventListener('click', onClick); else b.setAttribute('aria-disabled', 'true');
+      return b;
+    }
+    // Time and place (the board Meet): Starts — the day and the hour as pills; Ends; Repeat; the place with a small Join
+    // and the copy of its link (no big Join: «нахрена такая огромная»).
+    const REPEATS = [['never', 'Never'], ['day', 'Every day'], ['weekdays', 'Weekdays'], ['week', 'Every week']];
+    function timeGroup(e, d, ro) {
+      const rows = [];
+      const day = (v) => { const t = fromKey(v); if (!t) return; const len = d.end - d.start; const s = new Date(t.getFullYear(), t.getMonth(), t.getDate(), d.start.getHours(), d.start.getMinutes()); const en = new Date(s.getTime() + len); change({ start: s, end: en }, { start: s.toISOString(), end: en.toISOString() }); };
+      const startAt = (v) => { const len = d.end - d.start; const s = atTime(d.start, v); const en = new Date(s.getTime() + Math.max(15 * 60000, len)); change({ start: s, end: en }, { start: s.toISOString(), end: en.toISOString() }); };
+      const endAt = (v) => { let en = atTime(d.start, v); if (en <= d.start) en = addDays(en, 1); change({ end: en }, { end: en.toISOString() }); };
+      if (ro || e.allDay) rows.push(row('', [rowIcon('clock'), rowWords(e.allDay ? 'All day' : 'Starts'), make('span', 'wc-cal-val is-ro', e.allDay ? sheetDay(d.start, new Date()) : `${pillDay(d.start)} · ${hm(d.start)}`)]));
+      else {
+        rows.push(row('', [rowIcon('clock'), rowWords('Starts'), valuePill(pillDay(d.start), 'date', dateValue(d.start), day, 'The day'), valuePill(hm(d.start), 'time', hm(d.start), startAt, 'Starts at')]));
+        rows.push(row('', [rowIcon(null), rowWords('Ends'), valuePill(hm(d.end), 'time', hm(d.end), endAt, 'Ends at')]));
+        rows.push(repeatRow(d));
+      }
+      if (e.kind === 'meeting' || e.link) rows.push(placeRow(e, d, ro));
+      return group('Time and place', [S().settingsBlock(rows)]);
+    }
+    function repeatRow(d) {
+      const now = repeatWords(d.repeatDays, d.repeatUntil) || 'Never';
+      const r = S().settingRow({ title: 'Repeat', menu: { value: now, onOpen: (anchor) => UI().menu(anchor, REPEATS.map(([id, label]) => ({ label, onSelect: () => {
+        const days = id === 'day' ? [1, 2, 3, 4, 5, 6, 7] : id === 'weekdays' ? [1, 2, 3, 4, 5] : id === 'week' ? [wdOf(d.start) + 1] : [];
+        change({ repeatDays: days, repeatUntil: null }, { repeat: days.length ? { days } : null });
+      } }))) } });
+      r.prepend(rowIcon('repeat'));
+      r.classList.add('wc-cal-row');
+      return r;
+    }
+    function placeRow(e, d, ro) {
+      const place = d.place || 'unknown';
+      const st = settings || {};
+      const link = (card.isNew ? null : e.link) || (st.places && st.places[place]) || null;
+      // A link of its own with no place named (Google, a meeting of before): the link says where.
+      const own = !PLACE_NAMES[place] && !!link;
+      const name = own ? shortLink(link).split('/')[0] : PLACE_NAMES[place] || (place === 'unknown' ? 'Place not agreed' : 'Place');
+      const sub = own ? 'Own link' : place === 'unknown' ? 'Only the short message 5 minutes before' : link ? (e.link && e.place === 'link' ? shortLink(link) : 'Your link from settings') : 'No link in the base settings';
+      const words = make(ro ? 'span' : 'button', 'wc-cal-row-words wc-cal-place');
+      if (!ro) words.type = 'button';
+      words.append(make('span', 'wc-cal-row-title', name), make('span', 'wc-cal-row-sub', sub));
+      if (!ro) {
+        words.setAttribute('aria-haspopup', 'menu');
+        words.addEventListener('click', () => UI().menu(words, FORM_PLACES.filter((p) => p !== 'link').map((p) => ({ label: FORM_PLACE_NAMES[p], onSelect: () => change({ place: p }, { place: p }) }))));
+      }
+      const out = [rowIcon(place === 'link' ? 'link' : 'video'), words];
+      if (link && /^https?:\/\//i.test(link)) {
+        const join = make('button', 'wc-cal-join');
+        join.type = 'button';
+        join.textContent = 'Join';
+        join.addEventListener('click', () => { try { global.open(link, '_blank', 'noopener'); } catch (_) { /* the shell */ } });
+        const copy = S().iconButton('lex-section-icon wc-cal-copy', mark('copy', 18).outerHTML, 'Copy link', async () => {
+          const ok = await navigator.clipboard.writeText(link).then(() => true, () => false);
+          if (ok) UI().toast('Link copied');
+        });
+        out.push(join, copy);
+      }
+      return row('', out);
+    }
+    // When of a reminder (the board Rem): At a time / For the day; the date, the hour and its «Ring even in silent mode»;
+    // a reminder for the day has no ring and stands at the top of the day until it is ticked.
+    function whenGroup(e, d) {
+      const nodes = [];
+      if (e.kind === 'reminder') {
+        const seg = make('div', 'wc-cal-seg');
+        for (const [v, label] of [[false, 'At a time'], [true, 'For the day']]) {
+          const b = make('button', !!d.allDayReminder === v ? 'is-on' : '');
+          b.type = 'button';
+          b.textContent = label;
+          b.setAttribute('aria-pressed', String(!!d.allDayReminder === v));
+          b.addEventListener('click', () => {
+            if (!!d.allDayReminder === v) return;
+            // For the day: the date alone (the base's «ГГГГ-ММ-ДД», no ring); back to an hour — with its start (9:00 of that day).
+            const start = new Date(d.start.getFullYear(), d.start.getMonth(), d.start.getDate(), 9, 0);
+            change({ allDayReminder: v, start, loud: v ? false : d.loud }, v ? { all_day_reminder: true, start: dateValue(start) } : { all_day_reminder: false, start: start.toISOString() });
+          });
+          seg.appendChild(b);
+        }
+        nodes.push(seg);
+      }
+      const day = (v) => { const t = fromKey(v); if (!t) return; const s = new Date(t.getFullYear(), t.getMonth(), t.getDate(), d.start.getHours(), d.start.getMinutes()); change({ start: s }, { start: d.allDayReminder ? dateValue(s) : s.toISOString() }); };
+      const at = (v) => { const s = atTime(d.start, v); change({ start: s }, { start: s.toISOString() }); };
+      const rows = [row('', [rowIcon('clock'), rowWords('Date'), valuePill(sameDay(d.start, new Date()) ? `Today, ${d.start.getDate()} ${EN_MON[d.start.getMonth()]}` : pillDay(d.start), 'date', dateValue(d.start), day, 'The day')])];
+      if (!d.allDayReminder) {
+        rows.push(row('', [rowIcon(null), rowWords('Time'), valuePill(hm(d.start), 'time', hm(d.start), at, 'The time')]));
+        if (e.kind === 'alarm') rows.push(repeatRow(d));
+        else {
+          const loud = S().settingRow({ title: 'Ring even in silent mode', toggle: { on: !!d.loud, onChange: (on) => change({ loud: on }, { loud: on }) } });
+          loud.prepend(rowIcon('bell'));
+          loud.classList.add('wc-cal-row');
+          rows.push(loud);
+        }
+      }
+      nodes.push(S().settingsBlock(rows));
+      if (e.kind === 'reminder') nodes.push(S().settingsFoot(d.allDayReminder ? 'No alert at a time: it stays at the top of the day list until you tick it.' : `Lex reminds you at ${hm(d.start)}.`));
+      return group('When', nodes);
+    }
+    // Alerts (the board Meet, the contract `alerts`): as many as he likes, «Add alert»; each — when, «Also to <name>»
+    // (Nothing / Reminder / Link), the text that goes, its own «Ring even in silent mode», «Remove alert», «Done».
+    function alertsGroup(e, d) {
+      const list = cardAlerts();
+      const name = d.person ? d.person.name.split(/\s+/)[0] : null;
+      const ch = sendOf(e);
+      const nodes = [];
+      list.forEach((a, i) => {
+        const open = card.open === i;
+        const r = make('button', 'lex-setting wc-cal-row wc-cal-alert');
+        r.type = 'button';
+        const bell = rowIcon('bell');
+        if (a.send !== 'none') bell.classList.add('is-attention');
+        const sendWord = a.send === 'reminder' ? `You + reminder to ${name || 'the person'}` : a.send === 'link' ? `You + ${LINK_NAMES[a.link] || PLACE_NAMES[d.place] || 'the'} link to ${name || 'the person'}` : 'Only you';
+        const stateWord = a.send === 'none' ? null : a.state === 'sent' ? `sent${a.at ? ` at ${hm(a.at)}` : ''}` : a.state === 'cancelled' ? 'cancelled' : a.state === 'skipped' ? 'skipped' : null;
+        const sub = [sendWord, a.send !== 'none' && ch ? ch : null, a.loud ? 'rings on silent' : null, stateWord].filter(Boolean).join(' · ');
+        const words = rowWords(alertWhen(a, d.start), sub);
+        if (a.state === 'failed') words.appendChild(make('span', 'wc-cal-row-sub is-danger', `Not sent${a.whyNot ? `: ${whyNot(a.whyNot) === 'the base does not send' ? a.whyNot : whyNot(a.whyNot)}` : ''}`));
+        r.append(bell, words, S().markSvg(open ? ['M6 9l6 6 6-6'] : ['M9 6l6 6-6 6'], 16, 2));
+        r.setAttribute('aria-expanded', String(open));
+        r.addEventListener('click', () => { card.open = open ? -1 : i; paintCard(); });
+        nodes.push(r);
+        // The countdown before it goes to the person, with «Don't send» (30.11.2026, kept).
+        const s = a.action && a.state === 'queued' && a.at ? { at: a.at, state: a.state, action: a.action, reason: a.whyNot } : null;
+        if (s) nodes.push(stepRow(e, 'Before it goes to the person', s, ch));
+        if (open) nodes.push(alertEditor(e, d, a, i, name, ch));
+      });
+      if (!isGoogle(e)) {
+        const add = make('button', 'lex-setting wc-cal-row wc-cal-add');
+        add.type = 'button';
+        add.append(rowIcon('plus'), rowWords('Add alert'));
+        add.addEventListener('click', () => { list.push({ id: null, minutes: 30, send: 'none', link: null, loud: false }); card.open = list.length - 1; paintCard(); });
+        nodes.push(add);
+      }
+      const out = [S().settingsBlock(nodes)];
+      if (!alertsKnown() && list.filter((a) => a.id !== 'link').length > 1 && !card.isNew) out.push(S().settingsFoot('The base keeps one alert for now: the first one is written.'));
+      return group('Alerts', out);
+    }
+    function alertEditor(e, d, a, i, name, ch) {
+      const box = make('div', 'wc-cal-edit');
+      const set = (patch) => { Object.assign(a, patch); paintCard(); };
+      box.appendChild(make('span', 'wc-cal-edit-k', 'When'));
+      const times = make('div', 'wc-cal-chips-row');
+      for (const m of ALERT_TIMES) {
+        const b = make('button', `wc-cal-chip${a.minutes === m ? ' is-on' : ''}`);
+        b.type = 'button';
+        b.textContent = ALERT_TIME_WORDS[m];
+        b.addEventListener('click', () => set({ minutes: m }));
+        times.appendChild(b);
+      }
+      const custom = make('label', `wc-cal-chip is-custom${ALERT_TIMES.includes(a.minutes) ? '' : ' is-on'}`);
+      const ci = make('input', 'wc-cal-custom');
+      ci.type = 'number';
+      ci.min = '1';
+      ci.max = '10080';
+      ci.placeholder = 'Custom…';
+      ci.setAttribute('aria-label', 'Minutes before');
+      if (!ALERT_TIMES.includes(a.minutes)) ci.value = String(a.minutes);
+      ci.addEventListener('change', () => { const m = Math.round(Number(ci.value)); if (m > 0) set({ minutes: m }); });
+      custom.append(ci, make('span', 'wc-cal-custom-unit', 'min'));
+      times.appendChild(custom);
+      box.appendChild(times);
+      if (d.person) {
+        box.appendChild(make('span', 'wc-cal-edit-k', `Also to ${name}`));
+        const seg = make('div', 'wc-cal-seg');
+        for (const [k, label] of [['none', 'Nothing'], ['reminder', 'Reminder'], ['link', 'Link']]) {
+          const b = make('button', a.send === k ? 'is-on' : '');
+          b.type = 'button';
+          b.textContent = label;
+          b.addEventListener('click', () => set({ send: k, link: k === 'link' ? (a.link || null) : null }));
+          seg.appendChild(b);
+        }
+        box.appendChild(seg);
+        if (a.send === 'link') {
+          const links = make('div', 'wc-cal-chips-row');
+          for (const [k, label] of [[null, PLACE_NAMES[d.place] ? `${PLACE_NAMES[d.place]} (the meeting's)` : "The meeting's place"], ['zoom', 'Zoom'], ['telemost', 'Телемост'], ['own', 'Other link…']]) {
+            if (k && k === d.place) continue;
+            const b = make('button', `wc-cal-chip${a.link === k ? ' is-on' : ''}`);
+            b.type = 'button';
+            b.textContent = label;
+            b.addEventListener('click', () => set({ link: k }));
+            links.appendChild(b);
+          }
+          box.appendChild(links);
+        }
+        if (a.send !== 'none') {
+          box.appendChild(make('div', 'wc-cal-msg', a.text || (a.send === 'link' ? `${name}, the link to the call at ${hm(d.start)} goes here.` : `${name}, a reminder of the meeting at ${hm(d.start)}.`)));
+          box.appendChild(make('div', 'wc-cal-hint', `Goes to ${ch || 'the person'}. 5 minutes before, Lex asks you: Send or Don't send. That question is your alert.`));
+        }
+      }
+      const loud = S().settingRow({ title: 'Ring even in silent mode', toggle: { on: !!a.loud, onChange: (on) => { a.loud = on; } } });
+      loud.classList.add('wc-cal-edit-loud');
+      box.appendChild(loud);
+      const foot = make('div', 'wc-cal-edit-foot');
+      const rm = make('button', 'wc-cal-chip is-danger');
+      rm.type = 'button';
+      rm.textContent = 'Remove alert';
+      rm.addEventListener('click', () => { cardAlerts().splice(i, 1); card.open = -1; saveAlerts(); });
+      const done = make('button', 'wc-cal-chip is-main');
+      done.type = 'button';
+      done.textContent = 'Done';
+      done.addEventListener('click', () => { card.open = -1; saveAlerts(); });
+      foot.append(rm, done);
+      box.appendChild(foot);
+      return box;
+    }
+    // One step of a message to the person that waits in the queue: it counts down, with «Don't send» under it.
     function stepRow(e, name, s, ch) {
-      const bad = s.state === 'failed';
-      const n = make('div', `wc-cal-step${bad ? ' is-bad' : ''}`);
-      const words = make('span', '', stepWords(name, s, ch));
-      const line = make('div', 'wc-cal-step-line');
-      line.append(mark(STEP_MARKS[s.state] || 'clock', 16), words);
-      n.appendChild(line);
-      // Pressed too late: the row says what became of it, and why.
-      const late = !waits(s) && ['sending', 'sent'].includes(s.state) && refusals.get(s.action);
-      if (late) n.appendChild(make('div', 'wc-cal-step-refused', late));
-      if (!waits(s)) return n;
-      const stop = M().button({ label: 'Don\'t send', icon: mark('cross', 16) });
-      stop.classList.add('is-danger', 'wc-cal-danger', 'wc-cal-unsend');
+      const n = make('div', 'lex-setting wc-cal-row wc-cal-step');
+      const words = make('span', 'wc-cal-row-sub');
+      n.append(rowIcon('clock'), words);
+      const stop = make('button', 'wc-cal-chip is-danger wc-cal-unsend');
+      stop.type = 'button';
+      stop.textContent = 'Don\'t send';
       stop.addEventListener('click', () => unsend(e, s.action));
-      const refused = make('div', 'wc-cal-step-refused');
-      n.append(stop, refused);
+      n.appendChild(stop);
       n.__lexTick = () => {
         const now = new Date();
-        words.textContent = stepWords(name, s, ch, now);
+        const left = leftWords(s.at, now);
+        words.textContent = `${name}: ${left ? `goes in ${left}` : 'goes now'}${ch ? ` · ${ch}` : ''}${refusals.get(s.action) ? ` — ${refusals.get(s.action)}` : ''}`;
         stop.hidden = now >= s.at;
         stop.disabled = unsending === s.action;
-        refused.textContent = refusals.get(s.action) || '';
-        refused.hidden = !refused.textContent;
       };
       n.__lexTick();
       return n;
     }
-    // «Don't send»: the base takes the task off its queue, or says it is too late. Whatever it came to, the calendar is
-    // read again: the row says what the base says.
     let unsending = null;
     const refusals = new Map();
     async function unsend(e, action) {
       if (unsending) return;
       unsending = action;
       refusals.delete(action);
-      tickSteps();
       try {
         const r = await deps.call('/unsend', null, { action, item: e.item || undefined });
         if (!r || r.state !== 'cancelled') refusals.set(action, (r && r.text) || 'It was not cancelled. Try again.');
@@ -1564,484 +2024,129 @@
       }
       unsending = null;
       await read(true).catch(() => {});
-      tickSteps();
     }
-    function tickSteps() {
-      if (!sheet) return;
-      for (const n of sheet.body.querySelectorAll('.wc-cal-step')) if (n.__lexTick) n.__lexTick();
-    }
-    const DELETE = { meeting: ['Delete meeting', 'Delete the meeting?'], reminder: ['Delete reminder', 'Delete the reminder?'], alarm: ['Delete alarm', 'Delete the alarm?'] };
-    function openEvent(e, opts) {
-      opts = opts || {};
-      closeSheet();
-      let clock = null;
-      const s = UI().sheet(SHEET, kindTitle(e), sheetNodes(e, opts), () => { clearInterval(clock); if (sheet === s) sheet = null; });
-      s.body.classList.add('wc-cal-sheet');
-      sheet = s;
-      // The open sheet shows what the base says now: a message of it has gone, was cancelled, was put off. A check of the
-      // seconds of this page while a message counts down, one read after its second (the base's signal may be late).
-      s.shown = { event: e, opts };
-      let asked = null;
-      clock = setInterval(() => {
-        tickSteps();
-        const m = s.shown.event.messages;
-        const over = m && [m.reminder, m.link].find((x) => waits(x) && Date.now() > x.at.getTime() + 10000);
-        if (over && asked !== over.action) { asked = over.action; read(true).catch(() => {}); }
+    let cardClock = null;
+    function tickCard() {
+      if (cardClock) return;
+      cardClock = setInterval(() => {
+        if (!card || !card.body.isConnected) { clearInterval(cardClock); cardClock = null; return; }
+        for (const n of card.body.querySelectorAll('.wc-cal-step')) if (n.__lexTick) n.__lexTick();
       }, 1000);
     }
-    // After a read: the record open in the sheet, drawn again when what the base says about it changed.
-    function refreshSheet() {
-      const was = sheet && sheet.shown;
-      const now = was && data && data.events.find((x) => x.id === was.event.id);
-      if (!now || JSON.stringify(now) === JSON.stringify(was.event)) return;
-      was.event = now;
-      sheet.body.replaceChildren(...sheetNodes(now, was.opts));
-    }
-    function sheetNodes(e, opts) {
-      const nodes = eventBody(e, opts.cancelled);
-      const error = make('div', 'wc-cal-error');
-      error.hidden = true;
-      nodes.push(error);
-      if (!e.readonly && e.item && !opts.cancelled) {
-        const foot = make('div', 'wc-cal-sheet-foot');
-        const edit = M().button({ label: 'Edit', icon: mark('pencil', 16) });
-        edit.addEventListener('click', () => openForm(draftOf(e), false));
-        const [delWord, ask] = DELETE[e.kind] || DELETE.meeting;
-        const del = M().button({ label: delWord, icon: mark('trash', 16) });
-        del.classList.add('is-danger', 'wc-cal-danger');
-        del.addEventListener('click', async () => {
-          const repeating = e.repeatDays.length && e.occurrence && e.occurrence !== 'once';
-          if (repeating) {
-            UI().menu(del, [
-              { head: ask },
-              { label: 'Only this day', danger: true, onSelect: () => remove(e, e.occurrence, error) },
-              { label: 'All days', danger: true, onSelect: () => remove(e, null, error) },
-            ]);
-            return;
-          }
-          const yes = await UI().confirm(ask, e.kind === 'meeting' ? 'Unsent messages to the person will be cancelled.' : '',
-            { okText: 'Delete', cancelText: 'Cancel', danger: true });
-          if (yes) remove(e, null, error);
-        });
-        foot.append(edit, del);
-        nodes.push(foot);
+    // Where it came from: «Lex added it from Telegram · чт, 10 декабря ›» opens the quote and the button of the channel.
+    function sourceNode(e) {
+      const o = e.origin;
+      if (!o) return null;
+      const words = originWords(o);
+      if (!words) return null;
+      if (!card.src) {
+        const b = make('button', 'wc-cal-src');
+        b.type = 'button';
+        const via = o.kind === 'message' ? `Lex added it from ${CHANNEL_NAMES[o.channel] || 'a chat'}` : o.kind === 'call' ? 'Lex added it from a call' : 'You asked in a chat';
+        b.append(M().sparkle(12), make('span', 'wc-cal-src-words', `${via}${o.at ? ` · ${dayPlain(o.at)}` : ''}`), S().markSvg(['M9 6l6 6-6 6'], 16, 2));
+        b.addEventListener('click', () => { card.src = true; paintCard(); });
+        return b;
       }
-      return nodes;
+      const nodes = [make('div', 'wc-cal-hint', words)];
+      if (o.quote) nodes.push(make('div', 'wc-cal-quote', `«${o.quote}»`));
+      if (o.url) {
+        const b = M().button({ label: CHANNEL_NAMES[o.channel] || 'Open the chat', icon: (o.channel && M().channel(o.channel)) || mark('open', 16) });
+        b.addEventListener('click', () => { try { global.open(o.url, '_blank', 'noopener'); } catch (_) { /* the shell */ } });
+        nodes.push(b);
+      }
+      const block = make('div', 'wc-cal-from');
+      block.append(...nodes);
+      return group('From', [block]);
     }
-    async function remove(e, occurrence, error) {
+    const DELETE = { meeting: ['Delete meeting', 'Delete the meeting?'], reminder: ['Delete reminder', 'Delete the reminder?'], alarm: ['Delete alarm', 'Delete the alarm?'] };
+    function deleteButton(e) {
+      const [word, ask] = DELETE[e.kind] || DELETE.meeting;
+      const del = make('button', 'wc-cal-delete');
+      del.type = 'button';
+      del.textContent = word;
+      del.addEventListener('click', async () => {
+        if (e.repeatDays.length && e.occurrence && e.occurrence !== 'once') {
+          UI().menu(del, [{ head: ask }, { label: 'Only this day', danger: true, onSelect: () => remove(e, e.occurrence) }, { label: 'All days', danger: true, onSelect: () => remove(e, null) }]);
+          return;
+        }
+        const yes = await UI().confirm(ask, e.kind === 'meeting' ? 'Unsent messages to the person will be cancelled.' : '', { okText: 'Delete', cancelText: 'Cancel', danger: true });
+        if (yes) remove(e, null);
+      });
+      return del;
+    }
+    async function remove(e, occurrence) {
       const body = { op: 'delete', item: e.item, lex: { command: S().newOpId() } };
       if (occurrence && occurrence !== 'once') body.occurrence = occurrence;
       try {
         await deps.call('', null, body);
         mates.tell('changed');
-      } catch (err) {
-        error.textContent = refusalWords(err);
-        error.hidden = false;
-        return;
-      }
-      closeSheet();
+      } catch (err) { cardError(refusalWords(err)); return; }
+      if (frame.screen === 'card') frame.pop();
       await read(true).catch(() => {});
     }
-    const refusalWords = (err) => (err && err.status ? String(err.message || '') : 'No connection to the Lex server.');
-    // «Mark as not done»: the base's op `done` with `undo`; the calendar is read again and the sheet says what the base says.
-    let undoing = false;
-    async function undoDone(e, button) {
-      if (undoing) return;
-      undoing = true;
-      button.disabled = true;
-      const error = sheet && sheet.body.querySelector('.wc-cal-error');
-      if (error) error.hidden = true;
-      try {
-        await deps.call('', null, { op: 'done', item: e.item, undo: true, note: 'Геннадий в листе напоминалки в Lex', lex: { command: S().newOpId() } });
-        mates.tell('changed');
-      } catch (err) {
-        if (error) { error.textContent = refusalWords(err); error.hidden = false; }
-        button.disabled = false;
-        return;
-      } finally {
-        undoing = false;
-      }
-      await read(true).catch(() => {});
-    }
-
-    // ── the form (CalForm) ────────────────────────────────────────────────────────────────────────────────────
-    function newDraft(kind) {
-      const now = new Date();
-      let start;
-      if (sameDay(selected, now)) start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), Math.min(now.getHours() + 1, 23), 0);
-      else start = new Date(selected.getFullYear(), selected.getMonth(), selected.getDate(), 10, 0);
-      if (start < now) start = new Date(now.getTime() + 3600000);
-      const st = settings || {};
-      const minutes = Math.max(15, Number(st.minutes) || 60);
-      return {
-        kind, item: null, before: null, title: '', person: null, start, end: new Date(start.getTime() + minutes * 60000),
-        repeatDays: [], repeatUntil: null,
-        place: FORM_PLACES.includes(st.place) ? st.place : 'unknown', link: '',
-        remindMinutes: null, notifyPerson: null, loud: false,
-        command: S().newOpId(),
-      };
-    }
-    function draftOf(e) {
-      return {
-        kind: e.kind, item: e.item, before: e, title: e.title, person: e.person, start: e.start,
-        end: e.end || new Date(e.start.getTime() + 3600000), repeatDays: e.repeatDays.slice(), repeatUntil: e.repeatUntil,
-        place: e.place || 'unknown', link: e.place === 'link' ? (e.link || '') : '', remindMinutes: e.remindMinutes == null ? null : e.remindMinutes,
-        notifyPerson: e.notifyPerson, loud: e.loud, command: S().newOpId(),
-      };
-    }
-    const iso = (d) => d.toISOString();
-    const repeatField = (d) => (d.repeatDays.length ? (d.repeatUntil ? { days: d.repeatDays.slice().sort(), until: d.repeatUntil } : { days: d.repeatDays.slice().sort() }) : null);
-    // The fields of a new one, by the contract's names (CalDraft.fields).
-    function fieldsOf(d) {
-      const f = { kind: d.kind, title: d.title.trim(), start: iso(d.start), repeat: repeatField(d) };
-      if (d.kind === 'meeting') {
-        f.end = iso(d.end);
+    // «Add»: a new record of the base by the contract's names (CalDraft.fields); the same press again is the same command.
+    async function create(button) {
+      const { e, draft: d } = card;
+      const title = d.title.trim();
+      if (e.kind !== 'meeting' && !title) { cardError('Write the text of the reminder.'); return; }
+      if (e.kind === 'meeting' && d.end <= d.start) { cardError('The end is before the start.'); return; }
+      const f = { op: 'create', lex: { command: d.command }, kind: e.kind, title, start: d.start.toISOString(), repeat: d.repeatDays.length ? { days: d.repeatDays.slice().sort() } : null };
+      if (e.kind === 'meeting') {
+        f.end = d.end.toISOString();
         f.person = d.person ? d.person.id : null;
         f.place = d.place || null;
-        if (d.place === 'link') f.link = d.link.trim();
-        // Only Gennady's own choice goes: without it the base counts the time by how soon the meeting is.
-        if (d.remindMinutes != null) f.remind_minutes = d.remindMinutes;
-        if (d.person && d.notifyPerson != null) f.notify_person = d.notifyPerson;
+        const list = cardAlerts();
+        if (list.length && alertsKnown()) f.alerts = list.map((a) => ({ minutes: a.minutes, send: a.send, link: a.send === 'link' ? a.link : null, loud: !!a.loud }));
+        else if (list.length) { const a = list[0]; f.remind_minutes = a.minutes; f.loud = !!a.loud; if (d.person) f.notify_person = list.some((x) => x.send !== 'none'); }
       }
-      if (d.kind !== 'alarm') f.loud = !!d.loud;
-      return f;
-    }
-    // Only what changed since the form was opened (CalDraft.changes).
-    function changesOf(d) {
-      const e = d.before;
-      const all = fieldsOf(d);
-      const out = {};
-      if (d.title.trim() !== e.title) out.title = all.title;
-      if (Math.abs(d.start - e.start) >= 1000) out.start = all.start;
-      if (d.repeatDays.slice().sort().join() !== e.repeatDays.slice().sort().join()) out.repeat = all.repeat;
-      if (d.kind === 'meeting') {
-        if (Math.abs(d.end - (e.end || e.start)) >= 1000) out.end = all.end;
-        if ((d.person && d.person.id) !== (e.person && e.person.id)) out.person = all.person;
-        if (d.place !== e.place) out.place = all.place;
-        if (d.place === 'link' && d.link.trim() !== (e.link || '')) out.link = all.link;
-        if (d.remindMinutes != null && d.remindMinutes !== e.remindMinutes) out.remind_minutes = d.remindMinutes;
-        if (d.notifyPerson != null && d.notifyPerson !== e.notifyPerson) out.notify_person = d.notifyPerson;
+      if (e.kind === 'reminder') {
+        f.loud = !!d.loud;
+        // For the day (the contract of 15.12.2026): the date alone, no ring.
+        if (d.allDayReminder) { f.all_day_reminder = true; f.start = dateValue(d.start); f.loud = false; }
       }
-      if (d.kind !== 'alarm' && !!d.loud !== !!e.loud) out.loud = !!d.loud;
-      return out;
+      button.disabled = true;
+      try {
+        await deps.call('', null, f);
+        mates.tell('changed');
+      } catch (err) { cardError(refusalWords(err)); button.disabled = false; return; }
+      selected = dayStart(d.start);
+      if (frame.screen === 'card') frame.pop();
+      await read(true).catch(() => {});
     }
-    function problemOf(d) {
-      if (d.kind === 'reminder' && !d.title.trim()) return 'Write the text of the reminder.';
-      if (d.kind === 'meeting' && d.end <= d.start) return 'The end is before the start.';
-      if (d.kind === 'meeting' && d.place === 'link') {
-        const l = d.link.trim();
-        if (!l) return 'Paste the link of the call.';
-        if (!/^https?:\/\//i.test(l)) return 'The link starts with https://';
-      }
-      return null;
-    }
-    const snapshot = (d) => JSON.stringify(Object.assign({}, d, { before: null, command: null }));
-    const notifyOn = (d) => !!d.person && (d.notifyPerson == null ? true : d.notifyPerson);
-    function notifyNote(d) {
-      const p = d.person;
-      if (!p) return 'Without a person no messages go: only you are reminded.';
-      if (p.personal) return 'The base marks this person as personal: no messages go.';
-      if (!p.hasChat) return 'There is no chat with this person: the messages have nowhere to go.';
-      if (!notifyOn(d)) return 'Only you are reminded.';
-      if (p.channel === 'profi') return 'The reminder comes to you; on Профи.ру the base does not send itself — it sends you the text for the person in time.';
-      const ch = CHANNEL_NAMES[p.channel];
-      const test = settings && settings.base_mode === 'test' ? ' Now a check: it goes to your test chat, not to the person.' : '';
-      return `The reminder goes to you and to the person${ch ? ` in ${ch}` : ''}; the link — before the start.${test}`;
-    }
-    function placeNote(d) {
-      if (d.place === 'unknown') return 'Nothing agreed yet: the person gets only the short message 5 minutes before; if there is a chat with them, Lex offers you a question to send.';
-      if (d.place === 'link') return 'The link goes to the person before the start.';
-      const link = settings && settings.places && settings.places[d.place];
-      if (link) return `Permanent link from the base: ${shortLink(link)}`;
-      return `No permanent ${PLACE_NAMES[d.place] || ''} link in the base: only the reminder goes to the person.`;
-    }
-    // What «Auto» of the row «Remind» means: the base counts the time by how soon the meeting is (its ladder, `remind_rule`).
-    function remindLadderNote() {
-      const r = (settings && settings.remind_rule) || {};
-      const hours = (m) => (m % 60 === 0 ? `${m / 60} h` : `${m} min`);
-      const over = Number(r.long_over) || 300, from = Number(r.short_from) || 120;
-      const long = Number(r.long) || 60, short = Number(r.short) || 30;
-      return `The base counts it by how soon the meeting is: more than ${hours(over)} ahead — ${hours(long)} before; ${hours(from)} to ${hours(over)} — ${hours(short)} before; closer — only the short message 5 minutes before.`;
-    }
-    function loudNote(d) {
-      if (!d.loud) return 'Rings like an alarm even in silent mode.';
-      const when = d.kind === 'reminder' ? 'at the set time'
-        : d.remindMinutes == null ? 'at the time of the reminder'
-        : d.remindMinutes <= 0 ? 'at the start'
-        : (d.remindMinutes >= 60 ? 'an hour before the start' : `${d.remindMinutes} minutes before the start`);
-      return `The iPhone rings like an alarm ${when}, even in silent mode or Focus.`;
-    }
-    // A text field in the place of the value of a row of a setting (the common row has none: В7.59 menu, toggle, go).
-    function fieldRow(title, value, hint, onInput, o) {
-      const row = S().settingRow({ title });
-      const f = make(o && o.multi ? 'textarea' : 'input', 'wc-cal-input');
-      if (!(o && o.multi)) f.type = o && o.url ? 'url' : 'text';
-      else f.rows = 1;
-      f.value = value || '';
-      f.placeholder = hint || '';
-      f.setAttribute('aria-label', title);
-      f.addEventListener('input', () => {
-        onInput(f.value);
-        if (o && o.multi) {
-          // The row keeps its height while the field falls to one line to be measured: else the sheet loses that
-          // height for a moment and its scroll jumps on every letter.
-          const was = row.style.minHeight;
-          row.style.minHeight = `${row.offsetHeight}px`;
-          f.style.height = 'auto';
-          f.style.height = `${Math.min(f.scrollHeight, 5 * 20 + 4)}px`;
-          row.style.minHeight = was;
-        }
-      });
-      row.appendChild(f);
-      row.classList.add('has-field');
-      return row;
-    }
-    // The day and the time (CalendarForm.swift): a row whose value opens the choice under it — the browser's own day or
-    // hour, as the iPhone opens the system's month or wheel. Another day keeps the hours; a new start moves the end with
-    // it, keeping the length; the end earlier than the start is the next morning.
-    const dateValue = (t) => `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`;
-    const atTime = (day, value) => { const [h, m] = String(value).split(':').map(Number); return new Date(day.getFullYear(), day.getMonth(), day.getDate(), h || 0, m || 0); };
-    function moveDay(d, value) {
-      const day = fromKey(value);
-      if (!day) return;
-      const length = d.end - d.start;
-      d.start = new Date(day.getFullYear(), day.getMonth(), day.getDate(), d.start.getHours(), d.start.getMinutes());
-      d.end = new Date(d.start.getTime() + length);
-    }
-    function setStart(d, value) {
-      const length = d.end - d.start;
-      d.start = atTime(d.start, value);
-      d.end = new Date(d.start.getTime() + Math.max(15 * 60000, length));
-    }
-    function setEnd(d, value) {
-      let end = atTime(d.start, value);
-      if (end <= d.start) end = addDays(end, 1);
-      d.end = end;
-    }
-    // first — what the form held when it was opened by the person: a form opened again (Stay, back from «With») still
-    // asks before its changes are lost.
-    function openForm(d, isNew, first) {
-      closeSheet();
-      const start = first || snapshot(d);
-      const error = make('div', 'wc-cal-error');
-      error.hidden = true;
-      let saving = false;
-      let leaving = false;
-      let open = null;          // the choice open under its row: 'date' | 'start' | 'time'
-      const body = make('div', 'wc-cal-form');
-      const repaint = () => { body.replaceChildren(...rows()); };
-      const menuRow = (title, value, note, onOpen) => S().settingRow({ title, note, menu: { value, onOpen } });
-      const len = () => Math.round((d.end - d.start) / 60000);
-      const endNote = () => `Ends at ${hm(d.end)} · ${lengthWords(len())}`;
-      // The words of the rows of the day and the time as the choice under them changes, without drawing the form anew
-      // (the browser's choice stays open).
-      const shownRows = {};
-      // The fields of the open picker, to keep them in step with each other.
-      let shownPick = [];
-      function refresh() {
-        const put = (row, value, note) => {
-          if (!row) return;
-          const v = row.querySelector('.lex-setting-value-words');
-          if (v) v.textContent = value;
-          const n = row.querySelector('.lex-setting-note');
-          if (n && note != null) n.textContent = note;
-        };
-        put(shownRows.date, dayShortWords(d.start));
-        put(shownRows.start, hm(d.start), endNote());
-        put(shownRows.time, hm(d.start));
-        // The other field of the open picker follows (a new start moves the end); the one being typed in keeps its value.
-        for (const f of shownPick) {
-          if (f.el !== document.activeElement) f.el.value = f.get();
-        }
-      }
-      function pickRow(which, title, value, note) {
-        const row = S().settingRow({ title, note, go: { value, onClick: () => { open = open === which ? null : which; repaint(); } } });
-        row.classList.toggle('is-open', open === which);
-        shownRows[which] = row;
-        return row;
-      }
-      function picker(which) {
-        if (open !== which) return null;
-        shownPick = [];
-        const box = make('div', 'wc-cal-pick');
-        const field = (type, value, label, onSet) => {
-          const f = make('input', 'wc-cal-input wc-cal-native');
-          f.type = type;
-          f.value = value;
-          f.setAttribute('aria-label', label);
-          f.addEventListener('input', () => { if (f.value) { onSet(f.value); refresh(); } });
-          shownPick.push({ el: f, get: () => (type === 'date' ? dateValue(d.start) : label === 'Ends' ? hm(d.end) : hm(d.start)) });
-          return f;
-        };
-        const line = (label, f) => { const n = make('label', 'wc-cal-pick-line'); n.append(make('span', 'wc-cal-pick-label', label), f); return n; };
-        if (which === 'date') box.appendChild(line('Date', field('date', dateValue(d.start), 'Date', (v) => moveDay(d, v))));
-        else if (which === 'start') {
-          box.append(line('Starts', field('time', hm(d.start), 'Starts', (v) => setStart(d, v))),
-            line('Ends', field('time', hm(d.end), 'Ends', (v) => setEnd(d, v))));
-        } else {
-          box.appendChild(line('Time', field('time', hm(d.start), 'Time', (v) => { d.start = atTime(d.start, v); d.end = d.start; })));
-        }
-        return box;
-      }
-      function repeatMenu(anchor) {
-        const wd = WD[wdOf(d.start)];
-        const now = d.repeatDays.slice().sort().join();
-        const one = String(wdOf(d.start) + 1);
-        UI().menu(anchor, [
-          { label: 'Never', checked: now === '', onSelect: () => { d.repeatDays = []; d.repeatUntil = null; repaint(); } },
-          { label: 'Every day', checked: now === '1,2,3,4,5,6,7', onSelect: () => { d.repeatDays = [1, 2, 3, 4, 5, 6, 7]; repaint(); } },
-          { label: 'Weekdays', checked: now === '1,2,3,4,5', onSelect: () => { d.repeatDays = [1, 2, 3, 4, 5]; repaint(); } },
-          { label: `Every week, ${wd}`, checked: now === one, onSelect: () => { d.repeatDays = [Number(one)]; repaint(); } },
-        ]);
-      }
-      const repeatRow = () => menuRow('Repeat', repeatWords(d.repeatDays, d.repeatUntil) || 'Never', null, repeatMenu);
-      const dateRows = () => [pickRow('date', 'Date', dayShortWords(d.start)), picker('date')];
-      const timeRows = () => [pickRow('time', 'Time', hm(d.start)), picker('time')];
-      function rows() {
-        const out = [];
-        if (isNew) {
-          out.push(UI().tabs({
-            label: 'Kind', selected: d.kind,
-            items: [{ id: 'meeting', label: 'Meeting' }, { id: 'reminder', label: 'Reminder' }, { id: 'alarm', label: 'Alarm' }],
-            onSelect: (k) => { d.kind = k; open = null; if (k !== 'meeting') d.end = d.start; else if (d.end <= d.start) d.end = new Date(d.start.getTime() + 3600000); repaint(); },
-          }));
-        }
-        if (d.kind === 'meeting') {
-          out.push(S().settingsBlock([
-            S().settingRow({ title: 'With', go: { value: d.person ? d.person.name : 'No person', onClick: () => openPeople() } }),
-            fieldRow('About', d.title, d.person ? d.person.name : 'Topic', (v) => { d.title = v; }),
-          ]));
-          out.push(S().settingsBlock([
-            ...dateRows(),
-            pickRow('start', 'Starts', hm(d.start), endNote()), picker('start'),
-            repeatRow(),
-          ]));
-          const where = [menuRow('Where', FORM_PLACE_NAMES[d.place] || 'Not agreed', placeNote(d), (anchor) => {
-            UI().menu(anchor, FORM_PLACES.map((p) => ({
-              label: FORM_PLACE_NAMES[p], checked: d.place === p,
-              note: p === 'unknown' ? 'Ask the person later' : p === 'link' ? 'Paste the link of the call' : (settings && settings.places && settings.places[p] ? shortLink(settings.places[p]) : 'No permanent link in the base'),
-              svg: p === 'unknown' ? mark('calendar', 18) : placeMark(p, 18),
-              onSelect: () => { d.place = p; repaint(); },
-            })));
-          })];
-          if (d.place === 'link') where.push(fieldRow('Link', d.link, 'https://…', (v) => { d.link = v; }, { url: true }));
-          out.push(S().settingsBlock(where));
-          const notify = S().settingRow({ title: 'Messages to the person', note: notifyNote(d),
-            toggle: { on: notifyOn(d), onChange: (on) => { d.notifyPerson = on; repaint(); } } });
-          if (!d.person || d.person.personal || !d.person.hasChat) notify.input.disabled = true;
-          out.push(S().settingsBlock([
-            menuRow('Remind', remindLabel(d.remindMinutes), d.remindMinutes == null ? remindLadderNote() : null, (anchor) => {
-              // Auto only for a new meeting: a saved one cannot go back to the base's count. The value it holds stays in the list.
-              const list = isNew ? [null] : [];
-              if (d.remindMinutes != null && d.remindMinutes !== 30 && d.remindMinutes !== 60) list.push(d.remindMinutes);
-              UI().menu(anchor, list.concat([30, 60]).map((m) => ({
-                label: remindLabel(m), checked: d.remindMinutes === m, onSelect: () => { d.remindMinutes = m; repaint(); },
-              })));
-            }),
-            notify,
-            S().settingRow({ title: 'Break through silent mode', note: loudNote(d), toggle: { on: d.loud, onChange: (on) => { d.loud = on; repaint(); } } }),
-          ]));
-        } else if (d.kind === 'reminder') {
-          out.push(S().settingsBlock([fieldRow('Text', d.title, 'Reminder', (v) => { d.title = v; }, { multi: true })]));
-          out.push(S().settingsBlock([...dateRows(), ...timeRows(), repeatRow()]));
-          out.push(S().settingsBlock([
-            S().settingRow({ title: 'Break through silent mode', note: loudNote(d), toggle: { on: d.loud, onChange: (on) => { d.loud = on; repaint(); } } }),
-          ]));
-        } else {
-          out.push(S().settingsBlock([fieldRow('Label', d.title, 'Optional', (v) => { d.title = v; })]));
-          out.push(S().settingsBlock([...dateRows(), ...timeRows(), repeatRow()]));
-          out.push(make('div', 'wc-cal-sheet-note', 'Rings like an alarm — even in silent mode or Focus. Turn it off for all alarms: Settings → Notifications → Alarms.'));
-        }
-        out.push(error);
-        return out;
-      }
-      async function save() {
-        if (saving) return;
-        const problem = problemOf(d);
-        if (problem) { error.textContent = problem; error.hidden = false; return; }
-        error.hidden = true;
-        let body2;
-        if (d.item && d.before) {
-          const ch = changesOf(d);
-          if (!Object.keys(ch).length) { leaving = true; closeSheet(); return; }
-          body2 = Object.assign({ op: 'update', item: d.item, lex: { command: d.command } }, ch);
-        } else {
-          body2 = Object.assign({ op: 'create', lex: { command: d.command } }, fieldsOf(d));
-        }
-        saving = true;
-        go.disabled = true;
+    // People of the base for a new meeting: the list in the same tile, a pick comes back to the card.
+    function openPeople() {
+      const body = frame.push({ id: 'people', title: 'Person' });
+      body.classList.add('wc-cal-body');
+      const search = make('input', 'wc-cal-search');
+      search.type = 'search';
+      search.placeholder = 'Search';
+      search.setAttribute('aria-label', 'Search');
+      const list = make('div', 'lex-section-list wc-cal-people');
+      const back = (p) => { if (p !== undefined && card) { card.draft.person = p; } frame.pop(); paintCard(); };
+      let asked = 0;
+      async function find() {
+        const mine = ++asked;
+        let people = [];
         try {
-          await deps.call('', null, body2);
-          mates.tell('changed');
-        } catch (err) {
-          // The same press again is the same command: a second meeting does not come of it.
-          error.textContent = refusalWords(err);
-          error.hidden = false;
-          return;
-        } finally {
-          saving = false;
-          go.disabled = false;
+          const r = await deps.call('/people', { q: search.value.trim(), limit: '12' });
+          people = Array.isArray(r && r.people) ? r.people.map(personOf).filter(Boolean) : [];
+        } catch (_) { people = []; }
+        if (mine !== asked) return;
+        const rowsOut = [S().row({ id: 'none', title: 'No person', onClick: () => back(null) })];
+        for (const p of people) {
+          const marks = [p.personal ? 'personal' : null, !p.hasChat ? 'no chat' : null].filter(Boolean).join(' · ');
+          rowsOut.push(S().row({ id: p.id, title: p.name, sub: [p.line, marks].filter(Boolean).join(' · ') || null, onClick: () => back(p) }));
         }
-        leaving = true;
-        closeSheet();
-        await read(true).catch(() => {});
+        list.replaceChildren(...rowsOut);
       }
-      // People of the base: «With» opens the list in the same sheet; a pick comes back to the form.
-      function openPeople() {
-        leaving = true;
-        closeSheet();
-        const search = make('input', 'wc-cal-input wc-cal-search');
-        search.type = 'search';
-        search.placeholder = 'Search';
-        search.setAttribute('aria-label', 'Search');
-        const list = make('div', 'lex-section-list wc-cal-people');
-        const back = (p) => { if (p !== undefined) { d.person = p; d.notifyPerson = null; } leaving = true; closeSheet(); openForm(d, isNew, start); };
-        let asked = 0;
-        async function find() {
-          const mine = ++asked;
-          let people = [];
-          try {
-            const r = await deps.call('/people', { q: search.value.trim(), limit: '12' });
-            people = Array.isArray(r && r.people) ? r.people.map(personOf).filter(Boolean) : [];
-          } catch (_) { people = []; }
-          if (mine !== asked) return;
-          const rowsOut = [S().row({ id: 'none', title: 'No person', onClick: () => back(null) })];
-          for (const p of people) {
-            const marks = [p.personal ? 'personal' : null, !p.hasChat ? 'no chat' : null].filter(Boolean).join(' · ');
-            rowsOut.push(S().row({ id: p.id, title: p.name, sub: [p.line, marks].filter(Boolean).join(' · ') || null, onClick: () => back(p) }));
-          }
-          list.replaceChildren(...rowsOut);
-        }
-        let timer = null;
-        search.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(find, 250); });
-        const s = UI().sheet(SHEET, 'With', [search, list], () => { if (sheet === s) { sheet = null; if (!leaving) back(); } leaving = false; });
-        s.body.classList.add('wc-cal-sheet');
-        sheet = s;
-        leaving = false;
-        find();
-        search.focus();
-      }
-      const go = M().button({ label: 'Save', main: true });
-      go.classList.add('wc-cal-save');
-      go.addEventListener('click', save);
-      repaint();
-      const foot = make('div', 'wc-cal-sheet-foot is-save');
-      foot.appendChild(go);
-      const title = isNew ? 'New' : (KIND_TITLES[d.kind] || 'Meeting');
-      const s = UI().sheet(SHEET, title, [body, foot], async () => {
-        if (sheet === s) sheet = null;
-        if (leaving) { leaving = false; return; }
-        // Closed with changes: asked first; Stay brings the form back as it was.
-        if (snapshot(d) !== start) {
-          const yes = await UI().confirm('Discard the changes?', '', { okText: 'Discard', cancelText: 'Stay', danger: true });
-          if (!yes) openForm(d, isNew, start);
-        }
-      });
-      s.body.classList.add('wc-cal-sheet', 'is-form');
-      sheet = s;
+      let timer = null;
+      search.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(find, 250); });
+      body.append(search, list);
+      find();
+      search.focus();
     }
 
-    // ── the size of the window ────────────────────────────────────────────────────────────────────────────────
+    // ── the size of the tile: the month over the whole of a wide one ──
     let lastW = 0;
     let lastH = 0;
     const ro = new ResizeObserver(() => {
@@ -2050,24 +2155,19 @@
       if (!w || !h || (w === lastW && h === lastH)) return;
       lastW = w;
       lastH = h;
-      const nowWide = w >= WIDE;
-      if (nowWide !== wide) {
-        wide = nowWide;
-        // The Mac's grid has no «3 days»: its week is wide enough (the lists keep theirs).
-        if (wide && view === 'three') view = 'week';
-      }
-      paint();
+      wideMonth = w >= WIDE_MONTH;
+      if (frame.isShown()) paint();
     });
     ro.observe(frame.el);
-    // «Now» moves by itself while the section is on the screen.
+    // «Now» moves by itself while the section is on the screen (the day's scale has its own minute; the rest at the minute).
     let clock = null;
-    const tick = () => { if (frame.isShown() && (mode !== 'calendar' || (view !== 'month' && view !== 'year'))) paint(); };
+    const tick = () => { if (frame.isShown() && frame.screen === 'home' && view !== 'year') paint(); };
 
     return {
       el: frame.el,
       stopOpening: frame.stopOpening,
       async show(opts) {
-        if (!(opts && opts.back)) { frame.reset(); }
+        if (!(opts && opts.back)) frame.reset();
         frame.enter();
         if (!clock) clock = setInterval(tick, 60000);
         paint();
@@ -2082,7 +2182,6 @@
       async warm() { if (!frame.isShown()) await read(false); },
       hide() {
         frame.unwatch();
-        closeSheet();
         if (clock) { clearInterval(clock); clock = null; }
         if (deps.head && headSaid) { headSaid = null; deps.head(null); }
       },
@@ -2092,22 +2191,16 @@
         ro.disconnect();
         frame.destroy();
       },
-      // «New» from ⋯ of a tile (wc-app.js): the form of a new record over the section.
-      add() { openForm(newDraft(newKind()), true); },
-      // A tile pulled out of the switcher (the ref's `at`, wc-section-make.js put): only that thing, its name in its head.
-      fix(at) {
-        if ((at !== 'calendar' && at !== 'reminders') || fixed === at) return;
-        fixed = at;
-        mode = at;
-        headSaid = null;
-        frame.setTitle(at === 'reminders' ? 'Reminders' : 'Calendar');
-        if (frame.isShown()) changed();
-      },
-      // The views picked (the place of a tile after a reload); the day is always today's, the page opens on Calendar.
-      where: () => (view === 'day' && lview === 'day' ? null : { view, lview }),
+      // «New event» from a tile's menu (wc-app.js): a new meeting on the chosen day, in the same tile.
+      add() { openNew('meeting'); },
+      // A tile of before (2026-12-09…15) pulled out of the switcher of the old calendar (`at`: 'calendar' | 'reminders'):
+      // the switcher is gone — the tile is the calendar on its day, the reminders of the day under its meetings.
+      fix() {},
+      // The view picked (the place of a tile after a reload); the day is always today's.
+      where: () => (view === 'day' ? null : { view }),
       restore(w) {
-        if (VIEWS_NARROW.some(([id]) => id === w.view)) view = wide && w.view === 'three' ? 'week' : w.view;
-        if (VIEWS_LIST.some(([id]) => id === w.lview)) lview = w.lview;
+        // «3 days» and the lists of before are no more: their tile opens on the day.
+        view = w && VIEWS.includes(w.view) ? w.view : 'day';
         changed();
       },
       // A notification of the calendar: its day, the record open on it. Said before the section is on the screen (the page
@@ -2119,49 +2212,32 @@
     };
 
     // A notification of the calendar (push-decide.ts: lex.item, lex.occurrence, lex.start, lex.manual, lex.text): its
-    // day, and the record open on it. A record far from the window, or one the base has just cancelled, is read whole.
+    // day, and the record open on it in the same tile. A record far from the window, or one the base has just cancelled,
+    // is read whole.
     async function revealNow(lex) {
       const item = lex && lex.item != null ? String(lex.item) : '';
       const at = lex && Number.isFinite(Number(lex.start)) && lex.start != null ? new Date(Number(lex.start)) : null;
       if (at) selected = dayStart(at);
-      // A reminder or an alarm opens in Reminders (the grid has none), a meeting in Calendar — unless the tile is the other.
-      const kind = lex && lex.kind ? String(lex.kind) : '';
-      if (!fixed) {
-        const toList = item && data && data.events.some((x) => x.item === item && isPill(x));
-        mode = toList || kind === 'reminder' || kind === 'alarm' ? 'reminders' : 'calendar';
-        modeChips.update(modeItems(), mode);
-        modeFolders.update(modeItems(), mode);
-      }
       view = 'day';
-      lview = 'day';
-      scrollAt = null;
+      frame.reset();
       if (item && lex.manual === true && typeof lex.text === 'string' && lex.text.trim()) manual.set(item, lex.text.trim());
+      paint();
       await read(true).catch((e) => console.warn('[calendar] reveal:', e && e.message));
       if (!item) return;
       const occ = lex.occurrence != null ? String(lex.occurrence) : null;
       const all = (data && data.events) || [];
-      const onDay = eventsOn(selected).filter((e) => e.item === item);
+      const onDay = all.filter((e) => e.item === item && sameDay(e.start, selected));
       const e = onDay.find((x) => !occ || x.occurrence === occ) || onDay[0] || all.find((x) => x.item === item);
       if (e) {
         if (!sameDay(e.start, selected)) { selected = dayStart(e.start); paint(); }
         openEvent(e);
         return;
       }
+      // Not in the window read: the record alone (GET /calendar/item), or the word that it is gone.
       try {
-        const j = await deps.call('/item', { id: item });
-        const it = j && j.item;
-        if (!it) return;
-        const first = Object.assign({}, it);
-        const o = Array.isArray(it.occurrences) ? it.occurrences[0] : null;
-        if (o) { first.start = o.start; first.end = o.end; first.messages = o.messages; }
-        first.id = `own:${item}:once`;
-        first.source = first.source || 'own';
-        const ev = eventOf(first);
-        if (!ev) return;
-        selected = dayStart(ev.start);
-        paint();
-        read(false).catch(() => {});
-        openEvent(ev, { cancelled: it.cancelled === true });
+        const r = await deps.call('/item', { id: item });
+        const one = r && r.item ? eventOf(r.item) : null;
+        if (one) { selected = dayStart(one.start); paint(); openEvent(one, { cancelled: !!(r && r.cancelled) }); }
       } catch (err) {
         console.warn('[calendar] item:', err && err.message);
       }
@@ -2169,7 +2245,8 @@
   }
 
   global.WcCalendar = {
-    createSection, eventCard, allDayLine, hoursGrid, hoursScale, dayButton, monthGrid, widget, eventOf, headline, dayWords, dayTitle, spanWords,
+    // msOf — the one reading of a time of the calendar ({at, ms}, an ISO string or a number) for every tile of the board.
+    msOf, createSection, eventCard, allDayLine, hoursGrid, hoursScale, dayButton, monthGrid, widget, eventOf, headline, dayWords, dayTitle, spanWords,
     repeatWords, stepWords, sentWord, placesOf,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

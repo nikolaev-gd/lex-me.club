@@ -262,3 +262,10 @@ section.lex-tile:not(.is-open) { cursor: auto; }
 .lex-board-block > .lex-tile.is-month { position: relative; overflow: hidden; padding: 0; }
 .lex-board-block > .lex-tile.is-month > .lex-tile-head:first-child,
 .lex-tile.is-month > .lex-tile-head { position: absolute; inset: 0; display: block; min-height: 0; padding: 0; background: transparent; }
+
+/* ── Reminders (the boards Rem24, Rem43; В7.141): the rows around «now», a column or two ─────────────────────── */
+.lex-tile-rcount { margin-left: 6px; color: var(--attention); font-variant-numeric: tabular-nums; }
+.lex-tile.is-reminders .lex-tile-group { margin-top: 8px; }
+.lex-tile.is-reminders .lex-tile-rems { display: flex; flex-direction: column; }
+.lex-tile.is-reminders .lex-tile-rnew { margin-top: 4px; }
+

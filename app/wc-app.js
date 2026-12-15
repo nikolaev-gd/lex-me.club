@@ -2527,15 +2527,20 @@
       const j = await calendarCall('', { from: from.toISOString(), to: to.toISOString() });
       // A meeting Gennady is not at (`gennady: false`, 2026-12-09: his student's lesson) is not his next meeting and not on
       // the widget of the calendar — as the iPhone's widget, whose read the server cuts (calendar/index.ts).
+      // The times come as the contract's {at, ms}: read once by the calendar's own reading (WcCalendar.msOf) and handed on
+      // as ISO strings — the tiles parse a string (2026-12-15: «Next meeting» parsed the object and said «No meeting»).
+      const iso = (v) => { const t = v == null ? NaN : global.WcCalendar ? global.WcCalendar.msOf(v) : Date.parse(v); return Number.isFinite(t) ? new Date(t).toISOString() : null; };
       return (j && Array.isArray(j.events) ? j.events : []).filter((e) => e && !e.twin && e.start && !(e.kind === 'meeting' && e.gennady === false))
         // No Profi.ru order number in a word of «Next meeting» and the widget (lex-agent-words.js; the server cuts it already).
-        .map((e) => ({ at: e.start, end: e.end || null, all_day: e.all_day === true, title: noOrderNo(e.title || ''),
+        .map((e) => ({ at: iso(e.start), end: iso(e.end), all_day: e.all_day === true, title: noOrderNo(e.title || ''),
           person: e.person && typeof e.person === 'object' ? { ...e.person, name: noOrderNo(e.person.name) } : null,
           place: e.place || null, link: e.link || null, deal: e.deal && e.deal.title ? noOrderNo(e.deal.title) : null,
           // the block of the widget: what the meeting is about and where the person writes (calendar-words.ts, 15.12.2026)
           about: e.about || null, channel: (e.messages && e.messages.channel) || null,
           // the widget of the calendar: what a record is (its reminders are not drawn) and which, to open its sheet
-          id: e.id || null, kind: e.kind || null, source: e.source || null, item: e.item || null, occurrence: e.occurrence || null }));
+          id: e.id || null, kind: e.kind || null, source: e.source || null, item: e.item || null, occurrence: e.occurrence || null,
+          // the widget of the reminders (2026-12-15): closed by an agent, seen by Gennady, «for the day», repeating
+          done: e.done || null, seen: e.seen || null, all_day_reminder: e.all_day_reminder === true, repeat: e.repeat || null }));
     },
     questions: async () => {
       const info = await newsRpc('lex_em_feed_item', { p_kind: 'question', p_limit: 40 });
@@ -2616,6 +2621,13 @@
     checkShopping: (id, done) => ensureSection('shopping').check(id, done),
     // The circle of a reminder of the day (2026-12-09, one way with the lists of the calendar, wc-calendar.js pressCircle):
     // «seen» to the base at once, «Done» with Undo for 4 s (В7.17); Undo — the reverse, back() brings the row back.
+    // «New reminder» of the widget of the reminders (Rem24, Rem43): a reminder of today at the next whole hour.
+    addReminder: (title) => {
+      const now = new Date();
+      const at = new Date(now.getFullYear(), now.getMonth(), now.getDate(), Math.min(now.getHours() + 1, 23), 0);
+      return calendarCall('', null, { op: 'create', kind: 'reminder', title, start: at.toISOString(), loud: false, lex: { command: global.LexSection.newOpId() } })
+        .catch((e) => toast((e && e.status && e.message) || 'No connection to the Lex server.', { error: true }));
+    },
     seenReminder: (item, back) => {
       let undone = false;
       toast('Done', { action: { label: 'Undo', onClick: () => {
@@ -4767,7 +4779,7 @@
     calendarHead = true;
     main.classList.add('is-cal-head');
     slot.classList.add('is-cal');
-    // No title: the switcher Calendar · Reminders · All stands in its place (2026-12-09).
+    // No title: the pill of the month and «+» of the calendar stand in its place (В7.159, 15.12.2026).
     slot.replaceChildren(...(spec.title ? [WcUI.el('.wc-section-head-title', {}, [spec.title])] : []), ...(spec.nodes || []));
     slot.hidden = false;
   }

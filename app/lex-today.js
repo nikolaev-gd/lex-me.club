@@ -252,6 +252,8 @@
     notifications: { rows: true },
     // The widget of the calendar (Gennady 05.12.2026): the months and today and tomorrow on the hours, as the iPhone's.
     month: true,
+    // The widget of the reminders (the boards Rem24, Rem43, 15.12.2026): today around «now», tomorrow, the week.
+    reminders: true,
     agents: LIST, news: LIST, messenger: LIST, pinned: LIST, agentchats: LIST, lexchats: LIST, folder: LIST, pages: LIST,
     chat: true, doc: true,
     // The corner of Lex: the main chat, the button L at the bottom right of every space (lex-board.js lexOf, wc-board-chat.js).
@@ -529,7 +531,7 @@
     const CHAT_LINE = 72; // a line of a chat (В7.34, В7.57; 12 + 48 + 12 since 08.12.2026)
     const DAYLINE = 44;   // a line of the scale of a day (В7.85)
     const fitOf = (dims, h) => Math.max(1, Math.floor((dims.height - HEAD - 2) / h));
-    const titleOf = { waiting: 'Your move', day: 'Day', agents: 'Agents', news: 'News', shopping: 'Shopping list', meeting: 'Next meeting', month: 'Calendar', lexmain: 'Lex', notifications: 'Notifications' };
+    const titleOf = { waiting: 'Your move', day: 'Day', agents: 'Agents', news: 'News', shopping: 'Shopping list', meeting: 'Next meeting', month: 'Calendar', reminders: 'Reminders', lexmain: 'Lex', notifications: 'Notifications' };
     const boards = new Map();   // space → { engine, store }, each made with its first showing
     // The paths of the units pressed since the last write (setTilePath): space → id → path. Written in one change of each
     // layout when the window is hidden or goes (a reload keeps the chat open in its unit). Its path past the 20000 characters
@@ -824,7 +826,7 @@
       const jobs = [];
       // One read for «Next meeting» and the widget of the calendar: from the start of today (the widget shows what is over
       // today too) for 8 days (7 ahead, and the day after tomorrow of the evening).
-      if (deps.calendar && (hasAny('meeting') || hasAny('month')) && only !== 'questions') {
+      if (deps.calendar && (hasAny('meeting') || hasAny('month') || hasAny('reminders')) && only !== 'questions') {
         const now = new Date();
         const from = new Date(now.getFullYear(), now.getMonth(), now.getDate());
         const to = new Date(from.getFullYear(), from.getMonth(), from.getDate() + 8);
@@ -964,6 +966,19 @@
           });
         }
         if (id === 'month' && sections.calendar !== false) return calWidget(dims);
+        // The widget of the reminders (Rem24, Rem43): the reminders of the same read, not seen; the circle is the day's
+        // (dayRow: «seen», Undo); a row or «All ›» — the calendar in this tile; «New reminder» — a reminder of today.
+        if (id === 'reminders' && L.reminders && sections.calendar !== false) {
+          if (!Array.isArray(calDays)) return S.todayPlace(dims.height);
+          const events = calDays.filter((e) => e.kind === 'reminder' && !e.seen && e.item && !seenHere.has(String(e.item)))
+            .map((e) => ({ at: ms(e.at), title: e.title, item: e.item, occurrence: e.occurrence, repeat: e.repeat || null, closed: !!e.done, forDay: e.all_day_reminder === true }));
+          return L.reminders(D, { events }, {
+            row: (e, o) => dayRow(e, o),
+            open: (e) => deps.openCalendar(e.at, id, { item: e.item, occurrence: e.occurrence }),
+            all: () => deps.openCalendar(null, id),
+            add: deps.addReminder ? (text) => { Promise.resolve(deps.addReminder(text)).finally(() => readSide('meetings')); } : null,
+          });
+        }
         if (id === 'meeting' && L.meeting) {
           const ev = meetingOf();
           return L.meeting(D, ev, {
@@ -1022,7 +1037,7 @@
       const part = { waiting: [held.waiting, Array.isArray(questions) && questions.length ? questions : null, agentsBeside()], day: [held.day, hasTile('shopping') ? null : held.shopping, Math.floor(Date.now() / 60000)],
         agents: [held.agents, held.waiting], news: [held.news], shopping: [held.shopping, [...ticked]], meeting: [meetingOf(), Math.floor(Date.now() / 60000)],
         // The widget moves its line «now» itself (WcCalendar.widget, the page's clock): the same events — the same node.
-        month: [calDays] }[id];
+        month: [calDays], reminders: [calDays, [...seenHere], Math.floor(Date.now() / 60000)] }[id];
       return part === undefined ? null : base + textOf([part, held.sections]);
     }
     // A tile as it would stand (the probe of «Add block»: a block the board would not draw is not offered): drawn by the
@@ -1137,7 +1152,7 @@
           paintEmpty(); if (deps.onLayout) deps.onLayout(); sweep();
           // A tile put now («Add block», ⌘Z, another window) whose data was never read: read it at once, not at the next
           // signal (the widget of the calendar stood empty till then).
-          if (boards.get(sp) && boards.get(sp).store.ready && ((calDays === null && hasAny('month')) || (meetings === null && hasAny('meeting')))) readSide('meetings');
+          if (boards.get(sp) && boards.get(sp).store.ready && ((calDays === null && (hasAny('month') || hasAny('reminders'))) || (meetings === null && hasAny('meeting')))) readSide('meetings');
         },
         // Nothing can be moved before the layout of the account is known: a move would write the default over it.
         // The board took no layout before (the engine stood empty): the account's now, the default too when it is the account's.

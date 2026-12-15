@@ -118,6 +118,8 @@
         { it: builtin('day', 'Day', 'calendar'), strong: true }, { it: builtin('meeting', 'Next meeting', 'video') },
         // The widget of the calendar (Gennady 05.12.2026): the months and today and tomorrow on the hours, as the iPhone's.
         { it: builtin('month', 'Calendar widget', 'calendar') },
+        // The widget of the reminders (the boards Rem24 and Rem43, 15.12.2026).
+        { it: builtin('reminders', 'Reminders', 'calendar') },
         has('calendar') ? { it: section('calendar', 'Calendar', 'calendar') } : null,
       ] });
       const pagesAll = {

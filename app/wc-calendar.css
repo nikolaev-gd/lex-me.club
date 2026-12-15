@@ -1,108 +1,160 @@
-/* wc-calendar.css — the section «Calendar» of the page and the Mac app (wc-calendar.js, 22.11.2026).
+/* wc-calendar.css — the calendar of the page and the Mac app (wc-calendar.js; the new calendar of 15.12.2026).
  *
- * The same look as the iPhone (ios/Lex/Lex/CalendarView.swift, CalendarForm.swift, ios/Lex/LexLive/CalendarParts.swift):
- * the parts of the calendar (ios/Lex/STANDARD.md В7.43–В7.46) — an event on the hours (.wc-cal-event), the hours and
- * «now» (.wc-cal-hours, .wc-cal-hour, .wc-cal-now), the head of a day (.wc-cal-day), the grid of a month (.wc-cal-grid,
- * .wc-cal-date) — and the views, the sheet of a record and the form around them. Colours are the page's tokens only,
- * sizes from the scale of the standard (part 1): text 12–18 and 22, spacing in steps of 2, radii 6–18 and the pill.
- * The rows of settings, the switches, the tabs, the buttons and the sheet itself are the common parts: not styled here. */
+ * The same calendar as the iPhone's tab Calendar (the boards «Lex — календарь заново», 15.12.2026): the head with the pill
+ * of the month (В7.159), the week strip (В7.145), the day of white blocks and the week of seven columns (В7.160), the month
+ * over a wide tile (В7.161), the cards of a meeting and a reminder in the same tile (В7.162) — and the parts the widget of
+ * the board still draws: an event on the hours (.wc-cal-event, В7.43), the hours and «now» (В7.44), the head of a day
+ * (.wc-cal-day, В7.45), the grid of a month (.wc-cal-grid, В7.46). Colours are the page's tokens only, sizes from the
+ * scale of the standard (part 1): text 12–18 and 22 (the blocks of the widget's scale — 11 and 13 on `.is-band`,
+ * `.is-scale`), spacing in steps of 2, radii 6–18 and the pill. The rows of settings, the switches, the buttons and the
+ * menus are the common parts: not styled here. */
 
-/* ── The head in the bar of the window (wc-app.js paintCalendarHead) ───────────────────────────────────────── */
-/* The head stands by the three stripes, as the head of News: the section's own bar steps aside meanwhile. */
+/* ── В7.159 the head: the pill of the month with the leaf of today, «+» (the boards Day, MonthMac) ─────────────── */
+/* In a tile the head stands in the middle of the tile's bar, «+» at its right; in the page's own place — in the bar of
+ * the window (wc-app.js paintCalendarHead), the section's own bar stepping aside meanwhile. */
 .wc-main.is-cal-head .wc-cal:where(:not(.lex-section-place *)) .lex-section-bar,
 .wc-main.is-cal-head .wc-topbar-right { display: none; }
-.wc-section-head.is-cal {
-  --lex-section-fg: var(--fg);
-  --lex-section-muted: var(--fg-muted);
-  --lex-section-hover: var(--bg-hover);
+.wc-section-head.is-cal { flex: 1 1 auto; }
+.wc-cal:not(.is-inner) > .lex-section-bar > .lex-section-title { display: none; }
+.wc-cal:not(.is-inner) > .lex-section-bar > .lex-section-tools { flex: 1 1 auto; min-width: 0; }
+.wc-cal-head { display: grid; flex: 1 1 auto; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 8px; min-width: 0; height: 44px; }
+.wc-cal-head::before { content: ''; }
+.wc-cal-head > .wc-cal-pill { justify-self: center; max-width: 100%; }
+.wc-cal-pill {
+  display: flex; align-items: center; gap: 10px; min-width: 0; height: 44px; padding: 0 16px 0 6px; border: 0; border-radius: 12px;
+  background: var(--bg-bubble); color: var(--fg); font: inherit; font-size: 17px; font-weight: 650; line-height: 22px; cursor: pointer;
 }
-.wc-section-head.is-cal { gap: 8px; }
-.wc-section-head.is-cal > .wc-section-head-title { flex: 1 1 auto; }
-.wc-section-head.is-cal > .wc-cal-head-words { flex: 0 1 auto; }
-.wc-section-head.is-cal:has(> .wc-cal-head-words) > .wc-section-head-title { flex: 0 0 auto; }
-.wc-cal-head-words {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--fg-soft);
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 20px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-variant-numeric: tabular-nums;
-}
-.wc-section-head.is-cal > .wc-cal-tabs { flex: 0 1 auto; margin: 0 auto; }
-/* The switcher Calendar · Reminders · All (2026-12-09) in place of the name: chips in the middle on a narrow window, the
-   tabs of folders at the left on the Mac's (В7.27). */
-.wc-section-head.is-cal > .wc-cal-modes { flex: 0 1 auto; min-width: 0; }
-.wc-section-head.is-cal > .wc-cal-modes:not(.is-folders) { margin: 0 auto; }
-.wc-section-head.is-cal > .wc-cal-modes.is-folders + .wc-cal-head-words { margin-left: 8px; }
-.wc-cal > .lex-section-bar .wc-cal-modes:not(.is-folders) { margin: 0 auto; }
-.wc-cal-head-tools { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; }
-.wc-cal-head-tools > .lex-btn { padding: 0 16px; }
-.wc-cal-head-tools > .lex-btn.is-main { margin-left: 4px; }
+.wc-cal-pill:hover { background: var(--bg-raised); }
+.wc-cal-pill:focus-visible { outline: 2px solid var(--line-strong); outline-offset: 2px; }
+.wc-cal-face { display: flex; flex: 0 0 auto; }
+.wc-cal-face-ground { fill: var(--bg-raised); }
+.wc-cal-face-band { fill: var(--fg); }
+.wc-cal-face-num { fill: var(--fg); font-variant-numeric: tabular-nums; }
+.wc-cal-pill-words { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.wc-cal-head > .wc-cal-plus { width: 44px; height: 44px; border-radius: 12px; background: var(--bg-bubble); color: var(--fg); }
+.wc-cal-head > .wc-cal-plus:hover { background: var(--bg-raised); }
 
-/* The same nodes in the section's own bar (a wide place of its own). */
-.wc-cal.is-wide-head > .lex-section-bar > .lex-section-title { flex: 0 0 auto; }
-.wc-cal.is-wide-head > .lex-section-bar > .lex-section-tools { flex: 1 1 auto; min-width: 0; gap: 8px; margin-right: 0; }
-.wc-cal.is-wide-head > .lex-section-bar .wc-cal-tabs { flex: 0 1 auto; min-width: 0; margin: 0 auto; }
+/* ── The frame ────────────────────────────────────────────────────────────────────────────────────────────── */
+.wc-cal .lex-section-body.wc-cal-body { padding: 0; overflow-y: auto; }
+.wc-cal-root { display: flex; flex-direction: column; min-width: 0; padding: 8px 16px 24px; }
+.wc-cal-root.is-month.is-wide { max-width: none; height: 100%; margin: 0; padding-bottom: 16px; box-sizing: border-box; }
+.wc-cal-view { position: relative; display: flex; flex-direction: column; min-height: 0; }
+.wc-cal-root.is-month.is-wide > .wc-cal-view { flex: 1 1 auto; }
+.wc-cal-quiet { padding: 6px 0; color: var(--fg-faint); font-size: 15px; line-height: 20px; }
+.wc-cal-sep { height: 1px; margin: 24px 0 22px; background: var(--line); }
+.wc-cal-dview > .wc-cal-scale, .wc-cal-dview > .wc-cal-quiet { margin-bottom: 12px; }
 
-/* ── The frame of the section ──────────────────────────────────────────────────────────────────────────── */
-.wc-cal .lex-section-body { display: flex; padding: 0; overflow: hidden; }
-.wc-cal .lex-section-body > .wc-cal-root { max-width: none; margin: 0; }
-.wc-cal-root { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; }
-.wc-cal-main { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; min-height: 0; }
-.wc-cal-view { position: relative; display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
-.wc-cal-top { flex: 0 0 auto; padding: 8px 16px; border-bottom: 1px solid var(--line); }
-.wc-cal-top:empty { display: none; }
+/* ── В7.145 the week strip ─────────────────────────────────────────────────────────────────────────────────── */
+.wc-cal-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin-bottom: 24px; }
+.wc-cal-strip[hidden] { display: none; }
+.wc-cal-cell {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 0; height: 56px;
+  padding: 0; border: 0; border-radius: 10px; background: var(--bg-bubble); color: var(--fg); font: inherit; cursor: pointer;
+}
+.wc-cal-cell:hover { background: var(--bg-raised); }
+.wc-cal-cell-wd { color: var(--fg-muted); font-size: 12px; line-height: 16px; }
+.wc-cal-cell-num { font-size: 17px; font-weight: 650; line-height: 22px; font-variant-numeric: tabular-nums; }
+.wc-cal-cell.is-on, .wc-cal-cell.is-on:hover { background: var(--fg); }
+.wc-cal-cell.is-on > .wc-cal-cell-wd, .wc-cal-cell.is-on > .wc-cal-cell-num { color: var(--bg); }
+.wc-cal-cell.is-today > .wc-cal-cell-wd { color: var(--attention); }
 
-/* The row under the views (CalViewHead): the date or the span 16/650 (the month and the year 18/650), the yellow «Today»
-   when the day shown is today, else the second button «Today»; the arrows. 60 high, a line under it. */
-.wc-cal-daterow {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 6px;
-  box-sizing: border-box;
-  height: 60px;
-  padding: 8px 6px 8px 16px;
-  border-bottom: 1px solid var(--line);
+/* ── В7.160 the day: the scale of the widget in one column, the reminders under a thin line ─────────────────── */
+.wc-cal-scale { position: relative; margin-top: 20px; }
+.wc-cal-hl { position: absolute; left: 40px; right: 0; height: 1px; background: var(--line); }
+.wc-cal-ht {
+  position: absolute; left: 0; width: 34px; color: var(--fg-faint); font-size: 12px; line-height: 16px; text-align: right;
+  font-variant-numeric: tabular-nums; transform: translateY(-50%);
 }
-.wc-cal-daterow[hidden] { display: none; }
-.wc-cal-daterow.is-big { border-bottom: 0; }
-.wc-cal-date-words {
-  display: flex;
-  flex: 1 1 auto;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--fg);
-  font-size: 16px;
-  font-weight: 650;
-  line-height: 20px;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
+.wc-cal-ht.is-now { z-index: 2; color: var(--attention); font-weight: 600; }
+.wc-cal-nowl { position: absolute; left: 40px; right: 0; z-index: 4; height: 2px; background: var(--attention); pointer-events: none; }
+/* A block as the widget's (В7.43 «блок шкалы»): solid `--accent`, no frame, no radius, the text `--accent-fg`; the time
+ * 11/600 at 0,75 over the name 13/600; lower than 34 — one line «14:30 Елена · обучение ИИ». */
+.wc-cal-dblk.is-band {
+  position: absolute; z-index: 3; display: flex; flex-direction: column; justify-content: center; gap: 0; box-sizing: border-box;
+  min-width: 0; padding: 4px 6px; overflow: hidden; border: 0; border-radius: 0; background: var(--accent); color: var(--accent-fg);
+  font: inherit; text-align: left; cursor: pointer;
 }
-.wc-cal-daterow.is-big .wc-cal-date-words { font-size: 18px; line-height: 24px; }
-.wc-cal-today { color: var(--attention); font-size: 15px; font-weight: 600; }
-.wc-cal-daterow > .lex-btn { flex: 0 0 auto; padding: 0 16px; }
-.wc-cal-daterow > .lex-btn[hidden] { display: none; }
+.wc-cal-dblk.is-band:hover { background: var(--accent-hover, var(--accent)); }
+.wc-cal-dblk.is-band:focus-visible { outline: 2px solid var(--attention); outline-offset: 0; }
+.wc-cal-dblk.is-band .wc-cal-dblk-time { overflow: hidden; font-size: 11px; font-weight: 600; line-height: 14px; white-space: nowrap; text-overflow: ellipsis; opacity: .75; font-variant-numeric: tabular-nums; }
+.wc-cal-dblk.is-band .wc-cal-dblk-name { overflow: hidden; font-size: 13px; font-weight: 600; line-height: 16px; white-space: nowrap; text-overflow: ellipsis; }
+.wc-cal-dblk.is-band.is-one { flex-direction: row; align-items: center; justify-content: flex-start; gap: 4px; padding: 0 6px; }
+.wc-cal-dblk.is-band.is-one .wc-cal-dblk-time { flex: 0 0 auto; }
+.wc-cal-dblk.is-band.is-one .wc-cal-dblk-name { flex: 1 1 auto; min-width: 0; }
+.wc-cal-rems { display: flex; flex-direction: column; }
+/* The day being read (DayLoading): the lines of the hours, three grey blocks, four rows of reminders — after 500 ms
+ * (wc-calendar.js daySkeleton). */
+.wc-cal-skel-blk { position: absolute; left: 40px; right: 0; background: var(--bg-bubble); }
+.wc-cal-skel-row { display: flex; align-items: center; gap: 12px; height: 44px; }
+.wc-cal-skel-ring { flex: 0 0 auto; width: 22px; height: 22px; box-sizing: border-box; border: 2px solid var(--bg-bubble); border-radius: 50%; }
+.wc-cal-skel-bar { height: 14px; border-radius: 6px; background: var(--bg-bubble); }
 
-/* The Mac's left column (CalV27): «Calendars» and the month. */
-.wc-cal-side {
-  display: flex;
-  flex: 0 0 260px;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 16px;
-  box-sizing: border-box;
-  min-height: 0;
-  padding: 12px;
-  overflow-y: auto;
-  border-right: 1px solid var(--line);
+/* ── В7.160 the week: seven columns under the cells of the strip, an hour of 58 ─────────────────────────────── */
+.wc-cal-wgrid { position: relative; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.wc-cal-wcol { position: relative; min-width: 0; }
+.wc-cal-wcol > .wc-cal-hl, .wc-cal-wcol > .wc-cal-nowl { left: 0; }
+.wc-cal-wk-hour.is-scale {
+  position: absolute; left: -16px; width: 13px; color: var(--fg-faint); font-size: 11px; line-height: 14px; text-align: right;
+  font-variant-numeric: tabular-nums; transform: translateY(-50%);
 }
-.wc-cal-side[hidden] { display: none; }
+.wc-cal-wblk.is-band {
+  position: absolute; z-index: 3; display: flex; flex-direction: column; gap: 1px; box-sizing: border-box; min-width: 0; padding: 4px 3px;
+  overflow: hidden; border: 0; border-radius: 0; background: var(--accent); color: var(--accent-fg); font: inherit; text-align: left; cursor: pointer;
+}
+.wc-cal-wblk.is-band:focus-visible { outline: 2px solid var(--attention); outline-offset: 0; }
+.wc-cal-wblk.is-band .wc-cal-wblk-who { flex: 0 0 auto; overflow: hidden; font-size: 12px; font-weight: 600; line-height: 15px; white-space: nowrap; text-overflow: ellipsis; }
+.wc-cal-wblk.is-band .wc-cal-wblk-what { display: -webkit-box; flex: 0 1 auto; min-height: 0; overflow: hidden; font-size: 11px; font-weight: 600; line-height: 13px; opacity: .75; -webkit-box-orient: vertical; }
+
+/* ── The month in a narrow tile (В7.46 with the quiet list, the board Month) ─────────────────────────────────── */
+.wc-cal-root.is-month:not(.is-wide) .wc-cal-sep { margin: 14px 0 4px; }
+.wc-cal-mlist { display: flex; flex-direction: column; }
+.wc-cal-mlist-head { display: flex; align-items: flex-end; height: 32px; padding-bottom: 4px; box-sizing: border-box; color: var(--fg-muted); font-size: 13px; font-weight: 600; line-height: 18px; }
+.wc-cal-mrow { display: flex; align-items: center; gap: 12px; height: 40px; padding: 0; border: 0; background: transparent; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
+.wc-cal-mrow:hover .wc-cal-mrow-name { color: var(--fg-soft); }
+.wc-cal-mrow-time { flex: 0 0 44px; color: var(--fg-muted); font-size: 15px; line-height: 20px; font-variant-numeric: tabular-nums; }
+.wc-cal-mrow-name { flex: 1 1 auto; min-width: 0; overflow: hidden; font-size: 16px; line-height: 22px; white-space: nowrap; text-overflow: ellipsis; }
+.wc-cal-ring { flex: 0 0 auto; box-sizing: border-box; border: 2px solid var(--fg-faint); border-radius: 50%; }
+.wc-cal-ring.is-18 { width: 18px; height: 18px; }
+.wc-cal-ring.is-12 { width: 12px; height: 12px; border-width: 1.5px; }
+
+/* ── В7.161 the month over a wide tile (the board MonthMac) ──────────────────────────────────────────────────── */
+.wc-cal-mwide { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
+.wc-cal-mwide-wd { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); height: 28px; border-bottom: 1px solid var(--line); }
+.wc-cal-mwide-wd > span { padding: 0 8px; color: var(--fg-muted); font-size: 12px; line-height: 20px; }
+.wc-cal-mwide-grid { display: grid; flex: 1 1 auto; grid-template-columns: repeat(7, minmax(0, 1fr)); min-height: 0; }
+.wc-cal-mcell { position: relative; display: flex; flex-direction: column; gap: 2px; min-width: 0; min-height: 0; padding: 6px 6px 4px; overflow: hidden; border-bottom: 1px solid var(--line); }
+.wc-cal-mcell + .wc-cal-mcell { border-left: 1px solid var(--line); }
+.wc-cal-mcell:nth-child(7n + 1) { border-left: 0; }
+.wc-cal-mcell-hit { position: absolute; inset: 0; z-index: 0; padding: 0; border: 0; background: transparent; cursor: pointer; }
+.wc-cal-mcell-hit:hover { background: var(--bg-hover); }
+.wc-cal-mcell-num {
+  position: relative; z-index: 1; display: flex; flex: 0 0 auto; align-self: flex-start; align-items: center; justify-content: center;
+  min-width: 26px; height: 26px; margin-bottom: 4px; border-radius: 50%; color: var(--fg); font-size: 13px; font-weight: 600; line-height: 18px; pointer-events: none; font-variant-numeric: tabular-nums;
+}
+.wc-cal-mcell-num.is-past { color: var(--fg-faint); }
+.wc-cal-mcell-num.is-today { background: var(--accent); color: var(--accent-fg); font-weight: 700; }
+.wc-cal-mstrip.is-band {
+  position: relative; z-index: 1; display: flex; flex: 0 0 auto; align-items: center; gap: 4px; height: 20px; min-width: 0; padding: 0 6px;
+  background: var(--accent); color: var(--accent-fg); pointer-events: none;
+}
+.wc-cal-mstrip.is-band .wc-cal-mstrip-time { flex: 0 0 auto; font-size: 11px; font-weight: 600; line-height: 14px; opacity: .75; font-variant-numeric: tabular-nums; }
+.wc-cal-mstrip.is-band .wc-cal-mstrip-name { flex: 1 1 auto; min-width: 0; overflow: hidden; font-size: 12px; font-weight: 600; line-height: 16px; white-space: nowrap; text-overflow: ellipsis; }
+.wc-cal-mrem {
+  position: relative; z-index: 1; display: flex; flex: 0 0 auto; align-items: center; gap: 6px; height: 20px; min-width: 0;
+  color: var(--fg-soft); font-size: 12px; line-height: 16px; pointer-events: none;
+}
+.wc-cal-mrem-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wc-cal-mmore { position: relative; z-index: 1; flex: 0 0 auto; padding-left: 2px; color: var(--fg-muted); font-size: 12px; line-height: 20px; pointer-events: none; }
+
+/* ── The leaf of the pill (the board Views): View — three tiles; Show — three switches ───────────────────────── */
+.wc-cal-views { display: flex; flex-direction: column; gap: 18px; padding: 14px 16px 24px; }
+.wc-cal-vtiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.wc-cal-vtile {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; height: 76px; padding: 0; border: 0;
+  border-radius: 12px; background: var(--bg-bubble); color: var(--fg); font: inherit; font-size: 15px; font-weight: 600; line-height: 20px; cursor: pointer;
+}
+.wc-cal-vtile:hover { background: var(--bg-raised); }
+.wc-cal-vtile.is-on { box-shadow: inset 0 0 0 2px var(--line-strong); }
 
 /* ── В7.44 the hours ───────────────────────────────────────────────────────────────────────────────────── */
 /* The times 12 in grey on their lines in a column of 44 (the iPhone's week — 40); a line per hour; the days side by side
@@ -377,40 +429,7 @@
 .wc-cal-grid.is-year .wc-cal-date-num { width: 18px; height: 18px; }
 .wc-cal-year-month.is-now .wc-cal-grid-head { color: var(--attention); }
 
-/* ── The views Month and Year ──────────────────────────────────────────────────────────────────────────── */
-.wc-cal-month { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
-.wc-cal-list { flex: 1 1 auto; min-height: 0; padding-bottom: 16px; overflow-y: auto; }
-.wc-cal-list-head { padding: 12px 16px 8px; color: var(--fg-muted); font-size: 13px; font-weight: 600; line-height: 18px; }
-/* A line of the day under the month: the start 13 in a column of 40, the mark of the kind, whom and what about 15/600,
-   «Not sent» 13/600 in red at the end; 44 high. */
-.wc-cal-row {
-  -webkit-appearance: none;
-  appearance: none;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 44px;
-  margin: 0;
-  padding: 0 16px;
-  border: 0;
-  background: transparent;
-  color: var(--fg);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.wc-cal-row:hover { background: var(--bg-hover); }
-.wc-cal-row.is-past, .wc-cal-row.is-done { opacity: .5; }
-.wc-cal-row-time { flex: 0 0 40px; color: var(--fg-muted); font-size: 13px; line-height: 18px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.wc-cal-row-mark { display: inline-flex; flex: 0 0 auto; color: var(--fg-muted); }
-.wc-cal-row-name { flex: 1 1 auto; min-width: 0; overflow: hidden; font-size: 15px; font-weight: 600; line-height: 20px; white-space: nowrap; text-overflow: ellipsis; }
-.wc-cal-row.is-plate .wc-cal-row-name { color: var(--fg-soft); }
-.wc-cal-row-bad { flex: 0 0 auto; color: var(--danger); font-size: 13px; font-weight: 600; line-height: 18px; }
-.wc-cal-nothing { color: var(--fg-faint); font-size: 14px; line-height: 20px; }
-.wc-cal-list > .wc-cal-nothing { padding: 8px 16px; }
-.wc-cal-view > .wc-cal-nothing { position: absolute; top: 16px; right: 0; left: 0; text-align: center; pointer-events: none; }
+/* ── The year (В7.46) ───────────────────────────────────────────────────────────────────────────────── */
 .wc-cal-year {
   display: grid;
   flex: 1 1 auto;
@@ -441,83 +460,118 @@
 }
 .wc-cal-year-month:hover { background: var(--bg-hover); }
 
-/* ── The sheet of a record (CalEvent) ──────────────────────────────────────────────────────────────────── */
-/* The decision on top: the band of `--attention-wash` the width of the sheet, the words of `--attention`. */
-.wc-cal-band { margin: -6px -18px 0; padding: 12px 18px; background: var(--attention-wash); }
+/* ── В7.162 the cards of a meeting and a reminder, in the same tile (the boards Meet, Rem) ───────────────────── */
+/* The groups are the common ones (LexSection.settingsGroup, settingsBlock, settingRow, В7.59, В7.118); here only what
+ * the boards add: the title edited in place, the line of the time with its yellow mark, the pills of a value, the
+ * chips of the channels and of the alert, the segments, the box of an open alert, Delete at the bottom. */
+.wc-cal-card { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px 24px; }
+.wc-cal-group { margin-top: 14px; }
+.wc-cal-ctitle {
+  width: 100%; box-sizing: border-box; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--fg);
+  font: inherit; font-size: 17px; font-weight: 600; line-height: 22px; outline: none; resize: none; overflow: hidden; display: block;
+}
+.wc-cal-ctitle::placeholder { color: var(--fg-faint); }
+.wc-cal-ctitle:focus-visible { box-shadow: 0 0 0 2px var(--line-strong); }
+.wc-cal-cwhen { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--fg-muted); font-size: 16px; line-height: 22px; font-variant-numeric: tabular-nums; }
+.wc-cal-tag { padding: 2px 8px; border-radius: 8px; background: var(--attention-wash); color: var(--attention); font-size: 13px; font-weight: 600; line-height: 18px; }
+.wc-cal-tag.is-go { background: var(--bg-hover); color: var(--go); }
+.wc-cal-card > .wc-cal-wide-btn { width: 100%; margin-top: 14px; }
+.wc-cal-done {
+  width: 100%; height: 44px; margin-top: 14px; padding: 0 16px; border: 0; border-radius: 12px; background: var(--fg); color: var(--bg);
+  font: inherit; font-size: 16px; font-weight: 600; line-height: 22px; cursor: pointer;
+}
+.wc-cal-done.is-undo { border: 1px solid var(--line-strong); background: transparent; color: var(--fg); }
+.wc-cal-done:disabled { opacity: .5; }
+.wc-cal-band { margin: -14px -16px 10px; padding: 12px 16px; background: var(--attention-wash); }
 .wc-cal-band-title { display: flex; align-items: center; gap: 8px; color: var(--attention); font-size: 15px; font-weight: 600; line-height: 20px; }
 .wc-cal-band-line { padding-left: 24px; color: var(--fg); font-size: 13px; line-height: 18px; }
-.wc-cal-sheet-top { display: flex; flex-direction: column; gap: 4px; padding-top: 14px; }
 .wc-cal-placed { display: flex; align-items: center; gap: 6px; color: var(--fg-soft); font-size: 13px; font-weight: 600; line-height: 18px; }
 .wc-cal-cancelled { color: var(--danger); font-size: 13px; font-weight: 600; line-height: 18px; }
-.wc-cal-done { display: flex; align-items: center; gap: 6px; color: var(--go); font-size: 13px; font-weight: 600; line-height: 18px; font-variant-numeric: tabular-nums; }
-.wc-cal-sheet-title { color: var(--fg); font-size: 17px; font-weight: 600; line-height: 22px; }
-.wc-cal-sheet-when { color: var(--fg-muted); font-size: 15px; line-height: 20px; font-variant-numeric: tabular-nums; }
-.wc-cal-fact { display: flex; align-items: center; gap: 6px; color: var(--fg-muted); font-size: 13px; line-height: 18px; }
-.wc-cal-sheet-buttons, .wc-cal-sheet-foot { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
-.wc-cal-sheet-foot { margin-top: 24px; }
-.wc-cal-sheet-foot.is-save { grid-template-columns: minmax(0, 1fr); margin-top: 16px; }
-.wc-cal-sheet-buttons > .lex-btn, .wc-cal-sheet-foot > .lex-btn { width: 100%; }
-.wc-cal-danger { color: var(--danger); }
-.wc-cal-sheet-label { margin: 16px 0 6px; color: var(--fg-muted); font-size: 13px; font-weight: 600; line-height: 18px; }
-.wc-cal-sheet-note { margin-top: 8px; color: var(--fg-muted); font-size: 13px; line-height: 18px; }
-.wc-cal-sheet-card { display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: 10px; background: var(--bg-bubble); }
-.wc-cal-sheet-card > .lex-btn { width: 100%; margin-top: 4px; }
-.wc-cal-origin { color: var(--fg-muted); font-size: 13px; line-height: 18px; }
-.wc-cal-quote { color: var(--fg); font-size: 15px; line-height: 20px; white-space: pre-wrap; user-select: text; }
-.wc-cal-details { overflow-wrap: anywhere; }
-.wc-cal-steps { border-radius: 10px; background: var(--bg-bubble); }
-.wc-cal-step { box-sizing: border-box; min-height: 44px; padding: 12px 14px; color: var(--fg); font-size: 15px; line-height: 20px; font-variant-numeric: tabular-nums; }
-.wc-cal-step-line { display: flex; align-items: center; gap: 10px; }
-.wc-cal-step + .wc-cal-step { border-top: 1px solid var(--line); }
-.wc-cal-step-line > .lex-mark { color: var(--fg-muted); }
-.wc-cal-step.is-bad { color: var(--danger); }
-.wc-cal-step.is-bad > .wc-cal-step-line > .lex-mark { color: var(--danger); }
-.wc-cal-step > .lex-btn { width: 100%; margin-top: 12px; }
-.wc-cal-step > .lex-btn:disabled { opacity: 0.5; }
-.wc-cal-step > .lex-btn[hidden] { display: none; }
-.wc-cal-step-refused { margin-top: 8px; color: var(--danger); font-size: 13px; line-height: 18px; }
-.wc-cal-step-refused[hidden] { display: none; }
-.wc-cal-step.is-quiet { color: var(--fg-muted); }
+/* A row of a block: the mark 22 at the left in `--fg-muted` (the bell of an alert that goes to the person — yellow), the
+ * words 16 with the line 13 under them, the values at the right. */
+.wc-cal-row { display: flex; align-items: center; gap: 12px; min-height: 48px; box-sizing: border-box; }
+button.wc-cal-row { width: 100%; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+button.wc-cal-row:hover { background: var(--bg-hover); }
+.wc-cal-row > .lex-mark { flex: 0 0 auto; color: var(--fg-faint); }
+.wc-cal-row-icon { display: flex; flex: 0 0 22px; justify-content: center; color: var(--fg-muted); }
+.wc-cal-row-icon.is-attention { color: var(--attention); }
+.wc-cal-row-words { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
+button.wc-cal-row-words { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.wc-cal-row-title { overflow: hidden; color: var(--fg); font-size: 16px; line-height: 22px; white-space: nowrap; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.wc-cal-row-sub { color: var(--fg-muted); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; }
+.wc-cal-row-sub.is-danger { color: var(--danger); }
+.wc-cal-row.wc-cal-chips { flex-wrap: wrap; gap: 6px; padding-top: 4px; padding-bottom: 12px; }
+.wc-cal-row.wc-cal-add .wc-cal-row-title { font-weight: 600; }
+.wc-cal-row.wc-cal-step { gap: 12px; }
+.wc-cal-row.wc-cal-step > .wc-cal-row-sub { flex: 1 1 auto; color: var(--attention); }
+/* A value: a pill 36 of the raised ground, the words 16; the system's own picker opens over it. */
+.wc-cal-val {
+  position: relative; display: inline-flex; flex: 0 0 auto; align-items: center; box-sizing: border-box; height: 44px; padding: 0 12px;
+  border: solid transparent; border-width: 4px 0; border-radius: 12px; background: var(--bg-raised); background-clip: padding-box; color: var(--fg); font-size: 16px; line-height: 22px; white-space: nowrap; cursor: pointer; font-variant-numeric: tabular-nums;
+}
+.wc-cal-val:hover { background: var(--bg-active); }
+.wc-cal-val.is-ro { cursor: default; }
+.wc-cal-val-input { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; opacity: 0; cursor: pointer; }
+.wc-cal-chip {
+  display: inline-flex; flex: 0 0 auto; align-items: center; gap: 6px; height: 44px; padding: 0 12px; border: 0; border-radius: 12px;
+  background: var(--bg-raised); color: var(--fg); font: inherit; font-size: 14px; font-weight: 600; line-height: 20px; cursor: pointer;
+}
+.wc-cal-chip:hover { background: var(--bg-active); }
+.wc-cal-chip[aria-disabled="true"] { cursor: default; }
+.wc-cal-chip.is-on, .wc-cal-chip.is-main { background: var(--fg); color: var(--bg); }
+.wc-cal-chip.is-danger { color: var(--danger); }
+.wc-cal-chip[hidden] { display: none; }
+.wc-cal-chip:disabled { opacity: .5; }
+.wc-cal-chip.is-custom { gap: 4px; cursor: text; }
+.wc-cal-custom { width: 76px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; outline: none; }
+.wc-cal-custom::placeholder { color: var(--fg-muted); }
+.wc-cal-custom-unit { color: var(--fg-muted); }
+.wc-cal-chip.is-on .wc-cal-custom-unit { color: var(--bg); }
+.wc-cal-join {
+  flex: 0 0 auto; box-sizing: border-box; height: 44px; padding: 0 12px; border: solid transparent; border-width: 4px 0; border-radius: 12px;
+  background: var(--fg); background-clip: padding-box; color: var(--bg); font: inherit;
+  font-size: 14px; font-weight: 600; line-height: 20px; cursor: pointer;
+}
+.wc-cal-row > .wc-cal-copy { flex: 0 0 auto; color: var(--fg-muted); }
+.wc-cal-place { cursor: pointer; }
+.wc-cal-seg { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 2px; padding: 0 2px; border-radius: 10px; background: var(--bg-bubble); }
+.wc-cal-edit .wc-cal-seg { background: var(--bg-surface); }
+.wc-cal-seg > button {
+  box-sizing: border-box; height: 44px; padding: 0; border: solid transparent; border-width: 2px 0; border-radius: 10px; background: transparent;
+  background-clip: padding-box; color: var(--fg-muted); font: inherit; font-size: 14px;
+  font-weight: 600; line-height: 20px; cursor: pointer;
+}
+.wc-cal-seg > button.is-on { background: var(--bg-raised); color: var(--fg); }
+.wc-cal-seg { margin-bottom: 8px; }
+/* An alert open: its box under its row — When, Also to, the text that goes, its ring, Remove and Done. */
+.wc-cal-edit { display: flex; flex-direction: column; gap: 10px; margin: 0 10px 10px; padding: 12px; border-radius: 10px; background: var(--bg); }
+.wc-cal-edit-k { color: var(--fg-muted); font-size: 13px; font-weight: 600; line-height: 18px; }
+.wc-cal-chips-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.wc-cal-edit > .wc-cal-edit-loud { padding: 0; background: transparent; }
+.wc-cal-edit-foot { display: flex; justify-content: space-between; gap: 8px; }
+.wc-cal-msg { padding: 10px 12px; border-radius: 10px; background: var(--bg-bubble); color: var(--fg-soft); font-size: 14px; line-height: 20px; white-space: pre-wrap; user-select: text; }
+.wc-cal-hint { color: var(--fg-muted); font-size: 13px; line-height: 18px; }
+.wc-cal-note { margin-top: 8px; color: var(--fg-muted); font-size: 13px; line-height: 18px; }
+.wc-cal-quote { color: var(--fg); font-size: 16px; line-height: 22px; white-space: pre-wrap; user-select: text; }
+.wc-cal-from { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: 10px; background: var(--bg-bubble); }
+.wc-cal-from > .lex-btn { align-self: flex-start; }
+.wc-cal-src {
+  display: flex; align-items: center; gap: 8px; width: 100%; height: 44px; margin-top: 12px; padding: 0; border: 0; background: transparent;
+  color: var(--fg-muted); font: inherit; font-size: 14px; line-height: 20px; text-align: left; cursor: pointer;
+}
+.wc-cal-src-words { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wc-cal-delete {
+  width: 100%; height: 44px; margin-top: 20px; padding: 0 16px; border: 1px solid var(--danger); border-radius: 12px; background: transparent;
+  color: var(--danger); font: inherit; font-size: 16px; font-weight: 600; line-height: 22px; cursor: pointer;
+}
+.wc-cal-delete:hover { background: var(--bg-hover); }
 .wc-cal-error { margin-top: 12px; color: var(--danger); font-size: 14px; line-height: 20px; }
 .wc-cal-error[hidden] { display: none; }
-
-/* ── The form (CalForm) ────────────────────────────────────────────────────────────────────────────────── */
-.wc-cal-form { display: flex; flex-direction: column; gap: 10px; }
-.wc-cal-form > .wc-tabs { margin-bottom: 2px; }
-.wc-cal-form .wc-cal-error { margin-top: 2px; }
-/* A text in the place of the value of a row: the words 15 at the right, as the value of a choice. */
-.wc-cal-input {
-  -webkit-appearance: none;
-  appearance: none;
-  flex: 1 1 auto;
-  box-sizing: border-box;
-  min-width: 0;
-  height: 44px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--fg);
-  font: inherit;
-  font-size: 15px;
-  line-height: 20px;
-  text-align: right;
-  outline: none;
+.wc-cal-search {
+  display: block; width: calc(100% - 32px); box-sizing: border-box; height: 36px; margin: 12px 16px 8px; padding: 0 12px; border: 0;
+  border-radius: 10px; background: var(--bg-bubble); color: var(--fg); font: inherit; font-size: 16px; outline: none;
 }
-.wc-cal-input::placeholder { color: var(--fg-faint); }
-textarea.wc-cal-input { height: auto; min-height: 44px; padding: 12px 0; resize: none; text-align: left; }
-.wc-cal-search { width: 100%; margin-bottom: 10px; padding: 0 14px; border-radius: 10px; background: var(--bg-bubble); text-align: left; }
-.wc-cal-people { margin: 0 -10px; }
-/* The choice of the day or the hour under its row: the browser's own field, the words 15 at the right. */
-.wc-cal-pick { padding: 0 14px 6px; }
-/* The row after an open picker keeps the line between the rows of the block. */
-.wc-cal-pick:not(:last-child) { border-bottom: 1px solid var(--lex-section-line, var(--line)); }
-.wc-cal-pick-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
-.wc-cal-pick-label { color: var(--fg-muted); font-size: 15px; line-height: 20px; }
-.wc-cal-native { flex: 0 0 auto; color-scheme: light dark; font-variant-numeric: tabular-nums; }
-
-/* ── The Mac: the views by the side column ─────────────────────────────────────────────────────────────── */
-.wc-cal-root.is-wide .wc-cal-days-gap, .wc-cal-root.is-wide .wc-cal-allday-label { flex-basis: 44px; }
+.wc-cal-people { padding: 0 8px; }
 
 /* ── The widget: the tile of the calendar on the board (Gennady 05.12.2026) ───────────────────────────────────── */
 /* The look of the iPhone's large widget, drawn on its board of 364 × 382 and scaled to the tile whole (wc-calendar.js
@@ -629,43 +683,4 @@ textarea.wc-cal-input { height: auto; min-height: 44px; padding: 12px 0; resize:
   white-space: normal;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-}
-
-/* ── Reminders and All: the list by days (2026-12-09; the boards Main, RemThree, RemWeek, AllThree, MacRem) ─────────── */
-/* One column: the width of the section on a narrow window, 640 in the middle on the Mac's. The rows are В7.141
-   (lex-checklist.css .lex-remind-*), the line «now» В7.44 of a list. */
-.wc-cal-rlist { flex: 1 1 auto; min-height: 0; box-sizing: border-box; padding: 8px 16px 24px; overflow-y: auto; }
-.wc-cal-root.is-wide .wc-cal-rlist { padding-top: 16px; }
-.wc-cal-root.is-wide .wc-cal-rlist > * { max-width: 640px; margin-right: auto; margin-left: auto; }
-.wc-cal-rday + .wc-cal-rday { margin-top: 12px; }
-/* The head of a day: «ср, 9 декабря» 16/650, the yellow «Today» 15/600 8 after it. */
-.wc-cal-rday-head { display: flex; align-items: baseline; gap: 8px; padding: 10px 0 2px; color: var(--fg); font-size: 16px; font-weight: 650; line-height: 22px; }
-/* A meeting of All: a plate --bg-surface radius 10, its mark in the circle's column, the name 16/600 and the place 13 under
-   it, the time 15 at the right in the time's column; the student's and Google's — no fill, a frame 1 --line; over — 0.5. */
-.wc-cal-rplate {
-  -webkit-appearance: none; appearance: none;
-  display: flex; align-items: center; gap: 12px; width: calc(100% + 16px); min-height: 52px; margin: 2px -8px; padding: 6px 8px;
-  box-sizing: border-box; border: 1px solid transparent; border-radius: 10px; background: var(--bg-surface);
-  color: var(--fg); font: inherit; text-align: left; cursor: pointer;
-}
-.wc-cal-rplate:hover { background: var(--bg-hover); }
-.wc-cal-rplate.is-quiet { border-color: var(--line); background: transparent; }
-.wc-cal-rplate.is-quiet .wc-cal-rplate-name { color: var(--fg-soft); }
-.wc-cal-rplate.is-past { opacity: 0.5; }
-.wc-cal-rplate-mark { flex: 0 0 auto; width: 22px; display: flex; justify-content: center; color: var(--fg-muted); }
-.wc-cal-rplate-words { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
-.wc-cal-rplate-name { overflow: hidden; font-size: 16px; font-weight: 600; line-height: 22px; white-space: nowrap; text-overflow: ellipsis; }
-.wc-cal-rplate-sub { overflow: hidden; color: var(--fg-muted); font-size: 13px; line-height: 18px; white-space: nowrap; text-overflow: ellipsis; }
-.wc-cal-rplate-time { flex: 0 0 auto; color: var(--fg-soft); font-size: 15px; line-height: 20px; font-variant-numeric: tabular-nums; }
-/* A head too narrow for all of it (a tile of half the board): the switcher and the periods never shrink — the words of
-   the period give way first (the bar may stand as the head of a tile, outside the section's node). */
-.lex-section-bar > .lex-section-tools > .wc-tabs.wc-cal-modes, .lex-section-bar > .lex-section-tools > .wc-tabs.wc-cal-tabs { flex: 0 0 auto; }
-.lex-section-bar > .lex-section-tools > .wc-cal-head-words { flex: 0 1 auto; min-width: 0; }
-/* The words of the period squeezed to a sliver stood as a cut letter («с» of «ср, 9 декабря») over «Day»: a head
-   narrower than all of it (a tile of half the board, 788 of the ~900 it needs) has no words at all — the line of the
-   date says the day under it no more on the Mac, and the arrows and «Today» are by it. The bar's tools are the
-   container: they take the room of the bar (flex 1), not their content's. */
-.lex-section-bar > .lex-section-tools:has(> .wc-cal-head-words) { flex: 1 1 0; min-width: 0; container-type: inline-size; }
-@container (max-width: 919px) {
-  .lex-section-bar > .lex-section-tools > .wc-cal-head-words { display: none; }
 }

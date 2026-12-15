@@ -14,6 +14,7 @@
 //
 //   LexTiles.waiting(dims, { rows, count, questions }, { openRow, answer, pull, pullOnly, open })
 //   LexTiles.day(dims, { day, events, shopping }, { openCalendar, openShopping })
+//   LexTiles.reminders(dims, { events, now }, { row, open, all, add })   the widget of the reminders (Rem24, Rem43)
 //   LexTiles.meeting(dims, { title, at, end, person, place, link, deal } | null, { join, brief, propose, open })
 //   LexTiles.shopping(dims, { items, count }, { check, open })
 //   LexTiles.news(dims, { rows, count }, { open, pull })
@@ -457,6 +458,91 @@
       b.appendChild(l);
     }
     if (shop && z.h >= 8) { groupOf(b, 'Shopping on the way'); b.appendChild(shopLine()); }
+    return c;
+  }
+
+  // ── Reminders (the widget of the Mac, the boards Rem24 and Rem43: «2×4 и 4×3 можно внедрять», 15.12.2026) ─────
+  // The rows of В7.141 around the line «now»: today first («for the day» on top, then by the hour), tomorrow, then the
+  // days of the week ahead. A wide tile — two columns: today on the left with «New reminder» under it,
+  // tomorrow and «This week» on the right (from 560 points wide); narrower — one column, each day under its name, «New reminder» at the end.
+  // d = { events: [{ at, title, item, closed, forDay }], now } (the calendar's read of 8 days, the reminders not seen);
+  // act = { row(e, o) — the row of the caller (lex-today.js dayRow: its circle «seen»), open(e), all(), add(text) }.
+  const EN_DAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const EN_MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const RU_WD = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const localHm = (d) => `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  function reminders(dims, d, act) {
+    const z = sizeOf(dims);
+    d = d || {};
+    act = act || {};
+    const now = new Date(d.now || Date.now());
+    const day0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const dayOf = (x) => Math.floor((new Date(x.getFullYear(), x.getMonth(), x.getDate()) - day0) / 86400000);
+    const evs = arr(d.events).map((e) => Object.assign({}, e, { start: new Date(typeof e.at === 'number' ? e.at : ms(e.at)) })).filter((e) => !Number.isNaN(e.start.getTime()))
+      .sort((a, b) => (dayOf(a.start) - dayOf(b.start)) || ((b.forDay ? 1 : 0) - (a.forDay ? 1 : 0)) || (a.start - b.start));
+    const on = (n) => evs.filter((e) => dayOf(e.start) === n);
+    const today = on(0);
+    const tomorrow = on(1);
+    const ahead = evs.filter((e) => dayOf(e.start) >= 2 && dayOf(e.start) <= 7);
+    const count = today.filter((e) => !e.closed).length;
+    // «Reminders 4»: the number of today's open ones in `--attention` by the name (the board), «All ›» at the right.
+    const titleNode = ['Reminders'].concat(count ? [make('span', 'lex-tile-rcount', String(count))] : []);
+    const c = card('reminders', dims, { titleNode, label: `Reminders${count ? `, ${count} today` : ''}`, link: act.all ? { label: 'All', onClick: () => act.all() } : null });
+    const row = (e, time) => {
+      const o = { title: oneLine(e.title) || 'Reminder', time, past: !e.forDay && e.start < now,
+        label: `${oneLine(e.title)}${time ? `, ${time}` : ', for the day'}`, onClick: act.open ? () => act.open(e) : null };
+      return act.row ? act.row(Object.assign({ kind: 'reminder', past: o.past }, e), o) : S().dayLine(o);
+    };
+    const LC = global.LexChecklist;
+    function todayList(host) {
+      groupOf(host, 'Today');
+      const l = make('div', 'lex-tile-daylines lex-tile-rems');
+      let lineAt = -1;
+      today.forEach((e, i) => { if (!e.forDay && e.start <= now) lineAt = i; });
+      const firstTimed = today.findIndex((e) => !e.forDay);
+      today.forEach((e, i) => {
+        if (LC && i === firstTimed && lineAt < 0) l.appendChild(LC.nowLine(localHm(now)));
+        l.appendChild(row(e, e.forDay ? '' : localHm(e.start)));
+        if (LC && i === lineAt) l.appendChild(LC.nowLine(localHm(now)));
+      });
+      if (LC && firstTimed < 0) l.appendChild(LC.nowLine(localHm(now)));
+      host.appendChild(l);
+    }
+    function dayList(host, title, list, timeOf) {
+      if (!list.length) return;
+      groupOf(host, title);
+      const l = make('div', 'lex-tile-daylines lex-tile-rems');
+      list.forEach((e) => l.appendChild(row(e, e.forDay ? '' : timeOf(e))));
+      host.appendChild(l);
+    }
+    function newRow(host) {
+      if (!LC || !LC.newRow || !act.add) return;
+      const n = LC.newRow({ prompt: 'New reminder', onEnter: (v) => { const s = String(v || '').trim(); if (!s) return; act.add(s); n.input.value = ''; } });
+      n.el.classList.add('lex-tile-rnew');
+      host.appendChild(n.el);
+    }
+    // Two columns from 560 points wide (the board Rem43 is 806, Rem24 399): the cells of a tile are counted on more
+    // than one grid, its pixels say it.
+    if ((Number(dims && dims.width) || 0) >= 560) {
+      const [a, b] = split(c, '50%');
+      todayList(a);
+      newRow(a);
+      dayList(b, 'Tomorrow', tomorrow, (e) => localHm(e.start));
+      dayList(b, 'This week', ahead, (e) => `${RU_WD[e.start.getDay()]} ${localHm(e.start)}`);
+      if (!tomorrow.length && !ahead.length) b.appendChild(make('div', 'lex-tile-quiet', 'Nothing ahead this week.'));
+      return c;
+    }
+    const b = body(c, 'lex-tile-remlist');
+    todayList(b);
+    dayList(b, 'Tomorrow', tomorrow, (e) => localHm(e.start));
+    for (let n = 2; n <= 7; n++) {
+      const list = on(n);
+      if (!list.length) continue;
+      const dd = list[0].start;
+      dayList(b, `${EN_DAY[dd.getDay()]}, ${dd.getDate()} ${EN_MONTH[dd.getMonth()]}`, list, (e) => localHm(e.start));
+    }
+    newRow(b);
     return c;
   }
 
@@ -996,5 +1082,5 @@
     return blank(card('empty', dims, { label: o.title || '' }), z, o);
   }
 
-  global.LexTiles = { waiting, day, meeting, shopping, news, agents, notifications, noticeMark, folder, chat, doc, empty, peek, peekTurns, TILE_CSS_VERSION, pullable };
+  global.LexTiles = { waiting, day, reminders, meeting, shopping, news, agents, notifications, noticeMark, folder, chat, doc, empty, peek, peekTurns, TILE_CSS_VERSION, pullable };
 })(typeof window !== 'undefined' ? window : globalThis);
