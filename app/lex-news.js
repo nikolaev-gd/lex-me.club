@@ -777,19 +777,7 @@
       line.appendChild(copy);
       addr.appendChild(line);
 
-      const model = field('Processing model');
-      const pick = make('button', 'lex-news-model', deps.modelLabel ? deps.modelLabel(state.modelId) : state.modelId);
-      pick.type = 'button';
-      pick.addEventListener('click', () => deps.pickModel(pick, state.modelId, async (id) => {
-        try {
-          await save({ modelId: id });
-          pick.textContent = deps.modelLabel ? deps.modelLabel(state.modelId) : state.modelId;
-          say('Saved.');
-        } catch (e) {
-          say('Not saved. ' + ((e && e.message) || ''), true);
-        }
-      }));
-      model.appendChild(pick);
+      const model = modelField('Processing model', 'modelId');
 
       // What the letters took from the balance in 30 days, the server counts it.
       const cost = field('Processing cost');
@@ -809,23 +797,62 @@
       });
       senders.append(list, add);
 
-      const prompt = field('Processing prompt');
+      const prompt = promptField('Processing prompt', 'prompt');
+
+      // The translation of the cards into Russian: its own model and prompt, behind one row (a small screen of its own).
+      const translation = field('Translation');
+      const open = make('button', 'lex-news-model', 'Model and prompt ›');
+      open.type = 'button';
+      open.addEventListener('click', () => { say(''); paintTranslation(); });
+      translation.appendChild(open);
+
+      root.append(addr, model, cost, senders, prompt, translation, note);
+    }
+
+    // A model button of the common menu, saved under `key` at once.
+    function modelField(label, key) {
+      const f = field(label);
+      const pick = make('button', 'lex-news-model', deps.modelLabel ? deps.modelLabel(state[key]) : state[key]);
+      pick.type = 'button';
+      pick.addEventListener('click', () => deps.pickModel(pick, state[key], async (id) => {
+        try {
+          await save({ [key]: id });
+          pick.textContent = deps.modelLabel ? deps.modelLabel(state[key]) : state[key];
+          say('Saved.');
+        } catch (e) {
+          say('Not saved. ' + ((e && e.message) || ''), true);
+        }
+      }));
+      f.appendChild(pick);
+      return f;
+    }
+
+    // A prompt in a field and its «Save prompt», saved under `key`.
+    function promptField(label, key) {
+      const f = field(label);
       const area = make('textarea', 'lex-news-prompt');
-      area.value = state.prompt || '';
+      area.value = state[key] || '';
       area.rows = 10;
       const savePrompt = make('button', 'lex-news-mini', 'Save prompt');
       savePrompt.type = 'button';
       savePrompt.addEventListener('click', async () => {
         try {
-          await save({ prompt: area.value });
+          await save({ [key]: area.value });
           say('Saved.');
         } catch (e) {
           say('Not saved. ' + ((e && e.message) || ''), true);
         }
       });
-      prompt.append(area, savePrompt);
+      f.append(area, savePrompt);
+      return f;
+    }
 
-      root.append(addr, model, cost, senders, prompt, note);
+    function paintTranslation() {
+      root.replaceChildren();
+      const back = make('button', 'lex-news-mini', '‹ Settings');
+      back.type = 'button';
+      back.addEventListener('click', () => { say(''); paint(); });
+      root.append(back, modelField('Translation model', 'translateModelId'), promptField('Translation prompt', 'translatePrompt'), note);
     }
 
     return {
