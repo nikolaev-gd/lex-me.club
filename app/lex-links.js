@@ -179,7 +179,7 @@
   // go(href) → { kind, id, msg, place: '<kind>/<id>' } | null. iPhone: LexGoLink.swift, the same rules.
   const GO_KINDS = {
     chat: /^[^\s&#]{1,200}$/,
-    order: /^[0-9]{1,18}$/,
+    order: /^[A-Za-z0-9_-]{1,40}$/,   // the orders of the test accounts have letters too (as LexGoLink.swift)
     agent: /^[^\n\r&#/]{1,80}$/,
     doc: /^[A-Za-z0-9_-]{1,64}$/,
     folder: /^[A-Za-z0-9:_-]{1,64}$/,

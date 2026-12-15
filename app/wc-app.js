@@ -6764,7 +6764,40 @@
     await foundHere(job);
   }
   // The hook of lex-markdown.js: a press on a link to a thing of Lex in any chat of this window.
-  global.__lexGo = (place, msg) => { openLexLink(place, msg).catch((e) => console.warn('[wc] link of Lex:', e && e.message)); };
+  global.__lexGo = (place, msg) => { pressLexLink(place, msg).catch((e) => console.warn('[wc] link of Lex:', e && e.message)); };
+  // The press of a link of Lex in this window opens it in place (openLexLink). When the place on the screen changed, the
+  // place left goes on the stack of links and on the history of the browser (Gennady 14.12.2026; docs/spec/20-chat.md,
+  // «Переход внутри Lex»): Back of the browser — and «‹», which goes by the same step — opens that place again, as the
+  // swipe back of the iPhone does (ChatRoot+Push.swift). On the board the window keeps its place (the block lit, the window
+  // of Lex in the corner with its own «‹»): no step of the history.
+  const linkTrail = [];
+  async function pressLexLink(place, msg) {
+    const before = hereTarget();
+    const key = state.conversationId;
+    const sec = sectionOn;
+    await openLexLink(place, msg);
+    // The chat of a link stands a moment after the opening has begun (its read): the place is asked until it changed.
+    const moved = () => state.conversationId !== key || sectionOn !== sec;
+    for (const end = Date.now() + 3000; before && !moved() && Date.now() < end;) await new Promise((resolve) => setTimeout(resolve, 50));
+    if (!before || (state.conversationId === key && sectionOn === sec)) return;
+    linkTrail.push(before);
+    try { global.history.pushState({ lexTrail: linkTrail.length }, ''); } catch (_) { linkTrail.pop(); return; }
+    sectionBack.cameFrom(before);
+  }
+  // A step of the history back: the places of the links past it, the top one opened again; «‹» then leads to the one under it.
+  global.addEventListener('popstate', (e) => {
+    const want = (e && e.state && typeof e.state.lexTrail === 'number') ? e.state.lexTrail : 0;
+    if (linkTrail.length <= want) return;
+    while (linkTrail.length > want + 1) linkTrail.pop();
+    const to = linkTrail.pop();
+    Promise.resolve(to.go()).then(() => { if (linkTrail.length) sectionBack.cameFrom(linkTrail[linkTrail.length - 1]); })
+      .catch((err) => console.warn('[wc] back by the history:', err && err.message));
+  });
+  // «‹» of a place a link opened goes back by the history, so that the history and the screen stay one.
+  const backByTrail = () => {
+    if (linkTrail.length && sectionBack.target === linkTrail[linkTrail.length - 1]) { global.history.back(); return true; }
+    return false;
+  };
   // The page opened at an address of a thing (https://lex-me.club/app/?go=…, from outside Lex): it opens once the page
   // stands, and the address is the page's own again (a reload does not open it twice).
   function openGoOfAddress() {
@@ -9486,7 +9519,7 @@
   async function enterApp() {
     document.getElementById('wc-gate').hidden = true;
     gateStatus('');
-    document.getElementById('wc-news-back').onclick = () => sectionBack.go();
+    document.getElementById('wc-news-back').onclick = () => { if (!backByTrail()) sectionBack.go(); };
     // The database's signals: one channel for the whole visit (sign-out reloads the page).
     // The balance in the header follows the signal «balance» — a debit, a top-up — and is
     // read again once after a break of the channel.
