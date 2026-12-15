@@ -835,12 +835,53 @@
       const keep = seat();
       for (const n of [...body.children]) if (!keep.includes(n)) n.remove();
     }
+    // Every reorder slides the rows to their new places (Gennady 15.12.2026, as Telegram and iMessage; FLIP — First, Last,
+    // Invert, Play): the places of the lines on the screen before the list is drawn again, each line that moved starts at
+    // its old place and goes to the new one. Only the same list drawn again (not another chip, the archive, the first
+    // drawing); only the lines on the screen; nothing when the system asks for less motion.
+    let slidFilter = null;
+    function placesBefore(f) {
+      const same = slidFilter === f && !archiveOpen;
+      slidFilter = archiveOpen ? null : f;
+      if (!same || !body.isConnected) return null;
+      const reduce = global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (reduce) return null;
+      const box = body.getBoundingClientRect();
+      const out = new Map();
+      for (const el of body.querySelectorAll('[data-flow-key]')) {
+        const r = el.getBoundingClientRect();
+        if (r.bottom < box.top - 80 || r.top > box.bottom + 80) continue;
+        out.set(el.dataset.flowKey, r.top);
+      }
+      return out.size ? out : null;
+    }
+    function slide(before) {
+      if (!before) return;
+      const moved = [];
+      for (const el of body.querySelectorAll('[data-flow-key]')) {
+        const was = before.get(el.dataset.flowKey);
+        if (was == null) continue;
+        const dy = was - el.getBoundingClientRect().top;
+        if (Math.abs(dy) < 1) continue;
+        el.style.transition = 'none';
+        el.style.transform = `translateY(${Math.round(dy)}px)`;
+        moved.push(el);
+      }
+      if (!moved.length) return;
+      body.getBoundingClientRect();   // the old places are drawn first
+      for (const el of moved) {
+        el.style.transition = 'transform 320ms cubic-bezier(0.2, 0.8, 0.2, 1)';
+        el.style.transform = '';
+        el.addEventListener('transitionend', () => { el.style.transition = ''; }, { once: true });
+      }
+    }
     function paint() {
       paintHead();
       paintChips();
       const top = body.scrollTop;
       const f = filterNow();
       if (!f || !answer) return;
+      const before = placesBefore(f);
       clearBody();
       lexItems.clear();
       if (archiveOpen) { paintArchive(); markPicked(false); return; }
@@ -868,6 +909,7 @@
       if (list.children.length) body.appendChild(list);
       else body.appendChild(S.emptyState({ section: 'flow', title: 'No chats here yet.' }));
       body.scrollTop = top;
+      slide(before);
       markPicked(false);
       // A portion came and the list is still shorter than its place: no scroll will ask for the next one.
       if (cursor && body.clientHeight && body.scrollHeight <= body.clientHeight + 4) loadMore();
