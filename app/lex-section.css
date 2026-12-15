@@ -1623,6 +1623,11 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 .lex-flow.is-drawer:has(> .lex-flow-head:not([hidden])) > .lex-flow-body { padding-top: 4px; }
 .lex-flow.is-drawer .lex-flow-body > .lex-flow-found { flex: none; min-height: 0; overflow: visible; padding: 0; }
 .lex-flow.is-drawer.is-search > .lex-flow-body > :not(.lex-flow-search):not(.lex-flow-found) { display: none; }
+/* «All» of People (Gennady 15.12.2026): a chat that is not a person's has no face; its words start at the edge, as on Flow
+   (the width is the text's — no empty column under a face, «Дизайн Lex»). `.is-indent` on the part — the second look of
+   the comparison: the empty place of a face, the words in the column of the people's names. */
+.lex-flow .lex-flow-blank { display: none; flex: none; width: var(--lex-row-face, 48px); height: var(--lex-row-face, 48px); }
+.lex-flow.is-indent .lex-flow-blank { display: block; }
 .lex-flow.is-drawer .lex-section-row.is-drawer-row,
 .lex-flow.is-drawer .lex-flow-archived { --lex-row-face: 40px; --lex-row-face-font: 17px; position: relative; display: flex; align-items: center;
   gap: 12px; margin: 0; padding: 0; border-top: 0; border-radius: 10px; }

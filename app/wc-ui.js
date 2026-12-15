@@ -849,7 +849,8 @@
   // look: 'folders' — the folders of Telegram (В7.27, «Вкладки папок», Gennady 30.11.2026, «Messengers»): words in a row
   // on a line, the chosen one --fg with a bar under it, the others --fg-muted; an item's `unread` — a number in a pill
   // after the word; an item's `pull` — what the tab is when it is pulled out onto the board (lex-board.js
-  // `__boardPull`, `data-board-pull`): pressed and moved, it comes out as a block of its own.
+  // `__boardPull`, `data-board-pull`): pressed and moved, it comes out as a block of its own. o.onAgain(id) — the chosen
+  // tab pressed again.
   function tabs(o) {
     const root = el(o.look === 'folders' ? 'div.wc-tabs.is-folders' : 'div.wc-tabs', { role: 'tablist', 'aria-label': o.label || '' });
     let selected = o.selected;
@@ -887,7 +888,8 @@
         if (!b.dataset.wired) {
           b.dataset.wired = '1';
           b.addEventListener('click', () => {
-            if (b.dataset.id === selected) return;
+            // the chosen tab pressed again: o.onAgain(id), if the list wants it (lex-flow.js: «All» takes its order anew)
+            if (b.dataset.id === selected) { if (o.onAgain) o.onAgain(selected); return; }
             selected = b.dataset.id;
             paint();
             if (o.onSelect) o.onSelect(selected);

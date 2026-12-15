@@ -58,7 +58,8 @@
   // Mute, Rename, Delete chat), F2 and Rename inline. createRows(ctx) — ctx: { host() — the element the lines stand in,
   // items() — the conversations it shows, active() — the key of the open one, rerender() — draw the list again,
   // archiveKnown() — the server has the archive, hooks — onOpen(id), onAct(id, act), onDelete(id), onRename(id, title),
-  // look — 'panel' (the panel's own line, .wc-conv) or 'flow' (the line of a list of chats, LexSection.row, В7.34) }.
+  // look — 'panel' (the panel's own line, .wc-conv) or 'flow' (the line of a list of chats, LexSection.row, В7.34),
+  // bare(it) — with 'flow': { lead, sub } in place of the mark of Lex and the empty sub line, or null (lex-flow.js) }.
   function createRows(ctx) {
     const h = () => ctx.hooks || hooks;
     // The line being renamed inline: each list keeps its own.
@@ -151,9 +152,12 @@
         // the pin, «Draft: …» in place of the sub line, the three dots, and the status dot (В7.136; a conversation has no
         // number, В7.48): grey while Lex writes an answer there, blue while its answer is unread.
         const S = global.LexSection;
+        // ctx.bare(it) — the list of People's «All» (lex-flow.js, Gennady 15.12.2026): no mark at the left (its empty place
+        // or none, `lead`) and «Lex: <last words>» under the title, as on Flow.
+        const bare = ctx.bare ? ctx.bare(it) : null;
         line = S.row({
           chat: true,
-          lead: global.LexMessage.avatarBrand(48), title: t.text, sub: '', draft: it.id,
+          lead: bare ? bare.lead : global.LexMessage.avatarBrand(48), title: t.text, sub: bare ? bare.sub : '', draft: it.id,
           time: S.listTime(it.updatedAt), pinned: !!it.pinned, unread: { chat: it.id }, status: { chat: it.id },
           onClick: () => open(it),
         });

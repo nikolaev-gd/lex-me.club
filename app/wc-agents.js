@@ -867,13 +867,14 @@
     }
     const chatStatus = (c) => (c.state === 'waiting' ? 'waiting' : c.state === 'closed' ? null : 'working');
     // o — a list out of the folder draws the line («Flow», lex-flow.js): { agent: { key, name } — whose chat it is,
-    // lead — the face of the agent, open() — the press, after() — the list is read again after a change of the menu }.
+    // lead — the face of the agent, open() — the press, after() — the list is read again after a change of the menu,
+    // sub — the line under the title in place of the chat's own («<agent>: <its step>» in «All» of People) }.
     function chatLine(c, o) {
       const who = (o && o.agent) || current;
       const row = S.row({
         chat: true,
         id: c.chatKey, title: c.title || 'Chat', lead: (o && o.lead) || null,
-        sub: chatSub(c),
+        sub: (o && o.sub) || chatSub(c),
         time: S.listTime(c.at), unread: { chat: c.chatKey }, status: { chat: c.chatKey, state: chatStatus(c) },
         onClick: () => (o && o.open ? o.open()
           : frame.open((wanted) => deps.openChat(current, c.chatKey, wanted), 'The chat did not open.')),
