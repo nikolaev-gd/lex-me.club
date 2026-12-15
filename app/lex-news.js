@@ -173,7 +173,9 @@
       // Back to the feed from its settings; from the screen of a prompt back to the settings, nothing more.
       onBack: (to) => { if (to === 'home') return backToFeed(); if (settings) settings.closePrompt(); return undefined; },
     });
-    const fresh = button('lex-news-fresh', 'New items');
+    const fresh = button('lex-news-fresh', 'New');
+    const freshNum = make('span', 'lex-news-fresh-num', '');
+    fresh.appendChild(freshNum);
     fresh.hidden = true;
     frame.el.appendChild(fresh);
     const scroller = frame.body;
@@ -309,6 +311,7 @@
       if (!words || id === kind) return;
       kind = id;
       showKind();
+      countNew();
       scroller.scrollTop = 0;
       syncHead();
       if (ownWords) ownWords.update(kindItems(), shownKind());
@@ -404,11 +407,21 @@
 
     // Items come by themselves. While the feed is on screen it looks whether something
     // stands above its top item, and only then offers the button. Nothing new, nothing shown.
+    // The pill counts the news of the open kind (15.12.2026, as Point.md's «Новые новости 8»): one small request, the ten
+    // newest letters; a new article of 3DNews does not light it on AI.
+    let arrived = [];
+    function countNew() {
+      const have = new Set([...blocksEl.querySelectorAll('.lex-news-block')].map((b) => b.dataset.letter));
+      const k = shownKind();
+      const n = arrived.filter((b) => !have.has(String(b.id)) && (k === 'all' || (b.kind || 'email') === k))
+        .reduce((x, b) => x + ((b.cards || []).length || 0), 0);
+      fresh.hidden = n === 0;
+      freshNum.textContent = n > 99 ? '99+' : String(n);
+    }
     async function lookForNew() {
       if (busy) return;
-      const first = ((await deps.rpc('list_news', { p_limit: 1 })).blocks || [])[0];
-      const top = blocksEl.querySelector('.lex-news-block');
-      fresh.hidden = !first || (!!top && top.dataset.letter === String(first.id));
+      arrived = (await deps.rpc('list_news', { p_limit: 10 })).blocks || [];
+      countNew();
     }
     fresh.addEventListener('click', async () => {
       await load().catch((e) => setStatus('The feed did not load. ' + ((e && e.message) || ''), true));
@@ -647,7 +660,15 @@
             const now = cardNodeOf(stoodId);
             if (now && copyFirst && firstOf() !== copyFirst) {
               scroller.scrollTop += now.getBoundingClientRect().top - was;
-              fresh.hidden = false;
+              // The letters over the copy's first one are the new ones: counted by the open kind.
+              const k = shownKind();
+              let n = 0;
+              for (const b of blocksEl.querySelectorAll('.lex-news-block')) {
+                if (b.dataset.letter === copyFirst) break;
+                if (k === 'all' || b.dataset.kind === k) n += Number(b.dataset.rows || 0);
+              }
+              freshNum.textContent = n > 99 ? '99+' : String(n);
+              fresh.hidden = n === 0;
             } else {
               scroller.scrollTop = 0;
             }

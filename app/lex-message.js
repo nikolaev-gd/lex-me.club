@@ -5089,7 +5089,7 @@
       const cut = out.indexOf('\n\n');
       const first = plain(cut < 0 ? out : out.slice(0, cut));
       if (first === l) out = cut < 0 ? '' : out.slice(cut + 2).trim();
-      else if (first.includes(l)) leadSaid = true;
+      else if (first.includes(l) || (first && l.startsWith(first))) leadSaid = true;   // 3DNews: the lead is the start of its text
     }
     return { pictures, text: out, leadSaid };
   }

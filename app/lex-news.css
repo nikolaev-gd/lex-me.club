@@ -50,18 +50,27 @@
   z-index: 10;
   transform: translateX(-50%);
   margin: 0;
-  padding: 8px 16px;
+  padding: 0 14px;
+  height: 44px;
   border: 0;
   border-radius: 999px;
-  background: var(--lex-section-fg, #1d1d1f);
-  color: var(--lex-section-bg-on-fg, #000);
+  /* Dark, as Point.md's «Новые новости» in the colours of Lex (15.12.2026): not a white pill over the text. */
+  background: var(--bg-raised, var(--lex-dark-raised));
+  color: var(--fg);
   font: inherit;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
-  line-height: 1.2;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, .28);
+  line-height: 20px;
+  box-shadow: 0 3px 12px var(--lex-dark-shadow);
   cursor: pointer;
 }
+.lex-news .lex-news-fresh { display: inline-flex; align-items: center; gap: 8px; }
+.lex-news .lex-news-fresh .lex-news-fresh-num { min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: 10px;
+  background: var(--attention); color: var(--accent-fg, var(--lex-dark-accent-fg)); font-size: 13px; font-weight: 600; line-height: 20px; text-align: center;
+  font-variant-numeric: tabular-nums; }
+.lex-news .lex-news-fresh { padding-right: 12px; animation: lex-news-fresh-in 200ms ease-out; }
+/* It comes by fading, over the rows, which never move for it (15.12.2026). */
+@keyframes lex-news-fresh-in { from { opacity: 0; } to { opacity: 1; } }
 .lex-news .lex-news-fresh[hidden] { display: none; }
 /* Under the settings the feed waits, and the button waits with it. */
 .lex-news.is-inner .lex-news-fresh { display: none; }

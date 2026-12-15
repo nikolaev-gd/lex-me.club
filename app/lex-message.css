@@ -1830,19 +1830,22 @@ a.lex-order-title:hover { text-decoration: underline; }
   -webkit-line-clamp: 2;
   overflow: hidden;
   margin-top: 6px;
-  color: var(--fg-muted, var(--lex-section-muted));
+  color: var(--fg-soft, var(--lex-section-muted));
   font-size: 15px;
   line-height: 20px;
   overflow-wrap: anywhere;
 }
-.lex-nrow.is-headline { padding: 16px; }
-.lex-nrow.is-headline .lex-nrow-title { font-size: 20px; line-height: 26px; }
-.lex-nrow.is-picture { display: flex; align-items: flex-start; gap: 14px; padding: 12px 16px; }
+/* 3DNews as on its site: a column of plain titles 16/20 --fg-soft, 16 apart (15.12.2026, «как у них»; 17/22 --fg was
+ * «слишком крупный, слишком яркий»). */
+.lex-nrow.is-headline { padding: 8px 16px; }
+.lex-nrow.is-headline .lex-nrow-title { color: var(--fg-soft, var(--lex-section-muted)); font-size: 16px; line-height: 20px; }
+.lex-nrow.is-headline.is-read .lex-nrow-title { color: var(--fg-muted, var(--lex-section-muted)); }
+.lex-nrow.is-picture { display: flex; align-items: flex-start; gap: 16px; padding: 12px 16px; }
 .lex-nrow .lex-nrow-pic {
   position: relative;
-  flex: 0 0 40%;
-  max-width: 240px;
-  aspect-ratio: 160 / 104;
+  flex: 0 0 33.333%;
+  max-width: 200px;
+  aspect-ratio: 138 / 72;
   overflow: hidden;
   border-radius: 10px;
   background: var(--bg-raised, var(--lex-plate));
@@ -1852,12 +1855,13 @@ a.lex-order-title:hover { text-decoration: underline; }
 .lex-nrow.is-picture .lex-nrow-title {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4;
+  -webkit-line-clamp: 3;
   overflow: hidden;
   font-size: 16px;
-  line-height: 21px;
+  font-weight: 600;
+  line-height: 20px;
 }
-.lex-nrow .lex-nrow-time { display: block; margin-top: 6px; color: var(--fg-faint, var(--lex-section-muted)); font-size: 12px; line-height: 16px; }
+.lex-nrow .lex-nrow-time { display: block; margin-top: 6px; color: var(--fg-muted, var(--lex-section-muted)); font-size: 13px; line-height: 16px; }
 /* The row of Copy and «⋯» of a mouse (attachMenu, .lex-msg-foot) stands in the air under the words of the row, not under
  * the row: the 36 between two news stay 36 (the board A2), the marks level with the words. */
 @media (hover: hover) and (pointer: fine) {
@@ -1865,8 +1869,8 @@ a.lex-order-title:hover { text-decoration: underline; }
   .lex-nrow > .lex-msg-foot { top: auto; bottom: -6px; left: 8px; }
   .lex-nrow.is-picture > .lex-msg-foot { bottom: -10px; }
 }
-.lex-nrow.is-read .lex-nrow-title { color: var(--fg-muted, var(--lex-section-muted)); }
-.lex-nrow.is-read .lex-nrow-sub { color: var(--fg-faint, var(--lex-section-muted)); }
+.lex-nrow.is-read .lex-nrow-title { color: var(--fg-soft, var(--lex-section-muted)); }
+.lex-nrow.is-read .lex-nrow-sub { color: var(--fg-muted, var(--lex-section-muted)); }
 
 /* The article (LexMessage.newsArticleTop, newsGallery, newsArticleText, newsTranslating): the title 28/600 on 34; 12 under
  * it the author line 15/20 --fg-muted; 16 under it the lead 20/28 --fg-soft; 24 under it the gallery. */
