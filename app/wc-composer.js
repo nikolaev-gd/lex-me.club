@@ -29,8 +29,20 @@
 // bar's arrow; a plain press of either with the draft alone opens that menu),
 // which is Gennady's «yes» — through hooks.sendVoice. The draft is not the
 // recording of the field's words: words sent (to Lex or to the person) leave it
-// in place, a voice sent leaves the words; the trash and another chat take it
+// in place, a voice sent leaves the words; the trash and sending it take it
 // away. Elsewhere the microphone dictates at once, as always.
+//
+// ── Pause and «record more» (15.12.2026, as Telegram) ───────────────────────
+// Stop of a voice message is its pause (the two bars, «Pause recording»): the
+// piece becomes the draft. With a draft in the chat a plain press of the
+// microphone («Record more») records the next piece — the draft gives way while
+// it records, the clock and the limit count the whole message — and the long
+// press offers «Dictate text». The next pause joins the pieces into one file
+// (lex-voice-join.js: always from the pieces themselves, 8 ms fades at each seam,
+// encoded once); until it is joined the old draft stays and the item «Send voice…»
+// is not in the menu. The cross during the next piece drops that piece only.
+// Every chat has its own draft: another chat hides it, the chat back shows it.
+// The iPhone: VoiceDrafts / VoiceJoin (ios/Lex/Lex/VoiceDraft.swift).
 (function (global) {
   'use strict';
 
@@ -152,7 +164,10 @@
     if (keeper === mine) keeper = null;
     mine.drop();
   }
-  // Stop: the recording becomes the voice draft once its blob is ready — if it is long enough and the chat is the same.
+  // Stop (the pause): the recording becomes a piece of its chat's voice message once its blob is ready — if it is long
+  // enough — wherever Stop was pressed (a chat switched meanwhile keeps it for its own chat). The promise settles when
+  // the draft is ready to go: the first piece at once, a next one when the pieces are joined (the bar's held arrow waits
+  // for it to open its menu with the voice item).
   function keepVoice() {
     const k = keeper;
     keeper = null;
@@ -161,45 +176,107 @@
     const p = k.stop().then((res) => {
       const cap = capture();
       if (!res || !res.blob || res.blob.size < cap.minBlobBytes || res.durationMs < cap.minDurationMs) return false;
-      const v = voiceNow();
-      if (!v || String(v.key) !== k.key) return false;
-      setDraft({ key: k.key, blob: res.blob, duration: res.durationMs / 1000, levels });
-      return true;
+      return addPiece(k.key, { blob: res.blob, ms: res.durationMs, levels });
     }).catch((err) => { console.warn('[wc-composer] voice draft:', err && err.message); return false; });
     voicePending = p;
     p.finally(() => { if (voicePending === p) voicePending = null; });
     return p;
   }
-  // The voice draft over the field (LexDictationBar.draft): until it is sent, trashed, a plain Send, or another chat.
-  let voiceDraft = null;
-  function setDraft(d) {
-    dropDraft(true);
-    const ui = global.LexDictationBar.draft({
-      blob: d.blob, duration: d.duration, levels: d.levels,
-      onTrash: () => { dropDraft(); WcHaptics.tap(); },
+
+  // ── The voice drafts, one per chat (15.12.2026) ────────────────────────────
+  // key → { key, pieces: [{ blob, ms, levels }], blob, duration, levels, seams, gen, joining, ui }. pieces — every piece
+  // recorded between pauses, each its own blob (a join always starts from them); blob/duration/levels — what plays and
+  // goes (the one piece, or the pieces joined); gen — grows with every piece and with the trash or a send: a join that
+  // ends stale is dropped; ui — the draft over the field while this chat is on the screen and no voice records.
+  // They live as long as the page.
+  const drafts = new Map();
+  const hereKey = () => { const v = voiceNow(); return v && v.key ? String(v.key) : null; };
+  // The draft of the chat on the screen, or null.
+  function draftHere() { const k = hereKey(); const e = k ? drafts.get(k) : null; return e && e.blob ? e : null; }
+  // ms of a chat's voice message recorded so far: the clock and the limit of its next piece start there.
+  function recordedMs(key) { const e = drafts.get(key); return e ? e.pieces.reduce((n, p) => n + p.ms, 0) : 0; }
+  // A voice message records, or its press waits for the microphone.
+  const voiceGoing = () => !!(voiceRec || (arming && arming.voice));
+  // A paused voice message of this chat can go on: its draft is here and a voice message goes from the chat now.
+  function resumable() { return !!draftHere() && !!voiceTarget(); }
+
+  // A piece of a voice recording that paused: the first is the draft of its chat; a next one is joined to the pieces
+  // before it (LexVoiceJoin) — the draft before stays (and plays) until the joined file is ready. → Promise<bool>.
+  function addPiece(key, piece) {
+    let e = drafts.get(key);
+    if (!e) {
+      e = { key, pieces: [], blob: null, duration: 0, levels: [], seams: [], gen: 0, joining: false, ui: null };
+      drafts.set(key, e);
+    }
+    e.pieces.push(piece);
+    e.gen += 1;
+    if (e.pieces.length === 1) {
+      Object.assign(e, { blob: piece.blob, duration: piece.ms / 1000, levels: piece.levels || [], seams: [], joining: false });
+      repaint(e);
+      return Promise.resolve(true);
+    }
+    const gen = e.gen;
+    const pieces = e.pieces.slice();
+    e.joining = true;
+    syncButton();   // the item «Send voice…» goes until the join is ready
+    const t0 = performance.now();
+    const joined = global.LexVoiceJoin ? global.LexVoiceJoin.join(pieces.map((x) => x.blob)) : Promise.resolve(null);
+    return joined.then((res) => {
+      if (drafts.get(key) !== e || e.gen !== gen) return false;   // trashed, sent, or a newer piece joins
+      e.joining = false;
+      if (!res) {
+        e.pieces.pop();
+        toast('What you recorded after the pause could not be added.', { error: true });
+        syncButton();
+        return false;
+      }
+      console.debug(`[Lex] voice: ${pieces.length} pieces joined (${res.codec}, ${res.duration.toFixed(2)} s, ${res.blob.size} bytes, ${Math.round(performance.now() - t0)} ms)`);
+      Object.assign(e, { blob: res.blob, duration: res.duration, seams: res.seams, rate: res.rate,
+        levels: [].concat(...pieces.map((x) => x.levels || [])) });
+      repaint(e);
+      return true;
     });
-    voiceDraft = Object.assign({}, d, { ui });
-    if (elForm && elForm.parentNode) elForm.parentNode.insertBefore(ui.el, elForm);
+  }
+  // The draft's sound changed (a piece, a join): its row is drawn again.
+  function repaint(e) {
+    if (e.ui) { try { e.ui.destroy(); } catch (_) { /* noop */ } e.ui = null; }
+    showDraft();
     syncButton();
   }
-  function dropDraft(quiet) {
-    const d = voiceDraft;
-    if (!d) return;
-    voiceDraft = null;
-    try { d.ui.destroy(); } catch (_) { /* noop */ }
-    if (!quiet) syncButton();
+  // The row over the field shows the draft of the chat on the screen, and none while a voice records (the next piece
+  // takes its place, as Telegram's preview does); the drafts of other chats wait without a row (their sound stops).
+  function showDraft() {
+    const here = draftHere();
+    const shown = here && !voiceGoing() ? here : null;
+    for (const e of drafts.values()) {
+      if (e !== shown && e.ui) { try { e.ui.destroy(); } catch (_) { /* noop */ } e.ui = null; }
+    }
+    if (shown && !shown.ui) {
+      const e = shown;
+      e.ui = global.LexDictationBar.draft({
+        blob: e.blob, duration: e.duration, levels: e.levels,
+        onTrash: () => { dropDraft(e.key); WcHaptics.tap(); },
+      });
+      if (elForm && elForm.parentNode) elForm.parentNode.insertBefore(e.ui.el, elForm);
+    }
+    if (elMic && !busy()) micIdle();
   }
-  // The chat changed under the draft: it goes.
-  function draftStale() {
-    if (!voiceDraft) return;
-    const v = voiceNow();
-    if (!v || String(v.key) !== voiceDraft.key) dropDraft();
+  // A chat's voice message goes (the trash, sent): its pieces, its row, a join on its way.
+  function dropDraft(key, quiet) {
+    const e = drafts.get(key);
+    if (!e) return null;
+    drafts.delete(key);
+    e.gen += 1;
+    if (e.ui) { try { e.ui.destroy(); } catch (_) { /* noop */ } e.ui = null; }
+    if (!quiet) { showDraft(); syncButton(); }
+    return e;
   }
-  // The item of the held menu for the draft, or null: the draft of this chat, and a voice message goes from it now.
+  // The item of the held menu for the draft, or null: the draft of this chat, joined, and a voice message goes from it now.
   function voiceWay() {
-    if (!voiceDraft || typeof hooks.sendVoice !== 'function') return null;
+    const e = draftHere();
+    if (!e || e.joining || typeof hooks.sendVoice !== 'function') return null;
     const v = voiceNow();
-    if (!v || !v.can || String(v.key) !== voiceDraft.key) return null;
+    if (!v || !v.can) return null;
     return { label: v.label || 'Send voice now', icon: v.icon || 'send', now: true, voice: true };
   }
   // The menu of the held arrow opened from anywhere (the bar's held arrow, a plain Send with only the draft).
@@ -234,7 +311,7 @@
   }
 
   // Something for the arrow: words, files, picked words — or the voice draft (it goes by the held arrow).
-  function canSend() { return canSendText() || (!locked && !!voiceDraft); }
+  function canSend() { return canSendText() || (!locked && !!draftHere()); }
   function canSendText() {
     if (locked) return false;
     // A line over the field that is a question by itself (Ask Lex, 29.11.2026): the arrow sends with an empty field too —
@@ -296,7 +373,7 @@
     // The voice draft goes only by the held arrow. A plain Send with nothing but the draft opens that menu (there is
     // nothing for Lex to take); with words it is the plain Send it always was, and the draft stays (it is a voice of its
     // own, not the recording of these words — 14.12.2026).
-    if (voiceDraft && !canSendText()) { openHold(); return; }
+    if (draftHere() && !canSendText()) { openHold(); return; }
     // A file still on its way to the server does not hold the press (27.11.2026, «sending a file is instant, like a
     // text»): the message stands in the chat at once with the file's card and the clock «In the queue», and goes once
     // the file is in the bucket — the window waits for it (wc-app.js waitFiles), not the field.
@@ -340,11 +417,7 @@
     // гаснет, плашка говорит почему, выросший текст остаётся, итог сервера
     // встаёт на его место. То же, что в dictation.js, — одно поведение.
     let closedByServer = false;
-    const micOff = () => {
-      elMic.classList.remove('is-recording');
-      elMic.title = 'Dictate';
-      elMic.setAttribute('aria-label', elMic.title);
-    };
+    const micOff = () => { micIdle(); };
     function endedByServer(info) {
       if (finished) return false;
       finished = true;
@@ -437,9 +510,7 @@
       // Кнопка гаснет в миг нажатия и больше не меняется: всё, что осталось
       // серверу, он доделывает молча. Никакого «занята».
       if (live === me) live = null;
-      elMic.classList.remove('is-recording');
-      elMic.title = 'Dictate';
-      elMic.setAttribute('aria-label', elMic.title);
+      micIdle();
       // «Договорил» — расшифровать сказанное, даже если связь ещё встаёт: звук
       // с нажатия ждёт в очереди и уйдёт, как только она встанет (Геннадий
       // 23.11.2026: короткая фраза не должна пропадать). Звука не было вовсе —
@@ -482,9 +553,7 @@
         if (live === me) live = null;
         stream.getTracks().forEach((t) => t.stop());
         dictBar().stop();
-        elMic.classList.remove('is-recording');
-        elMic.title = 'Dictate';
-        elMic.setAttribute('aria-label', elMic.title);
+        micIdle();
         syncButton();
       }
     }
@@ -499,25 +568,29 @@
   // Второе нажатие, крестик или стрелка в это время заканчивают запись молча:
   // записано ещё ничего не было.
   let arming = null;
+  // A voice message's Stop is its pause (15.12.2026); idle, the microphone of a chat with a paused voice message records
+  // its next piece («Record more»).
   function micRecording(voice) {
     elMic.classList.add('is-recording');
-    elMic.title = voice ? 'Stop recording' : 'Stop dictating';
+    elMic.title = voice ? 'Pause recording' : 'Stop dictating';
     elMic.setAttribute('aria-label', elMic.title);
   }
   function micIdle() {
     elMic.classList.remove('is-recording');
-    elMic.title = 'Dictate';
+    elMic.title = resumable() ? 'Record more' : 'Dictate';
     elMic.setAttribute('aria-label', elMic.title);
   }
-  // voice — { key } of the chat: the press records a voice message (startVoice), the bar shows its time; null — dictation.
+  // voice — { key, carried } of the chat: the press records a voice message (startVoice), the bar shows its time from
+  // `carried` ms (what the paused message holds) and Stop is its pause; null — dictation.
   function armIntent(voice) {
     const a = { cancelled: false, voice: voice || null };
     arming = a;
     clockPress();
     micRecording(!!a.voice);
     WcHaptics.tap();
-    // A voice message shows its time (LexDictationBar, `clock`); a dictation does not.
-    dictBar().start(null, a.voice ? { clock: true } : undefined);
+    // A voice message shows its time (LexDictationBar, `clock`) and pauses; a dictation does neither.
+    dictBar().start(null, a.voice ? { clock: true, pause: true, carried: a.voice.carried || 0 } : undefined);
+    if (a.voice) showDraft();   // the paused draft gives way to its next piece
     requestAnimationFrame(() => clockMark('bar'));
     return a;
   }
@@ -537,6 +610,7 @@
     if (a.cancelled) return;
     micIdle();
     dictBar().stop();
+    showDraft();
     syncButton();
   }
   function cancelArming() {
@@ -546,6 +620,7 @@
     arming = null;
     micIdle();
     dictBar().stop();
+    showDraft();
     syncButton();
     return true;
   }
@@ -710,14 +785,22 @@
   // the press for a recognizer, no catalog, no WC_PREPARE, no WC_DICTATE: nothing goes to a server until Gennady sends
   // the draft. The bar shows the time and the wave of this stream; the ordinary limit of a recording stops it
   // (Limit.arm without a number of a recognizer — the registry's), with the last-minute countdown. Stop, the
-  // microphone again, the limit → the voice draft (keepVoice); the cross → nothing kept.
+  // microphone again, the limit → the voice draft (keepVoice); the cross → nothing kept. With a paused voice message in
+  // the chat it records the next piece (15.12.2026): the clock starts at what the draft holds, the limit is what is left of
+  // the ordinary one, the cross drops this piece only.
   let voiceRec = null;   // { stream } of the voice recording going on
   // Is anything recording or about to: the dictation (file or live), a press not yet heard, a voice message.
   const busy = () => !!(recorder || live || arming || voiceRec);
   async function startVoice() {
     const target = voiceTarget();
     if (!target) { toast('A voice message cannot go from this chat now.', { error: true }); return; }
-    const intent = armIntent(target);
+    const carried = recordedMs(target.key);
+    const cap = Number(capture().maxDurationMs) || 0;
+    if (carried > 0 && cap > 0 && carried + (Number(capture().minDurationMs) || 0) >= cap) {
+      toast('This voice message is at the limit of ' + Limit.label(cap) + '.', { error: true });
+      return;
+    }
+    const intent = armIntent({ key: target.key, carried });
     let stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -745,15 +828,24 @@
     keeper = k;
     const me = { stream };
     voiceRec = me;
+    // The microphone taken away under it (another app, the device gone): the voice pauses into its draft, as a call
+    // pauses it on the iPhone — what was said stays.
+    stream.getAudioTracks().forEach((t) => t.addEventListener('ended', () => {
+      if (voiceRec !== me) return;
+      console.debug('[Lex] voice: the microphone ended, paused into the draft');
+      stopRecording();
+    }));
     recStartedAt = Date.now();
     clockMark('voice');
     dictBar().listen(stream);
     clearRecLimit();
     recLimit = Limit.arm({
+      // The limit is for the whole message: a next piece gets what is left of it.
+      maxMs: carried > 0 && cap > carried ? cap - carried : undefined,
       isStillMine: () => voiceRec === me,
       onFire: (maxMs) => {
         stopRecording();
-        toast('Recording stopped: the limit is ' + Limit.label(maxMs) + '.');
+        toast('Recording stopped: the limit is ' + Limit.label(carried > 0 && cap ? cap : maxMs) + '.');
       },
     });
     if (recLimit && recLimit.maxMs > 0) dictBar().deadline(Date.now() + recLimit.maxMs);
@@ -770,12 +862,14 @@
     me.stream.getTracks().forEach((t) => t.stop());
     micIdle();
     dictBar().stop();
+    showDraft();   // the draft before the pause is back (a new piece joins it when its blob is ready)
     syncButton();
     return true;
   }
 
-  // A press of the microphone — the field's button and every way into it from outside (WcComposer.dictate): recording —
-  // it stops; otherwise the dictation at once, in every chat (Gennady 14.12.2026).
+  // A press of the microphone — the field's button: recording — it stops (a voice message pauses); a paused voice message
+  // in the chat — its next piece («Record more», 15.12.2026); otherwise the dictation at once, in every chat (Gennady
+  // 14.12.2026).
   let micMenu = null;
   let micMenuClosedAt = 0;
   function pressMic() {
@@ -783,14 +877,16 @@
     if (locked) return;
     // The press that closed the menu (a press outside it) does not dictate.
     if (performance.now() - micMenuClosedAt < 400) return;
+    if (resumable()) { startVoice(); return; }
     startRecording();
   }
   // A long press or a right click of the microphone, not recording: in a chat where a voice message goes to the person —
-  // the menu «Record voice message» (LexComposer.micWays); elsewhere nothing. → whether the menu opened.
+  // the menu «Record voice message», or «Dictate text» over a paused voice message (LexComposer.micWays); elsewhere
+  // nothing. → whether the menu opened.
   let micMenuAt = 0;
   function micVoiceMenu() {
     if (busy() || locked) return false;
-    const ways = global.LexComposer.micWays(!!voiceTarget());
+    const ways = global.LexComposer.micWays(!!voiceTarget(), resumable());
     if (!ways) return false;
     // A long press of a finger brings the system's contextmenu too: one menu for the one gesture.
     if (performance.now() - micMenuAt < 800) return true;
@@ -819,8 +915,7 @@
     elMic.classList.remove('is-recording');
     dictBar().stop();
     if (r && r.state !== 'inactive') r.stop();
-    elMic.title = 'Dictate';
-    elMic.setAttribute('aria-label', elMic.title);
+    micIdle();
     return (r && r.__done) || Promise.resolve(false);
   }
 
@@ -929,9 +1024,7 @@
     if (live && live.__finish) { live.__finish('discard'); return; }
     const r = recorder;
     recorder = null;
-    elMic.classList.remove('is-recording');
-    elMic.title = 'Dictate';
-    elMic.setAttribute('aria-label', elMic.title);
+    micIdle();
     dictBar().stop();
     if (!r) return;
     const own = r.__stream;
@@ -1010,9 +1103,7 @@
     if (live && live.__finish) { live.__finish(false); return; }
     const r = recorder;
     recorder = null;
-    elMic.classList.remove('is-recording');
-    elMic.title = 'Dictate';
-    elMic.setAttribute('aria-label', elMic.title);
+    micIdle();
     dictBar().stop();
     if (r && r.state !== 'inactive') { r.__cancelled = true; r.stop(); }
     if (r && r.__doneWith) r.__doneWith(false);
@@ -1269,9 +1360,9 @@
               // stands at the end of the chat (hooks.sendVoice: the clock, then Retry where it did not go). The words and
               // files of the field stay: they are not this voice (14.12.2026).
               if (it.voice) {
-                const d = voiceDraft;
-                if (!d) return;
-                dropDraft();
+                const d = draftHere();
+                if (!d || d.joining) return;
+                dropDraft(d.key);
                 try { await hooks.sendVoice({ blob: d.blob, duration: d.duration }); }
                 catch (err) { toast((err && err.message) || 'Not sent.', { error: true }); }
                 return;
@@ -1440,16 +1531,16 @@
 
     // The attachment strip changes what "empty" means, so it has to be able to
     // ask for a re-check.
-    refresh() { draftStale(); if (elSend) syncButton(); },
+    refresh() { if (elSend) { showDraft(); syncButton(); } },
 
     // Another chat took the field (wc-app.js takeField): a recording of the chat left names it in the plate (В7.157).
-    fieldMoved() { if (elSend) syncPlate(); },
+    fieldMoved() { if (elSend) { syncPlate(); showDraft(); } },
 
     // The profile of the open chat (LexChatProfile; the page gives it at every way into and out of a chat): what the
     // field has is drawn from it (LexComposer.paint), «+» and the held arrow read it.
     setProfile(profile) {
       parts = global.LexComposer.parts(profile);
-      draftStale();
+      if (elSend) showDraft();
       global.LexComposer.paint({
         root: elForm ? elForm.closest('.wc-main') : null,
         mic: elMic, voice: elVoice,
@@ -1504,7 +1595,7 @@
     // Exposed for the voice module: a spoken turn lands in the same box. opts.quiet — the window
     // fills the field of a chat it opens with the chat's draft: the draft is not told (changed()).
     setText(text, opts) {
-      draftStale();
+      if (elSend) showDraft();
       elInput.value = text || '';
       autoGrow();
       syncButton();
@@ -1521,13 +1612,24 @@
 
     // The microphone of the field, pressed from outside it: the capsule of a new chat (wc-app.js, В7.64) opens the field
     // and starts the dictation the field's own button starts. A dictation going on is left as it is.
-    // The same press as the field's own (pressMic): the dictation at once.
-    dictate() { if (!busy() && !locked) pressMic(); },
+    // The dictation at once — never the next piece of a paused voice message (that is the field's own microphone).
+    dictate() { if (!busy() && !locked) startRecording(); },
     // A dictation or a voice recording going on is dropped: no transcription, no words, no draft (see dropRecording).
     cancelDictation() { if (busy()) dropRecording(); },
     isDictating() { return busy(); },
     // The voice draft over the field, or null (the checks of the page: dev-tools/check-voice-draft.mjs).
-    voiceDraft() { return voiceDraft ? { key: voiceDraft.key, duration: voiceDraft.duration, bytes: voiceDraft.blob.size, type: voiceDraft.blob.type } : null; },
+    // pieces — recorded between pauses; joining — the pieces are being joined (no «Send voice…» meanwhile); seams — the
+    // sample index (at `rate`) where each piece after the first begins in the joined sound.
+    voiceDraft() {
+      const e = draftHere();
+      return e ? { key: e.key, duration: e.duration, bytes: e.blob.size, type: e.blob.type, pieces: e.pieces.length,
+        pieceSec: e.pieces.map((p) => p.ms / 1000), joining: e.joining, seams: (e.seams || []).slice(), rate: e.rate || null,
+        shown: !!e.ui } : null;
+    },
+    // The sound of that draft itself, or of its piece `i` (the checks decode them in the page), or null.
+    voiceDraftBlob(i) { const e = draftHere(); return !e ? null : (Number.isInteger(i) ? (e.pieces[i] || {}).blob || null : e.blob); },
+    // Every chat's voice draft is let go (the checks start clean).
+    dropVoiceDrafts() { for (const k of [...drafts.keys()]) dropDraft(k, true); if (elSend) { showDraft(); syncButton(); } },
 
     // The words of the empty field (LexComposerBox.hint): none, except in a field that takes no text at
     // all. lock — the field takes no text (a chat for reading only): it says so at once, takes

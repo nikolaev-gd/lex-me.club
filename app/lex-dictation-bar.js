@@ -43,6 +43,11 @@
 //     person, not words (since 14.12.2026 the host records one or the other,
 //     chosen at the microphone). The last-minute countdown stays where it is,
 //     by Stop; the question of the cross speaks of the voice message;
+//   - the pause of a voice message (15.12.2026, Telegram's «record more»: the
+//     host asks by start(…, { pause: true, carried })): Stop wears two pause
+//     bars and says «Pause recording»; the clock starts at `carried` ms — what
+//     the paused message holds already — and the cross asks about this piece
+//     only («What you recorded after the pause will be lost.»);
 //   - the levels of the whole recording (levels()): one height per tick from
 //     the start, for the wave of the voice draft (draft() below).
 //
@@ -87,11 +92,13 @@
   // The question of the cross (one wording on every surface, board 8): whole
   // minutes, «1 min» under two. voice — the recording is a voice message
   // (start(…, { clock: true })): no text is lost, the voice message is.
-  function askText(elapsedMs, voice) {
+  // paused — it is the next piece of a paused voice message (start(…, { carried })):
+  // only what was said after the pause is lost, the draft before it stays.
+  function askText(elapsedMs, voice, paused) {
     const min = Math.max(1, Math.floor(elapsedMs / 60000));
     return {
       title: 'The recording is ' + min + ' min long.',
-      body: voice ? 'The voice message will be lost.' : 'Its text will be lost.',
+      body: voice ? (paused ? 'What you recorded after the pause will be lost.' : 'The voice message will be lost.') : 'Its text will be lost.',
       discard: 'Discard Recording',
       keep: 'Keep Recording',
     };
@@ -115,6 +122,18 @@
     const svg = document.createElementNS(SVG_NS, 'svg');
     svg.setAttribute('viewBox', '0 0 24 24');
     svg.setAttribute('aria-hidden', 'true');
+    svg.dataset.kind = kind;
+    // The pause of a voice message (В7.156, as LexPauseBars on the iPhone): in the square's place (12 of 24) two bars
+    // 4/12 of it wide and its full height, 4/12 apart, rounded 1.5/12 — the tile does not jump between a dictation and a
+    // voice. Filled with currentColor as the square (lex-dictation-bar.css).
+    if (kind === 'pause') {
+      [6, 14].forEach((x) => {
+        const r = document.createElementNS(SVG_NS, 'rect');
+        [['x', x], ['y', 6], ['width', 4], ['height', 12], ['rx', 1.5]].forEach(([a, v]) => r.setAttribute(a, v));
+        svg.appendChild(r);
+      });
+      return svg;
+    }
     const el = document.createElementNS(SVG_NS, kind === 'stop' ? 'rect' : 'path');
     if (kind === 'stop') {
       [['x', 6], ['y', 6], ['width', 12], ['height', 12], ['rx', 3]].forEach(([a, v]) => el.setAttribute(a, v));
@@ -199,12 +218,22 @@
     track.className = 'lex-dictation-wave-track';
     wave.appendChild(track);
     const sendBtn = button('send', 'Send', () => call('onSend'));
+    const stopBtn = button('stop', 'Stop recording', () => call('onStop'));
+    // Stop of a voice message is its pause (Gennady 15.12.2026, Telegram's «record more»): the two bars, «Pause
+    // recording» (start(…, { pause: true })); a dictation keeps the square.
+    function stopFace(pause) {
+      const kind = pause ? 'pause' : 'stop';
+      const svg = stopBtn.querySelector('svg');
+      if (!svg || svg.dataset.kind !== kind) stopBtn.replaceChildren(icon(kind));
+      stopBtn.title = pause ? 'Pause recording' : 'Stop recording';
+      stopBtn.setAttribute('aria-label', stopBtn.title);
+    }
     el.append(
       button('cancel', 'Cancel recording', () => pressCancel()),
       clockEl,
       wave,
       countdown,
-      button('stop', 'Stop recording', () => call('onStop')),
+      stopBtn,
       sendBtn,
     );
 
@@ -226,6 +255,7 @@
     let session = 0;        // grows with every start: an answer to an old question is dropped
     let clockOn = false;    // the clock of a voice message stands (start option `clock`)
     let clockSec = -1;      // the second it shows
+    let carried = 0;        // ms of the voice message recorded before its pause (start option `carried`): the clock adds them
     let trail = [];         // every height pushed since the start (levels())
     let quiet = false;      // the words of the field are hidden (handlers.hideText): the box wears `is-dictation-quiet`
     let held = false;       // …past the end of the recording, until releaseQuiet() (the arrow sends them)
@@ -338,7 +368,7 @@
       asking = true;
       const mine = session;
       let answer;
-      try { answer = h.ask(askText(elapsed, clockOn)); } catch (e) { answer = false; console.warn('[lex-dictation-bar] ask', e && e.message); }
+      try { answer = h.ask(askText(elapsed, clockOn, carried > 0)); } catch (e) { answer = false; console.warn('[lex-dictation-bar] ask', e && e.message); }
       Promise.resolve(answer).then((yes) => {
         if (session !== mine) return;
         asking = false;
@@ -348,7 +378,7 @@
 
     function tickClock() {
       if (!clockOn) return;
-      const sec = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+      const sec = Math.max(0, Math.floor((Date.now() - startedAt + carried) / 1000));
       if (sec === clockSec) return;
       clockSec = sec;
       clockText.textContent = clock(sec);
@@ -398,7 +428,10 @@
     // ── On and off ─────────────────────────────────────────────────────────
     // start(stream[, { level }]): the bar on, the wave from this stream's level.
     // level() → rms 0..1 stands in for a stream where there is no microphone
-    // (the canvas of the parts).
+    // (the canvas of the parts). clock — the time of a voice message; carried — ms
+    // of it recorded before its pause (the clock starts there; the cross still
+    // counts and asks about this piece only); pause — Stop is the voice message's
+    // pause (the two bars).
     function start(stream, o) {
       if (!box) return;
       if (!el.parentNode) box.appendChild(el);
@@ -413,9 +446,11 @@
       levelFn = (o && typeof o.level === 'function') ? o.level : null;
       trail = [];
       clockOn = !!(o && o.clock);
+      carried = (o && Number(o.carried) > 0) ? Number(o.carried) : 0;
       clockSec = -1;
       clockEl.hidden = !clockOn;
       if (clockOn) tickClock();
+      stopFace(!!(o && o.pause));
       // The field was focused, and the microphone took the focus by the press
       // and is about to step aside: the focus goes back to the field, so the keys
       // pressed next type there. A field that was not focused stays so (no
@@ -454,7 +489,9 @@
       endsAt = null;
       showCountdown(null);
       clockOn = false;
+      carried = 0;
       clockEl.hidden = true;
+      stopFace(false);
       // The recording ended (the limit, an error, Stop) with the question open:
       // the question goes — there is nothing left to discard by it.
       if (asking) {

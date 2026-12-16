@@ -32,10 +32,12 @@
 //   sendFace(el, { streaming, can }) → the round button: an arrow (Send) or a square (Stop), its title and its words
 //   folded(parts, sending) → the slot of the voice is empty: nothing to send and no voice button in this chat (its place
 //       stays — the slot never changes its size, so the field does not move)
-//   micWays(canVoice) → what a LONG press (or a right click) of the microphone, not recording, offers: null — nothing
-//       (every chat where no voice message goes); else, in a chat whose answer goes to Telegram, one item:
+//   micWays(canVoice, resumes) → what a LONG press (or a right click) of the microphone, not recording, offers: null —
+//       nothing (every chat where no voice message goes); else, in a chat whose answer goes to Telegram, one item:
 //       [{ way: 'voice', label: 'Record voice message' }] — a voice message alone (no recognizer, no words). A plain press
-//       dictates at once everywhere (Gennady 14.12.2026)
+//       dictates at once everywhere (Gennady 14.12.2026). resumes — a paused voice message stands in the chat (its
+//       draft): the plain press records its next piece («Record more», Telegram's way, 15.12.2026), and the long press
+//       offers the dictation instead: [{ way: 'text', label: 'Dictate text' }]. The iPhone: MicChoice (ChatScreen+VoiceDraft.swift)
 //   newChatWay(parts, o) → the item «Send to new chat» of the held arrow (Gennady 15.12.2026), or null. Every chat whose
 //       field takes words has it (parts.field, not o.locked) — the main chat, a person, a group, an order, an agent, a feed,
 //       a news — after the chat's own ways, while the field holds words (o.words) or files (o.files), no line stands over it
@@ -184,7 +186,10 @@
   const MIC_WAYS = Object.freeze([
     Object.freeze({ way: 'voice', label: 'Record voice message', icon: 'wave' }),
   ]);
-  const micWays = (canVoice) => (canVoice ? MIC_WAYS.slice() : null);
+  const MIC_WAYS_PAUSED = Object.freeze([
+    Object.freeze({ way: 'text', label: 'Dictate text', icon: 'mic' }),
+  ]);
+  const micWays = (canVoice, resumes) => (!canVoice ? null : (resumes ? MIC_WAYS_PAUSED.slice() : MIC_WAYS.slice()));
 
   // «Send to new chat» (Gennady 15.12.2026: «при долгом нажатии — чтобы я мог отправить в новую сессию, то есть открыть
   // просто новый чат у себя в Lex»). The icon is the pencil over a sheet of «New chat».
