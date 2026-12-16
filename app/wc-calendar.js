@@ -1562,7 +1562,10 @@
     // After a read: the record open in the card, drawn again when what the base says about it changed.
     function refreshCard() {
       if (!card || card.isNew || !data) return;
-      const now = data.events.find((x) => x.id === card.e.id) || data.events.find((x) => x.item && x.item === card.e.item && x.occurrence === card.e.occurrence);
+      // A record made a repeat comes back under another occurrence: the same item at the time nearest to the one open.
+      const near = (list) => list.reduce((a, x) => (!a || Math.abs(x.start - card.e.start) < Math.abs(a.start - card.e.start) ? x : a), null);
+      const now = data.events.find((x) => x.id === card.e.id) || data.events.find((x) => x.item && x.item === card.e.item && x.occurrence === card.e.occurrence)
+        || (card.e.item ? near(data.events.filter((x) => x.item === card.e.item)) : null);
       if (!now || JSON.stringify(now) === JSON.stringify(card.e)) return;
       if (card.body.contains(document.activeElement) && document.activeElement.matches('input, textarea')) return;
       card.e = now;
@@ -1584,6 +1587,7 @@
       try {
         await deps.call('', null, body);
         mates.tell('changed');
+        if (mine === saving) cardError('');
       } catch (err) {
         if (mine === saving) cardError(refusalWords(err));
         card.draft = draftOf(e);
@@ -1594,6 +1598,7 @@
       await read(true).catch(() => {});
     }
     function cardError(text) {
+      if (card) card.error = text || '';
       const n = card && card.body.querySelector('.wc-cal-error');
       if (n) { n.textContent = text; n.hidden = !text; }
     }
@@ -1660,6 +1665,11 @@
       if (soon) when.appendChild(make('span', 'wc-cal-tag', soon));
       if (e.kind !== 'meeting' && e.done && e.seen) when.appendChild(make('span', 'wc-cal-tag is-go', `Done · ${hm(e.seen)}`));
       box.appendChild(when);
+      // A refusal stands under the time, where it is seen, and outlives the repaint of the card (it was drawn anew hidden
+      // right after the refusal, and a change that did not go looked like a press that did nothing — Gennady 16.12.2026).
+      const error = make('div', 'wc-cal-error', card.error || '');
+      error.hidden = !card.error;
+      box.appendChild(error);
       if (e.kind === 'reminder' && !isNew && !ro && e.item) box.appendChild(doneButton(e));
       if (e.kind === 'meeting' && !isStudent(e)) box.appendChild(personGroup(e, d));
       if (e.kind === 'meeting' || isGoogle(e)) box.appendChild(timeGroup(e, d, ro));
@@ -1679,9 +1689,6 @@
           box.appendChild(b);
         }
       }
-      const error = make('div', 'wc-cal-error');
-      error.hidden = true;
-      box.appendChild(error);
       if (isNew) {
         const add = M().button({ label: e.kind === 'meeting' ? 'Add meeting' : e.kind === 'alarm' ? 'Add alarm' : 'Add reminder', main: true });
         add.classList.add('wc-cal-wide-btn');
@@ -1865,8 +1872,11 @@
           b.setAttribute('aria-pressed', String(!!d.allDayReminder === v));
           b.addEventListener('click', () => {
             if (!!d.allDayReminder === v) return;
-            // For the day: the date alone (the base's «ГГГГ-ММ-ДД», no ring); back to an hour — with its start (9:00 of that day).
-            const start = new Date(d.start.getFullYear(), d.start.getMonth(), d.start.getDate(), 9, 0);
+            // For the day: the date alone (the base's «ГГГГ-ММ-ДД», no ring); back to an hour — with its start, as Apple
+            // Reminders: today the next whole hour, another day 9:00 (the iPhone's card the same, CalRemCard.hourFor).
+            const now = new Date();
+            const today = d.start.toDateString() === now.toDateString();
+            const start = new Date(d.start.getFullYear(), d.start.getMonth(), d.start.getDate(), today ? Math.min(now.getHours() + 1, 23) : 9, 0);
             change({ allDayReminder: v, start, loud: v ? false : d.loud }, v ? { all_day_reminder: true, start: dateValue(start) } : { all_day_reminder: false, start: start.toISOString() });
           });
           seg.appendChild(b);
@@ -1886,6 +1896,8 @@
           rows.push(loud);
         }
       }
+      // A reminder repeats as a meeting does (Apple Reminders: Repeat under the day and the time); an alarm has its own row.
+      if (e.kind === 'reminder') rows.push(repeatRow(d));
       nodes.push(S().settingsBlock(rows));
       if (e.kind === 'reminder') nodes.push(S().settingsFoot(d.allDayReminder ? 'No alert at a time: it stays at the top of the day list until you tick it.' : `Lex reminds you at ${hm(d.start)}.`));
       return group('When', nodes);
