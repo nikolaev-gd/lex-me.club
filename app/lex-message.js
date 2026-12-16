@@ -4919,7 +4919,7 @@
   // here. A kind this file does not know yet gets the mark of a page and its own id as the word. A
   // mark is a key of INTAKE_MARKS.
   const NEWS_KINDS = {
-    email: { name: 'AI', mark: 'mail' },
+    email: { name: 'ai', mark: 'mail' },
     '3dnews': { name: '3DNews', mark: 'notion' },
     point: { name: 'Politics', mark: 'notion' },
   };
