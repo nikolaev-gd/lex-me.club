@@ -231,3 +231,53 @@
 .lex-deed-result.is-no { color: var(--fg-muted); }
 .lex-deed-foot > .lex-btn { flex: none; margin-left: auto; }
 .lex-deed-failed { color: var(--danger); font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+
+/* В7.165 The turn in order (16.12.2026, «ход как в Claude Code», вариант A «Сводка словами»; the canvas
+   lex-design/hod-kak-claude-code): words — a fold of steps — words, as the model made them. Every part is the quiet fold
+   of В7.99 — its head the summary in words («Смотрел базу 5 раз, 1 сбой», 14 --fg-muted, the chevron 14), its press area
+   44 — standing in a place between two blocks of the words (lex-markdown.js `.lex-md-slot`, 8 over and under). Open — the
+   nested list (8 from the left, 16 inside, a line 1 --line at its left), a row 28 per step, its words 14 --fg-soft; a
+   step that failed has «не вышло» 14 --danger under its words. Over the first words: «Думал 6 с» — a line 21, 14
+   --fg-muted, no press. The plan «План · 2 из 4» is the same fold, open while the turn runs: a row 28 per item — the mark
+   16 (done: a disc --fg-muted with a tick of the ground; at work: a ring --fg-muted with the breathing dot of В7.136;
+   waiting: a ring --fg-faint) 8 from its words; done words --fg-muted struck through, the item at work --fg. A helper at
+   work after the words is its live line under them: «Помощник: … · 7 шагов · 1 мин» beside the sign, the step it is at
+   under it, 26 from the left. */
+.lex-md-slot { display: block; margin: 8px 0; }
+/* two parts at one place (the plan and the fold after it): 12 between them, as the rows of the canvas */
+.lex-md-slot + .lex-md-slot { margin-top: 12px; }
+.lex-md-slot:empty { display: none; }
+.lex-flow-group, .lex-plan { display: flex; flex-direction: column; align-items: flex-start; }
+.lex-think-line { min-height: 21px; color: var(--fg-muted); font-size: 14px; line-height: 21px; }
+.lex-turn-work.is-flow:has(.lex-think-line, .lex-plan) { margin-bottom: 6px; }
+.lex-turn-work.is-flow > :is(.lex-think-line, .lex-plan) + :is(.lex-plan, .lex-work-row) { margin-top: 8px; }
+.lex-steps-list.is-nest, .lex-plan-list {
+  align-self: stretch; list-style: none; display: flex; flex-direction: column;
+  margin: 8px 0 2px 8px; padding: 0 0 0 16px; border-left: 1px solid var(--line);
+}
+.lex-step:has(.lex-step-bad) { flex-direction: column; align-items: stretch; padding-top: 4px; padding-bottom: 4px; }
+.lex-step-bad { color: var(--danger); font-size: 14px; line-height: 20px; }
+.lex-plan-row { display: flex; align-items: center; gap: 8px; min-height: 28px; font-size: 14px; line-height: 20px; color: var(--fg-soft); }
+.lex-plan-row.is-done > .lex-plan-words { color: var(--fg-muted); text-decoration: line-through; }
+.lex-plan-row.is-now > .lex-plan-words { color: var(--fg); }
+.lex-plan-words { min-width: 0; overflow-wrap: anywhere; }
+.lex-plan-mark { position: relative; flex: none; display: inline-flex; width: 16px; height: 16px; }
+.lex-plan-mark .ring { fill: none; stroke: var(--fg-faint); stroke-width: 1.6; }
+.lex-plan-row.is-now .lex-plan-mark .ring { stroke: var(--fg-muted); }
+.lex-plan-mark .fill { fill: var(--fg-muted); }
+.lex-plan-mark .tick { fill: none; stroke: var(--bg); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.lex-plan-mark > .lex-status-dot { position: absolute; left: 5px; top: 5px; margin: 0; }
+.lex-turn-work-tail.has-now { flex-wrap: wrap; }
+.lex-turn-work-tail.has-now > .lex-work-now { flex: 1 1 0; }
+.lex-work-tail-now {
+  flex-basis: 100%; padding-left: 26px; min-height: 20px; color: var(--fg-soft); font-size: 14px; line-height: 20px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+/* The lists of a part standing between the words are not lists of the words: no numbers, no room of the Markdown. */
+.lex-md-slot :is(.lex-steps-list, .lex-plan-list, .lex-help-steps) { counter-reset: none; }
+.lex-md-slot :is(.lex-step, .lex-plan-row, .lex-help-step) { margin: 0; }
+.lex-md-slot :is(.lex-step, .lex-plan-row, .lex-help-step)::before { content: none; display: none; }
+/* the live line of a helper under the words: its name gives way, its count and time stay */
+.lex-turn-work-tail > .lex-work-now.is-help { display: flex; min-width: 0; }
+.lex-work-now.is-help > .lex-help-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lex-work-now.is-help > .lex-help-meta { flex: none; }

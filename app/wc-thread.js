@@ -719,6 +719,12 @@
 
   function assistantTurn(text) {
     const bubble = el('.wc-bubble');
+    // The parts of the turn between its words (вариант A, 16.12.2026: words — a fold of steps — words): every drawing of
+    // the words leaves their places (lex-markdown.js slots), the work of the answer puts its folds and its plan in them.
+    bubble.__lexSlots = {
+      at: (src) => { const w = bubble.parentNode && works.get(bubble.parentNode); return w && w.slotsAt ? w.slotsAt(src.length) : []; },
+      mount: (n) => { const w = bubble.parentNode && works.get(bubble.parentNode); if (w && w.mount) w.mount(n); },
+    };
     if (text) BODY.into(bubble, text);
     const foot = el('.wc-turn-foot', {}, [answerRow(() => turn.dataset.raw || '', () => turn.querySelector('.wc-bubble'))]);
     const turn = el('.wc-turn.wc-turn-assistant', {}, [bubble, foot]);
@@ -1447,6 +1453,9 @@
     if (!w && make !== false && global.LexTurnWork) {
       w = global.LexTurnWork.create({
         fold: worksHere(),
+        // вариант A: the steps after the first words stand between the words, in the order the model made them
+        flow: worksHere(),
+        onSlots: () => reslot(turn),
         // The first step after the first words: its fold under the words (the bubble of a chat of the model).
         onUnder: (n) => { const b = turn.querySelector(':scope > .wc-bubble'); if (b) b.after(n); else turn.append(n); },
         // The steps of its helpers, read once at the first open (В7.138).
@@ -1458,6 +1467,19 @@
       placeTail(turn, w);
     }
     return w;
+  }
+  // The places between the words changed (a fold came, the turn ended): the words drawn last are drawn again with them, in
+  // the same frame, laid onto what stands (lex-markdown.js keeps the slots' nodes). A bubble cut into words is cut again.
+  function reslot(turn) {
+    const bubble = turn && turn.querySelector(':scope > .wc-bubble');
+    const last = bubble && bubble.__lexMdLast;
+    if (!last || !global.LexMarkdown || typeof global.LexMarkdown.into !== 'function') return;
+    WcLane.change('steps', () => {
+      global.LexMarkdown.into(bubble, last.src, Object.assign({}, last.opts, { inPlace: true }));
+      if (global.WcWordPick && bubble.dataset && bubble.dataset.lexSrc != null && !turn.classList.contains('is-streaming')) {
+        WcWordPick.ready(bubble, bubble.dataset.lexSrc, bubble.dataset.lexKind);
+      }
+    });
   }
   // The sign under the words while the turn lives (06.12.2026): in the kept place of the row of the actions, its first child.
   function placeTail(turn, w) {
@@ -2598,6 +2620,7 @@
         else if (msg.type === 'STREAM_TOOL') WcThread.tool(msg);
         else if (msg.type === 'STREAM_THINK') WcThread.think(msg);
         else if (msg.type === 'STREAM_HELPER') WcThread.helper(msg);
+        else if (msg.type === 'STREAM_PLAN') WcThread.plan(msg);
         else if (msg.type === 'STREAM_WAIT') WcThread.wait(msg);
         else if (msg.type === 'WC_TURN_MODEL') WcThread.setTurnModel(msg);
         else if (msg.type === 'WC_TURN_UIDS') WcThread.setTurnUids(msg);
@@ -3318,6 +3341,8 @@
       if (!entry) return;
       // The line of the work over the answer (LexTurnWork, В7.98): the sign and the words of the step, in every chat.
       if (msg.cc) entry.cc = true;
+      // вариант A: where in the words the step began — the words received by its frame (the server keeps the same, pos)
+      if (msg.phase === 'start' && msg.pos == null) msg = Object.assign({}, msg, { pos: entry.text.length });
       const w = workOf(entry.turn);
       // the fold of a step after the words comes under them: the lane keeps its place in the same task
       if (w) WcLane.change('tool', () => w.step(msg));
@@ -3333,6 +3358,15 @@
       if (!w || typeof w.helper !== 'function') return;
       w.helper(msg);
       WcLane.why('helper');
+    },
+
+    // The plan of the work (lex_proxy_plan, вариант A): «План · 2 из 4» at the place of its first call, its marks as they are.
+    plan(msg) {
+      const entry = live.get(msg.requestId);
+      if (!entry) return;
+      const w = workOf(entry.turn);
+      if (!w || typeof w.plan !== 'function') return;
+      WcLane.change('plan', () => w.plan(Object.assign({}, msg, { pos: entry.text.length })));
     },
 
     // The turn waits in the queue for a free place (lex_proxy_wait / lex_proxy_go, 2026-12-05): «In queue» and the still

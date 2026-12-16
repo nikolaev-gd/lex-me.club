@@ -5253,7 +5253,7 @@
   const MORE = new WeakMap();
   // What is not the words of a message: the line of the channel and the time, Copy, reactions, the head of a
   // record, the quote of another message, «Forwarded from», «⋯» and the rings of Select, the row under an answer.
-  const SKIP = '.lex-stamp, .lex-bubble-copy, .lex-reactions, .lex-bubble-foot, .lex-msg-head, .lex-msg-more, '
+  const SKIP = '.lex-md-slot, .lex-stamp, .lex-bubble-copy, .lex-reactions, .lex-bubble-foot, .lex-msg-head, .lex-msg-more, '
     + '.lex-quote, .lex-forwarded, .lex-bubble-label, .lex-answer-row, .lex-msg-foot, .wc-turn-foot, .lex-intake-head, .lex-intake-time, '
     + '.lex-intake-act, .lex-profi-lex-head, .lex-talk-line, button, [data-lex-skip]';
   const SELECT_D = ['M9 12l2 2 4-4', 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z'];

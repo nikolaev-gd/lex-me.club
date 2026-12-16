@@ -176,6 +176,13 @@
           // Own frames of the server (06.12.2026): a helper of a turn of Claude Code (a subagent of its call of Agent) —
           // lex_proxy_helper { id, steps, ms, now, status, error?, summary? } and its steps lex_proxy_helper_step
           // { parent, id, phase, … } (_shared/claude-code.ts). Not words of the answer: the adapters never see them.
+          // Own frame of the server (16.12.2026, вариант A): the plan of the work — Claude Code's TodoWrite answered,
+          // lex_proxy_plan { id, items: [{ w, s }] }. Not words of the answer.
+          if (eventName === 'lex_proxy_plan') {
+            const cb = response && response.__lexOnServerPlan;
+            if (typeof cb === 'function') { try { cb(JSON.parse(dataStr)); } catch (e) {} }
+            continue;
+          }
           if (eventName === 'lex_proxy_helper' || eventName === 'lex_proxy_helper_step') {
             const cb = response && response.__lexOnServerHelper;
             if (typeof cb === 'function') { try { cb(eventName === 'lex_proxy_helper' ? 'helper' : 'step', JSON.parse(dataStr)); } catch (e) {} }
@@ -339,6 +346,7 @@
         if (proxy && typeof proxy.onServerCost === 'function') resp.__lexOnServerCost = proxy.onServerCost;
         if (proxy && typeof proxy.onServerThink === 'function') resp.__lexOnServerThink = proxy.onServerThink;
         if (proxy && typeof proxy.onServerHelper === 'function') resp.__lexOnServerHelper = proxy.onServerHelper;
+        if (proxy && typeof proxy.onServerPlan === 'function') resp.__lexOnServerPlan = proxy.onServerPlan;
         if (proxy && typeof proxy.onServerDone === 'function') resp.__lexOnServerDone = proxy.onServerDone;
         if (proxy && typeof proxy.onServerTook === 'function') resp.__lexOnServerTook = proxy.onServerTook;
         if (proxy && typeof proxy.onServerWait === 'function') resp.__lexOnServerWait = proxy.onServerWait;
@@ -2589,6 +2597,12 @@
             emit(tabId, { type: 'STREAM_HELPER', requestId, kind: 'step', parent: d.parent, id: d.id, phase: d.phase,
               name: str(d.name), label: str(d.label), line: str(d.line), ...(d.phase === 'done' ? { ok: d.ok !== false, ms: num(d.ms) } : {}) });
           }
+        };
+        // The plan of the work (lex_proxy_plan, 16.12.2026): up as STREAM_PLAN — «План · 2 из 4» with its marks in the turn.
+        proxy.onServerPlan = (d) => {
+          if (!d || typeof d.id !== 'string' || !d.id || !Array.isArray(d.items)) return;
+          const items = d.items.slice(0, 50).map((x) => ({ w: String((x && x.w) || ''), s: ['done', 'now', 'wait'].includes(x && x.s) ? x.s : 'wait' })).filter((x) => x.w);
+          if (items.length) emit(tabId, { type: 'STREAM_PLAN', requestId, id: d.id, items });
         };
         // The model thinks (frame lex_proxy_think): up as STREAM_THINK — the row «Thinking…», then «Thought for Ns»
         // over the answer (lex-turn-work.js). It is a sign of life too: the watch of the first word stops.

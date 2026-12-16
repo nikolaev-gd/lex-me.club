@@ -699,13 +699,68 @@
   // rendering before it is laid on. No caret: the blinking ▋ at the end of the words is gone since 03.12.2026 (Gennady,
   // «черновик без шума»); the three dots of an answer with no word yet stay (wc-app.css).
   const FADE_MS = 150;
+  // Places in the words for the parts of a turn that stand between them (16.12.2026, «ход как в Claude Code», вариант A
+  // «Сводка словами»: words — a fold of steps — words). The owner of the node puts on it `__lexSlots` = { at(src) → [{ pos,
+  // key }], mount(node) }: every drawing of the words (a frame of a stream, the end, a reload, the cut of Tap words) leaves
+  // an empty `.lex-md-slot` at each place, between blocks, and mount() puts the owner's own node into it. A slot that
+  // stands keeps its node through a frame laid on (morph keeps it), so a fold opened stays open while the words come.
+  const SLOT_A = '\uE0A0', SLOT_B = '\uE0A1';
+  const SLOT_RE = /^\s*\uE0A0([\w:-]+)\uE0A1\s*$/;
+  // The place of a slot: the end of the block the place falls in (a step begins where a text block of the model ended, so
+  // as a rule it is the place itself), never inside a fence of code.
+  function slotPlace(src, pos) {
+    const len = src.length;
+    let p = Math.max(0, Math.min(len, Number(pos) || 0));
+    const fences = (src.slice(0, p).match(/^\s*(```|~~~)/gm) || []).length;
+    if (fences % 2 === 1) {
+      const close = /^\s*(```|~~~)[^\n]*$/m.exec(src.slice(p));
+      p = close ? p + close.index + close[0].length : len;
+    }
+    if (p >= len || /^\s*\n/.test(src.slice(p, p + 2))) return p;
+    const q = src.indexOf('\n\n', p);
+    return q < 0 ? len : q;
+  }
+  function withSlots(src, list) {
+    const at = list.map((x) => ({ key: String(x.key), p: slotPlace(src, x.pos) })).sort((a, b) => a.p - b.p);
+    let out = '';
+    let from = 0;
+    for (const x of at) {
+      // the words after the place keep their own line break: no empty line more is made before them (lex-md-gap)
+      const rest = src.slice(x.p);
+      out += src.slice(from, x.p) + `\n\n${SLOT_A}${x.key}${SLOT_B}` + (/^\s*\n/.test(rest) || !rest ? '' : '\n\n');
+      from = x.p;
+    }
+    return out + src.slice(from);
+  }
+  // The paragraphs of the marks become the empty slots; a mark that fell inside another block is only taken away.
+  function markSlots(frag) {
+    for (const p of Array.from(frag.querySelectorAll('p'))) {
+      const m = SLOT_RE.exec(p.textContent || '');
+      if (!m) continue;
+      const d = document.createElement('div');
+      d.className = 'lex-md-slot';
+      d.setAttribute('data-slot', m[1]);
+      p.replaceWith(d);
+    }
+    const walker = document.createTreeWalker(frag, 4 /* NodeFilter.SHOW_TEXT */);
+    const stray = [];
+    for (let t = walker.nextNode(); t; t = walker.nextNode()) if (t.data.indexOf(SLOT_A) >= 0) stray.push(t);
+    for (const t of stray) t.data = t.data.replace(/\uE0A0[\w:-]*\uE0A1/g, '');
+  }
   function into(node, src, opts) {
+    // what was drawn last, for a drawing again with other slots (webchat/wc-thread.js reslot)
+    if (node) node.__lexMdLast = { src, opts: opts || {} };
+    const slotter = node && node.__lexSlots && typeof node.__lexSlots.at === 'function' ? node.__lexSlots : null;
+    const slots = slotter ? (slotter.at(String(src == null ? '' : src)) || []) : [];
+    if (slots.length) src = withSlots(String(src), slots);
+    const done = () => { if (slotter && typeof slotter.mount === 'function') slotter.mount(node); };
     // The sources of the bubble: given — kept on it; a frame of a stream — a text being written anew, the old numbers go;
     // neither — the ones it has.
     if (opts && 'cites' in opts) node.__lexCites = opts.cites instanceof Map ? opts.cites : null;
     else if (opts && opts.streaming) node.__lexCites = null;
     if (node.__lexCites) opts = Object.assign({}, opts, { cites: node.__lexCites });
     const frag = render(src, opts);
+    if (slots.length) markSlots(frag);
     if (node.classList && !node.classList.contains('lex-md')) node.classList.add('lex-md');
     const live = !!(opts && opts.streaming);
     const state = node.__lexMd || (node.__lexMd = { shown: 0, marks: [], live: false });
@@ -717,6 +772,7 @@
     if (!live) {
       state.shown = 0; state.marks = [];
       if (onto) morphOnto(node, frag); else node.replaceChildren(frag);
+      done();
       return;
     }
     const now = (global.performance && performance.now) ? performance.now() : Date.now();
@@ -730,6 +786,7 @@
     state.marks = state.marks.filter((m) => now - m.t < fadeMs);
     if (state.marks.length) fade(frag, state.marks, now, fadeMs);
     if (onto) morphOnto(node, frag); else node.replaceChildren(frag);
+    done();
   }
 
   // Lay `next` (a fresh rendering, not on the page) onto the children of `cur`: equal nodes stay, a node of the same tag
@@ -756,6 +813,12 @@
       while (have && isFading(have) && keyOf(have) !== keyOf(w) && !fadingKeys.has(keyOf(have)) && have.nextSibling && isFading(have.nextSibling)) {
         const nx = have.nextSibling; cur.removeChild(have); have = nx;
       }
+      // A slot of a part of the turn (into, __lexSlots) that is new here goes in before what stands; one that is gone
+      // goes out: the blocks around it stay the nodes they are, never laid onto their neighbours.
+      const slotW = w.nodeType === 1 && w.classList && w.classList.contains('lex-md-slot');
+      const slotH = !!have && have.nodeType === 1 && have.classList && have.classList.contains('lex-md-slot');
+      if (have && slotW && !slotH) { cur.insertBefore(w, have); continue; }
+      if (have && slotH && !slotW) { const nx = have.nextSibling; cur.removeChild(have); have = nx; }
       if (!have) cur.appendChild(w);
       else if (!morph(have, w)) cur.replaceChild(w, have);
     }
@@ -763,6 +826,10 @@
   }
   function morph(have, want) {
     if (have.nodeType !== want.nodeType) return false;
+    // A slot of a part of the turn (into, __lexSlots) keeps the node its owner put in it.
+    if (have.nodeType === 1 && have.classList && have.classList.contains('lex-md-slot')) {
+      return !!(want.classList && want.classList.contains('lex-md-slot')) && want.getAttribute('data-slot') === have.getAttribute('data-slot');
+    }
     if (have.nodeType === 3) { if (have.data !== want.data) have.data = want.data; return true; }
     if (have.nodeType !== 1 || have.nodeName !== want.nodeName) return have.isEqualNode(want);
     if (have.isEqualNode(want)) return true;

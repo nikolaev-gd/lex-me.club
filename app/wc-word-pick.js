@@ -149,6 +149,8 @@
         let el = node.parentElement;
         while (el && el !== root) {
           if (el.tagName === 'A' || el.tagName === 'PRE') return NodeFilter.FILTER_REJECT;
+          // a part of the turn between the words (a fold of steps, the plan — lex-markdown.js slots): not the words
+          if (el.classList && el.classList.contains('lex-md-slot')) return NodeFilter.FILTER_REJECT;
           el = el.parentElement;
         }
         return NodeFilter.FILTER_ACCEPT;

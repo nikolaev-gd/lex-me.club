@@ -157,6 +157,118 @@
     return v;
   }
 
+  // ── the turn in order: words — a fold of steps — words (16.12.2026, «ход как в Claude Code», вариант A «Сводка словами»)
+  // The model writes a turn in order, and the feed keeps it: the steps between two pieces of words are one fold where they
+  // were made, and its head says in words what was done — «Смотрел базу 5 раз, 1 сбой ›», «Запустил 3 команды, 1 помощник ›»
+  // (Claude Code: «Read 3 files, ran 2 commands»). Where a step stands — its `pos`, how many characters of the answer were
+  // written when it began (the server keeps it, chat_turn_steps_pos.sql; live — the words received by its frame). The plan
+  // of the work (the tasks of Claude Code) is its own block «План · 2 из 4» at the place of its first call; the thinking before the first
+  // words is the quiet line «Думал 6 с». A step written before the order was kept has no pos: such an answer has one fold
+  // over its words, in these words.
+  const plural = (n, one, few, many) => {
+    const k = Math.abs(Number(n) || 0) % 100;
+    const u = k % 10;
+    return k >= 11 && k <= 14 ? many : u === 1 ? one : u >= 2 && u <= 4 ? few : many;
+  };
+  const times = (c) => `${c} ${plural(c, 'раз', 'раза', 'раз')}`;
+  // The kinds of a step, by its tool; the words of a kind for its count. A step of the database's own loop (not Claude
+  // Code: its tool has no prefix) looks into the base too.
+  const KINDS = [
+    { k: 'base', test: (s) => /^mcp__baza__/.test(s.name) || (!s.cc && !!s.name && !/^(Agent|Task|thinking|think)$/.test(s.name)),
+      say: (c) => (c === 1 ? 'смотрел базу' : `смотрел базу ${times(c)}`) },
+    { k: 'cmd', test: (s) => s.name === 'Bash', say: (c) => `запустил ${c} ${plural(c, 'команду', 'команды', 'команд')}` },
+    { k: 'web', test: (s) => s.name === 'WebSearch', say: (c) => (c === 1 ? 'искал в интернете' : `искал в интернете ${times(c)}`) },
+    { k: 'page', test: (s) => s.name === 'WebFetch', say: (c) => `прочитал ${c} ${plural(c, 'страницу', 'страницы', 'страниц')}` },
+    { k: 'read', test: (s) => s.name === 'Read', say: (c) => `прочитал ${c} ${plural(c, 'файл', 'файла', 'файлов')}` },
+    { k: 'edit', test: (s) => /^(Write|Edit|MultiEdit|NotebookEdit)$/.test(s.name), say: (c) => `изменил ${c} ${plural(c, 'файл', 'файла', 'файлов')}` },
+    { k: 'grep', test: (s) => /^(Grep|Glob)$/.test(s.name), say: (c) => (c === 1 ? 'искал в файлах' : `искал в файлах ${times(c)}`) },
+    { k: 'tg', test: (s) => /^mcp__telegram__/.test(s.name), say: (c) => (c === 1 ? 'смотрел Telegram' : `смотрел Telegram ${times(c)}`) },
+    { k: 'ya', test: (s) => /^mcp__yandex__/.test(s.name), say: (c) => (c === 1 ? 'смотрел Яндекс' : `смотрел Яндекс ${times(c)}`) },
+    { k: 'hands', test: (s) => /^mcp__ruki__/.test(s.name), say: (c) => (c === 1 ? 'работал в браузере' : `работал в браузере ${times(c)}`) },
+    { k: 'ask', test: (s) => s.name === 'AskUserQuestion', say: (c) => (c === 1 ? 'задал вопрос' : `задал ${c} ${plural(c, 'вопрос', 'вопроса', 'вопросов')}`) },
+  ];
+  const OTHER = { k: 'other', say: (c) => `сделал ${stepCountWords(c)}` };
+  const kindOf = (s) => KINDS.find((x) => x.test({ name: String((s && s.name) || ''), cc: !!(s && s.cc) })) || OTHER;
+  // «Смотрел базу 5 раз, 1 сбой», «Запустил 3 команды, 1 помощник», «Смотрел базу 18 раз, запустил 12 команд, прочитал 9
+  // страниц, ещё 4 шага, 2 сбоя»: up to three kinds, the most first; then the helpers, then the failures.
+  function summaryWords(steps) {
+    const list = Array.isArray(steps) ? steps : [];
+    const count = new Map();
+    let helpers = 0;
+    let stopped = 0;
+    let fails = 0;
+    for (const s of list) {
+      if (!s) continue;
+      if (isHelperStep(s)) {
+        helpers += 1;
+        const st = s.help ? s.help.status : (s.status === 'error' ? 'failed' : s.status);
+        if (st === 'failed' || st === 'error') fails += 1;
+        if (st === 'stopped') stopped += 1;
+        continue;
+      }
+      if (s.status === 'error') fails += 1;
+      const kind = kindOf(s);
+      const c = count.get(kind) || { n: 0, at: count.size };
+      c.n += 1;
+      count.set(kind, c);
+    }
+    const kinds = [...count].sort((a, b) => b[1].n - a[1].n || a[1].at - b[1].at);
+    const parts = kinds.slice(0, 3).map(([kind, c]) => kind.say(c.n));
+    const rest = kinds.slice(3).reduce((n, [, c]) => n + c.n, 0);
+    if (rest) parts.push(`ещё ${stepCountWords(rest)}`);
+    if (helpers) parts.push(helpers === 1 && stopped === 1 ? '1 помощник остановлен' : `${helpers} ${plural(helpers, 'помощник', 'помощника', 'помощников')}`);
+    if (fails) parts.push(`${fails} ${plural(fails, 'сбой', 'сбоя', 'сбоев')}`);
+    const t = parts.join(', ');
+    return t ? t[0].toUpperCase() + t.slice(1) : '';
+  }
+  // «Думал 6 с», from a minute «Думал 2 мин».
+  function thinkWords(ms) {
+    const sec = Math.max(1, Math.round((Number(ms) || 0) / 1000));
+    return sec < 60 ? `Думал ${sec} с` : `Думал ${Math.floor(sec / 60)} мин`;
+  }
+  // The steps of a turn laid out by their places: `top` — before the first words (and every step of an answer whose places
+  // are not known), `groups` — [{ pos, steps }] after them, `plan` — { pos, items } (the last list at the place of the
+  // first call), `think` — the ms of the thinking before the first words (null — none).
+  const isThinking = (s) => s && (s.name === 'thinking' || s.name === 'think');
+  // the calls of the list of tasks of Claude Code (TaskCreate, TaskUpdate; TodoWrite before 2.1) are the plan, not steps
+  const isPlan = (s) => !!s && /^(TodoWrite|TaskCreate|TaskUpdate|TaskGet|TaskList)$/.test(String(s.name || ''));
+  function layoutOf(steps) {
+    const list = Array.isArray(steps) ? steps : [];
+    const known = list.some((s) => s && s.pos != null);
+    const top = [];
+    const groups = new Map();
+    let plan = null;
+    let planPos = null;
+    let think = 0;
+    let thinkN = 0;
+    for (const s of list) {
+      if (!s) continue;
+      const pos = known && s.pos != null ? Math.max(0, Number(s.pos) || 0) : 0;
+      if (isThinking(s)) {
+        if (pos === 0 && s.status !== 'running' && (known || thinkN === 0)) { think += Number(s.ms) || 0; thinkN += 1; }
+        continue;
+      }
+      if (isPlan(s)) {
+        if (planPos == null) planPos = pos;
+        if (Array.isArray(s.plan) && s.plan.length) plan = s.plan;
+        continue;
+      }
+      if (pos === 0) top.push(s);
+      else {
+        if (!groups.has(pos)) groups.set(pos, []);
+        groups.get(pos).push(s);
+      }
+    }
+    return {
+      top,
+      groups: [...groups].map(([pos, g]) => ({ pos, steps: g })).sort((a, b) => a.pos - b.pos),
+      plan: plan ? { pos: planPos || 0, items: plan } : null,
+      think: thinkN ? think : null,
+    };
+  }
+  // «План · 2 из 4».
+  const planWords = (items) => `План · ${items.filter((x) => x && x.s === 'done').length} из ${items.length}`;
+
   // ── the helpers of a turn (В7.138, 06.12.2026) ─────────────────────────────
   // A helper is a subagent of Claude Code started by its tool Agent (Task before): its call is a step of the turn
   // («Помощник: <описание>»), its own steps come by frames of their own and are kept with `parent` = the id of the call.
@@ -244,7 +356,9 @@
       const label = stepWords(r);
       if (!label) continue;
       const step = { id: String(r.id || r.seq || steps.length), name: String(r.name || ''), label, status: statusOfRow(r, running),
-        ms: Number.isFinite(Number(r.ms)) && r.ms != null ? Number(r.ms) : null };
+        ms: Number.isFinite(Number(r.ms)) && r.ms != null ? Number(r.ms) : null,
+        // its place in the words and the plan of the work (вариант A, chat_turn_steps_pos.sql)
+        pos: r.pos != null && Number.isFinite(Number(r.pos)) ? Number(r.pos) : null, plan: Array.isArray(r.plan) ? r.plan : null, cc: r.cc === true };
       const meta = r.meta && typeof r.meta === 'object' ? r.meta : null;
       const own = kids.get(step.id) || null;
       if (meta || own) {
@@ -283,14 +397,20 @@
   // «Думаю», a step of its own on the server) is a step of the list, and the sign alone in the line.
   function create(o) {
     const fold = !(o && o.fold === false);
+    // The turn in order (вариант A): the steps after the first words stand in their places between the words (slotsAt,
+    // mount — lex-markdown.js slots), the fold over the words keeps only the steps before them.
+    const flow = fold && !!(o && o.flow);
+    const onSlots = o && typeof o.onSlots === 'function' ? o.onSlots : null;
     const wantHelpers = o && typeof o.helpers === 'function' ? o.helpers : null;
-    let node = make('div', 'lex-turn-work');
+    let node = make('div', flow ? 'lex-turn-work is-flow' : 'lex-turn-work');
     node.hidden = true;
     // The sign under the last words while the turn lives (06.12.2026): absolute in the kept place of the row of the actions,
     // so it comes and goes without moving anything; the row comes in its place at the end.
     const tail = make('div', 'lex-turn-work-tail');
     tail.hidden = true;
-    const model = { think: null, steps: [], running: true, texted: false, open: false, begun: false, fold, queued: false, under: false,
+    const model = { think: null, steps: [], running: true, texted: false, open: false, begun: false, fold, flow, queued: false, under: false,
+      // вариант A: the folds after the words by their place, the plan opened by a press (null — as the turn: open while it runs)
+      gOpen: new Set(), planOpen: null,
       // the helpers (В7.138): which are open, which show all their steps, whether their steps are here, whether asked
       helpOpen: new Set(), helpAll: new Set(), read: false, asked: false };
 
@@ -298,7 +418,9 @@
     // answer; it is either the line (the sign and a span) or the folded head (a button) — the same height.
     const parts = { row: null, now: null, sign: null, head: null, words: null, list: null, steps: new Map(), tsign: null, tnow: null,
       // the helpers: the head of the one helper in the row (п.1), what stands under the row (п.1–3), their blocks by id
-      hhead: null, under: null, live: new Map(), folded: new Map(), tick: 0 };
+      hhead: null, under: null, live: new Map(), folded: new Map(), tick: 0,
+      // вариант A: the line «Думал N с», the plan, the folds between the words by their place, the slots drawn last
+      think: null, plan: null, groups: new Map(), slotSig: '', thelp: null };
     const dropSign = () => { if (parts.sign) { parts.sign.remove(); parts.sign = null; } };
     const setText = (n, text) => { if (n.textContent !== text) n.textContent = text; };
     const setAttr = (n, k, v) => { if (n.getAttribute(k) !== v) n.setAttribute(k, v); };
@@ -435,33 +557,155 @@
 
     function paintList() {
       if (!model.open || !parts.head) {
-        if (parts.list) { parts.list.remove(); parts.list = null; parts.steps.clear(); parts.folded.clear(); }
+        if (parts.list) { parts.list.remove(); parts.list = null; parts.steps.clear(); }
         return;
       }
-      if (!parts.list) { parts.list = make('ol', 'lex-steps-list'); node.append(parts.list); }
+      if (!parts.list) { parts.list = make('ol', flow ? 'lex-steps-list is-nest' : 'lex-steps-list'); node.append(parts.list); }
+      fillList(parts.list, flow ? layoutOf(model.steps).top : model.steps, parts.steps);
+    }
+    // The rows of a list of steps (the fold over the words, a fold between them): kept by id, never made anew. A step that
+    // failed says so under its words, red (вариант A: «не вышло»).
+    function fillList(list, steps, map) {
       const want = [];
-      const keepHelp = new Set();
-      for (const s of model.steps) {
-        let li = parts.steps.get(s.id);
+      for (const s of steps) {
+        let li = map.get(s.id);
         const helper = isHelperStep(s);
-        if (li && (li.dataset.helper === '1') !== helper) { li.remove(); parts.steps.delete(s.id); li = null; }
+        if (li && (li.dataset.helper === '1') !== helper) { li.remove(); map.delete(s.id); li = null; }
         if (!li) {
           li = make('li', helper ? 'lex-step is-helper' : 'lex-step');
           if (helper) li.dataset.helper = '1'; else li.append(make('span', 'lex-step-label'));
-          parts.steps.set(s.id, li);
+          map.set(s.id, li);
         }
         if (helper) {
           // the row of a helper in the folded list: «Помощник: … · 45 шагов · 10 мин ›», open — its steps and its result
           const c = paintHelper(helperBlock(parts.folded, s), s, { prefix: true, fold: true });
-          keepHelp.add(s.id);
           placeIn(li, [c.head, c.below]);
-        } else setText(li.firstChild, s.label);
+        } else {
+          setText(li.firstChild, s.label);
+          const bad = flow && s.status === 'error';
+          let b = li.querySelector(':scope > .lex-step-bad');
+          if (bad && !b) { b = make('span', 'lex-step-bad', 'не вышло'); li.append(b); } else if (!bad && b) b.remove();
+        }
         want.push(li);
       }
-      for (const id of [...parts.folded.keys()]) if (!keepHelp.has(id)) parts.folded.delete(id);
       const keep = new Set(want);
-      for (const [id, li] of parts.steps) if (!keep.has(li)) { li.remove(); parts.steps.delete(id); }
-      placeIn(parts.list, want);
+      for (const [id, li] of map) if (!keep.has(li)) { li.remove(); map.delete(id); }
+      placeIn(list, want);
+    }
+
+    // ── вариант A: the parts of the turn in order ───────────────────────────────
+    // The quiet line «Думал 6 с» (no press: Lex keeps no words of the thinking), the plan «План · 2 из 4» with its marks,
+    // and a fold per place between the words — the same quiet button as the fold over them, its head the summary in words.
+    const planOpen = () => (model.planOpen != null ? model.planOpen : model.running);
+    function foldHead(onPress) {
+      const head = make('button', 'lex-steps-head');
+      head.type = 'button';
+      const words = make('span', 'lex-steps-words');
+      head.append(words, ICON.chev());
+      head.addEventListener('click', () => still(head, onPress));
+      return { head, words };
+    }
+    function groupBlock(pos) {
+      let c = parts.groups.get(pos);
+      if (c) return c;
+      c = { pos, node: make('div', 'lex-flow-group'), map: new Map(), list: null };
+      const h = foldHead(() => { if (model.gOpen.has(pos)) model.gOpen.delete(pos); else { model.gOpen.add(pos); askHelpers(); } paint(); });
+      c.head = h.head;
+      c.words = h.words;
+      c.node.append(c.head);
+      parts.groups.set(pos, c);
+      return c;
+    }
+    function paintGroup(c, steps) {
+      setText(c.words, summaryWords(steps));
+      const open = model.gOpen.has(c.pos);
+      setAttr(c.head, 'aria-expanded', String(open));
+      if (open) {
+        if (!c.list) { c.list = make('ol', 'lex-steps-list is-nest'); c.node.append(c.list); }
+        fillList(c.list, steps, c.map);
+      } else if (c.list) { c.list.remove(); c.list = null; c.map.clear(); }
+    }
+    const MARK = {
+      done: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle class="fill" cx="8" cy="8" r="7.2"/><path class="tick" d="M5 8.2l2 2 4-4.4"/></svg>',
+      now: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle class="ring" cx="8" cy="8" r="7.2"/></svg>',
+      wait: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle class="ring" cx="8" cy="8" r="7.2"/></svg>',
+    };
+    const SAY = { done: 'Done', now: 'Working', wait: 'Not started' };
+    function paintPlan(items) {
+      let c = parts.plan;
+      if (!c) {
+        c = parts.plan = { node: make('div', 'lex-plan'), list: null, sig: '' };
+        const h = foldHead(() => { model.planOpen = !planOpen(); paint(); });
+        c.head = h.head;
+        c.words = h.words;
+        c.node.append(c.head);
+      }
+      setText(c.words, planWords(items));
+      const open = planOpen();
+      setAttr(c.head, 'aria-expanded', String(open));
+      if (!open) { if (c.list) { c.list.remove(); c.list = null; c.sig = ''; c.rows = null; } return; }
+      if (!c.list) { c.list = make('ol', 'lex-plan-list is-nest'); c.node.append(c.list); }
+      const sig = JSON.stringify(items);
+      if (c.sig === sig) return;
+      c.sig = sig;
+      // a row per item kept by its place: a new state changes its mark and class in place, the row is never made anew
+      const rows = c.rows || (c.rows = []);
+      items.forEach((x, i) => {
+        const st = x.s === 'done' || x.s === 'now' ? x.s : 'wait';
+        let r = rows[i];
+        if (!r) {
+          r = rows[i] = { li: make('li', 'lex-plan-row'), mark: make('span', 'lex-plan-mark'), words: make('span', 'lex-plan-words'), st: '' };
+          r.mark.setAttribute('role', 'img');
+          r.li.append(r.mark, r.words);
+        }
+        if (r.st !== st) {
+          // the drawing changes only between a disc and a ring; the dot at work comes and goes on its own
+          if (!r.st || (r.st === 'done') !== (st === 'done')) r.mark.innerHTML = MARK[st];
+          const dot = r.mark.querySelector(':scope > .lex-status-dot');
+          if (st === 'now' && !dot) {
+            const S = global.LexSection;
+            r.mark.append(S && S.statusDot ? S.statusDot('working') : make('span', 'lex-status-dot is-working'));
+          } else if (st !== 'now' && dot) dot.remove();
+          r.st = st;
+          r.li.className = `lex-plan-row is-${st}`;
+          r.mark.setAttribute('aria-label', SAY[st]);
+        }
+        setText(r.words, x.w);
+      });
+      rows.length = Math.min(rows.length, items.length);
+      placeIn(c.list, rows.map((r) => r.li));
+    }
+    // A step of a fold between the words: every one, but the step the sign under the words says now (it joins its fold
+    // when it ends or when words come after it).
+    const inFold = (s) => !(model.running && s.status === 'running' && !s.passed);
+    function paintFlow() {
+      if (!flow) return;
+      const lay = layoutOf(model.steps);
+      const ms = lay.think != null ? lay.think : (model.think && !model.think.running ? model.think.ms : null);
+      if ((model.texted || !model.running) && ms != null && ms >= 500) {
+        if (!parts.think) parts.think = make('div', 'lex-think-line');
+        setText(parts.think, thinkWords(ms));
+      } else if (parts.think) { parts.think.remove(); parts.think = null; }
+      if (lay.plan) paintPlan(lay.plan.items);
+      else if (parts.plan) { parts.plan.node.remove(); parts.plan = null; }
+      parts.planPos = lay.plan ? lay.plan.pos : null;
+      const keep = new Set();
+      for (const g of lay.groups) {
+        const shown = g.steps.filter(inFold);
+        if (!shown.length) continue;
+        paintGroup(groupBlock(g.pos), shown);
+        keep.add(g.pos);
+      }
+      for (const [pos, c] of parts.groups) if (!keep.has(pos)) { c.node.remove(); parts.groups.delete(pos); }
+      // the top: the line of the thinking, the plan made before the words, the fold of the steps before them
+      const top = [parts.think, parts.plan && !parts.planPos ? parts.plan.node : null, parts.row, parts.list, parts.under].filter(Boolean);
+      placeIn(node, top);
+      // the places between the words changed: their owner draws the words again with them (lex-markdown.js slots)
+      const sig = `${model.running ? 1 : 0}|${parts.plan && parts.planPos ? parts.planPos : ''}|${[...parts.groups.keys()].join(',')}`;
+      if (sig !== parts.slotSig) {
+        parts.slotSig = sig;
+        if (onSlots) { try { onSlots(); } catch (_) { /* the words stay as they are */ } }
+      }
     }
     // While the answer has no words: the helpers (В7.138) under the line of the work.
     function paintLive(v) {
@@ -502,7 +746,8 @@
     }
     // The time of a running helper runs on between its frames (one beat a second, only while one is seen).
     function beat() {
-      const live = !model.texted && model.running && helpers().some((s) => s.help.status === 'running');
+      const live = model.running && ((!model.texted && helpers().some((s) => s.help.status === 'running'))
+        || !!(parts.tailHelp && parts.tailHelp.help.status === 'running'));
       if (live && !parts.tick) {
         parts.tick = setInterval(() => {
           if (!node.isConnected && node.parentNode == null) { clearInterval(parts.tick); parts.tick = 0; return; }
@@ -510,15 +755,29 @@
             const s = model.steps.find((x) => x.id === id);
             if (s && s.help && s.help.status === 'running') setText(c.meta, helperWords(s.help, { live: true }));
           }
+          const th = parts.tailHelp;
+          const mt = th && th.help.status === 'running' && parts.tnow ? parts.tnow.querySelector(':scope > .lex-help-meta') : null;
+          if (mt) setText(mt, helperWords(th.help, { live: true }));
         }, 1000);
       } else if (!live && parts.tick) { clearInterval(parts.tick); parts.tick = 0; }
     }
     // The tail: the sign and, 8 to its right, the words of the step that runs after the words ('' — the sign alone).
-    function paintTail(t) {
+    function paintTail(t, help) {
       if (t == null) {
-        if (!tail.hidden) { tail.hidden = true; tail.replaceChildren(); parts.tsign = null; parts.tnow = null; }
+        if (!tail.hidden) { tail.hidden = true; tail.replaceChildren(); parts.tsign = null; parts.tnow = null; parts.thelp = null; }
         return;
       }
+      // вариант A: a helper at work after the words — «Помощник: … · 7 шагов · 1 мин» beside the sign, the step it is at
+      // under them (one line, 26 from the left)
+      const helpWords = help ? [helperName(help.label, true), helperWords(help.help, { live: true })] : null;
+      if (help) t = helpWords.join('');
+      const now = help && help.help.now ? help.help.now : '';
+      if (now) {
+        if (!parts.thelp) parts.thelp = make('div', 'lex-work-tail-now');
+        setText(parts.thelp, now);
+      } else if (parts.thelp) { parts.thelp.remove(); parts.thelp = null; }
+      parts.tailHelp = help || null;
+      tail.classList.toggle('has-now', !!now);
       // The sign over the place of the answer goes under the words as it is (the same node, its wave not restarted).
       if (!parts.tsign && parts.sign && parts.sign.dataset.look === 'think') { parts.tsign = parts.sign; parts.sign = null; }
       if (!parts.tsign && global.LexBusy && typeof global.LexBusy.thinkSign === 'function') parts.tsign = global.LexBusy.thinkSign();
@@ -528,22 +787,33 @@
       }
       if (parts.tsign && parts.tsign.parentNode !== tail) tail.prepend(parts.tsign);
       if (parts.tnow.parentNode !== tail) tail.append(parts.tnow);
-      setText(parts.tnow, t);
+      if (parts.thelp && parts.thelp.parentNode !== tail) tail.append(parts.thelp);
+      // a helper: its name and its faint count in spans of their own (the name gives way on a narrow screen)
+      parts.tnow.classList.toggle('is-help', !!help);
+      if (help) {
+        let nm = parts.tnow.querySelector(':scope > .lex-help-name');
+        let mt = parts.tnow.querySelector(':scope > .lex-help-meta');
+        if (!nm || !mt) { parts.tnow.replaceChildren(nm = make('span', 'lex-help-name'), mt = make('span', 'lex-help-meta')); }
+        setText(nm, helpWords[0]);
+        setText(mt, helpWords[1]);
+      } else setText(parts.tnow, t);
       if (t) { if (parts.tnow.hasAttribute('aria-label')) parts.tnow.removeAttribute('aria-label'); }
       else if (parts.tnow.getAttribute('aria-label') !== 'Lex is thinking') parts.tnow.setAttribute('aria-label', 'Lex is thinking');
       if (tail.hidden) tail.hidden = false;
     }
     function paint() {
       const v = viewOf(model);
-      paintTail(v.tail);
+      paintTail(v.tail, v.tailHelp);
       if (!v.kind) {
         dropSign();
         if (parts.row) { parts.row.remove(); parts.row = null; parts.now = null; parts.head = null; parts.words = null; parts.hhead = null; }
         model.open = false;
         paintLive(v);
         paintList();
+        paintFlow();
         beat();
-        if (!node.hidden) node.hidden = true;
+        const none = !parts.think && !(parts.plan && !parts.planPos);
+        if (node.hidden !== none) node.hidden = none;
         return;
       }
       if (!parts.row) { parts.row = make('div', 'lex-work-row'); node.prepend(parts.row); }
@@ -598,6 +868,7 @@
       }
       paintLive(v);
       paintList();
+      paintFlow();
       beat();
       if (node.hidden) node.hidden = false;
     }
@@ -641,7 +912,7 @@
             // The first step of the work after the first words: its fold stands under them, never over words that are read.
             // A node of its own under the words (the one over them, hidden since the first words, leaves): no node is
             // hidden in one place and shown in another.
-            if (!model.steps.length && model.texted && model.fold && !model.under && o && typeof o.onUnder === 'function') {
+            if (!flow && !model.steps.length && model.texted && model.fold && !model.under && o && typeof o.onUnder === 'function') {
               model.under = true;
               const was = node;
               node = make('div', 'lex-turn-work is-under');
@@ -652,7 +923,8 @@
               was.remove();
               o.onUnder(node);
             }
-            model.steps.push({ id: id || `s${model.steps.length + 1}`, name: String(msg.name || ''), label, status: 'running', ms: null, at: Date.now() });
+            model.steps.push({ id: id || `s${model.steps.length + 1}`, name: String(msg.name || ''), label, status: 'running', ms: null, at: Date.now(),
+              pos: msg.pos != null && Number.isFinite(Number(msg.pos)) ? Number(msg.pos) : null, plan: null, cc: msg.cc === true });
           }
         } else {
           const s = id ? model.steps.find((x) => x.id === id) : model.steps.find((x) => x.status === 'running');
@@ -660,6 +932,19 @@
           s.status = msg.ok === false ? 'error' : 'done';
           s.ms = Number.isFinite(Number(msg.ms)) && msg.ms != null ? Number(msg.ms) : (s.at ? Date.now() - s.at : null);
         }
+        paint();
+      },
+      // The plan of the work (STREAM_PLAN, вариант A): the list as it stands after a call of the tasks of Claude Code.
+      plan(msg) {
+        if (!msg || !msg.id || !Array.isArray(msg.items)) return;
+        const id = String(msg.id);
+        let s = model.steps.find((x) => x.id === id);
+        if (!s) {
+          s = { id, name: 'TaskCreate', label: 'Составляю план работы', status: 'done', ms: null, at: Date.now(),
+            pos: msg.pos != null && Number.isFinite(Number(msg.pos)) ? Number(msg.pos) : null, plan: null, cc: true };
+          model.steps.push(s);
+        }
+        s.plan = msg.items.map((x) => ({ w: String((x && x.w) || ''), s: x && x.s })).filter((x) => x.w);
         paint();
       },
       // A helper of the turn (STREAM_HELPER, В7.138): its state ({ kind: 'helper' }) or a step of it ({ kind: 'step' }).
@@ -708,7 +993,8 @@
       // Words of the answer came: the steps running since before them say nothing more in the tail.
       grew() {
         let was = false;
-        for (const s of model.steps) if (s.status === 'running' && !s.passed) { s.passed = true; was = true; }
+        // a step ended before the words is passed too (вариант A: its words leave the sign under the words)
+        for (const s of model.steps) if (!s.passed && (s.status === 'running' || flow)) { s.passed = true; was = true; }
         if (was && model.texted) paint();
       },
       // The first words of the answer are on the screen: the line folds, the sign goes under the words.
@@ -751,6 +1037,27 @@
         if (!model.running || (o && o.texted)) model.texted = true;
         paint();
       },
+      // вариант A — the places between the words of `len` characters drawn now: [{ pos, key }] for lex-markdown.js slots
+      // (the plan first at a place it shares with a fold). An answer that is over keeps a fold made after its last words at
+      // its end.
+      slotsAt(len) {
+        if (!flow) return [];
+        const n = Math.max(0, Number(len) || 0);
+        const out = [];
+        const at = (pos) => (model.running ? pos : Math.min(pos, n));
+        if (parts.plan && parts.planPos && at(parts.planPos) <= n) out.push({ pos: at(parts.planPos), key: 'plan' });
+        for (const pos of [...parts.groups.keys()].sort((a, b) => a - b)) if (at(pos) <= n) out.push({ pos: at(pos), key: `g${pos}` });
+        return out;
+      },
+      // The nodes of the parts into the slots of the words drawn (lex-markdown.js calls it after each drawing).
+      mount(host) {
+        if (!flow || !host || !host.querySelectorAll) return;
+        for (const slot of host.querySelectorAll('.lex-md-slot')) {
+          const k = slot.getAttribute('data-slot') || '';
+          const c = k === 'plan' ? (parts.plan && parts.plan.node) : ((parts.groups.get(Number(k.slice(1))) || {}).node || null);
+          if (c) { if (slot.firstChild !== c || slot.childNodes.length !== 1) slot.replaceChildren(c); } else if (slot.firstChild) slot.replaceChildren();
+        }
+      },
       empty: () => !model.think && !model.steps.length,
       // The line of the work stands (the empty bubble gives way to it, wc-app.css).
       busy: () => { const k = viewOf(model).kind; return k === 'now' || k === 'help1' || k === 'helpN'; },
@@ -762,7 +1069,8 @@
         for (const s of model.steps) {
           const row = { id: s.id, name: s.name || '', label: s.label, ms: s.ms,
             ok: s.status === 'done' ? true : s.status === 'error' ? false : null,
-            done_at: s.status === 'running' || s.status === 'pending' ? null : 'here' };
+            done_at: s.status === 'running' || s.status === 'pending' ? null : 'here',
+            ...(s.pos != null ? { pos: s.pos } : {}), ...(s.plan ? { plan: s.plan } : {}), ...(s.cc ? { cc: true } : {}) };
           const h = s.help;
           if (h) {
             row.meta = { steps: Math.max(h.steps, h.list.length), ms: h.ms, status: h.status,
@@ -806,9 +1114,19 @@
     // After the first words, while the turn lives: the sign under them (the tail), with the words of the step that runs
     // since the last words came — one sign of the work, so the fold over the words does not shimmer.
     let tail = null;
+    let tailHelp = null;
     if (m.running) {
-      const run = [...m.steps].reverse().find((s) => s.status === 'running' && !s.passed);
-      tail = run ? words(run) : '';
+      const run = [...m.steps].reverse().find((s) => s.status === 'running' && !s.passed && !isPlan(s));
+      // вариант A: between two steps after the words the last one stays the current — its words do not blink away and back
+      const last = m.flow && !run ? [...m.steps].reverse().find((s) => !isPlan(s) && !isThinking(s)) : null;
+      tail = run ? words(run) : last && !last.passed ? words(last) : '';
+      // вариант A: a helper running after the words is its live line under them — name, count, time, the step it is at
+      if (m.flow && run && run.help && run.help.status === 'running') tailHelp = run;
+    }
+    if (m.flow) {
+      // the fold over the words keeps the steps before them; the rest stand between the words (slotsAt)
+      const top = layoutOf(m.steps).top;
+      return top.length ? { kind: 'fold', text: summaryWords(top), tail, tailHelp } : { kind: null, tail, tailHelp };
     }
     if (!n || m.fold === false) return { kind: null, tail };
     return { kind: 'fold', text: stepCountWords(n), tail };
@@ -1326,6 +1644,7 @@
   }
 
   global.LexTurnWork = { create, fromRows, thoughtWords, stepsWords, statusWords, msWords, errorBox, isNetError, STATUS,
+    summaryWords, thinkWords, layoutOf, planWords,
     stepCountWords, stepWords, viewOf, helpersWords, helperWords, helperName, helpTime, failWords, isHelperStep, pacer, cutOf, look, setLook, LOOKS, FADE,
     isTask, tasksOf, taskView, taskCard, taskCards, isSources, sourcesOf, citesOf, sourcesView, sources,
     isDeed, deedsOf, deedView, deedCard, deedCards };
