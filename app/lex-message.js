@@ -4921,7 +4921,7 @@
   const NEWS_KINDS = {
     email: { name: 'AI', mark: 'mail' },
     '3dnews': { name: '3DNews', mark: 'notion' },
-    point: { name: 'Point.md', mark: 'notion' },
+    point: { name: 'Politics', mark: 'notion' },
   };
   const PAGE_MARK = [['path', { d: 'M7 3h7l5 5v13H7z' }], ['path', { d: 'M14 3v5h5' }]];
   function newsKind(id, size) {

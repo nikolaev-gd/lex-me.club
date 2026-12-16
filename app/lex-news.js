@@ -181,7 +181,7 @@
     const scroller = frame.body;
     // The rows of the feed A2 (15.12.2026): no bubbles, no lines, no day lines — the air is the rows' own padding.
     const blocksEl = make('div', 'lex-news-blocks');
-    // The one empty state of a section (В7.61): the face of News, «No news from Point.md yet.» and when they come.
+    // The one empty state of a section (В7.61): the face of News, «No news from Politics yet.» and when they come.
     let empty = make('div', 'lex-news-empty');
     empty.hidden = true;
     scroller.append(blocksEl, empty);
