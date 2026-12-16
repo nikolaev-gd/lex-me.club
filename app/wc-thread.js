@@ -2657,6 +2657,7 @@
         else if (msg.type === 'STREAM_THINK') WcThread.think(msg);
         else if (msg.type === 'STREAM_HELPER') WcThread.helper(msg);
         else if (msg.type === 'STREAM_PLAN') WcThread.plan(msg);
+        else if (msg.type === 'STREAM_THOUGHT') WcThread.thought(msg);
         else if (msg.type === 'STREAM_WAIT') WcThread.wait(msg);
         else if (msg.type === 'WC_TURN_MODEL') WcThread.setTurnModel(msg);
         else if (msg.type === 'WC_TURN_UIDS') WcThread.setTurnUids(msg);
@@ -3404,6 +3405,15 @@
       if (!w || typeof w.helper !== 'function') return;
       w.helper(msg);
       WcLane.why('helper');
+    },
+
+    // The words of the thinking (lex_proxy_thought, 16.12.2026): the last of them by the sign while the model thinks, all of
+    // them under «Думал N с» by a press.
+    thought(msg) {
+      const entry = live.get(msg.requestId);
+      if (!entry) return;
+      const w = workOf(entry.turn);
+      if (w && typeof w.thought === 'function') w.thought(msg);
     },
 
     // The plan of the work (lex_proxy_plan, вариант A): «План · 2 из 4» at the place of its first call, its marks as they are.

@@ -281,3 +281,11 @@
 .lex-turn-work-tail > .lex-work-now.is-help { display: flex; min-width: 0; }
 .lex-work-now.is-help > .lex-help-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lex-work-now.is-help > .lex-help-meta { flex: none; }
+/* The words of the thinking (16.12.2026, --thinking-display summarized): «Думал 6 с» is the quiet fold of В7.99 when Lex has them;
+   open — the words under it in the nested list's look (8 from the left, 16 inside, a line 1 --line), 14 --fg-muted, the lines
+   as the model wrote them. */
+.lex-think-line:has(.lex-steps-head) { display: flex; flex-direction: column; align-items: flex-start; }
+.lex-think-text {
+  align-self: stretch; margin: 8px 0 2px 8px; padding-left: 16px; border-left: 1px solid var(--line);
+  color: var(--fg-muted); font-size: 14px; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere;
+}

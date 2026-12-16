@@ -347,8 +347,10 @@
       if (!kids.has(pid)) kids.set(pid, []);
       kids.get(pid).push({ id: String(r.id || r.seq), label, status: statusOfRow(r, running) });
     }
+    let thought = '';
     for (const r of list) {
       if (r.parent != null && r.parent !== '') continue;
+      if (!thought && typeof r.thought === 'string' && r.thought) thought = r.thought;
       if (r.name === 'think' || r.id === 'think') {
         if (!think) think = r.done_at || r.ok != null ? { ms: Number(r.ms) || 0, running: false } : { ms: 0, running };
         continue;
@@ -375,7 +377,7 @@
       }
       steps.push(step);
     }
-    return { think, steps, read };
+    return { think, steps, read, thought };
   }
 
   // ── the block over an answer ────────────────────────────────────────────────
@@ -411,6 +413,8 @@
     const model = { think: null, steps: [], running: true, texted: false, open: false, begun: false, fold, flow, queued: false, under: false,
       // вариант A: the folds after the words by their place, the plan opened by a press (null — as the turn: open while it runs)
       gOpen: new Set(), gShut: new Set(), planOpen: null,
+      // the words of the thinking (lex_proxy_thought; `thought` of a row of thinking), and whether they are open
+      thought: '', thoughtOpen: false,
       // the helpers (В7.138): which are open, which show all their steps, whether their steps are here, whether asked
       helpOpen: new Set(), helpAll: new Set(), read: false, asked: false };
 
@@ -691,8 +695,27 @@
       const lay = layoutOf(model.steps);
       const ms = lay.think != null ? lay.think : (model.think && !model.think.running ? model.think.ms : null);
       if ((model.texted || !model.running) && ms != null && ms >= 500) {
-        if (!parts.think) parts.think = make('div', 'lex-think-line');
-        setText(parts.think, thinkWords(ms));
+        // «Думал 6 с» — a fold of its words when Lex has them (--thinking-display summarized, 16.12.2026), a quiet line when not
+        const has = !!model.thought;
+        if (parts.think && (parts.think.dataset.has === '1') !== has) { parts.think.remove(); parts.think = null; }
+        if (!parts.think) {
+          parts.think = make('div', 'lex-think-line');
+          parts.think.dataset.has = has ? '1' : '0';
+          if (has) {
+            const h = foldHead(() => { model.thoughtOpen = !model.thoughtOpen; paint(); });
+            parts.thinkHead = h;
+            parts.think.append(h.head);
+          }
+        }
+        if (has) {
+          setText(parts.thinkHead.words, thinkWords(ms));
+          setAttr(parts.thinkHead.head, 'aria-expanded', String(model.thoughtOpen));
+          let body = parts.think.querySelector(':scope > .lex-think-text');
+          if (model.thoughtOpen) {
+            if (!body) { body = make('div', 'lex-think-text'); parts.think.append(body); }
+            setText(body, model.thought);
+          } else if (body) body.remove();
+        } else setText(parts.think, thinkWords(ms));
       } else if (parts.think) { parts.think.remove(); parts.think = null; }
       if (lay.plan) paintPlan(lay.plan.items);
       else if (parts.plan) { parts.plan.node.remove(); parts.plan = null; }
@@ -916,8 +939,9 @@
       step(msg) {
         if (!msg || (msg.phase !== 'start' && msg.phase !== 'done')) return;
         const id = String(msg.id || '');
-        // A frame of work ends the thinking that ran before it (the server says so too, by lex_proxy_think done).
-        if (msg.phase === 'start') endThink();
+        // A frame of work ends the thinking that ran before it (the server says so too, by lex_proxy_think done); its last
+        // line leaves the sign.
+        if (msg.phase === 'start') { endThink(); model.thoughtAt = 0; }
         if (msg.phase === 'start') {
           const label = stepWords(msg);
           if (!label) return;   // a step with nothing to say (ToolSearch): not a step for the reader
@@ -951,6 +975,13 @@
           clearTimeout(parts.rest);
           parts.rest = setTimeout(() => { if (model.running) paint(); }, REST_MS + 50);
         }
+        paint();
+      },
+      // The words of the thinking (STREAM_THOUGHT, 16.12.2026), a piece at a time.
+      thought(msg) {
+        if (!msg || typeof msg.d !== 'string' || !msg.d || model.thought.length >= 4000) return;
+        model.thought = (model.thought + msg.d).slice(0, 4000);
+        model.thoughtAt = Date.now();
         paint();
       },
       // The plan of the work (STREAM_PLAN, вариант A): the list as it stands after a call of the tasks of Claude Code.
@@ -1012,7 +1043,8 @@
       },
       // Words of the answer came: the steps running since before them say nothing more in the tail.
       grew() {
-        let was = false;
+        let was = !!model.thoughtAt;
+        model.thoughtAt = 0;   // words came: the last line of the thinking leaves the sign
         // a step ended before the words is passed too (вариант A: its words leave the sign under the words)
         for (const s of model.steps) if (!s.passed && (s.status === 'running' || flow)) { s.passed = true; was = true; }
         if (was && model.texted) paint();
@@ -1055,6 +1087,7 @@
         for (const s of v.steps) if (!s.help && had.has(s.id)) s.help = had.get(s.id);
         model.think = v.think;
         model.steps = v.steps;
+        if (v.thought) model.thought = v.thought;
         if (v.read) model.read = true;
         model.running = !!(o && o.running);
         if (!model.running || (o && o.texted)) model.texted = true;
@@ -1089,6 +1122,8 @@
       rows() {
         const out = [];
         if (model.think && !model.think.running) out.push({ id: 'think', name: 'think', ok: true, ms: model.think.ms, done_at: 'here' });
+        let thoughtLeft = model.thought || '';
+        if (thoughtLeft && out.length) { out[0].thought = thoughtLeft; thoughtLeft = ''; }
         for (const s of model.steps) {
           const row = { id: s.id, name: s.name || '', label: s.label, ms: s.ms,
             ok: s.status === 'done' ? true : s.status === 'error' ? false : null,
@@ -1099,6 +1134,7 @@
             row.meta = { steps: Math.max(h.steps, h.list.length), ms: h.ms, status: h.status,
               ...(h.error ? { error: h.error } : {}), ...(h.summary ? { summary: h.summary } : {}) };
           }
+          if (thoughtLeft && isThinking(s)) { row.thought = thoughtLeft; thoughtLeft = ''; }
           out.push(row);
           if (h) for (const x of h.list) out.push({ id: x.id, parent: s.id, label: x.label, ok: x.status === 'done' ? true : x.status === 'error' ? false : null, done_at: x.status === 'running' ? null : 'here' });
         }
@@ -1116,6 +1152,14 @@
   // its line while it runs and while it is the last step of the turn, then the line of the model again.
   // How long the words of a step that is over stay by the sign when nothing comes after it (the model thinks then).
   const REST_MS = 1500;
+  // While the model thinks, by the sign — the last line of its thinking as it comes (--thinking-display summarized, 16.12.2026), for
+  // 4 s after its last piece; '' — none.
+  function thoughtNow(m) {
+    if (!m.thought || !m.thoughtAt || Date.now() - m.thoughtAt > 4000) return '';
+    const lines = m.thought.split('\n').map((x) => x.trim()).filter(Boolean);
+    const t = lines.length ? lines[lines.length - 1] : '';
+    return t.length > 140 ? `…${t.slice(-139)}` : t;
+  }
   function viewOf(m) {
     const n = m.steps.length;
     // Claude Code's thinking step is a step of the list; in the line the sign alone says it
@@ -1137,7 +1181,8 @@
       // with nothing after it — the model thinks: the sign alone (16.12.2026, chat of Alina: «Смотрю события» stood two
       // minutes while the model thought)
       const last = n ? m.steps[n - 1] : null;
-      return { kind: 'now', text: last && !(last.endedAt && Date.now() - last.endedAt > REST_MS) ? words(last) : '' };
+      const said = last && !(last.endedAt && Date.now() - last.endedAt > REST_MS) ? words(last) : '';
+      return { kind: 'now', text: said || thoughtNow(m) };
     }
     // After the first words, while the turn lives: the sign under them (the tail), with the words of the step that runs
     // since the last words came — one sign of the work, so the fold over the words does not shimmer.
@@ -1147,7 +1192,7 @@
       const run = [...m.steps].reverse().find((s) => s.status === 'running' && !s.passed && !isPlan(s));
       // вариант A: between two steps after the words the last one stays the current — its words do not blink away and back
       const last = m.flow && !run ? [...m.steps].reverse().find((s) => !isPlan(s) && !isThinking(s)) : null;
-      tail = run ? words(run) : last && !last.passed && !(last.endedAt && Date.now() - last.endedAt > REST_MS) ? words(last) : '';
+      tail = run ? words(run) : last && !last.passed && !(last.endedAt && Date.now() - last.endedAt > REST_MS) ? words(last) : thoughtNow(m);
       // вариант A: a helper running after the words is its live line under them — name, count, time, the step it is at
       if (m.flow && run && run.help && run.help.status === 'running') tailHelp = run;
     }

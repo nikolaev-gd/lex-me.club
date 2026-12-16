@@ -178,6 +178,12 @@
           // { parent, id, phase, … } (_shared/claude-code.ts). Not words of the answer: the adapters never see them.
           // Own frame of the server (16.12.2026, вариант A): the plan of the work — Claude Code's TodoWrite answered,
           // lex_proxy_plan { id, items: [{ w, s }] }. Not words of the answer.
+          // The words of the thinking (lex_proxy_thought { id, d }, 16.12.2026): under «Думал N с».
+          if (eventName === 'lex_proxy_thought') {
+            const cb = response && response.__lexOnServerThought;
+            if (typeof cb === 'function') { try { cb(JSON.parse(dataStr)); } catch (e) {} }
+            continue;
+          }
           if (eventName === 'lex_proxy_plan') {
             const cb = response && response.__lexOnServerPlan;
             if (typeof cb === 'function') { try { cb(JSON.parse(dataStr)); } catch (e) {} }
@@ -347,6 +353,7 @@
         if (proxy && typeof proxy.onServerThink === 'function') resp.__lexOnServerThink = proxy.onServerThink;
         if (proxy && typeof proxy.onServerHelper === 'function') resp.__lexOnServerHelper = proxy.onServerHelper;
         if (proxy && typeof proxy.onServerPlan === 'function') resp.__lexOnServerPlan = proxy.onServerPlan;
+        if (proxy && typeof proxy.onServerThought === 'function') resp.__lexOnServerThought = proxy.onServerThought;
         if (proxy && typeof proxy.onServerDone === 'function') resp.__lexOnServerDone = proxy.onServerDone;
         if (proxy && typeof proxy.onServerTook === 'function') resp.__lexOnServerTook = proxy.onServerTook;
         if (proxy && typeof proxy.onServerWait === 'function') resp.__lexOnServerWait = proxy.onServerWait;
@@ -2597,6 +2604,11 @@
             emit(tabId, { type: 'STREAM_HELPER', requestId, kind: 'step', parent: d.parent, id: d.id, phase: d.phase,
               name: str(d.name), label: str(d.label), line: str(d.line), ...(d.phase === 'done' ? { ok: d.ok !== false, ms: num(d.ms) } : {}) });
           }
+        };
+        // The words of the thinking (lex_proxy_thought, 16.12.2026): up as STREAM_THOUGHT, a piece at a time.
+        proxy.onServerThought = (d) => {
+          if (!d || typeof d.d !== 'string' || !d.d) return;
+          emit(tabId, { type: 'STREAM_THOUGHT', requestId, id: typeof d.id === 'string' ? d.id : 'think', d: d.d });
         };
         // The plan of the work (lex_proxy_plan, 16.12.2026): up as STREAM_PLAN — «План · 2 из 4» with its marks in the turn.
         proxy.onServerPlan = (d) => {
