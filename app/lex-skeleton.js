@@ -31,7 +31,9 @@
 //                        14, 12 14 inside, 10 between parts, --bg-surface), the bar of the head 12 on 45 %, the bars of
 //                        the words 14 / 14 / 14 / 14 / 12 (60 %) 7 apart, three bars of chips 32 (radius 8) 190, 52, 96
 //                        wide, 8 apart
-//   newsCard()           a card of News (В7.31): a bubble 18 18 18 6, bars 10 / 14 / 12
+//   newsRow(kind)        a row of News (В7.31) of a kind — 'email' (AI), '3dnews', 'point': the row's own box and
+//                        paddings (.lex-nrow), a bar in every line of its text, Point.md's place of the picture —
+//                        the height of a real row of one line of title, so the rows come in with no jump
 //   todayCard(height)    a card «Today» (В7.84): the place of its size (described; the screens take it later)
 //   list(make, n)        n skeletons of one part in a column
 //
@@ -128,11 +130,24 @@
     n.append(bar(12, 'is-head'), words, row);
     return n;
   }
-  function newsCard() {
-    const n = root('lex-skel-news');
-    const b = make('lex-skel-bubble is-in lex-skel-news-card');
-    b.append(bar(10, 'is-kicker'), bar(14), bar(12, 'is-last'));
-    n.append(b);
+  // A line of text of a row: the box of its line height, the bar in it (14 in a line of 22, 12 in one of 20 or 16).
+  function line(height, barH, cls) {
+    const l = make(`lex-skel-line is-${height}${cls ? ' ' + cls : ''}`);
+    l.append(bar(barH, cls === 'is-last' ? 'is-last' : ''));
+    return l;
+  }
+  function newsRow(kind) {
+    const look = kind === '3dnews' ? 'headline' : kind === 'point' ? 'picture' : 'letter';
+    const n = root(`lex-skel-nrow lex-nrow is-${look}`);
+    if (look === 'letter') {
+      n.append(line(22, 14, 'is-title'), line(20, 12, 'is-sub'), line(20, 12, 'is-last'));
+    } else if (look === 'headline') {
+      n.append(line(20, 12, 'is-title'));
+    } else {
+      const words = make('lex-nrow-words');
+      words.append(line(20, 14), line(20, 14, 'is-last'), line(16, 10, 'is-time'));
+      n.append(make('lex-nrow-pic lex-skel-nrow-pic'), words);
+    }
     return n;
   }
   function todayCard(height) {
@@ -252,7 +267,7 @@
 
   global.LexSkeleton = Object.freeze({
     LADDER, MAX_BUBBLES,
-    chatRow, bubble, bubbles, plain, settingRow, menuRow, orderMessage, draftCard, newsCard, todayCard, list,
+    chatRow, bubble, bubbles, plain, settingRow, menuRow, orderMessage, draftCard, newsRow, todayCard, list,
     ladder,
   });
 })(typeof self !== 'undefined' ? self : globalThis);

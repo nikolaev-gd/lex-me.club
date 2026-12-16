@@ -85,10 +85,21 @@
   background: var(--lex-bubble-out, var(--lex-dark-bubble-out));
 }
 
-/* A card of News (В7.31): a bubble 18 18 18 6, bars 10 / 14 / 12. */
-.lex-skel-news { padding: 6px 0; }
-.lex-skel-news .lex-skel-news-card { width: 100%; max-width: 100%; border-radius: 18px 18px 18px 6px; }
-.lex-skel-news .is-kicker { width: 30%; }
+/* A row of News (В7.31): the row's own box (.lex-nrow is-letter / is-headline / is-picture, lex-message.css) with a bar in
+ * every line box of its text — the height of a real row of one line of title, so the real rows come in with no jump. */
+.lex-skel.lex-skel-nrow { cursor: default; pointer-events: none; background: none; }
+.lex-skel-nrow .lex-skel-line { display: flex; align-items: center; }
+.lex-skel-nrow .lex-skel-line.is-22 { height: 22px; }
+.lex-skel-nrow .lex-skel-line.is-20 { height: 20px; }
+.lex-skel-nrow .lex-skel-line.is-16 { height: 16px; }
+.lex-skel-nrow .lex-skel-line > .lex-skel-bar { width: 100%; }
+.lex-skel-nrow .lex-skel-line > .lex-skel-bar.is-last { width: 60%; }
+.lex-skel-nrow .lex-skel-line.is-title > .lex-skel-bar { width: 70%; }
+.lex-skel-nrow .lex-skel-line.is-sub { margin-top: 6px; }
+.lex-skel-nrow .lex-skel-line.is-time { margin-top: 6px; }
+.lex-skel-nrow .lex-skel-line.is-time > .lex-skel-bar { width: 30%; }
+.lex-skel-nrow .lex-skel-nrow-pic { animation: lex-skel-breathe 1.6s ease-in-out infinite; animation-delay: var(--lex-skel-phase, 0ms); background: var(--bg-bubble, var(--lex-dark-bubble)); }
+.is-lex-word .lex-skel-nrow .lex-skel-nrow-pic { animation: none; }
 
 /* A card «Today» (В7.84): only the place of its size; two of them stand 12 apart, as the cards do. Inside a list it
  * breathes itself (the list is its root of the phase). */

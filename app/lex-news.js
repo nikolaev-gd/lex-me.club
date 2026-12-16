@@ -278,8 +278,52 @@
         node.addEventListener('click', (e) => { if (hold && hold.didFire()) e.stopImmediatePropagation(); }, true);
       }
       node.addEventListener('click', () => openCard(card, block, node));
+      ahead.watch(node, card);
       return node;
     }
+
+    // The first picture of an article whose row is on the screen comes ahead of the press (15.12.2026: the picture of a
+    // 3DNews article came 1.4 s after it opened): one picture a row, once, two at a time, only rows the person sees — no
+    // burst of reads for a page of rows below the screen. The browser keeps it, and the gallery of the article
+    // (LexMessage.newsGallery) shows it in its first frame.
+    const ahead = (() => {
+      const done = new Set();
+      const queue = [];
+      let running = 0;
+      const pictureOf = new WeakMap();
+      const next = () => {
+        while (running < 2 && queue.length) {
+          const url = queue.shift();
+          running += 1;
+          const img = new Image();
+          img.decoding = 'async';
+          img.referrerPolicy = 'no-referrer';
+          if ('fetchPriority' in img) img.fetchPriority = 'low';
+          const end = () => { running -= 1; next(); };
+          img.onload = end;
+          img.onerror = end;
+          img.src = url;
+        }
+      };
+      const seen = typeof IntersectionObserver === 'function' ? new IntersectionObserver((list) => {
+        for (const e of list) {
+          if (!e.isIntersecting) continue;
+          seen.unobserve(e.target);
+          const url = pictureOf.get(e.target);
+          if (url && !done.has(url)) { done.add(url); queue.push(url); }
+        }
+        next();
+      }, { root: scroller }) : null;
+      return {
+        watch(node, card) {
+          if (!seen || !M().newsArticleParts) return;
+          const first = (M().newsArticleParts(card.body || '').pictures || [])[0];
+          if (!first || !first.url) return;
+          pictureOf.set(node, first.url);
+          seen.observe(node);
+        },
+      };
+    })();
 
     // A letter has no header of its own: the feed is one list of rows, the newest letter on top, its rows in the order of
     // the letter. It stays a node only so that a next page does not bring a letter twice. A letter whose processing failed
@@ -673,7 +717,7 @@
           // No copy: the ladder of loading with the skeleton of the cards (lex-skeleton.js, В7.87).
           const S = global.LexSkeleton;
           const wait = !fromCopy && S ? S.ladder(blocksEl, {
-            skeleton: () => S.list(S.newsCard, 4),
+            skeleton: () => S.list(() => S.newsRow(shownKind()), 6),
             shown: () => frame.isShown(),
             retry: () => { wait.stop(); feed.show(opts).catch(() => {}); },
           }) : null;
