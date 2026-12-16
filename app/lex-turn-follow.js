@@ -54,7 +54,10 @@
     if (!s || typeof s !== 'object' || s.seq == null) return null;
     // `id` — when the server names it (lex_turn_live): the list of steps over the answer knows the step by it.
     // `done` — the step has ended (lex_turn_live, 06.12.2026): its words leave the sign under the answer's words.
-    return { seq: s.seq, ...(s.id != null && s.id !== '' ? { id: String(s.id) } : {}), name: s.name || '', label: s.label || '', line: s.line || '', cc: s.cc === true, ...(s.done === true ? { done: true } : {}) };
+    // `pos` — where in the words it began (chat_turn_steps_pos.sql): the step stands there, not at the end of what this
+    // window has read of the words so far.
+    return { seq: s.seq, ...(s.id != null && s.id !== '' ? { id: String(s.id) } : {}), name: s.name || '', label: s.label || '', line: s.line || '', cc: s.cc === true, ...(s.done === true ? { done: true } : {}),
+      ...(Number.isFinite(Number(s.pos)) && s.pos != null ? { pos: Number(s.pos) } : {}) };
   }
 
   // seen — what the window shows of the answer: { text, stepSeq, stepDone }. It is not changed here: the
@@ -81,6 +84,13 @@
     return out;
   }
 
+  // The helpers of the turn at work at a reading (chat_turn_live_helpers.sql): [{ id, label, steps, now, since }], [] — none
+  // now; null — the fate is not of an answer written now (nothing to say of its helpers).
+  function helpersOf(fate) {
+    if (!fate || fate.status !== 'begun' || fate.state !== 'streaming' || fate.alive === false) return null;
+    return Array.isArray(fate.helpers) ? fate.helpers.filter((h) => h && h.id) : [];
+  }
+
   // Every other change of the fate comes by the signal «chat»: words, a step, the end, a release.
   // Only these two change by the clock, on the server's side, with no write to signal them.
   function quietMs(fate) {
@@ -105,6 +115,7 @@
   //   o.onBegun()      the server writes the answer: Stop now goes by its number
   //   o.onText(text)   words to add to what the window shows
   //   o.onStep(step)   the step of the work to draw (the grey line)
+  //   o.onHelpers(hs)  the helpers of the turn at work at this reading ([] — none now): their line by the sign
   // → { stop(how), done }   done resolves once with { end, fate }; end is
   //   'done' | 'stopped' | 'lost'  — as next() says: the answer stands, as far as it came
   //   'none'                       — the server does not have the message
@@ -155,6 +166,8 @@
         const n = next(seen, s);
         if (n.text) { seen.text += n.text; if (o.onText) o.onText(n.text); }
         if (n.step) { seen.stepSeq = n.step.seq; seen.stepDone = n.step.done === true; if (o.onStep) o.onStep(n.step); }
+        const hs = helpersOf(s);
+        if (hs && o.onHelpers) o.onHelpers(hs);
         if (n.end) { end(n.end, s); return; }
       }
       const q = quietMs(s);
@@ -201,7 +214,7 @@
     return { stop(how) { end(how || 'quit'); }, done, seen };
   }
 
-  global.LexTurnFollow = {
+  global.LexTurnFollow = { helpersOf,
     isRunning, next, stepOf, quietMs, follow,
     RUNNING_MS, PENDING_MS, PAST_MS, SILENT_UNKNOWN_MS, SILENT_KNOWN_MS,
   };

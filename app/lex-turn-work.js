@@ -399,7 +399,7 @@
     const fold = !(o && o.fold === false);
     // The turn in order (вариант A): the steps after the first words stand in their places between the words (slotsAt,
     // mount — lex-markdown.js slots), the fold over the words keeps only the steps before them.
-    const flow = fold && !!(o && o.flow);
+    const flow = !!(o && o.flow);
     const onSlots = o && typeof o.onSlots === 'function' ? o.onSlots : null;
     const wantHelpers = o && typeof o.helpers === 'function' ? o.helpers : null;
     let node = make('div', flow ? 'lex-turn-work is-flow' : 'lex-turn-work');
@@ -410,7 +410,7 @@
     tail.hidden = true;
     const model = { think: null, steps: [], running: true, texted: false, open: false, begun: false, fold, flow, queued: false, under: false,
       // вариант A: the folds after the words by their place, the plan opened by a press (null — as the turn: open while it runs)
-      gOpen: new Set(), planOpen: null,
+      gOpen: new Set(), gShut: new Set(), planOpen: null,
       // the helpers (В7.138): which are open, which show all their steps, whether their steps are here, whether asked
       helpOpen: new Set(), helpAll: new Set(), read: false, asked: false };
 
@@ -609,16 +609,22 @@
       let c = parts.groups.get(pos);
       if (c) return c;
       c = { pos, node: make('div', 'lex-flow-group'), map: new Map(), list: null };
-      const h = foldHead(() => { if (model.gOpen.has(pos)) model.gOpen.delete(pos); else { model.gOpen.add(pos); askHelpers(); } paint(); });
+      const h = foldHead(() => {
+        if (groupOpen(pos)) { model.gOpen.delete(pos); model.gShut.add(pos); } else { model.gShut.delete(pos); model.gOpen.add(pos); askHelpers(); }
+        paint();
+      });
       c.head = h.head;
       c.words = h.words;
       c.node.append(c.head);
       parts.groups.set(pos, c);
       return c;
     }
+    // The fold the turn is writing now (the last, while it runs) stands open: its steps come as a list, one under another,
+    // as Claude Code shows them (16.12.2026); words after it or the end fold it. A press decides for good.
+    const groupOpen = (pos) => (model.gOpen.has(pos) ? true : model.gShut.has(pos) ? false : model.running && pos === parts.liveGroup);
     function paintGroup(c, steps) {
       setText(c.words, summaryWords(steps));
-      const open = model.gOpen.has(c.pos);
+      const open = groupOpen(c.pos);
       setAttr(c.head, 'aria-expanded', String(open));
       if (open) {
         if (!c.list) { c.list = make('ol', 'lex-steps-list is-nest'); c.node.append(c.list); }
@@ -677,7 +683,9 @@
     }
     // A step of a fold between the words: every one, but the step the sign under the words says now (it joins its fold
     // when it ends or when words come after it).
-    const inFold = (s) => !(model.running && s.status === 'running' && !s.passed);
+    // A helper at work stays in its fold (16.12.2026, «по нажатию — его шаги»): its row opens its steps while it works, and
+    // the sign under the words says what it does now.
+    const inFold = (s) => !(model.running && s.status === 'running' && !s.passed && !s.help && !isHelperStep(s));
     function paintFlow() {
       if (!flow) return;
       const lay = layoutOf(model.steps);
@@ -690,6 +698,12 @@
       else if (parts.plan) { parts.plan.node.remove(); parts.plan = null; }
       parts.planPos = lay.plan ? lay.plan.pos : null;
       const keep = new Set();
+      // the fold being written: the last one after the words, or — before the first words — the steps over them (key 0)
+      parts.liveGroup = lay.groups.length ? lay.groups[lay.groups.length - 1].pos : 0;
+      if (model.running && !model.texted) {
+        const done = lay.top.filter(inFold);
+        if (done.length) { paintGroup(groupBlock(0), done); keep.add(0); }
+      }
       for (const g of lay.groups) {
         const shown = g.steps.filter(inFold);
         if (!shown.length) continue;
@@ -698,10 +712,11 @@
       }
       for (const [pos, c] of parts.groups) if (!keep.has(pos)) { c.node.remove(); parts.groups.delete(pos); }
       // the top: the line of the thinking, the plan made before the words, the fold of the steps before them
-      const top = [parts.think, parts.plan && !parts.planPos ? parts.plan.node : null, parts.row, parts.list, parts.under].filter(Boolean);
+      const live0 = parts.groups.get(0);
+      const top = [parts.think, parts.plan && !parts.planPos ? parts.plan.node : null, live0 ? live0.node : null, parts.row, parts.list, parts.under].filter(Boolean);
       placeIn(node, top);
       // the places between the words changed: their owner draws the words again with them (lex-markdown.js slots)
-      const sig = `${model.running ? 1 : 0}|${parts.plan && parts.planPos ? parts.planPos : ''}|${[...parts.groups.keys()].join(',')}`;
+      const sig = `${model.running ? 1 : 0}|${parts.plan && parts.planPos ? parts.planPos : ''}|${[...parts.groups.keys()].filter((k) => k > 0).join(',')}`;
       if (sig !== parts.slotSig) {
         parts.slotSig = sig;
         if (onSlots) { try { onSlots(); } catch (_) { /* the words stay as they are */ } }
@@ -812,7 +827,7 @@
         paintList();
         paintFlow();
         beat();
-        const none = !parts.think && !(parts.plan && !parts.planPos);
+        const none = !parts.think && !(parts.plan && !parts.planPos) && !parts.groups.get(0);
         if (node.hidden !== none) node.hidden = none;
         return;
       }
@@ -931,6 +946,10 @@
           if (!s) return;
           s.status = msg.ok === false ? 'error' : 'done';
           s.ms = Number.isFinite(Number(msg.ms)) && msg.ms != null ? Number(msg.ms) : (s.at ? Date.now() - s.at : null);
+          s.endedAt = Date.now();
+          // nothing after it in 1.5 s: its words leave the line (the model thinks)
+          clearTimeout(parts.rest);
+          parts.rest = setTimeout(() => { if (model.running) paint(); }, REST_MS + 50);
         }
         paint();
       },
@@ -955,7 +974,8 @@
         if (!pid) return;
         let s = model.steps.find((x) => x.id === pid);
         if (!s) {
-          s = { id: pid, name: 'Agent', label: 'Помощник', status: 'running', ms: null, at: Date.now() };
+          s = { id: pid, name: 'Agent', label: msg.label || 'Помощник', status: 'running', ms: null, at: Date.now(),
+            pos: msg.pos != null && Number.isFinite(Number(msg.pos)) ? Number(msg.pos) : null, cc: true };
           model.steps.push(s);
         }
         if (!s.help) s.help = { steps: 0, ms: 0, status: 'running', error: '', summary: '', now: null, at: Date.now(), list: [] };
@@ -1030,6 +1050,9 @@
       },
       set(rows, o) {
         const v = fromRows(rows, o);
+        // a helper told by the stream or by a reading keeps what it said when the steps are read again without its totals
+        const had = new Map(model.steps.filter((s) => s.help).map((s) => [s.id, s.help]));
+        for (const s of v.steps) if (!s.help && had.has(s.id)) s.help = had.get(s.id);
         model.think = v.think;
         model.steps = v.steps;
         if (v.read) model.read = true;
@@ -1046,7 +1069,7 @@
         const out = [];
         const at = (pos) => (model.running ? pos : Math.min(pos, n));
         if (parts.plan && parts.planPos && at(parts.planPos) <= n) out.push({ pos: at(parts.planPos), key: 'plan' });
-        for (const pos of [...parts.groups.keys()].sort((a, b) => a - b)) if (at(pos) <= n) out.push({ pos: at(pos), key: `g${pos}` });
+        for (const pos of [...parts.groups.keys()].sort((a, b) => a - b)) if (pos > 0 && at(pos) <= n) out.push({ pos: at(pos), key: `g${pos}` });
         return out;
       },
       // The nodes of the parts into the slots of the words drawn (lex-markdown.js calls it after each drawing).
@@ -1091,6 +1114,8 @@
   // Which of the helper views: two and more helpers seen in this turn — the list of all of them (a helper that ended or
   // failed stays in it) for the rest of the line's life, so nothing folds away while one of them still works; one helper —
   // its line while it runs and while it is the last step of the turn, then the line of the model again.
+  // How long the words of a step that is over stay by the sign when nothing comes after it (the model thinks then).
+  const REST_MS = 1500;
   function viewOf(m) {
     const n = m.steps.length;
     // Claude Code's thinking step is a step of the list; in the line the sign alone says it
@@ -1108,8 +1133,11 @@
       const run = [...m.steps].reverse().find((s) => s.status === 'running');
       if (run) return { kind: 'now', text: words(run) };
       if (m.think && m.think.running) return { kind: 'now', text: '' };
-      // between two steps the last one stays the current: the words do not blink away and back
-      return { kind: 'now', text: n ? words(m.steps[n - 1]) : '' };
+      // between two steps the last one stays the current: the words do not blink away and back; a step over for 1.5 s
+      // with nothing after it — the model thinks: the sign alone (16.12.2026, chat of Alina: «Смотрю события» stood two
+      // minutes while the model thought)
+      const last = n ? m.steps[n - 1] : null;
+      return { kind: 'now', text: last && !(last.endedAt && Date.now() - last.endedAt > REST_MS) ? words(last) : '' };
     }
     // After the first words, while the turn lives: the sign under them (the tail), with the words of the step that runs
     // since the last words came — one sign of the work, so the fold over the words does not shimmer.
@@ -1119,7 +1147,7 @@
       const run = [...m.steps].reverse().find((s) => s.status === 'running' && !s.passed && !isPlan(s));
       // вариант A: between two steps after the words the last one stays the current — its words do not blink away and back
       const last = m.flow && !run ? [...m.steps].reverse().find((s) => !isPlan(s) && !isThinking(s)) : null;
-      tail = run ? words(run) : last && !last.passed ? words(last) : '';
+      tail = run ? words(run) : last && !last.passed && !(last.endedAt && Date.now() - last.endedAt > REST_MS) ? words(last) : '';
       // вариант A: a helper running after the words is its live line under them — name, count, time, the step it is at
       if (m.flow && run && run.help && run.help.status === 'running') tailHelp = run;
     }

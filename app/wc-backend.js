@@ -1906,9 +1906,26 @@
       onStep: (step) => {
         fate.stepSeq = step.seq;
         fate.stepDone = step.done === true;
-        WcBus.broadcast({ type: 'STREAM_TOOL', requestId, phase: 'start', id: step.id || '', name: step.name, label: step.label, line: step.line, cc: step.cc });
+        // its place in the words (pos) and its number: a step whose number jumps over steps not seen makes the thread read
+        // the steps of the answer (WcThread.tool, followed)
+        WcBus.broadcast({ type: 'STREAM_TOOL', requestId, phase: 'start', id: step.id || '', name: step.name, label: step.label, line: step.line, cc: step.cc,
+          seq: step.seq, followed: true, ...(step.pos != null ? { pos: step.pos } : {}) });
         // The step has ended (lex_turn_live `done`): its words leave the sign under the answer (LexTurnWork).
         if (step.done) WcBus.broadcast({ type: 'STREAM_TOOL', requestId, phase: 'done', id: step.id || '', name: step.name, ok: true });
+      },
+      // The helpers at work (chat_turn_live_helpers.sql) as the stream says them (STREAM_HELPER): how many steps, the one it
+      // is at, how long; a helper gone from the list since the last reading is over.
+      onHelpers: (hs) => {
+        const was = fate.helpers || new Set();
+        const now = new Set();
+        for (const h of hs) {
+          now.add(String(h.id));
+          const since = Date.parse(h.since || '');
+          WcBus.broadcast({ type: 'STREAM_HELPER', requestId, kind: 'helper', id: String(h.id), steps: Number(h.steps) || 0,
+            ms: Number.isFinite(since) ? Math.max(0, Date.now() - since) : 0, now: h.now || null, status: 'running', label: h.label || '' });
+        }
+        for (const id of was) if (!now.has(id)) WcBus.broadcast({ type: 'STREAM_HELPER', requestId, kind: 'helper', id, status: 'done' });
+        fate.helpers = now;
       },
     });
     // The handler of WC_FOLLOW reaches the follow through these: a frame of the same answer drawn

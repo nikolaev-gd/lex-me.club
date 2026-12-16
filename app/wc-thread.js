@@ -1431,20 +1431,27 @@
     return !!p && p.send === 'model' && !p.talk;
   };
   const worksHere = () => !!global.LexTurnWork && modelChat() && !qFeed && !rFeed && emLane == null;
+  // The turn in order (вариант A) is drawn in every chat Lex answers in; its steps are read from the server only where
+  // worksHere says (a person's chat keeps what the stream or the follow brought).
+  const flowHere = () => !!global.LexTurnWork && !qFeed && !rFeed && emLane == null;
   // The steps of the helpers of an answer (В7.138) are read once, when its folded list or a helper in it opens (the chat
   // reads the steps of its answers without them): lex_turn_steps_of with p_with_helpers for this answer alone, kept in the
   // same copy (stepsCache) — never asked again in the life of the page, whatever is pressed.
   const helpersAsked = new Set();
   function readHelpers(turn) {
     const uid = turn && turn.dataset.uid;
-    if (!uid || helpersAsked.has(uid) || !hooks.onReadSteps || turn.classList.contains('is-streaming')) return;
-    helpersAsked.add(uid);
+    // An answer followed by reads (no stream here: turn.dataset.followed) is read at every opening while it runs — its
+    // helper goes on working, and no frame brings its steps; one written by this page's stream has them from its frames.
+    const following = turn && turn.dataset.followed === '1' && turn.classList.contains('is-streaming');
+    if (!uid || (helpersAsked.has(uid) && !following) || !hooks.onReadSteps || (turn.classList.contains('is-streaming') && !following)) return;
+    if (!following) helpersAsked.add(uid);
     Promise.resolve(hooks.onReadSteps([uid], { helpers: true })).then((got) => {
       const rows = got && Array.isArray(got[uid]) ? got[uid] : null;
       if (!rows || !rows.length) return;
       stepsCache.set(uid, rows);
       const t = elTurns.querySelector(`:scope > .wc-turn-assistant[data-uid="${CSS.escape(uid)}"]`);
       if (t && !t.classList.contains('is-streaming')) setSteps(t, rows, false);
+      else if (t && following) { const w = works.get(t); if (w) WcLane.change('steps', () => w.set(rows, { running: true, texted: true })); }
     }).catch(() => {});
   }
   function workOf(turn, make) {
@@ -1453,8 +1460,9 @@
     if (!w && make !== false && global.LexTurnWork) {
       w = global.LexTurnWork.create({
         fold: worksHere(),
-        // вариант A: the steps after the first words stand between the words, in the order the model made them
-        flow: worksHere(),
+        // вариант A: the steps after the first words stand between the words, in the order the model made them — in every
+        // chat where Lex answers (16.12.2026: a person's chat too — Gennady watched one changing line there for minutes)
+        flow: flowHere(),
         onSlots: () => reslot(turn),
         // The first step after the first words: its fold under the words (the bubble of a chat of the model).
         onUnder: (n) => { const b = turn.querySelector(':scope > .wc-bubble'); if (b) b.after(n); else turn.append(n); },
@@ -1479,6 +1487,24 @@
       if (global.WcWordPick && bubble.dataset && bubble.dataset.lexSrc != null && !turn.classList.contains('is-streaming')) {
         WcWordPick.ready(bubble, bubble.dataset.lexSrc, bubble.dataset.lexKind);
       }
+    });
+  }
+  // The steps of an answer followed by reads (lex-turn-follow.js), read when its steps jumped (WcThread.tool): one read at a
+  // time, one more after it when another jump came meanwhile.
+  function readFollowed(entry) {
+    const uid = entry.turn && entry.turn.dataset.uid;
+    if (!uid || !hooks.onReadSteps) return;
+    if (entry.followReading) { entry.followAgain = true; return; }
+    entry.followReading = true;
+    Promise.resolve(hooks.onReadSteps([uid])).then((got) => {
+      const rows = got && Array.isArray(got[uid]) ? got[uid] : null;
+      const w = works.get(entry.turn);
+      if (rows && rows.length && w && entry.turn.classList.contains('is-streaming')) {
+        WcLane.change('steps', () => w.set(rows, { running: true, texted: !!entry.text }));
+      }
+    }).catch(() => {}).finally(() => {
+      entry.followReading = false;
+      if (entry.followAgain) { entry.followAgain = false; readFollowed(entry); }
     });
   }
   // The sign under the words while the turn lives (06.12.2026): in the kept place of the row of the actions, its first child.
@@ -1651,6 +1677,7 @@
         : assistantTurn(t.text);
       if (running) {
         turn.classList.add('is-streaming');
+        turn.dataset.followed = '1';
         const entry = { turn, bubble: turn.querySelector('.wc-bubble'), text: String(t.text || ''), shown: String(t.text || '') };
         // Its words are cut when it ends (done), as a stream's: every frame redraws the bubble.
         if (global.WcWordPick) WcWordPick.forgetBubble(entry.bubble);
@@ -1662,10 +1689,19 @@
           // The words first: a step the server is at with words on the screen is the step after them (the tail shows it).
           if (entry.text) w.text();
           if (step) {
-            w.step({ phase: 'start', id: step.id || step.seq, name: step.name, label: step.label, line: step.line, cc: step.cc === true });
+            w.step({ phase: 'start', id: step.id || step.seq, name: step.name, label: step.label, line: step.line, cc: step.cc === true,
+              pos: step.pos != null ? step.pos : entry.text.length });
             if (step.done === true) w.step({ phase: 'done', id: step.id || step.seq, name: step.name, ok: true });
           }
+          // the helpers at work (chat_turn_live_helpers.sql): their line by the sign, as the stream draws it
+          for (const h of (Array.isArray(t.live.helpers) ? t.live.helpers : [])) {
+            const since = Date.parse(h.since || '');
+            w.helper({ kind: 'helper', id: String(h.id), steps: Number(h.steps) || 0, ms: Number.isFinite(since) ? Math.max(0, Date.now() - since) : 0,
+              now: h.now || null, status: 'running', label: h.label || '', pos: entry.text.length });
+          }
         }
+        // the steps before the one the read names: read once, after the turn stands (its uid)
+        if (step && Number(step.seq) > 1) { entry.followSeq = Number(step.seq); queueMicrotask(() => readFollowed(entry)); }
         const requestId = 'follow:' + t.opId;
         live.set(requestId, entry);
         followedNow = { requestId, opId: String(t.opId), uid: t.uid ? String(t.uid) : null, text: entry.text, stepSeq: step ? step.seq : null, stepDone: !!(step && step.done === true) };
@@ -3344,6 +3380,15 @@
       // вариант A: where in the words the step began — the words received by its frame (the server keeps the same, pos)
       if (msg.phase === 'start' && msg.pos == null) msg = Object.assign({}, msg, { pos: entry.text.length });
       const w = workOf(entry.turn);
+      // A turn followed by reads (no stream here, lex-turn-follow.js): a step whose number jumps over steps this window has
+      // not seen — the steps of the answer are read once (16.12.2026, turn DF9A1638: the reads gave the current step only,
+      // and the steps between were lost from the screen).
+      if (msg.followed) entry.turn.dataset.followed = '1';
+      if (msg.followed && msg.phase === 'start' && Number.isFinite(Number(msg.seq))) {
+        const seq = Number(msg.seq);
+        if (seq > (entry.followSeq == null ? 1 : entry.followSeq + 1)) readFollowed(entry);
+        entry.followSeq = Math.max(seq, entry.followSeq || 0);
+      }
       // the fold of a step after the words comes under them: the lane keeps its place in the same task
       if (w) WcLane.change('tool', () => w.step(msg));
       else WcLane.why('tool');
@@ -3354,6 +3399,7 @@
     helper(msg) {
       const entry = live.get(msg.requestId);
       if (!entry) return;
+      if (msg.pos == null) msg = Object.assign({}, msg, { pos: entry.text.length });
       const w = workOf(entry.turn);
       if (!w || typeof w.helper !== 'function') return;
       w.helper(msg);
