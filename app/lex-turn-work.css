@@ -17,6 +17,12 @@
    the sign «Lex thinks» (18 × 16, 8 to the words) — a ring 2 of --fg-muted, its middle empty; it never moves. */
 .lex-work-queued { flex: none; display: inline-flex; align-items: center; justify-content: flex-start; width: 18px; height: 16px; margin-right: 8px; }
 .lex-work-queued::before { content: ''; display: block; width: 8px; height: 8px; border-radius: 50%; box-sizing: border-box; box-shadow: inset 0 0 0 2px var(--lex-section-muted, var(--fg-muted, rgba(127, 127, 127, .95))); }
+/* Claude Code starts on the Mac for the turn (16.12.2026, lex_proxy_boot): «Connecting…» beside the dot «working» of the
+   lists in the same box — 8 of --fg-muted that breathes by opacity only (lex-status-breathe, lex-section.css; still with
+   less motion), not the sign «Lex thinks»: that one says the model works. */
+.lex-work-boot { flex: none; display: inline-flex; align-items: center; justify-content: flex-start; width: 18px; height: 16px; margin-right: 8px; }
+.lex-work-boot::before { content: ''; display: block; width: 8px; height: 8px; border-radius: 50%; background: var(--lex-section-muted, var(--fg-muted, rgba(127, 127, 127, .95))); animation: lex-status-breathe 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .lex-work-boot::before { animation: none; } }
 .lex-work-now { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The sign under the words (06.12.2026, «знак стоит, пока ход жив»): from the first words while the turn lives — the sign
    «Lex thinks» and, 8 to its right, the words of a step that runs after them, a row 21 in the kept place of the row of

@@ -655,7 +655,7 @@
   // (WC_LOAD_CONVERSATION) or brought by the item of a section (WC_ADOPT_CONVERSATION: the
   // frame of a section holds it, or has just read it with lex_chat_open).
   // ── Claude Code ready before the message (2026-11-23) ────────────────────────────────────
-  // The owner opened a main chat or a new one: for an account of the owner's chats with Claude Code the server starts
+  // The owner opened a main chat or a new one, or typed its first letter (WC_PREPARE, 16.12.2026): for an account of the owner's chats with Claude Code the server starts
   // Claude Code for the chat's next turn now (llm-proxy cc-prepare → platforma/claude-code, «Warm processes»), while he
   // reads and writes — the first answer does not wait for Claude Code's start (1.6–4 s). For every other account the
   // server answers that there is nothing to do. Never awaited, never an error on the page; once a minute per chat.
@@ -1846,10 +1846,11 @@
   // row is made now, while they write — the first message of a new chat paid it between the press
   // and the request (100–160 ms, measured 23.11.2026). The next send of a new chat on this page takes
   // it (runSend); made once, kept until a send takes it. An open chat has its session: nothing to do.
-  // Nothing of the model: the provider's cache is not what makes a first answer slow (docs/spec/20-chat.md,
-  // «Первый ответ чата»).
+  // The same first letter readies Claude Code for the chat's next turn (16.12.2026, ccPrepare: a main chat or a new one,
+  // a model of Claude, once a minute per chat) — its start of 3–5 s goes while the person writes, as on the iPhone.
   let preparedSession = null;
   WcBus.on('WC_PREPARE', async () => {
+    ccPrepare(openId || null);
     if (!openId && sessionId == null && !preparedSession) {
       preparedSession = WcHistory.createSession().catch(() => null);
     }

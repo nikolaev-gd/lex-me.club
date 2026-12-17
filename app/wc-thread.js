@@ -2659,6 +2659,7 @@
         else if (msg.type === 'STREAM_PLAN') WcThread.plan(msg);
         else if (msg.type === 'STREAM_THOUGHT') WcThread.thought(msg);
         else if (msg.type === 'STREAM_WAIT') WcThread.wait(msg);
+        else if (msg.type === 'STREAM_BOOT') WcThread.boot(msg);
         else if (msg.type === 'WC_TURN_MODEL') WcThread.setTurnModel(msg);
         else if (msg.type === 'WC_TURN_UIDS') WcThread.setTurnUids(msg);
         else if (msg.type === 'STREAM_USER_TEXT' && msg.bubblePick) WcThread.setLastUserPick(msg.bubblePick, msg.bubbleRest || '');
@@ -3434,6 +3435,17 @@
       if (!w || typeof w.wait !== 'function') return;
       w.wait(!!msg.on);
       WcLane.why('wait');
+    },
+
+    // The Mac starts Claude Code for this turn (lex_proxy_boot, 16.12.2026): «Connecting…» and the grey breathing dot over the
+    // answer until the model's first event, then the sign «Lex thinks».
+    boot(msg) {
+      const entry = live.get(msg.requestId);
+      if (!entry) return;
+      const w = workOf(entry.turn);
+      if (!w || typeof w.boot !== 'function') return;
+      w.boot(!!msg.on);
+      WcLane.why('boot');
     },
 
     // The model thinks (the frame lex_proxy_think): «Thinking…» over the answer, then «Thought for Ns».

@@ -225,6 +225,13 @@
             if (typeof cb === 'function') { try { cb(eventName === 'lex_proxy_wait', JSON.parse(dataStr || '{}')); } catch (e) {} }
             continue;
           }
+          // Own frame of the server: the Mac starts Claude Code for this turn now ({ on: true }, a cold start of 3–5 s) and the
+          // model began its work ({ on: false }; may never come — the first step or word ends it too). 16.12.2026.
+          if (eventName === 'lex_proxy_boot') {
+            const cb = response && response.__lexOnServerBoot;
+            if (typeof cb === 'function') { try { cb(JSON.parse(dataStr || '{}')); } catch (e) {} }
+            continue;
+          }
           if (eventName === 'lex_proxy_done') {
             const cb = response && response.__lexOnServerDone;
             if (typeof cb === 'function') { try { cb(JSON.parse(dataStr)); } catch (e) {} }
@@ -282,6 +289,8 @@
           let d = {};
           try { d = JSON.parse(data.join('\n') || '{}'); } catch (_) { d = {}; }
           if (ev === 'lex_proxy_wait') { wait(true, d); continue; }
+          // the start of Claude Code may be told before the head too (16.12.2026)
+          if (ev === 'lex_proxy_boot') { try { if (proxy && typeof proxy.onServerBoot === 'function') proxy.onServerBoot(d); } catch (_) {} continue; }
           if (ev !== 'lex_proxy_head') continue;
           wait(false, {});
           const rest = buf;
@@ -357,6 +366,7 @@
         if (proxy && typeof proxy.onServerDone === 'function') resp.__lexOnServerDone = proxy.onServerDone;
         if (proxy && typeof proxy.onServerTook === 'function') resp.__lexOnServerTook = proxy.onServerTook;
         if (proxy && typeof proxy.onServerWait === 'function') resp.__lexOnServerWait = proxy.onServerWait;
+        if (proxy && typeof proxy.onServerBoot === 'function') resp.__lexOnServerBoot = proxy.onServerBoot;
         return resp;
       });
       if (!net) return sent;
@@ -2652,6 +2662,14 @@
         proxy.onServerWait = (on, d) => {
           if (streamTimer != null) armStreamTimer(on ? STREAM_WAIT_FRAME_MS : STREAM_TIMEOUT_MS, TIMEOUT_TEXT);
           emit(tabId, { type: 'STREAM_WAIT', requestId, on: !!on, since: (d && Number(d.since)) || null,
+            opId: (proxy.meta && proxy.meta.opId) || null, chatKey: (proxy.meta && proxy.meta.chatKey) || null });
+        };
+        // The Mac starts Claude Code for this turn (lex_proxy_boot { on: true }, a cold start of 3–5 s) or the model began
+        // (on: false): up as STREAM_BOOT — the thread shows «Connecting…» over the answer until the model's first event. A sign
+        // of life: the first text has its 15 s again from here (16.12.2026).
+        proxy.onServerBoot = (d) => {
+          if (streamTimer != null) armStreamTimer(STREAM_TIMEOUT_MS, TIMEOUT_TEXT);
+          emit(tabId, { type: 'STREAM_BOOT', requestId, on: !!(d && d.on),
             opId: (proxy.meta && proxy.meta.opId) || null, chatKey: (proxy.meta && proxy.meta.chatKey) || null });
         };
         // A message sent while Lex answers waits on the server (202): up as STREAM_QUEUED — its end, with no answer.

@@ -127,6 +127,9 @@
     'lex_patch_user_settings',
     // the view of the discussion in a chat of a person or an order (chat_discussion_view.sql): a press, never kept
     'chat_view_set',
+    // the key of the account's chat «Сделал Lex» (quiet_failures.sql): the iPhone keeps it by its own rule
+    // (DoneByLexCard.swift, `lex.doneByLexKey`), the answer itself is not kept
+    'lex_done_by_lex',
     // a folder chat read by its fingerprint — only what changed since the copy (folder_item_known, 16.12.2026): the
     // iPhone merges the answer into the copy it holds (ChatStore+FolderFresh.swift), so the answer itself is not kept
     'folder_item_known',

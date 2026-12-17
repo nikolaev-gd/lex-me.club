@@ -12,10 +12,12 @@
 //     The step named 'think' is the thinking (its ms); every other one is a step of the work.
 //
 // LexTurnWork gives:
-//   create({ fold, onUnder }) → { node, tail, begin(sign), think(phase, ms), step(msg), wait(on), text(), grew(), stop(), set(rows, { running }),
+//   create({ fold, onUnder }) → { node, tail, begin(sign), think(phase, ms), step(msg), wait(on), boot(on), text(), grew(), stop(), set(rows, { running }),
 //       finish(o), empty(), rows() }
 //       wait(on) — the turn waits in the queue for a free place (lex_proxy_wait): the still dot «in queue» and «In queue» in
 //       place of the sign and the words, until wait(false), the first words or the end.
+//       boot(on) — the Mac starts Claude Code for this turn (lex_proxy_boot, 16.12.2026): the grey breathing dot and
+//       «Connecting…» in place of the sign, until boot(false), the model's first event (thinking, a step) or words, or the end.
 //       node — `.lex-turn-work`, to stand over the bubble of the answer; it is empty (hidden) until begin() or a frame.
 //       tail — `.lex-turn-work-tail`, to stand in the kept place of the row of the actions under the answer (the caller puts
 //       it there): from the first words while the turn lives, the sign «Lex thinks» under the last words, and beside it the
@@ -57,6 +59,9 @@
 (function (global) {
   'use strict';
 
+  // The line over the answer while the Mac starts Claude Code for the turn (lex_proxy_boot, 16.12.2026); the iPhone's
+  // AnswerFlow.bootWords — the same word (dev-tools/hod-svodka-cases.json «line»).
+  const BOOT_WORDS = 'Connecting…';
   const STATUS = { done: 'Done', error: 'Error', running: 'Running', pending: 'Pending', stopped: 'Stopped' };
   const SVG = 'http://www.w3.org/2000/svg';
 
@@ -410,7 +415,7 @@
     // so it comes and goes without moving anything; the row comes in its place at the end.
     const tail = make('div', 'lex-turn-work-tail');
     tail.hidden = true;
-    const model = { think: null, steps: [], running: true, texted: false, open: false, begun: false, fold, flow, queued: false, under: false,
+    const model = { think: null, steps: [], running: true, texted: false, open: false, begun: false, fold, flow, queued: false, booting: false, under: false,
       // вариант A: the folds after the words by their place, the plan opened by a press (null — as the turn: open while it runs)
       gOpen: new Set(), gShut: new Set(), planOpen: null,
       // the words of the thinking (lex_proxy_thought; `thought` of a row of thinking), and whether they are open
@@ -859,12 +864,13 @@
         if (parts.head) { parts.head.remove(); parts.head = null; parts.words = null; model.open = false; }
         // The turn waits in the queue (2026-12-05): in place of the sign «Lex thinks» the still dot «in queue» of the lists
         // (STANDARD.md В7.136) in the same box 18 × 16 — the row keeps its height and place.
-        const want = v.queued ? 'queued' : 'think';
+        // Claude Code starts on the Mac (16.12.2026): the breathing grey dot «working» of the lists in the same box.
+        const want = v.queued ? 'queued' : v.booting ? 'boot' : 'think';
         if (parts.sign && parts.sign.dataset.look !== want) dropSign();
-        if (!parts.sign && v.queued) {
-          parts.sign = make('span', 'lex-work-queued');
+        if (!parts.sign && (v.queued || v.booting)) {
+          parts.sign = make('span', v.queued ? 'lex-work-queued' : 'lex-work-boot');
           parts.sign.setAttribute('aria-hidden', 'true');
-          parts.sign.dataset.look = 'queued';
+          parts.sign.dataset.look = want;
           parts.row.prepend(parts.sign);
         } else if (!parts.sign && global.LexBusy && typeof global.LexBusy.thinkSign === 'function') {
           parts.sign = global.LexBusy.thinkSign();
@@ -1041,6 +1047,12 @@
         model.queued = !!on;
         paint();
       },
+      // The Mac starts Claude Code for this turn (STREAM_BOOT on) or the model began (off): «Connecting…» and the grey dot.
+      boot(on) {
+        if (model.booting === !!on) return;
+        model.booting = !!on;
+        paint();
+      },
       // Words of the answer came: the steps running since before them say nothing more in the tail.
       grew() {
         let was = !!model.thoughtAt;
@@ -1054,6 +1066,7 @@
         if (model.texted) return;
         model.texted = true;
         model.queued = false;
+        model.booting = false;
         model.helpOpen.clear();
         model.helpAll.clear();
         endThink();
@@ -1061,6 +1074,7 @@
       },
       stop() {
         model.queued = false;
+        model.booting = false;
         for (const s of model.steps) if (s.status === 'running' || s.status === 'pending') s.status = 'stopped';
         endHelpers();
         endThink();
@@ -1069,6 +1083,7 @@
       },
       finish(o) {
         model.queued = false;
+        model.booting = false;
         endThink();
         // An answer that ended while a step had no «done»: the server closed it with the turn.
         for (const s of model.steps) if (s.status === 'running') s.status = 'stopped';
@@ -1166,6 +1181,8 @@
     const words = (s) => (s && s.name !== 'thinking' ? s.label : '');
     if (m.running && !m.texted) {
       if (m.queued) return { kind: 'now', text: 'In queue', queued: true };
+      // Claude Code starts on the Mac (lex_proxy_boot): until the model's first event — thinking, a step, a helper — or words
+      if (m.booting && !n && !m.think) return { kind: 'now', text: BOOT_WORDS, booting: true };
       if (!n && !m.think && !m.begun) return { kind: null };
       const hs = m.steps.filter((s) => s.help);
       if (hs.length >= 2) {
@@ -1717,7 +1734,7 @@
   }
 
   global.LexTurnWork = { create, fromRows, thoughtWords, stepsWords, statusWords, msWords, errorBox, isNetError, STATUS,
-    summaryWords, thinkWords, layoutOf, planWords,
+    summaryWords, thinkWords, layoutOf, planWords, BOOT_WORDS,
     stepCountWords, stepWords, viewOf, helpersWords, helperWords, helperName, helpTime, failWords, isHelperStep, pacer, cutOf, look, setLook, LOOKS, FADE,
     isTask, tasksOf, taskView, taskCard, taskCards, isSources, sourcesOf, citesOf, sourcesView, sources,
     isDeed, deedsOf, deedView, deedCard, deedCards };
