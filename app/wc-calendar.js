@@ -853,7 +853,8 @@
     const seenAhead = new Set();
     const leaving = new Set();
     const manual = new Map(); // «Send it yourself»: the text of a notification, by meeting (memory only)
-    let show = { meetings: true, reminders: true, done: true };
+    // What the day shows (the switches of «Show»); the done ones always stand in their day (16.12.2026: «Done reminders» gone).
+    let show = { meetings: true, reminders: true };
     try { show = Object.assign(show, JSON.parse(localStorage.getItem(SHOW_KEY) || '{}')); } catch (_) { /* defaults */ }
     const mates = MATES.join((what, v) => {
       if (what === 'show') { show = Object.assign({}, v); if (frame.isShown()) paint(); } else if (frame.isShown()) frame.lookNow();
@@ -982,12 +983,23 @@
       const next = addDays(day, 1);
       return data.events.filter((e) => isMeeting(e) && e.allDay && e.start < next && endOf(e) > day);
     }
-    // The reminders of a day: «for the day» first, then by their time; a seen one only with «Done reminders».
+    // The reminders of a day, every one of them, seen too: «for the day» first, then by their time.
     function remindersOn(day) {
       if (!data || !show.reminders) return [];
       const next = addDays(day, 1);
-      return data.events.filter((e) => isPill(e) && e.start >= day && e.start < next && (e.kind === 'alarm' || !isSeen(e) || show.done || leaving.has(e.item)))
-        .sort((a, b) => (b.allDayReminder ? 1 : 0) - (a.allDayReminder ? 1 : 0) || a.start - b.start);
+      return data.events.filter((e) => isPill(e) && e.start >= day && e.start < next)
+        .sort((a, b) => (isTask(b) ? 1 : 0) - (isTask(a) ? 1 : 0) || a.start - b.start);
+    }
+    // A task (Gennady 16.12.2026, «разделить дела и напоминалки»): a reminder «for the day» — a date, no hour, no ring.
+    const isTask = (e) => e.kind === 'reminder' && (!!e.allDayReminder || !!e.allDay);
+    // Done in the lists of the day: seen by Gennady, or closed by an agent (grey, it waits for his press).
+    const isDone = (e) => e.kind === 'reminder' && (isSeen(e) || closedByAgent(e));
+    // The two lists of a day (the iPhone's CalendarStore.dayLists): the tasks, then the reminders with an hour and the
+    // alarms; in each the open ones by their time, then the done ones by their time — struck through at the bottom.
+    function dayListsOn(day) {
+      const all = remindersOn(day);
+      const order = (a, b) => (isDone(a) ? 1 : 0) - (isDone(b) ? 1 : 0) || a.start - b.start || (a.id < b.id ? -1 : 1);
+      return { tasks: all.filter(isTask).sort(order), timed: all.filter((e) => !isTask(e)).sort(order) };
     }
 
     // ── painting ──
@@ -1067,10 +1079,11 @@
       for (const e of allDay) box.appendChild(allDayStrip(e));
       if (!meets.length) box.appendChild(make('div', 'wc-cal-quiet', 'No meetings'));
       else box.appendChild(dayScale(meets, now));
-      const rems = remindersOn(selected);
-      if (rems.length) {
+      const lists = dayListsOn(selected);
+      if (lists.tasks.length || lists.timed.length) {
         box.appendChild(make('div', 'wc-cal-sep'));
-        box.appendChild(remindList(rems, now));
+        if (lists.tasks.length) box.append(make('div', 'wc-cal-mlist-head wc-cal-dlist-head', 'Дела'), remindList(lists.tasks, now, false));
+        if (lists.timed.length) box.append(make('div', 'wc-cal-mlist-head wc-cal-dlist-head', 'Напоминалки'), remindList(lists.timed, now, true));
       }
       viewHost.appendChild(box);
     }
@@ -1142,20 +1155,18 @@
       }
       return sc;
     }
-    function remindList(rems, now) {
+    // One list of the day; `timed` — the list with an hour: on today the line of now stands among its open rows, after the
+    // last one whose minute has come (the done ones are under all of them).
+    function remindList(rems, now, timed) {
       const LC = global.LexChecklist;
       const list = make('div', 'wc-cal-rems');
       if (!LC) return list;
-      const today = sameDay(selected, now);
-      let lineAt = -1;
-      if (today) { rems.forEach((e, i) => { if (!e.allDayReminder && e.start <= now) lineAt = i; }); }
-      const firstTimed = rems.findIndex((e) => !e.allDayReminder);
+      const line = timed && sameDay(selected, now) ? rems.filter((e) => !isDone(e) && e.start <= now).length : -1;
       rems.forEach((e, i) => {
-        if (today && i === (lineAt < 0 ? firstTimed : -2)) list.appendChild(LC.nowLine(hm(now)));
+        if (i === line) list.appendChild(LC.nowLine(hm(now)));
         list.appendChild(remindOf(e, now, LC));
-        if (today && i === lineAt) list.appendChild(LC.nowLine(hm(now)));
       });
-      if (today && firstTimed < 0) list.appendChild(LC.nowLine(hm(now)));
+      if (line === rems.length) list.appendChild(LC.nowLine(hm(now)));
       return list;
     }
     function remindOf(e, now, LC) {
@@ -1444,7 +1455,7 @@
         t.addEventListener('click', () => { frame.pop(); setView(id === 'day' ? 'day' : id); });
         tiles.appendChild(t);
       }
-      const rows = [['meetings', 'Meetings'], ['reminders', 'Reminders'], ['done', 'Done reminders']].map(([k, title]) => S().settingRow({ title, id: k,
+      const rows = [['meetings', 'Meetings'], ['reminders', 'Reminders']].map(([k, title]) => S().settingRow({ title, id: k,
         toggle: { on: show[k] !== false, onChange: (on) => {
           show = Object.assign({}, show, { [k]: on });
           try { localStorage.setItem(SHOW_KEY, JSON.stringify(show)); } catch (_) { /* memory only */ }
@@ -1472,10 +1483,16 @@
       if (e.repeatDays && e.repeatDays.length) { openEvent(e); return; }
       const was = { done: e.done };
       let undone = false;
+      // The day shows its done ones, struck through at the bottom of their list (16.12.2026). The last open row of its
+      // list (and, among the reminders with an hour, one ahead of now) is already where the done ones begin: it stays,
+      // filled and struck through — nothing is drawn anew, nothing under it moves. Another one dissolves where it stood
+      // and the list is drawn again with it at the bottom.
+      const lists = dayListsOn(dayStart(e.start));
+      const own = isTask(e) ? lists.tasks : lists.timed;
+      const at = own.findIndex((x) => x.item === item);
+      const keep = at >= 0 && !own.slice(at + 1).some((x) => !isDone(x)) && (isTask(e) || !sameDay(e.start, new Date()) || e.start > new Date());
       seenAhead.add(item);
       leaving.add(item);
-      const keep = show.done;   // with «Done reminders» the row stays, filled and struck through
-      // Kept: filled and struck through where it stands — nothing is drawn anew, nothing under it moves.
       if (keep) { r.check(); r.el.classList.add('is-closed'); leaving.delete(item); } else r.press(() => { if (leaving.delete(item)) paint(); });
       deps.call('', null, { op: 'seen', item, note: 'Геннадий в календаре Lex', lex: { command: S().newOpId() } })
         .then(() => mates.tell('changed'))
@@ -1499,7 +1516,7 @@
           .catch((err) => UI().toast(refusalWords(err), { error: true }));
       } } });
     }
-    // A seen one shown under «Done reminders»: its filled circle takes the mark off.
+    // A seen one of the day (struck through at the bottom of its list): its filled circle takes the mark off.
     function unsee(e) {
       if (!e.item || e.readonly) return;
       seenAhead.delete(e.item);

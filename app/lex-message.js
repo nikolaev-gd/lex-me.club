@@ -130,7 +130,7 @@
 //                       the sparkle and the name, the words, the time on the left.
 //                       o = { message, task, author, mark, wait, headline, rows, body | text, ask, note, at, onGo(place) }
 //   questionPack(p, o)  the waiting questions with the same variants as one message: a title, a row
-//                       per question, one button for all and «One by one». p = { members:
+//                       per question, one button for all and «По одному». p = { members:
 //                       [{ uid, at, view }], all, openRow, recording, errors, pending }, o = { onAll(),
 //                       onOneByOne(), onMore(), onRow(uid), onChoice(uid, i) }
 //   packTitle(members), packRows(members)   the words of a pack: what all its questions share, and
@@ -3681,7 +3681,7 @@
   // --attention, one in a row; the second — the frame of the message box, the words --fg; `danger` — --danger. 32 high
   // in a zone of 44, radius 8, 14/500. `left` — the words at the left and
   // the height growing with them: a variant of a question. `note` — a second line 12/400 under the
-  // words («Extended Mind thinks so»). `quiet` — the quiet word at the end of a row (13/600 --fg-muted, no ground, 44
+  // words. `quiet` — the quiet word at the end of a row (13/600 --fg-muted, no ground, 44
   // high): «Отменить» of the card of a message to a person (В7.51).
   function button(o) {
     const b = make('button', `lex-btn${o.main ? ' is-main' : ''}${o.danger ? ' is-danger' : ''}${o.quiet ? ' is-quiet' : ''}${o.left ? ' is-left' : ''}${o.icon || o.trail ? ' has-icon' : ''}`);
@@ -3865,8 +3865,8 @@
 
   // ── A question of the database (В7.24) ──────────────────────────────────────
   // One message: the bubble of the other side across the whole lane, the question's words, its
-  // variants under them — the one the database thinks right is the main button with «Extended Mind
-  // thinks so», the others are second buttons; the variant «Пропустить» is a quiet button at the left
+  // variants under them — the one the database put first is the main button (no line under it: not an
+  // advice of a model, 17.12.2026), the others are second buttons; the variant «Пропустить» is a quiet button at the left
   // of the bottom line, the time at its right. Answered or withdrawn — one line of the question, under
   // it what was answered; a press unfolds it in place.
   const CHECK_D = ['M5 12l5 5L20 7'];
@@ -3889,7 +3889,8 @@
     const busy = !!(pending && !pending.error);
     (v.choices || []).forEach((c, i) => {
       if (c.quiet) { quiet = { c, i }; return; }
-      const b = button({ label: c.label, note: c.suggested ? 'Extended Mind thinks so' : null, main: !!c.suggested, left: true });
+      // the base's first variant is the main button with no line under it: it is not an advice of a model (17.12.2026)
+      const b = button({ label: c.label, main: !!c.suggested, left: true });
       if (busy && pending.choice === i) b.classList.add('is-busy');
       b.disabled = busy;
       b.addEventListener('click', () => onChoice && onChoice(i));
@@ -3968,7 +3969,7 @@
   //   an attach of the agent that still stands (`attention`, 25.11.2026: «ярко, жёлтым — чтобы я увидел, что он
   //   соединил») — the mark `--attention`, the bubble on `--attention-wash` over `--lex-bubble-in` with a rim 2
   //   `--attention`;
-  //   the conclusion (`headline`) 16/650; the lines (`rows`: [{ caption, name, sub, face: { name, photo, deal },
+  //   the conclusion (`headline`) 16, plain (16.12.2026); the lines (`rows`: [{ caption, name, sub, face: { name, photo, deal },
   //   href | onPress }]) through 6 at 8 — the face 36, the caption 12 `--fg-muted`, the name 15/600, the second line 13
   //   `--fg-muted`, a chevron 16 where the line opens something (`href` — a site in a new tab, `onPress` — a place of
   //   Lex), on `--bg-raised`, radius 12, at least 52 high; the words (`body`) at 8 — 15 `--fg-soft` under a conclusion,
@@ -4113,7 +4114,7 @@
   // The waiting questions the server put in one group (the same variants, the same one the database
   // thinks right) stand as one message: what they share as the title, a row per question with what it
   // says of its own, the first three rows and «N more», one button that answers every question with
-  // its variant of the pack, and «One by one», which lays them out as single questions. The words
+  // its variant of the pack, and «По одному», which lays them out as single questions. The words
   // come from the questions themselves: the words all of them start and end with make the title, the
   // words between are the row.
   const words = (t) => String(t || '').split('\n')[0].trim().split(/\s+/).filter(Boolean);
@@ -4131,9 +4132,11 @@
   const sameWords = (ws) => ws.every((w) => w.join(' ') === ws[0].join(' '));
   function packTitle(members) {
     const { ws, head, tail } = packSplit(members);
-    if (sameWords(ws)) return `${members.length} questions: ${ws[0].join(' ')}`;
+    // the question itself, without «N questions:» (the quiet system, 17.12.2026): a pack holds only the same question about
+    // the same thing (lex_em_question_group), its number is on the main button
+    if (sameWords(ws)) return ws[0].join(' ');
     const frame = [ws[0].slice(0, head).join(' '), '…', ws[0].slice(ws[0].length - tail).join(' ')].filter(Boolean).join(' ');
-    return head || tail ? `${members.length} questions: ${frame}` : `${members.length} questions with the same answers`;
+    return head || tail ? frame : 'Вопросы с одинаковыми ответами';
   }
   function packRows(members) {
     const { ws, head, tail } = packSplit(members);
@@ -4189,14 +4192,14 @@
     if (!p.all && members.length > ROWS_SHOWN + 1) {
       const more = make('button', 'lex-q-more');
       more.type = 'button';
-      more.append(make('span', '', `${members.length - ROWS_SHOWN} more`), strokes(DOWN_D, 16));
+      more.append(make('span', '', `ещё ${members.length - ROWS_SHOWN}`), strokes(DOWN_D, 16));
       more.addEventListener('click', () => o.onMore && o.onMore());
       rows.appendChild(more);
     }
     root.appendChild(rows);
     const pair = make('div', 'lex-q-pair');
-    const all = button({ label: choice ? `${choice.label} — all ${members.length}` : `All ${members.length}`, main: true });
-    const each = button({ label: 'One by one' });
+    const all = button({ label: choice ? `${choice.label} — все ${members.length}` : `Все ${members.length}`, main: true });
+    const each = button({ label: 'По одному' });
     all.disabled = recording || !choice;
     each.disabled = recording;
     if (recording) all.classList.add('is-busy');

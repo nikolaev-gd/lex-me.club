@@ -82,6 +82,9 @@
 .wc-cal-dblk.is-band.is-one .wc-cal-dblk-time { flex: 0 0 auto; }
 .wc-cal-dblk.is-band.is-one .wc-cal-dblk-name { flex: 1 1 auto; min-width: 0; }
 .wc-cal-rems { display: flex; flex-direction: column; }
+/* The heads of the day's two lists, «Дела» and «Напоминалки» (16.12.2026): the head of a day of the month's list, the
+ * first one closer to the line over them (the iPhone's CalDayListHead: 10 + 24 + 4). */
+.wc-cal-sep + .wc-cal-dlist-head { height: 24px; margin-top: -12px; }
 /* The day being read (DayLoading): the lines of the hours, three grey blocks, four rows of reminders — after 500 ms
  * (wc-calendar.js daySkeleton). */
 .wc-cal-skel-blk { position: absolute; left: 40px; right: 0; background: var(--bg-bubble); }
