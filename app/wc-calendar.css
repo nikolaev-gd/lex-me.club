@@ -552,6 +552,16 @@ button.wc-cal-row-words { padding: 0; border: 0; background: transparent; color:
 .wc-cal-chips-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .wc-cal-edit > .wc-cal-edit-loud { padding: 0; background: transparent; }
 .wc-cal-edit-foot { display: flex; justify-content: space-between; gap: 8px; }
+/* A reminder (board B, Gennady 18.12.2026): the title 18/700 (the scale of the page), the notes under it — 16 `--fg-soft`, two lines and «More»;
+ * «From» is the last row of the box, its quote in one line. */
+.wc-cal-card.is-reminder .wc-cal-ctitle { font-size: 18px; font-weight: 700; line-height: 24px; }
+.wc-cal-notes { margin-top: 10px; padding: 12px 16px 2px; border-radius: 12px; background: var(--bg-bubble); }
+.wc-cal-notes-words { color: var(--fg-soft); font-size: 16px; line-height: 21px; white-space: pre-wrap; user-select: text; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.wc-cal-notes.is-open .wc-cal-notes-words { display: block; -webkit-line-clamp: unset; }
+.wc-cal-notes-more { display: block; height: 44px; padding: 0; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; text-align: left; }
+.wc-cal-notes-more[hidden] { display: none; }
+.wc-cal-fromrow .wc-cal-row-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wc-cal-fromrow .wc-cal-row-words { min-width: 0; flex: 1 1 auto; }
 .wc-cal-msg { padding: 10px 12px; border-radius: 10px; background: var(--bg-bubble); color: var(--fg-soft); font-size: 14px; line-height: 20px; white-space: pre-wrap; user-select: text; }
 .wc-cal-hint { color: var(--fg-muted); font-size: 13px; line-height: 18px; }
 .wc-cal-note { margin-top: 8px; color: var(--fg-muted); font-size: 13px; line-height: 18px; }

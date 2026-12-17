@@ -1695,6 +1695,8 @@
       const whenWords = e.kind === 'meeting' || isGoogle(e)
         ? `${sheetDay(startD, now)} · ${e.allDay ? 'all day' : `${hm(startD)}–${hm(d.end)}`}`
         : `${sheetDay(startD, now)} · ${d.allDayReminder ? 'for the day' : hm(startD)}`;
+      // A reminder (board B, Gennady 18.12.2026): the bell before its day and time, as Apple Reminders.
+      if (e.kind === 'reminder') when.appendChild(mark('bell', 16));
       when.appendChild(make('span', 'wc-cal-cwhen-words', whenWords));
       const soon = !isNew && (e.kind === 'meeting' || isGoogle(e)) ? soonWords(e, now) : null;
       if (soon) when.appendChild(make('span', 'wc-cal-tag', soon));
@@ -1705,6 +1707,8 @@
       const error = make('div', 'wc-cal-error', card.error || '');
       error.hidden = !card.error;
       box.appendChild(error);
+      // The notes of a reminder (board B): its details right under the title and the time, two lines and «More».
+      if (e.kind === 'reminder' && e.details) box.appendChild(notesNode(e.details));
       if (e.kind === 'reminder' && !isNew && !ro && e.item) box.appendChild(doneButton(e));
       if (e.kind === 'meeting' && !isStudent(e)) box.appendChild(personGroup(e, d));
       if (e.kind === 'meeting' || isGoogle(e)) box.appendChild(timeGroup(e, d, ro));
@@ -1713,8 +1717,9 @@
       const own = e.item && manual.get(e.item);
       if (own) box.appendChild(group('Send it yourself', [make('div', 'wc-cal-msg', own), copyButton('Copy', own)]));
       if (e.kind === 'meeting' && !isStudent(e)) box.appendChild(alertsGroup(e, d));
-      if (e.details) box.appendChild(group('Details', [make('div', 'wc-cal-msg', e.details)]));
-      const src = sourceNode(e);
+      if (e.details && e.kind !== 'reminder') box.appendChild(group('Details', [make('div', 'wc-cal-msg', e.details)]));
+      // A reminder's «From» is the last row of its box (whenGroup, board B).
+      const src = e.kind === 'reminder' ? null : sourceNode(e);
       if (src) box.appendChild(src);
       if (isGoogle(e)) {
         box.appendChild(make('div', 'wc-cal-note', 'A Google Calendar event: view only here.'));
@@ -1897,32 +1902,26 @@
     // When of a reminder (the board Rem): At a time / For the day; the date, the hour and its «Ring even in silent mode»;
     // a reminder for the day has no ring and stands at the top of the day until it is ticked.
     function whenGroup(e, d) {
-      const nodes = [];
-      if (e.kind === 'reminder') {
-        const seg = make('div', 'wc-cal-seg');
-        for (const [v, label] of [[false, 'At a time'], [true, 'For the day']]) {
-          const b = make('button', !!d.allDayReminder === v ? 'is-on' : '');
-          b.type = 'button';
-          b.textContent = label;
-          b.setAttribute('aria-pressed', String(!!d.allDayReminder === v));
-          b.addEventListener('click', () => {
-            if (!!d.allDayReminder === v) return;
-            // For the day: the date alone (the base's «ГГГГ-ММ-ДД», no ring); back to an hour — with its start, as Apple
-            // Reminders: today the next whole hour, another day 9:00 (the iPhone's card the same, CalRemCard.hourFor).
-            const now = new Date();
-            const today = d.start.toDateString() === now.toDateString();
-            const start = new Date(d.start.getFullYear(), d.start.getMonth(), d.start.getDate(), today ? Math.min(now.getHours() + 1, 23) : 9, 0);
-            change({ allDayReminder: v, start, loud: v ? false : d.loud }, v ? { all_day_reminder: true, start: dateValue(start) } : { all_day_reminder: false, start: start.toISOString() });
-          });
-          seg.appendChild(b);
-        }
-        nodes.push(seg);
-      }
       const day = (v) => { const t = fromKey(v); if (!t) return; const s = new Date(t.getFullYear(), t.getMonth(), t.getDate(), d.start.getHours(), d.start.getMinutes()); change({ start: s }, { start: d.allDayReminder ? dateValue(s) : s.toISOString() }); };
       const at = (v) => { const s = atTime(d.start, v); change({ start: s }, { start: s.toISOString() }); };
-      const rows = [row('', [rowIcon('clock'), rowWords('Date'), valuePill(pillDay(d.start), 'date', dateValue(d.start), day, 'The day')])];
+      const rows = [row('', [rowIcon(e.kind === 'reminder' ? 'calendar' : 'clock'), rowWords('Date'), valuePill(pillDay(d.start), 'date', dateValue(d.start), day, 'The day')])];
+      if (e.kind === 'reminder') {
+        // Time with its switch (board B, as the Time switch of Apple Reminders): off — for the day, the date alone (the
+        // base's «ГГГГ-ММ-ДД», no ring); on — an hour again: today the next whole hour, another day 9:00 (the iPhone's
+        // card the same, CalRemCard.hourFor).
+        const time = S().settingRow({ title: 'Time', toggle: { on: !d.allDayReminder, onChange: (on) => {
+          if (on === !d.allDayReminder) return;
+          const now = new Date();
+          const today = d.start.toDateString() === now.toDateString();
+          const start = on ? new Date(d.start.getFullYear(), d.start.getMonth(), d.start.getDate(), today ? Math.min(now.getHours() + 1, 23) : 9, 0) : d.start;
+          change({ allDayReminder: !on, start, loud: on ? d.loud : false }, on ? { all_day_reminder: false, start: start.toISOString() } : { all_day_reminder: true, start: dateValue(start) });
+        } } });
+        time.prepend(rowIcon('clock'));
+        time.classList.add('wc-cal-row');
+        if (!d.allDayReminder) time.querySelector('.lex-setting-words').after(valuePill(hm(d.start), 'time', hm(d.start), at, 'The time'));
+        rows.push(time);
+      } else if (!d.allDayReminder) rows.push(row('', [rowIcon(null), rowWords('Time'), valuePill(hm(d.start), 'time', hm(d.start), at, 'The time')]));
       if (!d.allDayReminder) {
-        rows.push(row('', [rowIcon(null), rowWords('Time'), valuePill(hm(d.start), 'time', hm(d.start), at, 'The time')]));
         if (e.kind === 'alarm') rows.push(repeatRow(d));
         else {
           const loud = S().settingRow({ title: 'Ring even in silent mode', toggle: { on: !!d.loud, onChange: (on) => change({ loud: on }, { loud: on }) } });
@@ -1933,9 +1932,40 @@
       }
       // A reminder repeats as a meeting does (Apple Reminders: Repeat under the day and the time); an alarm has its own row.
       if (e.kind === 'reminder') rows.push(repeatRow(d));
-      nodes.push(S().settingsBlock(rows));
-      if (e.kind === 'reminder') nodes.push(S().settingsFoot(d.allDayReminder ? 'No alert at a time: it stays at the top of the day list until you tick it.' : `Lex reminds you at ${hm(d.start)}.`));
-      return group('When', nodes);
+      if (e.kind === 'reminder' && e.origin) { const f = fromRow(e.origin); if (f) rows.push(f); }
+      // A reminder's box has no label and no line under it (board B); an alarm keeps «When».
+      return e.kind === 'reminder' ? group('', [S().settingsBlock(rows)]) : group('When', [S().settingsBlock(rows)]);
+    }
+    // «From» of a reminder as one row of its box (board B): the channel's mark, «Telegram · Fri, 18 Dec», under it the words
+    // it was set by in one line; a press — that chat at that message.
+    function fromRow(o) {
+      const place = o.kind === 'message' ? (CHANNEL_NAMES[o.channel] || 'A message') : o.kind === 'call' ? 'Call' : o.kind === 'chat' ? 'Your words to Lex' : 'Placed in Lex';
+      const b = make('button', 'lex-setting wc-cal-row wc-cal-fromrow');
+      b.type = 'button';
+      const icon = make('span', 'wc-cal-row-icon');
+      icon.appendChild((o.channel && M().channel(o.channel)) || M().sparkle(16));
+      const words = rowWords(`${place}${o.at ? ` · ${dayPlain(o.at)}` : ''}`, o.quote ? `«${o.quote}»` : null);
+      b.append(icon, words);
+      if (o.url) {
+        b.appendChild(S().markSvg(['M9 6l6 6-6 6'], 16, 2));
+        b.addEventListener('click', () => { try { global.open(o.url, '_blank', 'noopener'); } catch (_) { /* the shell */ } });
+      } else b.disabled = true;
+      b.setAttribute('aria-label', `${originWords(o) || place}${o.quote ? `: «${o.quote}»` : ''}`);
+      return b;
+    }
+    // The notes of a reminder (board B): 16 `--fg-soft`, two lines; «More» only when two lines cut them (measured), «Less».
+    function notesNode(text) {
+      const box = make('div', 'wc-cal-notes');
+      const words = make('div', 'wc-cal-notes-words', text);
+      box.appendChild(words);
+      const more = make('button', 'wc-cal-notes-more', card.notesOpen ? 'Less' : 'More');
+      more.type = 'button';
+      more.hidden = true;
+      if (card.notesOpen) box.classList.add('is-open');
+      more.addEventListener('click', () => { card.notesOpen = !card.notesOpen; box.classList.toggle('is-open', card.notesOpen); more.textContent = card.notesOpen ? 'Less' : 'More'; });
+      box.appendChild(more);
+      requestAnimationFrame(() => { more.hidden = !card.notesOpen && words.scrollHeight <= words.clientHeight + 1; });
+      return box;
     }
     // Alerts (the board Meet, the contract `alerts`): as many as he likes, «Add alert»; each — when, «Also to <name>»
     // (Nothing / Reminder / Link), the text that goes, its own «Ring even in silent mode», «Remove alert», «Done».
