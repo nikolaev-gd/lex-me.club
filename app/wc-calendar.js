@@ -178,11 +178,10 @@
   function headline(e) {
     if (e.kind === 'reminder') return e.title || 'Reminder';
     if (e.kind === 'alarm') return e.title || 'Alarm';
-    // A title that already starts with the person's name or first name («Коля — урок с Полиной», «Володя · созвон» of
-    // Володя Петров): the title, the name not said twice.
+    // A title that already starts with the person's name or first name («Лиза — вайб» of Лиза, «Володя · созвон» of
+    // Володя Петров): the title, the name not said twice (Gennady 16.12.2026; the iPhone's CalEvent.headline the same).
     const name = e.person && e.person.name;
-    const first = name ? name.split(/\s+/)[0].toLowerCase() : '';
-    if (name && e.title && (e.title.toLowerCase().startsWith(name.toLowerCase()) || (first && e.title.toLowerCase().startsWith(first)))) return e.title;
+    if (namePrefix(e) != null) return e.title;
     const parts = [name, e.title || null].filter(Boolean);
     return parts.length ? parts.join(' · ') : (isGoogle(e) ? 'Event' : 'Meeting');
   }
@@ -389,7 +388,25 @@
     if (e.about) return e.about;
     if (e.deal) return e.deal;
     const name = e.person && e.person.name;
-    return name && e.title && e.title.toLowerCase() !== name.toLowerCase() ? e.title : null;
+    if (!name || !e.title || e.title.toLowerCase() === name.toLowerCase()) return null;
+    // Under «Лиза · WhatsApp» the title «Лиза — вайб» says «вайб»: the name is the line above.
+    const cut = namePrefix(e);
+    if (cut == null) return e.title;
+    const rest = e.title.slice(cut).replace(/^[\s—–\-·:,.]+/, '');
+    return rest || null;
+  }
+  // How many characters of the title are the person's name or first name it starts with, as a whole word (case aside);
+  // null — it does not start with them («Лизавета» is not Лиза). The iPhone's CalEvent.namePrefix.
+  function namePrefix(e) {
+    const name = String((e.person && e.person.name) || '').trim();
+    const title = String(e.title || '');
+    if (!name || !title) return null;
+    const low = title.toLowerCase();
+    const whole = (n) => n >= low.length || !/\p{L}/u.test(low[n]);
+    if (low.startsWith(name.toLowerCase()) && whole(name.length)) return name.length;
+    const first = name.split(/\s+/)[0];
+    if (first.length < name.length && low.startsWith(first.toLowerCase()) && whole(first.length)) return first.length;
+    return null;
   }
   function bandCard(e, o, now) {
     const tall = (o.height || 0) >= 34;
@@ -931,6 +948,7 @@
       const mine = ++reading;
       const span = { from: want.from.toISOString(), to: want.to.toISOString() };
       const take = (j) => {
+        // A meeting Gennady is not at (his student's lesson) never comes: the server's read cuts it (calendar-read.ts).
         const events = (Array.isArray(j && j.events) ? j.events : []).map(eventOf).filter((e) => e && !e.twin)
           .sort((a, b) => a.start - b.start || (a.id < b.id ? -1 : 1));
         const same = !!data && !!readSpan && readSpan.from.getTime() === want.from.getTime() && readSpan.to.getTime() === want.to.getTime()

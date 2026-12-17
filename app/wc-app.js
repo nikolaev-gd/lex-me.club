@@ -2572,12 +2572,12 @@
     calendar: async (from, to) => {
       const noOrderNo = (x) => (typeof x === 'string' && window.LexAgentWords ? window.LexAgentWords.withoutOrderNo(x) : x);
       const j = await calendarCall('', { from: from.toISOString(), to: to.toISOString() });
-      // A meeting Gennady is not at (`gennady: false`, 2026-12-09: his student's lesson) is not his next meeting and not on
-      // the widget of the calendar — as the iPhone's widget, whose read the server cuts (calendar/index.ts).
+      // A meeting Gennady is not at (`gennady: false`, his student's lesson) never comes: the server's read of the screens
+      // cuts it for every surface (calendar-read.ts, 2026-12-16).
       // The times come as the contract's {at, ms}: read once by the calendar's own reading (WcCalendar.msOf) and handed on
       // as ISO strings — the tiles parse a string (2026-12-15: «Next meeting» parsed the object and said «No meeting»).
       const iso = (v) => { const t = v == null ? NaN : global.WcCalendar ? global.WcCalendar.msOf(v) : Date.parse(v); return Number.isFinite(t) ? new Date(t).toISOString() : null; };
-      return (j && Array.isArray(j.events) ? j.events : []).filter((e) => e && !e.twin && e.start && !(e.kind === 'meeting' && e.gennady === false))
+      return (j && Array.isArray(j.events) ? j.events : []).filter((e) => e && !e.twin && e.start)
         // No Profi.ru order number in a word of «Next meeting» and the widget (lex-agent-words.js; the server cuts it already).
         .map((e) => ({ at: iso(e.start), end: iso(e.end), all_day: e.all_day === true, title: noOrderNo(e.title || ''),
           person: e.person && typeof e.person === 'object' ? { ...e.person, name: noOrderNo(e.person.name) } : null,
