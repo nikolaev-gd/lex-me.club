@@ -7405,6 +7405,48 @@
     console.debug(`[Lex] send away: ${text.length} chars to a chat not on the screen`);
     void sendQueued(text, null, t.key, null, { opId: global.LexTurnId.newOpId(), conv: t.conv, images: [], files: [], away: true });
   }
+  // A move said in words (Gennady 16.12.2026: «открой такого-то человека или переведи меня к такому-то агенту … чтобы он
+  // сразу открывал»; docs/spec/20-chat.md, «Переход словами»; the rule — lex-go-words.js, one with the iPhone's
+  // LexGoWords.swift). The arrow of an empty new chat — the field over the dimmed screen (В7.64) or the empty chat of Lex —
+  // with «открой Маркетолога», «переведи меня к агенту Профи», «открой Машу»: no turn of the model, the agent's new empty
+  // chat (newAgentChat, as its «New chat») or the person's chat (as a link to it opens it). Names nobody of the lists the
+  // page holds (the agents, the people of «All»), or two alike — false: the words go to Lex as ever. The composer has
+  // emptied the field already; the new chat's draft is emptied here too. → true: the move was made.
+  async function goByWords(text, opts) {
+    const G = global.LexGoWords;
+    if (!G || (opts && (opts.mode || opts.opId || opts.pickFrom || (opts.images && opts.images.length) || (opts.files && opts.files.length)))) return false;
+    if (reply || (global.WcAttach && WcAttach.count() > 0)) return false;
+    if (quick ? quick.agent : (profiChat || state.conversationId || !WcThread.isEmpty())) return false;
+    const ask = G.ask(text);
+    if (!ask) return false;
+    const t0 = performance.now();
+    const live = ensureSection('agents');
+    let agents = live && live.agentsAll ? live.agentsAll() : [];
+    if (live && !agents.length && live.readList) {
+      await live.readList().catch((e) => console.warn('[wc] agents:', e && e.message));
+      agents = live.agentsAll();
+    }
+    const agent = G.pick(agents, ask.name, (a) => a.name || a.key);
+    let go = null;
+    if (agent) {
+      console.debug(`[Lex] go by words: the agent ${agent.key} (${agents.length} agents known)`);
+      go = () => newAgentChat({ key: agent.key, name: agent.name || agent.key, profile: agent.profile || null, talk: agent.talk || null });
+    } else if (!ask.agent) {
+      const rows = ((flow.feed.answer && flow.feed.answer.rows) || []).filter((r) => r && r.kind === 'person' && r.line && !r.archived);
+      const row = G.pick(rows, ask.name, (r) => r.title || r.line.title || '');
+      const place = row && (row.line.source === 'profi' && row.line.order ? `order/${row.line.order}` : row.line.chatKey ? `chat/${row.line.chatKey}` : null);
+      if (place) {
+        console.debug(`[Lex] go by words: a person's chat (${rows.length} people known)`);
+        go = () => openLexLink(place);
+      } else console.debug(`[Lex] go by words: none of ${agents.length} agents and ${rows.length} people answers, or two alike — to Lex`);
+    }
+    if (!go) return false;
+    if (global.LexDrafts) global.LexDrafts.put(newChatKey(), { text: '', reply: null, attach: null });
+    if (quick) await closeQuick();
+    await go();
+    console.debug(`[Lex] go by words: the chat stands in ${Math.round(performance.now() - t0)} ms`);
+    return true;
+  }
   async function send(text, opts) {
     // The line of Edit stands over the field: the arrow edits that message at the person (19.11.2026).
     if (reply && reply.editUid) { await (reply.editTurn ? sendEdit(text) : submitEdit(text)); return; }
@@ -7415,6 +7457,8 @@
       const q = String(text || '').trim() || (reply.ask.n > 1 ? 'Что из этого важно?' : 'Что ответить?');
       text = reply.ask.lines.length ? `${q}\n\n${reply.ask.lines.join('\n')}` : q;
     }
+    // «открой Маркетолога» from an empty new chat: that chat at once, no turn of the model (goByWords).
+    if (await goByWords(text, opts)) return;
     // Sent from the field over a dimmed screen (В7.64): the screen becomes the new chat first, then the words go to it.
     if (quick) await quickCommit();
     // The field took the words before the page gave it to a chat (a tile's frame opening its chat, 12.12.2026): the words

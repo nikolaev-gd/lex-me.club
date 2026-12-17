@@ -1748,6 +1748,8 @@
         return a;
       },
       agent: (key) => byKey.get(key) || null,
+      // Every agent of the list as read so far (a move said in words, wc-app.js goByWords).
+      agentsAll: () => [...byKey.values()],
       // An agent as a link names it (lex-links.js go, «?go=agent/<id or name>»): its key, its id, or its name as the base writes
       // it (case and ё aside); null — none of the list.
       agentNamed: (x) => {
