@@ -463,6 +463,11 @@ html.lx-grabbing, html.lx-grabbing * { cursor: grabbing !important; }
 /* A finger's 44: the bar's buttons as wide as they are tall (their faces stay 28); the pills wider inside the picture. */
 .lx-doc.is-touch .lx-media-btn { width: 44px; }
 .lx-doc.is-touch .lx-media-pill { width: 32px; }
+/* A sound's bar under its player at the right, not beside it: a sound is as wide as the page on a phone, and its bar to the
+ * right of it (even unseen) made the page 88 wider than the screen — the page moved sideways under a finger and kept the
+ * swipe back off it (the iPhone, 17.12.2026: 512 in a screen of 440). Under, not over: over the player of a sound that
+ * begins the page the bar stood above the page's top, out of reach (the page has room under its last block). */
+.lx-doc.is-touch .lx-media-box.is-audio .lx-media-tools { left: auto; right: 0; top: 100%; }
 
 /* ── A link under the mouse: one button Copy link next to the pointer ─────────────────────────────── */
 .lx-link-card { min-width: 0; padding: 2px; z-index: 56; }
