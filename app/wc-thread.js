@@ -1697,7 +1697,7 @@
           for (const h of (Array.isArray(t.live.helpers) ? t.live.helpers : [])) {
             const since = Date.parse(h.since || '');
             w.helper({ kind: 'helper', id: String(h.id), steps: Number(h.steps) || 0, ms: Number.isFinite(since) ? Math.max(0, Date.now() - since) : 0,
-              now: h.now || null, status: 'running', label: h.label || '', pos: entry.text.length });
+              now: h.now || null, status: 'running', label: h.label || '', pos: entry.text.length, followed: true });
           }
         }
         // the steps before the one the read names: read once, after the turn stands (its uid)
@@ -3402,6 +3402,8 @@
       const entry = live.get(msg.requestId);
       if (!entry) return;
       if (msg.pos == null) msg = Object.assign({}, msg, { pos: entry.text.length });
+      // a turn followed by reads (requestId «follow:…», wc-app.js) tells a helper's state, never its steps: they are read
+      if (String(msg.requestId || '').startsWith('follow:') && !msg.followed) msg = Object.assign({}, msg, { followed: true });
       const w = workOf(entry.turn);
       if (!w || typeof w.helper !== 'function') return;
       w.helper(msg);

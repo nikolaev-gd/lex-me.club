@@ -2612,7 +2612,9 @@
           } else {
             if (!str(d.parent) || !str(d.id) || (d.phase !== 'start' && d.phase !== 'done')) return;
             emit(tabId, { type: 'STREAM_HELPER', requestId, kind: 'step', parent: d.parent, id: d.id, phase: d.phase,
-              name: str(d.name), label: str(d.label), line: str(d.line), ...(d.phase === 'done' ? { ok: d.ok !== false, ms: num(d.ms) } : {}) });
+              name: str(d.name), label: str(d.label), line: str(d.line), ...(d.phase === 'done' ? { ok: d.ok !== false, ms: num(d.ms) } : {}),
+              // its own words (a step `text`, --forward-subagent-text, 16.12.2026): whole
+              ...(str(d.text) ? { text: d.text } : {}) });
           }
         };
         // The words of the thinking (lex_proxy_thought, 16.12.2026): up as STREAM_THOUGHT, a piece at a time.

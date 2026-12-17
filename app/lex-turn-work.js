@@ -308,7 +308,7 @@
     const ms = h.status === 'running' && live && h.at ? h.ms + Math.max(0, Date.now() - h.at) : h.ms;
     const out = [];
     if (!(o && o.fold)) { if (h.status === 'done') out.push('готово'); else if (h.status === 'stopped') out.push(stopWords(h)); }
-    const n = Math.max(Number(h.steps) || 0, h.list ? h.list.length : 0);
+    const n = Math.max(Number(h.steps) || 0, h.list ? h.list.filter((x) => !x.said).length : 0);
     if (n) out.push(stepCountWords(n));
     if (ms > 0 || h.status === 'running') out.push(helpTime(ms));
     return out.length ? ` · ${out.join(' · ')}` : '';
@@ -346,11 +346,13 @@
       if ('meta' in r) read = true;
       if (r.parent == null || r.parent === '') continue;
       read = true;
-      const label = stepWords(r);
-      if (!label) continue;
       const pid = String(r.parent);
+      // its own words (a step `text`, chat_turn_helper_text.sql): whole from meta, a paragraph among its steps
+      const said = r.name === 'text' ? String((r.meta && r.meta.text) || r.line || r.label || '').trim() : '';
+      const label = said || stepWords(r);
+      if (!label) continue;
       if (!kids.has(pid)) kids.set(pid, []);
-      kids.get(pid).push({ id: String(r.id || r.seq), label, status: statusOfRow(r, running) });
+      kids.get(pid).push({ id: String(r.id || r.seq), label, status: said ? 'done' : statusOfRow(r, running), ...(said ? { said: true } : {}) });
     }
     let thought = '';
     for (const r of list) {
@@ -429,15 +431,17 @@
       // the helpers: the head of the one helper in the row (п.1), what stands under the row (п.1–3), their blocks by id
       hhead: null, under: null, live: new Map(), folded: new Map(), tick: 0,
       // вариант A: the line «Думал N с», the plan, the folds between the words by their place, the slots drawn last
-      think: null, plan: null, groups: new Map(), slotSig: '', thelp: null };
+      think: null, plan: null, groups: new Map(), slotSig: '' };
     const dropSign = () => { if (parts.sign) { parts.sign.remove(); parts.sign = null; } };
     const setText = (n, text) => { if (n.textContent !== text) n.textContent = text; };
     const setAttr = (n, k, v) => { if (n.getAttribute(k) !== v) n.setAttribute(k, v); };
     const helpers = () => model.steps.filter((s) => s.help);
-    // The steps of the helpers are wanted (a list or a helper opened) and not here: asked once (the caller reads them).
+    // The steps of the helpers are wanted (a list or a helper opened) and not here: asked once (the caller reads them);
+    // while the turn runs — at every opening (a turn followed by reads: its helper goes on, no frame brings its steps; the
+    // caller asks only for such a turn, 17.12.2026).
     function askHelpers() {
       if (model.read || model.asked || !wantHelpers || !model.steps.some(isHelperStep)) return;
-      model.asked = true;
+      model.asked = !model.running;
       try { wantHelpers(); } catch (_) { /* the list stays as it is */ }
     }
     // A press opens or folds a list (В7.138): the head pressed stands where it stood and only what is under it moves — in
@@ -472,8 +476,8 @@
       map.set(s.id, c);
       return c;
     }
-    // o: { live — the time runs; prefix — «Помощник: » in the name; dot — the status dot (several helpers); fold — after
-    // the answer (no «готово», nothing under a closed one) }
+    // o: { live — the time runs; prefix — «Помощник: » in the name; dot — the status dot (several helpers); fold — a row of
+    // a fold (no «готово», nothing under a closed one); now — a row of a fold at work: the step it is at under it, shut }
     function paintHelper(c, s, o) {
       const h = s.help || null;
       const open = model.helpOpen.has(s.id);
@@ -501,6 +505,7 @@
         const full = model.helpAll.has(s.id);
         const shown = full || all.length <= 6 ? all : all.slice(-6);
         const hidden = all.length - shown.length;
+        const hiddenSteps = all.slice(0, hidden).filter((x) => !x.said).length;
         const rows = [];
         if (hidden > 0) {
           if (!c.more) {
@@ -508,13 +513,13 @@
             c.more.type = 'button';
             c.more.addEventListener('click', () => still(c.head, () => { model.helpAll.add(c.id); paint(); }));
           }
-          setText(c.more, `Ещё ${stepCountWords(hidden)}`);
+          setText(c.more, hiddenSteps ? `Ещё ${stepCountWords(hiddenSteps)}` : 'Ещё');
           rows.push(c.more);
         } else if (c.more) { c.more.remove(); c.more = null; }
         const keep = new Set();
         for (const x of shown) {
           let li = c.items.get(x.id);
-          if (!li) { li = make('li', 'lex-help-step'); c.items.set(x.id, li); }
+          if (!li) { li = make('li', x.said ? 'lex-help-step is-said' : 'lex-help-step'); c.items.set(x.id, li); }
           setText(li, x.label);
           keep.add(x.id);
           rows.push(li);
@@ -544,7 +549,7 @@
           want.push(c.fail);
         } else if (c.fail) { c.fail.remove(); c.fail = null; }
         // the step it is at, one line with no shimmer (В7.98); none — no line
-        if (!o.fold && h && h.status === 'running' && h.now) {
+        if ((!o.fold || o.now) && h && h.status === 'running' && h.now) {
           if (!c.now) c.now = make('div', 'lex-help-now');
           setText(c.now, h.now);
           want.push(c.now);
@@ -586,8 +591,11 @@
           map.set(s.id, li);
         }
         if (helper) {
-          // the row of a helper in the folded list: «Помощник: … · 45 шагов · 10 мин ›», open — its steps and its result
-          const c = paintHelper(helperBlock(parts.folded, s), s, { prefix: true, fold: true });
+          // the row of a helper in the folded list: «Помощник: … · 45 шагов · 10 мин ›», open — its steps and its result;
+          // at work (вариант A, 17.12.2026: one line of a helper, live, in its fold) — its time runs and, shut, the step it
+          // is at under it
+          const at = model.running && s.help && s.help.status === 'running';
+          const c = paintHelper(helperBlock(parts.folded, s), s, { prefix: true, fold: true, live: at, now: at });
           placeIn(li, [c.head, c.below]);
         } else {
           setText(li.firstChild, s.label);
@@ -789,8 +797,7 @@
     }
     // The time of a running helper runs on between its frames (one beat a second, only while one is seen).
     function beat() {
-      const live = model.running && ((!model.texted && helpers().some((s) => s.help.status === 'running'))
-        || !!(parts.tailHelp && parts.tailHelp.help.status === 'running'));
+      const live = model.running && helpers().some((s) => s.help.status === 'running');
       if (live && !parts.tick) {
         parts.tick = setInterval(() => {
           if (!node.isConnected && node.parentNode == null) { clearInterval(parts.tick); parts.tick = 0; return; }
@@ -798,29 +805,19 @@
             const s = model.steps.find((x) => x.id === id);
             if (s && s.help && s.help.status === 'running') setText(c.meta, helperWords(s.help, { live: true }));
           }
-          const th = parts.tailHelp;
-          const mt = th && th.help.status === 'running' && parts.tnow ? parts.tnow.querySelector(':scope > .lex-help-meta') : null;
-          if (mt) setText(mt, helperWords(th.help, { live: true }));
+          for (const [id, c] of parts.folded) {
+            const s = model.steps.find((x) => x.id === id);
+            if (s && s.help && s.help.status === 'running') setText(c.meta, helperWords(s.help, { live: true }));
+          }
         }, 1000);
       } else if (!live && parts.tick) { clearInterval(parts.tick); parts.tick = 0; }
     }
     // The tail: the sign and, 8 to its right, the words of the step that runs after the words ('' — the sign alone).
-    function paintTail(t, help) {
+    function paintTail(t) {
       if (t == null) {
-        if (!tail.hidden) { tail.hidden = true; tail.replaceChildren(); parts.tsign = null; parts.tnow = null; parts.thelp = null; }
+        if (!tail.hidden) { tail.hidden = true; tail.replaceChildren(); parts.tsign = null; parts.tnow = null; }
         return;
       }
-      // вариант A: a helper at work after the words — «Помощник: … · 7 шагов · 1 мин» beside the sign, the step it is at
-      // under them (one line, 26 from the left)
-      const helpWords = help ? [helperName(help.label, true), helperWords(help.help, { live: true })] : null;
-      if (help) t = helpWords.join('');
-      const now = help && help.help.now ? help.help.now : '';
-      if (now) {
-        if (!parts.thelp) parts.thelp = make('div', 'lex-work-tail-now');
-        setText(parts.thelp, now);
-      } else if (parts.thelp) { parts.thelp.remove(); parts.thelp = null; }
-      parts.tailHelp = help || null;
-      tail.classList.toggle('has-now', !!now);
       // The sign over the place of the answer goes under the words as it is (the same node, its wave not restarted).
       if (!parts.tsign && parts.sign && parts.sign.dataset.look === 'think') { parts.tsign = parts.sign; parts.sign = null; }
       if (!parts.tsign && global.LexBusy && typeof global.LexBusy.thinkSign === 'function') parts.tsign = global.LexBusy.thinkSign();
@@ -830,23 +827,14 @@
       }
       if (parts.tsign && parts.tsign.parentNode !== tail) tail.prepend(parts.tsign);
       if (parts.tnow.parentNode !== tail) tail.append(parts.tnow);
-      if (parts.thelp && parts.thelp.parentNode !== tail) tail.append(parts.thelp);
-      // a helper: its name and its faint count in spans of their own (the name gives way on a narrow screen)
-      parts.tnow.classList.toggle('is-help', !!help);
-      if (help) {
-        let nm = parts.tnow.querySelector(':scope > .lex-help-name');
-        let mt = parts.tnow.querySelector(':scope > .lex-help-meta');
-        if (!nm || !mt) { parts.tnow.replaceChildren(nm = make('span', 'lex-help-name'), mt = make('span', 'lex-help-meta')); }
-        setText(nm, helpWords[0]);
-        setText(mt, helpWords[1]);
-      } else setText(parts.tnow, t);
+      setText(parts.tnow, t);
       if (t) { if (parts.tnow.hasAttribute('aria-label')) parts.tnow.removeAttribute('aria-label'); }
       else if (parts.tnow.getAttribute('aria-label') !== 'Lex is thinking') parts.tnow.setAttribute('aria-label', 'Lex is thinking');
       if (tail.hidden) tail.hidden = false;
     }
     function paint() {
       const v = viewOf(model);
-      paintTail(v.tail, v.tailHelp);
+      paintTail(v.tail);
       if (!v.kind) {
         dropSign();
         if (parts.row) { parts.row.remove(); parts.row = null; parts.now = null; parts.head = null; parts.words = null; parts.hhead = null; }
@@ -1017,7 +1005,8 @@
         }
         if (!s.help) s.help = { steps: 0, ms: 0, status: 'running', error: '', summary: '', now: null, at: Date.now(), list: [] };
         const h = s.help;
-        model.read = true;
+        // its steps are told by the stream; the state of a turn followed by reads (`followed`) tells none — they are read
+        if (!msg.followed) model.read = true;
         if (msg.kind === 'helper') {
           const st = ['running', 'done', 'failed', 'stopped'].includes(msg.status) ? msg.status : 'running';
           h.status = st;
@@ -1028,6 +1017,12 @@
           if (st === 'running') { if (msg.now) h.now = String(msg.now); } else h.now = null;
           if (msg.error) h.error = String(msg.error);
           if (msg.summary) h.summary = String(msg.summary);
+        } else if (msg.phase === 'start' && msg.name === 'text') {
+          // its own words (--forward-subagent-text, 16.12.2026): a paragraph among its steps, not a step, not «now»
+          const said = String(msg.text || msg.line || msg.label || '').trim();
+          const id = String(msg.id || '');
+          if (!said || !id || h.list.some((x) => x.id === id)) return;
+          h.list.push({ id, label: said, status: 'done', said: true });
         } else if (msg.phase === 'start') {
           const label = stepWords(msg);
           if (!label) return;
@@ -1146,12 +1141,12 @@
             ...(s.pos != null ? { pos: s.pos } : {}), ...(s.plan ? { plan: s.plan } : {}), ...(s.cc ? { cc: true } : {}) };
           const h = s.help;
           if (h) {
-            row.meta = { steps: Math.max(h.steps, h.list.length), ms: h.ms, status: h.status,
+            row.meta = { steps: Math.max(h.steps, h.list.filter((x) => !x.said).length), ms: h.ms, status: h.status,
               ...(h.error ? { error: h.error } : {}), ...(h.summary ? { summary: h.summary } : {}) };
           }
           if (thoughtLeft && isThinking(s)) { row.thought = thoughtLeft; thoughtLeft = ''; }
           out.push(row);
-          if (h) for (const x of h.list) out.push({ id: x.id, parent: s.id, label: x.label, ok: x.status === 'done' ? true : x.status === 'error' ? false : null, done_at: x.status === 'running' ? null : 'here' });
+          if (h) for (const x of h.list) out.push({ id: x.id, parent: s.id, label: x.label, ok: x.status === 'done' ? true : x.status === 'error' ? false : null, done_at: x.status === 'running' ? null : 'here', ...(x.said ? { name: 'text', meta: { text: x.label } } : {}) });
         }
         return out;
       },
@@ -1204,19 +1199,18 @@
     // After the first words, while the turn lives: the sign under them (the tail), with the words of the step that runs
     // since the last words came — one sign of the work, so the fold over the words does not shimmer.
     let tail = null;
-    let tailHelp = null;
     if (m.running) {
       const run = [...m.steps].reverse().find((s) => s.status === 'running' && !s.passed && !isPlan(s));
       // вариант A: between two steps after the words the last one stays the current — its words do not blink away and back
       const last = m.flow && !run ? [...m.steps].reverse().find((s) => !isPlan(s) && !isThinking(s)) : null;
-      tail = run ? words(run) : last && !last.passed && !(last.endedAt && Date.now() - last.endedAt > REST_MS) ? words(last) : thoughtNow(m);
-      // вариант A: a helper running after the words is its live line under them — name, count, time, the step it is at
-      if (m.flow && run && run.help && run.help.status === 'running') tailHelp = run;
+      // вариант A: a helper is one line, live, in its fold (17.12.2026) — under the words the sign alone, not it again
+      const said = (s) => (m.flow && isHelperStep(s) ? '' : words(s));
+      tail = run ? said(run) : last && !last.passed && !(last.endedAt && Date.now() - last.endedAt > REST_MS) ? said(last) : thoughtNow(m);
     }
     if (m.flow) {
       // the fold over the words keeps the steps before them; the rest stand between the words (slotsAt)
       const top = layoutOf(m.steps).top;
-      return top.length ? { kind: 'fold', text: summaryWords(top), tail, tailHelp } : { kind: null, tail, tailHelp };
+      return top.length ? { kind: 'fold', text: summaryWords(top), tail } : { kind: null, tail };
     }
     if (!n || m.fold === false) return { kind: null, tail };
     return { kind: 'fold', text: stepCountWords(n), tail };

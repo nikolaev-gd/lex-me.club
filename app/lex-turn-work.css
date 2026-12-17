@@ -101,6 +101,11 @@
   display: block; min-height: 28px; font-size: 14px; line-height: 28px; color: var(--fg-soft);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+/* a helper's own words among its steps (16.12.2026, --forward-subagent-text): whole, wrapped, the colour of words (--fg),
+   a step's 14 size, 20 lines, 4 above and below */
+.lex-help-step.is-said {
+  min-height: 0; margin: 4px 0; color: var(--fg); line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere;
+}
 .lex-help-more {
   -webkit-appearance: none; appearance: none; align-self: flex-start; min-height: 44px; margin: -8px 0 -8px -4px; padding: 0 8px 0 4px;
   border: 0; border-radius: 10px; background: transparent; color: var(--fg-muted); font: inherit; font-size: 14px; line-height: 44px;
@@ -273,20 +278,10 @@
 .lex-plan-mark .fill { fill: var(--fg-muted); }
 .lex-plan-mark .tick { fill: none; stroke: var(--bg); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .lex-plan-mark > .lex-status-dot { position: absolute; left: 5px; top: 5px; margin: 0; }
-.lex-turn-work-tail.has-now { flex-wrap: wrap; }
-.lex-turn-work-tail.has-now > .lex-work-now { flex: 1 1 0; }
-.lex-work-tail-now {
-  flex-basis: 100%; padding-left: 26px; min-height: 20px; color: var(--fg-soft); font-size: 14px; line-height: 20px;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
 /* The lists of a part standing between the words are not lists of the words: no numbers, no room of the Markdown. */
 .lex-md-slot :is(.lex-steps-list, .lex-plan-list, .lex-help-steps) { counter-reset: none; }
 .lex-md-slot :is(.lex-step, .lex-plan-row, .lex-help-step) { margin: 0; }
 .lex-md-slot :is(.lex-step, .lex-plan-row, .lex-help-step)::before { content: none; display: none; }
-/* the live line of a helper under the words: its name gives way, its count and time stay */
-.lex-turn-work-tail > .lex-work-now.is-help { display: flex; min-width: 0; }
-.lex-work-now.is-help > .lex-help-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lex-work-now.is-help > .lex-help-meta { flex: none; }
 /* The words of the thinking (16.12.2026, --thinking-display summarized): «Думал 6 с» is the quiet fold of В7.99 when Lex has them;
    open — the words under it in the nested list's look (8 from the left, 16 inside, a line 1 --line), 14 --fg-muted, the lines
    as the model wrote them. */
