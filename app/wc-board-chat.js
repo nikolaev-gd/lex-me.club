@@ -115,6 +115,8 @@
   const PRESS_MS = 8000;      // a press the window's own place answered with a chat within this time: that chat is the tile's
   const PREVIEW_MS = 60000;   // the last messages of a chat block are read again after this, when it is drawn
   const NEW = '__lex_new_chat__';   // the key of a new chat of Lex not yet sent (wc-app.js EMBED_NEW)
+  // The feed of questions: its frame shows the screen «Ждёт тебя» (wc-app.js waitingSync) — no field, no feed of messages.
+  const WAITING_KEY = '__lex_em_question__';
   // …and of a new chat with an agent, until its first words (wc-app.js agentDraftKey): `run` of the ref — the line of its
   // journal the chat is about.
   const AGENT_NEW = '__lex_agent_new__';
@@ -718,6 +720,13 @@
         // The clean view in the very corner (Gennady 05.12.2026 ~19:20: «значочек искусственного интеллекта… справа в
         // углу»; 08.12.2026: the name at the left, Lex at the right).
         if (o.who.clean && o.who.clean.can) right.push(cleanButton(o.who.clean.on, () => { const w = cur().who || o.who; if (w && w.cleanToggle) w.cleanToggle(); }));
+      } else if (ref && ref.chatKey === WAITING_KEY) {
+        // The feed of questions is the screen «Ждёт тебя» (lex-waiting.js, 18.12.2026): the face of Questions and its name,
+        // whatever title a layout of before keeps for the tile («Questions»).
+        const name = make('span', 'lex-board-pill is-still');
+        if (global.LexSection) name.appendChild(global.LexSection.sectionFace('questions', { size: 28 }));
+        name.appendChild(make('span', 'lex-board-pill-name', 'Ждёт тебя'));
+        head.appendChild(name);
       } else if (!o.lex) {
         // A chat with no screen that is no chat of Lex (a feed, a service): its name on the same glass, no button.
         const name = make('span', 'lex-board-pill is-still');
@@ -1327,8 +1336,10 @@
       const lane = make('div', `wc-turns${lex ? '' : ' lex-bubbles'}`);
       thread.append(lane, make('div', 'wc-thread-tail'), make('div', 'lex-live-rest'));
       if (item && turns.length) drawCopy(lane, ref, item, turns);
+      // «Ждёт тебя» has no field (an answer is typed in its card): its copy has none either, the frame lays the screen over it.
+      const waits = ref.chatKey === WAITING_KEY;
       const wrap = make('div', 'wc-composer-wrap');
-      wrap.appendChild(fieldCopy(lex, ref.chatKey || null));
+      if (!waits) wrap.appendChild(fieldCopy(lex, ref.chatKey || null));
       main.append(thread, wrap);
       box.appendChild(main);
       // A press on the copy puts the cursor into its field at once: what is typed from the press on stands there and goes

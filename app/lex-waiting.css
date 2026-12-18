@@ -1,0 +1,123 @@
+/* lex-waiting.css — the screen «Ждёт тебя» and its card (lex-waiting.js; the canvas «Ждёт тебя», boards WtWeb, WtCases,
+ * WtEmpty, WtLoading, 18.12.2026). The look of the card lives here only (dev-tools/test-page-standard.mjs); its chips are
+ * LexMessage.button (lex-message.css), its faces LexMessage.avatar and LexSection.agentFace, the labels of its groups
+ * LexSection.groupLabel, the empty screen LexSection.emptyState, the skeleton LexSkeleton.draftCard. Colours — the tokens
+ * of the page (wc-app.css over lex-palette.css). */
+
+.lex-wait { box-sizing: border-box; display: flex; flex-direction: column; min-height: 100%; padding: 0 0 24px; }
+.lex-wait-list { display: flex; flex-direction: column; flex: 1 1 auto; width: 100%; max-width: 640px; margin: 0 auto; box-sizing: border-box; }
+.lex-wait .lex-wait-label { padding: 16px 16px 6px; }
+.lex-wait .lex-wait-label:first-child { padding-top: 8px; }
+
+/* ── the card ── */
+.lex-wait-card {
+  position: relative;
+  box-sizing: border-box;
+  margin: 0 16px 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--bg-surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+  overflow: hidden;
+  transition: height .28s ease, opacity .28s ease, transform .28s ease, margin .28s ease, padding .28s ease, box-shadow .3s ease;
+}
+.lex-wait-card.is-today { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--attention) 45%, transparent); }
+/* A card asked for from outside (a notification of its question): lit once. */
+.lex-wait-card.is-lit { box-shadow: inset 0 0 0 2px var(--attention); }
+.lex-wait-card.is-gone { height: 0 !important; opacity: 0; transform: translateY(12px); margin-bottom: 0; padding-top: 0; padding-bottom: 0; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) {
+  .lex-wait-card { transition: opacity .2s ease; }
+  .lex-wait-card.is-gone { height: auto !important; transform: none; margin-bottom: 10px; padding: 12px 14px; }
+}
+
+.lex-wait-head { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.lex-wait-who { flex: 1 1 auto; min-width: 0; font-size: 15px; font-weight: 600; line-height: 20px; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* «Открыть чат ›»: 13/600 in a zone of 44 that does not make the head grow. */
+.lex-wait-open {
+  -webkit-appearance: none; appearance: none;
+  flex: none; display: inline-flex; align-items: center; gap: 2px;
+  height: 44px; margin: -8px -6px -8px 0; padding: 0 6px;
+  border: 0; border-radius: 8px; background: transparent;
+  font: inherit; font-size: 13px; font-weight: 600; line-height: 16px; color: var(--fg-muted);
+  cursor: pointer;
+}
+.lex-wait-open:hover, .lex-wait-open:focus-visible { background: var(--bg-hover); color: var(--fg); }
+.lex-wait-open .lex-mark { width: 14px; height: 14px; }
+
+.lex-wait-q { margin-top: 8px; font-size: 15px; line-height: 21px; color: var(--fg); overflow-wrap: anywhere; white-space: pre-line; }
+.lex-wait-q.is-cut { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+
+.lex-wait-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+/* The line of acts under the variants, the same in every card: «↩ Ответить» at the left (the quiet button of
+ * LexMessage.button, its words at the edge of the text), the clock and the cross at the right — under the mouse only (always
+ * on a screen with no mouse). 44 high, 2 under the variants, 8 into the padding of the card. */
+.lex-wait-acts { display: flex; align-items: center; height: 44px; margin: 2px -6px -8px -12px; }
+.lex-wait-icons { display: flex; gap: 2px; margin-left: auto; }
+@media (hover: hover) {
+  .lex-wait-icons { opacity: 0; transition: opacity .12s ease; }
+  .lex-wait-card:hover .lex-wait-icons, .lex-wait-card:focus-within .lex-wait-icons { opacity: 1; }
+}
+.lex-wait-icon {
+  -webkit-appearance: none; appearance: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 44px; height: 44px; margin: 0; padding: 0;
+  flex: none;
+  border: 0; border-radius: 8px; background: transparent; color: var(--fg-muted);
+  cursor: pointer;
+}
+.lex-wait-icon:hover, .lex-wait-icon:focus-visible { background: var(--bg-hover); color: var(--fg); }
+.lex-wait-icon:disabled { opacity: .5; cursor: default; background: transparent; }
+.lex-wait-icon .lex-mark { width: 18px; height: 18px; }
+
+/* «Не записалось: …» under the variants, or under the field and its chips when a reply was refused. */
+.lex-wait-note { margin-top: 8px; font-size: 13px; line-height: 16px; color: var(--danger); }
+.lex-wait-acts + .lex-wait-note { margin-top: 12px; }
+
+/* «Ответить»: the field as the field of Lex, the chips under it. */
+.lex-wait-reply { margin-top: 10px; }
+.lex-wait-field {
+  display: block; box-sizing: border-box; width: 100%;
+  min-height: 41px; max-height: calc(21px * 6 + 20px);
+  margin: 0; padding: 10px 12px;
+  border: 0; border-radius: 12px; outline: none; resize: none; overflow-y: auto;
+  background: var(--bg-bubble); color: var(--fg);
+  font: inherit; font-size: 15px; line-height: 21px;
+}
+/* The focus as the field of Lex has it: its frame --line-strong, not the ring of a button. */
+.lex-wait-field:focus, .lex-wait-field:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--line-strong); }
+.lex-wait-field::placeholder { color: var(--fg-faint, var(--fg-muted)); }
+.lex-wait-reply-btns { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+
+/* ── the way to «Сделал Lex ›»: the last row of the list ── */
+.lex-wait-done {
+  -webkit-appearance: none; appearance: none;
+  display: flex; align-items: center; gap: 12px; box-sizing: border-box;
+  height: 44px; margin: 6px 16px 0; padding: 0 12px;
+  border: 0; border-radius: 10px; background: var(--bg-surface);
+  font: inherit; font-size: 15px; font-weight: 600; line-height: 20px; color: var(--fg-soft); text-align: left;
+  cursor: pointer;
+}
+.lex-wait-done:hover, .lex-wait-done:focus-visible { background: var(--bg-raised); }
+.lex-wait-done-mark { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 8px; background: var(--bg-raised); }
+.lex-wait-done-name { flex: 1 1 auto; min-width: 0; }
+.lex-wait-done > .lex-mark { width: 16px; height: 16px; color: var(--fg-muted); }
+.lex-wait-done.is-empty { width: 240px; margin: 16px 0 0; }
+.lex-wait-last { margin: 6px 16px 0; padding: 0 12px; font-size: 13px; line-height: 16px; color: var(--fg-muted); overflow-wrap: anywhere; }
+
+/* ── nothing waits: the empty state of a section in the middle ── */
+.lex-wait.is-empty .lex-wait-list { justify-content: center; }
+
+/* ── loading: a label and two cards, a label and one card (LexSkeleton.draftCard) ── */
+.lex-wait-skel { display: flex; flex-direction: column; padding-top: 8px; }
+.lex-wait-skel > .lex-skel-draft { margin: 0 16px 10px; }
+.lex-wait-skel .lex-skel-draft-row { overflow: hidden; }
+.lex-wait-skel-label { width: 96px; margin: 10px 16px 8px; }
+.lex-wait-skel-label:first-child { margin-top: 2px; }
+
+/* ── The reply under a row of the chat «Сделал Lex» (replyLine): the same line of acts and field as the card's ── */
+.lex-wait-line { margin-top: 2px; max-width: 560px; }
+.lex-wait-line > .lex-wait-acts { margin-top: 0; margin-bottom: 0; }
+.lex-wait-line > .lex-wait-reply { margin-top: 4px; }
+.lex-wait-said { display: flex; align-items: center; gap: 6px; min-height: 44px; font-size: 13px; font-weight: 600; line-height: 16px; color: var(--fg-muted); }
+.lex-wait-open.is-inline { margin: 0 0 0 -6px; }
+.lex-wait-said > :first-child { margin-left: 0; }

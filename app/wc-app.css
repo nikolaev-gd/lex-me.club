@@ -1327,6 +1327,8 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   background-color: var(--bg-raised); box-shadow: inset 0 0 0 1px var(--line);
 }
 .wc-main:not(.is-home):not(.is-thin):not(.is-tile-bar) .wc-topbar > #wc-chat-title:not([hidden]) { padding-left: 16px; display: flex; flex-direction: column; justify-content: center; }
+/* «Ждёт тебя»: the face 28 at 8 from the edge of the plate, the name 8 after it, in one line (the pill of a block, В7.132). */
+.wc-main:not(.is-home):not(.is-thin):not(.is-tile-bar) .wc-topbar > #wc-chat-title.has-face:not([hidden]) { padding-left: 8px; flex-direction: row; align-items: center; justify-content: flex-start; gap: 8px; }
 .wc-main:not(.is-home):not(.is-thin):not(.is-tile-bar) .wc-topbar > #wc-profi-person[aria-pressed="true"] { background-color: var(--bg-active); }
 
 /* Подложка — под самими кнопками. У полосы своей видимой плашки нет: её фон —
@@ -3003,6 +3005,19 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 .wc-chat-title[hidden] { display: none !important; }
 .wc-chat-title-main { overflow: hidden; color: var(--fg); font-size: 16px; font-weight: 650; line-height: 20px; white-space: nowrap; text-overflow: ellipsis; }
 .wc-chat-title-sub { overflow: hidden; color: var(--fg-muted); font-size: 13px; line-height: 16px; white-space: nowrap; text-overflow: ellipsis; }
+/* «Ждёт тебя» (lex-waiting.js): the face of Questions 28 and the name in one line, as the pill of a block (В7.132). */
+.wc-chat-title.has-face { flex-direction: row; align-items: center; gap: 8px; }
+
+/* ── «Ждёт тебя» in the place of the feed of questions (lex-waiting.js, wc-app.js waitingSync) ──
+ * The chat __lex_em_question__ is open under it: its feed and its field are hidden, the screen scrolls in their place under
+ * the glass bar of the window (a frame of a tile: under the head of the tile, --lex-head-over). No field at the bottom: an
+ * answer is typed in its card. */
+.wc-waiting { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable;
+  scrollbar-color: var(--fg-muted) transparent; padding-top: var(--wc-topbar-h, 52px); box-sizing: border-box; }
+.wc-waiting[hidden] { display: none !important; }
+.wc-main.is-waiting > .wc-thread, .wc-main.is-waiting > .wc-composer-wrap { display: none !important; }
+.wc-main.is-section > .wc-waiting, .wc-main.is-home:not(.is-inside) > .wc-waiting { display: none !important; }
+html[data-lex-embed] .wc-waiting { padding-top: var(--lex-head-over, 0px); }
 /* The head of the feed of News in the bar (15.12.2026, lex-news.js deps.head): the big words of the kinds by the three
  * stripes (LexSection.bigWords, 18/650), Refresh and the gear on the right as buttons with an icon of 44. An article shows
  * its source in the title of the chat (LexMessage.newsSourcePill) and its switch EN/RU in .wc-news-tools. */

@@ -850,7 +850,7 @@
   // the place of the newest of them; «One by one» lays them out there as single questions. The
   // server's line after an answer is not drawn: the line of the question says it. A hold on a question
   // or a pack opens the menu with Reply (В7.9): the next message is about it.
-  let qFeed = null;            // { onAnswer(uid, choice) → Promise<{ ok, text }>, onReply({ uids, text }) } while open
+  let qFeed = null;            // { onAnswer(uid, choice) → Promise<{ ok, text }>, onReply({ uids, text }), screen? } while open
   const qTurns = new Map();    // uid → the turn of a question
   const qUi = {
     pending: new Map(),        // uid → { choice, sent, error }: a press on its way, sent, or refused
@@ -951,6 +951,9 @@
   }
   function paintQuestions() {
     if (!qFeed) return;
+    // The screen «Ждёт тебя» (lex-waiting.js, 18.12.2026) stands in the place of this feed: the questions go to it as they
+    // come — the reading, a page before, a change on the signal — and nothing of them is drawn here.
+    if (qFeed.screen) { qFeed.screen.update([...qTurns.values()]); return; }
     layKeyed('.wc-turn-q', paintQuestionsInto);
   }
   function paintQuestionsInto(place) {
@@ -1744,6 +1747,14 @@
       const devTask = opts && opts.follow && global.LexMessage && LexMessage.devTaskOf
         ? LexMessage.devTaskOf(t.uid, t.state) : null;
       if (devTask && hooks.onDevStop) turn.appendChild(LexMessage.taskStop({ onStop: () => hooks.onDevStop(devTask) }));
+      // A row of the chat «Сделал Lex» (a line of the base: base_ok, base_alert): «↩ Ответить» under it, with its field
+      // (LexWaiting.replyLine, Gennady 18.12.2026, rule 4). What the press does is the window's (hooks.doneReply).
+      if (!running && t.uid && (t.origin === 'base_ok' || t.origin === 'base_alert') && hooks.doneReply && global.LexWaiting) {
+        const line = hooks.doneReply(t);
+        // right under the words (and their files), over the row of the answer that comes under the mouse
+        const over = turn.querySelector(':scope > .lex-answer-files') || turn.querySelector(':scope > .wc-bubble');
+        if (line && over) over.after(line); else if (line) turn.appendChild(line);
+      }
       return turn;
     }
   }

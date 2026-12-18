@@ -1331,12 +1331,19 @@
   // of Profi.ru (LexMessage.channel); an agent without a mark of its own — the mark of the section Agents.
   // o: { size: 24 (the pill of a head, В7.132) | 40 | 48 | 96, name (what a reader of the screen hears), quiet (on a ground of --bg-raised — a menu, a
   // banner — and in the empty state: the face lies on the hover wash, the mark in grey) }.
-  const FACE_SIZES = [24, 40, 48, 96];
+  // 28 — the head of a card «Ждёт тебя» (lex-waiting.js, 18.12.2026: radius 10, the mark 14). The key 'lex' — the face of
+  // Lex itself (a question of the base, no one named): the mark of Lex in its colour on the same square.
+  const FACE_SIZES = [24, 28, 40, 48, 96];
   function agentFace(key, o) {
     o = o || {};
     const size = FACE_SIZES.includes(o.size) ? o.size : 48;
     const n = make('span', `lex-face is-${size}${o.quiet ? ' is-quiet' : ''}`);
     if (o.name) { n.setAttribute('role', 'img'); n.setAttribute('aria-label', o.name); } else n.setAttribute('aria-hidden', 'true');
+    if (key === 'lex' && global.LexBrandMark && typeof global.LexBrandMark.svgMarkup === 'function') {
+      n.classList.add('is-lex');
+      n.insertAdjacentHTML('beforeend', global.LexBrandMark.svgMarkup(Math.round(size / 2)));
+      return n;
+    }
     if (key === 'profi-marketer' && global.LexMessage && global.LexMessage.channel) {
       const m = global.LexMessage.channel('profi');
       m.setAttribute('width', String(size));

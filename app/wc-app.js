@@ -140,7 +140,7 @@
     // has: its tile on the whole board, or back. The word the browser picked near it goes.
     document.addEventListener('dblclick', (e) => {
       const t = e.target && e.target.matches ? e.target : null;
-      if (!t || !t.matches('#wc-thread, .wc-turns, .wc-turn, .wc-empty, .wc-main, .wc-app, body, html')) return;
+      if (!t || !t.matches('#wc-thread, .wc-turns, .wc-turn, .wc-empty, #wc-waiting, .lex-wait, .lex-wait-list, .wc-main, .wc-app, body, html')) return;
       try { const sel = global.getSelection && global.getSelection(); if (sel) sel.removeAllRanges(); } catch (_) { /* nothing picked */ }
       tell('full', {});
     });
@@ -150,7 +150,7 @@
     document.addEventListener('contextmenu', (e) => {
       if (e.defaultPrevented || e.shiftKey) return;
       const t = e.target && e.target.matches ? e.target : null;
-      if (!t || !t.matches('#wc-thread, .wc-turns, .wc-turn, .wc-turn-foot, .wc-empty, .wc-main, .wc-app, body, html')) return;
+      if (!t || !t.matches('#wc-thread, .wc-turns, .wc-turn, .wc-turn-foot, .wc-empty, #wc-waiting, .lex-wait, .lex-wait-list, .wc-main, .wc-app, body, html')) return;
       try { const sel = global.getSelection && global.getSelection(); if (sel && !sel.isCollapsed && String(sel).trim()) return; } catch (_) { /* nothing picked */ }
       e.preventDefault();
       tell('menu', { x: e.clientX, y: e.clientY });
@@ -929,6 +929,8 @@
         if (own) visit = null;
         leaveSection();
         if (own && !visit) visit = own;
+        // Another chat stands: the screen «Ждёт тебя» over the reading of its feed goes with the old one (waitingSync).
+        if (id !== EM_QUESTIONS_KEY) waitingLoad = false;
         state.conversationId = id;
         // The list of the panel kept stale on a wide window (convsStale) may lack this chat: its name in the head comes
         // from it, so it is read now.
@@ -3447,7 +3449,8 @@
     // The field over a dimmed screen (В7.64) holds the screen it was opened on: a voice or a dictation that made the new
     // chat on the server before a word was sent does not take the main page away from under the dimming.
     if (quick) return quick.home;
-    return hasPeople() && !sectionOn && !state.conversationId && !profiChat && WcThread.isEmpty();
+    // «Ждёт тебя» over the first reading of the feed of questions stands in the place of a chat (waitingLoading).
+    return hasPeople() && !sectionOn && !state.conversationId && !profiChat && WcThread.isEmpty() && !waitingLoad;
   }
   // What the main page changes on the screen: its list and its tabs show or hide, the list follows the server only while
   // it is on the screen, and it stands where it was left. Asked from every place that changes what the screen holds; the
@@ -3526,6 +3529,7 @@
   }
   function applyHome() {
     embedTell();
+    waitingSync();
     // The arrow back: its floor (the board) comes and goes with what the screen holds.
     sectionBack.paint();
     paintSplit();
@@ -3640,7 +3644,7 @@
     paintFieldProfile();
   }
   function homeOnNow() {
-    return !embed && hasPeople() && !sectionOn && !state.conversationId && !profiChat && WcThread.isEmpty();
+    return !embed && hasPeople() && !sectionOn && !state.conversationId && !profiChat && WcThread.isEmpty() && !waitingLoad;
   }
   function quickAgent() {
     // The agent whose screens are open — `currentAgent()` of the section Agents ({ key, name } | null on the list).
@@ -5221,7 +5225,18 @@
     const held = await heldOrKept(id, 'lex_em_feed_item', { p_kind: kind });
     if (!wanted()) return;
     if (held && held.chat) { await openEmChat(held, wanted, true, focusUid, back); return; }
-    const info = await newsRpc('lex_em_feed_item', { p_kind: kind, p_take: seenHere(), p_limit: WcHistory.emLimit(emKeyOf(kind)) });
+    // No copy of the feed of questions: «Ждёт тебя» stands at once over its reading — the one ladder of loading (500 ms of
+    // nothing, the skeletons of the cards, the word of the head at 3 s, the empty state with Retry at 10 s or an error).
+    const ladder = kind === 'question' ? waitingLoading(wanted, () => openEmFeed(kind, wanted, focusUid, back)) : null;
+    let info = null;
+    try {
+      info = await newsRpc('lex_em_feed_item', { p_kind: kind, p_take: seenHere(), p_limit: WcHistory.emLimit(emKeyOf(kind)) });
+    } catch (e) {
+      if (!ladder) throw e;
+      if (wanted() && waitingLoad) ladder.fail(e);
+      return;
+    }
+    if (ladder && wanted() && waitingLoad && !(info && info.chatKey)) { ladder.fail(new Error('no feed')); return; }
     if (!wanted() || !info || !info.chatKey) return;
     emHeld.put(id, emRemember(id, info));
     await openEmChat(info, wanted, false, focusUid, back);
@@ -5232,26 +5247,35 @@
     // The feed that was open is left here, before the hooks of this one are set: leaving the section
     // on the way (leaveSection) would otherwise take them off after they are set.
     leaveEmFeed();
-    // The feed of questions: a press names the question by its turn, a hold offers Reply.
+    // The feed of questions: the screen «Ждёт тебя» stands in its place (lex-waiting.js) — the thread hands it the
+    // questions as they come and draws none of them, the field is hidden (waitingSync).
     const questions = key === EM_QUESTIONS_KEY;
+    const screen = questions ? waitingScreen() : null;
+    if (screen && !waitingLoad) screen.reset();
+    waitingAsked = !!screen;
     WcThread.setQuestionsFeed(questions ? {
       onAnswer: (uid, choice) => newsPost('em-answer', { chatKey: key, choice, turnUid: uid }),
       onReply: (r) => setReply(r),
+      screen,
     } : null);
     // The feed of requests: its records stand as tasks, one message a task (LexMessage.task, В7.30).
     const requests = key === EM_REQUESTS_KEY;
     WcThread.setRequestsFeed(requests);
     // The title stands before the chat is drawn: drawn after, it would push the end of the chat
     // under the message box.
-    paintChatTitle(questions ? { title: 'Questions', sub: waitingSub(info.waiting) }
+    paintChatTitle(questions ? WAITING_TITLE
       : requests ? { title: 'Обращения к базе', sub: daySub(emRequestsDay) } : null);
     sectionEls().main.classList.add('is-em-feed');
     await WcBus.call('WC_EM_FEED', { key, sessionId: info.sessionId });
     await openConversation(key, { back: back || (questions ? null : sectionTarget('em')), wanted, loaded: info.chat || null, focusUid });
+    // the screen over the reading stood until the feed itself stood under it (not a frame of the main page between)
+    if (screen) waitingLoad = false;
     if (state.conversationId !== key) {
       if (!emOpen) { paintChatTitle(null); sectionEls().main.classList.remove('is-em-feed'); }
+      if (screen && !emOpen) { waitingAsked = false; waitingSync(); }
       return;
     }
+    if (screen && focusUid) screen.focus(String(focusUid));
     // Leaving the feed before forgot its session on the way: say it again.
     await WcBus.call('WC_EM_FEED', { key, sessionId: info.sessionId });
     const conv = info.chat && info.chat.conversation;
@@ -5278,6 +5302,8 @@
   function leaveEmFeed() {
     if (!emOpen) return;
     emOpen = null;
+    waitingAsked = false;
+    waitingSync();
     endVisit();
     WcThread.setQuestionsFeed(null);
     WcThread.setRequestsFeed(false);
@@ -5311,7 +5337,7 @@
     f.rev = Math.max(rev, (ch && ch.rev) || 0);
     // A new record of «Разбор» changes the numbers of its tabs.
     if (f.key === INTAKE_KEY) countIntake().catch((e) => console.warn('[wc] tabs:', e && e.message));
-    if (ch && ch.waiting != null && f.key === EM_QUESTIONS_KEY) paintChatTitle({ title: 'Questions', sub: waitingSub(ch.waiting) });
+    // (the screen «Ждёт тебя» says its numbers in the labels of its groups: the title has none)
     // A new request changes the number under the title of the feed of requests.
     if (f.key === EM_REQUESTS_KEY) countRequests().catch((e) => console.warn('[wc] requests:', e && e.message));
   }
@@ -5322,10 +5348,97 @@
   // ── The feeds of questions and requests: their title and the line of a reply ──
   const EM_QUESTIONS_KEY = '__lex_em_question__';
   const EM_REQUESTS_KEY = '__lex_em_request__';
-  // The title of the chat in the bar, two lines: «Questions» and under it «Extended Mind · N waiting»
-  // (nothing waits — «Extended Mind»); «Обращения к базе» and «Extended Mind · N за сутки» — the requests
-  // of the last 24 hours (lex_em_requests_day). null — no title (any other chat).
-  const waitingSub = (w) => (Number(w) > 0 ? `Extended Mind · ${Number(w)} waiting` : 'Extended Mind');
+  // ── «Ждёт тебя» (lex-waiting.js, 18.12.2026): the feed of questions as cards ──
+  // The fork is one: the chat __lex_em_question__ opened by any way (the button Questions, a row of «Your move», a
+  // notification, ?go=chat/…, its tile on the board — the frame of a tile opens it the same way, the window of Lex in the
+  // corner too) opens as it did — its visit, its «seen», its signals «em» — and the screen stands over it in the place of
+  // its feed and its field (#wc-waiting, .wc-main.is-waiting). The thread hands it the questions (WcThread
+  // setQuestionsFeed { screen }). waitingLoad — the screen stands over the first reading of the feed (no copy); waitingAsked
+  // — over the open feed.
+  const WAITING_TITLE = { title: 'Ждёт тебя', face: 'questions' };
+  let waiting = null;
+  let waitingLoad = false;
+  let waitingAsked = false;
+  function waitingScreen() {
+    if (waiting || !global.LexWaiting) return waiting;
+    const host = document.getElementById('wc-waiting');
+    if (!host) return null;
+    waiting = global.LexWaiting.create({
+      answer: (it, body) => newsPost('em-answer', Object.assign({ chatKey: EM_QUESTIONS_KEY, turnUid: it.uid }, body)),
+      // The chat of the thing (its tile on the board, else the window's own way — openLexLink, as a link of Lex).
+      openChat: (chat) => { openLexLink(`chat/${chat}`).catch((e) => toast('The chat did not open. ' + ((e && e.message) || ''), { error: true })); },
+      openDone: () => { openDoneByLex().catch((e) => toast('The chat did not open. ' + ((e && e.message) || ''), { error: true })); },
+    });
+    host.appendChild(waiting.el);
+    return waiting;
+  }
+  // The screen over what is open: the feed of questions (or its reading), never another chat, a section or the main page.
+  function waitingSync() {
+    const host = document.getElementById('wc-waiting');
+    const on = !!waiting && (waitingLoad || (waitingAsked && state.conversationId === EM_QUESTIONS_KEY));
+    if (host) host.hidden = !on;
+    sectionEls().main.classList.toggle('is-waiting', on);
+  }
+  // The screen at once, before the first reading of the feed comes: its ladder of loading (lex-skeleton.js).
+  function waitingLoading(wanted, retry) {
+    const screen = waitingScreen();
+    if (!screen) return null;
+    screen.reset();
+    waitingLoad = true;
+    paintChatTitle(WAITING_TITLE);
+    paintHome();
+    applyHomeNow();
+    return screen.loading({ retry: () => { if (waitingLoad) retry(); }, shown: () => wanted() && waitingLoad });
+  }
+  // «↩ Ответить» under a row of the chat «Сделал Lex» (Gennady 18.12.2026, rule 4; LexWaiting.replyLine): the words go to the
+  // server as an answer of that row (em-answer, op reply) — it puts them into the chat of the thing, or says send: the page
+  // sends them itself as a word to Lex about this row, in this chat (the way of «Ask Lex»: the row's words go under the
+  // question, the line over the field is the row's).
+  function doneReplyLine(t) {
+    const key = state.conversationId;
+    if (!key || !t || !t.uid || !global.LexWaiting) return null;
+    const uid = String(t.uid);
+    const row = String(t.text || '').replace(/\s+/g, ' ').trim();
+    return global.LexWaiting.replyLine({
+      key: `${key}|${uid}`,
+      placeholder: 'Твой ответ',
+      send: (text) => newsPost('em-answer', { chatKey: key, turnUid: uid, op: 'reply', text, opId: global.LexSection.newOpId() }),
+      // → true once the word went (a word of the answer came, its end, a queue behind another answer; or 30 s with the
+      // request on its way and no refusal); false — it did not (the bubble stands «Not sent» with Retry: its error), or no
+      // request began. The head of the turn (STREAM_SERVER_TURN) is no proof: the page says it before the model answers.
+      asReply: (text) => new Promise((resolve) => {
+        if (state.conversationId !== key) { resolve(false); return; }
+        let rid = null;
+        let over = false;
+        let off = () => {};
+        let cap = 0;
+        const end = (ok) => { if (over) return; over = true; off(); clearTimeout(cap); resolve(ok); };
+        off = WcBus.subscribe((m) => {
+          if (!m || !m.requestId) return;
+          // the send of this press is the request it puts on the chat (state.requestId), the first one heard after it
+          if (!rid && m.requestId === state.requestId) rid = m.requestId;
+          if (m.requestId !== rid) return;
+          if (/^STREAM_(CHUNK|DONE|QUEUED|TOOK|BUSY)$/.test(String(m.type))) end(true);
+          else if (m.type === 'STREAM_ERROR') end(false);
+        });
+        cap = setTimeout(() => end(!!rid), 30000);
+        setReply({ quoteUid: uid, head: 'Reply to Lex', text: row, ask: { n: 1, lines: [`Lex: ${row.slice(0, 600)}`] } }, { quiet: true });
+        // a send that never began a request (another chat opened meanwhile, its words back in the draft) went nowhere
+        send(text).then(() => { if (!rid && state.requestId) rid = state.requestId; setTimeout(() => { if (!rid) end(false); }, 1500); }, () => end(false));
+      }),
+      openChat: (chat) => { openLexLink(`chat/${chat}`).catch((e) => toast('The chat did not open. ' + ((e && e.message) || ''), { error: true })); },
+    });
+  }
+  // «Сделал Lex ›»: the account's chat of what Lex did itself (lex_done_by_lex — asked at the press only), opened as a link.
+  async function openDoneByLex() {
+    const r = await newsRpc('lex_done_by_lex', {});
+    const key = r && typeof r.chat_key === 'string' ? r.chat_key : '';
+    if (!key) { toast('«Сделал Lex» ещё пуст.', { error: false }); return; }
+    await openLexLink(`chat/${key}`);
+  }
+  // The title of the chat in the bar: «Ждёт тебя» with the face of Questions in one line (WAITING_TITLE); «Обращения к
+  // базе» and under it «Extended Mind · N за сутки» — the requests of the last 24 hours (lex_em_requests_day). null — no
+  // title (any other chat).
   const daySub = (n) => (Number(n) > 0 ? `Extended Mind · ${Number(n)} за сутки` : 'Extended Mind');
   let emRequestsDay = null;
   async function countRequests() {
@@ -5339,6 +5452,13 @@
     if (!box) return;
     box.hidden = !t;
     if (!t) { box.replaceChildren(); return; }
+    // «Ждёт тебя»: the face of the section and the name in one line, as the pill of a block (В7.132).
+    if (t.face && global.LexSection) {
+      box.replaceChildren(global.LexSection.sectionFace(t.face, { size: 28 }), WcUI.el('.wc-chat-title-main', {}, [t.title]));
+      box.classList.add('has-face');
+      return;
+    }
+    box.classList.remove('has-face');
     box.replaceChildren(
       WcUI.el('.wc-chat-title-main', {}, [t.title]),
       WcUI.el('.wc-chat-title-sub', {}, [t.sub || 'Extended Mind']),
@@ -7350,6 +7470,7 @@
     takeField(newChatKey());
     if (!stay) leaveSection();
     endVisit();
+    waitingLoad = false;
     state.conversationId = null;
     WcThread.clear();
     resetMoney();
@@ -10494,6 +10615,8 @@
       ownerNames,
       // Stop under a running development task of Lex («mac:N»): the database stops it and rewrites its row.
       onDevStop: stopDevTask,
+      // A row of the chat «Сделал Lex»: «↩ Ответить» under it (doneReplyLine).
+      doneReply: (t) => doneReplyLine(t),
     });
     refreshTextModelLabel();
     WcStore.subscribe((changes) => {

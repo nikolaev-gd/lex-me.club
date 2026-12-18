@@ -383,12 +383,14 @@
   color: var(--lex-section-fg, inherit);
 }
 .lex-face.is-24 { width: 24px; height: 24px; border-radius: 6px; }
+.lex-face.is-28 { width: 28px; height: 28px; border-radius: 10px; }
 .lex-face.is-40 { width: 40px; height: 40px; border-radius: 10px; }
 .lex-face.is-48 { width: var(--lex-row-face, 48px); height: var(--lex-row-face, 48px); border-radius: 12px; }
 .lex-face.is-96 { width: 96px; height: 96px; border-radius: 18px; }
 .lex-face .lex-mark { stroke-width: 1.8; }
 /* The sizes are written here too: a host page sizes every svg (the page: 20 and a line of 1.9). */
 .lex-face.is-24 .lex-mark { width: 14px; height: 14px; }
+.lex-face.is-28 .lex-mark { width: 14px; height: 14px; }
 .lex-face.is-40 .lex-mark { width: 20px; height: 20px; }
 .lex-face.is-48 .lex-mark { width: 24px; height: 24px; }
 .lex-face.is-96 .lex-mark { width: 48px; height: 48px; }
