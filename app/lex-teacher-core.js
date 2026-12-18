@@ -2527,6 +2527,10 @@
             ? { quoteUid: chatOptions.quoteUid,
               // the piece of that message the word answers (the words selected before Reply)
               ...(typeof chatOptions.quoteText === 'string' && chatOptions.quoteText ? { quoteText: chatOptions.quoteText } : {}) } : {}),
+          // The screen the word was said on (the field over any screen, its pill — STANDARD.md В7.166; 18.12.2026): the
+          // server gives the model a note about this message (screen-note.ts checks it).
+          ...(chatOptions && chatOptions.screen && typeof chatOptions.screen === 'object' && !Array.isArray(chatOptions.screen)
+            ? { screen: chatOptions.screen } : {}),
           // The page draws the window of a button (ask:<n>, consent_windows.sql); a build that does not say so gets no button.
           ...(chatOptions && chatOptions.asks === 1 ? { asks: 1 } : {}),
           // How many attachments this message carries, when a file (not a picture) is among them

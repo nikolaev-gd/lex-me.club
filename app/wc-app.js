@@ -1570,6 +1570,8 @@
       account: () => { try { const x = WcAuth.session(); const id = (x && x.user && x.user.id) || ''; return soloWin ? `${id}:window` : id; } catch (_) { return ''; } },
     },
     em: { get held() { return emHeld; }, idOf: (chatKey) => emIdOfKey.get(chatKey) },
+    // The entry of Lex on a card of the calendar (В7.166): the word about the thing.
+    askLex: (screen, mode) => askAboutScreen(screen, mode),
     // New orders on the screen, in the window or in a tile, reads its line (lex-profi.js feedRead)
     feedRead: () => newOrdersRead(),
     has: (id) => hasSection(id),
@@ -3595,9 +3597,12 @@
   // is made only when the words are sent (send → quickCommit), by the voice — when its first words went to the model
   // (quickLanded). A press on the dimming or Escape closes the field, and no chat is made (closeQuick). On every screen of
   // an agent — its folder, its journal, its passport (boards Comp2Agent, Comp2AgentOpen) — «New chat» and the microphone
-  // start a chat with that agent; the voice — with Lex (no live voice with an agent). Nothing of the screen goes to the
-  // chat. In an open chat there is no capsule: its own field stands.
-  let quick = null;   // { home, agent, section, before } while the field stands over a dimmed screen
+  // start a chat with that agent; the voice — with Lex (no live voice with an agent). What the screen shows goes with the
+  // first word (Gennady 18.12.2026, «чат Lex на любом экране»; docs/spec/20-chat.md, «Экран при слове»): the open card of
+  // the calendar, else its day (screenNow) — a pill over the field names it, × takes it off (wc-quick.js, В7.166), the
+  // first word carries it as `meta.screen` (send); a thing an agent placed takes the word to that agent, in the chat of the
+  // thing (openThingChat). In an open chat there is no capsule: its own field stands.
+  let quick = null;   // { home, agent, section, before, screen } while the field stands over a dimmed screen
   // A chat with no field (the bot's service chat) is out of a chat for the capsule too: it has nothing to write in.
   const outOfChat = () => !!(hasPeople() && homeOnNow()) || (!!sectionOn && !profiChat)
     || (!sectionOn && isServiceKey(state.conversationId));
@@ -3647,12 +3652,18 @@
     // (Calendar kept it: the live pass of 29.11.2026): a new chat is «New chat» of the list «Chats» on the rail.
     if (global.WcQuick) WcQuick.capsule(!quick && outOfChat() && !boardOn() && !railOn());
   }
-  async function openQuick(mode) {
-    if (quick || !outOfChat()) return;
+  async function openQuick(mode, given) {
+    if (quick) return;
+    // What the screen shows goes with the word (the live voice has no field and no pill); a thing an agent placed — to it.
+    // Given by the press over the screen only — the capsule (screenNow) and the entry of a card; the pencil of a list and
+    // «New chat» of the menu start a chat of their own with nothing attached.
+    const screen = mode === 'voice' ? null : (given || null);
+    if (screen && screen.agent && screen.id) { await openThingChat(screen, mode); return; }
+    if (!outOfChat()) return;
     const agent = mode === 'voice' ? null : quickAgent();
     // What did not go from «New chat» of this agent stands in it: its screen opens, not the field over the dimming.
     if (agent && mode !== 'dictate' && hasUnsent(agentDraftKey(agent.key))) { await newAgentChat(agent); return; }
-    quick = { home: homeOnNow(), agent, section: sectionOn, before: null };
+    quick = { home: homeOnNow(), agent, section: sectionOn, before: null, screen: agent ? null : screen };
     if (agent) {
       takeField(agentDraftKey(agent.key));
     } else {
@@ -3665,7 +3676,9 @@
     // hidden): an empty field takes the draft now, so a draft kept over a reload is there.
     const kept = fieldKey && global.LexDrafts ? global.LexDrafts.get(fieldKey) : null;
     if (kept && (kept.text || kept.reply) && !WcComposer.text().trim()) fillField(kept);
-    WcQuick.open({ to: agent ? (agent.name || agent.key) : 'Lex', agent: !!agent });
+    WcQuick.open({ to: agent ? (agent.name || agent.key) : 'Lex', agent: !!agent, screen: quick.screen,
+      onDrop: () => { if (quick) quick.screen = null; console.debug('[Lex] screen: taken off the word'); } });
+    if (quick.screen) console.debug(`[Lex] screen: the field over the ${quick.screen.kind} (${quick.screen.text.length} chars)`);
     WcComposer.refresh();   // an agent's field: no live voice, the slot folds (LexComposer.paint)
     paintCapsule();
     if (mode === 'voice') { await toggleVoice(); return; }
@@ -3715,6 +3728,95 @@
     }
     if (!q.home) takeField(null);
     paintHome();
+  }
+  // ── The screen a word is said on (Gennady 18.12.2026, «чат Lex на любом экране»; docs/spec/20-chat.md, «Экран при слове»;
+  // the iPhone's ChatRoot+Screen.swift) ──────────────────────────────────────────────────────────────────────────────
+  // What the screen shows when the field over it opens: the card of a meeting or a reminder open in any calendar of the
+  // window (a tile of the board, the section), else the day of the calendar standing as the section. null — nothing to
+  // attach: the word is to Lex about anything.
+  function screenNow() {
+    const C = global.WcCalendar;
+    const open = C && C.screenOpen ? C.screenOpen() : null;
+    if (open) return open;
+    const live = sectionOn === 'calendar' && SECTIONS.calendar ? SECTIONS.calendar.live : null;
+    return live && typeof live.screen === 'function' ? live.screen() : null;
+  }
+  // The entry of Lex on a card (wc-calendar.js lexEntry): the field over the card with its pill, or the thing's chat.
+  function askAboutScreen(screen, mode) {
+    if (!screen) return;
+    const go = screen.agent && screen.id ? openThingChat(screen, mode) : openQuick(mode === 'dictate' ? 'dictate' : 'type', screen);
+    Promise.resolve(go).catch((e) => console.warn('[wc] screen:', e && e.message));
+  }
+  // The chats of things an agent placed, this tab's (frames of the board share it): their head names the agent and the
+  // thing, a press opens the thing's card. sessionStorage — one for the window and its frames.
+  const THINGS_KEY = 'lex.thingChats';
+  function thingsKept() { try { return JSON.parse(global.sessionStorage.getItem(THINGS_KEY) || '{}') || {}; } catch (_) { return {}; } }
+  function thingKeep(chatKey, t) {
+    const all = thingsKept();
+    all[chatKey] = t;
+    const keys = Object.keys(all);
+    for (const k of keys.slice(0, Math.max(0, keys.length - 30))) delete all[k];
+    try { global.sessionStorage.setItem(THINGS_KEY, JSON.stringify(all)); } catch (_) { /* memory only */ }
+  }
+  // The head of a chat of a thing (as the iPhone's AgentChatHead, board A3): «Календарь · Позвонить в банк»; a press — the
+  // card of the thing (known when it was opened from it in this tab). A chat of «Календарь» opened from a list — the same
+  // words by its title, the press its own. null — no such chat.
+  function thingHead(data) {
+    if (!data || !data.chatKey || !data.agent || !data.agent.key) return null;
+    const t = thingsKept()[String(data.chatKey)];
+    if (t && t.title) return { words: `${t.agentName || data.agent.name || t.agent} · ${t.title}`, open: embed ? null : () => openThingCard(t) };
+    if (data.agent.key === 'calendar' && data.title && data.title !== 'New chat') return { words: `${data.agent.name || 'Календарь'} · ${data.title}`, open: null };
+    return null;
+  }
+  // The card of a thing of the calendar, from the head of its chat: the calendar on it (the board first), its card open.
+  function openThingCard(t) {
+    const lex = { kind: 'calendar', chatKey: CALENDAR_KEY, item: String(t.id) };
+    boardFirst({ section: 'calendar', reveal: lex }, () => showSection('calendar', { enter: (live) => live.reveal(lex) })
+      .catch((e) => console.warn('[wc] thing card:', e && e.message)));
+  }
+  // The live frame of the board holding that chat (its field takes the cursor, its draft the words), or null.
+  function liveAppOf(key) {
+    for (const f of document.querySelectorAll('iframe')) {
+      try { const a = f.contentWindow && f.contentWindow.WcApp; if (a && a.embedKey && a.embedKey() === key) return { app: a, el: f }; } catch (_) { /* another origin */ }
+    }
+    return null;
+  }
+  // The chat of a thing an agent placed (a reminder of «Календарь»): the base finds it or makes it with no word
+  // (folder-agents op item), it opens as a row of «All» opens a chat of an agent, and its field takes the cursor (or the
+  // dictation). There the agent changes the thing by Gennady's word and keeps his rule. One press at a time.
+  let thingPress = 0;
+  async function openThingChat(s, mode) {
+    const press = ++thingPress;
+    if (quick) await closeQuick();
+    let out = null;
+    try {
+      out = await agentsCall({ op: 'item', agent: s.agent, item: String(s.id), title: String(s.title || '').slice(0, 120) });
+    } catch (e) {
+      console.warn('[wc] thing chat:', e && e.message);
+    }
+    if (press !== thingPress) return;
+    const key = out && typeof out.chatKey === 'string' ? out.chatKey : '';
+    if (!key) { toast(`The chat of «${s.title}» did not open.`, { error: true }); return; }
+    const name = (out && typeof out.name === 'string' && out.name) || s.agent;
+    console.debug(`[Lex] screen: the chat of the ${s.kind} of ${s.agent} — ${out.made ? 'made' : 'found'}`);
+    thingKeep(key, { kind: s.kind, id: String(s.id), title: s.title, agent: s.agent, agentName: name });
+    const agent = { key: s.agent, name };
+    const focus = async () => {
+      // The chat's field once the chat stands: here, or in its frame on the board.
+      for (let i = 0; i < 30 && press === thingPress; i += 1) {
+        if (!embed && profiChat && profiChat.data && profiChat.data.chatKey === key) {
+          if (mode === 'dictate') WcComposer.dictate(); else WcComposer.focus({ raiseKeyboard: true });
+          return;
+        }
+        const live = liveAppOf(key);
+        if (live && live.app.embedFocus) { try { live.el.focus(); live.app.embedFocus(); } catch (_) { /* the frame is going */ } return; }
+        await new Promise((resolve) => setTimeout(resolve, 150));
+      }
+    };
+    // On the board its tile's head is the pill of a chat of an agent (В7.132): the agent, the thing after it under the mouse.
+    await boardFirst({ ref: { kind: 'folder_message', chatKey: key, agent: s.agent, title: s.title } },
+      () => openAgentBeside(agent, key).catch((e) => toast('The chat did not open. ' + ((e && e.message) || ''), { error: true })));
+    await focus();
   }
   // The buttons of the sections: from what this device kept, then as the server names them.
   // Every section the server names is then built and its list read (warm), so its first
@@ -5711,7 +5813,9 @@
     // What the pill of the head says after the name under the mouse (В7.132): a person — his position (the row's own
     // `position`, written by Gennady; none yet — nothing), a chat with an agent — its topic, an order — its title.
     const about = kind === 'person' ? String(data.position || '') : kind === 'agent' || kind === 'order' ? String(data.title || '') : '';
-    return { kind, chatKey: String(data.chatKey), person: data.ref ? String(data.ref) : null, name: String(data.client || data.title || ''), photo: data.photo || null, sub, agent: ag, about };
+    // The chat of a thing an agent placed: «Календарь · Позвонить в банк» (thingHead).
+    const thing = kind === 'agent' ? thingHead(data) : null;
+    return { kind, chatKey: String(data.chatKey), person: data.ref ? String(data.ref) : null, name: thing ? thing.words : String(data.client || data.title || ''), photo: data.photo || null, sub, agent: ag, about };
   }
   // The press of the head of the open chat (lex-profi.js personOpen, bar): the screen opens or closes. null in a frame.
   function whoScreen() {
@@ -5871,9 +5975,14 @@
     const { link, who } = profiEls();
     if (!profiChat || !profiChat.data) return;
     const bar = profiChat.bar();
+    // The chat of a thing an agent placed (18.12.2026): the agent and the thing in the head, a press — the thing's card.
+    const thing = thingHead(profiChat.data);
+    const named = thing && bar.person.querySelector('.lex-profi-person-name');
+    if (named) named.textContent = thing.words;
     // The photo and the name are one button: the card of this person (lex-person.js, В7.41).
-    paintPersonHead([...bar.person.childNodes],
-      { open: bar.open || null, label: (bar.who || 'Client') + '. Open the card of the person' });
+    paintPersonHead([...bar.person.childNodes], thing && thing.open
+      ? { open: thing.open, label: `${thing.words}. Open the card` }
+      : { open: bar.open || null, label: (bar.who || 'Client') + '. Open the card of the person' });
     link.replaceChildren(...(bar.link ? [bar.link] : []));
     // The search in the chat (wc-find.js): a chat of a person, a group or an order — not a task chat of an agent.
     if (global.WcFind) WcFind.setAvailable(profiChat.data.kind !== 'agent' && !isServiceKey(state.conversationId));
@@ -7417,15 +7526,13 @@
     if (!G || (opts && (opts.mode || opts.opId || opts.pickFrom || (opts.images && opts.images.length) || (opts.files && opts.files.length)))) return false;
     if (reply || (global.WcAttach && WcAttach.count() > 0)) return false;
     if (quick ? quick.agent : (profiChat || state.conversationId || !WcThread.isEmpty())) return false;
+    // A command (18.12.2026): «напиши Маркетологу: …», «напиши Коле …», «найди чат про NDA» (commandByWords).
+    const cmd = G.command ? G.command(text) : null;
+    if (cmd && await commandByWords(cmd, String(text))) return true;
     const ask = G.ask(text);
     if (!ask) return false;
     const t0 = performance.now();
-    const live = ensureSection('agents');
-    let agents = live && live.agentsAll ? live.agentsAll() : [];
-    if (live && !agents.length && live.readList) {
-      await live.readList().catch((e) => console.warn('[wc] agents:', e && e.message));
-      agents = live.agentsAll();
-    }
+    const agents = await agentsKnown();
     const agent = G.pick(agents, ask.name, (a) => a.name || a.key);
     let go = null;
     if (agent) {
@@ -7447,6 +7554,139 @@
     console.debug(`[Lex] go by words: the chat stands in ${Math.round(performance.now() - t0)} ms`);
     return true;
   }
+  // The agents of the section «Agents», read once if the page has none yet.
+  async function agentsKnown() {
+    const live = ensureSection('agents');
+    let agents = live && live.agentsAll ? live.agentsAll() : [];
+    if (live && !agents.length && live.readList) {
+      await live.readList().catch((e) => console.warn('[wc] agents:', e && e.message));
+      agents = live.agentsAll();
+    }
+    return agents;
+  }
+  // The people of «All» the page holds: their rows with a chat.
+  const personRows = () => ((flow.feed.answer && flow.feed.answer.rows) || []).filter((r) => r && r.kind === 'person' && r.line && !r.archived);
+  const personPlace = (row) => (row && row.line ? (row.line.source === 'profi' && row.line.order ? `order/${row.line.order}` : row.line.chatKey ? `chat/${row.line.chatKey}` : null) : null);
+  // ── Commands said in words from anywhere (Gennady 18.12.2026, «чат Lex на любом экране»; docs/spec/20-chat.md, «Команды
+  // словами»; the rule — lex-go-words.js `command`, `split`, `rest`; the iPhone's ChatRoot+GoWords.swift `commandByWords`).
+  // «напиши Маркетологу: …» — the agent's new chat opens and the words go into it as its first word; «напиши Коле …» —
+  // his chat opens with the words in its field, nothing is sent (the arrow is a word to Lex, the hold — to him); «найди чат
+  // про NDA» — one chat answers: it opens; several: a sheet of their rows to press (five, then «All N in People»); none —
+  // the words go to Lex. Nothing is asked of the server to decide: the lists are those the page holds. → true: done.
+  async function commandByWords(cmd, raw) {
+    const G = global.LexGoWords;
+    if (cmd.do === 'write') {
+      const agents = await agentsKnown();
+      const toAgent = G.split(agents, cmd, (a) => a.name || a.key, raw);
+      if (toAgent) {
+        const a = toAgent.item;
+        console.debug(`[Lex] words: write to the agent ${a.key} (${toAgent.body.length} chars)`);
+        if (global.LexDrafts) global.LexDrafts.put(newChatKey(), { text: '', reply: null, attach: null });
+        if (quick) await closeQuick();
+        await newAgentChat({ key: a.key, name: a.name || a.key, profile: a.profile || null, talk: a.talk || null });
+        // Its first word, as its arrow sends it (the chat is made by it).
+        await send(toAgent.body, {});
+        return true;
+      }
+      if (cmd.agent) return false;
+      const toPerson = G.split(personRows(), cmd, (r) => r.title || r.line.title || '', raw);
+      const place = toPerson && personPlace(toPerson.item);
+      const key = toPerson && toPerson.item.line.chatKey ? String(toPerson.item.line.chatKey) : null;
+      if (!place || !key) return false;
+      console.debug(`[Lex] words: a draft to a person (${toPerson.body.length} chars), not sent`);
+      if (global.LexDrafts) global.LexDrafts.put(newChatKey(), { text: '', reply: null, attach: null });
+      if (quick) await closeQuick();
+      // The words stand in his field: a live frame of the board takes them into its draft, else the draft of his chat.
+      const draft = { text: toPerson.body, reply: null, attach: null };
+      const live = liveAppOf(key);
+      if (live && live.app.embedDraft) live.app.embedDraft(() => draft);
+      else if (global.LexDrafts) global.LexDrafts.put(key, draft);
+      await openLexLink(place);
+      return true;
+    }
+    if (cmd.do === 'find') {
+      const found = chatsFound(cmd.query);
+      console.debug(`[Lex] words: find a chat — ${found.length} answer`);
+      if (!found.length) return false;
+      if (global.LexDrafts) global.LexDrafts.put(newChatKey(), { text: '', reply: null, attach: null });
+      if (quick) await closeQuick();
+      if (found.length === 1) openRowByWords(found[0]);
+      else showChatsFound(cmd.query, found);
+      return true;
+    }
+    return false;
+  }
+  // The chats of «All» the words of a search answer: every word in the title, the line or the person's name — as said
+  // («NDA»), or by its stem («Лизой» — «Лиза»).
+  function chatsFound(query) {
+    const G = global.LexGoWords;
+    const said = G.words(query);
+    if (!said.length) return [];
+    const rows = (flow.feed.answer && flow.feed.answer.rows) || [];
+    return rows.filter((r) => {
+      if (!r || r.archived || !['person', 'agent', 'lex'].includes(r.kind)) return false;
+      const has = G.words([r.title, r.sub, r.line && r.line.title, r.line && r.line.client, r.agent && r.agent.name].filter(Boolean).join(' '));
+      return said.every((w) => has.some((h) => h.includes(w) || (G.stem && G.stem(w, h) > 0)));
+    });
+  }
+  // A row of «All» opened as its press opens it.
+  function openRowByWords(r) {
+    if (r.kind === 'person') { const place = personPlace(r); if (place) openLexLink(place).catch((e) => console.warn('[wc] words open:', e && e.message)); return; }
+    if (r.kind === 'agent') {
+      const agent = String((r.agent && r.agent.key) || (r.face && r.face.agent) || '');
+      const who = { key: agent, name: (r.agent && r.agent.name) || agent };
+      if (agent) boardFirst({ ref: { kind: 'folder_message', chatKey: String(r.key), agent, title: who.name } },
+        () => openAgentBeside(who, String(r.key)).catch((e) => toast('The chat did not open. ' + ((e && e.message) || ''), { error: true })));
+      return;
+    }
+    if (r.kind === 'lex') {
+      const id = String(r.key);
+      boardFirst({ ref: listedRef({ kind: 'lex', chatKey: id, title: 'Chat' }) },
+        () => { openConversation(id, { back: mainTarget() || undefined }).catch((e) => console.warn('[wc] words open:', e && e.message)); });
+    }
+  }
+  // Several chats answer: the first five as rows to press in a sheet (an answer with links to press); more than five — the
+  // sixth row is the list of the drawer with that search.
+  function showChatsFound(query, rows) {
+    let close = () => {};
+    const list = document.createElement('div');
+    list.className = 'wc-found-chats';
+    // A row: the title 16/600, the line 14 --fg-muted, 56 high (as the iPhone's FoundChatsSheet); a press closes the sheet
+    // and opens the chat as its row of «All» does.
+    const line = (title, sub, open, id) => {
+      const n = document.createElement('button');
+      n.type = 'button';
+      n.className = 'wc-found-chat';
+      n.dataset.id = id;
+      const t = document.createElement('span');
+      t.className = 'wc-found-chat-title';
+      t.textContent = title;
+      n.appendChild(t);
+      if (sub) {
+        const l = document.createElement('span');
+        l.className = 'wc-found-chat-sub';
+        l.textContent = sub;
+        n.appendChild(l);
+      }
+      n.addEventListener('click', () => { close(); open(); });
+      return n;
+    };
+    for (const r of rows.slice(0, 5)) list.appendChild(line(String(r.title || (r.line && r.line.title) || 'Chat'), String(r.sub || '').replace(/\s+/g, ' ').trim(), () => openRowByWords(r), String(r.key)));
+    if (rows.length > 5) {
+      list.appendChild(line(`All ${rows.length} in People`, `The search «${query}»`, () => {
+        WcSidebar.toggle(true);
+        setTimeout(() => {
+          const field = document.querySelector('.lex-flow-search input');
+          if (!field) return;
+          field.value = query;
+          field.dispatchEvent(new Event('input', { bubbles: true }));
+          field.focus();
+        }, 300);
+      }, 'all'));
+    }
+    const sheet = WcUI.sheet('wc-msg-sheet', `Chats: «${query}»`, [list], null);
+    close = () => { const host = document.getElementById('wc-msg-sheet'); if (sheet && typeof sheet.close === 'function') sheet.close(); else if (host) { host.hidden = true; host.replaceChildren(); } };
+  }
   async function send(text, opts) {
     // The line of Edit stands over the field: the arrow edits that message at the person (19.11.2026).
     if (reply && reply.editUid) { await (reply.editTurn ? sendEdit(text) : submitEdit(text)); return; }
@@ -7459,6 +7699,8 @@
     }
     // «открой Маркетолога» from an empty new chat: that chat at once, no turn of the model (goByWords).
     if (await goByWords(text, opts)) return;
+    // The screen of the field over it (its pill, В7.166) goes with this word, if × did not take it off: the first word only.
+    const screen0 = quick && quick.screen && !(opts && (opts.opId || opts.mode)) ? quick.screen : null;
     // Sent from the field over a dimmed screen (В7.64): the screen becomes the new chat first, then the words go to it.
     if (quick) await quickCommit();
     // The field took the words before the page gave it to a chat (a tile's frame opening its chat, 12.12.2026): the words
@@ -7729,6 +7971,8 @@
         // Reply in an order chat: the message this word to Lex answers (В7.26).
         quoteUid: quoteNow,
         quoteText: pieceNow ? pieceNow.text : null,
+        // The screen the word was said on (the pill over the field, В7.166; the server's screen-note.ts).
+        screen: screen0,
       });
       // The first message is what mints the key. Adopt it so the next message
       // in this conversation lands in the same thread — only on the screen of the press: the person may have left it for
@@ -10349,7 +10593,7 @@
     });
     watchFieldProfile();
     WcQuick.init({
-      onCapsule: (mode) => { openQuick(mode).catch((e) => console.warn('[wc] quick:', e && e.message)); },
+      onCapsule: (mode) => { openQuick(mode, mode === 'voice' ? null : screenNow()).catch((e) => console.warn('[wc] quick:', e && e.message)); },
       onClose: () => { closeQuick().catch((e) => console.warn('[wc] quick close:', e && e.message)); },
     });
     paintCapsule();

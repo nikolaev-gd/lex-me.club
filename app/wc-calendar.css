@@ -697,3 +697,38 @@ button.wc-cal-row-words { padding: 0; border: 0; background: transparent; color:
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
+
+/* The entry of Lex on a card (STANDARD.md В7.166, «Вход Lex на листе»; 18.12.2026, «чат Lex на любом экране»): the
+ * microphone and the keyboard, as the right block of the strip (В7.143) — 136 × 56, radius 18, --bg-raised with a frame
+ * of --line — the last thing of the card, at its right edge, 14 over the bottom while the card scrolls under it. A press — the
+ * word about the thing (wc-calendar.js lexEntry → wc-app.js askAboutScreen). */
+.wc-cal-lex {
+  position: sticky;
+  bottom: 14px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  width: 136px;
+  height: 56px;
+  box-sizing: border-box;
+  align-self: flex-end;
+  margin-top: 10px;
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-lg);
+}
+.wc-cal-lex-btn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  cursor: pointer;
+}
+.wc-cal-lex-btn:hover { border-radius: 12px; background: var(--bg-hover); }

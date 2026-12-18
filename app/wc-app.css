@@ -1908,6 +1908,66 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   line-height: 16px;
 }
 .wc-quick-to-pill > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* The pill of the attached screen (STANDARD.md В7.166; Gennady 18.12.2026, «чат Lex на любом экране», board A2): where the
+ * plate stands, 8 over the field — 32 high, radius 8, --bg-raised, a frame of 1 --line-strong; the mark 16, through 8 the
+ * words 14/500 --fg on one line, through 8 × in a place 28 (its zone 44); 10 at the left, 2 at the right; 300 at most.
+ * × takes the screen off the word: the plate comes back (wc-quick.js). */
+.wc-quick-screen {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 300px;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0 2px 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--bg-raised);
+  color: var(--fg);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+.wc-quick-screen-words { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wc-quick-screen-x {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fg-soft);
+  cursor: pointer;
+}
+.wc-quick-screen-x::before { content: ''; position: absolute; inset: -8px; }
+.wc-quick-screen-x:hover { color: var(--fg); }
+/* «найди чат про …», several answer (wc-app.js showChatsFound; the iPhone's FoundChatsSheet): their rows as buttons in the
+ * sheet — the title 16/600, the line 14 --fg-muted, 56 high, the whole row pressed. */
+.wc-found-chats { display: flex; flex-direction: column; padding: 4px 0; }
+.wc-found-chat {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  min-height: 56px;
+  box-sizing: border-box;
+  padding: 6px 16px;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.wc-found-chat:hover { border-radius: 10px; background: var(--bg-hover); }
+.wc-found-chat-title, .wc-found-chat-sub { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wc-found-chat-title { font-size: 16px; font-weight: 600; line-height: 22px; }
+.wc-found-chat-sub { color: var(--fg-muted); font-size: 14px; line-height: 20px; }
 /* The keys under the field: a window with a keyboard on the desk only. */
 .wc-quick-keys {
   display: flex;

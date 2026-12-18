@@ -164,6 +164,9 @@
       alertsAuto: j.alerts_auto === true,
       allDayReminder: j.all_day_reminder === true,
       version: j.version != null ? Number(j.version) : null,
+      // The agent of the base that placed it (18.12.2026, «чат Lex на любом экране»: the word said over it goes to that
+      // agent, in the chat of the thing — wc-app.js openThingChat); none — Gennady's own, the word goes to Lex.
+      agent: typeof j.agent === 'string' && /^[a-z0-9-]{1,40}$/.test(j.agent) ? j.agent : null,
     };
   }
   const isGoogle = (e) => e.source === 'google' || e.kind === 'google';
@@ -281,6 +284,8 @@
     cross: ['M6 6l12 12', 'M18 6L6 18'],
     minus: ['M5 12h14'],
     undo: ['M9 14L4 9l5-5', 'M4 9h11a5 5 0 0 1 0 10h-3'],
+    mic: ['M12 2a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V5a3 3 0 0 1 3-3z', 'M19 10v1a7 7 0 0 1-14 0v-1', 'M12 18v4'],
+    keyboard: ['M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z', 'M6 10h.01', 'M10 10h.01', 'M14 10h.01', 'M18 10h.01', 'M7 14h10'],
   };
   const mark = (name, size) => S().markSvg(PATHS[name] || PATHS.calendar, size || 16, 2);
   const svgText = (name) => mark(name, 20).outerHTML;
@@ -856,6 +861,39 @@
     else w = `${m} ${m === 1 ? 'minute' : 'minutes'} before`;
     return m && m < 1440 && start ? `${w} · ${hm(new Date(start.getTime() - m * 60000))}` : w;
   }
+
+  // ── The screen a word is said on (Gennady 18.12.2026, «чат Lex на любом экране»; docs/spec/20-chat.md, «Экран при
+  // слове»; the iPhone's LexScreen.swift) ─────────────────────────────────────────────────────────────────────────
+  // The field over the calendar carries what it shows: the open card of a meeting or a reminder, else the day. The screen
+  // names its thing itself, with its number (`id`) and the agent that placed it; the words are those the card shows. The
+  // field shows it as a pill (wc-quick.js), the first word to Lex carries it (`meta.screen`, the server's screen-note.ts).
+  const SCREEN_TEXT_MAX = 2000;
+  function screenOf(e) {
+    if (!e) return null;
+    const kind = e.kind === 'reminder' ? 'reminder' : e.kind === 'alarm' ? 'alarm' : 'meeting';
+    const what = kind === 'reminder' ? 'Напоминалка' : kind === 'alarm' ? 'Будильник' : 'Встреча';
+    const lines = [`${what}: ${e.title || 'без названия'}`];
+    const time = e.allDay || e.allDayReminder ? ' · на день' : kind === 'meeting' ? ` · ${hm(e.start)}–${hm(endOf(e))}` : ` · ${hm(e.start)}`;
+    lines.push(`Когда: ${dayWords(e.start)}${time}`);
+    if (e.person && e.person.name) lines.push(`Человек: ${e.person.name}`);
+    if (e.deal) lines.push(`Дело: ${e.deal}`);
+    if (e.done) lines.push('Отмечена сделанной.');
+    if (e.details) lines.push(`Подробности:\n${e.details}`);
+    const from = e.origin ? originWords(e.origin) : null;
+    if (from) lines.push(`Откуда: ${from}${e.origin.quote ? ` — «${e.origin.quote}»` : ''}`);
+    return { kind, id: e.item || e.id, title: e.title || headline(e), place: 'Calendar',
+      text: lines.join('\n').slice(0, SCREEN_TEXT_MAX), agent: e.agent || null };
+  }
+  // The day of the calendar: its date, its meetings and reminders by time.
+  function screenOfDay(day, events) {
+    const list = (events || []).filter((e) => sameDay(e.start, day)).sort((a, b) => a.start - b.start).slice(0, 30);
+    const date = dayWords(day);
+    const lines = list.map((e) => `${e.allDay || e.allDayReminder ? 'на день' : hm(e.start)} · ${e.kind === 'reminder' ? 'напоминалка' : e.kind === 'alarm' ? 'будильник' : 'встреча'} «${e.title || headline(e)}»${e.done ? ' (сделана)' : ''}`);
+    return { kind: 'day', id: dayKey(day), title: `Calendar · ${date}`, place: 'Calendar',
+      text: (list.length ? `День ${date}:\n${lines.join('\n')}` : `День ${date}: ничего не стоит.`).slice(0, SCREEN_TEXT_MAX), agent: null };
+  }
+  // The card opened last, of whichever calendar (the section, a tile of the board): what it shows while it stands.
+  let lastCard = null;
 
   function createSection(deps) {
     let view = 'day';
@@ -1554,8 +1592,30 @@
       const body = frame.push({ id: 'card', title: e.kind === 'reminder' ? 'Reminder' : e.kind === 'alarm' ? 'Alarm' : isGoogle(e) ? 'Google Calendar' : 'Meeting' });
       body.classList.add('wc-cal-body');
       card = { body, e, draft: draftOf(e), isNew: false, open: -1, src: false, cancelled: !!(opts && opts.cancelled), alerts: null };
+      lastCard = cardScreen;
       paintCard();
       tickCard();
+    }
+    // What the card on the screen shows (the field over it attaches it); null — no card stands.
+    function cardScreen() {
+      return card && !card.isNew && frame.screen === 'card' && frame.isShown() && frame.el.isConnected ? screenOf(card.e) : null;
+    }
+    // The entry of Lex on the card (STANDARD.md В7.166, «Вход Lex на листе»): the microphone and the keyboard, as the right
+    // block of the strip, at the bottom right of the card; a press — the field over the card with its pill, or the chat of
+    // the thing with the agent that placed it (deps.ask → wc-app.js askAboutScreen).
+    function lexEntry(e) {
+      const box = make('div', 'wc-cal-lex');
+      const button = (name, label, mode) => {
+        const b = make('button', 'wc-cal-lex-btn');
+        b.type = 'button';
+        b.title = label;
+        b.setAttribute('aria-label', label);
+        b.appendChild(mark(name, 22));
+        b.addEventListener('click', () => deps.ask(screenOf(e), mode));
+        return b;
+      };
+      box.append(button('mic', 'Talk about this', 'dictate'), button('keyboard', 'Write about this', 'type'));
+      return box;
     }
     function openNew(kind) {
       const e = newEvent(kind);
@@ -1735,6 +1795,7 @@
         add.addEventListener('click', () => create(add));
         box.appendChild(add);
       } else if (!ro && e.item && !card.cancelled) box.appendChild(deleteButton(e));
+      if (!isNew && typeof deps.ask === 'function') box.appendChild(lexEntry(e));
       card.body.replaceChildren(box);
       card.body.scrollTop = top;
     }
@@ -2276,6 +2337,12 @@
       },
       // «New event» from a tile's menu (wc-app.js): a new meeting on the chosen day, in the same tile.
       add() { openNew('meeting'); },
+      // What this calendar shows for the field over it (В7.166): the open card, else the day; null — neither on the screen.
+      screen() {
+        const c = cardScreen();
+        if (c) return c;
+        return frame.isShown() && frame.screen === 'home' && view === 'day' ? screenOfDay(selected, data ? data.events : []) : null;
+      },
       // A tile of before (2026-12-09…15) pulled out of the switcher of the old calendar (`at`: 'calendar' | 'reminders'):
       // the switcher is gone — the tile is the calendar on its day, the reminders of the day under its meetings.
       fix() {},
@@ -2329,7 +2396,10 @@
 
   global.WcCalendar = {
     // msOf — the one reading of a time of the calendar ({at, ms}, an ISO string or a number) for every tile of the board.
-    msOf, createSection, eventCard, allDayLine, hoursGrid, hoursScale, dayButton, monthGrid, widget, eventOf, headline, dayWords, dayTitle, spanWords,
+    msOf, createSection, screenOf, screenOfDay,
+    // The card open last in any calendar of the window, while it stands (the field over it attaches it), else null.
+    screenOpen: () => (lastCard ? lastCard() : null),
+    eventCard, allDayLine, hoursGrid, hoursScale, dayButton, monthGrid, widget, eventOf, headline, dayWords, dayTitle, spanWords,
     repeatWords, stepWords, sentWord, placesOf,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1814,6 +1814,12 @@
         // Reply in an order chat: the message this word to Lex answers, by its turn (В7.26); quoteText — the piece of it.
         ...(typeof m.quoteUid === 'string' && m.quoteUid ? { quoteUid: m.quoteUid,
           ...(typeof m.quoteText === 'string' && m.quoteText ? { quoteText: m.quoteText } : {}) } : {}),
+        // The screen the word was said on (the field over any screen, its pill — STANDARD.md В7.166; 18.12.2026): what screen,
+        // the thing and its number, the text seen. The server gives the model a note about this message (screen-note.ts).
+        ...(m.screen && typeof m.screen === 'object' && typeof m.screen.kind === 'string' && m.screen.title ? { screen: {
+          kind: m.screen.kind, title: String(m.screen.title).slice(0, 200), place: String(m.screen.place || ''),
+          text: String(m.screen.text || '').slice(0, 2000),
+          ...(m.screen.id ? { id: String(m.screen.id) } : {}), ...(m.screen.agent ? { agent: String(m.screen.agent) } : {}) } } : {}),
         // How many attachments the message carries, when a file is among them, and the records of the
         // files (lex-file-attach.js): the server names them to the model before it speaks.
         ...(attachCount ? { attachments: attachCount, files } : {}),

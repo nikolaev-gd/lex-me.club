@@ -117,5 +117,73 @@
     return twice ? null : best;
   }
 
-  global.LexGoWords = { ask, fit, pick, words, fold };
+  // ── Commands said in words from anywhere (Gennady 18.12.2026, «чат Lex на любом экране»: «давай напишем такому-то
+  // агенту — он под капотом сразу определяет, какому агенту, и открывает меня в его чате»; «напиши такому человеку —
+  // открывает чат этого человека»; «найди мне такой-то чат»). No turn of the model for the obvious; everything unclear — to
+  // Lex as before.
+  //
+  //   LexGoWords.command(text) → { do: 'write', agent, words, skip } — «напиши [агенту] <имя>[:] <текст>»: the words after
+  //                              the verb (the name and the text, folded), how many words of the text come before them;
+  //                              { do: 'find', query } — «найди чат [про|о|с] <что>»: the words of the search as said;
+  //                              null — not a command
+  //   LexGoWords.split(list, cmd, nameOf) → { item, body } — the longest start of the words (3, 2, 1) that names one item of
+  //                              the list, and the text after it as said; null — no item, or no text after the name
+  //   LexGoWords.rest(text, n)  → the text after its n-th word, as said (the separators «: , . — -» after it dropped)
+  const WRITE = new Set(['напиши', 'написать', 'напишите', 'пиши', 'отправь', 'отправить', 'передай', 'передать', 'write', 'send', 'tell']);
+  const FIND = new Set(['найди', 'найти', 'найдите', 'поищи', 'поиск', 'find', 'search']);
+  const CHAT = new Set(['чат', 'чаты', 'чата', 'переписку', 'переписка', 'переписки', 'диалог', 'разговор', 'chat', 'chats']);
+  const ABOUT = new Set(['про', 'о', 'об', 'обо', 'где', 'с', 'со', 'по', 'about', 'with', 'на', 'тему', 'мне', 'me']);
+  const WRITE_TO = new Set(['агенту', 'агент', 'агента', 'agent', 'to', 'в', 'чат', 'чате']);
+  const MAX_COMMAND = 2000;
+
+  function rest(text, n) {
+    const raw = String(text == null ? '' : text);
+    const re = /[\p{L}\p{N}]+/gu;
+    let m;
+    let k = 0;
+    let end = 0;
+    while (k < n && (m = re.exec(raw)) !== null) { k += 1; end = m.index + m[0].length; }
+    if (k < n) return '';
+    return raw.slice(end).replace(/^[\s:,.;—–-]+/u, '').trim();
+  }
+
+  function command(text) {
+    const raw = String(text == null ? '' : text);
+    if (!raw.trim() || raw.length > MAX_COMMAND) return null;
+    const w = words(raw);
+    let i = 0;
+    while (i < w.length && LEAD.has(w[i])) i += 1;
+    if (i >= w.length) return null;
+    if (WRITE.has(w[i])) {
+      let j = i + 1;
+      let agent = false;
+      while (j < w.length && WRITE_TO.has(w[j])) { if (AGENT.has(w[j])) agent = true; j += 1; }
+      if (w.length - j < 2) return null;
+      return { do: 'write', agent, words: w.slice(j), skip: j };
+    }
+    if (FIND.has(w[i])) {
+      let j = i + 1;
+      while (j < w.length && ABOUT.has(w[j])) j += 1;
+      if (j >= w.length || !CHAT.has(w[j])) return null;
+      j += 1;
+      while (j < w.length && ABOUT.has(w[j])) j += 1;
+      const query = rest(raw, j).replace(/[?!.]+$/u, '').trim();
+      return query ? { do: 'find', query } : null;
+    }
+    return null;
+  }
+
+  function split(list, cmd, nameOf, raw) {
+    if (!cmd || cmd.do !== 'write') return null;
+    for (let k = Math.min(MAX_NAME, cmd.words.length - 1); k >= 1; k -= 1) {
+      const item = pick(list, cmd.words.slice(0, k), nameOf);
+      if (!item) continue;
+      // «напиши Коле, что встреча в пять» — the words to Коля are «встреча в пять».
+      const body = rest(raw, cmd.skip + k).replace(/^что\s+/iu, '');
+      return body ? { item, body: body.charAt(0).toUpperCase() + body.slice(1) } : null;
+    }
+    return null;
+  }
+
+  global.LexGoWords = { ask, fit, pick, words, fold, stem, command, split, rest };
 })(typeof window !== 'undefined' ? window : globalThis);

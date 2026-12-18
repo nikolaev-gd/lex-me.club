@@ -17,6 +17,8 @@
 //   has(id)             the account has that section
 //   settings()          what the screen of the settings needs (wc-settings.js): the account, rpc, kept, onSignOut
 //   lists()             the lists of chats of the board (wc-messenger.js): «Archived» and «Waiting» of one of them
+//   askLex(screen, mode) the entry of Lex on a card of the calendar (В7.166): the word about what the screen shows — the
+//                       field over it with its pill, or the chat of the thing with its agent (wc-app.js askAboutScreen)
 // gives:
 //   build(id, place) → the section itself (show, hide, destroy, el …): the page puts it where it wants
 //   put(id, place)   → a section standing in place.host: { id, el, live, show(opts), hide(), destroy() }. show(opts):
@@ -196,6 +198,8 @@
         kept: (span) => base.kept('calendar', span),
         head: p.head,
         tabs: ui.tabs,
+        // The entry of Lex on a card (В7.166): the word about the thing — the field over it, or the chat of its agent.
+        ...(typeof base.askLex === 'function' ? { ask: (screen, mode) => base.askLex(screen, mode) } : {}),
       }),
       em: (p, place) => createEm({
         ...place,
