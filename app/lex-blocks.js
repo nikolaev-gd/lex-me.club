@@ -51,7 +51,7 @@
 //        o.emptyText; o.pulled(id, on, spec)
 //      → { el, layout, setLayout(l), refresh(), light(id), activate(id), active, press(e, spec, src), busy, setLocked(on),
 //          lexUp, raiseLex(on), swapLex(), fold(), lexAnswered(), unfocus(), keysHome() }
-//   LexBlocks.store({ place, def, read(show, key), peek(key), put(body), signals, dry, onLayout(l), onReady(), refused(why) })
+//   LexBlocks.store({ place, def, home(), read(show, key), peek(key), put(body), signals, dry, onLayout(l), onReady(), refused(why) })
 //        → { layout, ready, key, load(), change(l, label), watch(), unwatch() }
 (function (global) {
   'use strict';
@@ -1042,8 +1042,20 @@
     const written = (v) => isObj(v) && v.rev != null;
     const dry = () => !!(o.dry && o.dry());
     const isReady = () => { if (!ready) { ready = true; if (o.onReady) o.onReady(); } };
+    // A place is never empty (Gennady 18.12.2026, after the first release: Agents stood black, nothing to carry): a layout
+    // with no blocks shows the main block of its place (o.home(): People — Messengers, Agents — the list of agents, an own
+    // space — its first block as this device saw it), at once and not written; Main has none — its quiet line.
+    function filled(l) {
+      if (!l || (Array.isArray(l.blocks) && l.blocks.some((c) => Array.isArray(c) && c.length))) return l;
+      let h = null;
+      try { h = o.home ? o.home() : null; } catch (_) { h = null; }
+      if (!h || !h.id) return l;
+      const out = Object.assign({}, l, { blocks: [[Object.assign({}, h)]], active: h.id });
+      delete out.widths;
+      return out;
+    }
     function show(next) {
-      const n = clean(next);
+      const n = clean(filled(next));
       if (same(n, cur)) return;
       cur = n;
       if (ready && o.onLayout) o.onLayout(clone(cur));
@@ -1125,7 +1137,7 @@
     // a press in a block writes nothing (as the paths of the units, 04.12.2026).
     let later = null;
     function change(next, label, opt) {
-      const n = clean(next);
+      const n = clean(filled(next));
       if (same(n, cur)) return false;
       if (JSON.stringify(n).length > MAX_TEXT) { console.warn(`[blocks] ${label || 'layout'} not written: too big`); return false; }
       cur = n;

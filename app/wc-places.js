@@ -68,6 +68,21 @@
       global.addEventListener('pagehide', writeAll);
     }
 
+    // The main block of a place, shown when its layout has none (LexBlocks.store home): a built-in place — its own (mainOf);
+    // an own space — its first block as this device last saw it (kept by the device, written nowhere).
+    const HOME_KEY = (sp) => `lexPlaceHome:${sp}`;
+    function homeOf(sp) {
+      const m = deps.mainOf ? deps.mainOf(sp) : null;
+      if (m) return m;
+      try { const v = JSON.parse(global.localStorage.getItem(HOME_KEY(sp)) || 'null'); return v && v.id ? v : null; } catch (_) { return null; }
+    }
+    function keepHome(sp, l) {
+      if (deps.mainOf && deps.mainOf(sp)) return;
+      const first = l && Array.isArray(l.blocks) && l.blocks[0] && l.blocks[0][0];
+      if (!first || !first.id) return;
+      const v = JSON.stringify(Object.assign({}, first, { share: undefined }));
+      try { if (global.localStorage.getItem(HOME_KEY(sp)) !== v) global.localStorage.setItem(HOME_KEY(sp), v); } catch (_) { /* full */ }
+    }
     const defOf = (sp) => {
       const m = deps.mainOf ? deps.mainOf(sp) : null;
       return { v: 1, cols: [], blocks: m ? [[m]] : [], active: m ? m.id : null, lex: {} };
@@ -147,12 +162,14 @@
       });
       const store = B().store({
         place: sp, def: defOf(sp), signals: deps.signals,
+        home: () => homeOf(sp),
         dry: () => !!(deps.dry && deps.dry()),
         read: (show, key) => (deps.layout ? deps.layout.read(show, key) : Promise.resolve()),
         peek: (key) => (deps.layout && deps.layout.peek ? deps.layout.peek(key) : Promise.resolve(null)),
         put: (body) => (deps.layout ? deps.layout.put(body) : Promise.resolve(null)),
         refused: (why) => { if (deps.refused) deps.refused(sp, why); },
         onLayout: (l) => {
+          keepHome(sp, l);
           engine.setLayout(l);
           if (sp !== place) return;
           listsFollow(l);
@@ -160,6 +177,7 @@
           if (deps.onLayout) deps.onLayout();
         },
         onReady: () => {
+          keepHome(sp, store.layout);
           engine.setLocked(false);
           if (sp === place && isOn()) paint();
           engine.setLayout(store.layout, true);
