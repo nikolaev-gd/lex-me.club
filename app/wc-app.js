@@ -8984,7 +8984,7 @@
   // приложения, надпись в спрятанное окно ни к чему.
   const VOICE_END_BY_READER = new Set(['manual', 'open-chat', 'new-chat', 'window-closed', 'news']);
   // Ends by a lost connection (the reasons of ENDED_TEXT, wc-voice.js): no toast — the feed shows «Connection lost» with
-  // its line and «Call again» under the talk, and its row says «connection lost» (docs/spec/30-voice.md, «Ошибки
+  // its line and «Continue» under the talk, and its row says «connection lost» (docs/spec/30-voice.md, «Ошибки
   // разговора в ленте»). Other ends that the reader did not choose keep their toast.
   const VOICE_END_LOST = new Set(['client_gone', 'connection-failed', 'server_silent', 'listener_lost']);
 

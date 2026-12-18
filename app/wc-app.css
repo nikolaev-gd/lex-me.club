@@ -1516,7 +1516,7 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   /* The space between two turns inside the line, not under it: one unbroken line along the transcript. */
   margin-bottom: 0; padding-bottom: 20px;
 }
-/* A card in the feed or over the message box: «Connection lost · Call again», «Lex can't hear you». */
+/* A card in the feed or over the message box: «Connection lost · Continue», «Lex can't hear you». */
 .wc-vcard {
   display: flex; gap: 12px; align-items: flex-start; box-sizing: border-box;
   max-width: 760px; margin: 0 auto 18px; padding: 12px 14px;

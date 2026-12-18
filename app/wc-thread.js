@@ -2241,7 +2241,7 @@
   let voiceTalk = null;          // the talk going on now: { line, first }
   const openTalks = new Set();   // the talks the reader unfolded, by the uid of their first turn
   const lostTalks = new Set();   // the talks that ended with the connection lost (seen on this page only)
-  let lostCard = null;           // { key, node } — «Connection lost · Call again» under the last such talk
+  let lostCard = null;           // { key, node } — «Connection lost · Continue» under the last such talk
   const voiceIcon = (name) => WcUI.icon(name);
   const isVoiceTurn = (n) => n.classList.contains('wc-turn')
     && (n.classList.contains('wc-turn-voice') || String(n.dataset.uid || '').indexOf('voice:') === 0);
@@ -2324,7 +2324,7 @@
   }
   function lostCardNode(opts) {
     // The second button of the standard (LexMessage.button, В7.7) with the wave of a voice talk.
-    const again = global.LexMessage.button({ label: 'Call again', icon: voiceIcon('wave') });
+    const again = global.LexMessage.button({ label: 'Continue', icon: voiceIcon('wave') });
     again.addEventListener('click', () => {
       if (lostCard) { lostCard.node.remove(); lostCard = null; }
       if (typeof opts.onCallAgain === 'function') opts.onCallAgain();
@@ -2333,7 +2333,7 @@
       voiceIcon('wifiOff'),
       el('.wc-vcard-body', {}, [
         el('b', { text: 'Connection lost' }),
-        el('span', { text: opts.text || 'The talk is saved above. Lex stopped mid-sentence; call again when you are back online.' }),
+        el('span', { text: opts.text || 'The talk is saved above. Continue picks it up from where it stopped.' }),
         el('.wc-vcard-actions', {}, [again]),
       ]),
     ]);
@@ -3937,7 +3937,7 @@
     // Called once when the whole conversation ends, not per turn: a bubble has
     // to stay addressable for as long as its item can still receive a late
     // final transcript. opts.lost — the talk ended because the connection was lost: the row says so and a card
-    // under the talk offers «Call again» (opts.onCallAgain); opts.text — the card's line.
+    // under the talk offers «Continue» (opts.onCallAgain); opts.text — the card's line.
     endVoice(opts) {
       voiceBubbles.forEach((entry) => {
         delete entry.turn.dataset.vlive;
