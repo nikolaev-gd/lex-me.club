@@ -1795,7 +1795,21 @@
         add.addEventListener('click', () => create(add));
         box.appendChild(add);
       } else if (!ro && e.item && !card.cancelled) box.appendChild(deleteButton(e));
-      if (!isNew && typeof deps.ask === 'function') box.appendChild(lexEntry(e));
+      // The entry of Lex stands in a band of the card's ground under the scroll (wc-calendar.css .wc-cal-lexband): it never
+      // lies on a row (Gennady 18.12.2026, the microphone and the keyboard over the row Time).
+      if (!isNew && typeof deps.ask === 'function') {
+        const band = make('div', 'wc-cal-lexband');
+        band.appendChild(lexEntry(e));
+        box.appendChild(band);
+        // The band takes the ground the card stands on (a tile, the panel on the right, the Mac's window): the first ground
+        // up the tree that is not clear.
+        requestAnimationFrame(() => {
+          for (let n = band.parentElement; n; n = n.parentElement) {
+            const c = getComputedStyle(n).backgroundColor;
+            if (c && c !== 'transparent' && !/^rgba\(.*,\s*0\)$/.test(c)) { band.style.background = c; break; }
+          }
+        });
+      }
       card.body.replaceChildren(box);
       card.body.scrollTop = top;
     }
@@ -1931,6 +1945,45 @@
       r.classList.add('wc-cal-row');
       return r;
     }
+    // Repeat of a reminder (board B): the value with › as the row «From» has it — one kind of «value ›» in the box; the press
+    // opens the same choice as a meeting's Repeat.
+    function repeatGoRow(d) {
+      const b = make('button', 'lex-setting wc-cal-row wc-cal-rrow wc-cal-gorow');
+      b.type = 'button';
+      b.id = 'cal-repeat';
+      const now = repeatWords(d.repeatDays, d.repeatUntil) || 'Never';
+      b.append(rowIcon('repeat'), rowWords('Repeat'), make('span', 'wc-cal-row-value', now), S().markSvg(['M9 6l6 6-6 6'], 16, 2));
+      b.setAttribute('aria-haspopup', 'menu');
+      b.setAttribute('aria-label', `Repeat: ${now}`);
+      b.addEventListener('click', () => UI().menu(b, REPEATS.map(([id, label]) => ({ label, onSelect: () => {
+        const days = id === 'day' ? [1, 2, 3, 4, 5, 6, 7] : id === 'weekdays' ? [1, 2, 3, 4, 5] : id === 'week' ? [wdOf(d.start) + 1] : [];
+        change({ repeatDays: days, repeatUntil: null }, { repeat: days.length ? { days } : null });
+      } }))));
+      return b;
+    }
+    // A row of a reminder whose value is picked (board B): the mark, the title and the value under it; the press on the
+    // words opens the system's picker of a day or an hour (an invisible field over the words, as the pill had it). `type`
+    // null — no value, nothing to pick (Time off). `row.pick()` opens the picker from another press (the switch of Date).
+    function pickRow(icon, title, value, type, inputValue, onPick, label, id) {
+      const r = row('wc-cal-rrow', [rowIcon(icon)]);
+      const words = make(type ? 'label' : 'span', 'wc-cal-row-words wc-cal-pick');
+      words.appendChild(make('span', 'wc-cal-row-title', title));
+      if (value) words.appendChild(make('span', 'wc-cal-row-sub', value));
+      r.pick = () => {};
+      if (type) {
+        words.id = id;
+        const input = make('input', 'wc-cal-val-input');
+        input.type = type;
+        input.value = inputValue;
+        input.setAttribute('aria-label', `${label}: ${value}`);
+        input.addEventListener('change', () => { if (input.value) onPick(input.value); });
+        r.pick = () => { try { input.showPicker(); } catch (_) { input.focus(); } };
+        input.addEventListener('click', (ev) => { ev.preventDefault(); r.pick(); });
+        words.appendChild(input);
+      }
+      r.appendChild(words);
+      return r;
+    }
     function placeRow(e, d, ro) {
       const place = d.place || 'unknown';
       const st = settings || {};
@@ -1960,39 +2013,51 @@
       }
       return row('', out);
     }
-    // When of a reminder (the board Rem): At a time / For the day; the date, the hour and its «Ring even in silent mode»;
-    // a reminder for the day has no ring and stands at the top of the day until it is ticked.
+    // When of a reminder (board B, as Apple Reminders; Gennady 18.12.2026: «есть выключатель, нет выключателя»): every row of
+    // the box one kind — the mark 22, the words 16 and the value 13 under them, the switch or the value with › at the right.
+    // Date — the day under the word and a switch always on (a reminder always has a day): a press on the row or on the switch
+    // opens the system's month. Time — the hour under the word and its switch (off — for the day). «Ring even in silent
+    // mode» — the same switch. Repeat and From — the value with ›. An alarm keeps its pills.
     function whenGroup(e, d) {
       const day = (v) => { const t = fromKey(v); if (!t) return; const s = new Date(t.getFullYear(), t.getMonth(), t.getDate(), d.start.getHours(), d.start.getMinutes()); change({ start: s }, { start: d.allDayReminder ? dateValue(s) : s.toISOString() }); };
       const at = (v) => { const s = atTime(d.start, v); change({ start: s }, { start: s.toISOString() }); };
-      const rows = [row('', [rowIcon(e.kind === 'reminder' ? 'calendar' : 'clock'), rowWords('Date'), valuePill(pillDay(d.start), 'date', dateValue(d.start), day, 'The day')])];
+      const rows = [];
       if (e.kind === 'reminder') {
+        const date = pickRow('calendar', 'Date', pillDay(d.start), 'date', dateValue(d.start), day, 'The day', 'cal-date');
+        // The switch of Date is always on and opens the month as the row does — no switch that jumps back.
+        const fixed = S().toggle(true, () => {}, 'Date');
+        fixed.classList.add('wc-cal-fixed-on');
+        fixed.input.tabIndex = -1;
+        fixed.input.setAttribute('aria-hidden', 'true');
+        fixed.addEventListener('click', (ev) => { ev.preventDefault(); date.pick(); });
+        date.appendChild(fixed);
+        rows.push(date);
         // Time with its switch (board B, as the Time switch of Apple Reminders): off — for the day, the date alone (the
         // base's «ГГГГ-ММ-ДД», no ring); on — an hour again: today the next whole hour, another day 9:00 (the iPhone's
         // card the same, CalRemCard.hourFor).
-        const time = S().settingRow({ title: 'Time', toggle: { on: !d.allDayReminder, onChange: (on) => {
+        const time = pickRow('clock', 'Time', d.allDayReminder ? null : hm(d.start), d.allDayReminder ? null : 'time', hm(d.start), at, 'The time', 'cal-when');
+        time.appendChild(S().toggle(!d.allDayReminder, (on) => {
           if (on === !d.allDayReminder) return;
           const now = new Date();
           const today = d.start.toDateString() === now.toDateString();
           const start = on ? new Date(d.start.getFullYear(), d.start.getMonth(), d.start.getDate(), today ? Math.min(now.getHours() + 1, 23) : 9, 0) : d.start;
           change({ allDayReminder: !on, start, loud: on ? d.loud : false }, on ? { all_day_reminder: false, start: start.toISOString() } : { all_day_reminder: true, start: dateValue(start) });
-        } } });
-        time.prepend(rowIcon('clock'));
-        time.classList.add('wc-cal-row');
-        if (!d.allDayReminder) time.querySelector('.lex-setting-words').after(valuePill(hm(d.start), 'time', hm(d.start), at, 'The time'));
+        }, 'Time'));
         rows.push(time);
-      } else if (!d.allDayReminder) rows.push(row('', [rowIcon(null), rowWords('Time'), valuePill(hm(d.start), 'time', hm(d.start), at, 'The time')]));
-      if (!d.allDayReminder) {
-        if (e.kind === 'alarm') rows.push(repeatRow(d));
-        else {
-          const loud = S().settingRow({ title: 'Ring even in silent mode', toggle: { on: !!d.loud, onChange: (on) => change({ loud: on }, { loud: on }) } });
-          loud.prepend(rowIcon('bell'));
-          loud.classList.add('wc-cal-row');
+        if (!d.allDayReminder) {
+          const loud = row('wc-cal-rrow', [rowIcon('bell'), rowWords('Ring even in silent mode')]);
+          loud.appendChild(S().toggle(!!d.loud, (on) => change({ loud: on }, { loud: on }), 'Ring even in silent mode'));
           rows.push(loud);
+        }
+      } else {
+        rows.push(row('', [rowIcon('clock'), rowWords('Date'), valuePill(pillDay(d.start), 'date', dateValue(d.start), day, 'The day')]));
+        if (!d.allDayReminder) {
+          rows.push(row('', [rowIcon(null), rowWords('Time'), valuePill(hm(d.start), 'time', hm(d.start), at, 'The time')]));
+          rows.push(repeatRow(d));
         }
       }
       // A reminder repeats as a meeting does (Apple Reminders: Repeat under the day and the time); an alarm has its own row.
-      if (e.kind === 'reminder') rows.push(repeatRow(d));
+      if (e.kind === 'reminder') rows.push(repeatGoRow(d));
       if (e.kind === 'reminder' && e.origin) { const f = fromRow(e.origin); if (f) rows.push(f); }
       // A reminder's box has no label and no line under it (board B); an alarm keeps «When».
       return e.kind === 'reminder' ? group('', [S().settingsBlock(rows)]) : group('When', [S().settingsBlock(rows)]);
@@ -2001,7 +2066,7 @@
     // it was set by in one line; a press — that chat at that message.
     function fromRow(o) {
       const place = o.kind === 'message' ? (CHANNEL_NAMES[o.channel] || 'A message') : o.kind === 'call' ? 'Call' : o.kind === 'chat' ? 'Your words to Lex' : 'Placed in Lex';
-      const b = make('button', 'lex-setting wc-cal-row wc-cal-fromrow');
+      const b = make('button', 'lex-setting wc-cal-row wc-cal-rrow wc-cal-gorow wc-cal-fromrow');
       b.type = 'button';
       const icon = make('span', 'wc-cal-row-icon');
       icon.appendChild((o.channel && M().channel(o.channel)) || M().sparkle(16));

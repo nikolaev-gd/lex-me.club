@@ -732,3 +732,31 @@ button.wc-cal-row-words { padding: 0; border: 0; background: transparent; color:
   cursor: pointer;
 }
 .wc-cal-lex-btn:hover { border-radius: 12px; background: var(--bg-hover); }
+
+/* The rows of a reminder's box (board B, as Apple Reminders; Gennady 18.12.2026: «есть выключатель, нет выключателя»):
+ * one kind — 56 high, the mark 22, the words 16 and the value 13 --fg-muted under them; at the right the switch of В7.59
+ * (on — --accent with the knob --accent-fg, on every surface) or the value 16 --fg-muted with › --fg-faint. Date and Time:
+ * a press on the words opens the system's picker (an invisible field over them); the switch of Date is always on and opens
+ * the month as the row does. */
+/* Every row 56: 6 over and under — the switch's zone of 44 and the words with a value under them (40) both fit, the switch
+ * itself is the common part as it is (В7.59). */
+.wc-cal-row.wc-cal-rrow { min-height: 56px; padding-top: 6px; padding-bottom: 6px; }
+.wc-cal-pick { position: relative; cursor: pointer; }
+span.wc-cal-pick { cursor: default; }
+.wc-cal-row-value { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--fg-muted); font-size: 16px; line-height: 22px; white-space: nowrap; text-overflow: ellipsis; }
+.wc-cal-fixed-on, .wc-cal-fixed-on input { cursor: pointer; }
+
+/* The band under a card with the entry of Lex (В7.166): the card's scroll ends over it, so the microphone and the keyboard
+ * never lie on a row — as the iPhone's sheet has it (LexScreenEntryBand). The band takes the ground the card stands on
+ * (wc-calendar.js, the first ground up the tree); --bg-surface until then. */
+.wc-cal-lexband {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  justify-content: flex-end;
+  margin: 10px -16px -24px;
+  padding: 8px 14px 14px;
+  background: var(--bg-surface);
+}
+.wc-cal-lexband > .wc-cal-lex { position: static; margin-top: 0; box-shadow: none; }

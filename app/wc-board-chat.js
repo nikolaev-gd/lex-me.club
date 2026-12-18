@@ -845,8 +845,12 @@
       // The pill says the short name (В7.132): an agent — the agent, a person or a client — his own name (the part of a line
       // «Коля | ученик…» before « | » until the frame names him); what is said of him comes from the frame only (about).
       const short = (s) => oneLine(String(s || '').split(NAME_CUT)[0]);
-      const pill = kind === 'agent' && agent && agent.name ? oneLine(agent.name) : oneLine(who && who.name) || short(ref && ref.client) || (told && told !== 'Chat' ? short(told) : '') || short(lineName(ref)) || 'Chat';
-      const about = oneLine(who && who.about) || (kind === 'agent' && ref && !isNewRef(ref) && oneLine(ref.title) !== 'Chat' ? oneLine(ref.title) : '');
+      // The chat of a thing an agent placed — «Календарь · Позвонить в банк», as the head of the whole page and the iPhone say
+      // it (wc-app.js thingHead, whoOfWindow): the frame names it so, the pill says the same (18.12.2026: the tile said
+      // «Календарь» alone).
+      const thing = kind === 'agent' && agent && agent.name && who && oneLine(who.name).startsWith(`${oneLine(agent.name)} · `) ? oneLine(who.name) : '';
+      const pill = thing || (kind === 'agent' && agent && agent.name ? oneLine(agent.name) : oneLine(who && who.name) || short(ref && ref.client) || (told && told !== 'Chat' ? short(told) : '') || short(lineName(ref)) || 'Chat');
+      const about = thing ? '' : oneLine(who && who.about) || (kind === 'agent' && ref && !isNewRef(ref) && oneLine(ref.title) !== 'Chat' ? oneLine(ref.title) : '');
       // The clean view of the chat (wc-app.js embedClean): the head draws its button, the frame keeps the state.
       let clean = null;
       try { clean = who && app && app.embedClean ? app.embedClean() : null; } catch (_) { clean = null; }
