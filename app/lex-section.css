@@ -1,12 +1,4 @@
-/* lex-section.css — the look of the frame of a section (lex-section.js). One file for the
- * extension and the page lex-me.club/app. Colours come from the window through variables on
- * the container, because the dark panel of the extension and the light and dark themes of
- * the page differ while the layout does not:
- *   --lex-section-fg, --lex-section-muted, --lex-section-line, --lex-section-hover,
- *   --lex-section-danger, --lex-section-bg, --lex-section-menu, --lex-section-bg-on-fg,
- *   --lex-section-attention (the unread dot)
- * Selectors start with a class of this module so the styles of a host page (YouTube, any
- * site under the small window) do not reach in. */
+
 
 /* A screen of a section that is a chat (`push({ chat: true })`: New orders) stands on the ground of a chat, in a tile and
  * in a window — one look with the iPhone (Gennady 14.12.2026: «один модуль»; there `SectionHeadLayer(ground: bgChat)`). */
@@ -559,7 +551,6 @@
 .lex-switch input:focus-visible + .lex-switch-track { outline: 2px solid var(--lex-section-line, rgba(127, 127, 127, .25)); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .lex-switch-track, .lex-switch-knob { transition: none; } }
 
-/* В7.61 the empty state: in the middle of the screen. */
 /* В7.152 the big words at the top of a list (LexSection.bigWords, 15.12.2026): the kinds in a row where the title of a
  * section stands, at its size 18/650; the chosen one --fg, the others --fg-dim; each word a zone of 44, the words 16 apart. */
 .lex-big-words { display: flex; flex: 1 1 auto; align-items: center; gap: 16px; min-width: 0; overflow: hidden; white-space: nowrap; }
@@ -588,12 +579,12 @@
 /* Over a list of a unit of the board (News, 15.12.2026) the words lie on the one ground of a corner, as the title of every
  * list there, so the rows that scroll under them do not show through: 32 high, the words 15/600, the others --fg-faint
  * (--fg-dim does not read on the ground of a corner). */
-:is(.lex-board-block > .lex-today, .lex-board-block .lex-unit-col > .lex-today, .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > .lex-big-words {
+:is(.lex-block-body > .lex-today, .lex-block .lex-unit-col > .lex-today, .lex-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > .lex-big-words {
   flex: 0 1 auto; height: 32px; box-sizing: border-box; margin-right: auto; padding: 0 10px; gap: 14px; border: 1px solid var(--lex-corner-line);
   border-radius: var(--lex-corner-r); background: var(--lex-corner-bg); }
-:is(.lex-board-block > .lex-today, .lex-board-block .lex-unit-col > .lex-today, .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > .lex-big-words .lex-big-word {
+:is(.lex-block-body > .lex-today, .lex-block .lex-unit-col > .lex-today, .lex-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > .lex-big-words .lex-big-word {
   height: 32px; margin: 0 -4px; padding: 0 4px; color: var(--fg-faint, var(--lex-section-muted)); font-size: 15px; font-weight: 600; line-height: 20px; }
-:is(.lex-board-block > .lex-today, .lex-board-block .lex-unit-col > .lex-today, .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > .lex-big-words .lex-big-word.is-on {
+:is(.lex-block-body > .lex-today, .lex-block .lex-unit-col > .lex-today, .lex-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > .lex-big-words .lex-big-word.is-on {
   color: var(--fg, var(--lex-section-fg)); }
 
 .lex-empty {
@@ -716,12 +707,12 @@ button.lex-section-head { cursor: pointer; }
 .lex-board-sec-body > .lex-section-place { flex: 1 1 auto; }
 .lex-board-sec .lex-section > .lex-section-bar.lex-today-head { min-height: 44px; padding: 0 12px; }
 .lex-board-sec .lex-section > .lex-section-bar.lex-today-head.is-center { min-height: 48px; padding: 0 4px 0 2px; }
-.lex-board-block:not(.is-full) .lex-board-sec .lex-section > .lex-section-bar.lex-today-head { padding-right: 12px; }
-.lex-board-block.is-full .lex-board-sec .lex-section > .lex-section-bar.lex-today-head { padding-right: 44px; }
-.lex-board-block .lex-unit-col:not(:last-child) .lex-board-sec .lex-section > .lex-section-bar.lex-today-head { padding-right: 12px; }
+.lex-block .lex-board-sec .lex-section > .lex-section-bar.lex-today-head { padding-right: 12px; }
+
+.lex-block .lex-unit-col:not(:last-child) .lex-board-sec .lex-section > .lex-section-bar.lex-today-head { padding-right: 12px; }
 .lex-board-sec .lex-section-bar > .lex-board-ent-close { flex: 0 0 auto; }
 /* No ⋯ in the head of a tile (05.12.2026, «Плитка без меню ⋯»): the section's own is not drawn there either. */
-.lex-board-block .lex-board-sec .lex-docs-more { display: none; }
+.lex-block .lex-board-sec .lex-docs-more { display: none; }
 .lex-board-sec > .lex-unit-leaf { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden; }
 @container lex-section-place (max-width: 479px) {
   .lex-section .lex-section-bar.is-center .lex-section-slot { flex-basis: auto !important; min-width: 44px; }
@@ -757,7 +748,7 @@ button.lex-section-head { cursor: pointer; }
 button.lex-corner-lines,
 button.lex-corner-back { flex: none; width: 44px; height: 44px; }
 html[data-lex-solo="1"] :is(.lex-corner-lines, .lex-corner-back) { display: none !important; }
-/* …but the window of a space (?window=space) holds a board, not one chat: whatever stands over its board in the whole
+/* …but the window of a place of the Mac app (data-lex-window="space", goes with the second release) holds a board, not one chat: whatever stands over its board in the whole
  * window shows the arrow back to it, whenever the arrow is not hidden (wc-app.js boardFloor; docs/spec/20-chat.md, «Отдельное
  * окно блока»). The three lines stay hidden there: the window has no panel. */
 html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) { display: inline-flex !important; }
@@ -899,167 +890,16 @@ html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) 
 .lex-today-head.is-next { padding-top: 4px; }
 .lex-today > .lex-today-next { margin: 0; padding: 0 12px 6px 2px; }
 
-/* ── The parts of the wide window (ios/Lex/STANDARD.md В7.88–В7.89, 27.11.2026) ───────────────────────────────────
- * The rail: 74 on the left, the whole height, the ground of the window, a line on its right; items 62 wide, at least 44
- * high, radius 10, the mark 19 over the word 9.5/600 (two lines at most), the chosen one in the colour of the chosen.
- * The board: the head of the bar (the date 13 grey over «Today» 18/650), columns of one width, 12 between and around,
- * each scrolling inside itself. */
-.lex-rail {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  box-sizing: border-box;
-  width: 74px;
-  height: 100%;
-  padding: 10px 0;
-  overflow-x: hidden;
-  overflow-y: auto;
-  border-right: 1px solid var(--lex-section-line, rgba(127, 127, 127, .25));
-  background: var(--lex-section-ground, transparent);
-}
-.lex-rail-lex {
-  -webkit-appearance: none;
-  appearance: none;
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  margin: 0 0 6px;
-  padding: 0;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  cursor: pointer;
-  transition: background-color 120ms ease;
-}
-.lex-rail-lex:hover { background: var(--lex-section-hover, rgba(127, 127, 127, .14)); }
-.lex-rail-lex.is-active { background: var(--lex-section-active, rgba(127, 127, 127, .2)); }
-.lex-rail-lex svg { display: block; width: 28px; height: 28px; }
-.lex-rail-item {
-  -webkit-appearance: none;
-  appearance: none;
-  position: relative;
-  flex: 0 0 auto;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  width: 62px;
-  min-height: 44px;
-  box-sizing: border-box;
-  margin: 0;
-  padding: 6px 2px 5px;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--lex-section-muted, rgba(127, 127, 127, .95));
-  font: inherit;
-  font-size: 9.5px;
-  font-weight: 600;
-  line-height: 12px;
-  text-align: center;
-  cursor: pointer;
-  transition: background-color 120ms ease;
-}
-.lex-rail-item:hover { background: var(--lex-section-hover, rgba(127, 127, 127, .14)); }
-.lex-rail-item.is-active { background: var(--lex-section-active, rgba(127, 127, 127, .2)); color: var(--lex-section-fg, inherit); }
-.lex-rail-icon { display: flex; }
-.lex-rail-icon .lex-mark { width: 19px; height: 19px; }
-.lex-rail-word {
-  display: -webkit-box;
-  max-width: 100%;
-  overflow: hidden;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-}
-.lex-rail-item > .lex-section-count.is-dot:not([hidden]) {
-  position: absolute;
-  top: 5px;
-  right: 13px;
-  display: block;
-  min-width: 0;
-  width: 8px;
-  height: 8px;
-  padding: 0;
-}
-.lex-rail-sep { flex: 0 0 auto; width: 34px; margin: 5px 0; border-top: 1px solid var(--lex-section-line, rgba(127, 127, 127, .25)); }
-/* The spaces on the rail (zahod 4 of docs/PLAN-HOME-BLOCKS.md, В7.102): their entries are items as any other; the one a
- * dragged block is over is lit with the yellow frame of a place to drop (is-drop), as a chat block is (В7.101). */
-.lex-rail-item[hidden] { display: none; }
-:is(.lex-rail-item, .lex-rail-lex).is-drop { box-shadow: inset 0 0 0 2px var(--lex-section-attention, var(--attention, #f2c14b)); color: var(--lex-section-fg, inherit); }
-.lex-rail-sep[hidden] { display: none; }
-.lex-rail-entries { display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.lex-rail-gap { flex: 1 1 auto; min-height: 8px; }
-
-.lex-board-head { display: flex; flex-direction: column; justify-content: center; min-width: 0; }
-.lex-board-date {
-  color: var(--lex-section-muted, rgba(127, 127, 127, .95));
-  font-size: 13px;
-  font-weight: 400;
-  line-height: 16px;
-  white-space: nowrap;
-}
-.lex-board-title { margin: 0; color: var(--lex-section-fg, inherit); font-size: 18px; font-weight: 650; line-height: 22px; }
-.lex-board {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-auto-rows: minmax(0, 1fr);
-  gap: 12px;
-  box-sizing: border-box;
-  min-height: 0;
-  padding: 12px;
-}
-.lex-board-col {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-.lex-board-col > .lex-today { flex: 0 0 auto; }
-.lex-board-col > .lex-today + .lex-today { margin-top: 0; }
-
-/* ── В7.97 the screen of tiles (lex-board.js; Gennady 04.12.2026, «экран как у айпада», boards 5–8 of the mockup) ──────
- * The board of a wide window is one screen: 8 columns × 6 rows of cells that share the board (8 between cells and 8
- * around), no scroll (07.12.2026; 4 × 2 before). A tile stands on whole cells, 2, 3, 4, 5, 6 or 8 columns wide and 2, 3, 4
- * or 6 rows high, and
- * stays where it was put: nothing moves by itself, nothing glides. A tile is a card of 18 rounded corners on the surface;
- * its place is a transform; a line 1 of --line inside it, --line-strong under the mouse (05.12.2026), 2 of --fg while it is
- * the active one (a press in it; Delete takes it off). It has no ⋯ (05.12.2026); it is moved by its head and sized by any edge or corner (the zones of the hand, no handles at rest;
- * under the mouse an arc along the rounded corner or a short handle in the middle of an edge). An empty cell is a still
- * grid of faint dots, the same under the mouse. The board has no dashes (05.12.2026). A tile on the whole board stands
- * over the board in its place. */
-.lex-board.is-grid { position: relative; display: flex; flex-direction: column; padding: 0; overflow: hidden; grid-template-columns: none; }
-.lex-board.is-grid > .lex-board-scroll { flex: 1 1 auto; min-height: 0; overflow: hidden; box-sizing: border-box; }
-.lex-grid { position: relative; height: 100%; overflow: clip; }
-.lex-board.is-grid .lex-board-block {
-  position: absolute;
-  left: 0;
-  top: 0;
-  min-width: 0;
-  box-sizing: border-box;
-  border-radius: 18px;
-  overflow: hidden;
-  background: var(--lex-section-surface, transparent);
-  touch-action: none;
-  transition: box-shadow 200ms ease, opacity 150ms ease;
-}
-.lex-board.is-still .lex-board-block { position: absolute; left: 0; top: 0; border-radius: 18px; overflow: hidden; }
 /* The lines inside a tile — between its list and its chat, between columns, under a head, between rows — are white 5 %
  * (--line-faint; Gennady 05.12.2026, the canvas «Внешняя рамка и внутренние линии»): one frame outside (--line, below),
  * a soft division inside. */
-.lex-board-block { --lex-section-line: var(--line-faint, var(--lex-dark-line-faint)); }
+.lex-block { --lex-section-line: var(--line-faint, var(--lex-dark-line-faint)); }
 /* One ground for every button of a corner of a tile (Gennady 05.12.2026 ~21:20: «как будто разных размеров в высоту, и
  * цвет у них разный… выдерживать цвет фона, окантовка, всё»): «who is it», the square of the clean view, «‹», the pencil,
  * the tabs of a merged tile, the panel of a unit, the plates and squares of a head — 32 high, the ground --bg-raised whole
  * (a ground seen through took the colour of what lay under it: blue over a bubble, grey over the tile), a line 1 of
  * --line, the radius --radius-sm; under the mouse --bg-hover over it, pressed --bg-active over it. */
-.lex-board, .lex-board-block {
+.lex-blocks, .lex-block {
   --lex-corner-bg: var(--bg-raised, var(--lex-dark-raised)); --lex-corner-line: var(--line); --lex-corner-r: var(--radius-sm, 10px);
   --lex-corner-hover: linear-gradient(var(--bg-hover, var(--lex-dark-hover)), var(--bg-hover, var(--lex-dark-hover))) var(--lex-corner-bg);
   --lex-corner-on: linear-gradient(var(--bg-active, var(--lex-dark-active)), var(--bg-active, var(--lex-dark-active))) var(--lex-corner-bg); }
@@ -1069,340 +909,100 @@ html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) 
  * scrolling; a column of a unit: the head over the column, its rows 44 lower at rest). The title and the buttons of the
  * head stand on the matte ground of the corner of a chat (В7.132): 32 high, --radius-sm, --bg-raised 86 % blurred; a
  * title and its count or its line («1 left») — one ground. */
-.lex-board-block .lex-section > .lex-section-bar { border-bottom-color: transparent; }
-.lex-board-block .lex-unit-col > .lex-today, .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today { position: relative; }
-.lex-board-block .lex-unit-col > .lex-today > .lex-today-head:first-child:not(.lex-board-chat-head),
-.lex-board-block .lex-unit-col > .lex-unit-host > .lex-today > .lex-today-head:first-child:not(.lex-board-chat-head) {
+.lex-block .lex-section > .lex-section-bar { border-bottom-color: transparent; }
+.lex-block .lex-unit-col > .lex-today, .lex-block .lex-unit-col > .lex-unit-host > .lex-today { position: relative; }
+.lex-block .lex-unit-col > .lex-today > .lex-today-head:first-child:not(.lex-board-chat-head),
+.lex-block .lex-unit-col > .lex-unit-host > .lex-today > .lex-today-head:first-child:not(.lex-board-chat-head) {
   position: absolute; top: 0; left: 0; right: 0; z-index: 2; background: none; }
-.lex-board-block .lex-unit-col > .lex-today > .lex-today-head:first-child:not(.lex-board-chat-head) + *,
-.lex-board-block .lex-unit-col > .lex-unit-host > .lex-today > .lex-today-head:first-child:not(.lex-board-chat-head) + *,
+.lex-block .lex-unit-col > .lex-today > .lex-today-head:first-child:not(.lex-board-chat-head) + *,
+.lex-block .lex-unit-col > .lex-unit-host > .lex-today > .lex-today-head:first-child:not(.lex-board-chat-head) + *,
 /* The results of the search (lex-search.js) stand after the hidden rows, not next to the head: the same 44 of room, or
  * «Chats» / «Recent» and their count lie under the field (Gennady 07.12.2026, «поле поиска наезжает на заголовок»). */
-.lex-board-block .lex-unit-col > .lex-today > .lex-today-head:first-child:not(.lex-board-chat-head) ~ .lex-search-found,
-.lex-board-block .lex-unit-col > .lex-unit-host > .lex-today > .lex-today-head:first-child:not(.lex-board-chat-head) ~ .lex-search-found { padding-top: 44px; scroll-padding-top: 44px; }
-:is(.lex-board-block > .lex-today, .lex-board-block .lex-unit-col > .lex-today, .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > :is(.lex-today-title:not(:empty), .lex-today-count, .lex-tile-hsub, .lex-today-link, .lex-unit-word) {
+.lex-block .lex-unit-col > .lex-today > .lex-today-head:first-child:not(.lex-board-chat-head) ~ .lex-search-found,
+.lex-block .lex-unit-col > .lex-unit-host > .lex-today > .lex-today-head:first-child:not(.lex-board-chat-head) ~ .lex-search-found { padding-top: 44px; scroll-padding-top: 44px; }
+:is(.lex-block-body > .lex-today, .lex-block .lex-unit-col > .lex-today, .lex-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > :is(.lex-today-title:not(:empty), .lex-today-count, .lex-tile-hsub, .lex-today-link, .lex-unit-word) {
   display: inline-flex; align-items: center; height: 32px; box-sizing: border-box; padding: 0 10px; border: 1px solid var(--lex-corner-line); border-radius: var(--lex-corner-r);
   background: var(--lex-corner-bg); }
-:is(.lex-board-block > .lex-today, .lex-board-block .lex-unit-col > .lex-today, .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > .lex-today-title:has(+ :is(.lex-today-count, .lex-tile-hsub)) {
+:is(.lex-block-body > .lex-today, .lex-block .lex-unit-col > .lex-today, .lex-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > .lex-today-title:has(+ :is(.lex-today-count, .lex-tile-hsub)) {
   padding-right: 4px; border-top-right-radius: 0; border-bottom-right-radius: 0; }
-:is(.lex-board-block > .lex-today, .lex-board-block .lex-unit-col > .lex-today, .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > .lex-today-title + :is(.lex-today-count, .lex-tile-hsub) {
+:is(.lex-block-body > .lex-today, .lex-block .lex-unit-col > .lex-today, .lex-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > .lex-today-title + :is(.lex-today-count, .lex-tile-hsub) {
   margin-left: -12px; padding-left: 4px; border-top-left-radius: 0; border-bottom-left-radius: 0; }
-:is(.lex-board-block > .lex-today, .lex-board-block .lex-unit-col > .lex-today, .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > .lex-today-title { flex: 0 1 auto; min-width: 0; column-gap: .3em; white-space: nowrap; }
-:is(.lex-board-block > .lex-today, .lex-board-block .lex-unit-col > .lex-today, .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > :is(.lex-today-title:not(:has(+ :is(.lex-today-count, .lex-tile-hsub))), .lex-today-title + :is(.lex-today-count, .lex-tile-hsub)) { margin-right: auto; }
-:is(.lex-board-block > .lex-today, .lex-board-block .lex-unit-col > .lex-today, .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > .lex-today-link:hover {
+:is(.lex-block-body > .lex-today, .lex-block .lex-unit-col > .lex-today, .lex-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > .lex-today-title { flex: 0 1 auto; min-width: 0; column-gap: .3em; white-space: nowrap; }
+:is(.lex-block-body > .lex-today, .lex-block .lex-unit-col > .lex-today, .lex-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > :is(.lex-today-title:not(:has(+ :is(.lex-today-count, .lex-tile-hsub))), .lex-today-title + :is(.lex-today-count, .lex-tile-hsub)) { margin-right: auto; }
+:is(.lex-block-body > .lex-today, .lex-block .lex-unit-col > .lex-today, .lex-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > .lex-today-link:hover {
   background: var(--lex-corner-hover); }
 /* A section opened inside a tile («All news», «Waiting», «Archived», the settings of Profi.ru — wc-board-section.js) and a
  * page of Docs in a tile (wc-board-doc.js) have the same head (05.12.2026 evening, «одна шапка на все виды плиток»): it
  * lies over the section, no band, no line, no ground, no shade; the text runs to the top of the tile under it. «‹» — the
  * glass circle 32 in its zone 44, as in a chat; the title — a matte plate 32 at its right; the buttons of the section, ✕ —
  * matte squares 32 in the right corner, 8 apart; the line of work («Updating…») and the status stand under it. */
-.lex-board-block .lex-board-sec .lex-section > .lex-section-bar.lex-today-head {
+.lex-block .lex-board-sec .lex-section > .lex-section-bar.lex-today-head {
   position: absolute; top: 0; left: 0; right: 0; z-index: 2; gap: 8px; min-height: 44px; padding: 0 6px 0 0; background: none; border-bottom: 0; }
-.lex-board-block .lex-board-sec .lex-section > .lex-section-bar.lex-today-head:not(:has(> .lex-section-back:not([hidden]))) { padding-left: 6px; }
-.lex-board-block.is-full .lex-board-sec .lex-section > .lex-section-bar.lex-today-head { padding-right: calc(6px + var(--lex-head-more, 0px)); }
-.lex-board-block .lex-board-sec .lex-section > .lex-section-body { padding-top: 44px; scroll-padding-top: 44px; }
-.lex-board-block .lex-board-sec .lex-section > .lex-section-status:not([hidden]),
-.lex-board-block .lex-board-sec .lex-section:not(:has(> .lex-section-status:not([hidden]))) > .lex-section-wait:not([hidden]) { margin-top: 44px; }
-.lex-board-block .lex-board-sec .lex-section:has(> :is(.lex-section-status, .lex-section-wait):not([hidden])) > .lex-section-body { padding-top: 0; }
-:is(.lex-board-block .lex-board-sec .lex-section > .lex-section-bar, .lex-board-block .lex-section-bar .lex-section-slot, .lex-board-doc-head) > :is(.lex-section-back, .lex-unit-back) {
+.lex-block .lex-board-sec .lex-section > .lex-section-bar.lex-today-head:not(:has(> .lex-section-back:not([hidden]))) { padding-left: 6px; }
+
+.lex-block .lex-board-sec .lex-section > .lex-section-body { padding-top: 44px; scroll-padding-top: 44px; }
+.lex-block .lex-board-sec .lex-section > .lex-section-status:not([hidden]),
+.lex-block .lex-board-sec .lex-section:not(:has(> .lex-section-status:not([hidden]))) > .lex-section-wait:not([hidden]) { margin-top: 44px; }
+.lex-block .lex-board-sec .lex-section:has(> :is(.lex-section-status, .lex-section-wait):not([hidden])) > .lex-section-body { padding-top: 0; }
+:is(.lex-block .lex-board-sec .lex-section > .lex-section-bar, .lex-block .lex-section-bar .lex-section-slot, .lex-board-doc-head) > :is(.lex-section-back, .lex-unit-back) {
   position: relative; flex: 0 0 44px; width: 44px; height: 44px; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; color: var(--fg-soft, var(--fg)); }
-:is(.lex-board-block .lex-board-sec .lex-section > .lex-section-bar, .lex-board-block .lex-section-bar .lex-section-slot, .lex-board-doc-head) > :is(.lex-section-back, .lex-unit-back)::before {
+:is(.lex-block .lex-board-sec .lex-section > .lex-section-bar, .lex-block .lex-section-bar .lex-section-slot, .lex-board-doc-head) > :is(.lex-section-back, .lex-unit-back)::before {
   content: ""; position: absolute; left: 6px; top: 6px; width: 32px; height: 32px; box-sizing: border-box; border-radius: var(--lex-corner-r);
   background: var(--lex-corner-bg); border: 1px solid var(--lex-corner-line); }
-:is(.lex-board-block .lex-board-sec .lex-section > .lex-section-bar, .lex-board-block .lex-section-bar .lex-section-slot, .lex-board-doc-head) > :is(.lex-section-back, .lex-unit-back):is(:hover, :active) { background: none; }
-:is(.lex-board-block .lex-board-sec .lex-section > .lex-section-bar, .lex-board-block .lex-section-bar .lex-section-slot, .lex-board-doc-head) > :is(.lex-section-back, .lex-unit-back):hover::before { background: var(--lex-corner-hover); }
-:is(.lex-board-block .lex-board-sec .lex-section > .lex-section-bar, .lex-board-block .lex-section-bar .lex-section-slot, .lex-board-doc-head) > :is(.lex-section-back, .lex-unit-back) svg { position: relative; width: 18px; height: 18px; }
+:is(.lex-block .lex-board-sec .lex-section > .lex-section-bar, .lex-block .lex-section-bar .lex-section-slot, .lex-board-doc-head) > :is(.lex-section-back, .lex-unit-back):is(:hover, :active) { background: none; }
+:is(.lex-block .lex-board-sec .lex-section > .lex-section-bar, .lex-block .lex-section-bar .lex-section-slot, .lex-board-doc-head) > :is(.lex-section-back, .lex-unit-back):hover::before { background: var(--lex-corner-hover); }
+:is(.lex-block .lex-board-sec .lex-section > .lex-section-bar, .lex-block .lex-section-bar .lex-section-slot, .lex-board-doc-head) > :is(.lex-section-back, .lex-unit-back) svg { position: relative; width: 18px; height: 18px; }
 .lex-board-doc-head > .lex-unit-back.has-name { width: 44px; max-width: none; }
 .lex-board-doc-head > .lex-unit-back > .lex-unit-back-name { display: none; }
-.lex-board-block .lex-section .lex-section-bar > .lex-section-back:not([hidden]) + .lex-section-title { margin-left: 0; }
-.lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-title,
-.lex-board-block .lex-board-sec .lex-section > .lex-section-bar .lex-section-head,
+.lex-block .lex-section .lex-section-bar > .lex-section-back:not([hidden]) + .lex-section-title { margin-left: 0; }
+.lex-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-title,
+.lex-block .lex-board-sec .lex-section > .lex-section-bar .lex-section-head,
 .lex-board-doc-head > :is(.lex-board-doc-title, .lex-board-doc-state:not(:empty)) {
   display: inline-flex; flex-direction: column; justify-content: center; flex: 0 1 auto; min-width: 0; min-height: 32px; box-sizing: border-box; margin: 0; padding: 0 10px;
   border: 1px solid var(--lex-corner-line); border-radius: var(--lex-corner-r); background: var(--lex-corner-bg); font-size: 15px; font-weight: 600; line-height: 20px; }
-.lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-title { display: block; line-height: 32px; height: 32px; margin-right: auto; }
-.lex-board-block .lex-board-sec .lex-section > .lex-section-bar .lex-section-head { padding: 4px 10px; }
+.lex-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-title { display: block; line-height: 32px; height: 32px; margin-right: auto; }
+.lex-block .lex-board-sec .lex-section > .lex-section-bar .lex-section-head { padding: 4px 10px; }
 .lex-board-doc-head > .lex-board-doc-title { display: block; height: 32px; line-height: 32px; }
 .lex-board-doc-head > .lex-board-doc-title:hover { color: var(--fg); background: var(--lex-corner-hover); }
 .lex-board-doc-head > .lex-board-doc-state:not(:empty) { flex: 0 0 auto; margin-left: auto; font-size: 12px; font-weight: 400; }
 .lex-board-doc-head > .lex-board-doc-state:empty { flex: 1 1 auto; }
-.lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-tools { gap: 8px; margin-right: 0; }
+.lex-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-tools { gap: 8px; margin-right: 0; }
 /* the squares: 32 wide and 44 high to the touch, their ground 32 (as the square of the clean view of a chat) */
-:is(.lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-tools > .lex-section-icon, .lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-board-ent-close, .lex-board-block .lex-board-sec .lex-section-slot > .lex-section-head-action) {
+:is(.lex-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-tools > .lex-section-icon, .lex-block .lex-board-sec .lex-section > .lex-section-bar > .lex-board-ent-close, .lex-block .lex-board-sec .lex-section-slot > .lex-section-head-action) {
   position: relative; isolation: isolate; width: 32px; min-width: 32px; height: 44px; padding: 0; box-sizing: border-box; border: 0; border-radius: 0; background: none; color: var(--fg-muted); }
-:is(.lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-tools > .lex-section-icon, .lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-board-ent-close, .lex-board-block .lex-board-sec .lex-section-slot > .lex-section-head-action)::before {
+:is(.lex-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-tools > .lex-section-icon, .lex-block .lex-board-sec .lex-section > .lex-section-bar > .lex-board-ent-close, .lex-block .lex-board-sec .lex-section-slot > .lex-section-head-action)::before {
   content: ""; position: absolute; inset: 6px 0; z-index: -1; box-sizing: border-box; border: 1px solid var(--lex-corner-line); border-radius: var(--lex-corner-r);
   background: var(--lex-corner-bg); }
-.lex-board-block .lex-board-sec .lex-section-slot > .lex-section-head-action { width: auto; padding: 0 10px; }
-:is(.lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-tools > .lex-section-icon, .lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-board-ent-close, .lex-board-block .lex-board-sec .lex-section-slot > .lex-section-head-action):is(:hover, :active) { background: none; color: var(--fg); }
-:is(.lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-tools > .lex-section-icon, .lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-board-ent-close, .lex-board-block .lex-board-sec .lex-section-slot > .lex-section-head-action):hover::before { background: var(--lex-corner-hover); }
-.lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-board-ent-close svg { width: 18px; height: 18px; }
-/* The frame of a tile (Gennady 05.12.2026, the board «B. Полоса — тоже блок»): a line 1 of --line inside, on a layer of
- * its own over what the tile holds (the sticky head, a chat's feed), so nothing covers it and the size of the tile stays
- * as it was; under the mouse (or over its live chat, .is-pointed — wc-board-live.js) half way between --line and
- * --line-strong in 120 ms (07.12.2026, Gennady: «когда я навожу, очень светлая полоска становится по краям… уменьши
- * светлость»: --line-strong was too bright, now 50 % of it on --line, the same share in the light theme). The rings of
- * the states are drawn on the same layer, over the frame: Swap (2 of --lex-reply), a tile just landed. */
-.lex-board.is-grid .lex-board-block::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 5;
-  box-sizing: border-box;
-  border: 1px solid var(--line);
-  border-radius: inherit;
-  pointer-events: none;
-  transition: border-color 120ms ease;
-}
-.lex-board.is-grid .lex-board-block:is(:hover, .is-pointed)::before { border-color: color-mix(in srgb, var(--line-strong) 50%, var(--line)); }
-/* The active tile (Gennady 05.12.2026, «Плитка без меню ⋯»; lex-board.js activate): a press in it (not in a field) makes it
- * the one Delete or Backspace takes off (⌘Z brings it back; a press elsewhere or Escape — gone). Its mark (Gennady
- * 05.12.2026 ~23:00, the page of variants, A4 — the focus ring of macOS and Figma): the line stays 1 and turns the colour
- * of the reply, and a soft halo 3 of it lies outside the tile (the tile's own shadow: its overflow does not clip it, the
- * gap of 8 between tiles holds it); the line comes in 120 ms, the halo in 200 ms (the tile's transition). The white frame 2
- * is gone. Quieter 07.12.2026 (Gennady: «синенькую полоску тоже сделай менее светлой, она слишком выделяется»): the line
- * 40 % of the reply colour (was 65), the halo 8 % (was 16). On the whole board the tile is not marked as active at all
- * (Gennady: «она не должна быть выделена, когда на весь экран»): no ring, no halo, the plain line. */
+.lex-block .lex-board-sec .lex-section-slot > .lex-section-head-action { width: auto; padding: 0 10px; }
+:is(.lex-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-tools > .lex-section-icon, .lex-block .lex-board-sec .lex-section > .lex-section-bar > .lex-board-ent-close, .lex-block .lex-board-sec .lex-section-slot > .lex-section-head-action):is(:hover, :active) { background: none; color: var(--fg); }
+:is(.lex-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-tools > .lex-section-icon, .lex-block .lex-board-sec .lex-section > .lex-section-bar > .lex-board-ent-close, .lex-block .lex-board-sec .lex-section-slot > .lex-section-head-action):hover::before { background: var(--lex-corner-hover); }
+.lex-block .lex-board-sec .lex-section > .lex-section-bar > .lex-board-ent-close svg { width: 18px; height: 18px; }
+
 /* the colour of the reply (lex-message.css keeps it on the bubbles) on the board too: the active tile and Swap paint with
    it — before 05.12.2026 ~23:00 it was not set here, so Swap's ring fell back to the text colour */
-.lex-board { --lex-reply: #2B5FD9; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .lex-board { --lex-reply: var(--lex-dark-reply); } }
-:root[data-theme="dark"] .lex-board { --lex-reply: var(--lex-dark-reply); }
-.lex-board.is-grid .lex-board-block.is-active::before { border-color: color-mix(in srgb, var(--lex-reply) 40%, transparent); }
-.lex-board.is-grid .lex-board-block.is-active { box-shadow: 0 0 0 3px color-mix(in srgb, var(--lex-reply) 8%, transparent); }
-.lex-board.is-grid .lex-board-focus > .lex-board-block.is-active { box-shadow: none; }
-.lex-board.is-grid .lex-board-block.is-swap::before { border-color: var(--lex-reply); box-shadow: inset 0 0 0 1px var(--lex-reply); }
-.lex-board.is-grid .lex-board-block.is-landed::before { animation: lex-board-landed-frame 600ms ease-out; }
-@keyframes lex-board-landed-frame { 0%, 50% { border-color: var(--line-strong); box-shadow: inset 0 0 0 1px var(--line-strong); } }
-/* The tile in the hand: its place pale (the card under the hand is .lex-board-ghost). */
-.lex-board.is-grid .lex-board-block.is-lifting { opacity: 0.35; }
+.lex-blocks { --lex-reply: #2B5FD9; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .lex-blocks { --lex-reply: var(--lex-dark-reply); } }
+:root[data-theme="dark"] .lex-blocks { --lex-reply: var(--lex-dark-reply); }
+
 /* The chat pulled out again stands here already: its tile is lit instead of a second one (B08, 29.11.2026). */
-.lex-board.is-grid .lex-board-block.is-found { animation: lex-board-found 1.2s ease-out; }
+
 @keyframes lex-board-found { 0%, 40% { box-shadow: 0 0 0 2.5px var(--attention, var(--line-strong)); } 100% { box-shadow: 0 0 0 0 transparent; } }
 /* A tile just put on the board (a row let go on a free cell, the catalog): its frame lights for 600 ms. */
-@keyframes lex-board-landed { 0%, 50% { box-shadow: inset 0 0 0 2px var(--line-strong); } 100% { box-shadow: inset 0 0 0 2px transparent; } }
-/* A tile of the same size under the one carried: they change places when the hand lets go. */
-.lex-board.is-grid .lex-board-block.is-swap::after {
-  content: "Swap";
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  z-index: 8;
-  transform: translate(-50%, -50%);
-  padding: 4px 12px;
-  border-radius: 12px;
-  background: var(--bg-raised);
-  color: var(--lex-reply);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 18px;
-  pointer-events: none;
-}
-.lex-board.is-grid .lex-board-block.is-resizing { z-index: 1; }
-/* The slot: where the thing in the hand, or the block of the catalog, will stand. Over the live chats (6). No dashes
- * (Gennady 05.12.2026): the hover grey with the radius of a tile, the words «Release to place here» at its top. */
-.lex-grid-slot {
-  position: absolute;
-  left: 0;
-  top: 0;
-  z-index: 7;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  border-radius: 18px;
-  background: var(--bg-hover);
-  pointer-events: none;
-}
-.lex-grid-slot[hidden] { display: none; }
-.lex-grid-slot-words { display: none; padding: 4px 12px; border-radius: 12px; background: var(--bg-raised); color: var(--fg-muted); font-size: 13px; line-height: 18px; }
-.lex-grid-slot.has-words { align-items: flex-start; padding-top: 12px; }
-.lex-grid-slot.has-words > .lex-grid-slot-words { display: block; }
-/* An empty cell (Gennady 05.12.2026, the board «Пустая клетка», variant 3: «чтобы она была ненавязчивой»): always a still
- * grid of faint dots of --line, a step of 16 from 8 in, in the shape of the cell (radius 18). The cell itself takes no
- * press and no hand of the cursor, and nothing on it changes under the mouse (05.12.2026, the board «Пустая клетка:
- * кнопка в углу — утверждено»). */
-.lex-grid-cell {
-  position: absolute;
-  left: 0;
-  top: 0;
-  box-sizing: border-box;
-  border-radius: 18px;
-  background-image: radial-gradient(circle, var(--line) 1px, transparent 1.5px);
-  background-size: 16px 16px;
-  background-position: 8px 8px;
-}
-/* The cell of the open menu «Add block» stands over its slot (7): its button is seen on the slot's grey. */
-.lex-grid-cell.is-aimed { z-index: 8; }
-/* The button «Add block here» in its top-left corner (lex-board.js ADD_BUTTON): a zone of 44 at 6 from the cell's left
- * and top, a face of 42 (radius 10, --lex-section-wash) with a «+» of 20, a line of 1.5, --fg-faint. It comes with the
- * mouse in the cell and goes when the mouse leaves, in 120 ms; in focus from the keys it is seen; on a touch screen it is
- * always seen. Under the mouse the face grows to 1.1 (transform only: nothing else moves) on --bg-hover, the «+»
- * --fg-soft; pressed, and while its menu is open, --bg-active, the «+» --fg, still 1.1. While the board is locked or
- * a hand moves a tile there is none. */
-.lex-grid-add {
-  position: absolute;
-  left: 6px;
-  top: 6px;
-  width: 44px;
-  height: 44px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  font: inherit;
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity 120ms ease;
-}
-.lex-grid-add-face {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 42px;
-  height: 42px;
-  border-radius: 10px;
-  background: var(--lex-section-wash, var(--bg-wash));
-  color: var(--fg-faint);
-  transition: background-color 120ms ease, color 120ms ease, transform 120ms ease;
-}
-.lex-grid-add-face > svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
-/* A cell where no new block (2 × 2) fits over it has no button (lex-board.js paintCells, 07.12.2026). */
-.lex-grid-add[hidden] { display: none; }
-.lex-grid-cell:hover > .lex-grid-add, .lex-grid-add:focus-visible, .lex-grid-cell.is-aimed > .lex-grid-add { opacity: 1; }
-.lex-grid-add:focus-visible { outline: none; }
-.lex-grid-add:focus-visible > .lex-grid-add-face { box-shadow: inset 0 0 0 1px var(--line-strong); }
-.lex-grid-add:hover > .lex-grid-add-face { transform: scale(1.1); background: var(--bg-hover); color: var(--fg-soft); }
-.lex-grid-add:active > .lex-grid-add-face, .lex-grid-cell.is-aimed .lex-grid-add-face { transform: scale(1.1); background: var(--bg-active); color: var(--fg); }
-@media (hover: none) { .lex-grid-add { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .lex-grid-add-face { transition: background-color 120ms ease, color 120ms ease; } }
-.lex-board.is-locked .lex-grid-add, .lex-board.is-dragging .lex-grid-add, .lex-board.is-corner .lex-grid-add, .lex-board.has-focus .lex-grid-add { visibility: hidden; pointer-events: none; }
-/* The zones of the hand at the borders of a tile (lex-board.js edgesFor): a layer of their own as big as the tile, over
- * the live chats (7); an edge 8 wide (4 out, 4 in), a corner 22 (4 out, 18 in). Under the mouse (Gennady 05.12.2026, the
- * board «Растяжка за угол и край»), in 120 ms: at a corner — an arc along the rounded corner of the tile (radius 18),
- * 4 thick, --fg-soft, round ends, tails of 6 along both edges, inside the tile, its outer side on the tile's edge; at an
- * edge — a handle 32 × 4, radius 2, --fg-soft, in the middle of the edge inside the tile. The mark is drawn by a mask over
- * the colour of the token, so both themes take it. Nothing at rest. */
-.lex-board-edges { position: absolute; left: 0; top: 0; z-index: 7; pointer-events: none; }
-.lex-board.is-still .lex-board-edges, .lex-board.has-focus .lex-board-edges, .lex-board.is-dragging .lex-board-edges, .lex-board.is-locked .lex-board-edges { display: none; }
-.lex-board-edge { position: absolute; pointer-events: auto; touch-action: none; }
-.lex-board-edge[data-edge="n"] { left: 18px; right: 18px; top: -4px; height: 8px; cursor: ns-resize; }
-.lex-board-edge[data-edge="s"] { left: 18px; right: 18px; bottom: -4px; height: 8px; cursor: ns-resize; }
-.lex-board-edge[data-edge="e"] { top: 18px; bottom: 18px; right: -4px; width: 8px; cursor: ew-resize; }
-.lex-board-edge[data-edge="w"] { top: 18px; bottom: 18px; left: -4px; width: 8px; cursor: ew-resize; }
-.lex-board-edge[data-edge="nw"] { left: -4px; top: -4px; width: 22px; height: 22px; cursor: nwse-resize; }
-.lex-board-edge[data-edge="se"] { right: -4px; bottom: -4px; width: 22px; height: 22px; cursor: nwse-resize; }
-.lex-board-edge[data-edge="ne"] { right: -4px; top: -4px; width: 22px; height: 22px; cursor: nesw-resize; }
-.lex-board-edge[data-edge="sw"] { left: -4px; bottom: -4px; width: 22px; height: 22px; cursor: nesw-resize; }
-/* The mark: placed from the tile's edge (the zone stands 4 out of it), never taking the pointer itself. */
-.lex-board-edge::before {
-  content: "";
-  position: absolute;
-  background: var(--fg-soft);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 120ms ease;
-}
-.lex-board-edge:is([data-edge="n"], [data-edge="s"])::before { left: 50%; width: 32px; height: 4px; margin-left: -16px; border-radius: 2px; }
-.lex-board-edge[data-edge="n"]::before { top: 4px; }
-.lex-board-edge[data-edge="s"]::before { bottom: 4px; }
-.lex-board-edge:is([data-edge="e"], [data-edge="w"])::before { top: 50%; width: 4px; height: 32px; margin-top: -16px; border-radius: 2px; }
-.lex-board-edge[data-edge="e"]::before { right: 4px; }
-.lex-board-edge[data-edge="w"]::before { left: 4px; }
-/* The arc of the bottom right corner, turned for the others: a box of 26 at the corner of the tile; the middle line of the
- * stroke is 2 in from the edges, so its radius is 16 and its outer side lies on the rounding 18. */
-.lex-board-edge:is([data-edge="nw"], [data-edge="ne"], [data-edge="sw"], [data-edge="se"])::before {
-  width: 26px;
-  height: 26px;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 26'%3E%3Cpath d='M24 2v6a16 16 0 0 1-16 16H2' fill='none' stroke='%23000' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 26'%3E%3Cpath d='M24 2v6a16 16 0 0 1-16 16H2' fill='none' stroke='%23000' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
-}
+
 /* The zone of a corner is 22 and stands 4 out: the box starts 4 in from its outer corner (22 − 4 − 26 = −8 on the inner side). */
-.lex-board-edge[data-edge="se"]::before { left: -8px; top: -8px; }
-.lex-board-edge[data-edge="sw"]::before { left: 4px; top: -8px; transform: scaleX(-1); }
-.lex-board-edge[data-edge="ne"]::before { left: -8px; top: 4px; transform: scaleY(-1); }
-.lex-board-edge[data-edge="nw"]::before { left: 4px; top: 4px; transform: scale(-1); }
-.lex-board-edge:hover::before,
-.lex-board-edges[data-on="n"] > [data-edge="n"]::before, .lex-board-edges[data-on="s"] > [data-edge="s"]::before,
-.lex-board-edges[data-on="e"] > [data-edge="e"]::before, .lex-board-edges[data-on="w"] > [data-edge="w"]::before,
-.lex-board-edges[data-on="nw"] > [data-edge="nw"]::before, .lex-board-edges[data-on="ne"] > [data-edge="ne"]::before,
-.lex-board-edges[data-on="sw"] > [data-edge="sw"]::before, .lex-board-edges[data-on="se"] > [data-edge="se"]::before { opacity: 1; }
-.lex-board.is-grid:focus { outline: none; }
-.lex-board-block > .lex-today { height: 100%; box-sizing: border-box; margin: 0; border-radius: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; background: transparent; }
-.lex-board-block > .lex-today + .lex-today { margin-top: 0; }
-.lex-board-block > .lex-today > .lex-today-head:first-child { position: sticky; top: 0; z-index: 1; background: none; }
-.lex-board.is-grid:not(.is-still):not(.is-locked) .lex-board-block { cursor: default; }
-/* The head moves its tile. */
-.lex-board.is-grid:not(.is-still):not(.is-locked):not(.has-focus) .lex-grid > .lex-board-block .lex-today-head { cursor: grab; }
-.lex-board.is-dragging, .lex-board.is-dragging * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
-.lex-board.is-corner, .lex-board.is-corner * { user-select: none; -webkit-user-select: none; }
-.lex-board.is-corner .lex-board-edges.is-on { z-index: 46; }
-html.lex-board-gesture:has(.lex-board-edges[data-on="n"]), html.lex-board-gesture:has(.lex-board-edges[data-on="n"]) *,
-html.lex-board-gesture:has(.lex-board-edges[data-on="s"]), html.lex-board-gesture:has(.lex-board-edges[data-on="s"]) * { cursor: ns-resize !important; }
-html.lex-board-gesture:has(.lex-board-edges[data-on="e"]), html.lex-board-gesture:has(.lex-board-edges[data-on="e"]) *,
-html.lex-board-gesture:has(.lex-board-edges[data-on="w"]), html.lex-board-gesture:has(.lex-board-edges[data-on="w"]) * { cursor: ew-resize !important; }
-html.lex-board-gesture:has(.lex-board-edges:is([data-on="nw"], [data-on="se"])), html.lex-board-gesture:has(.lex-board-edges:is([data-on="nw"], [data-on="se"])) * { cursor: nwse-resize !important; }
-html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])), html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])) * { cursor: nesw-resize !important; }
+
+.lex-blocks:focus { outline: none; }
+.lex-block-body > .lex-today { height: 100%; box-sizing: border-box; margin: 0; border-radius: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; background: transparent; }
+.lex-block-body > .lex-today + .lex-today { margin-top: 0; }
+.lex-block-body > .lex-today > .lex-today-head:first-child { position: sticky; top: 0; z-index: 1; background: none; }
+
 /* While a gesture of the board lasts (`gesture` in lex-board.js), no text on the whole page is selected. */
 .lex-board-gesture, .lex-board-gesture * { user-select: none !important; -webkit-user-select: none !important; }
-.lex-board-block > .lex-skel { height: 100%; }
-.lex-board-block > .lex-skel > .lex-skel-today { height: 100% !important; }
+.lex-block-body > .lex-skel { height: 100%; }
+.lex-block-body > .lex-skel > .lex-skel-today { height: 100% !important; }
 /* A row's own ⋯ stands over what else lies at the right of a head (item 16b, 29.11.2026). */
-.lex-board.is-grid .lex-board-block .lex-section-row .lex-section-more { position: relative; z-index: 3; }
-/* The pills of an edge in the hand: the size by its corner («3/8 × 2/6»), the neighbour in the way by the edge. In the grid,
- * not in the tile (its live chat would cover it); their place is a transform (lex-board.js startEdge). */
-.lex-grid > .lex-board-size, .lex-grid > .lex-board-blocked {
-  position: absolute;
-  inset: 0 auto auto 0;
-  z-index: 47;
-  padding: 4px 10px;
-  box-sizing: border-box;
-  border-radius: 12px;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 16px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 240px;
-  pointer-events: none;
-}
-.lex-grid > .lex-board-size { background: var(--lex-section-fg, currentColor); color: var(--lex-section-bg-on-fg, var(--lex-section-bg)); }
-.lex-grid > .lex-board-blocked { background: var(--bg-raised); color: var(--fg); box-shadow: var(--shadow-lg); }
-.lex-grid > .lex-board-blocked[hidden] { display: none; }
-/* The card in the hand (fixed, over everything of the page but the menus): the tile carried — its size and its head; a row
- * pulled out — its face, its name and its line. */
-.lex-board-ghost { position: fixed; left: 0; top: 0; z-index: 90; margin: 0; pointer-events: none; box-shadow: var(--shadow-lg); }
-.lex-board-ghost.is-tile { box-sizing: border-box; overflow: hidden; border-radius: 18px; background: var(--lex-section-surface-solid, var(--bg-raised)); opacity: 0.85; }
-.lex-board-ghost.is-tile > .lex-today-head { pointer-events: none; }
-.lex-board-ghost.is-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 240px;
-  padding: 8px 12px;
-  box-sizing: border-box;
-  border: 1px solid var(--line-strong);
-  border-radius: 14px;
-  background: var(--bg-raised);
-  opacity: 0.85;
-}
-.lex-board-ghost.is-row > :first-child:not(.lex-board-ghost-words) { flex: none; }
-.lex-board-ghost-words { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
-.lex-board-ghost-name { overflow: hidden; color: var(--fg); font-size: 14px; font-weight: 600; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
-.lex-board-ghost-line { overflow: hidden; color: var(--fg-muted); font-size: 13px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
-.lex-board-ghost.is-carry { border-radius: 12px; opacity: 0.92; }
-/* The row a card was pulled out of: pale, in its place (the list does not move). */
-.lex-board-pulled { opacity: 0.5; }
-.lex-board.has-focus > .lex-board-scroll { visibility: hidden; }
-.lex-board-focus { position: absolute; inset: 8px; z-index: 5; display: flex; }
-/* The tile on the whole board is exactly the board: what scrolls in it scrolls inside (a chat keeps its field at the
- * bottom and its place). Stronger than `.lex-board.is-grid .lex-board-block` (absolute), which left the tile as wide as
- * its content and as tall as everything in it (29.11.2026). */
-.lex-board .lex-board-focus > .lex-board-block { position: relative; flex: 1 1 auto; height: 100%; min-width: 0; }
+.lex-blocks .lex-block .lex-section-row .lex-section-more { position: relative; z-index: 3; }
+
 /* Its outline (05.12.2026, Gennady: «Пускай этот блок таким же образом окружает и с верхней стороны кнопочку Lex. И
  * заполняет во всю ширину поля.»): the tile fills the whole board and goes round the button L at the bottom right, 8 from
  * it on the left and on the top — lex-board.js notchPath, written as the tile's clip-path and as the path of its line (an
@@ -1414,100 +1014,18 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
  * board (.is-full) the line stays --line under the mouse, over its live chat and for the active one (07.12.2026, Gennady:
  * «эта полоска по бокам очень светлая, её вообще убери в этом кейсе. Пусть останется обычная полоска»); ::before is not drawn here. --lex-notch
  * — the room at the bottom of what scrolls in it, so its last line ends above the notch. */
-.lex-board.is-grid .lex-board-focus > .lex-board-block::before, .lex-board.is-grid .lex-board-block.has-notch::before { content: none; }
-.lex-board-notch-line { position: absolute; left: 0; top: 0; z-index: 5; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-.lex-board-notch-line > path { fill: none; stroke: var(--line); stroke-width: 1; transition: stroke 120ms ease; }
-.lex-board-block:not(.is-full):is(:hover, .is-pointed) > .lex-board-notch-line > path { stroke: color-mix(in srgb, var(--line-strong) 50%, var(--line)); }
-.lex-board-block.is-active:not(.is-full) > .lex-board-notch-line > path { stroke: color-mix(in srgb, var(--lex-reply) 40%, transparent); }
-.lex-board-block.is-swap > .lex-board-notch-line > path { stroke: var(--lex-reply); stroke-width: 2; }
-.lex-board-block.is-landed > .lex-board-notch-line > path { animation: lex-board-landed-line 600ms ease-out; }
-.lex-board-block.is-found > .lex-board-notch-line > path { animation: lex-board-found-line 1.2s ease-out; }
-@keyframes lex-board-landed-line { 0%, 50% { stroke: var(--line-strong); stroke-width: 2; } }
+
 @keyframes lex-board-found-line { 0%, 40% { stroke: var(--attention, var(--line-strong)); stroke-width: 2.5; } }
-@media (prefers-reduced-motion: reduce) { .lex-board-block:is(.is-landed, .is-found) > .lex-board-notch-line > path { animation: none; } }
-.lex-board.has-lexbtn .lex-board-block.has-notch { --lex-notch: 60px; }
-/* What scrolls in it scrolled to the end: its last line ends above the notch (a list, a reader, a pane of a block, a screen;
- * a page of Docs keeps more room of its own at its end). */
-.lex-board.has-lexbtn .lex-board-block.has-notch :is(.lex-today.lex-tile, .lex-tile-pane, .lex-unit-read, .lex-board-ent-body, .lex-board-list-rows) { padding-bottom: var(--lex-notch); }
-/* A button across the bottom of a column (a letter's «Open the news») ends left of the notch. */
-.lex-board.has-lexbtn .lex-board-block.has-notch .lex-unit-open { margin-right: var(--lex-notch); }
-/* ── The whole board (04.12.2026, Gennady: «кнопочка … она мне нравится», and he found no way back; docs/spec/20-chat.md,
- * «Плитка на всю доску и Lex в ней»; В7.122–В7.124) ────────────────────────────────────────────────────────────────
- * On the right of the head of the tile: the exit button (two arrows in), always seen, the zone 44 of an icon button, 6 from
- * the edges. The heads keep 44 at their right for it (no ⋯ since 05.12.2026). */
-.lex-board-focus > .lex-board-block > .lex-today > .lex-today-head:first-child { padding-right: 44px; }
-.lex-board-exit { position: absolute; top: 6px; right: 6px; z-index: 2; }
-.lex-board-exit svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-/* The corner of Lex (В7.123, 07.12.2026: always folded): a button 44 at the bottom right of the board, on every layout, in
- * the notch of the tile there (above): 8 from it on the left and on the top, as the board's own margin; the mark of Lex 28
- * on --bg-raised, the radius of the mark of the rail (10, the notch's concave corner 18 round it, one centre), a line 1 of
- * --line inside its edge — no shadow: it stands in its notch, over nothing (a shadow of 0 10px 40px fell on the tile round
- * the notch, its centre 10 lower than the corner's — a second, darker curve, not parallel to the button; 07.12.2026); the
- * dot of the unread (В7.48) at its top right when Lex answered meanwhile. */
-.lex-board-lexbtn {
-  -webkit-appearance: none;
-  appearance: none;
-  position: absolute;
-  right: 8px;
-  bottom: 8px;
-  z-index: 10;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 10px;
-  background: var(--bg-raised);
-  box-shadow: inset 0 0 0 1px var(--line);
-  cursor: pointer;
-  transition: background-color 120ms ease;
-}
-.lex-board-lexbtn:hover { background: var(--bg-active); }
-.lex-board-lexbtn[aria-expanded="true"] { background: var(--bg-active); }
-.lex-board-lexbtn svg { display: block; width: 28px; height: 28px; }
-.lex-board-lexbtn > .lex-section-count.is-dot:not([hidden]) { position: absolute; top: 6px; right: 6px; display: block; min-width: 0; width: 8px; height: 8px; padding: 0; }
-/* The corner raised (В7.124): its window of one cell stands at the bottom right of the board, just above its button
- * (lex-board.js putFloat), over the tiles of the grid and over the tile on the whole board (seen in the hidden grid), over
- * the frames of the tiles (6), its own frame over it (wc-app.css .lex-live-frame.is-float); the radius of a tile, the
- * shadow of what floats. The board does not darken: the tiles under it stay in use. It has no zones of the hand. It stands
- * at once and goes at once (Gennady 07.12.2026: no growth out of the button); folded — not seen, still laid out at its
- * place (.is-folded: its frame hidden with it at its size, kept with what is typed in it, so its chat is laid out once and
- * not anew when it rises). */
-.lex-board.is-grid .lex-board-block.is-folded { visibility: hidden; pointer-events: none; }
-.lex-board.is-grid .lex-board-block.is-float { visibility: visible; z-index: 8; box-shadow: var(--shadow-lg); }
-@media (prefers-reduced-motion: reduce) { .lex-board.is-grid .lex-board-block.is-landed::before { animation: none; } }
-/* One cell (1×1): the mark of the block and its number, nothing else; a press opens what it stands for. */
-.lex-board-block > .lex-today.lex-board-icon { display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 0; }
-.lex-board-block > .lex-today.lex-board-icon > .lex-today-head:first-child { position: relative; padding: 0; min-height: 0; justify-content: center; }
-.lex-board-icon-head { position: relative; display: flex; align-items: center; justify-content: center; }
-.lex-board-icon-count {
-  position: absolute;
-  top: -6px;
-  right: -10px;
-  min-width: 18px;
-  padding: 0 5px;
-  box-sizing: border-box;
-  border-radius: 9px;
-  background: var(--lex-section-attention, var(--attention, #f2c14b));
-  color: var(--lex-section-bg-on-fg, var(--bg, #fff));
-  font-size: 11px;
-  font-weight: 650;
-  line-height: 18px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
+
 /* The title is cut last (the live pass of 29.11.2026): on a 2×2 tile «New chat» of «Chats» gives the head to the title — the
    tile opens its list with a press; the number of the unread gives way first. */
-.lex-board-block[data-size="S"] .lex-today-head > .lex-board-new { display: none; }
-.lex-board-block .lex-today-head > .lex-today-count { flex-shrink: 10000; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lex-block[data-size="S"] .lex-today-head > .lex-board-new { display: none; }
+.lex-block .lex-today-head > .lex-today-count { flex-shrink: 10000; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ── В7.108 a document tile (webchat/wc-board-doc.js, 29.11.2026) ────────────────────────────────────────────────────
  * The page of Docs alive in a tile: the head — the page's name (a press — the list of pages to pick; the rest of the head
  * drags the tile), the word of saving (no «Docs ›» since 04.12.2026); under it the page as the section draws it (lex-doc-editor.css), scrolling inside the tile. */
-.lex-board-block > .lex-today.lex-board-doc { display: flex; flex-direction: column; overflow: hidden; }
+.lex-block-body > .lex-today.lex-board-doc { display: flex; flex-direction: column; overflow: hidden; }
 .lex-board-doc-head { flex: 0 0 auto; gap: 8px; }
 .lex-board-doc-title {
   flex: 0 1 auto;
@@ -1543,24 +1061,6 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 /* В7.110 the column of chats in the window of a folder (wc-app.js): the block of the list on the whole height of its column, no card. */
 .lex-chats-panel-body > .lex-today { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; border-radius: 0; background: transparent; }
 
-/* A small block: a big number, the faces after it, or one line (В7.97). */
-.lex-board-big { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; padding: 0 12px 12px; }
-.lex-board-num { flex: 0 0 auto; color: var(--lex-section-fg, inherit); font-size: 22px; font-weight: 650; line-height: 28px; font-variant-numeric: tabular-nums; }
-.lex-board-faces { display: flex; flex: 0 0 auto; }
-.lex-board-faces > * { flex: 0 0 auto; margin-left: -8px; box-shadow: 0 0 0 2px var(--lex-section-surface, rgba(127, 127, 127, .08)); }
-.lex-board-faces > :first-child { margin-left: 0; }
-.lex-board-line {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  color: var(--lex-section-muted, rgba(127, 127, 127, .95));
-  font-size: 14px;
-  line-height: 20px;
-}
-
 /* ── В7.90 «Flow»: the one list of every chat (lex-flow.js) ──────────────────────────────────────────────────────
    The head 46 («Flow», the gear of Profi.ru on its chip, the pencil of a new chat; «Archived» with the arrow in the
    archive), the tiles Today and New chat in the drawer of a narrow window, the chips, the list. Every line is the line of
@@ -1571,7 +1071,7 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 .lex-flow .lex-flow-head > .lex-section-icon:first-child { margin-left: -10px; }
 .lex-flow .lex-flow-title { margin: 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 18px; font-weight: 650; }
 .lex-flow .lex-flow-gap { flex: 1 1 auto; }
-/* The column's head is the thin bar of a wide window (28.11.2026, zahod 1 of docs/PLAN-HOME-BLOCKS.md; В7.88, В7.90):
+/* The column's head is the thin bar of a wide window (28.11.2026, zahod 1 of docs/archive/PLAN-HOME-BLOCKS.md; В7.88, В7.90):
    40 high, room on the left for the lines of the window that stand over it, «Flow» 14/600 in the soft grey, ⋯ at the
    right — a plate 32 with the radius 8 in a zone of 44, as the lines and ⋯ of the window's bar. */
 .lex-flow .lex-flow-head.is-thin { min-height: 40px; gap: 8px; padding: 0 8px 0 48px; }
@@ -1652,12 +1152,27 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 /* ⋯ is the three dots of a line (.lex-section-more), in a zone 28 × 44; a row with no menu keeps the place empty. */
 .lex-flow.is-drawer .lex-section-row > .lex-flow-row-more { flex: 0 0 28px; width: 28px; height: 44px; margin: 0; }
 
-/* ── The chats of the board (zahod 3 of docs/PLAN-HOME-BLOCKS.md; STANDARD.md В7.101) ──────────────────────────────
+/* The feed of the sidebar scrolls with the places over it (the sidebar is the scroller, wc-panel.js); the chats of the
+ * agents keep the agent's face, a square 40 with the radius 10 as in Agents, the same height and indent as a person's. */
+.lex-flow.is-sidebar { height: auto; min-height: 0; }
+.lex-flow.is-sidebar > .lex-flow-body { overflow: visible; height: auto; }
+.lex-flow.is-drawer.is-sidebar .lex-section-row.is-drawer-row .lex-section-row-time { display: block; }
+.lex-flow.is-drawer.is-sidebar .lex-section-row.is-drawer-row .lex-section-row-pin { display: flex; }
+.lex-flow.is-drawer.is-sidebar .lex-section-row.is-drawer-row .lex-section-count:not(.is-dot),
+.lex-flow.is-drawer.is-sidebar .lex-section-row.is-drawer-row .lex-status-dot { position: static; transform: none; margin: 0; }
+.lex-flow.is-drawer.is-sidebar .lex-section-row.is-drawer-row > .lex-section-row-main,
+.lex-flow.is-drawer.is-sidebar .lex-section-row.is-drawer-row:has(.lex-section-count:not(.is-dot):not([hidden]), .lex-status-dot:not([hidden])) > .lex-section-row-main { padding-right: 0; }
+.lex-flow.is-drawer.is-sidebar .lex-section-row > .lex-flow-row-more {
+  position: absolute; right: 4px; top: 8px; width: 28px; height: 44px; display: none; border-radius: 8px; background: transparent;
+}
+.lex-flow.is-drawer.is-sidebar .lex-section-row.is-drawer-row:hover :is(.lex-section-row-time, .lex-section-row-pin, .lex-section-count, .lex-status-dot) { visibility: hidden; }
+
+/* ── The chats of the board (zahod 3 of docs/archive/PLAN-HOME-BLOCKS.md; STANDARD.md В7.101) ──────────────────────────────
  * A chat open inside a block (.is-live): its head — ‹ back, the name or the tabs of a merged block, ⋯ — and under it the
  * window's one thread and one field (wc-board-chat.js moves them in; wc-app.css .is-inside sets their room). A chat block
  * not open: its line and its last messages, a press opens it inside. The block a chat is merged into is lit (is-merge),
  * the chat block a message is carried onto too (is-drop) — the yellow of the line of a place. */
-.lex-board-block > .lex-today.lex-board-chat { display: flex; flex-direction: column; overflow: hidden; }
+.lex-block-body > .lex-today.lex-board-chat { display: flex; flex-direction: column; overflow: hidden; }
 /* The head of a chat tile (В7.101, В7.140; «Вариант 3», Gennady 08.12.2026 — the canvas «Вариант 3: перерисовка», boards
  * Big3 and Small3). The place of a chat is a ground of its own, --bg-chat: a step under the list beside it, no line
  * between them. The head lies over the top of the chat (absolute, 56 high) and takes no pointer itself — only its controls
@@ -1683,8 +1198,8 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 /* A tile has no ⋯ (05.12.2026, «Плитка без меню ⋯»): the pill's photo stands 26 from the top and 26 from the right of the
  * tile, the point of «‹» at the left. On the whole board the exit button stands there: the right end of the last head keeps
  * its room. */
-.lex-board-block:has(> .lex-board-exit) { --lex-head-more: 40px; }
-.lex-board-block .lex-unit-col:not(:last-child) .lex-board-pane-chat > .lex-board-chat-head { --lex-head-more: 0px; }
+
+.lex-block .lex-unit-col:not(:last-child) .lex-board-pane-chat > .lex-board-chat-head { --lex-head-more: 0px; }
 /* The ground of «‹», the pencil, the panel of a unit and the row of tabs: the one ground of a corner (--lex-corner-*). */
 .lex-board-glass { background: var(--lex-corner-bg); border: 1px solid var(--lex-corner-line); border-radius: var(--lex-corner-r); }
 /* «‹» and the pencil: a square 36 of the one ground of a corner in a zone 36 × 44 (В7.140). */
@@ -1703,7 +1218,7 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 .lex-board-chat-head > .lex-board-new:is(:hover, :active) { background: none; }
 .lex-board-chat-head > .lex-board-new:hover::before { background: var(--lex-corner-hover); }
 .lex-board-chat-head > .lex-board-new svg { width: 16px; height: 16px; }
-.lex-board-block:is(:hover, .is-pointed) .lex-board-chat-head > .lex-board-new, .lex-board-chat-head > .lex-board-new:focus-visible, .lex-board-pane-chat:hover > .lex-board-chat-head > .lex-board-new { opacity: 1; }
+.lex-block:is(:hover, .is-pointed) .lex-board-chat-head > .lex-board-new, .lex-board-chat-head > .lex-board-new:focus-visible, .lex-board-pane-chat:hover > .lex-board-chat-head > .lex-board-new { opacity: 1; }
 @media (hover: none) { .lex-board-chat-head > .lex-board-new { opacity: 1; } }
 /* The pill «who is it» (В7.140): its ground 36 high in its zone 44, inside 4 at the left (the photo 28 at 3 inside the
  * line) and 12 at the right, 8 between the photo and the name 15/600 --fg. What is said of him comes into the pill after
@@ -1760,7 +1275,7 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 .lex-board-chat.is-focus-ring { box-shadow: inset 0 0 0 1px var(--line-strong, var(--lex-section-line)); }
 .lex-board-chat-btn { flex: 0 0 auto; }
 .lex-board-chat-btn svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.lex-board-more { margin-left: auto; }
+
 /* The search of the open chat in the head of its tile (wc-board-chat.js headOf moves the window's magnifier and line of
  * the search in, the same nodes): the magnifier at the right, the line over the whole head. */
 .lex-board-chat-head > .wc-find-open { flex: 0 0 auto; }
@@ -1797,7 +1312,7 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
  * lex-person.css), pressed while the screen of whom the chat is with is open; the empty place — a double click there puts
  * the tile on the whole board. The chat is a column of its tile (.lex-board-unit), the screen another column right of it
  * (.lex-board-ent; .is-alone — in the chat's place), the list of a wide list left of it. A column hidden is display: none. */
-.lex-board-block > .lex-today.lex-board-unit { flex-direction: row; }
+.lex-block-body > .lex-today.lex-board-unit { flex-direction: row; }
 .lex-board-pane-chat[hidden], .lex-board-pane-list[hidden] { display: none; }
 .lex-board-chat-head > .lex-board-back { flex: 0 0 36px; margin-right: 0; }
 /* The name gets its room first (the review of 29.11.2026: in a chat right of a list at 1000 it shrank to 0): the button keeps
@@ -1810,26 +1325,22 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 /* Tabs take the room before the empty place: the place never covers a tab (the review: the tab on the screen half under
    it); the row of tabs scrolls and keeps the tab on the screen in view (wc-board-chat.js headOf). */
 .lex-board-chat-head > .lex-board-tabs { flex: 0 1 auto; }
-.lex-board-block .lex-board-pane-chat:not(:last-child) > .lex-board-chat-head { padding-right: 16px; }
+.lex-block .lex-board-pane-chat:not(:last-child) > .lex-board-chat-head { padding-right: 16px; }
 /* A soft shadow under each button of a corner (Gennady 06.12.2026, the page of variants, underlay 1 «мягкая тень у каждой
  * кнопки» — in place of the plate of v1.565.1 and the haze of v1.565.8; STANDARD.md В7.132): in a section, a page of Docs
  * and a list their «‹», title, count, squares and ✕, and the button of the list of a unit that is no unit of chats, cast
  * their own shadow 0 2 8 --shadow. No common spot, no plate, no blur. The head of a chat has none since 08.12.2026
  * (В7.140, below). */
-.lex-board, .lex-board-block { --lex-corner-shadow: 0 2px 8px var(--shadow, var(--lex-dark-shadow)); }
-:is(.lex-board-block > .lex-today, .lex-board-block .lex-unit-col > .lex-today, .lex-board-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > :is(.lex-today-title:not(:empty), .lex-today-count, .lex-tile-hsub, .lex-today-link, .lex-unit-word),
-:is(.lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-tools > .lex-section-icon, .lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-board-ent-close, .lex-board-block .lex-board-sec .lex-section-slot > .lex-section-head-action)::before,
-:is(.lex-board-block .lex-board-sec .lex-section > .lex-section-bar, .lex-board-block .lex-section-bar .lex-section-slot, .lex-board-doc-head) > :is(.lex-section-back, .lex-unit-back)::before,
-.lex-board-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-title,
-.lex-board-block .lex-board-sec .lex-section > .lex-section-bar .lex-section-head,
+.lex-blocks, .lex-block { --lex-corner-shadow: 0 2px 8px var(--shadow, var(--lex-dark-shadow)); }
+:is(.lex-block-body > .lex-today, .lex-block .lex-unit-col > .lex-today, .lex-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > :is(.lex-today-title:not(:empty), .lex-today-count, .lex-tile-hsub, .lex-today-link, .lex-unit-word),
+:is(.lex-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-tools > .lex-section-icon, .lex-block .lex-board-sec .lex-section > .lex-section-bar > .lex-board-ent-close, .lex-block .lex-board-sec .lex-section-slot > .lex-section-head-action)::before,
+:is(.lex-block .lex-board-sec .lex-section > .lex-section-bar, .lex-block .lex-section-bar .lex-section-slot, .lex-board-doc-head) > :is(.lex-section-back, .lex-unit-back)::before,
+.lex-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-title,
+.lex-block .lex-board-sec .lex-section > .lex-section-bar .lex-section-head,
 .lex-board-doc-head > :is(.lex-board-doc-title, .lex-board-doc-state:not(:empty)),
 .lex-board-unit-root:not(.is-chats) > .lex-unit-panel.is-in::before,
 .lex-board-ent-back.is-glass::before { box-shadow: var(--lex-corner-shadow); }
-/* No shade under the buttons of the head of a chat (В7.140, Gennady 08.12.2026, «Вариант 3»): they lie on the chat's own
- * ground, the frame is cut round them bare (wc-board-live.js holesOf: a ground with no shade is no shadow mask). */
-/* ── A tall chat has no panel (15.12.2026, Gennady: «вот эта полоска наверху, её не должно быть нигде») ────────────────
- * Its head is the low chat's at any height: «‹», the pill of whom the chat is with and the buttons on their own grounds
- * over the feed, which runs under them; no band, no blur, no shade (the same rule as the head of the iPhone, В7.149). */
+
 /* ── The list of a unit of chats (В7.140; «Вариант 3», the column of Big3 and Small3) ──────────────────────────────────
  * «Messengers» and a list of chats (wc-board-unit.js marks its root is-chats): no line anywhere — not between the list
  * and its chat, not under the head or the tabs, not between the rows; the list is the ground of the tile, the chat its
@@ -1842,7 +1353,7 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 .lex-board-unit-root.is-chats .lex-unit-col { border-right: 0; }
 .lex-board-unit-root.is-chats > .lex-unit-panel { left: 3px; top: 6px; }
 .lex-board-unit-root.is-chats > .lex-unit-panel::before { inset: 4px; border-radius: var(--lex-corner-r); }
-.lex-board-block .lex-board-unit-root.is-chats .lex-today-head.lex-unit-head-room { padding-left: 50px; }
+.lex-block .lex-board-unit-root.is-chats .lex-today-head.lex-unit-head-room { padding-left: 50px; }
 .lex-board-unit-root.is-chats .lex-unit-col[data-kind="chats"] .lex-today-head:first-child:not(.lex-board-chat-head) { height: 56px; }
 .lex-board-unit-root.is-chats .lex-unit-col[data-kind="chats"] .lex-search-head { padding-right: 0; }
 .lex-board-unit-root.is-chats .lex-unit-col[data-kind="chats"] .lex-search-head > .lex-board-head-fill { flex: 0 0 16px; }
@@ -1888,8 +1399,8 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 .lex-board-ent.is-alone > .lex-board-chat-head { padding-left: 4px; }
 /* A screen opened over the card (the page of a person's card): its name and ✕ that returns, as in the column. */
 .lex-board-ent.is-alone > .lex-board-chat-head.is-over { padding-left: 12px; }
-.lex-board-block:not(.is-full) .lex-board-ent > .lex-board-chat-head { padding-right: 6px; }
-.lex-board-block.is-full .lex-board-ent > .lex-board-chat-head { padding-right: 44px; }
+.lex-block .lex-board-ent > .lex-board-chat-head { padding-right: 6px; }
+
 .lex-board-ent-back { flex: 0 1 auto; min-width: 0; gap: 4px; }
 .lex-board-ent-back svg { flex: none; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .lex-board-ent-back-name { overflow: hidden; color: var(--fg); font-size: 15px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
@@ -1900,38 +1411,22 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 .lex-board-ent-back.is-glass svg { width: 18px; height: 18px; }
 .lex-board-ent-back.is-glass .lex-board-ent-back-name { font-size: 14px; line-height: 20px; }
 .lex-board-ent-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px 16px; scrollbar-width: thin; user-select: text; -webkit-user-select: text; }
-/* A tile on the whole board: the tiles under it are hidden, and so are the places of their live chats (wc-board-live.js
- * hides a frame whose place is display: none; a place under visibility: hidden would keep its frame over the tile) — all
- * but the corner of Lex raised over it as a window (its frame follows its place there). */
-.lex-board.has-focus > .lex-board-scroll .lex-board-block:not(.is-float) .lex-board-live-host { display: none; }
+
 /* The same screen over the window's own chat (wc-app.js whoPlace; «Open the chat in full»): right of the chat, 360 wide (320 in a window of 640),
    its head as high as the bar of the window; a window narrower than a chat and a screen (640) puts it in the chat's place,
    its head «‹ <the chat>». The bar and the field of the chat end at its edge (wc-app.css .wc-main.has-ent). */
 .wc-main > .lex-board-ent.wc-ent { position: absolute; top: 0; right: 0; bottom: 0; width: var(--wc-ent-w, 360px); z-index: 14; background: var(--bg); }
 .wc-main > .wc-ent > .lex-board-ent-head { box-sizing: border-box; min-height: 62px; }
 .wc-main.is-ent-alone > .lex-board-ent.wc-ent { left: 0; width: auto; border-left: 0; }
-.lex-board-block.is-merge > .lex-today,
-.lex-board-block.is-drop > .lex-today { box-shadow: inset 0 0 0 2px var(--lex-section-attention, var(--attention, #f2c14b)); }
-.lex-board-ghost.is-row, .lex-board-ghost.is-carry { height: auto !important; background: var(--lex-section-surface-solid, var(--bg, #fff)); overflow: hidden; }
-.lex-board-ghost.is-carry { max-width: 260px; padding: 0; }
-.lex-board-carry {
-  padding: 8px 12px;
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--lex-section-fg, inherit);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
-/* ── В7.102 the blocks of lists of chats and the spaces (zahod 4 of docs/PLAN-HOME-BLOCKS.md; wc-messenger.js) ──────
+/* ── В7.102 the blocks of lists of chats and the spaces (zahod 4 of docs/archive/PLAN-HOME-BLOCKS.md; wc-messenger.js) ──────
  * «Messengers», «Pinned», «Agent chats»: the head, the common tabs (В7.27, «Messengers» only) and the lines of the
  * chats (В7.21), the lines scrolling under the head and the tabs. Wide (six twelfths and large, or on the whole board):
  * the list on the left — a third of the block, 260 to 380 — and the chat on the right, a line between them; the chat open
  * is the window's one thread and one field (wc-board-chat.js), with no chat — one grey line in the middle. The line of
  * the chat open stands picked. An empty space says so in the middle of its board (В7.61). */
-.lex-board-block > .lex-today.lex-board-list { display: flex; flex-direction: column; overflow: hidden; }
-.lex-board-block > .lex-today.lex-board-list.is-split { flex-direction: row; }
+.lex-block-body > .lex-today.lex-board-list { display: flex; flex-direction: column; overflow: hidden; }
+.lex-block-body > .lex-today.lex-board-list.is-split { flex-direction: row; }
 .lex-board-list-tabs { flex: 0 0 auto; min-width: 0; padding: 0 0 8px; }
 /* The tabs of «Messengers»: the row of tabs (В7.27, webchat/wc-tab-row.js; wc-app.css, .lex-folder-row). An empty
  * folder of his says so in the middle of the list. */
@@ -1956,13 +1451,11 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 .lex-board-pane-list { display: flex; flex-direction: column; flex: 0 0 clamp(260px, 50%, 560px); min-width: 0; min-height: 0; border-right: 1px solid var(--lex-section-line, rgba(127, 127, 127, .25)); }
 .lex-board-pane-chat { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; }
 .lex-board-pane-empty { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; padding: 0 24px; color: var(--lex-section-faint, rgba(127, 127, 127, .8)); font-size: 14px; line-height: 20px; text-align: center; }
-.lex-board.is-grid:not(.is-still) .lex-board-pane-list > .lex-today-head,
-.lex-board.is-grid:not(.is-still) .lex-board-pane-chat > .lex-today-head { cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none; }
-.lex-board-empty { position: absolute; inset: 0; z-index: 1; display: flex; pointer-events: none; }
+
 /* ── The unit «list + open» (webchat/wc-board-unit.js; docs/spec/20-chat.md, «Единица: уровни и путь») ──────────────────
  * A tile of a list is a row of columns, one per level: the lists 300 (down to 260), the leaf (a chat, a page, the chat of
  * a news) the rest, never under 320. The first column carries «‹ <parent>» and the path folded under its head. A column previewed (nothing picked yet) is read only. */
-.lex-board-block > .lex-today.lex-board-unit-root { display: flex; flex-direction: row; overflow: hidden; padding: 0; }
+.lex-block-body > .lex-today.lex-board-unit-root { display: flex; flex-direction: row; overflow: hidden; padding: 0; }
 .lex-unit-col { position: relative; display: flex; flex-direction: column; flex: 0 0 auto; min-width: 0; min-height: 0; overflow: hidden;
   border-right: 1px solid var(--lex-section-line, rgba(127, 127, 127, .25)); outline: none; }
 .lex-unit-col:last-child { border-right: 0; }
@@ -1977,8 +1470,8 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
  * the button slide the list in over it from the left (transform, 200 ms ease-out; out — 200 ms ease-in; less motion —
  * at once): --bg-raised, the whole height of the tile from its left edge, radius 12 at the right, --shadow-lg, as wide as
  * the list. Over the live chats (6): 7, as the zones of the hand; the button 8. */
-.lex-board-block > .lex-today.lex-board-unit-root { position: relative; }
-.lex-board-block > .lex-today.lex-board-unit-root.is-hidden-list { overflow: clip; }
+.lex-block-body > .lex-today.lex-board-unit-root { position: relative; }
+.lex-block-body > .lex-today.lex-board-unit-root.is-hidden-list { overflow: clip; }
 .lex-unit-col:has(+ .lex-unit-edge) { border-right: 0; }
 /* .wc-icon-btn of wc-app.css (36, loaded later) would win at the same weight: the zone is 44 (В7.120). */
 .wc-icon-btn.lex-unit-panel { position: relative; flex: 0 0 44px; width: 44px; height: 44px; border-radius: 22px; background: none; color: var(--fg-muted); }
@@ -2002,7 +1495,7 @@ html.lex-board-gesture:has(.lex-board-edges:is([data-on="ne"], [data-on="sw"])),
 /* The head of a live chat stands on z-index 2 (over its feed's place): the list over the chat stands over it. */
 .lex-board-unit-root.is-peek .lex-board-pane-chat.is-live > .lex-board-chat-head { z-index: auto; }
 /* Heavier than the paddings of a chat head (.lex-board-chat.is-live > .lex-board-chat-head and the like): the room is kept. */
-.lex-board-block .lex-board-unit-root .lex-today-head.lex-unit-head-room { padding-left: 44px; }
+.lex-block .lex-board-unit-root .lex-today-head.lex-unit-head-room { padding-left: 44px; }
 @media (prefers-reduced-motion: reduce) { .lex-unit-panel::before, .lex-unit-peek, .lex-unit-peek.is-open { transition: none; } }
 /* The border of two columns (wc-board-nav.js splitter; Gennady 02.12.2026, «Границы колонок»): it takes no room — the line
  * is the column's own 1 px; the hand takes it in a zone of 8 px over the column it widens (never over a chat: its live frame
@@ -2024,11 +1517,10 @@ html.lex-split-drag, html.lex-split-drag * { cursor: col-resize !important; }
 .lex-unit-col > .lex-unit-empty.lex-unit-blank { background: var(--bg-chat); }
 .lex-unit-col .lex-board-list-rows, .lex-unit-col .lex-unit-read { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .lex-unit-col .lex-today-head { flex: 0 0 auto; }
-.lex-board-block:not(.is-full) .lex-unit-col:last-child > .lex-today > .lex-today-head,
-.lex-board-block:not(.is-full) .lex-unit-col:last-child > .lex-unit-host > .lex-today > .lex-today-head { padding-right: 12px; }
-.lex-board-block.is-full .lex-unit-col:last-child > .lex-today > .lex-today-head,
-.lex-board-block.is-full .lex-unit-col:last-child > .lex-unit-host > .lex-today > .lex-today-head { padding-right: 44px; }
-.lex-board-block .lex-unit-col:not(:last-child) .lex-board-pane-chat > .lex-board-chat-head { padding-right: 16px; }
+.lex-block .lex-unit-col:last-child > .lex-today > .lex-today-head,
+.lex-block .lex-unit-col:last-child > .lex-unit-host > .lex-today > .lex-today-head { padding-right: 12px; }
+
+.lex-block .lex-unit-col:not(:last-child) .lex-board-pane-chat > .lex-board-chat-head { padding-right: 16px; }
 .lex-unit-leaf { flex-direction: row !important; }
 .lex-unit-leaf > .lex-board-pane-chat { flex: 1 1 auto; }
 .lex-unit-back { flex: 0 0 auto; }
@@ -2074,3 +1566,114 @@ html.lex-split-drag, html.lex-split-drag * { cursor: col-resize !important; }
   min-width: 0; height: 44px; overflow: hidden; }
 .lex-unit-agent-tools > .lex-board-chat-btn { flex: 0 0 44px; }
 .lex-unit-agent-head > .lex-board-head-fill { flex: 1 1 0; }
+
+/* A chat not open yet (LexFlow.peek; a chat block before its frame stands, the chat of a list of a narrow window): the
+ * bubbles of a chat at the foot — whole words, four lines at most each, the older ones go up out of sight — and the field
+ * «Message <name>…» under them, as the field of the window. (Moved from lex-tiles.css, 18.12.2026.) */
+.lex-chat-preview { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; gap: 8px; }
+.lex-chat-preview-msgs { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; min-height: 0; overflow: hidden; }
+.lex-chat-preview-msgs > .lex-bubble { flex: 0 0 auto; }
+.lex-chat-preview-msgs > .lex-bubble .lex-bubble-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; overflow-wrap: break-word; }
+.lex-chat-preview-cmp {
+  -webkit-appearance: none; appearance: none; flex: 0 0 auto; display: flex; align-items: center; gap: 6px;
+  box-sizing: border-box; width: 100%; min-height: 38px; padding: 3px 3px 3px 14px; border: 1px solid var(--line);
+  border-radius: 19px; background: var(--bg); color: var(--fg-muted); font: inherit; font-size: 14px; line-height: 18px;
+  text-align: left; cursor: text;
+}
+.lex-chat-preview-cmp:hover { background: var(--bg-hover); }
+.lex-chat-preview-cmp-hint { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.lex-chat-preview-cmp-send { flex: 0 0 auto; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 15px; background: var(--bg-hover); color: var(--fg-faint); }
+
+.lex-unit-agent-tools > .lex-board-chat-btn { flex: 0 0 44px; }
+
+/* In a block of a place (lex-blocks.js, 18.12.2026): the name of the block picked brighter, the heads of a chat, a section
+ * and a page keep the room of ⋯ and × on their right, the lists and the sections fade under their head row. */
+.lex-block.is-active .lex-board-pill,
+.lex-block.is-active .lex-board-who { color: var(--fg); }
+.lex-block:not(.is-active) .lex-board-pill,
+.lex-block:not(.is-active) .lex-board-who { color: var(--fg-muted); }
+.lex-block .lex-board-chat-head, .lex-block .lex-board-pane-chat > .lex-board-chat-head { padding-right: 100px; }
+.lex-block:not(.has-head) .lex-board-sec .lex-section > .lex-section-bar.lex-today-head,
+.lex-block:not(.has-head) .lex-board-doc-head { padding-right: 100px; }
+.lex-block :is(.lex-unit-col > .lex-today, .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) + *,
+.lex-block .lex-board-sec .lex-section > .lex-section-body {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, transparent 34px, var(--fg) 46px);
+  mask-image: linear-gradient(to bottom, transparent 0, transparent 34px, var(--fg) 46px);
+}
+.lex-block .lex-board-sec .lex-section > .lex-section-body {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, transparent 46px, var(--fg) 58px);
+  mask-image: linear-gradient(to bottom, transparent 0, transparent 46px, var(--fg) 58px);
+}
+/* The bar of a section in a block (18.12.2026): one row with ⋯ and × of the block — 10 from the top, the title a pill 36
+ * (whole while the block has room, cut with … only when it has not, never to one letter), the section's own buttons 36
+ * with the radius 12 and 6 between, at the right, left of ⋯ and ×; nothing over the edge of the block. A narrow block shows
+ * the pill of a view of the calendar by its face alone. */
+.lex-block .lex-board-sec .lex-section > .lex-section-bar.lex-today-head,
+.lex-block .lex-board-sec .lex-section > .lex-section-bar.lex-today-head:not(:has(> .lex-section-back:not([hidden]))) {
+  min-height: 56px; box-sizing: border-box; padding: 10px 100px 10px 16px; align-items: center; gap: 6px; }
+.lex-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-title {
+  flex: 0 1 auto; min-width: 96px; height: 36px; line-height: 34px; padding: 0 12px; border-radius: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.lex-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-tools { flex: 0 0 auto; min-width: auto; gap: 6px; margin-left: auto; height: 36px; align-items: center; }
+:is(.lex-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-tools > .lex-section-icon, .lex-block .lex-board-sec .lex-section > .lex-section-bar > .lex-board-ent-close) { width: 36px; min-width: 36px; height: 36px; }
+:is(.lex-block .lex-board-sec .lex-section > .lex-section-bar > .lex-section-tools > .lex-section-icon, .lex-block .lex-board-sec .lex-section > .lex-section-bar > .lex-board-ent-close)::before { inset: 0; border-radius: 12px; }
+.lex-block .lex-board-sec .lex-section-tools > .wc-cal-head { display: flex; flex: 0 1 auto; gap: 6px; height: 36px; min-width: 0; }
+.lex-block .lex-board-sec .lex-section-tools > .wc-cal-head::before { content: none; }
+.lex-block .lex-board-sec .wc-cal-head > .wc-cal-pill {
+  height: 36px; min-width: 36px; padding: 0 12px 0 4px; gap: 8px; border-radius: 12px; font-size: 15px; font-weight: 600; line-height: 20px;
+  background: var(--lex-corner-bg); border: 1px solid var(--lex-corner-line); box-sizing: border-box; }
+.lex-block .lex-board-sec .wc-cal-head > .wc-cal-plus { flex: 0 0 36px; width: 36px; height: 36px; border-radius: 12px; background: var(--lex-corner-bg); border: 1px solid var(--lex-corner-line); box-sizing: border-box; color: var(--fg-muted); }
+.lex-block .lex-board-sec .wc-cal-head > :is(.wc-cal-pill, .wc-cal-plus):hover { background: var(--lex-corner-hover); color: var(--fg); }
+.lex-block .lex-board-sec .wc-cal-face svg { width: 28px; height: 28px; }
+@container lex-block (max-width: 420px) {
+  .lex-block .lex-board-sec .wc-cal-head > .wc-cal-plus { display: none; }
+  .lex-block .lex-board-sec .wc-cal-head > .wc-cal-pill { padding: 0 3px; }
+  .lex-block .lex-board-sec .wc-cal-pill-words { display: none; }
+}
+.lex-block .lex-board-sec .lex-section > .lex-section-body { padding-top: 56px; scroll-padding-top: 56px; }
+.lex-block .lex-board-sec .lex-section:not(:has(> .lex-section-status:not([hidden]))) > .lex-section-wait:not([hidden]),
+.lex-block .lex-board-sec .lex-section > .lex-section-status:not([hidden]) { margin-top: 56px; }
+/* The head of a list in a block (Agents, News, a folder of an agent; not Messengers, whose row of the search stands so
+ * already) is one row with ⋯ and × of the block: its middle 28 from the top, its rows under it from 50. */
+.lex-block .lex-board-unit-root:not(.is-chats) .lex-unit-col > .lex-today > .lex-today-head:first-child:not(.lex-board-chat-head) { top: 6px; }
+.lex-block .lex-board-unit-root:not(.is-chats) .lex-unit-col > .lex-today > .lex-today-head:first-child:not(.lex-board-chat-head) + * {
+  padding-top: 50px; scroll-padding-top: 50px;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, transparent 40px, var(--fg) 52px);
+  mask-image: linear-gradient(to bottom, transparent 0, transparent 40px, var(--fg) 52px);
+}
+
+/* The mark of the pill of a head with no face (18.12.2026, the canvas: a face or a mark 28 and the name in every head of a
+ * block): the mark of the sidebar 18 in a place 28, --fg-muted, before the name (lex-blocks.js o.markOf → data-mark); News — before the row of its words. */
+.lex-block[data-mark] .lex-today-head > .lex-big-words { display: flex; align-items: center; }
+.lex-block[data-mark] .lex-today-head > .lex-today-title,
+.lex-block[data-mark] .lex-board-sec .lex-section > .lex-section-bar > .lex-section-title,
+.lex-block[data-mark] .lex-board-doc-head > .lex-board-doc-title:not(.has-icon) {
+  display: inline-flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: 4px; padding-left: 4px; }
+.lex-block[data-mark] :is(.lex-section-bar > .lex-section-title, .lex-today-head > .lex-today-title, .lex-board-doc-title:not(.has-icon), .lex-today-head > .lex-big-words)::before,
+.lex-block[data-mark] .lex-board-pill.is-still::after {
+  content: ""; flex: 0 0 28px; width: 28px; height: 28px; background: var(--fg-muted);
+  -webkit-mask: var(--lex-block-mark) center / 18px 18px no-repeat; mask: var(--lex-block-mark) center / 18px 18px no-repeat; }
+/* the pill of a chat with no face keeps its ::before for its glass: the mark is its ::after, put first */
+.lex-block[data-mark] .lex-board-pill.is-still::after { order: -1; position: relative; }
+.lex-block[data-mark="agents"] { --lex-block-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 8h10a3 3 0 0 1 3 3v6a3 3 0 0 1 -3 3h-10a3 3 0 0 1 -3 -3v-6a3 3 0 0 1 3 -3z'/%3E%3Cpath d='M12 4v4'/%3E%3Cpath d='M11 3a1 1 0 1 0 2 0a1 1 0 1 0 -2 0'/%3E%3Cpath d='M9 13v2'/%3E%3Cpath d='M15 13v2'/%3E%3C/svg%3E"); }
+.lex-block[data-mark="calendar"] { --lex-block-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2z'/%3E%3Cpath d='M3 10h18'/%3E%3Cpath d='M8 3v4'/%3E%3Cpath d='M16 3v4'/%3E%3C/svg%3E"); }
+.lex-block[data-mark="reminders"] { --lex-block-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9'/%3E%3Cpath d='M10.3 21a1.94 1.94 0 0 0 3.4 0'/%3E%3C/svg%3E"); }
+.lex-block[data-mark="shopping"] { --lex-block-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4h2l2.4 11h10.2L20 7H6.2'/%3E%3Cpath d='M7.5 19a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0'/%3E%3Cpath d='M15.5 19a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0'/%3E%3C/svg%3E"); }
+.lex-block[data-mark="questions"] { --lex-block-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0'/%3E%3Cpath d='M9.6 9.2a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.4v.6'/%3E%3Cpath d='M12 16.8h.01'/%3E%3C/svg%3E"); }
+.lex-block[data-mark="em"] { --lex-block-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4a3 3 0 0 0-5.6 1.2A3 3 0 0 0 4 10a3 3 0 0 0 .8 5.2A3.2 3.2 0 0 0 12 17z'/%3E%3Cpath d='M12 4a3 3 0 0 1 5.6 1.2A3 3 0 0 1 20 10a3 3 0 0 1-.8 5.2A3.2 3.2 0 0 1 12 17z'/%3E%3Cpath d='M12 4v16'/%3E%3C/svg%3E"); }
+.lex-block[data-mark="news"] { --lex-block-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 20V4'/%3E%3Cpath d='M18 20V4'/%3E%3Cpath d='M6 4l6.5 9H10l8 7'/%3E%3C/svg%3E"); }
+.lex-block[data-mark="docs"] { --lex-block-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3h8l4 4v14H6z'/%3E%3Cpath d='M14 3v4h4'/%3E%3Cpath d='M9 12h6'/%3E%3Cpath d='M9 16h6'/%3E%3C/svg%3E"); }
+/* A title of a section and of a page cut with … when the block is narrow: a line of text with its mark inline-block. */
+.lex-block[data-mark] .lex-board-sec .lex-section > .lex-section-bar > .lex-section-title,
+.lex-block[data-mark] .lex-board-doc-head > .lex-board-doc-title:not(.has-icon) {
+  display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lex-block[data-mark] .lex-board-sec .lex-section > .lex-section-bar > .lex-section-title::before,
+.lex-block[data-mark] .lex-board-doc-head > .lex-board-doc-title:not(.has-icon)::before {
+  display: inline-block; vertical-align: top; margin: 2px 4px 0 0; }
+.lex-block[data-mark] .lex-board-doc-head > .lex-board-doc-title:not(.has-icon)::before { margin-top: 2px; }
+.lex-block[data-mark] .lex-board-doc-head > .lex-board-doc-title:not(.has-icon) { line-height: 32px; }
+/* a pill of a chat that has its own face (the screen «Ждёт тебя» names its face so) keeps it: no second mark */
+.lex-block[data-mark] .lex-board-pill.is-still:has(> :not(.lex-board-pill-name))::after { content: none; }
+/* A section whose status line (or its wait) stands under the head: its body starts below that line, nothing of it runs
+ * under the head — no fade at its top (the fade hid the top half of the strip of the week of the calendar, 18.12.2026). */
+.lex-block .lex-board-sec .lex-section:has(> :is(.lex-section-status, .lex-section-wait):not([hidden])) > .lex-section-body {
+  -webkit-mask-image: none; mask-image: none; }

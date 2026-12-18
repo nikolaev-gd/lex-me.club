@@ -22,7 +22,7 @@
 // then the screen. An operation that
 // changes nothing gives false, and its button is not drawn (canUp).
 //
-// How many columns stand — in a tile, by its columns on the board (Gennady 07.12.2026, LexBoard.levels: floor(w / 2),
+// How many columns stand — in a tile, by its columns on the board (Gennady 07.12.2026, LexBlocks.levels: floor(w / 2),
 // three at most — 2–3 columns one, 4–5 two, 6 and 8 three; o.parts of layoutOf), the same on any screen; in a place that is
 // no tile (the window's own chat) by its pixels, one pair of numbers (a list 260 and more, what stands open 320 and more):
 // the last levels that fit, each list 260, each open thing (a chat, a page, a screen) 320, the last one 320 whatever it
@@ -40,7 +40,7 @@
 (function (global) {
   'use strict';
 
-  const { LIST_MIN, LEAF_MIN, LEVELS_MAX } = global.LexBoard;
+  const { LIST_MIN, LEAF_MIN, LEVELS_MAX } = global.LexBlocks;
   const SCREEN_W = 360;     // a screen beside a chat takes this much when the chat keeps its own minimum
   const PATH_MAX = 4;
   const KEY_MAX = 160;
@@ -86,8 +86,8 @@
   }
 
   // ── pure: the widths ─────────────────────────────────────────────────────────────────────────────────────────────
-  // parts — the columns a tile may show (LexBoard.levels of its columns on the board); none — by the width (px).
-  const fit = (width, parts) => (parts > 0 ? Math.min(LEVELS_MAX, parts) : global.LexBoard.levelsPx(width));
+  // parts — the columns a tile may show (LexBlocks.levels of its columns on the board); none — by the width (px).
+  const fit = (width, parts) => (parts > 0 ? Math.min(LEVELS_MAX, parts) : global.LexBlocks.levelsPx(width));
   const opens = (L) => isLeaf(L.kind) || L.kind === 'ent';
   // How many of the last levels stand at this width (or, in a tile, as many as its parts), one at least.
   function columns(levels, width, parts) {
@@ -115,7 +115,7 @@
   // → true: nothing picked in that list leaves the next column empty (a list of chats, Agents — Gennady 11.12.2026: no chat
   // opens by itself), a level { kind, lv, key: null, pv: true, blank: true } that takes the leaf's room; o.ent — a screen
   // stands open over the last level: 'chat' (inside the column of its chat) or 'agent' (a column of its own); o.parts — the
-  // columns of a tile (LexBoard.levels of its columns on the board), none — by the width.
+  // columns of a tile (LexBlocks.levels of its columns on the board), none — by the width.
   // → { all, vis, folded, crumbs, tabs, k, pv, screen: 'beside' | 'alone' | null, inside } — crumbs: the path above what
   // stands in the first column.
   function layoutOf(levels, width, o) {
@@ -218,7 +218,7 @@
     }
     return out;
   }
-  // The share a column's width in px is of a tile this wide (what a border writes: LexBoard.cleanSplit keeps it).
+  // The share a column's width in px is of a tile this wide (what a border writes: LexBlocks.cleanSplit keeps it).
   const shareOf = (px, width) => (Number(width) > 0 ? Math.round(Math.min(0.95, Math.max(0.05, Number(px) / Number(width))) * 10000) / 10000 : null);
   // The widths alone: [px | null (flex)] (the screen inside the leaf — widthsOf(…).ent).
   const colWidths = (vis, width, o) => widthsOf(vis, width, o).ws;

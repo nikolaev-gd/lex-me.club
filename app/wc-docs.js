@@ -5,7 +5,7 @@
 // owner's base; the page asks the server's function `docs` (supabase/functions/docs) and follows its signal «docs».
 // The editor is the shared one (lex-doc-editor.js, STANDARD В7.91, В7.94, В7.95); the tree is the part В7.96.
 //
-// Today «Docs» is a section opened from the rail (docs/PLAN-HOME-BLOCKS.md, decision 11: «Документы — своё
+// Today «Docs» is a section opened from the rail (docs/archive/PLAN-HOME-BLOCKS.md, decision 11: «Документы — своё
 // пространство»): the whole of it is this one module, so the space of iteration 4 of that plan takes it as it is.
 //
 // THE PAGE ITSELF — the editor, saving about a second after an edit, another device's edits coming in quietly, undo

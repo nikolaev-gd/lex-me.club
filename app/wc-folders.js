@@ -554,18 +554,18 @@
       } };
       const name = { label: 'Rename', icon: 'pencil', onSelect: () => renameDialog(id) };
       const list = id === 'all' ? [add, read]
-        : isOwn(id) ? [name, { label: 'Edit', svg: S.markSvg(S.RAIL_MARKS.folder, 16, 2), onSelect: () => dialog({ id }) }, read, add, { label: 'Remove', icon: 'trash', danger: true, onSelect: () => F.remove(id) }]
+        : isOwn(id) ? [name, { label: 'Edit', svg: S.markSvg(S.PAGE_MARKS.folder, 16, 2), onSelect: () => dialog({ id }) }, read, add, { label: 'Remove', icon: 'trash', danger: true, onSelect: () => F.remove(id) }]
           : [name, add, read, { label: 'Remove from the row', icon: 'x', onSelect: () => F.remove(id) }];
       return UI.menu(at, list.filter(Boolean), { label: id === 'all' ? 'All' : F.titleOf(id) });
     }
     // «Add to folder ›» of the menu of a chat (lex-chat-menu.js): his folders, each with its tick, and a new one with it.
     function chatItem(key, select) {
       if (!F.known || !key) return null;
-      const svg = () => S.markSvg(S.RAIL_MARKS.folder, 16, 2);
+      const svg = () => S.markSvg(S.PAGE_MARKS.folder, 16, 2);
       return { label: 'Add to folder', icon: svg(), items: () => {
         const list = F.folders.map((f) => ({ label: f.title, icon: svg(), checked: () => { const x = F.keysOf(f.id); return !!x && x.has(key); }, run: () => F.toggle(f.id, key) }));
         if (list.length) list.push({ separator: true });
-        list.push({ label: 'Create new folder', icon: S.markSvg(S.RAIL_MARKS.plus || ['M12 5v14', 'M5 12h14'], 16, 2), run: () => dialog({ keys: [key], made: select }) });
+        list.push({ label: 'Create new folder', icon: S.markSvg(S.PAGE_MARKS.plus || ['M12 5v14', 'M5 12h14'], 16, 2), run: () => dialog({ keys: [key], made: select }) });
         return list;
       } };
     }

@@ -31,9 +31,7 @@
 (function (global) {
   'use strict';
 
-  const { fmtMoney } = WcUI;
-
-  let elBalance, elSettings, elTopup, elNewChat, elVoiceGear;
+  let elSettings, elNewChat, elVoiceGear;
   let hooks = {};
   let account = { signedIn: false };
   let hasContent = false;
@@ -53,31 +51,21 @@
 
   function paintAccount() {
     const email = account.email || '';
-    const bal = account.balanceUsd;
-    elBalance.textContent = account.signedIn ? fmtMoney(bal) : '—';
-    // Ноль — это не то же самое, что «не смогли прочитать»: пустой баланс
-    // означает, что строка не прочиталась, и красить это тревожным цветом
-    // значит пугать из-за моргнувшей сети.
-    elBalance.classList.toggle('is-empty', Number.isFinite(Number(bal)) && Number(bal) <= 0);
+    // Top up is not in the drawer any more (Gennady 18.12.2026): «Top up balance» of Settings is the one way to it.
     // Адрес ушёл с экрана, но не из доступности: он остаётся подписью кнопки
     // настроек — за ней он и лежит, — так что и скринридер, и наведение мышью
     // его называют.
     elSettings.title = email ? (email + ' · Settings') : 'Settings';
-    elTopup.title = account.signedIn ? ('Top up balance · ' + fmtMoney(bal)) : 'Top up balance';
   }
 
   const WcHeader = {
     init(h) {
       hooks = h;
       elSettings = document.getElementById('wc-account-settings');
-      elTopup = document.getElementById('wc-account-topup');
-      elBalance = document.getElementById('wc-account-balance');
       elNewChat = document.getElementById('wc-new-chat');
       elVoiceGear = document.getElementById('wc-voice-gear');
 
-      // Две кнопки — два действия, и каждое ведёт ровно в одно место.
       elSettings.addEventListener('click', () => hooks.onSettings());
-      elTopup.addEventListener('click', () => hooks.onTopUp());
       // The gear in the corner of the bottom block of the drawer of a window without the rail (09.12.2026): the same sheet.
       const dockGear = document.getElementById('wc-dock-settings');
       if (dockGear) dockGear.addEventListener('click', () => hooks.onSettings());
@@ -100,7 +88,7 @@
       // Шапка название больше не показывает — оно живёт в заголовке вкладки и
       // окна оболочки. Беседу, которую можно найти по заголовку окна, стоит
       // назвать.
-      // Окно пространства (?window=space) названо своим пространством (wc-app.js paintSpaceTitle), не беседой.
+      // Окно места названо своим местом (wc-app.js paintSpaceTitle), не беседой.
       if (document.documentElement.dataset.lexWindow === 'space') return;
       document.title = t ? t + ' — Lex' : 'Lex';
     },

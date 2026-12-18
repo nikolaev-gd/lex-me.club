@@ -5,7 +5,7 @@
 // very end: nothing stands after them. «Add to the row» is in the menu of every tab, All too (Gennady 07.12.2026: the «+»
 // that stood after the tabs, at the edge where they are cut, seemed to lie over the last tab, so it went). The hand: 6 px
 // — the tab is lifted and goes along the row, the others step aside, the row scrolls at its edges; 24 px out of the row —
-// it comes out as a block of the board (lex-board.js, `LexBoard.pullFrom`), back over the row — along it again; a release
+// it comes out as a block of the board (lex-board.js, `LexBlocks.pullFrom`), back over the row — along it again; a release
 // in the row — its new place; Escape, the window left — nothing. All is first and goes nowhere. A finger scrolls the row;
 // held (480 ms) it opens the menu of the tab, moved after the hold it pulls the tab out (the board's own gesture,
 // `data-board-pull-now`). The wheel scrolls the row. ⌥← and ⌥→ move the tab in focus; the menu key and Shift+F10 open
@@ -148,7 +148,7 @@
         try { root.releasePointerCapture(pid); } catch (_) { /* gone */ }
       }
       function pull(ev) {
-        const p = b.dataset.boardPull && global.LexBoard && global.LexBoard.pullFrom ? global.LexBoard.pullFrom(b, ev) : null;
+        const p = b.dataset.boardPull && global.LexBlocks && global.LexBlocks.pullFrom ? global.LexBlocks.pullFrom(b, ev) : null;
         // No board takes it (a tile on the whole board, the layout not read): it stays in the hand, in the row.
         if (!p) { step(); return; }
         settle();

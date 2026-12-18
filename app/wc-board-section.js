@@ -84,10 +84,10 @@
     const tiles = new Map();   // slot → the section of a tile of its own
     const asked = new Map();   // slot → what a tile not drawn yet is asked for (show)
     const ups = new Map();     // slot → who takes «‹» on the lowest screen of a section over a tile, instead of the tile (the
-                               // window of Lex in the corner: its stack, wc-board-corner.js)
-    const lefts = new Map();   // slot → what a pull of its head out of the window of Lex does (wc-board-corner.js left)
+                               // window of Lex: its own stack)
+    const lefts = new Map();   // slot → what a pull of its head out of the window of Lex does
     // The window of Lex in the corner: what stands in it came from outside — it is not kept over a reload, not pulled out.
-    const isCorner = (id) => id === global.LexBoard.CORNER;
+    const isCorner = (id) => id === global.LexBlocks.CORNER;
 
     function screen(spec, o) {
       const el = make('section', 'lex-board-ent lex-board-sec');
@@ -361,7 +361,7 @@
 
     // ── over a tile ──
     const roomOf = (id) => {
-      const all = [...document.querySelectorAll('#wc-today .lex-board-block[data-id]')].filter((w) => w.dataset.id === id);
+      const all = [...document.querySelectorAll('#wc-blocks .lex-block[data-id]')].filter((w) => w.dataset.id === id);
       const w = all.find((n) => n.classList.contains('is-full')) || all[0];
       return w ? w.offsetWidth : 0;
     };
@@ -402,7 +402,7 @@
     }
     function over(id, dims) {
       const slot = slotOf(id);
-      if (global.LexBoard.kindOf(id) !== 'section' && !isCorner(id)) standOver(slot);
+      if (global.LexBlocks.kindOf(id) !== 'section' && !isCorner(id)) standOver(slot);
       const nav = overs.get(slot);
       if (!nav || !nav.screen) { if (nav) saveOver(slot); return null; }
       // At any size of the tile (webchat/wc-board-open.js live): what it opened stands in it.
@@ -421,7 +421,7 @@
       if (!n) return null;
       n.place(true);
       // Out of the window of Lex its head pulls the section out onto the board (its tile, at what it shows), and the window
-      // lets it go (wc-board-corner.js left).
+      // lets it go.
       const lf = isCorner(id) ? lefts.get(slot) : null;
       const at = isCorner(id) ? keepOf(n.spec) : null;
       if (at) { delete at.back; delete at.title; delete at.chats; }
@@ -472,7 +472,7 @@
       const section = WHOLE[id];
       if (!section) return null;
       const slot = slotOf(id);
-      if (d.has(section) && (Number(dims.width) || 0) >= global.LexBoard.LIST_MIN && (dims.full || Number(dims.h) >= 4)) return sectionTile(id, dims, { ref: { section } });
+      if (d.has(section) && (Number(dims.width) || 0) >= global.LexBlocks.LIST_MIN && (dims.full || Number(dims.h) >= 4)) return sectionTile(id, dims, { ref: { section } });
       const t = tiles.get(slot);
       if (t) { tiles.delete(slot); t.close(); }
       return null;
@@ -503,7 +503,7 @@
     const BLOCK = { calendar: 'day', shopping: 'shopping', news: 'news' };
     function find(spec) {
       const all = d.tiles();
-      const kindOf = global.LexBoard.kindOf;
+      const kindOf = global.LexBlocks.kindOf;
       const own = all.filter((t) => kindOf(t.id) === 'section' && t.ref && t.ref.section === spec.section && (!t.ref.agent || t.ref.agent === spec.agent))
         .concat(all.filter((t) => WHOLE[t.id] === spec.section && tiles.has(slotOf(t.id))).map((t) => ({ id: t.id, ref: { section: spec.section } })));
       const exact = own.find((t) => (t.ref.agent || '') === (spec.agent || '') && (t.ref.at || '') === (spec.at || ''));
@@ -511,13 +511,13 @@
       const over = all.find((t) => { const nav = overs.get(slotOf(t.id)); return !!(nav && nav.screen && nav.screen.key === spec.section); });
       if (over) return over.id;
       const b = all.find((t) => t.id === BLOCK[spec.section]);
-      return b && b.w >= 4 && b.h >= 3 && roomOf(b.id) >= global.LexBoard.LIST_MIN ? b.id : null;
+      return b && b.w >= 4 && b.h >= 3 && roomOf(b.id) >= global.LexBlocks.LIST_MIN ? b.id : null;
     }
     // The section in that tile at what is asked for (nothing asked — it stays where it stands).
     function show(id, spec) {
       const b = d.block(id);
       if (!b) return false;
-      if (global.LexBoard.kindOf(id) !== 'section' && !tiles.has(slotOf(id))) {
+      if (global.LexBlocks.kindOf(id) !== 'section' && !tiles.has(slotOf(id))) {
         const nav = overs.get(slotOf(id));
         return nav && nav.screen && nav.screen.key === spec.section && !asks(spec) ? true : open(id, spec);
       }

@@ -291,9 +291,15 @@
     const dot = d.dot != null;
     // the number of a line whose last unread word is Lex's: its status dot says «done» instead
     if (d.unreadLex != null && lexLast(d.unreadLex)) n = 0;
-    slot.textContent = dot ? '' : (n > 99 ? '99+' : String(n));
-    slot.hidden = !n;
-    slot.setAttribute('aria-label', dot ? 'Unread' : `${n} unread`);
+    // written only when it changes: a text set again is a new node (the rows of All stand on the screen beside the chat)
+    const text = dot ? '' : (n > 99 ? '99+' : String(n));
+    if (slot.textContent !== text) {
+      const t = slot.firstChild;
+      if (t && t.nodeType === 3 && !t.nextSibling && text) t.data = text; else slot.textContent = text;
+    }
+    if (slot.hidden !== !n) slot.hidden = !n;
+    const label = dot ? 'Unread' : `${n} unread`;
+    if (slot.getAttribute('aria-label') !== label) slot.setAttribute('aria-label', label);
     const host = slot.closest('[data-unread-host]');
     if (host) host.classList.toggle(dot ? 'has-dot' : 'has-count', !!n);
   }
@@ -726,9 +732,13 @@
   let draftOf = () => null;
   function paintDraft(slot) {
     const words = slot.dataset.draftChat ? draftOf(slot.dataset.draftChat) : null;
-    slot.classList.toggle('is-draft', !!words);
-    if (words) slot.replaceChildren(make('span', 'lex-draft-word', 'Draft:'), ' ', make('span', 'lex-draft-words', words));
+    // A draft typed on: its words written in place, nothing put anew (18.12.2026: the rows of All in the sidebar stand on
+    // the screen while a chat is typed in — every key recreated the two spans of every row of that chat).
+    const kept = words && slot.classList.contains('is-draft') ? slot.querySelector(':scope > .lex-draft-words') : null;
+    if (kept && slot.firstChild && slot.firstChild.classList && slot.firstChild.classList.contains('lex-draft-word')) { if (kept.textContent !== words) kept.textContent = words; }
+    else if (words) slot.replaceChildren(make('span', 'lex-draft-word', 'Draft:'), ' ', make('span', 'lex-draft-words', words));
     else slot.replaceChildren(...(slot._own ? slot._own() : []));
+    slot.classList.toggle('is-draft', !!words);
     if (slot._bare) slot.hidden = !words;
   }
   function draftSub(slot, key, own) {
@@ -1323,7 +1333,7 @@
     }
     return n;
   }
-  const sectionMark = (id, size) => markSvg(MARKS.section[id] || RAIL_MARKS[id] || MARKS.section.agents, size || 20, 2);
+  const sectionMark = (id, size) => markSvg(MARKS.section[id] || PAGE_MARKS[id] || MARKS.section.agents, size || 20, 2);
 
   // ── В7.56 the face of an agent ──────────────────────────────────────────────
   // A square with rounded corners, the mark of the agent by a line in the middle, half of the side. Sizes 40, 48, 96
@@ -1359,7 +1369,7 @@
   function sectionFace(id, o) {
     const n = make('span', `lex-face is-${(o && o.size) || 48} is-quiet`);
     n.setAttribute('aria-hidden', 'true');
-    n.appendChild(markSvg(MARKS.section[id] || RAIL_MARKS[id] || MARKS.section.agents, ((o && o.size) || 48) / 2, 1.8));
+    n.appendChild(markSvg(MARKS.section[id] || PAGE_MARKS[id] || MARKS.section.agents, ((o && o.size) || 48) / 2, 1.8));
     return n;
   }
 
@@ -1846,7 +1856,7 @@
   // the titles are the part's, whatever order and words the server sends: Agents, Calendar, Shopping list, Docs,
   // Questions, Extended Mind, News; a section the part does not know stands after them in the server's order, with its title.
   const ENTRY_ORDER = ['agents', 'calendar', 'shopping', 'docs', 'questions', 'em', 'news'];
-  const ENTRY_TITLES = { agents: 'Agents', calendar: 'Calendar', shopping: 'Shopping list', docs: 'Docs', questions: 'Questions', em: 'Extended Mind', news: 'News' };
+  const ENTRY_TITLES = { agents: 'Agents', calendar: 'Calendar', shopping: 'Shopping list', docs: 'Docs', questions: 'Ждёт тебя', em: 'Extended Mind', news: 'News' };
   // entries(host, sections, onPick) → { setActive(id) }: sections — [{ id, title }] as the server named them; the line of
   // the open section stands chosen (--lex-section-active).
   function entries(host, sections, onPick) {
@@ -1884,7 +1894,7 @@
   }
 
   // ══ The parts of «Today» of 27.11.2026 (ios/Lex/STANDARD.md, В7.84–В7.86) ═══════════════════════════════════════
-  // The blocks of «Today» (lex-today.js; docs/PLAN-HOME-TODAY-FLOW.md, iteration 1): a card per block, the line of the
+  // The blocks of «Today» (lex-today.js; docs/archive/PLAN-HOME-TODAY-FLOW.md, iteration 1): a card per block, the line of the
   // scale of a day, the line of the shopping list. The iPhone draws the same in Parts/TodayCard.swift, DayLine.swift,
   // ShoppingLine.swift.
 
@@ -1996,21 +2006,21 @@
   }
 
   // ══ The parts of the wide window of 27.11.2026 (ios/Lex/STANDARD.md, В7.88–В7.89; iteration 2 of
-  // docs/PLAN-HOME-TODAY-FLOW.md) ═══════════════════════════════════════════════════════════════════════════════
+  // docs/archive/PLAN-HOME-TODAY-FLOW.md) ═══════════════════════════════════════════════════════════════════════════════
   // The page and the Mac app in a window from 1100: the rail on the left (the modes Today and Flow, the entries of the
   // sections, Settings) and the board «Today» on the whole window. The iPhone has neither: its screen is never that wide.
 
   // The marks of the rail that are not marks of a section (viewBox 24, a line): Today — the sun (the tile «Today» of the
   // drawer of a narrow window), Flow — the tray, Settings
   // — the gear of the panel's footer. Not in MARKS: the iPhone draws no rail, and MARKS is compared path by path with it.
-  const RAIL_MARKS = {
+  const PAGE_MARKS = {
     today: ['M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0', 'M12 2v2', 'M12 20v2', 'M2 12h2', 'M20 12h2', 'M5 5l1.4 1.4', 'M17.6 17.6L19 19', 'M5 19l1.4-1.4', 'M17.6 6.4L19 5'],
     flow: ['M4 13l2.5-8h11L20 13v6H4z', 'M4 13h5l1 2h4l1-2h5'],
     // Top up balance (28.11.2026, zahod 3): the wallet, under Settings.
     topup: ['M4 7.5A2.5 2.5 0 0 1 6.5 5H18v3', 'M4 7.5V17a2 2 0 0 0 2 2h14v-11H6.5A2.5 2.5 0 0 1 4 7.5z', 'M16.5 13.5h.01'],
     // The pencil of a new chat (the head of «Flow», the tile of its drawer): the same paths as the pencil of the bar.
     pencil: ['M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7', 'M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4Z'],
-    // The spaces of the main page (zahod 4 of docs/PLAN-HOME-BLOCKS.md): Messengers — the bubble, an own space — four
+    // The spaces of the main page (zahod 4 of docs/archive/PLAN-HOME-BLOCKS.md): Messengers — the bubble, an own space — four
     // tiles, «New space» — the plus. Agents has the mark of its section.
     messengers: ['M21 12a8 8 0 0 1-11.8 7L4 20l1.1-4.6A8 8 0 1 1 21 12z'],
     // People (29.11.2026): two faces — the chats of the people.
@@ -2040,216 +2050,8 @@
   // The mark of a space of his own (its `icon`, one of SPACE_ICONS; none — the four tiles).
   const SPACE_ICONS = Object.freeze(['space', 'star', 'book', 'heart', 'brief', 'calendar', 'people', 'docs']);
   const spaceMark = (icon) => (icon === 'calendar' || icon === 'docs' ? MARKS.section[icon]
-    : (SPACE_ICONS.includes(icon) && RAIL_MARKS[icon]) || RAIL_MARKS.space);
+    : (SPACE_ICONS.includes(icon) && PAGE_MARKS[icon]) || PAGE_MARKS.space);
 
-  // ── В7.88 the rail ───────────────────────────────────────────────────────────
-  // 74 wide, the whole height of the window, the ground of the window. From the top: the mark of Lex (a button 44) — the
-  // entry of the main board, the space 'today', whose name is «Lex» (30.11.2026, Gennady: «кнопочка Lex — главное, просто
-  // переносит на первое главное полотно»); Flow — only on a rail with no spaces; a line 34; the entries of the sections in
-  // the order and with the titles of В7.62 (the same sections the server names), a yellow dot 8 at an entry with something
-  // unread, no number (В7.48); Settings at the bottom, Top up under it. An item: 62 wide, at least 44 high, radius 10, the
-  // mark 19 by a line 1.8 and the word 9.5/600 under it, 3 between, the word in two lines at most, by the middle («Shopping
-  // list», «Extended Mind» — the titles of В7.62 are not shortened); at rest --fg-muted, under the cursor --bg-hover, the
-  // chosen one --bg-active and --fg; the mark of Lex is lit the same way.
-  // rail(host, o) — o: { mark (the node of the mark of Lex), onLex(), onMode('flow'), onPick(id), onSettings(),
-  // onTopup() — «Top up» under Settings, when given; the spaces (zahod 4 of docs/PLAN-HOME-BLOCKS.md, В7.102):
-  // onSpace(id), onNewSpace(), onSpaceMenu(id, item) — the menu of an entry (a right click): a space, the mark of Lex
-  // ('today'), the section Calendar ('calendar') }
-  // → { setSections([{ id, title }]), setSpaces([{ id, name, icon, own }], { hidden: [id] }), setActive({ mode, section,
-  //     space }), setFlowDot(on), lex (the button of the mark) }.
-  // setSpaces: hidden — the sections taken off the rail by Gennady (the spaces taken off are not in the list at all).
-  // An entry of a space, the mark of Lex among them, is a place to drop a block on (`data-space`, lit `is-drop` while a
-  // block is over it).
-  // The rail with the spaces holds the spaces only (Gennady 09.12.2026: «каждый пункт полосы — пространство», not a section
-  // or an agent): no section stands among them. Calendar stood there as a section 29.11–09.12.2026; it is a block now (its
-  // own space «Календарь» of Gennady's, «Add block»). Without the spaces (a page of before) the rail lists the sections.
-  const RAIL_SECTIONS = [];
-  function rail(host, o) {
-    o = o || {};
-    host.replaceChildren();
-    host.classList.add('lex-rail');
-    host.setAttribute('role', 'navigation');
-    host.setAttribute('aria-label', 'Lex');
-    const item = (cls, paths, word, label, onClick) => {
-      const b = button(`lex-rail-item${cls ? ` ${cls}` : ''}`, null, onClick);
-      const icon = make('span', 'lex-rail-icon');
-      icon.appendChild(markSvg(paths, 19, 1.8));
-      b.append(icon, make('span', 'lex-rail-word', word));
-      b.setAttribute('aria-label', label || word);
-      b.title = label || word;
-      return b;
-    };
-    const lex = button('lex-rail-lex', null, () => o.onLex && o.onLex());
-    lex.setAttribute('aria-label', 'Lex');
-    lex.title = 'Lex';
-    if (o.mark) lex.appendChild(o.mark);
-    // The other spaces and «New space» (zahod 4): only when the page gives the spaces (setSpaces). The built in ones first,
-    // Gennady's own after them.
-    const spacesBox = make('div', 'lex-rail-entries lex-rail-spaces');
-    const ownBox = make('div', 'lex-rail-entries lex-rail-spaces is-own');
-    const newSpace = item('is-space is-new-space', RAIL_MARKS.plus, 'New space', 'New space', () => o.onNewSpace && o.onNewSpace());
-    newSpace.hidden = true;
-    const spaceMenu = (b, id) => b.addEventListener('contextmenu', (e) => {
-      if (!o.onSpaceMenu) return;
-      e.preventDefault();
-      o.onSpaceMenu(id, b);
-    });
-    spaceMenu(lex, 'today');
-    const flow = item('is-mode', RAIL_MARKS.flow, 'Flow', 'Flow', () => o.onMode && o.onMode('flow'));
-    flow.dataset.mode = 'flow';
-    // The dot of Flow: something unread in the chats of the people (В7.48: a waiting chat that is read gives none).
-    let dotOn = false;
-    const flowDot = make('span', 'lex-section-count is-dot lex-rail-dot');
-    flowDot.setAttribute('aria-label', 'Unread');
-    flowDot.hidden = true;
-    flow.appendChild(flowDot);
-    const sep = make('span', 'lex-rail-sep');
-    sep.setAttribute('aria-hidden', 'true');
-    const box = make('div', 'lex-rail-entries');
-    const gap = make('span', 'lex-rail-gap');
-    const settings = item('is-settings', RAIL_MARKS.settings, 'Settings', 'Settings', () => o.onSettings && o.onSettings());
-    host.append(lex, spacesBox, flow, sep, box, ownBox, newSpace, gap, settings);
-    // Top up balance under Settings (28.11.2026, zahod 3: the panel with its footer is gone on a wide window).
-    if (o.onTopup) host.appendChild(item('is-settings is-topup', RAIL_MARKS.topup, 'Top up', 'Top up balance', () => o.onTopup()));
-    let now = { mode: null, section: null, space: null };
-    let spaced = false;
-    let sectionsNow = [];
-    let hiddenNow = [];
-    // The space «Agents» stands for the section «Agents» on the rail (zahod 4, the coordinator's word 28.11.2026: one
-    // entry, not two): the section has no entry of its own there, its unread dot moves onto the space's entry, and the
-    // section open lights that entry. The section stays reachable from its block («Agents ›»), from agent links and from
-    // the panel of a narrow window.
-    const agentsSpace = () => (spaced ? spacesBox.querySelector('.lex-rail-item[data-space="agents"]') : null);
-    const newsSpace = () => (spaced ? spacesBox.querySelector('.lex-rail-item[data-space="news"]') : null);
-    const api = {
-      lex,
-      setSpaces(list, opts) {
-        spaced = true;
-        hiddenNow = (opts && Array.isArray(opts.hidden) && opts.hidden) || [];
-        spacesBox.replaceChildren();
-        ownBox.replaceChildren();
-        lex.dataset.space = 'today';
-        for (const s of (Array.isArray(list) ? list : []).filter((x) => x && x.id && x.id !== 'today')) {
-          const paths = s.id === 'people' ? RAIL_MARKS.people : s.id === 'agents' || s.id === 'docs' || s.id === 'news' ? MARKS.section[s.id] : spaceMark(s.icon);
-          const b = item(`is-space${s.own ? ' is-own' : ''}`, paths, s.name || 'Space', s.name || 'Space', () => o.onSpace && o.onSpace(s.id));
-          b.dataset.space = s.id;
-          spaceMenu(b, s.id);
-          (s.own ? ownBox : spacesBox).appendChild(b);
-        }
-        // (the list not known yet — `pending`: «New space» waits for it, so it does not stand first and move down)
-        newSpace.hidden = !o.onNewSpace || !!(opts && opts.pending);
-        // The rail holds only the spaces (29.11.2026): Flow is People now (its list stays behind the mark of Lex and
-        // ⌘2), the sections other than Calendar are tiles of the boards and stand in ⋯ of the thin bar.
-        flow.hidden = true;
-        sep.hidden = true;
-        api.setSections(sectionsNow);
-        api.setFlowDot(dotOn);
-      },
-      setSections(sections) {
-        box.replaceChildren();
-        sectionsNow = Array.isArray(sections) ? sections : [];
-        const ag = agentsSpace();
-        if (ag) {
-          ag.querySelectorAll(':scope > .lex-section-count[data-unread-section]').forEach((n) => n.remove());
-          ag.classList.remove('has-dot');
-          delete ag.dataset.unreadHost;
-          if (sectionsNow.some((s) => s && s.id === 'agents')) {
-            ag.dataset.unreadHost = '';
-            const num = count({ section: 'agents' });
-            ag.appendChild(num);
-            ag.classList.toggle('has-dot', !num.hidden);
-          }
-        }
-        // The space News (29.11.2026, «News на видное место»): only for an account that has the section News; its yellow
-        // dot — a news not read (the number of the section).
-        const nw = newsSpace();
-        if (nw) {
-          nw.querySelectorAll(':scope > .lex-section-count[data-unread-section]').forEach((n) => n.remove());
-          nw.classList.remove('has-dot');
-          delete nw.dataset.unreadHost;
-          const has = sectionsNow.some((s) => s && s.id === 'news');
-          nw.hidden = !has;
-          if (has) {
-            nw.dataset.unreadHost = '';
-            const num = count({ section: 'news' });
-            nw.appendChild(num);
-            nw.classList.toggle('has-dot', !num.hidden);
-          }
-        }
-        const list = sectionsNow.filter((s) => s && s.id && !(ag && s.id === 'agents') && (!spaced || (RAIL_SECTIONS.includes(s.id) && !hiddenNow.includes(s.id))));
-        const place = (s) => { const i = ENTRY_ORDER.indexOf(s.id); return i < 0 ? ENTRY_ORDER.length : i; };
-        list.map((s, i) => ({ s, i })).sort((a, b) => place(a.s) - place(b.s) || a.i - b.i).forEach(({ s }) => {
-          const title = ENTRY_TITLES[s.id] || s.title || s.id;
-          const b = item('is-entry', MARKS.section[s.id] || RAIL_MARKS[s.id] || MARKS.section.agents, title, title, () => o.onPick && o.onPick(s.id));
-          b.dataset.section = s.id;
-          if (spaced) spaceMenu(b, s.id);
-          b.dataset.unreadHost = '';
-          const num = count({ section: s.id });
-          b.appendChild(num);
-          b.classList.toggle('has-dot', !num.hidden);
-          box.appendChild(b);
-        });
-        sep.hidden = spaced || !box.childElementCount;
-        api.setActive(now);
-      },
-      // The open section's entry is chosen; no section — the mode of what stands (the board, the list, a chat opened
-      // from one of them).
-      setActive(x) {
-        now = { mode: (x && x.mode) || null, section: (x && x.section) || null, space: (x && x.space) || null };
-        const mark = (b, on) => {
-          b.classList.toggle('is-active', on);
-          if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
-        };
-        host.querySelectorAll('.lex-rail-item.is-entry').forEach((b) => mark(b, !!now.section && b.dataset.section === String(now.section)));
-        const ag = agentsSpace();
-        const agentsOpen = !!ag && now.section === 'agents';
-        const entry = agentsOpen || (!!now.section && !!box.querySelector(`[data-section="${String(now.section).replace(/"/g, '')}"]`));
-        // The board: the entry of the space on the screen; the main one — the mark of Lex.
-        const sp = spaced ? (now.space || 'today') : 'today';
-        mark(lex, !entry && now.mode === 'today' && sp === 'today');
-        spacesBox.querySelectorAll('.lex-rail-item[data-space]').forEach((b) => mark(b, (agentsOpen && b === ag) || (!entry && now.mode === 'today' && b.dataset.space === sp)));
-        mark(flow, !entry && now.mode === 'flow');
-        // The chats of People's board stand in Flow too: a chat open from People lights People.
-        ownBox.querySelectorAll('.lex-rail-item[data-space]').forEach((b) => mark(b, !entry && now.mode === 'today' && b.dataset.space === sp));
-      },
-      // Something unread in the chats of the people: on Flow, and on People while Flow is off the rail (29.11.2026).
-      setFlowDot(on) {
-        dotOn = !!on;
-        flowDot.hidden = !on;
-        flow.classList.toggle('has-dot', !!on);
-        const people = spacesBox.querySelector('.lex-rail-item[data-space="people"]');
-        if (!people) return;
-        let dot = people.querySelector('.lex-rail-dot');
-        if (!dot) { dot = make('span', 'lex-section-count is-dot lex-rail-dot'); dot.setAttribute('aria-label', 'Unread'); people.appendChild(dot); }
-        dot.hidden = !on;
-        people.classList.toggle('has-dot', !!on);
-      },
-    };
-    return api;
-  }
-
-  // ── В7.89 the board «Today» ──────────────────────────────────────────────────
-  // The head of the board stands in the bar of the window by the three lines, as the head of a section (В7.18): the date
-  // 13 grey over «Today» 18/650. boardHead({ date, title }) → the node.
-  function boardHead(o) {
-    o = o || {};
-    const n = make('div', 'lex-board-head');
-    n.append(make('span', 'lex-board-date', o.date || ''), make('h2', 'lex-board-title', o.title || 'Today'));
-    return n;
-  }
-  // The board: columns of one width, 12 between them and around them; a column is one card or several, 12 between, and
-  // scrolls inside itself when it does not fit. board([[cards], …]) → the node.
-  function board(columns) {
-    const n = make('div', 'lex-board');
-    for (const cards of Array.isArray(columns) ? columns : []) {
-      const col = make('div', 'lex-board-col');
-      for (const c of Array.isArray(cards) ? cards : [cards]) if (c) col.appendChild(c);
-      n.appendChild(col);
-    }
-    return n;
-  }
-
-  // AGAIN_MS is the pauses of a failed read: «Flow» (lex-flow.js) tries again by the same ladder.
   global.LexSection = { createFrame, frameOf, peers, row, listTime, markRead, moreButton, openMenu, iconButton, gearButton, make, button, newOpId, keep,
     count, setUnread, setSectionUnread, unread, iconShares, onMarks, askLast, holdRead, readDone, readFailed, readHeld, readAnswer, answerDone, answerHeld, lexLast, unreadAtRead, readHorizon, isImportant, markImportant, chatUnread, isMuted, markMuted, isAgentMuted, markAgentMuted,
     draft, setDrafts, paintDrafts, AGAIN_MS,
@@ -2260,5 +2062,5 @@
     groupLabel, orderButton, toggle, settingRow, settingsBlock, settingsGroup, settingsFoot, settingsLead, actionButton, actionsRow, kindsList, kindsSummary,
     kindPositions: { POSITIONS: KIND_POSITIONS, positionOf: kindPositionOf, choicesOf: kindChoicesOf, planOf: kindPlanOf },
     aboutBlock, emptyState, bigWords, entries, ENTRY_ORDER, ENTRY_TITLES, todayCard, todayPlace, dayLine, shoppingLine, TODAY_FOLD, TODAY_PLACE,
-    rail, RAIL_MARKS, SPACE_ICONS, spaceMark, board, boardHead };
+    PAGE_MARKS, SPACE_ICONS, spaceMark };
 })(typeof window !== 'undefined' ? window : globalThis);

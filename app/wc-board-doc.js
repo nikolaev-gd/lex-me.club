@@ -1,4 +1,4 @@
-// wc-board-doc.js — the tiles of Docs on the board of the main page (docs/PLAN-HOME-BLOCKS.md, «Сетка плиток»; ios/Lex/
+// wc-board-doc.js — the tiles of Docs on the board of the main page (docs/archive/PLAN-HOME-BLOCKS.md, «Сетка плиток»; ios/Lex/
 // STANDARD.md В7.108; docs/spec/20-chat.md, «Документ на доске»). The page and the Mac app (one build).
 //
 // Gennady, 29.11.2026: «документы … его отделить справа, слева оставить переписку и в центре всё остальное». A tile of
@@ -105,6 +105,9 @@
     function paintHead(t) {
       const p = t.page && pages ? pages.get(t.page) : null;
       t.title.textContent = t.page ? (p ? titleOf(p) : (t.pageTitle || 'Page')) : (pages && !pages.size ? 'No pages yet' : 'Docs');
+      // a page with an icon of its own shows it; with none — the mark of Docs (lex-blocks.css, [data-mark="docs"])
+      const own = /^\p{Extended_Pictographic}/u.test(t.title.textContent);
+      if (t.title.classList.contains('has-icon') !== own) t.title.classList.toggle('has-icon', own);
     }
     function resolve(id) {
       const t = docs.get(id);
@@ -214,7 +217,7 @@
       for (const p of kids.slice(0, room)) {
         // Held and moved, the page comes out as a document tile (Gennady's own act); pressed — it opens in this tile.
         const pull = { tile: { kind: 'doc', ref: { page: p.id } } };
-        box.appendChild(global.LexTiles.pullable(S.row({
+        box.appendChild(global.LexFlow.pullable(S.row({
           title: titleOf(p), sub: '', id: `board:page:${p.id}`,
           onClick: () => {
             if (d.open && d.open.press(id, { page: p.id })) return;
@@ -224,7 +227,7 @@
       }
       if (!box.childElementCount) box.appendChild(make('div', 'lex-today-empty', pages ? 'No pages yet.' : ''));
       // Rows under a press stay till it ends (lex-board.js held).
-      if (!global.LexBoard.held(t.el)) t.el.replaceChildren(head, box);
+      if (!global.LexBlocks.held(t.el)) t.el.replaceChildren(head, box);
       t.el.setAttribute('aria-label', 'Docs');
       return t.el;
     }
@@ -248,17 +251,6 @@
           // A page tile of one or four cells (the designer's): its mark and its title, a press opens it on the whole board
           // (the live page, or «No pages yet» with its button there); off the board — in Docs. The same node while the
           // title is the same; the live page stands from 4×2 up.
-          if (kind === 'doc' && dims && dims.w <= 2 && dims.h <= 2 && global.LexTiles && global.LexTiles.doc) {
-            const pid = (tile && tile.ref && tile.ref.page) || (pages ? defaultPage() : (readTree(), null));
-            const p = pid && pages ? pages.get(pid) : null;
-            const title = p ? titleOf(p) : (pages && !pages.size ? 'No pages yet' : 'Docs');
-            const key = `${dims.w}x${dims.h}|${title}`;
-            const kept = smalls.get(id);
-            if (kept && kept.key === key) return kept.node;
-            const node = global.LexTiles.doc({ w: dims.w, h: dims.h, key: `${dims.w}x${dims.h}`, width: dims.width, height: dims.height }, { title, snippet: '', edited: '' }, { open: () => { if (d.openDocs) d.openDocs(pid, id); } });
-            smalls.set(id, { key, node });
-            return node;
-          }
           if (kind === 'doc') return docTile(id, dims, tile);
           if (kind === 'pages') return pagesTile(id, dims, tile);
         } catch (e) { console.warn('[board-doc] tile:', e && e.message); }

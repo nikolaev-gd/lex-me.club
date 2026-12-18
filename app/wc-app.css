@@ -523,7 +523,9 @@ button { font: inherit; color: inherit; }
    by the head of index.html from the address, so the first frame is already so. */
 /* Since 29.11.2026 any block (docs/spec/20-chat.md, «Отдельное окно блока»): a page of Docs, a folder, the Calendar — the same, the section
    in the whole window; the list of the chats (chats) keeps the column of Flow and the chat beside it. */
-html[data-lex-window] .wc-rail,
+html[data-lex-window] .wc-panel,
+html[data-lex-window] .wc-panel-edge,
+html[data-lex-window] .wc-panel-toggle,
 html[data-lex-window] .wc-sidebar,
 html[data-lex-window] .wc-scrim,
 html[data-lex-window]:not([data-lex-window="chats"]) .wc-flow,
@@ -557,8 +559,11 @@ html[data-lex-embed-wait] .wc-thread, html[data-lex-embed-wait] .wc-composer-wra
      field 44 and its 6 under it — and higher with the field when it grows (--wc-composer-h, wc-app.js; 56 is the band of one
      line, 6 + 44 + 6). No bar behind the field. */
   --lex-feed-end: calc(100% - var(--wc-composer-h, 56px) + 56px);
-  -webkit-mask-image: linear-gradient(to bottom, var(--fg), var(--fg) calc(var(--lex-feed-end) - var(--lex-composer-compact-fade, 68px)), transparent var(--lex-feed-end));
-  mask-image: linear-gradient(to bottom, var(--fg), var(--fg) calc(var(--lex-feed-end) - var(--lex-composer-compact-fade, 68px)), transparent var(--lex-feed-end));
+  /* …and under the head of its block (18.12.2026, the blocks): a message scrolled up fades out under the pill and the
+     buttons of the head (from its bottom less 10 to 8 under it), never shows round them; no band — the ground of the block. */
+  --lex-feed-top: var(--lex-head-over, 0px);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, transparent max(0px, calc(var(--lex-feed-top) - 10px)), var(--fg) calc(var(--lex-feed-top) + 8px), var(--fg) calc(var(--lex-feed-end) - var(--lex-composer-compact-fade, 68px)), transparent var(--lex-feed-end));
+  mask-image: linear-gradient(to bottom, transparent, transparent max(0px, calc(var(--lex-feed-top) - 10px)), var(--fg) calc(var(--lex-feed-top) + 8px), var(--fg) calc(var(--lex-feed-end) - var(--lex-composer-compact-fade, 68px)), transparent var(--lex-feed-end));
 }
 /* The head of the tile lies over the chat (05.12.2026, Gennady: «Убери эту шапку! Поставь в уголочек!»; wc-board-live.js
  * headIn: --lex-head-over — how far it reaches down): the feed runs from the very top of the tile under its corners, its
@@ -682,7 +687,7 @@ html.lex-board-gesture .lex-live-grip { pointer-events: none; }
 }
 /* A card is on screen before its chat is ready: the field comes when it can be used. */
 .wc-main.is-news-opening .wc-composer-wrap { visibility: hidden; }
-.wc-sections, .wc-rail, .wc-section-head, .wc-today, .wc-flow, .wc-flow-drawer, .wc-flow-blank, .wc-sidebar-new, .wc-section-host, .lex-section-place, .lex-agents-log, .wc-turn-news, .wc-sheet {
+.wc-sections, .wc-panel, .wc-blocks, .wc-section-head, .wc-today, .wc-flow, .wc-flow-drawer, .wc-flow-blank, .wc-sidebar-new, .wc-section-host, .lex-section-place, .lex-agents-log, .wc-turn-news, .wc-sheet {
   --lex-section-menu:   var(--bg-raised);
   --lex-section-surface: var(--bg-surface);
   --lex-section-bubble: var(--bg-bubble);
@@ -742,7 +747,7 @@ html.lex-board-gesture .lex-live-grip { pointer-events: none; }
   padding: 6px 8px 10px;
 }
 
-/* «Flow» (lex-flow.js, STANDARD.md В7.90; docs/PLAN-HOME-TODAY-FLOW.md, iteration 3): the one list of every chat. A
+/* «Flow» (lex-flow.js, STANDARD.md В7.90; docs/archive/PLAN-HOME-TODAY-FLOW.md, iteration 3): the one list of every chat. A
  * wide window shows it as the column right of the rail (.wc-flow, 300), a narrow one in the drawer in the place of the
  * chats of Lex (.wc-flow-drawer; the drawer's own «New chat» and list give way to it: the tiles of Flow are there). */
 .wc-flow { flex: 0 0 300px; min-width: 0; height: 100%; box-sizing: border-box; display: flex; flex-direction: column;
@@ -772,7 +777,7 @@ html.lex-board-gesture .lex-live-grip { pointer-events: none; }
  * left and the right edges its sides rise by 18 with concave corners of 18. The entries of the sections one under another
  * inside it, 8 from its top; the gear of Settings 44 (radius 10, the same ground) 6 from the right edge, level with the last
  * entry; round it a cutout open to the right (a gap of 6, concave corners 16, convex 10 at the edge) where the feed is seen
- * going by. The outline is LexBoard.pocketPath (wc-app.js paintDock), its shadow --shadow-up rises over the feed, and the
+ * going by. The outline is LexBlocks.pocketPath (wc-app.js paintDock), its shadow --shadow-up rises over the feed, and the
  * feed fades into it (the ground at 85 % over 72). Only the entries and the gear take a press: the rest of the pocket's
  * box lets the feed have it, the outline itself does not. A window with the rail: no pocket (the rail has Settings). */
 .wc-dock { display: contents; }
@@ -817,157 +822,81 @@ html.lex-board-gesture .lex-live-grip { pointer-events: none; }
  * floats over their bottom. */
 .wc-main.is-home .wc-today:not(.is-board) { flex: 1 1 auto; max-height: none; padding-bottom: calc(var(--wc-composer-h, 88px) + 12px); }
 
-/* ── The wide window (iteration 2 of docs/PLAN-HOME-TODAY-FLOW.md; ios/Lex/STANDARD.md В7.88, В7.89) ──────────────
- * From 1100 (wc-app.js, RAIL_WIDE; never in the window of one chat, and only for an account with chats of people) the
- * rail stands on the left, 74, the whole height, and everything else right of it: the panel of the chats of Lex comes out
- * right of the rail and slides out under it, its dimming leaves the rail free, and the entries of the sections are not
- * in the panel (they are on the rail). Narrower — as without the rail: the blocks over the list, the panel by ≡. */
-.wc-rail { flex: 0 0 74px; position: relative; z-index: 31; box-sizing: border-box; height: 100%; padding-top: calc(10px + env(safe-area-inset-top)); }
-.wc-rail[hidden] { display: none; }
-.wc-root.has-rail.is-rail-pinned .wc-sidebar { left: 74px; width: min(calc(84vw - 74px), var(--sidebar-w)); }
-.wc-root.has-rail.is-rail-pinned.is-sidebar-collapsed .wc-sidebar { transform: translateX(calc(-100% - 96px)); }
-.wc-root.has-rail.is-rail-pinned .wc-scrim { left: 74px; }
-.wc-root.has-rail .wc-sections { display: none !important; }
-/* The rail that hides (28.11.2026, zahod 1 of docs/PLAN-HOME-BLOCKS.md; STANDARD.md В7.88). Pinned (.is-rail-pinned:
- * the lines pressed, kept on the device) it stands on the left as above. Not pinned it is out of the row: over the
- * content under the bar 40, slid out while the cursor is on the lines, on it or at the left edge (.is-rail-peek,
- * wc-app.js), on the ground of a card with a line round it, the radius 12 on the right and the large shadow. */
-.wc-root.has-rail:not(.is-rail-pinned) .wc-rail {
-  --lex-section-ground: var(--bg-surface);
-  position: fixed;
-  top: 40px;
-  bottom: 8px;
-  left: 0;
-  height: auto;
-  border: 1px solid var(--line);
-  border-left: 0;
-  border-radius: 0 12px 12px 0;
-  transform: translateX(calc(-100% - 2px));
-  visibility: hidden;
-  transition: transform .18s ease-out, visibility 0s linear .18s;
+/* ── The wide window: the sidebar and the blocks (18.12.2026; ios/Lex/STANDARD.md «Боковая панель»; wc-panel.js,
+ * wc-places.js) ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+ * From 1100 (wc-app.js PANEL_WIDE; never in the window of one chat, and only for an account with chats of people): the bar
+ * 52 over the whole window — the button of the sidebar (a plate 32, radius 8, a zone 44; 8 from the left on the page, 10
+ * right of the three lights in the Mac app) and the name of the place 15/600 --fg over the first block; the sidebar under
+ * it on the ground of the window, no line, 320 (240–480, the edge dragged); right of it the blocks. Folded: the sidebar
+ * slides out over the blocks (a card: --bg-surface, radius 0 12 12 0, --shadow-lg, a line but on the left, 180 ms). */
+.wc-root.has-panel { --panel-room: 0px; --wc-topbar-h: 52px; }
+.wc-root.has-panel.is-panel-open { --panel-room: var(--panel-w, 320px); }
+.wc-placebar[hidden], .wc-panel[hidden], .wc-panel-edge[hidden] { display: none !important; }
+.wc-placebar { position: fixed; top: 0; left: 0; right: 0; height: 52px; z-index: 32; pointer-events: none; }
+.wc-panel-toggle {
+  position: absolute; top: 4px; left: max(2px, calc(var(--lex-titlebar-inset, 0px) + 4px)); width: 44px; height: 44px;
+  padding: 6px; margin: 0; border: 0; border-radius: 14px; background: transparent; background-clip: content-box;
+  color: var(--fg-muted); cursor: pointer; pointer-events: auto; transition: background-color 120ms ease, color 120ms ease;
+  display: flex; align-items: center; justify-content: center;
 }
-.wc-root.has-rail.is-rail-peek:not(.is-rail-pinned) .wc-rail {
-  transform: none;
-  visibility: visible;
-  box-shadow: var(--shadow-lg);
-  transition: transform .18s ease-out;
+.wc-panel-toggle:hover, .wc-panel-toggle.is-on { background: var(--bg-hover); background-clip: content-box; color: var(--fg); }
+.wc-panel-toggle svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.wc-place-name {
+  position: absolute; top: 16px; left: calc(var(--panel-room) + 24px); right: 60px; font-size: 15px; font-weight: 600;
+  line-height: 20px; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-@media (prefers-reduced-motion: reduce) {
-  .wc-root.has-rail .wc-rail { transition: none; }
+.wc-root.has-panel:not(.is-panel-open) .wc-place-name { left: max(52px, calc(var(--lex-titlebar-inset, 0px) + 54px)); }
+.wc-panel {
+  position: relative; flex: 0 0 var(--panel-w, 320px); width: var(--panel-w, 320px); box-sizing: border-box; height: calc(100% - 52px);
+  margin-top: 52px; z-index: 31; display: flex; flex-direction: column; background: var(--bg); --lex-section-ground: var(--bg);
 }
-/* Under the bar out of a block (Gennady 05.12.2026 ~23:30, the page of variants, Б «1 вне блока»; В7.88): the rail,
- * slid out or pinned, starts right under its row, at 36, and goes to the bottom of the window — no block either: the
- * ground of the window, no line (06.12.2026: «убрать вертикальную линию-разделитель»; slid out over the tiles their own
- * ground and line mark where it ends), no radius, no shadow. Its first entry, L, starts at 36 with the tiles. */
-.wc-root.has-rail.has-tile-bar:not(.is-rail-pinned) .wc-rail {
-  --lex-section-ground: var(--bg);
-  top: 36px;
-  bottom: 0;
-  border: 0;
-  border-radius: 0;
-  background: var(--bg);
+.wc-panel.is-folded {
+  position: fixed; top: 52px; bottom: 8px; left: 0; height: auto; margin: 0; background: var(--bg-surface); --lex-section-ground: var(--bg-surface);
+  border-radius: 0 12px 12px 0; box-shadow: var(--shadow-lg), inset -1px 0 0 var(--line), inset 0 1px 0 var(--line), inset 0 -1px 0 var(--line);
+  transform: translateX(calc(-100% - 24px)); visibility: hidden;
+  transition: transform 180ms cubic-bezier(.2, 0, 0, 1), visibility 0s linear 180ms;
 }
-.wc-root.has-rail.has-tile-bar .wc-rail { border: 0; padding-top: 0; }
-.wc-root.has-rail.has-tile-bar.is-rail-peek:not(.is-rail-pinned) .wc-rail { box-shadow: none; }
-.wc-root.has-rail.has-tile-bar.is-rail-pinned .wc-rail { height: calc(100% - 36px); margin-top: 36px; }
-/* The thin bar (zahod 1): the board, the empty place right of Flow and the first screen of a section opened from the
- * rail (.wc-main.is-thin, wc-app.js paintThinBar) — a bar 40: the lines, the name 14/600 in --fg-soft, ⋯ at the right.
- * The date, the big title and the buttons of the head are not in it (⋯ has them); the views and the arrows of the
- * calendar stand on a line of their own under it. The lines, the arrow and ⋯ show a plate 32 with the radius 8 in a zone
- * of 44 (the zone overlaps the bar by 2 above and below), no glass. Over the column «Flow» the lines stand at the left end
- * of its head (.wc-root.has-flow; the head is the bar there, lex-section.css). Pinned — the lines lit. */
-.wc-main.is-thin .wc-topbar {
-  flex-wrap: wrap;
-  gap: 0 8px;
-  min-height: calc(40px + env(safe-area-inset-top));
-  padding: env(safe-area-inset-top) 8px 0;
+.wc-panel.is-folded.is-peek { transform: none; visibility: visible; transition: transform 180ms cubic-bezier(.2, 0, 0, 1); }
+.wc-panel.is-resizing { transition: none; }
+@media (prefers-reduced-motion: reduce) { .wc-panel.is-folded, .wc-panel.is-folded.is-peek { transition: none; } }
+.wc-panel-edge { position: fixed; top: 52px; bottom: 0; left: 0; width: 8px; z-index: 30; }
+.wc-panel-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px 8px 16px; scrollbar-width: none; }
+.wc-panel-scroll::-webkit-scrollbar { display: none; }
+.wc-panel-gap { height: 8px; }
+.wc-panel-row {
+  position: relative; width: 100%; height: 44px; box-sizing: border-box; display: flex; align-items: center; gap: 12px;
+  padding: 0 12px; margin: 0; border: 0; border-radius: 10px; background: transparent; cursor: pointer; text-align: left;
+  font: inherit; font-size: 15px; font-weight: 600; line-height: 20px; color: var(--fg-muted); transition: background-color 120ms ease;
 }
-.wc-main.is-thin .wc-topbar .wc-icon-btn#wc-sidebar-open,
-.wc-main.is-thin .wc-topbar .wc-icon-btn#wc-news-back,
-.wc-main.is-thin .wc-topbar .wc-icon-btn#wc-more,
-.wc-root.has-flow .wc-topbar .wc-icon-btn#wc-sidebar-open {
-  width: 44px;
-  height: 44px;
-  margin: -2px -6px;
-  padding: 6px;
-  border-radius: 14px;
-  background: transparent;
-  background-clip: content-box;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  transition: background-color 120ms ease;
+.wc-panel-row:hover { background: var(--bg-hover); }
+.wc-panel-row.is-active { background: var(--bg-active); color: var(--fg); }
+.wc-panel-mark { display: flex; color: var(--fg-faint); flex: none; }
+.wc-panel-row.is-active .wc-panel-mark { color: var(--fg); }
+.wc-panel-mark svg { width: 20px; height: 20px; }
+.wc-panel-word { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wc-panel-row.is-new { color: var(--fg-faint); }
+.wc-panel-dot { position: absolute; right: 14px; top: 18px; width: 8px; height: 8px; border-radius: 50%; background: var(--attention); }
+.wc-panel-more {
+  position: absolute; right: 4px; top: 4px; width: 36px; height: 36px; border-radius: 8px; display: none; align-items: center;
+  justify-content: center; color: var(--fg-muted); background: var(--bg-raised);
 }
-.wc-main.is-thin .wc-topbar .wc-icon-btn#wc-sidebar-open:hover,
-.wc-main.is-thin .wc-topbar .wc-icon-btn#wc-news-back:hover,
-.wc-main.is-thin .wc-topbar .wc-icon-btn#wc-more:hover,
-.wc-root.has-flow .wc-topbar .wc-icon-btn#wc-sidebar-open:hover,
-.wc-root.has-rail .wc-topbar .wc-icon-btn#wc-sidebar-open.is-pinned {
-  background: var(--bg-hover);
-  background-clip: content-box;
-  color: var(--fg);
-}
-.wc-main.is-thin .wc-topbar .wc-icon-btn svg { width: 18px; height: 18px; }
-.wc-more svg { fill: currentColor; stroke: none; }
-/* Fixed: the margins of the zone still apply, the plate stands at 8 from the left (82 with the rail pinned) and 4 from
- * the top. */
-.wc-root.has-flow .wc-topbar .wc-icon-btn#wc-sidebar-open {
-  position: fixed;
-  top: env(safe-area-inset-top);
-  left: 8px;
-}
-.wc-root.has-flow.is-rail-pinned .wc-topbar .wc-icon-btn#wc-sidebar-open { left: 82px; }
-.wc-bar-name {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--fg-soft);
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 40px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.wc-bar-name[hidden] { display: none !important; }
-/* The name of a space typed over in its place (zahod 4: «New space», Rename): a field in the bar, no dialog. */
-.wc-bar-name.is-editing { flex: 0 1 auto; min-width: 160px; padding: 0 8px; border-radius: 8px; background: var(--bg-hover); color: var(--fg); text-overflow: clip; outline: none; cursor: text; }
-.wc-main:not(.is-thin) .wc-more { display: none !important; }
-.wc-main.is-thin .wc-more { margin-left: auto; }
-.wc-main.is-thin #wc-profi-person,
-.wc-main.is-thin #wc-chat-title,
-.wc-main.is-thin .wc-section-head:not(.is-cal),
-.wc-main.is-thin .wc-topbar-right,
-.wc-main.is-thin #wc-em-tabs,
-.wc-main.is-thin #wc-chat-who { display: none !important; }
-.wc-main.is-thin .wc-section-head.is-cal { order: 2; flex: 1 0 100%; padding: 0 8px 8px; }
-.wc-main.is-thin .wc-section-head.is-cal > .wc-section-head-title { display: none; }
-.wc-main.is-thin .wc-section-host > .lex-section:not(.is-inner) > .lex-section-bar { display: none; }
-/* The bar out of a block (Gennady 05.12.2026 ~23:30, the page of variants, Б «1 вне блока»; В7.88 — it was a tile 44 in a
- * frame, 8 from the edges, since the same morning): no frame, no ground of its own — ≡, the name of the space and ⋯ stand
- * on the ground of the window. One row 32 from the top of the window (its middle at 16), 4 under it to the board: the
- * bar's box is 36 and --wc-topbar-h measures it, so the cells start at 36 (60 before). ≡, the arrow and ⋯ — 28, lit only
- * under the mouse (--bg-hover, radius 8); ≡ 10 from the left edge, ⋯ 10 from the right, 8 between ≡ and the name 14/600
- * --fg. With the rail pinned the bar spans the whole window, the rail stands under it. Right of the column «Flow» (no
- * .is-tile-bar) it stays the flat bar 40 of that column's head. */
-.wc-main.is-tile-bar .wc-topbar {
-  min-height: calc(36px + env(safe-area-inset-top));
-  padding: env(safe-area-inset-top) 8px 4px;
-  background: var(--bg);
-}
-.wc-main.is-tile-bar .wc-topbar .wc-icon-btn:is(#wc-sidebar-open, #wc-news-back, #wc-more) {
-  width: 28px;
-  height: 28px;
-  margin: 0;
-  padding: 0;
-  border-radius: 8px;
-}
-.wc-main.is-tile-bar .wc-bar-name { color: var(--fg); line-height: 28px; }
-.wc-root.has-rail.is-rail-pinned .wc-main.is-tile-bar .wc-topbar { left: -74px; padding-left: 82px; }
-/* The views and the arrows of the calendar on their line under the row, 16 from the window's edges as before. */
-.wc-main.is-tile-bar .wc-section-head.is-cal { margin: 4px -2px 0; padding: 0 8px; }
-/* The pill of the connection (.wc-wait) stands in the middle of the row of a window of tiles. */
-.wc-main.is-tile-bar .wc-wait { top: 4px; }
-/* The board stands under the row with its own 8 round the cells: 4 under the row and 4 of the board's 8 are the 36. */
-.wc-main.is-tile-bar .wc-today.is-board { padding-top: calc(var(--wc-topbar-h, 36px) - 8px); }
+.wc-panel-more:hover { color: var(--fg); }
+.wc-panel-row:hover > .wc-panel-more, .wc-panel-row:focus-visible > .wc-panel-more { display: flex; }
+.wc-panel-row:hover > .wc-panel-dot { display: none; }
+.wc-panel-label { padding: 16px 12px 6px; font-size: 13px; font-weight: 600; line-height: 16px; color: var(--fg-muted); }
+.wc-panel-foot { position: relative; padding: 4px 8px 8px; }
+.wc-panel-foot::before { content: ""; position: absolute; left: 0; right: 0; top: -24px; height: 24px; pointer-events: none; background: linear-gradient(transparent, var(--lex-section-ground)); }
+.wc-panel-handle { position: absolute; top: 0; bottom: 0; right: -4px; width: 8px; z-index: 5; cursor: col-resize; display: flex; justify-content: center; }
+.wc-panel-handle > i { width: 2px; height: 100%; background: transparent; transition: background-color 120ms ease; }
+.wc-panel-handle:hover > i, .wc-panel.is-resizing .wc-panel-handle > i { background: var(--line-strong); }
+html.is-col-resizing, html.is-col-resizing * { cursor: col-resize !important; user-select: none; }
+/* The main column right of the sidebar: under the bar 52 the blocks of the place; its own bar is not there. */
+.wc-root.has-panel .wc-main.is-blocks .wc-topbar { display: none !important; }
+.wc-root.has-panel .wc-sections { display: none !important; }
+.wc-blocks { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding-top: 52px; box-sizing: border-box; }
+.wc-blocks[hidden] { display: none !important; }
+.wc-blocks > .lex-blocks { flex: 1 1 auto; }
+.wc-root.has-panel:not(.is-panel-open) .wc-blocks { padding-top: 52px; }
 
 /* ── The bar of a window of the Mac app (30.11.2026, ios/Lex/STANDARD.md В7.115; macos/Sources/LexShell/TitleBar.swift) ──
  * html[data-lex-titlebar] (the head of index.html, from the app's marker): the page's bar stands IN the strip of the
@@ -982,7 +911,7 @@ html[data-lex-titlebar] .wc-main .wc-topbar {
   min-height: 40px;
   padding: 0 8px 0 calc(8px + var(--lex-titlebar-inset, 0px));
 }
-html[data-lex-titlebar] :is(.wc-root.has-rail.is-rail-pinned, .wc-root.has-flow, .wc-root.has-chats-list) .wc-main .wc-topbar {
+html[data-lex-titlebar] :is(.wc-root.has-flow, .wc-root.has-chats-list) .wc-main .wc-topbar {
   padding-left: 8px;
 }
 html[data-lex-titlebar] .wc-main .wc-topbar .wc-icon-btn:not([hidden]) {
@@ -1032,28 +961,15 @@ html[data-lex-titlebar] .wc-main .wc-topbar .wc-section-head .lex-section-icon {
 }
 /* The line of the search in the chat (wc-find.js) covers the bar: it keeps the room of the lights too. */
 html[data-lex-titlebar] .wc-main .wc-find { padding: 0 8px 0 calc(8px + var(--lex-titlebar-inset, 0px)); }
-html[data-lex-titlebar] :is(.wc-root.has-rail.is-rail-pinned, .wc-root.has-flow, .wc-root.has-chats-list) .wc-main .wc-find {
-  padding-left: 8px;
-}
+html[data-lex-titlebar] :is(.wc-root.has-flow, .wc-root.has-chats-list) .wc-main .wc-find { padding-left: 8px; }
 /* Over the column «Flow» the lines stand at its left end: right of the lights. */
-html[data-lex-titlebar] .wc-root.has-flow:not(.is-rail-pinned) .wc-topbar .wc-icon-btn#wc-sidebar-open {
-  left: calc(8px + var(--lex-titlebar-inset, 0px));
-}
-html[data-lex-titlebar] .wc-root.has-flow:not(.is-rail-pinned) .lex-flow .lex-flow-head.is-thin {
-  padding-left: calc(48px + var(--lex-titlebar-inset, 0px));
-}
 /* The pinned rail stands the whole height of the window: the lights take its top 40. Under the tile of the bar it
  * starts below the tile, and the lights are in the tile. */
-html[data-lex-titlebar="lights"] .wc-root.has-rail.is-rail-pinned:not(.has-tile-bar) .wc-rail { padding-top: 40px; }
 /* The row of the bar out of a block (В7.88, 05.12.2026 ~23:30) holds the lights: the app puts them in its middle, 16 from
  * the top of the window, their middle over the middle of the rail's column (37: the first at 10, the third ends at 64), and
  * says where the third ends (--lex-titlebar-tile-inset; --lex-titlebar-inset before it knows). The rail pinned: ≡ on the
  * left edge of the board, 82, right of the lights. Not pinned: ≡ 10 after the lights (74) — the first tile's edge (8) is
  * under them. In full screen no lights ("bare"): ≡ as on the page, 8 or 82. */
-html[data-lex-titlebar] .wc-main.is-tile-bar .wc-topbar { min-height: 36px; padding: 0 8px 4px; }
-html[data-lex-titlebar] .wc-root.has-rail.is-rail-pinned .wc-main.is-tile-bar .wc-topbar { padding: 0 8px 4px 82px; }
-html[data-lex-titlebar="lights"] .wc-main.is-tile-bar .wc-topbar { padding: 0 8px 4px max(8px, calc(var(--lex-titlebar-tile-inset, var(--lex-titlebar-inset, 0px)) + 10px)); }
-html[data-lex-titlebar="lights"] .wc-root.has-rail.is-rail-pinned .wc-main.is-tile-bar .wc-topbar { padding: 0 8px 4px max(82px, calc(var(--lex-titlebar-tile-inset, var(--lex-titlebar-inset, 0px)) + 10px)); }
 /* The column of chats at the window edge (the window of a folder, no rail): its head starts under the strip, the lights
  * stand over the empty top of the column. */
 html[data-lex-titlebar="lights"] .lex-chats-panel { padding-top: 40px; }
@@ -1062,7 +978,6 @@ html[data-lex-titlebar] .wc-sidebar-head {
   min-height: 40px;
   padding: 0 8px 0 calc(8px + var(--lex-titlebar-inset, 0px));
 }
-html[data-lex-titlebar] .wc-root.has-rail.is-rail-pinned .wc-sidebar-head { padding-left: 8px; }
 html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn:not([hidden]) {
   width: 44px;
   height: 44px;
@@ -1075,8 +990,6 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 /* The board «Today» (lex-today.js, layout 'board') takes the column under the bar whole: its head stands in the bar by
  * the three lines (#wc-section-head), its three columns scroll each inside itself. No list of the people, no tabs, no
  * capsule and no gear of Profi.ru under it. */
-.wc-today.is-board { flex: 1 1 auto; max-height: none; padding: var(--wc-topbar-h, 52px) 0 0; overflow: hidden; scrollbar-gutter: auto; }
-.wc-today.is-board > * { flex: 1 1 auto; max-width: none; margin: 0; }
 /* В7.110 the column of chats in the window of a folder: 300 on the left, the whole height, a line on its right; the chat
  * stands right of it (.has-chats-list). */
 .lex-chats-panel {
@@ -1247,19 +1160,11 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 /* The two buttons are the second chip of the standard (.lex-btn, В7.7). Settings takes its own width, Top up balance
    the rest: with the sum in it the row only fits 276 so (board MenuPhone, 21.11.2026). */
 .wc-account .lex-btn { flex-direction: row; white-space: nowrap; }
-.wc-account-settings { flex: 0 0 auto; gap: 4px; }
+.wc-account-settings { flex: 1 1 auto; gap: 4px; }
 .wc-account-settings svg { width: 20px; height: 20px; }
-.wc-account-topup { flex: 1 1 auto; justify-content: space-between; gap: 6px; }
 /* The words are not cut: with the sum they take the button to its edge, as on the board. */
 
-.wc-account-balance {
-  flex: none;
-  color: var(--fg-soft);
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
-}
 /* Ноль — это не «не смогли прочитать», см. paintAccount в wc-header.js. */
-.wc-account-balance.is-empty { color: var(--danger); }
 
 /* ── Main ────────────────────────────────────────────────────────────────── */
 
@@ -1315,21 +1220,23 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
  * same rule as the head of the iPhone, В7.149, and the head of a chat on the board): the bar is clear, the thread runs on
  * under its buttons; whom the chat is with and the title of a feed stand on a plate of the same ground as the buttons —
  * 44 high, radius 12, 4 before the face, 16 before words and after them — so the words that run under them stay
- * readable. The thin bar and the bar of a tile of the board are the window's, not a chat's: they keep theirs. */
-.wc-main:not(.is-home):not(.is-thin):not(.is-tile-bar) .wc-topbar:not(.is-finding) { background: none; }
-.wc-main:not(.is-home):not(.is-thin):not(.is-tile-bar) .wc-topbar > :is(#wc-profi-person, #wc-chat-title):not([hidden]) {
+ * readable. */
+.wc-main:not(.is-home) .wc-topbar:not(.is-finding) { background: none; }
+.wc-main:not(.is-home) .wc-topbar > :is(#wc-profi-person, #wc-chat-title):not([hidden]) {
   box-sizing: border-box; min-height: 44px; padding: 2px 16px 2px 4px; border-radius: 12px;
   background-color: var(--bg-raised); box-shadow: inset 0 0 0 1px var(--line);
 }
-/* The buttons of the bar in a chat stand on the same ground as the pill of a chat's head on the board (--bg-raised, a line
+/* The buttons of the bar in a chat stand on the same ground as the pill of a chat's head in a block (--bg-raised, a line
  * 1 of --line): the glass alone let the words under them through. A switch that is on keeps its own look. */
-.wc-main:not(.is-home):not(.is-thin):not(.is-tile-bar) .wc-topbar .wc-icon-btn:not([hidden]):not(.is-on) {
+.wc-main:not(.is-home) .wc-topbar .wc-icon-btn:not([hidden]):not(.is-on) {
   background-color: var(--bg-raised); box-shadow: inset 0 0 0 1px var(--line);
 }
-.wc-main:not(.is-home):not(.is-thin):not(.is-tile-bar) .wc-topbar > #wc-chat-title:not([hidden]) { padding-left: 16px; display: flex; flex-direction: column; justify-content: center; }
+.wc-main:not(.is-home) .wc-topbar > #wc-chat-title:not([hidden]) { padding-left: 16px; display: flex; flex-direction: column; justify-content: center; }
 /* «Ждёт тебя»: the face 28 at 8 from the edge of the plate, the name 8 after it, in one line (the pill of a block, В7.132). */
-.wc-main:not(.is-home):not(.is-thin):not(.is-tile-bar) .wc-topbar > #wc-chat-title.has-face:not([hidden]) { padding-left: 8px; flex-direction: row; align-items: center; justify-content: flex-start; gap: 8px; }
-.wc-main:not(.is-home):not(.is-thin):not(.is-tile-bar) .wc-topbar > #wc-profi-person[aria-pressed="true"] { background-color: var(--bg-active); }
+.wc-main:not(.is-home) .wc-topbar > #wc-chat-title.has-face:not([hidden]) { padding-left: 8px; flex-direction: row; align-items: center; justify-content: flex-start; gap: 8px; }
+.wc-main:not(.is-home) .wc-topbar > #wc-profi-person[aria-pressed="true"] { background-color: var(--bg-active); }
+/* The buttons of the bar in a chat stand on the same ground as the pill of a chat's head on the board (--bg-raised, a line
+ * 1 of --line): the glass alone let the words under them through. A switch that is on keeps its own look. */
 
 /* Подложка — под самими кнопками. У полосы своей видимой плашки нет: её фон —
    цвет экрана, поэтому лента кончается у нижнего края без шва, а до значков не
@@ -3206,7 +3113,7 @@ html[data-lex-embed] .wc-waiting { padding-top: var(--lex-head-over, 0px); }
 .wc-main.is-agents-blank .wc-quick-capsule { right: max(16px, calc((100% - 440px - 720px) / 2 + 16px)); z-index: 14; }
 .wc-main.is-quick > .lex-agents-log { z-index: 12; }
 
-/* ── A chat open inside a block of the board (zahod 3 of docs/PLAN-HOME-BLOCKS.md, wc-board-chat.js) ──────────────
+/* ── A chat open inside a block of the board (zahod 3 of docs/archive/PLAN-HOME-BLOCKS.md, wc-board-chat.js) ──────────────
  * The one thread and the one field stand in the block: no room for the bars of the window over and under the thread —
  * the field stands at the bottom of the block (its body is the positioned box), the thread scrolls above it. */
 .wc-main.is-inside .lex-board-chat-body > .wc-thread { flex: 1 1 auto; padding-top: 0; }
@@ -3361,3 +3268,6 @@ html[data-lex-embed] .wc-waiting { padding-top: var(--lex-head-over, 0px); }
   text-overflow: ellipsis;
 }
 .wc-return-plate:hover .wc-return-plate-pill { color: var(--fg); }
+.wc-panel-all .lex-flow.is-drawer .lex-section-row > .lex-flow-row-more.is-empty { display: none !important; }
+.wc-panel-all .lex-flow.is-drawer .lex-section-row:hover > .lex-flow-row-more,
+.wc-panel-all .lex-flow.is-drawer .lex-section-row > .lex-flow-row-more:focus-visible { display: flex; align-items: center; justify-content: center; }

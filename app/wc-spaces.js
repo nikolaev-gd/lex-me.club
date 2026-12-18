@@ -1,4 +1,4 @@
-// wc-spaces.js — the spaces of the main page of a wide window (zahod 4 of docs/PLAN-HOME-BLOCKS.md, decision 5;
+// wc-spaces.js — the spaces of the main page of a wide window (zahod 4 of docs/archive/PLAN-HOME-BLOCKS.md, decision 5;
 // docs/spec/20-chat.md, «Пространства»; ios/Lex/STANDARD.md В7.102). The page and the Mac app (one build); the iPhone and
 // the extension have none.
 //
@@ -37,22 +37,20 @@
 (function (global) {
   'use strict';
 
+  // The places of the sidebar (18.12.2026, Gennady: the sidebar as Claude's): Main, «Ждёт тебя», People, Agents, Docs, News
+  // (an account with the section News), then his own. Every built in one can be renamed and hidden (the menu of its row);
+  // a hidden one comes back by «Show …» in the menu of «New space». Its name of his own is kept in `names`.
   const BUILTIN = Object.freeze([
-    Object.freeze({ id: 'today', name: 'Lex' }),
+    Object.freeze({ id: 'today', name: 'Main' }),
+    Object.freeze({ id: 'wait', name: 'Ждёт тебя' }),
     Object.freeze({ id: 'people', name: 'People' }),
     Object.freeze({ id: 'agents', name: 'Agents' }),
-    // Docs (29.11.2026, the designer's model): the list of the pages, the page open, the chats of Lex beside it.
     Object.freeze({ id: 'docs', name: 'Docs' }),
-    // News (29.11.2026, the designer's «News на видное место»): the news and the one open beside them; the rail shows it
-    // only for an account that has the section News, with the yellow dot of a news not read.
     Object.freeze({ id: 'news', name: 'News' }),
   ]);
-  // The four that always stand (Gennady 07.12.2026, where a notification opens: People, Agents, Docs and the section Calendar
-  // are where the things from outside go — each space with its main block on the left, lex-today.js restoreMain): never
-  // taken off the rail; one taken off before comes back (hiddenOf keeps only HIDEABLE).
-  const FIXED = Object.freeze(['people', 'agents', 'docs']);
-  // What stands on the rail built in and can be taken off it: the spaces but the main one and the four above (News).
-  const HIDEABLE = Object.freeze(BUILTIN.filter((s) => s.id !== 'today' && !FIXED.includes(s.id)));
+  // None stays whatever he does (each place can be hidden, 18.12.2026).
+  const FIXED = Object.freeze([]);
+  const HIDEABLE = BUILTIN;
   const KEY = 'spaces';
   // The id of an own space: a key of homeLayout (home_layout.sql), never one of the built in or the list's own key.
   const ID = /^s[a-z0-9]{4,24}$/;
@@ -76,6 +74,14 @@
     return HIDEABLE.some((s) => s.id === id) && !hidden.includes(id) ? hiddenOf({ hidden: hidden.concat([id]) }) : null;
   }
   const unhide = (hidden, id) => (hidden.includes(id) ? hidden.filter((x) => x !== id) : null);
+  // The names he gave the built in places: { id: name }.
+  function namesOf(stored) {
+    const raw = stored && typeof stored === 'object' ? (stored.layout && stored.layout.names) || stored.names : null;
+    const out = {};
+    if (!raw || typeof raw !== 'object') return out;
+    for (const s of BUILTIN) { const n = clean(raw[s.id]); if (n) out[s.id] = n; }
+    return out;
+  }
   function ownOf(stored) {
     const raw = listOf(stored, 'spaces');
     const seen = new Set();
@@ -124,6 +130,7 @@
     const by = `w${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
     let own = [];
     let hidden = [];
+    let names = {};
     let ready = false;      // the copy or the server said the list
     let fresh = false;      // the server's answer came (the copy draws only the first frame)
     let rev = 0;
@@ -131,11 +138,13 @@
     let putting = null;
     let reading = null;
 
-    function show(nextOwn, nextHidden) {
-      if (ready && same(nextOwn, own) && same(nextHidden, hidden)) return;
+    function show(nextOwn, nextHidden, nextNames) {
+      const nn = nextNames || names;
+      if (ready && same(nextOwn, own) && same(nextHidden, hidden) && same(nn, names)) return;
       ready = true;
       own = nextOwn;
       hidden = nextHidden;
+      names = nn;
       if (o.onList) o.onList();
     }
     function load() {
@@ -149,7 +158,7 @@
           fresh = true;
           rev = n;
         }
-        show(ownOf(v), hiddenOf(v));
+        show(ownOf(v), hiddenOf(v), namesOf(v));
       })).catch((e) => { console.warn('[spaces] read:', e && e.message); })
         // Nothing came (no copy, no server): the list as it is, all of it on the rail.
         .finally(() => { reading = null; if (!ready) show(own, hidden); });
@@ -158,7 +167,7 @@
     function flush() {
       if (putting || !dirty) return putting;
       const d = dirty;
-      putting = Promise.resolve(o.put({ p_space: KEY, p_layout: { cols: [], spaces: d.own, hidden: d.hidden }, p_label: d.label || '', p_by: by }))
+      putting = Promise.resolve(o.put({ p_space: KEY, p_layout: { cols: [], spaces: d.own, hidden: d.hidden, names: d.names }, p_label: d.label || '', p_by: by }))
         .then((v) => {
           if (dirty === d) dirty = null;
           // A read asked before this write and answered after it is older than what stands (rev).
@@ -167,14 +176,16 @@
         .finally(() => { putting = null; if (dirty && dirty !== d) flush(); });
       return putting;
     }
-    function write(nextOwn, nextHidden, label) {
+    function write(nextOwn, nextHidden, label, nextNames) {
       if (!nextOwn || !nextHidden) return false;
-      show(nextOwn, nextHidden);
-      dirty = { own: nextOwn.map((s) => ({ ...s })), hidden: nextHidden.slice(), label };
+      show(nextOwn, nextHidden, nextNames);
+      dirty = { own: nextOwn.map((s) => ({ ...s })), hidden: nextHidden.slice(), names: Object.assign({}, names), label };
       flush();
       return true;
     }
-    const shown = (id) => id === 'today' || (ready && !hidden.includes(id));
+    // Before the list is known only Main stands (what he hid never shows for a frame of the start).
+    const shown = (id) => (ready ? !hidden.includes(id) : id === 'today');
+    const builtinName = (s) => names[s.id] || s.name;
 
     const S = global.LexSection;
     const frame = S && o.signals ? S.createFrame({
@@ -192,11 +203,13 @@
     return {
       get ready() { return ready; },
       get hidden() { return hidden.slice(); },
-      get removed() { return HIDEABLE.filter((s) => hidden.includes(s.id)).map((s) => ({ id: s.id, name: s.name })); },
-      get list() { return BUILTIN.filter((s) => shown(s.id)).map((s) => ({ id: s.id, name: s.name, own: false })).concat(own.map((s) => ({ id: s.id, name: s.name, icon: s.icon, own: true }))); },
+      get removed() { return HIDEABLE.filter((s) => hidden.includes(s.id)).map((s) => ({ id: s.id, name: builtinName(s) })); },
+      get list() { return BUILTIN.filter((s) => shown(s.id)).map((s) => ({ id: s.id, name: builtinName(s), own: false })).concat(own.map((s) => ({ id: s.id, name: s.name, icon: s.icon, own: true }))); },
       has: (id) => BUILTIN.some((s) => s.id === id && shown(id)) || own.some((s) => s.id === id),
       nameOf(id) {
-        const s = BUILTIN.find((x) => x.id === id) || own.find((x) => x.id === id);
+        const b = BUILTIN.find((x) => x.id === id);
+        if (b) return builtinName(b);
+        const s = own.find((x) => x.id === id);
         return s ? s.name : '';
       },
       isBuiltin: (id) => BUILTIN.some((s) => s.id === id),
@@ -208,6 +221,15 @@
         return r.id;
       },
       rename(id, name) {
+        const b = BUILTIN.find((x) => x.id === id);
+        if (b) {
+          const n = clean(name);
+          const was = builtinName(b);
+          if (!n || n === was) return null;
+          const next = Object.assign({}, names);
+          if (n === b.name) delete next[id]; else next[id] = n;
+          return write(own, hidden, 'Renamed a place', next) ? was : null;
+        }
         const was = (own.find((s) => s.id === id) || {}).name;
         const next = rename(own, id, name);
         return next && write(next, hidden, 'Renamed a space') ? was : null;
@@ -218,7 +240,7 @@
         return { entry: r.entry, index: r.index };
       },
       restore(entry, index) { return write(restore(own, entry, index), hidden, 'Undo'); },
-      hide(id) { return write(own, hide(hidden, id), 'Deleted a space'); },
+      hide(id) { return write(own, hide(hidden, id), 'Hid a place'); },
       unhide(id) { return write(own, unhide(hidden, id), 'Returned a space'); },
       load,
       watch() { if (frame && !watched) { watched = true; frame.watch(); } },

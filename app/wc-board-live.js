@@ -242,7 +242,7 @@
     global.LexLiveHost = host;
 
     function urlFor(ref) { const u = d.urlOf(ref); return u ? `${u}${u.includes('?') ? '&' : '?'}embed=1` : null; }
-    const chatOf = (ref) => (global.LexBoard && LexBoard.refKey ? LexBoard.refKey(ref) : String((ref && ref.chatKey) || ''));
+    const chatOf = (ref) => (global.LexBlocks && LexBlocks.refKey ? LexBlocks.refKey(ref) : String((ref && ref.chatKey) || ''));
     const idOf = (ref) => chatOf(ref) || JSON.stringify(ref || {});
     const quietUrl = (u, quiet) => (u && quiet ? `${u}&quiet=1` : u);
     // ── the invisible head (Gennady 09.12.2026: «за шапку, за верхнюю часть любого чата… до нижнего края, там, где пишет
@@ -259,7 +259,7 @@
     function gripFor(f, point) {
       const g = make('div', 'lex-live-grip');
       g.setAttribute('aria-hidden', 'true');
-      const boardOf = () => { const h = f.head; return h && h.isConnected ? h.closest('.lex-board') : null; };
+      const boardOf = () => { const h = f.head; return h && h.isConnected ? h.closest('.lex-blocks') : null; };
       g.addEventListener('pointerdown', (e) => {
         const b = boardOf();
         if (b && typeof b.__boardPress === 'function') b.__boardPress(e, f.head);
@@ -327,7 +327,7 @@
       el.addEventListener('focus', () => { if (f.held) return; focused = slot; f.focusAt = Date.now(); });
       // The mouse over the chat is over its tile: the tile's frame lights as under the mouse (lex-section.css .is-pointed;
       // the tile under a frame never gets :hover).
-      const point = (on) => { const w = f.host && f.host.closest('.lex-board-block'); if (w) w.classList.toggle('is-pointed', on); };
+      const point = (on) => { const w = f.host && f.host.closest('.lex-block'); if (w) w.classList.toggle('is-pointed', on); };
       el.addEventListener('mouseenter', () => point(true));
       el.addEventListener('mouseleave', () => point(false));
       f.grip = gripFor(f, point);
@@ -583,13 +583,13 @@
       }
     }
     // A frame over the tile on the whole board (lex-board.js paintFocus): clipped by the tile's own outline moved 1 in
-    // (LexBoard.notchPath: round the Lex button while it stands, the tile's line stays seen over it), in the frame's pixels;
+    // (LexBlocks.notchPath: round the Lex button while it stands, the tile's line stays seen over it), in the frame's pixels;
     // room — how far the notch reaches into the frame from its right edge, with the gap (0 — it does not reach it).
     // Read only (the place of the tile), with the rest of the reads of sync.
     function fullOf(h, wrap, r, clip, k) {
-      const B = global.LexBoard;
+      const B = global.LexBlocks;
       if (!wrap || k !== 1 || !wrap.classList.contains('is-full') || !B || !B.notchPath || clip.t || clip.b || clip.rt) return null;
-      const board = wrap.closest('.lex-board');
+      const board = wrap.closest('.lex-blocks');
       const notch = !!(board && board.classList.contains('has-lexbtn'));
       const tw = wrap.offsetWidth;
       const th = wrap.offsetHeight;
@@ -610,7 +610,7 @@
     // the same notchPath, moved in as far, the same centres; room — as fullOf. null — the frame keeps its plain edge (it does
     // not reach the tile's bottom right corner, the tile is in the hand).
     function notchOf(h, wrap, r, edge, k) {
-      const B = global.LexBoard;
+      const B = global.LexBlocks;
       if (!wrap || k !== 1 || !edge || !edge.rad.br || !wrap.classList.contains('has-notch') || !B || !B.notchPath) return null;
       const t = wrap.getBoundingClientRect();
       const tw = wrap.offsetWidth;
@@ -693,7 +693,7 @@
       for (const c of head.children) if (!c.matches('.lex-board-head-fill, .lex-today-title')) cut(c);
       // The empty place of a head is never cut (09.12.2026: the hole of the corner's head showed the tile's ground as a black
       // bar over the message under it): the grip over the frame (gripFor) takes the press there for the head.
-      if (wrap) for (const x of wrap.querySelectorAll(':scope > .lex-board-exit')) cut(x, true);
+      if (wrap) for (const x of wrap.querySelectorAll(':scope > .lex-board-exit, :scope > .lex-block-tools > *')) cut(x, true);
       // The button of the list of a unit stands at the unit's corner (wc-board-unit.js, В7.120; 07.12.2026), over the head
       // of its chat while the list is hidden: a hole of its glass, as a button of the head.
       if (wrap) for (const x of wrap.querySelectorAll('.lex-board-unit-root > .lex-unit-panel')) cut(x);
@@ -844,7 +844,7 @@
         // The corner of Lex folded into its button (lex-board.js moveLex, .is-folded): laid out, not seen — its frame hidden
         // at its size. Its head's room at the top of its feed too (headIn), and its height (vhIn), so nothing in it moves
         // when it rises.
-        const fw = r && h.closest('.lex-board-block.is-folded');
+        const fw = r && h.closest('.lex-block.is-folded');
         if (fw) {
           const ho = r.width >= 60 && r.height >= 60 ? holesOf(h, r, 1, fw) : null;
           rows.push(ho ? { f, r: null, W: h.offsetWidth, H: h.offsetHeight, over: ho.over } : { f, r: null });
@@ -858,9 +858,9 @@
         const H = h.offsetHeight || Math.round(r.height);
         let k = r.width / W;
         if (Math.abs(k - 1) < 0.005) k = 1;
-        const c = (h.closest('.lex-board-scroll') || h.closest('#wc-today') || layer).getBoundingClientRect();
+        const c = (h.closest('.lex-blocks') || h.closest('#wc-today') || layer).getBoundingClientRect();
         const clip = { t: Math.max(0, c.top - r.top) / k, l: Math.max(0, c.left - r.left) / k, b: Math.max(0, r.bottom - c.bottom) / k, rt: Math.max(0, r.right - c.right) / k };
-        const wrap = h.closest('.lex-board-block');
+        const wrap = h.closest('.lex-block');
         // What the tile lays over its own chat from the left (the hidden list of a unit and its edge, wc-board-unit.js,
         // В7.120): a tile is a stacking context under the frames, so the frame gives that strip up — it stays live.
         if (wrap) {
@@ -1020,8 +1020,8 @@
         const H = h.offsetHeight || Math.round(r.height);
         let k = r.width / W;
         if (Math.abs(k - 1) < 0.005) k = 1;
-        const wrap = h.closest('.lex-board-block');
-        const c = (h.closest('.lex-board-scroll') || h.closest('#wc-today') || layer).getBoundingClientRect();
+        const wrap = h.closest('.lex-block');
+        const c = (h.closest('.lex-blocks') || h.closest('#wc-today') || layer).getBoundingClientRect();
         const clip = { t: Math.max(0, c.top - r.top) / k, l: Math.max(0, c.left - r.left) / k, b: Math.max(0, r.bottom - c.bottom) / k, rt: Math.max(0, r.right - c.right) / k };
         const holes = holesOf(h, r, k, wrap);
         let notch = 0;

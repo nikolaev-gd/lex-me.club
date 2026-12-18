@@ -1,0 +1,131 @@
+/* lex-blocks.css — the blocks of a place of a wide window (lex-blocks.js; Gennady 18.12.2026, the canvas
+ * https://claude.ai/artifact/SG9NEok6JoZqVLVvGhPiUD; ios/Lex/STANDARD.md «Блоки рядом и снизу», «Голова блока», «Кнопка
+ * Lex в углу»). The colours are the palette's only (В1). The page and the Mac app. */
+
+/* The element of the blocks fills its place under the bar 52; the blocks are its children, absolutely placed (never
+ * reordered: a live chat keeps its frame). 8 round them; the last column ends 52 over the bottom (the button of Lex). */
+.lex-blocks { position: relative; width: 100%; height: 100%; min-height: 0; overflow: hidden; overflow: clip; outline: none; }
+
+/* A block: radius 12, the ground of a chat (--bg-chat), a list and the calendar on --bg-surface, a line of 1 --line. No
+ * frame of selection anywhere (Gennady 18.12.2026): the block picked has only its name brighter. No z-index — the frames
+ * of the live chats (z 6, wc-board-live.js) stand over it, cut round its buttons. */
+.lex-block {
+  position: absolute;
+  container: lex-block / inline-size;
+  box-sizing: border-box;
+  border-radius: 12px;
+  background: var(--bg-chat);
+  box-shadow: inset 0 0 0 1px var(--line);
+  overflow: hidden;
+  overflow: clip;
+  --lex-section-ground: var(--bg-chat);
+}
+.lex-block.is-list { background: var(--bg-surface); --lex-section-ground: var(--bg-surface); }
+.lex-block-body { position: absolute; inset: 0; display: flex; flex-direction: column; min-height: 0; }
+.lex-block-body > * { flex: 1 1 auto; min-height: 0; max-width: none; margin: 0; }
+.lex-block.has-head > .lex-block-body { top: 56px; }
+
+/* The head of a block (В7.140): 10 from the top, 16 from the sides — left the pill 36 (radius 12, 0 12 0 3 inside its
+ * line, a face 28, 8, the name 15/600), right ⋯ and × 36 (radius 12, --bg-raised, a line of 1 --line), 6 between. No band
+ * and no line under it. The name: --fg in the block picked, --fg-muted in the others. */
+.lex-block-head { position: absolute; top: 10px; left: 16px; right: 100px; height: 36px; display: flex; align-items: center; z-index: 3; pointer-events: none; }
+.lex-block-pill {
+  display: inline-flex; align-items: center; gap: 8px; max-width: 100%; height: 36px; box-sizing: border-box;
+  padding: 0 12px 0 4px; border-radius: 12px; background: var(--bg-raised); box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--fg-muted); font-size: 15px; font-weight: 600; line-height: 20px; white-space: nowrap;
+  transition: color 120ms ease;
+}
+.lex-block-face { width: 28px; height: 28px; flex: none; border-radius: 8px; background: var(--bg-hover); display: flex; align-items: center; justify-content: center; color: var(--fg-soft); overflow: hidden; }
+.lex-block-face > svg { width: 16px; height: 16px; fill: none; stroke: currentColor; }
+.lex-block-name { overflow: hidden; text-overflow: ellipsis; }
+.lex-block.is-active .lex-block-pill { color: var(--fg); }
+.lex-block-tools { position: absolute; top: 6px; right: 16px; display: flex; gap: 6px; z-index: 7; }
+.lex-block.is-lex > .lex-block-tools { display: none; }
+/* A zone of 44 (В5), the plate 36 seen on its ::before; 6 between the plates (the zones overlap by 2: margin −4). */
+.lex-block-btn {
+  position: relative; width: 44px; height: 44px; box-sizing: border-box; padding: 0; margin: 0 -4px; border: 0;
+  display: flex; align-items: center; justify-content: center; cursor: pointer; background: transparent; color: var(--fg-muted);
+  transition: color 120ms ease;
+}
+.lex-block-btn::before {
+  content: ""; position: absolute; left: 4px; top: 4px; width: 36px; height: 36px; box-sizing: border-box; border-radius: 12px;
+  background: var(--bg-raised); border: 1px solid var(--line);
+  transition: background-color 120ms ease;
+}
+.lex-block-btn:hover { color: var(--fg); }
+.lex-block-btn:hover::before { background: linear-gradient(var(--bg-hover), var(--bg-hover)), var(--bg-raised); }
+.lex-block-btn:focus-visible { outline: none; }
+.lex-block-btn:focus-visible::before { border-color: var(--line-strong); }
+.lex-block-btn svg { position: relative; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+.lex-block-btn svg.is-fill { fill: currentColor; stroke: none; }
+/* The head of a chat (wc-board-chat.js headOf) keeps the room of ⋯ and × on its right: its own button of Lex stands left of
+ * them, 6 between. */
+
+/* A thing asked for stands here already: the block lit for a moment (the ground of under the mouse, no frame). */
+.lex-block.is-found::after { content: ""; position: absolute; inset: 0; border-radius: 12px; background: var(--bg-hover); pointer-events: none; animation: lex-block-found 900ms ease-out forwards; z-index: 8; }
+@keyframes lex-block-found { 0% { opacity: 0; } 20% { opacity: 1; } 100% { opacity: 0; } }
+
+/* The sashes: the gap of 8 between two columns or two blocks of a column; under the mouse a line of 2 --line-strong. */
+.lex-blocks-sash { position: absolute; z-index: 7; display: flex; align-items: center; justify-content: center; }
+.lex-blocks-sash.is-col { cursor: col-resize; }
+.lex-blocks-sash.is-row { cursor: row-resize; }
+.lex-blocks-sash > i { display: block; background: transparent; transition: background-color 120ms ease; }
+.lex-blocks-sash.is-col > i { width: 2px; height: 100%; }
+.lex-blocks-sash.is-row > i { height: 2px; width: 100%; }
+.lex-blocks-sash:hover > i, .lex-blocks-sash.is-on > i { background: var(--line-strong); }
+.lex-blocks.is-col-resize, .lex-blocks.is-col-resize * { cursor: col-resize !important; }
+.lex-blocks.is-row-resize, .lex-blocks.is-row-resize * { cursor: row-resize !important; }
+
+/* The zone a thing carried lands in (VS Code editorDropTarget: the half the new block takes): --bg-hover with a line of 1
+ * --line-strong, radius 12, moving 120 ms. */
+.lex-blocks-drop {
+  position: absolute; z-index: 8; pointer-events: none; box-sizing: border-box; border-radius: 12px;
+  background: var(--bg-hover); box-shadow: inset 0 0 0 1px var(--line-strong);
+  transition: left 120ms ease, top 120ms ease, width 120ms ease, height 120ms ease;
+}
+.lex-blocks-drop[hidden] { display: none; }
+/* Under the hand: the pill 36 of its face and name. */
+.lex-blocks-ghost {
+  position: fixed; left: 0; top: 0; z-index: 120; pointer-events: none; height: 36px; box-sizing: border-box;
+  display: inline-flex; align-items: center; gap: 8px; padding: 0 12px 0 4px; max-width: 280px;
+  border-radius: 12px; background: var(--bg-raised); box-shadow: var(--shadow-lg), inset 0 0 0 1px var(--line);
+  color: var(--fg); font-size: 15px; font-weight: 600; line-height: 20px; white-space: nowrap; will-change: transform;
+}
+.lex-blocks-ghost-face { width: 28px; height: 28px; flex: none; border-radius: 50%; overflow: hidden; display: flex; align-items: center; justify-content: center; background: var(--bg-hover); color: var(--fg-soft); }
+.lex-blocks-ghost-face > svg { width: 16px; height: 16px; fill: none; stroke: currentColor; }
+.lex-blocks-ghost-name { overflow: hidden; text-overflow: ellipsis; }
+.lex-blocks-pulled { opacity: .5; }
+html.lex-blocks-carrying, html.lex-blocks-carrying * { cursor: grabbing !important; user-select: none; }
+
+/* A place with no blocks: one quiet line in the middle (Gennady 18.12.2026: no empty state with a title, no button). */
+.lex-blocks-empty {
+  position: absolute; inset: 0 8px 8px; display: flex; align-items: center; justify-content: center; text-align: center;
+  font-size: 15px; line-height: 20px; color: var(--fg-faint); pointer-events: none;
+}
+.lex-blocks-empty[hidden] { display: none; }
+
+/* The skeleton of a block while nothing is known of the layout (В6: silence 500 ms, then the skeleton). */
+.lex-blocks-skeleton { position: absolute; inset: 0 8px 8px; border-radius: 12px; background: var(--bg-chat); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+.lex-blocks-skeleton-feed { position: absolute; left: 16px; right: 16px; bottom: 68px; display: flex; flex-direction: column; gap: 8px; }
+.lex-blocks-skeleton-feed > :nth-child(2n) { align-self: flex-end; }
+
+/* The button of the window of Lex in the bottom right corner of the window (Gennady 18.12.2026), 44, 8 from the edges. */
+.lex-blocks-lexbtn {
+  position: absolute; right: 8px; bottom: 8px; z-index: 9; width: 44px; height: 44px; padding: 0; margin: 0; border: 0;
+  border-radius: 12px; display: flex; align-items: center; justify-content: center; cursor: pointer;
+  background: var(--bg-raised); box-shadow: inset 0 0 0 1px var(--line); transition: background-color 120ms ease;
+}
+.lex-blocks-lexbtn:hover, .lex-blocks-lexbtn[aria-expanded="true"] { background: linear-gradient(var(--bg-hover), var(--bg-hover)), var(--bg-raised); }
+.lex-blocks-lexbtn > svg { width: 22px; height: 26px; }
+.lex-blocks-lexbtn > .lex-section-count { position: absolute; top: 6px; right: 6px; }
+/* The window of Lex: over the blocks, just above its button; folded — laid out, not seen (its chat stays as it was). */
+.lex-block.is-lex { z-index: 8; left: auto; top: auto; box-shadow: var(--shadow-lg), inset 0 0 0 1px var(--line); }
+.lex-block.is-lex.is-folded { visibility: hidden; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) {
+  .lex-blocks-drop, .lex-blocks-sash > i, .lex-block-btn, .lex-block-pill { transition: none; }
+  .lex-block.is-found::after { animation: none; opacity: 0; }
+}
+/* The bar of a section in a block (its pill, its buttons) and the head of a page keep the room of ⋯ and × on the right. */
+/* The lists and the sections in a block scroll under their head row (44): what scrolls up fades out under it (from 34 to
+ * 44), never shows round its pills — no band, the ground of the block (18.12.2026). */
+

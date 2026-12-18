@@ -2402,6 +2402,14 @@
       },
       // «New event» from a tile's menu (wc-app.js): a new meeting on the chosen day, in the same tile.
       add() { openNew('meeting'); },
+      // The items of «+» in the menu ⋯ of a block (18.12.2026): a narrow block has no room for «+» in its head.
+      menu() {
+        return [
+          { label: 'New meeting', svg: mark('calendar', 18), onSelect: () => openNew('meeting') },
+          { label: 'New reminder', svg: mark('bell', 18), onSelect: () => openNew('reminder') },
+          { label: 'New alarm', svg: mark('clock', 18), onSelect: () => openNew('alarm') },
+        ];
+      },
       // What this calendar shows for the field over it (В7.166): the open card, else the day; null — neither on the screen.
       screen() {
         const c = cardScreen();

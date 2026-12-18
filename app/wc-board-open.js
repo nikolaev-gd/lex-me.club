@@ -25,8 +25,8 @@
 //      tile; a chat of an agent — a block of that agent) → that block is lit (blinks), nothing else changes;
 //   2. else such a block stands on the screen of another window of the Mac app → that window comes up (macOS switches to
 //      its desktop) and lights it there (elsewhere; the click itself is routed so already by wc-app.js whereNow);
-//   3. else — the window of Lex in the corner of this window, the one in front (corner: the button L raised, the thing drawn
-//      by the same painters as in its block; «‹» back to what the window showed before).
+//   3. else — a block of it on the right of the place on the screen of this window (right; Gennady 18.12.2026, the blocks
+//      as the split view of Claude: «пришло снаружи — подсветить блок, если стоит, иначе открыть справа»).
 //   A page in a browser (one window) — 1 and 3.
 // Before it: 04.12–07.12.2026 a temporary panel on the right with «Pin as block»; 07.12–09.12.2026 the space of the thing
 // on the screen, a free cell, the main block, and the whole place of the window; 09.12.2026 (morning) the same with the
@@ -43,10 +43,10 @@
 //   page(id, pageId)         a page of Docs in that tile (the unit of Docs picks it, else the section Docs over the tile)
 //   lit(thing, wanted)       a block of it stands open on the board on the screen: shown there and lit → true
 //   elsewhere(thing)         a block of it stands on the screen of another window: it came up there → true (the Mac app)
-//   corner(thing, wanted)    in the window of Lex in the corner of the board on the screen, raised → true
+//   right(thing, wanted)     a block of it on the right of the place on the screen, lit → true
 // gives: press(id, what) → true when the tile took it; false — not on the board, or the tile cannot (its caller then does
 // what a window without a board does); outside(thing, wanted) → a promise: true when a board shows it (or another press came
-// meanwhile), false — no board on the screen, or not even the window of Lex can draw it. what: { ref, row? , named? } a chat (named false — the board cannot name its place:
+// meanwhile), false — no board on the screen, or no block can draw it. what: { ref, row? , named? } a chat (named false — the board cannot name its place:
 // only a unit's row takes it); { section, … } a section (the spec of wc-board-section.js open); { page } a page of Docs.
 (function (global) {
   'use strict';
@@ -72,8 +72,8 @@
       if (!thing || !on()) return false;
       if (d.lit && d.lit(thing, wanted)) return true;
       if (d.elsewhere && d.elsewhere(thing)) return true;
-      // No block for it on any screen: the window of Lex in the corner of this window.
-      return !still() || !!(d.corner && await d.corner(thing, wanted)) || !still();
+      // No block for it on any screen: a block of it on the right of the place on the screen (18.12.2026).
+      return !still() || !!(d.right && await d.right(thing, wanted)) || !still();
     }
     return { press, outside, unit, live };
   }

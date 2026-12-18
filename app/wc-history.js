@@ -1013,7 +1013,7 @@
     if (out && typeof out === 'object') copies.keep('today', {}, out);
     return out;
   }
-  // The layout of the board of a wide window (zahod 2 of docs/PLAN-HOME-BLOCKS.md, home_layout.sql): the read is kept for
+  // The layout of the board of a wide window (zahod 2 of docs/archive/PLAN-HOME-BLOCKS.md, home_layout.sql): the read is kept for
   // the first frame (LexReads.KEPT, `lex_home_layout`, by its space); a write's answer is what the account keeps now, so
   // it becomes that copy too — the next start draws the layout just made.
   const homeLayout = (space) => post('/rest/v1/rpc/lex_home_layout', { p_space: space || 'today' });

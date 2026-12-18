@@ -172,7 +172,9 @@
   // One plain https address, so that it opens outside Lex too (Claude Code, Telegram, a browser), and inside Lex it opens
   // the thing in place (docs/spec/20-chat.md, «Ссылка на вещь Lex»):
   //   https://lex-me.club/app/?go=chat/<key of a chat>[&msg=<message>]   a chat (p:…, g:…, n:…, a:<agent>-<n>, any key)
-  //   …?go=order/<number> · agent/<id or name> · doc/<page> · folder/<id> · space/<id>
+  //   …?go=order/<number> · agent/<id or name> · doc/<page> · folder/<id> · place/<key> (space/<id> — the same, of before)
+  // place/<key> — a place of the sidebar (18.12.2026): today (Main), wait, people, agents, docs, news, an own space's id; the
+  // Mac app opens a window of a place it remembered by it (window=space&key=X of before, macos/electron/blocks.js).
   // msg — the number of the event of the base (С123456 without the letter), or the key of its line in the journal
   // (brain.events.key, «telegram:…:…»), or the uid of the message in Lex («profi:<key>»). The key may come encoded
   // (encodeURIComponent) or not; «+» stays «+». The old lex://chat/… and lex://order/… are read the same.
@@ -184,6 +186,7 @@
     doc: /^[A-Za-z0-9_-]{1,64}$/,
     folder: /^[A-Za-z0-9:_-]{1,64}$/,
     space: /^[A-Za-z0-9:_-]{1,64}$/,
+    place: /^[A-Za-z0-9:_-]{1,64}$/,
   };
   const GO_HOST = /^https?:\/\/(?:www\.)?lex-me\.club\/app\/?\?([^#\s]*)(?:#.*)?$/i;
   const dec = (s) => { try { return decodeURIComponent(s); } catch (_) { return null; } };

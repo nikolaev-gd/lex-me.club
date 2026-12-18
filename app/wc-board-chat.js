@@ -1,4 +1,4 @@
-// wc-board-chat.js — the chats of the board (zahod 3 of docs/PLAN-HOME-BLOCKS.md; docs/spec/20-chat.md, «Главная на
+// wc-board-chat.js — the chats of the board (zahod 3 of docs/archive/PLAN-HOME-BLOCKS.md; docs/spec/20-chat.md, «Главная на
 // компьютере», «Чаты на доске»; ios/Lex/STANDARD.md В7.101). The page and the Mac app (one build); the iPhone has its own.
 //
 // Every chat on the board is alive at once (Gennady 29.11.2026: «задумка как раз в том, чтобы все чаты полноценно
@@ -22,7 +22,7 @@
 // Gennady's own act only: ⋯ → «Full screen», or a double click on the empty place of a head (lex-board.js); anywhere else
 // a double click does nothing. A press on a message bubble opens nothing (its text is selected, its menu is the
 // message's own). The window narrower than 1100 has no board: a chat block there shows its line and its last messages
-// and the field «Message <name>…» (LexTiles.peek; read, nothing taken), and a press opens the chat the window's own way.
+// and the field «Message <name>…» (LexFlow.peek; read, nothing taken), and a press opens the chat the window's own way.
 //
 // The head of a live chat — one for a chat tile, the chat right of a wide list, a tile on the whole board (В7.101, В7.132;
 // Gennady 05.12.2026, the canvas «R2 — маленькая пилюля справа»; docs/spec/20-chat.md, «Шапка чата на доске»): no band.
@@ -239,7 +239,7 @@
   }
 
   function create(d) {
-    const LB = global.LexBoard;
+    const LB = global.LexBlocks;
     const L = d.live;
     let press = null;          // { blockId, at } — the last press on a line the board could not name (an agent's)
     let tapped = null;         // { blockId, at } — the last press anywhere in a block (the pencil of «Chats»)
@@ -375,7 +375,7 @@
     }
     // A new chat with an agent in a chat tile, until it has its key (then it is the tile's chat).
     const newIn = (slot) => { const r = chosen.get(slot); return r && isNewRef(r) ? r : null; };
-    // ── a chat from outside in the window of Lex (wc-board-corner.js; Gennady 09.12.2026): no block on the board for it, so
+    // ── a chat in the window of Lex over its own chat (09.12.2026; since 18.12.2026 a thing from outside opens on the right): so
     // the window of the corner shows it over its own chat — the same live chat as in a tile (its head with «‹ <the one
     // before>», the card of whom it is with, its feed, its field), in a place of its own (`<corner>~in`: the frame of the
     // corner's own chat stays as it is, the next guest is asked of this frame — a switch, not a load).
@@ -390,7 +390,7 @@
     function liveOf(id, dims, block) {
       const slot = slotOf(id);
       const full = !!dims.full;
-      if (LB.isFixed && LB.isFixed(block)) {
+      if (block.id === LB.CORNER) {
         if (!full && !O.live(dims)) return null;
         const g = guests.get(slot);
         return g ? { slot: `${slot}~in`, ref: g.ref, guest: g, pressed: true } : { slot, ref: cornerRef(block), corner: true, pressed: true };
@@ -492,7 +492,7 @@
       // openRef clicks a line of the section itself (no tile to stand in): the window opens it its own way.
       if (opening) return;
       const t = e.target && e.target.closest ? e.target : null;
-      const blk = t && t.closest('#wc-today .lex-board-block');
+      const blk = t && t.closest('#wc-blocks .lex-block');
       if (!blk) return;
       const blockId = blk.dataset.id;
       // The second click of a double click is no press of its own: a double click opens no chat and closes none. It is
@@ -697,7 +697,7 @@
             tab.setAttribute('aria-pressed', String(!!o.on));
           }
           // Held and moved, its chat comes out of this tile as a tile of its own (moved at once it carries the tile).
-          global.LexTiles.pullable(tab, () => tabPull(block, i));
+          global.LexFlow.pullable(tab, () => tabPull(block, i));
           tab.addEventListener('click', (e) => {
             if (i === picked && opens) { e.stopPropagation(); cur().onWho(); } else pickTab(head.__block || block, i);
           });
@@ -747,7 +747,10 @@
       b.setAttribute('aria-label', 'Только переписка с человеком');
       b.setAttribute('aria-pressed', String(!!on));
       if (on) b.classList.add('is-on');
-      b.appendChild(icon(on ? TALK_OFF_D : TALK_D));
+      // the mark of Lex (the canvas of 18.12.2026: the head of a chat of a person — «L» left of ⋯ and ×); the spark of
+      // before when the mark is not loaded
+      const mark = global.LexBrandMark && typeof global.LexBrandMark.svgMarkup === 'function' ? global.LexBrandMark.svgMarkup(16) : '';
+      if (mark) { b.insertAdjacentHTML('beforeend', mark); b.classList.add('has-mark'); } else b.appendChild(icon(on ? TALK_OFF_D : TALK_D));
       b.addEventListener('click', (e) => { e.stopPropagation(); press(); });
       return b;
     }
@@ -1036,7 +1039,7 @@
       });
       // The corner's head pulls its conversation out (lex-board.js HPULL: a mouse at once, a finger after a hold); the head of
       // a chat that came into the window of Lex from outside pulls that chat out as a chat tile, and the window lets it go
-      // (wc-board-corner.js left; Gennady 09.12.2026).
+      // (09.12.2026).
       if (corner || inCorner) { head.dataset.boardHpull = ''; head.dataset.boardPullNow = '1'; }
       // (the head of the window of Lex: its empty place is taken through the invisible grip over the frame, wc-board-live.js)
       if (corner || inCorner) head.classList.add('lex-board-corner-head');
@@ -1548,7 +1551,7 @@
       // The corner's new chat got its key (its first message): the corner holds it from now on (the layout).
       if (word === 'chat' && data.key) {
         const b0 = d.today.block(blockId);
-        if (b0 && LB.isFixed && LB.isFixed(b0) && slot === slotOf(blockId)) {
+        if (b0 && b0.id === LB.CORNER && slot === slotOf(blockId)) {
           const key = String(data.key);
           if (cornerLeft.get(slot) === key || (b0.chat && b0.chat.chatKey === key)) return;
           cornerLeft.delete(slot);
@@ -1582,7 +1585,7 @@
       // Lex answered in the corner while it stood folded into its button L: the dot on it.
       if (word === 'answered' && slot === slotOf(blockId) && d.today.lexAnswered) {
         const b0 = d.today.block(blockId);
-        if (b0 && LB.isFixed && LB.isFixed(b0)) d.today.lexAnswered(sp);
+        if (b0 && b0.id === LB.CORNER) d.today.lexAnswered(sp);
       }
       if (word === 'escape' && sp === space() && d.unitBack && d.unitBack(blockId)) return;
       if (word === 'forward' && data.payload) {
@@ -1634,7 +1637,7 @@
     // A click into a tile still landing: it is live now, its field takes the cursor (a press, not a pull).
     try {
       global.addEventListener('click', (e) => {
-        const w = e.target && e.target.closest ? e.target.closest('#wc-today .lex-board-block[data-id]') : null;
+        const w = e.target && e.target.closest ? e.target.closest('#wc-blocks .lex-block[data-id]') : null;
         const slot = w ? slotOf(w.dataset.id) : '';
         if (slot && landing.delete(slot)) { hush.delete(slot); d.today.refresh(); }
       }, { capture: true, passive: true });
@@ -1842,8 +1845,8 @@
       if (sub && sub.textContent.trim()) {
         const tick = row.querySelector('.lex-section-row-subline > .lex-ticks');
         w.appendChild(lastLine(sub, tick ? tick.cloneNode(true) : null));
-      } else if (ref.kind !== 'lex' && global.LexTiles && LexTiles.peekTurns) {
-        const last = LexTiles.peekTurns(previewOf(ref)).filter((t) => t.text).pop();
+      } else if (ref.kind !== 'lex' && global.LexFlow && LexFlow.peekTurns) {
+        const last = LexFlow.peekTurns(previewOf(ref)).filter((t) => t.text).pop();
         const M = global.LexMessage;
         const step = last && last.out && M && M.tickStatus ? M.tickStatus(last) : null;
         if (last) w.appendChild(lastLine(make('div', null, oneLine(last.text)), step && M.ticks ? M.ticks(step) : null));
@@ -1898,11 +1901,11 @@
         body.appendChild(w);
       } else if (row) body.appendChild(row);
       else body.appendChild(make('div', 'lex-today-empty', oneLine(ref.title) || 'Chat'));
-      // 4×2: the chat as it will stand — its bubbles and the field (LexTiles.peek); the field opens it.
-      if (dims.size !== 'S' && global.LexTiles && LexTiles.peek) {
+      // 4×2: the chat as it will stand — its bubbles and the field (LexFlow.peek); the field opens it.
+      if (dims.size !== 'S' && global.LexFlow && LexFlow.peek) {
         const turns = ref.kind !== 'lex' ? previewOf(ref) : null;
-        body.appendChild(LexTiles.peek({
-          turns: LexTiles.peekTurns(turns),
+        body.appendChild(LexFlow.peek({
+          turns: LexFlow.peekTurns(turns),
           hint: ref.kind === 'lex' ? 'Ask Lex…' : `Message ${shortOf(ref)}…`,
           onCompose: () => { if (openRef(ref, block.id)) focusField(slotOf(block.id)); },
         }));

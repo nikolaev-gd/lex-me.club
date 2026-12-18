@@ -1,4 +1,4 @@
-// wc-board-kept.js — what stands open in the tiles of the board, kept on this device (docs/spec/20-chat.md, «Открытое не
+// wc-board-kept.js — what stands open in the blocks of a place, kept on this device (docs/spec/20-chat.md, «Открытое не
 // теряется»; Gennady 30.11.2026). The page and the Mac app (one build); the iPhone has its own stack.
 //
 // The layout of the account keeps where a tile stands and the path of a unit. What is open over it is this device's: the
@@ -7,7 +7,7 @@
 // words of ⌘F. After a reload they stand again. Menus, sheets, the whole board and words not sent are not kept here (the
 // drafts have a way of their own).
 //
-// One record per tile — localStorage, by the account and the slot of the tile («<space>|<id>») —, a part per owner
+// One record per block — localStorage `lexBlockOpen:<account>|<place>|<id of the block>` —, a part per owner
 // ('unit', 'chat', 'list', 'sec', 'ent'). Two windows of one space: the last press wins; a window that only draws writes
 // nothing. Nothing is written before the tile has read its record (a tile drawn before its layout is known), and a tile
 // off the board takes its record with it.
@@ -18,12 +18,27 @@
 (function (global) {
   'use strict';
 
-  const PREFIX = 'lexTileOpen:';
+  const PREFIX = 'lexBlockOpen:';
   const MAX = 8000;        // of one record: a state that does not fit is not kept
+  // The records of the board of before (18.12.2026: a block keeps the id of its tile, so a record moves as it is): moved
+  // once under the new prefix and removed. Goes with the second release, with the carry of the layouts of before.
+  const OLD_PREFIX = 'lexTileOpen:';
+  function moveOld(s) {
+    try {
+      for (let i = s.length - 1; i >= 0; i -= 1) {
+        const key = s.key(i);
+        if (!key || !key.startsWith(OLD_PREFIX)) continue;
+        const to = PREFIX + key.slice(OLD_PREFIX.length);
+        if (s.getItem(to) == null) s.setItem(to, s.getItem(key));
+        s.removeItem(key);
+      }
+    } catch (e) { console.warn('[board-kept] move:', e && e.message); }
+  }
 
   function create(d) {
     const taken = new Map();   // `${slot}#${part}` → the value as text, as this window knows it
     const store = () => { try { return d.storage || global.localStorage || null; } catch (_) { return null; } };
+    { const s0 = store(); if (s0) moveOld(s0); }
     const keyOf = (slot) => { const a = d.account(); return a ? `${PREFIX}${a}|${slot}` : ''; };
     function read(slot) {
       const key = keyOf(slot);

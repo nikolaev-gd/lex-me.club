@@ -2377,7 +2377,7 @@
           get askMany() { return self.canAsk() ? (list) => self.askLexMany(list) : null; },
           // The bar of reactions over the items (24.11.2026): the emoji of the channel of this message; mine is marked.
           get react() { return uidOf() && self.canReact(cur()) ? () => self.reactSpec(cur()) : null; },
-          // «Forward to…» (zahod 3 of docs/PLAN-HOME-BLOCKS.md): the words and the files of the message into the draft of
+          // «Forward to…» (zahod 3 of docs/archive/PLAN-HOME-BLOCKS.md): the words and the files of the message into the draft of
           // another chat the window picks; nothing is sent.
           get forward() { const uid = uidOf(); return uid && typeof deps.forward === 'function' ? () => deps.forward(self.forwardOf(uid), face) : null; },
           earlier: () => {

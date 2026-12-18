@@ -1,4 +1,4 @@
-// wc-messenger.js — the blocks of lists of chats on the boards of the main page (zahod 4 of docs/PLAN-HOME-BLOCKS.md,
+// wc-messenger.js — the blocks of lists of chats on the boards of the main page (zahod 4 of docs/archive/PLAN-HOME-BLOCKS.md,
 // decision 7; docs/spec/20-chat.md, «Плитки списков и папок чатов»; ios/Lex/STANDARD.md В7.102). The page and the Mac app.
 //
 // Three blocks draw the one list of the chats the server gives Flow (`lex_flow`, supabase/migrations/flow_feed.sql). Since
@@ -16,12 +16,12 @@
 // for that (`data-board-row`, `__boardRef`) and can be pulled out onto the board as a chat block; a task chat only opens
 // inside (`data-board-open`).
 //
-// The size changes what a block says, never its scale (LexBoard.sizeOf): a strip — the head with the number of the chats
+// The size changes what a block says, never its scale (LexBlocks.sizeOf): a strip — the head with the number of the chats
 // with something unread; small — that number big and the faces; medium — the tabs and the lines that fit; large — the
 // tabs and every line, scrolling inside. «Messengers» and «Agent chats» six twelfths wide or more and large (or on the
 // whole board) are WIDE: the list on the left, the chat open on the right, as Telegram on a computer; the chat pane
 // shows the chat picked as a chat tile not open does — its line, its last messages as bubbles and the field
-// (LexTiles.peek), read only, nothing marked read (d.turnsOf); none picked — «Pick a chat on the left.» (Gennady
+// (LexFlow.peek), read only, nothing marked read (d.turnsOf); none picked — «Pick a chat on the left.» (Gennady
 // 11.12.2026: no chat opens by itself). Narrower — the list, and a chat opens inside the block with ‹.
 //
 // create(d) — d:
@@ -153,7 +153,7 @@
     const screens = new Set();
     const d = Object.assign({}, d0, { onChange: () => { if (d0.onChange) d0.onChange(); for (const x of [...screens]) x.fn(); } });
     const S = global.LexSection;
-    const LB = global.LexBoard;
+    const LB = global.LexBlocks;
     const make = (tag, cls, text) => S.make(tag, cls, text);
     let answer = null;
     let drawn = '';
@@ -216,11 +216,10 @@
     // its ladder. With the feed, Flow's part follows the signals for these blocks.
     const frame = feed ? null : S.createFrame({ title: 'Messengers', signals: d.signals, events: EVENTS, check: () => reload() });
 
-    // Room for the list and the chat beside it: two parts — on the board by the tile's columns (LexBoard.levels: 4 columns
-    // and more, Gennady 07.12.2026), elsewhere by its pixels (levelsPx: 260·(k−1) + 320 ≤ the width); without either, eight
-    // of the sixteen columns.
-    const LB0 = global.LexBoard;
-    const twoFit = (dims) => (LB0 && dims.cells && dims.cells.w > 0 ? LB0.levels(dims.full ? LB0.COLS : dims.cells.w) >= 2 : LB0 && LB0.levelsPx && dims.width > 0 ? LB0.levelsPx(dims.width) >= 2 : dims.w >= WIDE_W);
+    // Room for the list and the chat beside it: two parts by its pixels (levelsPx: 260·(k−1) + 320 ≤ the width); without
+    // them, eight of the sixteen columns of before.
+    const LB0 = global.LexBlocks;
+    const twoFit = (dims) => (LB0 && LB0.levelsPx && dims.width > 0 ? LB0.levelsPx(dims.width) >= 2 : dims.w >= WIDE_W);
     const wide = (kind, dims) => kind !== 'pinned' && kind !== 'lexchats' && !!dims && (dims.full || (dims.size === 'L' && twoFit(dims)));
     const rowsNow = () => (answer && Array.isArray(answer.rows) ? answer.rows : []);
     const ownKeys = (id) => (F ? F.keysOf(id) : null);
@@ -446,7 +445,7 @@
       // «Chats» (the chats of Lex): «New chat», as in Claude and ChatGPT.
       if ((kind === 'lexchats' || (kind === 'folder' && folderOf(o) === 'lex')) && d.onNew) {
         const b = S.iconButton('lex-section-icon lex-board-new', '', 'New chat', () => d.onNew());
-        b.appendChild(S.markSvg(S.RAIL_MARKS.pencil, 18, 1.8));
+        b.appendChild(S.markSvg(S.PAGE_MARKS.pencil, 18, 1.8));
         h.appendChild(b);
       }
       return h;
@@ -531,16 +530,6 @@
       const card = make('section', 'lex-today lex-board-list');
       card.setAttribute('aria-label', titleOf(kind, o));
       card.dataset.kind = kind;
-      if (dims.size === 'icon' && global.LexTiles && global.LexTiles.folder) {
-        // One cell (the designer's): a folder of an iPad — up to four faces of its chats, its name, how many unread.
-        const unreadRows = all.filter((r) => unreadOf(r) > 0);
-        const faces = (unreadRows.length ? unreadRows : all).slice(0, 4).map((r) => ({
-          title: (r.face && r.face.letter) || r.title || '', photo: (r.face && r.face.photo) || r.photo || null, unread: unreadOf(r),
-          agent: r.kind === 'agent' ? (r.agent && r.agent.key) || (r.face && r.face.agent) || 'agent' : null,
-        }));
-        return global.LexTiles.folder({ w: 1, h: 1, key: '1x1', width: dims.width, height: dims.height },
-          { title: titleOf(kind, o), unread: unreadRows.length, faces }, { open: d.openTile ? () => d.openTile(id) : null });
-      }
       if (dims.size === 'icon') {
         // One cell: the mark of chats and how many have something unread.
         card.classList.add('lex-board-icon');
@@ -650,8 +639,8 @@
       if (!line) return null;
       const body = make('div', 'lex-board-chat-peek');
       body.appendChild(line);
-      // The chat as it will stand (LexTiles.peek): its bubbles and the field; the field opens it here, as its line does.
-      const T = global.LexTiles;
+      // The chat as it will stand (LexFlow.peek): its bubbles and the field; the field opens it here, as its line does.
+      const T = global.LexFlow;
       if (T && T.peek) {
         const open = () => { const b = line.querySelector('.lex-section-row-main') || line; b.click(); };
         body.appendChild(T.peek({ turns: T.peekTurns(turnsFor(r)), hint: `Message ${oneLine(String(r.title || '').split(' | ')[0]) || 'chat'}…`, onCompose: open }));

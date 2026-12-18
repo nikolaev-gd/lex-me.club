@@ -1,5 +1,5 @@
 // lex-flow.js — «Flow», the one list of every chat, on the page and in the Mac app (28.11.2026, iteration 3 of
-// docs/PLAN-HOME-TODAY-FLOW.md; docs/spec/20-chat.md, «Поток»; ios/Lex/STANDARD.md В7.90). The chats of the people
+// docs/archive/PLAN-HOME-TODAY-FLOW.md; docs/spec/20-chat.md, «Поток»; ios/Lex/STANDARD.md В7.90). The chats of the people
 // (Profi.ru and the folders), «New orders», «Агент Профи», «Questions», the task chats of the agents and the chats of Lex
 // stand in one list by time, the pinned ones first. The part is mounted in one of two places (`mount`):
 //   · the drawer (#wc-sidebar of a narrow window, or of any window of an account with no sections of people) — the whole
@@ -57,7 +57,7 @@
 //   onNew()                  the pencil of the head, the tile «New chat»
 //   onToday()                the tile «Today» (the drawer)
 //   gear()                   the gear of Profi.ru in the head, on the chip of Profi.ru
-//   more(anchor, items)      the column's head is the thin bar (zahod 1 of docs/PLAN-HOME-BLOCKS.md): ⋯ in place of the
+//   more(anchor, items)      the column's head is the thin bar (zahod 1 of docs/archive/PLAN-HOME-BLOCKS.md): ⋯ in place of the
 //                            pencil and the gear, its menu is these items and what the page adds (the sidebar's pin)
 //   fillTitles(items)        the conversations with no name yet: the server is asked to name them
 //   notify(text)             a failure the person has to see
@@ -346,7 +346,7 @@
     const title = make('h2', 'lex-flow-title', 'Flow');
     const gap = make('span', 'lex-flow-gap');
     const gearBtn = iconBtn(GEAR, 'Profi.ru settings', () => deps.gear && deps.gear());
-    const newBtn = iconBtn(S.RAIL_MARKS.pencil, 'New chat', () => deps.onNew && deps.onNew());
+    const newBtn = iconBtn(S.PAGE_MARKS.pencil, 'New chat', () => deps.onNew && deps.onNew());
     // ⋯ of the thin bar (the column of a wide window, deps.more): «New chat» and, on the chip of Profi.ru, its settings.
     const moreBtn = S.button('lex-section-icon lex-flow-btn lex-flow-more', null, () => {
       const items = [];
@@ -361,8 +361,8 @@
     head.append(backBtn, title, gap, gearBtn, newBtn, moreBtn);
     const tiles = make('div', 'lex-flow-tiles');
     S.entries(tiles, [
-      { id: 'today', title: 'Today', mark: S.RAIL_MARKS.today },
-      { id: 'new', title: 'New chat', mark: S.RAIL_MARKS.pencil },
+      { id: 'today', title: 'Today', mark: S.PAGE_MARKS.today },
+      { id: 'new', title: 'New chat', mark: S.PAGE_MARKS.pencil },
     ], (id) => (id === 'today' ? deps.onToday && deps.onToday() : deps.onNew && deps.onNew()));
     tiles.setAttribute('aria-label', 'Today and a new chat');
     const chipsHost = make('div', 'lex-flow-chips');
@@ -733,7 +733,7 @@
         else if (r.kind === 'calendar') line = calendarRow(r);
         else if (r.kind === 'agent') line = agentRow(r);
         else if (r.kind === 'lex') line = lexRow(r);
-        if (line) line.dataset.flowKey = String(r.key);
+        if (line) { line.dataset.flowKey = String(r.key); line.__flowRow = r; }
         return line;
       } catch (e) {
         console.warn('[flow] line:', r && r.kind, e && e.message);
@@ -887,9 +887,9 @@
       }
       return keep;
     }
-    function clearBody() {
+    function clearBody(also) {
       const keep = seat();
-      for (const n of [...body.children]) if (!keep.includes(n)) n.remove();
+      for (const n of [...body.children]) if (!keep.includes(n) && n !== also) n.remove();
     }
     // Every reorder slides the rows to their new places (Gennady 15.12.2026, as Telegram and iMessage; FLIP — First, Last,
     // Invert, Play): the places of the lines on the screen before the list is drawn again, each line that moved starts at
@@ -938,7 +938,11 @@
       const f = filterNow();
       if (!f || !answer) return;
       const before = placesBefore(f);
-      clearBody();
+      // The list drawn again keeps its node and every row whose look is the same (LexBlocks.putRows): a signal that changes
+      // one row puts that row anew, never the whole list (the motion check: no «recreate» of the feed of the sidebar).
+      const B = global.LexBlocks;
+      const oldList = !archiveOpen && B && B.putRows ? body.querySelector(':scope > .lex-section-list:not(.lex-search-found)') : null;
+      clearBody(oldList);
       lexItems.clear();
       if (archiveOpen) { paintArchive(); markPicked(false); return; }
       const list = make('div', 'lex-section-list');
@@ -947,10 +951,10 @@
       // over the feed; the archive stays one press away).
       if (nArchived && place !== 'drawer') list.appendChild(archivedRow(nArchived));
       // «All» of the column: each row carries the mark Waiting gave it — a dot of a chat read but not answered over its own
-      // (LexTiles.noticeMark adds a dot only where the line has no number and no dot); the rows that are not a person's bare.
+      // (noticeMark adds a dot only where the line has no number and no dot); the rows that are not a person's bare.
       const all = allOrdered() ? allNow() : null;
       allDrawn = all ? allSig(all) : '';
-      const T = global.LexTiles;
+      const T = { noticeMark };
       barePaint = !!all && filterNow() === ALL;   // the people of a section keep their faces
       try {
         for (const r of all ? all.rows : rowsNow()) {
@@ -962,8 +966,9 @@
         }
       } finally { barePaint = false; }
       if (nArchived && place === 'drawer' && list.children.length) list.appendChild(archivedRow(nArchived));
-      if (list.children.length) body.appendChild(list);
-      else body.appendChild(S.emptyState({ section: 'flow', title: 'No chats here yet.' }));
+      if (list.children.length && oldList) { B.putRows(oldList, [...list.children]); if (oldList.parentNode !== body) body.appendChild(oldList); }
+      else if (list.children.length) body.appendChild(list);
+      else { if (oldList) oldList.remove(); body.appendChild(S.emptyState({ section: 'flow', title: 'No chats here yet.' })); }
       body.scrollTop = top;
       slide(before);
       markPicked(false);
@@ -987,7 +992,7 @@
     }
     function allDots(line, r, m, bc) {
       ruleDots(line, r);
-      const T = global.LexTiles;
+      const T = { noticeMark };
       if (m === 'number' && (r.kind === 'lex' || r.kind === 'agent' || r.kind === 'questions') && T && T.noticeMark) {
         T.noticeMark(line, 'number', shareOf(r, bc) || 0);
       }
@@ -1064,9 +1069,12 @@
     }
     // The end of the list is near (half a screen) on a list on the screen that scrolls: the next portion is wanted. A
     // short list (a filter of a few rows) asks for no portion, as before: no scroll comes on it.
-    const nearEnd = () => !!cursor && !archiveOpen && !people() && body.clientHeight > 0 && body.scrollHeight > body.clientHeight + 1
-      && body.scrollHeight - body.scrollTop - body.clientHeight < body.clientHeight * 0.5;
-    body.addEventListener('scroll', () => { if (nearEnd()) loadMore(); }, { passive: true });
+    // The element that scrolls: the body of the list, or the sidebar of a wide window that holds it (mount's scroller).
+    let scrollEl = body;
+    const nearEnd = () => !!cursor && !archiveOpen && !people() && scrollEl.clientHeight > 0 && scrollEl.scrollHeight > scrollEl.clientHeight + 1
+      && scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight < scrollEl.clientHeight * 0.5;
+    const onScroll = () => { if (nearEnd()) loadMore(); };
+    body.addEventListener('scroll', onScroll, { passive: true });
 
     // ── reading ─────────────────────────────────────────────────────────────────
     // join — a read in flight already answers the ask (the list came on the screen while warm() was reading): no second
@@ -1239,12 +1247,17 @@
     return {
       el,
       // The place of the part: the column of a wide window ('column') or the drawer of a narrow one ('drawer').
-      mount(host, where) {
+      // scroller — the element that scrolls the list where it is not its own body (the sidebar of a wide window).
+      mount(host, where, scroller) {
         const top = body.scrollTop;
+        const sc = scroller || body;
+        if (sc !== scrollEl) { if (scrollEl !== body) scrollEl.removeEventListener('scroll', onScroll); scrollEl = sc; if (sc !== body) sc.addEventListener('scroll', onScroll, { passive: true }); }
         place = where === 'drawer' ? 'drawer' : 'column';
         if (host && el.parentNode !== host) host.appendChild(el);
         const was = el.classList.contains('is-drawer');
         el.classList.toggle('is-drawer', place === 'drawer');
+        // the feed of the sidebar of a wide window (wc-panel.js): the drawer's rows with the time and the marks of a list
+        el.classList.toggle('is-sidebar', place === 'drawer' && !!scroller);
         seat();
         paintHead();
         // The drawer and the column draw the rows apart (the feed of the drawer has ⋯ on every row, no chips): a move
@@ -1380,7 +1393,8 @@
         picked = key == null ? null : String(key);
         // The chat left — closed, or another opened — was read beside the list: the rows take their seats now and it
         // slides down to its place (Gennady 15.12.2026, 21:25; while it is open beside the list it stands).
-        if (was != null && picked !== was && answer && active && answeredOnce) { freeze(); repaint(); }
+        // (the drawer and the sidebar keep the order of time: nothing to reseat, no list drawn anew)
+        if (was != null && picked !== was && answer && active && answeredOnce && place !== 'drawer') { freeze(); repaint(); }
         markPicked(picked !== was);
         if (picked != null && picked !== was) seek(picked);
       },
@@ -1395,12 +1409,95 @@
       // «Today» draw the chats that wait for Gennady with it (lex-today.js). null — no section.
       line: (c) => (c && typeof c === 'object' ? personLine(c, 'people') : null),
       // The line of a task chat of an agent (a row `agent` of lex_flow), as Flow draws it: the block «Agent chats» of the
-      // boards (wc-messenger.js, zahod 4 of docs/PLAN-HOME-BLOCKS.md).
+      // boards (wc-messenger.js, zahod 4 of docs/archive/PLAN-HOME-BLOCKS.md).
       agentLine: (r) => (r && typeof r === 'object' && r.kind === 'agent' ? agentRow(r) : null),
       isPeople: isPeopleSection,
     };
   }
 
+  // ── The parts of a row and of a chat not open yet, shared with the lists of the blocks (webchat/wc-messenger.js,
+  // wc-board-chat.js, wc-board-doc.js; moved here from lex-tiles.js, 18.12.2026) ──
+  // A row that comes out as a block of its own, held and moved (lex-blocks.js pullBlock); its press stays its own.
+  function pullable(el, spec) {
+    if (el && spec) { el.dataset.boardPull = '1'; el.__boardPull = spec; }
+    return el;
+  }
+  // The share of the icon of a row (the yellow number), or its own number turned into the dot (share 0); null — as drawn.
+  function noticeShare(el, share) {
+    const S = global.LexSection;
+    if (share == null) return;
+    const own = el.querySelector('.lex-section-count:not(.is-dot)');
+    if (!(share > 0)) {
+      if (own) {
+        own.dataset.dot = '';
+        own.classList.add('is-dot');
+        own.textContent = '';
+        own.setAttribute('aria-label', 'Unread');
+        const host = own.closest('[data-unread-host]');
+        if (host && !own.hidden) { host.classList.remove('has-count'); host.classList.add('has-dot'); }
+      }
+      return;
+    }
+    const n = S.make('span', 'lex-section-count lex-flow-share', share > 99 ? '99+' : String(share));
+    n.setAttribute('aria-label', `${share} on the icon`);
+    const at = own || el.querySelector('.lex-section-count, .lex-status-dot');
+    for (const x of el.querySelectorAll('.lex-section-count, .lex-status-dot')) if (x !== at) x.remove();
+    const place = at ? at.parentNode : el.querySelector('.lex-section-row-subline') || el.querySelector('.lex-section-row-top');
+    if (at) at.replaceWith(n); else if (place) place.appendChild(n);
+    el.dataset.unreadHost = '';
+    el.classList.remove('has-dot');
+    el.classList.add('has-count');
+  }
+  // The mark of a row of All (Gennady 14.12.2026): 'number' — the yellow number of its share of the icon; 'waiting' or
+  // 'done' — its own number turns into the dot, a row with no mark gets the status dot of the level; null — as before.
+  function noticeMark(el, level, share) {
+    if (!el) return;
+    if (!level || level === 'number') { if (level !== 'number' || share > 0) noticeShare(el, share); return; }
+    noticeShare(el, share == null ? null : 0);
+    if (el.querySelector('.lex-section-count:not([hidden]), .lex-status-dot:not([hidden])')) return;
+    const place = el.querySelector('.lex-section-row-subline') || el.querySelector('.lex-section-row-top');
+    if (!place) return;
+    const d = global.LexSection.statusDot(level);
+    d.classList.add('lex-flow-notice-dot');
+    place.appendChild(d);
+  }
+  // The last turns of a chat (folder_item / profi_item) as the bubbles of peek: { out, text, status }; the twelve newest.
+  function peekTurns(turns) {
+    return (Array.isArray(turns) ? turns : []).filter((t) => t && typeof t === 'object' && !t.hide && (t.role === 'user' || t.role === 'assistant')).slice(-12).map((t) => {
+      const files = (Array.isArray(t.attachments) ? t.attachments : []).filter((a) => a && (a.path || a.url));
+      const text = String(t.shown || t.content || '').replace(/<\/?[a-z]+(?:_[a-z]+)+>/gi, '').trim();
+      return { out: t.role === 'assistant' || t.origin === 'folder_out' || t.origin === 'profi_sent', text: text || (files.length ? (files[0].name || 'File') : ''),
+        status: typeof t.status === 'string' && t.status ? t.status : null };
+    });
+  }
+  // A chat not open yet, as it will stand: its last messages as the bubbles of the live chat and the field «Message …»
+  // under them; a press on the field opens it. o: { turns: [{ out, text }], hint, onCompose }.
+  const SEND_D = ['M12 19V5', 'M5 12l7-7 7 7'];
+  function peek(o) {
+    o = o || {};
+    const S = global.LexSection;
+    const M = global.LexMessage;
+    const box = S.make('div', 'lex-chat-preview');
+    const msgs = S.make('div', 'lex-chat-preview-msgs');
+    for (const t of Array.isArray(o.turns) ? o.turns : []) {
+      const text = String((t && t.text) || '').trim();
+      if (text) msgs.appendChild(M.bubble({ side: t.out ? 'out' : 'in', text, format: 'markdown' }));
+    }
+    box.appendChild(msgs);
+    if (o.onCompose) {
+      const f = S.make('button', 'lex-chat-preview-cmp');
+      f.type = 'button';
+      f.setAttribute('aria-label', o.hint || 'Message');
+      f.append(S.make('span', 'lex-chat-preview-cmp-hint', o.hint || 'Message…'));
+      const go = S.make('span', 'lex-chat-preview-cmp-send');
+      go.appendChild(S.markSvg(SEND_D, 16, 2));
+      f.appendChild(go);
+      f.addEventListener('click', (e) => { e.stopPropagation(); o.onCompose(); });
+      box.appendChild(f);
+    }
+    return box;
+  }
+
   // The pure rules, for the check of the part (dev-tools/test-lex-flow.mjs).
-  global.LexFlow = { create, isPeopleSection, merge, shown, chipCount, marked, notices, noticeOf, allMark, tierOf, arrange, TIER, CALENDAR_KEY, CHIPS: { ALL, WAITING, LEX, PEOPLE } };
+  global.LexFlow = { create, isPeopleSection, merge, shown, chipCount, marked, notices, noticeOf, allMark, tierOf, arrange, TIER, CALENDAR_KEY, CHIPS: { ALL, WAITING, LEX, PEOPLE }, pullable, noticeMark, peek, peekTurns };
 })(typeof window !== 'undefined' ? window : globalThis);

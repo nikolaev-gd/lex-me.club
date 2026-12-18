@@ -14,7 +14,7 @@
 //   news        the news → the chat of a news (its card and the talk with Lex)
 //
 // The width — one rule (Gennady 02.12.2026, «Границы колонок»; 07.12.2026 — shares): how many columns stand goes by the
-// tile's columns on the board (LexBoard.levels: 2–3 one, 4–5 two, 6 and 8 three); every column keeps its share of the
+// tile's columns on the board (LexBlocks.levels: 2–3 one, 4–5 two, 6 and 8 three); every column keeps its share of the
 // tile's width — a list 0.4 (0.3 of three), or what its border set (the tile's `split`, a share) — and the open thing takes
 // the rest, so the parts grow with the tile; a list is not under 260, a leaf under 320 while those fit; the borders between the columns move by the hand and the keys (wc-board-nav.js splitter), a double click
 // gives the default back. How many stand, what is open, «‹», ✕ and the ways back — wc-board-nav.js, one place for every
@@ -55,7 +55,7 @@
 // Pure (node, dev-tools/test-lex-today.mjs): rootOf, dayGroups.
 // create(d) — d:
 //   space()                 the space on the screen
-//   kindOf(id)              the kind of a tile (LexBoard.kindOf)
+//   kindOf(id)              the kind of a tile (LexBlocks.kindOf)
 //   lists                   the lists of chats (wc-messenger.js create): patch, find, groups, title, known
 //   chat                    the chats of the board (wc-board-chat.js create): leaf, dropLeaf, findIn, taskRef
 //   doc                     the tiles of Docs (wc-board-doc.js create): kids, hasKids, pageOf, titleOf, known, read, page
@@ -69,7 +69,7 @@
 //   refresh()               the board draws its tiles again
 //   menu(anchor, items)     a menu (WcUI.menu); tabs(o) — the common tabs (WcUI.tabs)
 //   removeBlock(id)         «Remove from board»
-//   onBoard()               the things that stand on the board as tiles of their own (LexBoard.descOf of each tile): a Set
+//   onBoard()               the things that stand on the board as tiles of their own (LexBlocks.descOf of each tile): a Set
 //   openAsBlock(id, pull)   «Open as a block» (lex-today.js openAsBlock)
 //   kept                    what stands open over a reload (webchat/wc-board-kept.js): the screen and what is inside it, the
 //                           branches open in the tree of Docs, the words of ⌘F
@@ -94,7 +94,7 @@
   const DAY_MS = 86400000;
 
   // ── pure ─────────────────────────────────────────────────────────────────────────────────────────────────────────
-  // The root of a tile by its kind (LexBoard.kindOf of its id) and its ref, or null — no unit. A folder tile of one agent
+  // The root of a tile by its kind (LexBlocks.kindOf of its id) and its ref, or null — no unit. A folder tile of one agent
   // (`ref.agent`: an agent pulled out of Agents, wave 4) is the unit «agent → chat».
   function rootOf(kind, ref) {
     if (kind === 'folder' && ref && typeof ref === 'object' && ref.agent) return 'agent';
@@ -147,9 +147,9 @@
   // «хочет рядом — сам увеличивает плитку»). Before it a list smaller than 4×3 of the cells of before was no unit and
   // its row opened a tile of its own beside it.
   const roomy = (dims) => (global.WcBoardOpen ? global.WcBoardOpen.unit(dims) : !!dims);
-  // The columns a tile of these dims may show side by side: by its columns on the board (dims.cells — the grid's cells;
-  // the whole board — all of them), none — by its pixels.
-  const partsOf = (dims) => (dims && dims.cells && Number(dims.cells.w) > 0 ? global.LexBoard.levels(dims.full ? global.LexBoard.COLS : dims.cells.w) : 0);
+  // The columns a block of these dims may show side by side: by its pixels (LexBlocks.levelsPx: a list 260, what stands
+  // open 320; three at most).
+  const partsOf = (dims) => (dims && Number(dims.width) > 0 ? global.LexBlocks.levelsPx(dims.width) : 0);
 
   function create(d) {
     const S = global.LexSection;
@@ -220,7 +220,7 @@
       if (L.kind === 'groups') return 'all';
       // What stands on the board as a tile of its own is not shown a second time while the list has another (a page
       // pulled out of its column is gone from it).
-      const LB = global.LexBoard;
+      const LB = global.LexBlocks;
       const on = d.onBoard ? d.onBoard() : null;
       const free = (spec) => { const k = on && spec && LB && LB.pullKey ? LB.pullKey(spec) : ''; return !k || !on.has(k); };
       const pickFree = (list, specOfOne) => { const rest = list.filter((x) => x && free(specOfOne(x))); return rest.length ? rest : list; };
@@ -371,7 +371,7 @@
       return row;
     }
     // The rows of a column drawn anew: under a press they wait for its end (lex-board.js putRows).
-    const putRows = (box, rows) => global.LexBoard.putRows(box, rows);
+    const putRows = (box, rows) => global.LexBlocks.putRows(box, rows);
     const specOf = (n) => {
       let p = n.__boardPull;
       if (typeof p === 'function') { try { p = p(); } catch (_) { p = null; } }
@@ -380,7 +380,7 @@
     };
     // «on board»: a row whose thing stands on the board as a tile of its own says so (the mark goes when that tile does).
     function markBoard(node, on) {
-      const LB = global.LexBoard;
+      const LB = global.LexBlocks;
       if (!node || !node.querySelectorAll || !LB || !LB.pullKey) return;
       // A tab (the tabs of «Messengers») carries no mark: it is a word in a row of words, as a folder of Telegram.
       for (const r of node.querySelectorAll('[data-board-pull]:not(.wc-tab), [data-board-row], .lex-section-row[data-board-open]')) {
@@ -564,7 +564,7 @@
       // it was a new node at every drawing of the board).
       // (a face whose picture loaded is the same face: its <img> and `has-photo` are left out of the comparison)
       const bare = (x) => { const y = x.cloneNode(true); for (const i of y.querySelectorAll('img')) i.remove(); for (const f of y.querySelectorAll('.has-photo')) f.classList.remove('has-photo'); return y.outerHTML; };
-      if (!global.LexBoard.held(c.head) && !(c.head && c.head.parentNode === c.el && bare(c.head) === bare(head))) {
+      if (!global.LexBlocks.held(c.head) && !(c.head && c.head.parentNode === c.el && bare(c.head) === bare(head))) {
         c.el.replaceChild(head, c.el.firstChild);
         c.head = head;
       }
@@ -830,7 +830,7 @@
     // ── the unit ──
     // What the unit shows at a width: its levels, the screen open over them, the columns. Nothing is changed by looking
     // (stale — the screen open stood over a level that is gone). parts — the columns it may show, by its columns on the
-    // board (LexBoard.levels of dims.cells.w, Gennady 07.12.2026: 3/8 one block, 4/8 two).
+    // board (LexBlocks.levels of dims.cells.w, Gennady 07.12.2026: 3/8 one block, 4/8 two).
     function look(u, root, block, width, parts) {
       let full = levelsOf(root, u.path, u.rootKey);
       // A tab that is not in the row any more (a folder of his deleted, a built-in one taken off): All, the chat under it stays.
@@ -849,7 +849,7 @@
         if (host) { ent = 'agent'; levels = full.slice(0, host.lv + 1); }
       } else if (s && (leafL.kind === 'chat' || leafL.kind === 'letter')) {
         const c = chatOf(u, root, leafL, full, block);
-        if (c === undefined || (c && c.ref && global.LexBoard.refKey(c.ref) === s.key)) ent = 'chat';
+        if (c === undefined || (c && c.ref && global.LexBlocks.refKey(c.ref) === s.key)) ent = 'chat';
       }
       const lay = layoutOf(levels, width, { preview: (L) => previewKey(u, root, L, block), blank: blankOf, ent, parts });
       for (const L of lay.all) L.title = L.blank ? '' : titleOf(u, root, L, lay.all, block, lay);
