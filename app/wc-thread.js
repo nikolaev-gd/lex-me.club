@@ -1670,11 +1670,15 @@
       // this device's copy: a copy may keep as running an answer that ended long ago.
       const running = isRunning(t, opts);
       // An answer with no word (stopped before the first one, the model said nothing) is not drawn: the
-      // question stands alone (docs/spec/20-chat.md, «Остановка хода»).
-      if (!running && !String(t.text || '').trim() && t.origin !== 'news' && t.origin !== 'voice') return null;
+      // question stands alone (docs/spec/20-chat.md, «Остановка хода»). One the step that read a message closed with its
+      // work (the server's `worked`, chat_queue_work_stays.sql) is drawn where the steps are shown: the folded line of its
+      // steps alone, under its own message (paintSteps reads them by its uid).
+      const worked = !running && t.worked === true && !String(t.text || '').trim() && worksHere();
+      if (!running && !worked && !String(t.text || '').trim() && t.origin !== 'news' && t.origin !== 'voice') return null;
       const { turn } = t.origin === 'news'
         ? newsTurn(t.text, opts && opts.newsHead ? opts.newsHead(t.text) : null)
         : assistantTurn(t.text);
+      if (worked) turn.classList.add('wc-turn-worked');
       if (running) {
         turn.classList.add('is-streaming');
         turn.dataset.followed = '1';
@@ -3137,11 +3141,17 @@
         const w = works.get(entry.turn);
         // the turn goes on: its sign moves to the new answer as it is (one sign, its wave not restarted)
         const sign = w ? w.finish({ keepSign: true }) : null;
-        if (entry.text && t.split !== false) {
+        // The answer ends on its place with its words, or — no words yet — with the steps it made (chat_queue_work_stays.sql,
+        // 18.12.2026: the thinking and the work done before the message was read stay under their own message, as in Claude
+        // Code): the folded line of its steps alone, no bubble and no row. A chat that shows no steps (a person, an order)
+        // keeps the line of before: the answer with no words goes, as the read shows it.
+        const worked = !entry.text && t.split !== false && !!w && !w.empty() && worksHere();
+        if ((entry.text && t.split !== false) || worked) {
           entry.turn.classList.remove('is-streaming');
-          keepSteps(entry.turn);
-          BODY.into(entry.bubble, entry.text);
           if (t.fromUid) entry.turn.dataset.uid = String(t.fromUid);
+          keepSteps(entry.turn);
+          if (entry.text) BODY.into(entry.bubble, entry.text);
+          else entry.turn.classList.add('wc-turn-worked');
         } else entry.turn.remove();
         let last = entry.turn.isConnected ? entry.turn : null;
         const place = (n) => { if (last) last.after(n); else elTurns.append(n); last = n; };

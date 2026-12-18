@@ -1298,6 +1298,9 @@
     authoredAt: r.authored_at || r.created_at || null,
     // A spoken answer cut off mid-sentence (voice_turn_cut.sql): how many characters were heard. Absent — heard whole.
     cutVoice: r.cut_voice === true,
+    // An answer with no words that the step reading a message closed with its work (chat_queue_work_stays.sql): drawn as
+    // the folded line of its steps alone.
+    worked: r.worked === true,
     spokenChars: Number.isInteger(r.spoken_chars) ? r.spoken_chars : null,
     // The versions of this message (an edit is a version beside the old one, chat_tree_*.sql): which one it is, of
     // how many, and the uids of all, in order. One version — null.

@@ -1565,6 +1565,10 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
  * «Думаю» больше нет. Мигающей палочки после слов нет с 03.12.2026 (Геннадий, «черновик без шума»). */
 /* A retried answer keeps the height of its old words (wc-thread.js beginRetry, min-height): its empty bubble keeps the place. */
 .wc-turn-assistant.is-streaming:has(> .lex-turn-work .lex-work-now) .wc-bubble:empty:not([style*="min-height"]) { display: none; }
+/* An answer with no words the step reading a message closed with its work (chat_queue_work_stays.sql, 18.12.2026): the
+ * folded line of its steps alone, under its own message — no empty bubble, no row of actions (nothing to copy). */
+.wc-turn-assistant.wc-turn-worked > .wc-bubble,
+.wc-turn-assistant.wc-turn-worked > .wc-turn-foot { display: none; }
 
 /* ── The first loading ─────────────────────────────────────────────────────
  * The ground of the page until it is known what to show (the form of signing in or the app): never a white screen, and
