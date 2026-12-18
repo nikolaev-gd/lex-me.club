@@ -156,17 +156,19 @@
     }
 
     // ── the rows of All: a press opens in the block picked; held and moved — carried onto a block ──
+    // (a row the page cannot read stays the row's own: its failure is told, never a silent fall to another way of opening)
+    const specOf = (r) => { try { return deps.specOf ? deps.specOf(r) : null; } catch (err) { console.warn('[panel] row:', err && err.message); return null; } };
     allHost.addEventListener('pointerdown', (e) => {
       if (e.button) return;
       const r = e.target.closest && e.target.closest('[data-flow-key]');
       if (!r || !allHost.contains(r) || e.target.closest('input, textarea, .lex-section-more, .lex-flow-row-more')) return;
-      const spec = deps.specOf ? deps.specOf(r) : null;
+      const spec = specOf(r);
       if (spec && deps.press) deps.press(e, spec, r);
     }, true);
     allHost.addEventListener('click', (e) => {
       const r = e.target.closest && e.target.closest('[data-flow-key]');
       if (!r || !allHost.contains(r) || e.target.closest('input, textarea, .lex-section-more, .lex-flow-row-more')) return;
-      const spec = deps.specOf ? deps.specOf(r) : null;
+      const spec = specOf(r);
       if (spec && deps.openRow && deps.openRow(spec, r)) { e.preventDefault(); e.stopPropagation(); dropPeek(); }
     }, true);
 

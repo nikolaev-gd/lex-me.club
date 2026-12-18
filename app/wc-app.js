@@ -1802,10 +1802,16 @@
   }
   // What a row of All carries onto a block: a chat of a person, a task chat of an agent, a chat of Lex, the feed of the
   // questions; the rows of New orders and the bot open their own way (null).
+  // What a row of All carries and opens in the block picked — every kind of row (18.12.2026, after the first release: an
+  // agent and a chat of Lex threw here, `oneLine` was not of this file, and New orders and Агент Профи had no spec — their
+  // press fell through to the row's own open, which put a new block on the right, and they could not be carried).
+  const oneLine = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
   function flowSpecOf(row) {
     const r = row && row.__flowRow;
     const B = global.LexBlocks;
     if (!r || !B) return null;
+    if (r.kind === 'orders') return { tile: { kind: 'section', ref: { section: 'profi', at: 'feed' } } };
+    if (r.kind === 'bot') return { ref: listedRef(BOT_REF()) };
     if (r.kind === 'person' && r.line) { const ref = B.chatRef(r.line); return ref ? { ref } : null; }
     if (r.kind === 'agent') {
       const a = r.agent || {};
@@ -1817,6 +1823,8 @@
     if (r.kind === 'calendar') return { tile: { kind: 'section', ref: { section: 'calendar' } } };
     return null;
   }
+  // what a row carries, for the check that presses and carries every kind of row (dev-tools/check-blocks-clicks.mjs)
+  global.__lexFlowSpecOf = (row) => flowSpecOf(row);
   // The sidebar open, folded or slid out: the blocks stand right of it (open), or from the left edge (folded); the name of
   // the place stands over the first block.
   function paintPanelRoom(st) {
@@ -2403,7 +2411,10 @@
     dry: () => /[?&]blocksDry=1\b/.test(String(global.location && global.location.search)) || !!global.__lexBlocksDry,
     refused: (sp, why) => toast(`The blocks of ${spaceNameOf(sp)} were not moved from the old board: ${why}`, { error: true }),
     nameOf: (id) => (spacesReg ? spacesReg.nameOf(id) : (id === 'today' ? 'Main' : '')),
-    mainOf: (sp) => (PLACE_MAIN[sp] ? Object.assign({}, PLACE_MAIN[sp]) : null),
+    // Main with no blocks: the main chat with Lex, as the item «Lex» of before (Gennady 19.12.2026: «вместо Lex поставить
+    // Main») — a new chat of Lex in one block; it takes its key when its first word is sent (rekeyChat).
+    mainOf: (sp) => (PLACE_MAIN[sp] ? Object.assign({}, PLACE_MAIN[sp])
+      : sp === 'today' ? { id: 'lexhome', kind: 'chat', chats: [{ kind: 'lex', chatKey: newChatKey(), title: 'Lex' }] } : null),
     waitRef: () => QUESTIONS_REF(),
     unit: (id, dims, block) => (boardUnit && boardOn() ? boardUnit.tile(id, dims, block) : null),
     over: (id, dims) => (boardSection && boardOn() ? boardSection.over(id, dims) : null),
