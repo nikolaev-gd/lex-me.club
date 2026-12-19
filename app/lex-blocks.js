@@ -43,6 +43,7 @@
 //   LexBlocks.pullBlock(spec), descOf(block), pullKey(spec), standingOf(l, spec), leaving(l, spec), withPath(l, id, path)
 //   LexBlocks.held(node), putRows(box, nodes), pullFrom(node, ev) — a row pressed waits; a tab carried out of its row
 //   LexBlocks.pocketPath(w, h, o) — the outline of the pocket of the drawer (В7.147)
+//   LexBlocks.notchPath(w, h, o), NOTCH — the outline of the corner block round the button of Lex (its pocket)
 //   LexBlocks.create(o) — the engine of a place on the screen:
 //        o.render(id, dims, block) → its node (dims { width, height, w, h, key, size }); o.headOf(id, block) → { name, face }
 //        (the engine draws the pill) or null (the content has its own); o.menu(id, anchor); o.close(id); o.change(l, label)
@@ -62,6 +63,14 @@
   const MAX_COLS = 3;
   const MAX_ROWS = 2;
   const CORNER_ROOM = 44;     // the last column ends this much higher: the button of Lex (44) at 8 from the bottom
+  // The pocket round the button of Lex (Gennady 18.12.2026, after the first release: «Буковка L не обыгрывается внизу… она
+  // просто поднимает выше её»): every column goes to the bottom of the window (8 from it); the block in the bottom right
+  // corner goes round the button — 8 from it as between the blocks, the concave corner concentric with the button
+  // (BTN_R + GAP), the convex ones where the cutout meets the edges as a block's (BLOCK_R). notchPath, the way of
+  // pocketPath (В7.147).
+  const LEX_BTN = 44;         // the button (a zone of 44, В5)
+  const BTN_R = 12;           // its radius (lex-blocks.css .lex-blocks-lexbtn)
+  const BLOCK_R = 12;         // the radius of a block
   const SLOP = 6;             // a carry starts after this many px
   const ZONE = 1 / 3;         // the right third and the bottom third of a block
   const HOLD = 420;           // a finger holds a row this long before it comes out (a mouse pulls it at once)
@@ -73,7 +82,10 @@
   const LIST_MIN = 260;
   const LEAF_MIN = 320;
   const LEVELS_MAX = 3;
-  const levelsPx = (width) => Math.max(1, Math.min(LEVELS_MAX, Math.floor((Number(width) - LEAF_MIN) / LIST_MIN) + 1 || 1));
+  // a level beside the open thing counts 300 (a list of 260 with the room of its names): a block of 860 (a window of 1200)
+  // shows two levels, not three cut to «Аге…» (QA 19.12.2026, 14)
+  const LEVEL_ROOM = 300;
+  const levelsPx = (width) => Math.max(1, Math.min(LEVELS_MAX, Math.floor((Number(width) - LEAF_MIN) / LEVEL_ROOM) + 1 || 1));
   // What a block draws is told in the cells of before (72 × 118 with the gap): every kind keeps its rules of what fits.
   const cellsOf = (width, height) => ({ w: Math.max(1, Math.round((Number(width) + GAP) / 72)), h: Math.max(1, Math.round((Number(height) + GAP) / 118)) });
   function sizeOf(w, h) {
@@ -100,12 +112,11 @@
   // The id of a block of a chat is the chat's own (a hash of its key): the same chat opened again — closed and opened, from
   // the sidebar, from outside — takes the same slot, and its live frame (webchat/wc-board-live.js keeps it a while) stands at
   // once instead of loading anew. A chat stands once in a place, so two blocks never share it.
-  function chatId(ref) {
-    const k = refKey(ref);
-    let h = 2166136261;
-    for (let i = 0; i < k.length; i += 1) { h ^= k.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
-    return `c${h.toString(36).padStart(7, '0')}`;
-  }
+  const fnv = (k) => { let h = 2166136261; for (let i = 0; i < k.length; i += 1) { h ^= k.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return h.toString(36).padStart(7, '0'); };
+  function chatId(ref) { return `c${fnv(refKey(ref))}`; }
+  // The same for a block of a section, a folder, a page (19.12.2026: New orders and Calendar took a new id on every press,
+  // and what the device keeps by the id of a block piled up): the id is a hash of what the block is.
+  const thingId = (pre, kind, ref) => `${pre}${fnv(`${kind}|${JSON.stringify(ref || {})}`)}`;
   // What reopens a chat, and nothing more (the layout is written whole on every change, at most 20000 characters).
   const REF_KEYS = ['chatKey', 'order', 'source', 'tab', 'folder', 'title', 'client', 'kind', 'agent'];
   function chatRef(c) {
@@ -229,7 +240,14 @@
   const findIn = (l, id) => { const w = where(l, id); return w ? l.blocks[w.c][w.r] : null; };
   // A block of the layout (a copy); the window of Lex is a block too, for its live chat: { id: CORNER, chat? }.
   function blockOf(l, id) {
-    if (id === CORNER) return l && isObj(l.lex) ? Object.assign({ id: CORNER, kind: 'lex' }, clone(l.lex)) : { id: CORNER, kind: 'lex' };
+    if (id === CORNER) {
+      const c = l && isObj(l.lex) ? Object.assign({ id: CORNER, kind: 'lex' }, clone(l.lex)) : { id: CORNER, kind: 'lex' };
+      // its chat stands in a block of the place (Main with no blocks shows it there): the window of Lex is a new chat of its
+      // own — never two frames of one chat (19.12.2026)
+      const k = c.chat && c.chat.chatKey;
+      if (k && flat(l).some((b) => (b.chats || []).some((x) => x && x.chatKey === k))) delete c.chat;
+      return c;
+    }
     const b = findIn(l, id);
     return b ? clone(b) : null;
   }
@@ -246,7 +264,9 @@
     const at = target ? where(next, target) : null;
     if (!next.blocks.length) { next.blocks = [[b]]; delete next.widths; next.active = b.id; return clean(next); }
     if (!at) return null;
-    if (z === 'right' && next.blocks.length >= MAX_COLS) z = 'center';
+    // the columns are full: a carry onto the right third goes below in that column while it has room (Gennady 19.12.2026:
+    // «Только если я перетаскиваю, у меня должна открываться там 4 штуки» — 4 and more, not a replace at the third)
+    if (z === 'right' && next.blocks.length >= MAX_COLS) z = next.blocks[at.c].length < MAX_ROWS ? 'bottom' : 'center';
     if (z === 'bottom' && next.blocks[at.c].length >= MAX_ROWS) z = 'center';
     if (z === 'center') {
       const old = next.blocks[at.c][at.r];
@@ -333,7 +353,8 @@
     if (!p.tile || !p.tile.kind || p.tile.kind === 'chat') return null;
     const pre = Object.keys(KIND_OF).find((k) => KIND_OF[k] === p.tile.kind);
     if (!pre) return { id: p.tile.kind, kind: p.tile.kind };
-    return { id: newId(pre), kind: p.tile.kind, ref: cleanRef(p.tile.ref || {}) };
+    const ref = cleanRef(p.tile.ref || {});
+    return { id: thingId(pre, p.tile.kind, ref), kind: p.tile.kind, ref };
   }
   // What a block is, as words (a thing stands once per place: no second block of it).
   function descOf(b) {
@@ -453,6 +474,47 @@
     return d;
   }
 
+  // The outline of the block in the bottom right corner (the pocket round the button of Lex, above): a rounded box w × h;
+  // with o.notch its bottom right corner goes round the button — LEX_BTN square at the corner, GAP round it on the left and
+  // on the top. o.inset moves the outline in (its line, the frame of a chat over it): a convex corner moved in is smaller,
+  // a concave one larger — the same centres. o.left / o.top — square corners there (a frame that starts inside the block);
+  // o.dx / o.dy — the outline in the pixels of a box that starts there. NOTCH — how far the pocket reaches from the edges.
+  const NOTCH = LEX_BTN + GAP;
+  function notchPath(w, h, o = {}) {
+    const i = Number(o.inset) || 0;
+    const B = o.button != null ? Number(o.button) : LEX_BTN;
+    const G = o.gap != null ? Number(o.gap) : GAP;
+    const R = o.radius != null ? Number(o.radius) : BLOCK_R;
+    const BR = o.notchRadius != null ? Number(o.notchRadius) : BTN_R;
+    const dx = Number(o.dx) || 0;
+    const dy = Number(o.dy) || 0;
+    const n = (v) => +v.toFixed(2);
+    const X = (v) => n(v - dx);
+    const Y = (v) => n(v - dy);
+    const l = Math.max(i, Number(o.left) || 0);
+    const t = Math.max(i, Number(o.top) || 0);
+    const r = w - i;
+    const b = h - i;
+    const cv = Math.max(0, R - i);
+    const cc = BR + G + i;
+    const sqL = l > i + 0.5;
+    const sqT = t > i + 0.5;
+    const tl = sqL || sqT ? 0 : cv;
+    const tr = sqT ? 0 : cv;
+    const bl = sqL ? 0 : cv;
+    const arc = (rad, x, y, sweep) => (rad ? ` A ${n(rad)} ${n(rad)} 0 0 ${sweep} ${X(x)} ${Y(y)}` : '');
+    let d = `M ${X(l + tl)} ${Y(t)} H ${X(r - tr)}${arc(tr, r, t + tr, 1)}`;
+    if (o.notch) {
+      const nx = w - (B + G) - i;
+      const ny = h - (B + G) - i;
+      d += ` V ${Y(ny - cv)}${arc(cv, r - cv, ny, 1)} H ${X(nx + cc)}${arc(cc, nx, ny + cc, 0)} V ${Y(b - cv)}${arc(cv, nx - cv, b, 1)}`;
+    } else {
+      d += ` V ${Y(b - cv)}${arc(cv, r - cv, b, 1)}`;
+    }
+    d += ` H ${X(l + bl)}${arc(bl, l, b - bl, 1)} V ${Y(t + tl)}${arc(tl, l + tl, t, 1)} Z`;
+    return d;
+  }
+
   // ── the engine ──
   const SVG = 'http://www.w3.org/2000/svg';
   const make = (tag, cls, text) => {
@@ -519,8 +581,9 @@
       const sash = [];
       let x = inner.x;
       cols.forEach((col, c) => {
-        const w = Math.round(px[c]);
-        const h = c === n - 1 ? inner.h - CORNER_ROOM : inner.h;
+        // the last column ends at the edge exactly (8 from the window): the roundings of the others do not push it over
+        const w = c === n - 1 ? Math.round(inner.x + inner.w - x) : Math.round(px[c]);
+        const h = inner.h;
         const hs = col.length === 2 ? [col[0].share || 0.5, col[1].share || 0.5] : [1];
         const ah = h - (col.length - 1) * GAP;
         let y = inner.y;
@@ -556,7 +619,7 @@
       };
       tools.append(
         btn('is-more', 'Block menu', MORE_I, (b) => { if (o.menu) o.menu(id, b.getBoundingClientRect()); }),
-        btn('is-close', 'Close the block', CLOSE_I, () => { if (o.close) o.close(id); }),
+        btn('is-close', 'Close the block', CLOSE_I, () => { holdPlaces(); if (o.close) o.close(id); }),
       );
       return tools;
     }
@@ -567,6 +630,52 @@
       pill.appendChild(make('span', 'lex-block-name', info.name || ''));
       head.appendChild(pill);
       return head;
+    }
+    // The pocket of the corner block: its clip and its line (an SVG: a border cannot follow the cutout) go round the button;
+    // a live chat over it takes the same outline (webchat/wc-board-live.js notchOf, .has-notch). Written when its size changes.
+    function notchOn(wrap, box) {
+      const k = box ? `${Math.round(box.w)}x${Math.round(box.h)}` : '';
+      if ((wrap.__notch || '') === k) return;
+      wrap.__notch = k;
+      wrap.classList.toggle('has-notch', !!box);
+      if (!box) {
+        wrap.style.clipPath = '';
+        if (wrap.__line) { wrap.__line.parentNode.remove(); wrap.__line = null; }
+        return;
+      }
+      if (!wrap.__line) {
+        const svg = document.createElementNS(SVG, 'svg');
+        svg.setAttribute('class', 'lex-block-notch-line');
+        svg.setAttribute('aria-hidden', 'true');
+        const path = document.createElementNS(SVG, 'path');
+        svg.appendChild(path);
+        wrap.appendChild(svg);
+        wrap.__line = path;
+      }
+      const w = Math.round(box.w);
+      const h = Math.round(box.h);
+      wrap.style.clipPath = `path('${notchPath(w, h, { notch: true })}')`;
+      wrap.__line.setAttribute('d', notchPath(w, h, { inset: 0.5, notch: true }));
+    }
+    let held = null;
+    let heldTimer = 0;
+    let lastBoxes = new Map();
+    function holdPlaces() {
+      held = new Map(lastBoxes);
+      clearTimeout(heldTimer);
+      heldTimer = setTimeout(letGo, 4000);
+      const r = el.getBoundingClientRect();
+      const onMove = (e) => { if (e.clientY > r.top + 56 || e.clientY < r.top || e.clientX < r.left || e.clientX > r.right) letGo(); };
+      function letGo() {
+        global.removeEventListener('pointermove', onMove, true);
+        el.removeEventListener('pointerleave', letGo);
+        clearTimeout(heldTimer);
+        if (!held) return;
+        held = null;
+        draw(false);
+      }
+      global.addEventListener('pointermove', onMove, true);
+      el.addEventListener('pointerleave', letGo);
     }
     function wrapOf(id) {
       let w = wraps.get(id);
@@ -603,7 +712,16 @@
       const W = el.clientWidth;
       const H = el.clientHeight;
       lastSize = { w: W, h: H };
-      const { out, sash } = boxes(W, H);
+      const { out, sash: sash0 } = boxes(W, H);
+      // × pressed with the mouse on the heads: the blocks left keep their places until the mouse leaves the row of the heads
+      // (as the tabs of Chrome) — a second × pressed at once is the next block's, not the one that slid under the mouse
+      // (QA 19.12.2026: three quick × of the middle column closed two blocks)
+      let sash = sash0;
+      if (held) {
+        for (const [id, b] of out) { const was = held.get(id); if (was) out.set(id, Object.assign({}, b, { x: was.x, y: was.y, w: was.w, h: was.h })); }
+        sash = [];
+      }
+      lastBoxes = new Map(out);
       const live = new Set(out.keys());
       for (const [id, w] of wraps) {
         if (id === CORNER) continue;
@@ -622,6 +740,12 @@
         // the mark of the pill of its head (o.markOf: «agents», «calendar», … — lex-blocks.css draws it before the name)
         const mk = o.markOf ? (o.markOf(b) || '') : '';
         if ((w.wrap.dataset.mark || '') !== mk) { if (mk) w.wrap.dataset.mark = mk; else delete w.wrap.dataset.mark; }
+        // the block in the bottom right corner goes round the button of Lex (the pocket, notchPath)
+        // the main block of a place standing alone cannot be closed (it comes back): no × on it (QA 19.12.2026)
+        const closable = !o.canClose || o.canClose(b, layout) !== false;
+        if (w.wrap.classList.contains('no-close') === closable) w.wrap.classList.toggle('no-close', !closable);
+        const cs = layout.blocks || [];
+        notchOn(w.wrap, box.c === cs.length - 1 && box.r === (cs[box.c] || []).length - 1 && lexShown() ? box : null);
         const sig = `${box.w}x${box.h}|${JSON.stringify(b)}`;
         if (!fresh && w.sig === sig && w.node) continue;
         w.sig = sig;
@@ -765,7 +889,7 @@
         const db = 1 - py / b.h;
         let zone = 'center';
         if (dr < ZONE || db < ZONE) zone = dr <= db ? 'right' : 'bottom';
-        if (zone === 'right' && layout.blocks.length >= MAX_COLS) zone = 'center';
+        if (zone === 'right' && layout.blocks.length >= MAX_COLS) zone = layout.blocks[b.c].length < MAX_ROWS ? 'bottom' : 'center';
         if (zone === 'bottom' && layout.blocks[b.c].length >= MAX_ROWS) zone = 'center';
         const box = zone === 'right' ? { x: b.x + b.w / 2, y: b.y, w: b.w / 2, h: b.h }
           : zone === 'bottom' ? { x: b.x, y: b.y + b.h / 2, w: b.w, h: b.h / 2 } : { x: b.x, y: b.y, w: b.w, h: b.h };
@@ -1048,7 +1172,7 @@
     function filled(l) {
       if (!l || (Array.isArray(l.blocks) && l.blocks.some((c) => Array.isArray(c) && c.length))) return l;
       let h = null;
-      try { h = o.home ? o.home() : null; } catch (_) { h = null; }
+      try { h = o.home ? o.home(l) : null; } catch (_) { h = null; }
       if (!h || !h.id) return l;
       const out = Object.assign({}, l, { blocks: [[Object.assign({}, h)]], active: h.id });
       delete out.widths;
@@ -1183,7 +1307,7 @@
     KEY, GAP, MIN_W, MIN_H, MAX_COLS, MAX_ROWS, CORNER_ROOM, CORNER, SLOP, LIST_MIN, LEAF_MIN, LEVELS_MAX, MAX_TEXT, EMPTY,
     levelsPx, cellsOf, sizeOf, chatRef, refKey, isChat, kindOf, newId, cleanRef, cleanPath, cleanSplit, members, clean, flat, ids,
     where, blockOf, put, openHere, openRight, openBelow, close, even, setActive, edit, pullBlock, descOf, pullKey, standingOf,
-    leaving, withPath, held, putRows, pullFrom, pocketPath, same, create, store,
+    leaving, withPath, held, putRows, pullFrom, pocketPath, notchPath, NOTCH, LEX_BTN, same, create, store,
   };
   global.LexBlocks = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

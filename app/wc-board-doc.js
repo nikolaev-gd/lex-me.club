@@ -104,9 +104,18 @@
     }
     function paintHead(t) {
       const p = t.page && pages ? pages.get(t.page) : null;
-      t.title.textContent = t.page ? (p ? titleOf(p) : (t.pageTitle || 'Page')) : (pages && !pages.size ? 'No pages yet' : 'Docs');
-      // a page with an icon of its own shows it; with none — the mark of Docs (lex-blocks.css, [data-mark="docs"])
-      const own = /^\p{Extended_Pictographic}/u.test(t.title.textContent);
+      const text = t.page ? (p ? titleOf(p) : (t.pageTitle || 'Page')) : (pages && !pages.size ? 'No pages yet' : 'Docs');
+      // a page with an icon of its own shows it on the face 28 of the pill (QA 19.12.2026, 06: a bare 💵 in place of the
+      // face); with none — the mark of Docs (lex-section.css, [data-mark="docs"])
+      const m = /^(\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*)\s*/u.exec(text);
+      const own = !!m;
+      if (t.title.__text !== text) {
+        t.title.__text = text;
+        if (own) {
+          const f = make('span', 'lex-board-doc-face', m[1]);
+          t.title.replaceChildren(f, make('span', 'lex-board-doc-name', text.slice(m[0].length) || 'Page'));
+        } else t.title.textContent = text;
+      }
       if (t.title.classList.contains('has-icon') !== own) t.title.classList.toggle('has-icon', own);
     }
     function resolve(id) {

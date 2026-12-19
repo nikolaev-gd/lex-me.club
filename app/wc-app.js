@@ -1840,6 +1840,7 @@
   // The Mac app's menu «View → Show/Hide Sidebar» (⌘B): the button of the sidebar, as pressed.
   global.__lexShellMenu = (what) => { if (what === 'sidebar' && panel && panelOn()) panel.toggle(); };
   function paintPanel() {
+    if (!panelOn() && !embed) paintDrawerPlaces();
     // The frame of a block (embed) and a window of one chat have no sidebar: nothing of it is made or read there (the list
     // of the places is the main window's — a frame read `spaces` at its start, 18.12.2026).
     if (embed || (!panelOn() && !panel)) { paintPlaceBar(); return; }
@@ -1888,6 +1889,54 @@
     if (m === 'flow') showMessengers(); else goSpace('today');
   }, true);
   // ⌘2 «Messengers»: lit where it stands on the screen; none — the place People.
+  // The drawer of a narrow window shows the places of the sidebar — the same ones, by the same names, in the same order, the
+  // hidden ones hidden (QA 19.12.2026, 24/25; the hub: «Своё место открывает свой первый блок на весь экран»). A place opens
+  // what its block shows, on the whole screen: Main — the main page, «Ждёт тебя» — its screen, People — the chats, Agents,
+  // Docs, News — their sections, an own space — its first block.
+  let drawerSig = '';
+  function paintDrawerPlaces() {
+    const host = document.getElementById('wc-sections');
+    const S = global.LexSection;
+    if (!host || !S || !S.entries || !spacesReg) return null;
+    // the list of the places is read on a narrow window too (the sidebar reads it on a wide one)
+    if (!spacesReg.ready && spacesReg.load && !paintDrawerPlaces.asked) { paintDrawerPlaces.asked = true; Promise.resolve(spacesReg.load()).then(() => paintDrawerPlaces(), () => null); }
+    const list = placesNow().filter((p) => !spacesReg.shown || spacesReg.shown(p.key));
+    const sig = JSON.stringify(list.map((p) => [p.key, p.name, !!p.dot]));
+    if (sig === drawerSig && host._entries) return host._entries;
+    drawerSig = sig;
+    const api = S.entries(host, list.map((p) => ({ id: `place:${p.key}`, title: p.name, mark: Array.isArray(p.mark) ? p.mark : undefined })),
+      (id) => openPlaceNarrow(String(id).slice(6)));
+    list.forEach((p) => {
+      const b = host.querySelector(`.lex-entry[data-section="place:${CSS.escape(p.key)}"]`);
+      const dot = b && b.querySelector('.lex-section-count');
+      if (dot) { dot.classList.add('is-dot'); dot.textContent = ''; dot.hidden = !p.dot; }
+      if (b) b.classList.toggle('has-dot', !!p.dot);
+    });
+    if (typeof paintDock === 'function') paintDock();
+    return api;
+  }
+  async function openPlaceNarrow(key) {
+    WcSidebar.close();
+    if (key === 'today') { goMode('today'); return; }
+    if (key === 'wait') { pickSection('questions'); return; }
+    if (key === 'people') { showMessengers(); return; }
+    if (key === 'agents' || key === 'docs' || key === 'news') { pickSection(key); return; }
+    const b = today && today.placeBlock ? await today.placeBlock(key).catch(() => null) : null;
+    if (!b) { toast('This place has no blocks yet.'); return; }
+    const LB = global.LexBlocks;
+    const kind = b.kind || LB.kindOf(b.id);
+    const ref = b.ref || {};
+    if (LB.isChat(b)) {
+      const c = b.chats[0] || {};
+      if (c.chatKey) openConversation(c.chatKey, {}).catch((e) => console.warn('[wc] place chat:', e && e.message));
+      return;
+    }
+    if (kind === 'folder' && ref.agent) { showSection('agents', { enter: (live) => { live.enter(String(ref.agent)); }, back: true }).catch(() => {}); return; }
+    if (kind === 'section' && ref.section && SECTIONS[ref.section]) { pickSectionFull(ref.section); return; }
+    if (kind === 'pages' || kind === 'doc') { pickSectionFull('docs'); return; }
+    if (SECTIONS[kind]) { pickSectionFull(kind); return; }
+    toast('This place opens on a wide window.');
+  }
   function showMessengers() {
     if (!boardMay()) { goMode('flow'); return; }
     if (boardOn() && today.block('messenger')) { today.light('messenger'); return; }
@@ -2157,6 +2206,7 @@
     onList: () => {
       if (panel) panel.paint();
       paintPlaceBar();
+      paintDrawerPlaces();
       // The space on the screen is gone (deleted or taken off the rail here or in another window, or its making undone):
       // the main board. A section opened from the rail or «Sections» over it stays: only the board under it changes.
       if (spaceLives(today.space)) paintHome();
@@ -2412,9 +2462,14 @@
     refused: (sp, why) => toast(`The blocks of ${spaceNameOf(sp)} were not moved from the old board: ${why}`, { error: true }),
     nameOf: (id) => (spacesReg ? spacesReg.nameOf(id) : (id === 'today' ? 'Main' : '')),
     // Main with no blocks: the main chat with Lex, as the item «Lex» of before (Gennady 19.12.2026: «вместо Lex поставить
-    // Main») — a new chat of Lex in one block; it takes its key when its first word is sent (rekeyChat).
-    mainOf: (sp) => (PLACE_MAIN[sp] ? Object.assign({}, PLACE_MAIN[sp])
-      : sp === 'today' ? { id: 'lexhome', kind: 'chat', chats: [{ kind: 'lex', chatKey: newChatKey(), title: 'Lex' }] } : null),
+    // Main») — the chat of Main's window of Lex in one block (the window then is a new chat of its own, LexBlocks.blockOf),
+    // or a new chat of Lex that takes its key when its first word is sent (rekeyChat).
+    mainOf: (sp, l) => {
+      if (PLACE_MAIN[sp]) return Object.assign({}, PLACE_MAIN[sp]);
+      if (sp !== 'today') return null;
+      const c = l && l.lex && l.lex.chat && l.lex.chat.chatKey ? l.lex.chat : null;
+      return { id: 'lexhome', kind: 'chat', chats: [c ? Object.assign({ kind: 'lex', title: 'Lex' }, c) : { kind: 'lex', chatKey: newChatKey(), title: 'Lex' }] };
+    },
     waitRef: () => QUESTIONS_REF(),
     unit: (id, dims, block) => (boardUnit && boardOn() ? boardUnit.tile(id, dims, block) : null),
     over: (id, dims) => (boardSection && boardOn() ? boardSection.over(id, dims) : null),
@@ -2457,6 +2512,9 @@
     const ref = (b && b.ref) || {};
     if (kind === 'folder' && ref.folder) return { view: 'folder', key: String(ref.folder).replace(/^folder:/, '') };
     if (kind === 'doc' && ref.page) return { view: 'doc', key: ref.page };
+    // a block of the calendar and of a page of Docs open in its list have windows of their own (QA 19.12.2026, 17)
+    if (kind === 'section' && ref.section === 'calendar') return { view: 'calendar' };
+    if (kind === 'pages' && (ref.page || (Array.isArray(b && b.path) && b.path[0]))) return { view: 'doc', key: ref.page || b.path[0] };
     if (id === 'messenger' || id === 'pinned' || id === 'agentchats' || id === 'waiting') return { view: 'chats' };
     return null;
   }
@@ -2580,7 +2638,7 @@
     const win = global.LexChatWindow && !soloWin ? global.LexChatWindow.item(blockWindowPlace({ kind: 'block', id }, t)) : null;
     if (items.length) items.push({ separator: true });
     if (win) items.push({ label: 'Open in new window', icon: win.icon, onSelect: win.run });
-    items.push({ label: 'Close the block', icon: 'x', onSelect: () => today.removeBlock(id) });
+    if (!today.canClose || today.canClose(id)) items.push({ label: 'Close the block', icon: 'x', onSelect: () => today.removeBlock(id) });
     WcUI.menu(anchor, items);
   }
   // The card under the hand: the face 28 and the name of what is carried (a chat, a place, a row of a list).
@@ -3517,7 +3575,7 @@
       paintHome();
       // An entry only for a section this page opens: a section the server names before its screen is built here has none.
       const buttons = (Array.isArray(list) ? list : []).filter((s) => s && !flow.isPeople(s.id) && SECTIONS[s.id]);
-      entries = global.LexNews.renderEntries(document.getElementById('wc-sections'), buttons, (id) => pickSection(id));
+      entries = paintDrawerPlaces() || global.LexNews.renderEntries(document.getElementById('wc-sections'), buttons, (id) => pickSection(id));
       entries.setActive(sectionOn);
       // The same entries on the rail of a wide window.
       panelSections = buttons;

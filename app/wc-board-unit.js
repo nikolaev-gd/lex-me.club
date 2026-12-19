@@ -454,17 +454,22 @@
     function blankCol(u, L, lay) {
       const P = lay.all[L.lv - 1];
       // The name of the list (Messengers over its tabs: the same for every tab — a tab switched changes nothing here).
-      const title = oneLine((P && P.title) || '') || 'Chats';
+      // the list of an agent names the agent in its head already (QA 19.12.2026, 04: «Агент Коли» twice): no name here
+      // nor the name of any list whose pill names it in the head (Agents, Docs, a folder: «Agents» twice); only Messengers,
+      // whose head is its search, names itself here
+      const ofAgent = !!(P && P.kind === 'agent') || u.root === 'agent' || u.root !== 'messengers';
+      const title = ofAgent ? '' : (oneLine((P && P.title) || '') || 'Chats');
       const agent = L.kind === 'agent';
       const line = agent ? 'Pick an agent in the list.' : 'Pick a chat in the list.';
       const c = cached(u, `blank|${L.kind}`, () => {
         const el = make('div', 'lex-unit-empty lex-unit-blank');
-        el.appendChild(S.emptyState({ section: agent ? 'agents' : 'messengers', title, line }));
+        el.appendChild(S.emptyState(Object.assign({ section: agent ? 'agents' : 'messengers', line }, title ? { title } : {})));
         return { el };
       });
       // Another list over it (another agent): only its name changes in place.
       const t = c.el.querySelector('.lex-empty-title');
       if (t && t.textContent !== title) t.textContent = title;
+      if (t && t.hidden !== !title) t.hidden = !title;
       return c.el;
     }
     function agentsCol(u, L, sel) {
@@ -1093,7 +1098,9 @@
                 back: first || came ? () => backTo(u) : null,
                 backTo: first ? (searchOf(u) && searchOf(u).isOpen ? 'Search' : lay.folded[lay.folded.length - 1].title) : came ? oneLine((cameRef && cameRef.title) || 'the chat before') : null,
                 hold: first ? (anchor) => pathMenu(u, anchor) : null,
-                newChat: root === 'agents' || root === 'agent' ? (a) => newChat(u, a) : (a) => newChatHere(u, L, a),
+                // one action in one place (QA 19.12.2026, 12: two pencils in Профи): the head of the agent's column beside
+                // the chat has «New chat» already — the chat's head has none while that column stands
+                newChat: root === 'agents' || root === 'agent' ? (lay.vis.slice(u.h || 0).some((x) => x && x.kind === 'agent') ? null : (a) => newChat(u, a)) : (a) => newChatHere(u, L, a),
               });
               chatShown = true;
               leafBack = first;

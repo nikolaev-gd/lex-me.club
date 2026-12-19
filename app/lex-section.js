@@ -1018,7 +1018,19 @@
     // screens of a section entered from outside (opts.root) — out of the section, the screens starting over.
     let headPainted = false;
     let headSides = null;   // the watch of the second button's width (both slots grow to it, the name stays centred)
+    // The same head asked again (the screen repainted, a signal): nothing is put anew (the motion check open-new-orders: the
+    // pill of New orders and its gear were removed and added back in one frame).
+    let headWas = null;
+    const headKey = (h) => (h ? [h.title || top().title || '', h.sub || '', h.subTone || '', !!h.onTitle, h.titleLabel || '',
+      h.action ? `${h.action.label || ''}|${h.action.ariaLabel || ''}|${(h.action.icon || []).join(',')}` : ''] : null);
     function paintHead(h) {
+      const k = headKey(h);
+      if (h && headWas && headPainted && headWas.tail === (h.tail || null) && headWas.lead === (h.lead || null)
+        && JSON.stringify(headWas.k) === JSON.stringify(k) && (!arrow || arrow.parentNode)) {
+        headWas.h = h;
+        return;
+      }
+      headWas = h ? { k, tail: h.tail || null, lead: h.lead || null, h } : null;
       if (headSides) { headSides.disconnect(); headSides = null; }
       bar.classList.toggle('is-center', !!h);
       center.hidden = !h;
@@ -1037,7 +1049,7 @@
       if (h.onTitle) {
         mid.type = 'button';
         mid.setAttribute('aria-label', h.titleLabel || `${h.title || ''}: settings`);
-        mid.addEventListener('click', h.onTitle);
+        mid.addEventListener('click', (e) => { const f = headWas && headWas.h && headWas.h.onTitle; if (f) f(e); });
       }
       const right = make('div', 'lex-section-slot is-right');
       const a = h.action;
@@ -1045,7 +1057,7 @@
         const b = global.LexMessage.button({ label: a.label, icon: a.icon ? markSvg(a.icon, 20, 2) : null });
         b.classList.add('lex-section-head-action');
         if (a.ariaLabel) b.setAttribute('aria-label', a.ariaLabel);
-        b.addEventListener('click', a.onClick);
+        b.addEventListener('click', (e) => { const f = headWas && headWas.h && headWas.h.action && headWas.h.action.onClick; if (f) f(e); });
         right.appendChild(b);
       }
       if (h.tail) right.appendChild(h.tail);

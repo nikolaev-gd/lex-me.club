@@ -129,3 +129,13 @@ html.lex-blocks-carrying, html.lex-blocks-carrying * { cursor: grabbing !importa
 /* The lists and the sections in a block scroll under their head row (44): what scrolls up fades out under it (from 34 to
  * 44), never shows round its pills — no band, the ground of the block (18.12.2026). */
 
+
+/* The pocket round the button of Lex (18.12.2026, after the first release): the block in the bottom right corner goes
+ * round the button — lex-blocks.js notchPath, written as its clip-path and as the path of its line (an SVG: a border
+ * cannot follow the cutout; its inset line is off). What scrolls in it ends above the pocket (--lex-notch); the field of
+ * a chat in it ends 8 left of the pocket (webchat/wc-board-live.js notchIn → --lex-notch-x in the chat's frame). */
+.lex-block.has-notch { box-shadow: none; --lex-notch: 60px; }
+.lex-block-notch-line { position: absolute; left: 0; top: 0; z-index: 5; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.lex-block-notch-line > path { fill: none; stroke: var(--line); stroke-width: 1; }
+/* the main block of a place alone: it cannot be closed, so no × (lex-blocks.js o.canClose) */
+.lex-block.no-close .lex-block-btn.is-close { display: none; }

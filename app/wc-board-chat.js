@@ -728,9 +728,20 @@
         name.appendChild(make('span', 'lex-board-pill-name', 'Ждёт тебя'));
         head.appendChild(name);
       } else if (!o.lex) {
-        // A chat with no screen that is no chat of Lex (a feed, a service): its name on the same glass, no button.
+        // A chat with no screen that is no chat of Lex (a feed, a service): its name on the same glass, no button; its face as
+        // its row of All has it (QA 19.12.2026, 05: «Агент Профи» had none) — the mark of Lex for a chat of Lex (Агент Профи),
+        // the face of its agent for a chat of an agent.
         const name = make('span', 'lex-board-pill is-still');
+        name.appendChild(pillFace(ref));
         name.appendChild(make('span', 'lex-board-pill-name', oneLine(ref && ref.title) || 'Chat'));
+        head.appendChild(name);
+      } else if (block && block.id !== LB.CORNER) {
+        // A chat of Lex in a block («Сделал Lex», «Списки покупок», the chat with Lex of Main; QA 19.12.2026 09, 11): the pill
+        // of every head — the mark of Lex 28 and the name of the chat (a new one — «Lex»).
+        const name = make('span', 'lex-board-pill is-still is-lex');
+        name.appendChild(pillFace({ kind: 'lex' }));
+        const title = oneLine(ref && ref.title);
+        name.appendChild(make('span', 'lex-board-pill-name', isNewRef(ref) ? 'Lex' : (title && title !== 'Chat' ? title : 'Lex')));
         head.appendChild(name);
       }
       head.append(fill, ...right);
@@ -772,6 +783,17 @@
     // «Group · …», «Profi.ru»). A low chat shows the name alone on its pill; what is said of him comes into the same pill
     // 300 ms after the mouse, the keys' focus or a first touch rests on it (the pill widens; lex-section.css); Escape takes
     // it away. A press opens the screen of whom the chat is with in the chat's place.
+    // The face 28 of a pill with no screen: the mark of Lex (a chat of Lex, Агент Профи) or the face of the agent of the chat.
+    function pillFace(ref) {
+      const r = ref || {};
+      if (r.kind !== 'lex' && r.agent && global.LexSection && LexSection.agentFace) {
+        try { const f = LexSection.agentFace(String(r.agent), { size: 28 }); f.classList.add('lex-board-pill-face', 'is-sized'); return f; } catch (_) { /* the mark below */ }
+      }
+      const f = make('span', 'lex-board-pill-face is-sized is-lex-mark');
+      const mark = global.LexBrandMark && typeof global.LexBrandMark.svgMarkup === 'function' ? global.LexBrandMark.svgMarkup(16) : '';
+      if (mark) f.insertAdjacentHTML('beforeend', mark); else f.textContent = 'L';
+      return f;
+    }
     function whoButton(who, on, press) {
       const b = make('button', 'lex-board-who lex-board-pill');
       b.type = 'button';

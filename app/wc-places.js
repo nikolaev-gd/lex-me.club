@@ -71,8 +71,8 @@
     // The main block of a place, shown when its layout has none (LexBlocks.store home): a built-in place — its own (mainOf);
     // an own space — its first block as this device last saw it (kept by the device, written nowhere).
     const HOME_KEY = (sp) => `lexPlaceHome:${sp}`;
-    function homeOf(sp) {
-      const m = deps.mainOf ? deps.mainOf(sp) : null;
+    function homeOf(sp, l) {
+      const m = deps.mainOf ? deps.mainOf(sp, l) : null;
       if (m) return m;
       try { const v = JSON.parse(global.localStorage.getItem(HOME_KEY(sp)) || 'null'); return v && v.id ? v : null; } catch (_) { return null; }
     }
@@ -82,6 +82,13 @@
       if (!first || !first.id) return;
       const v = JSON.stringify(Object.assign({}, first, { share: undefined }));
       try { if (global.localStorage.getItem(HOME_KEY(sp)) !== v) global.localStorage.setItem(HOME_KEY(sp), v); } catch (_) { /* full */ }
+    }
+    // A block can be closed unless it is the main block of its place standing alone (closed, it would come back at once).
+    function canCloseIn(sp, b, l) {
+      const all = B().flat(l || (boards.get(sp) && boards.get(sp).store.layout) || { blocks: [] });
+      if (all.length !== 1 || !b || all[0].id !== b.id) return true;
+      const h = homeOf(sp, l);
+      return !(h && h.id === b.id);
     }
     const defOf = (sp) => {
       const m = deps.mainOf ? deps.mainOf(sp) : null;
@@ -93,7 +100,10 @@
     const asShown = (block) => {
       if (!block) return block;
       if (AS_SECTION[block.kind] && !block.ref) return Object.assign({}, block, { kind: 'section', ref: { section: AS_SECTION[block.kind] } });
-      if (block.kind !== 'wait' && block.kind !== 'waiting' && block.kind !== 'notifications') return block;
+      // a block of the section Questions (a layout of before) is «Ждёт тебя» — its screen and its pill (QA 19.12.2026: a block
+      // Questions with no pill)
+      const questions = block.kind === 'section' && block.ref && block.ref.section === 'questions';
+      if (!questions && block.kind !== 'wait' && block.kind !== 'waiting' && block.kind !== 'notifications') return block;
       const ref = deps.waitRef ? deps.waitRef() : null;
       return ref ? Object.assign({}, block, { kind: 'wait', chats: [ref] }) : block;
     };
@@ -152,6 +162,7 @@
         drop: (spec, target, zone) => { dropInto(sp, spec, target, zone).catch((e) => console.warn('[places] drop:', e && e.message)); },
         ghostOf: (spec, node) => (deps.ghostOf ? deps.ghostOf(spec, node) : null),
         markOf: (b) => markOf(asShown(b)),
+        canClose: (b, l) => canCloseIn(sp, b, l),
         rowsAgain: () => { if (sp === place && isOn()) engine.refresh(); },
         carrying: (on) => { if (deps.carrying) deps.carrying(on); },
         lex: {
@@ -162,7 +173,7 @@
       });
       const store = B().store({
         place: sp, def: defOf(sp), signals: deps.signals,
-        home: () => homeOf(sp),
+        home: (l) => homeOf(sp, l),
         dry: () => !!(deps.dry && deps.dry()),
         read: (show, key) => (deps.layout ? deps.layout.read(show, key) : Promise.resolve()),
         peek: (key) => (deps.layout && deps.layout.peek ? deps.layout.peek(key) : Promise.resolve(null)),
@@ -489,6 +500,7 @@
         return true;
       },
       placeBlock,
+      canClose(id) { const b = boards.get(place); return !b || canCloseIn(place, B().blockOf(b.store.layout, id), b.store.layout); },
       engineOf(sp) { const b = boards.get(sp || place); return b ? b.engine : null; },
       layoutOf(sp) { const b = boards.get(sp || place); return b ? b.store.layout : null; },
     };

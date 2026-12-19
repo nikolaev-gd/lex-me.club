@@ -1677,3 +1677,130 @@ html.lex-split-drag, html.lex-split-drag * { cursor: col-resize !important; }
  * under the head — no fade at its top (the fade hid the top half of the strip of the week of the calendar, 18.12.2026). */
 .lex-block .lex-board-sec .lex-section:has(> :is(.lex-section-status, .lex-section-wait):not([hidden])) > .lex-section-body {
   -webkit-mask-image: none; mask-image: none; }
+/* What scrolls in the block of the bottom right corner ends above its pocket round the button of Lex (lex-blocks.css
+ * .has-notch, --lex-notch): the last row comes out over the cutout. */
+.lex-block.has-notch :is(.lex-section-body, .lex-board-list-rows, .lex-unit-read, .lex-board-doc-sheet, .lex-flow-body) { padding-bottom: var(--lex-notch); scroll-padding-bottom: var(--lex-notch); }
+.lex-block.has-notch .lex-unit-col > .lex-today > .lex-today-head:first-child + * { padding-bottom: var(--lex-notch); }
+/* The centred head of a screen in a block (New orders, a passport of an agent, Extended Mind…; Gennady 19.12.2026: «что это
+ * за New Orders так наверху стоит тупо, что это за шестерёночка так тупо стоит с левой стороны»): the row of every head of a
+ * block — the pill with its mark and the name at the left (16 from the edge, 10 from the top), its second button (the gear)
+ * right after it at 6, ⋯ and × of the block at the right; the empty left slot takes no room, the words under the name are
+ * not in the pill (one line, as every pill of a head). */
+.lex-block .lex-board-sec .lex-section > .lex-section-bar.lex-today-head.is-center { min-height: 56px; padding: 10px 100px 10px 16px; align-items: center; }
+.lex-block .lex-board-sec .lex-section > .lex-section-bar.is-center > .lex-section-center { justify-content: flex-start; gap: 6px; }
+.lex-block .lex-board-sec .lex-section-bar.is-center .lex-section-slot { flex: 0 0 auto !important; min-width: 0; }
+.lex-block .lex-board-sec .lex-section-bar.is-center .lex-section-slot:empty { display: none; }
+.lex-block .lex-board-sec .lex-section-bar.is-center .lex-section-head {
+  flex: 0 1 auto; flex-direction: row; align-items: center; justify-content: flex-start; height: 36px; min-height: 36px; box-sizing: border-box;
+  padding: 0 12px 0 4px; gap: 4px; border-radius: 12px; }
+.lex-block .lex-board-sec .lex-section-bar.is-center .lex-section-head-sub { display: none; }
+.lex-block .lex-board-sec .lex-section-bar.is-center .lex-section-head-name { font-size: 15px; font-weight: 600; }
+.lex-block[data-mark] .lex-board-sec .lex-section-bar.is-center .lex-section-head::before {
+  content: ""; flex: 0 0 28px; width: 28px; height: 28px; background: var(--fg-muted);
+  -webkit-mask: var(--lex-block-mark) center / 18px 18px no-repeat; mask: var(--lex-block-mark) center / 18px 18px no-repeat; }
+.lex-block .lex-board-sec .lex-section-bar.is-center .lex-section-head-action { height: 36px; min-height: 36px; border-radius: 12px; }
+/* Profi.ru (New orders, the passport of its agent): a briefcase */
+.lex-block[data-mark="profi"] { --lex-block-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 8h16v11H4z'/%3E%3Cpath d='M9 8V5h6v3'/%3E%3Cpath d='M4 13h16'/%3E%3C/svg%3E"); }
+/* the left slot of a centred head in a block with nothing shown in it (its arrow hidden) takes no room and no gap: the pill
+ * starts 16 from the edge, on the line of every other pill of a head */
+.lex-block .lex-board-sec .lex-section-bar.is-center .lex-section-slot:not(:has(> :not([hidden]))) { display: none; }
+/* The face of a chat of Lex in the pill of its block: the mark of Lex 16 on a square 28 (radius 8, --bg-hover), as the
+ * face of a chat of Lex in a row of All. */
+.lex-board-pill-face.is-lex-mark { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 8px; background: var(--bg-hover); }
+.lex-board-pill-face.is-lex-mark > svg { width: 14px; height: 17px; }
+/* A section in a block keeps its column at the line of its head (QA 19.12.2026, 01/02/11/15/18: New orders, the days of
+ * the calendar, the shopping list, «Ждёт тебя» stood as a narrow column in the middle of a wide block, 300–480 of empty
+ * field each side, the pill of the head at the edge): the column starts where the pill starts (16 from the edge) and is
+ * as wide as the block lets it, up to 960. */
+.lex-block .lex-board-sec .lex-section .lex-section-body > * { max-width: 1100px; margin-left: 0; margin-right: auto; }
+/* The words under the name of the row picked stay readable on its ground (QA 19.12.2026, 13: the sub line nearly melted
+ * into the fill): --fg-muted instead of the faint grey of the rows around. */
+:is(.lex-flow, .lex-board-list-rows, .lex-unit-col) .lex-section-row.is-picked :is(.lex-section-row-sub, .lex-section-row-subline, .lex-section-row-time) { color: var(--fg-muted); }
+/* The head of an agent's column in a block (Коля, Профи; QA 19.12.2026, 05b: a tile 48 and a bare name): the pill of every
+ * head — 36, radius 12, --bg-raised with a line, the face 28, the name 15/600. */
+.lex-block .lex-unit-agent-head > .lex-unit-who {
+  height: 36px; min-height: 36px; box-sizing: border-box; padding: 0 12px 0 4px; gap: 8px; border-radius: 12px;
+  background: var(--bg-raised); box-shadow: inset 0 0 0 1px var(--line); align-items: center; }
+.lex-block .lex-unit-agent-head > .lex-unit-who .lex-section-face,
+.lex-block .lex-unit-agent-head > .lex-unit-who > :first-child { width: 28px !important; height: 28px !important; flex: 0 0 28px; border-radius: 8px; }
+.lex-block .lex-unit-agent-head > .lex-unit-who .lex-profi-person-name { font-size: 15px; font-weight: 600; line-height: 20px; }
+.lex-block .lex-unit-agent-head > .lex-unit-who .lex-profi-person-channel { display: none; }
+/* The icon of a page of its own on the face 28 of the pill of a block of a document (QA 19.12.2026, 06). */
+.lex-board-doc-head > .lex-board-doc-title.has-icon { display: inline-flex; align-items: center; gap: 4px; padding-left: 4px; }
+.lex-board-doc-title > .lex-board-doc-face { flex: 0 0 28px; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border-radius: 8px; background: var(--bg-hover); font-size: 16px; line-height: 1; }
+.lex-board-doc-title > .lex-board-doc-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The button of the list in the head of every unit in a block (Messengers, Agents, Docs, an agent's folder; QA 19.12.2026,
+ * 05/06: higher by 6 in one, on a plate in another, flat in a third): one button — a zone 44 at 3 from the left and 6 from
+ * the top (its middle on the middle of the row of the head, 28), a plate 36 with the radius 12, --bg-raised with a line. */
+.lex-block .lex-board-unit-root > .lex-unit-panel { left: 3px; top: 6px; }
+.lex-block .lex-board-unit-root > .lex-unit-panel::before,
+.lex-block .lex-board-unit-root > .lex-unit-panel.is-in::before { inset: 4px; border-radius: 12px; background: var(--bg-raised); border: 0; box-shadow: inset 0 0 0 1px var(--line); }
+.lex-block .lex-board-unit-root > .lex-unit-panel:hover::before { background: linear-gradient(var(--bg-hover), var(--bg-hover)), var(--bg-raised); }
+/* (QA of the pocket 19.12.2026) The centred head of a screen in a block is one row of 36 whatever its gear's zone (44):
+ * the pill's middle at 28, as ⋯ × and the pills of the blocks around. */
+.lex-block .lex-board-sec .lex-section > .lex-section-bar.is-center > .lex-section-center { height: 36px; min-height: 36px; overflow: visible; }
+/* A screen of a section drawn on the ground of a chat (New orders: .lex-section.is-chat) in a block: the ground is the
+ * block's own — the line of the block stays seen and its bottom (the room over the pocket) is the same ground. */
+.lex-block .lex-board-sec .lex-section.is-chat { background: transparent; }
+.lex-block.is-list:has(.lex-board-sec .lex-section.is-chat) { background: var(--bg-chat); --lex-section-ground: var(--bg-chat); }
+/* The last entry of the drawer stands beside the gear in the cutout of the pocket: its dot keeps 8 from the gear's zone
+ * (QA 19.12.2026, 25: the yellow dot of News pressed to the gear). */
+.lex-entries.is-dock > .lex-entry:last-child { padding-right: 58px; }
+/* The pill of the head of a list in a block (Agents, Docs, News; QA 19.12.2026, 04: 32 high, 12 from the edge, 13/600
+ * grey): the pill of every head — 36, 16 from the edge when the button of the list is not there, radius 12, the name
+ * 15/600 --fg, its mark 28; its rows start at the line of the pill. */
+:is(.lex-block-body > .lex-today, .lex-block .lex-unit-col > .lex-today, .lex-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > .lex-today-title:not(:empty) {
+  height: 36px; border-radius: 12px; font-size: 15px; font-weight: 600; line-height: 20px; color: var(--fg); border: 0; box-shadow: inset 0 0 0 1px var(--line); background: var(--bg-raised); }
+.lex-block .lex-unit-col > .lex-today > .lex-today-head:first-child:not(.lex-board-chat-head):not(.lex-unit-head-room) { padding-left: 16px; }
+/* the room over the pocket is in the scroller of a section even where the section sets its own padding (the calendar:
+ * .wc-cal-body; QA 19.12.2026 — its last reminder stood under the pocket) */
+.lex-block.has-notch .lex-board-sec .lex-section .lex-section-body { padding-bottom: var(--lex-notch); scroll-padding-bottom: var(--lex-notch); }
+/* The name of a pill of a head is one line: a narrow block cuts it with … (a69ea 19.12.2026: «Ждёт тебя» in two lines at
+ * 1200). */
+.lex-board-pill .lex-board-pill-name { white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.lex-board-pill.is-still { min-width: 0; }
+/* the section's own buttons keep 6 from ⋯ of the block in a narrow block too (the face of the view of the calendar touched
+ * ⋯ at 1200) */
+.lex-block .lex-board-sec .lex-section > .lex-section-bar.lex-today-head,
+.lex-block .lex-board-sec .lex-section > .lex-section-bar.lex-today-head:not(:has(> .lex-section-back:not([hidden]))) { padding-right: 110px; }
+/* a block of the calendar too narrow for its name and its view (up to 300): the view gives way — nothing of its head stands
+ * over ⋯ and × of the block */
+@container lex-block (max-width: 300px) {
+  .lex-block .lex-board-sec .lex-section-tools > .wc-cal-head { display: none; }
+}
+/* ── The heads of blocks at 1200 (QA 19.12.2026, 07–10) ── */
+/* 10: a pill grows to the free room of its head and is cut only at the buttons (the head keeps the room of ⋯ ×). */
+.lex-block .lex-board-chat-head > .lex-board-pill,
+.lex-block .lex-board-chat-head > .lex-board-tabs.lex-board-glass { max-width: none; }
+/* 07: the row of the words of News is the pill of its head — 36, radius 12, the line of the pill; its rows start at 16 */
+:is(.lex-block-body > .lex-today, .lex-block .lex-unit-col > .lex-today, .lex-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > .lex-big-words {
+  height: 36px; border-radius: 12px; border: 0; box-shadow: inset 0 0 0 1px var(--line); background: var(--bg-raised); padding: 0 12px 0 4px; min-width: 0;
+  -webkit-mask-image: linear-gradient(to left, transparent 0, var(--fg) 24px); mask-image: linear-gradient(to left, transparent 0, var(--fg) 24px); }
+:is(.lex-block-body > .lex-today, .lex-block .lex-unit-col > .lex-today, .lex-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > .lex-big-words .lex-big-word { height: 36px; }
+/* 08: the head of a list that stands at the right edge of its block keeps the room of ⋯ and × (the search of Messengers,
+ * the words of News never go under them) */
+.lex-block .lex-board-unit-root .lex-unit-col:last-child > .lex-today > .lex-today-head:first-child,
+.lex-block .lex-board-unit-root .lex-unit-col:last-child > .lex-unit-host > .lex-today > .lex-today-head:first-child { padding-right: 100px; }
+/* 08: the centred head of a screen in a narrow block: its name is cut inside its pill, its gear gives way first */
+.lex-block .lex-board-sec .lex-section-bar.is-center .lex-section-head { min-width: 0; overflow: hidden; }
+.lex-block .lex-board-sec .lex-section-bar.is-center .lex-section-head-line { min-width: 0; overflow: hidden; }
+@container lex-block (max-width: 340px) {
+  .lex-block .lex-board-sec .lex-section-bar.is-center .lex-section-slot.is-right { display: none; }
+}
+/* 09: a row of tabs cut by the edge of its column fades out there */
+.lex-block :is(.wc-tabs, .lex-unit-tabs, .lex-folder-row) { -webkit-mask-image: linear-gradient(to left, transparent 0, var(--fg) 24px); mask-image: linear-gradient(to left, transparent 0, var(--fg) 24px); }
+/* the faces of a list in a block (Agents, a folder) start on the line of the pill of the head, 16 (they stood at 14) */
+.lex-block .lex-board-unit-root:not(.is-chats) .lex-unit-col .lex-board-list-rows { padding-left: 14px; }
+/* 11 (QA 19.12.2026, a block of 283 at 1200): the pill of a chat reaches ⋯ when there is room — the pencil «New chat», seen
+ * only under the mouse, takes no room while unseen: it stands left of ⋯ (6 from it) over the end of the head, and under the
+ * mouse the pill gives it its room; the empty place of the head has no width of its own. */
+.lex-block .lex-board-chat-head > .lex-board-head-fill { flex: 1 1 0; min-width: 0; }
+.lex-block .lex-board-chat-head > .lex-board-new { position: absolute; right: 100px; top: 6px; }
+/* the pill of a chat ends 8 from ⋯ (the gap of the head before its empty place counts): the head keeps 94 for ⋯ × */
+.lex-block .lex-board-chat-head > .lex-board-head-fill { margin-left: -8px; }
+.lex-block .lex-board-chat-head:not(:has(> .lex-board-clean)) { padding-right: 102px; }
+/* the pencil comes over the end of the pill under the mouse — fading in, the layout of the head never changes (no jump of
+ * the name; QA 19.12.2026): its plate covers the end of the name, a fade of 16 before it */
+.lex-block .lex-board-chat-head > .lex-board-new::after { content: ""; position: absolute; top: 4px; bottom: 4px; right: 100%; width: 16px; pointer-events: none;
+  background: linear-gradient(to right, transparent, var(--lex-section-ground, var(--bg-chat))); }
+@media (hover: none) { .lex-block .lex-board-chat-head:not(:has(> .lex-board-clean)):has(> .lex-board-new) { padding-right: 144px; } }

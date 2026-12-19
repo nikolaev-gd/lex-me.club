@@ -3271,3 +3271,8 @@ html[data-lex-embed] .wc-waiting { padding-top: var(--lex-head-over, 0px); }
 .wc-panel-all .lex-flow.is-drawer .lex-section-row > .lex-flow-row-more.is-empty { display: none !important; }
 .wc-panel-all .lex-flow.is-drawer .lex-section-row:hover > .lex-flow-row-more,
 .wc-panel-all .lex-flow.is-drawer .lex-section-row > .lex-flow-row-more:focus-visible { display: flex; align-items: center; justify-content: center; }
+/* The capsule «microphone · voice · New chat» in the block of the bottom right corner ends left of its pocket round the
+ * button of Lex (8 from it), as the field does (lex-blocks.css .has-notch; QA of the pocket 19.12.2026: «New ch» under the L);
+ * in the frame of a chat of that block the pocket is told as --lex-notch-x (wc-board-live.js notchIn). */
+.lex-block.has-notch .wc-quick-capsule { right: max(60px, calc((100% - 720px) / 2 + 16px)); }
+html[data-lex-embed][style*="--lex-notch-x"] .wc-quick-capsule { right: max(calc(var(--lex-notch-x) + 8px), calc((100% - 720px) / 2 + 16px)); }
