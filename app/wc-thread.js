@@ -2252,7 +2252,11 @@
   let voiceTalk = null;          // the talk going on now: { line, first }
   const openTalks = new Set();   // the talks the reader unfolded, by the uid of their first turn
   const lostTalks = new Set();   // the talks that ended with the connection lost (seen on this page only)
-  let lostCard = null;           // { key, node } — «Connection lost · Continue» under the last such talk
+  // { key, anchor, node } — «Connection lost · Continue» under the last such talk (key: its first turn), or — a talk that
+  // ended before anything was said, so there is no talk to stand under — under the turn that was last in the feed then
+  // (anchor), or at the end of the feed (neither).
+  let lostCard = null;
+  let lostPlace = null;          // { key, anchor } of the last card, for the card again after a «Continue» that failed
   const voiceIcon = (name) => WcUI.icon(name);
   const isVoiceTurn = (n) => n.classList.contains('wc-turn')
     && (n.classList.contains('wc-turn-voice') || String(n.dataset.uid || '').indexOf('voice:') === 0);
@@ -2320,15 +2324,27 @@
     voiceTalk = { line, first: turn };
     elTurns.append(line);
   }
-  // The talk ended: its line goes, the run folds; lost — the row says «connection lost» and the card goes under it.
+  // The talk ended: its line goes, the run folds; lost — the row says «connection lost» and the card goes under it. A talk
+  // in which nothing was said has no run to stand under: its card stands under the last turn of the feed (V3 of the
+  // tester, 19.12.2026: such a talk went out with no word at all).
   function voiceTalkClose(opts) {
     const talk = voiceTalk;
     voiceTalk = null;
     if (talk) talk.line.remove();
-    if (talk && opts.lost && talk.first.isConnected) {
-      const key = talkKey(talk.first);
-      lostTalks.add(key);
-      lostCard = { key, node: lostCardNode(opts) };
+    // The turns of the talk are no longer live (a talk that waited for the network kept them live across the wait).
+    for (const n of elTurns ? elTurns.querySelectorAll(':scope > .wc-turn[data-vlive]') : []) delete n.dataset.vlive;
+    if (opts.lost) {
+      if (talk && talk.first.isConnected) {
+        const key = talkKey(talk.first);
+        lostTalks.add(key);
+        lostPlace = { key, anchor: null };
+      } else {
+        const turns = elTurns ? elTurns.querySelectorAll(':scope > .wc-turn') : [];
+        const lastTurn = turns.length ? turns[turns.length - 1] : null;
+        lostPlace = { key: null, anchor: lastTurn ? talkKey(lastTurn) : null };
+      }
+      if (lostCard) lostCard.node.remove();
+      lostCard = Object.assign({ node: lostCardNode(opts) }, lostPlace);
     }
     foldVoiceTalks();
     WcLane.why('voice');
@@ -2419,6 +2435,12 @@
         row.classList.toggle('lex-profi-hidden', w.r.first.classList.contains('lex-profi-hidden'));
         w.r.first.before(row);
       }
+    }
+    if (lostCard && !lostCard.key) {
+      // The card of a talk with nothing said: under the turn that was last when it ended, or at the end of the feed.
+      if (lostCard.anchor) card = [...elTurns.children].find((n) => n.classList.contains('wc-turn') && talkKey(n) === lostCard.anchor) || null;
+      else if (lostCard.node.parentNode !== elTurns) elTurns.append(lostCard.node);
+      if (!lostCard.anchor) return;
     }
     if (lostCard && !card) lostCard.node.remove();
     else if (card && lostCard.node.previousElementSibling !== card) card.after(lostCard.node);
@@ -3949,9 +3971,13 @@
     // to stay addressable for as long as its item can still receive a late
     // final transcript. opts.lost — the talk ended because the connection was lost: the row says so and a card
     // under the talk offers «Continue» (opts.onCallAgain); opts.text — the card's line.
+    // opts.pause — the link was lost and the page waits for the network to go on (wc-app.js): the bubbles are finished,
+    // but the talk stays open — its line «Voice talk · HH:MM» and its turns unfolded — for the talk that goes on after
+    // the wait; a later endVoice closes it.
     endVoice(opts) {
+      const pause = !!(opts && opts.pause);
       voiceBubbles.forEach((entry) => {
-        delete entry.turn.dataset.vlive;
+        if (!pause) delete entry.turn.dataset.vlive;
         // Anything still showing the waiting dots never got a transcript.
         if (entry.role === 'user' && !entry.bubble.textContent) { entry.turn.remove(); return; }
         if (entry.role === 'miss') return;
@@ -3971,7 +3997,18 @@
         }
       });
       voiceBubbles.clear();
+      if (pause) { WcLane.why('voice'); return; }
       voiceTalkClose(opts || {});
+    },
+    // The card «Connection lost · Continue» again, where it stood: a «Continue» pressed on it did not bring the talk up
+    // (the server still does not answer — V2 of the tester, 19.12.2026), so the person can press again.
+    // opts: { text, onCallAgain }.
+    voiceLostAgain(opts) {
+      if (voiceTalk) return;
+      if (lostCard) lostCard.node.remove();
+      lostCard = Object.assign({ node: lostCardNode(opts || {}) }, lostPlace || { key: null, anchor: null });
+      foldVoiceTalks();
+      WcLane.why('voice');
     },
 
     // Used when the keyboard opens: the last thing said must stay in view.

@@ -163,9 +163,12 @@
       en: 'The conversation ended: your balance ran out.',
       ru: 'Разговор закончился: на балансе кончились деньги.',
     },
+    // listener_lost and server_silent are shown on the card «Connection lost» in the feed, whose button says
+    // «Continue» (wc-thread.js): the line says what happened and nothing about pressing — «Press to start again» argued
+    // with the button (V4b of the tester, 19.12.2026). The iPhone's window and the extension's line keep their own words.
     listener_lost: {
-      en: 'The conversation was cut off on the server. Press to start again.',
-      ru: 'Разговор оборвался на сервере. Нажмите, чтобы начать заново.',
+      en: 'The conversation was cut off on the server.',
+      ru: 'Разговор оборвался на сервере.',
     },
     'connection-failed': {
       en: 'The conversation ended: the connection failed.',
@@ -177,8 +180,8 @@
     // the server-side listener that could not write a turn or charge for it
     // and hung up. No server, no Lex.
     server_silent: {
-      en: 'The conversation ended: the Lex server stopped confirming it. Press to start again.',
-      ru: 'Разговор закончился: сервер Lex перестал его подтверждать. Нажмите, чтобы начать заново.',
+      en: 'The conversation ended: the Lex server stopped confirming it.',
+      ru: 'Разговор закончился: сервер Lex перестал его подтверждать.',
     },
     signed_out: {
       en: 'The conversation ended: you were signed out. Sign in and press to start again.',
@@ -198,9 +201,89 @@
   // Концы, которые заметило устройство потому, что сервер перестал отвечать
   // или пускать: его ответа на отбой такой конец не ждёт.
   const SERVER_GONE = new Set(['server_silent', 'signed_out']);
+  // Ends by a lost link (the relay or WebRTC failed, the browser went offline — wc-app.js stops the talk with
+  // 'connection-failed'): the network may not be there, so the hang-up is sent after them and not waited for either — a
+  // request on a dead network answers nothing, and the page waits for the network meanwhile (wc-app.js).
+  const NET_GONE = new Set(['server_silent', 'signed_out', 'connection-failed', 'client_gone']);
+  // Is the Lex server there at all — the cheap check before a try to go on after a lost link (wc-app.js, the wait of the
+  // voice): a request with no body and no credentials, answered by the server's gateway; no-cors, so any answer counts —
+  // only a network that does not carry it fails. 5 s at most.
+  async function reachable() {
+    if (global.navigator && global.navigator.onLine === false) return false;
+    const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const t = setTimeout(() => { try { if (ctl) ctl.abort(); } catch (_) {} }, 5000);
+    try {
+      await fetch(A().supabaseUrl() + '/auth/v1/health', { mode: 'no-cors', cache: 'no-store', credentials: 'omit', signal: ctl ? ctl.signal : undefined });
+      return true;
+    } catch (_) { return false; } finally { clearTimeout(t); }
+  }
   function endedText(reason, lang) {
     const row = Object.prototype.hasOwnProperty.call(ENDED_TEXT, reason) ? ENDED_TEXT[reason] : ENDED_TEXT.other;
     return row[lang === 'ru' ? 'ru' : 'en'];
+  }
+
+  // ── The voice model: the person's own choice (19.12.2026) ─────────────────
+  // The same choice as the iPhone's voice sheet (VoiceTalkPrefs.models, the same four in the same order): it lives in the
+  // person's account (`user_settings`, cell activeVoiceModelId_<scope>), over the owner's published set this page kept
+  // in its store (wc-backend adoptPublished). Settings › Voice model writes it; a talk reads it when it starts — so a
+  // choice made on the iPhone talks here too, and the other way round. Gennady: «переключатель модели голоса в Settings,
+  // чтобы сравнить» — Gemini Live Duplex 1 next to the default.
+  const VOICE_MODEL_KEY = 'activeVoiceModelId_' + SCOPE;
+  const VOICE_MODEL_CHOICES = [
+    ['gemini-4-live', 'Gemini 4 Live'],
+    ['gemini-live-duplex-1', 'Gemini Live Duplex 1'],
+    ['gpt-live-1.1', 'GPT Live 1.1'],
+    ['gpt-realtime', 'GPT Realtime 2.1'],
+  ];
+  async function personalVoiceModel() {
+    try {
+      const token = await A().validToken();
+      if (!token) return null;
+      const r = await fetch(A().supabaseUrl() + '/rest/v1/user_settings?select=data&limit=1', {
+        headers: { Authorization: 'Bearer ' + token, apikey: A().anonKey() },
+      });
+      if (!r.ok) return null;
+      const rows = await r.json();
+      const v = Array.isArray(rows) && rows[0] && rows[0].data ? rows[0].data[VOICE_MODEL_KEY] : null;
+      return typeof v === 'string' && v ? v : null;
+    } catch (_) { return null; }
+  }
+  // The account's choice comes into the store in the background — when the page opens and when it is shown again after
+  // a while (a choice made on the iPhone meanwhile), at most once a minute — so the start of a talk reads the store and
+  // waits for no request of its own (the voice's «instant start», 08.12.2026).
+  // Only the window itself, not the chats in frames of its board (each loads this file): one read, never a repeat of it
+  // (the norms of a press, check-budgets.mjs — repeats of one key 0).
+  const topWindow = (() => { try { return global.top === global; } catch (_) { return false; } })();
+  let choiceReadAt = 0;
+  let choiceRead = null;   // the last read of the account's choice: its promise (resolves once the store has it)
+  function refreshVoiceModelChoice(now) {
+    if (!now && (!topWindow || Date.now() - choiceReadAt < 60000)) return choiceRead;
+    choiceReadAt = Date.now();
+    choiceRead = personalVoiceModel().then(async (mine) => {
+      if (mine && mine !== await WcStore.one(VOICE_MODEL_KEY, null)) await WcStore.set({ [VOICE_MODEL_KEY]: mine });
+      return mine;
+    }).catch(() => null);
+    return choiceRead;
+  }
+  try {
+    setTimeout(() => refreshVoiceModelChoice(false), 4000);
+    global.document && global.document.addEventListener('visibilitychange', () => { if (global.document.visibilityState === 'visible') refreshVoiceModelChoice(false); });
+  } catch (_) { /* no document: a test sandbox */ }
+  // At the start of a talk: the model the person chose. Once the page has read the account's choice this costs nothing;
+  // a press before that read (the first seconds after a start — the tester's Mac app, 19.12.2026: the talk went with the
+  // old model) or in a chat of a frame, which never reads by itself, reads it now and waits for it, at most 2 s.
+  async function voiceModelNow() {
+    const read = choiceRead || refreshVoiceModelChoice(true);
+    await Promise.race([read, new Promise((r) => setTimeout(r, 2000))]);
+    return WcStore.one(VOICE_MODEL_KEY, defaultVoiceModel());
+  }
+  async function chooseVoiceModel(id) {
+    await WcStore.set({ [VOICE_MODEL_KEY]: id });
+    try {
+      const r = await post('/rest/v1/rpc/lex_patch_user_settings', { p_patch: { [VOICE_MODEL_KEY]: id } });
+      if (!r.ok) warn('voice model choice not kept in the account:', r.status);
+      return r.ok;
+    } catch (e) { warn('voice model choice:', e && e.message); return false; }
   }
 
   async function post(path, body) {
@@ -1017,7 +1100,7 @@
     if (hooks.onStage) hooks.onStage('mic');
 
     try {
-      const voiceModelId = await WcStore.one('activeVoiceModelId_' + SCOPE, defaultVoiceModel());
+      const voiceModelId = await voiceModelNow();
       activeVoiceModelId = voiceModelId;
       // One reader for both surfaces of this page — the knobs are per-key
       // (knob<Name>_<scope>), never an object. See wc-backend.readKnobs.
@@ -1742,7 +1825,10 @@
     // закрыта», и следующее нажатие не упирается в собственный разговор. Кроме
     // конца «сервер перестал подтверждать»: его ответа не ждём (см. stop), а
     // отбой с причиной модуль уже отправил сам.
-    if (endingCallId && !SERVER_GONE.has(reason)) {
+    if (endingCallId && NET_GONE.has(reason) && !SERVER_GONE.has(reason)) {
+      // The link was lost: the hang-up goes after it (the module has sent its own), not waited for.
+      makePageHost(null).send({ type: 'VOICE_CMD', callId: endingCallId, end: true }).catch(() => null);
+    } else if (endingCallId && !SERVER_GONE.has(reason)) {
       await makePageHost(null).send(Object.assign({ type: 'VOICE_CMD', callId: endingCallId, end: true },
         (reason === 'silence' || reason === 'time_cap') ? { reason } : {}));
     }
@@ -1854,7 +1940,7 @@
         if (lingering) lingering.then(() => endingDirect.calls.end(endingCallId, named));
         else endingDirect.calls.end(endingCallId, named);
       }
-    } else if (SERVER_GONE.has(reason)) {
+    } else if (NET_GONE.has(reason)) {
       // Разговор кончился, потому что сервер перестал его подтверждать. Ждать
       // его ответа на отбой нельзя: запрос к повисшему серверу не отвечает
       // вовсе, и надпись «сервер перестал подтверждать» человек увидел бы
@@ -1863,7 +1949,7 @@
       // отбоя, а не рядом с ним: строку закрывает первый дошедший, и отчёт,
       // обогнав отбой, записал бы конец как «человек».
       const named = endingCallId
-        ? makePageHost(null).send({ type: 'VOICE_CMD', callId: endingCallId, end: true, reason })
+        ? makePageHost(null).send(Object.assign({ type: 'VOICE_CMD', callId: endingCallId, end: true }, SERVER_GONE.has(reason) ? { reason } : {}))
         : Promise.resolve(null);
       named.catch(() => null).then(() => endCallOnServer(endingCallId)).catch(() => {});
     } else {
@@ -1938,6 +2024,8 @@
     // it (server hung up, link failed) — see ENDED_TEXT. The reason itself is
     // a machine word and never goes on screen.
     endedText(reason) { return endedText(reason, 'en'); },
+    // The cheap check «is the server there» before a try to go on after a lost link (wc-app.js).
+    reachable,
 
     get active() { return !closed; },
     get connecting() { return connecting; },
@@ -2009,7 +2097,30 @@
     // когда человек заговорит.
     cancel() { if (gem) return Promise.resolve(null); return sendServerCmd([{ type: 'response.cancel' }]); },
 
-    // ⚠️ NO settingsFields() ANY MORE — «Голос учителя» is the owner's control,
+    // Settings › Voice model (19.12.2026): the one voice row of the reader — which model talks. Not the voice it talks
+    // with (below): that stays the owner's.
+    async settingsFields() {
+      const F = global.LexSettingsFields;
+      const UI = global.WcUI;
+      if (!F || !UI) return [];
+      const known = new Set(VOICE_MODEL_CHOICES.map((c) => c[0]));
+      let cur = await WcStore.one(VOICE_MODEL_KEY, defaultVoiceModel());
+      const sel = UI.el('select#wc-voice-model', {
+        onchange: (e) => { chooseVoiceModel(e.target.value); },
+      }, VOICE_MODEL_CHOICES.map(([v, t]) => UI.el('option', { value: v, text: t, selected: v === cur })));
+      if (cur && !known.has(cur)) sel.appendChild(UI.el('option', { value: cur, text: cur, selected: true }));
+      // The account's choice, when it differs from the store (made on the iPhone): the row shows it as soon as it is read.
+      personalVoiceModel().then((mine) => {
+        if (!mine || mine === cur) return;
+        cur = mine;
+        if (!known.has(mine) && !sel.querySelector('option[value="' + mine + '"]')) sel.appendChild(UI.el('option', { value: mine, text: mine }));
+        sel.value = mine;
+        WcStore.set({ [VOICE_MODEL_KEY]: mine }).catch(() => {});
+      });
+      return [F.fieldNode({ label: 'Voice model', hint: 'Who talks when you press the voice button', control: sel })];
+    },
+
+    // ⚠️ NO VOICE-NAME FIELD — «Голос учителя» is the owner's control,
     // not the reader's, and this page was the only place it leaked out.
     //
     // Checked in the extension rather than assumed: the same select lives in

@@ -695,7 +695,7 @@
     clearTimeout(catchUpTimer);
     catchUpTimer = setTimeout(async () => {
       const moved = () => state.conversationId !== id || WcThread.isStreaming()
-        || !!(global.WcVoice && (WcVoice.active || WcVoice.connecting));
+        || !!(global.WcVoice && (WcVoice.active || WcVoice.connecting)) || voiceWaiting();
       if (moved()) return;
       const r = await WcBus.call('WC_LOAD_CONVERSATION', { id }).catch(() => null);
       if (!r || !r.ok || moved()) return;
@@ -717,7 +717,7 @@
     // Лента уже не про этот разговор: другая беседа, новый разговор или ответ
     // учителя текстом — их пузыри перерисовка снесла бы.
     const moved = () => state.conversationId !== id || WcThread.isStreaming()
-      || !!(global.WcVoice && (WcVoice.active || WcVoice.connecting));
+      || !!(global.WcVoice && (WcVoice.active || WcVoice.connecting)) || voiceWaiting();
     const check = async () => {
       if (moved()) return;
       const r = await WcBus.call('WC_LOAD_CONVERSATION', { id }).catch(() => null);
@@ -8825,7 +8825,10 @@
   // разговора — холостой ход; повторный stop() внутри WcVoice тоже холостой.
   // Уход из ПРИЛОЖЕНИЯ (вкладка, выход из аккаунта) — не отсюда, см. signOut.
   async function endVoiceOnLeave(reason) {
+    // Waiting for the network after a lost link: the wait ends, no card — the person left (iPhone: the same).
+    if (voiceWait && !(WcVoice.active || WcVoice.connecting)) { voiceWaitEnd(reason); return; }
     if (!(WcVoice.active || WcVoice.connecting)) return;
+    if (voiceWait) voiceWaitEnd(reason, { quiet: true });
     WcVoiceScreen.close();
     WcComposer.setVoiceActive(false);
     WcHeader.setVoiceActive(false);
@@ -8842,6 +8845,127 @@
   // its line and «Continue» under the talk, and its row says «connection lost» (docs/spec/30-voice.md, «Ошибки
   // разговора в ленте»). Other ends that the reader did not choose keep their toast.
   const VOICE_END_LOST = new Set(['client_gone', 'connection-failed', 'server_silent', 'listener_lost']);
+
+  // ── The link lost mid-talk: the voice waits for the network and goes on by itself ───────────────────────────────────
+  // (docs/spec/30-voice.md, «Веб и Мак: обрывы разговора»; the iPhone's rule since 18.12.2026 — VoiceSession+Resume.swift,
+  // VoicePause.) A talk whose link was lost — the relay socket closed not by us, the presence beat unconfirmed
+  // (server_silent), WebRTC failed (connection-failed), the browser offline (stopped here with 'connection-failed') —
+  // does not close: the voice controls stay, the line says «No connection — waiting…», the microphone hears nothing. The
+  // network comes back (the event 'online', or a try spaced out while the browser says it is there — it says so before
+  // the network works) — a cheap check that the server answers (WcVoice.reachable), then a NEW talk in the same chat,
+  // the same way a press starts one: its turns go on under the same line «Voice talk», the chat — with the phrase the
+  // person was saying — is its history. Tries 0.4 s after the network comes back, else 1, 2, 4, 8, 15, 30, 30 s apart
+  // (the iPhone's numbers); eight that failed, or two minutes with no talk, end the wait — the card «Connection lost ·
+  // Continue» under the talk. End (the cross), leaving the chat, the Mac app's window closing end the wait with no card;
+  // a refusal not about the network (balance, sign-in, microphone, another talk) ends it with its own line. listener_lost
+  // (the server cut the talk) goes to the card at once, as on the iPhone.
+  const VOICE_WAIT_REASONS = new Set(['connection-failed', 'client_gone', 'server_silent']);
+  const VOICE_RETRY_S = [0.4, 1, 2, 4, 8, 15, 30, 30];
+  const VOICE_WAIT_CAP_MS = 120000;
+  // { since, reason, convId, ptt, failures, trying, timer, cap, flushed } — the wait going on, or null. `var` and a
+  // function on purpose: the checks «a call goes on» far above (callGoes, catch-up) may ask before this line has run.
+  var voiceWait = null;   // eslint-disable-line no-var
+  function voiceWaiting() { return !!voiceWait; }
+  // A failure of a start that is the network's or the server's, not a refusal: worth another try.
+  const voiceStartTransient = (err) => {
+    if (global.WcMicCard && WcMicCard.isDenied(err)) return false;
+    const gate = err && err.gate;
+    return !gate || gate === 'generic' || gate === 'race' || gate === 'busy' || gate === 'no_listener' || navigator.onLine === false;
+  };
+  function voiceWaitBegin(o) {
+    voiceWait = { since: Date.now(), reason: o.reason, convId: o.convId, ptt: !!o.ptt, failures: 0, trying: false, timer: null, cap: null, flushed: o.flushed || null };
+    console.warn('[wc] voice: the link was lost (' + o.reason + ') — waiting for the network');
+    WcThread.endVoice({ pause: true });
+    WcVoiceScreen.waiting(true);
+    const w = voiceWait;
+    w.cap = setTimeout(() => { if (voiceWait === w && !w.trying) voiceWaitEnd('cap'); }, VOICE_WAIT_CAP_MS);
+    voiceWaitSchedule(false);
+  }
+  // The next try: at once (0.4 s) when the network has just come back, else spaced by the tries that failed.
+  function voiceWaitSchedule(now) {
+    const w = voiceWait;
+    if (!w || w.trying) return;
+    clearTimeout(w.timer);
+    w.timer = null;
+    if (w.failures >= VOICE_RETRY_S.length || Date.now() - w.since >= VOICE_WAIT_CAP_MS) { voiceWaitEnd('cap'); return; }
+    if (navigator.onLine === false) return;   // the event 'online' calls again
+    const delay = now ? VOICE_RETRY_S[0] : VOICE_RETRY_S[Math.min(w.failures, VOICE_RETRY_S.length - 1)];
+    w.timer = setTimeout(() => { if (voiceWait === w) voiceWaitTry(); }, delay * 1000);
+  }
+  async function voiceWaitTry() {
+    const w = voiceWait;
+    if (!w || w.trying) return;
+    clearTimeout(w.timer);
+    w.timer = null;
+    w.trying = true;
+    // The turns of the talk that broke reach the chat's memory before its history is read for the next.
+    if (w.flushed) await Promise.race([w.flushed, new Promise((r) => setTimeout(r, 3000))]);
+    const up = await WcVoice.reachable();
+    if (voiceWait !== w) return;
+    if (!up) { voiceWaitFailed('the server does not answer'); return; }
+    console.warn('[wc] voice: the network is back — the talk goes on (try ' + (w.failures + 1) + ')');
+    toggleVoice({ resume: 'wait', mode: w.ptt ? 'ptt' : 'live' });
+  }
+  // A try did not come up: wait on.
+  function voiceWaitFailed(why) {
+    const w = voiceWait;
+    if (!w) return;
+    w.trying = false;
+    w.failures++;
+    console.warn('[wc] voice: the talk did not go on (' + why + ', ' + w.failures + ') — waiting on');
+    if (!WcVoiceScreen.isOpen()) openVoiceScreen();
+    WcVoiceScreen.pushToTalk(w.ptt);
+    WcVoiceScreen.waiting(true);
+    WcComposer.setVoiceActive(true);
+    WcHeader.setVoiceActive(true);
+    voiceWaitSchedule(false);
+  }
+  // The talk is up again: the wait is over («Listening» follows).
+  function voiceWaitUp() {
+    const w = voiceWait;
+    if (!w) return;
+    clearTimeout(w.timer);
+    clearTimeout(w.cap);
+    voiceWait = null;
+    WcVoiceScreen.waiting(false);
+    console.warn('[wc] voice: the talk went on after the break');
+  }
+  // The wait ended without the talk going on. 'cap' — the card «Connection lost · Continue» under the talk; any other
+  // reason (End, leaving the chat, a refusal) — no card. o.quiet — a talk of the same press is going on (it takes the
+  // screen over), only the wait goes.
+  function voiceWaitEnd(why, o) {
+    const w = voiceWait;
+    if (!w) return;
+    clearTimeout(w.timer);
+    clearTimeout(w.cap);
+    voiceWait = null;
+    console.warn('[wc] voice: the wait for the network ended (' + why + ')');
+    if (o && o.quiet) return;
+    WcVoiceScreen.close();
+    WcComposer.setVoiceActive(false);
+    WcHeader.setVoiceActive(false);
+    WcThread.endVoice(why === 'cap' ? voiceLostCard(w.reason) : null);
+    if (why === 'cap') voiceLostShown();
+    reconcileAfterVoice(w.convId);
+  }
+  // The card stands in the feed of the talk's chat: a talk begun over the main page (the field over the dimming, or the
+  // voice button there) in which nothing was said has its chat not on the screen yet — the screen becomes that chat, as
+  // it does when the first words land (quickLanded), so the card is seen (V3 of the tester, 19.12.2026).
+  function voiceLostShown() {
+    if (quick && !quick.agent) quickCommit().catch(() => {});
+    else paintHome();
+  }
+  // The card «Connection lost · Continue»: its line says what happened (WcVoice.endedText), its button goes on — a
+  // fresh talk in the same chat; it did not come up — the card again (V2 of the tester, 19.12.2026).
+  function voiceLostCard(reason) {
+    return { lost: true, text: WcVoice.endedText(reason), onCallAgain: () => { toggleVoice({ resume: 'card', lostReason: reason }); } };
+  }
+  // The browser says the network went: a live talk is cut at once — its socket on the old path does not always fail by
+  // itself — and waits. Back: a waiting talk tries at once.
+  global.addEventListener('offline', () => {
+    if (WcVoice.active || WcVoice.connecting) WcVoice.stop({ reason: 'connection-failed' });
+  });
+  global.addEventListener('online', () => { if (voiceWait && !voiceWait.trying) voiceWaitSchedule(true); });
 
   // How much of Lex's spoken answer was heard (voice/spoken-clock.js) — for the talk going on, null between talks — and
   // what the cut-off mark needs: the talk's call and the uid of an answer.
@@ -8880,6 +9004,12 @@
       // она нужна тем случаям, где разговор кончился не крестиком, и повторный
       // вызов ничего не портит.
       onEnd: () => {
+        // Waiting for the network: the wait ends, no card (a try that is connecting is stopped below).
+        if (voiceWait) {
+          const trying = WcVoice.active || WcVoice.connecting;
+          voiceWaitEnd('manual', { quiet: trying });
+          if (!trying) return;
+        }
         // Pressed while Lex speaks: the answer stops where it was heard, «Interrupted» under it.
         cutVoiceAnswer('Interrupted');
         WcVoiceScreen.close();
@@ -8926,6 +9056,13 @@
       if (!WcVoiceScreen.isOpen()) openVoiceScreen();
       return;
     }
+    // The talk waits for the network: a press is «go on now» (the iPhone's «Continue»), not a fresh talk beside it.
+    const resume = (opts && opts.resume) || null;
+    if (voiceWait && resume !== 'wait') {
+      if (!WcVoiceScreen.isOpen()) { openVoiceScreen(); WcVoiceScreen.pushToTalk(voiceWait.ptt); WcVoiceScreen.waiting(true); }
+      if (!voiceWait.trying) voiceWaitTry();
+      return;
+    }
     const mySeq = ++voiceSeq;
     // A card «Lex can't hear you» of an earlier press goes: this press asks for the microphone again.
     if (global.WcMicCard) WcMicCard.hide();
@@ -8933,9 +9070,14 @@
     // сделал (человек нажал голос снова, пока уходил отчёт об отбое, — тот
     // конец экран не трогает). Прошлый разговор к этому мигу уже снесён, и
     // поздних расшифровок для его пузырей не будет: канал событий закрыт.
-    WcThread.endVoice();
+    // A try to go on after a lost link keeps the talk that broke open in the feed: the new turns go on under its line.
+    if (resume !== 'wait') WcThread.endVoice();
+    // Whether this talk came up («Listening»): a «Continue» of the card that never did puts the card back.
+    let cameUp = false;
 
-    openVoiceScreen();
+    if (!(resume === 'wait' && WcVoiceScreen.isOpen())) openVoiceScreen();
+    // A try of the wait says «Connecting…» like any start; it fails — «No connection — waiting…» again.
+    if (resume === 'wait') WcVoiceScreen.waiting(false);
     WcVoiceScreen.stage('mic');
     WcVoiceScreen.pushToTalk(ptt);
     WcComposer.setVoiceActive(true);
@@ -9050,7 +9192,10 @@
           // «брокер ответил», а не «связь поднята». Теперь ступень чеканит
           // announceReady() в wc-voice.js, по второму из двух настоящих
           // событий. Обратно сюда её не возвращать.
-          onStage: (s) => WcVoiceScreen.stage(s),
+          onStage: (s) => {
+            if (s === 'ready' && mySeq === voiceSeq) { cameUp = true; if (voiceWait) voiceWaitUp(); }
+            WcVoiceScreen.stage(s);
+          },
           onRemoteStream: (s) => WcVoiceScreen.meterRemote(s),
           onLocalStream: (s) => {
             WcVoiceScreen.meterLocal(s);
@@ -9119,17 +9264,32 @@
             // принадлежат новому разговору, и снимать их здесь нельзя —
             // крестик нажатия (onEnd) свой вид уже убрал.
             const lost = VOICE_END_LOST.has(reason);
-            if (!superseded && mySeq === voiceSeq) {
+            const mine = !superseded && mySeq === voiceSeq;
+            // The turns go to the chat's memory now: a talk that goes on after the wait reads its history from there.
+            const flushing = flushExchange();
+            // The link was lost with the voice controls up: wait for the network (a try of the wait that dropped
+            // before it came up — wait on). Only a talk that was up, as on the iPhone: a start that never came up, and a
+            // «Continue» of the card that never did, end with the card (below).
+            const waits = mine && VOICE_WAIT_REASONS.has(reason) && WcVoiceScreen.isOpen() && (cameUp || resume === 'wait');
+            if (mine) {
               // Lex was speaking when the talk ended: cut there («Connection lost» in red when the link went).
               if (voiceClock === clock) cutVoiceAnswer(lost ? 'Connection lost' : 'Interrupted', lost);
+            }
+            if (waits && voiceWait) voiceWaitFailed('the talk dropped before it came up: ' + reason);
+            else if (waits) voiceWaitBegin({ reason, convId, ptt, flushed: flushing });
+            else if (mine) {
+              // Any other end of a talk of the wait ends the wait (the server's own end: budget, time, signed out).
+              if (voiceWait) voiceWaitEnd(reason, { quiet: true });
               WcVoiceScreen.close();
               WcComposer.setVoiceActive(false);
               WcHeader.setVoiceActive(false);
-              WcThread.endVoice(lost ? { lost: true, text: WcVoice.endedText(reason), onCallAgain: () => { toggleVoice(); } } : null);
+              if (resume === 'card' && !cameUp && !VOICE_END_BY_READER.has(reason)) WcThread.voiceLostAgain(voiceLostCard(opts.lostReason || reason));
+              else WcThread.endVoice(lost ? voiceLostCard(reason) : null);
+              if (lost || (resume === 'card' && !cameUp && !VOICE_END_BY_READER.has(reason))) voiceLostShown();
             }
             if (clock) clock.stop();
             if (voiceClock === clock) voiceClock = null;
-            await flushExchange();
+            await flushing;
             if (reason && !VOICE_END_BY_READER.has(reason) && !(lost && !superseded)) toast(WcVoice.endedText(reason));
             // The debit is made by the server-side listener after the call
             // closes, so ask for the balance twice, like a text turn does.
@@ -9140,7 +9300,7 @@
             // доезжают.
             requestMoney({ settleMs: 30000 });
             if (turns) refreshConversations();
-            if (!superseded && !/^gate-/.test(String(reason || ''))) reconcileAfterVoice(convId);
+            if (!superseded && !waits && !/^gate-/.test(String(reason || ''))) reconcileAfterVoice(convId);
             // An order chat drew nothing of the server while the conversation went on: now it
             // reads the chat — what the client wrote meanwhile, the spoken turns in its look.
             if (!superseded && profiChat && state.conversationId === convId) refreshProfiChat().catch(() => {});
@@ -9150,10 +9310,23 @@
         },
       });
     } catch (err) {
+      if (clock) clock.stop();
+      // A try of the wait that did not come up for the network's or the server's sake: wait on, the controls stay.
+      if (resume === 'wait' && voiceWait && mySeq === voiceSeq && voiceStartTransient(err)) { voiceWaitFailed(String((err && err.message) || err)); return; }
+      if (resume === 'wait' && voiceWait) voiceWaitEnd('refused', { quiet: true });
       WcVoiceScreen.close();
       WcComposer.setVoiceActive(false);
       WcHeader.setVoiceActive(false);
-      if (clock) clock.stop();
+      if (resume === 'wait') WcThread.endVoice();
+      // «Continue» of the card did not bring the talk up — the server or the network is still not there: the card
+      // again, with the same words, so the person can press again (V2 of the tester, 19.12.2026). No toast: the card
+      // says it.
+      if (resume === 'card' && voiceStartTransient(err)) {
+        console.warn('[wc] voice: «Continue» did not bring the talk up —', (err && err.message) || err);
+        WcThread.voiceLostAgain(voiceLostCard(opts.lostReason || 'connection-failed'));
+        voiceLostShown();
+        return;
+      }
       // The microphone was refused: the card over the message box says where to turn it on (wc-mic-card.js);
       // «Check again» starts the talk once it is given.
       if (global.WcMicCard && WcMicCard.isDenied(err)) { WcMicCard.show({ onAgain: () => { toggleVoice(opts); } }); return; }
@@ -10064,7 +10237,7 @@
   let pageNewStamp = null;
   const builtStamp = () => (global.WC_BUILD && global.WC_BUILD.stamp ? String(global.WC_BUILD.stamp) : '');
   const shellTakesPage = () => !!(global.__lexShell && global.__lexShell.page);
-  const callGoes = () => !!(global.WcVoice && (global.WcVoice.active || global.WcVoice.connecting));
+  const callGoes = () => !!(global.WcVoice && (global.WcVoice.active || global.WcVoice.connecting)) || voiceWaiting();
   // Something the person is putting together and has not sent: words, a file, a recording or a voice draft in the one
   // field of the chats (WcComposer, WcAttach), or a field he is typing in right now (the focus is in it and it holds
   // words: a rename, a search, a page of Docs). A field that merely shows text with no focus does not hold the reload.

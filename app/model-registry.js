@@ -880,6 +880,19 @@
       voiceDefault: true,
     },
     {
+      // Gemini Live Duplex 1 — the full-duplex voice of Google (2026-12-19, Gennady: «Давай попытаемся её внедрить»):
+      // it listens and speaks at once, says «угу» while he speaks and does not take every pause as the end of his phrase.
+      // Another protocol — the Live Interactions API — so it goes through the server always, where one bridge
+      // (supabase/functions/_shared/duplex-live.ts) turns it into the frames the devices know; the devices do not change.
+      // aistudio.google.com/docs/pricing, checked 2026-12-19: $0.09 a minute of connected time (silence too) plus its
+      // thinking at text 1.50 / 7.50 per 1M tokens; public.models carries the time as audio input at $60 per 1M
+      // (25 tokens a second, migration duplex_live_voice.sql). Optimized for English; Russian was understood and answered
+      // well on the probe (dev-tools/duplex-probe.mjs). Not here: push-to-talk proper (zeros between presses), typed text
+      // mid-call, a barge-in event.
+      id: 'gemini-live-duplex-1', apiModel: 'gemini-live-duplex-1',
+      provider: 'google', type: 'voice', label: 'Duplex ♪ (Gemini Live Duplex 1)',
+    },
+    {
       // Gemini 3.8 Live Extended Thinking — the second Google voice since
       // 2026-11-14 (Gennady: "подключить 3.8 Live Extended Thinking"); the
       // default stays 3.8 Live. Same price table as 3.8 Live (aistudio.google.com
@@ -1695,6 +1708,7 @@
     'gpt-realtime-2.1-mini': 4096,                          // apiModel of 'gpt-realtime-mini' since 2026-07-12
     'gemini-3.8-live': 65536,                               // id === apiModel; Google's model page, 2026-11-14
     'gemini-3.8-live-extended-thinking': 65536,             // id === apiModel; Google's model page, 2026-11-14
+    'gemini-live-duplex-1': 65536,                          // id === apiModel; GET models/gemini-live-duplex-1, 2026-12-19
     'gemini-3.1-flash-live-preview': 65536,                 // id === apiModel for this one
     'gemini-live-2.5-flash-native-audio': 8192,             // UI id
     'gemini-2.5-flash-native-audio-preview-09-2025': 8192,  // its apiModel

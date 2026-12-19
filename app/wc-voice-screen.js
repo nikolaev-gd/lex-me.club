@@ -67,8 +67,13 @@
   // Lex can't hear you» (the button is inverted too). Neither is commentary: each says why Lex does not hear.
   let linkDown = false;
   let micOff = false;
+  // The link of the talk was lost and the page waits for the network to go on by itself (wc-app.js, the wait of the voice;
+  // docs/spec/30-voice.md, «Веб и Мак: обрывы разговора»): «No connection — waiting…», the word of the iPhone's voice
+  // screen (VoiceTalk.swift, .waiting). The microphone hears nothing meanwhile — its button is dim and does nothing.
+  let waitingNet = false;
   function paintHeld() {
     if (!nodes.status) return false;
+    if (waitingNet) { stopFade(); nodes.status.replaceChildren(...connecting('No connection \u2014 waiting\u2026')); nodes.status.classList.remove('is-gone'); return true; }
     if (linkDown) { stopFade(); nodes.status.replaceChildren(...connecting('Reconnecting…')); nodes.status.classList.remove('is-gone'); return true; }
     if (micOff) { stopFade(); nodes.status.textContent = 'Mic is off. Lex can\u2019t hear you'; nodes.status.classList.remove('is-gone'); return true; }
     return false;
@@ -163,6 +168,7 @@
       open = false;
       held = false;
       linkDown = false;
+      waitingNet = false;
       micOff = false;
       stopFade();
       if (host) { host.hidden = true; host.replaceChildren(); }
@@ -218,6 +224,19 @@
       nodes.status.classList.remove('is-gone');
       fadeSoon();
     },
+
+    // The wait for the network after a lost link (true) and its end (false): a try to go on is starting (its stages say
+    // «Connecting…» over it) or the talk ended. The status line holds the word; the microphone button is dim and inert.
+    waiting(on) {
+      waitingNet = !!on;
+      if (nodes.mic) {
+        nodes.mic.classList.toggle('is-connecting', waitingNet);
+        nodes.mic.disabled = waitingNet;
+      }
+      if (paintHeld() || !nodes.status) return;
+      nodes.status.classList.add('is-gone');
+    },
+    isWaiting() { return waitingNet; },
 
     // Заглушка, и она должна ею остаться. Строка над кнопками есть (см. шапку
     // и stage()), но пишет в неё ТОЛЬКО stage() — по ступеням соединения.
