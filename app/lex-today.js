@@ -166,12 +166,16 @@
           });
         }
         if (r.kind === 'questions') {
-          // The section's sign, its title and the last question; a section has a dot, never a number (В7.48).
+          // The section's sign, its name (the one of its entry and its block, «Ждёт тебя») with the number of its queue
+          // (the row's `unread` is lex_em_questions_waiting — the count of its screen, flow_feed.sql) and the last question;
+          // its dot is yellow while a question waits, read or not (lex_unread.waiting).
+          const n = Math.max(0, Math.floor(Number(r.unread) || 0));
           return S.row({
             chat: true,
             lead: S.sectionFace('questions', { size: 48 }),
-            title: 'Questions', sub: oneLine(r.sub), time: at(r),
-            onClick: () => deps.openQuestions(from), unread: { section: 'questions' },
+            title: n > 0 ? `${S.ENTRY_TITLES.questions} · ${n}` : S.ENTRY_TITLES.questions,
+            sub: oneLine(r.sub), time: at(r),
+            onClick: () => deps.openQuestions(from), unread: { waits: 'questions' },
           });
         }
       } catch (e) {
@@ -188,9 +192,12 @@
     }
     function waitingCard(w) {
       const rows = (Array.isArray(w.rows) ? w.rows : []).map(waitLine).filter(Boolean);
-      const count = Number.isFinite(Number(w.count)) ? Number(w.count) : rows.length;
+      // The number of «Your move» is its rows (19.12.2026): the same as «Show all N», whatever an older server sums.
+      const count = rows.length;
       return S.todayCard({
-        title: 'Waiting for you', count, rows, empty: 'Nothing is waiting for you.', fold: FOLD, open,
+        // «Your move» (19.12.2026): the people without an answer, New orders, the agents, the row «Ждёт тебя»; its number —
+        // its rows (today-parts.ts waitingPart). «Ждёт тебя» is the queue of questions alone, with its own number on its row.
+        title: 'Your move', count, rows, empty: 'Nothing needs your move.', fold: FOLD, open,
         onToggle: (on) => { open = on; },
       });
     }

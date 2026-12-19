@@ -258,7 +258,15 @@
   // the signal «unread»). Every number on the page is a slot that names what it counts, and a new answer
   // repaints them all in place: no list has to be drawn again for it. The host of a slot (an element with
   // data-unread-host — a line, a chat of the list Chats, a button of a section) gets the class has-count.
-  let unreadNow = { chats: {}, orders: {}, sections: {}, lex: [], ask: [] };
+  let unreadNow = { chats: {}, orders: {}, sections: {}, lex: [], ask: [], waiting: {} };
+  // What waits for Gennady, not what is unread (lex_unread.waiting, zhdet_tebya_odna_pravda.sql, 19.12.2026): the
+  // questions of «Ждёт тебя» that wait now — the count of its screen. Its dot (a slot `{ waits: 'questions' }`: the place of
+  // the sidebar, the entry of the drawer, its line in «Your move») stands while one waits, read or not; a server before the
+  // key — the unread of the section, as before.
+  const waitingOf = (id) => {
+    const w = unreadNow.waiting || {};
+    return Object.prototype.hasOwnProperty.call(w, id) ? Math.max(0, Math.floor(Number(w[id]) || 0)) : Math.max(0, Math.floor(Number(unreadNow.sections[id]) || 0));
+  };
   // The chats whose last unread word is an answer of Lex (lex_unread.lex, status_dot_lex_last.sql): their line shows the
   // blue status dot «done» in place of the number of the person (Gennady, 05.12.2026: «если ответила моделька —
   // точечка, если ответил человек — число»). The key stands by itself: an answer counts in no number while the position
@@ -278,6 +286,8 @@
     if (!what) return 0;
     const n = what.chat != null ? unreadNow.chats[what.chat]
       : what.order != null ? unreadNow.orders[what.order]
+      : what.waits != null ? waitingOf(what.waits)
+      : typeof what.dot === 'function' ? (what.dot() ? 1 : 0)
         : what.section != null ? Math.max(Number(unreadNow.sections[what.section]) || 0, Number(ownSections[what.section]) || 0) : 0;
     return Number(n) > 0 ? Math.floor(Number(n)) : 0;
   }
@@ -287,7 +297,8 @@
   function paintCount(slot) {
     const d = slot.dataset;
     let n = unreadOf(d.unreadChat != null ? { chat: d.unreadChat }
-      : d.unreadOrder != null ? { order: d.unreadOrder } : { section: d.unreadSection });
+      : d.unreadOrder != null ? { order: d.unreadOrder } : d.unreadWaits != null ? { waits: d.unreadWaits }
+        : typeof slot.__dot === 'function' ? { dot: slot.__dot } : { section: d.unreadSection });
     const dot = d.dot != null;
     // the number of a line whose last unread word is Lex's: its status dot says «done» instead
     if (d.unreadLex != null && lexLast(d.unreadLex)) n = 0;
@@ -308,6 +319,9 @@
     if (!what.number) slot.dataset.dot = '';
     if (what.chat != null) slot.dataset.unreadChat = String(what.chat);
     else if (what.order != null) slot.dataset.unreadOrder = String(what.order);
+    else if (what.waits != null) slot.dataset.unreadWaits = String(what.waits);
+    // a dot of its own rule (the places of the drawer: the same dot as their row in the sidebar), asked at every repaint
+    else if (typeof what.dot === 'function') { slot.__dot = what.dot; slot.dataset.unreadDot = ''; }
     else slot.dataset.unreadSection = String(what.section || '');
     paintCount(slot);
     return slot;
@@ -645,7 +659,9 @@
     const lex = Array.isArray(u.lex) ? u.lex : unreadNow.lex || [];
     const ask = Array.isArray(u.ask) ? u.ask : Array.isArray(u.lex) ? [] : unreadNow.ask || [];
     const marksWas = textOfMarks(unreadNow);
-    unreadNow = { chats: u.chats || {}, orders: u.orders || {}, sections: u.sections || {}, lex, ask };
+    // a change made here that does not name `waiting` (a chat read, a tab marked read) keeps the server's last word on it
+    const waiting = u.waiting && typeof u.waiting === 'object' ? u.waiting : unreadNow.waiting || {};
+    unreadNow = { chats: u.chats || {}, orders: u.orders || {}, sections: u.sections || {}, lex, ask, waiting };
     lexNow = new Set(lex.map(String));
     askNow = new Set(ask.map(String));
     seedLive(u.live);
@@ -659,7 +675,7 @@
     keepHeld();
     // Only the slots of the unread.
     const slots = '.lex-section-count[data-unread-chat], .lex-section-count[data-unread-order], '
-      + '.lex-section-count[data-unread-section]';
+      + '.lex-section-count[data-unread-section], .lex-section-count[data-unread-waits], .lex-section-count[data-unread-dot]';
     if (typeof document !== 'undefined') document.querySelectorAll(slots).forEach(paintCount);
     // The status dots that say «done» while their chat is unread (В7.136) follow the same numbers.
     if (typeof document !== 'undefined') document.querySelectorAll('.lex-status-dot[data-status-unread], .lex-status-dot[data-status-lex]').forEach(paintStatus);
@@ -1886,7 +1902,9 @@
       icon.appendChild(Array.isArray(s.mark) ? markSvg(s.mark, 20, 2) : sectionMark(s.id, 20));
       b.append(icon, make('span', 'lex-entry-title', ENTRY_TITLES[s.id] || s.title || s.id));
       b.dataset.unreadHost = '';
-      const num = count({ section: s.id });
+      // s.slot — what its dot follows, given by the caller (the places of the drawer, wc-app.js paintDrawerPlaces); else
+      // «Ждёт тебя» — while a question waits (lex_unread.waiting), the other sections — while something is unread
+      const num = count(s.slot || (s.id === 'questions' ? { waits: 'questions' } : { section: s.id }));
       b.appendChild(num);
       b.classList.toggle('has-dot', !num.hidden);
       host.appendChild(b);
@@ -2065,7 +2083,7 @@
     : (SPACE_ICONS.includes(icon) && PAGE_MARKS[icon]) || PAGE_MARKS.space);
 
   global.LexSection = { createFrame, frameOf, peers, row, listTime, markRead, moreButton, openMenu, iconButton, gearButton, make, button, newOpId, keep,
-    count, setUnread, setSectionUnread, unread, iconShares, onMarks, askLast, holdRead, readDone, readFailed, readHeld, readAnswer, answerDone, answerHeld, lexLast, unreadAtRead, readHorizon, isImportant, markImportant, chatUnread, isMuted, markMuted, isAgentMuted, markAgentMuted,
+    count, setUnread, setSectionUnread, unread, waitingOf, iconShares, onMarks, askLast, holdRead, readDone, readFailed, readHeld, readAnswer, answerDone, answerHeld, lexLast, unreadAtRead, readHorizon, isImportant, markImportant, chatUnread, isMuted, markMuted, isAgentMuted, markAgentMuted,
     draft, setDrafts, paintDrafts, AGAIN_MS,
     splitTitle, MARKS, markSvg, sectionMark, agentFace, sectionFace, agentState, agentRow, statusDot, agentStatus, chatDot, chatStatusDot, statusRepaint: paintStatus, chatLive, hearChat, isLive, isQueued,
     // Lex writes an answer or a turn waits in the queue in any chat of the account (any window, any device); fn — called when none does any more.

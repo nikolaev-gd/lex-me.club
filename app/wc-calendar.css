@@ -27,6 +27,9 @@
 .wc-cal-pill:hover { background: var(--bg-raised); }
 .wc-cal-pill:focus-visible { outline: 2px solid var(--line-strong); outline-offset: 2px; }
 .wc-cal-face { display: flex; flex: 0 0 auto; }
+/* The face is a drawing with fills alone: the stroke the buttons of a head give their icons (1.9 in a block) must not
+ * reach it — it drew a white frame cut at the edges and smeared the number (QA 19.12.2026). */
+.wc-cal-face svg, .wc-cal-face svg * { stroke: none; }
 .wc-cal-face-ground { fill: var(--bg-raised); }
 .wc-cal-face-band { fill: var(--fg); }
 .wc-cal-face-num { fill: var(--fg); font-variant-numeric: tabular-nums; }
@@ -37,6 +40,9 @@
 /* ── The frame ────────────────────────────────────────────────────────────────────────────────────────────── */
 .wc-cal .lex-section-body.wc-cal-body { padding: 0; overflow-y: auto; }
 .wc-cal-root { display: flex; flex-direction: column; min-width: 0; padding: 8px 16px 24px; }
+/* A tile at least 720 wide (WIDE_MONTH): the day and the week take the width of the tile as the month does — the strip,
+ * the scale and the lists from 16 to 16, not a column of 720 in the middle (QA 19.12.2026, «как соседние блоки»). */
+.wc-cal-root.is-broad { max-width: none; margin: 0; }
 .wc-cal-root.is-month.is-wide { max-width: none; height: 100%; margin: 0; padding-bottom: 16px; box-sizing: border-box; }
 .wc-cal-view { position: relative; display: flex; flex-direction: column; min-height: 0; }
 .wc-cal-root.is-month.is-wide > .wc-cal-view { flex: 1 1 auto; }
@@ -66,7 +72,8 @@
   font-variant-numeric: tabular-nums; transform: translateY(-50%);
 }
 .wc-cal-ht.is-now { z-index: 2; color: var(--attention); font-weight: 600; }
-.wc-cal-nowl { position: absolute; left: 40px; right: 0; z-index: 4; height: 2px; background: var(--attention); pointer-events: none; }
+/* «Now» goes under the blocks of the meetings (z 2 < 3), not over their words (QA of train 84, 19.12.2026). */
+.wc-cal-nowl { position: absolute; left: 40px; right: 0; z-index: 2; height: 2px; background: var(--attention); pointer-events: none; }
 /* A block as the widget's (В7.43 «блок шкалы»): solid `--accent`, no frame, no radius, the text `--accent-fg`; the time
  * 11/600 at 0,75 over the name 13/600; lower than 34 — one line «14:30 Елена · обучение ИИ». */
 .wc-cal-dblk.is-band {

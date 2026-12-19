@@ -1069,7 +1069,7 @@
       pillWords.textContent = view === 'year' ? String(selected.getFullYear())
         : `${MONTH[selected.getMonth()]}${selected.getFullYear() !== now.getFullYear() || (view === 'month' && wideMonth) ? ` ${selected.getFullYear()}` : ''}`;
       pill.setAttribute('aria-label', `${pillWords.textContent}. Views`);
-      root.className = `wc-cal-root is-${view}${view === 'month' && wideMonth ? ' is-wide' : ''}`;
+      root.className = `wc-cal-root is-${view}${view === 'month' && wideMonth ? ' is-wide' : ''}${wideMonth ? ' is-broad' : ''}`;
       strip.hidden = view === 'month' || view === 'year';
       if (!strip.hidden) paintStrip(now);
       const scrollTop = frame.body.scrollTop;
@@ -1167,12 +1167,16 @@
       sc.style.height = `${(to - from) * H + 2}px`;
       const nowH = sameDay(now, day) ? hoursOfDay(now, day) : null;
       const showNow = nowH != null && nowH >= from && nowH <= to;
+      // «Now» takes the place of one hour's label only — the nearest, and only when they would touch (a label is 16 high):
+      // the hour on the other side stays (QA of train 84, 19.12.2026: «2:45» hid «3:00» and stood on «2:00»).
+      const nearH = showNow ? Math.round(nowH) : null;
+      const hideH = showNow && Math.abs((nowH - nearH) * H) < 16 ? nearH : null;
       for (let h = from; h <= to; h++) {
         const y = (h - from) * H;
         const line = make('div', 'wc-cal-hl');
         line.style.top = `${y}px`;
         sc.appendChild(line);
-        if (showNow && Math.abs((nowH - h) * H) < 14) continue;
+        if (h === hideH) continue;
         const t = make('span', 'wc-cal-ht', `${h % 24}:00`);
         t.style.top = `${y}px`;
         sc.appendChild(t);

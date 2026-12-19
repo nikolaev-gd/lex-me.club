@@ -683,12 +683,14 @@
         onClick: () => deps.showBot(), unread: { chat: '__lex_profi_bot__', number: true },
       });
     }
-    // «Questions»: the sign of the section, the last question; a section has a dot, never a number (В7.48).
+    // «Ждёт тебя» (the feed of questions): the sign of the section, the last question; a section has a dot, never a number
+    // (В7.48). Its name is the one of its entry, its block and the iPhone's row (LexSection.ENTRY_TITLES; QA 19.12.2026: the
+    // row said «Questions» and opened a block named «Ждёт тебя»).
     function questionsRow(r) {
       return S.row({
         chat: true,
         lead: face(() => S.sectionFace('questions', { size: 48 })),
-        title: 'Questions', sub: oneLine(r.sub), time: S.listTime(r.at),
+        title: S.ENTRY_TITLES.questions, sub: oneLine(r.sub), time: S.listTime(r.at),
         onClick: () => deps.openQuestions(), unread: { section: 'questions' },
       });
     }

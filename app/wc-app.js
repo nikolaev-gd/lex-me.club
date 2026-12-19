@@ -1772,7 +1772,7 @@
     return list.filter((s) => s && s.id && (s.id !== 'news' || hasSection('news'))).map((s) => ({
       key: s.id, name: s.id === 'today' ? 'Main' : s.name, own: !!s.own,
       mark: PLACE_MARK[s.id] || (s.id === 'people' ? S.PAGE_MARKS.people : s.id === 'agents' || s.id === 'docs' || s.id === 'news' ? S.MARKS.section[s.id] : S.spaceMark(s.icon)),
-      dot: s.id === 'people' ? peopleDot : s.id === 'wait' ? Number(u.questions) > 0 : s.id === 'agents' || s.id === 'news' ? Number(u[s.id]) > 0 : false,
+      dot: s.id === 'people' ? peopleDot : s.id === 'wait' ? S.waitingOf('questions') > 0 : s.id === 'agents' || s.id === 'news' ? Number(u[s.id]) > 0 : false,
     }));
   }
   let panel = null;
@@ -1904,14 +1904,13 @@
     const sig = JSON.stringify(list.map((p) => [p.key, p.name, !!p.dot]));
     if (sig === drawerSig && host._entries) return host._entries;
     drawerSig = sig;
-    const api = S.entries(host, list.map((p) => ({ id: `place:${p.key}`, title: p.name, mark: Array.isArray(p.mark) ? p.mark : undefined })),
+    // Each place's dot follows the same rule as its row in the sidebar (placesNow), asked again at every repaint of the
+    // numbers: «Ждёт тебя» — a question waits (LexSection.waitingOf), the rest — their unread. A slot of the section
+    // `place:<key>` counted nothing, and the first answer of the numbers put every dot out (QA of train 84, F1).
+    const dotOf = (key) => () => !!(placesNow().find((x) => x.key === key) || {}).dot;
+    const api = S.entries(host, list.map((p) => ({ id: `place:${p.key}`, title: p.name, mark: Array.isArray(p.mark) ? p.mark : undefined,
+      slot: p.key === 'wait' ? { waits: 'questions' } : { dot: dotOf(p.key) } })),
       (id) => openPlaceNarrow(String(id).slice(6)));
-    list.forEach((p) => {
-      const b = host.querySelector(`.lex-entry[data-section="place:${CSS.escape(p.key)}"]`);
-      const dot = b && b.querySelector('.lex-section-count');
-      if (dot) { dot.classList.add('is-dot'); dot.textContent = ''; dot.hidden = !p.dot; }
-      if (b) b.classList.toggle('has-dot', !!p.dot);
-    });
     if (typeof paintDock === 'function') paintDock();
     return api;
   }
