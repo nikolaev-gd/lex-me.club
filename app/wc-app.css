@@ -3276,3 +3276,8 @@ html[data-lex-embed] .wc-waiting { padding-top: var(--lex-head-over, 0px); }
  * in the frame of a chat of that block the pocket is told as --lex-notch-x (wc-board-live.js notchIn). */
 .lex-block.has-notch .wc-quick-capsule { right: max(60px, calc((100% - 720px) / 2 + 16px)); }
 html[data-lex-embed][style*="--lex-notch-x"] .wc-quick-capsule { right: max(calc(var(--lex-notch-x) + 8px), calc((100% - 720px) / 2 + 16px)); }
+/* The capsule «microphone · voice · New chat» floats over the end of what scrolls (QA of train 84, F3: the Send of the last
+ * order of a chat of Profi.ru stood under it): at the end of the scroll the last thing stands above it — a room of 72 at
+ * the end of the turns and of a section's body while the capsule is shown (wc-quick.js marks .has-quick-capsule). */
+.wc-main.has-quick-capsule .wc-turns::after { content: ""; display: block; height: 72px; }
+.wc-main.has-quick-capsule .wc-section-host .lex-section-body::after { content: ""; display: block; height: 72px; flex: 0 0 auto; }

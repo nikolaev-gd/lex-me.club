@@ -6701,7 +6701,9 @@
       if (!toMain()) toast('This window shows its own space only.', { error: true });
       return;
     }
-    if (!(boardWindow && panelMq.matches)) { toast('Places stand on a wide window.', { error: true }); return; }
+    // a narrow window opens what the place shows, on the whole screen — as its entry in the drawer (QA of train 84:
+    // ?go=place/wait at 1000 said «Places stand on a wide window.»)
+    if (!(boardWindow && panelMq.matches)) { if (boardWindow && !embed) { openPlaceNarrow(id).catch(() => null); return; } toast('Places stand on a wide window.', { error: true }); return; }
     if (sectionOn || mode !== 'today') await ontoBoard(() => true);
     goSpace(id);
   }

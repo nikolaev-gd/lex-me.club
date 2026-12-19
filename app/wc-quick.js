@@ -102,6 +102,8 @@
       if (!els) return;
       els.capsule.hidden = !on || shown;
       els.voice.hidden = !!(opts && opts.voice === false);
+      // what scrolls under the capsule ends above it (wc-app.css .has-quick-capsule: the last order's Send stood under it)
+      if (els.main) els.main.classList.toggle('has-quick-capsule', !els.capsule.hidden);
     },
     open(opts) {
       if (!els) return;
