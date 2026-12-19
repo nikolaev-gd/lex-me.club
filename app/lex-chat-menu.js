@@ -123,12 +123,16 @@
 
   // A right click with a mouse; a hold with a finger (the page on a touch screen has no right
   // button). A browser that also sends a right click after a hold does not open the menu twice.
+  // The menu is the line's newest drawing (19.12.2026, Gennady: Unpin on Юля did nothing — the list drawn again kept this
+  // node in place for another chat, LexBlocks.putRows, and the right click still opened the menu of the chat that stood
+  // there before: Ирек was unpinned). A kept node takes `__lexChatMenu` of the fresh drawing, so every press reads it then.
   function attach(row, get) {
     if (!row || typeof get !== 'function') return;
     row.__lexChatMenu = get;
     let finger = false;
+    const now = () => (typeof row.__lexChatMenu === 'function' ? row.__lexChatMenu : get)();
     const show = (at) => {
-      const o = get();
+      const o = now();
       if (o) open({ ...o, row, at });
     };
     row.addEventListener('pointerdown', (e) => { finger = e.pointerType === 'touch' || e.pointerType === 'pen'; }, true);
@@ -147,7 +151,7 @@
         show(null);
       }
     });
-    if (global.LexChatWindow) global.LexChatWindow.wire(row, () => { const o = get(); return (o && o.window) || null; });
+    if (global.LexChatWindow) global.LexChatWindow.wire(row, () => { const o = now(); return (o && o.window) || null; });
   }
 
   // Delete chat asks first; the text says what goes and what stays.

@@ -300,7 +300,10 @@
   function arrange(rows, seats, tier) {
     return rows.map((r, i) => {
       const live = tier(r);
-      const s = seats && live !== TIER.pinned ? seats.get(idOf(r)) : null;
+      // a pinned seat holds nothing: a row unpinned since the opening leaves the pinned ones at once, as a row pinned comes
+      // up at once (19.12.2026, «every item does what it says»: Unpin left the row among the pinned until the next opening)
+      const s0 = seats && live !== TIER.pinned ? seats.get(idOf(r)) : null;
+      const s = s0 && s0.tier !== TIER.pinned ? s0 : null;
       const t = s && s.at === (r.at || null) ? Math.min(s.tier, live) : live;
       return { r, i, t };
     }).sort((a, b) => a.t - b.t || a.i - b.i).map((x) => x.r);
@@ -753,11 +756,13 @@
     function dressed(line, force) {
       if (!line || (place !== 'drawer' && !force)) return line;
       for (const old of line.querySelectorAll(':scope > .wc-conv-more, :scope > .lex-section-more')) old.remove();
-      const get = line.__lexChatMenu;
-      if (typeof get === 'function' && global.LexChatMenu) {
+      if (typeof line.__lexChatMenu === 'function' && global.LexChatMenu) {
+        // the menu of the line's newest drawing, read at the press: a node kept in place under a fresh drawing
+        // (LexBlocks.putRows) takes the fresh `__lexChatMenu` (lex-chat-menu.js attach)
         const b = S.button('lex-section-more lex-flow-row-more', null, (e) => {
           if (e) e.stopPropagation();
-          const o = get();
+          const get = line.__lexChatMenu;
+          const o = typeof get === 'function' ? get() : null;
           if (!o) return;
           const r = b.getBoundingClientRect();
           global.LexChatMenu.open({ ...o, row: line, at: { x: r.left, y: r.bottom } });

@@ -1504,6 +1504,9 @@
       // Long press on the round button chooses how talking works; a plain tap
       // does it.
       const voicePress = onLongPress(elVoice, (e) => voiceModeMenu(e.currentTarget || elVoice));
+      // a right click (Ctrl and the button of a Mac's mouse) is the mouse's long press, as at the microphone and Send
+      // (19.12.2026, «every item does what it says»: the right click on the voice opened nothing)
+      elVoice.addEventListener('contextmenu', (e) => { e.preventDefault(); voiceModeMenu(elVoice); });
       elVoice.addEventListener('click', () => {
         if (voicePress.didFire()) return;
         hooks.onVoice({ mode: voiceMode });

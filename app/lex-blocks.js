@@ -439,8 +439,21 @@
       nodes.forEach((n, i) => adoptOwn(n, was[i]));
       return true;
     }
-    const out = nodes.map((n, i) => (keepRow(was[i], n) ? was[i] : n));
-    if (out.some((n, i) => n === was[i])) {
+    // A row of a chat is kept only for the same chat (`data-flow-key`), wherever it stood: a row moved is moved, never
+    // written over another chat's node in its place — the node keeps the handlers of the chat it was drawn for (19.12.2026:
+    // Unpin on Юля unpinned Ирек, who stood there before). A row with no key keeps the node in its place, as before.
+    const keyOf = (x) => (x && x.nodeType === 1 && x.dataset && x.dataset.flowKey) || '';
+    const byKey = new Map();
+    for (const x of was) if (keyOf(x) && !byKey.has(keyOf(x))) byKey.set(keyOf(x), x);
+    const used = new Set();
+    const out = nodes.map((n, i) => {
+      const k = keyOf(n);
+      const old = k ? byKey.get(k) : (keyOf(was[i]) ? null : was[i]);
+      if (!old || used.has(old) || !keepRow(old, n)) return n;
+      used.add(old);
+      return old;
+    });
+    if (used.size) {
       for (const x of was) if (!out.includes(x)) x.remove();
       out.forEach((n, i) => { if (box.childNodes[i] !== n) box.insertBefore(n, box.childNodes[i] || null); });
       while (box.childNodes.length > out.length) box.lastChild.remove();
