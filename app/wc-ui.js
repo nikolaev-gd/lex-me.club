@@ -45,6 +45,8 @@
   // Icons are inline SVG path data so the page stays one HTTP request and works
   // from a file:// URL inside a native shell.
   const ICONS = {
+    // Activity of an agent: the same clock as its button in the head (wc-board-unit.js CLOCK_D)
+    clock: 'M12 7v5l3 2M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z',
     // «Open in new window» (lex-chat-window.js item, wc-docs.js): a window with its bar.
     window: 'M4 5h16v14H4zM4 9h16',
     pencil: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z',

@@ -163,6 +163,7 @@
         ghostOf: (spec, node) => (deps.ghostOf ? deps.ghostOf(spec, node) : null),
         markOf: (b) => markOf(asShown(b)),
         canClose: (b, l) => canCloseIn(sp, b, l),
+        hasMenu: (b) => (deps.hasMenu ? deps.hasMenu(b.id, sp) : true),
         rowsAgain: () => { if (sp === place && isOn()) engine.refresh(); },
         carrying: (on) => { if (deps.carrying) deps.carrying(on); },
         lex: {

@@ -1430,12 +1430,14 @@
       const u = units.get(slotOf(id));
       if (!u || !u.el || !u.el.isConnected || !d.openAsBlock) return [];
       const out = [];
-      // A head too narrow for the clock of Activity (agentCol): the same screen from ⋯.
-      const L = u.lay && u.lay.vis.find((x) => x.kind === 'agent');
+      // A head too narrow for the clock of Activity (agentCol): the same screen from ⋯. Only of an agent picked: the blank
+      // column «Pick an agent in the list» (wc-board-nav.js, key null) has no Activity — the item did nothing there (the
+      // press pass of opis-desktop.mjs, 19.12.2026; one item — one act)
+      const L = u.lay && u.lay.vis.find((x) => x.kind === 'agent' && x.key && !x.blank);
       const clock = u.el.querySelector('.lex-unit-agent-tools > button');
       if (L && (!clock || clock.offsetTop > clock.parentNode.offsetTop + 10)) {
         const a = agentOf(L.key) || { key: L.key, name: L.key };
-        out.push({ label: 'Activity', onSelect: () => toggleScreen(u, L, a, 'log') });
+        out.push({ label: 'Activity', icon: 'clock', onSelect: () => toggleScreen(u, L, a, 'log') });
       }
       return out;
     }

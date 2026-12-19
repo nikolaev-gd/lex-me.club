@@ -47,7 +47,7 @@
 //   LexBlocks.create(o) — the engine of a place on the screen:
 //        o.render(id, dims, block) → its node (dims { width, height, w, h, key, size }); o.headOf(id, block) → { name, face }
 //        (the engine draws the pill) or null (the content has its own); o.menu(id, anchor); o.close(id); o.change(l, label)
-//        (a border moved, a block picked); o.markOf(block) → the mark of the pill of its head or ''; o.drop(spec, target | null, zone) — a thing let go; o.ghostOf(spec, node) →
+//        (a border moved, a block picked); o.hasMenu(block, layout) → false: its ⋯ has nothing, none is drawn; o.markOf(block) → the mark of the pill of its head or ''; o.drop(spec, target | null, zone) — a thing let go; o.ghostOf(spec, node) →
 //        { name, face }; o.specOf(node) → what a row carries; o.lex → { shown(), block(), raised(on), answered() };
 //        o.emptyText; o.pulled(id, on, spec)
 //      → { el, layout, setLayout(l), refresh(), light(id), activate(id), active, press(e, spec, src), busy, setLocked(on),
@@ -775,6 +775,17 @@
         if (node !== w.node) {
           if (node) w.body.replaceChildren(node); else w.body.replaceChildren();
           w.node = node;
+        }
+      }
+      // a block whose ⋯ has nothing to offer has no ⋯ (19.12.2026, the press pass of opis-desktop.mjs: the menu of Agents
+      // with no agent picked opened empty). Asked after every block drew its content — what ⋯ offers is read from it (the
+      // tester: asked before, a block back to a picked agent kept the state of before and stood with no ⋯)
+      if (o.hasMenu) {
+        for (const b of flat(layout)) {
+          const w = wraps.get(b.id);
+          if (!w) continue;
+          const menu = o.hasMenu(b, layout) !== false;
+          if (w.wrap.classList.contains('no-menu') === menu) w.wrap.classList.toggle('no-menu', !menu);
         }
       }
       // the sashes

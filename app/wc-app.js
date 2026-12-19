@@ -2483,6 +2483,7 @@
     pulled: (sp, id, on, pull) => { WcUI.closeMenu(); if (boardChat) boardChat.pulled(sp, id, on, !!(pull && pull.loud)); },
     headOf: (id, block) => blockHead(id, block),
     menu: (id, anchor) => blockMenu(id, anchor),
+    hasMenu: (id, sp) => blockHasMenu(id, sp),
     ghostOf: (spec, node) => ghostOf(spec, node),
     carrying: (on) => { if (!on && panel) panel.apply(); },
     // The window of Lex raised: the keys to its field.
@@ -2630,15 +2631,29 @@
     return name ? { name, face } : null;
   }
   // ⋯ of a block: what its content can do (its section, its chat), «Open in new window», «Close the block».
-  function blockMenu(id, anchor) {
+  function blockMenuItems(id) {
     const t = today.block(id);
-    if (!t) return;
+    if (!t) return [];
     const items = tileContentItems(id).filter((x) => !/new window/i.test(String(x.label || '')));
     const win = global.LexChatWindow && !soloWin ? global.LexChatWindow.item(blockWindowPlace({ kind: 'block', id }, t)) : null;
     if (items.length) items.push({ separator: true });
     if (win) items.push({ label: 'Open in new window', icon: win.icon, onSelect: win.run });
     if (!today.canClose || today.canClose(id)) items.push({ label: 'Close the block', icon: 'x', onSelect: () => today.removeBlock(id) });
-    WcUI.menu(anchor, items);
+    // no line first, last or twice in a row (the tester 19.12.2026: two lines in a row in the menus of People and Calendar)
+    const out = [];
+    for (const x of items) if (!x.separator || (out.length && !out[out.length - 1].separator)) out.push(x);
+    while (out.length && out[out.length - 1].separator) out.pop();
+    return out;
+  }
+  function blockMenu(id, anchor) {
+    const items = blockMenuItems(id);
+    if (items.length) WcUI.menu(anchor, items);
+  }
+  // A block with nothing in its ⋯ draws none (lex-blocks.js hasMenu): asked only on the place on the screen — the items
+  // read today's blocks.
+  function blockHasMenu(id, sp) {
+    // the first draws come before `today` is made (WcPlaces.create draws as it starts): ⋯ stays as it was
+    try { return sp !== today.space || blockMenuItems(id).length > 0; } catch (_) { return true; }
   }
   // The card under the hand: the face 28 and the name of what is carried (a chat, a place, a row of a list).
   function ghostOf(spec, node) {

@@ -139,3 +139,4 @@ html.lex-blocks-carrying, html.lex-blocks-carrying * { cursor: grabbing !importa
 .lex-block-notch-line > path { fill: none; stroke: var(--line); stroke-width: 1; }
 /* the main block of a place alone: it cannot be closed, so no × (lex-blocks.js o.canClose) */
 .lex-block.no-close .lex-block-btn.is-close { display: none; }
+.lex-block.no-menu .lex-block-btn.is-more { display: none; }
