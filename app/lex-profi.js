@@ -1145,8 +1145,11 @@
     //           bubble shows them at the press with the clock of «on its way»; it goes when a reading brings the edit
     //           (settleEdit: the turn has the new words, or other words than at the press and one more earlier text), when
     //           the server refuses (back) and after EDIT_TTL in any case — a messenger that never answered must not hide
-    //           for good what the chat says (the iPhone's PressMine.ttl).
-    // Both are mixed into the look of the message (lookOf) and into what the message is drawn from (sigOf); the words of
+    //           for good what the chat says (the iPhone's PressMine.ttl);
+    //   gone  — my «Delete for everyone» of my message that went { at, t0 } (deleteSent, 15.12.2026): the bubble is marked
+    //           deleted at the press (the bin, «deleted», paler); it goes when a reading brings `deletedAt`, when the server
+    //           refuses and after EDIT_TTL.
+    // All are mixed into the look of the message (lookOf) and into what the message is drawn from (sigOf); the words of
     // an edit also into the turn (withEdit), which the bubble, Copy, Edit, a quote and Forward read.
     const pressMine = new Map();
     const EDIT_TTL = 90000;
@@ -1154,8 +1157,9 @@
     const putMine = (uid, kind, v) => {
       const m = Object.assign({}, pressMine.get(uid));
       if (v) m[kind] = v; else delete m[kind];
-      if (m.react || m.edit) pressMine.set(uid, m); else pressMine.delete(uid);
+      if (m.react || m.edit || m.gone) pressMine.set(uid, m); else pressMine.delete(uid);
     };
+    const goneLive = (uid) => { const g = mineOf(uid, 'gone'); return g && Date.now() - g.t0 < EDIT_TTL ? g : null; };
     const editLive = (uid) => { const e = mineOf(uid, 'edit'); return e && Date.now() - e.t0 < EDIT_TTL ? e : null; };
     const flat = (s) => String(s || '').replace(/\s+/g, ' ').trim();
     // The turn with the words of my edit on its way (marked, so it is never taken for what a reading brought).
@@ -1183,6 +1187,8 @@
         const others = (Array.isArray(base.reactions) ? base.reactions : []).filter((r) => !(r && r.who === 'me'));
         base = Object.assign({}, base, { reactions: m.emoji ? [...others, { emoji: m.emoji, who: 'me', at: m.at }] : others });
       }
+      const g = goneLive(uid);
+      if (g && !base.deletedAt) base = Object.assign({}, base, { deletedAt: g.at });
       const e = editLive(uid);
       if (e) {
         // My edit on its way: «edited» at the time of the press, the clock in the box of the ticks, and no formatting of
@@ -1412,6 +1418,11 @@
           const l = v && v.looks ? v.looks[uid] : null;
           const mine = (l && Array.isArray(l.reactions) ? l.reactions : []).filter((r) => r && r.who === 'me');
           if (m.emoji ? mine.some((r) => emojiKey(r.emoji) === emojiKey(m.emoji)) : !mine.length) putMine(uid, 'react', null);
+        }
+        // My deletion came back (look.deletedAt): the chat says it itself.
+        for (const uid of [...pressMine.keys()]) {
+          const l = v && v.looks ? v.looks[uid] : null;
+          if (mineOf(uid, 'gone') && l && l.deletedAt) putMine(uid, 'gone', null);
         }
       },
 
@@ -2370,6 +2381,15 @@
             if (st === 'ok') return () => self.editSent(cur());
             return st === 'late' ? { note: self.editWindowNote(cur()) || 'Too late to edit' } : null;
           },
+          // Delete of my message that went (15.12.2026): for everyone in its messenger, after the question; read when the
+          // menu opens (the term of WhatsApp closes 48 h after the send). Never a message of the person. Past the term it
+          // stands grey with it ({ note }, as Edit).
+          get deleteSent() {
+            if (!uidOf()) return null;
+            const st = self.deleteState(cur());
+            if (st === 'ok') return () => self.deleteSent(cur());
+            return st === 'late' ? { note: self.deleteWindowNote(cur()) || 'Too late to delete' } : null;
+          },
           // Ask Lex about this message (29.11.2026): a message of the person (or of a member of a group) in a chat whose
           // field talks with Lex; the line «Ask Lex about this message» over the field, the arrow sends a word to Lex.
           get ask() { const uid = uidOf(); return uid && !out && self.canAsk() ? () => self.askLex(uid) : null; },
@@ -2988,17 +3008,26 @@
       // The term of the window of Edit of this message's messenger, for the grey item: «WhatsApp: 15 min», «Telegram:
       // 48 h», «Max: 7 days» — from the profile of the channel (LexChatProfile CHANNELS.edit.windowS).
       editWindowNote(t) {
-        const uid = String((t && t.uid) || '');
-        const profile = self.profile();
         const P = Profiles();
-        const edit = P ? P.editOf(uid, profile && profile.channels) : null;
-        if (!edit || edit.windowS == null) return '';
-        const ch = P.channelOfUid(uid, profile && profile.channels);
-        const C = global.LexMessage && global.LexMessage.CHANNELS;
-        const name = (C && C[ch] && C[ch].name) || ch;
-        const s = Number(edit.windowS) || 0;
+        const profile = self.profile();
+        const edit = P ? P.editOf(String((t && t.uid) || ''), profile && profile.channels) : null;
+        return edit ? self.termNote(t, edit.windowS) : '';
+      },
+      // A term of the messenger of this message in words: «WhatsApp: 15 min»; none — nothing.
+      termNote(t, windowS) {
+        if (windowS == null) return '';
+        const name = self.placeOf(String((t && t.uid) || ''));
+        const s = Number(windowS) || 0;
         const term = s < 3600 ? `${Math.round(s / 60)} min` : s <= 48 * 3600 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 86400)} days`;
         return name ? `${name}: ${term}` : term;
+      },
+      // The name of the messenger of a message: «WhatsApp».
+      placeOf(uid) {
+        const P = Profiles();
+        const profile = self.profile();
+        const ch = P ? P.channelOfUid(uid, profile && profile.channels) : '';
+        const C = global.LexMessage && global.LexMessage.CHANNELS;
+        return (C && C[ch] && C[ch].name) || ch;
       },
 
       // Edit begins: the words of the message go into the field and the line over it says what is being edited; the
@@ -3039,6 +3068,77 @@
       },
       // Is an edit of this message on its way (its words stand in the bubble).
       editGoing(uid) { return !!editLive(String(uid || '')); },
+
+      // Delete of my message that went (Gennady, 15.12.2026; the iPhone: DeleteSent.swift): my own message (folder_out,
+      // and profi_sent of the chat of an order, which goes by Telegram as often as by Profi.ru — never the person's,
+      // never another member's of a group), in a chat whose profile offers it, by a channel that has it and that the
+      // server opened in this chat (`deletes` of folder_item and profi_item: live, or a test chat while its executor is in
+      // its test mode), not deleted, in a chat that is not for reading only. 'ok' — it may be deleted now; 'late' —
+      // everything lets it but the term of its messenger, which is over; null — no Delete here at all.
+      deleteState(t) {
+        if (!data || typeof deps.deleteSent !== 'function' || (folder && !data.send)) return null;
+        const uid = String((t && t.uid) || '');
+        if (!uid || (t.origin !== 'folder_out' && t.origin !== 'profi_sent') || lookOf(uid).deletedAt) return null;
+        const profile = self.profile();
+        if (!profile || !Profiles().offers(profile, 'delete') || !Profiles().deletableUid(uid, profile.channels)) return null;
+        const open = self.deleteOpen(uid);
+        if (!open) return null;
+        const s = Number(open.windowS);
+        const at = Date.parse(t.authoredAt || '');
+        return !(s > 0) || !Number.isFinite(at) || Date.now() - at < s * 1000 ? 'ok' : 'late';
+      },
+      // What the server opened for the channel of this message in this chat: { windowS } or null.
+      deleteOpen(uid) {
+        const profile = self.profile();
+        const ch = Profiles().channelOfUid(uid, profile && profile.channels);
+        const open = data && data.deletes && typeof data.deletes === 'object' ? data.deletes[ch] : null;
+        return open && typeof open === 'object' ? open : null;
+      },
+      // The term for the grey item: «WhatsApp: 48 h», «Max: 7 days».
+      deleteWindowNote(t) {
+        const open = self.deleteOpen(String((t && t.uid) || ''));
+        return open ? self.termNote(t, open.windowS) : '';
+      },
+
+      // «Delete» pressed: the question of the messengers first («Delete for everyone?»), then the bubble is marked deleted
+      // at once and the server deletes it for everyone (deps.deleteSent → the edge function message-delete). Refused — the
+      // mark goes and the reason is said; a stand — the mark goes, nothing was deleted; else the chat is read again.
+      // An album is one bubble and several messages of the messenger: all its parts are deleted, the first one last — it is
+      // the one the bubble is drawn from, so a part that did not go leaves the bubble as it was, with Delete in its menu.
+      async deleteSent(t) {
+        const uid = String((t && t.uid) || '');
+        if (!uid || self.deleteState(t) !== 'ok') return null;
+        const place = self.placeOf(uid);
+        const who = data && data.kind === 'group' ? 'The members of the group' : (data && data.client) || 'The person';
+        const ui = global.WcUI;
+        if (ui && typeof ui.confirm === 'function') {
+          const yes = await ui.confirm('Delete for everyone?',
+            `${who} will no longer see it${place ? ` in ${place}` : ''}. In Lex it stays, marked deleted.`,
+            { okText: 'Delete for everyone', danger: true });
+          if (!yes) return null;
+        }
+        const mark = { at: new Date().toISOString(), t0: Date.now() };
+        putMine(uid, 'gone', mark);
+        redraw(uid);
+        const back = (why) => {
+          if (mineOf(uid, 'gone') === mark) { putMine(uid, 'gone', null); redraw(uid); }
+          if (why && deps.notify) deps.notify(why);
+        };
+        const again = () => { if (typeof self.reload === 'function') self.reload(); else if (deps.reload) deps.reload(); };
+        const chatKey = data.chatKey || deps.chatKey || '';
+        const rest = (Array.isArray(t.albumParts) ? t.albumParts : []).map((p) => String(p.uid))
+          .filter((u) => u !== uid && !lookOf(u).deletedAt);
+        try {
+          await Promise.all(rest.map((u) => deps.deleteSent(u, chatKey)));
+          const out = await deps.deleteSent(uid, chatKey);
+          if (out && out.state === 'stand') back('This is a stand: nothing was deleted.'); else again();
+          return out;
+        } catch (err) {
+          back(`Not deleted. ${(err && err.message) || ''}`.trim());
+          if (rest.length) again();
+          return null;
+        }
+      },
 
       // The reaction on a message at a person (24.11.2026): in a chat whose profile offers it — of a person, of a group,
       // of an order —, by a channel that has it, a message of a person or Gennady's own that has gone, not deleted (a sticker

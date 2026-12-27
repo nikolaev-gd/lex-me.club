@@ -2230,6 +2230,8 @@
   WcBus.on('WC_MESSAGE_EDIT', (m) => WcHistory.messageEdit(m.body));
   // A reaction on a message at a person (message-react).
   WcBus.on('WC_MESSAGE_REACT', (m) => WcHistory.messageReact(m.body));
+  // Delete of one's own message that went, for everyone (message-delete).
+  WcBus.on('WC_MESSAGE_DELETE', (m) => WcHistory.messageDelete(m.body));
 
   // Stop of an answer. The record of it goes to the server first and is asked again till the server took it (LexStop.deliver);
   // the stream is cut right after the record has left the page; from the press on the answer is stopped for every reading of

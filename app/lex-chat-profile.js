@@ -37,7 +37,8 @@
   // stop    — whose Stop the round button is while it works: turn (the answer of the model) | agent (AGENT_DOOR) | null.
   // price   — step: the price of a step under its answer and the number over the chat; none.
   // menu    — the items of the menu of a message beyond Copy and Select (always there): reply, edit (a message that went
-  //           to a person, by its channel), react (by its channel), sendNow (one's own word to Lex goes to the person).
+  //           to a person, by its channel), react (by its channel), delete (one's own message that went, deleted at
+  //           the person too, by its channel and the chat's `deletes`), sendNow (one's own word to Lex goes to the person).
   // ticks   — what went to the person carries one or two ticks.
   // talk    — the talk with the model lives inside the chat of a person: the clean view and the line «Discussion with
   //           Lex · N» (the side of a message says which is which, MESSAGE_KINDS of lex-chat-money.js).
@@ -60,21 +61,21 @@
     // does what the written chat does, in every chat — an answer to the person goes by a window and his spoken «да»).
     person: {
       field: { presets: false, plus: ['image', 'file', 'model'], mic: true, voice: true, newChat: false },
-      send: 'model', hold: 'person', stop: 'turn', price: 'step', menu: ['reply', 'edit', 'react', 'sendNow'],
+      send: 'model', hold: 'person', stop: 'turn', price: 'step', menu: ['reply', 'edit', 'react', 'delete', 'sendNow'],
       ticks: true, talk: true, card: 'person', fold: true,
     },
     // A group of Telegram, WhatsApp, Max: the chat of a person in everything (Gennady, 30.11.2026: «это должен быть обычный,
     // стопроцентно обычный чат»); its messages carry their authors. The kind stays for the words that name it («Group»).
     group: {
       field: { presets: false, plus: ['image', 'file', 'model'], mic: true, voice: true, newChat: false },
-      send: 'model', hold: 'person', stop: 'turn', price: 'step', menu: ['reply', 'edit', 'react', 'sendNow'],
+      send: 'model', hold: 'person', stop: 'turn', price: 'step', menu: ['reply', 'edit', 'react', 'delete', 'sendNow'],
       ticks: true, talk: true, card: 'person', fold: true,
     },
     // An order of Profi.ru: the client, the boxes of the bot, the talk by voice with the order's instruction. Edit and a
     // reaction work by the channel of the message (CHANNELS).
     order: {
       field: { presets: false, plus: ['image', 'file', 'model'], mic: true, voice: true, newChat: false },
-      send: 'model', hold: 'person', stop: 'turn', price: 'step', menu: ['reply', 'edit', 'react', 'sendNow'],
+      send: 'model', hold: 'person', stop: 'turn', price: 'step', menu: ['reply', 'edit', 'react', 'delete', 'sendNow'],
       ticks: true, talk: true, card: 'person', fold: true,
     },
     // A task chat of an agent: an ordinary chat of Lex with that agent inside (Gennady, 30.11.2026: «есть только один
@@ -121,6 +122,12 @@
   //          of an edit), a chat of one person and of a group alike; null — no Edit here.
   // react  — a reaction on a message: uid — the pattern of a message that takes one, emoji — the emoji the channel takes
   //          (the bar, «+» and the double tap give these only); null — the common set. react null — none here.
+  // delete — «Delete» of one's own message that went (15.12.2026): it is deleted for everyone in the messenger, by the
+  //          executor that sends (the door /messages/delete of the database, modules/actions/message_deletes.sql there).
+  //          windowS — how long after the send the messenger lets it be deleted for everyone (null — no term), uid — the
+  //          pattern of such a message; null — no Delete here. A chat offers it only where the database says so with the
+  //          chat (`deletes` of folder_item and profi_item: its channel is live, or this is a test chat while its executor is in
+  //          its test mode), and the database has the last word at its door (only one's own message, the term, the kind of chat).
   // quotePart — the messenger quotes a piece of a message (01.12.2026): the words selected before Reply; elsewhere the
   //          answer quotes the whole message. The base says it too, with the chat (`quotePart` of folder_open), and has the
   //          last word (quotesPart below).
@@ -142,12 +149,16 @@
       prefix: 'profi:wa:',
       edit: { windowS: 15 * 60, max: 4096, uid: '^profi:wa:([0-9]+@(s\\.whatsapp\\.net|lid)|[0-9-]+@g\\.us):[A-Za-z0-9]+$' },
       react: { uid: '^profi:wa:([0-9]+@(s\\.whatsapp\\.net|lid)|[0-9-]+@g\\.us):[A-Za-z0-9]+$', emoji: null },
+      // «about two days» of WhatsApp's own apps: 48 h, as brain.channels.delete_window_minutes (2880)
+      delete: { windowS: 48 * 60 * 60, uid: '^profi:wa:([0-9]+@(s\\.whatsapp\\.net|lid)|[0-9-]+@g\\.us):[A-Za-z0-9]+$' },
       quotePart: false,
     },
     telegram: {
       prefix: 'profi:telegram:',
       edit: { windowS: 48 * 60 * 60, max: 4096, uid: '^profi:telegram:-?[0-9]+:[0-9]+$' },
       react: { uid: '^profi:telegram:-?[0-9]+:[0-9]+$', emoji: null },
+      // one's own message in a chat of a person and in a group: for everyone at any time (messages.deleteMessages revoke)
+      delete: { windowS: null, uid: '^profi:telegram:-?[0-9]+:[0-9]+$' },
       quotePart: true,
     },
     // Max takes these 23 (tried live in «Избранное», 30.11.2026): the common set without 🤗; ❤️ only with U+FE0F.
@@ -159,12 +170,15 @@
         emoji: ['👍', '❤️', '🔥', '🤣', '😱', '😢', '🙏', '👎', '🥰', '👏', '😁', '🤔',
           '🤯', '🎉', '🤩', '👌', '😍', '💯', '👀', '🤝', '😎', '😭', '😡'],
       },
+      // «Delete for everyone» while the message may be edited: 7 days (the page of Max, canDelete «all»; edit-timeout)
+      delete: { windowS: 7 * 24 * 60 * 60, uid: '^profi:max:-?[0-9]+:[0-9]+$' },
       quotePart: false,
     },
     profi: {
       prefix: 'profi:profi:',
       edit: PROFI_EDIT ? { windowS: 15 * 60, max: 1000, uid: PROFI_UID } : null,
       react: PROFI_REACT ? { uid: PROFI_UID, emoji: ['👏', '🔥', '🤝', '❌', '👌', '🙂', '🙏', '👍', '✅'] } : null,
+      delete: null,
       quotePart: false,
     },
   };
@@ -215,6 +229,15 @@
     ['reactableUid', 'profi:profi:96519671:msg:2025206007', PROFI_REACT],
     ['reactableUid', 'profi:profi:96519671:otklik', false],
     ['reactableUid', 'profi:profi:96519671:vkladka:1:2', false],
+    ['deletableUid', 'profi:telegram:77:11', true],
+    ['deletableUid', 'profi:telegram:-5431037269:55220', true],
+    ['deletableUid', 'profi:telegram:77:11:r', false],
+    ['deletableUid', 'profi:wa:79001234567@s.whatsapp.net:3EB0', true],
+    ['deletableUid', 'profi:wa:120363433483810242@g.us:3EB076DB', true],
+    ['deletableUid', 'profi:max:1:2', true],
+    ['deletableUid', 'profi:max:-70000000001:2', true],
+    ['deletableUid', 'profi:max:1:2:x', false],
+    ['deletableUid', 'profi:profi:96519671:msg:2025206007', false],
     ['quotesPart', 'telegram', true],
     ['quotesPart', 'whatsapp', false],
     ['quotesPart', 'max', false],
@@ -317,9 +340,16 @@
     return c && fits(c.react, uid) ? c.react : null;
   }
   const reactableUid = (uid, channels) => !!reactOf(uid, channels);
+  // What the channel of this message lets Delete: { windowS, uid } or null — none.
+  function deleteOf(uid, channels) {
+    const c = channelRow(uid, channels);
+    return c && fits(c.delete, uid) ? c.delete : null;
+  }
+  const deletableUid = (uid, channels) => !!deleteOf(uid, channels);
   // The server's word (message-edit, message-react), by its own table: the shape of the uid, and the emoji the channel
   // takes ('' takes a reaction off).
   const serverEditable = (uid) => !!editOf(uid);
+  const serverDeletable = (uid) => !!deleteOf(uid);
   const sameEmoji = (a, b) => String(a).replace(/\uFE0F/g, '') === String(b).replace(/\uFE0F/g, '');
   function serverReactable(uid, emoji) {
     const r = reactOf(uid);
@@ -336,7 +366,7 @@
     return !!c && (typeof c.quotePart === 'boolean' ? c.quotePart : !!(CHANNELS[name] && CHANNELS[name].quotePart));
   }
 
-  // Does a chat of this profile offer this item of the menu of a message (reply, edit, react, sendNow)?
+  // Does a chat of this profile offer this item of the menu of a message (reply, edit, react, delete, sendNow)?
   const offers = (profile, item) => !!(profile && Array.isArray(profile.menu) && profile.menu.indexOf(item) >= 0);
   // Does its field have this part (presets, mic, voice, newChat) or this item of «+» (material, image, file, model)?
   function fieldHas(profile, part) {
@@ -379,6 +409,6 @@
   root.LexChatProfile = {
     KINDS, CHANNELS, KEYS, EXAMPLES, TABLE,
     kindOfKey, kindOf, profileOf, profileOfKind, profileOfAgent, channelOfUid, editOf, editableUid, reactOf, reactableUid, quotesPart,
-    serverEditable, serverReactable, offers, fieldHas, doorOf, doorOfKind, laterOf, laterOfKind, filesOf, filesOfKind,
+    deleteOf, deletableUid, serverEditable, serverReactable, serverDeletable, offers, fieldHas, doorOf, doorOfKind, laterOf, laterOfKind, filesOf, filesOfKind,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

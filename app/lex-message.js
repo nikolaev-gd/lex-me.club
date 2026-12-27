@@ -5233,8 +5233,8 @@
   //           kind's own items after these (Process again); and the places the next block fills, in this
   //           order: react, editSent, deleteSent, forward (each a function; none — no item; react() →
   //           { channel, emoji, mine, pick(emoji|'') }: the bar of reactions over the items, В7.38, and 👍 by a double
-  //           tap of a finger; editSent may be { note } instead — Edit grey with the note, past the window of
-  //           the messenger); ask(part) — Ask Lex about this message; askMany([{ who, text, out }]) — «Ask Lex» in
+  //           tap of a finger; editSent and deleteSent may be { note } instead — the item grey with the note, past the
+  //           term of the messenger); ask(part) — Ask Lex about this message; askMany([{ who, text, out }]) — «Ask Lex» in
   //           the bar of Select; row — the row of
   //           actions under the message (В7.78, an element or a function that finds it): «⋯» is its last button;
   //           without it the part draws the row itself — Copy and «⋯» under the message; foot — the element the row
@@ -5506,7 +5506,11 @@
     const host = typeof o.host === 'function' ? o.host() : o.host;
     if (host) items.push({ label: 'Select', icon: messageIcon('select', 16), run: () => selectMode(host, el) });
     if (coarse()) items.push({ label: 'Select text', icon: messageIcon('text', 16), run: () => selectTextOf(el) });
-    if (o.deleteSent) items.push({ label: 'Delete', icon: strokes(TRASH_D, 16), danger: true, run: () => o.deleteSent() });
+    // Delete of a message that went to a person: a function — it may be deleted now; { note } — the term of its messenger
+    // is over: grey, with the term on the right («WhatsApp: 48 h»), as Edit.
+    const deleteSent = o.deleteSent;
+    if (typeof deleteSent === 'function') items.push({ label: 'Delete', icon: strokes(TRASH_D, 16), danger: true, run: () => deleteSent() });
+    else if (deleteSent && deleteSent.note) items.push({ label: 'Delete', icon: strokes(TRASH_D, 16), disabled: true, note: deleteSent.note });
     return items;
   }
 

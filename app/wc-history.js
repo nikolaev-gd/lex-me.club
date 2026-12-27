@@ -1112,6 +1112,9 @@
   // A reaction on a message at a person (24.11.2026): { uid, emoji, opId }, emoji '' takes it off → { status: 'reacted' |
   // 'removed' | 'waiting' | 'stand' }; a refusal (422, 502) comes as the error with the words of the server.
   const messageReact = (body) => edge('message-react', body);
+  // Delete of one's own message that went (15.12.2026): { uid, chatKey, opId } → { delete: { state: 'deleted' | 'waiting' |
+  // 'stand' } }, for everyone in the messenger; a refusal (422, 502) comes as the error with the words of the server.
+  const messageDelete = (body) => edge('message-delete', body);
 
   // ── One conversation ─────────────────────────────────────────────────────
   //
@@ -1479,6 +1482,7 @@
     dictationAgent,
     messageEdit,
     messageReact,
+    messageDelete,
     emEarlier: earlierPage,
     emLimit,
     money,

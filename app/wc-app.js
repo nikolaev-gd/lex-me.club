@@ -5312,6 +5312,13 @@
     const out = await WcBus.call('WC_MESSAGE_REACT', { body: { uid, emoji: emoji || '', opId: global.LexFolders.newOpId() } });
     return (out && out.react) || out;
   }
+  // Delete of one's own message that went (Gennady, 15.12.2026): «Delete for everyone» of the question in the menu of the
+  // message is his «yes»; the edge function message-delete deletes it for everyone in the messenger by the executor that
+  // sends. → { state: 'deleted' | 'waiting' | 'stand' }; a refusal (422, 502) is the error with the words of the server.
+  async function deleteSentMessage(uid, chatKey) {
+    const out = await WcBus.call('WC_MESSAGE_DELETE', { body: { uid, chatKey, opId: global.LexFolders.newOpId() } });
+    return (out && out.delete) || out;
+  }
   // ── Edit in place of one's own word to Lex (Gennady, 2026-11-23: «как это обычно принято») ─────────
   // The arrow under the line «Edit message» of a word to Lex: the message and what came after it leave the screen, the
   // new words stand in their place with the answer written anew under them, and the model reads the chat up to that
@@ -5943,6 +5950,7 @@
       edit: (e) => startEdit(e),
       editText: (uid, text, op) => editSentText(uid, text, op),
       react: (uid, emoji) => reactSent(uid, emoji),
+      deleteSent: (uid, chatKey) => deleteSentMessage(uid, chatKey),
       notify: (text) => toast(text, { error: true }),
       reload: () => refreshProfiChat().catch((e) => console.warn('[wc] order chat:', e && e.message)),
       // a press of a card the server took is drawn by the signal of its section (folders, profi), not a reading of its own
@@ -6171,6 +6179,7 @@
       edit: (e) => startEdit(e),
       editText: (uid, text, op) => editSentText(uid, text, op),
       react: (uid, emoji) => reactSent(uid, emoji),
+      deleteSent: (uid, chatKey) => deleteSentMessage(uid, chatKey),
       notify: (text) => toast(text, { error: true }),
       reload: () => refreshFolderChat().catch((e) => console.warn('[wc] folder chat:', e && e.message)),
       // a press of a card the server took is drawn by the signal of its section (folders, profi), not a reading of its own
