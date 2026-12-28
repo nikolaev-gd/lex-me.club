@@ -323,7 +323,7 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  max-width: 760px;
+  max-width: var(--lex-lane, 760px);
   min-height: var(--lex-composer-height);
   margin: 0 auto 8px;
   padding: 0 var(--lex-composer-text-x) 0 4px;

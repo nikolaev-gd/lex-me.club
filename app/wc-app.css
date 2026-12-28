@@ -41,6 +41,12 @@
 :root {
   color-scheme: light dark;
 
+  /* The lane of a chat (Gennady 28.12.2026, «такое же в Лексе»: the width of the chat of the Claude app, measured on his
+     screen — the field 1048, the words 1016): the feed, the field and everything over the field are one column of this
+     width in the middle; a narrower window or tile takes the lane down with it, 16 from its sides. One number for every
+     chat: a bubble keeps its own limit (lex-message.css .lex-bubble), the words of Lex fill the lane. */
+  --lex-lane: 1048px;
+
   --bg:            #ffffff;
   --bg-sunken:     #f4f4f5;
   --bg-raised:     #ffffff;
@@ -579,10 +585,14 @@ html[data-lex-embed-wait] .wc-thread, html[data-lex-embed-wait] .wc-composer-wra
 :is(html[data-lex-embed], .lex-live-copy) .wc-composer-wrap { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; border-top-color: transparent; }
 /* A chat over a tile whose notch round the Lex button reaches into its bottom right (the tile in the board's corner, the
  * tile on the whole board; wc-board-live.js notchIn: --lex-notch-x — the notch and its gap from the frame's right edge):
- * the field of 760 in the middle stays as it is while it ends left of the notch; a frame too narrow for that keeps the
- * notch's room on the right only — the field runs from the usual 8 on the left to the notch (Gennady 07.12.2026: not an
- * empty 60 on the left too), its Send and microphone never under the button. */
-:is(html[data-lex-embed], .lex-live-copy)[style*="--lex-notch-x"] .wc-composer-wrap { padding-right: max(clamp(var(--lex-composer-out-x), calc((760px + 2 * var(--lex-notch-x) - 100%) * 999), var(--lex-notch-x)), env(safe-area-inset-right)); }
+ * the field of the lane (--lex-lane) in the middle stays as it is while it ends left of the notch; a frame too narrow for
+ * that keeps the notch's room on the right only — the field starts where the lane starts (the usual 16 of a narrow frame)
+ * and ends at the notch, shorter by as much as it needs, step for step with the frame (28.12.2026; Gennady 07.12.2026: not
+ * an empty 60 on the left too), its Send and microphone never under the button. */
+:is(html[data-lex-embed], .lex-live-copy)[style*="--lex-notch-x"] .wc-composer-wrap {
+  padding-left: max(var(--lex-composer-out-x), calc((100% - var(--lex-lane)) / 2), env(safe-area-inset-left));
+  padding-right: max(var(--lex-composer-out-x), calc((100% - var(--lex-lane)) / 2), var(--lex-notch-x), env(safe-area-inset-right));
+}
 /* The microphone is one for the whole window: while another chat (or the voice) records, this one's is out of reach. */
 html[data-lex-mic-elsewhere] #wc-mic, html[data-lex-mic-elsewhere] #wc-talk { opacity: .38; pointer-events: none; }
 /* The layer of the frames over the board (the page's side): never inside a tile, so the board moves its nodes freely. The
@@ -1320,7 +1330,7 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 }
 
 .wc-turns {
-  max-width: 760px;
+  max-width: var(--lex-lane);
   margin: 0 auto;
   padding: 22px 20px 8px;
 }
@@ -1428,7 +1438,7 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 /* A card in the feed or over the message box: «Connection lost · Continue», «Lex can't hear you». */
 .wc-vcard {
   display: flex; gap: 12px; align-items: flex-start; box-sizing: border-box;
-  max-width: 760px; margin: 0 auto 18px; padding: 12px 14px;
+  max-width: var(--lex-lane); margin: 0 auto 18px; padding: 12px 14px;
   border: 1px solid var(--line-strong); border-radius: 10px; background: var(--bg-surface);
 }
 .wc-vcard.wc-vcard-lost { border-color: var(--danger); }
@@ -1744,9 +1754,12 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   cursor: default;
 }
 .wc-quick-scrim[hidden] { display: none; }
+.wc-main { --lex-capsule-col: 720px; }
+/* In a chat (the feed of a service chat, New orders) that column is the words of the lane: --lex-lane less its sides. */
+.wc-main[data-chat-kind="service"]:not(.is-section, .is-home) { --lex-capsule-col: calc(var(--lex-lane) - 40px); }
 .wc-quick-capsule {
   position: absolute;
-  right: max(16px, calc((100% - 720px) / 2 + 16px));
+  right: max(16px, calc((100% - var(--lex-capsule-col)) / 2 + 16px));
   bottom: calc(16px + env(safe-area-inset-bottom));
   z-index: 12;
   display: flex;
@@ -1800,7 +1813,7 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   stroke-linejoin: round;
 }
 /* Whose chat it will be: a plate over the field, at the field's left edge. */
-.wc-quick-to { max-width: 760px; margin: 0 auto 8px; padding-left: 4px; }
+.wc-quick-to { max-width: var(--lex-lane); margin: 0 auto 8px; padding-left: 4px; }
 .wc-quick-to[hidden] { display: none; }
 .wc-quick-to-pill {
   display: inline-flex;
@@ -1902,7 +1915,7 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
  * ../lex-composer-box.css, shared with the extension and the iPhone; which
  * layout is on is LexComposerBox.fit's call (wc-composer.js autoGrow). */
 .wc-composer {
-  max-width: 760px;
+  max-width: var(--lex-lane);
   margin: 0 auto;
   border-color: var(--line);
   background: var(--bg-bubble);
@@ -2036,7 +2049,7 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 }
 
 .wc-composer-note {
-  max-width: 760px;
+  max-width: var(--lex-lane);
   margin: 6px auto 0;
   color: var(--fg-faint);
   font-size: 11.5px;
@@ -2060,7 +2073,7 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  max-width: 760px;
+  max-width: var(--lex-lane);
   margin: 0 auto 8px;
 }
 .wc-attachments[hidden] { display: none; }
@@ -2096,12 +2109,12 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 .wc-chip-x svg { position: relative; width: 12px; height: 12px; stroke-width: 2.6; }
 
 /* ── The corner of the lane (the canvas «Служебное ленты», 29.11.2026; wc-thread.js paintJump) ──────────────
- * Bottom right of the column of the chat (760 in the middle), over the field: «@» over «down». A circle 42 seen in a
+ * Bottom right of the lane of the chat (--lex-lane in the middle), over the field: «@» over «down». A circle 42 seen in a
  * place of 44 for the press (В5); the count of the unread — the pill of В7.48 over the circle. */
 .wc-corner {
   position: absolute;
   bottom: calc(100% + 10px);
-  right: max(14px, calc((100% - 760px) / 2 + 14px));
+  right: max(14px, calc((100% - var(--lex-lane)) / 2 + 14px));
   z-index: 5;
   display: flex;
   flex-direction: column;
@@ -2448,7 +2461,7 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 .wc-voice[hidden] { display: none; }
 
 .wc-vs {
-  max-width: 760px;
+  max-width: var(--lex-lane);
   margin: 0 auto;
 }
 
@@ -2696,7 +2709,7 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  max-width: 760px;
+  max-width: var(--lex-lane);
   margin: 0 auto 8px;
   min-width: 0;
 }
@@ -2780,9 +2793,9 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 .wc-topbar.has-tabs { flex-wrap: wrap; }
 /* «Who is this» (В7.52, lex-message.css .lex-brief): the same place as the tabs — a line of its own under the
  * buttons of the bar, the thread starts under it (--wc-topbar-h is measured). As wide as the words of the thread:
- * its column (.wc-turns: 760 with 20 at the sides, 14 on a narrow screen), the bar's own 12 taken off. */
+ * its column (.wc-turns: --lex-lane with 20 at the sides, 14 on a narrow screen), the bar's own 12 taken off. */
 .wc-topbar:has(#wc-chat-who:not([hidden])) { flex-wrap: wrap; }
-.wc-chat-who { flex: 0 0 100%; min-width: 0; box-sizing: border-box; padding: 0 max(8px, calc((100% - 720px) / 2)); }
+.wc-chat-who { flex: 0 0 100%; min-width: 0; box-sizing: border-box; padding: 0 max(8px, calc((100% - var(--lex-lane) + 40px) / 2)); }
 @media (max-width: 720px) { .wc-chat-who { padding: 0 2px; } }
 .wc-chat-who[hidden] { display: none; }
 .wc-em-tabs { flex: 0 0 100%; min-width: 0; padding: 0 2px; }
@@ -3140,7 +3153,7 @@ html[data-lex-embed] .wc-waiting { padding-top: var(--lex-head-over, 0px); }
 
 /* «Typing» under the last message (wc-thread.js paintTyping): the bubble of the other side with three dots that
  * jump in turn (a microphone while one records a voice message), the names small by it in a group. */
-.wc-typing { max-width: 760px; margin: 0 auto; padding: 0 20px 8px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; }
+.wc-typing { max-width: var(--lex-lane); margin: 0 auto; padding: 0 20px 8px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; }
 .wc-typing[hidden] { display: none; }
 .wc-typing-bubble { display: inline-flex; align-items: center; padding: 11px 14px; border-radius: 15px 15px 15px 5px; background: var(--bg-bubble); color: var(--fg-muted); }
 .wc-typing-bubble > i { width: 7px; height: 7px; margin: 0 2px; border-radius: 50%; background: currentColor; animation: wc-typing-dot 1.2s ease-in-out infinite; }
@@ -3274,8 +3287,8 @@ html[data-lex-embed] .wc-waiting { padding-top: var(--lex-head-over, 0px); }
 /* The capsule «microphone · voice · New chat» in the block of the bottom right corner ends left of its pocket round the
  * button of Lex (8 from it), as the field does (lex-blocks.css .has-notch; QA of the pocket 19.12.2026: «New ch» under the L);
  * in the frame of a chat of that block the pocket is told as --lex-notch-x (wc-board-live.js notchIn). */
-.lex-block.has-notch .wc-quick-capsule { right: max(60px, calc((100% - 720px) / 2 + 16px)); }
-html[data-lex-embed][style*="--lex-notch-x"] .wc-quick-capsule { right: max(calc(var(--lex-notch-x) + 8px), calc((100% - 720px) / 2 + 16px)); }
+.lex-block.has-notch .wc-quick-capsule { right: max(60px, calc((100% - var(--lex-capsule-col)) / 2 + 16px)); }
+html[data-lex-embed][style*="--lex-notch-x"] .wc-quick-capsule { right: max(calc(var(--lex-notch-x) + 8px), calc((100% - var(--lex-capsule-col)) / 2 + 16px)); }
 /* The capsule «microphone · voice · New chat» floats over the end of what scrolls (QA of train 84, F3: the Send of the last
  * order of a chat of Profi.ru stood under it): at the end of the scroll the last thing stands above it — a room of 72 at
  * the end of the turns and of a section's body while the capsule is shown (wc-quick.js marks .has-quick-capsule). */

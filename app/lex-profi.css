@@ -94,7 +94,7 @@
 /* The person's own texts on their way to the client (lex-profi.js outboxNode): under the last
  * message, on the right, as what goes to the client; the line and the buttons under the bubble.
  * One that waits for its time is the grey card (lex-draft-box.js). */
-.wc-profi-outbox { display: flex; flex-direction: column; gap: 10px; max-width: 760px; margin: 0 auto; padding: 0 20px 8px; }
+.wc-profi-outbox { display: flex; flex-direction: column; gap: 10px; max-width: var(--lex-lane, 760px); margin: 0 auto; padding: 0 20px 8px; }
 @media (max-width: 720px) { .wc-profi-outbox { padding: 0 14px 8px; } }
 .wc-profi-outbox[hidden] { display: none; }
 .lex-profi-outbox-item { display: flex; flex-direction: column; align-items: flex-end; margin-left: 44px; }
