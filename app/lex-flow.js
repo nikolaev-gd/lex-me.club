@@ -226,6 +226,15 @@
     if (r.kind === 'questions') return at('__lex_em_question__');
     return at(markKeyOf(r));
   }
+  // The number a row with a share of the icon shows (Gennady 28.12.2026: the icon says how many chats, «когда уже заходишь в
+  // интерфейс, там уже видно» how many messages in each): its messages, not its share — a share is one (icon_counts_chats.sql).
+  // FlowRules.swift `shownOf` — the same.
+  function shownOf(r, bc) {
+    const share = shareOf(r, bc) || 0;
+    const S = global.LexSection;
+    if (!share || !S || !S.chatUnread) return share;
+    return Math.max(share, Number(S.chatUnread(r.kind === 'questions' ? '__lex_em_question__' : markKeyOf(r))) || 0);
+  }
   const sharesNow = () => (global.LexSection && global.LexSection.iconShares ? global.LexSection.iconShares() : null);
   const unreadOfSection = (id) => {
     const u = (global.LexSection && global.LexSection.unread()) || {};
@@ -1001,7 +1010,7 @@
       ruleDots(line, r);
       const T = { noticeMark };
       if (m === 'number' && (r.kind === 'lex' || r.kind === 'agent' || r.kind === 'questions') && T && T.noticeMark) {
-        T.noticeMark(line, 'number', shareOf(r, bc) || 0);
+        T.noticeMark(line, 'number', shownOf(r, bc));
       }
     }
     function markPicked(reveal) {
@@ -1338,15 +1347,15 @@
         marked: () => (answer ? notices(rows, sharesNow()) : null),
         // The mark of a row there: 'number', 'waiting' (a yellow dot), 'done' (a blue dot) or null.
         notice: (r) => noticeOf(r, sharesNow()),
-        // The number of the head: the sum of the rows' shares of the icon; a server before the shares — the sum of the
-        // yellow numbers of the rows, as before (the dots count nothing).
+        // The number of the head: how many rows are on the icon (the sum of their shares, one each); a server before the
+        // shares — the sum of the yellow numbers of the rows, as before (the dots count nothing).
         numbers: () => {
           if (!answer) return 0;
           const bc = sharesNow();
           return rows.filter(marked).reduce((n, r) => n + (bc ? shareOf(r, bc) : numberOf(r)), 0);
         },
-        // A row's yellow number in the block «Notifications»: its share of the icon (0 — none, its dot stays); null — unknown.
-        share: (r) => shareOf(r, sharesNow()),
+        // A row's yellow number in the block «Notifications»: its messages (0 — no share of the icon, its dot stays); null — unknown.
+        share: (r) => { const bc = sharesNow(); return bc ? shownOf(r, bc) : null; },
         // A row as the drawer draws it, with its ⋯ (the block «Notifications» of Today).
         line: (r) => { const el = r && typeof r === 'object' ? dressed(lineOf(r), true) : null; return el ? ruleDots(el, r) : null; },
       },
@@ -1506,5 +1515,5 @@
   }
 
   // The pure rules, for the check of the part (dev-tools/test-lex-flow.mjs).
-  global.LexFlow = { create, isPeopleSection, merge, shown, chipCount, marked, notices, noticeOf, allMark, tierOf, arrange, TIER, CALENDAR_KEY, CHIPS: { ALL, WAITING, LEX, PEOPLE }, pullable, noticeMark, peek, peekTurns };
+  global.LexFlow = { create, isPeopleSection, merge, shown, chipCount, marked, notices, noticeOf, allMark, shownOf, tierOf, arrange, TIER, CALENDAR_KEY, CHIPS: { ALL, WAITING, LEX, PEOPLE }, pullable, noticeMark, peek, peekTurns };
 })(typeof window !== 'undefined' ? window : globalThis);

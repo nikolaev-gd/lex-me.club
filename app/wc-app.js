@@ -467,7 +467,38 @@
   // The chat is looked at: a frame of a tile only while its tile is on the screen (wc-board-live.js) — a tile scrolled
   // away, a space not on the screen, a chat hidden behind the whole place mark nothing read.
   const seenHere = () => !embed || embedOn;
-  const onScreenNow = () => document.visibilityState === 'visible' && seenHere();
+  // The person looks at this window: it is seen, in front (the focus) and a hand was in it in the last minute. A window that
+  // only stands on the screen — beside another program, or in front of an empty chair — reads nothing and keeps nothing
+  // quiet: a message that comes into its open chat notifies as any other (Gennady 28.12.2026: «не должно быть такого, что
+  // мне пишут сообщение, и у меня не приходит оповещение»; Telegram Desktop: MainWindow::markingAsRead — isActive && !isIdle).
+  // One clock for the window and the frames of its board (the top page keeps it): a hand in a frame is a hand in the window.
+  const USE_IDLE_MS = 60000;
+  const USE_FOCUS_MS = 1000;   // the look at what the window shows, after it came in front: a press right then picks another chat first
+  const hands = (() => {
+    try { const t = global.top; if (t && t.document) return t.__lexHands || (t.__lexHands = { at: Date.now(), back: new Set() }); } catch (_) { /* a page of another origin around it */ }
+    return { at: Date.now(), back: new Set() };
+  })();
+  const inFront = () => { try { return global.top.document.hasFocus(); } catch (_) { return document.hasFocus(); } };
+  const inUse = () => document.visibilityState === 'visible' && inFront() && Date.now() - hands.at < USE_IDLE_MS;
+  // What waits for the person to come back to the window (the read of a chat that opened by itself meanwhile).
+  const backWaits = new Set();
+  const whenUsed = (fn) => { if (inUse()) fn(); else backWaits.add(fn); };
+  const cameBack = () => {
+    if (!inUse()) return;
+    const all = [...backWaits];
+    backWaits.clear();
+    for (const fn of all) { try { fn(); } catch (e) { console.warn('[wc] back in the window:', e && e.message); } }
+  };
+  hands.back.add(cameBack);
+  global.addEventListener('pagehide', () => hands.back.delete(cameBack));
+  const handHere = () => {
+    const away = Date.now() - hands.at >= USE_IDLE_MS;
+    hands.at = Date.now();
+    if (away) for (const fn of [...hands.back]) fn();
+  };
+  for (const name of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart']) document.addEventListener(name, handHere, { capture: true, passive: true });
+  global.addEventListener('focus', () => { hands.at = Date.now(); for (const fn of [...hands.back]) fn(); });
+  const onScreenNow = () => inUse() && seenHere();
   async function beginVisit(key, since) {
     // A frame of a tile: the chat is seen only while its tile is on the screen (embedShown).
     if (embed && !embedOn) { endVisit(); embedVisit = { key, since: null }; return; }
@@ -479,6 +510,13 @@
     endVisit();
     const v = { key, since: since || null };
     visit = v;
+    // Opened by itself in a window nobody looks at (the start of a page that came anew): the moment is only read, and the
+    // chat is taken when the person is back.
+    if (!inUse()) {
+      whenUsed(() => { if (visit === v) seenWrite(key, true).then(() => { v.clean = true; }, (e) => console.warn('[wc] seen:', e && e.message)); });
+      try { v.since = await newsRpc('lex_chat_seen', { p_chat_key: key, p_take: false }); } catch (err) { console.warn('[wc] seen:', err && err.message); }
+      return;
+    }
     try { v.since = await seenWrite(key, true); v.clean = true; } catch (err) {
       console.warn('[wc] seen:', err && err.message);
     }
@@ -547,6 +585,8 @@
     const go = () => {
       v.taking = false;
       if (v.taken || visit !== v || state.conversationId !== key || !seenHere()) return;
+      // nobody looks at the window: the read waits for him (inUse)
+      if (!inUse()) { v.taking = true; whenUsed(go); return; }
       v.taken = true;
       seenWrite(key, true).then(() => { v.clean = true; }, (err) => console.warn('[wc] seen:', err && err.message));
     };
@@ -582,6 +622,8 @@
     if (!v) return;
     // Nothing came since the opening's write: everything of it is read already, nothing to write, nothing to read again.
     if (v.clean && !v.dirty) return;
+    // What came while nobody looked at the window is not read by leaving the chat (inUse).
+    if (v.unlooked) return;
     // Once the moment is written, the sections read the chat again for their next press.
     seenWrite(v.key, false)
       .then(() => { for (const s of Object.values(SECTIONS)) if (s.live && s.live.visited) s.live.visited(v.key); })
@@ -616,7 +658,7 @@
   }
   document.addEventListener('visibilitychange', () => {
     const v = visit;
-    if (document.visibilityState !== 'hidden' || !v || (v.clean && !v.dirty)) return;
+    if (document.visibilityState !== 'hidden' || !v || v.unlooked || (v.clean && !v.dirty)) return;
     v.dirty = false;
     newsRpc('lex_chat_seen', { p_chat_key: v.key }).then(() => { v.clean = true; }, () => { v.dirty = true; });
   });
@@ -959,7 +1001,7 @@
       // The chat stands on the screen by a press: its dot and number go now, on every list, not when the server answers
       // (its write follows the paint: takeVisitSoon). A frame whose tile is not on the screen, or a chat nobody pressed,
       // reads nothing (seenHere).
-      if (!stood && !reread && !(opts && opts.again) && seenHere()) readHere(id, true);
+      if (!stood && !reread && !(opts && opts.again) && onScreenNow()) readHere(id, true);
       stood = true;
     };
     // No copy on this device: the frame of the new chat stands in the frame of the press, its feed is empty, and the
@@ -1153,12 +1195,16 @@
   const ownEcho = (sig) => !!(sig && sig.payload && sig.payload.echo && sig.payload.echo === WcHistory.echoId());
   // The chat of the visit changed after its opening's write: its leave writes «seen» again (endVisit). A signal about
   // another chat, or this window's own echo, changes nothing of it; a signal that names no chat may be about it.
+  // unlooked — it changed while nobody looked at the window (inUse): the leave of the chat reads nothing of it until the
+  // person is back and the report of the screen took it (reportPresence).
   const visitTouched = (event, payload) => {
     const v = visit;
-    if (!v || !v.clean || v.dirty || ownEcho({ payload })) return;
+    if (!v || (v.dirty && v.unlooked) || ownEcho({ payload })) return;
     const p = payload || {};
     const named = String(p.chat || p.chatKey || p.from || '');
-    if (event === 'profi' ? v.key.startsWith('__lex_profi__') || isServiceKey(v.key) : (!named || named === v.key)) v.dirty = true;
+    if (!(event === 'profi' ? v.key.startsWith('__lex_profi__') || isServiceKey(v.key) : (!named || named === v.key))) return;
+    if (!inUse()) { v.unlooked = true; whenUsed(() => { v.unlooked = false; }); }
+    if (v.clean) v.dirty = true;
   };
   for (const ev of ['chats', 'chat', 'folders', 'profi', 'em']) signals.on(ev, (payload) => visitTouched(ev, payload));
   // The status dots of the lines (В7.136): where Lex writes an answer now, from the signal «chat» every window hears
@@ -3642,6 +3688,17 @@
   })();
   let presenceSent;
   let presenceAt = 0;
+  let presenceWas = null;    // the chat this window named last
+  let presenceBack = false;
+  const PRESENCE_WINDOW = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  // presenceHold(true) — this window speaks for the device now; (false) — does it still?
+  function presenceHold(take) {
+    try {
+      if (take) { localStorage.setItem('lexPresenceWindow', PRESENCE_WINDOW); return true; }
+      const who = localStorage.getItem('lexPresenceWindow');
+      return !who || who === PRESENCE_WINDOW;
+    } catch (_) { return true; }
+  }
   // A section of a tile in use (the tile pressed last, on the screen): New orders and the Calendar take their
   // notifications there as on their own screens.
   function tileKey() {
@@ -3651,7 +3708,8 @@
     return x.section === 'calendar' ? '__lex_calendar__' : x.section === 'profi' && x.screen === 'feed' ? '__lex_profi_orders__' : null;
   }
   function presenceKey() {
-    if (document.visibilityState !== 'visible') return null;
+    // Seen, in front, and a hand in it lately (inUse): else the open chat is on no screen — its messages notify.
+    if (!inUse()) return null;
     // The board on the screen: the chat of the tile in use (pressed last, on the screen) — wc-board-live.js.
     if (boardLive && !sectionOn && !state.conversationId && boardOn()) return tileKey() || boardLive.focusedKey();
     // The list of new orders is a screen of its own for the server: open, it takes the
@@ -3673,10 +3731,15 @@
     if (document.visibilityState === 'visible') keepScreenPlace();
     const due = key && Date.now() - presenceAt > 30000;
     if (key === presenceSent && !due) return;
+    // The windows of one device are one row on the server: a window that goes out of use says «nothing on the screen» only
+    // while no other window of it said its chat since.
+    const last = presenceSent;
     presenceSent = key;
     presenceAt = Date.now();
+    if (key) { presenceBack = key === presenceWas; presenceWas = key; presenceHold(true); } else if (!presenceHold(false)) return;
     // The answer brings the numbers of the unread after the chat on the screen took its own (В7.48).
-    newsRpc('lex_chat_presence', { p_device: presenceDevice, p_chat_key: key, p_surface: 'web' })
+    // lex_chat_back — the same chat again after the window was out of use: no opening, so «Mark as unread» stays.
+    newsRpc(key && last == null && presenceBack ? 'lex_chat_back' : 'lex_chat_presence', { p_device: presenceDevice, p_chat_key: key, p_surface: 'web' })
       .then((r) => { if (r && r.unread) takeUnread(r.unread, asked); })
       .catch(() => {});
   }
@@ -3717,6 +3780,12 @@
   }
   setInterval(reportPresence, 3000);
   document.addEventListener('visibilitychange', reportPresence);
+  // Out of use and back in use are told at once, not at the next tick: a message of the next second notifies. The other
+  // window of the device that came in front says its chat first (400 ms; presenceHold).
+  if (!embed) {
+    global.addEventListener('blur', () => setTimeout(() => { if (!inFront()) reportPresence(); }, 400));
+    hands.back.add(() => setTimeout(reportPresence, USE_FOCUS_MS));
+  }
 
   // ── Notifications of the Mac app (2026-11-13) ────────────────────────────
   // The Mac app (macos/Sources/LexShell/PushNotifications.swift) gets an address from

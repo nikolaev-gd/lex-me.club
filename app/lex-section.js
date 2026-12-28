@@ -555,8 +555,16 @@
   // counts only what came as a notification, so a chat read here takes off its share, not its number — a chat whose
   // notifications did not come takes nothing. null — a server before it: one a chat (a message each in Questions and the
   // calendar), an agent's chat none, as before.
+  // Since 28.12.2026 (icon_counts_chats.sql) a share is one, however many messages; `badge_of` names the lines that share
+  // one unit (the task chats of one agent): the icon loses it with the last of them.
   let badgeChatsNow = null;
-  const iconShareOf = (bc, k, h, n) => (bc ? Number(bc[k]) || 0 : h.section === 'agents' ? 0 : h.byMessage ? n : 1);
+  let badgeOfNow = {};
+  const iconShareOf = (bc, k, h, n, of) => {
+    if (!bc) return h.section === 'agents' ? 0 : h.byMessage ? n : 1;
+    const who = of && of[k];
+    if (who && Object.keys(bc).some((x) => x !== k && of[x] === who && Number(bc[x]) > 0)) return 0;
+    return Number(bc[k]) || 0;
+  };
   // The shares of the icon now, for the block «Notifications» of Today (its yellow numbers, Gennady 12.12.2026: the icon
   // shows 2 — the block shows which rows they are): a copy, or null — a server before badge_chats.
   const iconShares = () => (badgeChatsNow ? Object.assign({}, badgeChatsNow) : null);
@@ -571,7 +579,7 @@
       at: was && !x.again ? was.at : Date.now(), doneAt: was && !x.again ? was.doneAt : x.again ? null : Date.now(),
       n: Math.max(n, was && !x.again ? was.n || 0 : 0) });
     // badge — what the icon loses now (the Dock: webchat/wc-app.js readHere)
-    const out = { n, section: x.section || null, byMessage: !!x.byMessage, badge: n ? iconShareOf(badgeChatsNow, k, x, n) : 0 };
+    const out = { n, section: x.section || null, byMessage: !!x.byMessage, badge: n ? iconShareOf(badgeChatsNow, k, x, n, badgeOfNow) : 0 };
     if (badgeChatsNow) delete badgeChatsNow[k];
     if (!n && !(x.order != null && unreadOf({ order: x.order }))) return out;
     setUnread(Object.assign({}, unreadNow));
@@ -640,7 +648,7 @@
       if (h.order != null) delete out.orders[h.order];
       const share = h.byMessage ? Math.max(n, no) : 1;
       // the icon loses the chat's share of it (badge_chats), not its number: what did not come was never on it
-      const icon = iconShareOf(bc, k, h, Math.max(n, no));
+      const icon = iconShareOf(bc && out.badge_chats, k, h, Math.max(n, no), u.badge_of);
       if (bc) delete out.badge_chats[k];
       if (h.section && Number(out.sections[h.section]) > 0) out.sections[h.section] = Math.max(0, Number(out.sections[h.section]) - share);
       if (out.badge != null) out.badge = Math.max(0, Number(out.badge) - icon);
@@ -667,7 +675,10 @@
     seedLive(u.live);
     seedLive(u.wait, true);
     // an answer of the server says the shares (or, before badge_only_delivered.sql, has none); a change made here keeps them
-    if (u.badge_chats && typeof u.badge_chats === 'object') badgeChatsNow = Object.assign({}, u.badge_chats);
+    if (u.badge_chats && typeof u.badge_chats === 'object') {
+      badgeChatsNow = Object.assign({}, u.badge_chats);
+      badgeOfNow = u.badge_of && typeof u.badge_of === 'object' ? u.badge_of : {};
+    }
     else if (u.badge != null) badgeChatsNow = null;
     if (Array.isArray(u.important)) importantNow = new Set(u.important.map(String));
     if (Array.isArray(u.muted)) mutedNow = new Set(u.muted.map(String));
