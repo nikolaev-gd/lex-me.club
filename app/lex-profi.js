@@ -3944,8 +3944,9 @@
     // The feed as it was read the last time: drawn at once when the feed opens, the server's
     // answer comes after and takes its place.
     let lastFeed = null;
-    let feedWaits = false;
-    const onFree = () => { feedWaits = false; if (lastFeed) drawFeed(lastFeed, false); };
+    let feedWaits = null;     // the drawing owed once the hand lets an order go: its off()
+    let feedEnd = false;      // the reader stood at the end when an open menu held the place
+    const feedLater = (lane) => { if (!feedWaits) feedWaits = global.LexMessage.letGo(lane, () => { feedWaits = null; if (lastFeed) drawFeed(lastFeed, false); }); };
     async function paintFeed() {
       if (frame.screen !== 'feed') return;
       // A feed screen just opened is empty: what this window read the last time goes on it at
@@ -3969,21 +3970,21 @@
     function drawFeed(r, fresh) {
       const { body } = frame;
       if (frame.screen !== 'feed') return;
-      // A selection, an open menu or Select among the orders: drawn once they are free.
+      // The mouse held down over the orders is waited for, a moment. An order under the hand — a selection in it, its menu
+      // open — stays as it stands and is drawn once it is let go; all the rest, a new order first of all, is drawn at once
+      // (29.12.2026: a selection forgotten here kept every new order off the screen).
       const old = body.querySelector(':scope > .lex-profi-lane');
       const LM = global.LexMessage;
-      if (old && LM.isBusy && LM.isBusy(old)) {
-        if (!feedWaits) {
-          feedWaits = true;
-          document.addEventListener('lexmessagefree', onFree, { once: true });
-        }
-        return;
-      }
+      if (old && LM.isPressed(old)) { feedLater(old); return; }
+      const hand = old ? LM.heldIn(old) : new Set();
+      const lit = old ? LM.menuIn(old) : null;   // a scroll would close its menu: it stays where it is on the screen
       // A notification of an order the copy does not hold (an order that came after this window read the feed): the copy is
       // not drawn — it would stand somewhere and move to the order when the server brings it; the server's feed is drawn
       // at the order once (14.12.2026). paintFeed draws the copy after all if the server does not answer.
       if (!old && !fresh && focusOrder && !(r.items || []).some((it) => it.order === focusOrder)) return;
-      const stick = !body.childElementCount || feedAtEnd(body);
+      const stick = !body.childElementCount || feedAtEnd(body) || feedEnd;
+      feedEnd = !!lit && stick;
+      if (lit) feedLater(old);
       if (fresh) clockOffset = (r.now || Date.now() / 1000) - Date.now() / 1000;
       if (focusOrder) opened.add(focusOrder);
       const items = r.items || [];
@@ -3996,12 +3997,14 @@
       // same is not touched, one that changed takes its fresh drawing in place, a new one is put at its place, a gone one
       // goes. What the reader looks at stays where it is on the screen (WebKit keeps no scroll anchor by itself).
       const lane = old || make('div', 'lex-bubbles lex-profi-lane');
-      const anchor = old && !stick ? feedAnchor(body, lane) : null;
+      const anchor = lit ? { n: lit, top: lit.getBoundingClientRect().top } : old && !stick ? feedAnchor(body, lane) : null;
       const nodes = [];
       for (const it of items) {
         const was = before.get(it.order);
         const here = was && was.n.parentNode === lane ? was : null;
-        if (here && here.sig === feedSig(it)) {
+        const under = !!here && hand.has(here.n);
+        if (under && here.sig !== feedSig(it)) feedLater(lane);
+        if (here && (under || here.sig === feedSig(it))) {
           feedEls.set(it.order, { it, n: here.n, cd: here.cd, sig: here.sig });
           nodes.push(here.n);
           continue;
@@ -4014,7 +4017,10 @@
         if (was && orderLook(was.it) !== orderLook(it)) LM.flash(e.n.querySelector('.lex-order') || e.n);
       }
       const want = new Set(nodes);
-      for (const n of [...lane.children]) if (!want.has(n) && !n.classList.contains('lex-msg-day')) n.remove();
+      for (const n of [...lane.children]) {
+        if (want.has(n) || n.classList.contains('lex-msg-day')) continue;
+        if (hand.has(n)) feedLater(lane); else n.remove();
+      }
       let at = lane.firstElementChild;
       for (const n of nodes) {
         while (at && at !== n && !want.has(at)) at = at.nextElementSibling;
@@ -4035,8 +4041,8 @@
       else if (!old) {
         const w = items.find(orderWaitsHere);
         holdFeed(body, w ? feedEls.get(w.order).n : null);
-      } else if (feedHeld && feedHeld.body === body) placeHeld();
-      else if (stick) body.scrollTop = body.scrollHeight;
+      } else if (feedHeld && feedHeld.body === body && !lit) placeHeld();
+      else if (stick && !lit) body.scrollTop = body.scrollHeight;
       else if (anchor) {
         const moved = anchor.n.isConnected ? anchor.n.getBoundingClientRect().top - anchor.top : 0;
         if (moved) body.scrollTop += moved;
@@ -4370,7 +4376,7 @@
       destroy() {
         this.hide();
         held.unwatch();
-        document.removeEventListener('lexmessagefree', onFree);
+        if (feedWaits) { feedWaits(); feedWaits = null; }
         if (mates) mates.leave();
         frame.destroy();
       },

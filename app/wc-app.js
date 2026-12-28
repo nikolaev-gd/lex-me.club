@@ -2799,6 +2799,7 @@
     on: () => boardOn(),
     stands: (slot) => boardOn() && slot.startsWith(`${today.space}|`) && !!today.block(slot.slice(slot.indexOf('|') + 1)),
     wake: () => today.refresh(),
+    slept: (ref) => { if (boardChat) boardChat.asleep(ref); },
     // Always this window's (08.12.2026): a frame that opened it itself put a section inside the tile.
     link: (place, msg) => {
       openLexLink(place, msg).catch((e) => console.warn('[wc] link of Lex:', e && e.message));
@@ -2864,6 +2865,7 @@
     keptItemOf: (ref) => boardKeptItemOf(ref),
     wantedItemOf: (ref, want) => boardWantedItemOf(ref, want),
     itemOf: (ref) => boardItemOf(ref),
+    wholeItemOf: (ref) => chatItemRead(ref),
     forwardOf: (uid) => (profiChat && typeof profiChat.forwardOf === 'function' ? profiChat.forwardOf(uid) : null),
     copyFile: (path, key, name) => global.LexFileAttach.webCopy(path, key, name).then((r) => (r && r.ok ? r : null)),
     back: () => goMode('today'),
@@ -3653,6 +3655,10 @@
         if (!Array.isArray(list) || same) return;
         drawn = list;
         draw(list);
+        // The frame of a tile opens one chat, and the sections this device kept are enough for it: it waits for no answer
+        // of the server before its first messages (29.12.2026: a server 1.2 s late kept a chat that lies on the device
+        // unseen for as long). A chat of a folder this device does not know yet, and the window itself, wait for the answer.
+        if (embed && soloWin && (!soloWin.folder || SECTIONS[`folder:${soloWin.folder}`])) sectionsKnown();
         // Known now: what this device says at the next start until its sections come (a failed read changes nothing).
         keepPeople();
       });
@@ -10406,7 +10412,7 @@
     try { tried = sessionStorage.getItem(RELOAD_KEY) || ''; } catch (_) { /* no storage */ }
     if (tried === pageNewStamp) { pageNewStamp = null; return; }
     if (pageTaking || callGoes() || WcThread.isStreaming() || turnGoes() || typedOnScreen() || handHeld) return;
-    WcThread.whenFree('page', async () => {
+    WcThread.whenIdle('page', async () => {
       if (pageTaking || !pageNewStamp || pageNewStamp === builtStamp() || callGoes() || WcThread.isStreaming() || turnGoes() || typedOnScreen() || handHeld) return;
       pageTaking = true;
       const stamp = pageNewStamp;

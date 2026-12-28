@@ -285,7 +285,11 @@
       pathsLater.get(place).set(id, B().cleanPath(path));
     };
     // A press of the sidebar, its menu, a thing from outside: here (the block picked), right, below. → the id of its block.
-    function open(spec, how) {
+    // A press is no carry (28.12.2026, Gennady: «секунды 3-4 она ждёт, потом загружается остальное… скроллить ничего
+    // нельзя»): its chat is live at once and takes the cursor (`loud`, wc-board-chat.js pulled). Until then it went as a tile
+    // let go by the hand and its chat was not even asked for until the mouse, the wheel and the keys had rested for 1.5 s —
+    // his own scroll put it off. byHand — a row let go over the blocks (dropChat): that one lands (land).
+    function open(spec, how, byHand) {
       const b = now();
       if (!b || !b.store.ready || !isOn() || !spec) return null;
       const there = B().standingOf(b.store.layout, spec);
@@ -305,7 +309,7 @@
       const l = b.store.layout;
       const next = how === 'right' ? B().openRight(l, block) : how === 'below' ? B().openBelow(l, block) : B().openHere(l, block);
       if (!next) return null;
-      if (B().isChat(block) && deps.pulled) deps.pulled(place, block.id, true, spec);
+      if (B().isChat(block) && deps.pulled) deps.pulled(place, block.id, true, Object.assign({}, spec, { loud: !byHand }));
       if (!record(place, next, how === 'right' ? 'Opened on the right' : how === 'below' ? 'Opened below' : 'Opened')) return null;
       if (how) b.engine.light(block.id);
       return block.id;
@@ -415,7 +419,7 @@
       // a row of the sidebar carried: the engine of the place on the screen takes the press
       press(e, spec, src) { const b = boards.get(place); return !!(b && isOn() && b.store.ready && b.engine.press(e, spec, src)); },
       carry(e, spec) { const b = boards.get(place); return !!(b && isOn() && b.engine.press(e, spec, null, { now: true })); },
-      dropChat(ref) { return !!open({ ref }, 'right'); },
+      dropChat(ref) { return !!open({ ref }, 'right', true); },
       light(id) { const b = boards.get(place); return !!(b && isOn() && b.engine.light(id)); },
       showTile(id) { return this.light(id); },
       activate(id) { const b = boards.get(place); return !!(b && isOn() && b.engine.activate(id)); },

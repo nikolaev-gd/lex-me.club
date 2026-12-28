@@ -5264,8 +5264,14 @@
   //   selectMode(host, first)   choose several messages of a list: a ring on each, the bar «N selected · Copy ·
   //                       [Ask Lex] · Cancel»; Copy — «Name, [date time]» and the text, an empty line between; Ask Lex
   //                       — where the entry of `first` gives askMany
-  //   isBusy(host)        a selection, a held mouse, an open menu or Select in the list: it is not drawn again
-  //                       now (wc-thread.js waits for the end — a redraw would take the selection away)
+  //   isBusy(host)        a selection, a held mouse, an open menu or Select in the list: the frame that holds them does not
+  //                       fall asleep, a new version of the page does not take them away
+  //   isPressed(host)     the mouse is held down over the list, or somebody types in a block of it: a drawing waits the
+  //                       moment it takes. Nothing else holds a drawing back (29.12.2026)
+  //   heldIn(list)        → Set of its messages the hand holds: a selection goes through them, the menu of one is open. The
+  //                       list read again leaves these very nodes and draws all the rest (wc-thread.js drawTurns)
+  //   menuIn(list)        its message whose menu is open, or null
+  //   letGo(host, fn)     fn once, when the hand holds nothing of the list any more → off()
   //   setSelfName(name)   the person's own name in a copy of several
   //   selectionReply(toolbar)   Reply over the words selected with a mouse in one message (the page gives WcUI.toolbar)
   const MENU = new WeakMap();
@@ -5371,6 +5377,8 @@
     let bar = null;
     let mine = null;
     let words = '';
+    let line = 0;             // the line the mouse was let go at
+    let hand = -1e9;          // when his own hand could scroll last
     const close = () => {
       const b = bar;
       const own = mine;
@@ -5405,6 +5413,7 @@
       return { left: line.left, top: line.top, bottom: line.bottom };
     };
     const show = (y) => {
+      line = y;
       const t = target();
       const rect = t && rectOf(t.range, y);
       if (!rect) { close(); return; }
@@ -5428,7 +5437,10 @@
       e.stopPropagation();
       close();
     }, true);
-    global.addEventListener('scroll', close, true);
+    // A scroll of his own takes the button away; one the feed makes itself — a message came, the end goes up (29.12.2026: a
+    // selection holds no message back any more) — takes the button along with the words.
+    for (const t of ['wheel', 'touchmove', 'pointerdown', 'keydown']) document.addEventListener(t, () => { hand = Date.now(); }, { capture: true, passive: true });
+    global.addEventListener('scroll', () => { if (bar && Date.now() - hand > 400) show(line); else close(); }, true);
     global.addEventListener('resize', close);
     global.addEventListener('blur', close);
   }
@@ -5895,6 +5907,34 @@
     if (sel && !sel.isCollapsed && sel.rangeCount && sel.getRangeAt(0).intersectsNode(host)) return true;
     return mouseDown && host.matches(':hover');
   }
+  function isPressed(host) {
+    if (!host) return false;
+    if (global.LexMarkdown && global.LexMarkdown.typingIn && global.LexMarkdown.typingIn(host)) return true;
+    return mouseDown && host.matches(':hover');
+  }
+  function letGo(host, fn) {
+    let timer = 0;
+    const off = () => { clearTimeout(timer); document.removeEventListener('selectionchange', hear); document.removeEventListener('lexmessagefree', hear); };
+    function hear() { clearTimeout(timer); timer = setTimeout(() => { if (isBusy(host)) return; off(); fn(); }, 150); }
+    document.addEventListener('selectionchange', hear);
+    document.addEventListener('lexmessagefree', hear);
+    return off;
+  }
+  const childOf = (list, n) => { while (n && n.parentNode !== list) n = n.parentNode; return n || null; };
+  function menuIn(list) {
+    const n = list ? list.querySelector('.is-menu') : null;
+    return n ? childOf(list, n) : null;
+  }
+  function heldIn(list) {
+    const out = new Set();
+    if (!list) return out;
+    for (const n of list.querySelectorAll('.is-menu, .is-text-select')) { const c = childOf(list, n); if (c) out.add(c); }
+    const sel = global.getSelection && global.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return out;
+    const range = sel.getRangeAt(0);
+    if (range.intersectsNode(list)) for (const c of list.children) if (range.intersectsNode(c)) out.add(c);
+    return out;
+  }
 
   // ── A card whose data changed in place (29.11.2026, the board of the cards of the base) ──────────────────────────────
   // The card is drawn again where it stands, never as a new message (as a bot edits its message in Telegram, Slack
@@ -5970,7 +6010,7 @@
     CHANNELS, channel, channelName, stamp, bubble, digest, digestFold, digestLine, photos, album, tiles, viewer, topEdge, fileKind, fileRing, answerFiles, dropZone, files, fileChip, sizeText, durationText, notice, fold, talkMark, setTalkMark, stampOf, eyeOff, sparkle,
     sendHold, editField, editPieces, piecesOf, joinPieces, plainPieces, piecesWord, pieceRule, avatar, nameTint, memberName, authorName, avatarMark, avatarBrand, button, brief, readMore, FOLD_LINES, mayFold, unsent, taskStop, devTaskOf, devTaskRunning, question, whois, questionPack, packTitle, packRows, replyBar, replyIcon, order, orderWords, countdown,
     quote, quoteName, quoteWords, emojiOnly, reactions, reactBar, reactOrder, forwarded, earlier, sticker, ticks, setTicks, tickStatus, messageSheet, messageIcon,
-    flash, attachMenu, placeMore, openMenu, copyText, plainOf, htmlOf, selectMode, isBusy, setSelfName, selectedIn, selectionReply, morph };
+    flash, attachMenu, placeMore, openMenu, copyText, plainOf, htmlOf, selectMode, isBusy, isPressed, heldIn, menuIn, letGo, setSelfName, selectedIn, selectionReply, morph };
   // The words of a day (Today, Yesterday, a weekday, «November 20») — on a line of its own, apart from the list above.
   global['LexMessage'].dayName = dayName;
 })(typeof window !== 'undefined' ? window : globalThis);

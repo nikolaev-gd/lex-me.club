@@ -144,7 +144,8 @@
   // Everything around is dimmed except `lit` (what will leave: the field with its arrow, or the
   // answer of the model); `ring` gets a light ring. The dim is a hole cut by a shadow over the real
   // element, so nothing moves and nothing is copied. A press anywhere else, Escape, a scroll or a
-  // resize closes it.
+  // resize closes it. A feed that put its place right by itself (a message came) under a message that stands where it
+  // stood on the screen is no scroll (29.12.2026).
   let closeOpen = null;
   function menu(o) {
     if (closeOpen) closeOpen();
@@ -362,7 +363,14 @@
     }
     // A long card at the side scrolls inside, and so do the row and the grid of reactions (В7.38): that is not a scroll of
     // the page.
-    const onScroll = (e) => { if (e && e.target && e.target.nodeType === 1 && (box.contains(e.target) || (sub && sub.el.contains(e.target)))) return; close(); };
+    const topOf = () => (o.lit && o.lit.isConnected && o.lit.getBoundingClientRect ? o.lit.getBoundingClientRect().top : null);
+    const litTop = topOf();
+    const onScroll = (e) => {
+      if (e && e.target && e.target.nodeType === 1 && (box.contains(e.target) || (sub && sub.el.contains(e.target)))) return;
+      const at = litTop === null ? null : topOf();
+      if (at !== null && Math.abs(at - litTop) < 2) return;
+      close();
+    };
     closeOpen = close;
     catcher.addEventListener('pointerdown', (e) => { e.preventDefault(); close(); });
     // A menu in the frame of a tile on the board: a press past it may land outside the frame — on the page around it (its

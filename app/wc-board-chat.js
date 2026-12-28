@@ -51,6 +51,7 @@
 //   openKey()             the conversation open in the window's own place now, or null
 //   line(ref)             the line of that chat (lex-flow.js line), or null
 //   turnsOf(ref)          → Promise of its last turns (folder_item / profi_item, read only), or null
+//   wholeItemOf(ref)      → Promise of the item as the opening of the chat reads it (its last 80 messages and more)
 //   copyFile(path, key, name)  → Promise of the record of the copy (LexFileAttach.webCopy), or null
 //   placeOf(ref)          the place of a chat for its window (lex-chat-window.js), or null
 //   placeOpen()           the place of the chat the window's own place opened (a press the board could not name), or null
@@ -1684,12 +1685,15 @@
     // ── pulled out (wave 4, lex-board.js pullOut) ──
     // pulled(sp, id, on) — a tile just pulled out of a row or a head: a chat tile loads its frame at once (a new slot, the
     // chat live as on the board everywhere); the pull let go nowhere (off) — its slot is let go.
-    // loud — asked for from outside, not pulled: the cursor comes into its field.
+    // loud — pressed or asked for from outside, not pulled: live at once, the cursor comes into its field.
     function pulled(sp, id, on, loud) {
       const slot = `${sp || space()}|${id}`;
       if (on) {
         fresh.add(slot);
-        if (!loud) { hush.add(slot); land(slot); }
+        // (a chat kept alive from before stands at once and takes no cursor by itself: it is asked to, once it is there; a
+        // press or a key elsewhere meanwhile keeps the cursor where it is)
+        if (loud) setTimeout(() => { if (d.today.block(id)) focusField(slot, () => true); }, 0);
+        else { hush.add(slot); land(slot); }
         return;
       }
       landing.delete(slot);
@@ -1791,15 +1795,44 @@
     // ahead — read for a tile not drawn yet (warm): its coming redraws nothing; a drawing that asks it makes it a tile's.
     const turnsOfItem = (r) => (r && r.chat && r.chat.conversation && Array.isArray(r.chat.conversation.turns) ? r.chat.conversation.turns : null);
     // The server's answer of a few last messages over this device's copy of the whole chat: the copy's earlier messages
-    // stay under the answer's (the frame draws its copy first, with them).
+    // stay under the answer's (the frame draws its copy first, with them). null — the two do not touch: more messages came
+    // since the copy than the answer holds.
     function mergedItem(kept, got) {
       const a = turnsOfItem(kept);
       const b = turnsOfItem(got);
       if (!a || !b || !b.length) return got;
       const first = b[0] && b[0].turn_uid;
       const i = first ? a.findIndex((t) => t && t.turn_uid === first) : -1;
-      if (i < 0) return got;
+      if (i < 0) return b.length >= a.length ? got : null;
       return Object.assign({}, got, { chat: Object.assign({}, got.chat, { conversation: Object.assign({}, got.chat.conversation, { turns: a.slice(0, i).concat(b) }) }) });
+    }
+    // The copy the window drew a chat from grows old while the chat goes on in its frame; the device's copy, which the frame
+    // writes at every reading, does not. So a chat shown again reads it anew first (28.12.2026: after a long talk with Lex in
+    // the chat of a person the last 12 messages touched nothing of the window's old copy, eleven of them were hidden by the
+    // clean view, and the tile stood with one message until the chat came).
+    const lastAt = (item) => { const t = turnsOfItem(item); const l = t && t[t.length - 1]; return l ? Date.parse(l.authored_at || l.created_at || '') || 0 : 0; };
+    function keptAgain(ref, p, quiet) {
+      if (!p.item || !d.keptItemOf) return Promise.resolve();
+      return Promise.resolve(d.keptItemOf(ref)).then((got) => {
+        const turns = turnsOfItem(got);
+        if (!turns || !turns.length || lastAt(got) < lastAt(p.item)) return;
+        const drawn = JSON.stringify(turnsOfItem(p.item)) === JSON.stringify(turns);
+        p.item = got;
+        p.turns = turns.slice(-12);
+        if (!drawn && !p.ahead && !quiet) d.today.refresh();
+      }).catch(() => {});
+    }
+    // The frame of a chat fell asleep (wc-board-live.js sleep): the window takes the copy the frame left on the device, so
+    // that the chat pressed again stands with its newest messages from the first drawing.
+    function asleep(ref) {
+      const p = ref ? previews.get(LB.refKey(ref)) : null;
+      if (p) keptAgain(ref, p, true);
+    }
+    // The answer joined to the copy; when they do not touch, the chat as its opening reads it (d.wholeItemOf).
+    function joined(ref, p, got) {
+      const one = mergedItem(p.item, got);
+      if (one || !d.wholeItemOf) return Promise.resolve(one || got);
+      return Promise.resolve(d.wholeItemOf(ref)).then((all) => (turnsOfItem(all) ? all : got)).catch(() => got);
     }
     // The steps of the answers of a chat of the model, as this device keeps them (wc-history.js stepsKept): the copy stands
     // with them (drawCopy). A chat of people has none to read.
@@ -1826,11 +1859,12 @@
         }).catch(() => {});
       }
       if (!p.reading && Date.now() - p.at > PREVIEW_MS && (d.itemOf || d.turnsOf)) {
-        p.reading = Promise.resolve(d.itemOf ? d.itemOf(ref) : d.turnsOf(ref)).then((got) => stepsFor(ref, p).then(() => got)).then((got) => {
+        const again = keptAgain(ref, p);
+        p.reading = Promise.resolve(d.itemOf ? d.itemOf(ref) : d.turnsOf(ref)).then((got) => Promise.all([stepsFor(ref, p), again])
+          .then(() => (d.itemOf && got && got.chat ? joined(ref, p, got).then((item) => { p.item = item; }) : null)).then(() => got)).then((got) => {
           const turns = d.itemOf ? turnsOfItem(got) : got;
           const before = JSON.stringify(p.turns || null);
           p.turns = Array.isArray(turns) ? turns.slice(-12) : p.turns;
-          if (d.itemOf && got && got.chat) p.item = mergedItem(p.item, got);
           p.at = Date.now();
           if (JSON.stringify(p.turns || null) !== before && !p.ahead) d.today.refresh();
         }).catch(() => { p.at = Date.now(); }).finally(() => { p.reading = null; });
@@ -2101,7 +2135,7 @@
 
     return {
       noteClick, took, on, live, chatBlock, sync, leave, forwardMenu, forwardTo, itemsOf, openRef, openIn, openNew, openHere, menuItems, newAgentIn, newAgentRef, escape, get tapped() { return tapped && tapped.blockId; }, adopt,
-      pickOf, said, leaf, dropLeaf, parkLeaf, findIn, openChats, taskRef, focusField, pulled, entTile, guest, guestSlot,
+      pickOf, said, asleep, leaf, dropLeaf, parkLeaf, findIn, openChats, taskRef, focusField, pulled, entTile, guest, guestSlot,
       tileOf, showIn, openedIn, warm,
       // What the chat of that slot is asked for once it stands (wc-board-live.js tell).
       tell: (slot, place) => { if (L && L.tell) L.tell(slot, place); },

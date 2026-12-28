@@ -11,21 +11,34 @@
   // Where the reader was before a press on a quote took him to the message (showTurn with back), or null.
   let backTop = null;
 
-  // ── A redraw waits while the reader selects (block 2, 2026-11-18) ─────────────────────────
+  // ── What the hand holds stays, what came is seen (29.12.2026; block 2, 2026-11-18) ─────────────
   // The signals of Gennady's account come in bursts — «profi» every 1–3 s while the bot works — and every one
   // drew the answers of an open order chat again, which took a selection away before ⌘C: «из чата нельзя
-  // скопировать вообще ничего». While the list holds a selection, a held mouse, an open menu of a message or
-  // Select (LexMessage.isBusy), a redraw from a signal waits; the last one of each kind runs when that ends.
+  // скопировать вообще ничего». So a redraw waited for the end of a selection, a held mouse, an open menu — with no end:
+  // a selection forgotten in a chat held back every message that came into it (28.12.2026, the chat of Polina: the
+  // notification came, the list on the left had her words, the open chat did not). Since 03.12.2026 a chat read again
+  // changes only what differs (drawTurns), so it needs no waiting: it is drawn at once, and the messages under the hand
+  // (LexMessage.heldIn) stay the very nodes they are — what the server says otherwise of them is drawn when they are let
+  // go. Only a mouse held down over the feed, or typing in a block of it (LexMessage.isPressed), is waited for: a moment.
+  //   key → { fn, idle }: idle — waits till nothing at all is held (LexMessage.isBusy); the last one of each key runs
   const waiting = new Map();
   let freeTimer = null;
-  function busy() { return !!(elThread && global.LexMessage && global.LexMessage.isBusy && global.LexMessage.isBusy(elThread)); }
+  const partOf = (name) => { const M = global.LexMessage; return M && M[name] ? M[name] : null; };
+  function busy() { const f = partOf('isBusy'); return !!(elThread && f && f(elThread)); }
+  function pressed() { const f = partOf('isPressed'); return !!(elThread && f && f(elThread)); }
+  function heldNow() { const f = partOf('heldIn'); return f && elTurns ? f(elTurns) : new Set(); }
+  function owe(key, fn) { waiting.set(key, { fn, idle: true }); }
+  // What was owed to the chat that leaves is not the next one's.
+  function forgetOwed() { for (const key of ['held', 'held-feed', 'end', 'profi-boxes']) waiting.delete(key); }
   function flushWaiting() {
     clearTimeout(freeTimer);
     freeTimer = setTimeout(() => {
-      if (!waiting.size || busy()) return;
-      const list = [...waiting.values()];
-      waiting.clear();
-      for (const fn of list) { try { fn(); } catch (e) { console.warn('[wc] redraw:', e && e.message); } }
+      if (!waiting.size) return;
+      const down = pressed();
+      const any = down || busy();
+      const list = [...waiting].filter(([, w]) => !(w.idle ? any : down));
+      for (const [key] of list) waiting.delete(key);
+      for (const [, w] of list) { try { w.fn(); } catch (e) { console.warn('[wc] redraw:', e && e.message); } }
     }, 150);
   }
   document.addEventListener('selectionchange', () => { if (waiting.size) flushWaiting(); });
@@ -945,9 +958,15 @@
     const want = [];
     paint((node) => want.push(node));
     const keep = new Set();
+    const hand = old.size ? heldNow() : null;
     for (let i = 0; i < want.length; i++) {
       const o = old.get(feedKeyOf(want[i]));
-      if (o && !keep.has(o) && o.outerHTML === want[i].outerHTML) { want[i] = o; keep.add(o); }
+      if (!o || keep.has(o)) continue;
+      const same = o.outerHTML === want[i].outerHTML;
+      if (!same && !hand.has(o)) continue;
+      want[i] = o;
+      keep.add(o);
+      if (!same) owe('held-feed', () => { if (qFeed) repaintQuestions(); if (rFeed) repaintRequests(); });
     }
     for (const n of old.values()) if (!keep.has(n)) n.remove();
     for (const n of want) place(n);
@@ -2465,6 +2484,7 @@
     else if (card && lostCard.node.previousElementSibling !== card) card.after(lostCard.node);
   }
 
+  const menuNow = () => { const f = partOf('menuIn'); return f && elTurns ? f(elTurns) : null; };
   // The drawing of renderTurns: what stands in the lane and, at the end, where the chat stands. again — the chat is read
   // again where it stands.
   function drawTurns(turns, opts, again) {
@@ -2490,6 +2510,9 @@
     for (const n of elTurns.children) {
       if (n.classList.contains('wc-turn') && n.dataset.uid && !stood.has(n.dataset.uid)) stood.set(n.dataset.uid, n);
     }
+    // The messages under the hand (a selection, an open menu) stay as they stand; what differs of them is owed.
+    const hand = again ? heldNow() : null;
+    let owed = false;
     const nodes = [];
     const list = turns;
     // A long chat draws its end; the rest of what was read waits (drawEarlier).
@@ -2519,7 +2542,10 @@
       const uid = t.uid ? String(t.uid) : '';
       const sig = uid && !sigs.has(uid) ? sigOf(t, opts) : null;
       if (uid && !sigs.has(uid)) sigs.set(uid, sig);
-      let node = sig ? (keptNode(stood.get(uid), t, sig) || adopted(stood.get(uid), t, sig) || morphed(stood.get(uid), t, sig)) : null;
+      const at = uid ? stood.get(uid) : null;
+      const under = !!(at && hand && hand.has(at) && !at.classList.contains('is-streaming'));
+      if (under && SIGS.get(at) !== sig) owed = true;
+      let node = under ? at : sig ? (keptNode(at, t, sig) || adopted(at, t, sig) || morphed(at, t, sig)) : null;
       if (node) { stood.delete(uid); kept += 1; } else {
         node = global.LexMessage.cell(t, cellCtx);
         if (node && sig) SIGS.set(node, sig);
@@ -2530,6 +2556,8 @@
       if (talk !== null) node.dataset.talk = talk ? '1' : '0';
     });
     sigsOf = sigs;
+    if (owed) owe('held', () => WcThread.renderTurns(turns, Object.assign({}, opts, WcLane.following ? { keepDrawn: true } : { keepPlace: true })));
+    else waiting.delete('held');
     keepOwn(nodes, sigs);
     // The bubbles that go now: the words chosen in them go with them.
     if (global.WcWordPick) {
@@ -2567,7 +2595,8 @@
     // question, or the pack that holds it.
     const focus = opts && opts.focusUid ? [...elTurns.querySelectorAll('.wc-turn[data-uid]')]
       .find((n) => n.dataset.uid === String(opts.focusUid) || (n.dataset.uids || '').split(' ').includes(String(opts.focusUid))) : null;
-    const onNew = !!newLine && !focus && !newsOnly && !reading && untouched;
+    // (a menu open over a message holds the place: a scroll would close it)
+    const onNew = !!newLine && !focus && !newsOnly && !reading && untouched && !(again && menuNow());
     if (focus) {
       revealTalk(focus);
       WcLane.toNode(focus, { where: 'middle' });
@@ -2728,6 +2757,7 @@
     },
 
     clear() {
+      forgetOwed();
       if (global.WcWordPick) WcWordPick.forgetAll();
       live.clear();
       edits.clear();
@@ -2790,9 +2820,11 @@
     // The boxes of an order chat, from what the server says now.
     paintProfiBoxes() {
       if (!profiChat) return;
+      const hand = heldNow();
       for (const t of elTurns.querySelectorAll('.wc-turn-assistant[data-uid]')) {
         if (t.classList.contains('is-streaming') || !t.dataset.raw) continue;
         const bubble = t.querySelector('.wc-bubble');
+        if (hand.has(t)) { if (t.querySelector('.lex-profi-boxes')) owe('profi-boxes', () => WcThread.paintProfiBoxes()); continue; }
         if (bubble && t.querySelector('.lex-profi-boxes')) profiChat.paintAnswer(t, bubble, t.dataset.raw, BODY, false);
       }
       const chat = profiChat;
@@ -2853,19 +2885,23 @@
     // A new or extended entry of the open feed: an extended one takes the place of the old,
     // a new one comes at the end. Nothing else of the chat is touched — an answer of the
     // model stays as the stream left it (its text reaches the server a moment later).
-    // fn now, or when the reader stops selecting; key — one waiting redraw of a kind, the last one wins.
+    // fn now; while the mouse is held down over the feed or a block of it is typed in — when that ends. What else the hand
+    // holds (a selection, an open menu) stays through the drawing itself (drawTurns). key — one waiting redraw of a kind,
+    // the last one wins.
     whenFree(key, fn) {
+      if (!pressed()) { fn(); return; }
+      waiting.set(key, { fn, idle: false });
+    },
+    // fn once nothing at all is held here: for what takes the whole page away (its new version).
+    whenIdle(key, fn) {
       if (!busy()) { fn(); return; }
-      waiting.set(key, fn);
+      owe(key, fn);
     },
     isBusy: () => busy(),
 
     upsertEmEntry(t) {
-      if (busy()) {
-        waiting.set(`em:${t && t.uid}`, () => WcThread.upsertEmEntry(t));
-        return;
-      }
       if (!t || !t.uid) return;
+      if (pressed()) { waiting.set(`em:${t.uid}`, { fn: () => WcThread.upsertEmEntry(t), idle: false }); return; }
       // The feed of questions: the question changes in its place, a pack gathers again.
       if (qFeed && (t.origin === 'em_question' || t.origin === 'em_status')) {
         if (t.origin === 'em_question') {
@@ -2883,8 +2919,10 @@
         if (!t.deleted && t.emEntry && t.emEntry.task) { rTurns.set(uid, t); repaintRequests(); return; }
         if (rTurns.delete(uid)) { repaintRequests(); if (t.deleted) return; }
       }
+      const old = [...elTurns.querySelectorAll('.wc-turn-em[data-uid]')].find((n) => n.dataset.uid === String(t.uid));
+      // The record under the hand (a selection in it, its menu open) changes once it is let go.
+      if (old && heldNow().has(old)) { owe(`em:${t.uid}`, () => WcThread.upsertEmEntry(t)); return; }
       WcLane.change('entry', () => {
-        const old = [...elTurns.querySelectorAll('.wc-turn-em[data-uid]')].find((n) => n.dataset.uid === String(t.uid));
         if (t.deleted) { if (old) old.remove(); }
         else if (old) old.replaceWith(global.LexMessage.cell(t, { chat: profiChat }));
         else elTurns.append(global.LexMessage.cell(t, { chat: profiChat }));
@@ -2929,14 +2967,18 @@
       elThread.classList.remove('is-leaving');
       drawsN += 1;
       const again = !!(opts && (opts.keepPlace || opts.keepDrawn || opts.keepFirst));
-      if (!again) { WcLane.fresh(); ownTurns.clear(); }
+      if (!again) { WcLane.fresh(); ownTurns.clear(); forgetOwed(); }
       let list = (turns || []).map(asKnown);
       // The albums of a person's chat and the second a fresh photo waits for the rest of its album (lex-profi.js albums).
       if (profiChat && typeof profiChat.albums === 'function') {
         list = profiChat.albums(list, { again, shown: new Set(WcThread.shownUids()),
           rerun: () => WcThread.renderTurns(turns, Object.assign({}, opts, WcLane.following ? { keepDrawn: true } : { keepPlace: true })) });
       }
-      WcLane.change(again ? 'read' : 'open', () => { drawTurns(list, opts, again); if (!again) answersOpened(); else answerCheck(); });
+      // The message whose menu is open stays where it is on the screen (a scroll closes the menu); who read at the end is there
+      // again once the menu is closed.
+      const lit = again ? menuNow() : null;
+      if (lit && WcLane.following) owe('end', () => WcLane.toEnd({ smooth: true }));
+      WcLane.change(again ? 'read' : 'open', () => { drawTurns(list, opts, again); if (!again) answersOpened(); else answerCheck(); }, lit ? { node: lit } : null);
       requestAnimationFrame(() => {
         watchSeen();
         paintJump();

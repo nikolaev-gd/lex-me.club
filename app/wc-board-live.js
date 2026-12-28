@@ -43,6 +43,7 @@
 //   stands(slot)          the tile of that slot is a tile of the board on the screen (scrolled past the edge, narrowed until
 //                         its chat has no room, under a tile on the whole board — all the same); such a chat never sleeps
 //   wake()                draw the tiles again: the tile of a chat asleep is on the board again
+//   slept(ref)            the frame of that chat fell asleep: what it left on the device is its newest copy
 //   said(slot, word, data)  a frame says: 'ready' {key}, 'chat' {key, title}, 'focus', 'escape', 'answered' (an answer of
 //                           its own ended while it was not on the screen), 'forward' {payload, rect},
 //                         'carry' {phase, x, y, payload}, 'act' {key} (the first action in a chat held)
@@ -409,7 +410,26 @@
       f.at = Date.now();
       if (f.queued) pump();
       kick();
+      if (o && o.now && !f.ready) shed();
       return f;
+    }
+    // Rows pressed one after another (29.12.2026): a chat pressed loads at once, past the queue, and one left before it
+    // stood went on loading beside the one he stopped at (four presses — the last stood 1.1 s after its press). Its block is
+    // off the board and it was never seen: its frame goes. Not while its still copy holds words typed there — they go into
+    // the chat's draft when it stands (wc-board-chat.js handOver).
+    let shedding = 0;
+    function shed() {
+      if (shedding) return;
+      // (the board takes the old block off in the same drawing: looked at after it)
+      shedding = requestAnimationFrame(() => {
+        shedding = 0;
+        for (const f of [...frames.values()]) {
+          if (f.ready || !f.now || stands(f) || later.has(f.slot) || seeks.has(f.slot)) continue;
+          const i = f.host && f.host.querySelector('.wc-input-copy');
+          if (i && (i.dataset.draft === '1' ? i.value !== i.__draft : i.value)) continue;
+          drop(f.slot);
+        }
+      });
     }
     // What a chat asked of a frame by the board is (02.12.2026): a press, not a notification — the frame opens it from
     // its copy at once, asks the server nothing first, and an order goes to New orders only when its line says its reply
@@ -991,6 +1011,7 @@
         if (f.kept) continue;
         drop(f.slot);
         slept.set(f.slot, { id: idOf(f.ref), asked: false });
+        if (d.slept) d.slept(f.ref);
       }
       terms();
     }
