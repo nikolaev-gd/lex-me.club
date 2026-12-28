@@ -551,9 +551,13 @@
       };
 
       // Edit opens on the window as it stands now (an item of a menu opened before the window was drawn again).
-      const startEdit = () => {
+      // on — the window the press was on. The chat may have drawn the window anew and not put that drawing on the screen (its
+      // answer drawn for a turn that was not taken): the one the person sees is the earlier drawing, and Edit opened a field in
+      // the unseen one — for him the button did nothing (28.12.2026). The drawing of now takes the place of the one pressed.
+      const startEdit = (on) => {
         u.edit = { text: gone && M.joinPieces ? M.joinPieces(left) : words, field: null, fresh: true };
         u.line = null;
+        if (!root.isConnected && on && on !== root && on.isConnected) on.replaceWith(root);
         if (!root.isConnected) { repaint(k); return; }
         paintEdit();
       };
@@ -609,7 +613,7 @@
           const h = view.hold;
           const items = () => {
             const list = typeof h.items === 'function' ? (h.items((busy, call) => press(busy, false, call)) || []) : [];
-            return editable ? list.concat([{ label: 'Edit', icon: 'pencil', run: startEdit }]) : list;
+            return editable ? list.concat([{ label: 'Edit', icon: 'pencil', run: () => startEdit() }]) : list;
           };
           const hasItems = editable || typeof h.items === 'function' || !!h.more;
           const { send, more } = holdOf(h, hasItems ? items : null);
@@ -749,7 +753,7 @@
           // Edit opens the words of the drawing that stands now, not of the first one this button was made for: a draft
           // drawn while the answer was written ("Хорошо," — its first words) is laid over by the window with the whole
           // text, and the button stays (07.12.2026: Edit put the first words of the stream into the field).
-          b.addEventListener('click', () => { if (live.edit) live.edit(); });
+          b.addEventListener('click', () => { if (live.edit) live.edit(b.closest('.lex-draft-box')); });
           foot.append(b);
         }
         // Some pieces went (someGone): no «Schedule…» either — a send at a time is a new task of the whole text for the base,
