@@ -680,9 +680,9 @@
     (async () => {
       const modelId = await WcStore.one('activeModelId_' + SCOPE, null);
       if (!modelId || !/claude/.test(String(modelId))) return;
-      const efforts = await WcStore.one('effortByApiModel_' + SCOPE, null);
-      const api = String(modelId).split(':')[1] || '';
-      const effort = efforts && typeof efforts === 'object' && typeof efforts[api] === 'string' ? efforts[api] : null;
+      // The depth of the model as the send takes it: the third part of the choice (resolveModelEntry, lex-teacher-core.js), never the
+      // map effortByApiModel — it kept another depth for the same model, and no turn took the process (28.12.2026: high → xhigh).
+      const effort = String(modelId).split(':')[2] || null;
       await directDoor(`${A.supabaseUrl()}/functions/v1/llm-proxy/cc-prepare`, { chat_key: k || null, model_id: modelId, effort }, 6000);
     })().catch(() => { ccPrepared.delete(k); /* a prepare is only a head start: the next sign asks again */ });
   }
