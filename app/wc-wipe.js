@@ -19,7 +19,7 @@
 // Хранилища с аккаунтными данными три, но эта функция стирает только два:
 //   • lex_webchat (kv)          — перечислить и снести всё, кроме device-ключей;
 //   • lex_webchat_images        — картинки сообщений, на сервере их нет вовсе.
-// Третье, localStorage, run() ниже не трогает вовсе — и это не пропуск, а
+// Третье, localStorage, run() ниже не трогает (кроме поправленных блоков текста, `lexTextFields`) — и это не пропуск, а
 // расчёт: у lex-me.club общий origin с /account и /checkout, и localStorage.clear()
 // снёс бы заодно их состояние. Пропуск (lexSession) снимает сам выход, своим
 // кодом, до вызова этой функции; wcDebug принадлежит устройству и переживает
@@ -74,6 +74,8 @@
       kv = doomed.length;
     } catch (err) { console.warn('[wc] wipe kv:', err && err.message); }
     const images = await clearImages();
+    // Поправленные блоки текста (lex-markdown.js) — слова этого человека, хоть и лежат в localStorage.
+    if (global.LexMarkdown && global.LexMarkdown.forgetFields) global.LexMarkdown.forgetFields();
     if (typeof lexLog === 'function') lexLog('[wc] wipe (' + reason + '): kv=' + kv + ' images=' + images);
     return { kv, images };
   }

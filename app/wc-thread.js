@@ -36,6 +36,9 @@
   // The words of every message of this lane are the one body of a message (LexMessage.body, 07.12.2026, «одно тело
   // сообщения»): one parser and one dialect in every kind of chat; a bubble or the whole width is where it stands.
   const BODY = { into: (node, text, opts) => global.LexMessage.body(node, text, opts) };
+  // A block of text of an answer is mended in place (В7.81, 28.12.2026) — where there is a mouse: a finger that only
+  // scrolls past would call the keyboard up.
+  if (global.LexMarkdown && global.matchMedia && global.matchMedia('(hover: hover) and (pointer: fine)').matches) global.LexMarkdown.fields = true;
   // One's own bubble: the one bubble of a chat (lex-message.css .lex-bubble — 16/21, 4·8·5, 15, up to 480 and 86 %),
   // grey — a word to Lex (`is-self`). `.wc-bubble` is the lane's hook only: no size of its own.
   const OWN_BUBBLE = '.wc-bubble.lex-bubble.is-out.is-self';

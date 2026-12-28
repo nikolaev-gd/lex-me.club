@@ -273,6 +273,8 @@
     for (const k of ['streaming', 'fadeMs', 'cites', 'inPlace']) if (k in o) opts[k] = o[k];
     opts.people = !!o.people;
     if (typeof o.lex === 'boolean') opts.lex = o.lex;
+    // A block of text of Lex or of an agent is a field where the page says so (В7.81); the words of a person are his.
+    if (md.fields && !o.people) opts.fields = true;
     md.into(n, src, opts);
     n.classList.add('lex-body');
     if (o.role === 'news') {
@@ -4341,12 +4343,6 @@
     md.lang = 'ru';
     const W = global.WcMarkdown;
     if (W && typeof W.into === 'function') W.into(md, markdown); else md.textContent = markdown;
-    // A table wraps its words to the width of the bubble first; what is still wider scrolls in its own box.
-    for (const table of md.querySelectorAll('table')) {
-      const box = make('div', 'lex-digest-table');
-      table.replaceWith(box);
-      box.appendChild(table);
-    }
     body.appendChild(md);
     return body;
   }
@@ -4388,12 +4384,6 @@
     md.lang = 'ru';
     const W = global.WcMarkdown;
     if (W && typeof W.into === 'function') W.into(md, now.markdown); else md.textContent = now.markdown;
-    // A table wraps its words to the width of the bubble first; what is still wider scrolls in its own box.
-    for (const table of md.querySelectorAll('table')) {
-      const box = make('div', 'lex-digest-table');
-      table.replaceWith(box);
-      box.appendChild(table);
-    }
     pane.appendChild(md);
     return pane;
   }
@@ -5305,6 +5295,8 @@
     // The spans of the words for the teacher are a tool of the screen, not the text.
     for (const n of box.querySelectorAll('.vocab-word, lex-w, lex-ln')) n.replaceWith(...n.childNodes);
     for (const n of box.querySelectorAll('[class]')) n.removeAttribute('class');
+    // A block of text goes out as text, not as a field of ours (В7.81).
+    for (const n of box.querySelectorAll('[data-lex-field]')) for (const k of n.getAttributeNames()) n.removeAttribute(k);
     for (const n of box.querySelectorAll('[data-lex-msg-id], [data-lex-src], [data-lex-kind]')) {
       n.removeAttribute('data-lex-msg-id'); n.removeAttribute('data-lex-src'); n.removeAttribute('data-lex-kind');
     }
@@ -5637,7 +5629,7 @@
       if (host) { e.preventDefault(); return; }
       const t = e.target;
       // A link, a picture, a video: the browser's own menu — Copy image, Copy link address, Save as.
-      if (t && t.closest && t.closest('a[href], img, video, audio, input, textarea, [contenteditable="true"], [data-native-menu]')) return;
+      if (t && t.closest && t.closest('a[href], img, video, audio, input, textarea, [contenteditable]:not([contenteditable="false"]), [data-native-menu]')) return;
       e.preventDefault();
       // A long touch of a finger is the hold below, not this.
       if (finger || e.pointerType === 'touch' || e.pointerType === 'pen') return;
@@ -5869,6 +5861,8 @@
   if (typeof global.addEventListener === 'function') global.addEventListener('blur', mouseFree);
   function isBusy(host) {
     if (!host) return false;
+    // Typing in a block of text (lex-markdown.js, the fields).
+    if (global.LexMarkdown && global.LexMarkdown.typingIn && global.LexMarkdown.typingIn(host)) return true;
     if (host.classList.contains('lex-selecting') || host.querySelector('.is-menu, .is-text-select')) return true;
     const sel = global.getSelection && global.getSelection();
     if (sel && !sel.isCollapsed && sel.rangeCount && sel.getRangeAt(0).intersectsNode(host)) return true;

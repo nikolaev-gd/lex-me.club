@@ -579,6 +579,9 @@ html[data-lex-embed-wait] .wc-thread, html[data-lex-embed-wait] .wc-composer-wra
 /* A line brought into view (a search hit, the line «N new messages») stops under the head, not behind it (Chrome,
  * «state-aware sticky headers»: scroll-padding-top = the height of what lies over the top of the scroller). */
 :is(html[data-lex-embed], .lex-live-copy)[style*="--lex-head-over"] .wc-thread { scroll-padding-top: var(--lex-head-over); }
+/* Copy of a long block of text (lex-markdown.css) follows the reader down under the head too, never behind it. */
+.wc-thread { --lex-code-copy-top: 0px; }
+:is(html[data-lex-embed], .lex-live-copy)[style*="--lex-head-over"] .wc-thread { --lex-code-copy-top: var(--lex-head-over); }
 /* The search line of the chat (.wc-topbar.is-finding, z-index 12, its own ground) lies over the head while it is open. No
  * :has() on the root here: it is checked again at each word a streaming answer puts in, and the answer of Lex ran late
  * enough for the budgets of a send during it to fail (08.12.2026, check-budgets send-during-answer). */

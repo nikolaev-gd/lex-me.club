@@ -4,7 +4,7 @@
  *
  *   .lex-md                  the answer of a model and the word of an agent across the whole width, as dense as the
  *                            app Claude (Gennady, 30.11.2026): 15/21 (the iPhone page 17), paragraphs 12 apart, items
- *                            of a list 4 apart, headings 20 / 17 / 15, code and tables in a frame. The gaps are pixels,
+ *                            of a list 4 apart, headings 20 / 17 / 15, a text to take on a plate, a table with hairlines. The gaps are pixels,
  *                            the size of a heading and the indent of a list go with the size of the text (em);
  *   .lex-bubble .lex-md      the same text in a bubble of a chat with people, as Telegram: the size of the bubble
  *                            (16/21), a paragraph is an empty line, no headings — a bold line.
@@ -18,10 +18,12 @@
   --md-muted: var(--fg-muted, var(--lex-dark-fg-muted));
   --md-faint: var(--fg-faint, var(--lex-dark-fg-faint));
   --md-line: var(--line, var(--lex-dark-line));
+  --md-line-strong: var(--line-strong, var(--lex-dark-line-strong));
   --md-base: var(--bg, var(--lex-dark-bg));
   --md-surface: var(--bg-surface, var(--lex-dark-surface));
   --md-plate: var(--bg-bubble, var(--lex-dark-bubble));
   --md-raised: var(--bg-raised, var(--lex-dark-raised));
+  --md-wash: var(--bg-wash, var(--lex-dark-wash));
   --md-mono: var(--font-mono, ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace);
   min-width: 0;
   color: var(--md-fg);
@@ -140,104 +142,88 @@
 .lex-md blockquote > * { margin: 0; }
 .lex-md blockquote > * + * { margin-top: 12px; }
 
-/* В. A block of code: a frame 12 on the surface, its head 32 with the language, the code in a box 6 on the base,
- * 16 in, 14/20, numbered lines; a long line scrolls sideways, a block over 400 scrolls down. */
+/* В. A block of text (В7.81, В7.92; Gennady, 28.12.2026: «максимально лёгким», as the app Claude): one plate 12 round with
+ * the words 14/22 in it, 16 in — no frame, no head, no numbers. A long line wraps at the edge of the plate and never goes
+ * sideways, a tall block stands whole. Copy lies over its top right corner and follows the reader down a long one. The
+ * plate is a wash, not a surface: it shows on the feed, in a bubble and in both themes. */
 .lex-md .lex-md-code {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 8px;
-  border: 1px solid var(--md-line);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   border-radius: 12px;
-  background: var(--md-surface);
+  background: var(--md-wash);
   font-style: normal;
 }
-.lex-md .lex-md-code-head { display: flex; align-items: center; justify-content: space-between; height: 32px; }
-.lex-md .lex-md-code-lang { margin-left: 4px; color: var(--md-muted); font-family: var(--md-mono); font-size: 12px; line-height: 16px; }
-.lex-md .lex-md-code pre {
-  margin: 0;
-  max-height: 400px;
-  overflow: auto;
-  padding: 16px;
-  border: 1px solid var(--md-line);
-  border-radius: 6px;
-  background: var(--md-base);
-  white-space: pre;
-  overflow-wrap: normal;
-}
-.lex-md .lex-md-code code {
+.lex-md .lex-md-code > * { grid-area: 1 / 1; }
+.lex-md .lex-md-code pre { min-width: 0; margin: 0; }
+.lex-md .lex-md-code pre code {
   display: block;
-  padding: 0;
-  border-radius: 0;
+  min-height: 22px;
+  padding: 16px;
+  border-radius: 12px;
   background: none;
   color: var(--md-fg);
   font-size: 14px;
-  line-height: 20px;
-  counter-reset: lex-md-line;
+  line-height: 22px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
-.lex-md .lex-md-line::before {
-  counter-increment: lex-md-line;
-  content: counter(lex-md-line);
-  display: inline-block;
-  width: 24px;
-  margin-right: 16px;
-  color: var(--md-faint);
-  font-size: 13px;
-  text-align: right;
-  -webkit-user-select: none;
-  user-select: none;
-}
+/* A field (lex-markdown.js makeFields): the cursor says it takes words, a hairline — that it has the keyboard. */
+.lex-md .lex-md-code pre code[data-lex-field] { outline: none; cursor: text; -webkit-user-select: text; user-select: text; }
+.lex-md .lex-md-code pre code[data-lex-field]:focus { box-shadow: inset 0 0 0 1px var(--md-line); }
 
-/* The Copy of a block and of a table (В7.81): a mark 14 in a plate 22, the zone of the press 44 round it. */
+/* The Copy of a block of text (В7.81): a mark 14 on a small raised plate 28 in the top right corner, over
+ * the words, so what runs under it stays off the mark; the zone of the press 44 round it. It follows the reader down a
+ * long one. Shown under the mouse, by the keyboard and while it says it copied. A finger has no hover: it always shows
+ * there, and the words leave it room. */
 .lex-md .lex-code-copy {
   -webkit-appearance: none; appearance: none;
-  position: relative;
+  position: sticky;
+  top: calc(var(--lex-code-copy-top, 0px) + 8px);
+  z-index: 1;
+  align-self: start;
+  justify-self: end;
   display: flex; align-items: center; justify-content: center;
-  width: 22px; height: 22px; padding: 4px; box-sizing: border-box;
-  border: 0; background: transparent;
+  width: 28px; height: 28px; margin: 8px; padding: 0; box-sizing: border-box;
+  border: 0; border-radius: 8px;
+  background: var(--md-raised);
   color: var(--md-muted);
   cursor: pointer;
 }
-.lex-md .lex-code-copy::before { content: ''; position: absolute; inset: -11px; }
+.lex-md .lex-code-copy::before { content: ''; position: absolute; inset: -8px; }
 .lex-md .lex-code-copy svg { display: block; width: 14px; height: 14px; }
 .lex-md .lex-code-copy:hover, .lex-md .lex-code-copy:focus-visible, .lex-md .lex-code-copy.is-copied { color: var(--md-fg); outline: none; }
 .lex-md .lex-code-copy:disabled { opacity: .5; cursor: default; }
+@media (hover: hover) {
+  .lex-md .lex-code-copy { opacity: 0; transition: opacity 120ms ease; }
+  .lex-md .lex-md-code:hover > .lex-code-copy:not(:disabled),
+  .lex-md .lex-code-copy:focus-visible,
+  .lex-md .lex-code-copy.is-copied { opacity: 1; }
+}
+@media (hover: none) {
+  .lex-md .lex-md-code pre code { padding-right: 44px; }
+}
 
-/* Г. A table: the same frame, 8 round; the cells 8 16, 14/20; four columns and more keep their lines and scroll
- * sideways; a table over 300 scrolls down. */
-.lex-md .lex-md-table {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-  padding: 8px;
-  border: 1px solid var(--md-line);
-  border-radius: 8px;
-  background: var(--md-surface);
-  font-style: normal;
-}
-.lex-md .lex-md-table-bar { display: flex; justify-content: flex-end; }
+/* Г. A table (В7.92; Gennady, 28.12.2026, beside the app Claude): its words at the size of the text round it, the head
+ * 600, a hairline between the rows — no frame, no ground, no bar, no Copy, no scroll down. The columns share the width by their
+ * words and a word is never broken: a table whose longest words do not fit goes sideways in its own box, and only then. */
+.lex-md .lex-md-table { min-width: 0; font-style: normal; }
 .lex-md .lex-md-table-box {
-  max-height: 300px;
-  overflow: auto;
-  border: 1px solid var(--md-line);
-  border-radius: 6px;
-  background: var(--md-base);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
 }
+.lex-md .lex-md-table:hover > .lex-md-table-box { scrollbar-color: var(--md-line-strong) transparent; }
 .lex-md .lex-md-table table { width: 100%; border-collapse: collapse; }
-.lex-md .lex-md-table thead { background: color-mix(in srgb, var(--md-plate) 80%, transparent); }
 .lex-md .lex-md-table th, .lex-md .lex-md-table td {
-  padding: 8px 16px;
-  font-size: 14px;
-  line-height: 20px;
+  padding: 10px 24px 10px 0;
   text-align: left;
   vertical-align: top;
   overflow-wrap: normal;
 }
-.lex-md .lex-md-table th { font-weight: 600; white-space: nowrap; }
+.lex-md .lex-md-table :is(th, td):last-child { padding-right: 0; }
+.lex-md .lex-md-table th { padding-top: 4px; font-weight: 600; }
 .lex-md .lex-md-table td { border-top: 1px solid var(--md-line); }
-.lex-md .lex-md-table table.is-wide td { white-space: nowrap; }
 
 /* Г. A formula: a serif, letters italic; a block of it 18/28 in the middle, scrolling sideways when wider. */
 .lex-md .lex-md-math { font-family: "Times New Roman", Times, serif; font-size: 1em; }
@@ -279,10 +265,7 @@
 .lex-bubble .lex-md li > ul, .lex-bubble .lex-md li > ol { padding-left: 1.5em; }
 .lex-bubble .lex-md ul.lex-md-tasks { padding-left: 0; }
 .lex-bubble .lex-md code { padding: 0; background: none; font-size: 1em; }
-.lex-bubble .lex-md .lex-md-code code { font-size: 14px; }
 .lex-bubble .lex-md > .lex-md-code, .lex-bubble .lex-md > .lex-md-table { margin: 4px 0; }
-/* A table in a bubble has no copy bar (canvas, Г): the frame is the table alone. */
-.lex-bubble .lex-md .lex-md-table-bar { display: none; }
 .lex-bubble .lex-md > .lex-md-math.is-block { margin: 8px 0; }
 .lex-bubble .lex-md blockquote {
   position: relative;

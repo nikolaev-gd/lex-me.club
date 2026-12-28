@@ -56,10 +56,11 @@
     if (M && typeof M.copyText === 'function') return !!(await M.copyText(words));
     try { await global.navigator.clipboard.writeText(words); return true; } catch (_) { return false; }
   }
-  // Copy of a block of code or of a table (В7.81): a bare mark 14 in the top right corner of the block, a tick for 1,5 s
+  // Copy of a block of text (В7.81): a mark 14 in the top right corner of the block, a tick for 1,5 s
   // once it copied. The words are taken at the press, from the button (`__lexWords`): a stream lays every frame onto the
   // button that stands (into → morph), and the frame gives it the words of the block as they are now. While the block is
-  // still being written the button is off (0,5) — a half block is no code to copy.
+  // still being written the button is off — a half block is no text to copy. A block mended in place (the fields below)
+  // gives the words that stand in it now.
   function copyButton(label, words, off) {
     const b = el('button', null, 'lex-code-copy');
     b.type = 'button';
@@ -73,13 +74,84 @@
     b.addEventListener('click', async (e) => {
       e.preventDefault();
       e.stopPropagation();
-      if (!(await toClipboard((b.__lexWords || words)()))) return;
+      if (!(await toClipboard(mendedIn(b) ?? (b.__lexWords || words)()))) return;
       b.replaceChildren(mark(TICK_MARK));
       b.classList.add('is-copied');
       clearTimeout(timer);
       timer = setTimeout(() => { b.replaceChildren(mark(COPY_MARK)); b.classList.remove('is-copied'); }, 1500);
     });
     return b;
+  }
+
+  // ── The block of text is a field (В7.81, 28.12.2026) ─────────────────────
+  // Gennady: «нужно сделать его, чтобы оно редактировалось». A text for a person comes in a fence, and a word of it is
+  // mended where it stands: the words are typed over in place and Copy takes them. Only a page that asks for it
+  // (LexMarkdown.fields, webchat/wc-thread.js: a mouse and a keyboard), only a finished message (into: { fields: true },
+  // LexMessage.body), never the words of a person. What was mended is kept on this device by the message and the number of
+  // its block, so a drawing again — a signal, another chat and back, a reload — shows it; emptied or typed back to what it
+  // was, the block is the message's own again.
+  const FIELDS_KEY = 'lexTextFields';
+  const FIELDS_KEPT = 100;
+  const TYPING_MS = 3000;
+  let typedAt = 0, typingTimer = null;
+  function keptFields() {
+    try { const v = JSON.parse(global.localStorage.getItem(FIELDS_KEY) || '[]'); return new Map(Array.isArray(v) ? v : []); } catch (_) { return new Map(); }
+  }
+  function keepField(key, words) {
+    const kept = keptFields();
+    kept.delete(key);
+    if (words != null) kept.set(key, words);
+    try { global.localStorage.setItem(FIELDS_KEY, JSON.stringify([...kept].slice(-FIELDS_KEPT))); } catch (_) { /* while the message stands */ }
+  }
+  function forgetFields() { try { global.localStorage.removeItem(FIELDS_KEY); } catch (_) { /* nothing kept */ } }
+  function textKey(src) {
+    const s = String(src).trim();
+    let h = 2166136261;
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return `${(h >>> 0).toString(36)}.${s.length}`;
+  }
+  // The words as they stand: an Enter is a line whatever node the browser made of it; the last line break only holds the
+  // cursor on an empty last line.
+  const fieldWords = (f) => String(f.innerText == null ? f.textContent : f.innerText).replace(/\n$/, '');
+  function mendedIn(b) {
+    const f = b.closest && b.closest('.lex-md-code') && b.closest('.lex-md-code').querySelector('[data-lex-field][data-lex-mended]');
+    return f ? fieldWords(f) : null;
+  }
+  // The blocks of a fresh drawing become fields before it is laid on what stands, so a block in use keeps its node.
+  function makeFields(frag, src) {
+    const codes = frag.querySelectorAll('.lex-md-code code');
+    if (!codes.length) return;
+    const id = textKey(src);
+    const kept = keptFields();
+    codes.forEach((c, k) => {
+      const key = `${id}:${k}`;
+      c.setAttribute('data-lex-field', key);
+      c.setAttribute('contenteditable', 'plaintext-only');
+      c.setAttribute('spellcheck', 'false');
+      c.setAttribute('role', 'textbox');
+      c.setAttribute('aria-multiline', 'true');
+      c.setAttribute('aria-label', 'Text to copy');
+      if (kept.has(key)) { c.setAttribute('data-lex-mended', ''); c.textContent = kept.get(key); }
+    });
+  }
+  const fieldOf = (n) => (n && n.closest ? n.closest('[data-lex-field]') : null);
+  function onFieldInput(e) {
+    const f = fieldOf(e.target);
+    if (!f) return;
+    const b = f.closest('.lex-md-code').querySelector('.lex-code-copy');
+    const own = b && b.__lexWords ? b.__lexWords() : null;
+    const words = fieldWords(f);
+    const mended = words.trim() !== '' && words !== own;
+    f.toggleAttribute('data-lex-mended', mended);
+    keepField(f.getAttribute('data-lex-field'), mended ? words : null);
+    typedAt = Date.now();
+    clearTimeout(typingTimer);
+    typingTimer = setTimeout(() => document.dispatchEvent(new CustomEvent('lexmessagefree')), TYPING_MS + 50);
+  }
+  // Somebody types in a block of `host` just now: LexMessage.isBusy holds a drawing again till he stops.
+  function typingIn(host) {
+    const f = Date.now() - typedAt < TYPING_MS ? fieldOf(document.activeElement) : null;
+    return !!(f && host && host.contains(f));
   }
 
   // ── Inline ───────────────────────────────────────────────────────────────
@@ -441,34 +513,26 @@
     } finally { [lexLinks, streaming, people, cites] = before; }
   }
 
+  // A block of text (В7.81; Gennady, 28.12.2026, beside the app Claude: «сделай его таким, как у тебя в твоём
+  // интерфейсе… только кнопка копировать там должно быть»): one plate with the words and Copy over its corner — no
+  // name of the language, no numbers of the lines.
   function codeBlock(lang, body, closed) {
     const box = el('div', null, 'lex-md-code');
-    const head = el('div', null, 'lex-md-code-head');
-    head.append(el('span', lang || 'text', 'lex-md-code-lang'));
     const pre = el('pre');
-    const code = el('code');
+    const code = el('code', body.join('\n'));
     if (lang) code.className = 'language-' + lang;
-    // Each line is its own span, numbered by the stylesheet: the numbers are no words of the block, so selecting or
-    // copying it by hand takes nothing extra.
-    body.forEach((line, k) => {
-      if (k) code.append(document.createTextNode('\n'));
-      code.append(el('span', line, 'lex-md-line'));
-    });
     pre.append(code);
-    head.append(copyButton('Copy the code', () => body.join('\n'), streaming && !closed));
-    box.append(head, pre);
+    box.append(copyButton('Copy the text', () => body.join('\n'), streaming && !closed), pre);
     return box;
   }
 
+  // A table (В7.92; Gennady, 28.12.2026, two shots of the app Claude: «таблички тоже сделай… вот такими лёгкими»): the
+  // words with a hairline between the rows, no Copy over them (the Copy of the message takes the table). Its box goes sideways only when the columns, each as wide as its longest word
+  // at least, do not fit (lex-markdown.css).
   function tableBlock(head, rows) {
     const box = el('div', null, 'lex-md-table');
-    const bar = el('div', null, 'lex-md-table-bar');
-    // A table copies as rows of cells parted by a tab: pasted into a sheet it is a table again.
-    bar.append(copyButton('Copy the table', () => [head, ...rows].map((r) => r.join('\t')).join('\n'), false));
     const scroll = el('div', null, 'lex-md-table-box');
     const table = el('table');
-    // Four columns and more do not squeeze their words into syllables: the table keeps its lines and scrolls sideways.
-    if (head.length >= 4) table.className = 'is-wide';
     const thead = el('thead');
     const hr = el('tr');
     head.forEach((c) => hr.append(para('th', c)));
@@ -481,7 +545,7 @@
     }
     table.append(thead, tbody);
     scroll.append(table);
-    box.append(bar, scroll);
+    box.append(scroll);
     return box;
   }
 
@@ -750,6 +814,7 @@
   function into(node, src, opts) {
     // what was drawn last, for a drawing again with other slots (webchat/wc-thread.js reslot)
     if (node) node.__lexMdLast = { src, opts: opts || {} };
+    const said = src;
     const slotter = node && node.__lexSlots && typeof node.__lexSlots.at === 'function' ? node.__lexSlots : null;
     const slots = slotter ? (slotter.at(String(src == null ? '' : src)) || []) : [];
     if (slots.length) src = withSlots(String(src), slots);
@@ -763,11 +828,14 @@
     if (slots.length) markSlots(frag);
     if (node.classList && !node.classList.contains('lex-md')) node.classList.add('lex-md');
     const live = !!(opts && opts.streaming);
+    if (opts && opts.fields && !live) makeFields(frag, said == null ? '' : said);
     const state = node.__lexMd || (node.__lexMd = { shown: 0, marks: [], live: false });
     // Laid on in place: a frame of a stream, and the finished text right after one (its blocks are the stream's). Any
     // other drawing (history, a repaint, the words of a sheet) builds anew, as always.
     // { inPlace: true } — a finished text drawn again with something more (the numbers of its sources) is laid on too.
-    const onto = (live || state.live || !!(opts && opts.inPlace)) && canMorph(node);
+    // A block somebody has the cursor in keeps it: laid on too.
+    const held = !live && fieldOf(document.activeElement);
+    const onto = (live || state.live || !!(opts && opts.inPlace) || !!(held && node.contains(held))) && canMorph(node);
     state.live = live;
     if (!live) {
       state.shown = 0; state.marks = [];
@@ -833,6 +901,8 @@
     if (have.nodeType === 3) { if (have.data !== want.data) have.data = want.data; return true; }
     if (have.nodeType !== 1 || have.nodeName !== want.nodeName) return have.isEqualNode(want);
     if (have.isEqualNode(want)) return true;
+    // The field in use is the reader's: its words are kept already (keepField), the cursor stays where it is.
+    if (have.hasAttribute('data-lex-field') && have === document.activeElement && have.getAttribute('data-lex-field') === want.getAttribute('data-lex-field')) return true;
     // A piece still fading in (fade) stays only as the same piece: its animation runs from its own birth, and a new
     // delay on a running one would count its age twice. Other words in its place — a new piece, a new animation.
     if (have.classList && have.classList.contains('lex-md-new')) return want.classList.contains('lex-md-new') && have.textContent === want.textContent && have.getAttribute('data-key') === want.getAttribute('data-key');
@@ -941,12 +1011,22 @@
     asked.then((yes) => { if (yes) global.open(href, '_blank', 'noopener,noreferrer'); });
   }
   if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('input', onFieldInput, true);
+    // Escape leaves the field, and only that: the tile and the window keep theirs for the next one.
+    document.addEventListener('keydown', (e) => {
+      const f = e.key === 'Escape' && !e.isComposing && !e.defaultPrevented ? fieldOf(e.target) : null;
+      if (!f) return;
+      e.preventDefault();
+      e.stopPropagation();
+      f.blur();
+    }, true);
     document.addEventListener('click', onPress, true);
     document.addEventListener('keydown', (e) => {
       if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.classList && e.target.classList.contains('lex-md-spoiler')) onPress(e);
     }, true);
   }
 
-  global.LexMarkdown = { render, into, mendLine };
+  // fields — the blocks of text are fields on this page (webchat/wc-thread.js); off everywhere else.
+  global.LexMarkdown = { render, into, mendLine, fields: false, forgetFields, typingIn };
   global.WcMarkdown = global.LexMarkdown;
 })(typeof self !== 'undefined' ? self : globalThis);
