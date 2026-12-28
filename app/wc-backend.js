@@ -674,8 +674,10 @@
       ccDwell = setTimeout(() => { if ((openId || agentNewKey) === k) ccPrepare(k, true); }, 500);
       return;
     }
+    // A message begun (now0 'letter') asks whatever was asked in the last minute: other chats of the board may have taken the
+    // place of this one's process since (two wait at most). A process that waits is only kept longer, never started twice.
     const now = Date.now();
-    if (now - (ccPrepared.get(k) || 0) < 60000) return;
+    if (now0 !== 'letter' && now - (ccPrepared.get(k) || 0) < 60000) return;
     ccPrepared.set(k, now);
     (async () => {
       const modelId = await WcStore.one('activeModelId_' + SCOPE, null);
@@ -1871,7 +1873,7 @@
   // a model of Claude, once a minute per chat) — its start of 3–5 s goes while the person writes, as on the iPhone.
   let preparedSession = null;
   WcBus.on('WC_PREPARE', async () => {
-    ccPrepare(openId || agentNewKey || null, true);
+    ccPrepare(openId || agentNewKey || null, 'letter');
     if (!agentNewKey && !openId && sessionId == null && !preparedSession) {
       preparedSession = WcHistory.createSession().catch(() => null);
     }
