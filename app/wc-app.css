@@ -1459,8 +1459,8 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 .wc-turn-user > .wc-user-versions { flex: 0 0 100%; justify-content: flex-end; margin-top: 2px; }
 
 /* The column of one's own message (the pictures, the files, the bubble) takes the whole row, at its right edge; the bubble
- * in it is the one bubble of a chat (lex-message.css .lex-bubble, 07.12.2026: 16/21, 4·8·5, corner 15 with its tail, up to
- * 480 and not over 86 % — of this row, which has a real width). Until 07.12.2026 the cap stood on this column as 80 %
+ * in it is the one bubble of a chat (lex-message.css .lex-bubble, 07.12.2026: 16/21, 4·8·5, corner 15 with its tail; its
+ * limit there is a share of this row, which has a real width). Until 07.12.2026 the cap stood on this column as 80 %
  * because the column shrank to its content: a percentage on the bubble resolved against it and folded «hi» into a
  * column of letters. A column of the whole width has no such loop. */
 .wc-turn-user > div {

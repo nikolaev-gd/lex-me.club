@@ -188,6 +188,10 @@
 .lex-bubble.is-bare { padding: 0; background: none; outline: 0; border: 0; }
 .lex-bubble.is-bare > .lex-stamp { margin-top: 2px; }
 .lex-bubble.is-self { background: var(--lex-bubble-self); }
+/* One's words to the model go wider than a message to a person: up to 85 % of the lane, as in the Claude app (its
+ * --cds-message-bubble-measure; Gennady 28.12.2026). With a photo or a file in it the bubble keeps the common limit: it
+ * takes its whole width (.has-media), and a picture would grow over the lane. */
+.lex-bubble.is-self:not(.has-media) { max-width: 85%; }
 .lex-bubble.is-bot { background: var(--lex-bubble-bot); border: 1px dashed var(--lex-bubble-bot-line); }
 /* Copy of a message (В7.22): inside, top right, a mark 16 in the colour of the bubble's line; the text
    flows round it. The box is 20, the zone of the press 44 and unseen (it may go past the bubble). */
