@@ -1460,15 +1460,16 @@
       else if (t && following) { const w = works.get(t); if (w) WcLane.change('steps', () => w.set(rows, { running: true, texted: true })); }
     }).catch(() => {});
   }
-  function workOf(turn, make) {
+  // still — an answer of a still copy (dressStill): of another chat than the one open here, a chat of the model.
+  function workOf(turn, make, still) {
     if (!turn) return null;
     let w = works.get(turn) || null;
     if (!w && make !== false && global.LexTurnWork) {
       w = global.LexTurnWork.create({
-        fold: worksHere(),
+        fold: worksHere() || !!still,
         // вариант A: the steps after the first words stand between the words, in the order the model made them — in every
         // chat where Lex answers (16.12.2026: a person's chat too — Gennady watched one changing line there for minutes)
-        flow: flowHere(),
+        flow: flowHere() || !!still,
         onSlots: () => reslot(turn),
         // The first step after the first words: its fold under the words (the bubble of a chat of the model).
         onUnder: (n) => { const b = turn.querySelector(':scope > .wc-bubble'); if (b) b.after(n); else turn.append(n); },
@@ -1488,12 +1489,27 @@
     const bubble = turn && turn.querySelector(':scope > .wc-bubble');
     const last = bubble && bubble.__lexMdLast;
     if (!last || !global.LexMarkdown || typeof global.LexMarkdown.into !== 'function') return;
-    WcLane.change('steps', () => {
+    const lay = () => {
       global.LexMarkdown.into(bubble, last.src, Object.assign({}, last.opts, { inPlace: true }));
       if (global.WcWordPick && bubble.dataset && bubble.dataset.lexSrc != null && !turn.classList.contains('is-streaming')) {
         WcWordPick.ready(bubble, bubble.dataset.lexSrc, bubble.dataset.lexKind);
       }
-    });
+    };
+    // (an answer of a still copy is not in the lane: the lane keeps no place for it)
+    if (elTurns && elTurns.contains(turn)) WcLane.change('steps', lay); else lay();
+  }
+  // The answers of a still copy of a chat of the model (wc-board-chat.js drawCopy: what stands in a block until the frame of
+  // its chat is up) get their steps as the chat itself draws them (paintSteps): «Думал N с», «Смотрел базу N раз» take lines
+  // over the words, and a copy without them stood lower than the chat that takes its place (28.12.2026). map — the chat's
+  // copy of steps (wc-history.js stepsKept).
+  function dressStill(lane, map) {
+    if (!lane || !map || typeof map !== 'object') return;
+    for (const t of lane.querySelectorAll(':scope > .wc-turn-assistant[data-uid]')) {
+      if (t.classList.contains('wc-turn-voice') || t.classList.contains('wc-turn-news')) continue;
+      const rows = map[t.dataset.uid];
+      const w = Array.isArray(rows) && rows.length ? workOf(t, true, true) : null;
+      if (w) w.set(rows, { running: false });
+    }
   }
   // The steps of an answer followed by reads (lex-turn-follow.js), read when its steps jumped (WcThread.tool): one read at a
   // time, one more after it when another jump came meanwhile.
@@ -2584,6 +2600,7 @@
   const WcThread = {
     seedSteps,
     stepsKnown,
+    dressStill,
     init(h) {
       hooks = h || {};
       elThread = document.getElementById('wc-thread');

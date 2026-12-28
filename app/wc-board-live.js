@@ -53,7 +53,7 @@
 //                         (the line of lex_flow), or {}
 // gives: tell(slot, place), find(slot, job) (a message the search found: the frame goes to it once its chat stands; job —
 // { key, uid, talk, words }, null — its words are lit no more), light(slot, words), show(slot, ref, host, { now, quiet, held }) (now: a chat pressed, loaded past the queue; quiet: a chat pulled out,
-// its field leaves the cursor where it is; held: a chat nobody pressed yet, see «seen» above), drop(slot), sync(), each(fn), busy(), focusedKey(), frameOf(slot), forget(fn)
+// its field leaves the cursor where it is; held: a chat nobody pressed yet, see «seen» above), drop(slot), sync(), each(fn), busy(), focusedKey(), frameOf(slot), uncover(slot), cover(slot), forget(fn)
 //
 // THE SLEEP (docs/spec/20-chat.md, «Чаты на доске», «Что засыпает»). The frame of a chat whose tile is not on the board on
 // the screen goes after SLEEP_MS, by one timer set to the nearest term — nothing is polled. Not while it holds what its
@@ -209,7 +209,8 @@
         // ready under the hand, or scrolled away, reads nothing.
         if (word === 'ready') {
           if (data && data.key) f.stands = String(data.key);
-          f.ready = true; f.el.classList.add('is-ready'); f.el.style.pointerEvents = ''; loaded(f); f.__said = undefined; paintShown(f, !!f.shown); kick();
+          f.ready = true; f.el.style.pointerEvents = ''; loaded(f); f.__said = undefined; paintShown(f, !!f.shown); kick();
+          uncover(f);
           if (f.wantFocus) { f.wantFocus = false; focusIn(f); }
           const w = later.get(f.slot);
           if (w) { later.delete(f.slot); tell(f.slot, w); }
@@ -240,6 +241,26 @@
       newChat(win, text, take) { return !!(slotOfWin(win) && d.newChat && d.newChat(text, take)); },
     };
     global.LexLiveHost = host;
+
+    // ── The frame is seen (28.12.2026, Gennady: «наезжает текст») ── The frame is transparent, and the still copy of its
+    // chat (.lex-live-wait, wc-board-chat.js) stands under it with the same words: seen together they are one text over
+    // another. So a frame is never shown over its copy: a slot with a copy is shown by the board, in the step that takes the
+    // copy away (waitGone → uncover), a slot with none at once. No fade between them: an opacity that runs is the
+    // compositor's, it goes on while the page is busy laying the chat, and the copy, which only the page can take, stood
+    // under the whole frame for that long. A copy the board forgot does not keep the chat unseen: UNCOVER_MS.
+    const UNCOVER_MS = 3500;
+    function reveal(f) {
+      clearTimeout(f.uncover);
+      if (!f.ready || frames.get(f.slot) !== f || f.el.classList.contains('is-ready')) return;
+      f.el.classList.add('is-ready');
+      // (from the next frames on its opacity fades again: the tile taken in the hand, wc-app.css .is-lifting)
+      requestAnimationFrame(() => requestAnimationFrame(() => { if (f.el.classList.contains('is-ready')) f.el.classList.add('is-up'); }));
+    }
+    function uncover(f) {
+      if (!f.host || !f.host.querySelector(':scope > .lex-live-wait')) { reveal(f); return; }
+      clearTimeout(f.uncover);
+      f.uncover = setTimeout(() => reveal(f), UNCOVER_MS);
+    }
 
     function urlFor(ref) { const u = d.urlOf(ref); return u ? `${u}${u.includes('?') ? '&' : '?'}embed=1` : null; }
     const chatOf = (ref) => (global.LexBlocks && LexBlocks.refKey ? LexBlocks.refKey(ref) : String((ref && ref.chatKey) || ''));
@@ -378,7 +399,7 @@
           f.url = url;
           f.standsRef = idOf(ref);
           f.now = !!(o && o.now);
-          if (f.loading || !f.queued) { f.ready = false; f.el.classList.remove('is-ready'); f.el.style.pointerEvents = 'none'; f.el.src = url; f.tries = 1; }
+          if (f.loading || !f.queued) { f.ready = false; clearTimeout(f.uncover); f.el.classList.remove('is-ready', 'is-up'); f.el.style.pointerEvents = 'none'; f.el.src = url; f.tries = 1; }
         }
       }
       if (f.host !== hostEl) {
@@ -1010,6 +1031,16 @@
       drop,
       sync: kick,
       frameOf: (slot) => frames.get(slot) || null,
+      // The still copy of the chat of a slot is gone: the board says it in the same step, the frame is seen from now.
+      uncover: (slot) => { const f = frames.get(slot); if (f) uncover(f); },
+      // A frame that stood before, off the screen now, and a still copy drawn meanwhile in its place: it waits for the same
+      // step — else the board's next placing shows it over the copy. One on the screen stays seen.
+      cover(slot) {
+        const f = frames.get(slot);
+        if (!f || !f.ready || f.el.style.visibility === 'visible' || !f.el.classList.contains('is-ready')) return;
+        f.el.classList.remove('is-ready', 'is-up');
+        uncover(f);
+      },
       // What the frame over a host is told of the head over it and of the notch (headIn, notchIn), measured as sync does:
       // { over, notch } — the still copy of its chat under it stands with the same (wc-board-chat.js copyIn); null —
       // the host is not laid out.

@@ -1093,9 +1093,11 @@
       n.ref = ref;
       entPlace(n, nav, null);
       // (a tile still landing: no frame yet — the waiting look below stands, the frame comes when the landing is over)
-      const f = lv.still ? { ready: false } : L.show(slot, d.placeOf(ref) ? Object.assign({}, ref) : ref, n.host, { now: !!lv.pressed, quiet: hushed(slot) });
-      // Until the frame is up: the still copy of the chat as the frame will draw it (copyIn); the frame covers it when it
-      // stands. Drawn again when the last messages come (the device's copy, then the server's answer).
+      // (a frame that stands here already is the chat itself: no copy under it)
+      const here = lv.still ? L.frameOf(slot) : null;
+      const f = lv.still ? (here && here.ready && here.host === n.host ? here : { ready: false }) : L.show(slot, d.placeOf(ref) ? Object.assign({}, ref) : ref, n.host, { now: !!lv.pressed, quiet: hushed(slot) });
+      // Until the frame is up: the still copy of the chat as the frame will draw it (copyIn); the frame takes its place when
+      // the chat stands (waitGone). Drawn again when the last messages come (the device's copy, then the server's answer).
       copyIn(n.host, ref, slot, f);
       return n.el;
     }
@@ -1316,9 +1318,9 @@
       const item = p && p.item && p.item.chat ? p.item : null;
       const turns = item ? copyTurns(item) : [];
       const last = turns.length ? turns[turns.length - 1] : null;
-      const sig = `${k}#${turns.length}#${last ? `${last.uid || ''}:${String(last.text || '').length}` : ''}#${item && item.chat.since ? item.chat.since : ''}`;
+      const sig = `${k}#${turns.length}#${last ? `${last.uid || ''}:${String(last.text || '').length}` : ''}#${item && item.chat.since ? item.chat.since : ''}#${item && p.steps ? turns.reduce((n, t) => n + ((t.uid && p.steps[t.uid]) || []).length, 0) : 0}#${answerUnread(item) ? 1 : 0}`;
       if (wait && wait.dataset.sig === sig) return;
-      const box = copyOf(ref, item, turns, slot);
+      const box = copyOf(ref, item, turns, slot, p && p.steps);
       // A reading that draws the same (the server's answer saying what the device's copy said): the copy on the screen stays
       // the very node — nothing is drawn anew.
       const lane0 = wait && wait.querySelector('.wc-turns');
@@ -1348,7 +1350,7 @@
       return rows.filter((r) => r && (!key || !r.chat_key || r.chat_key === key)).map((r) => H.turnOf(r));
     }
     // The copy itself: .lex-live-wait.lex-live-copy > .wc-main > (.wc-thread > .wc-turns, .wc-thread-tail) + .wc-composer-wrap.
-    function copyOf(ref, item, turns, slot) {
+    function copyOf(ref, item, turns, slot, steps) {
       const lex = ref.kind === 'lex' || isNewRef(ref);
       const box = make('div', 'lex-live-wait lex-live-copy');
       // what the frame's root holds of its own (wc-app.js watchBarHeights: no bar over a chat in a tile, a field of one line)
@@ -1360,7 +1362,11 @@
       thread.inert = true;
       const lane = make('div', `wc-turns${lex ? '' : ' lex-bubbles'}`);
       thread.append(lane, make('div', 'wc-thread-tail'), make('div', 'lex-live-rest'));
-      if (item && turns.length) drawCopy(lane, ref, item, turns);
+      if (item && turns.length) drawCopy(lane, ref, item, turns, steps);
+      // The copy holds the last messages only: when the chat has earlier ones, it is longer than its tile and stands at its
+      // end — a copy too short to fill the tile (a clean view hides most of it) stands at the foot too, not from the top.
+      const conv = item && item.chat && item.chat.conversation;
+      thread.classList.toggle('has-more', !!(conv && conv.more));
       // «Ждёт тебя» has no field (an answer is typed in its card): its copy has none either, the frame lays the screen over it.
       const waits = ref.chatKey === WAITING_KEY;
       const wrap = make('div', 'wc-composer-wrap');
@@ -1396,9 +1402,10 @@
       placeCopy(box, thread, lane, slot);
       return box;
     }
+    const answerUnread = (item) => { const S = global.LexSection; return !!(item && item.chatKey && S && S.lexLast && S.lexLast(item.chatKey)); };
     // The cells of the chat: a chat object of lex-profi.js made for the copy draws each message as its frame does.
     const LAST_MS = 60;   // a long chat: the frame draws its end too (wc-thread.js startOf); the copy needs the screen's worth
-    function drawCopy(lane, ref, item, turns) {
+    function drawCopy(lane, ref, item, turns, steps) {
       const M = global.LexMessage;
       const P = global.LexProfi;
       if (!M || !M.cells || !P || !P.createChat) return;
@@ -1412,11 +1419,24 @@
       for (const t of turns.slice(-LAST_MS)) {
         let node = null;
         try { node = M.cells.draw(t, ctx); } catch (_) { node = null; }
+        // an answer of Lex with a text for the person: its window («Hold to send…»), as the chat draws it (wc-thread.js turnNode)
+        const words = node && t.role === 'assistant' && String(t.text || '').trim() ? node.querySelector(':scope > .wc-bubble') : null;
+        if (words && chat.paintAnswer) { try { chat.paintAnswer(node, words, t.text, { into: (n, text, o) => M.body(n, text, o) }, false); } catch (_) { /* its words */ } }
         if (node) lane.appendChild(node);
       }
+      // a chat of the model: the steps over its answers, as the chat draws them (wc-thread.js modelChat, paintSteps)
+      try {
+        const as = steps && typeof chat.profile === 'function' ? chat.profile() : null;
+        if (as && as.send === 'model' && !as.talk && global.WcThread && global.WcThread.dressStill) global.WcThread.dressStill(lane, steps);
+      } catch (_) { /* the words alone */ }
       // the day lines and «N new messages» over the first message that came after the last visit (wc-thread.js remark)
       const since = item.chat && item.chat.since;
       if (M.mark) { try { M.mark(lane, since || null); } catch (_) { /* none */ } }
+      // «New messages» over the last answer of Lex when it was not read yet (wc-thread.js answerCheck, wc-app.js answerChat)
+      try {
+        const last = answerUnread(item) ? [...lane.querySelectorAll(':scope > .wc-turn-assistant:not(.wc-turn-voice, .wc-turn-news)')].pop() : null;
+        if (last && M.newLine && !lane.querySelector(':scope > .lex-msg-new')) { const l = M.newLine(); l.classList.add('is-answer'); lane.insertBefore(l, last); }
+      } catch (_) { /* none */ }
       try { if (chat.paintHidden) chat.paintHidden(lane); } catch (_) { /* none */ }
       try { if (chat.series) chat.series(lane); } catch (_) { /* none */ }
     }
@@ -1478,7 +1498,7 @@
     const NEW_UNDER = 44;
     const rooms = new Map();   // slot → the room its frame was told last: a copy made again stands with it in its first frame
     function placeCopy(box, thread, lane, slot) {
-      const line = lane.querySelector(':scope > .lex-msg-new');
+      const line = lane.querySelector(':scope > .lex-msg-new:not(.is-answer)');
       thread.classList.toggle('is-at-end', !line);
       // On its line the feed is seen only placed: until then its field alone (never the top of the chat, then a jump).
       if (line) thread.style.visibility = 'hidden';
@@ -1507,26 +1527,61 @@
       ro.observe(thread);
       ro.observe(lane);
     }
-    // The last messages a tile shows until its frame is up go when the frame stands over them, whole, with its own messages
-    // drawn (wc-board-live.js sync shows a ready frame at its next pass, and it fades in; an order chat draws after its
-    // reading): not before — before 09.12.2026 the tile stood empty for a frame
-    // or two and the chat came out of the empty tile.
+    // The still copy and its chat change places in ONE step (28.12.2026, Gennady: «наезжает текст»): the frame is seen
+    // (LexBoardLive uncover) and the copy goes in the same task, so no frame of the screen holds both — both are transparent
+    // and say the same words, together they are one text over another. Before it the frame faded in over the copy, and the
+    // copy went after: 0.2 s of two texts on a free machine, seconds on a busy one (the fade runs in the compositor, the
+    // page that had to take the copy was laying the chat).
+    // The step waits for what makes the change unseen: the board placed the frame, the chat drew its messages (an order chat
+    // draws after its reading) and its feed stands still — an answer gets its steps and its row a moment after its words —
+    // for STILL_MS, at most SETTLE_MS (an answer being written never stands still). Words typed meanwhile wait for two looks
+    // only (the room of the head comes to the frame a frame after it is ready): the chat's field shows them. At most 3 s for
+    // a chat that does not say.
+    const STILL_MS = 100;
+    const SETTLE_MS = 500;
     function waitGone(w, slot) {
       if (w.__going) return;
       w.__going = true;
       const t0 = Date.now();
-      // (at most 3 s: a chat with no messages yet, a frame that does not say)
-      const drop = () => {
+      const words = !!w.querySelector('.wc-turns > *');
+      const typed0 = fieldOf(slot);
+      if (L && L.cover) L.cover(slot);
+      let look0 = '';
+      let since = 0;      // the feed looks so since then
+      let calm = 0;       // how many looks one after another found it so
+      let drawnAt = 0;
+      const look = () => {
         const f = L && L.frameOf ? L.frameOf(slot) : null;
-        const el = f && f.el;
-        // (a ready frame fades in, lex-board.css: the messages under it stay till it is whole)
-        let drawn = false;
-        try { drawn = !!(el && el.contentDocument && el.contentDocument.querySelector('#wc-turns .wc-turn, #wc-turns .lex-msg')); } catch (_) { drawn = true; /* another origin: as before */ }
-        const up = !!(el && drawn && el.style.visibility === 'visible' && el.classList.contains('is-ready') && Number(getComputedStyle(el).opacity) >= 0.99);
-        if (up || Date.now() - t0 > 3000 || !w.isConnected) { handOver(w, f); w.remove(); } else requestAnimationFrame(drop);
+        const now = Date.now();
+        const s = f && f.el ? feedLook(f.el) : '';
+        if (s && !drawnAt) drawnAt = now;
+        if (s !== look0) { look0 = s; since = now; calm = 0; } else calm += 1;
+        const placed = !!(f && f.el && f.el.style.visibility === 'visible');
+        const input = w.querySelector('.wc-input-copy');
+        const typing = (!!input && (document.activeElement === input || (input.dataset.draft === '1' ? input.value !== input.__draft : !!input.value))) || fieldOf(slot) !== typed0;
+        const stands = !!s && ((calm >= 2 && (typing || now - since >= STILL_MS)) || now - drawnAt >= SETTLE_MS);
+        // (seen already, whatever brought it there: the copy goes now)
+        const seen = placed && f.el.classList.contains('is-ready');
+        if (w.isConnected && now - t0 <= 3000 && !seen && !(placed && (stands || !words))) { requestAnimationFrame(look); return; }
+        // (a block taken off the board keeps its copy in it and would come back with it: it goes all the same)
+        handOver(w, f);
+        w.remove();
+        if (L && L.uncover) L.uncover(slot);
       };
-      drop();
+      look();
     }
+    // How the feed in a frame stands (its messages, its height, its place); '' — nothing of the chat drawn yet.
+    function feedLook(el) {
+      try {
+        const doc = el.contentDocument;
+        const main = doc && doc.querySelector('.wc-main');
+        const n = doc ? doc.querySelectorAll('#wc-turns .wc-turn, #wc-turns .lex-msg').length : 0;
+        if (!n && !(main && main.classList.contains('is-waiting'))) return '';
+        const t = doc.querySelector('.wc-thread');
+        return `${n}|${t ? `${t.scrollHeight}|${Math.round(t.scrollTop)}` : ''}`;
+      } catch (_) { return 'x'; /* another origin: as it says */ }
+    }
+    const fieldOf = (slot) => { try { const f = L.frameOf(slot); const i = f && f.el.contentDocument.getElementById('wc-input'); return i ? i.value : ''; } catch (_) { return ''; } };
     // The words typed into the copy's field go into the chat's own field (its draft, LexDrafts — the field shows it), after
     // what the field holds, and the cursor goes there at their end; the cursor alone when it stood in the copy's field.
     function handOver(w, f, leaving, held) {
@@ -1553,8 +1608,8 @@
       if (word === 'ready') {
         const n = nodes.get(slot);
         const w = n && n.host.querySelector(':scope > .lex-live-wait');
-        // The frame covers the last messages once the board has placed it and shows it (wc-board-live.js sync): they go then,
-        // not before — before 09.12.2026 the tile stood empty for a frame or two between them.
+        // The frame and the copy change places in one step once the chat stands (waitGone): no empty tile between them, no
+        // two texts one over another.
         if (w) waitGone(w, slot);
         // The head names whom the chat is with as its frame knows it (the face, the line under the name, the agent).
         whoWait.delete(slot);
@@ -1746,6 +1801,13 @@
       if (i < 0) return got;
       return Object.assign({}, got, { chat: Object.assign({}, got.chat, { conversation: Object.assign({}, got.chat.conversation, { turns: a.slice(0, i).concat(b) }) }) });
     }
+    // The steps of the answers of a chat of the model, as this device keeps them (wc-history.js stepsKept): the copy stands
+    // with them (drawCopy). A chat of people has none to read.
+    function stepsFor(ref, p) {
+      const H = global.WcHistory;
+      if (peopleChat(ref) || ref.kind === 'lex' || !ref.chatKey || !H || !H.stepsKept) return Promise.resolve();
+      return Promise.resolve(H.stepsKept(ref.chatKey)).then((m) => { if (m && typeof m === 'object') p.steps = m; }).catch(() => {});
+    }
     function previewOf(ref, ahead) {
       const k = LB.refKey(ref);
       let p = previews.get(k);
@@ -1755,7 +1817,7 @@
       // The whole item is kept too (p.item): the still copy of a live chat draws from it (copyIn).
       if (!p.turns && !p.keptAsked && (d.keptItemOf || d.keptTurnsOf)) {
         p.keptAsked = true;
-        Promise.resolve(d.keptItemOf ? d.keptItemOf(ref) : d.keptTurnsOf(ref)).then((got) => {
+        Promise.all([d.keptItemOf ? d.keptItemOf(ref) : d.keptTurnsOf(ref), stepsFor(ref, p)]).then(([got]) => {
           const turns = d.keptItemOf ? turnsOfItem(got) : got;
           if (p.turns || !Array.isArray(turns) || !turns.length) return;
           p.turns = turns.slice(-12);
@@ -1764,7 +1826,7 @@
         }).catch(() => {});
       }
       if (!p.reading && Date.now() - p.at > PREVIEW_MS && (d.itemOf || d.turnsOf)) {
-        p.reading = Promise.resolve(d.itemOf ? d.itemOf(ref) : d.turnsOf(ref)).then((got) => {
+        p.reading = Promise.resolve(d.itemOf ? d.itemOf(ref) : d.turnsOf(ref)).then((got) => stepsFor(ref, p).then(() => got)).then((got) => {
           const turns = d.itemOf ? turnsOfItem(got) : got;
           const before = JSON.stringify(p.turns || null);
           p.turns = Array.isArray(turns) ? turns.slice(-12) : p.turns;
@@ -1791,7 +1853,7 @@
         if (p.wanted === want && p.kept) return p.kept;
         p.wanted = want;
         p.keptAsked = true;
-        const go = Promise.resolve(d.wantedItemOf(ref, want)).then((got) => {
+        const go = Promise.all([d.wantedItemOf(ref, want), stepsFor(ref, p)]).then(([got]) => {
           const turns = turnsOfItem(got);
           if (Array.isArray(turns) && turns.length) {
             p.turns = turns.slice(-12);
@@ -1810,7 +1872,7 @@
       if (!p.keptAsked) {
         p.keptAsked = true;
         // (the whole item too: the still copy of its tile draws from it, copyIn)
-        p.kept = Promise.resolve(d.keptItemOf ? d.keptItemOf(ref) : d.keptTurnsOf(ref)).then((got) => {
+        p.kept = Promise.all([d.keptItemOf ? d.keptItemOf(ref) : d.keptTurnsOf(ref), stepsFor(ref, p)]).then(([got]) => {
           const turns = d.keptItemOf ? turnsOfItem(got) : got;
           if (!p.turns && Array.isArray(turns) && turns.length) {
             p.turns = turns.slice(-12);

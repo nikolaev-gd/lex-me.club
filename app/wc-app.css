@@ -604,8 +604,11 @@ html[data-lex-mic-elsewhere] #wc-mic, html[data-lex-mic-elsewhere] #wc-talk { op
  * that tile (51). In a gesture the chats stay live and take no pointer: the board sees the tiles under them. */
 .lex-live-layer { position: absolute; inset: 0; overflow: hidden; overflow: clip; pointer-events: none; }
 .lex-live-frame { position: absolute; left: 0; top: 0; z-index: 6; border: 0; margin: 0; padding: 0; background: transparent; pointer-events: auto;
-  transform-origin: 0 0; visibility: hidden; opacity: 0; transition: opacity 150ms ease; border-radius: 0 0 10px 10px; }
+  transform-origin: 0 0; visibility: hidden; opacity: 0; border-radius: 0 0 10px 10px; }
+/* Seen at once, never faded in: the frame is transparent, and while it came up over the still copy of its chat the two texts
+ * stood one over another (Gennady 28.12.2026) — wc-board-live.js reveal. .is-up — it stood: its opacity fades from then on. */
 .lex-live-frame.is-ready { opacity: 1; }
+.lex-live-frame.is-up { transition: opacity 150ms ease; }
 /* The frame of the corner of Lex raised as a window over the tile on the whole board (lex-section.css .is-float, 8): over it. */
 .lex-live-frame.is-float { z-index: 9; }
 /* …growing out of its button, or a new thing dissolving in it (lex-board.js growLex, swapLex): the layer gives the frame the
@@ -648,6 +651,8 @@ html.lex-board-gesture .lex-live-grip { pointer-events: none; }
 .lex-live-copy .wc-thread.is-at-end > * { flex: none; }
 .lex-live-copy .wc-thread.is-at-end > .wc-turns { box-sizing: border-box; width: 100%; }
 .lex-live-copy .wc-thread.is-at-end > .lex-live-rest { flex: 1 1 0; min-height: 0; }
+/* …unless the chat has messages before the ones the copy holds: then it is a tall one. */
+.lex-live-copy .wc-thread.is-at-end.has-more > .lex-live-rest { flex: 0 0 0; }
 .lex-live-copy .wc-thread, .lex-live-copy .wc-composer-wrap .wc-composer-actions { pointer-events: none; }
 .lex-live-copy .wc-composer { cursor: text; }
 .lex-live-copy .wc-input-copy { min-width: 0; height: var(--lex-composer-line, 22.4px); }
