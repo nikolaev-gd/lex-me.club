@@ -661,10 +661,19 @@
   // server answers that there is nothing to do. Never awaited, never an error on the page; once a minute per chat.
   const ccPrepared = new Map();
   let ccLooked = true;   // a frame of a tile: only while its chat is looked at (pressed, on the screen — WC_LOOKED, wc-app.js)
-  function ccPrepare(chatKey) {
+  let ccDwell = null;
+  let agentNewKey = '';   // the empty «New chat» of an agent stands on the page (WC_AGENT_NEW): __lex_agent_new__<agent>
+  function ccPrepare(chatKey, now0) {
     if (!ccLooked) return;
+    // A chat of any kind since 28.12.2026 (a person, a group, an order, an agent and its empty «New chat»): the server says which
+    // chat Claude Code does not answer in. Another than a main one is asked for once it has stood open half a second: a chat
+    // passed by on the way to the next one starts nothing.
     const k = chatKey || '';
-    if (k && !k.startsWith('__lex_standalone__')) return;
+    if (k && !k.startsWith('__lex_standalone__') && !now0) {
+      clearTimeout(ccDwell);
+      ccDwell = setTimeout(() => { if ((openId || agentNewKey) === k) ccPrepare(k, true); }, 500);
+      return;
+    }
     const now = Date.now();
     if (now - (ccPrepared.get(k) || 0) < 60000) return;
     ccPrepared.set(k, now);
@@ -692,7 +701,7 @@
         return /^__lex_(new_chat|agent_new)__/.test(k) ? '' : k;
       } catch (_) { return ''; }
     };
-    const back = () => { if (document.visibilityState !== 'hidden' && (openId || !madeFor())) ccPrepare(openId || null); };
+    const back = () => { if (document.visibilityState !== 'hidden' && (openId || agentNewKey || !madeFor())) ccPrepare(openId || agentNewKey || null); };
     document.addEventListener('visibilitychange', back);
     global.addEventListener('focus', back);
     setTimeout(back, 3000);
@@ -731,8 +740,13 @@
     await Promise.all([WcHistory.conversation(m.id), WcHistory.money(m.id).catch(() => null)]);
     return true;
   });
-  WcBus.on('WC_ADOPT_CONVERSATION', async (m) => adoptConversation(
-    m.id, WcHistory.conversationOf(m.id, m.conversation), WcHistory.moneyOf(m.money, m.marks)));
+  WcBus.on('WC_ADOPT_CONVERSATION', async (m) => {
+    const done = adoptConversation(m.id, WcHistory.conversationOf(m.id, m.conversation), WcHistory.moneyOf(m.money, m.marks));
+    ccPrepare(m.id);
+    return done;
+  });
+  // An agent's empty «New chat» (wc-app.js newAgentChat): no chat is open, the agent is known.
+  WcBus.on('WC_AGENT_NEW', async (m) => { setOpen(null, [], []); agentNewKey = String((m && m.key) || ''); ccPrepare(agentNewKey || null); return { ok: true }; });
 
   // kept — a copy from this device: drawn, and nothing goes to the server from it. It becomes
   // the open conversation (the context of the next turn) only if no answer of the server was
@@ -1008,6 +1022,7 @@
 
   function setOpen(id, turns, apart) {
     openId = id;
+    agentNewKey = '';
     openTurns = normalizeTurns(turns);
     openApart = new Map((apart || []).map((th) => [th.key, normalizeTurns(th.turns)]));
   }
@@ -1856,8 +1871,8 @@
   // a model of Claude, once a minute per chat) — its start of 3–5 s goes while the person writes, as on the iPhone.
   let preparedSession = null;
   WcBus.on('WC_PREPARE', async () => {
-    ccPrepare(openId || null);
-    if (!openId && sessionId == null && !preparedSession) {
+    ccPrepare(openId || agentNewKey || null, true);
+    if (!agentNewKey && !openId && sessionId == null && !preparedSession) {
       preparedSession = WcHistory.createSession().catch(() => null);
     }
     return { ok: true, session: !!preparedSession };

@@ -7032,6 +7032,8 @@
     WcHeader.setTitle('');
     sectionBack.cameFrom(agentTarget(agent));
     enterProfiChat(chat);
+    // Claude Code is started for the agent while the first words are written (wc-backend.js ccPrepare).
+    WcBus.call('WC_AGENT_NEW', { key: agentDraftKey(agent.key) }).catch(() => {});
     syncAttachment();
     paintAddressee();
     paintHome();
