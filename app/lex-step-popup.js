@@ -144,7 +144,9 @@
     // right edges together when the card would run out on the right (the number on top stands at
     // the right of the window).
     const below = vh - EDGE - (a.bottom + GAP);
-    const above = a.top - GAP - EDGE;
+    // (in a tile of the board the card stays under the tile's head: LexMessage.topEdge)
+    const edge = window.LexMessage && window.LexMessage.topEdge ? window.LexMessage.topEdge(EDGE) : EDGE;
+    const above = a.top - GAP - edge;
     let under = true;
     if (h > below) {
       if (h <= above) under = false;
@@ -155,7 +157,7 @@
       }
     }
     let top = under ? a.bottom + GAP : a.top - GAP - h;
-    top = Math.max(EDGE, Math.min(top, vh - EDGE - h));
+    top = Math.max(edge, Math.min(top, vh - EDGE - h));
     let left = a.left;
     if (left + w > vw - EDGE) left = a.right - w;
     left = Math.max(EDGE, Math.min(left, vw - EDGE - w));

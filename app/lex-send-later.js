@@ -233,27 +233,29 @@
     host.append(...[catcher, hole, box].filter(Boolean));
     const m = box.getBoundingClientRect();
     const pad = 8;
+    // (in a tile of the board — the bottom of its head, LexMessage.topEdge)
+    const edge = global.LexMessage && global.LexMessage.topEdge ? global.LexMessage.topEdge(pad) : pad;
     let top;
     let left;
     if (o.at) {
       // At the pointer, as the menu of a right click opens; turned back where it would not fit.
       top = o.at.y + m.height > window.innerHeight - pad ? o.at.y - m.height : o.at.y;
       left = o.at.x + m.width > window.innerWidth - pad ? o.at.x - m.width : o.at.x;
-      top = Math.max(pad, Math.min(top, window.innerHeight - m.height - pad));
+      top = Math.max(edge, Math.min(top, window.innerHeight - m.height - pad));
     } else if (o.around) {
       // The menu of a message by a finger (docs/spec/20-chat.md, «Меню сообщения»): under the message where
       // it fits, else over it, else at the bottom of the screen — never over the words when there is room.
       const a = o.anchor.getBoundingClientRect();
       if (a.bottom + 8 + m.height <= window.innerHeight - pad) top = a.bottom + 8;
-      else if (a.top - 8 - m.height >= pad) top = a.top - 8 - m.height;
-      else top = window.innerHeight - m.height - pad;
+      else if (a.top - 8 - m.height >= edge) top = a.top - 8 - m.height;
+      else top = Math.max(edge, window.innerHeight - m.height - pad);
       left = a.left + m.width <= window.innerWidth - pad ? a.left : a.right - m.width;
     } else {
       const a = o.anchor.getBoundingClientRect();
       top = o.below ? a.bottom + 4 : a.top - m.height - 8;
       if (o.below && top + m.height > window.innerHeight - pad) top = a.top - m.height - 4;
-      if (top < pad) top = a.bottom + 8;
-      top = Math.max(pad, Math.min(top, window.innerHeight - m.height - pad));
+      if (top < edge) top = a.bottom + 8;
+      top = Math.max(edge, Math.min(top, window.innerHeight - m.height - pad));
       left = o.align === 'left' ? a.left : a.right - m.width;
     }
     left = Math.max(pad, Math.min(left, window.innerWidth - m.width - pad));
@@ -316,7 +318,7 @@
       let x = main.right + 6;
       if (x + c.width > window.innerWidth - pad) x = Math.max(pad, main.left - c.width - 6);
       card.style.left = `${x}px`;
-      card.style.top = `${Math.max(pad, Math.min(r.top - 7, window.innerHeight - pad - c.height))}px`;
+      card.style.top = `${Math.max(edge, Math.min(r.top - 7, window.innerHeight - pad - c.height))}px`;
       b.classList.add('is-open');
       b.setAttribute('aria-expanded', 'true');
       sub = { el: card, host: b, timer: 0 };

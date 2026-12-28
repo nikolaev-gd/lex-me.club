@@ -1477,10 +1477,22 @@
     return root;
   }
 
+  // The top edge a card put over a chat keeps clear of (a menu, a list of models, the card of a price): `pad` from the
+  // window's top — and in a tile of the board the bottom of the tile's head, which lies over the top of the chat's frame
+  // with its buttons and the strip it is dragged by (wc-board-live.js headIn: --lex-head-over). A card above that line has
+  // its first row out of the mouse's reach (28.12.2026). Floating UI says the same as `padding: { top }` of detectOverflow.
+  function topEdge(pad) {
+    const over = parseFloat(document.documentElement.style.getPropertyValue('--lex-head-over'));
+    return Math.max(pad || 0, over > 0 ? over : 0);
+  }
+
   // ── The viewer of photos over the whole window (В7.107, the board «Вложения») ─────────────────────────────────────
   // On the ground of the theme, as PhotoViewer.swift on the iPhone. At the top: close, who sent it and when, «2 of 7», download. The photo in the middle; at
   // the sides the arrows (← → too); under it the caption and the strip of the photos of the album. Esc and a swipe
   // down close it, a swipe sideways goes to the next, a double press zooms 2.2× (a drag then moves it). One at a time.
+  // A chat in a tile is a frame of the page of the board (wc-board-live.js, &embed=1), and the head of the tile with the
+  // strip it is dragged by lies over the top of that frame: a viewer drawn in the frame had its cross and its download
+  // under them, out of the mouse's reach (28.12.2026). So the tile hands its photos to the viewer of the page.
   const DOWNLOAD_D = ['M12 4v11', 'M7 10.5l5 5 5-5', 'M5 20h14'];
   const LEFT_D = ['M15 5l-7 7 7 7'];
   const RIGHT_D = ['M9 5l7 7-7 7'];
@@ -1512,7 +1524,16 @@
     b.appendChild(strokes(ds, size));
     return b;
   }
+  function pageOfTile() {
+    try {
+      if (global.parent === global || !document.documentElement.dataset.lexEmbed) return null;
+      const M = global.parent.LexMessage;
+      return M && typeof M.viewer === 'function' ? M : null;
+    } catch (_) { return null; }
+  }
   function viewer(items, start, o) {
+    const page = pageOfTile();
+    if (page) return page.viewer(items, start, o);
     const opt = o || {};
     const io = opt.io || null;
     const all = Array.isArray(items) ? items : [];
@@ -1653,6 +1674,11 @@
     }
     stage.addEventListener('pointerup', release);
     stage.addEventListener('pointercancel', release);
+    // The ground beside the caption and the strip closes as the ground round the photo does; a drag begun on the photo
+    // and let go there does not (its click comes to the root too).
+    let pressed = null;
+    root.addEventListener('pointerdown', (e) => { pressed = e.target; });
+    root.addEventListener('click', (e) => { if (e.target === root && pressed === root && !zoom) done(); });
     document.addEventListener('keydown', onKey, true);
     const api = { close: done, show, get index() { return at; }, root };
     viewerNow = api;
@@ -4692,10 +4718,11 @@
         const card = root.closest('.lex-sl-menu');
         if (card) {
           card.classList.add('is-react-grid');
-          const room = window.innerHeight - 16 - (card.getBoundingClientRect().height - row.offsetHeight);
+          const edge = topEdge(8);
+          const room = window.innerHeight - 8 - edge - (card.getBoundingClientRect().height - row.offsetHeight);
           if (row.scrollHeight > room) row.style.maxHeight = `${Math.max(88, room)}px`;
           const r = card.getBoundingClientRect();
-          if (r.bottom > window.innerHeight - 8) card.style.top = `${Math.max(8, window.innerHeight - 8 - r.height)}px`;
+          if (r.bottom > window.innerHeight - 8) card.style.top = `${Math.max(edge, window.innerHeight - 8 - r.height)}px`;
         }
         if (focused && row.children[set.quick.length]) row.children[set.quick.length].focus({ preventScroll: true });
       });
@@ -5940,7 +5967,7 @@
     NEWS_KINDS, newsKind, newsKindName, newsCard, newsCardRead, newsWhen, newsSource, talkLine,
     newsRow, newsRowRead, newsRowLook, newsAgo, newsDayRu, newsWhenRu, newsArticleParts, newsArticleTop, newsGallery, newsArticleText,
     newsTranslating, newsFavicon, newsSourcePill,
-    CHANNELS, channel, channelName, stamp, bubble, digest, digestFold, digestLine, photos, album, tiles, viewer, fileKind, fileRing, answerFiles, dropZone, files, fileChip, sizeText, durationText, notice, fold, talkMark, setTalkMark, stampOf, eyeOff, sparkle,
+    CHANNELS, channel, channelName, stamp, bubble, digest, digestFold, digestLine, photos, album, tiles, viewer, topEdge, fileKind, fileRing, answerFiles, dropZone, files, fileChip, sizeText, durationText, notice, fold, talkMark, setTalkMark, stampOf, eyeOff, sparkle,
     sendHold, editField, editPieces, piecesOf, joinPieces, plainPieces, piecesWord, pieceRule, avatar, nameTint, memberName, authorName, avatarMark, avatarBrand, button, brief, readMore, FOLD_LINES, mayFold, unsent, taskStop, devTaskOf, devTaskRunning, question, whois, questionPack, packTitle, packRows, replyBar, replyIcon, order, orderWords, countdown,
     quote, quoteName, quoteWords, emojiOnly, reactions, reactBar, reactOrder, forwarded, earlier, sticker, ticks, setTicks, tickStatus, messageSheet, messageIcon,
     flash, attachMenu, placeMore, openMenu, copyText, plainOf, htmlOf, selectMode, isBusy, setSelfName, selectedIn, selectionReply, morph };

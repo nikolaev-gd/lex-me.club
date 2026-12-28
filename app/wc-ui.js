@@ -324,6 +324,8 @@
   // items(), in its place), close(), open }.
   let menuCleanup = null;
   let menuCtl = null;
+  // The top edge of a card in this window: in a tile of the board — the bottom of its head (LexMessage.topEdge).
+  const topEdge = (pad) => (global.LexMessage && global.LexMessage.topEdge ? global.LexMessage.topEdge(pad) : pad);
   function menuHost(id) {
     let host = document.getElementById(id);
     if (!host) {
@@ -539,6 +541,7 @@
     const r = item.getBoundingClientRect();
     const m = sub.getBoundingClientRect();
     const pad = 8;
+    const edge = topEdge(pad);
     const W = window.innerWidth;
     const H = window.innerHeight;
     let left = r.right + 6;
@@ -548,12 +551,12 @@
       // No room below: the card goes wholly above its item, not pushed up beside it. Pushed up (before 06.12.2026, a chat
       // at the bottom of the board) it put «xhigh» level with the row «Opus 5.5 · low»: the mouse moved straight right
       // and the click took xhigh. Above, no item of the card is level with the row; no room above either — pushed up.
-      if (top + m.height > H - pad) top = r.top - 2 - m.height >= pad ? r.top - 2 - m.height : Math.max(pad, H - pad - m.height);
+      if (top + m.height > H - pad) top = r.top - 2 - m.height >= edge ? r.top - 2 - m.height : Math.max(edge, H - pad - m.height);
     } else {
       left = Math.max(pad, Math.min(r.left, W - pad - m.width));
-      if (r.top - 4 - m.height >= pad) top = r.top - 4 - m.height;
+      if (r.top - 4 - m.height >= edge) top = r.top - 4 - m.height;
       else if (r.bottom + 4 + m.height <= H - pad) top = r.bottom + 4;
-      else top = Math.max(pad, H - pad - m.height);   // no room anywhere: the arming below still guards the click
+      else top = Math.max(edge, H - pad - m.height);   // no room anywhere: the arming below still guards the click
     }
     sub.style.left = left + 'px';
     sub.style.top = top + 'px';
@@ -631,7 +634,8 @@
     const pad = 8;
     let left = Math.min(r.left, window.innerWidth - m.width - pad);
     let top = r.bottom + 4;
-    if (top + m.height > window.innerHeight - pad) top = Math.max(pad, r.top - m.height - 4);
+    if (top + m.height > window.innerHeight - pad) top = r.top - m.height - 4;
+    top = Math.max(topEdge(pad), top);
     host.style.left = Math.max(pad, left) + 'px';
     host.style.top = top + 'px';
 

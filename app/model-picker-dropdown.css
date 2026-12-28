@@ -26,7 +26,8 @@
      appended to document.body, so it must out-rank whatever window it
      was opened from, whichever surface that is. */
   z-index: 2147483647;
-  max-height: 70vh;
+  /* (in a tile of the board — under the tile's head: --lex-head-over, wc-board-live.js) */
+  max-height: min(70vh, calc(100vh - 8px - var(--lex-head-over, 0px)));
   overflow-y: auto;
   font-family: inherit;
   box-sizing: border-box;

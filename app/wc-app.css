@@ -547,7 +547,9 @@ html[data-lex-window] .wc-new-chat { display: none !important; }
  * of the window comes only for the search line. */
 html[data-lex-embed], html[data-lex-embed] body, html[data-lex-embed] .wc-app, :is(html[data-lex-embed], .lex-live-copy) .wc-main { background: transparent !important; }
 html[data-lex-embed] .wc-topbar:not(.is-finding) { display: none !important; }
-html[data-lex-embed] .wc-topbar.is-finding { background: var(--lex-section-surface-solid, var(--bg)); }
+/* The search line of the chat stands under the head of the tile: the head's height, then its own row of 52. */
+html[data-lex-embed] .wc-topbar.is-finding { box-sizing: border-box; height: calc(var(--lex-head-over, 0px) + 52px); background: var(--lex-section-surface-solid, var(--bg)); }
+html[data-lex-embed] .wc-find { padding-top: calc(var(--lex-head-over, 0px) + 4px); padding-bottom: 4px; }
 :is(html[data-lex-embed], .lex-live-copy) .wc-thread { padding-top: 0; }
 /* A chat that is made by its opening, not pressed yet: one grey line, no field (embedWait, wc-app.js). */
 html[data-lex-embed-wait] .wc-thread, html[data-lex-embed-wait] .wc-composer-wrap { visibility: hidden; }
@@ -980,6 +982,8 @@ html[data-lex-titlebar] .wc-main .wc-topbar .wc-section-head .lex-section-icon {
 /* The line of the search in the chat (wc-find.js) covers the bar: it keeps the room of the lights too. */
 html[data-lex-titlebar] .wc-main .wc-find { padding: 0 8px 0 calc(8px + var(--lex-titlebar-inset, 0px)); }
 html[data-lex-titlebar] :is(.wc-root.has-flow, .wc-root.has-chats-list) .wc-main .wc-find { padding-left: 8px; }
+/* …and so does the viewer of photos (lex-message.css): its cross right of the lights, in their row. */
+html[data-lex-titlebar] .lex-viewer-top { padding: 4px 8px 0 calc(8px + var(--lex-titlebar-inset, 0px)); }
 /* Over the column «Flow» the lines stand at its left end: right of the lights. */
 /* The pinned rail stands the whole height of the window: the lights take its top 40. Under the tile of the bar it
  * starts below the tile, and the lights are in the tile. */
@@ -2176,12 +2180,14 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 
 /* ── Overlays: sheet, menu, modal, toast ─────────────────────────────────── */
 
+/* In a tile of the board the head of the tile lies over the top of its chat (--lex-head-over, wc-board-live.js): a sheet, a
+ * window and a menu stand under it, never with their ✕ or first row behind its buttons (28.12.2026). */
 .wc-sheet {
   position: fixed;
   inset: 0;
   display: grid;
   place-items: center;
-  padding: 24px;
+  padding: max(24px, calc(var(--lex-head-over, 0px) + 8px)) 24px 24px;
   background: var(--scrim);
   z-index: 50;
 }
@@ -2191,7 +2197,7 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   display: flex;
   flex-direction: column;
   width: min(520px, 100%);
-  max-height: min(660px, 88vh);
+  max-height: min(660px, 88vh, calc(100vh - 24px - max(24px, var(--lex-head-over, 0px) + 8px)));
   border: 1px solid var(--line);
   border-radius: 18px;
   background: var(--bg-raised);
@@ -2307,7 +2313,7 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
    top, a grid of emoji; the submenu is a second card at the side; a menu driven from the keyboard of the text (the «/»
    menu) shows its item with the ground of the chosen, not the cursor's. */
 /* A menu never runs past the window: a long one scrolls inside (a scroll inside does not close it). */
-.wc-menu { overflow-y: auto; overscroll-behavior: contain; max-height: calc(100vh - 16px); }
+.wc-menu { overflow-y: auto; overscroll-behavior: contain; max-height: calc(100vh - 8px - max(8px, var(--lex-head-over, 0px))); }
 .wc-menu-item[hidden], .wc-menu-grid[hidden] { display: none; }
 .wc-menu-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wc-menu.is-notes .wc-menu-label { white-space: normal; }
@@ -2358,7 +2364,7 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   inset: 0;
   display: grid;
   place-items: center;
-  padding: 24px;
+  padding: max(24px, calc(var(--lex-head-over, 0px) + 8px)) 24px 24px;
   background: var(--scrim);
   z-index: 58;
 }
@@ -2627,7 +2633,7 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   .wc-sheet { padding: 0; align-items: flex-end; }
   .wc-sheet-card {
     width: 100%;
-    max-height: 88%;
+    max-height: min(88%, calc(100% - var(--lex-head-over, 0px)));
     border-radius: 18px 18px 0 0;
     padding-bottom: env(safe-area-inset-bottom);
     transition: transform .24s cubic-bezier(.32, .72, 0, 1);

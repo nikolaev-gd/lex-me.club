@@ -166,14 +166,18 @@
     if (scrollClosesMenu(e.target, active.anchor, (n) => active.contains(n))) closeActive();
   }, true);
 
+  // The top edge of a card: in a tile of the board — the bottom of its head (LexMessage.topEdge).
+  const topEdge = () => (window.LexMessage && window.LexMessage.topEdge ? window.LexMessage.topEdge(4) : 4);
+
   function clampIntoViewport(el, preferLeft, preferTop) {
+    const edge = topEdge();
     const r = el.getBoundingClientRect();
     let left = preferLeft;
     let top = preferTop;
     if (left + r.width > window.innerWidth - 4) left = Math.max(4, window.innerWidth - r.width - 4);
     if (left < 4) left = 4;
-    if (top + r.height > window.innerHeight - 4) top = Math.max(4, window.innerHeight - r.height - 4);
-    if (top < 4) top = 4;
+    if (top + r.height > window.innerHeight - 4) top = window.innerHeight - r.height - 4;
+    if (top < edge) top = edge;
     el.style.left = Math.round(left) + 'px';
     el.style.top = Math.round(top) + 'px';
   }
@@ -238,18 +242,19 @@
       const subH = sub.offsetHeight;
       if (left + subW > window.innerWidth - 4) left = rr.left - subW - 2;
       // Не вылезать за низ окна: у кнопки внизу панели подменю иначе режется.
+      const edge = topEdge();
       let top = Math.min(rr.top, window.innerHeight - subH - 4);
       // Never over its own row (06.12.2026): a narrow tile of the board has no room at either side, and the levels lay
       // on the model's row with a level under the still mouse — the next click took it. Then above the row, or under.
       // No room below the row: wholly above it rather than pushed up beside it, where a level stood level with the row
       // and the mouse moving straight right took it (06.12.2026).
-      if (left >= 4 && rr.top + subH > window.innerHeight - 4 && rr.top - 2 - subH >= 4) top = rr.top - 2 - subH;
+      if (left >= 4 && rr.top + subH > window.innerHeight - 4 && rr.top - 2 - subH >= edge) top = rr.top - 2 - subH;
       if (left < 4) {
         left = Math.min(rr.left, window.innerWidth - subW - 4);
-        if (rr.top - 2 - subH >= 4) top = rr.top - 2 - subH;
+        if (rr.top - 2 - subH >= edge) top = rr.top - 2 - subH;
         else if (rr.bottom + 2 + subH <= window.innerHeight - 4) top = rr.bottom + 2;
       }
-      sub.style.top = Math.round(Math.max(4, top)) + 'px';
+      sub.style.top = Math.round(Math.max(edge, top)) + 'px';
       sub.style.left = Math.round(Math.max(4, left)) + 'px';
       armSubmenu(sub);
     }
