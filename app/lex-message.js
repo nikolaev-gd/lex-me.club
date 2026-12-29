@@ -1192,19 +1192,22 @@
       const text = p.ed.field.value;
       const head = text.slice(0, c.head).replace(/\s+$/, '');
       const tail = text.slice(c.tail).replace(/^\s+/, '');
-      p.ed.field.value = head;
-      p.ed.grow();
       const next = piece(tail);
-      list.splice(k + 1, 0, next);
-      lay();
-      measure(p);
-      // the caret goes to the start of the new message, where the owner goes on
-      global.requestAnimationFrame(() => {
+      // What stands over the cut stands still, only what is under it moves (Gennady 29.12.2026: the page went down at «Split
+      // here» and flew away at «Join»). Both fields are laid and measured in one go: the new one stood a frame one line high,
+      // the feed got shorter, the browser cut its scroll — and the lane took that for the reader's own.
+      holdNode(p.wrap, () => {
+        p.ed.field.value = head;
+        list.splice(k + 1, 0, next);
+        lay();
+        p.ed.grow();
         next.ed.grow();
+        measure(p);
         measure(next);
-        next.ed.field.focus({ preventScroll: true });
-        next.ed.field.setSelectionRange(0, 0);
-      });
+      }, 'pieces', { follows: true });
+      // the caret goes to the start of the new message, where the owner goes on
+      next.ed.field.focus({ preventScroll: true });
+      next.ed.field.setSelectionRange(0, 0);
       say();
     }
 
@@ -1213,12 +1216,15 @@
       const b = list[k + 1];
       if (!a || !b) return;
       const left = a.ed.field.value.replace(/\s+$/, '');
-      a.ed.field.value = `${left}\n\n${b.ed.field.value.replace(/^\s+/, '')}`;
-      list.splice(k + 1, 1);
       if (watch) watch.unobserve(b.wrap);
-      lay();
-      a.ed.grow();
-      measure(a);
+      // as at `split`: the field over the rule stands still while it takes the words under it
+      holdNode(a.wrap, () => {
+        a.ed.field.value = `${left}\n\n${b.ed.field.value.replace(/^\s+/, '')}`;
+        list.splice(k + 1, 1);
+        lay();
+        a.ed.grow();
+        measure(a);
+      }, 'pieces', { follows: true });
       a.ed.field.focus({ preventScroll: true });
       a.ed.field.setSelectionRange(left.length, left.length);
       say();
@@ -3099,7 +3105,13 @@
   // The feed holds the top of what opens or folds (В7.82: «Лента держит верх пузыря и не прыгает»): its scroller moves by
   // as much as the top moved.
   function holdTop(node, change) {
-    const box = (node.closest && node.closest('.lex-bubble, .lex-call-card, .lex-order, .lex-brief')) || node;
+    holdNode((node.closest && node.closest('.lex-bubble, .lex-call-card, .lex-order, .lex-brief')) || node, change, 'fold');
+  }
+  // `box` stands where it stood while `change` runs (synchronous: every height is measured in it, not a frame later). A text
+  // made low for a moment lets the browser cut the scroll of the feed; here the place is put back in the same task.
+  // o.follows — a reader at the end of the lane stays there by the lane's own rule and goes on following new messages (a held
+  // node takes the follow away when the feed gets shorter by it: right for a list folded under its chip, wrong for Edit).
+  function holdNode(box, change, why, o) {
     let scroller = box.parentElement;
     while (scroller && scroller !== document.body) {
       const oy = getComputedStyle(scroller).overflowY;
@@ -3107,7 +3119,7 @@
       scroller = scroller.parentElement;
     }
     // The lane of a chat has an owner of its scroll (webchat/wc-lane.js): it holds the node.
-    if (global.WcLane && global.WcLane.owns(scroller)) { global.WcLane.change('fold', change, { node: box }); return; }
+    if (global.WcLane && global.WcLane.owns(scroller)) { global.WcLane.change(why, change, o && o.follows && global.WcLane.following ? null : { node: box }); return; }
     const before = box.getBoundingClientRect().top;
     change();
     if (!box.isConnected) return;
@@ -6061,7 +6073,7 @@
     newsRow, newsRowRead, newsRowLook, newsAgo, newsDayRu, newsWhenRu, newsArticleParts, newsArticleTop, newsGallery, newsArticleText,
     newsTranslating, newsFavicon, newsSourcePill,
     CHANNELS, channel, channelName, stamp, bubble, digest, digestFold, digestLine, photos, album, tiles, viewer, topEdge, fileKind, fileRing, answerFiles, dropZone, files, fileChip, sizeText, durationText, notice, fold, talkMark, setTalkMark, stampOf, eyeOff, sparkle,
-    sendHold, editField, editPieces, piecesOf, joinPieces, plainPieces, piecesWord, pieceRule, avatar, nameTint, memberName, authorName, avatarMark, avatarBrand, button, brief, readMore, FOLD_LINES, mayFold, unsent, taskStop, devTaskOf, devTaskRunning, question, whois, questionPack, packTitle, packRows, replyBar, replyIcon, order, orderWords, countdown,
+    sendHold, editField, editPieces, holdNode, piecesOf, joinPieces, plainPieces, piecesWord, pieceRule, avatar, nameTint, memberName, authorName, avatarMark, avatarBrand, button, brief, readMore, FOLD_LINES, mayFold, unsent, taskStop, devTaskOf, devTaskRunning, question, whois, questionPack, packTitle, packRows, replyBar, replyIcon, order, orderWords, countdown,
     quote, quoteName, quoteWords, emojiOnly, reactions, reactBar, reactOrder, forwarded, earlier, sticker, ticks, setTicks, tickStatus, messageSheet, messageIcon,
     flash, attachMenu, placeMore, openMenu, copyText, plainOf, htmlOf, selectMode, isBusy, isPressed, heldIn, menuIn, letGo, setSelfName, selectedIn, selectionReply, morph };
   // The words of a day (Today, Yesterday, a weekday, «November 20») — on a line of its own, apart from the list above.

@@ -2147,6 +2147,9 @@ a.lex-order-title:hover { text-decoration: underline; }
 .lex-draft-box-note:empty { display: none; }
 .lex-draft-box-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .lex-draft-box-foot > .lex-btn { flex: 0 0 auto; }
+/* The row of Edit («Cancel», «Save») is as high as the row that sends (44, the zone of its quiet Cancel): nothing under the
+   card moves as Edit opens and closes (29.12.2026). */
+.lex-draft-box.is-editing > .lex-draft-box-foot { min-height: 44px; }
 .lex-draft-box > .lex-draft-box-info + .lex-draft-box-info { margin-top: -8px; }
 /* A card with its row (ready, scheduled, failed, and the draft waiting for its window) keeps no empty line under it
    (Gennady, 08.12.2026): its line of the state stands at the end of the row, where the quiet Cancel is, in the row's

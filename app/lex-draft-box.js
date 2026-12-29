@@ -337,8 +337,16 @@
     function repaint(k) {
       const d = drawn.get(k);
       if (!d || !d.node.isConnected) return;
-      const n = build(d.view, d.acts);
-      if (n !== d.node) d.node.replaceWith(n);
+      const put = () => {
+        const n = build(d.view, d.acts);
+        if (n !== d.node) d.node.replaceWith(n);
+        // Edit open in it (a refused Save): its field at its full height at once
+        const u = ui.get(k);
+        if (u && u.edit && u.edit.ed) u.edit.ed.grow();
+      };
+      const M = global.LexMessage;
+      const at = d.node.parentElement;
+      if (M && M.holdNode && at) M.holdNode(at, put, 'card', { follows: true }); else put();
     }
 
     // One press on a window: the call, what to say about it, what the answer brought applied once.
@@ -559,7 +567,9 @@
         u.line = null;
         if (!root.isConnected && on && on !== root && on.isConnected) on.replaceWith(root);
         if (!root.isConnected) { repaint(k); return; }
-        paintEdit();
+        // The field takes the place of the words in one go, at its full height (29.12.2026): one line high for a frame, a long
+        // card threw the feed by most of the screen — the row pressed and the words stand where they stood.
+        M.holdNode(root, () => { paintEdit(); if (u.edit && u.edit.ed) u.edit.ed.grow(); }, 'edit', { follows: true });
       };
       live.edit = editable ? startEdit : null;
       // The one hold of a window — the only press that sends (LexMessage.sendHold → acts.send), for the row of the
