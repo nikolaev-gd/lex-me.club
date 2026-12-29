@@ -1422,6 +1422,8 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
 .lex-quote-line { display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--fg-muted); font-size: 13px; line-height: 18px; }
 .lex-quote-mark { flex: 0 0 auto; width: 16px; height: 16px; }
 .lex-quote-text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* A part of a message on a card that has not gone (В7.172): up to three lines, so he sees what will be quoted. */
+.lex-draft-box > .lex-quote.is-piece .lex-quote-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; white-space: normal; }
 /* Copy (В7.22) over a quote: the same box 20 in the same corner (8 from the top, 4 into the padding of
  * 12), the quote beside it 24 narrower — 20 of the box and 8 to its left, less the 4. */
 .lex-bubble.has-quote-copy > .lex-bubble-copy { position: absolute; top: 8px; right: 8px; float: none; margin: 0; }
@@ -1536,6 +1538,20 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
 .lex-msgsheet { display: flex; flex-direction: column; }
 .lex-msgsheet-lane { display: flex; flex-direction: column; padding: 10px 0 0; }
 .lex-msgsheet-foot { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding-top: 16px; }
+/* What a card answers (В7.172, Gennady 29.12.2026): the same sheet with the last messages of the chat; the message chosen has the
+ * frame of the lit one, its part is the selection. Under them, in sight at any place of the list: the line of what is chosen 13/18
+ * --fg-muted (its words --fg), one line, and the buttons from the left through 8, as in the row of a card. */
+.lex-quotepick { display: flex; flex-direction: column; }
+.lex-quotepick-lane { display: flex; flex-direction: column; gap: 8px; padding: 10px 2px 12px; }
+.lex-quotepick-lane > * { margin: 0; cursor: pointer; }
+.lex-quotepick-lane .lex-bubble { -webkit-user-select: text; user-select: text; }
+.lex-quotepick-foot {
+  position: sticky; bottom: -18px; display: flex; flex-direction: column; gap: 8px; margin: 0 -18px -18px; padding: 10px 18px 18px;
+  border-top: 1px solid var(--line); background: var(--bg-raised, var(--lex-plate));
+}
+.lex-quotepick-line { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--fg-muted); font-size: 13px; line-height: 18px; }
+.lex-quotepick-line.is-piece { color: var(--fg); }
+.lex-quotepick-acts { display: flex; align-items: center; gap: 8px; }
 /* The menu of a message (В7.36): a finger held on a message with a menu opens it — no callout of the
  * system and no selection under the finger; Copy is in the menu. A mouse selects the text as before. */
 @media (pointer: coarse) {
@@ -2193,7 +2209,13 @@ a.lex-order-title:hover { text-decoration: underline; }
   display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
   font-size: 15px; line-height: 20px; margin-bottom: -2px;
 }
-.lex-draft-card-head.is-one > .lex-draft-card-who + .lex-draft-card-where::before { content: ' · '; }
+:is(.lex-draft-card-head.is-one, .lex-draft-card-one) > .lex-draft-card-who + .lex-draft-card-where::before { content: ' · '; }
+/* «Reply to…» and «Edit quote» at the right end of the head (В7.172): the quiet word (13/600 --fg-muted) with its mark 16 through 6, in the
+   height of the head — it takes no line of its own; its zone is 44. */
+.lex-draft-card-head.is-one.has-tap { display: flex; flex-wrap: nowrap; gap: 12px; overflow: visible; }
+.lex-draft-card-one { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.lex-draft-card-head.has-tap > .lex-btn.is-quiet { position: relative; flex: none; gap: 6px; min-height: 20px; padding: 0; line-height: 20px; }
+.lex-draft-card-head.has-tap > .lex-btn.is-quiet::before { content: ''; position: absolute; inset: -12px -8px; }
 .lex-draft-card-wait {
   margin-left: auto; padding: 2px 8px; border-radius: 10px;
   background: var(--attention-wash); color: var(--attention); font-size: 12px; font-weight: 600; line-height: 16px;

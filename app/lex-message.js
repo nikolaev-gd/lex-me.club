@@ -4348,7 +4348,7 @@
   //   photo: { url } | { path } }; o = { io, onPress(q) }
   function quote(q, o) {
     const opts = o || {};
-    const b = make('button', 'lex-quote');
+    const b = make('button', q.piece === true ? 'lex-quote is-piece' : 'lex-quote');
     b.type = 'button';
     const name = quoteName(q);
     b.setAttribute('aria-label', `Quote: ${name}. Show the message`);
@@ -4948,6 +4948,121 @@
     foot.append(show, reply);
     root.append(lane, foot);
     return root;
+  }
+
+  // ── The message a card answers and the part of it (В7.172, Gennady 29.12.2026) ──────────
+  // «Reply to…» and «Edit quote» of a card of a message to a person (lex-draft-box.js) open the common sheet (В7.15) with the last
+  // messages of the chat as bubbles, as Telegram lets a drafted reply change what it quotes: a press on a message — the whole
+  // of it, words selected in it — that part. The message chosen has the frame of the lit one (2 --line-strong), its part is the
+  // selection itself. Under the messages, always in sight: the line of what is chosen and the buttons — «No quote» (the card has
+  // one now) and the main «Reply to this message» or «Quote selected».
+  //   quotePick({ nodes, uid, piece, at, had, whole(uid), onPick(choice) }) → { body, start() }
+  //     nodes — still copies of the messages, data-uid on each; uid, piece, at — what the card quotes now (none — nothing chosen)
+  //     whole(uid) — the words why this message is quoted whole only (its messenger quotes no part, it has no words), or ''
+  //     onPick({ uid, piece, at }) — piece null: the whole message; onPick(null) — no quote
+  //     start() — once the sheet stands in the page: the chosen message in sight (none — the last one), its part selected
+  function quotePick(o) {
+    const body = make('div', 'lex-quotepick');
+    const lane = make('div', 'lex-quotepick-lane lex-bubbles');
+    lane.append(...(o.nodes || []));
+    const foot = make('div', 'lex-quotepick-foot');
+    const line = make('div', 'lex-quotepick-line');
+    line.setAttribute('role', 'status');
+    const acts = make('div', 'lex-quotepick-acts');
+    const none = o.had ? button({ label: 'No quote' }) : null;
+    const main = button({ label: 'Reply to this message', main: true, icon: replyIcon(16) });
+    acts.append(main);   // from the left, as the row of the card: at the right end the button of Lex in the corner of the board stood over it (В7.171)
+    if (none) acts.append(none);
+    foot.append(line, acts);
+    body.append(lane, foot);
+    const nodeOf = (uid) => [...lane.children].find((n) => n.dataset && n.dataset.uid === uid) || null;
+    const lit = (n) => n && (n.querySelector('.lex-bubble, .lex-sticker-pic') || n);
+    const why = (uid) => (typeof o.whole === 'function' ? String(o.whole(uid) || '') : '');
+    let pick = o.uid && nodeOf(o.uid) ? { uid: o.uid, piece: why(o.uid) ? null : o.piece || null, at: Number.isInteger(o.at) ? o.at : null } : null;
+    function paint(said) {
+      for (const n of lane.children) { const l = lit(n); if (l && l.classList) l.classList.toggle('is-focus', !!pick && n.dataset.uid === pick.uid); }
+      const words = pick && pick.piece ? `«${pick.piece.replace(/\s+/g, ' ').trim()}»` : '';
+      line.textContent = said || (!pick ? 'Press a message, or select a part of it' : words || why(pick.uid) || 'The whole message. Select words in it to quote a part');
+      line.classList.toggle('is-piece', !said && !!words);
+      main.querySelector('.lex-btn-words').textContent = words ? 'Quote selected' : 'Reply to this message';
+      main.disabled = !pick;
+    }
+    // Where the selection lies: { uid, part, at }, 'many' — over several messages, null — nothing of a message.
+    function selected() {
+      const sel = global.getSelection && global.getSelection();
+      if (!sel || sel.isCollapsed || !sel.rangeCount || !String(sel).trim()) return null;
+      const range = sel.getRangeAt(0);
+      const hit = [];
+      for (const n of lane.children) if (n.dataset && n.dataset.uid && range.intersectsNode(n) && partIn(range, n)) hit.push(n);
+      if (hit.length !== 1) return hit.length ? 'many' : null;
+      return { uid: hit[0].dataset.uid, part: partIn(range, hit[0]), at: selectedAt(hit[0]) };
+    }
+    const hear = () => {
+      if (!body.isConnected) { document.removeEventListener('selectionchange', hear); return; }
+      const x = selected();
+      if (!x) return;
+      if (x === 'many') { paint('Select words of one message'); return; }
+      pick = { uid: x.uid, piece: why(x.uid) ? null : x.part, at: x.at };
+      paint();
+    };
+    // A press with nothing selected: the whole message. The words selected before go with the press (the browser's own).
+    lane.addEventListener('click', (e) => {
+      const n = e.target.closest && [...lane.children].find((x) => x.contains(e.target));
+      if (!n || !n.dataset.uid || (e.target.closest('button, a, audio, video') && !e.target.closest('.lex-quote'))) return;
+      if (selected()) return;
+      pick = { uid: n.dataset.uid, piece: null, at: null };
+      paint();
+    });
+    if (none) none.addEventListener('click', () => o.onPick(null));
+    // the press keeps the selection it is about
+    main.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') e.preventDefault(); });
+    main.addEventListener('click', () => { if (pick) o.onPick(pick); });
+    paint();
+    return {
+      body,
+      start() {
+        document.addEventListener('selectionchange', hear);
+        const n = pick && nodeOf(pick.uid);
+        const r = n && pick.piece ? rangeOfWords(n, pick.piece, pick.at) : null;
+        const sel = r && global.getSelection && global.getSelection();
+        if (sel) { sel.removeAllRanges(); sel.addRange(r); }
+        // What is chosen in the middle of the room over the buttons — the part itself, however long its message is; a message taller than
+        // the room — from its top; nothing chosen — the last message. The sheet scrolls by itself, never the lane under it.
+        let sheet = body.parentElement;
+        while (sheet && sheet !== document.body && !/auto|scroll/.test(getComputedStyle(sheet).overflowY)) sheet = sheet.parentElement;
+        if (!sheet || sheet === document.body) return;
+        if (!n) { sheet.scrollTop = sheet.scrollHeight; return; }
+        const view = sheet.getBoundingClientRect();
+        const at = (r || lit(n)).getBoundingClientRect();
+        const room = view.height - foot.offsetHeight;
+        sheet.scrollTop += at.top - view.top - Math.max(12, (room - at.height) / 2);
+      },
+    };
+  }
+  // The range of these words in a node, as they stand on the screen: any spaces and line breaks between them; met several times —
+  // the nearest to `at` (UTF-16 units of the words of the message). null — they are not there word for word.
+  function rangeOfWords(node, words, at) {
+    const root = node.querySelector('.lex-bubble-text') || node;
+    const spots = [];   // a sign of the text with no spaces → [its text node, its place]
+    let flat = '';
+    const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) {
+      const t = walk.currentNode;
+      if (t.parentElement && t.parentElement.closest(SKIP)) continue;
+      for (let i = 0; i < t.data.length; i += 1) if (!/\s/.test(t.data[i])) { flat += t.data[i]; spots.push([t, i]); }
+    }
+    const want = String(words || '').replace(/\s+/g, '');
+    if (!want) return null;
+    let best = -1;
+    for (let i = flat.indexOf(want); i >= 0; i = flat.indexOf(want, i + 1)) {
+      if (best < 0 || (Number.isInteger(at) && Math.abs(i - at) < Math.abs(best - at))) best = i;
+    }
+    if (best < 0) return null;
+    const r = document.createRange();
+    r.setStart(...spots[best]);
+    const [t, i] = spots[best + want.length - 1];
+    r.setEnd(t, i + 1);
+    return r;
   }
 
   // ── News: a card of the feed and the head of a news (В7.31, В7.32) ──────────
@@ -6082,7 +6197,7 @@
     newsRow, newsRowRead, newsRowLook, newsAgo, newsDayRu, newsWhenRu, newsArticleParts, newsArticleTop, newsGallery, newsArticleText,
     newsTranslating, newsFavicon, newsSourcePill,
     CHANNELS, channel, channelName, stamp, bubble, digest, digestFold, digestLine, photos, album, tiles, viewer, topEdge, fileKind, fileRing, answerFiles, dropZone, files, fileChip, sizeText, durationText, notice, fold, talkMark, setTalkMark, stampOf, eyeOff, sparkle,
-    sendHold, editField, editPieces, holdNode, piecesOf, joinPieces, plainPieces, piecesWord, pieceRule, avatar, nameTint, memberName, authorName, avatarMark, avatarBrand, button, brief, readMore, FOLD_LINES, mayFold, unsent, taskStop, devTaskOf, devTaskRunning, question, whois, questionPack, packTitle, packRows, replyBar, replyIcon, order, orderWords, countdown,
+    sendHold, editField, editPieces, holdNode, quotePick, piecesOf, joinPieces, plainPieces, piecesWord, pieceRule, avatar, nameTint, memberName, authorName, avatarMark, avatarBrand, button, brief, readMore, FOLD_LINES, mayFold, unsent, taskStop, devTaskOf, devTaskRunning, question, whois, questionPack, packTitle, packRows, replyBar, replyIcon, order, orderWords, countdown,
     quote, quoteName, quoteWords, emojiOnly, reactions, reactBar, reactOrder, forwarded, earlier, sticker, ticks, setTicks, tickStatus, messageSheet, messageIcon,
     flash, attachMenu, placeMore, openMenu, copyText, plainOf, htmlOf, selectMode, isBusy, isPressed, heldIn, menuIn, letGo, setSelfName, selectedIn, selectionReply, morph };
   // The words of a day (Today, Yesterday, a weekday, «November 20») — on a line of its own, apart from the list above.

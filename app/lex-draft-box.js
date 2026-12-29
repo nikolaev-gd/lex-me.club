@@ -383,6 +383,11 @@
           const d = drawn.get(k);
           if (d) d.view = Object.assign({}, d.view, { words: typeof r.words === 'string' ? r.words : typed });
         }
+        // r.view — what the window shows of the change until the chat draws it anew (another quote, and the messenger it leads to)
+        if (r.view && !r.busy) {
+          const d = drawn.get(k);
+          if (d) { d.view = Object.assign({}, d.view, r.view); d.sig = null; }
+        }
         if (r.after && !r.busy) u.after = { text: String(r.after), sig: sigOf((before && before.view) || view) };
         if (saving && r.ok !== false) u.edit = null;
         // r.taken — the server took the text off its way (Cancel or Delete of the person's own text): the field takes it
@@ -409,7 +414,7 @@
           // folders) for that same write: one reading, by the signal — the words of the press stay on the card until
           // that drawing (the budgets card-send, card-schedule: one press, no second reading of the chat).
           if (!u.after && u.busy) u.after = { text: String(u.busy), sig: sigOf((before && before.view) || view) };
-        } else if (d0.follows && saving && r.saved === true && typeof r.words === 'string') {
+        } else if (d0.follows && r.saved === true && (saving ? typeof r.words === 'string' : !!r.view)) {
           // Edit → Save the server kept (profi_box_text, folder_send_text): the card shows its words already, and a change
           // touches the chat's section (profi, folders), whose signal draws it — not this window's echo (wc-history.js
           // ECHO); the same words touch nothing and change nothing. One reading (the budget card-edit-scheduled).
@@ -694,7 +699,7 @@
       // A button of the card's row: a tap; nothing goes to a person by it. t.run(press) — a tap that asks something first
       // (Schedule…: the sheet of the time), then presses; t.quiet — the quiet word at the end of the row (Cancel).
       const cardTap = (t, held) => {
-        const b = M.button({ label: t.label, quiet: !!t.quiet });
+        const b = M.button({ label: t.label, quiet: !!t.quiet, icon: t.icon && M.messageIcon ? M.messageIcon(t.icon, 16) : null });
         if (t.role) b.dataset.role = t.role;
         b.disabled = !!held || !!t.wait;
         // Asked of `live` at the press, as the hold: a later drawing lays itself over this button (layOnto keeps the
@@ -709,6 +714,17 @@
         };
         b.addEventListener('click', () => { if (live.taps && live.taps[name]) live.taps[name](); });
         return b;
+      };
+      // «Reply to…», «Edit quote» at the right end of the head (view.quoteTap; В7.172, 29.12.2026): what the card answers is chosen in
+      // the sheet of the chat; nothing goes to a person by it. A card some of whose pieces went keeps what it answers.
+      const headTap = (head, held) => {
+        const t = view.quoteTap;
+        if (!t || someGone || !head.classList.contains('is-one')) return head;
+        const one = make('span', 'lex-draft-card-one');
+        one.append(...head.childNodes);
+        head.append(one, cardTap(Object.assign({ role: 'quote', quiet: true }, t), held));
+        head.classList.add('has-tap');
+        return head;
       };
       function paintCard() {
         const c = view.card || {};
@@ -737,7 +753,7 @@
           lay(kids);
           return;
         }
-        const kids = [cardHead(left.length)];
+        const kids = [headTap(cardHead(left.length), held)];
         const q = gone ? null : quoteNode();
         if (q) kids.push(q);
         kids.push(textNode());
@@ -1300,6 +1316,12 @@
       if (r && r.saved === false) return answered(r, Object.assign(kept, { note: 'Not saved: the text has already gone.' }));
       return answered(r, kept);
     };
+    // The message the card answers and the part of it (profi_box_quote, box_quote.sql): q — { uid, piece, at }, null — no quote.
+    const quote = async (w, q) => {
+      const r = await again(() => o.rpc('profi_box_quote', { p_window: w.id, p_quote_uid: q ? q.uid : null,
+        p_quote_text: (q && q.piece) || null, p_quote_offset: q && q.piece && Number.isInteger(q.at) ? q.at : null }));
+      return r && r.saved === false ? refused('It is on its way already: what it answers does not change.') : answered(r);
+    };
     const cancel = async (w) => {
       const r = await again(() => o.rpc('profi_send_cancel', { p_window: w.id }));
       // removed — the server deleted the person's own text: its words come back for the field and are never lost (taken).
@@ -1402,7 +1424,7 @@
         if (r && r.state !== 'dropped') return refused('It is on its way already: it cannot be taken back.');
         return answered(r, { putBack: back, taken: !!back });
       };
-      return { kind, schedules: true, later, files, send, text: folderText, cancel: cancelSend, direct, at };
+      return { kind, schedules: true, later, files, send, text: folderText, quote, cancel: cancelSend, direct, at };
     }
 
     // An order chat of Profi.ru: the box goes to the monitor, which sends it where the window says. The site takes words
@@ -1413,6 +1435,7 @@
       later,
       files: false,
       text,
+      quote,
       cancel,
       send: (w) => numbered(`send|${w.id}`, async (op) => answered(await o.rpc('profi_send', { p_op_id: op, p_window: w.id }))),
       at: (w, when) => numbered(`at|${w.id}|${when.toISOString()}`, async (op) =>
