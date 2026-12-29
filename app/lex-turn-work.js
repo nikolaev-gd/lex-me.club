@@ -62,6 +62,9 @@
   // The line over the answer while the Mac starts Claude Code for the turn (lex_proxy_boot, 16.12.2026); the iPhone's
   // AnswerFlow.bootWords — the same word (dev-tools/hod-svodka-cases.json «line»).
   const BOOT_WORDS = 'Connecting…';
+  // The model thinks (29.12.2026, Gennady: «сначала появляются три точки, а потом… появляется thinking сразу справа. Можно так же
+  // сделать?»): beside the sign from the provider's own block of thinking on. The sign alone — sent, the model has not begun.
+  const THINK_NOW = 'Thinking…';
   const STATUS = { done: 'Done', error: 'Error', running: 'Running', pending: 'Pending', stopped: 'Stopped' };
   const SVG = 'http://www.w3.org/2000/svg';
 
@@ -935,7 +938,7 @@
         const id = String(msg.id || '');
         // A frame of work ends the thinking that ran before it (the server says so too, by lex_proxy_think done); its last
         // line leaves the sign.
-        if (msg.phase === 'start') { endThink(); model.thoughtAt = 0; }
+        if (msg.phase === 'start') { endThink(); model.thoughtAt = 0; model.thinksAt = 0; }
         if (msg.phase === 'start') {
           const label = stepWords(msg);
           if (!label) return;   // a step with nothing to say (ToolSearch): not a step for the reader
@@ -973,7 +976,11 @@
       },
       // The words of the thinking (STREAM_THOUGHT, 16.12.2026), a piece at a time.
       thought(msg) {
-        if (!msg || typeof msg.d !== 'string' || !msg.d || model.thought.length >= 4000) return;
+        if (!msg || typeof msg.d !== 'string' || !msg.d) return;
+        const first = !model.thinksAt;
+        model.thinksAt = Date.now();
+        // full: the words are kept no more, but the model thinks all the same
+        if (model.thought.length >= 4000) { if (first) paint(); return; }
         model.thought = (model.thought + msg.d).slice(0, 4000);
         model.thoughtAt = Date.now();
         paint();
@@ -1050,8 +1057,9 @@
       },
       // Words of the answer came: the steps running since before them say nothing more in the tail.
       grew() {
-        let was = !!model.thoughtAt;
+        let was = !!(model.thoughtAt || model.thinksAt);
         model.thoughtAt = 0;   // words came: the last line of the thinking leaves the sign
+        model.thinksAt = 0;
         // a step ended before the words is passed too (вариант A: its words leave the sign under the words)
         for (const s of model.steps) if (!s.passed && (s.status === 'running' || flow)) { s.passed = true; was = true; }
         if (was && model.texted) paint();
@@ -1170,10 +1178,13 @@
     const t = lines.length ? lines[lines.length - 1] : '';
     return t.length > 140 ? `…${t.slice(-139)}` : t;
   }
+  // The same between two steps: the words of the thinking while they come, then «Thinking…» till the next step or words; '' — no
+  // word of a thinking since the last step: the sign alone.
+  const thinkingNow = (m) => thoughtNow(m) || (m.thinksAt ? THINK_NOW : '');
   function viewOf(m) {
     const n = m.steps.length;
-    // Claude Code's thinking step is a step of the list; in the line the sign alone says it
-    const words = (s) => (s && s.name !== 'thinking' ? s.label : '');
+    // Claude Code's thinking step is a step of the list; in the line it is «Thinking…»
+    const words = (s) => (!s ? '' : isThinking(s) ? THINK_NOW : s.label);
     if (m.running && !m.texted) {
       if (m.queued) return { kind: 'now', text: 'In queue', queued: true };
       // Claude Code starts on the Mac (lex_proxy_boot): until the model's first event — thinking, a step, a helper — or words
@@ -1188,13 +1199,14 @@
       if (hs.length === 1 && (hs[0].help.status === 'running' || hs[0] === m.steps[n - 1])) return { kind: 'help1', id: hs[0].id };
       const run = [...m.steps].reverse().find((s) => s.status === 'running');
       if (run) return { kind: 'now', text: words(run) };
-      if (m.think && m.think.running) return { kind: 'now', text: '' };
+      // over and no step after it: the words are on their way — the word stands till them, it does not blink away
+      if (m.think && (m.think.running || !n)) return { kind: 'now', text: THINK_NOW };
       // between two steps the last one stays the current: the words do not blink away and back; a step over for 1.5 s
       // with nothing after it — the model thinks: the sign alone (16.12.2026, chat of Alina: «Смотрю события» stood two
       // minutes while the model thought)
       const last = n ? m.steps[n - 1] : null;
       const said = last && !(last.endedAt && Date.now() - last.endedAt > REST_MS) ? words(last) : '';
-      return { kind: 'now', text: said || thoughtNow(m) };
+      return { kind: 'now', text: said || thinkingNow(m) };
     }
     // After the first words, while the turn lives: the sign under them (the tail), with the words of the step that runs
     // since the last words came — one sign of the work, so the fold over the words does not shimmer.
@@ -1205,7 +1217,7 @@
       const last = m.flow && !run ? [...m.steps].reverse().find((s) => !isPlan(s) && !isThinking(s)) : null;
       // вариант A: a helper is one line, live, in its fold (17.12.2026) — under the words the sign alone, not it again
       const said = (s) => (m.flow && isHelperStep(s) ? '' : words(s));
-      tail = run ? said(run) : last && !last.passed && !(last.endedAt && Date.now() - last.endedAt > REST_MS) ? said(last) : thoughtNow(m);
+      tail = run ? said(run) : last && !last.passed && !(last.endedAt && Date.now() - last.endedAt > REST_MS) ? said(last) : thinkingNow(m);
     }
     if (m.flow) {
       // the fold over the words keeps the steps before them; the rest stand between the words (slotsAt)
@@ -1765,7 +1777,7 @@
   }
 
   global.LexTurnWork = { create, fromRows, thoughtWords, stepsWords, statusWords, msWords, errorBox, isNetError, STATUS,
-    summaryWords, thinkWords, layoutOf, planWords, BOOT_WORDS,
+    summaryWords, thinkWords, layoutOf, planWords, BOOT_WORDS, THINK_NOW,
     stepCountWords, stepWords, viewOf, helpersWords, helperWords, helperName, helpTime, failWords, isHelperStep, pacer, cutOf, look, setLook, LOOKS, FADE,
     isTask, tasksOf, taskView, taskCard, taskCards, isSources, sourcesOf, citesOf, sourcesView, sources,
     isDeed, deedsOf, deedView, deedCard, deedCards };
