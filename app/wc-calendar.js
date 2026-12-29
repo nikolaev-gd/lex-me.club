@@ -826,12 +826,17 @@
     clocked.set(node, 0);
     if (!clockTimer) clockArm();
   }
+  // The nodes that stood here when the minute turned, taken aside first: a tick may draw its part anew and put a new node on
+  // the clock (the day of the calendar does). Read while it grew, the Map gave that one its turn too, it drew the next — for
+  // ever: the page hung on the turn of a minute with a day of the calendar on the screen (29.12.2026, Gennady's window for a
+  // quarter of an hour, 3 GB). One timer at a time: such a tick arms the clock itself.
   function clockArm() {
+    if (clockTimer) return;
     clockTimer = setTimeout(() => {
       clockTimer = null;
       const now = new Date();
       const seen = !global.document || global.document.visibilityState !== 'hidden';
-      for (const [n, out] of clocked) {
+      for (const [n, out] of [...clocked]) {
         if (!n.isConnected) { if (out >= 2) clocked.delete(n); else clocked.set(n, out + 1); continue; }
         clocked.set(n, 0);
         if (seen && n.getClientRects().length) n.__tick(now);

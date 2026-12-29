@@ -2982,6 +2982,7 @@
     placeOpen: () => openPlace(),
     boardMode: () => panelOn() && mode === 'today',
     openKey: () => (sectionOn ? null : state.conversationId || null),
+    stands: () => flow.pick(flowKey()),
     line: (ref) => flow.line(Object.assign({}, ref, { photo: listedPhoto(ref) })),
     photo: (ref) => listedPhoto(ref),
     // The name of an agent by its key, as the row of All and the list of Agents say it («Engineer», not «engineer»): its

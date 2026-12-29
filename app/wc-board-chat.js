@@ -1127,6 +1127,14 @@
     // place (`.lex-board-live-host`, L.show with { now } for a chat pressed), the screen of whom it is with in its place
     // (entPlace). The same node for the slot each time. o: { nav, back, backTo, hold, now, archived } — nav: what is open
     // in the unit. A unit shows a chat only pressed (Gennady 11.12.2026: nothing picked — its place stands empty).
+    // The chat of a column came, changed or went (29.12.2026): the row beside the board follows it (d.stands) once the block
+    // has drawn. Not told, the row of a chat read there had no mark and went down in All while it was being read.
+    let telling = false;
+    function tellStands() {
+      if (telling || !d.stands) return;
+      telling = true;
+      Promise.resolve().then(() => { telling = false; d.stands(); });
+    }
     function leaf(slot, ref, o) {
       if (!L || !ref) return null;
       let n = nodes.get(slot);
@@ -1175,6 +1183,7 @@
       if (open || !nav.screen) entPlace(n, nav, o.hold);
       const f = L.show(slot, d.placeOf(ref) ? Object.assign({}, ref) : ref, n.host, { now: !!o.now, quiet: hushed(slot) });
       if (!opensHere(f)) copyIn(n.host, ref, slot, f);
+      tellStands();
       return n.el;
     }
     // The chat of a column left (its level closed, another chat picked in its place): its frame goes.
@@ -1183,12 +1192,14 @@
       const n = nodes.get(slot);
       if (n && n.leaf) nodes.delete(slot);
       if (L) L.drop(slot);
+      tellStands();
     }
     // The chat of a column closed by «‹» (wc-board-unit.js): its node and its frame stay, off the board — hidden, its visit
     // ended, as a tile scrolled away — and the next chat pressed in the column is asked of that frame (a press, not a load).
     function parkLeaf(slot) {
       whoWait.delete(slot);
       if (L) L.sync();
+      tellStands();
     }
     // The frame of a column's chat (⌘F of the unit asks it for its search).
     const findIn = (slot) => { const f = L && L.frameOf(slot); const app = f && f.ready ? L.appOf(f) : null; if (app && app.embedFind) { app.embedFind(); return true; } return false; };
@@ -1267,8 +1278,8 @@
       return ref && !isNewRef(ref) ? String(ref.chatKey || '') || null : null;
     }
 
-    // The chat the block of that id shows now — its tab, the chat pressed in it, the chat open in a list of the block (its
-    // frame): the row of the list beside the board that stands picked (wc-app.js boardRow). A new chat not sent yet — none.
+    // The chat the block of that id shows now — its tab, the chat pressed in it, the chat of the column of a list block (leaf):
+    // the row of the list beside the board that stands picked (wc-app.js boardRow). A new chat not sent yet — none.
     function refIn(id) {
       if (!id) return null;
       const slot = slotOf(id);
@@ -1276,8 +1287,8 @@
       if (pressed) return isNewRef(pressed) ? null : pressed;
       const b = d.today.block(id);
       if (b && LB.isChat(b)) return b.chats[pickedOf(b)] || null;
-      const f = L && L.frameOf(slot);
-      return f && f.ref && !isNewRef(f.ref) ? f.ref : null;
+      const n = nodes.get(slot);
+      return n && n.leaf && n.el.isConnected && n.ref && !isNewRef(n.ref) ? n.ref : null;
     }
 
     // A tile chat opened from outside the board (the panel «Chats», a place brought back at the start, a forward):
