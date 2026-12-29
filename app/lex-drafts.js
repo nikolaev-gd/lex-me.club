@@ -22,7 +22,9 @@
 //                                                   rpc(name, args) — the server; account() — whose
 //   LexDrafts.ready                                 → Promise: the device copy is read
 //   LexDrafts.get(key)                              → { text, reply, attach } | null
-//   LexDrafts.put(key, { text, reply, attach })     the field of that chat as it is now
+//   LexDrafts.put(key, { text, reply, attach })     the field of that chat as it is now; began — the moment words that
+//                                                   come later were begun (a dictation: its press)
+//   LexDrafts.began(key)                            → ms: when what stands in the field was begun, 0 — not known
 //   LexDrafts.clear(key)                            sent: the draft is gone
 //   LexDrafts.rename(from, to)                      a new chat got its key
 //   LexDrafts.pull()                                read the server's drafts (start, signal `drafts`)
@@ -46,8 +48,8 @@
   const LIMIT = 200;
 
   let cfg = null;
-  // key → { text, reply, attach, at, dirty }: dirty — the number of the change the server has not
-  // taken yet (0 — the server has these words).
+  // key → { text, reply, attach, at, dirty, began }: dirty — the number of the change the server has not
+  // taken yet (0 — the server has these words); began — see put, this device's alone.
   let items = new Map();
   let ready = Promise.resolve();
   let seq = 0;
@@ -101,7 +103,7 @@
         for (const [k, v] of Object.entries(stored.items)) {
           if (!v || typeof v !== 'object') continue;
           const it = { text: str(v.text), reply: cleanReply(v.reply), attach: hasAttach(v.attach) ? v.attach : null,
-            at: Number(v.at) || 0, dirty: v.dirty ? ++seq : 0 };
+            at: Number(v.at) || 0, dirty: v.dirty ? ++seq : 0, began: Number(v.began) || 0 };
           if (it.text || it.reply || it.attach || it.dirty) items.set(k, it);
         }
       }
@@ -122,6 +124,9 @@
 
   // The field of the chat `key` as it is now. The words and the reply go to the server; the attach
   // stays here.
+  // began — when the person began what stands in the field: the first letter, a picture or a Reply over an empty field, the
+  // press of the microphone (d.began: the words of a dictation come after its Stop). An emptied field forgets it. A text
+  // sent to a person goes with it: an answer of Lex that ended since is not read yet (chat_talk_began.sql, 30.12.2026).
   function put(key, d) {
     if (!key) return;
     const prev = items.get(key) || null;
@@ -132,11 +137,17 @@
     const wordsSame = prev ? (prev.text === text && sameJson(prev.reply, reply)) : (!text && !reply);
     if (wordsSame && sameJson(prev ? prev.attach : null, attach)) return;
     const dirty = wordsSame ? (prev ? prev.dirty : 0) : ++seq;
+    const began = text || reply || attach ? Math.min((prev && prev.began) || Infinity, (d && d.began) || Infinity, Date.now()) : 0;
     if (!text && !reply && !attach && !dirty) items.delete(key);
-    else items.set(key, { text, reply, attach, at: Date.now(), dirty });
+    else items.set(key, { text, reply, attach, at: Date.now(), dirty, began });
     saveSoon();
     if (!wordsSame) pushSoon();
     emit([key], 'local');
+  }
+
+  function began(key) {
+    const it = key ? items.get(key) : null;
+    return it && (it.text || it.reply || it.attach) ? it.began || 0 : 0;
   }
 
   function clear(key) { put(key, { text: '', reply: null, attach: null }); }
@@ -272,7 +283,7 @@
     NEW_CHAT,
     init,
     get ready() { return ready; },
-    get, put, clear, rename, pull, flush, line, onChange, wipe,
+    get, put, clear, rename, pull, flush, line, onChange, wipe, began,
     // For the checks of the module (dev-tools/test-lex-drafts.mjs).
     _dirty: (key) => !!(items.get(key) && items.get(key).dirty),
   };

@@ -59,10 +59,11 @@
 
   // The words of the field changed — by a key, a dictation, a send, the window: the draft of the chat
   // the field belongs to is the window's (wc-app.js, lex-drafts.js). setText(…, { quiet: true }) — the
-  // window filled the field itself (a chat opened with its draft) and is not told.
-  function changed() {
+  // window filled the field itself (a chat opened with its draft) and is not told. began — words of a dictation: the
+  // moment its microphone was pressed (they come after Stop; the draft keeps when it was begun, LexDrafts.began).
+  function changed(began) {
     if (typeof hooks.onFieldChange === 'function') {
-      try { hooks.onFieldChange(elInput.value); } catch (e) { console.warn('[wc-composer] field:', e && e.message); }
+      try { hooks.onFieldChange(elInput.value, { began }); } catch (e) { console.warn('[wc-composer] field:', e && e.message); }
     }
   }
   let streaming = false;
@@ -187,8 +188,8 @@
   // key → { key, pieces: [{ blob, ms, levels }], blob, duration, levels, seams, gen, joining, ui }. pieces — every piece
   // recorded between pauses, each its own blob (a join always starts from them); blob/duration/levels — what plays and
   // goes (the one piece, or the pieces joined); gen — grows with every piece and with the trash or a send: a join that
-  // ends stale is dropped; ui — the draft over the field while this chat is on the screen and no voice records.
-  // They live as long as the page.
+  // ends stale is dropped; ui — the draft over the field while this chat is on the screen and no voice records; began —
+  // when its first piece began to record. They live as long as the page.
   const drafts = new Map();
   const hereKey = () => { const v = voiceNow(); return v && v.key ? String(v.key) : null; };
   // The draft of the chat on the screen, or null.
@@ -205,7 +206,7 @@
   function addPiece(key, piece) {
     let e = drafts.get(key);
     if (!e) {
-      e = { key, pieces: [], blob: null, duration: 0, levels: [], seams: [], gen: 0, joining: false, ui: null };
+      e = { key, pieces: [], blob: null, duration: 0, levels: [], seams: [], gen: 0, joining: false, ui: null, began: Date.now() - piece.ms };
       drafts.set(key, e);
     }
     e.pieces.push(piece);
@@ -409,8 +410,8 @@
   // на сервере — здесь только микрофон и поле.
   // cap — the press's capture (LexDictationLive.capture): the sound is in its queue from the moment the
   // microphone opened; the session takes it over (and closes it).
-  async function startLive(stream, dict, cap) {
-    const grower = makeGrower();
+  async function startLive(stream, dict, cap, pressedAt) {
+    const grower = makeGrower(homeNow(undefined, pressedAt));
     let finished = false;
     // Сессию закончил сервер, а не человек: потолок (он на сервере), сторож «на
     // связи», остановка воркера функции, уход поставщика, обрыв связи. Кнопка
@@ -583,7 +584,7 @@
   // voice — { key, carried } of the chat: the press records a voice message (startVoice), the bar shows its time from
   // `carried` ms (what the paused message holds) and Stop is its pause; null — dictation.
   function armIntent(voice) {
-    const a = { cancelled: false, voice: voice || null };
+    const a = { cancelled: false, voice: voice || null, at: Date.now() };
     arming = a;
     clockPress();
     micRecording(!!a.voice);
@@ -712,7 +713,7 @@
       arming = null;
       const taken = cap;
       cap = null;
-      await startLive(stream, dict, taken);
+      await startLive(stream, dict, taken, intent.at);
       return;
     }
     let rec;
@@ -739,7 +740,7 @@
     // расшифровку, следующая уже может писаться, и общий массив они бы делили.
     const myChunks = [];
     const myStartedAt = Date.now();
-    const myHome = homeNow();   // the words of this recording are this chat's, whatever the field holds at its Stop
+    const myHome = homeNow(undefined, intent.at);   // the words of this recording are this chat's, whatever the field holds at its Stop
     recStartedAt = myStartedAt;
     // Чем кончилась эта запись: встал ли итог в поле. Его ждёт отправка во
     // время записи (sendRecording); крестик отвечает «нет» сразу.
@@ -1133,12 +1134,12 @@
   // that chat's field: they grow in the draft of their own chat (hooks.draftOf / hooks.wordsElsewhere), as the iPhone's
   // pinned recording does (DictationPin.swift, 15.12.2026). Before this the final was appended to the new chat's field.
   const fieldKeyNow = () => (typeof hooks.fieldKey === 'function' ? hooks.fieldKey() : null);
-  // The chat a recording belongs to: { key }. A new chat gets its key while its recording runs or while its words are on their
+  // The chat a recording belongs to: { key, began — its press }. A new chat gets its key while its recording runs or while its words are on their
   // way (the conversation is made for the dictation, wc-app.js adoptFieldKey): the same chat under a new key (fieldRenamed).
   // Before (15–29.12.2026) the words of a new chat's dictation went to the draft of the next «New chat», the field stayed empty.
   const homes = new Set();
-  function homeNow(key) {
-    const h = { key: key !== undefined ? key : fieldKeyNow() };
+  function homeNow(key, pressedAt) {
+    const h = { key: key !== undefined ? key : fieldKeyNow(), began: pressedAt || Date.now() };
     homes.add(h);
     return h;
   }
@@ -1159,13 +1160,13 @@
     const put = (v, focus) => {
       if (!isHere()) {
         away = v;
-        if (typeof hooks.wordsElsewhere === 'function') hooks.wordsElsewhere(home.key, v);
+        if (typeof hooks.wordsElsewhere === 'function') hooks.wordsElsewhere(home.key, v, home.began);
         return;
       }
       elInput.value = v;
       autoGrow();
       syncButton();
-      changed();
+      changed(home.began);
       if (focus) elInput.focus();
       // Каретка в конец, иначе следующая буква встанет посреди фразы.
       try { elInput.setSelectionRange(elInput.value.length, elInput.value.length); } catch (_) {}
@@ -1390,6 +1391,9 @@
             label: it.label,
             icon: it.icon,
             run: async () => {
+              // When he began what stands in the field, read before it leaves: the text to a person goes with it (an answer
+              // of Lex that ended since is not read yet and stays in sight, 30.12.2026).
+              const began = (typeof hooks.fieldBegan === 'function' && hooks.fieldBegan()) || 0;
               // «Send to new chat» (Gennady 15.12.2026): the words, pictures and files of the field leave it at the press —
               // this chat's draft is empty then — and go as the first message of a new chat of Lex (hooks.toNewChat,
               // wc-app.js sendToNewChat): a turn of the model, never a send to the person. A picture still being read is
@@ -1410,7 +1414,7 @@
                 const d = draftHere();
                 if (!d || d.joining) return;
                 dropDraft(d.key);
-                try { await hooks.sendVoice({ blob: d.blob, duration: d.duration }); }
+                try { await hooks.sendVoice({ blob: d.blob, duration: d.duration, began: d.began, fieldBegan: began }); }
                 catch (err) { toast((err && err.message) || 'Not sent.', { error: true }); }
                 return;
               }
@@ -1423,7 +1427,7 @@
                 const key = typeof WcAttach.chatKey === 'function' ? WcAttach.chatKey() : null;
                 const pending = WcAttach.takeForPerson(key);
                 if (elInput.value.trim() === text) clearHeld(false);
-                try { await it.run(text, { pending }); } catch (err) { toast((err && err.message) || 'Not sent.', { error: true }); }
+                try { await it.run(text, { pending, began }); } catch (err) { toast((err && err.message) || 'Not sent.', { error: true }); }
                 return;
               }
               let field = null;   // the field as it stood at the press (WcAttach.snapshot with paths)
@@ -1431,7 +1435,7 @@
                 const key = go && typeof WcAttach.chatKey === 'function' ? WcAttach.chatKey() : null;   // set by wc-app.js
                 const files = go ? await WcAttach.forPerson(key) : null;
                 field = global.WcAttach && typeof WcAttach.snapshot === 'function' ? WcAttach.snapshot({ paths: true }) : null;
-                ok = await it.run(text, Object.assign(files && files.length ? { files } : {}, field ? { field } : {}));
+                ok = await it.run(text, Object.assign({ began }, files && files.length ? { files } : {}, field ? { field } : {}));
               } catch (err) {
                 toast((err && err.message) || 'Not sent.', { error: true });
               }

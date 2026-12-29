@@ -1380,7 +1380,8 @@
       // files of the field (opts.files — [{path, name, mime, bytes, kind}], uploaded already; LexChatProfile.filesOf):
       // opts.piece — { text, offset }: the words of the quoted message (opts.quote) the text answers, raw (quote_piece.sql);
       // one number for these words, this quote, this time and these files until the server answered them — the same
-      // words sent now after they were scheduled are another press, never «send the scheduled one now».
+      // words sent now after they were scheduled are another press, never «send the scheduled one now». opts.began — when he
+      // began to write it (LexDrafts.began): goes with a text sent now.
       const direct = async (words, opts) => {
         const why = closed();
         if (why) return refused(why);
@@ -1394,7 +1395,7 @@
         return numbered(`direct|${o.chatKey()}|${quote || ''}${piece ? `#${piece.text}` : ''}|${at ? at.toISOString() : ''}|${paths}|${t}`, async (op) => {
           const out = await o.folderSend({ chatKey: o.chatKey(), text: t, opId: op, ...(quote ? { quoteUid: quote } : {}),
             ...(piece ? { quoteText: piece.text, ...(piece.offset != null ? { quoteOffset: piece.offset } : {}) } : {}),
-            ...(at ? { sendAt: at.toISOString() } : {}), ...(list.length ? { files: list } : {}) });
+            ...(at ? { sendAt: at.toISOString() } : opts && opts.began ? { began: opts.began } : {}), ...(list.length ? { files: list } : {}) });
           const s = out && out.send ? out.send : { state: 'queued' };
           return answered(s, { test: !!s.test, op });
         }, (opts && opts.op) || null);
@@ -1451,6 +1452,8 @@
           p_op_id: op, p_order: o.order(), p_text: t, p_at: at ? at.toISOString() : null,
           ...(quote ? { p_quote_uid: quote } : {}),
           ...(piece ? { p_quote_text: piece.text, ...(piece.offset != null ? { p_quote_offset: piece.offset } : {}) } : {}),
+          // how long ago he began to write it, counted at every try (chat_talk_began.sql)
+          ...(!at && opts && opts.began ? { p_typed_ms: Math.max(0, Date.now() - opts.began) } : {}),
         }), { op }), (opts && opts.op) || null);
       },
     };

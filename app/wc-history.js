@@ -892,6 +892,8 @@
   // (fetch threw) and a gateway 502/503/504 without the server's own words (the worker restarting). An answer of
   // folder-send itself — a refusal or «the database does not answer» with its words — is final. When every try
   // failed, the error says so in plain words and carries network: true; the caller keeps the opId for the next press.
+  // body.began — when he began to write the text (this device's clock): the server is told how long ago it was (typedMs),
+  // counted anew for every try, so no clock of a device gets there (chat_talk_began.sql).
   // The repeat is the one of every door (LexDraftBox.again: 1, 3 and 6 s, then «No connection to the server of Lex.
   // Press again: it will not go twice.», network: true), 12.12.2026; here only what counts as «no answer».
   const folderNoAnswer = (err) => !!err && (([502, 503, 504].includes(err.status) && !err.ownWords)
@@ -899,14 +901,16 @@
   // The first try goes straight, as before (a send that got its answer costs nothing more); a try without an answer
   // goes on by the one repeat, after 1 s, then 3 and 6 s.
   async function folderSend(body) {
+    const { began, ...said } = body || {};
+    const now = () => (began > 0 ? { ...said, typedMs: Math.max(0, Date.now() - began) } : said);
     try {
-      return await edge('folder-send', body);
+      return await edge('folder-send', now());
     } catch (err) {
       const D = global.LexDraftBox;
       if (!folderNoAnswer(err) || !D || typeof D.again !== 'function') throw err;
       console.warn('[wc] folder-send: no answer (' + ((err && err.message) || err) + '), again');
       await new Promise((r) => setTimeout(r, 1000));
-      return D.again(() => edge('folder-send', body), [3000, 6000], folderNoAnswer);
+      return D.again(() => edge('folder-send', now()), [3000, 6000], folderNoAnswer);
     }
   }
   // A voice message to a person (29.11.2026): a recording of Gennady's voice goes from the chat of a person as a voice
@@ -951,7 +955,7 @@
   // folderSendVoice(chatKey, blob, durationSec, opts?) → { send, opId, file } — the answer of folder-send and what to
   // keep for Retry. The recording goes into the person's attachments (attach-upload, kind file: the type of the
   // recording stays), then folder-send gets it as the one file of the message: {kind: 'voice', path, mime, bytes, name,
-  // duration}. opts: { opId, quoteUid, quoteText, quoteOffset, sendAt, text, file } — Retry passes the opId and the file of the failed try back
+  // duration}. opts: { opId, quoteUid, quoteText, quoteOffset, sendAt, began, text, file } — Retry passes the opId and the file of the failed try back
   // (the error carries them: err.opId, err.file), so the recording is not uploaded again and the press does not go
   // twice (one send per opId). A refusal comes as the error with the server's words («Voice messages can't be sent to
   // WhatsApp yet…»); a recording that did not upload — err.upload = true. Call it only on Gennady's own press of Send.
@@ -982,7 +986,7 @@
         chatKey, text: String(o.text || ''), opId, files: [file],
         ...(o.quoteUid ? { quoteUid: o.quoteUid } : {}),
         ...(o.quoteUid && o.quoteText ? { quoteText: o.quoteText, ...(Number.isInteger(o.quoteOffset) ? { quoteOffset: o.quoteOffset } : {}) } : {}),
-        ...(o.sendAt ? { sendAt: o.sendAt } : {}),
+        ...(o.sendAt ? { sendAt: o.sendAt } : o.began ? { began: o.began } : {}),
       });
       return { ...out, opId, file };
     } catch (err) {

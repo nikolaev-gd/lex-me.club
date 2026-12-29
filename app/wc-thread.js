@@ -70,6 +70,15 @@
   // The requests of an edit in place, keyed by requestId: { cut: the old message and what came after it, mine: the
   // new version's question }. Not a word of the answer — they come back (undoEdit).
   const edits = new Map();
+  // uid → when the answer of that number ended on this page (ms; the last 50): talkRunning(since) — an answer that ended
+  // while a message to the person was written is not read yet. Kept apart from its node: a read of the chat draws it anew.
+  const ended = new Map();
+  function over(turn) {
+    const uid = turn && turn.dataset.uid;
+    if (!uid) return;
+    ended.set(uid, Date.now());
+    if (ended.size > 50) ended.delete(ended.keys().next().value);
+  }
   // Every bubble a live voice conversation is writing into, keyed by the
   // server's item_id. A Map and not two variables — see the Voice section.
   const voiceBubbles = new Map();
@@ -3263,6 +3272,7 @@
         if ((entry.text && t.split !== false) || worked) {
           entry.turn.classList.remove('is-streaming');
           if (t.fromUid) entry.turn.dataset.uid = String(t.fromUid);
+          over(entry.turn);
           keepSteps(entry.turn);
           if (entry.text) BODY.into(entry.bubble, entry.text);
           else entry.turn.classList.add('wc-turn-worked');
@@ -3698,6 +3708,7 @@
     done(msg) {
       const entry = live.get(msg.requestId);
       if (!entry) return;
+      over(entry.turn);
       // The words held by the pace: the end shows them all at once; Stop keeps what the reader saw (the server cut the
       // answer by it, seenChars).
       if (entry.pace) {
@@ -3861,6 +3872,7 @@
 
       if (entry) {
         live.delete(msg.requestId);
+        over(entry.turn);
         unfloor(entry);
         entry.turn.classList.remove('is-streaming');
         if (entry.retry && !entry.text) {
@@ -4192,19 +4204,21 @@
     // The exchange Lex is answering now, by the numbers of its turns: the answer being written, the person's words right over
     // it (one message, or the ones a step read together) and what waits behind it, with the answers it will get. Empty —
     // nothing is written here. A message that goes to the person meanwhile does not put it away (lex-profi.js localSend).
-    talkRunning() {
+    // since — when that message was begun (ms): an answer that ended here after it, with its words, is of these too.
+    talkRunning(since) {
       const out = [];
-      for (const { turn } of live.values()) {
-        if (!turn.isConnected) continue;
+      const add = (turn) => {
         if (turn.dataset.uid) out.push(turn.dataset.uid);
         for (let p = turn.previousElementSibling; p; p = p.previousElementSibling) {
           if (!p.classList.contains('wc-turn')) continue;   // the line of a day, «New messages»
           if (!p.classList.contains('wc-turn-user')) break;
           if (p.dataset.uid) out.push(p.dataset.uid);
         }
-      }
+      };
+      for (const { turn } of live.values()) if (turn.isConnected) add(turn);
       const T = global.LexTurnId;
       if (out.length && T) for (const op of this.waitingOps()) out.push(T.userTurnUid(op), T.assistantTurnUid(op));
+      if (since > 0) for (const t of elTurns.querySelectorAll(':scope > .wc-turn-assistant[data-uid]')) if (ended.get(t.dataset.uid) >= since) add(t);
       return out;
     },
     // The number of the answer being written by that request (setTurnUids, took); null — not said yet, or none.

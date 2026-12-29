@@ -5736,11 +5736,12 @@
       // Gennady put «Reply to Lex» himself: only such a line of the agent comes back with the draft (lex-drafts.js cleanReply).
       ...(reply.quoteUid && WHOIS_TURN.test(reply.quoteUid) ? { own: true } : {}) } : null;
   }
-  function saveField() {
+  // began — the words of a dictation landed: when its microphone was pressed (LexDrafts.began).
+  function saveField(began) {
     const D = global.LexDrafts;
     if (restoring || !fieldKey || !D) return;
     if (reply && reply.editUid) return;
-    D.put(fieldKey, { text: WcComposer.text(), reply: replyOfField(), attach: WcAttach.snapshot() });
+    D.put(fieldKey, { text: WcComposer.text(), reply: replyOfField(), attach: WcAttach.snapshot(), began });
   }
   function fillField(d) {
     restoring += 1;
@@ -6490,7 +6491,7 @@
       // a press of a card the server took is drawn by the signal of its section (folders, profi), not a reading of its own
       follows: true,
       sendText: (text, quoteUid, opts) => sendToFolder(chat, text, quoteUid, opts && opts.at, opts && opts.files, opts && opts.pending, opts && opts.piece,
-        opts && opts.field),
+        opts && opts.field, opts && opts.began),
       // The door of the chat (LexDraftBox.door): its boxes and the held arrow go to the person by folder-send. A press of a
       // card that went is this window's own send (tellSent): the server's waves of it are read as one (SENT_QUIET_MS). A press
       // at a time is one write and one signal, no waves: the chat reads it at once (the card grey at ~0.2 s, budget card-schedule).
@@ -6679,7 +6680,9 @@
     toast(why, { error: true });
   }
 
-  async function sendToFolder(chat, text, quoteUid, at, files, pending, piece, field) {
+  // began — when he began to write it (LexDrafts.began), of a text that goes now: an answer of Lex that ended since then is not
+  // read yet and stays in sight (chat_talk_began.sql). 0 — not known: told by the press.
+  async function sendToFolder(chat, text, quoteUid, at, files, pending, piece, field, began) {
     const words = String(text || '').trim();
     // Files with no words go too (Gennady 02.12.2026): a message without a caption.
     const hasFiles = (Array.isArray(files) && files.length > 0) || !!(pending && Array.isArray(pending.list) && pending.list.length);
@@ -6689,7 +6692,7 @@
     // brings them back); the server and the files are waited for by the bubble, not by the field.
     if (!at && typeof chat.localSend === 'function') {
       const p = pending || { list: Array.isArray(files) ? files : [], files: [], done: async () => (Array.isArray(files) ? files : []) };
-      sendToFolderNow(chat, words, quoteUid, p, piece).catch((e) => console.warn('[wc] folder send:', e && e.message));
+      sendToFolderNow(chat, words, quoteUid, p, piece, began).catch((e) => console.warn('[wc] folder send:', e && e.message));
       return true;
     }
     // At a time (03.12.2026, «отложенная сразу»): the window of the scheduled text stands at the end of the chat at the
@@ -6724,11 +6727,11 @@
   const SHOWN_FRESH_MS = 1500;   // a chat read this long ago is fresh for its tile coming on the screen (embedShown)
   let folderReadAt = 0;      // the last reading of the open chat of a folder (refreshFolderChat)
   const SENT_LOOK_MS = 2500;
-  async function sendToFolderNow(chat, words, quoteUid, pending, piece) {
+  async function sendToFolderNow(chat, words, quoteUid, pending, piece, began) {
     // The number of the press, made at the press: the bubble carries it, the server's row and the message it becomes carry
     // it too (send_turn_link.sql), so the message takes the bubble where it stands.
     const newOp = () => (global.LexDraftBox && LexDraftBox.newOp ? LexDraftBox.newOp() : `op-${Date.now().toString(36)}`);
-    const local = chat.localSend({ op: newOp(), text: words, files: pending.list, quoteUid: quoteUid || null, quoteText: (piece && piece.text) || null });
+    const local = chat.localSend({ op: newOp(), text: words, files: pending.list, quoteUid: quoteUid || null, quoteText: (piece && piece.text) || null, began });
     if (quoteUid && reply && reply.quoteUid === quoteUid) setReply(null);
     WcThread.scrollToEnd();
     if (words) tellSent(chat.data.chatKey, words);
@@ -6754,7 +6757,7 @@
       try { recs = await pending.done(); } catch (err) { failed((err && err.message) || 'The file did not upload.'); return false; }
       let out;
       try {
-        out = await chat.door().direct(words, { op: local.op, quote: quoteUid || null, piece: piece || null, ...(recs.length ? { files: recs } : {}) });
+        out = await chat.door().direct(words, { op: local.op, quote: quoteUid || null, piece: piece || null, began, ...(recs.length ? { files: recs } : {}) });
       } catch (err) {
         failed((err && err.message) || 'Try again.', false);
         return false;
@@ -6807,9 +6810,11 @@
     // of this number ('profi:direct:<op>') takes its place, as with words sent now (lex-profi.js sendNow).
     const order = !chat.folder;
     let opId = order && global.LexTurnId && typeof global.LexTurnId.newOpId === 'function' ? global.LexTurnId.newOpId() : null;
+    // The answer to a message began with its Reply, any other voice with its recording.
+    const began = quoteUid && rec.fieldBegan ? Math.min(rec.began || Infinity, rec.fieldBegan) : rec.began || 0;
     const local = typeof chat.localSend === 'function' ? chat.localSend({ text: '', files: [chip],
       ...(opId ? { op: String(opId).toLowerCase() } : {}),
-      quoteUid: quoteUid || null, quoteText: (piece && piece.text) || null }) : null;
+      quoteUid: quoteUid || null, quoteText: (piece && piece.text) || null, began }) : null;
     if (quoteUid && reply && reply.quoteUid === quoteUid) setReply(null);
     WcThread.scrollToEnd();
     let file = null;
@@ -6829,7 +6834,7 @@
       try {
         out = await WcBus.call('WC_FOLDER_SEND_VOICE', {
           chatKey: key, blob: rec.blob, duration: rec.duration,
-          opts: { ...(opId ? { opId } : {}), ...(file ? { file } : {}), ...(quoteUid ? { quoteUid } : {}),
+          opts: { ...(opId ? { opId } : {}), ...(file ? { file } : {}), ...(began ? { began } : {}), ...(quoteUid ? { quoteUid } : {}),
             ...(quoteUid && piece ? { quoteText: piece.text, ...(piece.offset !== null ? { quoteOffset: piece.offset } : {}) } : {}) },
         });
       } catch (err) {
@@ -10923,18 +10928,20 @@
     await WcComposer.init({
       onSend: (text, o) => send(text, { ...(o || {}) }),
       // Every change of the field is the draft of its chat (lex-drafts.js).
-      onFieldChange: () => saveField(),
+      onFieldChange: (_text, o) => saveField(o && o.began),
+      // When he began what stands in the field (0 — not known): a text to a person goes with it (sendToFolder).
+      fieldBegan: () => (global.LexDrafts && LexDrafts.began ? LexDrafts.began(fieldKey) : 0),
       // A recording belongs to the chat whose field it began in: another chat taking the field leaves its words in their
       // own chat's draft (wc-composer.js makeGrower).
       fieldKey: () => fieldKey,
       draftOf: (key) => (global.LexDrafts && key ? LexDrafts.get(key) : null),
       recordingChat: () => fieldChatNow(),
       sendAway: (t) => sendAway(t),
-      wordsElsewhere: (key, text) => {
+      wordsElsewhere: (key, text, began) => {
         const D = global.LexDrafts;
         if (!D || !key) return;
         const was = D.get(key);
-        D.put(key, { text, reply: (was && was.reply) || null, attach: (was && was.attach) || null });
+        D.put(key, { text, reply: (was && was.reply) || null, attach: (was && was.attach) || null, began });
       },
       // Stop of an answer, or of the agent of the open task chat: whose — by its number (LexStop.parse, stopFromField).
       onStop: stopFromField,

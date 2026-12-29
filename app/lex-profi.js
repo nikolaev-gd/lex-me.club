@@ -1441,8 +1441,8 @@
     // The screen changed by a press: the message pressed (none — the first one seen) stays where it stands (wc-thread.js still).
     const still = (fn, node) => (typeof deps.still === 'function' ? deps.still(fn, node || null) : fn());
     // A message went to the person: of the talk written on this page what stood before it is put away — by the server's word
-    // of the same reading (`hiddenDiscussion`, chat_talk_running.sql). What Lex was still answering when it went, and what
-    // was said to him after, stays: it is not read yet (29.12.2026).
+    // of the same reading (`hiddenDiscussion`, chat_talk_began.sql). What Lex was still answering when it went or ended while
+    // it was written, and what was said to him after, stays: it is not read yet (29.12.2026, 30.12.2026).
     function putAway(f) {
       const before = data && Array.isArray(data.hiddenDiscussion) ? new Set(data.hiddenDiscussion.map(String)) : null;
       if (!before) { f.uids.clear(); return; }
@@ -2082,14 +2082,15 @@
         // What went to the person puts the talk with Lex away (takeView, view.sent): at the press, while the feed goes to
         // its end anyway — not when the server says so a moment later under the reader (03.12.2026). A text at a time
         // (sendAt, laterPress) has not gone: nothing changes.
-        // What Lex is answering now stays in sight: its answer is not read yet (29.12.2026, a send while Lex answers).
+        // What Lex is answering now stays in sight: its answer is not read yet (29.12.2026, a send while Lex answers). So does
+        // what he ended since this text was begun (item.began, 30.12.2026): it came while Gennady wrote to the person.
         if (!item.sendAt) {
           all = false;
           open.clear();
           const T = global.WcThread;
           const f = fresh();
           f.uids.clear();
-          for (const uid of T && typeof T.talkRunning === 'function' ? T.talkRunning() : []) f.uids.add(String(uid));
+          for (const uid of T && typeof T.talkRunning === 'function' ? T.talkRunning(item.began) : []) f.uids.add(String(uid));
         }
         self.repaintOutbox();
         return item;
@@ -2991,14 +2992,14 @@
               group: true,
               head: `To the group ${data.title || data.client || ''}`.trim() + ': everyone in it will read this',
               items: [{ label: `Send to the ${where ? placeName(where) + ' ' : ''}group now`, icon: sign || 'send',
-                now: true, run: (_t, extra) => deps.sendText(text, quoteUid, { piece, files: filesOf(extra), pending: (extra && extra.pending) || null }) }].concat(later),
+                now: true, run: (_t, extra) => deps.sendText(text, quoteUid, { piece, files: filesOf(extra), pending: (extra && extra.pending) || null, began: extra && extra.began }) }].concat(later),
             };
           }
           const at = self.attachedAddress(where);
           return {
             head: `To ${data.client || data.title || 'the person'}, without Lex`,
             items: [{ label: `Send to ${at || (where ? placeName(where) : 'the person')} now`, icon: sign || 'send',
-              now: true, run: (_t, extra) => deps.sendText(text, quoteUid, { piece, files: filesOf(extra), pending: (extra && extra.pending) || null }) }].concat(later),
+              now: true, run: (_t, extra) => deps.sendText(text, quoteUid, { piece, files: filesOf(extra), pending: (extra && extra.pending) || null, began: extra && extra.began }) }].concat(later),
           };
         }
         // The person's own text goes by the door of the chat (profi_send_text), as its boxes do; a refusal or no
@@ -3010,9 +3011,10 @@
         // field — the pictures and files of the field as they stood (wc-composer.js: they went nowhere, the head said so):
         // held off the field until the server took the text, then dropped; a refusal gives them back with the words (Edit).
         const fieldDone = (field) => { if (field && typeof deps.fieldDone === 'function') deps.fieldDone(field); };
-        const sendNow = (field) => {
+        // began — when he began to write it (wc-composer.js, fieldBegan): an answer of Lex that ended since stays in sight.
+        const sendNow = (field, began) => {
           const op = opKey(newOpId());   // any number of the one rule (op_id_one_rule.sql: lex_op_id_ok, _shared/op-id.ts)
-          const local = self.localSend({ op, text, quoteUid: quoteUid || null, quoteText: (piece && piece.text) || null });
+          const local = self.localSend({ op, text, quoteUid: quoteUid || null, quoteText: (piece && piece.text) || null, began });
           if (quoteUid && typeof deps.replyDone === 'function') deps.replyDone();
           if (global.WcThread && typeof global.WcThread.scrollToEnd === 'function') global.WcThread.scrollToEnd();
           if (typeof deps.sent === 'function') deps.sent(text);
@@ -3029,7 +3031,7 @@
           const go = async () => {
             let r = null;
             try {
-              r = await door().direct(text, { op: local.op, quote: quoteUid, piece });
+              r = await door().direct(text, { op: local.op, quote: quoteUid, piece, began });
             } catch (e) {
               failed((e && e.message) || 'Try again.');
               return false;
@@ -3044,8 +3046,8 @@
           go();
           return 'held';
         };
-        const send = async (at, field) => {
-          if (!at && typeof self.localSend === 'function') return sendNow(field);
+        const send = async (at, field, began) => {
+          if (!at && typeof self.localSend === 'function') return sendNow(field, began);
           // At a time (03.12.2026): the window of the scheduled text stands at the press, the field is cleared at once.
           if (at) {
             self.laterPress({ text, at, quoteUid, piece, field, taken: () => fieldDone(field),
@@ -3078,7 +3080,7 @@
           head: `To ${data.client || 'the client'}, without Lex`,
           // «Schedule…» — where the door of the chat has a time for the text (an order chat: profi_send_text with p_at).
           items: [
-            { label: `Send to ${self.attachedAddress(place) || placeName(place)} now`, icon: mark || 'send', run: (_t, extra) => send(null, extra && extra.field) },
+            { label: `Send to ${self.attachedAddress(place) || placeName(place)} now`, icon: mark || 'send', run: (_t, extra) => send(null, extra && extra.field, extra && extra.began) },
           ].concat(door().later ? [{
             label: 'Schedule…',
             icon: 'clock',
