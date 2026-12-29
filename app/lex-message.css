@@ -1818,6 +1818,11 @@ a.lex-order-title:hover { text-decoration: underline; }
 }
 .lex-nrow:active { background: var(--bg-active, var(--lex-plate)); }
 .lex-nrow:focus-visible { outline: 2px solid var(--line-strong, var(--lex-plate-fg)); outline-offset: -2px; }
+/* The type of a card of Novostnik (newsBadge): one word over the title of its row and of its article, 12/16 600, the muted
+   colour, no ground — the label of a row of a list (STANDARD.md, the type 12); it does not argue with the pill of the source. */
+.lex-nbadge { display: block; color: var(--fg-muted, var(--lex-section-muted)); font-size: 12px; font-weight: 600; line-height: 16px; }
+.lex-nrow .lex-nbadge { margin-bottom: 4px; }
+.lex-narticle-top .lex-nbadge { margin-bottom: 8px; }
 .lex-nrow .lex-nrow-title { display: block; color: var(--fg, var(--lex-plain-fg)); font-size: 17px; font-weight: 400; line-height: 22px; overflow-wrap: anywhere; }
 .lex-nrow .lex-nrow-sub {
   display: -webkit-box;

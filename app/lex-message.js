@@ -4933,12 +4933,16 @@
   //
   // A kind of source is its mark and its word: what the server says in `kind` (the letter's own
   // `source`): the letters of newsletters ('email', the tab «AI») and the articles of two sites
-  // ('3dnews', 'point', 15.12.2026). Reddit (its section and the number of comments in the line under
+  // ('3dnews', 'point', 15.12.2026), and the cards of Novostnik, the agent of the base that writes on AI in Russian
+  // ('agent', 19.12.2026, news_agent.sql). A word over the feed is a theme, not a source (Gennady 19.12.2026: «"Новостник"
+  // — это имя агента, а вкладки в News — это темы»): a card of Novostnik stands in the tab AI (newsTabOf), with the Lex mark
+  // in the pill of its article and the word of its type over its title (newsBadge). Reddit (its section and the number of comments in the line under
   // the title) and a video (a frame 16:9 with the corners 10 over the top line, the play button 52,
   // the length on a plate) come with their sources, not before: nothing of them is drawn or made up
   // here. A kind this file does not know yet gets the mark of a page and its own id as the word. A
   // mark is a key of INTAKE_MARKS.
   const NEWS_KINDS = {
+    agent: { name: 'Новостник', mark: 'notion', lex: true },
     email: { name: 'ai', mark: 'mail' },
     '3dnews': { name: '3DNews', mark: 'notion' },
     point: { name: 'Politics', mark: 'notion' },
@@ -4946,6 +4950,19 @@
   const PAGE_MARK = [['path', { d: 'M7 3h7l5 5v13H7z' }], ['path', { d: 'M14 3v5h5' }]];
   function newsKind(id, size) {
     const k = NEWS_KINDS[id];
+    // A card of Novostnik: Lex wrote it — the Lex mark (lex-brand-mark.js), the chat's mark where its file is not loaded. Grey,
+    // in the colour of the marks of the kinds (currentColor): the yellow L stands once on a screen — the floating button L —
+    // as the face of a chat of Lex in the heads of the blocks is grey (19.12.2026, the main chat's acceptance; check-states V).
+    if (k && k.lex && global.LexBrandMark && typeof global.LexBrandMark.svgMarkup === 'function' && global.document) {
+      const t = global.document.createElement('span');
+      t.innerHTML = global.LexBrandMark.svgMarkup(size || 14);
+      const m = t.firstElementChild;
+      if (m) {
+        m.setAttribute('class', 'lex-nkind is-lex');
+        for (const p of m.querySelectorAll('path')) p.setAttribute('fill', 'currentColor');
+        return m;
+      }
+    }
     const n = svg('0 0 24 24', size || 14);
     n.setAttribute('class', 'lex-nkind');
     for (const [tag, attrs] of (k ? INTAKE_MARKS[k.mark] : PAGE_MARK)) {
@@ -4955,6 +4972,34 @@
     return n;
   }
   const newsKindName = (id) => (NEWS_KINDS[id] ? NEWS_KINDS[id].name : String(id || ''));
+  // The order of the big words over the feed — AI, 3DNews, Point.md, then a kind this file does not know; a word stands
+  // when the feed holds a news of it. The page, the board and the iPhone's NewsKind.order read the same list. A kind of
+  // source stands under the word of its theme: a card of Novostnik under AI (newsTabOf; the iPhone's NewsKind.tab).
+  const NEWS_KIND_ORDER = ['email', '3dnews', 'point'];
+  const newsTabOf = (kind) => (kind === 'agent' ? 'email' : (kind || 'email'));
+  function newsKindsOf(seen) {
+    const tabs = [];
+    for (const k of seen) if (!tabs.includes(newsTabOf(k))) tabs.push(newsTabOf(k));
+    const all = NEWS_KIND_ORDER.filter((k) => tabs.includes(k)).concat(tabs.filter((k) => !NEWS_KIND_ORDER.includes(k)));
+    return all.length ? all : ['email'];
+  }
+  // The type of a card of Novostnik (news_agent.sql `badge`; the iPhone's NewsKind.badges, NewsBadge): what the companies
+  // and projects released themselves, what grows fast on Reddit, GitHub Trending and Hacker News, what the outlets and the
+  // gatherers write. One word 12/16 600 --fg-muted over the title of its row and of its article, no ground and no colour of
+  // its own: it does not argue with the pill of the source. null — no badge (a letter, an article of a site).
+  const NEWS_BADGES = { update: 'Обновление', trend: 'Тренд', news: 'Новость' };
+  function newsBadge(id) {
+    const w = NEWS_BADGES[id];
+    return w ? make('span', 'lex-nbadge', w) : null;
+  }
+  // The words of an empty tab (the common empty state of a section): «No news from 3DNews yet.» and how its news come.
+  function newsEmptyWords(kind) {
+    if (kind === 'all') return { title: 'Nothing here yet.', line: '' };
+    return {
+      title: `No news from ${newsKindName(kind)} yet.`,
+      line: kind === 'email' ? 'News comes with the letters of newsletters.' : 'New articles come once an hour.',
+    };
+  }
 
   // A card of the feed: one news — one card, the bubble of the other side across the whole lane, the
   // corner 6 bottom left, 10 12 10 inside; the whole card is one button that opens the news. The top
@@ -5052,7 +5097,7 @@
   //   picture  (Point.md) — the picture at the left, 40 % of the row, 160:104, radius 10; 14 to the right the title 16/21
   //            (four lines), 6 under it the time 12/16 --fg-faint («2 часа назад»); 12 16
   // A news read: the title --fg-muted, the line --fg-faint.
-  //   o = { kind | look, title, sub, picture, time, read, onOpen }; newsRowRead(row) — read now
+  //   o = { kind | look, title, sub, picture, time, read, badge (a card of Novostnik: newsBadge over the title), onOpen }; newsRowRead(row) — read now
   const newsRowLook = (kind) => (kind === '3dnews' ? 'headline' : kind === 'point' ? 'picture' : 'letter');
   function newsRow(o) {
     const look = o.look || newsRowLook(o.kind);
@@ -5065,6 +5110,8 @@
       if (o.time) words.appendChild(make('span', 'lex-nrow-time', o.time));
       b.append(pic, words);
     } else {
+      const badge = look === 'letter' ? newsBadge(o.badge) : null;
+      if (badge) b.appendChild(badge);
       b.appendChild(make('span', 'lex-nrow-title', o.title || ''));
       if (look === 'letter' && o.sub) b.appendChild(make('span', 'lex-nrow-sub', o.sub));
     }
@@ -5120,7 +5167,8 @@
   // node — the node to draw into again (the switch EN/RU, the translation that came), none — a new one.
   function newsArticleTop(o, node) {
     const n = node || make('div', 'lex-narticle-top');
-    const kids = [make('h2', 'lex-narticle-title', o.title || '')];
+    const badge = newsBadge(o.badge);
+    const kids = badge ? [badge, make('h2', 'lex-narticle-title', o.title || '')] : [make('h2', 'lex-narticle-title', o.title || '')];
     if (o.by) kids.push(make('div', 'lex-narticle-by', o.by));
     if (o.lead) kids.push(make('div', 'lex-narticle-lead', o.lead));
     if (o.pictures && o.pictures.length) kids.push(newsGallery(o.pictures));
@@ -5210,7 +5258,8 @@
 
   // The icon of a site, from the address of its article: https://<host>/favicon.ico; a letter of a newsletter has none.
   function newsFavicon(kind, urls) {
-    if (kind === 'email') return null;
+    // A letter has the envelope, a card of Novostnik the Lex mark: not the icon of the site it tells about.
+    if (kind === 'email' || kind === 'agent') return null;
     for (const u of urls || []) {
       try { const h = u ? new URL(u).host : ''; if (h) return `https://${h}/favicon.ico`; } catch (_) { /* not an address */ }
     }
@@ -6004,7 +6053,7 @@
     missing: missingCells, stray: strayCells };
 
   global.LexMessage = { grow, cells, cell: drawCell, body, message, entry, intake, task, taskWords, dayLine, newLine, mark, timeOf, dayOf, call, callLength,
-    NEWS_KINDS, newsKind, newsKindName, newsCard, newsCardRead, newsWhen, newsSource, talkLine,
+    NEWS_KINDS, NEWS_KIND_ORDER, newsTabOf, newsKindsOf, newsEmptyWords, NEWS_BADGES, newsBadge, newsKind, newsKindName, newsCard, newsCardRead, newsWhen, newsSource, talkLine,
     newsRow, newsRowRead, newsRowLook, newsAgo, newsDayRu, newsWhenRu, newsArticleParts, newsArticleTop, newsGallery, newsArticleText,
     newsTranslating, newsFavicon, newsSourcePill,
     CHANNELS, channel, channelName, stamp, bubble, digest, digestFold, digestLine, photos, album, tiles, viewer, topEdge, fileKind, fileRing, answerFiles, dropZone, files, fileChip, sizeText, durationText, notice, fold, talkMark, setTalkMark, stampOf, eyeOff, sparkle,

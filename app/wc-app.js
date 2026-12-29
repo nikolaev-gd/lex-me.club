@@ -3023,14 +3023,14 @@
     if (!newsCardsReading && Date.now() - newsCardsAt > 30000) {
       // A page of each kind of the big words, side by side (p_kind, news_kind_pages.sql): one page of every kind together was
       // Point.md's alone — about 90 articles a day — and AI had one letter in it (15.12.2026).
-      newsCardsReading = Promise.all(['email', '3dnews', 'point'].map((k) => newsRpc('list_news', { p_limit: 30, p_kind: k }))).then((pages) => {
+      newsCardsReading = Promise.all(global.LexMessage.NEWS_KIND_ORDER.map((k) => newsRpc('list_news', { p_limit: 30, p_kind: k }))).then((pages) => {
         const cards = [];
         for (const b of pages.flatMap((r) => (r && Array.isArray(r.blocks) ? r.blocks : []))) {
           for (const c of (b && Array.isArray(b.cards) ? b.cards : [])) {
             if (!c || c.id == null) continue;
             cards.push({ id: String(c.id), title: c.title || '', description: c.description || '', body: c.body || '', read: !!c.read, link: c.sourceUrl || null,
               source: b.sourceLabel || b.title || '', at: b.at || null, letter: b.id, kind: b.kind || 'email', thumbUrl: c.thumbUrl || null,
-              author: c.author || null, minutes: c.minutes || null });
+              author: c.author || null, minutes: c.minutes || null, badge: c.badge || null });
           }
         }
         const before = JSON.stringify(newsCardsNow);

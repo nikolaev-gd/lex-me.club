@@ -197,8 +197,9 @@
     let lastSaved = null;
     let keptBlocks = null;
     // The kind of source the big words show (В7.152, the board A2): one at a time, no «Всё», the letters of newsletters
-    // first. A window with the head in its bar (the page) and a feed in a place of its own (a tile) show the words; the
-    // extension has neither and shows every kind in one feed, as before ('all').
+    // (with the cards of Novostnik — a word is a theme, LexMessage.newsTabOf) first. A window with the head in its bar (the
+    // page) and a feed in a place of its own (a tile) show the words; the extension has neither and shows every kind in one
+    // feed, as before ('all').
     const words = !!(deps.head || deps.place);
     let kind = words ? 'email' : 'all';
     let kindsNow = [];
@@ -258,6 +259,7 @@
         // 2026-11-15 gives only the day.
         time: block.at ? M().newsAgo(block.at) : (block.date || ''),
         read: !!card.read,
+        badge: card.badge || null,
       });
       node.dataset.id = card.id;
       const again = k === 'email';
@@ -332,21 +334,22 @@
     function blockNode(block) {
       const art = make('article', 'lex-news-block');
       art.dataset.letter = String(block.id);
-      art.dataset.kind = block.kind || 'email';
+      // the word the block stands under: a card of Novostnik under AI (its own kind stays block.kind: its menu, its pill)
+      art.dataset.kind = M().newsTabOf(block.kind);
       if (block.at) art.dataset.at = block.at;
       for (const c of block.cards || []) art.appendChild(cardNode(c, block));
       art.dataset.rows = String((block.cards || []).length);
       return art;
     }
 
-    // The kinds of the feed in the order of the big words — AI, 3DNews, Point.md, then a kind this file does not know; a
-    // kind stands when the feed holds a news of it. The same order as the iPhone's NewsKind.order.
-    const KIND_ORDER = ['email', '3dnews', 'point'];
+    // The kinds of the feed in the order of the big words — AI (with Novostnik), 3DNews, Point.md, then a kind this file does not
+    // know; a kind stands when the feed holds a news of it (LexMessage.newsKindsOf, the same order as the board and the
+    // iPhone's NewsKind.order).
+    const KIND_ORDER = M().NEWS_KIND_ORDER;
     function kindsOf() {
       const seen = [];
       for (const b of blocksEl.querySelectorAll('.lex-news-block')) if (b.dataset.rows !== '0' && !seen.includes(b.dataset.kind)) seen.push(b.dataset.kind);
-      const all = KIND_ORDER.filter((k) => seen.includes(k)).concat(seen.filter((k) => !KIND_ORDER.includes(k)));
-      return all.length ? all : ['email'];
+      return M().newsKindsOf(seen);
     }
     const shownKind = () => (kind === 'all' ? 'all' : kindsNow.includes(kind) ? kind : kindsNow[0] || 'email');
     const kindItems = () => (words ? kindsNow.map((k) => ({ id: k, label: M().newsKindName(k) })) : []);
@@ -383,11 +386,9 @@
       const k = shownKind();
       for (const b of blocksEl.querySelectorAll('.lex-news-block')) b.hidden = k !== 'all' && b.dataset.kind !== k;
       const none = !rowsOf(k);
-      const name = M().newsKindName(k === 'all' ? 'email' : k);
-      const next = none ? global.LexSection.emptyState({ section: 'news',
-        title: k === 'all' ? 'Nothing here yet.' : `No news from ${name} yet.`,
-        line: k === 'email' ? 'News comes with the letters of newsletters.' : k === 'all' ? '' : 'New articles come once an hour.',
-      }) : make('div', 'lex-news-empty');
+      const said = M().newsEmptyWords(k);
+      const next = none ? global.LexSection.emptyState({ section: 'news', title: said.title, line: said.line })
+        : make('div', 'lex-news-empty');
       next.hidden = !none;
       empty.replaceWith(next);
       empty = next;
@@ -477,7 +478,7 @@
     function countNew() {
       const have = new Set([...blocksEl.querySelectorAll('.lex-news-block')].map((b) => b.dataset.letter));
       const k = shownKind();
-      const n = arrived.filter((b) => !have.has(String(b.id)) && (k === 'all' || (b.kind || 'email') === k))
+      const n = arrived.filter((b) => !have.has(String(b.id)) && (k === 'all' || M().newsTabOf(b.kind) === k))
         .reduce((x, b) => x + ((b.cards || []).length || 0), 0);
       fresh.hidden = n === 0;
       freshNum.textContent = n > 99 ? '99+' : String(n);
@@ -561,7 +562,7 @@
           date: block.date, at: block.at || null, kind: block.kind || 'email', minutes: card.minutes || null,
           author: card.author || null, webUrl: block.webUrl || null, sourceUrl: card.sourceUrl || null,
           description: card.description || null, thumbUrl: card.thumbUrl || null,
-          translated: !!card.translated, translating: !!card.translating,
+          translated: !!card.translated, translating: !!card.translating, badge: card.badge || null,
         };
         const text = card.body ? messageOf(card.body, card.sourceUrl) : '';
         const shown = !!text && deps.showCard({ id: card.id, text, head, title: card.title }) !== false;
@@ -895,9 +896,12 @@
         open.innerHTML = OPEN_ICON;
         top.appendChild(open);
       }
-      top.appendChild(global.LexSection.moreButton([
-        { label: 'Process again', onSelect: () => processAgain(head.letterId) },
-      ], root, 'lex-section-icon'));
+      // Process again takes a letter of a newsletter only: a site's article and a card of Novostnik have nothing to process.
+      if ((head.kind || 'email') === 'email') {
+        top.appendChild(global.LexSection.moreButton([
+          { label: 'Process again', onSelect: () => processAgain(head.letterId) },
+        ], root, 'lex-section-icon'));
+      }
     }
 
     // The words of the article now: the letter's own words when EN is pressed; else the first message of the chat as it is
@@ -967,6 +971,7 @@
         by: readLine(head),
         lead: parts.leadSaid ? '' : (o ? o.description : head.description),
         pictures: parts.pictures,
+        badge: head.badge || null,
       }, art);
       waiting.hidden = !(head.translating && !o);
       if (top) paintTop(head);

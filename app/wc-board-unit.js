@@ -229,10 +229,12 @@
         return top ? top.id : null;
       }
       if (L.kind === 'news') {
-        // The first unread news of the kind the big words show (newsCol).
+        // The first unread news of the kind the big words show (newsCol) — the same kind the words show even before the
+        // list is drawn: with no word pressed the first word of the feed (19.12.2026: the right side stood on a letter of
+        // AI under the word «Новостник», because the kind was asked here before newsCol had put it).
         const all = d.news ? d.news.cards() : null;
-        const mine = all && u.newsKind ? all.filter((x) => (x.kind || 'email') === u.newsKind) : all;
-        const cards = mine && mine.length ? mine : all;
+        const k = all ? newsKindOf(u, all) : null;
+        const cards = all && k ? all.filter((x) => global.LexMessage.newsTabOf(x.kind) === k) : all;
         const list = cards ? pickFree(cards, (x) => newsPull(u, x)) : null;
         const c = list ? list.find((x) => !x.read) || list[0] : null;
         return c ? c.id : null;
@@ -681,11 +683,19 @@
       const el = d.doc.page(`${u.id}~unit`, Object.assign({}, dims, { width: colW }), L.key, (pid) => pick(u, L.lv - 1, pid));
       return el;
     }
-    // The list of News (15.12.2026, the board A2): its head is the big words of the kinds of source — «AI · 3DNews ·
-    // Point.md», one at a time, the letters of newsletters first (LexSection.bigWords) — on the ground of a corner, no «News»
+    // The list of News (15.12.2026, the board A2): its head is the big words of the themes — «AI · 3DNews · Politics» (the
+    // cards of Novostnik under AI, LexMessage.newsTabOf), one at a time, the first open (LexSection.bigWords) — on the ground of a corner, no «News»
     // and no «N new»; the rows are LexMessage.newsRow: no bubble, no line, no dot, three looks by the kind. A press on a word
     // shows that kind's rows at once, nothing is read.
-    const NEWS_KIND_ORDER = ['email', '3dnews', 'point'];
+    // The kind of source a unit of News shows: the word pressed in it, else the first word of the feed
+    // (LexMessage.newsKindsOf). The list and its right side read the same.
+    function newsKindOf(u, cards) {
+      const seen = [];
+      for (const x of cards || []) if (!seen.includes(x.kind || 'email')) seen.push(x.kind || 'email');
+      const kinds = global.LexMessage.newsKindsOf(seen);
+      if (!kinds.includes(u.newsKind)) u.newsKind = kinds[0];
+      return u.newsKind;
+    }
     function newsCol(u, L, sel) {
       const cards = d.news ? d.news.cards() : null;
       if (!cards) return ladder(u, 'news', 'News', null);
@@ -694,27 +704,26 @@
       const c = cached(u, 'news|0', () => listCard(''));
       const seen = [];
       for (const x of cards) if (!seen.includes(x.kind || 'email')) seen.push(x.kind || 'email');
-      const kinds = NEWS_KIND_ORDER.filter((k) => seen.includes(k)).concat(seen.filter((k) => !NEWS_KIND_ORDER.includes(k)));
-      if (!kinds.length) kinds.push('email');
-      if (!kinds.includes(u.newsKind)) u.newsKind = kinds[0];
+      const kinds = M.newsKindsOf(seen);
+      newsKindOf(u, cards);
       const items = kinds.map((k) => ({ id: k, label: M.newsKindName(k) }));
       const old = c.head.querySelector('.lex-today-count');
       if (old) old.remove();
       c.h.hidden = true;
       const selCard = sel ? String(sel).split('|')[0] : null;
       const fill = () => {
-        const rows = cards.filter((x) => (x.kind || 'email') === u.newsKind).map((x) => {
+        // the word is a theme: the cards of Novostnik stand under AI with the letters, by the time they came out
+        const rows = cards.filter((x) => M.newsTabOf(x.kind) === u.newsKind).map((x) => {
           const r = M.newsRow({ kind: x.kind || 'email', title: oneLine(x.title) || 'News', sub: x.description ? oneLine(x.description) : '',
-            picture: x.thumbUrl || null, time: x.at ? M.newsAgo(x.at) : '', read: !!x.read, onOpen: () => openNews(u, L.lv, x) });
+            picture: x.thumbUrl || null, time: x.at ? M.newsAgo(x.at) : '', read: !!x.read, badge: x.badge || null, onOpen: () => openNews(u, L.lv, x) });
           r.dataset.id = `unit:news:${x.id}`;
           // Held and moved: the letter as a chat tile 4×4. The hold opens nothing (nothing is marked read): the letter opens
           // (open_news_item) once its tile stands on the board in view.
           pullable(r, () => newsPull(u, x));
           return markPicked(r, x.id === selCard, x.id === L.pvKey);
         });
-        const name = M.newsKindName(u.newsKind);
-        putRows(c.box, rows.length ? rows : [S.emptyState({ section: 'news', title: `No news from ${name} yet.`,
-          line: u.newsKind === 'email' ? 'News comes with the letters of newsletters.' : 'New articles come once an hour.' })]);
+        const said = M.newsEmptyWords(u.newsKind);
+        putRows(c.box, rows.length ? rows : [S.emptyState({ section: 'news', title: said.title, line: said.line })]);
       };
       let words = c.head.querySelector('.lex-big-words');
       if (!words) {
@@ -759,7 +768,7 @@
       if (!x) return null;
       const c = cached(u, `newspv|${x.id}`, () => ({ el: make('section', 'lex-today lex-unit-preview'), sig: '', card: null }));
       c.card = x;
-      const sig = JSON.stringify([x.title, x.description, x.body, x.source, x.link, x.at]);
+      const sig = JSON.stringify([x.title, x.description, x.body, x.source, x.link, x.at, x.badge]);
       if (c.sig === sig) return c.el;
       c.sig = sig;
       const M = global.LexMessage;
@@ -779,7 +788,7 @@
       const parts = M.newsArticleParts(x.body || '', x.description || '');
       const by = [x.author, x.minutes > 0 && global.LexNews ? `${global.LexNews.minutesWord(x.minutes)} чтения` : '', x.at ? M.newsWhenRu(x.at) : '']
         .filter(Boolean).join(' · ');
-      body.appendChild(M.newsArticleTop({ title: oneLine(x.title), by, lead: x.description && !parts.leadSaid ? oneLine(x.description) : '', pictures: parts.pictures }));
+      body.appendChild(M.newsArticleTop({ title: oneLine(x.title), by, lead: x.description && !parts.leadSaid ? oneLine(x.description) : '', pictures: parts.pictures, badge: x.badge || null }));
       const text = make('div', 'lex-unit-read-text');
       if (global.LexNews && global.LexNews.renderText) global.LexNews.renderText(text, x.body || '', x.description || '');
       else for (const p of String(parts.text).split(/\n{2,}/)) if (p.trim()) text.appendChild(make('p', 'lex-unit-read-p', p.trim()));
