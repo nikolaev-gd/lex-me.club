@@ -44,8 +44,9 @@
 // is Gennady's «yes». Profi.ru takes words only. No message pops up after any of it (decision 14).
 //
 // create(d) — d:
-//   today                 the board (lex-today.js create): block(id), chatBlocks(), refresh(), unmerge(id), removeBlock(id),
-//                         carry(e, spec), unfocus(), focused, space, tiles(), answer, retitleChat(id, key, title)
+//   today                 the board (lex-today.js create): block(id, place), chatBlocks(), refresh(), unmerge(id), removeBlock(id),
+//                         carry(e, spec), unfocus(), focused, space, tiles(), answer, retitleChat(id, key, title, anew),
+//                         layoutOf(), rekeyChat(id, fromKey, ref, label, place), setCornerChat(id, ref, label, place)
 //   live                  the layer of the live chats (wc-board-live.js create)
 //   boardMode()           the wide window in the mode Today (the rail, mode 'today')
 //   openKey()             the conversation open in the window's own place now, or null
@@ -58,7 +59,8 @@
 //   back()                the window's own chat left for the board (goMode('today'))
 //   paint()               the window paints what it shows again (paintHome)
 //   menu(anchor, items)   a menu (WcUI.menu)
-//   lexLine(ref)          the line of a chat of Lex (Flow's line of the conversation), or null
+//   lexLine(ref)          the line of a chat of Lex (Flow's line of the conversation), or null; lexName(ref) — what that line is
+//                         called now ('' — no such line), namesCame() below — told when it may have changed
 //   openLex(chatKey)      a chat of Lex opened the window's own way (no tile to stand in, the board cannot take it)
 //   onBoard(ref, full)    a chat with no tile to stand in, put on the board as a thing from outside → false: the window
 //                         has no board on the screen (full — the window's own way, when the board is full)
@@ -78,11 +80,11 @@
 //                         window's own chat
 // gives: noteClick(e), took(id), on(), live(id, dims, block), chatBlock(block, dims), sync(), leave(), openIn(id, ref),
 // forwardMenu(payload, anchor), forwardTo, itemsOf(block), openRef(ref, blockId), openNew(), adopt(key), pickOf(id),
-// tileOf(is), showIn(id, is), openedIn(is), tell(slot, place) — a chat asked from outside the board,
-// said(slot, word, data) — what a live chat says (wc-board-live.js).
+// tileOf(is), showIn(id, is), openedIn(is), tell(slot, place) — a chat asked from outside the board, namesCame() — the list named
+// its chats anew, said(slot, word, data) — what a live chat says (wc-board-live.js).
 // The corner of Lex (lexmain): a live chat at any size — its chat in the layout (setCornerChat), a new one until its first
-// message names its key (said 'chat'); the head «Lex» or the chat's name, the pencil a new chat (cornerNew), the head pulls
-// the conversation out (data-board-hpull).
+// message names its key (said 'chat'); its head says no name, the pencil a new chat (cornerNew), the head pulls the
+// conversation out (data-board-hpull) — as a tile under its name of now (lexName).
 // WcBoardChat also gives entity(deps, who, o) and screenOf(kind, agent, deps) — the screen of whom a chat is with, for the
 // window's own chat.
 (function (global) {
@@ -350,16 +352,26 @@
     const cornerRef = (block) => (block && block.chat && block.chat.chatKey ? Object.assign({ kind: 'lex' }, block.chat) : CORNER_NEW);
     // slot → the key the corner left (pulled out, a new chat): a word of its frame still naming it is not the corner's chat.
     const cornerLeft = new Map();
-    // The name of the chat in the corner's head: «Lex» for a new chat; else its name as the list of Lex says it now (the
-    // name the server gives after the first answer), else the one its frame said, else the one kept in the layout.
-    function cornerTitle(slot, ref) {
-      if (isNewRef(ref)) return 'Lex';
-      let line = null;
-      try { line = d.lexLine ? d.lexLine(ref) : null; } catch (_) { line = null; }
-      const named = oneLine(LexSection.rowName(line));
-      const f = L && L.frameOf(slot);
-      const said = f && f.key === ref.chatKey && f.title && f.title !== 'New chat' ? oneLine(f.title) : '';
-      return named || said || oneLine(ref.title) || 'Chat';
+    // THE NAME OF A CHAT OF LEX ON THE BOARD — one rule for the head of its block, its tab and the window of Lex (29.12.2026: a chat
+    // begun in a block gets its key before its name; the layout kept «Chat», and the head said «Lex» for good while the list said
+    // the name): what its row in the list says now (d.lexName: the name the server gave after the first answer, a rename, the first
+    // words while it has none), else the name the layout keeps; '' — nobody knows one.
+    function lexName(ref) {
+      let now = '';
+      try { now = d.lexName ? oneLine(d.lexName(ref)) : ''; } catch (_) { now = ''; }
+      const kept = oneLine(ref && ref.title);
+      return now || (kept === 'Chat' ? '' : kept);
+    }
+    // The same chat under its name of now (a chat of people or of an agent is named by whom it is with: whoOf).
+    function called(ref) {
+      const name = ref && ref.kind === 'lex' && !isNewRef(ref) ? lexName(ref) : '';
+      return name && name !== ref.title ? Object.assign({}, ref, { title: name }) : ref;
+    }
+    // The name the layout is to keep for a chat of Lex now ('' — the one it keeps; a long name is cut there).
+    function renamed(ref) {
+      if (!ref || ref.kind !== 'lex' || isNewRef(ref)) return '';
+      const name = LB.chatRef(called(ref)).title.trim();
+      return name !== ref.title ? name : '';
     }
     // The pencil: a new chat in the corner; a new chat already — only the cursor into its field (no second empty chat).
     function cornerNew(blockId) {
@@ -584,14 +596,16 @@
     // click on the head, Escape, «‹») changes only its «‹»: that button alone comes or goes, the rest — the face, the name,
     // the photo already shown — stays (03.12.2026: the live watcher saw the head drawn anew at each such move, 44 a day).
     // The pill's words alone changed (the line under the name or «· about» came — the lists or the frame said it after the
-    // head stood): the words are put into the same pill, the head stays (12.12.2026: it was drawn anew at each launch).
+    // head stood; a chat of Lex got its name or another one — its pill is a name alone): the words are put into the same pill,
+    // the head stays (12.12.2026: it was drawn anew at each launch).
+    const wordsOf = (h) => h.querySelector('.lex-board-pill-words, .lex-board-pill.is-still > .lex-board-pill-name');
     function samePill(old, head) {
-      const a = old.querySelector('.lex-board-pill-words');
-      const b = head.querySelector('.lex-board-pill-words');
+      const a = wordsOf(old);
+      const b = wordsOf(head);
       if (!a || !b || a.outerHTML === b.outerHTML) return false;
       const x = old.cloneNode(true); const y = head.cloneNode(true);
       for (const n of [x, y]) {
-        const w = n.querySelector('.lex-board-pill-words'); if (w) w.remove();
+        const w = wordsOf(n); if (w) w.remove();
         const p = n.querySelector('.lex-board-who'); if (p) { p.removeAttribute('title'); p.removeAttribute('aria-label'); p.classList.remove('has-about'); }
       }
       if (!sameHead(x, y, true)) return false;
@@ -679,7 +693,7 @@
       const right = [];
       if (o.newChat) right.push(newChatButton((...a) => (cur().newChat || o.newChat)(...a)));
       // a new chat in a merged block is its own chat, not the tabs of the block
-      const chats = block && LB.isChat(block) && !o.fresh ? block.chats : null;
+      const chats = block && LB.isChat(block) && !o.fresh ? block.chats.map(called) : null;
       if (chats && chats.length > 1) {
         const bar = make('div', 'lex-board-tabs lex-board-glass');
         bar.setAttribute('role', 'tablist');
@@ -740,12 +754,11 @@
         head.appendChild(name);
       } else if (block && block.id !== LB.CORNER) {
         // A chat of Lex in a block («Сделал Lex», «Списки покупок», the chat with Lex of Main; QA 19.12.2026 09, 11): the pill
-        // of every head — the mark of Lex 28 and the name of the chat (a new one — «Lex»).
+        // of every head — the mark of Lex 28 and the name of the chat, the one its row of the list says (lexName; nobody knows
+        // one — «Lex»). A new one before its first word — «New chat», as its row of All says.
         const name = make('span', 'lex-board-pill is-still is-lex');
         name.appendChild(pillFace({ kind: 'lex' }));
-        const title = oneLine(ref && ref.title);
-        // a new one before its first word — «New chat», as its row of All says (not «Lex»)
-        name.appendChild(make('span', 'lex-board-pill-name', isNewRef(ref) ? 'New chat' : (title && title !== 'Chat' ? title : 'Lex')));
+        name.appendChild(make('span', 'lex-board-pill-name', isNewRef(ref) ? 'New chat' : lexName(ref) || 'Lex'));
         head.appendChild(name);
       }
       head.append(fill, ...right);
@@ -941,19 +954,37 @@
       const v = oneLine(LexSection.rowName(row));
       return v && v !== 'Chat' ? v : '';
     }
-    // A chat tile whose ref says only «Chat»: once the name of whom the chat is with is known (its frame, else its line), the
-    // tile keeps it — one write of the layout, no step of undo; a ref that holds a name is never written again.
+    // The name of the chats of a tile kept in the layout (written later: no act of his). A chat whose ref says only «Chat»: once
+    // the name of whom it is with is known (its frame, else its line), the tile keeps it; a ref that holds a name is never written
+    // again. A chat of Lex is kept under the name its row says now, a rename with it: the head stands with it from the first frame
+    // of the next start, before the list is read.
     const retitled = new Set();
     function nameTile(id, block, ref, who) {
-      if (!LB.isChat(block) || !ref || isNewRef(ref) || ref.kind === 'lex' || !d.today.retitleChat) return;
+      if (!LB.isChat(block) || !d.today.retitleChat) return;
+      const keep = (c, name, anew) => {
+        const k = `${slotOf(id)}#${LB.refKey(c)}`;
+        if (retitled.has(k)) return;
+        retitled.add(k);
+        // One write at a time; a layout laid again with «Chat» (another window) is named again.
+        setTimeout(() => { retitled.delete(k); d.today.retitleChat(id, LB.refKey(c), name, anew); }, 0);
+      };
+      for (const c of block.chats) { const name = renamed(c); if (name) keep(c, name, true); }
+      if (!ref || isNewRef(ref) || ref.kind === 'lex') return;
       if (oneLine(ref.title) && oneLine(ref.title) !== 'Chat') return;
       const real = oneLine(who.title || who.name);
       if (!real || real === 'Chat' || !(who.fromFrame || lineName(ref))) return;
-      const k = `${slotOf(id)}#${LB.refKey(ref)}`;
-      if (retitled.has(k)) return;
-      retitled.add(k);
-      // One write at a time; a layout laid again with «Chat» (⌘Z, another window) is named again.
-      setTimeout(() => { retitled.delete(k); d.today.retitleChat(id, LB.refKey(ref), real); }, 0);
+      keep(ref, real);
+    }
+    // The list beside the board named its chats anew (d.lexName: the server named a chat, it was renamed here or anywhere): a tile whose
+    // head says another name is drawn again with it. Every head right — nothing is drawn.
+    function namesCame() {
+      if (!d.boardMode()) return;
+      // (the window of Lex says no name; the layout keeps the one of its chat: Main with no blocks shows that chat as its block)
+      const l = d.today.layoutOf ? d.today.layoutOf() : null;
+      const c = l && l.lex && l.lex.chat ? Object.assign({ kind: 'lex' }, l.lex.chat) : null;
+      const name = renamed(c);
+      if (name) d.today.setCornerChat(LB.CORNER, Object.assign(c, { title: name }));
+      for (const n of nodes.values()) if (n.names && n.el.isConnected && n.names() !== n.namesDrawn) { d.today.refresh(); return; }
     }
     // The name of whom the chat is with pressed: its screen opens, pressed again — closes (nav — what is open in that place).
     const whoPress = (nav, ref, who) => nav.toggle({ kind: 'chat', key: LB.refKey(ref), who });
@@ -1040,7 +1071,8 @@
       const lv = liveOf(id, dims, block);
       if (!lv || !lv.guest) save(id, block, dims, lv);
       if (!lv) { const nav0 = navs.get(slotOf(id)); if (nav0) nav0.close(true); return null; }
-      const { slot, ref, pane, inner, fresh: newOne, corner, guest: inCorner } = lv;
+      const { slot, pane, inner, fresh: newOne, corner, guest: inCorner } = lv;
+      const ref = called(lv.ref);
       let n = nodes.get(slot);
       // The corner's conversation left it (pulled out, a new chat): a late word of its frame about it is not the corner's.
       if (corner && n && n.ref && !isNewRef(n.ref) && LB.refKey(n.ref) !== LB.refKey(ref)) cornerLeft.set(slot, LB.refKey(n.ref));
@@ -1069,7 +1101,10 @@
       const who = whoOf(slot, ref);
       // (whom the chat is with comes by its frame's word «who» — said(), below; no drawing of the board again on a timer)
       if (!newOne && !corner && !inCorner) nameTile(id, block, ref, who);
-      const head = headOf(corner || inCorner ? null : block, corner ? Object.assign({}, ref, { title: cornerTitle(slot, ref) }) : ref, {
+      // the names its head says now, and how to ask them again (namesCame)
+      n.names = corner || inCorner ? null : () => (LB.isChat(block) && !newOne ? block.chats : [ref]).map((c) => called(c).title).join('\n');
+      n.namesDrawn = n.names ? n.names() : '';
+      const head = headOf(corner || inCorner ? null : block, ref, {
         back,
         fresh: !!newOne,
         backTo: inCorner ? inCorner.backTo : undefined,
@@ -1101,10 +1136,7 @@
         n.chat.firstChild.__boardPull = () => {
           const b = d.today.block(id);
           const c = b && b.chat && b.chat.chatKey ? LB.chatRef(Object.assign({ kind: 'lex' }, b.chat)) : null;
-          // The tile it becomes is named as the corner's head names it (the layout may keep only «Chat»: the first word
-          // of a new chat comes before its name).
-          if (c) c.title = cornerTitle(slot, c);
-          return c ? { ref: c, from: { id, chat: LB.refKey(c) } } : null;
+          return c ? { ref: called(c), from: { id, chat: LB.refKey(c) } } : null;
         };
       }
       if (split) n.el.replaceChild(pane, n.el.firstChild);
@@ -1238,7 +1270,7 @@
       if (ref && !isNewRef(ref) && !fresh && ((ref.kind === 'lex' && d.openLex) || lineOf(ref))) items.push({ label: 'Open the chat in full', icon: 'open', onSelect: () => openFull(ref) });
       if (fresh) {
         // the name of the chat it left, cut as a row of a menu is (an item of 600 px went over the next block — the tester)
-        const was = oneLine(ref && ref.title) || 'the chat';
+        const was = oneLine(ref && called(ref).title) || 'the chat';
         items.push({ label: `Back to ${was.length > 32 ? `${was.slice(0, 31).trimEnd()}…` : was}`, icon: 'back', onSelect: () => { chosen.delete(slot); d.today.refresh(); } });
       }
       // a new chat over a merged block shows no tabs: nothing to unmerge in sight while it stands
@@ -1686,13 +1718,14 @@
         if ((d.today.tiles ? d.today.tiles() : []).some((t) => t.id === 'meeting')) setTimeout(() => d.today.refresh(), 0);
       }
       // The corner's new chat got its key (its first message): the corner holds it from now on (the layout).
+      // (in the place of its slot, not the one on the screen: he may have gone to another right after the send)
       if (word === 'chat' && data.key) {
-        const b0 = d.today.block(blockId);
-        if (b0 && b0.id === LB.CORNER && slot === slotOf(blockId)) {
+        const b0 = d.today.block(blockId, sp);
+        if (b0 && b0.id === LB.CORNER && slot === `${sp}|${blockId}`) {
           const key = String(data.key);
           if (cornerLeft.get(slot) === key || (b0.chat && b0.chat.chatKey === key)) return;
           cornerLeft.delete(slot);
-          if (d.today.setCornerChat) d.today.setCornerChat(blockId, { kind: 'lex', chatKey: key, title: data.title && data.title !== 'New chat' ? data.title : 'Chat' });
+          if (d.today.setCornerChat) d.today.setCornerChat(blockId, { kind: 'lex', chatKey: key, title: 'New chat' }, '', sp);
           d.today.refresh();
           return;
         }
@@ -1701,16 +1734,23 @@
         const ref = chosen.get(slot);
         const n = nodes.get(slot);
         const key = String(data.key);
-        const named = (r) => (r.agent ? { kind: 'folder_message', chatKey: key, agent: r.agent, title: data.title && data.title !== 'New chat' ? data.title : r.name || 'Agent' }
-          : { kind: 'lex', chatKey: key, title: data.title || 'Chat' });
-        const b = d.today.block(blockId);
+        // (a chat of Lex has its key before its name: «New chat» until its row in the list says what it is called — lexName)
+        const named = (r) => (r.agent ? { kind: 'folder_message', chatKey: key, agent: r.agent, title: r.name || 'Agent' }
+          : { kind: 'lex', chatKey: key, title: 'New chat' });
+        const b = d.today.block(blockId, sp);
         // A frame that still says the chat it left is not the new one's name.
         const old = b && LB.isChat(b) ? b.chats[pickedOf(b)] : null;
         if (n && n.leaf && n.named && (isNewRef(n.ref) || (n.ref && n.ref.order && !n.ref.chatKey))) n.named(isNewRef(n.ref) ? named(n.ref) : { chatKey: key });
         else if (n && n.leaf && isNewRef(n.ref) && d.unitNamed) d.unitNamed(blockId, named(n.ref));
         if (ref && isNewRef(ref) && (!old || LB.refKey(old) !== key)) {
           // A chat tile: the new chat takes the tile (⌘Z gives the one before back); a list — its own chat.
-          if (old) { chosen.delete(slot); d.today.rekeyChat(blockId, LB.refKey(old), named(ref), 'New chat'); } else chosen.set(slot, named(ref));
+          if (old) { chosen.delete(slot); d.today.rekeyChat(blockId, LB.refKey(old), named(ref), 'New chat', sp); } else chosen.set(slot, named(ref));
+          d.today.refresh();
+        } else if (!ref && old && isNewRef(old) && L.frameOf(slot) && L.frameOf(slot).standsRef === LB.refKey(old)) {
+          // The chat of the block itself is a new one (the main block of Main, wc-app.js mainOf): the block takes the key its
+          // first word gave it (29.12.2026: it did not — its head said «New chat» for good, and the talk was gone from Main at
+          // the next start). Only from the frame that stood on that new chat, not one still on its way from another.
+          d.today.rekeyChat(blockId, LB.refKey(old), named(old), 'New chat', sp);
           d.today.refresh();
         }
       }
@@ -2036,7 +2076,7 @@
     // block». On the board every chat tile is live (live(): wc-board-open.js live), so none of this stands there.
     function chatBlock(block, dims) {
       const chats = block.chats;
-      const ref = chats[pickedOf(block)];
+      const ref = called(chats[pickedOf(block)]);
       if (isLetter(ref) && d.boardMode()) return letterTile(block.id, ref);
       const card = make('section', 'lex-today lex-board-chat');
       card.setAttribute('aria-label', oneLine(ref.title) || 'Chat');
@@ -2184,7 +2224,7 @@
         const k = LB.refKey(ref);
         if (!ref || seen.has(k) || !fits(ref, p)) return;
         seen.add(k);
-        items.push({ label: oneLine(ref.title) || 'Chat', onSelect: () => { forwardTo(ref, p, blockId).catch(() => {}); } });
+        items.push({ label: oneLine(called(ref).title) || 'Chat', onSelect: () => { forwardTo(ref, p, blockId).catch(() => {}); } });
       };
       for (const b of d.today.chatBlocks()) for (const c of b.chats) add(c, b.id);
       const w = d.today.answer && d.today.answer.waiting;
@@ -2195,7 +2235,7 @@
 
     return {
       noteClick, took, on, live, chatBlock, sync, leave, forwardMenu, forwardTo, itemsOf, openRef, openIn, openNew, openHere, menuItems, newAgentIn, newAgentRef, escape, get tapped() { return tapped && tapped.blockId; }, adopt,
-      pickOf, refIn, said, asleep, leaf, dropLeaf, parkLeaf, findIn, openChats, taskRef, focusField, pulled, entTile, guest, guestSlot,
+      pickOf, refIn, said, namesCame, asleep, leaf, dropLeaf, parkLeaf, findIn, openChats, taskRef, focusField, pulled, entTile, guest, guestSlot,
       tileOf, showIn, openedIn, warm,
       // What the chat of that slot is asked for once it stands (wc-board-live.js tell).
       tell: (slot, place) => { if (L && L.tell) L.tell(slot, place); },

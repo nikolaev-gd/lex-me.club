@@ -46,7 +46,7 @@
 //   slept(ref)            the frame of that chat fell asleep: what it left on the device is its newest copy
 //   spareUrl()            the address of a frame with no chat in it (the frame ready ahead); none — none is made
 //   handAt()              when a hand was last in this window or in a frame of it
-//   said(slot, word, data)  a frame says: 'ready' {key}, 'chat' {key, title}, 'focus', 'escape', 'answered' (an answer of
+//   said(slot, word, data)  a frame says: 'ready' {key}, 'chat' {key}, 'focus', 'escape', 'answered' (an answer of
 //                           its own ended while it was not on the screen), 'forward' {payload, rect},
 //                         'carry' {phase, x, y, payload}, 'act' {key} (the first action in a chat held)
 //   link(place, msg)      a link to a thing of Lex pressed in a tile (lex-links.js go): the board opens it → true
@@ -240,7 +240,6 @@
         if (word === 'chat' && data && data.key) {
           f.key = String(data.key);
           f.stands = f.key;
-          if (data.title) f.title = String(data.title);
           // The chat pressed stands in the frame in place of the one nobody pressed: its visit begins now.
           settle(f);
           seek(f.slot);

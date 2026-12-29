@@ -2661,7 +2661,8 @@
     raised: (sp, on) => { if (on && boardChat && boardChat.focusField) boardChat.focusField(`${sp}|${global.LexBlocks.CORNER}`); },
     onShown: () => boardSaid(),
     onLayout: () => { Promise.resolve().then(() => { if (!today.busy) syncTiles(); boardMoved(); paintPlaceBar(); flow.pick(flowKey()); }); },
-    onPaint: () => { boardMoved(); flow.pick(flowKey()); },
+    // (a place back on the screen keeps the heads it had: the names that came meanwhile are looked at now)
+    onPaint: () => { boardMoved(); flow.pick(flowKey()); if (boardChat) boardChat.namesCame(); },
   });
   // The place of a window of its own for a block of the board (docs/spec/20-chat.md, «Отдельное окно блока»): a chat block or a row of a
   // list — that chat; «Day» — the Calendar; a folder tile — that folder; a document tile — that page; a list of chats — the
@@ -3016,12 +3017,11 @@
     // A wide «Messengers» or «Agent chats» (zahod 4): the chat open stands right of its list.
     paneOf: (id, dims, block) => today.paneOf(id, dims, block),
     isList: (id) => !!(today.isList && today.isList(id)),
-    // A chat of Lex on the board (29.11.2026): its line as Flow draws it; a press opens it as a chat of Lex.
-    lexLine: (ref) => {
-      const rows = lists && lists.answer && Array.isArray(lists.answer.rows) ? lists.answer.rows : [];
-      const r = rows.find((x) => x && x.kind === 'lex' && String(x.key) === String(ref.chatKey));
-      return r && flow.rowOf ? flow.rowOf(r) : null;
-    },
+    // A chat of Lex on the board (29.11.2026): its line as Flow draws it; a press opens it as a chat of Lex. lexName — what
+    // that line is called now. Both from the rows of Flow itself: the lists of the board (`lists`) hear the server only while a
+    // block of them stands in the place, and Main with chats alone had no name for its chats of Lex (29.12.2026).
+    lexLine: (ref) => { const r = flow.rowFor(ref.chatKey); return r ? flow.rowOf(r) : null; },
+    lexName: (ref) => flow.nameOf(ref.chatKey),
     // …on the board of the space on the screen it is a thing from outside: lit where it stands, else its block, else the
     // window of Lex (showThing).
     openLex: (key) => {
@@ -3055,6 +3055,8 @@
       return r;
     }),
   }) : null;
+  // The list named a chat of Lex, or it was renamed anywhere: the head of its block says it with the row.
+  if (boardChat && !embed) flow.onRows(() => boardChat.namesCame());
   // The sections of the page inside tiles: over a tile, a tile of its own, the screens of an agent (wc-board-section.js).
   boardSection = global.WcBoardSection && boardChat ? global.WcBoardSection.create({
     make: sectionMake,
@@ -3419,13 +3421,14 @@
     embedWhoSaid = said;
     try { embed.said(global, 'who', { key: w.chatKey }); } catch (_) { /* the host is going */ }
   }
-  // A frame of a tile names its chat to the host when it changes (a new chat got its key, another chat opened in it).
+  // A frame of a tile says the key of its chat to the host when it changes (a new chat got its key, another chat opened in it).
+  // The key alone: the server names a new chat after its first answer, and the host has the name from its list (flow.nameOf).
   function embedTell() {
     if (!embed) return;
     const key = sectionOn ? '' : String(state.conversationId || '');
     if (key === embedSaid) return;
     embedSaid = key;
-    try { embed.said(global, 'chat', { key: key || null, title: (WcHeader.title && WcHeader.title()) || '' }); } catch (_) { /* the host is going */ }
+    try { embed.said(global, 'chat', { key: key || null }); } catch (_) { /* the host is going */ }
   }
   // The pocket at the bottom of the drawer (09.12.2026, Gennady; board Live-Final; STANDARD.md В7.147): its outline is
   // LexBlocks.pocketPath — the whole width, the sides rising 18, the cutout open to the right round the gear, level with the

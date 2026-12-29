@@ -66,7 +66,8 @@
 //   fillTitles(items)        the conversations with no name yet: the server is asked to name them
 //   notify(text)             a failure the person has to see
 // create(deps) gives: el, mount(host, place), setSections(list), select(id), toAll(), setActive(on), repaintChips(),
-// warm(), reload(), pick(key), titles(map), line(c), agentLine(r), rowOf(r), chips, hasPeople, selected, archiveOpen, closeArchive(),
+// warm(), reload(), pick(key), titles(map), line(c), agentLine(r), rowOf(r), rowFor(key), nameOf(key), onRows(fn), chips, hasPeople,
+// selected, archiveOpen, closeArchive(),
 // isPeople, feed — the one read of lex_flow on the page, shared with the lists of the board, the list «Chats»
 // (wc-messenger.js) and the block «Notifications» of Today: feed.want(who, on), feed.answer, feed.onAnswer(fn),
 // feed.marked() (the rows with a number or a dot, in the order of the feed), feed.line(r) (a row as the drawer draws it,
@@ -524,7 +525,7 @@
     }
     const drawnText = () => textOf([answer, more, cursor, [...pins]]);
     let picked = null;       // the key of the row of the chat open beside the list
-    const titled = new Map();   // the names the server gave the conversations since the read
+    const titled = new Map();   // the names the server gave the conversations since the read (lexItem: said until the row has its own)
     let titlesRev = 0;          // grows with every name given: the lists that draw these lines draw them again
     const tops = new Map();     // the place of each chip's list
     let follower = null;
@@ -544,9 +545,14 @@
     // screen (`dirty` — an answer came while it was off, drawn when it comes on).
     const wanted = new Set();
     const answerFns = new Set();
+    const rowsFns = new Set();
     let dirty = false;
     const tellAnswer = () => {
       for (const fn of [...answerFns]) { try { fn(answer); } catch (e) { console.warn('[flow] answer:', e && e.message); } }
+    };
+    // What the rows say may have changed: an answer, a further portion, names given (onRows).
+    const tellRows = () => {
+      for (const fn of [...rowsFns]) { try { fn(); } catch (e) { console.warn('[flow] rows:', e && e.message); } }
     };
     function repaint() {
       if (active) { dirty = false; paint(); } else dirty = true;
@@ -767,15 +773,24 @@
         unread: { chat: r.key }, status: { chat: r.key, state: c.state === 'closed' ? null : c.state }, onClick: open,
       });
     }
-    function lexRow(r) {
-      if (!lex || !deps.itemOf || !r.chat) return null;
+    // The conversation of a row under the name its line says. The row's own name is the newest: one given since the read is
+    // said only until it comes (29.12.2026: kept over it, a chat named here and renamed later stood under its first name in the
+    // whole window until a reload).
+    function lexItem(r) {
       const it = deps.itemOf(r.chat, !!r.archived);
-      if (titled.has(it.id)) { it.title = titled.get(it.id); it.titlePending = false; }
+      if (it.title) titled.delete(it.id);
+      else if (titled.has(it.id)) { it.title = titled.get(it.id); it.titlePending = false; }
       // a chat with no name yet is called by the first words of its first message (the server's topic of it)
       if (!it.title && typeof r.topic === 'string') it.first = r.topic;
+      return it;
+    }
+    // a feed of the base («Сделал Lex», «Отправки») says its last event on top, its own name under it
+    const isFeed = (r) => typeof r.topic === 'string' && !!r.who && r.who !== 'Lex' && r.who !== 'Ты';
+    function lexRow(r) {
+      if (!lex || !deps.itemOf || !r.chat) return null;
+      const it = lexItem(r);
       lexItems.set(it.id, it);
-      // a feed of the base («Сделал Lex», «Отправки») says its last event on top, its own name under it
-      const feed = typeof r.topic === 'string' && !!r.who && r.who !== 'Lex' && r.who !== 'Ты';
+      const feed = isFeed(r);
       said = typeof r.topic === 'string'
         ? { topic: feed ? r.topic : '', who: r.who || '', words: r.words || '', name: feed ? r.who : '', face: feed ? { section: 'done' } : { lex: true } }
         : { topic: '', who: 'Lex', words: oneLine(r.sub), name: '', face: { lex: true } };
@@ -1086,6 +1101,7 @@
       drawn = text;
       if (wait) { const w = wait; wait = null; w.done(paint); } else repaint();
       tellAnswer();
+      tellRows();
       if (archiveOpen && active) readArchived();
       // The chat open beside the list came in with this read but stands below the portions loaded: read down to it.
       if (active && picked != null && !rowsNow().some((r) => String(r.key) === picked)) seek(picked);
@@ -1108,6 +1124,7 @@
           rows = mergePinned();
           drawn = drawnText();
           repaint();
+          tellRows();
         })
         .catch((e) => { moreFailed = true; console.warn('[flow] portion:', e && e.message); })
         // A scroll to the end while this portion was read asks again here: no scroll may come after it.
@@ -1349,6 +1366,16 @@
       get selected() { return selected; },
       // A row of lex_flow drawn as this list draws it (the lists and folders of the board, wc-messenger.js).
       rowOf: (r) => lineOf(r),
+      // The row of a chat of Lex among the portions read, or null; nameOf — what its line is called now: its name, the first
+      // words of a chat with none yet, the name of a feed of the base ('' — no such row). The head of its block and the window of
+      // Lex say the same (webchat/wc-board-chat.js lexName); onRows(fn) → off — told when it may have changed.
+      rowFor: (key) => rows.find((r) => r.kind === 'lex' && String(r.key) === String(key)) || null,
+      nameOf(key) {
+        const r = this.rowFor(key);
+        if (!r || !r.chat || !lex || !deps.itemOf) return '';
+        return isFeed(r) ? r.who : lex.titleOf(lexItem(r));
+      },
+      onRows(fn) { rowsFns.add(fn); return () => rowsFns.delete(fn); },
       // The people's sections with a chip: [{ id, title }] (the folders a tile of the board can show).
       get chips() { return served.filter((s) => s.tab).map((s) => ({ id: s.id, title: s.title })); },
       // The account has chats with people (decision 14): «Today» and «Flow» are its.
@@ -1485,6 +1512,7 @@
         for (const [id, t] of map) { titled.set(id, t); if (lexItems.has(id)) hit = true; }
         if (map.size) titlesRev += 1;
         if (hit) repaint();
+        if (map.size) tellRows();
       },
       // The line of one chat of a person (an element of people_home), drawn and opened by its section: the blocks
       // «Today» draw the chats that wait for Gennady with it (lex-today.js). null — no section.

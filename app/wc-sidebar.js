@@ -213,7 +213,8 @@
       if (it.unread && h().onAct) h().onAct(it.id, 'read');
     }
 
-    return { row, chatMenu, startRename: doRename, get renaming() { return renamingId; } };
+    // titleOf(it) — what the line of that conversation is called (lex-flow.js nameOf: the head of its block says the same).
+    return { row, titleOf: (it) => displayTitle(it).text, chatMenu, startRename: doRename, get renaming() { return renamingId; } };
   }
   // The panel's own list.
   const panelRows = createRows({

@@ -1512,6 +1512,10 @@
       const n = clean(filled(next));
       if (same(n, cur)) return;
       cur = n;
+      // What waited to be written «later» (below) is the whole layout as it stood before this one: written after it, it would bring
+      // back what another window took away — a block closed there (29.12.2026: the names of the chats wait so in a window nobody
+      // touched). A name is told again by the next drawing.
+      later = null;
       if (ready && o.onLayout) o.onLayout(clone(cur));
     }
     function take(v, fresh) {

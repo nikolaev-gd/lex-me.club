@@ -401,7 +401,8 @@
       get shown() { return shown; },
       get layout() { return 'board'; },
       refresh() { const b = boards.get(place); if (b && isOn() && b.store.ready) b.engine.refresh(); },
-      block(id) { const b = boards.get(place); return b ? B().blockOf(b.store.layout, id) : null; },
+      // (sp — another place than the one on the screen: a chat goes on there and says its key after it was left)
+      block(id, sp) { const b = boards.get(sp || place); return b ? B().blockOf(b.store.layout, id) : null; },
       tiles() { const b = boards.get(place); return b ? B().flat(b.store.layout).map((x) => JSON.parse(JSON.stringify(asShown(x)))) : []; },
       chatBlocks() { return this.tiles().filter(B().isChat); },
       removeBlock(id) { return closeBlock(place, id); },
@@ -438,8 +439,8 @@
       lexAnswered(sp) { const b = boards.get(sp || place); return !!(b && b.engine.lexAnswered()); },
       // what a block holds (the modules of the blocks keep it in the layout)
       setTileRef(id, ref) { const b = boards.get(place); const n = b && ref ? B().edit(b.store.layout, id, (x) => { x.ref = Object.assign({}, x.ref || {}, ref); }) : null; return !!(n && record(place, n, 'Picked a page')); },
-      rekeyChat(id, fromKey, ref, label) {
-        const b = boards.get(place);
+      rekeyChat(id, fromKey, ref, label, sp) {
+        const b = boards.get(sp || place);
         const r = B().chatRef(ref);
         if (!b || !r) return false;
         const n = B().edit(b.store.layout, id, (x) => {
@@ -449,21 +450,23 @@
           if (x.chats.some((c) => B().refKey(c) === B().refKey(r))) x.chats.splice(i, 1); else x.chats[i] = r;
           return x.chats.length > 0;
         });
-        return !!(n && record(place, n, label || 'Opened'));
+        return !!(n && record(sp || place, n, label || 'Opened'));
       },
-      setCornerChat(id, ref, label) {
-        const b = boards.get(place);
+      setCornerChat(id, ref, label, sp) {
+        const b = boards.get(sp || place);
         if (!b) return false;
         const r = ref ? B().chatRef(ref) : null;
         if (ref && !r) return false;
         const n = B().edit(b.store.layout, B().CORNER, (x) => { if (r) x.chat = r; else delete x.chat; });
-        return n ? record(place, n, label || 'Opened', !label) : true;
+        return n ? record(sp || place, n, label || 'Opened', !label) : true;
       },
-      retitleChat(id, key, title) {
+      // The name of a chat known (written later: no act on the layout). anew — over the name kept too: a chat of Lex is renamed with
+      // its row (wc-board-chat.js nameTile); without it only a chat with no name yet takes one.
+      retitleChat(id, key, title, anew) {
         const b = boards.get(place);
         const name = String(title || '').replace(/\s+/g, ' ').trim().slice(0, 80);
         if (!b || !name || name === 'Chat') return false;
-        const n = B().edit(b.store.layout, id, (x) => { const c = Array.isArray(x.chats) ? x.chats.find((y) => B().refKey(y) === key) : null; if (!c || (c.title && c.title !== 'Chat')) return false; c.title = name; return true; });
+        const n = B().edit(b.store.layout, id, (x) => { const c = Array.isArray(x.chats) ? x.chats.find((y) => B().refKey(y) === key) : null; if (!c || (!anew && c.title && c.title !== 'Chat')) return false; c.title = name; return true; });
         return !!(n && record(place, n, 'Opened', true));
       },
       setTilePath(id, path) {
