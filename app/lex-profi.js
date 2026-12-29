@@ -83,6 +83,30 @@
     const m = /\breply_to\s*=\s*"([^"]*)"/.exec(tag || '');
     return m ? m[1].trim().toLowerCase() : undefined;
   }
+  // The tag as the base reads it (lex_client_tag, box_quote.sql; the iPhone's ProfiAnswerParts.head; the cases of all three —
+  // dev-tools/fixtures/client-tag.json): rest — what stands after
+  // «<client_text». → { end: the place after its «>» (0 — it has not come yet), attrs: the attributes but `quote`, quote: the words of
+  // the piece of the message it answers, or null }. `quote` is the last attribute: all that comes after it to the end of the
+  // tag is its words, so a word of the person's there is never a price or a number.
+  function clientTag(rest) {
+    const r = String(rest || '');
+    let gt = r.indexOf('>');
+    if (gt < 0) return { end: 0, attrs: '', quote: null };
+    let attrs = r.slice(0, gt);
+    const m = /^([\s\S]*?)(?:^|\s)quote\s*=\s*(["“«„'])/i.exec(attrs);
+    if (!m) return { end: gt + 1, attrs, quote: null };
+    if (!/["”»“']\s*$/.test(attrs)) {   // a «>» inside the words: the tag ends after a closing sign, before any other tag
+      const far = /^([^<]*?["”»“']\s*)>/.exec(r.slice(0, 4000));
+      if (far) { gt = far[1].length; attrs = r.slice(0, gt); }
+    }
+    let words = attrs.slice(m[0].length);
+    let head = m[1];
+    const tail = /^([\s\S]*["”»“'])\s+(reply_to\s*=\s*["“«][^"”»“«]*["”»])\s*$/i.exec(words);
+    if (tail) { words = tail[1]; head += ` ${tail[2]}`; }
+    words = words.trim().replace(m[2] === '«' ? /»$/ : m[2] === '„' ? /["“”]$/ : m[2] === "'" ? /'$/ : /["”]$/, '')
+      .replace(/&quot;/g, '"').replace(/&laquo;/g, '«').replace(/&raquo;/g, '»').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').trim();
+    return { end: gt + 1, attrs: head, quote: words || null };
+  }
   // The price the tag names (<client_text price="от 2 000">, profi_box_at.sql reads it the same way): { summa, ot } or null.
   function priceAttr(tag) {
     const m = /\bprice="\s*(от\s*)?([0-9][0-9 ]*)[^"]*"/i.exec(tag || '');
@@ -95,14 +119,16 @@
       const at = rest.indexOf('<client_text');
       if (at < 0) break;
       if (at > 0) parts.push({ kind: 'text', text: rest.slice(0, at) });
-      const gt = rest.indexOf('>', at);
-      if (gt < 0) { rest = ''; parts.push({ kind: 'box', text: '', open: true }); break; }
-      const replyTo = replyAttr(rest.slice(at, gt));
-      const price = priceAttr(rest.slice(at, gt));
-      const after = rest.slice(gt + 1);
+      const inner = rest.slice(at + '<client_text'.length);
+      const tag = clientTag(inner);
+      if (!tag.end) { rest = ''; break; }   // the tag is still coming: its card stands once whom and what it answers is known, whole at once
+      const replyTo = replyAttr(tag.attrs);
+      const price = priceAttr(tag.attrs);
+      const piece = tag.quote;
+      const after = inner.slice(tag.end);
       const end = after.indexOf('</client_text>');
-      if (end < 0) { parts.push({ kind: 'box', text: after, open: true, replyTo, price }); rest = ''; break; }
-      parts.push({ kind: 'box', text: after.slice(0, end).trim(), open: false, replyTo, price });
+      if (end < 0) { parts.push({ kind: 'box', text: after, open: true, replyTo, price, piece }); rest = ''; break; }
+      parts.push({ kind: 'box', text: after.slice(0, end).trim(), open: false, replyTo, price, piece });
       rest = after.slice(end + '</client_text>'.length);
     }
     if (rest) {
@@ -2533,7 +2559,12 @@
         if (part.replyTo === '') return null;
         const uid = part.replyTo ? numbers.get(part.replyTo) : sentQuote;
         const t = uid ? withEdit(drawn.get(uid)) : null;
-        return t ? pieceQuote(quoteOfTurn(t, lookOf(uid), data && data.client), !part.replyTo && quotesPart(channelOfAnswer(uid)) ? sentPiece : null) : null;
+        if (!t) return null;
+        // The piece: the words he selected himself for that message, else the ones the tag quotes (box_quote.sql: the window brings
+        // them as they stand in the message); a messenger that quotes no piece — the whole message.
+        const q = quoteOfTurn(t, lookOf(uid), data && data.client);
+        const piece = !quotesPart(channelOfAnswer(uid)) ? null : (uid === sentQuote && sentPiece) || (q.kind === 'voice' || q.kind === 'sticker' ? null : part.piece || null);
+        return pieceQuote(q, piece);
       },
 
       // A press on a quote (В7.37): the sheet of that message over the chat, which does not move — when it
@@ -4467,6 +4498,6 @@
   }
 
   // boxNode — also for the check of a box on a page of its own (dev-tools/check-profi-box.mjs).
-  global.LexProfi = { isChatKey, splitAnswer, createSection, monitorOf, REPORTS, createChat, chatName, newOpId, boxNode, outboxNode, busyNode, busyCommand,
+  global.LexProfi = { isChatKey, splitAnswer, clientTag, createSection, monitorOf, REPORTS, createChat, chatName, newOpId, boxNode, outboxNode, busyNode, busyCommand,
     storedFilesOf, withoutFileMarks, digestOf, voiceTextOf, digestStateOf, ownWords, readOff, listWords, agentWorks };
 })(typeof window !== 'undefined' ? window : globalThis);
