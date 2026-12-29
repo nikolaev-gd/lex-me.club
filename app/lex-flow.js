@@ -1033,8 +1033,10 @@
       body.scrollTop = top;
       slide(before);
       markPicked(false);
-      // A portion came and the list is still shorter than its place: no scroll will ask for the next one.
-      if (cursor && body.clientHeight && body.scrollHeight <= body.clientHeight + 4) loadMore();
+      // A portion came and the list is still shorter than its place: no scroll will ask for the next one. The place is what
+      // scrolls the list: the body of the feed in the sidebar is as tall as its rows, and by it every chat there is was read
+      // at the start and once more at every signal — 396 rows, eight reads (29.12.2026).
+      if (cursor && scrollEl.clientHeight && scrollEl.scrollHeight <= scrollEl.clientHeight + 4) loadMore();
       if (deps.fillTitles) {
         const pending = [...lexItems.values()].filter((it) => it.titlePending);
         if (pending.length) deps.fillTitles(pending);

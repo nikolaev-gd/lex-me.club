@@ -19,7 +19,7 @@
 // own size, and a screen builds its skeleton from the skeletons of its parts. Never a skeleton: the head, the name,
 // the letter of the avatar, the menu, the message box — they are known at the press.
 //
-//   chatRow()            a line of a chat (В7.34): the bar of the name, the last line 60 %, the circle 40 at the right end
+//   chatRow()            a line of a chat (В7.34): the bar of the name, the last line 60 %, as high as the line itself
 //   bubble('in'|'out')   a bubble (В7.1): the person's grey, the one that went out of --lex-bubble-out
 //   bubbles(n)           up to 8 bubbles, in and out by turns, the screen of a chat
 //   plain()              a message without a bubble (В7.13): bars of text
@@ -82,7 +82,7 @@
     const n = root('lex-skel-row');
     const text = make('lex-skel-lines');
     text.append(bar(14, 'is-name'), bar(12, 'is-last'));
-    n.append(text, make('lex-skel-circle is-40'));
+    n.append(text);
     return n;
   }
   function bubble(side) {

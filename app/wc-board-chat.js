@@ -2019,7 +2019,7 @@
         return l;
       };
       if (sub && sub.textContent.trim()) {
-        const tick = row.querySelector('.lex-section-row-subline > .lex-ticks');
+        const tick = row.querySelector('.lex-section-row-marks > .lex-ticks');
         w.appendChild(lastLine(sub, tick ? tick.cloneNode(true) : null));
       } else if (ref.kind !== 'lex' && global.LexFlow && LexFlow.peekTurns) {
         const last = LexFlow.peekTurns(previewOf(ref)).filter((t) => t.text).pop();

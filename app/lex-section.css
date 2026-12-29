@@ -196,19 +196,19 @@
 .lex-section .lex-section-row.has-lead.is-unread::before { top: 31px; left: 0; }
 /* ── В7.34 the line of a chat (lex-section.js chatRow) ─────────────────────────────────────────────────────────
    One part in every list of chats of the page: the sidebar, the drawer, the windows and the blocks of a list, what the search
-   found. Two lines always: the name 600 with its description in grey, or the topic 400; under it the time and the last words. An
-   unread chat has no other weight — its number or its dot says it.
-   The look `right` — variant D «лица справа» of the canvas «Общий список Lex: варианты вида» (Gennady 29.12.2026: «Давай
-   попробуем... Лица справа»): the words from the left edge, the face at the right end, the number or the dot of the chat on its
-   corner, the time first in the second line. People are round; the signs of the rest have no ground, so nothing round
-   stands there but people.
-   The sizes are the iPhone's (ChatRow.swift): the sidebar of a wide window sets smaller ones (--row-*). The ring of the
-   corner is the ground of the row itself: --lex-section-ground (what the list stands on; a list of a block says its own) with
-   --row-wash over it (the pointer, the chosen line). */
+   found. Two lines: the name 600 with its description in grey, or the topic 400; under it the last words. An unread chat has no
+   other weight — its number or its dot says it.
+   The look `inline` — variant H «лицо внутри строки, у имени» of the canvas «Общий список Lex: варианты вида» (Gennady
+   29.12.2026): every word from the left edge; the face of a person, small and round, before the name; the sign of all the rest,
+   by a line and with no ground, before who speaks in the second line. The right end is a column of its own, 36 at least: the
+   time, and under it the number or the dot, with neither — the pin and the ticks. So the words of both lines end at one edge,
+   and nothing in the line moves when a number comes or goes.
+   The two lines have a height of their own (grid-template-rows): a number, a face or no words at all change nothing, and every
+   line of a list is as high as the next. The sizes are the iPhone's (ChatRow.swift); the sidebar of a wide window sets smaller
+   ones (--row-*). --row-wash — the ground the pointer or the choice lays over the line: the grey circle of a letter takes it. */
 .lex-section .lex-section-row.is-chat-line {
-  --lex-row-face: 40px; --lex-row-face-font: 16px; --row-sign: 22px; --row-gap: 12px; --row-pad: 10px;
+  --lex-row-face: 20px; --lex-row-face-font: 12px; --row-sign: 16px; --row-gap: 12px; --row-pad: 10px; --row-lines: 3px;
   --row-title: 16px; --row-title-line: 21px; --row-text: 14px; --row-text-line: 20px;
-  --row-dot-right: 4px; --row-dot-bottom: 5px; --row-dot-edge: -1px;
   --row-wash: transparent;
   align-items: center;
   border-top: 0;
@@ -219,9 +219,12 @@
 .lex-section .lex-section-row.is-chat-line:has(> .lex-section-row-main:focus-visible) { --row-wash: var(--lex-section-hover, rgba(127, 127, 127, .14)); }
 .lex-section .lex-section-row.is-chat-line.is-picked { --row-wash: var(--lex-section-active, rgba(127, 127, 127, .2)); }
 .lex-section .lex-section-row.is-chat-line > .lex-section-row-main {
-  display: flex; align-items: center; gap: var(--row-gap); min-height: 44px; padding: var(--row-pad) 0;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: var(--row-title-line) var(--row-text-line);
+  gap: var(--row-lines) var(--row-gap); align-items: center; align-content: center; min-height: 44px; padding: var(--row-pad) 0;
 }
-.lex-section .lex-section-row.is-chat-line .lex-section-row-top { align-items: baseline; gap: 6px; }
+.lex-section .lex-section-row.is-chat-line > .lex-section-row-main:has(> .lex-section-row-time) { grid-template-columns: minmax(0, 1fr) minmax(36px, auto); }
+.lex-section .lex-section-row.is-chat-line.is-one > .lex-section-row-main { grid-template-rows: var(--row-title-line); }
+.lex-section .lex-section-row.is-chat-line .lex-section-row-top { grid-area: 1 / 1; align-self: baseline; gap: 6px; min-width: 0; }
 .lex-section .lex-section-row.is-chat-line .lex-section-row-title {
   flex: 0 1 auto; font-size: var(--row-title); font-weight: 600; line-height: var(--row-title-line); opacity: 1;
   color: var(--lex-section-fg, var(--fg, inherit));
@@ -236,48 +239,38 @@
 .lex-section .lex-section-row-sep { display: none; }
 .lex-section .lex-section-row.is-chat-line .lex-section-row-muted { align-self: center; margin-right: 0; }
 .lex-section .lex-section-row.is-chat-line .lex-section-row-subline {
-  align-items: baseline; gap: 0; margin-top: 2px; font-size: var(--row-text); line-height: var(--row-text-line);
+  grid-area: 2 / 1; gap: 0; margin: 0; font-size: var(--row-text); line-height: var(--row-text-line);
 }
 .lex-section .lex-section-row.is-chat-line .lex-section-row-subline > * { font-size: inherit; line-height: inherit; }
-.lex-section .lex-section-row.is-chat-line .lex-section-row-time { margin-right: 8px; }
-.lex-section .lex-section-row.is-chat-line .lex-section-row-pin { align-self: center; margin-right: 6px; }
 .lex-section .lex-section-row.is-chat-line .lex-section-row-sub { color: var(--lex-section-faint, var(--fg-faint, rgba(127, 127, 127, .9))); }
 .lex-section .lex-section-row.is-chat-line :is(.lex-section-row-who, .lex-section-row-bot) { color: var(--lex-section-muted, rgba(127, 127, 127, .95)); }
-/* An empty second line keeps the height of its words (only a draft can come there). */
-.lex-section .lex-section-row.is-chat-line .lex-section-row-sub:empty::before { content: '\00a0'; }
-/* The face: the photo or the grey letter in a circle, a sign by a line. A list where every chat is of one agent has none — the
-   right end holds the mark alone. */
+.lex-section .lex-section-row.is-chat-line .lex-section-row-who.is-label { margin-right: 2px; }
+/* The face: the photo or the grey letter in a circle, 8 before the name; the sign, 6 before who speaks (8 before a title that is
+   the name itself). */
 .lex-section-row-face {
-  position: relative; flex: 0 0 auto; display: flex; align-items: center; justify-content: center;
-  width: var(--lex-row-face, 40px); height: var(--lex-row-face, 40px); color: var(--lex-section-muted, rgba(127, 127, 127, .95));
+  flex: 0 0 auto; display: flex; align-items: center; justify-content: center; align-self: center;
+  width: var(--lex-row-face, 20px); height: var(--lex-row-face, 20px); color: var(--lex-section-muted, rgba(127, 127, 127, .95));
 }
+.lex-section-row-top > .lex-section-row-face { margin-right: 2px; }
+.lex-section-row-face:has(> .lex-row-sign) { width: var(--row-sign, 16px); height: var(--row-sign, 16px); }
+.lex-section-row-subline > .lex-section-row-face { margin-right: 6px; }
 .lex-row-sign { display: flex; align-items: center; justify-content: center; }
-.lex-row-sign > .lex-mark { width: var(--row-sign, 22px); height: var(--row-sign, 22px); }
-.lex-row-sign > .lex-row-sign-lex { display: block; width: auto; height: calc(var(--row-sign, 22px) * .78); fill: currentColor; stroke: none; }
-.lex-section-row-face.is-empty { width: auto; height: auto; }
-/* The corner: the number of the person 20 or the dot 10, one of them, in a ring 2 of the ground of the row. */
-.lex-section-row-badge {
-  position: absolute; right: -5px; bottom: -4px; padding: 2px; border-radius: 12px;
-  background: linear-gradient(var(--row-wash, transparent), var(--row-wash, transparent)), var(--lex-section-ground, var(--bg, #fff));
-}
+.lex-row-sign > .lex-mark { width: var(--row-sign, 16px); height: var(--row-sign, 16px); }
+.lex-row-sign > .lex-row-sign-lex { display: block; width: auto; height: calc(var(--row-sign, 16px) * .78); fill: currentColor; stroke: none; }
+/* The right end: the time on the line of the title; under it one mark — the number of the person 20 or the dot 8, which stands on
+   the middle of the number. With no mark the pin and the ticks stand there (as in Telegram, the number takes their place). */
+.lex-section .lex-section-row.is-chat-line .lex-section-row-time { grid-area: 1 / 2; align-self: baseline; justify-self: end; line-height: var(--row-title-line); }
+.lex-section-row-marks { grid-area: 2 / 2; align-self: stretch; display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.lex-section-row-marks:has(> .lex-section-row-badge > :not([hidden])) > :not(.lex-section-row-badge) { display: none; }
+.lex-section .lex-section-row.is-chat-line.is-one .lex-section-row-marks { grid-area: 1 / 2; }
+.lex-section-row-badge { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; min-width: 20px; }
 .lex-section-row-badge:not(:has(> :not([hidden]))) { display: none; }
 .lex-section-row-badge > .lex-section-count { margin: 0; }
 .lex-section-row-badge > .lex-status-dot,
-.lex-section-row-badge > .lex-section-count.is-dot:not([hidden]) { display: block; min-width: 0; width: 10px; height: 10px; margin: 0; padding: 0; }
+.lex-section-row-badge > .lex-section-count.is-dot:not([hidden]) { display: block; min-width: 0; width: 8px; height: 8px; margin: 0; padding: 0; }
 .lex-section-row-badge > .lex-status-dot[hidden] { display: none; }
-/* the dot stands on the edge of the circle of a person (the number, larger, goes 5 and 4 out of it) … */
-.lex-section-row-face:not(.is-empty, :has(> .lex-row-sign)) > .lex-section-row-badge:has(> :is(.lex-status-dot, .is-dot):not([hidden])):not(:has(> .lex-section-count:not(.is-dot):not([hidden]))) {
-  right: var(--row-dot-edge, -1px); bottom: var(--row-dot-edge, -1px);
-}
-/* … and sits closer on a sign: the sign has no edge of a circle to stand on */
-.lex-section-row-face:has(> .lex-row-sign) > .lex-section-row-badge:has(> :is(.lex-status-dot, .is-dot):not([hidden])):not(:has(> .lex-section-count:not(.is-dot):not([hidden]))) {
-  right: var(--row-dot-right, 4px); bottom: var(--row-dot-bottom, 5px);
-}
-/* a number of two digits goes further out: what it lies on stays seen */
-.lex-section-row-badge:has(> .lex-section-count.is-wide:not([hidden])) { right: -10px; }
 /* one mark at a time: the number of the person over the dot of the model */
 .lex-section-row-badge:has(> .lex-section-count:not([hidden])) > .lex-status-dot { display: none; }
-.lex-section-row-face.is-empty > .lex-section-row-badge { position: static; padding: 0; background: none; }
 
 /* The number of the unread (В7.48, lex-section.js count): the yellow of «look here» with the background's
    colour on it, 12/600, digits of one width, 20 high and at least 20 wide, 6 inside at the sides. It stands
@@ -464,8 +457,8 @@
 .lex-astate .lex-astate-word.is-paused { color: var(--lex-section-faint, rgba(127, 127, 127, .8)); }
 .lex-astate .lex-astate-word.is-failed { color: var(--lex-section-danger, #d93a3a); }
 
-/* В7.136 the status dot of a line (lex-section.js statusDot): 6 at the right end of the second line, under the time, 6
-   from the words and from the number of people beside it (8 until 08.12.2026, Gennady: «слишком крупные»). Grey breathes by its opacity alone (1 → .35, 1.4 s; no size, no
+/* В7.136 the status dot of a line (lex-section.js statusDot): 6 at the right end of the second line, under the time; in the line of
+   a chat it is 8 (.lex-section-row-badge). Grey breathes by its opacity alone (1 → .35, 1.4 s; no size, no
    shadow: nothing around it moves) and stands still under «Reduce motion»; yellow — waits for Gennady; blue (--lex-reply, the blue of the palette;
    --accent is near-white in the dark theme) — done and not opened. Gennady, 05.12.2026: «работает серым, ждёт тебя
    жёлтым, выполнено синим». Not scoped to .lex-section: the lines of the board's tiles and of «Today» are the same part. */
@@ -1172,10 +1165,8 @@ html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) 
    the list, out of the scrolling body, 12 from the sides and 8 over and under, as the field in the bar 52 of a wide window.
    Typing keeps the list at its top (lex-flow.js), what it found stands first in the body. In the sidebar of a wide window
    the field stands in the bar (wc-app.css .wc-bar-search) and this place stays hidden.
-   The feed: under the status bar (the body starts at the safe area; the drawer fades what scrolls there, wc-app.css), rows
-   60 (10 over and under), the photo or the face 40, 12 to the words; the name 16/600 one line, the last message 14 --fg-dim
-   one line; at the right the number of a person or the status dot (centred on the row), then ⋯ — a zone 28 × 44, three
-   dots 16 --fg-muted, the menu of the chat. It scrolls on under the pocket to the bottom of the screen (in the cutout round
+   The feed: under the status bar (the body starts at the safe area; the drawer fades what scrolls there, wc-app.css), rows —
+   the line of a chat (В7.34), then ⋯ — a zone 28 × 44, three dots 16 --fg-muted, the menu of the chat. It scrolls on under the pocket to the bottom of the screen (in the cutout round
    the gear the feed is seen going by — Gennady 09.12.2026); its end stands 14 over the pocket (--lex-drawer-bottom, the
    pocket's height, set by wc-app.js). */
 .lex-flow.is-drawer > .lex-flow-search { flex: 0 0 auto; display: flex; padding: calc(env(safe-area-inset-top) + 8px) 12px 8px; }
@@ -1215,7 +1206,7 @@ html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) 
 .lex-flow.is-drawer .lex-flow-body > .lex-flow-found { flex: none; min-height: 0; overflow: visible; padding: 0; }
 .lex-flow.is-drawer.is-search > .lex-flow-body > :not(.lex-flow-found) { display: none; }
 /* The rows of the drawer are the line of a chat (В7.34) from edge to edge of the feed; ⋯ — the three dots of a line
-   (.lex-section-more) in a zone 28 × 44 right of the face, on every row, always seen (Gennady 09.12.2026: «лента всех чатов первой
+   (.lex-section-more) in a zone 28 × 44 at the right end, on every row, always seen (Gennady 09.12.2026: «лента всех чатов первой
    плотности с ⋯»); a row with no menu keeps the place empty. */
 .lex-flow.is-drawer .lex-section-row.is-chat-line { margin: 0; padding: 0; gap: 12px; }
 .lex-flow.is-drawer .lex-section-row > .lex-flow-row-more { flex: 0 0 28px; width: 28px; height: 44px; margin: 0; }
@@ -1229,23 +1220,19 @@ html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) 
    stands on that line too */
 .lex-flow.is-drawer.is-sidebar > .lex-flow-body { padding-left: 0; padding-right: 0; }
 .lex-flow.is-drawer.is-sidebar .lex-search-group { padding-left: 12px; padding-right: 12px; }
-/* The line of a chat in the sidebar (the canvas, board «Mac», D): the face 32, the title 15/20, the second line 13/18, 8 over and
-   under and 12 from the sides, the ground of the pointer with the radius 10. ⋯ comes under the cursor (or the focus) before
-   the face, over the end of the words, which fade there: nothing moves and no face goes. */
+/* The line of a chat in the sidebar (the canvas, board «Mac», H): the face 18, the sign 14, the title 15/20, the second line
+   13/18, 8 over and under and 12 from the sides, the ground of the pointer with the radius 10. ⋯ comes under the cursor (or the
+   focus) in the place of the time, on its line: nothing moves, no word fades, and the number or the dot under it stays. */
 .lex-flow.is-drawer.is-sidebar .lex-section-row.is-chat-line {
-  --lex-row-face: 32px; --lex-row-face-font: 14px; --row-pad: 8px;
+  --lex-row-face: 18px; --row-sign: 14px; --row-pad: 8px;
   --row-title: 15px; --row-title-line: 20px; --row-text: 13px; --row-text-line: 18px;
-  --row-dot-right: 1px; --row-dot-bottom: 2px; --row-dot-edge: -2px;
   position: relative; gap: 0; padding: 0 12px; border-radius: 10px;
 }
 .lex-flow.is-drawer.is-sidebar .lex-section-row > .lex-flow-row-more {
-  position: absolute; right: calc(12px + var(--lex-row-face, 32px) + 4px); top: 50%; width: 28px; height: 44px; margin-top: -22px; display: none; border-radius: 8px; background: transparent;
+  position: absolute; right: 6px; top: calc(var(--row-pad, 8px) + var(--row-title-line, 20px) / 2 - 14px); width: 28px; height: 28px; display: none; border-radius: 8px; background: transparent;
 }
-@media (hover: hover) {
-  .lex-flow.is-drawer.is-sidebar .lex-section-row.is-chat-line:has(> .lex-flow-row-more:not(.is-empty)):is(:hover, :has(> .lex-flow-row-more:focus-visible)) .lex-section-row-words {
-    -webkit-mask-image: linear-gradient(to left, transparent 20px, var(--fg) 44px); mask-image: linear-gradient(to left, transparent 20px, var(--fg) 44px);
-  }
-}
+/* (as wc-app.css shows it: a touch leaves the hover on the row it pressed, ⋯ stands there too) */
+.lex-flow.is-drawer.is-sidebar .lex-section-row.is-chat-line:has(> .lex-flow-row-more:not(.is-empty)):is(:hover, :has(> .lex-flow-row-more:focus-visible)) .lex-section-row-time { visibility: hidden; }
 
 /* ── The chats of the board (zahod 3 of docs/archive/PLAN-HOME-BLOCKS.md; STANDARD.md В7.101) ──────────────────────────────
  * A chat open inside a block (.is-live): its head — ‹ back, the name or the tabs of a merged block, ⋯ — and under it the

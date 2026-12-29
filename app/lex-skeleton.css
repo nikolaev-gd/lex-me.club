@@ -6,7 +6,7 @@
  * one thing moves. Less motion — it stands, it only appears. */
 
 .lex-skel { display: block; animation: lex-skel-in .2s ease-out both; }
-.lex-skel .lex-skel-bar, .lex-skel .lex-skel-circle, .lex-skel .lex-skel-bubble, .lex-skel .lex-skel-order-answer,
+.lex-skel .lex-skel-bar, .lex-skel .lex-skel-bubble, .lex-skel .lex-skel-order-answer,
 .lex-skel.lex-skel-today {
   animation: lex-skel-breathe 1.6s ease-in-out infinite;
   animation-delay: var(--lex-skel-phase, 0ms);
@@ -15,7 +15,7 @@
 .lex-skel .lex-skel { animation: none; }
 /* The bars inside a bubble breathe with the bubble, not twice. */
 .lex-skel .lex-skel-bubble .lex-skel-bar { animation: none; }
-.is-lex-word .lex-skel .lex-skel-bar, .is-lex-word .lex-skel .lex-skel-circle, .is-lex-word .lex-skel .lex-skel-bubble,
+.is-lex-word .lex-skel .lex-skel-bar, .is-lex-word .lex-skel .lex-skel-bubble,
 .is-lex-word .lex-skel .lex-skel-order-answer, .is-lex-word .lex-skel.lex-skel-today { animation: none; }
 @keyframes lex-skel-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes lex-skel-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
@@ -33,11 +33,9 @@
 .lex-skel-bubble .lex-skel-bar + .lex-skel-bar, .lex-skel-plain .lex-skel-bar + .lex-skel-bar,
 .lex-skel-lines .lex-skel-bar + .lex-skel-bar { margin-top: 6px; }
 
-/* A line of a chat (В7.34): the circle 48, the name and the last line 60 %. */
-.lex-skel-row { display: flex; align-items: center; gap: 12px; padding: 12px 0; }
-.lex-skel-row:has(> .lex-skel-circle.is-40) { padding: 10px 0; }
-.lex-skel-circle { flex: 0 0 auto; width: 48px; height: 48px; border-radius: 50%; background: var(--bg-bubble, var(--lex-dark-bubble)); }
-.lex-skel-circle.is-40 { width: 40px; height: 40px; }
+/* A line of a chat (В7.34): the name and the last line 60 %, as high as the line itself — 64, in the sidebar 57. */
+.lex-skel-row { box-sizing: border-box; display: flex; align-items: center; height: 64px; }
+.lex-flow.is-sidebar .lex-skel-row { height: 57px; padding: 0 12px; }
 .lex-skel-lines { flex: 1 1 auto; min-width: 0; }
 .lex-skel-lines .is-name { width: 40%; }
 
@@ -126,6 +124,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .lex-skel, .lex-skel-swap > * { animation-duration: 1ms; }
-  .lex-skel .lex-skel-bar, .lex-skel .lex-skel-circle, .lex-skel .lex-skel-bubble, .lex-skel .lex-skel-order-answer,
+  .lex-skel .lex-skel-bar, .lex-skel .lex-skel-bubble, .lex-skel .lex-skel-order-answer,
   .lex-skel.lex-skel-today, .lex-skel .lex-skel.lex-skel-today, .lex-skel .lex-skel-icon { animation: none; }
 }

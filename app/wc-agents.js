@@ -712,7 +712,7 @@
     }
 
     // ── the first screen: the agents (board AgList) ───────────────────────────────────────────────────────────
-    // A line: the face 48, the name, the time of the last event, the state line (В7.57) and the status dot of the agent
+    // A line: the sign at the name, the time of the last event, the state line (В7.57) and the status dot of the agent
     // as a whole (В7.136, Gennady 05.12.2026 and 15.12.2026: yellow while a chat of it waits for him and its word is unread —
     // opened, it goes; grey while one works, blue while one is unread — LexSection.agentStatus); the bold name while a chat of it is unread. The second line is never empty: the
     // question of a waiting agent (no «Waiting for you:» — the dot says it), what a working one does or did last.

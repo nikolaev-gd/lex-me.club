@@ -5,8 +5,7 @@
 // From the top: the places (rows 44, radius 10, a mark 20 by a line 2 in --fg-faint, the word 15/600 --fg-muted; the place
 // on the screen --bg-active and --fg; a yellow dot 8 at the right when something waits there) — Main, «Ждёт тебя», People,
 // Agents, Docs, then, 8 lower, Gennady's own spaces in their order; a thin line (1, --line); the list of every chat — the
-// feed of the drawer (lex-flow.js; the density of the drawer, В7.34: a row 60, a face 40; the chats of the agents with the
-// agent's face, a square 40 with the radius 10, as in Agents). Nothing else takes a row (Gennady 19.12.2026, variant C of
+// feed of the drawer (lex-flow.js; the line of a chat in the size of the sidebar, В7.34: a row 57). Nothing else takes a row (Gennady 19.12.2026, variant C of
 // the canvas https://claude.ai/artifact/TkF41bTSEZPEbrWw1gfbZb: «убери all, убери search… New space… Settings внизу убери»):
 // the search is a field in the bar 52 over the sidebar, the gear of Settings stands right of it, «New space» is a «+» at the
 // right end of the line while the mouse is over the places (and an item of the menu of every place). No Top up in it.
