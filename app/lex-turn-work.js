@@ -1223,6 +1223,12 @@
   // the backlog, rate = clamp(pending / 0.25 s, 20, 800) characters a second, a budget of real elapsed time; Streamdown —
   // each new word fades in 150 ms): what came is held and let out on requestAnimationFrame at a steady pace, faster when
   // more is waiting; the end lets out all at once; Stop keeps exactly what was shown.
+  // Nothing waits for the pace alone (29.12.2026, Gennady: «слово на экране сразу, как Claude его написал»): the first words
+  // go out on the first frame; what came is out within 0.25 s of its coming (the rate a piece came with holds until it is
+  // out, it does not fall with the backlog; a piece over 200 characters — by RATE_MAX); the last word is whole when it ends a
+  // phrase or nothing was added to it for 0.25 s (the pauses of Opus inside a phrase are up to 0.15 s) — until then it stood
+  // hidden to the end of the answer, 1–3 s after the model had said it. A mark of the markup still being written — the number
+  // of a list, «##», a tag, a bracket — is no word (openEnd): shown bare it stood as text for a frame and the thread jumped.
   // Three looks (Gennady chooses, Settings → «Text while answering», LOOKS): 'words' — word by word, each word fading in;
   // 'lines' — a line of the bubble at a time; 'paras' — whole paragraphs.
   //   pacer({ paint(shown), look, lineChars() }) → { push(full), flush(), hold(), shown(), set(full), busy() }
@@ -1242,7 +1248,21 @@
   const TAU_S = 0.25;
   const RATE_MIN = 20;
   const RATE_MAX = 800;
-  const STALE_MS = 2500;   // a line or a paragraph whose end does not come for so long is let out by words
+  const FIRST_CHARS = 40;  // the budget an answer begins with: its first words do not wait for the pace
+  const TAIL_MS = 250;     // nothing added to the last word for so long: it is whole
+  // a word that ends a phrase is whole at once (the marks of a bold after it too); «1.», «2026.» may be a number going on
+  const PHRASE_END = /(?:^|[^\d])[.!?…»”)]+[*_~`]*$/;
+  // The end of the text is a mark of the markup whose rest is still to come: the marker of a list, a heading or a quote alone in its
+  // line, a box of a task, a tag not closed, a bracket of a link or a source not closed or just closed.
+  const MARK_ALONE = /(?:^|\n)[ \t]*(?:\d{1,9}[.)]|[-*+](?:[ \t]+\[[ xX]?\]?)?|#{1,6}|>+|\|)$/;
+  const TAG_OPEN = /<\/?[A-Za-z][^<>]*$|<\/?$/;
+  const BRACKET_OPEN = /\[[^\]\s]*\]?$|\]\([^)\s]*$/;
+  function openEnd(full) {
+    const tail = full.slice(-200);
+    return MARK_ALONE.test(tail) || TAG_OPEN.test(tail) || BRACKET_OPEN.test(tail);
+  }
+  const STALE_MS = 2500;   // a line or a paragraph whose end does not come for so long is let out by words…
+  const PAUSE_MS = 600;    // …and so is one the model left for something else (a step of the work): nothing came for so long
   const LONG_WORD = 40;    // a «word» longer than this (an address, a code) is not waited for
   const now = () => ((global.performance && performance.now) ? performance.now() : Date.now());
   const raf = (f) => (global.requestAnimationFrame && !(global.document && global.document.hidden)
@@ -1274,7 +1294,7 @@
     const ws = /\s/;
     const limit = from + Math.max(1, Math.floor(budget));
     if (limit >= full.length) {
-      if (ws.test(full[full.length - 1])) return full.length;
+      if (ws.test(full[full.length - 1]) || o.whole) return full.length;
       let back = full.length;
       while (back > from && !ws.test(full[back - 1])) back -= 1;
       if (back > from) return back;
@@ -1283,10 +1303,22 @@
     let back = limit;
     while (back > from && !ws.test(full[back - 1])) back -= 1;
     if (back > from) return back;
-    return o.stale ? limit : -1;   // the budget does not hold the next word yet
+    return o.stale ? signEnd(full, from, limit) : -1;   // the budget does not hold the next word yet
+  }
+  // A cut inside a word never goes through a sign of several units (an emoji, a letter with its accent).
+  function signEnd(full, from, at) {
+    const inside = (i) => i < full.length && (/[\uDC00-\uDFFF\u200D\uFE00-\uFE0F\u0300-\u036F]/.test(full[i]) || full[i - 1] === '\u200D' || /[\uD800-\uDBFF]/.test(full[i - 1])
+      || /^\uD83C[\uDFFB-\uDFFF]/.test(full.slice(i, i + 2)));
+    let i = at;
+    while (i > from && inside(i)) i -= 1;
+    if (i > from) return i;
+    i = at;
+    while (i < full.length && inside(i)) i += 1;
+    return i;
   }
   function pacer(o) {
-    const st = { full: '', shown: 0, budget: 0, last: 0, at: 0, frame: 0, held: false, paintMs: 0, skip: 0, since: 0 };
+    const st = { full: '', shown: 0, budget: FIRST_CHARS, rate: 0, came: 0, last: 0, frame: 0, held: false, paintMs: 0, skip: 0, since: 0 };
+    const rateOf = (pending) => Math.min(RATE_MAX, Math.max(RATE_MIN, pending / TAU_S));
     const lk = o.look || look();
     function emit(to) {
       st.shown = to;
@@ -1302,12 +1334,15 @@
       if (pending <= 0) { st.last = 0; return; }
       const dt = st.last ? Math.min(0.1, Math.max(0, (t - st.last) / 1000)) : 1 / 60;
       st.last = t;
-      const rate = Math.min(RATE_MAX, Math.max(RATE_MIN, pending / TAU_S));
-      st.budget += rate * dt;
+      st.budget += Math.max(st.rate, rateOf(pending)) * dt;
       // A long answer costs more to draw: a frame that drew for long skips the next few, the budget keeps growing.
       if (st.skip > 0) { st.skip -= 1; st.frame = raf(tick); return; }
-      const stale = now() - st.since > STALE_MS;
-      const cut = cutOf(st.full, st.shown, st.budget, { look: lk, lineChars: o.lineChars, stale });
+      const quiet = now() - st.came;
+      const open = openEnd(st.full);
+      const cut = cutOf(st.full, st.shown, st.budget, {
+        look: lk, lineChars: o.lineChars, stale: now() - st.since > STALE_MS || (quiet > PAUSE_MS && !open),
+        whole: !open && (quiet >= TAIL_MS || PHRASE_END.test(st.full.slice(-12))),
+      });
       if (cut > st.shown) {
         st.budget = Math.max(0, st.budget - (cut - st.shown));
         emit(cut);
@@ -1320,8 +1355,10 @@
     return {
       push(full) {
         if (st.held) return;
+        const was = st.full.length;
         st.full = String(full || '');
         if (st.full.length < st.shown) st.shown = 0;
+        if (st.full.length !== was) { st.came = now(); st.rate = rateOf(st.full.length - st.shown); }
         kick();
       },
       flush() {
@@ -1329,7 +1366,7 @@
         if (st.full.length > st.shown) emit(st.full.length);
       },
       hold() { st.held = true; },
-      set(full) { st.full = String(full || ''); st.shown = st.full.length; st.budget = 0; },
+      set(full) { st.full = String(full || ''); st.shown = st.full.length; st.budget = FIRST_CHARS; },
       shown: () => st.full.slice(0, st.shown),
       busy: () => st.full.length > st.shown,
     };

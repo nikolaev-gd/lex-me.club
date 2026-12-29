@@ -622,7 +622,7 @@
     let at0 = (o && Number.isFinite(o.at)) ? o.at : now();
     if (o && o.fromInput && now() - lastInputAt <= SPEED_TAP_MS) at0 = lastInputAt;
     const a = { rids: [], visibleAt: null, over: false };
-    if (!speed.on) return { visible() {}, fresh() {}, fail() {}, get open() { return false; } };
+    if (!speed.on) return { at: at0, visible() {}, fresh() {}, fail() {}, drop() {}, get open() { return false; } };
     liveActs.add(a);
     const close = (ok, detail, at) => {
       if (a.over) return;
@@ -637,8 +637,11 @@
         detail: detail == null ? null : { why: String(detail).slice(0, 120) }, rids: a.rids.slice(),
       }));
     };
-    a.cap = setTimeout(() => close(null, 'not fresh in 30 s'), SPEED_ACT_MAX_MS);
+    // o.drops — not over in time, it leaves no row (the first word of an answer the model thinks over: nobody's fault)
+    const drop = () => { if (a.over) return; a.over = true; clearTimeout(a.cap); liveActs.delete(a); };
+    a.cap = setTimeout(() => { if (o && o.drops) drop(); else close(null, 'not fresh in 30 s'); }, SPEED_ACT_MAX_MS);
     return {
+      at: at0,   // its start, for another action of the same press
       visible() { if (a.over || a.seen) return; a.seen = true; afterFrame((t) => { if (a.visibleAt == null) a.visibleAt = t; }); },
       // at — the moment it was fresh, when known before now (the last request of a return); else the next frame.
       fresh(ok, detail, at) {
@@ -648,6 +651,7 @@
         afterFrame((t) => { if (a.visibleAt == null) a.visibleAt = t; close(ok !== false, detail); });
       },
       fail(detail) { close(false, detail); },
+      drop,   // there was nothing to time (an answer stopped before its first word): no row
       get open() { return !a.over && !a.ending; },
     };
   }

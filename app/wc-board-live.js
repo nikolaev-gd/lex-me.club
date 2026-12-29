@@ -95,7 +95,7 @@
   const SPARE_OLD_MS = 1800000;     // one that waited longer is made anew (the sections and the settings it started with)
   const PASSED_MS = 1500;           // a chat left sooner was passed by, not read: its frame may take the next one
   const WARM_SHOW_MS = 150;         // a chat opening in a ready frame is seen when it is drawn, or after this with its look of waiting
-  const WARM_LATE_MS = 450;         // … and after this as it stands, whatever is in it
+  const WARM_LATE_MS = 450;         // … and after this with the grey bubbles put there for it (wc-app.js embedGrey)
   const FEED_LATE_MS = 5000;        // a chat whose opening is over and whose messages never came stands all the same after this
   const LAY_FRAMES = 2;             // a frame shown at another size is seen once its chat stands still for this many frames
   const LAY_MAX = 12;               // … at most this many frames later
@@ -289,8 +289,9 @@
       if (f.lay) { whenStill(f, () => { f.lay = false; reveal(f); }); return; }
       f.el.classList.add('is-ready');
       f.el.style.pointerEvents = '';
-      // the chat it takes the place of goes in the same step (stay): both transparent, they are never seen together
-      for (const x of frames.values()) if (x.stays && x !== f) { x.el.style.visibility = 'hidden'; stay(x, false); }
+      // the chat it takes the place of goes in the same step (stay): both transparent, they are never seen together. That one
+      // alone: a chat of another block that comes up meanwhile takes nobody's place.
+      for (const x of frames.values()) if (x.stays && x !== f && sameBox(x.box, f.box)) { x.el.style.visibility = 'hidden'; stay(x, false); }
       // (from the next frames on its opacity fades again: the tile taken in the hand, wc-app.css .is-lifting)
       requestAnimationFrame(() => requestAnimationFrame(() => { if (f.el.classList.contains('is-ready')) f.el.classList.add('is-up'); }));
     }
@@ -622,7 +623,10 @@
       if (first) {
         const look = () => {
           if (!mine() || f.ready || (f.host && f.host.querySelector(':scope > .lex-live-wait'))) return;
-          if (hasLook(f) || performance.now() - f.askedAt > WARM_LATE_MS) reveal(f); else requestAnimationFrame(look);
+          const late = performance.now() - f.askedAt > WARM_LATE_MS;
+          // Not drawn yet (a busy machine): its place says so — the grey bubbles, never an empty place (Gennady 29.12.2026).
+          if (late && !hasLook(f) && typeof app.embedGrey === 'function') { try { app.embedGrey(true); } catch (_) { /* the frame is going */ } }
+          if (late || hasLook(f)) reveal(f); else requestAnimationFrame(look);
         };
         f.warmTimer = setTimeout(look, WARM_SHOW_MS);
       }
@@ -633,7 +637,13 @@
         // Opened something that draws no feed of its own (a new chat, the screen «Ждёт тебя»): it stands all the same. The
         // messages of an order are drawn after its opening is over ('waits'): it is not shown empty before them.
         if (!f.ready && how !== 'waits') madeReady(f, null);
-        else if (!f.ready) f.lateTimer = setTimeout(() => { if (mine() && !f.ready) madeReady(f, null); }, FEED_LATE_MS);
+        else if (!f.ready) {
+          f.lateTimer = setTimeout(() => {
+            if (!mine() || f.ready) return;
+            try { if (app.embedGrey) app.embedGrey(false); } catch (_) { /* the frame is going */ }
+            madeReady(f, null);
+          }, FEED_LATE_MS);
+        }
         f.standsRef = idOf(ref);
         settle(f);
         seek(f.slot);
@@ -1089,7 +1099,8 @@
     // drawn, or WARM_SHOW_MS). It takes no press and no keys, and its visit is over (paintShown).
     const unseen = (f) => !f.el.classList.contains('is-ready');
     // Its place on the layer: the same as the one it was drawn at last (box).
-    const samePlace = (f, q, L) => !!f.box && Math.abs(q.r.left - L.left - f.box.x) < 2 && Math.abs(q.r.top - L.top - f.box.y) < 2 && Math.abs(q.W - f.box.W) < 2 && Math.abs(q.H - f.box.H) < 2;
+    const sameBox = (a, b) => !!a && !!b && Math.abs(a.x - b.x) < 2 && Math.abs(a.y - b.y) < 2 && Math.abs(a.W - b.W) < 2 && Math.abs(a.H - b.H) < 2;
+    const samePlace = (f, q, L) => sameBox(f.box, { x: q.r.left - L.left, y: q.r.top - L.top, W: q.W, H: q.H });
     function stayers(rows, L) {
       const now = performance.now();
       const comes = rows.filter((q) => q.r && (q.newSize || (unseen(q.f) && ((q.f.warm && !q.f.ready) || q.f.lay) && now - q.f.askedAt < WARM_LATE_MS + 50)) && !q.f.host.querySelector(':scope > .lex-live-wait'));

@@ -283,9 +283,12 @@
     return { model: stored.knobDictationModel, knobs: (C && C.dictationKnobs) ? C.dictationKnobs(stored) : {} };
   }
 
+  const KNOBS_WANTED = KNOB_KEYS.map(scoped).concat(['voiceNamesByProvider_' + SCOPE, 'activeVoiceModelId_' + SCOPE, 'voiceThinkingModelId_' + SCOPE]);
+  // What a send reads of the settings (runSend: the model, the prompt, the knobs) stands in memory: the message goes with the press,
+  // not after the drawing of its bubble (WcStore.hot).
+  if (typeof WcStore.hot === 'function') WcStore.hot(['activeModelId_' + SCOPE, 'activeChatPromptId', ...KNOBS_WANTED]).catch(() => { /* read at the send, as before */ });
   async function readKnobs() {
-    const wanted = KNOB_KEYS.map(scoped).concat(['voiceNamesByProvider_' + SCOPE, 'activeVoiceModelId_' + SCOPE, 'voiceThinkingModelId_' + SCOPE]);
-    const res = await WcStore.get(wanted);
+    const res = await WcStore.get(KNOBS_WANTED);
     const tk = (k) => res[scoped(k)];
     // The voice name is not a knob but a map keyed by provider: one account
     // can prefer a different voice on each, and a flat value would overwrite

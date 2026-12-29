@@ -877,10 +877,12 @@
     for (let i = 0; i < want.length; i++) {
       let have = i < cur.childNodes.length ? cur.childNodes[i] : null;
       const w = want[i];
-      // A piece that finished fading is words of the text before it now (fade): it goes, and what follows it is matched.
-      while (have && isFading(have) && keyOf(have) !== keyOf(w) && !fadingKeys.has(keyOf(have)) && have.nextSibling && isFading(have.nextSibling)) {
-        const nx = have.nextSibling; cur.removeChild(have); have = nx;
-      }
+      // A piece that finished fading is words of a text now (fade): it goes, and what follows it is matched.
+      while (have && isFading(have) && !fadingKeys.has(keyOf(have))) { const nx = have.nextSibling; cur.removeChild(have); have = nx; }
+      // Those words are a text of their own when no text stood before them — at the beginning of a line, after a bold: it goes
+      // in before what stands (29.12.2026). Laid onto its neighbour it made that one and all after it anew: words that still
+      // faded in began again.
+      if (have && have.nodeType === 1 && w.nodeType === 3 && (isFading(have) || (want[i + 1] && want[i + 1].nodeName === have.nodeName))) { cur.insertBefore(w, have); continue; }
       // A slot of a part of the turn (into, __lexSlots) that is new here goes in before what stands; one that is gone
       // goes out: the blocks around it stay the nodes they are, never laid onto their neighbours.
       const slotW = w.nodeType === 1 && w.classList && w.classList.contains('lex-md-slot');

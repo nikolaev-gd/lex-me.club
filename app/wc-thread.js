@@ -1379,6 +1379,11 @@
   function showWords(entry, shown, o) {
     entry.shown = shown;
     if (!shown) return;
+    // The first words of this answer stand on the screen (the watch of speed: wc-app.js, wordActs).
+    if (!entry.worded && shown.trim()) {
+      entry.worded = true;
+      if (hooks.onFirstWords) for (const [id, e] of live) if (e === entry) { hooks.onFirstWords(id); break; }
+    }
     const w = works.get(entry.turn);
     if (w) w.text();
     const opts = { streaming: true, fadeMs: o && o.fadeMs };

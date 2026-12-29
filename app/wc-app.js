@@ -628,6 +628,11 @@
     return bubbles ? L.bubbles(L.MAX_BUBBLES) : L.list(L.plain, 3);
   }
   function pressFailed() { if (pressLadder) pressLadder.fail(); }
+  // The grey bubbles of a chat pressed whose own drawing is late (a busy machine; the page that holds this frame asks:
+  // wc-board-live.js ask, WARM_LATE_MS): they stand till it is drawn (paintConversation).
+  let greyNow = null;
+  let greyOf = null;     // the place asked for last (embedOpen)
+  function greyGone() { if (greyNow) { greyNow.remove(); greyNow = null; } }
   function endVisit() {
     const v = visit;
     visit = null;
@@ -699,6 +704,7 @@
   // Прочитанную беседу — на экран. Общий у открытия беседы и у сверки ленты
   // после голосового разговора.
   function paintConversation(r, opts) {
+    greyGone();
     if (global.LexMotionWatch) global.LexMotionWatch.act('open-chat');
     resetMoney();
     // A news paints its source into the bar again as it is drawn (newsHead); any other chat has none.
@@ -7516,6 +7522,7 @@
   }
   // The send of a turn → its record of speed, until the server takes the turn (STREAM_SERVER_TURN) or it fails.
   const sendActs = new Map();
+  const wordActs = new Map();   // requestId → { act: 'first_word', opId }
 
   // The profile of a chat (LexChatProfile): where its arrow and its held arrow send.
   function profileOfChat(chat) {
@@ -7914,7 +7921,12 @@
     WcComposer.refresh();
 
     const requestId = nextRequestId();
-    if (act) sendActs.set(requestId, act);
+    if (act) {
+      sendActs.set(requestId, act);
+      // From the same press until the first words of the answer are on the screen, with the op of the turn: its call has the
+      // model's own time, the rest of the wait is Lex's (dev-tools/skorost-otveta.py).
+      wordActs.set(requestId, { act: global.LexBusy.speed.act('first_word', { at: act.at, drops: true }), opId });
+    }
     state.requestId = requestId;
     // The line of a reply goes with this message and leaves the box.
     const replyNow = state.conversationId === EM_QUESTIONS_KEY ? reply : null;
@@ -10705,6 +10717,7 @@
       onStopCurrent: () => { stopFromField(state.requestId); },
       // Delete of a message that waits behind the answer (chat_queue.sql lex_queue_drop).
       onDropQueued: (op) => { dropQueued(op); },
+      onFirstWords: (id) => { const a = wordActs.get(id); if (a) { wordActs.delete(id); a.act.fresh(true, a.opId); } },
       onSendNowQueued: (op) => { sendNowQueued(op); },
       // The thread got its first word or was cleared: the main page gives way or comes back.
       onEmpty: paintHome,
@@ -10887,6 +10900,12 @@
       }
       if (msg.type === 'STREAM_BUSY') onBusy(msg);
       // The record of speed of a send: the server took the turn (the head of its answer), or the turn failed.
+      // Over with no word on the screen (an error, a Stop before it, a message put behind an answer): nothing to time.
+      if (wordActs.has(msg.requestId) && (msg.type === 'STREAM_ERROR' || msg.type === 'STREAM_QUEUED' || msg.type === 'STREAM_DONE')) {
+        const a = wordActs.get(msg.requestId);
+        // the end still draws the words it held: a moment for them
+        setTimeout(() => { if (wordActs.delete(msg.requestId)) a.act.drop(); }, 1000);
+      }
       if (sendActs.has(msg.requestId)) {
         const a = sendActs.get(msg.requestId);
         if (msg.type === 'STREAM_SERVER_TURN' || msg.type === 'STREAM_CHUNK' || msg.type === 'STREAM_DONE') { sendActs.delete(msg.requestId); a.fresh(true, 'server took it'); }
@@ -11099,6 +11118,8 @@
       embedQuiet = !!(place && place.quiet);
       if (!embed || !place) return;
       embedWait(null);
+      greyGone();
+      greyOf = place;
       // The first chat of a frame started ahead, or the next one of a frame taken for another place: nobody sees the frame
       // until this chat is drawn, and it says so ('ready', paintConversation).
       if (place.first) {
@@ -11164,6 +11185,19 @@
     },
     // The page took the numbers of the unread (takeUnread): the chat here holds its unread answer, if it opened before them.
     embedUnread: () => { if (embed && global.WcThread && global.WcThread.answersAgain) global.WcThread.answersAgain(); },
+    // on — the chat asked for is not drawn yet and its place would be seen empty: the feed of the chat before goes, the grey
+    // bubbles come (a chat of Lex — the lines of its answers).
+    embedGrey: (on) => {
+      const turns = document.getElementById('wc-turns');
+      if (!on) { greyGone(); return; }
+      if (!embed || embedStood || greyNow || !turns || !global.LexSkeleton || turns.querySelector('[class*="lex-skel"]')) return;
+      WcThread.clear();
+      const empty = document.getElementById('wc-empty');
+      if (empty) empty.hidden = true;
+      const key = String((greyOf && greyOf.chatKey) || '');
+      greyNow = chatSkeleton(!!(greyOf && greyOf.order) || /^__lex_(folder|profi)/.test(key));
+      if (greyNow) turns.appendChild(greyNow);
+    },
     embedWaits: () => !!embedLater,
     embedShown: (on) => {
       if (!embed) return;

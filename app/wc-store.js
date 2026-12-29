@@ -74,7 +74,27 @@
     };
   }
 
+  // ── Settings kept in memory ────────────────────────────────────────────────
+  // A read of IndexedDB answers in a task of its own: after a press the browser drew the new bubble first, and the message
+  // went to the server 0.1–0.2 s later for the sake of five settings (29.12.2026). The keys named by hot() stand in memory once
+  // read, and a get of such keys alone answers at once. They are kept true by the word every reader gets: the writes of the
+  // other windows (the channel) and of this one — from the call of a write until its end the key is read from the base.
+  const kept = new Map();   // key → { has, value, writing, n }
+  const cool = (keys) => keys.forEach((k) => { const h = kept.get(k); if (h) { h.has = false; h.writing += 1; h.n += 1; } });
+  const wrote = (keys) => keys.forEach((k) => { const h = kept.get(k); if (h) h.writing = Math.max(0, h.writing - 1); });
+  function keep(changes) {
+    Object.keys(changes).forEach((k) => {
+      const h = kept.get(k);
+      if (!h) return;
+      h.n += 1;
+      h.has = h.writing === 0;   // another write of it is on its way: the base says what stands
+      h.value = h.has ? changes[k].newValue : undefined;
+    });
+  }
+  const copyOf = (v) => (v && typeof v === 'object' ? structuredClone(v) : v);   // as the base gives it: nobody's own to change
+
   function deliver(changes, alsoRemote) {
+    keep(changes);
     // Snapshot first: a subscriber that unsubscribes itself while being called
     // would otherwise make the iterator skip whoever came after it.
     Array.from(subs).forEach((fn) => {
@@ -95,8 +115,21 @@
   }
 
   const WcStore = {
+    // The keys a press must not wait for (above); read into memory now.
+    hot(keys) {
+      const list = normalizeKeys(keys);
+      list.forEach((k) => { if (!kept.has(k)) kept.set(k, { has: false, value: undefined, writing: 0, n: 0 }); });
+      return WcStore.get(list);
+    },
+
     get(keys) {
       const list = normalizeKeys(keys);
+      if (list.length && list.every((k) => kept.has(k) && kept.get(k).has)) {
+        const now = {};
+        list.forEach((k) => { const v = kept.get(k).value; if (v !== undefined) now[k] = copyOf(v); });
+        return Promise.resolve(now);
+      }
+      const was = new Map(list.filter((k) => kept.has(k)).map((k) => [k, kept.get(k).n]));
       return openDb().then((db) => new Promise((resolve, reject) => {
         const out = {};
         const t = db.transaction(STORE, 'readonly');
@@ -105,7 +138,11 @@
           const r = st.get(k);
           r.onsuccess = () => { if (r.result !== undefined) out[k] = r.result; };
         });
-        t.oncomplete = () => resolve(out);
+        t.oncomplete = () => {
+          // nothing wrote the key while it was read: what was read stands
+          was.forEach((n, k) => { const h = kept.get(k); if (h && h.n === n && h.writing === 0) { h.value = copyOf(out[k]); h.has = true; } });
+          resolve(out);
+        };
         t.onerror = () => reject(t.error);
       }));
     },
@@ -117,9 +154,11 @@
     },
 
     set(items) {
+      const names = Object.keys(items);
+      cool(names);
       return tx('readwrite', (st) => {
-        Object.keys(items).forEach((k) => st.put(items[k], k));
-      }).then(() => { deliver(changesFor(items), true); });
+        names.forEach((k) => st.put(items[k], k));
+      }).finally(() => wrote(names)).then(() => { deliver(changesFor(items), true); });
     },
 
     // Все имена, что сейчас лежат в базе. Нужен ровно одному вызывателю —
@@ -137,7 +176,9 @@
 
     remove(keys) {
       const list = normalizeKeys(keys);
+      cool(list);
       return tx('readwrite', (st) => { list.forEach((k) => st.delete(k)); })
+        .finally(() => wrote(list))
         .then(() => {
           const out = {};
           list.forEach((k) => { out[k] = { newValue: undefined }; });
@@ -153,13 +194,16 @@
 
     // Written and removed without a word to the subscribers or the other tabs.
     putQuiet(items) {
+      const names = Object.keys(items);
+      cool(names);
       return tx('readwrite', (st) => {
-        Object.keys(items).forEach((k) => st.put(items[k], k));
-      });
+        names.forEach((k) => st.put(items[k], k));
+      }).finally(() => wrote(names));
     },
     removeQuiet(keys) {
       const list = normalizeKeys(keys);
-      return tx('readwrite', (st) => { list.forEach((k) => st.delete(k)); });
+      cool(list);
+      return tx('readwrite', (st) => { list.forEach((k) => st.delete(k)); }).finally(() => wrote(list));
     },
 
     subscribe(fn) {
