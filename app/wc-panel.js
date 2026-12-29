@@ -4,10 +4,12 @@
 //
 // From the top: the places (rows 44, radius 10, a mark 20 by a line 2 in --fg-faint, the word 15/600 --fg-muted; the place
 // on the screen --bg-active and --fg; a yellow dot 8 at the right when something waits there) — Main, «Ждёт тебя», People,
-// Agents, Docs, then, 8 lower, Gennady's own spaces in their order and «New space»; the label «All» (В7.58); the list of
-// every chat — the feed of the drawer (lex-flow.js, its first row is the search, В7.147; the density of the drawer, В7.34:
-// a row 60, a face 40; the chats of the agents with the agent's face, a square 40 with the radius 10, as in Agents). At the
-// bottom, fixed, «Settings» with the gear, the list fading 24 over it. No Top up anywhere in it (Settings has it).
+// Agents, Docs, then, 8 lower, Gennady's own spaces in their order; a thin line (1, --line); the list of every chat — the
+// feed of the drawer (lex-flow.js; the density of the drawer, В7.34: a row 60, a face 40; the chats of the agents with the
+// agent's face, a square 40 with the radius 10, as in Agents). Nothing else takes a row (Gennady 19.12.2026, variant C of
+// the canvas https://claude.ai/artifact/TkF41bTSEZPEbrWw1gfbZb: «убери all, убери search… New space… Settings внизу убери»):
+// the search is a field in the bar 52 over the sidebar, the gear of Settings stands right of it, «New space» is a «+» at the
+// right end of the line while the mouse is over the places (and an item of the menu of every place). No Top up in it.
 //
 // The ground of the window, no line. 320 wide by default, dragged by its edge 240–480 (a handle 8), a double click — 320.
 // This device keeps it (localStorage `lexSidebar` = { open, width }; the first start reads `lexRailPinned` of the rail of
@@ -19,12 +21,16 @@
 // is carried; a press on the button pins it.
 //
 // A place: a press shows it; held and moved 6 px — carried onto a block (its main block stands there, wc-places.js); ⋯ under
-// the mouse and the right click — its menu (Rename; Delete for an own space, Hide for a built in one; the row «New space»
-// has «Show …» for each place hidden). A row of All: a press opens its chat in the block picked; moved 6 px — carried onto
+// the mouse and the right click — its menu (Rename; Delete for an own space, Hide for a built in one; then «New space» and
+// «Show …» for each place hidden). A row of All: a press opens its chat in the block picked; moved 6 px — carried onto
 // a block; its menu is the menu of its chat with «Open on the right» and «Open below» (lex-chat-menu.js extra).
 //
 // create(deps) — deps:
 //   root, toggle, edge       #wc-panel, the button of the sidebar, the left edge of the window (8, under the bar)
+//   search, find, gear       in the bar: the place of the field of the search (#wc-bar-search), the loupe of the folded
+//                            sidebar (#wc-bar-find), the gear of Settings (#wc-bar-gear)
+//   searchFocus()            the field takes the keys (lex-flow.js searchFocus)
+//   holding()                the search is open with words: a slid out sidebar does not go meanwhile
 //   on()                     the window is wide (the sidebar stands, not the drawer)
 //   places()                 [{ key, name, mark (paths), own, dot }] in their order
 //   current()                the key of the place on the screen
@@ -35,7 +41,7 @@
 //   menuOpen()               a menu of the page is open (the sidebar does not go meanwhile)
 //   carrying()               a thing is carried now
 //   onState({ open, width, peek })  the sidebar changed (the page lays its blocks right of it)
-// gives: el, allHost (the feed of All goes in), scroller, paint(), state, setOpen(on), toggle(), peek(on)
+// gives: el, allHost (the feed of All goes in), scroller, paint(), state, setOpen(on), toggle(), peekNow(), findNow()
 (function (global) {
   'use strict';
 
@@ -48,8 +54,13 @@
   const PEEK_OUT_MS = 350;
   const EDGE = 8;
   const BAR = 52;
+  // The sidebar folded and unfolded by its button (⌘B), and its width reset by a double click: a transition, not a jump
+  // (19.12.2026, the rule T of check-states.mjs: moving within 100 ms, three frames at least, at its end within 600 ms) —
+  // the time and the curve of the glide of the blocks (lex-blocks.js GLIDE_MS): it plays after the heavy frame of the press,
+  // so it may start at once — 6 % of the way in the first frame, at most half in a frame of 50 ms.
+  const SLIDE_MS = 260;
+  const EASE = 'cubic-bezier(.2, 0, .2, 1)';
   const MORE_D = ['M5 12h.01', 'M12 12h.01', 'M19 12h.01'];
-  const GEAR = ['M10.08 4.34 L11.01 2.45 L12.99 2.45 L13.92 4.34 L16.06 5.22 L18.05 4.55 L19.45 5.95 L18.78 7.94 L19.66 10.08 L21.55 11.01 L21.55 12.99 L19.66 13.92 L18.78 16.06 L19.45 18.05 L18.05 19.45 L16.06 18.78 L13.92 19.66 L12.99 21.55 L11.01 21.55 L10.08 19.66 L7.94 18.78 L5.95 19.45 L4.55 18.05 L5.22 16.06 L4.34 13.92 L2.45 12.99 L2.45 11.01 L4.34 10.08 L5.22 7.94 L4.55 5.95 L5.95 4.55 L7.94 5.22 Z', 'M8.9 12a3.1 3.1 0 1 0 6.2 0a3.1 3.1 0 1 0 -6.2 0'];
 
   // The state this device keeps: { open, width }. The rail of before kept only «pinned» (`lexRailPinned` '1' / '0'):
   // read once, as the sidebar open or folded, and removed.
@@ -73,6 +84,7 @@
     const root = deps.root;
     const state = readState();
     let peek = false;
+    let finding = false;   // slid out by the loupe or ⌘K: the field stands in the bar over it (a slide by the mouse keeps the bar)
     let peekTimer = 0;
     let resizing = false;
 
@@ -80,18 +92,31 @@
     root.setAttribute('aria-label', 'Sidebar');
     const scroller = make('div', 'wc-panel-scroll');
     const placesBox = make('div', 'wc-panel-places');
-    const allLabel = make('div', 'wc-panel-label', 'All');
+    // the line between the places and the chats; at its right end the «+» of a new space, shown while the mouse is over
+    // the places or the line (a zone 44, a plate 24 with the radius 8, cut out of the line by the ground)
+    const line = make('div', 'wc-panel-line');
+    const plus = make('button', 'wc-panel-plus');
+    plus.type = 'button';
+    plus.title = 'New space';
+    plus.setAttribute('aria-label', 'New space');
+    const plusPlate = make('span');
+    plusPlate.appendChild(S.markSvg(S.PAGE_MARKS.plus, 16, 2));
+    plus.appendChild(plusPlate);
+    plus.addEventListener('click', () => { dropPeek(); if (deps.onNewSpace) deps.onNewSpace(); });
+    line.append(make('i'), plus);
+    const top = make('div', 'wc-panel-top');
+    top.append(placesBox, line);
     const allHost = make('div', 'wc-panel-all');
-    scroller.append(placesBox, allLabel, allHost);
-    const foot = make('div', 'wc-panel-foot');
-    const settings = row('is-settings', GEAR, 'Settings', () => { dropPeek(); if (deps.onSettings) deps.onSettings(); });
-    foot.appendChild(settings);
+    scroller.append(top, allHost);
     const handle = make('div', 'wc-panel-handle');
     handle.title = 'Drag to resize · double-click to reset';
     handle.setAttribute('role', 'separator');
     handle.setAttribute('aria-orientation', 'vertical');
     handle.appendChild(make('i'));
-    root.replaceChildren(scroller, foot, handle);
+    root.replaceChildren(scroller, handle);
+    // ── the bar 52: the gear of Settings and the loupe of the folded sidebar (the field itself is lex-flow's) ──
+    if (deps.gear) deps.gear.addEventListener('click', () => { dropPeek(); if (deps.onSettings) deps.onSettings(); });
+    if (deps.find) deps.find.addEventListener('click', () => findNow());
 
     function row(cls, paths, word, onClick) {
       const b = make('button', `wc-panel-row ${cls || ''}`.trim());
@@ -140,11 +165,7 @@
         b.addEventListener('pointerdown', (e) => { if (!e.button && deps.press) deps.press(e, { place: p.key }, b); });
         rows.push(b);
       }
-      if (!ownStarted) rows.push(make('div', 'wc-panel-gap'));
-      const nw = row('is-place is-new', S.PAGE_MARKS.plus, 'New space', () => { dropPeek(); if (deps.onNewSpace) deps.onNewSpace(); });
-      nw.appendChild(moreOf((anchor) => openMenu('__new__', anchor)));
-      nw.addEventListener('contextmenu', (e) => { e.preventDefault(); openMenu('__new__', nw); });
-      rows.push(nw);
+      plus.hidden = !deps.onNewSpace;
       placesBox.replaceChildren(...rows);
     }
     let menuUp = false;
@@ -178,6 +199,7 @@
       root.hidden = !on;
       root.classList.toggle('is-folded', on && !state.open);
       root.classList.toggle('is-peek', on && !state.open && peek);
+      if (!peek) finding = false;
       root.style.width = `${state.width}px`;
       if (deps.toggle) {
         deps.toggle.hidden = !on;
@@ -188,7 +210,8 @@
         deps.toggle.setAttribute('aria-label', t);
       }
       if (deps.edge) deps.edge.hidden = !on || state.open;
-      if (deps.onState) deps.onState({ open: on && state.open, width: state.width, peek: on && !state.open && peek });
+      for (const n of [deps.search, deps.find, deps.gear]) if (n) n.hidden = !on;
+      if (deps.onState) deps.onState({ open: on && state.open, width: state.width, peek: on && !state.open && peek, finding: on && !state.open && peek && finding });
     }
     function setOpen(on) {
       state.open = !!on;
@@ -197,21 +220,95 @@
       writeState(state);
       apply();
     }
+    // Folded or unfolded: the flow of the window changes at once and the blocks glide from where they stood to their new
+    // boxes (lex-blocks.js slideBack, told by 'lex-place-glide' right before), drawn once at their new size; the sidebar
+    // itself goes out to the left (or comes in) by its left of the same time and curve — on the main thread as the blocks,
+    // not by a transform of the compositor, which ran ahead of them in a long first frame (the tester 19.12.2026: a gap of
+    // 135 between the edge and the first block) — so its edge and the first block's move together (.is-sliding keeps the look of the open sidebar while it goes). At the end the folded one is the
+    // card that slides out (no transition of that switch: .is-resizing). A slid out sidebar pinned by the button stands at
+    // once (it is on the screen already); less motion — at once.
+    let slideTimer = 0;
+    const lessMotion = () => !!(global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    function slideEnd() {
+      clearTimeout(slideTimer);
+      slideTimer = 0;
+      slideRun = null;
+      root.classList.add('is-resizing');
+      root.classList.remove('is-sliding');
+      root.style.transition = '';
+      root.style.left = '';
+      // the switch to the folded card goes without its transition (.is-resizing) through the next frame, not by a layout of
+      // the whole page forced here (the method 19.12.2026: 34 ms in the handler of transitionend, a frame of 270 ms)
+      requestAnimationFrame(() => requestAnimationFrame(() => { if (!resizing && !slideTimer) root.classList.remove('is-resizing'); }));
+    }
+    function slideTo(open) {
+      open = !!open;
+      // pressed again while it goes: from where it stands now, not from its end
+      let fromX = null;
+      if (slideTimer) {
+        fromX = parseFloat(getComputedStyle(root).left);
+        if (!Number.isFinite(fromX)) fromX = null;
+        slideEnd();
+      }
+      if (open === state.open) return;
+      if (lessMotion() || !(deps.on && deps.on()) || (open && peek)) { setOpen(open); return; }
+      const w = state.width;
+      document.dispatchEvent(new CustomEvent('lex-place-glide', { detail: { ms: SLIDE_MS, ease: EASE } }));
+      root.classList.add('is-resizing');
+      if (!open) root.classList.add('is-sliding');
+      setOpen(open);
+      root.style.left = `${fromX != null ? fromX : open ? -w : 0}px`;
+      document.dispatchEvent(new CustomEvent('lex-place-moved'));
+      void root.offsetWidth;
+      root.classList.remove('is-resizing');
+      // it plays in the frame after the press, with the blocks (lex-blocks.js slidePlay: the press's frame is the heavy one),
+      // and ends when its transition ends — a timer from the press cut its last third (the tester 19.12.2026)
+      const token = {};
+      slideRun = token;
+      slideTimer = setTimeout(slideEnd, SLIDE_MS + 600);
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (slideRun !== token) return;
+        root.style.transition = `left ${SLIDE_MS}ms ${EASE} -16ms`;
+        root.style.left = `${open ? 0 : -w}px`;
+        clearTimeout(slideTimer);
+        slideTimer = setTimeout(slideEnd, SLIDE_MS + 120);
+      }));
+    }
+    let slideRun = null;
+    root.addEventListener('transitionend', (e) => { if (e.target === root && e.propertyName === 'left' && slideTimer) slideEnd(); });
     function peekIn() {
       if (state.open || !(deps.on && deps.on())) return;
       clearTimeout(peekTimer);
       if (peek) return;
       peekTimer = setTimeout(() => { peek = true; apply(); }, PEEK_IN_MS);
     }
+    // The field of the search in the bar keeps a slid out sidebar while it has the keys or words, and while the mouse is
+    // on the field or the gear (they stand over the sidebar, out of it).
+    const barHeld = () => [deps.search, deps.gear].some((n) => n && (n.matches(':hover') || n.contains(document.activeElement)))
+      || !!(deps.holding && deps.holding());
     function peekOut() {
       clearTimeout(peekTimer);
       if (!peek) return;
-      if (resizing || menuUp || (deps.menuOpen && deps.menuOpen()) || (deps.carrying && deps.carrying())) return;
+      if (resizing || menuUp || barHeld() || (deps.menuOpen && deps.menuOpen()) || (deps.carrying && deps.carrying())) return;
       peekTimer = setTimeout(() => {
-        if (resizing || menuUp || (deps.menuOpen && deps.menuOpen()) || (deps.carrying && deps.carrying()) || root.matches(':hover')) return;
+        if (resizing || menuUp || barHeld() || (deps.menuOpen && deps.menuOpen()) || (deps.carrying && deps.carrying()) || root.matches(':hover')) return;
         peek = false;
         apply();
       }, PEEK_OUT_MS);
+    }
+    // Slid out at once, not pinned: the loupe of the folded sidebar and ⌘K (the open state and lexSidebar stay as they are).
+    function peekNow() {
+      if (state.open || !(deps.on && deps.on())) return;
+      clearTimeout(peekTimer);
+      if (peek) return;
+      peek = true;
+      apply();
+    }
+    // The search from anywhere: a folded sidebar slides out, the field in the bar takes the keys.
+    function findNow() {
+      if (!(deps.on && deps.on())) return false;
+      if (!state.open) { clearTimeout(peekTimer); peek = true; finding = true; apply(); }
+      return !!(deps.searchFocus && deps.searchFocus());
     }
     function dropPeek() {
       if (!peek) return;
@@ -220,7 +317,7 @@
       apply();
     }
     if (deps.toggle) {
-      deps.toggle.addEventListener('click', () => setOpen(!state.open));
+      deps.toggle.addEventListener('click', () => slideTo(!state.open));
       deps.toggle.addEventListener('mouseenter', peekIn);
       deps.toggle.addEventListener('mouseleave', peekOut);
     }
@@ -230,6 +327,12 @@
     }
     root.addEventListener('mouseenter', () => clearTimeout(peekTimer));
     root.addEventListener('mouseleave', peekOut);
+    for (const n of [deps.search, deps.gear]) {
+      if (!n) continue;
+      n.addEventListener('mouseenter', () => clearTimeout(peekTimer));
+      n.addEventListener('mouseleave', peekOut);
+    }
+    if (deps.search) deps.search.addEventListener('focusout', () => setTimeout(peekOut, 0));
     // A cursor that came to the very left edge without crossing the edge element (the window entered from its left).
     document.addEventListener('mousemove', (e) => {
       if (state.open || peek || !(deps.on && deps.on())) return;
@@ -264,7 +367,18 @@
       handle.addEventListener('pointerup', up);
       handle.addEventListener('pointercancel', up);
     });
-    handle.addEventListener('dblclick', () => { state.width = W_DEF; writeState(state); apply(); });
+    handle.addEventListener('dblclick', () => {
+      const from = state.width;
+      if (from === W_DEF) return;
+      // the width at once, the blocks glide from where they stood (as folding: lex-blocks.js slideBack) — not the place
+      // resized in every frame (stalls of 86–200 ms with live chats, 19.12.2026)
+      const glide = !lessMotion() && state.open && deps.on && deps.on();
+      if (glide) document.dispatchEvent(new CustomEvent('lex-place-glide', { detail: { ms: SLIDE_MS, ease: EASE } }));
+      state.width = W_DEF;
+      writeState(state);
+      apply();
+      if (glide) document.dispatchEvent(new CustomEvent('lex-place-moved'));
+    });
 
     apply();
     return {
@@ -275,8 +389,12 @@
       apply,
       get state() { return { open: state.open, width: state.width, peek }; },
       setOpen,
-      toggle() { setOpen(!state.open); },
+      toggle() { slideTo(!state.open); },
       dropPeek,
+      peekNow,
+      findNow,
+      // the search closed: a slid out sidebar may go (it waited while the field held it)
+      searchDone() { if (peek && !root.matches(':hover')) peekOut(); },
     };
   }
 

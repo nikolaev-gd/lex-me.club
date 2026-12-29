@@ -378,10 +378,12 @@
     ], (id) => (id === 'today' ? deps.onToday && deps.onToday() : deps.onNew && deps.onNew()));
     tiles.setAttribute('aria-label', 'Today and a new chat');
     const chipsHost = make('div', 'lex-flow-chips');
-    // The search of the drawer (09.12.2026, Gennady, board Live-Final): the common field of a list (LexSearch, В7.116) as the
-    // FIRST ROW of the feed itself — inside the scrolling body, so it goes up with the rows and stands again only at the
-    // very top (as the list of chats of Telegram). It finds among the rows loaded, by their names (no server: the drawer's
-    // feed is the list it searches). In the column it stays over the list, hidden.
+    // The search of the drawer: the common field of a list (LexSearch, В7.116). It finds among the rows loaded, by their
+    // names (no server: the drawer's feed is the list it searches). Since 19.12.2026 (Gennady, variant C of the canvas
+    // «боковая панель без лишнего»: «убери search… Почему это внизу?») it is no row of the feed any more: in the sidebar of a
+    // wide window the field stands in the bar 52 over it (searchIn(host), wc-panel.js), in the drawer of a narrow window
+    // it stands fixed over the list, out of the scrolling body. What it found stands first in the body. In the column it
+    // stays over the list, hidden.
     const searchHost = make('div', 'lex-flow-search');
     searchHost.hidden = true;
     const body = make('div', 'lex-section-body lex-flow-body');
@@ -617,8 +619,8 @@
       gearBtn.hidden = gearBtn.hidden || place === 'drawer';
       // The drawer has neither the tiles nor a head of its own: the search stands first (09.12.2026).
       tiles.hidden = true;
-      searchHost.hidden = place !== 'drawer' || archiveOpen;
-      if (!searchHost.hidden) searchOn();
+      searchHost.hidden = place !== 'drawer' || archiveOpen || !!fieldHost;
+      if (place === 'drawer' && (!archiveOpen || fieldHost)) searchOn();
     }
 
     // ── the lines ───────────────────────────────────────────────────────────────
@@ -801,13 +803,15 @@
         // The rows of the feed whose name answers, in the feed's order (no server: what the drawer has loaded).
         names: (q) => shown(rows, ALL, cursor).filter((r) => M.match(nameOf(r), q)).map((r) => {
           const item = { id: `${r.kind}|${r.key}`, key: String(r.key), title: nameOf(r), sig: textOf(r) };
-          item.row = () => { const n = dressed(lineOf(r)); item.node = n; return n; };
+          item.row = () => { const n = dressed(lineOf(r)); foundRows.set(item.id, n); return n; };
           return item;
         }),
         isPicked: (item) => picked != null && item.key === picked,
         // The press of a row found does what the row does in the feed: its own press, then the search closes.
+        // (its row by its id: the search keeps the row of a chat whose line did not change, and the item is made anew at every
+        // letter — Enter opened nothing, 29.12.2026)
         onPick: (item) => {
-          const n = item.node;
+          const n = foundRows.get(item.id);
           if (!n) return;
           const k = n.__lexSearchItem;
           n.__lexSearchItem = null;
@@ -820,15 +824,20 @@
           el.classList.toggle('is-search', !!(s.isOpen && s.query));
           // Typing keeps the row on the screen: the list goes to its top, where the field and what it found stand.
           const q = s.isOpen ? s.query : '';
-          if (place === 'drawer' && q !== typedQuery) body.scrollTop = 0;
+          if (place === 'drawer' && q !== typedQuery) scrollEl.scrollTop = 0;
           typedQuery = q;
+          if (!s.isOpen) foundRows.clear();
+          if (onSearch) onSearch({ open: !!s.isOpen, query: q });
         },
       });
-      searchHost.appendChild(search.field);
+      (fieldHost || searchHost).appendChild(search.field);
       body.after(search.found);
       seat();
     }
+    const foundRows = new Map();   // the id of a chat found → its row
     let typedQuery = '';
+    let fieldHost = null;    // where the field stands instead of over the list: the bar 52 of the sidebar (searchIn)
+    let onSearch = null;     // told when the search opens, closes or its words change ({ open, query })
 
     // ── the Archive ─────────────────────────────────────────────────────────────
     // How many archived chats the chip has: «All» — the three archives, «Lex» — the chats of Lex, a chip of people — its
@@ -895,12 +904,10 @@
     // The drawer keeps its search row and the list of what it found first in the body (seat): the rows are drawn anew under
     // them, the field itself never — its words, its caret and its focus stay while the feed follows the base.
     function seat() {
-      const keep = place === 'drawer' ? [searchHost].concat(search ? [search.found] : []) : [];
+      const keep = place === 'drawer' && search ? [search.found] : [];
       keep.forEach((n, i) => { if (body.children[i] !== n) body.insertBefore(n, body.children[i] || null); });
-      if (place !== 'drawer') {
-        if (searchHost.parentNode !== el) el.insertBefore(searchHost, chipsHost);
-        if (search && search.found.parentNode !== el) body.after(search.found);
-      }
+      if (searchHost.parentNode !== el || searchHost.nextSibling !== chipsHost) el.insertBefore(searchHost, chipsHost);
+      if (place !== 'drawer' && search && search.found.parentNode !== el) body.after(search.found);
       return keep;
     }
     function clearBody(also) {
@@ -1282,6 +1289,22 @@
         body.scrollTop = top;
       },
       get place() { return place; },
+      // The field of the search somewhere else (the bar 52 of the sidebar, wc-panel.js); null — back over the list.
+      searchIn(host) {
+        fieldHost = host || null;
+        if (search) (fieldHost || searchHost).appendChild(search.field);
+        paintHead();
+      },
+      // ⌘K and the loupe of a folded sidebar: the field takes the keys (made if not yet).
+      searchFocus() {
+        if (place !== 'drawer') return false;
+        searchOn();
+        if (!search) return false;
+        search.focus();
+        return true;
+      },
+      get searching() { return !!(search && search.isOpen && search.query); },
+      set onSearch(fn) { onSearch = typeof fn === 'function' ? fn : null; },
       get selected() { return selected; },
       // A row of lex_flow drawn as this list draws it (the lists and folders of the board, wc-messenger.js).
       rowOf: (r) => lineOf(r),
@@ -1487,8 +1510,13 @@
     });
   }
   // A chat not open yet, as it will stand: its last messages as the bubbles of the live chat and the field «Message …»
-  // under them; a press on the field opens it. o: { turns: [{ out, text }], hint, onCompose }.
-  const SEND_D = ['M12 19V5', 'M5 12l7-7 7 7'];
+  // under them, with the buttons of the field of every chat — «+» at the left, the microphone and the live conversation
+  // at the right (webchat/index.html .wc-composer; no live conversation in a chat of an agent, o.noVoice); a press on
+  // the field opens it. o: { turns: [{ out, text }], hint, onCompose, noVoice }. (The field had only the hint and an arrow
+  // of sending: two looks of one field — the tester of the voice, 19.12.2026, a window of 1100 × 720.)
+  const PLUS_D = ['M12 5v14', 'M5 12h14'];
+  const MIC_D = ['M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0Z', 'M5 11a7 7 0 0 0 14 0', 'M12 18v4'];
+  const WAVE_D = ['M4 10v4', 'M8 6v12', 'M12 3v18', 'M16 6v12', 'M20 10v4'];
   function peek(o) {
     o = o || {};
     const S = global.LexSection;
@@ -1504,10 +1532,9 @@
       const f = S.make('button', 'lex-chat-preview-cmp');
       f.type = 'button';
       f.setAttribute('aria-label', o.hint || 'Message');
-      f.append(S.make('span', 'lex-chat-preview-cmp-hint', o.hint || 'Message…'));
-      const go = S.make('span', 'lex-chat-preview-cmp-send');
-      go.appendChild(S.markSvg(SEND_D, 16, 2));
-      f.appendChild(go);
+      const btn = (d, cls) => { const b = S.make('span', `lex-chat-preview-cmp-btn${cls ? ` ${cls}` : ''}`); b.appendChild(S.markSvg(d, 20, 2)); return b; };
+      f.append(btn(PLUS_D, 'is-plus'), S.make('span', 'lex-chat-preview-cmp-hint', o.hint || 'Message…'), btn(MIC_D, 'is-mic'));
+      if (!o.noVoice) f.appendChild(btn(WAVE_D, 'is-voice'));
       f.addEventListener('click', (e) => { e.stopPropagation(); o.onCompose(); });
       box.appendChild(f);
     }

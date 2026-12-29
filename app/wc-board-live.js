@@ -289,10 +289,11 @@
       if (!(f.ready || f.warm) || frames.get(f.slot) !== f || f.el.classList.contains('is-ready')) return;
       if (f.lay) { whenStill(f, () => { f.lay = false; reveal(f); }); return; }
       f.el.classList.add('is-ready');
+      if (f.fade) f.el.style.opacity = f.fade;   // its block still comes: with it, not whole for a frame
       f.el.style.pointerEvents = '';
       // the chat it takes the place of goes in the same step (stay): both transparent, they are never seen together. That one
       // alone: a chat of another block that comes up meanwhile takes nobody's place.
-      for (const x of frames.values()) if (x.stays && x !== f && sameBox(x.box, f.box)) { x.el.style.visibility = 'hidden'; stay(x, false); }
+      for (const x of frames.values()) if (x.stays && x !== f && (x.staysFor === f || sameBox(x.box, f.box))) { x.el.style.visibility = 'hidden'; stay(x, false); }
       // (from the next frames on its opacity fades again: the tile taken in the hand, wc-app.css .is-lifting)
       requestAnimationFrame(() => requestAnimationFrame(() => { if (f.el.classList.contains('is-ready')) f.el.classList.add('is-up'); }));
     }
@@ -387,7 +388,7 @@
         // Its own chat is on the screen (he goes from chat to chat): it stands there until the new one is drawn, unless the
         // place is another one (sync). Its feed is on its way out by itself (wc-app.js embedOpen, is-leaving).
         const carries = !!f.box && !f.stays && f.el.style.visibility === 'visible' && f.el.classList.contains('is-ready');
-        Object.assign(f, { slot, ref: null, key: '', url, host: null, ready: false, warm: true, shown: false, at: Date.now(), focusAt: 0, askedAt: performance.now(), box: carries ? f.box : null, carries, stays: false, lay: false, layN: f.layN + 1,
+        Object.assign(f, { slot, ref: null, key: '', url, host: null, ready: false, warm: true, shown: false, at: Date.now(), focusAt: 0, askedAt: performance.now(), box: carries ? f.box : null, end: carries ? f.end : null, carries, stays: false, staysFor: null, along: false, lay: false, layN: f.layN + 1,
           now: true, held: false, release: '', releaseFrom: '', wantFocus: false, stands: '', standsRef: '', awayAt: 0, kept: '', shownAt: 0, __said: undefined });
         if (!carries) f.el.classList.remove('is-ready', 'is-up');
         f.el.style.pointerEvents = 'none';
@@ -415,7 +416,7 @@
       el.title = String((ref && ref.title) || 'Chat');
       const f = { slot: '', el, ref: null, key: '', url, host: null, ready: false, shown: false, at: Date.now(), focusAt: 0, title: el.title,
         loading: false, tries: 0, waited: 0, now: false, later: false, held: false, release: '', releaseFrom: '', wantFocus: false,
-        stands: '', standsRef: '', asking: 0, awayAt: 0, kept: '', warm: false, was: '', warmTimer: 0, lateTimer: 0, shownAt: 0, askedAt: 0, box: null, carries: false, stays: false, lay: false, layN: 0 };
+        stands: '', standsRef: '', asking: 0, awayAt: 0, kept: '', warm: false, was: '', warmTimer: 0, lateTimer: 0, shownAt: 0, askedAt: 0, box: null, end: null, carries: false, stays: false, staysFor: null, along: false, lay: false, layN: 0 };
       const here = () => frames.get(f.slot) === f;
       // Until its chat stands, a press goes to the tile under it (its still copy), not into an empty page.
       el.style.pointerEvents = 'none';
@@ -736,6 +737,11 @@
       const r = h.getBoundingClientRect();
       return r.width > 0 && r.bottom > 0 && r.top < global.innerHeight && r.right > 0 && r.left < global.innerWidth;
     }
+    // The blocks glide (lex-blocks.js glideStart, 19.12.2026): a frame starting now would run its app on the page's thread
+    // in the frames of the glide (a drop measured: the first frame of the glide 70 ms late) — the loads wait for its end,
+    // the block shows its chat's still copy meanwhile.
+    let pumpLater = 0;
+    const gliding = () => !!(layer.ownerDocument || document).querySelector('.lex-blocks.is-gliding');
     // THE START GOES FIRST (29.12.2026). The window of Lex folded into its button keeps a frame, and at the start of the page
     // that frame — ~130 files, an app, its own questions to the server — came up beside the chat on the screen, though nobody
     // sees it. It waits for the second wave of the start (LexBusy.afterStart: the first screen stands, what it asked is
@@ -745,6 +751,7 @@
     if (!startOver) global.LexBusy.afterStart(() => { startOver = true; pump(); });
     const waitsForStart = (f) => !startOver && f.later;
     function pump() {
+      if (gliding()) { if (!pumpLater) pumpLater = setTimeout(() => { pumpLater = 0; pump(); }, 120); return; }
       let busyNow = 0;
       for (const f of frames.values()) if (f.loading) busyNow += 1;
       for (const f of frames.values()) {
@@ -1108,17 +1115,43 @@
     // or written: the page has the other chat to draw — in the very place that one takes, until that one is seen (reveal:
     // drawn, or WARM_SHOW_MS). It takes no press and no keys, and its visit is over (paintShown).
     const unseen = (f) => !f.el.classList.contains('is-ready');
-    // Its place on the layer: the same as the one it was drawn at last (box).
+    // Its place on the layer: the same as the one it was drawn at last (box); while the blocks glide — the one they glide to
+    // (end): measured in the middle of a glide the two were never the same, and the place stood empty (the tester, 29.12.2026:
+    // × and a chat pressed right after it, 33–200 ms).
     const sameBox = (a, b) => !!a && !!b && Math.abs(a.x - b.x) < 2 && Math.abs(a.y - b.y) < 2 && Math.abs(a.W - b.W) < 2 && Math.abs(a.H - b.H) < 2;
-    const samePlace = (f, q, L) => sameBox(f.box, { x: q.r.left - L.left, y: q.r.top - L.top, W: q.W, H: q.H });
+    const endOf = (q, L) => ({ x: q.r.left - L.left + (q.way ? q.way.x : 0), y: q.r.top - L.top + (q.way ? q.way.y : 0), W: q.W, H: q.H + (q.way ? q.way.h : 0) });
+    const samePlace = (f, q, L) => sameBox(f.end || f.box, endOf(q, L));
     function stayers(rows, L) {
       const now = performance.now();
       const comes = rows.filter((q) => q.r && (q.newSize || (unseen(q.f) && ((q.f.warm && !q.f.ready) || q.f.lay) && now - q.f.askedAt < WARM_LATE_MS + 50)) && !q.f.host.querySelector(':scope > .lex-live-wait'));
       if (!comes.length) return;
-      for (const q of rows) if (!q.r && q.f.ready && !unseen(q.f) && q.f.el.style.visibility === 'visible' && comes.some((c) => samePlace(q.f, c, L))) q.stays = true;
+      for (const q of rows) {
+        if (q.r || !q.f.ready || unseen(q.f) || q.f.el.style.visibility !== 'visible') continue;
+        // the one it stays for already, wherever its block goes meanwhile (a neighbour closed right after the press); else
+        // the one that takes its very place
+        const c = comes.find((x) => x.f === q.f.staysFor) || comes.find((x) => samePlace(q.f, x, L));
+        if (c) { q.stays = true; q.to = c; }
+      }
     }
-    function stay(f, on) {
+    // The chat left goes along with the place of the one it stays for: its corner there, cut by that block. Never laid out
+    // anew (the page has the other chat to draw); nothing is written while the place stands.
+    function stayAlong(f, c, L) {
+      const x = Math.round(c.r.left - L.left);
+      const y = Math.round(c.r.top - L.top);
+      const b = f.box || { x: 0, y: 0, W: 0, H: 0 };
+      if (Math.abs(x - b.x) < 2 && Math.abs(y - b.y) < 2 && Math.abs(c.W - b.W) < 2 && Math.abs(c.H - b.H) < 2 && !f.along) return;
+      f.along = true;
+      const s = f.el.style;
+      const tr = `translate(${x}px, ${y}px)`;
+      if (s.transform !== tr) s.transform = tr;
+      const px = (v) => `${Math.max(0, Math.round(v))}px`;
+      const cp = `inset(${px(c.clip.t)} ${px(b.W - (c.W - c.clip.rt))} ${px(b.H - (c.H - c.clip.b))} ${px(c.clip.l)} round 12px)`;
+      if (f.__cp !== cp) { f.__cp = cp; s.clipPath = cp; }
+    }
+    function stay(f, on, forF) {
       f.stays = on;
+      f.staysFor = on ? forF || null : null;
+      if (!on) f.along = false;
       f.el.style.pointerEvents = on ? 'none' : '';
       if (on && document.activeElement === f.el) f.el.blur();
     }
@@ -1142,16 +1175,41 @@
           continue;
         }
         if (r && (r.width < 60 || r.height < 60)) r = null;
+        // A block closed, fading out where it stood (lex-blocks.js leave): its live chat goes at once — fading under the
+        // neighbour that glides into its room, two chats stood one over the other for 4–5 frames (the tester of the panel,
+        // 19.12.2026: double bubbles, two «Today», two fields); the block's own ground and head fade alone.
+        if (r && h.closest('.lex-block.is-leaving')) r = null;
+
         if (!r) { rows.push({ f, r: null }); continue; }
         // A tile in the hand is drawn a little larger (a scale): the frame keeps the size of its place and takes the scale,
         // so the chat is not laid out anew when the tile is taken and when it is let go.
-        const W = h.offsetWidth || Math.round(r.width);
-        const H = h.offsetHeight || Math.round(r.height);
-        let k = r.width / W;
-        if (Math.abs(k - 1) < 0.005) k = 1;
-        const c = (h.closest('.lex-blocks') || h.closest('#wc-today') || layer).getBoundingClientRect();
-        const clip = { t: Math.max(0, c.top - r.top) / k, l: Math.max(0, c.left - r.left) / k, b: Math.max(0, r.bottom - c.bottom) / k, rt: Math.max(0, r.right - c.right) / k };
         const wrap = h.closest('.lex-block');
+        let W = h.offsetWidth || Math.round(r.width);
+        let H = h.offsetHeight || Math.round(r.height);
+        // In a glide (lex-blocks.js glideStart) a chat whose block moves or changes its size is laid out at once at the size
+        // its block glides to and only moves, cut by the block: laid out anew in every frame it jumped from the narrow
+        // layout to the wide one in one frame near the end (the main chat, 19.12.2026: the bubbles of Anna from the left
+        // edge to the middle between 185 and 235 ms). A block that comes has its body pinned at its whole size already.
+        const gliding = !!(wrap && !wrap.classList.contains('is-born') && wrap.parentElement && wrap.parentElement.classList.contains('is-gliding'));
+        let way = null;   // how far its place still goes: { x, y, h }
+        if (gliding) {
+          // (the glide of the sidebar keeps its end boxes in data-glide-w/h until it plays, lex-blocks.js slidePlay)
+          const tw = parseFloat(wrap.dataset.glideW || wrap.style.width); const th = parseFloat(wrap.dataset.glideH || wrap.style.height);
+          // its width at the end at once: the layout of a chat changes at a width of its own (720, wc-app.css) — once, at
+          // the start, not in the middle of the glide
+          if (tw > 0 && th > 0) {
+            way = { x: wrap.dataset.glideW ? 0 : parseFloat(wrap.style.left) - wrap.offsetLeft, y: wrap.dataset.glideW ? 0 : parseFloat(wrap.style.top) - wrap.offsetTop, h: th - wrap.offsetHeight };
+            W = Math.max(60, Math.round(W + tw - wrap.offsetWidth));
+            // (its height follows the block in every frame: the field rides its bottom edge — the frame's root is as tall as
+            // the frame by CSS, wc-app.css html[data-lex-embed], not by a script a frame late)
+          }
+        }
+        let k = gliding ? 1 : r.width / W;
+        if (Math.abs(k - 1) < 0.005) k = 1;
+        // (the blocks of a sliding place stand past its edge — lex-blocks.css .is-sliding — and their chats with them)
+        const bx = h.closest('.lex-blocks');
+        const c = (bx && !bx.classList.contains('is-sliding') ? bx : (h.closest('#wc-today') || layer)).getBoundingClientRect();
+        const clip = { t: Math.max(0, c.top - r.top) / k, l: Math.max(0, c.left - r.left) / k, b: Math.max(0, r.bottom - c.bottom) / k, rt: Math.max(0, r.right - c.right) / k };
         // What the tile lays over its own chat from the left (the hidden list of a unit and its edge, wc-board-unit.js,
         // В7.120): a tile is a stacking context under the frames, so the frame gives that strip up — it stays live.
         if (wrap) {
@@ -1160,27 +1218,40 @@
             if (q.width > 0 && q.left < r.left + r.width / 2 && q.right > r.left && q.bottom > r.top && q.top < r.bottom) clip.l = Math.max(clip.l, (q.right - r.left) / k);
           }
         }
+        // In a glide a block that comes grows out of an edge with its content at its whole size (lex-blocks.js collapse,
+        // pinBody): its chat is cut by the block's own edge, not only by the board's.
+        if (wrap && (gliding || wrap.classList.contains('is-born'))) {
+          const q = wrap.getBoundingClientRect();
+          clip.t = Math.max(clip.t, (q.top - r.top) / k); clip.l = Math.max(clip.l, (q.left - r.left) / k);
+          // (the frame is W × H from the host's corner, wider or taller than the host while its block grows: cut at the block)
+          clip.b = Math.max(clip.b, (r.top + H * k - q.bottom) / k); clip.rt = Math.max(clip.rt, (r.left + W * k - q.right) / k);
+        }
         if (clip.t + clip.b >= H || clip.l + clip.rt >= W) { rows.push({ f, r: null }); continue; }
         const full = fullOf(h, wrap, r, clip, k);
         const edge = full ? null : edgeOf(h, r, k, W, H, clip, wrap);
         // The window of Lex growing out of its button, or a new thing dissolving in it (lex-board.js growLex, swapLex): the
         // frame is in this layer, not in the window, so it takes the window's opacity here, frame by frame.
         let fade = null;
-        if (moves && wrap && wrap.classList.contains('is-float')) {
+        // a block that came fades in with its chat (lex-blocks.css .is-born)
+        if (wrap && (wrap.classList.contains('is-born') || (moves && wrap.classList.contains('is-float')))) {
           fade = 1;
           for (let e = h; e; e = e.parentElement) { fade *= Number(getComputedStyle(e).opacity) || 0; if (e === wrap) break; }
         }
         // A frame that stood, hidden till now, in a place of another size than it was laid out at.
         const st = f.el.style;
         const newSize = f.ready && st.visibility !== 'visible' && !!st.width && (st.width !== `${W}px` || st.height !== `${H}px`);
-        rows.push({ f, r, W, H, k, clip, wrap, full, edge, fade, newSize, notch: full ? null : notchOf(h, wrap, r, edge, k), holes: holesOf(h, r, k, wrap) });
+        rows.push({ f, r, W, H, k, clip, wrap, full, edge, fade, newSize, way, notch: full ? null : notchOf(h, wrap, r, edge, k), holes: holesOf(h, r, k, wrap) });
       }
       stayers(rows, L);
-      for (const { f, r, W, H, k, clip, wrap, full, edge, fade, notch, holes, over, stays, newSize } of rows) {
+      for (const { f, r, W, H, k, clip, wrap, full, edge, fade, notch, holes, over, stays, to, newSize, way } of rows) {
         const s = f.el.style;
-        if (f.stays !== !!stays) stay(f, !!stays);
-        if (stays) { gripOff(f); paintShown(f, false); continue; }
-        const op = fade == null || fade >= 0.999 ? '' : String(Math.round(fade * 1000) / 1000);
+        if (f.stays !== !!stays || (stays && f.staysFor !== to.f)) stay(f, !!stays, to && to.f);
+        if (stays) { stayAlong(f, to, L); gripOff(f); paintShown(f, false); continue; }
+        // Only a frame that is seen fades with its block: one whose page is still on its way stays unseen (wc-app.css, 0 without
+        // .is-ready) — written on it, the fade of a new block drew the empty page over the copy for 0.2 s (29.12.2026,
+        // check-motion standin-narrow). It takes the fade of the moment when it is seen (reveal).
+        f.fade = fade == null || fade >= 0.999 ? '' : String(Math.round(fade * 1000) / 1000);
+        const op = f.el.classList.contains('is-ready') ? f.fade : '';
         if (s.opacity !== op) s.opacity = op;
         if (!r) {
           if (s.visibility !== 'hidden') s.visibility = 'hidden';
@@ -1206,7 +1277,7 @@
           f.el.style.pointerEvents = 'none';
           reveal(f);
         }
-        if (f.carries && !samePlace(f, { r, W, H }, L)) { f.carries = false; f.el.classList.remove('is-ready', 'is-up'); }
+        if (f.carries && !samePlace(f, { r, W, H, way }, L)) { f.carries = false; f.el.classList.remove('is-ready', 'is-up'); }
         if (s.width !== w) s.width = w;
         if (s.height !== ht) s.height = ht;
         if (s.transform !== tr) s.transform = tr;
@@ -1236,6 +1307,7 @@
         headIn(f, holes.over || (fl && f.__headOver) || 0);
         if (s.visibility !== 'visible') s.visibility = 'visible';
         f.box = { x, y, W, H };
+        f.end = way ? { x: x + way.x, y: y + way.y, W, H: H + way.h } : null;
         if (f.ready && !fl) lastRoom = { over: f.__headOver || 0, notch: f.__notch || 0 };
         gripAt(f, holes.over ? holes.head : null, w, tr, cp, !!(wrap && wrap.classList.contains('is-float')));
         // The marks of the tile under it (a message carried onto it, a tile merged into it) are drawn on the frame too.

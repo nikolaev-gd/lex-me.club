@@ -598,6 +598,8 @@
   padding: 24px;
   text-align: center;
 }
+/* a long word (the query of «No chat with “…”») breaks inside the place, never out of it (19.12.2026) */
+.lex-empty-title, .lex-empty-line { max-width: 100%; overflow-wrap: anywhere; }
 .lex-empty-title { margin-top: 12px; color: var(--lex-section-fg, inherit); font-size: 16px; font-weight: 600; line-height: 20px; }
 .lex-empty-line { margin-top: 4px; color: var(--lex-section-faint, rgba(127, 127, 127, .8)); font-size: 14px; line-height: 18px; }
 .lex-empty .lex-empty-act { margin-top: 16px; }
@@ -1102,29 +1104,55 @@ html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) 
 }
 
 /* ── В7.147 the drawer of a narrow window (09.12.2026, Gennady; canvas «Шторка», board Live-Final): the feed of every chat
-   in the first density from the top of the screen to its bottom, the search its first row, the pocket over its bottom
-   (wc-app.css .wc-dock). No head, no chips, no times.
-   The search: the first row of the feed, inside the scrolling body — it goes up with the rows and stands again only at the
-   very top (as Telegram's list of chats). 44 high, no ground, no line; the magnifier 20 (a line of 2) --fg-faint, its
-   centre on the vertical of the photos of the rows (10 in: 12 of the feed + 10 + 10 = 32), 12 to «Search» 15/600
-   --fg-faint; 4 under it the rows. Typing keeps it: the list goes to its top (lex-flow.js), what it found stands under it
-   in the same scroll.
+   in the first density from the top of the screen to its bottom, the pocket over its bottom (wc-app.css .wc-dock). No
+   head, no chips, no times.
+   The search (19.12.2026, variant C of the canvas «боковая панель без лишнего»: «убери search… Почему это внизу?»): no row
+   of the feed any more — the common field of a list (В7.116: 36, a line 1 --line, the radius 8, the loupe 16) fixed over
+   the list, out of the scrolling body, 12 from the sides and 8 over and under, as the field in the bar 52 of a wide window.
+   Typing keeps the list at its top (lex-flow.js), what it found stands first in the body. In the sidebar of a wide window
+   the field stands in the bar (wc-app.css .wc-bar-search) and this place stays hidden.
    The feed: under the status bar (the body starts at the safe area; the drawer fades what scrolls there, wc-app.css), rows
    60 (10 over and under), the photo or the face 40, 12 to the words; the name 16/600 one line, the last message 14 --fg-dim
    one line; at the right the number of a person or the status dot (centred on the row), then ⋯ — a zone 28 × 44, three
    dots 16 --fg-muted, the menu of the chat. It scrolls on under the pocket to the bottom of the screen (in the cutout round
    the gear the feed is seen going by — Gennady 09.12.2026); its end stands 14 over the pocket (--lex-drawer-bottom, the
    pocket's height, set by wc-app.js). */
-.lex-flow.is-drawer .lex-flow-search { flex: 0 0 auto; display: flex; margin-bottom: 4px; }
-.lex-flow.is-drawer .lex-flow-search[hidden] { display: none; }
-.lex-flow.is-drawer .lex-flow-search .lex-search { height: 44px; padding: 0 0 0 10px; gap: 12px; border: 0; border-radius: 0; background: transparent; }
-.lex-flow.is-drawer .lex-flow-search .lex-search > svg { width: 20px; height: 20px; stroke-width: 2; color: var(--lex-section-faint, var(--fg-faint)); }
-.lex-flow.is-drawer .lex-flow-search .lex-search-input { height: 42px; font-size: 15px; font-weight: 600; }
-.lex-flow.is-drawer .lex-flow-search .lex-search-input::placeholder { color: var(--lex-section-faint, var(--fg-faint)); font-weight: 600; }
+.lex-flow.is-drawer > .lex-flow-search { flex: 0 0 auto; display: flex; padding: calc(env(safe-area-inset-top) + 8px) 12px 8px; }
+.lex-flow.is-drawer > .lex-flow-search[hidden] { display: none; }
+/* The drawer of a narrow window of the page and of the Mac app (the board N of the canvas «the sidebar without what is rare»,
+ * 19.12.2026): its top row is the strip of the window — ≡ stays over the drawer in its corner (it closes it, wc-app.css), the
+ * field waits right of it as a loupe of 44 and opens over the row with the keys (a press, ⌘K) or a query. */
+/* (13 over and 3 under: the loupe on the middle line of ≡, the row stays 52) */
+.wc-sidebar .lex-flow.is-drawer > .lex-flow-search { padding: calc(env(safe-area-inset-top) + 13px) 12px 3px 60px; }
+.wc-sidebar .lex-flow.is-drawer > .lex-flow-search:not(:focus-within):not(:has(.lex-search-clear:not([hidden]))) .lex-search { flex: 0 0 44px; padding: 0 12px; border-color: transparent; background: transparent; cursor: pointer; }
+.wc-sidebar .lex-flow.is-drawer > .lex-flow-search:not(:focus-within):not(:has(.lex-search-clear:not([hidden]))) .lex-search:hover { background: var(--bg-hover); }
+.wc-sidebar .lex-flow.is-drawer > .lex-flow-search:not(:focus-within):not(:has(.lex-search-clear:not([hidden]))) .lex-search > svg { width: 20px; height: 20px; }
+.wc-sidebar .lex-flow.is-drawer > .lex-flow-search:not(:focus-within):not(:has(.lex-search-clear:not([hidden]))) .lex-search-input { flex: 0 0 0; padding: 0; }
+.wc-sidebar .lex-flow.is-drawer > .lex-flow-search:not(:focus-within):not(:has(.lex-search-clear:not([hidden]))) input::placeholder { color: transparent; }
+/* the same field in the bar 52 of a wide window (wc-app.css .wc-bar-search): «⌘K» at its right while it waits */
+.wc-bar-search:focus-within .wc-bar-kbd, .wc-bar-search:has(.lex-search-clear:not([hidden])) .wc-bar-kbd { display: none; }
+.wc-bar-search:not(:focus-within):not(:has(.lex-search-clear:not([hidden]))) .lex-search { padding-right: 36px; }
+/* the bar too narrow for the field (wc-app.css .wc-root.is-bar-tight, 19.12.2026): a loupe of 44 while it waits; with
+ * the keys or a query it opens over the gear to 8 from the edge of the sidebar, and to 220 at least */
+.wc-root.is-bar-tight .wc-bar-search:not(:focus-within):not(:has(.lex-search-clear:not([hidden]))) .wc-bar-kbd { display: none; }
+.wc-root.is-bar-tight .wc-bar-search:not(:focus-within):not(:has(.lex-search-clear:not([hidden]))) .lex-search { padding: 0 12px; border-color: transparent; background: transparent; cursor: pointer; }
+.wc-root.is-bar-tight .wc-bar-search:not(:focus-within):not(:has(.lex-search-clear:not([hidden]))) .lex-search:hover { background: var(--bg-hover); }
+.wc-root.is-bar-tight .wc-bar-search:not(:focus-within):not(:has(.lex-search-clear:not([hidden]))) .lex-search > svg { width: 20px; height: 20px; }
+.wc-root.is-bar-tight .wc-bar-search:not(:focus-within):not(:has(.lex-search-clear:not([hidden]))) .lex-search-input { flex: 0 0 0; padding: 0; }
+.wc-root.is-bar-tight .wc-bar-search:not(:focus-within):not(:has(.lex-search-clear:not([hidden]))) input::placeholder { color: transparent; }
+.wc-root.is-bar-tight .wc-bar-search:is(:focus-within, :has(.lex-search-clear:not([hidden]))) { width: max(220px, calc(var(--panel-w, 320px) - var(--bar-tg) - 56px)); z-index: 1; }
+/* …past the edge of the sidebar when it is narrower than that (a typed word is read whole, the tester 19.12.2026: «Ири»
+ * of «Ирина»): over the name of the place, which steps aside meanwhile */
+.wc-root.is-bar-tight:has(.wc-bar-search:focus-within) .wc-place-name,
+.wc-root.is-bar-tight:has(.wc-bar-search .lex-search-clear:not([hidden])) .wc-place-name { visibility: hidden; }
+/* (a :has inside a :has is not CSS — the whole rule is dropped: the keys and the query are two rules) */
+.wc-root.is-bar-tight .wc-placebar:has(.wc-bar-search:focus-within) .wc-bar-gear,
+.wc-root.is-bar-tight .wc-placebar:has(.wc-bar-search .lex-search-clear:not([hidden])) .wc-bar-gear { visibility: hidden; }
+.lex-flow.is-drawer:has(> .lex-flow-search:not([hidden])) > .lex-flow-body { padding-top: 0; }
 .lex-flow.is-drawer .lex-flow-body { padding: env(safe-area-inset-top) 12px calc(var(--lex-drawer-bottom, 10px) + 14px); }
 .lex-flow.is-drawer:has(> .lex-flow-head:not([hidden])) > .lex-flow-body { padding-top: 4px; }
 .lex-flow.is-drawer .lex-flow-body > .lex-flow-found { flex: none; min-height: 0; overflow: visible; padding: 0; }
-.lex-flow.is-drawer.is-search > .lex-flow-body > :not(.lex-flow-search):not(.lex-flow-found) { display: none; }
+.lex-flow.is-drawer.is-search > .lex-flow-body > :not(.lex-flow-found) { display: none; }
 /* «All» of People (Gennady 15.12.2026): a chat that is not a person's has no face; its words start at the edge, as on Flow
    (the width is the text's — no empty column under a face, «Дизайн Lex»). `.is-indent` on the part — the second look of
    the comparison: the empty place of a face, the words in the column of the people's names. */
@@ -1353,6 +1381,9 @@ html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) 
 .lex-board-unit-root.is-chats .lex-unit-col { border-right: 0; }
 .lex-board-unit-root.is-chats > .lex-unit-panel { left: 3px; top: 6px; }
 .lex-board-unit-root.is-chats > .lex-unit-panel::before { inset: 4px; border-radius: var(--lex-corner-r); }
+/* the name of a list of chats («Agent chats», «Chats», «Pinned») 16 from the edge as the name of every block (it stood at 12, 4
+ * left of its own rows and of «Agents» above it — 29.12.2026); the field of «Messengers» keeps its own place */
+.lex-block .lex-board-unit-root.is-chats .lex-today-head:not(.lex-search-head):not(.lex-board-chat-head) { padding-left: 16px; }
 .lex-block .lex-board-unit-root.is-chats .lex-today-head.lex-unit-head-room { padding-left: 50px; }
 .lex-board-unit-root.is-chats .lex-unit-col[data-kind="chats"] .lex-today-head:first-child:not(.lex-board-chat-head) { height: 56px; }
 .lex-board-unit-root.is-chats .lex-unit-col[data-kind="chats"] .lex-search-head { padding-right: 0; }
@@ -1586,7 +1617,12 @@ html.lex-split-drag, html.lex-split-drag * { cursor: col-resize !important; }
 }
 .lex-chat-preview-cmp:hover { background: var(--bg-hover); }
 .lex-chat-preview-cmp-hint { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.lex-chat-preview-cmp-send { flex: 0 0 auto; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 15px; background: var(--bg-hover); color: var(--fg-faint); }
+/* the buttons of the field of every chat (.wc-composer-btn, .wc-voice-btn): icons 20 --fg-muted in zones 32, «+» at the left */
+.lex-chat-preview-cmp:has(> .lex-chat-preview-cmp-btn) { padding: 3px; gap: 0; }
+.lex-chat-preview-cmp-btn { flex: 0 0 32px; display: grid; place-items: center; width: 32px; height: 32px; color: var(--fg-muted); }
+.lex-chat-preview-cmp-btn.is-voice { color: var(--fg-soft); }
+.lex-chat-preview-cmp-btn > svg { width: 20px; height: 20px; }
+.lex-chat-preview-cmp-btn.is-plus + .lex-chat-preview-cmp-hint { padding-left: 4px; }
 
 .lex-unit-agent-tools > .lex-board-chat-btn { flex: 0 0 44px; }
 
@@ -1595,7 +1631,7 @@ html.lex-split-drag, html.lex-split-drag * { cursor: col-resize !important; }
 .lex-block.is-active .lex-board-pill,
 .lex-block.is-active .lex-board-who { color: var(--fg); }
 .lex-block:not(.is-active) .lex-board-pill,
-.lex-block:not(.is-active) .lex-board-who { color: var(--fg-muted); }
+.lex-block:not(.is-active) .lex-board-who { color: var(--fg-soft); }
 .lex-block .lex-board-chat-head, .lex-block .lex-board-pane-chat > .lex-board-chat-head { padding-right: 100px; }
 .lex-block:not(.has-head) .lex-board-sec .lex-section > .lex-section-bar.lex-today-head,
 .lex-block:not(.has-head) .lex-board-doc-head { padding-right: 100px; }
@@ -1659,6 +1695,8 @@ html.lex-split-drag, html.lex-split-drag * { cursor: col-resize !important; }
 /* the pill of a chat with no face keeps its ::before for its glass: the mark is its ::after, put first */
 .lex-block[data-mark] .lex-board-pill.is-still::after { order: -1; position: relative; }
 .lex-block[data-mark="agents"] { --lex-block-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 8h10a3 3 0 0 1 3 3v6a3 3 0 0 1 -3 3h-10a3 3 0 0 1 -3 -3v-6a3 3 0 0 1 3 -3z'/%3E%3Cpath d='M12 4v4'/%3E%3Cpath d='M11 3a1 1 0 1 0 2 0a1 1 0 1 0 -2 0'/%3E%3Cpath d='M9 13v2'/%3E%3Cpath d='M15 13v2'/%3E%3C/svg%3E"); }
+.lex-block[data-mark="chats"] { --lex-block-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z'/%3E%3C/svg%3E"); }
+.lex-block[data-mark="pin"] { --lex-block-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 17v5'/%3E%3Cpath d='M9 3h6l-1 7 3 3v2H7v-2l3-3z'/%3E%3C/svg%3E"); }
 .lex-block[data-mark="calendar"] { --lex-block-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2z'/%3E%3Cpath d='M3 10h18'/%3E%3Cpath d='M8 3v4'/%3E%3Cpath d='M16 3v4'/%3E%3C/svg%3E"); }
 .lex-block[data-mark="reminders"] { --lex-block-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9'/%3E%3Cpath d='M10.3 21a1.94 1.94 0 0 0 3.4 0'/%3E%3C/svg%3E"); }
 .lex-block[data-mark="shopping"] { --lex-block-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4h2l2.4 11h10.2L20 7H6.2'/%3E%3Cpath d='M7.5 19a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0'/%3E%3Cpath d='M15.5 19a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0'/%3E%3C/svg%3E"); }
@@ -1754,7 +1792,7 @@ html.lex-split-drag, html.lex-split-drag * { cursor: col-resize !important; }
  * grey): the pill of every head — 36, 16 from the edge when the button of the list is not there, radius 12, the name
  * 15/600 --fg, its mark 28; its rows start at the line of the pill. */
 :is(.lex-block-body > .lex-today, .lex-block .lex-unit-col > .lex-today, .lex-block .lex-unit-col > .lex-unit-host > .lex-today) > .lex-today-head:first-child:not(.lex-board-chat-head) > .lex-today-title:not(:empty) {
-  height: 36px; border-radius: 12px; font-size: 15px; font-weight: 600; line-height: 20px; color: var(--fg); border: 0; box-shadow: inset 0 0 0 1px var(--line); background: var(--bg-raised); }
+  height: 36px; border-radius: 12px; font-size: 15px; font-weight: 600; line-height: 20px; border: 0; box-shadow: inset 0 0 0 1px var(--line); background: var(--bg-raised); }
 .lex-block .lex-unit-col > .lex-today > .lex-today-head:first-child:not(.lex-board-chat-head):not(.lex-unit-head-room) { padding-left: 16px; }
 /* the room over the pocket is in the scroller of a section even where the section sets its own padding (the calendar:
  * .wc-cal-body; QA 19.12.2026 — its last reminder stood under the pocket) */
@@ -1808,3 +1846,73 @@ html.lex-split-drag, html.lex-split-drag * { cursor: col-resize !important; }
 .lex-block .lex-board-chat-head > .lex-board-new::after { content: ""; position: absolute; top: 4px; bottom: 4px; right: 100%; width: 16px; pointer-events: none;
   background: linear-gradient(to right, transparent, var(--lex-section-ground, var(--bg-chat))); }
 @media (hover: none) { .lex-block .lex-board-chat-head:not(:has(> .lex-board-clean)):has(> .lex-board-new) { padding-right: 144px; } }
+
+/* The name the strip goes on from: its right corners and its right line are the strip's. */
+:is(.lex-block-pill, .lex-today-title, .lex-big-words, .lex-unit-who, .lex-section-title, .lex-section-head, .wc-cal-pill, .lex-board-doc-title, .lex-board-tabs):has(+ .lex-block-tools.is-in) {
+  border-top-right-radius: 0 !important; border-bottom-right-radius: 0 !important; border-right-color: transparent !important; padding-right: 4px !important;
+}
+/* the names drawn with an inset line (the engine's pill, the title of a list, the words of News, the head of an agent's column) */
+.lex-block :is(.lex-block-pill, .lex-today-title, .lex-big-words, .lex-unit-who):has(+ .lex-block-tools.is-in) {
+  box-shadow: inset 0 1px 0 var(--line), inset 0 -1px 0 var(--line), inset 1px 0 0 var(--line) !important;
+  -webkit-mask-image: none !important; mask-image: none !important;
+}
+.lex-board-pill:has(+ .lex-block-tools.is-in) { padding-right: 4px; }
+.lex-board-pill:has(+ .lex-block-tools.is-in)::before { border-top-right-radius: 0; border-bottom-right-radius: 0; border-right-color: transparent; }
+/* a name that pushed what follows it to the right (margin-right: auto) now has the strip right after it: the strip pushes */
+:is(.lex-block-pill, .lex-today-title, .lex-big-words, .lex-unit-who, .lex-section-title, .lex-section-head, .wc-cal-pill, .lex-board-doc-title, .lex-board-tabs):has(+ .lex-block-tools.is-in) { margin-right: 0 !important; }
+
+/* ── The strip of a head (19.12.2026, lex-blocks.js stripIn): ⋯ and × of the block stand in the strip of its name, not at the
+ * right of the head — the heads no longer keep 100 for them on the right; the own buttons of a head (the spark of a chat
+ * of a person, the pencil of a chat of Lex, the gear of a section, the state of a page) take the right corner, 16 in. ── */
+.lex-block.has-strip .lex-board-chat-head,
+.lex-block.has-strip .lex-board-pane-chat > .lex-board-chat-head,
+.lex-block.has-strip .lex-board-chat-head:not(:has(> .lex-board-clean)) { padding-right: 16px; }
+.lex-block.has-strip .lex-board-chat-head > .lex-board-new { right: 16px; }
+.lex-block.has-strip .lex-board-sec .lex-section > .lex-section-bar.lex-today-head,
+.lex-block.has-strip .lex-board-sec .lex-section > .lex-section-bar.lex-today-head:not(:has(> .lex-section-back:not([hidden]))),
+.lex-block.has-strip:not(.has-head) .lex-board-doc-head,
+.lex-block.has-strip .lex-board-unit-root .lex-unit-col:last-child > .lex-today > .lex-today-head:first-child,
+.lex-block.has-strip .lex-board-unit-root .lex-unit-col:last-child > .lex-unit-host > .lex-today > .lex-today-head:first-child { padding-right: 16px; }
+@media (hover: none) { .lex-block.has-strip .lex-board-chat-head:not(:has(> .lex-board-clean)):has(> .lex-board-new) { padding-right: 60px; } }
+/* The face of a chat of Lex in a head (Сделал Lex, Списки покупок, a chat with Lex): the mark of Lex as the photo of whom the
+ * chat is with, grey — no yellow «L» in the heads (Gennady 19.12.2026: «что за буква L наверху… визуально плохо»). */
+.lex-block .lex-board-pill-face.is-lex-mark path { fill: var(--fg-muted); }
+/* The name of every head is brighter on the block picked only (Gennady 18.12.2026: «the block picked has only its name
+ * brighter»), not only the pill of a chat: a section (New orders), a list, the calendar, a page, an agent's column — the
+ * name the strip of ⋯ × stands at (lex-blocks.js TITLE_SEL). check-states S1 found New orders picked looking unpicked. */
+/* (the text of the name itself: a pill of a chat gives its name a colour of its own, .lex-board-pill-name; the title of a
+ * list had --fg from the rule of its pill — the tester, 19.12.2026: the name of the picked block was not brighter) */
+.lex-block:not(.is-active) :is(.lex-section-center > .lex-section-head, .lex-section-bar > .lex-section-title, .lex-today-head > .lex-today-title, .lex-unit-agent-head > .lex-unit-who, .wc-cal-head > .wc-cal-pill, .lex-board-doc-head > .lex-board-doc-title, .lex-board-pill .lex-board-pill-name, .lex-block-pill > .lex-block-name) { color: var(--fg-soft); }
+.lex-block.is-active :is(.lex-section-center > .lex-section-head, .lex-section-bar > .lex-section-title, .lex-today-head > .lex-today-title, .lex-unit-agent-head > .lex-unit-who, .wc-cal-head > .wc-cal-pill, .lex-board-doc-head > .lex-board-doc-title, .lex-board-pill .lex-board-pill-name, .lex-block-pill > .lex-block-name) { color: var(--fg); }
+/* The gear of a centred head (New orders) at the right corner of the block stands on the plate of every own button of a
+ * head (the spark of a chat, «today» of the calendar): 36, radius 12, --lex-corner-bg with its line — the board of the
+ * heads 19.12.2026, 9: 36 in a zone 36 × 44, as the square of the spark. The rule of the squares above knew only the buttons in .lex-section-tools. */
+.lex-block .lex-board-sec .lex-section-bar.is-center .lex-section-slot.is-right > .lex-section-icon {
+  position: relative; isolation: isolate; flex: 0 0 36px; width: 36px; min-width: 36px; height: 44px; padding: 0; border: 0; border-radius: 0; background: none; color: var(--fg-muted); }
+.lex-block .lex-board-sec .lex-section-bar.is-center .lex-section-slot.is-right > .lex-section-icon::before {
+  content: ""; position: absolute; inset: 4px 0; z-index: -1; box-sizing: border-box; border-radius: var(--lex-corner-r);
+  background: var(--lex-corner-bg); border: 1px solid var(--lex-corner-line); }
+.lex-block .lex-board-sec .lex-section-bar.is-center .lex-section-slot.is-right > .lex-section-icon:is(:hover, :active) { background: none; color: var(--fg); }
+.lex-block .lex-board-sec .lex-section-bar.is-center .lex-section-slot.is-right > .lex-section-icon:hover::before { background: var(--lex-corner-hover); }
+.lex-block .lex-board-sec .lex-section-bar.is-center .lex-section-slot.is-right > .lex-section-icon svg { position: relative; width: 16px; height: 16px; }
+/* The pencil «New chat» of a list of chats (Chats) at the right of its head stands on the plate of every own button of a
+ * head — the spark of a chat, the gear of a section, «today» of the calendar: 36 in a zone 36 × 44, --lex-corner-bg with its
+ * line (the tester, 19.12.2026: the pencil alone without one). */
+.lex-block .lex-today-head > .lex-section-icon.lex-board-new {
+  position: relative; isolation: isolate; flex: 0 0 36px; width: 36px; min-width: 36px; height: 44px; margin-left: auto; padding: 0; border: 0; border-radius: 0; background: none; color: var(--fg-muted); }
+.lex-block .lex-today-head > .lex-section-icon.lex-board-new::before {
+  content: ""; position: absolute; inset: 4px 0; z-index: -1; box-sizing: border-box; border-radius: var(--lex-corner-r);
+  background: var(--lex-corner-bg); border: 1px solid var(--lex-corner-line); }
+.lex-block .lex-today-head > .lex-section-icon.lex-board-new:is(:hover, :active) { background: none; color: var(--fg); }
+.lex-block .lex-today-head > .lex-section-icon.lex-board-new:hover::before { background: var(--lex-corner-hover); }
+.lex-block .lex-today-head > .lex-section-icon.lex-board-new svg { position: relative; width: 16px; height: 16px; }
+/* A chat block not live yet (wc-board-chat.js chatBlock: a window without a board) — its head on the line of every head of a
+ * block, its pill zone 6 from the top as in a live chat's pane (.lex-board-pane-chat > .lex-board-chat-head): it stood 6 higher
+ * (the tester, 19.12.2026, 1100 × 720; so on main too). */
+.lex-block .lex-today.lex-board-chat:has(> .lex-board-chat-peek) > .lex-board-chat-head { padding-top: 6px; }
+/* The name of a strip is one ground with ⋯ ×: no shadow of its own under the name alone (a title of a section, the head of
+ * New orders, the title of a page had the shadow of a corner, the strip none — the tester, 19.12.2026); a page's title as
+ * tall as every name of a head, 36 (it was 32, its strip 32 and 6 higher in People). */
+.lex-block :is(.lex-section-title, .lex-section-head, .lex-board-doc-title):has(+ .lex-block-tools.is-in) { box-shadow: none !important; }
+.lex-block .lex-board-doc-head > .lex-board-doc-title:has(+ .lex-block-tools.is-in) { height: 36px; line-height: 36px !important; }
+.lex-block .lex-board-doc-head:has(> .lex-block-tools.is-in) { height: 56px; padding-top: 6px; padding-bottom: 6px; }

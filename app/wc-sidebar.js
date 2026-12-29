@@ -463,6 +463,14 @@
         return;
       }
       elRoot.classList.toggle('is-sidebar-collapsed', !want);
+      // ≡ of the window stands under the open drawer (its bar is a layer of its own): the drawer's own ≡ takes its place,
+      // the same corner and size, and closes it (the board N of «the sidebar without what is rare», 19.12.2026).
+      if (want && elSidebar.classList.contains('is-feed')) {
+        const o = document.getElementById('wc-sidebar-open');
+        const c = document.getElementById('wc-sidebar-close');
+        const r = o && o.getBoundingClientRect();
+        if (c && r && r.width) Object.assign(c.style, { left: `${Math.round(r.left)}px`, top: `${Math.round(r.top)}px`, width: `${Math.round(r.width)}px`, height: `${Math.round(r.height)}px` });
+      }
       // Щелчок под пальцем на ЗАЩЁЛКИВАНИИ — в тот кадр, где меняется класс и
       // начинается доводка. Не во время протяжки: `pointermove` приходит на
       // каждый кадр, и отклик там был бы не щелчком, а дребезгом.

@@ -80,6 +80,9 @@
   const embedMedia = new Set(); // what was played in this frame
   let embedAsked = false;       // the host asks this frame's field to take the cursor now (embedFocus, embedDraft)
   let embedQuiet = !!embed && /[?&]quiet=1(&|$)/.test(global.location.search);   // pulled out: the cursor stays put
+  // ⌘K, the search of every chat (Ctrl+K off the Mac: on a Mac it cuts the rest of the line in a field).
+  const isFindKey = (e) => !e.repeat && !e.altKey && !e.shiftKey && (e.code === 'KeyK' || String(e.key).toLowerCase() === 'k')
+    && (e.metaKey || (e.ctrlKey && !/Mac|iP/.test(global.navigator.platform || '')));
   if (embed) {
     document.documentElement.dataset.lexEmbed = '1';
     const tell = (word, data) => { try { embed.said(global, word, data); } catch (_) { /* the host is going */ } };
@@ -136,6 +139,14 @@
       e.preventDefault();
       tell('key', { k: 'hide' });
     }, true);
+    // ⌘K in the frame — the search of every chat, the page's: the cursor stands in the field of a chat nearly always, and the
+    // keys of a frame do not reach the page (the tester, 29.12.2026: the words of the search went into the draft of the chat).
+    // The text of a document takes it first («Link»).
+    document.addEventListener('keydown', (e) => {
+      if (e.defaultPrevented || !isFindKey(e)) return;
+      e.preventDefault();
+      tell('key', { k: 'search' });
+    });
     // The tile without ⋯ (05.12.2026, «Плитка без меню ⋯»): a press in this chat makes its tile the active one — not a press
     // in its field ({ field: true }: none is); Delete or Backspace nothing here took, out of any field, takes the tile off;
     // ⌘Z out of a field — the board's undo (the keys of a frame do not reach the page).
@@ -146,7 +157,16 @@
     document.addEventListener('pointerdown', (e) => { if (e.button === 0) tell('press', { field: isField(e.target) }); }, true);
     // The cursor came into a field of this chat (a row of a list opened a chat that put it there): its tile is no longer
     // the active one — the white frame stands only while Delete would take the tile.
-    document.addEventListener('focusin', (e) => { if (isField(e.target)) tell('field', {}); }, true);
+    // Only a cursor the person put there (a key or a press just before): a chat that puts the cursor into its own field as
+    // it loads does not pick its block (Gennady 19.12.2026: the block picked stayed on one chat, whatever block he worked
+    // in — the last chat to load took it).
+    let handAt = 0;
+    for (const name of ['pointerdown', 'keydown']) document.addEventListener(name, () => { handAt = Date.now(); }, true);
+    document.addEventListener('focusin', (e) => { if (isField(e.target) && Date.now() - handAt < 1500) tell('field', {}); }, true);
+    // A scroll in the chat picks its block too (Gennady 19.12.2026: the block worked with last takes a press of All); said
+    // once in a while, not at every turn of the wheel. It is no visit (no 'act'): «seen» stays the press's.
+    let scrollSaid = 0;
+    document.addEventListener('wheel', () => { const t = Date.now(); if (t - scrollSaid < 400) return; scrollSaid = t; tell('scroll', {}); }, { capture: true, passive: true });
     // A double click on an empty place of the chat — the feed itself, an empty chat or the empty side of a message's row, never a message,
     // its card, a button or the field (a word there is picked, as always) — is the double click of the head it no longer
     // has: its tile on the whole board, or back. The word the browser picked near it goes.
@@ -1791,6 +1811,9 @@
   const PANEL_WIDE = '(min-width: 1100px)';
   const panelMq = global.matchMedia && (!soloWin || soloList || soloSpace) ? global.matchMedia(PANEL_WIDE) : { matches: false, addEventListener() {} };
   panelMq.addEventListener('change', () => {
+    // the drawer of the narrow window open when it widens: it closes — the sidebar is the list now (the tester 19.12.2026: its
+    // ≡ and «Lex» lay over the button of the sidebar and the field of the bar)
+    if (panelMq.matches && hasPeople()) { try { if (WcSidebar.isOpen()) WcSidebar.toggle(false); } catch (_) { /* no drawer */ } }
     // The window widened past 1100 with a chat or a section on its whole place (opened while it was narrow): the blocks come
     // back, and the thing goes by the rule of what comes from outside — its block lit, else a block on the right.
     const over = panelMq.matches && boardWindow && !quick && hasPeople() && !homeOn();
@@ -1892,6 +1915,11 @@
       root: document.getElementById('wc-panel'),
       toggle: document.getElementById('wc-panel-toggle'),
       edge: document.getElementById('wc-panel-edge'),
+      search: document.getElementById('wc-bar-search'),
+      find: document.getElementById('wc-bar-find'),
+      gear: document.getElementById('wc-bar-gear'),
+      searchFocus: () => flow.searchFocus(),
+      holding: () => flow.searching,
       on: () => panelOn(),
       places: () => placesNow(),
       current: () => (boardOn() ? today.space : null),
@@ -1907,6 +1935,8 @@
       onState: (st) => paintPanelRoom(st),
     });
     flow.mount(panel.allHost, 'drawer', panel.scroller);
+    flow.searchIn(document.getElementById('wc-bar-search'));
+    flow.onSearch = (st) => { if (!st.open) panel.searchDone(); };
     if (spacesReg) { spacesReg.watch(); spacesReg.load(); }
     return panel;
   }
@@ -1944,11 +1974,20 @@
     root.classList.toggle('has-panel', on);
     root.classList.toggle('is-panel-open', on && !!st.open);
     root.classList.toggle('is-panel-peek', on && !!st.peek);
+    root.classList.toggle('is-panel-finding', on && !!st.finding);
     root.style.setProperty('--panel-w', `${st.width}px`);
+    // the field of the bar needs 96 right of the button and left of the gear; the lights of the Mac app take the left
+    const inset = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--lex-titlebar-inset')) || 0;
+    // (only while the field stands: open or slid out by the loupe — folded, the bar has its loupe and gear, the tester)
+    root.classList.toggle('is-bar-tight', on && (!!st.open || !!st.finding) && st.width - Math.max(2, inset + 4) - 100 < 96);
     tellShell({ word: 'sidebar', open: on && !!st.open });
   }
   // The Mac app's menu «View → Show/Hide Sidebar» (⌘B): the button of the sidebar, as pressed.
-  global.__lexShellMenu = (what) => { if (what === 'sidebar' && panel && panelOn()) panel.toggle(); };
+  // «Lex → Settings…» (⌘,, 19.12.2026): the sheet of the settings, as the gear of the bar.
+  global.__lexShellMenu = (what) => {
+    if (what === 'sidebar' && panel && panelOn()) panel.toggle();
+    if (what === 'settings') { WcSidebar.close(); openSettings(); }
+  };
   function paintPanel() {
     if (!panelOn() && !embed) paintDrawerPlaces();
     // The frame of a block (embed) and a window of one chat have no sidebar: nothing of it is made or read there (the list
@@ -1998,6 +2037,18 @@
     e.stopPropagation();
     if (m === 'flow') showMessengers(); else goSpace('today');
   }, true);
+  // ⌘K — the search of every chat (19.12.2026, variant C): the field in the bar 52 takes the keys, a folded sidebar slides
+  // out (not pinned); a narrow window opens its drawer with the field over the list. In the text of a document ⌘K stays its
+  // «Link» (the editor takes it first and marks it done), in another frame (a chat in a block) the frame's.
+  document.addEventListener('keydown', (e) => {
+    if (e.defaultPrevented || !isFindKey(e)) return;
+    if (embed || soloSpace || (soloWin && !soloList)) return;
+    if (panelOn() && panel) { if (panel.findNow()) e.preventDefault(); return; }
+    if (flow.place !== 'drawer') return;
+    e.preventDefault();
+    if (!WcSidebar.isOpen()) WcSidebar.toggle(true);
+    setTimeout(() => flow.searchFocus(), 0);
+  });
   // ⌘2 «Messengers»: lit where it stands on the screen; none — the place People.
   // The drawer of a narrow window shows the places of the sidebar — the same ones, by the same names, in the same order, the
   // hidden ones hidden (QA 19.12.2026, 24/25; the hub: «Своё место открывает свой первый блок на весь экран»). A place opens
@@ -2694,19 +2745,18 @@
     spacesReg.rename(id, name);
   }
   // The menu of a place in the sidebar (⋯ under the mouse, the right click; Gennady 18.12.2026): Rename; Delete for his own
-  // space, Hide for a built in one. The row «New space» — «Show …» for each place hidden. done() — the menu closed.
+  // space, Hide for a built in one; then (19.12.2026, the row «New space» gone) «New space» and «Show …» for each place
+  // hidden. done() — the menu closed.
   function placeMenu(key, anchor, done) {
     if (!spacesReg) { if (done) done(); return; }
     const items = [];
-    if (key === '__new__') {
-      items.push({ label: 'New space', icon: 'plus', onSelect: () => newSpace() });
-      const gone = spacesReg.removed.filter((x) => x.id !== 'news' || hasSection('news'));
-      for (const x of gone) items.push({ label: `Show ${x.id === 'today' ? 'Main' : x.name}`, icon: 'open', onSelect: () => spacesReg.unhide(x.id) });
-    } else {
-      items.push({ label: 'Rename', icon: 'pencil', onSelect: () => renameSpace(key) });
-      if (spacesReg.isOwn(key)) items.push({ label: 'Delete', icon: 'trash', onSelect: () => { deleteSpace(key).catch((e) => console.warn('[wc] delete a space:', e && e.message)); } });
-      else if (global.WcSpaces.HIDEABLE.some((x) => x.id === key)) items.push({ label: 'Hide', icon: 'archive', onSelect: () => spacesReg.hide(key) });
-    }
+    items.push({ label: 'Rename', icon: 'pencil', onSelect: () => renameSpace(key) });
+    if (spacesReg.isOwn(key)) items.push({ label: 'Delete', icon: 'trash', onSelect: () => { deleteSpace(key).catch((e) => console.warn('[wc] delete a space:', e && e.message)); } });
+    else if (global.WcSpaces.HIDEABLE.some((x) => x.id === key)) items.push({ label: 'Hide', icon: 'archive', onSelect: () => spacesReg.hide(key) });
+    items.push({ separator: true });
+    items.push({ label: 'New space', icon: 'plus', onSelect: () => newSpace() });
+    const gone = spacesReg.removed.filter((x) => x.id !== 'news' || hasSection('news'));
+    for (const x of gone) items.push({ label: `Show ${x.id === 'today' ? 'Main' : x.name}`, icon: 'open', onSelect: () => spacesReg.unhide(x.id) });
     WcUI.menu(anchor, items, { onClose: done });
   }
   const spaceNameOf = (id) => (id === 'today' ? 'Main' : (spacesReg && spacesReg.nameOf(id)) || 'space');
@@ -2881,6 +2931,7 @@
     said: (slot, word, data) => {
       if (word === 'focus' || word === 'act') boardPress = 'chat';
       if (word === 'key' && data && data.k === 'hide') { if (boardUnit) boardUnit.hideKey(slot); return; }
+      if (word === 'key' && data && data.k === 'search') { if (panelOn() && panel) panel.findNow(); return; }
       // A right click on an empty place of a live chat: the menu of its tile's content at that point of the page.
       if (word === 'menu' && data) {
         const sp = slot.slice(0, slot.indexOf('|'));
@@ -2897,7 +2948,7 @@
       }
       // A press in a live chat, its field too: its block is the one picked (its name brighter). No key of a chat takes a block
       // off (Gennady 18.12.2026: a block is closed by its ×).
-      if (word === 'press' || word === 'field') {
+      if (word === 'press' || word === 'field' || word === 'scroll') {
         const sp = slot.slice(0, slot.indexOf('|'));
         const id = slot.slice(slot.indexOf('|') + 1).split('~')[0];
         if (sp !== today.space || !boardOn() || today.busy) return;
@@ -2925,6 +2976,19 @@
     openKey: () => (sectionOn ? null : state.conversationId || null),
     line: (ref) => flow.line(Object.assign({}, ref, { photo: listedPhoto(ref) })),
     photo: (ref) => listedPhoto(ref),
+    // The name of an agent by its key, as the row of All and the list of Agents say it («Engineer», not «engineer»): its
+    // chat's row of the flow, else the list of Agents if it is built (the head of a tile before its frame names it).
+    agentName: (key, chatKey) => {
+      const a = (lists && lists.answer) || (flow.feed && flow.feed.answer);
+      const rows = a && Array.isArray(a.rows) ? a.rows : [];
+      const r = rows.find((x) => x && chatKey && String(x.key || (x.line && x.line.chatKey) || '') === String(chatKey));
+      if (r && r.title && r.title !== key) return String(r.title);
+      try {
+        const live = hasSection('agents') ? unitAgents() : null;
+        const it = live && live.agents ? live.agents().find((x) => x && x.key === key) : null;
+        return it && it.name ? String(it.name) : '';
+      } catch (_) { return ''; }
+    },
     // The line of a person's chat as the lists hold it (the device's copy, then the server's): the head of its tile says
     // from its first frame what the frame will say (its messenger under the name), not less (12.12.2026).
     listed: (ref) => listedLine(ref),
@@ -3413,15 +3477,17 @@
     if (root) root.classList.toggle('has-flow', column);
     col.hidden = !column;
     // The drawer of a window without the rail (09.12.2026, Gennady; board Live-Final): the feed of every chat of the account
-    // (Flow on «All»; an account with no people — its chats of Lex), its search the first row, and over its bottom the
+    // (Flow on «All»; an account with no people — its chats of Lex), its search fixed over the list, and over its bottom the
     // pocket — the entries of the sections one under another and the gear of Settings in its cutout (paintDock). No head, no
     // «New chat», no foot.
     const feed = !wide && !embed && (!soloWin || soloList);
     side.classList.toggle('has-flow', feed);
     side.classList.toggle('is-feed', feed);
-    if (column) flow.mount(col, 'column');
-    else if (feed) flow.mount(drawer, 'drawer');
-    else if (wide && panel) flow.mount(panel.allHost, 'drawer', panel.scroller);
+    // The field of the search: in the bar 52 over the sidebar of a wide window, fixed over the list of the drawer of a narrow
+    // one (19.12.2026, variant C).
+    if (column) { flow.searchIn(null); flow.mount(col, 'column'); }
+    else if (feed) { flow.searchIn(null); flow.mount(drawer, 'drawer'); }
+    else if (wide && panel) { flow.mount(panel.allHost, 'drawer', panel.scroller); flow.searchIn(document.getElementById('wc-bar-search')); }
     const secs = document.getElementById('wc-sections');
     if (secs) secs.classList.toggle('is-dock', feed);
     if (feed) paintDock();

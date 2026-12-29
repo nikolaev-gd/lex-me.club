@@ -75,6 +75,14 @@
   const ZONE = 1 / 3;         // the right third and the bottom third of a block
   const HOLD = 420;           // a finger holds a row this long before it comes out (a mouse pulls it at once)
   const BACK_MS = 200;        // a card let go nowhere flies back so long
+  // The blocks glide to their new places when blocks come or go (Gennady 19.12.2026, after the first release: «сначала не
+  // сразу заполняется всё пространство… ждёт некоторое время, а потом ещё и просто обычным рывком заполняется. Никакой
+  // анимации»): at once, 260 ms, cubic-bezier(0.2, 0, 0.2, 1) (lex-blocks.css, why not 220 ms of В6). A border dragged, the window resized — no glide.
+  const GLIDE_MS = 260;
+  // × takes no press so long after a close (QA 19.12.2026: three quick × of the middle column closed two blocks — the next
+  // block's × glided under the mouse): the second and third press of a quick triple fall on nothing.
+  const CLOSE_REST_MS = 350;
+  const GLIDE_LATE_MS = 900;   // a glide whose frames come late ends with its transitions, at most this long past its time
   const MAX_TEXT = 20000;     // the door: length(p_layout::text)
   const CORNER = 'lexmain';   // the window of Lex of the place: its wrap in the engine, its chat in `lex`
   const KEY = (place) => `${place || 'today'}-v1`;
@@ -630,9 +638,15 @@
         b.addEventListener('click', (e) => { e.stopPropagation(); fn(b); });
         return b;
       };
+      tools.dataset.key = id;   // the strip is its block's: another block's strip in its place is not the same one drawn anew
       tools.append(
         btn('is-more', 'Block menu', MORE_I, (b) => { if (o.menu) o.menu(id, b.getBoundingClientRect()); }),
-        btn('is-close', 'Close the block', CLOSE_I, () => { holdPlaces(); if (o.close) o.close(id); }),
+        btn('is-close', 'Close the block', CLOSE_I, () => {
+          const now = Date.now();
+          if (now - closedAt < CLOSE_REST_MS) return;
+          closedAt = now;
+          if (o.close) o.close(id);
+        }),
       );
       return tools;
     }
@@ -670,25 +684,241 @@
       wrap.style.clipPath = `path('${notchPath(w, h, { notch: true })}')`;
       wrap.__line.setAttribute('d', notchPath(w, h, { inset: 0.5, notch: true }));
     }
-    let held = null;
-    let heldTimer = 0;
-    let lastBoxes = new Map();
-    function holdPlaces() {
-      held = new Map(lastBoxes);
-      clearTimeout(heldTimer);
-      heldTimer = setTimeout(letGo, 4000);
-      const r = el.getBoundingClientRect();
-      const onMove = (e) => { if (e.clientY > r.top + 56 || e.clientY < r.top || e.clientX < r.left || e.clientX > r.right) letGo(); };
-      function letGo() {
-        global.removeEventListener('pointermove', onMove, true);
-        el.removeEventListener('pointerleave', letGo);
-        clearTimeout(heldTimer);
-        if (!held) return;
-        held = null;
-        draw(false);
+    let closedAt = 0;
+    // The glide (GLIDE_MS): asked by a layout whose blocks came, went or moved (setLayout, glideNext), drawn by the wraps'
+    // transition of left, top, width and height (lex-blocks.css .is-gliding); the live chats follow their wraps in every
+    // frame (webchat/wc-board-live.js listens to the transitions). The pocket of the corner block is cut anew in every frame
+    // of the glide at the wrap's size of that frame, so it never jumps (notchFollow).
+    let glideNext = false;
+    let glideTimer = 0;
+    let glideRaf = 0;
+    function glideStart(ms) {
+      const dur = ms || GLIDE_MS;
+      el.classList.add('is-gliding');
+      clearTimeout(glideTimer);
+      const last = Date.now() + dur + GLIDE_LATE_MS;
+      glideTimer = setTimeout(() => glideOver(last), dur + 40);
+      const follow = () => {
+        glideRaf = 0;
+        for (const w of wraps.values()) if (w.notchBox) notchOn(w.wrap, { w: w.wrap.offsetWidth, h: w.wrap.offsetHeight });
+        if (el.classList.contains('is-gliding')) glideRaf = requestAnimationFrame(follow);
+      };
+      if (!glideRaf && global.requestAnimationFrame) glideRaf = requestAnimationFrame(follow);
+    }
+    // The glide is over when its transitions are, not by the clock of the press: where the frames come late (a first frame of
+    // 120 ms) the clock cut its last steps — the block closed was gone and its neighbour still 482 px short of the edge, then
+    // there in one frame (the tester, 29.12.2026). At most GLIDE_LATE_MS past its time.
+    const running = () => [...el.children].some((n) => n.getAnimations && n.getAnimations().some((a) => a.transitionProperty && a.playState === 'running'));
+    function glideOver(last) {
+      if (running() && Date.now() < last) { glideTimer = setTimeout(() => glideOver(last), 16); return; }
+      glideEnd();
+    }
+    // A block closed in a glide goes over its frames, not in one (check-states T5): it stays where it stood, takes no press
+    // and fades out (lex-blocks.css .is-leaving) while its neighbours glide into its room; then it is gone.
+    // A block that goes or comes in a glide is never over its neighbours (the tester of the panel, 19.12.2026: a closed
+    // block fading where it stood and a new one standing at once at its whole size lay under the neighbours gliding over
+    // them — two chats one over the other, the pencil of one head on the name of the other): it shrinks to the edge of the
+    // room it gives up, or grows out of the edge of the room it takes, as the neighbours give the room up or take it, the
+    // same curve — so their edges meet all the way. Its content keeps its whole size and is cut by the block's own edge
+    // (the body pinned to that edge): no laying out anew in every frame. collapse(box, ext, alone): the line it shrinks to —
+    // across when its column comes or goes (it stands alone in it), else along its column. Across — the edge that stands: a
+    // column gives its room to the one on its left and takes it from it (close, put), so its right edge; the first column
+    // gives it to the one on its right — its left edge. (In its middle, as it was, the middle one of three left a gap of
+    // 154 px between itself and the one on its right — the tester, 29.12.2026.)
+    function collapse(b, ext, alone) {
+      const near = (a, c) => Math.abs(a - c) <= 3;
+      if (alone) {
+        const side = near(b.x, ext.l) && !near(b.x + b.w, ext.r) ? 'left' : 'right';
+        return { box: { x: side === 'right' ? b.x + b.w : b.x, y: b.y, w: 0, h: b.h }, pin: side, axis: 'x' };
       }
-      global.addEventListener('pointermove', onMove, true);
-      el.addEventListener('pointerleave', letGo);
+      const side = near(b.y + b.h, ext.b) ? 'bottom' : near(b.y, ext.t) ? 'top' : 'mid';
+      const y = side === 'bottom' ? b.y + b.h : side === 'top' ? b.y : b.y + b.h / 2;
+      return { box: { x: b.x, y, w: b.w, h: 0 }, pin: side === 'bottom' ? 'bottom' : 'top', axis: 'y' };
+    }
+    const putBox = (wrap, b) => { const s = wrap.style; s.left = `${Math.round(b.x)}px`; s.top = `${Math.round(b.y)}px`; s.width = `${Math.round(b.w)}px`; s.height = `${Math.round(b.h)}px`; };
+    // the body keeps the whole size of the block, pinned to the edge the block grows from or shrinks to
+    function pinBody(wrap, size, pin) {
+      const body = wrap.querySelector(':scope > .lex-block-body');
+      if (!body) return;
+      Object.assign(body.style, { width: `${Math.round(size.w)}px`, height: `${Math.round(size.h)}px`,
+        left: pin === 'right' ? 'auto' : '0px', right: pin === 'right' ? '0px' : 'auto',
+        top: pin === 'bottom' ? 'auto' : '0px', bottom: pin === 'bottom' ? '0px' : 'auto' });
+    }
+    function unpinBody(wrap) {
+      const body = wrap.querySelector(':scope > .lex-block-body');
+      if (body) for (const k of ['width', 'height', 'left', 'right', 'top', 'bottom']) body.style.removeProperty(k);
+    }
+    function leave(wrap, how) {
+      wrap.classList.remove('is-active', 'is-born');
+      wrap.classList.add('is-leaving');
+      wrap.inert = true;
+      wrap.setAttribute('aria-hidden', 'true');
+      if (how) { pinBody(wrap, { w: wrap.offsetWidth, h: wrap.offsetHeight }, how.pin); putBox(wrap, how.box); }
+      going.add(wrap);   // gone with the glide (glideEnd): its neighbour stands in its room by then
+    }
+    const going = new Set();
+    function glideEnd() {
+      clearTimeout(glideTimer);
+      if (glideRaf && global.cancelAnimationFrame) cancelAnimationFrame(glideRaf);
+      glideRaf = 0;
+      el.classList.remove('is-gliding', 'is-sliding');
+      el.style.removeProperty('--lex-glide-ms');
+      el.style.removeProperty('--lex-glide-ease');
+      el.style.removeProperty('--lex-glide-delay');
+      for (const n of going) n.remove();
+      going.clear();
+      for (const w of wraps.values()) { w.wrap.classList.remove('is-born'); unpinBody(w.wrap); if (w.notchBox) notchOn(w.wrap, w.notchBox); }
+    }
+    // The place itself moved and took another size (the sidebar folded or unfolded, wc-panel.js slideTo — Gennady
+    // 19.12.2026, variant C; the rule T of check-states.mjs): the page says so right before the change ('lex-place-glide',
+    // { ms, ease }) and every block keeps where it stands on the screen; the next drawing (the ResizeObserver of the new
+    // size, once) puts each block back where it stood, then glides it to its new box with the curve of the sidebar — the
+    // contents are drawn once at their new size, not in every frame of the slide (frames of 80–105 ms on the stand).
+    let slideFrom = null;
+    document.addEventListener('lex-place-glide', (e) => {
+      if (!el.isConnected || !el.clientWidth || busy || lessMotion()) { slideFrom = null; return; }
+      const d = (e && e.detail) || {};
+      const r = el.getBoundingClientRect();
+      const was = new Map();
+      // where each block stands now on the screen (in the middle of a glide too: a second press goes on from there)
+      for (const [id, w] of wraps) {
+        if (id === CORNER) continue;
+        const b = w.wrap.getBoundingClientRect();
+        was.set(id, { x: b.left - r.left - el.clientLeft, y: b.top - r.top - el.clientTop, w: b.width, h: b.height });
+      }
+      const sashWas = sashes.map((n) => ({ x: parseFloat(n.style.left) || 0, y: parseFloat(n.style.top) || 0 }));
+      slideFrom = { x: r.left, y: r.top, was, sashWas, ms: d.ms || GLIDE_MS, ease: d.ease || '', until: Date.now() + 500 };
+    });
+    // …and right after the change, in the same task: drawn at once, not by the ResizeObserver of the next frame (a script
+    // reading the screen in that frame's requestAnimationFrame saw the blocks at their old place in the moved place).
+    document.addEventListener('lex-place-moved', () => { if (slideFrom && el.isConnected && el.clientWidth) paint(false); });
+    function slideBack() {
+      const f = slideFrom;
+      slideFrom = null;
+      if (!f || Date.now() > f.until || busy || !f.was.size) return false;
+      const r = el.getBoundingClientRect();
+      const dx = f.x - r.left;
+      const dy = f.y - r.top;
+      // a glide still going (a second press before its first frame): its transitions cancelled before the blocks are put
+      // back — else the browser goes on with the old transition in the moved place, the same class and values hide the
+      // change (the tester 19.12.2026: a block 244–314 past its place)
+      glideEnd();
+      for (const n of el.children) for (const a of (n.getAnimations ? n.getAnimations() : [])) if (a.transitionProperty) a.cancel();
+      for (const [id, b] of f.was) {
+        const w = wraps.get(id);
+        if (!w) continue;
+        Object.assign(w.wrap.style, { left: `${Math.round(b.x + dx)}px`, top: `${Math.round(b.y + dy)}px`, width: `${Math.round(b.w)}px`, height: `${Math.round(b.h)}px` });
+      }
+      sashes.forEach((n, i) => { const b = f.sashWas[i]; if (b) Object.assign(n.style, { left: `${Math.round(b.x + dx)}px`, top: `${Math.round(b.y + dy)}px` }); });
+      el.style.setProperty('--lex-glide-ms', `${f.ms}ms`);
+      if (f.ease) el.style.setProperty('--lex-glide-ease', f.ease); else el.style.removeProperty('--lex-glide-ease');
+      void el.offsetWidth;
+      // The glide plays from the frame after the press, not from the press: the frame of the press is the heavy one (the
+      // blocks drawn at their new size, the live chats laid out at it) and the clock of a transition started in the press
+      // ran on through it — over half the way in the first frame seen, the end cut (the tester 19.12.2026). The blocks stand
+      // where they stood meanwhile, seen past the edge of their place (.is-sliding: the place does not cut them), their new
+      // boxes kept (w.slideBox; the live chats take their size at once from data-glide-w/h, wc-board-live.js).
+      el.classList.add('is-gliding', 'is-sliding');
+      slidePending = { ms: f.ms };
+      return true;
+    }
+    let slidePending = null;
+    function slidePlay() {
+      const p = slidePending;
+      slidePending = null;
+      if (!p) return;
+      for (const w of wraps.values()) {
+        const b = w.slideBox;
+        if (!b) continue;
+        w.slideBox = null;
+        delete w.wrap.dataset.glideW;
+        delete w.wrap.dataset.glideH;
+        Object.assign(w.wrap.style, { left: `${Math.round(b.x)}px`, top: `${Math.round(b.y)}px`, width: `${Math.round(b.w)}px`, height: `${Math.round(b.h)}px` });
+      }
+      for (const n of sashes) if (n.__slideTo) { Object.assign(n.style, n.__slideTo); n.__slideTo = null; }
+      // a frame ahead (a delay of −16 ms): the frame that starts it shows its first step, not the next one
+      el.style.setProperty('--lex-glide-delay', '-16ms');
+      glideStart(p.ms);
+    }
+    // Blocks that came, went or moved make a glide; shares alone (a border) do not, nor does a block put in the very place
+    // of another (a chat pressed in the sidebar takes the block picked): the room of every block stays as it was, and the
+    // chat pressed stands at once — a glide there shrank the chat left and grew the one pressed out of an edge for 260 ms
+    // (29.12.2026, with the page of a chat ready ahead: it stands in ~0.1 s).
+    function moved(a, b) {
+      const A = a.blocks || [];
+      const C = b.blocks || [];
+      if (A.length !== C.length || A.some((c, i) => c.length !== C[i].length)) return true;
+      const at = new Map();
+      A.forEach((c, i) => c.forEach((x, j) => at.set(x.id, `${i}:${j}`)));
+      return C.some((c, i) => c.some((x, j) => at.has(x.id) && at.get(x.id) !== `${i}:${j}`));
+    }
+    // ── the strip of a head: the name · ⋯ · × (Gennady 19.12.2026, the window of a session of Claude: «чтобы настройки и
+    // крестик были наверху… такой же дизайн») ──
+    // ⋯ and × of the block stand right after the name of what it holds, one rounded strip with it (lex-blocks.css
+    // .lex-block-tools.is-in): after the pill of a chat (or its row of tabs), the title of a list or a section, the pill of
+    // the calendar, the title of a page, the engine's own pill; inside the field of a list's search, at its end. The first
+    // such name the block shows, in the order of the page; none shown — ⋯ × stand alone at the right of the head. The
+    // content draws its head anew whenever it likes: a watch on the block puts them back after its name each time.
+    const TITLE_SEL = [
+      '.lex-block-head > .lex-block-pill',
+      '.lex-board-chat-head > .lex-board-pill', '.lex-board-chat-head > .lex-board-tabs',
+      '.lex-search-head > .lex-search',
+      '.lex-today-head > .lex-today-title:not(:empty)', '.lex-today-head > .lex-big-words', '.lex-unit-agent-head > .lex-unit-who',
+      '.lex-section-bar > .lex-section-title:not(:empty)', '.lex-section-center > .lex-section-head',
+      '.wc-cal-head > .wc-cal-pill',
+      '.lex-board-doc-head > .lex-board-doc-title',
+    ].join(', ');
+    const SHAPE_SEL = '.lex-board-unit-root, .lex-unit-col, .lex-unit-host, .lex-today, .lex-today-head, .lex-board-chat-head, .lex-board-pane-chat, .lex-search-head, .lex-section-bar, .lex-section';
+    const seen = (n) => n.getClientRects().length > 0 && getComputedStyle(n).visibility !== 'hidden';
+    function stripIn(w) {
+      const tools = w.tools;
+      if (!tools || !w.wrap.isConnected) return;
+      // no ⋯ and no × (a main block of a place with nothing in its menu): no strip at all — its name stays a whole pill
+      const bare = w.wrap.classList.contains('no-menu') && w.wrap.classList.contains('no-close');
+      tools.hidden = bare;
+      if (bare) { tools.classList.remove('is-in', 'is-inside'); w.wrap.classList.remove('has-strip'); if (tools.parentNode !== w.wrap) w.wrap.appendChild(tools); return; }
+      // ⋯ × of another block that came in with a content it held (a cached node of a chat) are not this block's
+      for (const t of w.wrap.querySelectorAll('.lex-block-tools')) if (t !== tools) t.remove();
+      let title = null;
+      for (const n of w.wrap.querySelectorAll(TITLE_SEL)) { if (!tools.contains(n) && seen(n)) { title = n; break; } }
+      const inside = !!(title && title.matches('.lex-search'));
+      const wanted = title ? (inside ? title : title.parentNode) : w.wrap;
+      const placed = title ? (inside ? tools.parentNode === title && !tools.nextSibling : tools.previousSibling === title) : tools.parentNode === w.wrap;
+      if (!placed) {
+        if (!title) w.wrap.appendChild(tools);
+        else if (inside) title.appendChild(tools);
+        else title.after(tools);
+      }
+      const on = !!title;
+      tools.classList.toggle('is-in', on);
+      tools.classList.toggle('is-inside', inside);
+      w.wrap.classList.toggle('has-strip', on);
+      // the strip is as tall as its name's ground (a pill of a chat: 36 in its zone of 44)
+      if (on && !inside) {
+        const th = Math.round(title.offsetHeight || 36);
+        const h = `${th >= 44 || title.matches('.lex-board-pill') ? 36 : Math.max(28, th)}px`;
+        if (tools.style.getPropertyValue('--strip-h') !== h) tools.style.setProperty('--strip-h', h);
+      }
+      // the strip touches its name whatever the gap of the row it stands in
+      if (on && !inside) {
+        const gap = parseFloat(getComputedStyle(wanted).columnGap) || 0;
+        const m = gap ? `-${gap}px` : '';
+        if (tools.style.marginLeft !== m) tools.style.marginLeft = m;
+      } else if (tools.style.marginLeft) tools.style.marginLeft = '';
+    }
+    function watchStrip(w) {
+      if (typeof MutationObserver !== 'function') return;
+      let queued = false;
+      // what changes the name a block shows: nodes drawn anew, a part hidden or shown, a unit's list folded or a column
+      // shown (classes of its columns) — not the classes of rows and buttons (under the mouse, picked)
+      const counts = (r) => r.type === 'childList' ? !(r.target.closest && r.target.closest('.lex-block-tools'))
+        : r.attributeName === 'hidden' || (r.target.matches && r.target.matches(SHAPE_SEL));
+      w.watch = new MutationObserver((recs) => {
+        if (queued || !recs.some(counts)) return;
+        queued = true;
+        Promise.resolve().then(() => { queued = false; stripIn(w); });
+      });
+      w.watch.observe(w.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'class'] });
     }
     function wrapOf(id) {
       let w = wraps.get(id);
@@ -697,10 +927,12 @@
       wrap.dataset.id = id;
       const body = make('div', 'lex-block-body');
       wrap.appendChild(body);
-      if (id !== CORNER) wrap.appendChild(toolsFor(id));
-      w = { wrap, body, head: null, node: null, sig: '' };
+      const tools = id !== CORNER ? toolsFor(id) : null;
+      if (tools) wrap.appendChild(tools);
+      w = { wrap, body, tools, head: null, node: null, sig: '' };
       wraps.set(id, w);
       el.appendChild(wrap);
+      if (tools) watchStrip(w);
       return w;
     }
     // Draw every block into its box. fresh — the contents drawn again (a signal, a change of what they show).
@@ -725,30 +957,63 @@
       const W = el.clientWidth;
       const H = el.clientHeight;
       lastSize = { w: W, h: H };
-      const { out, sash: sash0 } = boxes(W, H);
-      // × pressed with the mouse on the heads: the blocks left keep their places until the mouse leaves the row of the heads
-      // (as the tabs of Chrome) — a second × pressed at once is the next block's, not the one that slid under the mouse
-      // (QA 19.12.2026: three quick × of the middle column closed two blocks)
-      let sash = sash0;
-      if (held) {
-        for (const [id, b] of out) { const was = held.get(id); if (was) out.set(id, Object.assign({}, b, { x: was.x, y: was.y, w: was.w, h: was.h })); }
-        sash = [];
-      }
-      lastBoxes = new Map(out);
+      const { out, sash } = boxes(W, H);
+      // a glide only from blocks that stood on the screen (not the first drawing, not a place shown again), never in a gesture
+      const slid = slideBack();
+      const glide = slid || (glideNext && wraps.size > (wraps.has(CORNER) ? 1 : 0) && !busy && !lessMotion());
+      glideNext = false;
       const live = new Set(out.keys());
+      if (glide && !slid) glideStart();
+      // A chat pressed while the blocks still glide (a block closed a moment ago): it stands at once in its whole place, so the
+      // glide is over at once for every block — not one block at its end among others on their way.
+      else if (!glide && el.classList.contains('is-gliding') && [...wraps.keys()].some((id) => id !== CORNER && !live.has(id))) { slidePending = null; glideEnd(); }
+      // the extent of the blocks as they stand (before) and as they will (after): the edges of the room of the board
+      const extOf = (list) => list.reduce((e, b) => ({ l: Math.min(e.l, b.x), t: Math.min(e.t, b.y), r: Math.max(e.r, b.x + b.w), b: Math.max(e.b, b.y + b.h) }), { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity });
+      const boxNow = (wrap) => ({ x: parseFloat(wrap.style.left) || 0, y: parseFloat(wrap.style.top) || 0, w: wrap.offsetWidth, h: wrap.offsetHeight });
+      const before = glide ? [...wraps].filter(([id]) => id !== CORNER).map(([, w]) => boxNow(w.wrap)) : [];
+      const extBefore = glide ? extOf(before) : null;
+      const extAfter = glide ? extOf([...out.values()]) : null;
       for (const [id, w] of wraps) {
         if (id === CORNER) continue;
-        if (!live.has(id)) { w.wrap.remove(); wraps.delete(id); }
+        // its ⋯ × go with it: the content it held may be kept and stand in another block later (a chat's node is cached)
+        if (!live.has(id)) {
+          if (w.watch) w.watch.disconnect();
+          wraps.delete(id);
+          // in a glide its ⋯ × fade out with it (they stood in its strip; gone at once they left the name alone — the tester,
+          // 19.12.2026), else they go now with it
+          if (glide) {
+            // alone in its column when no other block stood beside it above or below
+            const b = boxNow(w.wrap);
+            const alone = !before.some((o) => o !== b && !(o.x === b.x && o.y === b.y) && o.x < b.x + b.w - 3 && o.x + o.w > b.x + 3);
+            leave(w.wrap, collapse(b, extBefore, alone));
+          } else { if (w.tools) w.tools.remove(); w.wrap.remove(); }
+        }
       }
       for (const b of flat(layout)) {
         const box = out.get(b.id);
+        const born = !wraps.has(b.id);
         const w = wrapOf(b.id);
+        if (born && glide) {
+          w.wrap.classList.add('is-born');
+          // it grows out of the edge of its room: put at that line first (no transition for a node just made), then glides
+          const alone = ((layout.blocks || [])[box.c] || []).length === 1;
+          const how = collapse(box, extAfter, alone);
+          putBox(w.wrap, how.box);
+          pinBody(w.wrap, box, how.pin);
+          void w.wrap.offsetWidth;
+        }
         const s = w.wrap.style;
         const px = (v) => `${Math.round(v)}px`;
-        if (s.left !== px(box.x)) s.left = px(box.x);
-        if (s.top !== px(box.y)) s.top = px(box.y);
-        if (s.width !== px(box.w)) s.width = px(box.w);
-        if (s.height !== px(box.h)) s.height = px(box.h);
+        if (slidePending && !born) {
+          w.slideBox = box;
+          w.wrap.dataset.glideW = String(Math.round(box.w));
+          w.wrap.dataset.glideH = String(Math.round(box.h));
+        } else {
+          if (s.left !== px(box.x)) s.left = px(box.x);
+          if (s.top !== px(box.y)) s.top = px(box.y);
+          if (s.width !== px(box.w)) s.width = px(box.w);
+          if (s.height !== px(box.h)) s.height = px(box.h);
+        }
         w.wrap.classList.toggle('is-active', layout.active === b.id);
         // the mark of the pill of its head (o.markOf: «agents», «calendar», … — lex-blocks.css draws it before the name)
         const mk = o.markOf ? (o.markOf(b) || '') : '';
@@ -756,9 +1021,11 @@
         // the block in the bottom right corner goes round the button of Lex (the pocket, notchPath)
         // the main block of a place standing alone cannot be closed (it comes back): no × on it (QA 19.12.2026)
         const closable = !o.canClose || o.canClose(b, layout) !== false;
-        if (w.wrap.classList.contains('no-close') === closable) w.wrap.classList.toggle('no-close', !closable);
+        if (w.wrap.classList.contains('no-close') === closable) { w.wrap.classList.toggle('no-close', !closable); if (w.node) stripIn(w); }
         const cs = layout.blocks || [];
-        notchOn(w.wrap, box.c === cs.length - 1 && box.r === (cs[box.c] || []).length - 1 && lexShown() ? box : null);
+        w.notchBox = box.c === cs.length - 1 && box.r === (cs[box.c] || []).length - 1 && lexShown() ? box : null;
+        // in a glide the pocket follows the wrap's size of each frame (glideStart); it starts at the size the wrap has now
+        notchOn(w.wrap, w.notchBox && el.classList.contains('is-gliding') && !born ? { w: w.wrap.offsetWidth, h: w.wrap.offsetHeight } : w.notchBox);
         const sig = `${box.w}x${box.h}|${JSON.stringify(b)}`;
         if (!fresh && w.sig === sig && w.node) continue;
         w.sig = sig;
@@ -776,6 +1043,7 @@
           if (node) w.body.replaceChildren(node); else w.body.replaceChildren();
           w.node = node;
         }
+        stripIn(w);
       }
       // a block whose ⋯ has nothing to offer has no ⋯ (19.12.2026, the press pass of opis-desktop.mjs: the menu of Agents
       // with no agent picked opened empty). Asked after every block drew its content — what ⋯ offers is read from it (the
@@ -785,7 +1053,7 @@
           const w = wraps.get(b.id);
           if (!w) continue;
           const menu = o.hasMenu(b, layout) !== false;
-          if (w.wrap.classList.contains('no-menu') === menu) w.wrap.classList.toggle('no-menu', !menu);
+          if (w.wrap.classList.contains('no-menu') === menu) { w.wrap.classList.toggle('no-menu', !menu); stripIn(w); }
         }
       }
       // the sashes
@@ -796,8 +1064,12 @@
         n.__sash = q;
         n.className = `lex-blocks-sash is-${q.kind}`;
         n.title = 'Drag to resize · double-click to even';
-        Object.assign(n.style, { left: `${q.x}px`, top: `${q.y}px`, width: `${q.w}px`, height: `${q.h}px` });
+        const to = { left: `${q.x}px`, top: `${q.y}px`, width: `${q.w}px`, height: `${q.h}px` };
+        if (slidePending && n.style.left) n.__slideTo = to; else Object.assign(n.style, to);
       });
+      // the glide of the sidebar plays in the frame after this one (slidePlay), the sidebar's own with it (wc-panel.js)
+      if (slidePending && global.requestAnimationFrame) requestAnimationFrame(() => requestAnimationFrame(slidePlay));
+      else if (slidePending) slidePlay();
       empty.hidden = !!layout.blocks.length || busy === 'carry';
       paintLex();
     }
@@ -871,6 +1143,20 @@
       if (o.change) o.change(layout, '');
       return true;
     }
+    // The block worked with last is the one picked (Gennady 19.12.2026: a press of All opens in it): a press, a key in it, a
+    // scroll inside it (a live chat says its scroll: webchat/wc-app.js, the word 'scroll').
+    el.addEventListener('wheel', (e) => {
+      const w = e.target.closest && e.target.closest('.lex-block');
+      if (w && el.contains(w) && w.dataset.id && w.dataset.id !== layout.active) activate(w.dataset.id);
+    }, { capture: true, passive: true });
+    // the focus the person moved (a key or a press just before), not one a block's content puts by itself as it draws
+    let handAt = 0;
+    for (const name of ['pointerdown', 'keydown']) global.addEventListener(name, () => { handAt = Date.now(); }, true);
+    el.addEventListener('focusin', (e) => {
+      if (Date.now() - handAt > 1500) return;
+      const w = e.target.closest && e.target.closest('.lex-block');
+      if (w && el.contains(w) && w.dataset.id && w.dataset.id !== layout.active) activate(w.dataset.id);
+    }, true);
     el.addEventListener('pointerdown', (e) => {
       const w = e.target.closest && e.target.closest('.lex-block');
       if (w && el.contains(w) && w.dataset.id) activate(w.dataset.id);
@@ -1151,6 +1437,7 @@
       setLayout(l, fresh) {
         const n = clean(l);
         const had = same(n, layout);
+        if (moved(layout, n)) glideNext = true;
         layout = n;
         if (!had || fresh) paint(!!fresh);
       },

@@ -118,6 +118,11 @@
       if (kind === 'section') return (b.ref && b.ref.section) || '';
       if (kind === 'wait') return 'questions';
       if (kind === 'agents' || kind === 'news') return kind;
+      // the lists of chats of one kind as «Agents»: a mark before the name of every one (the main chat, 19.12.2026: «Agents»
+      // had the robot, «Agent chats» and «Chats» none — blocks of one kind look alike at rest)
+      if (kind === 'agentchats') return 'agents';
+      if (kind === 'lexchats') return 'chats';
+      if (kind === 'pinned') return 'pin';
       if (kind === 'pages' || kind === 'doc') return 'docs';
       if (B().isChat(b)) {
         const q = deps.waitRef ? deps.waitRef() : null;

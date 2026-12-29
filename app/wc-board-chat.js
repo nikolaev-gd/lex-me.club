@@ -567,6 +567,8 @@
       // drawing not yet — the same head, its photo named by `data-photo` (03.12.2026: the live watcher saw the head of a
       // person's chat drawn anew at every paint of the board, 41 and 47 times a day).
       const bare = (x) => {
+        // ⋯ and × of the block stand in the strip of the head (lex-blocks.js stripIn): the engine's, not the head's
+        for (const t of x.querySelectorAll('.lex-block-tools')) t.remove();
         if (noBack) for (const b of x.querySelectorAll(':scope > .lex-board-back:not(.lex-unit-back), :scope > .lex-board-clean')) b.remove();
         for (const img of x.querySelectorAll('.lex-avatar > img')) img.remove();
         for (const f of x.querySelectorAll('.has-photo')) f.classList.remove('has-photo');
@@ -677,7 +679,8 @@
       const fill = make('span', 'lex-board-head-fill');
       const right = [];
       if (o.newChat) right.push(newChatButton((...a) => (cur().newChat || o.newChat)(...a)));
-      const chats = block && LB.isChat(block) ? block.chats : null;
+      // a new chat in a merged block is its own chat, not the tabs of the block
+      const chats = block && LB.isChat(block) && !o.fresh ? block.chats : null;
       if (chats && chats.length > 1) {
         const bar = make('div', 'lex-board-tabs lex-board-glass');
         bar.setAttribute('role', 'tablist');
@@ -742,7 +745,8 @@
         const name = make('span', 'lex-board-pill is-still is-lex');
         name.appendChild(pillFace({ kind: 'lex' }));
         const title = oneLine(ref && ref.title);
-        name.appendChild(make('span', 'lex-board-pill-name', isNewRef(ref) ? 'Lex' : (title && title !== 'Chat' ? title : 'Lex')));
+        // a new one before its first word — «New chat», as its row of All says (not «Lex»)
+        name.appendChild(make('span', 'lex-board-pill-name', isNewRef(ref) ? 'New chat' : (title && title !== 'Chat' ? title : 'Lex')));
         head.appendChild(name);
       }
       head.append(fill, ...right);
@@ -759,10 +763,9 @@
       b.setAttribute('aria-label', 'Только переписка с человеком');
       b.setAttribute('aria-pressed', String(!!on));
       if (on) b.classList.add('is-on');
-      // the mark of Lex (the canvas of 18.12.2026: the head of a chat of a person — «L» left of ⋯ and ×); the spark of
-      // before when the mark is not loaded
-      const mark = global.LexBrandMark && typeof global.LexBrandMark.svgMarkup === 'function' ? global.LexBrandMark.svgMarkup(16) : '';
-      if (mark) { b.insertAdjacentHTML('beforeend', mark); b.classList.add('has-mark'); } else b.appendChild(icon(on ? TALK_OFF_D : TALK_D));
+      // the spark, struck through while on (Gennady 19.12.2026: «эту L… симпатичный значочек про отключение искусственного
+      // интеллекта, её верните назад направо» — the yellow «L» of 18.12.2026 is gone from every head)
+      b.appendChild(icon(on ? TALK_OFF_D : TALK_D));
       b.addEventListener('click', (e) => { e.stopPropagation(); press(); });
       return b;
     }
@@ -789,6 +792,16 @@
       const r = ref || {};
       if (r.kind !== 'lex' && r.agent && global.LexSection && LexSection.agentFace) {
         try { const f = LexSection.agentFace(String(r.agent), { size: 28 }); f.classList.add('lex-board-pill-face', 'is-sized'); return f; } catch (_) { /* the mark below */ }
+      }
+      // A chat of a person (of a folder of a messenger, an order of Profi.ru) whose screen is not known here — a block of a
+      // window without a board (narrower than 1100), before its live chat: the person's photo or letter, as his row of All —
+      // not the mark of Lex (the tester of the voice, 19.12.2026: «Anna Walker» with the yellow L at 1100 × 720).
+      if (r.kind !== 'lex' && r.kind !== 'agent' && r.kind !== 'agent-task' && (r.client || r.order || /^__lex_(folder|profi)__\d+$/.test(String(r.chatKey || ''))) && global.LexMessage && LexMessage.avatar) {
+        try {
+          const f = LexMessage.avatar(r.client || r.title || '', { size: 28, photo: photoOf(r) });
+          f.classList.add('lex-board-pill-face', 'is-sized');
+          return f;
+        } catch (_) { /* the mark below */ }
       }
       const f = make('span', 'lex-board-pill-face is-sized is-lex-mark');
       const mark = global.LexBrandMark && typeof global.LexBrandMark.svgMarkup === 'function' ? global.LexBrandMark.svgMarkup(16) : '';
@@ -868,7 +881,12 @@
         else if (isNewRef(ref)) kind = 'agent';
         else kind = P ? P.kindOf(key, { kind: agentish ? 'agent' : ref.kind }) : (ref.order ? 'order' : 'main');
       }
-      const agent = (who && who.agent) || (ref && ref.agent ? { key: String(ref.agent), name: ref.name || String(ref.agent) } : null);
+      // the agent's name before its frame says it: the ref's, else the row of All («Engineer»), not its key («engineer» stood
+      // in the pill until the frame answered — the tester of the menus, 19.12.2026)
+      const rowAgent = () => (d.agentName && ref && ref.agent ? oneLine(d.agentName(String(ref.agent), key)) : '') || oneLine(String(lineName(ref) || '').split(NAME_CUT)[0]);
+      let agent = (who && who.agent) || (ref && ref.agent ? { key: String(ref.agent), name: ref.name || rowAgent() || String(ref.agent) } : null);
+      // the frame says the key while its chat stands from the copy: the row's name in its place
+      if (agent && agent.name === agent.key) { const n = rowAgent(); if (n) agent = Object.assign({}, agent, { name: n }); }
       const screen = screenOf(kind, agent, d);
       // A tile whose ref says only «Chat» (put before its list was read) takes the name its line says until the frame
       // names whom the chat is with (04.12.2026: the head said «Chat» and «C»).
@@ -1046,12 +1064,16 @@
       if (nav.screen && nav.screen.key !== LB.refKey(ref)) nav.close(true);
       // «‹» goes to a level inside the tile only: the chat at the root of a tile on the whole board has none (05.12.2026 —
       // its exit is the button in its head, Escape, a double click on the head, ⋯ «Exit full screen»).
-      const back = inCorner ? () => inCorner.back() : newOne ? () => { chosen.delete(slot); d.today.refresh(); } : split || inner ? () => { nav.to(0); } : null;
+      // A new chat of Lex in a block has no «‹»: its head is the head of every chat of Lex — the mark, «New chat», ⋯ × (the board,
+      // 4); the way back to the chat it left is in ⋯ («Back to …», itemsOf) — the tester of the menus, 19.12.2026: «‹» alone,
+      // no name, unexplained.
+      const back = inCorner ? () => inCorner.back() : newOne ? null : split || inner ? () => { nav.to(0); } : null;
       const who = whoOf(slot, ref);
       // (whom the chat is with comes by its frame's word «who» — said(), below; no drawing of the board again on a timer)
       if (!newOne && !corner && !inCorner) nameTile(id, block, ref, who);
-      const head = headOf(newOne || corner || inCorner ? null : block, corner ? Object.assign({}, ref, { title: cornerTitle(slot, ref) }) : ref, {
+      const head = headOf(corner || inCorner ? null : block, corner ? Object.assign({}, ref, { title: cornerTitle(slot, ref) }) : ref, {
         back,
+        fresh: !!newOne,
         backTo: inCorner ? inCorner.backTo : undefined,
         find: peopleChat(ref) ? () => { const app = frame() && L.appOf(frame()); if (app && app.embedFind) app.embedFind(); } : null,
         who,
@@ -1199,8 +1221,19 @@
       const items = [];
       if (!block || !LB.isChat(block)) return items;
       const ref = block.chats[pickedOf(block)];
-      if (ref && !isNewRef(ref) && ((ref.kind === 'lex' && d.openLex) || lineOf(ref))) items.push({ label: 'Open the chat in full', icon: 'open', onSelect: () => openFull(ref) });
-      if (block.chats.length > 1) items.push({ label: 'Unmerge', icon: 'archive', onSelect: () => d.today.unmerge(block.id) });
+      // a new chat of Lex put over the block's chat: back to that chat (it had a «‹» of its own in the head); «Open the chat
+      // in full» would open the one it left, not the new one on the screen — not then
+      // (a block not live — a window without a board — has no new chat over its own: nothing of it is told there)
+      const slot = slotOf(block.id);
+      const fresh = d.boardMode() ? newIn(slot) : null;
+      if (ref && !isNewRef(ref) && !fresh && ((ref.kind === 'lex' && d.openLex) || lineOf(ref))) items.push({ label: 'Open the chat in full', icon: 'open', onSelect: () => openFull(ref) });
+      if (fresh) {
+        // the name of the chat it left, cut as a row of a menu is (an item of 600 px went over the next block — the tester)
+        const was = oneLine(ref && ref.title) || 'the chat';
+        items.push({ label: `Back to ${was.length > 32 ? `${was.slice(0, 31).trimEnd()}…` : was}`, icon: 'back', onSelect: () => { chosen.delete(slot); d.today.refresh(); } });
+      }
+      // a new chat over a merged block shows no tabs: nothing to unmerge in sight while it stands
+      if (block.chats.length > 1 && !fresh) items.push({ label: 'Unmerge', icon: 'archive', onSelect: () => d.today.unmerge(block.id) });
       // The chat of the tab on the screen in a window of its own (docs/spec/20-chat.md, «Отдельное окно блока»).
       const win = ref && d.windowOf ? d.windowOf(ref) : null;
       if (win) items.push({ label: win.label, icon: win.icon, onSelect: win.run });
@@ -1218,7 +1251,8 @@
       try { items = app && app.embedMenu ? app.embedMenu() : []; } catch (_) { items = []; }
       const ref = LB.isChat(block) ? block.chats[pickedOf(block)] : null;
       // A chat of Lex itself: no feed, no service, no letter of News.
-      if (ref && ref.kind === 'lex' && !/^__lex_(em|profi|news)_/.test(String(ref.chatKey)) && !newIn(slot) && !items.some((x) => x.label === 'Process again')) {
+      // (only where the block is a live chat: a window without a board draws a copy, a new chat would not stand in it)
+      if (ref && ref.kind === 'lex' && d.boardMode() && !/^__lex_(em|profi|news)_/.test(String(ref.chatKey)) && !newIn(slot) && !items.some((x) => x.label === 'Process again')) {
         items.unshift({ label: 'New chat', icon: 'pencil', onSelect: () => lexNewIn(slot) });
       }
       return items;
@@ -2021,13 +2055,15 @@
         }
         body.appendChild(w);
       } else if (row) body.appendChild(row);
-      else body.appendChild(make('div', 'lex-today-empty', oneLine(ref.title) || 'Chat'));
+      // no row of All for it: its name is in the head already — no second line of the same name over its bubbles
+      else if (!(global.LexFlow && LexFlow.peek)) body.appendChild(make('div', 'lex-today-empty', oneLine(ref.title) || 'Chat'));
       // 4×2: the chat as it will stand — its bubbles and the field (LexFlow.peek); the field opens it.
       if (dims.size !== 'S' && global.LexFlow && LexFlow.peek) {
         const turns = ref.kind !== 'lex' ? previewOf(ref) : null;
         body.appendChild(LexFlow.peek({
           turns: LexFlow.peekTurns(turns),
           hint: ref.kind === 'lex' ? 'Ask Lex…' : `Message ${shortOf(ref)}…`,
+          noVoice: !!(ref.agent || ref.kind === 'agent' || ref.kind === 'agent-task'),
           onCompose: () => { if (openRef(ref, block.id)) focusField(slotOf(block.id)); },
         }));
       }

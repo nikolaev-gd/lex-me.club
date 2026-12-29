@@ -502,6 +502,9 @@
       const n = lettersOf(q);
       if (!q) phase = 'idle';
       else if (!n) { phase = 'done'; total = 0; }
+      // a search with no server (the feed of the sidebar and the drawer, lex-flow.js): the names are all there is — done,
+      // so «Nothing found» stands where nothing answers (19.12.2026: the field in the bar showed an empty sidebar)
+      else if (!o.ask) { phase = 'done'; msgs = []; total = 0; }
       else if (n < MIN) { phase = 'names'; msgs = []; }
       else phase = 'quiet';
       paint({ top: true });

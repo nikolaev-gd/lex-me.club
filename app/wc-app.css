@@ -376,6 +376,10 @@ html, body {
      rubber band drags the whole chrome around. */
   overscroll-behavior: none;
 }
+/* A chat in a frame of the board (wide window, no keyboard of a phone): as tall as its frame by CSS at once — --wc-vh is
+ * written by a script a frame later, and in a glide of the blocks its field hung 300 px over the edge, then jumped (the
+ * tester of the frames, 19.12.2026). */
+html[data-lex-embed], html[data-lex-embed] body { height: 100dvh; }
 
 body { overflow: hidden; }
 
@@ -532,6 +536,8 @@ button { font: inherit; color: inherit; }
 html[data-lex-window] .wc-panel,
 html[data-lex-window] .wc-panel-edge,
 html[data-lex-window] .wc-panel-toggle,
+html[data-lex-window] .wc-bar-btn,
+html[data-lex-window] .wc-bar-search,
 html[data-lex-window] .wc-sidebar,
 html[data-lex-window] .wc-scrim,
 html[data-lex-window]:not([data-lex-window="chats"]) .wc-flow,
@@ -788,8 +794,12 @@ html.lex-board-gesture .lex-live-grip { pointer-events: none; }
 /* The drawer takes the whole width of the window (Gennady 10.12.2026, STANDARD.md 3.1): no strip of the chat beside it;
    a swipe to the left on it, a chat or an entry chosen and Escape close it. */
 .wc-sidebar.is-feed { background: var(--bg); padding: 0; --lex-ahead-cover: var(--lex-drawer-bottom, 0px); width: 100vw; border-right: 0; box-shadow: none; }
-.wc-sidebar.is-feed > .wc-sidebar-head,
 .wc-sidebar.is-feed > .wc-account { display: none; }
+/* of its head only ≡ stays, over its top row where ≡ of the window stands (wc-sidebar.js toggle puts it there): it closes
+ * the drawer, the loupe of the search waits right of it (board N, 19.12.2026) */
+.wc-sidebar.is-feed > .wc-sidebar-head { position: absolute; left: 0; top: 0; z-index: 3; display: block; min-height: 0; padding: 0; }
+.wc-sidebar.is-feed > .wc-sidebar-head > :not(#wc-sidebar-close) { display: none; }
+.wc-sidebar.is-feed #wc-sidebar-close { position: absolute; margin: 0; }
 .wc-sidebar.is-feed::after { content: ''; position: absolute; left: 0; right: 0; top: 0; z-index: 2; height: calc(env(safe-area-inset-top) + 10px);
   background: linear-gradient(var(--bg) 70%, transparent); pointer-events: none; }
 .wc-sidebar.is-feed .wc-flow-drawer > .lex-flow > .lex-flow-head { padding: env(safe-area-inset-top) 12px 0; }
@@ -846,26 +856,52 @@ html.lex-board-gesture .lex-live-grip { pointer-events: none; }
  * wc-places.js) ─────────────────────────────────────────────────────────────────────────────────────────────────────────
  * From 1100 (wc-app.js PANEL_WIDE; never in the window of one chat, and only for an account with chats of people): the bar
  * 52 over the whole window — the button of the sidebar (a plate 32, radius 8, a zone 44; 8 from the left on the page, 10
- * right of the three lights in the Mac app) and the name of the place 15/600 --fg over the first block; the sidebar under
- * it on the ground of the window, no line, 320 (240–480, the edge dragged); right of it the blocks. Folded: the sidebar
- * slides out over the blocks (a card: --bg-surface, radius 0 12 12 0, --shadow-lg, a line but on the left, 180 ms). */
+ * right of the three lights in the Mac app), over the sidebar the field of the search (В7.116, 36, 4 right of the zone of
+ * the button, to 52 short of the edge of the sidebar, at least 96) and the gear of Settings (a zone 44 right of it,
+ * 19.12.2026 variant C), and the name of the place 15/600 --fg over the first block; folded — the loupe and the gear right
+ * of the button, the name right of them. The sidebar under it on the ground of the window, no line, 320 (240–480, the edge
+ * dragged); right of it the blocks. Folded: the sidebar slides out over the blocks (a card: --bg-surface, radius 0 12 12 0,
+ * --shadow-lg, a line but on the left, 180 ms) with the field and the gear over it. */
 .wc-root.has-panel { --panel-room: 0px; --wc-topbar-h: 52px; }
 .wc-root.has-panel.is-panel-open { --panel-room: var(--panel-w, 320px); }
 .wc-placebar[hidden], .wc-panel[hidden], .wc-panel-edge[hidden] { display: none !important; }
-.wc-placebar { position: fixed; top: 0; left: 0; right: 0; height: 52px; z-index: 32; pointer-events: none; }
-.wc-panel-toggle {
-  position: absolute; top: 4px; left: max(2px, calc(var(--lex-titlebar-inset, 0px) + 4px)); width: 44px; height: 44px;
+.wc-placebar {
+  position: fixed; top: 0; left: 0; right: 0; height: 52px; z-index: 32; pointer-events: none;
+  --bar-tg: max(2px, calc(var(--lex-titlebar-inset, 0px) + 4px));
+  --bar-field-w: max(96px, calc(var(--panel-w, 320px) - var(--bar-tg) - 100px));
+  --bar-gear: calc(var(--bar-tg) + 52px + var(--bar-field-w));
+}
+.wc-panel-toggle, .wc-bar-btn {
+  position: absolute; top: 4px; left: var(--bar-tg); width: 44px; height: 44px;
   padding: 6px; margin: 0; border: 0; border-radius: 14px; background: transparent; background-clip: content-box;
   color: var(--fg-muted); cursor: pointer; pointer-events: auto; transition: background-color 120ms ease, color 120ms ease;
   display: flex; align-items: center; justify-content: center;
 }
-.wc-panel-toggle:hover, .wc-panel-toggle.is-on { background: var(--bg-hover); background-clip: content-box; color: var(--fg); }
+.wc-panel-toggle:hover, .wc-panel-toggle.is-on, .wc-bar-btn:hover { background: var(--bg-hover); background-clip: content-box; color: var(--fg); }
+.wc-bar-btn[hidden], .wc-bar-search[hidden] { display: none !important; }
+.wc-bar-btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.wc-bar-search { position: absolute; top: 8px; left: calc(var(--bar-tg) + 48px); width: var(--bar-field-w); display: flex; pointer-events: auto; }
+.wc-bar-kbd { position: absolute; right: 12px; top: 10px; font: inherit; font-size: 12px; line-height: 16px; color: var(--fg-faint); pointer-events: none; }
+.wc-bar-gear { left: var(--bar-gear); }
+/* folded (and slid out by the mouse): no field — the loupe and the gear right of the button; the loupe or ⌘K slide it out
+ * with the field over it (.is-panel-finding) */
+.wc-root.has-panel:not(.is-panel-open):not(.is-panel-finding) .wc-bar-search { display: none; }
+.wc-root.has-panel:not(.is-panel-open):not(.is-panel-finding) .wc-bar-find { display: flex; left: calc(var(--bar-tg) + 48px); }
+.wc-root.has-panel:not(.is-panel-open):not(.is-panel-finding) .wc-bar-gear { left: calc(var(--bar-tg) + 96px); }
+.wc-bar-find { display: none; }
+/* The sidebar too narrow for the field and the gear (the Mac app's lights take the left of the bar: 240 wide leaves 58 of
+ * the 96 the field needs, 19.12.2026): the field stands as a loupe of 44 and opens over the gear while it holds the keys
+ * or a query (wc-app.js paintPanelRoom puts .is-bar-tight; the look — the place in lex-section.css). */
+.wc-root.is-bar-tight .wc-placebar { --bar-field-w: 44px; }
 .wc-panel-toggle svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .wc-place-name {
-  position: absolute; top: 16px; left: calc(var(--panel-room) + 24px); right: 60px; font-size: 15px; font-weight: 600;
+  position: absolute; top: 16px; left: max(calc(var(--panel-room) + 24px), calc(var(--bar-gear) + 52px)); right: 60px; font-size: 15px; font-weight: 600;
   line-height: 20px; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.wc-root.has-panel:not(.is-panel-open) .wc-place-name { left: max(52px, calc(var(--lex-titlebar-inset, 0px) + 54px)); }
+/* folded: the loupe and the gear where the open bar has its field (a loupe in a tight bar) and its gear — 4 apart, they do
+ * not move when the sidebar folds (the tester 19.12.2026: 4 and 8 to the left) */
+.wc-root.has-panel:not(.is-panel-open) .wc-place-name { left: calc(var(--bar-tg) + 148px); }
+.wc-root.has-panel.is-panel-finding:not(.is-panel-open) .wc-place-name { left: max(calc(var(--panel-w, 320px) + 24px), calc(var(--bar-gear) + 52px)); }
 .wc-panel {
   position: relative; flex: 0 0 var(--panel-w, 320px); width: var(--panel-w, 320px); box-sizing: border-box; height: calc(100% - 52px);
   margin-top: 52px; z-index: 31; display: flex; flex-direction: column; background: var(--bg); --lex-section-ground: var(--bg);
@@ -878,6 +914,11 @@ html.lex-board-gesture .lex-live-grip { pointer-events: none; }
 }
 .wc-panel.is-folded.is-peek { transform: none; visibility: visible; transition: transform 180ms cubic-bezier(.2, 0, 0, 1); }
 .wc-panel.is-resizing { transition: none; }
+/* folding: the sidebar goes out with the look it has open (wc-panel.js slideTo), the card of the folded one only after */
+.wc-panel.is-folded.is-sliding {
+  top: 52px; bottom: 0; background: var(--bg); --lex-section-ground: var(--bg); border-radius: 0; box-shadow: none; visibility: visible;
+  transform: none;
+}
 @media (prefers-reduced-motion: reduce) { .wc-panel.is-folded, .wc-panel.is-folded.is-peek { transition: none; } }
 .wc-panel-edge { position: fixed; top: 52px; bottom: 0; left: 0; width: 8px; z-index: 30; }
 .wc-panel-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px 8px 16px; scrollbar-width: none; }
@@ -894,7 +935,6 @@ html.lex-board-gesture .lex-live-grip { pointer-events: none; }
 .wc-panel-row.is-active .wc-panel-mark { color: var(--fg); }
 .wc-panel-mark svg { width: 20px; height: 20px; }
 .wc-panel-word { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.wc-panel-row.is-new { color: var(--fg-faint); }
 .wc-panel-dot { position: absolute; right: 14px; top: 18px; width: 8px; height: 8px; border-radius: 50%; background: var(--attention); }
 .wc-panel-more {
   position: absolute; right: 4px; top: 4px; width: 36px; height: 36px; border-radius: 8px; display: none; align-items: center;
@@ -903,9 +943,21 @@ html.lex-board-gesture .lex-live-grip { pointer-events: none; }
 .wc-panel-more:hover { color: var(--fg); }
 .wc-panel-row:hover > .wc-panel-more, .wc-panel-row:focus-visible > .wc-panel-more { display: flex; }
 .wc-panel-row:hover > .wc-panel-dot { display: none; }
-.wc-panel-label { padding: 16px 12px 6px; font-size: 13px; font-weight: 600; line-height: 16px; color: var(--fg-muted); }
-.wc-panel-foot { position: relative; padding: 4px 8px 8px; }
-.wc-panel-foot::before { content: ""; position: absolute; left: 0; right: 0; top: -24px; height: 24px; pointer-events: none; background: linear-gradient(transparent, var(--lex-section-ground)); }
+.wc-panel-line { position: relative; height: 24px; margin: 8px 0 4px; }
+.wc-panel-line > i { position: absolute; left: 12px; right: 12px; top: 11px; height: 1px; background: var(--line); }
+.wc-panel-plus {
+  position: absolute; right: 2px; top: -10px; width: 44px; height: 44px; padding: 0; margin: 0; border: 0; background: transparent;
+  display: flex; align-items: center; justify-content: center; cursor: pointer; opacity: 0; transition: opacity 120ms ease;
+}
+.wc-panel-plus[hidden] { display: none; }
+.wc-panel-plus > span {
+  width: 24px; height: 24px; border-radius: 8px; display: flex; align-items: center; justify-content: center; color: var(--fg-muted);
+  background: var(--lex-section-ground); box-shadow: 0 0 0 4px var(--lex-section-ground); transition: background-color 120ms ease, color 120ms ease;
+}
+.wc-panel-plus svg { width: 16px; height: 16px; }
+.wc-panel-plus:hover > span { background: linear-gradient(var(--bg-hover), var(--bg-hover)), var(--lex-section-ground); color: var(--fg); }
+.wc-panel-top:hover .wc-panel-plus, .wc-panel-plus:focus-visible { opacity: 1; }
+@media (hover: none) { .wc-panel-plus { opacity: 1; } }
 .wc-panel-handle { position: absolute; top: 0; bottom: 0; right: -4px; width: 8px; z-index: 5; cursor: col-resize; display: flex; justify-content: center; }
 .wc-panel-handle > i { width: 2px; height: 100%; background: transparent; transition: background-color 120ms ease; }
 .wc-panel-handle:hover > i, .wc-panel.is-resizing .wc-panel-handle > i { background: var(--line-strong); }
@@ -995,6 +1047,9 @@ html[data-lex-titlebar] .lex-viewer-top { padding: 4px 8px 0 calc(8px + var(--le
 /* The column of chats at the window edge (the window of a folder, no rail): its head starts under the strip, the lights
  * stand over the empty top of the column. */
 html[data-lex-titlebar="lights"] .lex-chats-panel { padding-top: 40px; }
+/* The drawer of a narrow window comes out from the left edge under the lights: its loupe stands right of them and of ≡, in
+ * the row of the strip: 40 high, ≡ on its middle line 20 (19.12.2026). */
+html[data-lex-titlebar] .wc-sidebar .lex-flow.is-drawer > .lex-flow-search { padding: 2px 12px 2px calc(50px + var(--lex-titlebar-inset, 0px)); }
 /* The panel of the chats (a narrow window) comes out from the left edge: its head is the row of the strip. */
 html[data-lex-titlebar] .wc-sidebar-head {
   min-height: 40px;

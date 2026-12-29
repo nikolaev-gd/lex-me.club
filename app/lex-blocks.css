@@ -8,18 +8,41 @@
 
 /* A block: radius 12, the ground of a chat (--bg-chat), a list and the calendar on --bg-surface, a line of 1 --line. No
  * frame of selection anywhere (Gennady 18.12.2026): the block picked has only its name brighter. No z-index — the frames
- * of the live chats (z 6, wc-board-live.js) stand over it, cut round its buttons. */
+ * of the live chats (z 6, wc-board-live.js) stand over it, cut round its buttons.
+ * The line is drawn over what the block holds (its ::before), the same for every block: an inset shadow of the block lay
+ * under the ground of a chat pane and was seen only on the lists and on the corner block (its SVG line over everything) —
+ * that block looked «lifted», picked for good (Gennady 19.12.2026: «нижняя Алина, она выделена… как будто приподнят»). */
 .lex-block {
   position: absolute;
   container: lex-block / inline-size;
   box-sizing: border-box;
   border-radius: 12px;
   background: var(--bg-chat);
-  box-shadow: inset 0 0 0 1px var(--line);
   overflow: hidden;
   overflow: clip;
   --lex-section-ground: var(--bg-chat);
 }
+.lex-block:not(.is-lex):not(.has-notch)::before {
+  content: ""; position: absolute; inset: 0; z-index: 5; box-sizing: border-box; border-radius: inherit; border: 1px solid var(--line); pointer-events: none;
+}
+/* Blocks came or went (lex-blocks.js glideStart, GLIDE_MS): every block glides to its new box at once, 260 ms (was 220 ms with the
+ * curve of the window of Lex, 0.2 0 0 1: it makes half its way in the first 44 ms, so a first frame of 50–60 ms — a browser
+ * without a GPU, a loaded machine — took over half the way in one frame, check-states T3; this curve starts as softly and
+ * lands softer: 41 % in a frame of 60 ms, 30 % in one of 33); a block that came fades in, a block closed fades out; × of the heads take no press while they move. The sidebar folded or unfolded (lex-blocks.js
+ * slideBack) glides them with its own time and curve (--lex-glide-ms, --lex-glide-ease). */
+.lex-blocks.is-gliding > .lex-block:not(.is-lex), .lex-blocks.is-gliding > .lex-blocks-sash {
+  --g: var(--lex-glide-ms, 260ms) var(--lex-glide-ease, cubic-bezier(0.2, 0, 0.2, 1)) var(--lex-glide-delay, 0s);
+  transition: left var(--g), top var(--g), width var(--g), height var(--g);
+}
+.lex-blocks.is-gliding .lex-block-tools { pointer-events: none; }
+/* the sidebar folded or unfolded: the blocks start where they stood, past the edge of their place (lex-blocks.js slideBack) */
+.lex-blocks.is-sliding { overflow: visible; }
+.lex-block.is-born { animation: lex-block-born 260ms cubic-bezier(0.2, 0, 0.2, 1) both; }
+/* a block closed: it fades out where it stood (lex-blocks.js leave), under the press of nothing */
+.lex-block.is-leaving { pointer-events: none; animation: lex-block-leave 260ms cubic-bezier(0.2, 0, 0.2, 1) both; }
+@keyframes lex-block-leave { from { opacity: 1; } to { opacity: 0; } }
+/* (it grows out of the edge of its room as the neighbour gives the room up — lex-blocks.js collapse; it fades in with it) */
+@keyframes lex-block-born { from { opacity: 0; } to { opacity: 1; } }
 .lex-block.is-list { background: var(--bg-surface); --lex-section-ground: var(--bg-surface); }
 .lex-block-body { position: absolute; inset: 0; display: flex; flex-direction: column; min-height: 0; }
 .lex-block-body > * { flex: 1 1 auto; min-height: 0; max-width: none; margin: 0; }
@@ -39,27 +62,50 @@
 .lex-block-face > svg { width: 16px; height: 16px; fill: none; stroke: currentColor; }
 .lex-block-name { overflow: hidden; text-overflow: ellipsis; }
 .lex-block.is-active .lex-block-pill { color: var(--fg); }
-.lex-block-tools { position: absolute; top: 6px; right: 16px; display: flex; gap: 6px; z-index: 7; }
-.lex-block.is-lex > .lex-block-tools { display: none; }
-/* A zone of 44 (В5), the plate 36 seen on its ::before; 6 between the plates (the zones overlap by 2: margin −4). */
+/* ⋯ and × of a block (Gennady 19.12.2026, the window of a session of Claude: «название, … и × в одной полосе»): one strip
+ * with the name of the block — lex-blocks.js stripIn puts them right after it (`.is-in`) or at the end of the field of a
+ * list's search (`.is-inside`); with no name shown they stand alone at the right of the head, a strip of their own.
+ * The strip: the ground of the name (--lex-corner-bg, a line of 1 --lex-corner-line, radius 12) goes on under ⋯ and ×,
+ * 4 inside on the right; each a zone 32 × 44, the icon 16 --fg-muted, under the mouse a plate 28 radius 8 --bg-hover and
+ * the icon --fg. The height of the strip is its name's (--strip-h, 36 by default). */
+.lex-block-tools {
+  position: absolute; top: 6px; right: 16px; z-index: 7; display: flex; align-items: center; height: 44px; padding: 0 4px;
+  isolation: isolate; pointer-events: auto; --strip-h: 36px;
+}
+.lex-block-tools::before {
+  content: ""; position: absolute; left: 0; right: 0; top: calc((44px - var(--strip-h)) / 2); height: var(--strip-h); z-index: -1;
+  box-sizing: border-box; border-radius: 12px; background: var(--lex-corner-bg, var(--bg-raised)); border: 1px solid var(--lex-corner-line, var(--line));
+}
+.lex-block-tools.is-in { position: relative; top: auto; right: auto; z-index: auto; flex: 0 0 auto; padding-left: 0; height: var(--strip-h); align-self: center; }
+.lex-block-tools.is-in::before { top: 0; height: 100%; border-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+/* in the strip the zones are as tall as the strip: a strip of 44 in a head row of 36 (the calendar, a section) made the
+ * row taller and every part of the head stood 4 lower than in the blocks beside it (the tester, 19.12.2026) */
+.lex-block-tools.is-in .lex-block-btn { height: 100%; }
+.lex-block-tools.is-inside { position: relative; top: auto; right: auto; z-index: auto; flex: 0 0 auto; height: 34px; margin: 0 -8px 0 auto; padding: 0; }
+.lex-block-tools.is-inside::before { content: none; }
+.lex-block.is-lex .lex-block-tools { display: none; }
 .lex-block-btn {
-  position: relative; width: 44px; height: 44px; box-sizing: border-box; padding: 0; margin: 0 -4px; border: 0;
+  position: relative; width: 32px; height: 44px; box-sizing: border-box; padding: 0; margin: 0; border: 0;
   display: flex; align-items: center; justify-content: center; cursor: pointer; background: transparent; color: var(--fg-muted);
   transition: color 120ms ease;
 }
+.lex-block-tools.is-inside .lex-block-btn { height: 34px; }
 .lex-block-btn::before {
-  content: ""; position: absolute; left: 4px; top: 4px; width: 36px; height: 36px; box-sizing: border-box; border-radius: 12px;
-  background: var(--bg-raised); border: 1px solid var(--line);
-  transition: background-color 120ms ease;
+  content: ""; position: absolute; left: 2px; top: calc(50% - 14px); width: 28px; height: 28px; box-sizing: border-box; border-radius: 8px;
+  background: transparent; transition: background-color 120ms ease;
 }
 .lex-block-btn:hover { color: var(--fg); }
-.lex-block-btn:hover::before { background: linear-gradient(var(--bg-hover), var(--bg-hover)), var(--bg-raised); }
+.lex-block-btn:hover::before { background: var(--bg-hover); }
 .lex-block-btn:focus-visible { outline: none; }
-.lex-block-btn:focus-visible::before { border-color: var(--line-strong); }
-.lex-block-btn svg { position: relative; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+.lex-block-btn:focus-visible::before { box-shadow: inset 0 0 0 1px var(--line-strong); }
+.lex-block-btn svg { position: relative; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .lex-block-btn svg.is-fill { fill: currentColor; stroke: none; }
-/* The head of a chat (wc-board-chat.js headOf) keeps the room of ⋯ and × on its right: its own button of Lex stands left of
- * them, 6 between. */
+/* The name the strip goes on from (its right corners and its right line are the strip's): lex-section.css, «The strip of a
+ * head». */
+.lex-block-tools.is-in { margin-right: auto; }
+.lex-block .wc-cal-head:has(> .lex-block-tools.is-in) { justify-content: flex-start; flex: 1 1 auto; }
+/* the engine's own head is out of the way of the mouse, its strip is not; with the strip it reaches the right edge */
+.lex-block.has-strip > .lex-block-head { right: 16px; }
 
 /* A thing asked for stands here already: the block lit for a moment (the ground of under the mouse, no frame). */
 .lex-block.is-found::after { content: ""; position: absolute; inset: 0; border-radius: 12px; background: var(--bg-hover); pointer-events: none; animation: lex-block-found 900ms ease-out forwards; z-index: 8; }
@@ -124,6 +170,8 @@ html.lex-blocks-carrying, html.lex-blocks-carrying * { cursor: grabbing !importa
 @media (prefers-reduced-motion: reduce) {
   .lex-blocks-drop, .lex-blocks-sash > i, .lex-block-btn, .lex-block-pill { transition: none; }
   .lex-block.is-found::after { animation: none; opacity: 0; }
+  .lex-blocks.is-gliding > .lex-block, .lex-blocks.is-gliding > .lex-blocks-sash { transition: none; }
+  .lex-block.is-born, .lex-block.is-leaving { animation: none; }
 }
 /* The bar of a section in a block (its pill, its buttons) and the head of a page keep the room of ⋯ and × on the right. */
 /* The lists and the sections in a block scroll under their head row (44): what scrolls up fades out under it (from 34 to
@@ -134,9 +182,11 @@ html.lex-blocks-carrying, html.lex-blocks-carrying * { cursor: grabbing !importa
  * round the button — lex-blocks.js notchPath, written as its clip-path and as the path of its line (an SVG: a border
  * cannot follow the cutout; its inset line is off). What scrolls in it ends above the pocket (--lex-notch); the field of
  * a chat in it ends 8 left of the pocket (webchat/wc-board-live.js notchIn → --lex-notch-x in the chat's frame). */
-.lex-block.has-notch { box-shadow: none; --lex-notch: 60px; }
+.lex-block.has-notch { --lex-notch: 60px; }
 .lex-block-notch-line { position: absolute; left: 0; top: 0; z-index: 5; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .lex-block-notch-line > path { fill: none; stroke: var(--line); stroke-width: 1; }
 /* the main block of a place alone: it cannot be closed, so no × (lex-blocks.js o.canClose) */
 .lex-block.no-close .lex-block-btn.is-close { display: none; }
 .lex-block.no-menu .lex-block-btn.is-more { display: none; }
+/* neither ⋯ nor ×: no strip at all (lex-blocks.js stripIn) */
+.lex-block-tools[hidden] { display: none !important; }
