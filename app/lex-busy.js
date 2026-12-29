@@ -708,9 +708,11 @@
   const WAVE_QUIET_MS = 5000;     // the second wave waits for the first to be mostly answered, this long at most
   let startedOn = scope !== 'all';
   const afterStartList = [];
+  let onHold = false;   // holdStart: the second wave waits for a chat
   function started() {
     if (startedOn) return;
     startedOn = true;
+    onHold = false;
     const list = afterStartList.splice(0);
     const go = () => { for (const fn of list) { try { fn(); } catch (_) { /* its own trouble */ } } };
     // The first wave (what the first screen asked for) is mostly answered — at most two requests still on their way —
@@ -724,7 +726,10 @@
     if (startedOn) { setTimeout(fn, 0); return; }
     afterStartList.push(fn);
   }
-  setTimeout(started, START_WAVE_MS);
+  const waveTimer = setTimeout(started, START_WAVE_MS);
+  // A page started ahead of its need (the frame ready ahead, webchat/wc-board-live.js): the second wave waits for started()
+  // however long, till a chat is opened in it.
+  function holdStart() { clearTimeout(waveTimer); onHold = true; }
 
   function installSpeed() {
     if (!speed.on) return;
@@ -883,6 +888,7 @@
     catchUp,
     started,
     afterStart,
+    holdStart, held: () => onHold,
     word,
     wordPlace,
     onWord(fn) { listeners.add(fn); return () => listeners.delete(fn); },

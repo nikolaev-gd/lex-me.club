@@ -1099,7 +1099,7 @@
       const f = lv.still ? (here && here.ready && here.host === n.host ? here : { ready: false }) : L.show(slot, d.placeOf(ref) ? Object.assign({}, ref) : ref, n.host, { now: !!lv.pressed, quiet: hushed(slot) });
       // Until the frame is up: the still copy of the chat as the frame will draw it (copyIn); the frame takes its place when
       // the chat stands (waitGone). Drawn again when the last messages come (the device's copy, then the server's answer).
-      copyIn(n.host, ref, slot, f);
+      if (!opensHere(f)) copyIn(n.host, ref, slot, f);
       return n.el;
     }
     // ── the chat of a column of a unit «list + open» (wc-board-unit.js) ──
@@ -1154,7 +1154,7 @@
       n.ref = ref;
       if (open || !nav.screen) entPlace(n, nav, o.hold);
       const f = L.show(slot, d.placeOf(ref) ? Object.assign({}, ref) : ref, n.host, { now: !!o.now, quiet: hushed(slot) });
-      copyIn(n.host, ref, slot, f);
+      if (!opensHere(f)) copyIn(n.host, ref, slot, f);
       return n.el;
     }
     // The chat of a column left (its level closed, another chat picked in its place): its frame goes.
@@ -1296,6 +1296,9 @@
     // Kept for the window's own place: a new chat there got its key (nothing of the board follows it any more).
     function adopt() {}
 
+    // The chat opens in a frame whose app is up already (wc-board-live.js, the frame ready ahead): it stands itself in ~0.1 s,
+    // and until then its place is empty as in the column of a list — no copy is drawn beside it, no messages read for one.
+    const opensHere = (f) => !!(f && f.warm && !f.ready);
     // ── The still copy of a live chat until its frame stands (12.12.2026, Gennady: «полсекунды старый интерфейс» — the
     // messages of a person across the whole tile, then in the column; «ничего не должно показывать заглушку другого вида,
     // чем то, что её сменит») ──

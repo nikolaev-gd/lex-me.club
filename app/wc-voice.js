@@ -872,7 +872,11 @@
     const calls = await directCalls();
     return calls ? calls.warmList() : [];
   }
-  setTimeout(() => warmDirect(null, 400), 1500);
+  // (a page of a chat started ahead with no chat in it warms no voice until one is opened there: LexBusy.holdStart)
+  setTimeout(() => {
+    const B = global.LexBusy;
+    if (B && B.held && B.held()) B.afterStart(() => warmDirect(null, 400)); else warmDirect(null, 400);
+  }, 1500);
   try {
     WcStore.subscribe((changes) => {
       if (changes && Object.keys(changes).some((k) => /voice|Voice|^knob|PromptId|Prompts/.test(k) && !/^lexDirect/.test(k))) warmDirect(null);

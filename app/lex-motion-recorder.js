@@ -269,10 +269,15 @@
       return root();
     };
 
+    // A frame of the board nobody sees (webchat/wc-board-live.js: a chat left for another, the frame started ahead, a chat in
+    // its place and not shown yet — reveal gives it .is-ready, until then its opacity is 0) is hidden from outside, and its
+    // own page does not know it: nothing in it jumps before anybody's eyes (29.12.2026).
+    const offScreen = () => { try { const fe = window.frameElement; return !!fe && (fe.style.visibility === 'hidden' || (fe.classList.contains('lex-live-frame') && !fe.classList.contains('is-ready'))); } catch (_) { return false; } };
     function tick() {
       if (!on) return;
       const tc = now();
       frame += 1;
+      if (offScreen()) { prev = new Map(); scrollPrev = new Map(); hidden.clear(); removed.clear(); emptied.clear(); raf(tick); return; }
       if (frame === 1 || frame % 15 === 0) findScrollers();
       const T = opt.minPx;
       const ms = Math.round(now() - t0);
@@ -431,7 +436,7 @@
       return out;
     }
     function onMutations(list) {
-      if (!on) return;
+      if (!on || offScreen()) return;
       const f = frame + 1;
       const ms = Math.round(now() - t0);
       const perTarget = new Map();

@@ -44,6 +44,8 @@
 //                         its chat has no room, under a tile on the whole board — all the same); such a chat never sleeps
 //   wake()                draw the tiles again: the tile of a chat asleep is on the board again
 //   slept(ref)            the frame of that chat fell asleep: what it left on the device is its newest copy
+//   spareUrl()            the address of a frame with no chat in it (the frame ready ahead); none — none is made
+//   handAt()              when a hand was last in this window or in a frame of it
 //   said(slot, word, data)  a frame says: 'ready' {key}, 'chat' {key, title}, 'focus', 'escape', 'answered' (an answer of
 //                           its own ended while it was not on the screen), 'forward' {payload, rect},
 //                         'carry' {phase, x, y, payload}, 'act' {key} (the first action in a chat held)
@@ -64,6 +66,16 @@
 // Its tile on the board again — a frame is made anew, quiet (the field does not take the cursor from the chat the person
 // is in), under the still copy of the last messages.
 //
+// THE FRAME READY AHEAD (29.12.2026, Gennady: «у нас моментально должно открываться всегда»). A chat in a block of its own
+// needs a frame of its own, and a frame made at the press loads ~130 files and starts the app: 0.3–0.9 s with nothing to
+// scroll or type into. So one frame is kept started with no chat in it, off the screen (Chromium keeps one warm page for its
+// own windows so; the pools of windows of Electron — minIdle 1). A chat pressed takes it and opens in it in place, as the
+// next chat of a list opens in the column of the list: ~0.1 s. The next one is made when the hand rests and nothing
+// loads. Until it is taken it hears no signal, reads no chat, marks nothing, takes no cursor. None ready (he goes from chat
+// to chat, the hand never rests) — a chat off the board that holds nothing (keepsAwake) gives its frame: one just passed by,
+// else the one left longest ago; pressed again, it opens in place too. A chat that fell asleep leaves its frame as the
+// ready one when there is none, and its tile back on the board takes the ready one.
+//
 // embedded() — the frame's side: the page's host, or null when this page is no frame of a tile.
 (function (global) {
   const MAX_FRAMES = 16;            // frames kept at once; past it the one hidden longest (idle, its tile not on the board) goes
@@ -78,6 +90,15 @@
   // Until its frame is up a tile shows its chat's last messages (wc-board-chat.js).
   const LOADING_MAX = 3;
   const LOAD_WAIT_MS = 12000;       // a frame loaded that never said 'ready' frees its place in the queue after this
+  const SPARE_START_MS = 4000;      // the frame ready ahead is made this long after the page came: the start goes first
+  const SPARE_REST_MS = 700;        // … and once no hand (mouse, wheel, key) moved for this long
+  const SPARE_OLD_MS = 1800000;     // one that waited longer is made anew (the sections and the settings it started with)
+  const PASSED_MS = 1500;           // a chat left sooner was passed by, not read: its frame may take the next one
+  const WARM_SHOW_MS = 150;         // a chat opening in a ready frame is seen when it is drawn, or after this with its look of waiting
+  const WARM_LATE_MS = 450;         // … and after this as it stands, whatever is in it
+  const FEED_LATE_MS = 5000;        // a chat whose opening is over and whose messages never came stands all the same after this
+  const LAY_FRAMES = 2;             // a frame shown at another size is seen once its chat stands still for this many frames
+  const LAY_MAX = 12;               // … at most this many frames later
   const ANY = '*';                  // a chat pressed whose key is not known yet (an order by its number): the next one the frame names
   const make = (tag, cls) => { const n = document.createElement(tag); if (cls) n.className = cls; return n; };
 
@@ -189,7 +210,8 @@
           if (!ch || typeof ch.onAny !== 'function') { setTimeout(onGone, 0); return { close() {} }; }
           const offs = [];
           const pass = (fn) => (...a) => { try { fn(...a); } catch (_) { /* the frame is going */ } };
-          offs.push(ch.onAny(pass((event, payload) => onMessage({ type: 'signal', event, payload }))));
+          // (the frame ready ahead holds no chat: a signal kept for later would be read by the chat that comes into it)
+          offs.push(ch.onAny(pass((event, payload) => { if (!isSpare(win)) onMessage({ type: 'signal', event, payload }); })));
           offs.push(ch.onLive(pass((v, i) => onMessage({ type: 'live', live: !!v, caughtUp: !!(i && i.caughtUp) }))));
           const close = () => { while (offs.length) { try { offs.pop()(); } catch (_) { /* gone */ } } };
           try { win.addEventListener('pagehide', close); } catch (_) { /* no window */ }
@@ -204,18 +226,15 @@
       auth: () => global.LexWebAuth || null,
       shown(win) { const f = slotOfWin(win); return !!(f && f.shown && !f.held); },
       said(win, word, data) {
+        if (isSpare(win)) { if (word === 'ready') { spare.ready = true; clearTimeout(spare.waited); guessRoom(spare); } return; }
         const f = slotOfWin(win);
         if (!f) return;
         // Ready: it is told what the board decided (on the screen or not, held or not), never «shown» by itself — a frame
         // ready under the hand, or scrolled away, reads nothing.
         if (word === 'ready') {
-          if (data && data.key) f.stands = String(data.key);
-          f.ready = true; f.el.style.pointerEvents = ''; loaded(f); f.__said = undefined; paintShown(f, !!f.shown); kick();
-          uncover(f);
-          if (f.wantFocus) { f.wantFocus = false; focusIn(f); }
-          const w = later.get(f.slot);
-          if (w) { later.delete(f.slot); tell(f.slot, w); }
-          seek(f.slot);
+          // (the chat this frame held before was read once more on the way to the one asked)
+          if (f.warm && !f.ready && f.was && f.was !== f.key && data && String(data.key || '') === f.was) return;
+          madeReady(f, data);
         }
         if (word === 'chat' && data && data.key) {
           f.key = String(data.key);
@@ -242,6 +261,19 @@
       newChat(win, text, take) { return !!(slotOfWin(win) && d.newChat && d.newChat(text, take)); },
     };
     global.LexLiveHost = host;
+    function madeReady(f, data) {
+      if (data && data.key) f.stands = String(data.key);
+      clearTimeout(f.warmTimer);
+      clearTimeout(f.lateTimer);
+      guessRoom(f);
+      f.ready = true; f.el.style.pointerEvents = ''; loaded(f); f.__said = undefined; paintShown(f, !!f.shown); kick();
+      uncover(f);
+      if (f.wantFocus) { f.wantFocus = false; focusIn(f); }
+      const w = later.get(f.slot);
+      if (w) { later.delete(f.slot); tell(f.slot, w); }
+      seek(f.slot);
+      if (!spare) spareSoon();
+    }
 
     // ── The frame is seen (28.12.2026, Gennady: «наезжает текст») ── The frame is transparent, and the still copy of its
     // chat (.lex-live-wait, wc-board-chat.js) stands under it with the same words: seen together they are one text over
@@ -252,10 +284,34 @@
     const UNCOVER_MS = 3500;
     function reveal(f) {
       clearTimeout(f.uncover);
-      if (!f.ready || frames.get(f.slot) !== f || f.el.classList.contains('is-ready')) return;
+      f.carries = false;
+      if (!(f.ready || f.warm) || frames.get(f.slot) !== f || f.el.classList.contains('is-ready')) return;
+      if (f.lay) { whenStill(f, () => { f.lay = false; reveal(f); }); return; }
       f.el.classList.add('is-ready');
+      f.el.style.pointerEvents = '';
+      // the chat it takes the place of goes in the same step (stay): both transparent, they are never seen together
+      for (const x of frames.values()) if (x.stays && x !== f) { x.el.style.visibility = 'hidden'; stay(x, false); }
       // (from the next frames on its opacity fades again: the tile taken in the hand, wc-app.css .is-lifting)
       requestAnimationFrame(() => requestAnimationFrame(() => { if (f.el.classList.contains('is-ready')) f.el.classList.add('is-up'); }));
+    }
+    // A frame laid out at another size while nobody saw it (sync, newSize) is seen once its chat stands still there: the height
+    // of its window, the length of its feed and the place it is scrolled to the same LAY_FRAMES frames running (its feed goes
+    // to its end a few frames after the resize on a busy machine).
+    function whenStill(f, then) {
+      const n = ++f.layN;
+      let sig = '';
+      let same = 0;
+      let left = LAY_MAX;
+      const look = () => {
+        if (n !== f.layN || frames.get(f.slot) !== f) return;
+        let now = '';
+        try { const w = winOf(f); const th = w.document.getElementById('wc-thread'); now = `${w.innerHeight}:${th ? `${th.scrollHeight}:${Math.round(th.scrollTop)}` : ''}`; } catch (_) { now = ''; }
+        same = now && now === sig ? same + 1 : 0;
+        sig = now;
+        left -= 1;
+        if (same >= LAY_FRAMES || left <= 0) then(); else requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
     }
     function uncover(f) {
       if (!f.host || !f.host.querySelector(':scope > .lex-live-wait')) { reveal(f); return; }
@@ -315,21 +371,51 @@
     }
     // The frame of a slot, made the first time its tile shows a chat live.
     // quiet — a chat just pulled out onto the board: its field does not take the cursor by itself (&quiet=1, wc-app.js).
-    function frameFor(slot, ref, now, quiet, held) {
+    function frameFor(slot, ref, now, quiet, held, back) {
       let f = frames.get(slot);
       if (f) return f;
       const url = quietUrl(urlFor(ref), quiet);
       if (!url) return null;
+      // A chat pressed opens in a frame whose app is up, in place; so does a chat asleep whose tile is back, when one is
+      // ready. The others, live by themselves, load in their queue.
+      f = held ? null : now ? warmFrame() : back ? spareFrame() : null;
+      if (f) {
+        f.was = f.stands;
+        // Its own chat is on the screen (he goes from chat to chat): it stands there until the new one is drawn, unless the
+        // place is another one (sync). Its feed is on its way out by itself (wc-app.js embedOpen, is-leaving).
+        const carries = !!f.box && !f.stays && f.el.style.visibility === 'visible' && f.el.classList.contains('is-ready');
+        Object.assign(f, { slot, ref: null, key: '', url, host: null, ready: false, warm: true, shown: false, at: Date.now(), focusAt: 0, askedAt: performance.now(), box: carries ? f.box : null, carries, stays: false, lay: false, layN: f.layN + 1,
+          now: true, held: false, release: '', releaseFrom: '', wantFocus: false, stands: '', standsRef: '', awayAt: 0, kept: '', shownAt: 0, __said: undefined });
+        if (!carries) f.el.classList.remove('is-ready', 'is-up');
+        f.el.style.pointerEvents = 'none';
+        f.el.removeAttribute('aria-hidden');
+        frames.set(slot, f);
+        spareSoon();
+        trim();
+        return f;
+      }
+      f = newFrame(url, ref);
+      Object.assign(f, { slot, ref, key: String((ref && ref.chatKey) || ''), now: !!now, held: !!held, standsRef: idOf(ref) });
+      frames.set(slot, f);
+      f.queued = true;
+      f.queuedAt = performance.now();
+      pump();
+      trim();
+      return f;
+    }
+    // A frame with nothing in it yet, on the layer: its place (slot) and its chat (ref, key) are its taker's. What it hears
+    // by itself speaks of the place it has now — a frame ready ahead gets its place later, one that is given on changes it.
+    //   stands, standsRef — what stands in the frame itself: its key as it says, the ref it opened
+    function newFrame(url, ref) {
       const el = make('iframe', 'lex-live-frame');
       el.setAttribute('allow', 'microphone; clipboard-read; clipboard-write; autoplay');
       el.title = String((ref && ref.title) || 'Chat');
-      f = { slot, el, ref, key: String((ref && ref.chatKey) || ''), url, host: null, ready: false, shown: false, at: Date.now(), focusAt: 0, title: el.title,
-        loading: false, tries: 0, waited: 0, now: !!now, held: !!held, release: '', releaseFrom: '', wantFocus: false,
-        stands: '', standsRef: idOf(ref), asking: 0,
-        awayAt: 0, kept: '' };   // what stands in the frame itself: its key as it says, the ref it opened
+      const f = { slot: '', el, ref: null, key: '', url, host: null, ready: false, shown: false, at: Date.now(), focusAt: 0, title: el.title,
+        loading: false, tries: 0, waited: 0, now: false, held: false, release: '', releaseFrom: '', wantFocus: false,
+        stands: '', standsRef: '', asking: 0, awayAt: 0, kept: '', warm: false, was: '', warmTimer: 0, lateTimer: 0, shownAt: 0, askedAt: 0, box: null, carries: false, stays: false, lay: false, layN: 0 };
+      const here = () => frames.get(f.slot) === f;
       // Until its chat stands, a press goes to the tile under it (its still copy), not into an empty page.
       el.style.pointerEvents = 'none';
-      frames.set(slot, f);
       layer.appendChild(el);
       // Loaded and silent (its files refused, its start failed): its place in the queue goes to the next, and it is
       // loaded once more.
@@ -337,16 +423,13 @@
         if (!f.loading || f.ready) return;
         clearTimeout(f.waited);
         f.waited = setTimeout(() => {
-          if (f.ready || !frames.has(slot)) return;
+          if (f.ready || !here()) return;
           loaded(f);
           if (f.tries < 2) { f.queued = true; pump(); }
         }, LOAD_WAIT_MS);
       });
-      f.queued = true;
-      f.queuedAt = performance.now();
-      pump();
       // Focus inside the frame: the tile is the one in use (presence, its ring).
-      el.addEventListener('focus', () => { if (f.held) return; focused = slot; f.focusAt = Date.now(); });
+      el.addEventListener('focus', () => { if (f.held || !here()) return; focused = f.slot; f.focusAt = Date.now(); });
       // The mouse over the chat is over its tile: the tile's frame lights as under the mouse (lex-section.css .is-pointed;
       // the tile under a frame never gets :hover).
       const point = (on) => { const w = f.host && f.host.closest('.lex-block'); if (w) w.classList.toggle('is-pointed', on); };
@@ -354,9 +437,100 @@
       el.addEventListener('mouseleave', () => point(false));
       f.grip = gripFor(f, point);
       el.after(f.grip);
-      trim();
       return f;
     }
+
+    // ── the frame ready ahead ──
+    let spare = null;         // a frame of newFrame, in no slot; ready — its app is up
+    let spareTimer = 0;
+    let restAt = 0;           // the last move of a hand in this window (a frame tells its own: hands of wc-app.js)
+    const cameAt = performance.now();
+    const isSpare = (win) => !!spare && winOf(spare) === win;
+    for (const t of ['pointermove', 'pointerdown', 'wheel', 'keydown']) global.addEventListener(t, () => { restAt = Date.now(); }, { capture: true, passive: true });
+    const handAt = () => Math.max(restAt, (d.handAt && d.handAt()) || 0);
+    // (a check may do without it for its page: window.__lexNoSpare — true: a frame is made at the press; 'ahead': no frame is
+    // started ahead, the frames of the chats off the board are taken)
+    const noSpare = () => !d.spareUrl || !!global.__lexNoSpare;
+    function spareSoon(ms) {
+      if (noSpare()) return;
+      clearTimeout(spareTimer);
+      spareTimer = setTimeout(spareNow, ms || Math.max(SPARE_REST_MS, cameAt + SPARE_START_MS - performance.now()));
+    }
+    function spareNow() {
+      spareTimer = 0;
+      if (noSpare() || (spare && Date.now() - spare.at < SPARE_OLD_MS)) return;
+      // Nobody looks at the window, or it shows no board: made when it does (visibilitychange below, terms).
+      if (document.visibilityState === 'hidden' || !d.on()) return;
+      const rests = handAt() + SPARE_REST_MS - Date.now();
+      if (rests > 0 || inGesture() || [...frames.values()].some((f) => f.loading || f.queued || (f.warm && !f.ready))) { spareSoon(Math.max(rests, SPARE_REST_MS)); return; }
+      const idle = typeof global.requestIdleCallback === 'function' ? (fn) => global.requestIdleCallback(fn, { timeout: 2000 }) : (fn) => setTimeout(fn, 50);
+      idle(() => {
+        if ((spare && Date.now() - spare.at < SPARE_OLD_MS) || document.visibilityState === 'hidden' || !d.on()) return;
+        letSpareGo();
+        const f = newFrame(d.spareUrl(), null);
+        spare = f;
+        dress(f);
+        f.el.src = f.url;
+        // Its start failed: made once more, later.
+        f.waited = setTimeout(() => { if (spare === f && !f.ready) { letSpareGo(); spareSoon(60000); } }, LOAD_WAIT_MS);
+      });
+    }
+    // Off the screen, at the size of a chat of this board: nothing in it is laid out anew when it is taken.
+    function dress(f) {
+      let w = 0;
+      let h = 0;
+      for (const x of frames.values()) if (x.el.offsetWidth > w && x.host && x.host.isConnected) { w = x.el.offsetWidth; h = x.el.offsetHeight; }
+      f.el.style.width = `${w || Math.round(global.innerWidth * 0.75)}px`;
+      f.el.style.height = `${h || Math.round(global.innerHeight * 0.9)}px`;
+      f.el.style.visibility = 'hidden';
+      f.el.setAttribute('aria-hidden', 'true');
+      gripOff(f);
+    }
+    function letSpareGo() {
+      if (!spare) return;
+      const f = spare;
+      spare = null;
+      clearTimeout(f.waited);
+      f.el.remove();
+      if (f.grip) f.grip.remove();
+    }
+    // The one ready ahead, taken; null — none is ready.
+    function spareFrame() {
+      if (noSpare() || !spare || !spare.ready || !appOf(spare)) return null;
+      const f = spare;
+      spare = null;
+      return f;
+    }
+    const corner = (slot) => { const B = global.LexBlocks; return !!(B && B.CORNER && String(slot).endsWith(`|${B.CORNER}`)); };
+    // A frame whose app is up, for the chat pressed now: the one ready ahead, else of a chat off the board that holds nothing —
+    // just passed by, or left longest ago. null — a frame is made.
+    function warmFrame() {
+      if (global.__lexNoSpare === true) return null;
+      const ready = spareFrame();
+      if (ready) return ready;
+      const passed = (x) => (x.ready ? (x.shown ? Date.now() - x.shownAt < PASSED_MS : !!x.passed) : x.warm);
+      // (one nobody pressed yet — the chat the board was started with — gives its frame too: the first press of a window that
+      // has just come up, before the frame ready ahead is made; never the corner of Lex: it comes up at a press at any moment)
+      const f = [...frames.values()].filter((x) => (x.ready || x.warm) && !corner(x.slot) && d.stands && !d.stands(x.slot) && !later.has(x.slot) && !seeks.has(x.slot)
+        && appOf(x) && !busyOf(x) && !keepsAwake(x)).sort((a, b) => Number(passed(b)) - Number(passed(a)) || a.at - b.at)[0];
+      if (!f) return null;
+      leaveSlot(f);
+      return f;
+    }
+    // The frame leaves its place, its chat asleep there (a tile that comes back gets a frame again, quiet).
+    function leaveSlot(f) {
+      const slot = f.slot;
+      frames.delete(slot);
+      later.delete(slot);
+      seeks.delete(slot);
+      if (focused === slot) focused = null;
+      slept.set(slot, { id: idOf(f.ref), asked: false });
+      if (d.slept) d.slept(f.ref);
+      gripOff(f);
+    }
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'hidden') spareSoon(); });
+    global.addEventListener('focus', () => spareSoon());
+    spareSoon();
     // The chat of a slot: the same frame takes another chat in place (its app opens it as a notification would), or loads
     // it when its app is not up yet.
     function show(slot, ref, hostEl, o) {
@@ -375,7 +549,7 @@
       const was = frames.get(slot);
       if (was && was.held && !held && !was.ready && !same(was)) drop(slot);
       // A chat the person pressed (o.now) loads at once, past the queue of the tiles that stand live by themselves.
-      const f = frameFor(slot, ref, o && o.now, quiet, held);
+      const f = frameFor(slot, ref, o && o.now, quiet, held, !!asleep);
       if (!f) return null;
       if (held && !f.held) { f.held = true; f.release = ''; f.wantFocus = false; paintShown(f, f.shown); }
       else if (held) { f.release = ''; f.wantFocus = false; }
@@ -393,8 +567,8 @@
         f.title = String(ref.title || f.title || 'Chat');
         f.el.title = f.title;
         if (key && f.key === key) { /* the frame already holds that chat (it was adopted) */ }
-        else if (chatOf(was) && chatOf(was) === chatOf(ref)) { /* the same chat under a new title or a fuller ref: it stays as it stands */ }
-        else if (f.ready && app && typeof app.embedOpen === 'function') { f.key = key; ask(f, app, ref, quiet); }
+        else if (was && chatOf(was) && chatOf(was) === chatOf(ref)) { /* the same chat under a new title or a fuller ref: it stays as it stands */ }
+        else if ((f.ready || f.warm) && app && typeof app.embedOpen === 'function') { f.key = key; ask(f, app, ref, quiet, f.warm && !f.ready); }
         else if (url && url !== f.url) {
           f.key = key;
           f.url = url;
@@ -425,6 +599,7 @@
         shedding = 0;
         for (const f of [...frames.values()]) {
           if (f.ready || !f.now || stands(f) || later.has(f.slot) || seeks.has(f.slot)) continue;
+          if (f.warm && !spare && appOf(f)) { leaveSlot(f); spare = f; spare.ready = true; dress(f); continue; }
           const i = f.host && f.host.querySelector('.wc-input-copy');
           if (i && (i.dataset.draft === '1' ? i.value !== i.__draft : i.value)) continue;
           drop(f.slot);
@@ -435,18 +610,39 @@
     // its copy at once, asks the server nothing first, and an order goes to New orders only when its line says its reply
     // waits there (`feed` of the line of lex_flow; d.pressOf). A place a notification asks for (tell) is no press.
     const pressOf = (ref) => Object.assign({}, (d.pressOf && d.pressOf(ref)) || null, { press: true });
-    // Another chat asked of a frame that is up.
-    function ask(f, app, ref, quiet) {
+    // Another chat asked of a frame that is up. first — a frame just taken for this place: it is seen when the chat is drawn
+    // (said 'ready'); its messages on their way for longer — with its own look of waiting (the grey bubbles: the server
+    // answers late, no copy of the chat on this device).
+    function ask(f, app, ref, quiet, first) {
       const n = ++f.asking;
+      const mine = () => frames.get(f.slot) === f && n === f.asking;
       f.standsRef = '';
+      clearTimeout(f.warmTimer);
+      clearTimeout(f.lateTimer);
+      if (first) {
+        const look = () => {
+          if (!mine() || f.ready || (f.host && f.host.querySelector(':scope > .lex-live-wait'))) return;
+          if (hasLook(f) || performance.now() - f.askedAt > WARM_LATE_MS) reveal(f); else requestAnimationFrame(look);
+        };
+        f.warmTimer = setTimeout(look, WARM_SHOW_MS);
+      }
       let went = null;
-      try { went = app.embedOpen(Object.assign({}, d.placeOf(ref), quiet ? { quiet: true } : null, pressOf(ref))); } catch (e) { console.warn('[live] open:', e && e.message); }
-      Promise.resolve(went).catch(() => {}).then(() => {
-        if (frames.get(f.slot) !== f || n !== f.asking) return;
+      try { went = app.embedOpen(Object.assign({}, d.placeOf(ref), quiet ? { quiet: true } : null, pressOf(ref), first ? { first: true } : null)); } catch (e) { console.warn('[live] open:', e && e.message); }
+      Promise.resolve(went).catch(() => {}).then((how) => {
+        if (!mine()) return;
+        // Opened something that draws no feed of its own (a new chat, the screen «Ждёт тебя»): it stands all the same. The
+        // messages of an order are drawn after its opening is over ('waits'): it is not shown empty before them.
+        if (!f.ready && how !== 'waits') madeReady(f, null);
+        else if (!f.ready) f.lateTimer = setTimeout(() => { if (mine() && !f.ready) madeReady(f, null); }, FEED_LATE_MS);
         f.standsRef = idOf(ref);
         settle(f);
         seek(f.slot);
       });
+    }
+    // The grey bubbles of the chat on its way are drawn in a frame. (Not «a message is drawn»: the chat pressed says 'ready' with
+    // its own, and a frame taken from another chat still holds the messages of that one.)
+    function hasLook(f) {
+      try { return !!f.el.contentDocument.querySelector('#wc-turns [class*="lex-skel"]'); } catch (_) { return true; }
     }
     // A message found by the search: its chat goes to it as soon as it stands in the frame (a frame not up yet, a chat on
     // its way — later, by `seek`). The words stay lit until the search lets them go.
@@ -515,6 +711,8 @@
       slept.delete(slot);
       if (focused === slot) focused = null;
       clearTimeout(f.waited);
+      clearTimeout(f.warmTimer);
+      clearTimeout(f.lateTimer);
       f.el.remove();
       if (f.grip) f.grip.remove();
       pump();
@@ -609,13 +807,15 @@
     function step() {
       raf = 0;
       sync();
-      if (Date.now() < followUntil) raf = requestAnimationFrame(step);
+      // (a kick inside the sync asked for the next step already: one step a frame, never two)
+      if (!raf && Date.now() < followUntil) raf = requestAnimationFrame(step);
     }
 
     function paintShown(f, on) {
       // What the frame hears: on the screen and pressed — a chat nobody pressed is on the screen and reads nothing.
       const word = on && !f.held;
       if (f.shown === on && f.__said === word) return;
+      if (f.shown !== on) { if (on) f.shownAt = Date.now(); else f.passed = !!f.shownAt && Date.now() - f.shownAt < PASSED_MS; }
       f.shown = on;
       const app = appOf(f);
       if (f.ready && app && typeof app.embedShown === 'function') {
@@ -829,6 +1029,17 @@
       f.__headOver = over;
       if (over) de.style.setProperty('--lex-head-over', `${over}px`); else de.style.removeProperty('--lex-head-over');
     }
+    // A frame that no place told its room yet (the one ready ahead; one that came up off the board) takes the room of the chat
+    // seen last — most likely its own place: nothing in it moves when it is shown there (29.12.2026: its feed came 56 lower for
+    // one frame). Its place tells it the exact one (sync).
+    let lastRoom = { over: 0, notch: 0 };
+    function guessRoom(f) {
+      let de = null;
+      try { de = f.el.contentDocument.documentElement; } catch (_) { return; }
+      if (!de || f.__headDoc === de) return;
+      headIn(f, lastRoom.over);
+      notchIn(f, lastRoom.notch);
+    }
     // The height of a frame sized while hidden (the corner of Lex folded), told to the chat in it at once: the chat writes
     // its --wc-vh in a frame of its own (wc-app.js watchKeyboard), and WebKit runs no frames in a hidden iframe for a
     // while — the window would rise with the old height and its field and feed jump in its first frames (07.12.2026,
@@ -871,6 +1082,24 @@
       if (g.__cp !== cp) { g.__cp = cp; s.clipPath = cp; }
       if (g.classList.contains('is-float') !== float) g.classList.toggle('is-float', float);
       if (s.visibility !== 'visible') s.visibility = 'visible';
+    }
+    // ── The chat left stays until the one pressed is seen (29.12.2026) ── A chat pressed opens in a ready frame in ~50 ms: the
+    // chat left went at once, and its place blinked empty for those frames. It stays as it was drawn — nothing of it is measured
+    // or written: the page has the other chat to draw — in the very place that one takes, until that one is seen (reveal:
+    // drawn, or WARM_SHOW_MS). It takes no press and no keys, and its visit is over (paintShown).
+    const unseen = (f) => !f.el.classList.contains('is-ready');
+    // Its place on the layer: the same as the one it was drawn at last (box).
+    const samePlace = (f, q, L) => !!f.box && Math.abs(q.r.left - L.left - f.box.x) < 2 && Math.abs(q.r.top - L.top - f.box.y) < 2 && Math.abs(q.W - f.box.W) < 2 && Math.abs(q.H - f.box.H) < 2;
+    function stayers(rows, L) {
+      const now = performance.now();
+      const comes = rows.filter((q) => q.r && (q.newSize || (unseen(q.f) && ((q.f.warm && !q.f.ready) || q.f.lay) && now - q.f.askedAt < WARM_LATE_MS + 50)) && !q.f.host.querySelector(':scope > .lex-live-wait'));
+      if (!comes.length) return;
+      for (const q of rows) if (!q.r && q.f.ready && !unseen(q.f) && q.f.el.style.visibility === 'visible' && comes.some((c) => samePlace(q.f, c, L))) q.stays = true;
+    }
+    function stay(f, on) {
+      f.stays = on;
+      f.el.style.pointerEvents = on ? 'none' : '';
+      if (on && document.activeElement === f.el) f.el.blur();
     }
     // The place of every frame, read first (all of them, one layout), then written.
     function sync() {
@@ -920,10 +1149,16 @@
           fade = 1;
           for (let e = h; e; e = e.parentElement) { fade *= Number(getComputedStyle(e).opacity) || 0; if (e === wrap) break; }
         }
-        rows.push({ f, r, W, H, k, clip, wrap, full, edge, fade, notch: full ? null : notchOf(h, wrap, r, edge, k), holes: holesOf(h, r, k, wrap) });
+        // A frame that stood, hidden till now, in a place of another size than it was laid out at.
+        const st = f.el.style;
+        const newSize = f.ready && st.visibility !== 'visible' && !!st.width && (st.width !== `${W}px` || st.height !== `${H}px`);
+        rows.push({ f, r, W, H, k, clip, wrap, full, edge, fade, newSize, notch: full ? null : notchOf(h, wrap, r, edge, k), holes: holesOf(h, r, k, wrap) });
       }
-      for (const { f, r, W, H, k, clip, wrap, full, edge, fade, notch, holes, over } of rows) {
+      stayers(rows, L);
+      for (const { f, r, W, H, k, clip, wrap, full, edge, fade, notch, holes, over, stays, newSize } of rows) {
         const s = f.el.style;
+        if (f.stays !== !!stays) stay(f, !!stays);
+        if (stays) { gripOff(f); paintShown(f, false); continue; }
         const op = fade == null || fade >= 0.999 ? '' : String(Math.round(fade * 1000) / 1000);
         if (s.opacity !== op) s.opacity = op;
         if (!r) {
@@ -939,6 +1174,18 @@
         const x = r.left - L.left;
         const y = r.top - L.top;
         const tr = k === 1 ? `translate(${Math.round(x)}px, ${Math.round(y)}px)` : `translate(${x}px, ${y}px) scale(${k})`;
+        // The chat in it writes its height only at the resize of its window, a frame or two later — its field stood in the middle
+        // of the place meanwhile (511 px, 19.12.2026): it is told it at once, and it is seen when it stands still (whenStill).
+        // (one whose chat is not drawn yet draws it at that height: nothing to wait for)
+        if (newSize || (f.warm && !f.ready && s.width && (s.width !== w || s.height !== ht))) vhIn(f, H);
+        if (newSize) {
+          f.lay = true;
+          f.askedAt = performance.now();
+          f.el.classList.remove('is-ready', 'is-up');
+          f.el.style.pointerEvents = 'none';
+          reveal(f);
+        }
+        if (f.carries && !samePlace(f, { r, W, H }, L)) { f.carries = false; f.el.classList.remove('is-ready', 'is-up'); }
         if (s.width !== w) s.width = w;
         if (s.height !== ht) s.height = ht;
         if (s.transform !== tr) s.transform = tr;
@@ -967,6 +1214,8 @@
         const fl = !!(wrap && wrap.classList.contains('is-float'));
         headIn(f, holes.over || (fl && f.__headOver) || 0);
         if (s.visibility !== 'visible') s.visibility = 'visible';
+        f.box = { x, y, W, H };
+        if (f.ready && !fl) lastRoom = { over: f.__headOver || 0, notch: f.__notch || 0 };
         gripAt(f, holes.over ? holes.head : null, w, tr, cp, !!(wrap && wrap.classList.contains('is-float')));
         // The marks of the tile under it (a message carried onto it, a tile merged into it) are drawn on the frame too.
         f.el.classList.toggle('is-drop', !!(wrap && wrap.classList.contains('is-drop')));
@@ -1009,6 +1258,8 @@
         f.kept = keepsAwake(f);
         if (f.kept === 'now') f.awayAt = now;
         if (f.kept) continue;
+        // …and its frame, its app up, is the one ready ahead when there is none.
+        if (!spare && !noSpare() && f.ready && !f.held && appOf(f)) { leaveSlot(f); spare = f; f.at = now; dress(f); continue; }
         drop(f.slot);
         slept.set(f.slot, { id: idOf(f.ref), asked: false });
         if (d.slept) d.slept(f.ref);
@@ -1018,6 +1269,7 @@
     // Who is away and since when; the one timer — on the nearest term.
     function terms() {
       const now = Date.now();
+      if (!spare && !spareTimer && document.visibilityState !== 'hidden' && d.on()) spareSoon();
       let next = 0;
       for (const f of frames.values()) {
         if (f.shown || stands(f)) { f.awayAt = 0; f.kept = ''; continue; }

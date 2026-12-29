@@ -1916,8 +1916,11 @@
     return out;
   }
   // The bubbles sent from this page that the server does not have yet, and the words Lex did not take: a chat read before
-  // the server wrote the question must not take them off. Each stays after the message it stood under.
+  // the server wrote the question must not take them off. Each stays after the message it stood under. They are of the chat
+  // they were written in (laneChat): another chat opened in its place takes none of them — «Not sent» of an order stood in
+  // the chat of the person pressed after it (29.12.2026); their own chat puts them back (restoreUnsent, paintPresses).
   const ownTurns = new Set();
+  let laneChat = null;   // the key of the chat drawn in the lane; null — a new one, a news, none
   function keepOwn(nodes, sigs) {
     const here = new Set(nodes);
     for (const n of elTurns.children) {
@@ -2487,7 +2490,8 @@
   const menuNow = () => { const f = partOf('menuIn'); return f && elTurns ? f(elTurns) : null; };
   // The drawing of renderTurns: what stands in the lane and, at the end, where the chat stands. again — the chat is read
   // again where it stands.
-  function drawTurns(turns, opts, again) {
+  // other — the lane held another chat till now
+  function drawTurns(turns, opts, again, other) {
     // The reader stood where the chat put him (he has not let the follow go): the new line may still place him.
     const untouched = WcLane.following || !(opts && opts.keepPlace);
     const reading = again && !WcLane.following;
@@ -2558,7 +2562,7 @@
     sigsOf = sigs;
     if (owed) owe('held', () => WcThread.renderTurns(turns, Object.assign({}, opts, WcLane.following ? { keepDrawn: true } : { keepPlace: true })));
     else waiting.delete('held');
-    keepOwn(nodes, sigs);
+    if (!other) keepOwn(nodes, sigs);
     // The bubbles that go now: the words chosen in them go with them.
     if (global.WcWordPick) {
       if (!kept) WcWordPick.forgetAll();
@@ -2768,7 +2772,11 @@
       card = null;
       WcLane.fresh();
       WcLane.change('clear', () => elTurns.replaceChildren());
+      // The chat on its way out (wc-app.js embedOpen) is out: what comes here now is of the one pressed — the grey bubbles of
+      // its loading stood unseen under this class until the server answered, over an empty place (29.12.2026).
+      elThread.classList.remove('is-leaving');
       ownTurns.clear();
+      laneChat = null;
       answerForget();
       elJump.hidden = true;
       // Another chat: its unread, its typing, its place on the new line are its own.
@@ -2968,6 +2976,9 @@
       drawsN += 1;
       const again = !!(opts && (opts.keepPlace || opts.keepDrawn || opts.keepFirst));
       if (!again) { WcLane.fresh(); ownTurns.clear(); forgetOwed(); }
+      const chat = opts && opts.chat != null ? String(opts.chat) : null;
+      const other = chat !== null && laneChat !== null && chat !== laneChat;
+      if (chat !== null) laneChat = chat;
       let list = (turns || []).map(asKnown);
       // The albums of a person's chat and the second a fresh photo waits for the rest of its album (lex-profi.js albums).
       if (profiChat && typeof profiChat.albums === 'function') {
@@ -2978,7 +2989,7 @@
       // again once the menu is closed.
       const lit = again ? menuNow() : null;
       if (lit && WcLane.following) owe('end', () => WcLane.toEnd({ smooth: true }));
-      WcLane.change(again ? 'read' : 'open', () => { drawTurns(list, opts, again); if (!again) answersOpened(); else answerCheck(); }, lit ? { node: lit } : null);
+      WcLane.change(again ? 'read' : 'open', () => { drawTurns(list, opts, again, other); if (!again) answersOpened(); else answerCheck(); }, lit ? { node: lit } : null);
       requestAnimationFrame(() => {
         watchSeen();
         paintJump();

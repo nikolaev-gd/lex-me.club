@@ -52,6 +52,18 @@
   const boardWindow = !embed && (!soloWin || !!soloSpace);
   // A new chat of Lex in a tile (the pencil of «Chats»): no key until its first message (LexChatWindow needs one).
   const EMBED_NEW = '__lex_new_chat__';
+  // A frame of the board started ahead with no chat in it (wc-board-live.js, the frame ready ahead): the first chat is asked
+  // of it by a press (embedOpen, place.first).
+  const EMBED_SPARE = '__lex_spare__';
+  // Till its first chat it reads nothing that a chat alone needs: the settings, the default model, the catalog (the second
+  // wave of the start, LexBusy.afterStart) — they are read, fresh, when that chat stands.
+  let spareWaits = !!embed && soloChat.chatKey === EMBED_SPARE;
+  if (spareWaits && global.LexBusy && global.LexBusy.holdStart) global.LexBusy.holdStart();
+  function spareTaken() {
+    if (!spareWaits) return;
+    spareWaits = false;
+    if (global.LexBusy && global.LexBusy.started) global.LexBusy.started();
+  }
   // …and a new chat with an agent in a tile: its draft's key (agentDraftKey), the agent's after it.
   const EMBED_AGENT_NEW = '__lex_agent_new__';
   const isAgentNew = (key) => String(key || '').startsWith(EMBED_AGENT_NEW);
@@ -695,7 +707,7 @@
     syncIntakeTabs(state.conversationId === INTAKE_KEY);
     // A chat read again gets the earlier page that came while it was on its way (WcHistory.earlierOf).
     WcThread.renderTurns(opts && opts.keepPlace ? WcHistory.earlierOf(state.conversationId, r.turns) : r.turns, {
-      newsHead, keepPlace: !!(opts && opts.keepPlace), emEarlier: emEarlierOf(r), incoming: incomingOpts(),
+      chat: state.conversationId, newsHead, keepPlace: !!(opts && opts.keepPlace), emEarlier: emEarlierOf(r), incoming: incomingOpts(),
       // A tapped notification of an entry of a feed: the chat stands on that entry.
       focusUid: (opts && !opts.keepPlace && opts.focusUid) || null,
       // An answer the server writes now stands as the stream — from the server's answer, not from
@@ -724,7 +736,7 @@
     restoreUnsent(r).catch((err) => console.warn('[wc] unsent:', err && err.message));
     // A live chat of the board shows as soon as its feed stands (from the copy or the answer), not when the whole
     // opening is done: a big account's read of a people chat takes seconds, and the tile stood empty over a painted feed.
-    if (embed && !embedStood) { embedStood = true; embedTell(); try { embed.said(global, 'ready', { key: state.conversationId || null }); } catch (_) { /* the host is going */ } }
+    if (embed && !embedStood) { embedStood = true; embedTell(); try { embed.said(global, 'ready', { key: state.conversationId || null }); } catch (_) { /* the host is going */ } spareTaken(); }
   }
 
   // The open chat got a message on another device (the signal «chats»): it is read, and painted
@@ -898,20 +910,26 @@
     }
     rowsPump();
   }
+  // The chat a row of a list opens. A row of «All» in the sidebar carries its own record (lex-flow.js): the chats of people
+  // and of orders there are read ahead by their sections (lex-folders.js, lex-profi.js held.watch), those of agents, of Lex
+  // and of the bot — here (29.12.2026: since the list went to the sidebar on 18.12 nobody read them, and the first press
+  // waited for the server).
+  const rowRef = (row) => row.__boardRef || (row.__flowRow && /^(agent|lex|bot)$/.test(row.__flowRow.kind) ? (flowSpecOf(row) || {}).ref || null : null);
   // The first rows of every list tile on the screen, once the board stands still for a moment.
   function rowsScan() {
     clearTimeout(rowsAhead.timer);
     rowsAhead.timer = setTimeout(() => {
       if (embed || document.visibilityState !== 'visible' || !boardOn()) return;
-      for (const block of document.querySelectorAll('.lex-block')) {
+      for (const block of document.querySelectorAll('.lex-block, #wc-panel .wc-panel-all')) {
         let n = 0;
         for (const row of block.querySelectorAll('.lex-section-row')) {
           if (n >= ROWS_AHEAD) break;
-          if (!row.__boardRef || !row.getClientRects().length) continue;
+          const ref = rowRef(row);
+          if (!ref || !row.getClientRects().length) continue;
           const r = row.getBoundingClientRect();
           if (r.bottom < 0 || r.top > global.innerHeight) continue;
           n += 1;
-          rowAhead(row.__boardRef, false);
+          rowAhead(ref, false);
         }
       }
     }, 600);
@@ -920,11 +938,12 @@
     if (embed || (e.pointerType && e.pointerType !== 'mouse')) return;
     // the board scrolled, another space shown: its lists are looked at once the hand rests
     rowsScan();
-    const row = e.target && e.target.closest ? e.target.closest('.lex-block .lex-section-row') : null;
-    if (!row || !row.__boardRef || row === rowsAhead.hover) return;
+    const row = e.target && e.target.closest ? e.target.closest('.lex-block .lex-section-row, #wc-panel .lex-section-row') : null;
+    const ref = row && row !== rowsAhead.hover ? rowRef(row) : null;
+    if (!ref) return;
     rowsAhead.hover = row;
     clearTimeout(rowsAhead.hoverTimer);
-    rowsAhead.hoverTimer = setTimeout(() => { if (rowsAhead.hover === row) rowAhead(row.__boardRef, true); }, HOVER_MS);
+    rowsAhead.hoverTimer = setTimeout(() => { if (rowsAhead.hover === row) rowAhead(ref, true); }, HOVER_MS);
   });
 
   // The first frame of a chat came (frame() of openConversation): the launch is waiting for it (placeFirstFrame).
@@ -1540,11 +1559,50 @@
     if (was) return was.copy.then((raw) => (raw === undefined ? was.p : JSON.parse(raw)));
     const p = WcBus.call('WC_NEWS_RPC', { name, args });
     const copy = p.then((v) => (v && typeof v === 'object' ? JSON.stringify(v) : undefined), () => undefined);
+    handFresh(name, args, copy);
     readsInFlight.set(words, { p, copy });
     const done = () => { if (readsInFlight.get(words) && readsInFlight.get(words).p === p) readsInFlight.delete(words); };
     p.then(done, done);
     return p;
   };
+  // A chat this window read ahead because its row changed (a message came) goes to its own frame too, when it stands in one
+  // nobody sees (29.12.2026): pressed again, the chat is there with what came, not with what it showed when it was left —
+  // before it read itself only once it was on the screen, and the message came 0.4 s after the chat.
+  // Its row not on the screen (the list scrolled, folded) reads nothing: the window reads the chat itself then, once, a
+  // moment after the signal about it. Not when the same chat is on the screen in another block: it reads itself there, and
+  // the one nobody sees reads when it comes on the screen.
+  const FRESH_WAIT_MS = 1500;
+  const freshAt = new Map();   // chat → when a reading of it was handed over last
+  const hiddenChat = (f) => f.ready && !f.shown && !f.held;
+  if (!embed) signals.follow(['folders', 'profi'], (signal) => {
+    if (!boardLive || !signal) return;
+    const named = new Set((signal.all || [signal]).map((x) => String((x && x.payload && (x.payload.chatKey || x.payload.chat)) || '')).filter(Boolean));
+    if (!named.size) return;
+    const late = [];
+    boardLive.each((f) => { if (f.ready && f.shown && f.stands) named.delete(f.stands); });
+    boardLive.each((f) => { if (hiddenChat(f) && f.ref && named.has(f.stands) && Date.now() - (freshAt.get(f.stands) || 0) > FRESH_WAIT_MS) late.push(f.ref); });
+    for (const ref of late) rowRead(ref).catch((e) => console.warn('[wc] a chat off the screen:', e && e.message));
+  }, { away: unseen, settle: FRESH_WAIT_MS, drop: ownEcho });
+  const CHAT_WHOLE = 40;   // a reading of fewer messages is the end of a chat for its tile, not the chat (lex-reads.js SHORT)
+  function handFresh(name, args, copy) {
+    if (embed || !boardLive || (name !== 'folder_item' && name !== 'profi_item')) return;
+    const a = args || {};
+    if (name === 'folder_item' && Number(a.p_limit) < CHAT_WHOLE) return;
+    const mine = (f) => hiddenChat(f) && (name === 'folder_item' ? f.stands === String(a.p_chat_key || '')
+      : !!(f.ref && f.ref.order != null && String(f.ref.order) === String(a.p_order)));
+    let any = false;
+    boardLive.each((f) => { if (mine(f)) any = true; });
+    if (!any) return;
+    copy.then((raw) => {
+      if (raw === undefined) return;
+      boardLive.each((f) => {
+        const app = mine(f) ? boardLive.appOf(f) : null;
+        if (!app || !app.embedFresh) return;
+        freshAt.set(f.stands, Date.now());
+        try { app.embedFresh(raw); } catch (_) { /* the frame is going */ }
+      });
+    });
+  }
   // A reading begun ahead of the screen that will ask it (a click on a notification: New orders read while the window comes
   // up and the board is made ready, 09.12.2026): the readings of that screen with the same words take its answer — while
   // it is on its way or for AHEAD_KEEP_MS after it, and only in the epoch of the first of them (a reading after a signal or
@@ -2800,6 +2858,8 @@
     stands: (slot) => boardOn() && slot.startsWith(`${today.space}|`) && !!today.block(slot.slice(slot.indexOf('|') + 1)),
     wake: () => today.refresh(),
     slept: (ref) => { if (boardChat) boardChat.asleep(ref); },
+    spareUrl: () => { const u = global.LexChatWindow.urlFor({ view: 'chat', chatKey: EMBED_SPARE }); return u ? `${u}${u.includes('?') ? '&' : '?'}embed=1&quiet=1` : null; },
+    handAt: () => hands.at,
     // Always this window's (08.12.2026): a frame that opened it itself put a section inside the tile.
     link: (place, msg) => {
       openLexLink(place, msg).catch((e) => console.warn('[wc] link of Lex:', e && e.message));
@@ -5823,6 +5883,7 @@
     // The line of a reply on a message of this chat does not go to another chat: it is this chat's
     // draft, and the next chat fills the field with its own (takeField).
     if (profiChat) {
+      parkSends(profiChat);
       profiChat = null;
       endVisit();
       WcThread.setProfiChat(null);
@@ -5876,8 +5937,26 @@
       if (!profiChat && !main.classList.contains('is-profi-feed')) paintPersonHead(null);
     }
   }
+  // The texts to a person this page sent and the server has no word of are of their chat: they stand in it again when it is
+  // opened in this page (lex-profi.js parkSends).
+  const parkedSends = new Map();   // chatKey → its sends
+  function parkSends(chat) {
+    const key = chat && chat.data && chat.data.chatKey;
+    const list = key && typeof chat.parkSends === 'function' ? chat.parkSends() : [];
+    if (list.length) parkedSends.set(key, list);
+  }
+  function unparkSends(chat) {
+    const key = chat && chat.data && chat.data.chatKey;
+    const list = key ? parkedSends.get(key) : null;
+    if (!list || typeof chat.takeSends !== 'function') return;
+    parkedSends.delete(key);
+    chat.takeSends(list);
+  }
+  const holdsParked = () => [...parkedSends.values()].some((l) => l.some((x) => x.state !== 'taken'));
   function enterProfiChat(chat) {
     const { main } = profiEls();
+    if (profiChat && profiChat !== chat) parkSends(profiChat);
+    unparkSends(chat);
     if (whoNav && whoNav.screen && whoNav.screen.key !== String((chat && chat.data && chat.data.chatKey) || '')) whoNav.close();
     if (isAgentChat(chat)) chat.data = withAgentStop(chat.data);
     profiChat = chat;
@@ -6140,6 +6219,9 @@
       p_order: chat.order, p_on_screen: take || onScreenNow(), p_take: take,
     });
     if (!data || profiChat !== chat) return;
+    await layOrderChat(chat, data, opts, take || look);
+  }
+  async function layOrderChat(chat, data, opts, seen) {
     if (chat.keep) chat.keep(data);
     if (data.modelId !== chat.data.modelId) {
       await WcBus.call('WC_PROFI_CHAT', { key: data.chatKey, modelId: data.modelId, order: chat.order });
@@ -6148,7 +6230,7 @@
     // The moment the chat was open before, as the server has it: another device may have
     // opened it since the section read it ahead.
     let moved = false;
-    if ((take || look) && data.chat && visit && visit.key === data.chatKey && (data.chat.since || null) !== (visit.since || null)) {
+    if (seen && data.chat && visit && visit.key === data.chatKey && (data.chat.since || null) !== (visit.since || null)) {
       visit.since = data.chat.since || null;
       moved = true;
     }
@@ -6371,6 +6453,11 @@
       p_limit: WcHistory.folderLimit(chat.data.chatKey),
     });
     if (!data || !data.chatKey || profiChat !== chat) return;
+    await layFolderChat(chat, data, opts, take || look);
+  }
+  // The chat as it was just read, onto the feed: what differs changes, the rest stands (repaintKeepingPlace).
+  // seen — the reading of an opening or of the chat coming on the screen: the moment of the last visit comes with it.
+  async function layFolderChat(chat, data, opts, seen) {
     learnOwnerNames(data);
     if (chat.keep) chat.keep(data);
     if ((data.modelId || null) !== (chat.data.modelId || null)) {
@@ -6378,7 +6465,7 @@
       refreshTextModelLabel();
     }
     let moved = false;
-    if ((take || look) && data.chat && visit && visit.key === data.chatKey && (data.chat.since || null) !== (visit.since || null)) {
+    if (seen && data.chat && visit && visit.key === data.chatKey && (data.chat.since || null) !== (visit.since || null)) {
       visit.since = data.chat.since || null;
       moved = true;
     }
@@ -10286,7 +10373,7 @@
       hideBoot();
       if (startAct) startAct.visible();
       // the first screen stood: the second wave of the start goes (LexBusy.afterStart)
-      if (global.LexBusy && global.LexBusy.started) global.LexBusy.started();
+      if (!spareWaits && global.LexBusy && global.LexBusy.started) global.LexBusy.started();
       composerReady = true;
       // Курсор ДО снятия заставки, а не после: на телефоне фокус поднимает
       // клавиатуру, и человек, увидевший экран раньше неё, увидел бы, как чат
@@ -10512,6 +10599,7 @@
   // as a press on its entry opens it; the list of the chats — Flow, the chat beside it.
   const LIST_FOLDERS = new Set(['all', 'waiting', 'lex', 'archive', 'telegram', 'whatsapp', 'max', 'profi']);
   async function openSolo(w) {
+    if (w.view === 'chat' && w.chatKey === EMBED_SPARE) return;
     if (w.view === 'chat' && w.chatKey === EMBED_NEW) return newConversation();
     if (w.view === 'chat' && isAgentNew(w.chatKey)) return newAgentTile(w.chatKey.slice(EMBED_AGENT_NEW.length));
     // A frame of a tile starts with the chat the board pressed (wc-board-live.js pressOf), not with a notification.
@@ -11011,6 +11099,19 @@
       embedQuiet = !!(place && place.quiet);
       if (!embed || !place) return;
       embedWait(null);
+      // The first chat of a frame started ahead, or the next one of a frame taken for another place: nobody sees the frame
+      // until this chat is drawn, and it says so ('ready', paintConversation).
+      if (place.first) {
+        embedStood = false;
+        if (spareWaits) publishedAt = Date.now();   // the second wave reads them once the chat stands
+        const empty = document.getElementById('wc-empty');
+        if (empty) empty.hidden = true;
+        // A folder made since the frame started is asked for first: without it its chat would open as a chat of Lex.
+        if (place.folder && !SECTIONS[`folder:${place.folder}`]) {
+          const rest = Object.assign({}, place, { first: undefined });
+          return loadSectionsNow().catch(() => {}).then(() => global.WcApp.embedOpen(rest));
+        }
+      }
       // A chat still on its way here does not come over the new one.
       if (place.chatKey === EMBED_NEW || isAgentNew(place.chatKey)) { notificationOpens += 1; openSeq += 1; }
       // A press on another chat (05.12.2026, Gennady: «строка сереет, а справа 1–2 секунды остаётся старый чат»): the chat
@@ -11023,7 +11124,9 @@
       const leaving = ++embedLeaving;
       const drawn = WcThread.draws();
       const elThread = document.getElementById('wc-thread');
-      if (place.press && elThread && typeof place.chatKey === 'string' && place.chatKey && place.chatKey !== was) {
+      // (an order asked for by its number alone names no key: in a frame taken from another chat the feed there is never its own)
+      const other = typeof place.chatKey === 'string' && place.chatKey ? place.chatKey !== was : !!place.first;
+      if (place.press && elThread && other) {
         // The class goes on now, in the task of the press, and the wait is the style's own (wc-app.css: opacity after a
         // delay): once the frame of the press is drawn, the feed goes out on time even while this thread reads and draws
         // the new chat — a timer here waited for the very work it was to hide.
@@ -11032,7 +11135,9 @@
       } else if (elThread) elThread.classList.remove('is-leaving');
       const go = place.chatKey === EMBED_NEW ? newConversation({ typing: true })
         : isAgentNew(place.chatKey) ? newAgentTile(place.chatKey.slice(EMBED_AGENT_NEW.length)) : openFromNotification(place);
-      return Promise.resolve(go).catch((e) => console.warn('[wc] tile open:', e && e.message)).then(() => embedTell());
+      // → 'waits': the opening is over and the feed of this chat is still on its way (an order's: 'ready' comes with it).
+      return Promise.resolve(go).then(() => true, (e) => console.warn('[wc] tile open:', e && e.message))
+        .then((ok) => { embedTell(); spareTaken(); return ok && place.first && !embedStood && !sectionOn && place.chatKey !== EMBED_NEW && !isAgentNew(place.chatKey) ? 'waits' : ''; });
     },
     // A message the search of the board found (wc-board-live.js find), or a link to a message (revealMessage): this chat
     // stands on it, lit as the search in the chat lights, the words found yellow. job: { key, uid, talk, words }; null — the
@@ -11043,6 +11148,19 @@
     embedChanged: (key) => {
       if (!embed || !profiChat || !profiChat.data || profiChat.data.chatKey !== key) return;
       refreshProfiChat().catch((e) => console.warn('[wc] tile changed:', e && e.message));
+    },
+    // The window read this chat while nobody sees it here (handFresh): laid at once, the line «N new messages» over what
+    // came after the last visit, as an opening puts it. raw — the answer as text: this page makes its own objects of it.
+    embedFresh: (raw) => {
+      const chat = profiChat;
+      if (!embed || embedOn || sectionOn || !chat || !chat.data) return;
+      let data = null;
+      try { data = JSON.parse(raw); } catch (_) { return; }
+      if (!data || !data.chat || data.chatKey !== chat.data.chatKey || state.conversationId !== data.chatKey) return;
+      embedVisit = { key: data.chatKey, since: data.chat.since || null };
+      chat.readAt = Date.now();
+      (chat.folder ? layFolderChat(chat, data, null, false) : layOrderChat(chat, data, null, false))
+        .catch((e) => console.warn('[wc] tile fresh:', e && e.message));
     },
     // The page took the numbers of the unread (takeUnread): the chat here holds its unread answer, if it opened before them.
     embedUnread: () => { if (embed && global.WcThread && global.WcThread.answersAgain) global.WcThread.answersAgain(); },
@@ -11100,6 +11218,9 @@
       const held = !!(o && o.held);
       if (WcThread.isStreaming() || callGoes() || embedAsks > 0 || queuedSends.size || behindSends.size || (A && A.busy()) || (C && C.isDictating())) return 'now';
       if ([...outbox.values()].some((i) => i && i.state !== 'failed')) return 'now';
+      // A message that did not go stands in this chat («Not sent»), its files with it: the frame keeps it, and is never given
+      // to another chat (wc-board-live.js warmFrame).
+      if (outbox.size || strandedTurns.length || holdsParked() || document.querySelector('.wc-turn[data-unsent], .lex-unsent')) return 'stay';
       const media = [...embedMedia].filter((m) => !m.muted && !m.ended && (m.currentSrc || m.srcObject));
       if (media.some((m) => !m.paused)) return 'now';
       if (media.some((m) => m.currentTime > 0)) return 'stay';

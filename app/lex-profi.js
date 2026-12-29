@@ -2079,15 +2079,35 @@
       },
       localSet(item, patch) {
         if (!item) return;
+        if (item.owner && item.owner !== self) { item.owner.localSet(item, patch); return; }
         Object.assign(item, patch || {});
         if (item.op && Array.isArray(item.ops) && !item.ops.includes(item.op)) item.ops.push(item.op);
         if (item.state === 'taken') item.seen = data;
         self.repaintOutbox();
       },
       localDrop(item) {
+        if (item && item.owner && item.owner !== self) { item.owner.localDrop(item); return; }
         const i = localSends.indexOf(item);
         if (i >= 0) localSends.splice(i, 1);
         self.repaintOutbox();
+      },
+
+      // The texts of this page the server has no word of — on their way, or not sent (no network: no row there) — leave with
+      // the chat and come back with it (wc-app.js parkSends, 29.12.2026): another chat opened in the same column took the
+      // bubble along, or the words were gone with this object. A press goes on while its chat is closed (localSet of the
+      // object that made it); from takeSends on it is the opened one that shows it (owner).
+      parkSends() {
+        const out = localSends.filter((l) => !l.sendAt && l.state !== 'taken');
+        for (const l of out) l.owner = null;
+        return out;
+      },
+      takeSends(list) {
+        for (const l of list || []) {
+          if (localSends.includes(l)) continue;
+          l.press = `press:${++pressSeq}`;
+          l.owner = self;
+          localSends.push(l);
+        }
       },
 
       // The outbox painted again where the chat painted it last, if that is still the outbox of this chat.

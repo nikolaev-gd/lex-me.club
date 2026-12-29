@@ -278,6 +278,9 @@
         // the board is shown without the page's act — the hub sees its frame come instead
         let key = row.getAttribute('data-chat-key') || '';
         for (let n = row, i = 0; n && i < 6 && !key; n = n.parentElement, i += 1) if (n.__boardRef && n.__boardRef.chatKey) key = String(n.__boardRef.chatKey);
+        // a row of «All» in the sidebar (lex-flow.js): its own key, when it is a chat's (an order's names the order, a section's
+        // no chat) — until 29.12.2026 it had none here, and a chat that came back alive from a press there was never recorded
+        if (!key) { const p = row.closest('[data-flow-key]'); const k = p ? String(p.dataset.flowKey || '') : ''; if (/^__lex_(folder|standalone)__/.test(k)) key = k; }
         try { const h = isTop ? global.LexMotionWatch : hub(); if (h && h.speedStart) h.speedStart(t, key); } catch (_) { /* another origin */ }
       }
     }
@@ -358,7 +361,10 @@
       if (speed !== sp || sp.shown != null || now() - t0 > SHOWN_MAX_MS) return;
       for (const f of document.querySelectorAll('iframe')) {
         try {
-          if (!holds(f.getAttribute('src') || '')) continue;
+          // (what stands in it: the address of a frame is of the first chat it was made for, or of none — one started ahead)
+          const lw = f.contentWindow && f.contentWindow.LexMotionWatch;
+          const stands = lw && lw.openKey ? lw.openKey() : '';
+          if (stands ? stands !== key : !holds(f.getAttribute('src') || '')) continue;
           const r = f.getBoundingClientRect();
           if (r.width < 1 || r.height < 1 || r.bottom <= 0 || r.top >= (global.innerHeight || 0)) continue;
           if (f.checkVisibility && !f.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
