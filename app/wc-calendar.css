@@ -38,6 +38,7 @@
 .wc-cal-head > .wc-cal-plus:hover { background: var(--bg-raised); }
 
 /* ── The frame ────────────────────────────────────────────────────────────────────────────────────────────── */
+.wc-cal:focus { outline: none; }
 .wc-cal .lex-section-body.wc-cal-body { padding: 0; overflow-y: auto; }
 .wc-cal-root { display: flex; flex-direction: column; min-width: 0; padding: 8px 16px 24px; }
 /* A tile at least 720 wide (WIDE_MONTH): the day and the week take the width of the tile as the month does — the strip,
@@ -433,42 +434,51 @@
 .wc-cal-grid.is-small .wc-cal-date-num { width: 22px; height: 22px; }
 .wc-cal-grid.is-small .wc-cal-date.is-week { border-radius: 0; background: var(--bg-hover); }
 .wc-cal-grid.is-small .wc-cal-date > .wc-cal-dot { bottom: 0; }
-/* A month of the year (CalV21): the name 15/650 (the current one in `--attention`), numbers 12 alone in rows of 18. */
-.wc-cal-grid.is-year .wc-cal-grid-head { margin-bottom: 4px; font-size: 15px; font-weight: 650; line-height: 20px; }
-.wc-cal-grid.is-year .wc-cal-date { height: 18px; color: var(--fg-soft); font-size: 12px; line-height: 16px; cursor: inherit; }
-.wc-cal-grid.is-year .wc-cal-date-num { width: 18px; height: 18px; }
+/* A month of the year (29.12.2026, one look with the calendar's widget of the iPhone): the name 12/600 in capitals (this
+   month's in `--attention`), numbers 500 alone in rows of the feed's height, the weekend grey, today in the circle of
+   `--attention`; the sizes grow with the block (wc-calendar.js yearPlan). */
+.wc-cal-grid.is-year .wc-cal-grid-head {
+  height: 18px; margin-bottom: 6px; padding-left: var(--wc-year-inset); overflow: hidden; font-size: 12px; font-weight: 600; line-height: 18px; letter-spacing: .04em;
+  text-transform: uppercase; white-space: nowrap;
+}
 .wc-cal-year-month.is-now .wc-cal-grid-head { color: var(--attention); }
+.wc-cal-grid.is-year .wc-cal-grid-cells { grid-auto-rows: var(--wc-year-week); height: calc(6 * var(--wc-year-week)); }
+.wc-cal-years .wc-cal-grid.is-year .wc-cal-date {
+  height: auto; border-radius: 0; color: var(--fg); font-size: 11px; font-weight: 500; line-height: 16px; font-variant-numeric: tabular-nums; cursor: inherit;
+}
+.wc-cal-years .wc-cal-grid.is-year .wc-cal-date.is-weekend { color: var(--fg-muted); }
+.wc-cal-grid.is-year .wc-cal-date-num { flex: 0 0 auto; width: 18px; height: 18px; }
+.wc-cal-grid.is-year .wc-cal-date.is-today .wc-cal-date-num,
+.wc-cal-grid.is-year .wc-cal-date.is-today:hover .wc-cal-date-num { background: var(--attention); color: var(--accent-fg); font-weight: 700; }
+.wc-cal-years.is-font-12 .wc-cal-grid.is-year .wc-cal-date { font-size: 12px; }
+.wc-cal-years.is-font-12 .wc-cal-date-num { width: 20px; height: 20px; }
+.wc-cal-years:is(.is-font-13, .is-font-14) .wc-cal-grid.is-year .wc-cal-grid-head { font-size: 13px; }
+.wc-cal-years.is-font-13 .wc-cal-grid.is-year .wc-cal-date { font-size: 13px; }
+.wc-cal-years.is-font-13 .wc-cal-date-num { width: 22px; height: 22px; }
+.wc-cal-years.is-font-14 .wc-cal-grid.is-year .wc-cal-date { font-size: 14px; }
+.wc-cal-years.is-font-14 .wc-cal-date-num { width: 26px; height: 26px; }
 
-/* ── The year (В7.46) ───────────────────────────────────────────────────────────────────────────────── */
-.wc-cal-year {
-  display: grid;
-  flex: 1 1 auto;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-content: start;
-  gap: 20px 12px;
-  min-height: 0;
-  padding: 8px 16px;
-  overflow-y: auto;
+/* ── The years (В7.46, 29.12.2026): one feed ────────────────────────────────────────────────────────────── */
+/* The feed takes the whole block, 16 from its edges; its heights and columns are wc-calendar.js yearPlan (`--wc-year-*`). */
+.wc-cal .lex-section-body.wc-cal-body > .wc-cal-root.is-year { max-width: none; margin: 0; padding: 0; }
+.wc-cal .lex-section-body.wc-cal-body:has(> .wc-cal-root.is-year) { overflow-anchor: none; scrollbar-width: none; }
+.wc-cal-years { position: relative; flex: 0 0 auto; }
+.wc-cal-yr { position: absolute; right: 0; left: 0; box-sizing: border-box; height: var(--wc-year-h); padding: 0 16px; contain: layout style; }
+.wc-cal-yr-name {
+  height: 28px; margin: 0 0 24px; padding-left: var(--wc-year-inset); color: var(--fg); font-size: 22px; font-weight: 600; line-height: 28px; font-variant-numeric: tabular-nums;
 }
+.wc-cal-yr-months {
+  display: grid; grid-template-columns: repeat(var(--wc-year-cols), minmax(0, 1fr)); grid-auto-rows: var(--wc-year-row); column-gap: var(--wc-year-gap);
+}
+/* A month is one press; the light under the pointer stands 8 round it. */
 .wc-cal-year-month {
-  -webkit-appearance: none;
-  appearance: none;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  justify-content: flex-start;
-  align-self: start;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--fg);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
+  -webkit-appearance: none; appearance: none; position: relative; display: flex; flex-direction: column; align-items: stretch;
+  justify-content: flex-start; align-self: start; min-width: 0; margin: 0; padding: 0; border: 0; background: transparent; color: var(--fg);
+  font: inherit; text-align: left; cursor: pointer;
 }
-.wc-cal-year-month:hover { background: var(--bg-hover); }
+.wc-cal-year-month::before { content: ''; position: absolute; inset: -8px; border-radius: 10px; }
+.wc-cal-year-month:hover::before { background: var(--bg-hover); }
+.wc-cal-year-month > .wc-cal-grid { position: relative; }
 
 /* ── В7.162 the cards of a meeting and a reminder, in the same tile (the boards Meet, Rem) ───────────────────── */
 /* The groups are the common ones (LexSection.settingsGroup, settingsBlock, settingRow, В7.59, В7.118); here only what

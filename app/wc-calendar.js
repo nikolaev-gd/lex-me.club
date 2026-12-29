@@ -572,7 +572,8 @@
 
   // ── В7.46 the grid of a month ────────────────────────────────────────────────────────────────────────────────
   // o: { size: 'big' (the view Month: numbers 15/600 in a circle 28, rows of 44) | 'small' (the Mac's left column:
-  //      numbers 12 in cells of 22) | 'year' (a month of the year: the name 15/650, numbers 12 alone in rows of 18) |
+  //      numbers 12 in cells of 22) | 'year' (a month of the year, 29.12.2026: the name 12/600 in capitals, numbers
+  //      500 alone, the weekend grey, today in the circle of `--attention`; its sizes are the feed's, `yearPlan`) |
   //      'widget' (the tile of the calendar on the board, drawn on its board of 364 × 382 and scaled: the widget of the
   //      iPhone, Gennady 05.12.2026 — the name 7/600 in capitals, the letters П В С Ч П С В 8/600, numbers 8/600 in
   //      square cells of 15, the weekend grey, always six rows of weeks; `tight` — the year of twelve months: rows of 12,
@@ -604,32 +605,87 @@
     } else if (size !== 'year') for (const w of (o.weekdays || WD)) cells.appendChild(make('span', 'wc-cal-grid-wd', w));
     const first = new Date(month.getFullYear(), month.getMonth(), 1);
     let n0 = 0;
-    for (let i = 0; i < wdOf(first); i++, n0++) cells.appendChild(make('span', 'wc-cal-grid-gap'));
+    // A month of the feed of the years is as light as it can be (365 days come at once while it is scrolled): no empty cells
+    // before the 1st, a day is one node, today alone has its circle.
+    const light = size === 'year';
+    if (!light) for (let i = 0; i < wdOf(first); i++, n0++) cells.appendChild(make('span', 'wc-cal-grid-gap'));
     for (let d = first; d.getMonth() === first.getMonth(); d = addDays(d, 1), n0++) {
       const day = d;
       const today = sameDay(day, now);
       const chosen = size === 'big' && !today && sameDay(day, o.chosen);
       const past = day < dayStart(now);
       const inWeek = size === 'small' && o.week && day >= o.week[0] && day <= o.week[1];
-      const weekend = widget && wdOf(day) >= 5;
+      const weekend = (widget || size === 'year') && wdOf(day) >= 5;
       const off = !widget && size !== 'year' && !!o.off && !!o.off(day);
       const cls = `wc-cal-date${chosen ? ' is-chosen' : ''}${today ? ' is-today' : ''}${past ? ' is-past' : ''}${inWeek ? ' is-week' : ''}${weekend ? ' is-weekend' : ''}${off ? ' is-off' : ''}`;
-      const n = make(size === 'year' ? 'span' : 'button', cls);
-      if (size !== 'year') {
+      const n = make(light ? 'span' : 'button', cls, light && !today ? String(day.getDate()) : undefined);
+      if (light && day.getDate() === 1) n.style.gridColumnStart = String(wdOf(first) + 1);
+      if (!light) {
         n.type = 'button';
         n.setAttribute('aria-label', o.label ? o.label(day) : dayWords(day));
         n.dataset.day = dayKey(day);
         if (off) n.disabled = true;
         n.addEventListener('click', () => { if (!off && o.onPick) o.onPick(day); });
       }
-      n.appendChild(make('span', 'wc-cal-date-num', String(day.getDate())));
-      if (size !== 'year' && !today && o.busy && o.busy(dayKey(day))) n.appendChild(make('span', 'wc-cal-dot'));
+      if (!light || today) n.appendChild(make('span', 'wc-cal-date-num', String(day.getDate())));
+      if (!light && !today && o.busy && o.busy(dayKey(day))) n.appendChild(make('span', 'wc-cal-dot'));
       cells.appendChild(n);
     }
     // The widget keeps six rows of weeks: the rows of the months side by side stand level.
     if (widget) for (; n0 < 42; n0++) cells.appendChild(make('span', 'wc-cal-grid-gap'));
     root.appendChild(cells);
     return root;
+  }
+
+  // ── The years (В7.46; Gennady 29.12.2026: «чтобы он был как на айфоне… если скроллишь вниз, просто он скроллится вниз и
+  // всё… сделай из этого ленту») ─────────────────────────────────────────────────────────────────────────────────
+  // One scroll of years, a hundred each way, as Apple's Calendar and the iPhone's feed (CalendarYearFeed.swift): at rest a
+  // year fills the block from its head to its bottom, and the name of the next one stands at the bottom edge (a narrow
+  // block, whose pill has no words, shows the name of the year itself instead). Every height
+  // is known before anything is drawn (six rows of weeks in every month), so a year stands at a counted place — the feed
+  // opens on its year at once and never jumps — and only the years near the screen are in the page.
+  const YEARS = { reach: 100, title: 52, top: 8, head: 24, air: 14, side: 16 };
+  // w — the width of the months, h — from the top of the months at rest to the bottom edge, under — what lies over that edge
+  // (the button of Lex in the corner of a block, the capsule «New chat»), named — the name of the next year stands at it.
+  // Four months in a row in a wide block, three, two, one in the narrowest: two figures of a day never touch the next day's
+  // (they ran together at 12 px a cell). No figure of a year at rest is under what lies there: `tail` stays empty.
+  function yearPlan(w, h, under, named) {
+    const cols = w >= 688 ? 4 : w >= 356 ? 3 : w >= 236 ? 2 : 1;
+    const gap = cols === 4 ? 40 : w >= 520 ? 24 : w >= 378 || cols < 3 ? 16 : 12;
+    const cell = (w - gap * (cols - 1)) / (7 * cols);
+    const tail = Math.max(0, under - YEARS.air - (named ? YEARS.title : 0));
+    const fit = Math.floor((h - YEARS.title - tail) / (12 / cols));
+    const week = Math.max(16, Math.min(36, Math.floor(cell * 1.25), Math.floor((fit - YEARS.head - YEARS.air) / 6)));
+    const row = Math.max(fit, YEARS.head + YEARS.air + week * 6);
+    const font = cell >= 28 && week >= 26 ? 14 : cell >= 23 && week >= 20 ? 13 : cell >= 18.5 ? 12 : 11;
+    // The names stand on the line of the two figures of a day, which are in the middle of their cell.
+    const inset = Math.max(0, Math.round((cell - font * 1.28) / 2));
+    return { cols, gap, week, row, font, inset, tail, block: YEARS.title + row * (12 / cols) + tail };
+  }
+  // How far over the end of its block the last figures of a year stand: its months at the bottom may be a week shorter than
+  // six, and a tall row has room under its weeks.
+  function yearFoot(y, plan) {
+    let weeks = 0;
+    for (let m = 12 - plan.cols; m < 12; m++) weeks = Math.max(weeks, Math.ceil((wdOf(new Date(y, m, 1)) + new Date(y, m + 1, 0).getDate()) / 7));
+    return plan.tail + plan.row - YEARS.head - weeks * plan.week;
+  }
+  // A year: its name, its twelve months — each one a button: that month.
+  function yearNode(y, now, onMonth) {
+    const box = make('section', 'wc-cal-yr');
+    box.dataset.year = String(y);
+    const grid = make('div', 'wc-cal-yr-months');
+    for (let m = 0; m < 12; m++) {
+      const month = new Date(y, m, 1);
+      const current = now.getFullYear() === y && now.getMonth() === m;
+      const b = make('button', `wc-cal-year-month${current ? ' is-now' : ''}`);
+      b.type = 'button';
+      b.setAttribute('aria-label', monthWords(month));
+      b.appendChild(monthGrid(month, { size: 'year', now, head: MONTH[m] }));
+      b.addEventListener('click', () => onMonth(current ? new Date() : month));
+      grid.appendChild(b);
+    }
+    box.append(make('h2', 'wc-cal-yr-name', String(y)), grid);
+    return box;
   }
 
   // ── The widget: the tile of the calendar on the board (Gennady 05.12.2026) ─────────────────────────────────────
@@ -790,7 +846,7 @@
   // pill of the month and «+» (В7.159); the week strip (В7.145); the day — the meetings as the widget's white blocks over
   // their hours, the reminders under a thin line (В7.160, В7.141); the week — seven columns under the cells of the strip,
   // by a second press on the chosen day (В7.160); the month — the grid and a quiet list in a narrow tile, the whole tile
-  // with the meetings in the days in a wide one (В7.161); the year as it was (В7.46). A meeting and a reminder open in the
+  // with the meetings in the days in a wide one (В7.161); the years in one scroll (В7.46, 29.12.2026). A meeting and a reminder open in the
   // same tile, the next level with the arrow back (В7.162) — never a window over Lex. There is no other calendar screen.
   const WIDE_MONTH = 720;          // a tile at least this wide draws the month over the whole tile (the board MonthMac)
   const SAMPLE_WORDS = 'Test data: the base does not give the calendar yet.';
@@ -953,6 +1009,7 @@
     });
     const { say } = frame;
     frame.el.classList.add('is-new');
+    const home = frame.body;   // the first screen's own: a leaf over it has another body
     const root = make('div', 'wc-cal-root');
     const strip = make('div', 'wc-cal-strip');
     const viewHost = make('div', 'wc-cal-view');
@@ -1066,20 +1123,31 @@
       const now = new Date();
       // The leaf of today, drawn anew only when the day changed (not on every painting).
       if (faceBox.dataset.day !== String(now.getDate())) { faceBox.replaceChildren(faceNode(now.getDate())); faceBox.dataset.day = String(now.getDate()); }
-      pillWords.textContent = view === 'year' ? String(selected.getFullYear())
-        : `${MONTH[selected.getMonth()]}${selected.getFullYear() !== now.getFullYear() || (view === 'month' && wideMonth) ? ` ${selected.getFullYear()}` : ''}`;
-      pill.setAttribute('aria-label', `${pillWords.textContent}. Views`);
       root.className = `wc-cal-root is-${view}${view === 'month' && wideMonth ? ' is-wide' : ''}${wideMonth ? ' is-broad' : ''}`;
       strip.hidden = view === 'month' || view === 'year';
       if (!strip.hidden) paintStrip(now);
-      const scrollTop = frame.body.scrollTop;
-      viewHost.replaceChildren();
-      if (view === 'day') paintDay(now);
-      else if (view === 'week') paintWeek(now);
-      else if (view === 'month') (wideMonth ? paintMonthWide : paintMonth)(now);
-      else paintYear(now);
-      frame.body.scrollTop = scrollTop;
+      if (view === 'year') paintYear(now);
+      else {
+        const scrollTop = frame.body.scrollTop;
+        const fromYears = !!years;
+        years = null;
+        viewHost.replaceChildren();
+        if (view === 'day') paintDay(now);
+        else if (view === 'week') paintWeek(now);
+        else (wideMonth ? paintMonthWide : paintMonth)(now);
+        // The feed of the years was scrolled decades down: the view after it opens at its own top.
+        if (fromYears) home.scrollTop = 0; else frame.body.scrollTop = scrollTop;
+      }
+      sayPill(now);
       syncHead();
+    }
+    // The pill: the month of the chosen day («Декабрь», another year — «Январь 2027»); in the feed — the year on the screen.
+    function sayPill(now) {
+      const words = view === 'year' ? String(years ? years.shown : selected.getFullYear())
+        : `${MONTH[selected.getMonth()]}${selected.getFullYear() !== now.getFullYear() || (view === 'month' && wideMonth) ? ` ${selected.getFullYear()}` : ''}`;
+      if (pillWords.textContent === words) return;
+      pillWords.textContent = words;
+      pill.setAttribute('aria-label', `${words}. Views`);
     }
 
     // The week strip (В7.145): a press on a day — its day; a second press on the chosen day — its week (Gennady
@@ -1425,25 +1493,93 @@
       }
     }
 
-    // ── the year, as it was (В7.46): a press on a month — its month ──
+    // ── the years (В7.46): one feed; a press on a month — its month ──
+    // years — the feed while it is on the screen: box, from (its first year), plan and size (what it is laid out for), over
+    // (the head that lies over the body), rest (how far under the top of its name a year rests), at (how far the feed is
+    // scrolled), shown (the year the pill names), day (today, as drawn), parts (year → its node).
+    let years = null;
+    const yearRest = (y) => Math.max(0, (y - years.from) * years.plan.block + years.rest);
     function paintYear(now) {
-      const box = make('div', 'wc-cal-year');
-      for (let m = 0; m < 12; m++) {
-        const month = new Date(selected.getFullYear(), m, 1);
-        const current = now.getFullYear() === month.getFullYear() && now.getMonth() === m;
-        const b = make('button', `wc-cal-year-month${current ? ' is-now' : ''}`);
-        b.type = 'button';
-        b.setAttribute('aria-label', monthWords(month));
-        b.appendChild(monthGrid(month, { size: 'year', now, head: MONTH[m] }));
-        b.addEventListener('click', () => pick(current ? now : month, 'month'));
-        box.appendChild(b);
+      const css = getComputedStyle(home);
+      const over = parseFloat(css.paddingTop) || 0;
+      const under = parseFloat(css.paddingBottom) || 0;
+      const w = home.clientWidth - 2 * YEARS.side;
+      const h = home.clientHeight - over - YEARS.top;
+      if (w <= 0 || h <= 0) return;   // under the leaf of the pill or off the screen: laid out when it is back
+      // The pill names the year, so at rest its name is behind the head; a narrow block's pill has no words (lex-section.css).
+      const named = getComputedStyle(pillWords).display !== 'none';
+      const rest = named ? YEARS.title - YEARS.top : -YEARS.top;
+      const size = `${w}|${h}|${under}|${rest}`;
+      const fresh = !years;
+      if (fresh) {
+        years = { box: make('div', 'wc-cal-years'), from: now.getFullYear() - YEARS.reach, plan: null, size: '', rest, at: 0, shown: selected.getFullYear(), day: '', parts: new Map() };
+        viewHost.replaceChildren(years.box);
       }
-      viewHost.appendChild(box);
+      if (years.size !== size) {
+        const was = years.plan;
+        const p = years.plan = yearPlan(w, h, under, named);
+        const wasRest = years.rest;
+        Object.assign(years, { size, over, rest });
+        years.box.className = `wc-cal-years is-font-${p.font}`;
+        const set = { cols: p.cols, gap: `${p.gap}px`, week: `${p.week}px`, row: `${p.row}px`, h: `${p.block}px`, inset: `${p.inset}px` };
+        for (const [k, v] of Object.entries(set)) years.box.style.setProperty(`--wc-year-${k}`, v);
+        // The last year stands at rest too.
+        years.box.style.height = `${2 * YEARS.reach * p.block + YEARS.title + h}px`;
+        years.at = was ? (years.at - wasRest) / was.block * p.block + rest : yearRest(Math.max(years.from, Math.min(years.from + 2 * YEARS.reach, selected.getFullYear())));
+        for (const [y, n] of years.parts) n.style.top = `${(y - years.from) * p.block}px`;
+        home.scrollTop = years.at;
+      } else if (Math.abs(home.scrollTop - years.at) > 1 && home.scrollTop === 0) {
+        home.scrollTop = years.at;   // the block stood off the page for a while: the browser forgets the place of its scroll
+      }
+      drawYears(now);
+    }
+    // The years near the screen are in the page, half a year over and under it; one that left goes a year later, so a scroll to
+    // and fro over a border makes nothing anew.
+    function drawYears(now) {
+      const { plan, from } = years;
+      if (years.day !== dayKey(now)) { for (const n of years.parts.values()) n.remove(); years.parts.clear(); years.day = dayKey(now); }
+      const top = home.scrollTop - years.over;
+      const near = plan.block / 2;
+      const last = from + 2 * YEARS.reach;
+      const lo = Math.max(from, from + Math.floor((top - near) / plan.block));
+      const hi = Math.min(last, from + Math.floor((top + home.clientHeight + near) / plan.block));
+      for (const [y, n] of years.parts) if (y < lo - 1 || y > hi + 1) { n.remove(); years.parts.delete(y); }
+      for (let y = lo; y <= hi; y++) {
+        if (years.parts.has(y)) continue;
+        const n = yearNode(y, now, (d) => pick(d, 'month'));
+        n.style.top = `${(y - from) * plan.block}px`;
+        years.parts.set(y, n);
+        years.box.appendChild(n);
+      }
+      // The pill names the year whose days are on the screen: the next one as soon as the last figures of this one are gone
+      // under the head.
+      const y = Math.max(from, Math.min(last, from + Math.floor(home.scrollTop / plan.block)));
+      years.shown = y < last && home.scrollTop >= (y - from + 1) * plan.block - yearFoot(y, plan) ? y + 1 : y;
+    }
+    home.addEventListener('scroll', () => {
+      if (view !== 'year' || !years || !home.clientHeight) return;
+      years.at = home.scrollTop;
+      const now = new Date();
+      drawYears(now);
+      sayPill(now);
+    }, { passive: true });
+    // A year at rest: this one by a second press on «Year» in the leaf, the one before or after by ← →. A year or two on the
+    // feed glides, farther it stands there at once.
+    function goYear(y) {
+      if (!years) return;
+      const to = yearRest(Math.max(years.from, Math.min(years.from + 2 * YEARS.reach, y)));
+      const far = Math.abs(to - home.scrollTop) > years.plan.block * 2.5;
+      const calm = global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      home.scrollTo({ top: to, behavior: far || calm ? 'auto' : 'smooth' });
+      years.goal = { year: y, till: Date.now() + 700 };
     }
 
     // ── moving ──
     function setView(v) {
       if (!VIEWS.includes(v)) return;
+      // Year again: this year. A frame later: the feed has just come back from under the leaf, and Safari would glide from the
+      // top of its scroll, not from the year it stands on.
+      if (v === 'year' && view === 'year') { requestAnimationFrame(() => requestAnimationFrame(() => goYear(new Date().getFullYear()))); return; }
       view = v;
       try { localStorage.setItem(VIEW_KEY, v === 'week' ? 'day' : v); } catch (_) { /* memory only */ }
       if (deps.changed) deps.changed();
@@ -1459,7 +1595,10 @@
     // the keyboard (the boards have no arrows: the iPhone swipes).
     function step(dir) {
       if (view === 'month') selected = new Date(selected.getFullYear(), selected.getMonth() + dir, 1);
-      else if (view === 'year') selected = new Date(selected.getFullYear() + dir, 0, 1);
+      else if (view === 'year') {
+        if (years) goYear((years.goal && years.goal.till > Date.now() ? years.goal.year : years.shown) + dir);
+        return;
+      }
       else selected = addDays(selected, 7 * dir);
       changed();
     }
@@ -1512,7 +1651,8 @@
         const t = make('button', `wc-cal-vtile${view === id || (id === 'day' && view === 'week') ? ' is-on' : ''}`);
         t.type = 'button';
         t.append(S().markSvg(VIEW_ICONS[id], 24, id === 'month' ? 3 : 2), make('span', '', label));
-        t.addEventListener('click', () => { frame.pop(); setView(id === 'day' ? 'day' : id); });
+        // The arrows ← → step the view at once: the focus goes back to the calendar with the leaf.
+        t.addEventListener('click', () => { frame.pop(); setView(id === 'day' ? 'day' : id); frame.el.focus({ preventScroll: true }); });
         tiles.appendChild(t);
       }
       const rows = [['meetings', 'Meetings'], ['reminders', 'Reminders']].map(([k, title]) => S().settingRow({ title, id: k,
@@ -2372,9 +2512,13 @@
       if (frame.isShown()) paint();
     });
     ro.observe(frame.el);
+    // The body is nothing under the leaf of the pill: a block that took another size meanwhile lays its years out as the leaf
+    // goes (they stood in the grid of the old size).
+    const roYears = new ResizeObserver(() => { if (view === 'year' && years && home.clientWidth && frame.isShown()) paintYear(new Date()); });
+    roYears.observe(home);
     // «Now» moves by itself while the section is on the screen (the day's scale has its own minute; the rest at the minute).
     let clock = null;
-    const tick = () => { if (frame.isShown() && frame.screen === 'home' && view !== 'year') paint(); };
+    const tick = () => { if (frame.isShown() && frame.screen === 'home') paint(); };
 
     return {
       el: frame.el,
@@ -2402,6 +2546,7 @@
         this.hide();
         mates.leave();
         ro.disconnect();
+        roYears.disconnect();
         frame.destroy();
       },
       // «New event» from a tile's menu (wc-app.js): a new meeting on the chosen day, in the same tile.
