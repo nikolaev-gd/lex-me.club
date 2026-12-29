@@ -78,7 +78,8 @@
 //   thinkingOffUpTo text only, только у моделей с thinkingAlwaysOn — самая
 //                   высокая ступень усилия, при которой Anthropic ещё принимает
 //                   выключение размышления (выше — 400). Нет поля — выключить
-//                   нельзя совсем (Fable, Opus 5.5).
+//                   нельзя совсем (Fable, Opus 5.5, Opus 5.6,
+//                   Sonnet 5.6).
 //   thinkingOffType text only — каким словом выключается размышление:
 //                   'disabled' (по умолчанию) или 'between_tools' (Sonnet 5.5:
 //                   на `disabled` отвечает 400 и сам называет это слово). Оба
@@ -601,6 +602,24 @@
       knobQuirks: { temperature: false },
     },
     {
+      // Claude Opus 5.6 — added 2026-12-29, replaces Opus 5.5 (hidden below).
+      // Out 2026-12-21, id in Anthropic's /v1/models. Prices in the catalog of
+      // the models module (2026-12-22): the same as Opus 5.5.
+      //   «What's new in Claude Opus 5.6» (platform.claude.com, 2026-12-29): the
+      // same thinking, effort and tool choice settings as Opus 5.5 — thinking
+      // cannot be turned off, effort low…max, default `medium`.
+      apiModel: 'claude-opus-5-6', provider: 'anthropic', type: 'text', label: 'Opus 5.6',
+      vision: true,
+      efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+      defaultEffort: 'medium',
+      thinkingAlwaysOn: true,
+      knobQuirks: { temperature: false },
+    },
+    {
+      // Hidden 2026-12-29 — superseded by Opus 5.6 (same price, newer). Kept for
+      // history, charges and old installs; the server moves a stored choice to
+      // Opus 5.6 (public.models.replaced_by).
+      hidden: true, replacedBy: 'claude-opus-5-6',
       // Claude Opus 5.5 — added 2026-10-09, replaces Opus 5 (hidden below).
       // Pricing checked 2026-10-09 on platform.claude.com/docs/en/about-claude/
       // pricing: 4 in / 0.20 cache read / 5 cache write (5m) / 20 out — cheaper
@@ -708,6 +727,26 @@
       ],
     },
     {
+      // Claude Sonnet 5.6 — added 2026-12-29, replaces Sonnet 5.5 (hidden below).
+      // Out 2026-12-21, id in Anthropic's /v1/models. Prices in the catalog of
+      // the models module (2026-12-22): the same as Sonnet 5.5.
+      //   «What's new in Claude Sonnet 5.6» (platform.claude.com, 2026-12-29):
+      // thinking CANNOT be turned off — {type:'between_tools'} of Sonnet 5.5 is a
+      // 400 here, and Anthropic's advice is adaptive thinking at effort `low`. So
+      // no thinkingOffUpTo: subtitle cleanup on this model reasons, as on Opus
+      // 5.6. Effort low…max, provider default `medium` — Lex keeps `low`.
+      apiModel: 'claude-sonnet-5-6', provider: 'anthropic', type: 'text', label: 'Sonnet 5.6',
+      vision: true,
+      efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+      defaultEffort: 'low',
+      thinkingAlwaysOn: true,
+      knobQuirks: { temperature: false },
+    },
+    {
+      // Hidden 2026-12-29 — superseded by Sonnet 5.6 (same price, newer). Kept
+      // for history, charges and old installs; stored choices move to Sonnet 5.6
+      // via public.models.replaced_by.
+      hidden: true, replacedBy: 'claude-sonnet-5-6',
       // Claude Sonnet 5.5 — added 2026-10-09, replaces Sonnet 5 (hidden below).
       // Pricing checked 2026-10-09 on the pricing page: 2 in / 0.10 cache read /
       // 2.50 cache write (5m) / 10 out — Sonnet 5's price with half the cache
