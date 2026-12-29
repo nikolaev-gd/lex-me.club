@@ -2007,7 +2007,9 @@
   function paintDrawerPlaces() {
     const host = document.getElementById('wc-sections');
     const S = global.LexSection;
-    if (!host || !S || !S.entries || !spacesReg) return null;
+    // The frame of a block has no drawer: nothing of it is made or read there, whoever asks (from 19.12 to 29.12.2026 the names
+    // of the sections asked, and every frame read the list of the places at its start — a request more for each chat opened).
+    if (embed || !host || !S || !S.entries || !spacesReg) return null;
     // the list of the places is read on a narrow window too (the sidebar reads it on a wide one)
     if (!spacesReg.ready && spacesReg.load && !paintDrawerPlaces.asked) { paintDrawerPlaces.asked = true; Promise.resolve(spacesReg.load()).then(() => paintDrawerPlaces(), () => null); }
     const list = placesNow().filter((p) => !spacesReg.shown || spacesReg.shown(p.key));

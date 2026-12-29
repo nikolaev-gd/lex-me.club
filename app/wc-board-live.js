@@ -55,8 +55,9 @@
 //   pressOf(ref)          what the board knows of a chat pressed: { feed } — the reply of the order waits in New orders
 //                         (the line of lex_flow), or {}
 // gives: tell(slot, place), find(slot, job) (a message the search found: the frame goes to it once its chat stands; job —
-// { key, uid, talk, words }, null — its words are lit no more), light(slot, words), show(slot, ref, host, { now, quiet, held }) (now: a chat pressed, loaded past the queue; quiet: a chat pulled out,
-// its field leaves the cursor where it is; held: a chat nobody pressed yet, see «seen» above), drop(slot), sync(), each(fn), busy(), focusedKey(), frameOf(slot), uncover(slot), cover(slot), forget(fn)
+// { key, uid, talk, words }, null — its words are lit no more), light(slot, words), show(slot, ref, host, { now, quiet, held, later }) (now: a chat pressed, loaded past the queue; quiet: a chat pulled out,
+// its field leaves the cursor where it is; held: a chat nobody pressed yet, see «seen» above; later: nobody sees its place yet, it waits
+// for the start of the page to be over), drop(slot), sync(), each(fn), busy(), focusedKey(), frameOf(slot), uncover(slot), cover(slot), forget(fn)
 //
 // THE SLEEP (docs/spec/20-chat.md, «Чаты на доске», «Что засыпает»). The frame of a chat whose tile is not on the board on
 // the screen goes after SLEEP_MS, by one timer set to the nearest term — nothing is polled. Not while it holds what its
@@ -372,7 +373,8 @@
     }
     // The frame of a slot, made the first time its tile shows a chat live.
     // quiet — a chat just pulled out onto the board: its field does not take the cursor by itself (&quiet=1, wc-app.js).
-    function frameFor(slot, ref, now, quiet, held, back) {
+    // later — nobody sees it yet (the window of Lex folded): it does not load beside the start of the page (THE START, pump).
+    function frameFor(slot, ref, now, quiet, held, back, later) {
       let f = frames.get(slot);
       if (f) return f;
       const url = quietUrl(urlFor(ref), quiet);
@@ -396,7 +398,7 @@
         return f;
       }
       f = newFrame(url, ref);
-      Object.assign(f, { slot, ref, key: String((ref && ref.chatKey) || ''), now: !!now, held: !!held, standsRef: idOf(ref) });
+      Object.assign(f, { slot, ref, key: String((ref && ref.chatKey) || ''), now: !!now, held: !!held, later: !!later, standsRef: idOf(ref) });
       frames.set(slot, f);
       f.queued = true;
       f.queuedAt = performance.now();
@@ -412,7 +414,7 @@
       el.setAttribute('allow', 'microphone; clipboard-read; clipboard-write; autoplay');
       el.title = String((ref && ref.title) || 'Chat');
       const f = { slot: '', el, ref: null, key: '', url, host: null, ready: false, shown: false, at: Date.now(), focusAt: 0, title: el.title,
-        loading: false, tries: 0, waited: 0, now: false, held: false, release: '', releaseFrom: '', wantFocus: false,
+        loading: false, tries: 0, waited: 0, now: false, later: false, held: false, release: '', releaseFrom: '', wantFocus: false,
         stands: '', standsRef: '', asking: 0, awayAt: 0, kept: '', warm: false, was: '', warmTimer: 0, lateTimer: 0, shownAt: 0, askedAt: 0, box: null, carries: false, stays: false, lay: false, layN: 0 };
       const here = () => frames.get(f.slot) === f;
       // Until its chat stands, a press goes to the tile under it (its still copy), not into an empty page.
@@ -550,7 +552,7 @@
       const was = frames.get(slot);
       if (was && was.held && !held && !was.ready && !same(was)) drop(slot);
       // A chat the person pressed (o.now) loads at once, past the queue of the tiles that stand live by themselves.
-      const f = frameFor(slot, ref, o && o.now, quiet, held, !!asleep);
+      const f = frameFor(slot, ref, o && o.now, quiet, held, !!asleep, o && o.later);
       if (!f) return null;
       if (held && !f.held) { f.held = true; f.release = ''; f.wantFocus = false; paintShown(f, f.shown); }
       else if (held) { f.release = ''; f.wantFocus = false; }
@@ -734,15 +736,23 @@
       const r = h.getBoundingClientRect();
       return r.width > 0 && r.bottom > 0 && r.top < global.innerHeight && r.right > 0 && r.left < global.innerWidth;
     }
+    // THE START GOES FIRST (29.12.2026). The window of Lex folded into its button keeps a frame, and at the start of the page
+    // that frame — ~130 files, an app, its own questions to the server — came up beside the chat on the screen, though nobody
+    // sees it. It waits for the second wave of the start (LexBusy.afterStart: the first screen stands, what it asked is
+    // answered). Raised by a press before that, it is seen, and loads at once (sync).
+    // (the board says who that is, o.later: the place of a new frame is not on the page yet when the queue is asked)
+    let startOver = !(global.LexBusy && global.LexBusy.afterStart);
+    if (!startOver) global.LexBusy.afterStart(() => { startOver = true; pump(); });
+    const waitsForStart = (f) => !startOver && f.later;
     function pump() {
       let busyNow = 0;
       for (const f of frames.values()) if (f.loading) busyNow += 1;
       for (const f of frames.values()) {
-        if (!f.queued || !f.now) continue;
+        if (!f.queued || !f.now || waitsForStart(f)) continue;
         f.queued = false; f.loading = true; f.tries += 1; f.el.src = f.url; busyNow += 1;
       }
       while (busyNow < LOADING_MAX) {
-        const waiting = [...frames.values()].filter((f) => f.queued);
+        const waiting = [...frames.values()].filter((f) => f.queued && !waitsForStart(f));
         if (!waiting.length) return;
         // On the screen first, and of those the one asked last: a chat just pressed is not kept behind the tiles of the start.
         // The chats nobody pressed come after the pressed ones.
@@ -1244,6 +1254,8 @@
         if (!g || f.shown) paintShown(f, true);
         f.at = Date.now();
       }
+      // The window of Lex raised: seen now, its frame waits for nothing.
+      for (const { f, r } of rows) if (r && f.later) { f.later = false; if (f.queued) pump(); }
       terms();
       wakes();
     }

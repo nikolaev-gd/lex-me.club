@@ -1096,7 +1096,7 @@
       // (a tile still landing: no frame yet — the waiting look below stands, the frame comes when the landing is over)
       // (a frame that stands here already is the chat itself: no copy under it)
       const here = lv.still ? L.frameOf(slot) : null;
-      const f = lv.still ? (here && here.ready && here.host === n.host ? here : { ready: false }) : L.show(slot, d.placeOf(ref) ? Object.assign({}, ref) : ref, n.host, { now: !!lv.pressed, quiet: hushed(slot) });
+      const f = lv.still ? (here && here.ready && here.host === n.host ? here : { ready: false }) : L.show(slot, d.placeOf(ref) ? Object.assign({}, ref) : ref, n.host, { now: !!lv.pressed, quiet: hushed(slot), later: !!corner && !d.today.lexUp });
       // Until the frame is up: the still copy of the chat as the frame will draw it (copyIn); the frame takes its place when
       // the chat stands (waitGone). Drawn again when the last messages come (the device's copy, then the server's answer).
       if (!opensHere(f)) copyIn(n.host, ref, slot, f);
