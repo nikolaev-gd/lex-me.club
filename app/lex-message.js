@@ -4946,6 +4946,8 @@
     email: { name: 'ai', mark: 'mail' },
     '3dnews': { name: '3DNews', mark: 'notion' },
     point: { name: 'Politics', mark: 'notion' },
+    // N+1 (29.12.2026, news_nplus1.sql): its own tab, every article whole — its pages come through the Mac Kenneth
+    nplus1: { name: 'N+1', mark: 'notion' },
   };
   const PAGE_MARK = [['path', { d: 'M7 3h7l5 5v13H7z' }], ['path', { d: 'M14 3v5h5' }]];
   function newsKind(id, size) {
@@ -4972,10 +4974,10 @@
     return n;
   }
   const newsKindName = (id) => (NEWS_KINDS[id] ? NEWS_KINDS[id].name : String(id || ''));
-  // The order of the big words over the feed — AI, 3DNews, Point.md, then a kind this file does not know; a word stands
+  // The order of the big words over the feed — AI, 3DNews, Point.md, N+1, then a kind this file does not know; a word stands
   // when the feed holds a news of it. The page, the board and the iPhone's NewsKind.order read the same list. A kind of
   // source stands under the word of its theme: a card of Novostnik under AI (newsTabOf; the iPhone's NewsKind.tab).
-  const NEWS_KIND_ORDER = ['email', '3dnews', 'point'];
+  const NEWS_KIND_ORDER = ['email', '3dnews', 'point', 'nplus1'];
   const newsTabOf = (kind) => (kind === 'agent' ? 'email' : (kind || 'email'));
   function newsKindsOf(seen) {
     const tabs = [];
@@ -5093,12 +5095,12 @@
   // A row of the feed (В7.31, the board A2): one news, no bubble, no line between rows, no time, sender, dot or red; the
   // whole row one button. Three looks by the kind of source:
   //   letter   (a letter of a newsletter) — the title 17/22 --fg, 6 under it the line 15/20 --fg-muted, two lines; 18 16
-  //   headline (3DNews) — the title 20/26 alone; 16
+  //   headline (3DNews, N+1) — the title 20/26 alone; 16
   //   picture  (Point.md) — the picture at the left, 40 % of the row, 160:104, radius 10; 14 to the right the title 16/21
   //            (four lines), 6 under it the time 12/16 --fg-faint («2 часа назад»); 12 16
   // A news read: the title --fg-muted, the line --fg-faint.
   //   o = { kind | look, title, sub, picture, time, read, badge (a card of Novostnik: newsBadge over the title), onOpen }; newsRowRead(row) — read now
-  const newsRowLook = (kind) => (kind === '3dnews' ? 'headline' : kind === 'point' ? 'picture' : 'letter');
+  const newsRowLook = (kind) => (kind === '3dnews' || kind === 'nplus1' ? 'headline' : kind === 'point' ? 'picture' : 'letter');
   function newsRow(o) {
     const look = o.look || newsRowLook(o.kind);
     const b = pressFace('div', `lex-nrow is-${look}${o.read ? ' is-read' : ''}`);
