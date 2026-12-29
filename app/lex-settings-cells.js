@@ -200,12 +200,12 @@
     knobVoiceTranscriptionLanguage: 'en',              // audio.input.transcription.language
     knobVoiceTranscriptionPrompt: '',                  // audio.input.transcription.prompt
     // ── Диктовка (микрофон у поля ввода) ──
-    // Дефолт — та же строка, что отдаёт реестр (dictationDefault): живая
-    // распознавалка Microsoft, слова встают в поле по ходу речи. Здесь она
+    // Дефолт — та же строка, что отдаёт реестр (dictationDefault): обычная
+    // распознавалка Microsoft, слова встают в поле после «стоп». Здесь она
     // записана явно, потому что ячейки читаются и там, где реестра нет; с
     // реестром её сверяет dev-tools/check-dictation-fields-parity.mjs, а
     // незнакомое имя чинится на чтении (LexDictationCatalog.normalize).
-    knobDictationModel: 'MAI-Transcribe-2-Streaming',
+    knobDictationModel: 'MAI-Transcribe-2',
     knobDictationLanguages: '',                        // languages: ОДИН язык или 'auto' (прежнее «en,ru» сервер читает как auto)
     knobDictationPrompt: '',                           // prompt: ОПИСАНИЕ записи, не приказ
     knobDictationKeywords: '',                         // keywords у gpt-transcribe: «worktree,Lex» → повторяющееся поле

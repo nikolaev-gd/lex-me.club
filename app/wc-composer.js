@@ -685,7 +685,8 @@
     // Передумал, пока открывался микрофон: микрофон отдаём, больше ничего.
     if (intent.cancelled) { dropCap(); stream.getTracks().forEach((t) => t.stop()); return; }
     const route = choice.route;
-    if (!route.ok || !route.live) dropCap();
+    // A file recognizer that reads WAV records the press's capture too (lex-dictation-wav.js): the start of the phrase is in it.
+    if (!route.ok || !(route.live || route.wavRate)) dropCap();
     if (!route.ok) {
       // Без каталога путь угадывать нельзя: живую распознавалку файлом не
       // расшифровать, а файловую — сокетом.
@@ -722,9 +723,11 @@
       // Chrome, mp4 в WebKit.
       // Сжатый файл — 64 кбит/с: получас выходит ~15 МБ, меньше предела файла
       // у OpenAI (25 МБ). То же у расширения (dictation.js, REC_BITS_PER_SEC).
-      rec = route.wavRate ? global.LexDictationWav.create(stream, route.wavRate)
+      rec = route.wavRate ? global.LexDictationWav.create(stream, route.wavRate, cap)
         : new MediaRecorder(stream, { audioBitsPerSecond: 64000 });
+      cap = null;   // the recording's own from here
     } catch (err) {
+      dropCap();
       stream.getTracks().forEach((t) => t.stop());
       dropIntent(intent);
       toast('This browser cannot record audio', { error: true });
@@ -736,7 +739,7 @@
     // расшифровку, следующая уже может писаться, и общий массив они бы делили.
     const myChunks = [];
     const myStartedAt = Date.now();
-    const myKey = fieldKeyNow();   // the words of this recording are this chat's, whatever the field holds at its Stop
+    const myHome = homeNow();   // the words of this recording are this chat's, whatever the field holds at its Stop
     recStartedAt = myStartedAt;
     // Чем кончилась эта запись: встал ли итог в поле. Его ждёт отправка во
     // время записи (sendRecording); крестик отвечает «нет» сразу.
@@ -757,7 +760,7 @@
       const blob = new Blob(myChunks, { type: rec.mimeType || 'audio/webm' });
       const cap = capture();
       if (blob.size < cap.minBlobBytes || durationMs < cap.minDurationMs) { syncButton(); doneWith(false); return; }
-      doneWith(await transcribe(blob, durationMs, myKey));
+      doneWith(await transcribe(blob, durationMs, myHome));
     };
     rec.start();
     micRecording();
@@ -931,11 +934,15 @@
   const awayNow = () => !!(recChat && busy() && !voiceRec && fieldKeyNow() !== recChat.key);
   function stopPressed() {
     const away = awayNow() ? recChat : null;
-    const done = stopRecording();
-    Promise.resolve(done).then(() => {
+    // The words of an ordinary dictation come seconds after Stop: its chat opens now, they come into its field. A live
+    // one's have grown in that chat's draft already: it opens with the final in it.
+    const soon = !live;
+    const go = () => {
       syncPlate();
       if (away && typeof away.go === 'function') { console.debug('[Lex] dict: Stop away, to its chat'); away.go(); }
-    });
+    };
+    const done = stopRecording();
+    if (soon) go(); else Promise.resolve(done).then(go);
   }
   function syncPlate() {
     if (!awayNow()) { if (plate) plate.hidden = true; return; }
@@ -1052,6 +1059,8 @@
     if (voiceRec || (arming && arming.voice)) { holdRecording(); return; }
     sendWaiting = true;
     const wasLive = !!live;
+    const chat = recChat;
+    const home = homeNow();
     const away = awayNow() ? recChat : null;   // pressed in another chat: the words go to theirs, this chat stays
     let placed = false;
     // The words stay hidden through the final and the send: no frame of the field between them (14.12.2026).
@@ -1066,7 +1075,10 @@
     sendWaiting = false;
     // While Lex answers the dictated words go too: they wait behind the answer (chat_queue.sql). submit() empties the
     // field before its first await; nothing sent — the field shows what it holds.
-    if (placed && away) { if (typeof hooks.sendAway === 'function') hooks.sendAway(away); }
+    // Another chat took the field while the words were on their way: they go to Lex in theirs, not this field's words.
+    const left = !away && fieldKeyNow() !== home.key;
+    homes.delete(home);
+    if (placed && (away || left)) { if (typeof hooks.sendAway === 'function') hooks.sendAway(away || chat); }
     else if (placed) submit();
     bar.releaseQuiet();
     syncPlate();
@@ -1121,15 +1133,24 @@
   // that chat's field: they grow in the draft of their own chat (hooks.draftOf / hooks.wordsElsewhere), as the iPhone's
   // pinned recording does (DictationPin.swift, 15.12.2026). Before this the final was appended to the new chat's field.
   const fieldKeyNow = () => (typeof hooks.fieldKey === 'function' ? hooks.fieldKey() : null);
-  function makeGrower(keyAt) {
+  // The chat a recording belongs to: { key }. A new chat gets its key while its recording runs or while its words are on their
+  // way (the conversation is made for the dictation, wc-app.js adoptFieldKey): the same chat under a new key (fieldRenamed).
+  // Before (15–29.12.2026) the words of a new chat's dictation went to the draft of the next «New chat», the field stayed empty.
+  const homes = new Set();
+  function homeNow(key) {
+    const h = { key: key !== undefined ? key : fieldKeyNow() };
+    homes.add(h);
+    return h;
+  }
+  function makeGrower(homeAt) {
     const id = growField.begin();
-    const key = keyAt !== undefined ? keyAt : fieldKeyNow();
+    const home = homeAt || homeNow();
     let away = null;   // the field of the recording's chat once another chat holds the field
-    const isHere = () => away === null && (key === null || fieldKeyNow() === key);
+    const isHere = () => away === null && (home.key === null || fieldKeyNow() === home.key);
     const current = () => {
       if (isHere()) return elInput.value || '';
       if (away === null) {
-        const d = typeof hooks.draftOf === 'function' ? hooks.draftOf(key) : null;
+        const d = typeof hooks.draftOf === 'function' ? hooks.draftOf(home.key) : null;
         away = (d && d.text) || '';
         console.debug('[Lex] dict: the field went to another chat, the words stay with theirs');
       }
@@ -1138,7 +1159,7 @@
     const put = (v, focus) => {
       if (!isHere()) {
         away = v;
-        if (typeof hooks.wordsElsewhere === 'function') hooks.wordsElsewhere(key, v);
+        if (typeof hooks.wordsElsewhere === 'function') hooks.wordsElsewhere(home.key, v);
         return;
       }
       elInput.value = v;
@@ -1164,8 +1185,8 @@
         const settled = Number.isInteger(settledLen) ? Math.min(Math.max(settledLen, 0), sofar.length) : sofar.length;
         dictBar().tail(v, v.endsWith(sofar) ? sofar.length - settled : 0);
       },
-      // Итог «стоп»: на место выросшего куска, куска нет — в конец.
-      finish(text) { put(growField.finish(id, text, current()), true); },
+      // Итог «стоп»: на место выросшего куска, куска нет — в конец. quiet — курсор остаётся, где был.
+      finish(text, quiet) { put(growField.finish(id, text, current()), !quiet); },
       // Крестик: кусок этой записи уходит из поля (null — поле не трогать).
       discard() {
         const v = growField.discard(id, current());
@@ -1177,16 +1198,40 @@
         const v = growField.serverFinal(id, text, current(), { hasCap: !!hasCap });
         if (v !== null) put(v, true);
       },
-      forget() { growField.forget(id); },
+      forget() { growField.forget(id); homes.delete(home); },
     };
   }
 
-  async function transcribe(blob, durationMs, keyAt) {
+  // The words of a recording by the recognizer. `later` — asked for again (wc-dictation-kept.js): the money goes to its own
+  // chat, and no conversation is opened for it.
+  async function wordsOf(rec, requestId, later) {
+    const base64 = await new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onloadend = () => { const s = String(r.result || ''); resolve(s.slice(s.indexOf(',') + 1)); };
+      r.onerror = () => reject(new Error('read failed'));
+      r.readAsDataURL(rec.blob);
+    });
+    const whose = !later ? {} : /^__lex_[a-z]+__\d+$/.test(String(rec.key || '')) ? { chatKey: rec.key } : { noChat: true };
+    const r = await WcBus.call('WC_DICTATE', { base64, mimeType: rec.blob.type, durationMs: rec.durationMs, requestId, ...whose });
+    return (r && r.text || '').trim();
+  }
+  const newRequestId = () => ((global.crypto && global.crypto.randomUUID) ? global.crypto.randomUUID() : String(Date.now()) + Math.random());
+
+  // The words of a recording that waited (no network at its Stop, the window closed before they came): into the field of the
+  // chat it was said for, or that chat's draft; the cursor stays where it is.
+  function landKept(key, text) {
+    const grower = makeGrower(homeNow(key));
+    grower.finish(text, true);
+    grower.forget();
+    toast('The words of a recording kept offline are in its chat’s field.');
+  }
+
+  async function transcribe(blob, durationMs, home) {
     // Кнопку не трогает: запись кончилась на «стоп», и доезжающий текст —
     // забота сервера и поля, а не кнопки.
-    const requestId = (global.crypto && global.crypto.randomUUID)
-      ? global.crypto.randomUUID() : String(Date.now()) + Math.random();
-    const grower = makeGrower(keyAt);
+    const requestId = newRequestId();
+    const grower = makeGrower(home);
+    const Kept = global.WcDictationKept;
     // Подписка заводится ДО отправки и снимается в любом исходе: иначе она
     // пережила бы свой запрос и дописывала бы в поле чужие куски.
     const unsub = WcBus.subscribe((msg) => {
@@ -1194,14 +1239,9 @@
       if (typeof msg.textSoFar === 'string' && msg.textSoFar) grower.push(msg.textSoFar);
     });
     try {
-      const base64 = await new Promise((resolve, reject) => {
-        const r = new FileReader();
-        r.onloadend = () => { const s = String(r.result || ''); resolve(s.slice(s.indexOf(',') + 1)); };
-        r.onerror = () => reject(new Error('read failed'));
-        r.readAsDataURL(blob);
-      });
-      const r = await WcBus.call('WC_DICTATE', { base64, mimeType: blob.type, durationMs, requestId });
-      const text = (r && r.text || '').trim();
+      // The recording stays in this browser until its words are here (wc-dictation-kept.js).
+      const rec = { get key() { return home.key; }, durationMs, blob };
+      const text = await (Kept ? Kept.hold(rec, (r) => wordsOf(r, requestId)) : wordsOf(rec, requestId));
       if (!text) return false;   // silence: nothing shown (12.12.2026)
       // Не затирает набранное: рос текст — итог встаёт на его место; не рос —
       // дописывается к набранному через пробел.
@@ -1209,7 +1249,10 @@
       return true;
     } catch (err) {
       // «Сервис занят» уже сказан словами целиком — без приставки.
-      toast(err && err.lexBusy ? err.message : 'Could not transcribe: ' + ((err && err.message) || err), { error: true });
+      const why = err && err.lexBusy ? err.message : 'Could not transcribe: ' + ((err && err.message) || err);
+      toast(!Kept || (err && err.lexNotKept) ? why : Kept.offline(err) && !(err && err.lexSignIn)
+        ? 'No connection. The recording is kept; its words come into this chat’s field when the network is back.'
+        : why.replace(/\.?$/, '.') + ' The recording is kept; its words come into this chat’s field later.', { error: true });
       return false;
     } finally {
       unsub();
@@ -1262,6 +1305,8 @@
         const stored = await WcStore.one(VOICE_MODE_KEY, 'live');
         voiceMode = stored === 'ptt' ? 'ptt' : 'live';
       } catch (_) { voiceMode = 'live'; }
+      // The recordings whose words have not come yet (wc-dictation-kept.js): asked for again, into their own chats.
+      if (global.WcDictationKept) WcDictationKept.start({ ask: (rec) => wordsOf(rec, newRequestId(), true), land: landKept });
 
       elForm.addEventListener('submit', (e) => { e.preventDefault(); submit(); });
 
@@ -1607,6 +1652,9 @@
       // к нему больше не относится.
       if (!elInput.value.trim()) editSourceUid = null;
     },
+
+    // The chat of the field got its key (a new chat's conversation was made): its recordings are that chat's still.
+    fieldRenamed(from, to) { for (const h of homes) if (h.key === from) h.key = to; },
 
     // «Edit» вопроса: номер вопроса, с которого начали правку (null — снять).
     armEditSource(uid) { editSourceUid = uid ? String(uid) : null; },

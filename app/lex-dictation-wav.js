@@ -95,6 +95,14 @@
     return new Uint8Array(buf);
   }
 
+  // Куски PCM16 подряд.
+  function join(parts) {
+    const all = new Int16Array(parts.reduce((n, p) => n + p.length, 0));
+    let off = 0;
+    for (const p of parts) { all.set(p, off); off += p.length; }
+    return all;
+  }
+
   // Записанные куски на родной частоте → WAV на частоте распознавалки.
   function toWav(chunks, fromRate, toRate) {
     let len = 0;
@@ -106,8 +114,13 @@
   }
 
   // stream — открытый микрофон; rate — частота WAV, Гц (из каталога).
-  function create(stream, rate) {
+  // cap — захват нажатия (LexDictationLive.capture): он слушает микрофон с первого его
+  // мига, и всё сказанное, пока выбиралась распознавалка, уже в его очереди — начало
+  // фразы не теряется (Геннадий 23.11.2026). Захват с этого вызова принадлежит записи.
+  // Нет захвата — граф звука свой, как раньше.
+  function create(stream, rate, cap) {
     if (!(rate > 0)) throw new Error('no WAV sample rate for this recognizer');
+    if (cap) { if (cap.attached()) return ofCapture(cap, rate); cap.close(); }
     const Ctx = global.AudioContext || global.webkitAudioContext;
     if (!Ctx) throw new Error('AudioContext is not available');
     const ctx = new Ctx();
@@ -170,6 +183,35 @@
         if (typeof rec.onstop === 'function') rec.onstop({});
       }, 0);
     }
+    return rec;
+  }
+
+  // Та же запись из захвата нажатия: очередь, за ней живой звук. Кусок сразу становится PCM16 на частоте
+  // распознавалки: полчаса речи — 58 МБ в памяти, а не 345, и на «стоп» пересчитывать нечего.
+  function ofCapture(cap, rate) {
+    let chunks = [];
+    const L = global.LexDictationLive;
+    const conv = cap.rate === rate ? (f) => f
+      : (L && L.resampler ? L.resampler(cap.rate, rate) : (f) => resample(f, cap.rate, rate));
+    const rec = { state: 'inactive', mimeType: 'audio/wav', ondataavailable: null, onstop: null, onerror: null,
+      start() {
+        if (rec.state !== 'inactive') return;
+        rec.state = 'recording';
+        cap.take((f) => { if (rec.state === 'recording') chunks.push(toPcm16(conv(f))); });
+      },
+      stop() {
+        if (rec.state === 'inactive') return;
+        rec.state = 'inactive';
+        const mine = chunks;
+        chunks = [];
+        cap.close();
+        setTimeout(() => {
+          const blob = new Blob([encode(join(mine), rate)], { type: 'audio/wav' });
+          if (typeof rec.ondataavailable === 'function') rec.ondataavailable({ data: blob });
+          if (typeof rec.onstop === 'function') rec.onstop({});
+        }, 0);
+      },
+    };
     return rec;
   }
 

@@ -1267,7 +1267,7 @@
 
   WcBus.on('WC_DICTATE', async (m) => {
     const token = await A.validToken();
-    if (!token) throw new Error('Sign in to dictate.');
+    if (!token) throw Object.assign(new Error('Sign in to dictate.'), { lexSignIn: true });
 
     const bin = atob(m.base64 || '');
     const bytes = new Uint8Array(bin.length);
@@ -1309,7 +1309,8 @@
     form.append('model', apiModel);
     // Беседа — открытая; новой ещё нет — заводится здесь (openForPaidWork):
     // деньги диктовки принадлежат беседе, в которую уйдёт надиктованное.
-    const convKey = m.noChat ? null : await openForPaidWork();
+    // m.chatKey — a recording asked for again later (wc-dictation-kept.js): its own chat's, whatever is open now.
+    const convKey = m.noChat ? null : (m.chatKey || await openForPaidWork());
     const ref = m.noChat ? (m.ref || null) : (convKey || null);
     form.append('meta', JSON.stringify({
       sessionId,

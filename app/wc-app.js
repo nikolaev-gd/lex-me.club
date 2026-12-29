@@ -3520,6 +3520,7 @@
         saveField();
         if (global.LexDrafts) global.LexDrafts.rename(fieldKey, newChatKey());
         WcAttach.rehome(fieldKey, newChatKey());
+        WcComposer.fieldRenamed(fieldKey, newChatKey());   // the words of a dictation still on their way go there too
         fieldKey = newChatKey();
       }
       await newConversation({ stay: true });
@@ -5587,6 +5588,7 @@
     if (!id || (fieldKey !== from && !over)) return;
     if (D) D.rename(from, id);
     WcAttach.rehome(from, id);
+    if (typeof WcComposer.fieldRenamed === 'function') WcComposer.fieldRenamed(from, id);
     if (!over) fieldKey = id;
   }
   // A draft changed — here or on another device (the signal «drafts»): the lines of the lists say so
