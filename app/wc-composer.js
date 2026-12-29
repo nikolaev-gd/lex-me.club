@@ -1013,7 +1013,7 @@
     // The bar's arrow has a hold only while the recording is kept as a voice message (holdRecording).
     if (!barHold && typeof bar.sendButton === 'function') {
       barHold = onLongPress(bar.sendButton(), () => { holdRecording(); }, {
-        when: () => !streaming && !!keeper && !!global.LexSendLater,
+        when: () => !!keeper && !!global.LexSendLater,
       });
     }
     return bar;
@@ -1100,7 +1100,7 @@
       ]);
     } catch (_) { /* the menu says what there is */ }
     sendWaiting = false;
-    if (!streaming) openHold();
+    openHold();
   }
 
   // Dictation cancelled, not finished: the live session is dropped (its grown words are the caller's to take back), the
@@ -1348,12 +1348,14 @@
         return global.LexComposer.newChatWay(partsNow(), { words: !!text, files: global.WcAttach ? WcAttach.count() : 0,
           locked, line: !!from.line, fresh: !!from.fresh });
       };
-      // The voice draft adds its own item first («Send voice to … now»), with or without words in the field. The ways to
-      // the person and the voice are off while Lex answers here, as before; «Send to new chat» stays — the arrow stands
-      // then with words (a tap waits behind the answer), and it comes last, under a line.
+      // The voice draft adds its own item first («Send voice to … now»), with or without words in the field; «Send to new
+      // chat» comes last, under a line. All of them stand while Lex answers here too (Gennady 29.12.2026: «чтобы я мог
+      // отвечать полноценно во время того, как он думает» — till then only «Send to new chat» stood, under a Reply nothing
+      // at all, and a hold went to Lex as a tap): a tap waits behind the answer, a hold goes to the person at once and the
+      // answer goes on.
       const waysOf = (text) => {
-        const ways = streaming ? null : textWays(text);
-        const vw = streaming ? null : voiceWay();
+        const ways = textWays(text);
+        const vw = voiceWay();
         const nc = newChatOf(text);
         if (!nc) {
           if (!vw) return ways;

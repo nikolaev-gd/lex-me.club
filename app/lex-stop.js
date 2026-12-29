@@ -30,8 +30,12 @@
 //     forget(who, key)  — a new word starts it anew: no hold at all }
 //   LexStop.turns — the answers stopped on this page, by the number of the turn, for as long as the page lives (as the agent's
 //     hold): no reading of the chat draws such an answer as going on, and none draws words of it that were not seen at the
-//     Stop. stop(op, seen), release(op) (the Stop was refused), stopped(op), asStopped(turn) → the turn as it is drawn;
+//     Stop. stop(op, seen, uid), release(op) (the Stop was refused), stopped(op), asStopped(turn) → the turn as it is drawn;
 //     end(op) / ended(op) — an answer that has just ended here (ENDED_MS: a reading made a moment before its end).
+//     uid — the answer that was being written: a turn that read a message sent meanwhile writes several, all by its number
+//     (chat_queue.sql, lex_queue_take), and the seen characters are of that one alone. The ones it had ended before stand
+//     whole (29.12.2026: Stop on the empty new answer took the finished one above it off the screen). taken(op) — the
+//     server took the Stop: what it still calls done is whole.
 //   LexStop.deliver(send, { pauses, wait, within, now }) → the answer of send(ms), asked again after each pause till the server
 //     took it (at once, at 1, 3, 6 and 9 s; ms — how long one attempt may wait), no longer than WITHIN_MS (10 s); a refusal
 //     for good (4xx) is not asked again
@@ -79,7 +83,7 @@
   // ── The answers stopped on this page ──────────────────────────────────────
   const ENDED_MS = 5000;
   const KEPT = 300;
-  const stops = new Map();    // op → the characters seen
+  const stops = new Map();    // op → { seen — the characters seen, uid — the answer they are of (null — any) }
   const ends = new Map();     // op → the moment it ended here
   function keep(map, key, value) {
     map.delete(key);
@@ -87,17 +91,26 @@
     if (map.size > KEPT) map.delete(map.keys().next().value);
   }
   const turns = {
-    stop(op, seen) { if (op) keep(stops, String(op), Math.max(0, Math.round(Number(seen)) || 0)); },
+    stop(op, seen, uid) {
+      if (op) keep(stops, String(op), { seen: Math.max(0, Math.round(Number(seen)) || 0), uid: uid ? String(uid) : null });
+    },
     release(op) { stops.delete(String(op)); },
     stopped(op) { return !!op && stops.has(String(op)); },
     // A turn of a reading (opId, live, state, text): the same one when it was not stopped here.
     asStopped(t) {
       if (!t || !t.opId || !stops.has(String(t.opId))) return t;
-      const seen = stops.get(String(t.opId));
+      const { seen, uid, taken } = stops.get(String(t.opId));
+      if (taken && !t.live && t.state === 'done') return t;
+      // Another answer of the same turn: ended before the stopped one — whole, as the server says; begun after it, while
+      // the press was on its way — with the words the server left in it, never going on.
+      if (uid && t.uid && String(t.uid) !== uid) return t.live ? Object.assign({}, t, { live: null, state: 'stopped' }) : t;
       const text = String(t.text || '');
       if (!t.live && t.state === 'stopped' && text.length <= seen) return t;
       return Object.assign({}, t, { live: null, state: 'stopped', text: text.slice(0, seen) });
     },
+    // The server took the Stop: an answer it still calls done had ended whole before it (the turn had read a message while
+    // the press was on its way, and the Stop was of the next answer) — it stands as the server has it.
+    taken(op) { const s = stops.get(String(op)); if (s) s.taken = true; },
     end(op) { if (op) keep(ends, String(op), Date.now()); },
     ended(op) { const at = ends.get(String(op)); return at !== undefined && Date.now() - at < ENDED_MS; },
   };

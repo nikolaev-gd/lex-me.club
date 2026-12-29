@@ -49,7 +49,7 @@
   let box = null;           // the node that scrolls
   let list = null;          // its messages
   let tail = null;          // the blank under the end
-  let hooks = {};           // bars() scrolled(bySelf) sized(changed) left() info()
+  let hooks = {};           // bars() scrolled(bySelf) sized(changed) left() info() lit()
   let follow = true;
   let reserve = 0;
   let mem = null;           // what stands on the screen: see look()
@@ -179,6 +179,10 @@
     const cut = loose;
     todo = null; pressed = null; loose = false;
     let free = null;
+    // The message whose menu is open under his hand, while he reads at the end: what grows there (Lex's answer, word by word)
+    // would push it up, and a menu closes when its message moves — Reply could not be pressed while Lex answers
+    // (29.12.2026). It stands; the end is his again once the menu is shut (hooks.lit owes it).
+    const lit = !want && !hold && !glide && follow && hooks.lit ? hooks.lit() : null;
     if (want) placeAsked(want, r.top, st);
     else if (hold && hold.node.isConnected && shown(hold.node)) {
       standAt(st + (hold.node.getBoundingClientRect().top - r.top) - hold.y);
@@ -186,7 +190,11 @@
       // close a moment later and the lane slide down (14.12.2026, «30 sources»); it goes unseen (trim).
       follow = atVeryEnd() && !reserve;
     } else if (glide) chase();
-    else if (follow) {
+    else if (lit) {
+      const x = mem && mem.nodes.find((m) => m.node === lit);
+      if (x) standAt(st + (lit.getBoundingClientRect().top - r.top) - x.y); else put = box.scrollTop;
+      follow = atVeryEnd() && !reserve;
+    } else if (follow) {
       let room = 0;
       if (mem && mem.follow && !cut && mem.nodes.length) {
         for (let i = mem.nodes.length - 1; i >= 0; i -= 1) {

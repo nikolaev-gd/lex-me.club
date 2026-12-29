@@ -2681,6 +2681,9 @@
           paintJump();
         },
         info: laneInfo,
+        // The message whose menu is open stays where it is on the screen while an answer grows under it, as when the chat is
+        // read again (renderTurns); who read at the end is there again once the menu is closed.
+        lit: () => { const n = menuNow(); if (n) owe('end', () => WcLane.toEnd({ smooth: true })); return n; },
       });
       if (SCROLL_END) elThread.addEventListener('scrollend', () => fillAbove(true), { passive: true });
       // A quote leads to its message (lex-profi.js openQuote knows the messages drawn): drawn before the press is heard.
@@ -3266,10 +3269,20 @@
         } else entry.turn.remove();
         let last = entry.turn.isConnected ? entry.turn : null;
         const place = (n) => { if (last) last.after(n); else elTurns.append(n); last = n; };
+        const under = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);   // b stands after a
         for (const q of qs) {
           const op = String(q.op || '');
           let n = elTurns.querySelector(`:scope > .wc-turn-user[data-op="${CSS.escape(op)}"]`);
-          if (n) { n.classList.remove('is-waiting', 'is-now'); this.markQueued(n, false); }
+          if (n) {
+            // What went to the person while this answer was written and before this message was said (a press, lex-profi.js
+            // paintPresses) stays over it: the server orders them by their time (29.12.2026). No answer over it (it ended
+            // without a word): the message goes to the end, under all of them.
+            let p = last && n.previousElementSibling;
+            while (p && p !== last && !p.classList.contains('lex-press')) p = p.previousElementSibling;
+            if (p && p !== last && under(last, p)) last = p;
+            n.classList.remove('is-waiting', 'is-now');
+            this.markQueued(n, false);
+          }
           else {
             const atts = Array.isArray(q.attachments) ? q.attachments : [];
             n = userTurn(String(q.text || ''), [], { files: global.LexFileAttach ? global.LexFileAttach.filesOf(atts) : [] });
@@ -3289,8 +3302,8 @@
         if (entry.turn.dataset.model) turn.dataset.model = entry.turn.dataset.model;
         place(turn);
         startWork(turn, sign);
-        // The messages still waiting stay the last ones.
-        for (const n of elTurns.querySelectorAll(':scope > .wc-turn-user.is-waiting')) elTurns.append(n);
+        // The messages still waiting stay under the new answer.
+        for (const n of elTurns.querySelectorAll(':scope > .wc-turn-user.is-waiting')) if (under(n, turn)) elTurns.append(n);
         live.set(requestId, { turn, bubble, text: '', cc: entry.cc });
         remark();
         syncFeet();
@@ -4175,6 +4188,29 @@
       if (!entry.pace) return String(entry.text || '').length;
       entry.pace.hold();
       return String(entry.shown || '').length;
+    },
+    // The exchange Lex is answering now, by the numbers of its turns: the answer being written, the person's words right over
+    // it (one message, or the ones a step read together) and what waits behind it, with the answers it will get. Empty —
+    // nothing is written here. A message that goes to the person meanwhile does not put it away (lex-profi.js localSend).
+    talkRunning() {
+      const out = [];
+      for (const { turn } of live.values()) {
+        if (!turn.isConnected) continue;
+        if (turn.dataset.uid) out.push(turn.dataset.uid);
+        for (let p = turn.previousElementSibling; p; p = p.previousElementSibling) {
+          if (!p.classList.contains('wc-turn')) continue;   // the line of a day, «New messages»
+          if (!p.classList.contains('wc-turn-user')) break;
+          if (p.dataset.uid) out.push(p.dataset.uid);
+        }
+      }
+      const T = global.LexTurnId;
+      if (out.length && T) for (const op of this.waitingOps()) out.push(T.userTurnUid(op), T.assistantTurnUid(op));
+      return out;
+    },
+    // The number of the answer being written by that request (setTurnUids, took); null — not said yet, or none.
+    answerUid(requestId) {
+      const entry = live.get(requestId);
+      return (entry && entry.turn.dataset.uid) || null;
     },
 
     // Ровно та же проверка, что setEmpty() уже использует внутри renderTurns():

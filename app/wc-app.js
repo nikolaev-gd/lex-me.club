@@ -8693,8 +8693,10 @@
     // увидеть. Считается ДО обрыва — после него лента уже закрыта и спрашивать
     // будет не у чего.
     const seenChars = WcThread.seenChars(id);
+    // Which answer they are of: the turn may have ended one before it, at a message it read (LexStop.turns).
+    const answerUid = WcThread.answerUid(id);
     const op = opOfRequest.get(id) || (isFollow(id) ? id.slice('follow:'.length) : null);
-    const r = await WcBus.call('WC_STOP', { requestId: id, opId: op, seenChars });
+    const r = await WcBus.call('WC_STOP', { requestId: id, opId: op, seenChars, answerUid });
     if (!r || !r.ok) {
       // Nothing of it is going: the button does not stay Stop.
       if (state.requestId === id) { state.requestId = null; WcComposer.setStreaming(false); }

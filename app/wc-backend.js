@@ -19,7 +19,7 @@
 //   WC_LIST_ARCHIVED      → {ok, items}   the archived conversations (chat_archive.sql), the items of WC_LIST_CONVERSATIONS
 //   WC_CHAT_ACT           {id, act} → {ok}   pin, unpin, read, unread, archive, unarchive, mute, unmute (the menu of a chat, В7.33)
 //   WC_SEND               {requestId, conversationId, text, images} → {ok, conversationId}
-//   WC_STOP               {requestId, seenChars} → {ok}
+//   WC_STOP               {requestId, seenChars, answerUid} → {ok}
 //   WC_MODELS             → {items, activeId}
 //   WC_TOPUP / WC_SIGN_OUT → {ok}
 //
@@ -2286,10 +2286,10 @@
     if (following) fate.stopping = true;
     let accepted = Promise.resolve(null);
     if (op) {
-      S.turns.stop(op, seen);
+      S.turns.stop(op, seen, m.answerUid || null);
       let left;
       const issued = new Promise((done) => { left = done; });
-      accepted = S.deliver((ms) => WcHistory.reportStopped(op, seen, () => left(), ms));
+      accepted = S.deliver((ms) => WcHistory.reportStopped(op, seen, () => left(), ms)).then((r) => { S.turns.taken(op); return r; });
       accepted.catch((err) => console.warn(TAG, 'stop not taken:', err && err.message));
       // A few microtasks: the pass is in memory. One that is being renewed does not hold the screen.
       await Promise.race([issued, accepted.catch(() => {}), new Promise((done) => setTimeout(done, 300))]);

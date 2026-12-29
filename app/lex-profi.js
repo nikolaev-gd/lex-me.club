@@ -1364,7 +1364,7 @@
       if (!view || typeof view !== 'object') return;
       // A message went to the person since: what was shown on this screen is put away.
       if (view.sent !== undefined) {
-        if (sentUid !== undefined && view.sent !== sentUid) { all = false; open.clear(); fresh().uids.clear(); }
+        if (sentUid !== undefined && view.sent !== sentUid) { all = false; open.clear(); putAway(fresh()); }
         sentUid = view.sent;
       }
       if (viewWrites) return;
@@ -1385,6 +1385,14 @@
     }
     // The screen changed by a press: the message pressed (none — the first one seen) stays where it stands (wc-thread.js still).
     const still = (fn, node) => (typeof deps.still === 'function' ? deps.still(fn, node || null) : fn());
+    // A message went to the person: of the talk written on this page what stood before it is put away — by the server's word
+    // of the same reading (`hiddenDiscussion`, chat_talk_running.sql). What Lex was still answering when it went, and what
+    // was said to him after, stays: it is not read yet (29.12.2026).
+    function putAway(f) {
+      const before = data && Array.isArray(data.hiddenDiscussion) ? new Set(data.hiddenDiscussion.map(String)) : null;
+      if (!before) { f.uids.clear(); return; }
+      for (const uid of [...f.uids]) if (before.has(uid)) f.uids.delete(uid);
+    }
     // The turns with Lex written on this page in this chat since its talk was hidden, by uid: in the clean view they alone
     // are seen (Gennady 02.12.2026: «показывается только новый ход»), till the next «hide all» or message that goes to the
     // person. Kept by the chat, not by its object: leaving the chat mid-answer and coming back shows the answer.
@@ -1393,7 +1401,7 @@
       let f = FRESH.get(key);
       if (!f) { f = { sent: sentUid, uids: new Set() }; FRESH.set(key, f); }
       // A message went to the person while this chat was not on the screen.
-      if (sentUid !== undefined && f.sent !== undefined && f.sent !== sentUid) f.uids.clear();
+      if (sentUid !== undefined && f.sent !== undefined && f.sent !== sentUid) putAway(f);
       if (sentUid !== undefined) f.sent = sentUid;
       return f;
     }
@@ -2019,10 +2027,14 @@
         // What went to the person puts the talk with Lex away (takeView, view.sent): at the press, while the feed goes to
         // its end anyway — not when the server says so a moment later under the reader (03.12.2026). A text at a time
         // (sendAt, laterPress) has not gone: nothing changes.
+        // What Lex is answering now stays in sight: its answer is not read yet (29.12.2026, a send while Lex answers).
         if (!item.sendAt) {
           all = false;
           open.clear();
-          fresh().uids.clear();
+          const T = global.WcThread;
+          const f = fresh();
+          f.uids.clear();
+          for (const uid of T && typeof T.talkRunning === 'function' ? T.talkRunning() : []) f.uids.add(String(uid));
         }
         self.repaintOutbox();
         return item;
