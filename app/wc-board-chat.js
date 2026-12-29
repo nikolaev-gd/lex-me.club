@@ -356,8 +356,7 @@
       if (isNewRef(ref)) return 'Lex';
       let line = null;
       try { line = d.lexLine ? d.lexLine(ref) : null; } catch (_) { line = null; }
-      const t = line && line.querySelector ? line.querySelector('.lex-section-row-title') : null;
-      const named = t && oneLine(t.textContent);
+      const named = oneLine(LexSection.rowName(line));
       const f = L && L.frameOf(slot);
       const said = f && f.key === ref.chatKey && f.title && f.title !== 'New chat' ? oneLine(f.title) : '';
       return named || said || oneLine(ref.title) || 'Chat';
@@ -939,8 +938,7 @@
       if (!ref || ref.kind === 'lex' || isNewRef(ref)) return '';
       let row = null;
       try { row = d.line(ref); } catch (_) { row = null; }
-      const t = row && row.querySelector ? row.querySelector('.lex-section-row-title') : null;
-      const v = oneLine(t && t.textContent);
+      const v = oneLine(LexSection.rowName(row));
       return v && v !== 'Chat' ? v : '';
     }
     // A chat tile whose ref says only «Chat»: once the name of whom the chat is with is known (its frame, else its line), the
@@ -1267,6 +1265,19 @@
     function pickOf(id) {
       const ref = chosen.get(slotOf(id));
       return ref && !isNewRef(ref) ? String(ref.chatKey || '') || null : null;
+    }
+
+    // The chat the block of that id shows now — its tab, the chat pressed in it, the chat open in a list of the block (its
+    // frame): the row of the list beside the board that stands picked (wc-app.js boardRow). A new chat not sent yet — none.
+    function refIn(id) {
+      if (!id) return null;
+      const slot = slotOf(id);
+      const pressed = chosen.get(slot);
+      if (pressed) return isNewRef(pressed) ? null : pressed;
+      const b = d.today.block(id);
+      if (b && LB.isChat(b)) return b.chats[pickedOf(b)] || null;
+      const f = L && L.frameOf(slot);
+      return f && f.ref && !isNewRef(f.ref) ? f.ref : null;
     }
 
     // A tile chat opened from outside the board (the panel «Chats», a place brought back at the start, a forward):
@@ -1971,8 +1982,7 @@
     function widgetOf(row, ref) {
       const w = make('div', 'lex-board-chat-w');
       const top = make('div', 'lex-board-chat-w-top');
-      const main = row && row.querySelector('.lex-section-row-main');
-      const lead = row && row.classList.contains('has-lead') && main ? main.firstElementChild : null;
+      const lead = row && row.querySelector('.lex-section-row-face > .lex-avatar');
       const face = faceOf(ref, lead);
       if (face) top.appendChild(face);
       top.appendChild(make('span', 'lex-board-chat-w-gap'));
@@ -2174,7 +2184,7 @@
 
     return {
       noteClick, took, on, live, chatBlock, sync, leave, forwardMenu, forwardTo, itemsOf, openRef, openIn, openNew, openHere, menuItems, newAgentIn, newAgentRef, escape, get tapped() { return tapped && tapped.blockId; }, adopt,
-      pickOf, said, asleep, leaf, dropLeaf, parkLeaf, findIn, openChats, taskRef, focusField, pulled, entTile, guest, guestSlot,
+      pickOf, refIn, said, asleep, leaf, dropLeaf, parkLeaf, findIn, openChats, taskRef, focusField, pulled, entTile, guest, guestSlot,
       tileOf, showIn, openedIn, warm,
       // What the chat of that slot is asked for once it stands (wc-board-live.js tell).
       tell: (slot, place) => { if (L && L.tell) L.tell(slot, place); },

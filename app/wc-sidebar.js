@@ -148,21 +148,19 @@
       };
 
       if (ctx.look === 'flow') {
-        // The line of a list of chats (В7.34) among the lines of the people: the mark of Lex 48, the title, the time,
-        // the pin, «Draft: …» in place of the sub line, the three dots, and the status dot (В7.136; a conversation has no
-        // number, В7.48): grey while Lex writes an answer there, blue while its answer is unread.
+        // The line of a list of chats (В7.34) among the lines of the people: the title (the topic), the time, the pin, «Lex: <its
+        // last words>» — «Draft: …» in their place — the grey L, the three dots, and the status dot (В7.136; a conversation has
+        // no number, В7.48): grey while Lex writes an answer there, blue while its answer is unread.
         const S = global.LexSection;
-        // ctx.bare(it) — the list of People's «All» (lex-flow.js, Gennady 15.12.2026): no mark at the left (its empty place
-        // or none, `lead`) and «Lex: <last words>» under the title, as on Flow.
-        const bare = ctx.bare ? ctx.bare(it) : null;
+        // ctx.say() — what the server says of this row (lex-flow.js `said`): { topic — in place of the title (a feed of the
+        // base: its last event), who, words, name — the chat's own name then, face }.
+        const say = (ctx.say && ctx.say()) || { topic: '', who: 'Lex', words: '', name: '', face: { lex: true } };
         line = S.row({
-          chat: true,
-          lead: bare ? bare.lead : global.LexMessage.avatarBrand(48), title: t.text, sub: bare ? bare.sub : '', draft: it.id,
+          chat: true, topic: true, face: say.face, title: say.topic || t.text, name: say.name || '', who: say.who, sub: say.words, draft: it.id,
           time: S.listTime(it.updatedAt), pinned: !!it.pinned, unread: { chat: it.id }, status: { chat: it.id },
           onClick: () => open(it),
         });
         line.classList.add('lex-flow-lex');
-        if (t.untitled) line.classList.add('is-untitled');
         const main = line.querySelector('.lex-section-row-main');
         if (main) main.addEventListener('keydown', keys);
         line.appendChild(more);

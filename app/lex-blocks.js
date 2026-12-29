@@ -440,6 +440,23 @@
     if (was && was.nodeType === 1 && n.nodeType === 1 && sameShape(was, n)) { morph(was, n); adoptOwn(n, was); return true; }
     return false;
   };
+  // Of the rows drawn again, the most that keep their order among themselves (places — where each stood, −1 a new one): those stay
+  // in the page and the others are moved, so a row that goes down the list is one row moved, not every row it passes.
+  function steady(places) {
+    const ends = [];   // ends[n] — the last row of the best run of n + 1 rows
+    const before = places.map(() => -1);
+    places.forEach((p, i) => {
+      if (p < 0) return;
+      let a = 0;
+      let b = ends.length;
+      while (a < b) { const m = (a + b) >> 1; if (places[ends[m]] < p) a = m + 1; else b = m; }
+      before[i] = a ? ends[a - 1] : -1;
+      ends[a] = i;
+    });
+    const stay = new Set();
+    for (let i = ends.length ? ends[ends.length - 1] : -1; i >= 0; i = before[i]) stay.add(i);
+    return stay;
+  }
   function putRows(box, nodes) {
     if (held(box)) return false;
     const was = [...box.childNodes];
@@ -463,8 +480,10 @@
     });
     if (used.size) {
       for (const x of was) if (!out.includes(x)) x.remove();
-      out.forEach((n, i) => { if (box.childNodes[i] !== n) box.insertBefore(n, box.childNodes[i] || null); });
-      while (box.childNodes.length > out.length) box.lastChild.remove();
+      const stood = new Map(was.map((x, i) => [x, i]));
+      const stay = steady(out.map((n) => (stood.has(n) ? stood.get(n) : -1)));
+      let next = null;
+      for (let i = out.length - 1; i >= 0; i -= 1) { if (!stay.has(i)) box.insertBefore(out[i], next); next = out[i]; }
       return true;
     }
     box.replaceChildren(...nodes);
@@ -1618,7 +1637,7 @@
     KEY, GAP, MIN_W, MIN_H, MAX_COLS, MAX_ROWS, CORNER_ROOM, CORNER, SLOP, LIST_MIN, LEAF_MIN, LEVELS_MAX, MAX_TEXT, EMPTY,
     levelsPx, cellsOf, sizeOf, chatRef, refKey, isChat, kindOf, newId, cleanRef, cleanPath, cleanSplit, members, clean, flat, ids,
     where, blockOf, put, openHere, openRight, openBelow, close, even, setActive, edit, pullBlock, descOf, pullKey, standingOf,
-    leaving, withPath, held, putRows, pullFrom, pocketPath, notchPath, NOTCH, LEX_BTN, same, create, store,
+    leaving, withPath, held, steady, putRows, pullFrom, pocketPath, notchPath, NOTCH, LEX_BTN, same, create, store,
   };
   global.LexBlocks = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

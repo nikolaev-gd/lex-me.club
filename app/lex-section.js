@@ -147,7 +147,9 @@
   // lex — what the agent «Кто это» waits for in this chat (В7.54, the mark `whois.wait`: { kind, text }): the sub line
   // says «Lex:» and the headline of the agent's word in place of the last message, as «Draft:» does — «Lex:» in
   // `--attention` when it waits for a word of Gennady (a guess, a question), in `--fg` for an attach done by itself.
+  // chat — the line opens a chat: a line of its own look, chatRow below.
   function row(o) {
+    if (o.chat) return chatRow(o);
     const el = make('div', 'lex-section-row');
     // What the line was drawn from: its press, its menu and its own sub line read it when they are used, so a line kept in
     // place under a fresh drawing (LexMessage.morph, wc-messenger.js patch, 03.12.2026) does what the fresh one says.
@@ -163,10 +165,6 @@
     el.classList.toggle('is-chat', o.time != null || !!o.pinned);
     el.classList.toggle('has-lead', !!o.lead);
     el.classList.toggle('is-muted', !!o.muted);
-    // chat — the line opens a chat (В7.34, Gennady 08.12.2026 «как в Telegram»): the name 600 in the full colour whether read or
-    // not, the description after « · » 400 in grey, 12 above and below, 6 between the lines. Lines that are not chats (the
-    // shopping list, the pages of Docs, News, Archived) stay as they were.
-    el.classList.toggle('is-chat-line', !!o.chat);
     const main = button(`lex-section-row-main${o.cls ? ` ${o.cls}` : ''}`, null, o.onClick ? (e) => { const f = now().onClick; if (f) f(e); } : null);
     if (o.id != null) main.dataset.id = o.id;
     // With a photo the words go into a block of their own, right of it.
@@ -177,7 +175,7 @@
       main.appendChild(words);
     }
     const top = make('span', 'lex-section-row-top');
-    top.appendChild(o.chat ? chatTitle(o.title) : make('span', 'lex-section-row-title', o.title));
+    top.appendChild(make('span', 'lex-section-row-title', o.title));
     if (o.muted) {
       const bell = make('span', 'lex-section-row-muted');
       bell.innerHTML = MUTED;
@@ -191,19 +189,7 @@
     }
     if (o.time) top.appendChild(make('span', 'lex-section-row-time', o.time));
     words.appendChild(top);
-    const sub = () => {
-      const n = make('span', 'lex-section-row-sub');
-      const own = () => {
-        const x = now();
-        const lex = x.lex && typeof x.lex === 'object' && String(x.lex.text || '').trim() ? x.lex : null;
-        return lex
-          ? [make('span', `lex-section-row-lex${lex.kind === 'attached' ? '' : ' is-ask'}`, 'Lex:'), ' ', String(lex.text).trim()]
-          : [...(x.bot ? [make('span', 'lex-section-row-bot', 'Agent:'), ' '] : []), x.sub || ''];
-      };
-      if (o.draft) draftSub(n, o.draft, own);
-      else n.append(...own());
-      return n;
-    };
+    const sub = () => rowSub(o, now);
     // The status dot of the line (В7.136, statusDot below) stands where the unread of a chat of Lex or of an agent stood: a
     // line with it has no yellow dot of the unread — the dot says «done» while such a chat is unread, the title is bold.
     // A line with the number of people keeps its number; the dot stands left of it while Lex works in the chat.
@@ -232,6 +218,119 @@
     if (st) { el.dataset.statusHost = ''; paintStatus(st); }
     return el;
   }
+
+  // The words of the second line: the draft of the chat while it has one, what «Кто это» did there («Lex:»), else the last
+  // words — with «Agent:» before the bot's, or with who says them (`who`: «Маркетолог: …»; no words — the name alone).
+  function rowSub(o, now) {
+    const n = make('span', 'lex-section-row-sub');
+    const own = () => {
+      const x = now();
+      const lex = x.lex && typeof x.lex === 'object' && String(x.lex.text || '').trim() ? x.lex : null;
+      if (lex) return [make('span', `lex-section-row-lex${lex.kind === 'attached' ? '' : ' is-ask'}`, 'Lex:'), ' ', String(lex.text).trim()];
+      if (x.who) return [make('span', 'lex-section-row-who', x.sub ? `${x.who}:` : x.who), ...(x.sub ? [' ', x.sub] : [])];
+      return [...(x.bot ? [make('span', 'lex-section-row-bot', 'Agent:'), ' '] : []), x.sub || ''];
+    };
+    if (o.draft) draftSub(n, o.draft, own);
+    else n.append(...own());
+    return n;
+  }
+
+  // ── В7.34 the line of a chat ────────────────────────────────────────────────
+  // THE LOOK of every line of a chat, in every list of the page. 'right' — variant D «лица справа» of the canvas «Общий список
+  // Lex: варианты вида» (Gennady 29.12.2026: «Давай попробуем... Лица справа… оповещения сразу были справа»): the words from
+  // the left edge, the face at the right with its number or its dot on it, the time at the start of the second line. He tries
+  // it for two or three days; if it does not suit him the next is H «лицо внутри строки, у имени» — a word of its own here, its
+  // composition in chatRow and its rules `.is-look-<word>` in lex-section.css. The iPhone: ChatLook (ChatRow.swift).
+  const CHAT_LOOK = 'right';
+  // Who the chat is with, as the line draws it: a person — the photo, or the letter in grey, in a circle (only people are
+  // round); all the rest — a sign by a line, no ground under it: { person, photo, io } | { agent: key } | { section: id } |
+  // { lex: true }.
+  function chatFace(f) {
+    if (f.person != null && global.LexMessage) {
+      return global.LexMessage.avatar(f.person || '?', { size: 48, photo: f.photo, io: f.io, quiet: true });
+    }
+    const n = make('span', 'lex-row-sign');
+    n.setAttribute('aria-hidden', 'true');
+    const B = global.LexBrandMark;
+    if (f.lex && B && B.PATH) {
+      const m = document.createElementNS(SVG_NS, 'svg');
+      m.setAttribute('viewBox', B.VIEW_BOX);
+      m.setAttribute('class', 'lex-row-sign-lex');
+      const d = document.createElementNS(SVG_NS, 'path');
+      d.setAttribute('d', B.PATH);
+      m.appendChild(d);
+      n.appendChild(m);
+    } else n.appendChild(markSvg((f.agent && MARKS.agent[f.agent]) || MARKS.section[f.section || f.agent] || PAGE_MARKS[f.section] || MARKS.section.agents, 22, 1.8));
+    return n;
+  }
+  // o: title — the name of the person (600; its description after « · » in grey) or, with `topic`, what the chat is about (400,
+  // as it is written: « · » of a topic parts nothing); face — chatFace (none — a list where every chat is of one agent: the
+  // right end holds the dot alone); who, sub — «Маркетолог: <words>»; time (listTime), pinned, end (the ticks of his last
+  // message), muted, mark (a small label at the title), draft, lex, bot, unread, status, id, cls, onClick — as in row(); name —
+  // the name of the chat when the title is not it (rowName).
+  // The number and the dot stand on the corner of the face, one of them: a number of the person over any dot.
+  function chatRow(o) {
+    const el = make('div', `lex-section-row is-chat-line is-look-${CHAT_LOOK}`);
+    el.__row = o;
+    const now = () => el.__row || o;
+    el.classList.toggle('is-topic', !!o.topic);
+    el.classList.toggle('is-muted', !!o.muted);
+    const main = button(`lex-section-row-main${o.cls ? ` ${o.cls}` : ''}`, null, o.onClick ? (e) => { const f = now().onClick; if (f) f(e); } : null);
+    if (o.id != null) main.dataset.id = o.id;
+    const words = make('span', 'lex-section-row-words');
+    const top = make('span', 'lex-section-row-top');
+    top.appendChild(o.topic ? make('span', 'lex-section-row-title', o.title) : chatTitle(o.title));
+    if (o.muted) {
+      const bell = make('span', 'lex-section-row-muted');
+      bell.innerHTML = MUTED;
+      top.appendChild(bell);
+    }
+    if (o.mark) top.appendChild(make('span', 'lex-section-mark', o.mark));
+    words.appendChild(top);
+    if (o.time || o.pinned || o.end || o.sub || o.who || o.draft || (o.lex && o.lex.text)) {
+      const line = make('span', 'lex-section-row-subline');
+      if (o.pinned) {
+        const pin = make('span', 'lex-section-row-pin');
+        pin.innerHTML = PIN;
+        line.appendChild(pin);
+      }
+      if (o.time) line.appendChild(make('span', 'lex-section-row-time', o.time));
+      if (o.end) line.appendChild(o.end);
+      line.appendChild(rowSub(o, now));
+      words.appendChild(line);
+    } else el.classList.add('is-one');
+    main.appendChild(words);
+    const st = o.status ? statusSlot(o.status, o.unread) : null;
+    const num = o.unread && !(st && !o.unread.number) ? count(o.unread) : null;
+    // A line of a person or of an order whose last unread word is Lex's answer: the blue dot, not the number (В7.136).
+    if (num && st && o.status.chat != null) num.dataset.unreadLex = String(o.status.chat);
+    const box = make('span', `lex-section-row-face${o.face ? '' : ' is-empty'}`);
+    if (o.face) box.appendChild(chatFace(o.face));
+    const badge = make('span', 'lex-section-row-badge');
+    if (st) badge.appendChild(st);
+    if (num) badge.appendChild(num);
+    box.appendChild(badge);
+    main.appendChild(box);
+    el.appendChild(main);
+    if (o.more && o.more.length) {
+      const b = iconButton('lex-section-more', DOTS, 'More', () => { openMenu(b, now().more || o.more, b.closest('.lex-section')); });
+      el.appendChild(b);
+    }
+    if (num) { el.dataset.unreadHost = ''; paintCount(num); }
+    if (st) { el.dataset.statusHost = ''; paintStatus(st); }
+    return el;
+  }
+  // The place of a mark a list puts on a line itself (lex-flow.js noticeMark): the corner of the face of a chat's line, the
+  // end of the second line of any other.
+  const badgePlace = (el) => el.querySelector('.lex-section-row-badge') || el.querySelector('.lex-section-row-subline') || el.querySelector('.lex-section-row-top');
+  // The name of the chat a line opens: a feed of the base says its last event on top («Отправил — Полина…»), its name stands
+  // in `name`.
+  const rowName = (el) => {
+    if (!el) return '';
+    if (el.__row && el.__row.name) return String(el.__row.name);
+    const t = el.querySelector ? el.querySelector('.lex-section-row-title') : null;
+    return t ? t.textContent.trim() : '';
+  };
 
   // The title of a line of a chat: the name before the first « · » (or « | » of a folder chat «Name | topic»), the rest — the
   // description, its separator drawn « · ». The text of the title stays the whole title (the readers of the line, VoiceOver):
@@ -310,6 +409,8 @@
       const t = slot.firstChild;
       if (t && t.nodeType === 3 && !t.nextSibling && text) t.data = text; else slot.textContent = text;
     }
+    // a number of two digits stands further off the face it lies on (lex-section.css)
+    if (slot.classList.contains('is-wide') !== text.length > 1) slot.classList.toggle('is-wide', text.length > 1);
     if (slot.hidden !== !n) slot.hidden = !n;
     const label = dot ? 'Unread' : `${n} unread`;
     if (slot.getAttribute('aria-label') !== label) slot.setAttribute('aria-label', label);
@@ -1331,6 +1432,12 @@
       attachments: ['M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9'],
       // The twelfth (22.11.2026, «Профи-маркетолог»), not on the board: a line going up.
       'profi-marketer': ['M3 17l6-6 4 4 8-8', 'M15 7h6v6'],
+      // The agents of the list with no sign of their own until 29.12.2026 (the canvas «Общий список Lex», variant D): Маркетолог —
+      // a horn, Самоулучшение — a spark with a plus, Агент Коли — the cap of a student, the agent Календарь — the calendar.
+      'threads-marketer': ['M4 10v4a1 1 0 0 0 1 1h2.5l9.5 4V5L7.5 9H5a1 1 0 0 0-1 1z', 'M8 15.2l1.2 4.3h2.4', 'M20 10.2a3 3 0 0 1 0 3.6'],
+      'self-improvement': ['M12 3l1.9 5.6L19.5 10.5l-5.6 1.9L12 18l-1.9-5.6L4.5 10.5l5.6-1.9z', 'M19 16v4', 'M17 18h4'],
+      'project-kolya': ['M12 5L2.5 9.5L12 14l9.5-4.5z', 'M6.5 11.6v4.2c0 1.4 2.5 2.7 5.5 2.7s5.5-1.3 5.5-2.7v-4.2', 'M21.5 9.5v5'],
+      calendar: ['M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2z', 'M3 10h18', 'M8 3v4', 'M16 3v4'],
     },
     // The marks of the buttons of a head (В7.18): Activity — a clock (board AgF2HeadA); the order of a list (В7.73) —
     // three lines, each shorter than the one above.
@@ -1347,6 +1454,10 @@
       em: ['M12 4a3 3 0 0 0-5.6 1.2A3 3 0 0 0 4 10a3 3 0 0 0 .8 5.2A3.2 3.2 0 0 0 12 17z', 'M12 4a3 3 0 0 1 5.6 1.2A3 3 0 0 1 20 10a3 3 0 0 1-.8 5.2A3.2 3.2 0 0 1 12 17z', 'M12 4v16'],
       // News — «N-молния» (Gennady 15.12.2026, the canvas «News: новый вид», board NewIcons).
       news: ['M6 20V4', 'M18 20V4', 'M6 4l6.5 9H10l8 7'],
+      // The rows of the one list that are no section of their own (29.12.2026, the same canvas): «New orders» — a tray, «Сделал Lex»
+      // and the other feeds of the base — a tick in a circle.
+      orders: ['M4 13l2.5-8h11L20 13v6H4z', 'M4 13h5l1 2h4l1-2h5'],
+      done: ['M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0', 'M8 12.3l2.7 2.7L16 9.6'],
       // The archive of a list (2026-11-23, chat_archive.sql): a box with its lid — the face of the row «Archived».
       archive: ['M3 4h18v4H3z', 'M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8', 'M10 12h4'],
       // Docs (28.11.2026): a page with its folded corner — the page and the iPhone both have the section.
@@ -1475,11 +1586,11 @@
     const el = row({
       id: o.id != null ? o.id : o.key,
       chat: true,
-      lead: agentFace(o.key, { size: 48 }),
+      topic: true,
+      face: { agent: o.key },
       title: o.name || o.key,
       time: o.time || '',
       sub: agentState(o),
-      strong: o.unread > 0,
       status: { state: o.status !== undefined ? o.status : agentStatus(o) },
       more: o.more,
       onClick: o.onClick,
@@ -2098,7 +2209,7 @@
   global.LexSection = { createFrame, frameOf, peers, row, listTime, markRead, moreButton, openMenu, iconButton, gearButton, make, button, newOpId, keep,
     count, setUnread, setSectionUnread, unread, waitingOf, iconShares, onMarks, askLast, holdRead, readDone, readFailed, readHeld, readAnswer, answerDone, answerHeld, lexLast, unreadAtRead, readHorizon, isImportant, markImportant, chatUnread, isMuted, markMuted, isAgentMuted, markAgentMuted,
     draft, setDrafts, paintDrafts, AGAIN_MS,
-    splitTitle, MARKS, markSvg, sectionMark, agentFace, sectionFace, agentState, agentRow, statusDot, agentStatus, chatDot, chatStatusDot, statusRepaint: paintStatus, chatLive, hearChat, isLive, isQueued,
+    splitTitle, chatFace, badgePlace, rowName, CHAT_LOOK, MARKS, markSvg, sectionMark, agentFace, sectionFace, agentState, agentRow, statusDot, agentStatus, chatDot, chatStatusDot, statusRepaint: paintStatus, chatLive, hearChat, isLive, isQueued,
     // Lex writes an answer or a turn waits in the queue in any chat of the account (any window, any device); fn — called when none does any more.
     anyLive: () => liveNow.size > 0, onLiveQuiet: (fn) => { if (typeof fn === 'function') liveQuiet.add(fn); },
     setLiveFate: (fn) => { liveFate = typeof fn === 'function' ? fn : null; }, STAGES, stageWords, liveStage,

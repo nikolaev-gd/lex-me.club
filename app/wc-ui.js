@@ -833,7 +833,10 @@
     // The title as every screen shows it: no Profi.ru order number (lex-agent-words.js).
     const t = global.LexAgentWords ? global.LexAgentWords.shown((item && item.title) || '') : ((item && item.title) || '').trim();
     if (t) return { text: t, untitled: false };
-    return { text: 'Untitled', untitled: true };
+    // No name yet: the first words of its first message (`first`: lex_flow says them, the chat open here knows its own) — a chat
+    // is never «Untitled» (Gennady 29.12.2026). Nothing said there at all — «New chat».
+    const first = String((item && item.first) || '').replace(/\s+/g, ' ').trim();
+    return { text: first || 'New chat', untitled: true };
   }
 
   // The balance of the account: one rule on the page, the Mac and the iPhone (LexChatMoney.formatBalance — cut down to

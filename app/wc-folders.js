@@ -374,7 +374,7 @@
   };
 
   // ── the window of a folder, the menus of the row, the submenu of a chat ──────────────────────────────────────────
-  // ui(d) — d: folders (create above), chats() → [{ key, title, sub, at, face() }] every chat of a person, a group, an order
+  // ui(d) — d: folders (create above), chats() → [{ key, title, sub, at, face }] every chat of a person, a group, an order
   // (the newest first); ready() → the archived ones are asked for; markRead(tab); unreadIn(tab); mark(tab) → a node.
   function ui(d) {
     const F = d.folders;
@@ -394,7 +394,7 @@
       list.setAttribute('role', 'group');
       list.setAttribute('aria-label', 'Chats');
       const rowOf = (c) => {
-        const r = S.row({ chat: true, lead: c.face(), title: c.title, sub: c.sub, onClick: () => toggle(c) });
+        const r = S.row({ chat: true, face: c.face, title: c.title, sub: c.sub, onClick: () => toggle(c) });
         const b = r.querySelector('.lex-section-row-main');
         const ck = make('span', 'lex-folder-check');
         ck.setAttribute('aria-hidden', 'true');

@@ -4183,6 +4183,13 @@
     // Asked before init too (the board paints as soon as the account's layout is read): no thread yet — empty.
     isEmpty() { return !elTurns || !elTurns.childElementCount; },
 
+    // The first words of the chat open here: the head calls a chat nobody named yet by them (wc-app.js syncTitle), as the
+    // lists do by the words of the server (lex_flow_say: one line of its first question, 120 characters).
+    firstWords() {
+      const q = elTurns && elTurns.querySelector(':scope > .wc-turn-user [data-text]');
+      return q ? q.dataset.text.replace(/^(\s*\[(word|voice)\]\s*)+/, '').replace(/\s+/g, ' ').trim().slice(0, 120) : '';
+    },
+
     // Сколько ответов учителя в ленте — первый ход беседы узнаётся по этому.
     answerCount() { return elTurns.querySelectorAll('.wc-turn-assistant').length + held.filter((t) => t.role === 'assistant').length; },
 

@@ -265,10 +265,13 @@
   }
 
   // The line of a chat in a list (its last message): what the database read off a file is not the person's words there
-  // either (LexAgentWords.withoutReadings).
+  // either (LexAgentWords.withoutReadings), nor are the marks a messenger draws as a look — *bold*, _italic_, ~struck~ (one cut
+  // off by the end of the line too). `ProfiMessageRow.listWords` of the iPhone is the same rule.
+  const LOOKS = /(^|[\s(«"„—–-])(\*{1,2}|_|~)(?=\S)([^*_~]*[^*_~\s])\2(?![\p{L}\p{N}])/gu;
   function listWords(text) {
     const W = global.LexAgentWords;
-    return (W && W.withoutReadings ? W.withoutReadings(text) : String(text || '')).replace(/\s+/g, ' ').trim();
+    return (W && W.withoutReadings ? W.withoutReadings(text) : String(text || '')).replace(/\s+/g, ' ').trim()
+      .replace(LOOKS, '$1$3').replace(/^(\*{1,2}|_|~)(?=[\p{L}\p{N}«"(])/u, '');
   }
 
   // The person's own words of a message whose file the digest reads (as `ownWords` in ProfiDigest.swift): what the
@@ -3679,16 +3682,15 @@
       if (o && o.after) o.after();
     }
 
-    // A line of a chat (В7.34): the photo or the letter of the client 48 (В7.12), the name and the
-    // order, the time, the pin of a pinned one; the last message, «Agent:» before the bot's; the tick of
-    // Profi when Gennady or the bot wrote last.
+    // A line of a chat (В7.34): the name of the client and the order; the pin of a pinned one, the time, the last message,
+    // «Agent:» before the bot's, the tick of Profi when Gennady or the bot wrote last; his photo or his letter at the right.
     // o — «Flow» draws the line (lex-flow.js): { from, fail, after, feed(order) }. A reply that
     // waits in the feed opens the feed, and the feed is a screen of this section: feed() shows it.
     function chatLine(c, o) {
       const tick = global.LexMessage.tickStatus(c, c.tick);   // the step of the ladder, a server before it — `tick`
       const line = global.LexSection.row({
-        lead: global.LexMessage.avatar(c.client || c.title, { photo: c.photo, io: fileIo, size: 48 }),
-        title: c.title, sub: listWords(plainLinks(c.last || '')), dot: c.unread,
+        face: { person: c.client || c.title || '?', photo: c.photo, io: fileIo },
+        title: c.title, sub: listWords(plainLinks(c.last || '')),
         onClick: () => (o && o.feed && c.feed ? o.feed(c.order)
           : openOrderOrFeed(c.order, o && o.from ? { from: o.from } : undefined, o && o.fail)),
         end: tick ? tickNode(tick) : null,

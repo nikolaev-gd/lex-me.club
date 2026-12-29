@@ -623,17 +623,20 @@
   // же было устроено дозаполнение превью, и по той же причине — на аккаунте с
   // сотней бесед ожидание имён оставило бы шторку пустой на все эти секунды.
   //
-  // ⚠ КАЖДЫЙ КЛЮЧ СПРАШИВАЕТСЯ НЕ БОЛЬШЕ ОДНОГО РАЗА ЗА ЗАГРУЗКУ СТРАНИЦЫ.
+  // ⚠ КАЖДЫЙ КЛЮЧ СПРАШИВАЕТСЯ НЕ ЧАЩЕ РАЗА В ДЕСЯТЬ МИНУТ (до 29.12.2026 — одного раза за загрузку страницы: окно,
+  // открытое во время сбоя поставщика, держало чаты без имени, пока его не перезагрузят).
   // Предохранитель из трёх попыток на сервере стережёт ДЕНЬГИ, а не число
   // запросов: ответы 'busy' / 'exhausted' / 'no_source' / 'gate' денег не
   // стоят и попытку не жгут, поэтому без этой памяти каждая перерисовка
   // шторки посылала бы их заново — и так до бесконечности.
-  const titleAsked = new Set();
+  const TITLE_AGAIN_MS = 10 * 60000;
+  const titleAsked = new Map();   // key → when it was asked for
 
   WcBus.on('WC_FILL_TITLES', async (m) => {
-    const need = (m.items || []).filter((it) => it && it.id && it.titlePending && !titleAsked.has(it.id));
+    const now = Date.now();
+    const need = (m.items || []).filter((it) => it && it.id && it.titlePending && now - (titleAsked.get(it.id) || 0) >= TITLE_AGAIN_MS);
     if (!need.length) return { ok: true };
-    need.forEach((it) => titleAsked.add(it.id));
+    need.forEach((it) => titleAsked.set(it.id, now));
 
     // По шесть за раз: тридцать одновременных вызовов модели — это всплеск без
     // выигрыша, а по одному слишком долго смотреть.

@@ -72,8 +72,8 @@
       if (o && o.after) o.after();
     }
 
-    // A line of a chat (В7.34): the photo of the person (folder_photos.sql) or the letter of the person or
-    // the group 48 (В7.12), the name, the time, the pin of a pinned one, the last message. The mark of the
+    // A line of a chat (В7.34): the name, the time, the pin of a pinned one, the last message, the photo of the person
+    // (folder_photos.sql) or the letter of the person or the group (В7.12). The mark of the
     // messenger stands only inside the chat, at every message (Gennady, 20.11.2026): the list is a plain list
     // of chats, with the number of the unread. The photo comes with the person's own pass, as the files of a message.
     // o — «Flow» draws the line (lex-flow.js): { from, fail, after }.
@@ -82,8 +82,8 @@
       const io = global.LexFileAttach && global.LexFileAttach.webIo;
       const line = global.LexSection.row({
         chat: true,
-        lead: M.avatar(c.title || '?', { size: 48, photo: c.photo, io }),
-        title: c.title || 'Chat', sub: lastWords(c), dot: !!c.unread, onClick: () => openChat(c.chatKey, o),
+        face: { person: c.title || '?', photo: c.photo, io },
+        title: c.title || 'Chat', sub: lastWords(c), onClick: () => openChat(c.chatKey, o),
         // The ticks under Gennady's last message, as in the lines of Profi.ru: the step of the ladder `status`
         // (message_status_ladder.sql), a server before it — `tick`.
         end: M.tickStatus(c, c.tick) ? M.ticks(M.tickStatus(c, c.tick)) : null,

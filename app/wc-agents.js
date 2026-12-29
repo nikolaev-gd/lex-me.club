@@ -867,15 +867,15 @@
       return oneLine(c.stageText) || oneLine(c.last) || oneLine(c.title);
     }
     const chatStatus = (c) => (c.state === 'waiting' ? 'waiting' : c.state === 'closed' ? null : 'working');
-    // o — a list out of the folder draws the line («Flow», lex-flow.js): { agent: { key, name } — whose chat it is,
-    // lead — the face of the agent, open() — the press, after() — the list is read again after a change of the menu,
-    // sub — the line under the title in place of the chat's own («<agent>: <its step>» in «All» of People) }.
+    // o — a list out of the folder draws the line (lex-flow.js): { agent: { key, name } — whose chat it is, face — the sign of
+    // the agent, who, sub — «<agent>: <its last words>» under the topic (in the folder every chat is of one agent: no sign, no
+    // name), open() — the press, after() — the list is read again after a change of the menu }.
     function chatLine(c, o) {
       const who = (o && o.agent) || current;
       const row = S.row({
-        chat: true,
-        id: c.chatKey, title: c.title || 'Chat', lead: (o && o.lead) || null,
-        sub: (o && o.sub) || chatSub(c),
+        chat: true, topic: true,
+        id: c.chatKey, title: c.title || 'Chat', face: (o && o.face) || null, who: (o && o.who) || '',
+        sub: o && typeof o.sub === 'string' ? o.sub : chatSub(c),
         time: S.listTime(c.at), unread: { chat: c.chatKey }, status: { chat: c.chatKey, state: chatStatus(c) },
         onClick: () => (o && o.open ? o.open()
           : frame.open((wanted) => deps.openChat(current, c.chatKey, wanted), 'The chat did not open.')),
@@ -914,9 +914,9 @@
       if (o && o.after) { o.after(); return; }
       readFolder({ force: true }).catch((e) => console.warn('[agents] folder:', e && e.message));
     }
-    // The row «Archived» at the top of the folder: the face of the archive, the gray number of the archived chats.
+    // The row «Archived» at the top of the folder: the sign of the archive, how many chats it holds.
     function archivedRow(n, open) {
-      return S.row({ lead: S.sectionFace('archive', { size: 48 }), title: 'Archived', time: String(n), onClick: () => (open ? open() : openArchived()) });
+      return S.row({ chat: true, topic: true, face: { section: 'archive' }, title: `Archived · ${n}`, onClick: () => (open ? open() : openArchived()) });
     }
     function openArchived() {
       if (!current) return;

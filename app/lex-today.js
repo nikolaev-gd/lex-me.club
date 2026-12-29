@@ -157,24 +157,18 @@
           });
         }
         if (r.kind === 'orders') {
-          // The line «New orders» of Flow (lex-flow.js): the mark of Профи.ру, its number of the unread.
+          // The line «New orders» of Flow (lex-flow.js): the last order on top, its number of the unread.
           return S.row({
-            chat: true,
-            lead: global.LexMessage.avatarMark('profi', 48),
-            title: r.title || 'New orders', sub: oneLine(r.sub) || 'Nothing yet.', strong: true,
+            chat: true, topic: true, face: { section: 'orders' }, name: r.title || 'New orders', ...global.LexFlow.says(r, r.title || 'New orders'),
             onClick: () => deps.showFeed(from), unread: { chat: '__lex_profi_orders__', number: true },
           });
         }
         if (r.kind === 'questions') {
-          // The section's sign, its name (the one of its entry and its block, «Ждёт тебя») with the number of its queue
-          // (the row's `unread` is lex_em_questions_waiting — the count of its screen, flow_feed.sql) and the last question;
-          // its dot is yellow while a question waits, read or not (lex_unread.waiting).
-          const n = Math.max(0, Math.floor(Number(r.unread) || 0));
+          // The newest question on top; under it the name of its section (the one of its entry and its block, «Ждёт тебя») and
+          // how many more wait; its dot is yellow while a question waits, read or not (lex_unread.waiting).
+          const name = S.ENTRY_TITLES.questions;
           return S.row({
-            chat: true,
-            lead: S.sectionFace('questions', { size: 48 }),
-            title: n > 0 ? `${S.ENTRY_TITLES.questions} · ${n}` : S.ENTRY_TITLES.questions,
-            sub: oneLine(r.sub), time: at(r),
+            chat: true, topic: true, face: { section: 'questions' }, name, ...global.LexFlow.says(r, name), time: at(r),
             onClick: () => deps.openQuestions(from), unread: { waits: 'questions' },
           });
         }

@@ -90,13 +90,11 @@
   const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
   function messageRow(m, o) {
     const S = global.LexSection;
-    const M = global.LexMessage;
     const face = m.face || {};
     const io = global.LexFileAttach && global.LexFileAttach.webIo;
     const r = S.row({
       chat: true,
-      // The face of the row of that chat (its colour goes by the name).
-      lead: M.avatar((m.line && m.line.client) || m.title || face.letter || '?', { size: 48, photo: face.photo, io }),
+      face: { person: (m.line && m.line.client) || m.title || face.letter || '?', photo: face.photo, io },
       title: m.title || 'Chat', sub: ' ', time: S.listTime(m.at), onClick: (o && o.onClick) || (() => {}),
     });
     const sub = r.querySelector('.lex-section-row-sub');

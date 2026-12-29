@@ -6,12 +6,14 @@
 //     list, «All», with the row «Calendar» (lex_flow p_calendar, 10.12.2026) and ⋯ on every row;
 //   · the column 300 right of the rail of a wide window (the window of the list of chats) — under the chips All · People ·
 //     <the sections of the people with a tab, named and ordered by the server: Clients, Kolya> (Gennady 14 and 15.12.2026,
-//     as the iPhone's People; docs/spec/20-chat.md «Главная на компьютере», «Порядок All»): «All» — every chat in the order
-//     of what waits (`arrange`: pinned, numbers, yellow dots, blue dots, the rest by time; the order taken when the list
-//     opens — `freeze` — so a chat read meanwhile keeps its place), each with its mark (`allMark`: the marks the chip
-//     «Waiting» gave, which is gone), the chats that are not a person's with no face (`bare`, their words in the column of
-//     the names); «People» — the chats of the people only (kind 'person'); a section — its people. No chip «Lex». A
-//     section without a tab (Other) has its chats in «All» and «People» only.
+//     as the iPhone's People; docs/spec/20-chat.md «Главная на компьютере»): «All» — every chat; «People» — the chats of
+//     the people only (kind 'person'); a section — its people. No chip «Lex». A section without a tab (Other) has its chats
+//     in «All» and «People» only.
+// One order in every place, the iPhone's too (docs/spec/20-chat.md, «Порядок All»; Gennady 29.12.2026: «числа сверху → потом
+// точки → потом остальное»): what waits first (`arrange`) — pinned, numbers, yellow dots, blue dots, at work, the rest by time,
+// each row with its mark (`allMark`). A list that opens takes its order when it opens (`freeze`: a chat read meanwhile keeps
+// its place); the sidebar of a wide window never opens — it stands: there a row goes down as soon as it is read, here or on the
+// iPhone, but not the one of the chat open beside it (`rolling`).
 // It replaced the main page of the people (lex-people.js, 19.11–28.11.2026): its tabs are the chips, its list is this list.
 //
 // The data is one read of the server, `lex_flow` (supabase/migrations/flow_feed.sql), with the filter 'all': the chips cut
@@ -30,7 +32,9 @@
 // (lex-profi.js, lex-folders.js `line`), a task chat — the line of the folder of the agents (wc-agents.js `line`), a chat
 // of Lex — the line of the conversations (wc-sidebar.js createRows, look 'flow'); «New orders», «Агент Профи» and
 // «Questions» and «Calendar» — the lines below (LexSection.row); «New orders» and «Calendar» have ⋯ with Mark as read or
-// Mark as unread only (chat_act). The numbers on the chips are the device's: how many chats of people of the chip have
+// Mark as unread only (chat_act). What a row that is not a person's says — the topic on top, «<who>: <the last words>» under it — is
+// the server's one rule (`topic`, `who`, `words`; flow_row_words.sql), so the Mac and the iPhone say the same of one chat.
+// The numbers on the chips are the device's: how many chats of people of the chip have
 // something unread now (LexSection.unread: one per chat, as the tabs counted; «All» counts its people) (В7.48).
 // The row «Archived» opens the archive of the chip in the same place (lex_flow_archived: the people in the column; the
 // people, the chats of Lex, the task chats in the drawer), the arrow of the head brings the list back.
@@ -244,10 +248,11 @@
   // `allMark`): a mark is news, and an opened chat takes it at once.
   //   'number'  — a share of the number on the icon (badge_chats), on a row of any kind, a chat of Lex too; else the
   //               unread of the people (a person's chat, New orders, Агент Профи, the calendar);
-  //   'waiting' — the yellow dot: only a task chat of an agent where Claude Code waits for his word, while that word is unread;
+  //   'waiting' — the yellow dot: a task chat of an agent where Claude Code waits for his word, while that word is unread; «Ждёт
+  //               тебя» while a question there is unread;
   //   'working' — the grey dot: only while a model works in the chat (an agent's task, an answer of Lex being written);
   //   'done'    — the blue dot: only a word of a model he has not read (an agent's, an answer of Lex, Lex's word in a
-  //               person's chat, a question of Lex);
+  //               person's chat);
   //   'none'    — nothing: a person's chat read (answered or not), a quiet event of the calendar, the queue.
   // null — an archived row: its own marks.
   function allMark(r, bc) {
@@ -261,7 +266,9 @@
     const live = !!(S && S.isLive && S.isLive(k));
     if (r.kind === 'agent') return (S && S.chatDot && S.chatDot({ chat: k, state: r.agent && r.agent.state, unread, agent: true })) || 'none';
     if (r.kind === 'lex') return live ? 'working' : unread ? 'done' : 'none';
-    if (r.kind === 'questions') return unread ? 'done' : 'none';
+    // «Ждёт тебя» is what waits for him by its name: yellow, as its place over the list and its entry (Gennady 29.12.2026: «числа
+    // → ждёт тебя, жёлтые → готово, синие»); an unread one — a question he has seen gives the list no mark
+    if (r.kind === 'questions') return unread ? 'waiting' : 'none';
     if (r.kind === 'person') return S && S.lexLast && S.lexLast(k) ? 'done' : live ? 'working' : 'none';
     return 'none';
   }
@@ -272,11 +279,11 @@
     return m === 'number' || m === 'waiting' || m === 'done' ? m : null;
   }
   // ── «All»: what waits first (Gennady 15.12.2026; docs/spec/20-chat.md «Порядок All»; FlowRules.swift `tier`, `arrange`) ──
-  // The tiers: pinned, a number, a yellow dot, a blue dot, the rest (by the last activity).
-  // At work (Gennady 15.12.2026, 22:10: «рабочие, которые сейчас думают, — на самом верху») — under the pinned only.
+  // The tiers (Gennady 29.12.2026: «числа сверху → потом точки → потом остальное»): pinned, a number, a yellow dot, a blue dot,
+  // at work (the grey dot), the rest by the last activity. (15.12–29.12.2026 the ones at work stood first.)
   // late — a row a later portion brought (a chat of Lex older than the rows on the screen): under them all until the next
   // opening seats it; a portion never puts a row in the middle of the list.
-  const TIER = { pinned: -2, working: -1, number: 0, waiting: 1, done: 2, rest: 3, late: 4 };
+  const TIER = { pinned: -2, number: 0, waiting: 1, done: 2, working: 3, rest: 4, late: 5 };
   // A muted chat: its marks show, they do not lift it (the coordinator's decision 15.12.2026, as Element and Mattermost).
   function mutedRow(r) {
     if (!r) return false;
@@ -284,13 +291,13 @@
     const S = global.LexSection;
     return !!(S && S.isMuted && S.isMuted(markKeyOf(r)));
   }
-  // The tier of a row by its mark: pinned first whatever it shows; a muted or archived row with the rest; the grey dot of
-  // the work and no mark — the rest.
+  // The tier of a row: pinned first whatever it shows; a muted or archived row with the rest; then its mark — a number stays a
+  // number while Lex writes in that chat; then the work; no mark — the rest.
   function tierOf(r, mark) {
     if (r.pinned) return TIER.pinned;
     if (r.archived || mutedRow(r)) return TIER.rest;
-    if (workingRow(r)) return TIER.working;
-    return mark === 'number' || mark === 'waiting' || mark === 'done' ? TIER[mark] : TIER.rest;
+    if (mark === 'number' || mark === 'waiting' || mark === 'done') return TIER[mark];
+    return workingRow(r) ? TIER.working : TIER.rest;
   }
   // A model or an agent works in the chat now — an agent's task at work, or Lex writing an answer in a chat of Lex, of an
   // agent or of a person (the grey dot) — whatever mark the row shows (FlowRules.swift `working`).
@@ -317,6 +324,39 @@
       return { r, i, t };
     }).sort((a, b) => a.t - b.t || a.i - b.i).map((x) => x.r);
   }
+
+  // The seats of a list that stands and never opens — the sidebar of a wide window (Gennady 29.12.2026: a chat read goes down):
+  // a row that rises, a new one, one with new activity takes its place at once; a row that goes down — read here, read on the
+  // iPhone, its work done — goes after DROP_MS, so nothing leaves from under the press that read it; the row of the chat open
+  // beside the list (`picked`, its key) stands until that chat is left; a hand on the list holds the going down for HAND_MS.
+  // o: { seats (id → { tier, at }), drops (id → when first seen to go down; written here), picked, now, handAt } →
+  // { seats, wait } — the new seats and in how many ms the next row is due to go (Infinity — none).
+  const DROP_MS = 1500;
+  const HAND_MS = 800;
+  function roll(list, tier, o) {
+    const next = new Map();
+    let wait = Infinity;
+    for (const r of list) {
+      const id = idOf(r);
+      const live = tier(r);
+      const at = r.at || null;
+      const s0 = o.seats ? o.seats.get(id) : null;
+      if (!s0 || s0.at !== at || live <= s0.tier || s0.tier === TIER.pinned) { o.drops.delete(id); next.set(id, { tier: live, at }); continue; }
+      // left a moment ago: it goes at the next drawing
+      if (o.picked != null && String(r.key) === String(o.picked)) { o.drops.set(id, 0); next.set(id, s0); continue; }
+      const first = o.drops.has(id) ? o.drops.get(id) : o.now;
+      o.drops.set(id, first);
+      const left = Math.max(first + DROP_MS, (o.handAt || 0) + HAND_MS) - o.now;
+      if (left > 0) { next.set(id, s0); wait = Math.min(wait, left); } else { o.drops.delete(id); next.set(id, { tier: live, at }); }
+    }
+    return { seats: next, wait };
+  }
+
+  // What a row that is not a person's says: the topic, who spoke, the last words — the server's fields, or, of a server before
+  // them (flow_row_words.sql), what the row had: its line on top, its name under it. `name` — the name of the row.
+  const says = (r, name) => (r && typeof r.topic === 'string'
+    ? { title: r.topic, who: r.who || '', sub: r.words || '' }
+    : { title: oneLine(r && r.sub) || name, who: oneLine(r && r.sub) ? name : '', sub: '' });
 
   // The rows of the block «Notifications» of Today, in their order: the numbers first, then the yellow dots, then the
   // blue ones; inside each, the freshest first (a pin does not lift a row here), then the order of the feed.
@@ -425,10 +465,7 @@
     let openingAt = 0;
     let answeredOnce = false;
     const OPEN_WAIT_MS = 1000;
-    // While the column draws «All»: its rows are drawn bare (no face at the left: `blank`, the words of a task chat as Flow's).
-    let barePaint = false;
-    let bareSub = '';
-    // What «All» of the column drew last: the rows in their order with their marks — a change of the numbers that keeps it
+    // What the list drew last: the rows in their order with their marks — a change of the numbers that keeps it
     // repaints only the slots of the lines (no list drawn again under the person).
     let allDrawn = '';
     // (the numbers and a line's own dots repaint in their slots; only the dots `noticeMark` puts on a line need a drawing)
@@ -521,11 +558,25 @@
     // The column's words (Gennady 14.12.2026, as the iPhone's People): «All» — every chat by time, people, agents, Lex;
     // «Waiting» — the rows with a mark (`notices`); «People» and the sections — the chats of the people only.
     const people = () => place === 'column' && selected !== ALL;
-    // «All» of the column: in the order of what waits (`arrange` by the seats of the opening), each row with its mark.
-    // Every word of the column — «All», «People», a section — draws its rows with the marks and in the order of «All»
-    // (Gennady 15.12.2026, 21:25: the words are folders as full as All); «Lex» and «Waiting» keep their own rule.
+    // Every word of the column — «All», «People», a section — and the feed of the drawer and of the sidebar draw their rows with
+    // the marks and in the order of «All» (Gennady 15.12.2026, 21:25: the words are folders as full as All; 29.12.2026: the Mac
+    // as the iPhone); «Lex» and «Waiting» keep their own rule.
     const ownOrder = (f) => !f || f === LEX || f === WAITING;
-    const allOrdered = () => place === 'column' && !ownOrder(filterNow());
+    const allOrdered = () => !ownOrder(filterNow());
+    // THE SIDEBAR STANDS, it never opens (Gennady 29.12.2026: a chat read goes down): its seats roll. A row that rises takes its
+    // place at once; a row that goes down — read here, read on the iPhone, its work done — goes after DROP_MS, so nothing leaves
+    // from under the press that read it, and the row of the chat open beside the list stands until that chat is left. A hand on the
+    // list (the pointer moved in it, a scroll) holds the going down.
+    const standing = () => place === 'drawer' && scrollEl !== body;
+    const drops = new Map();   // id → when the row was first seen to go down (`roll`)
+    let dropTimer = null;
+    let handAt = 0;            // the pointer moved over the list, or the list scrolled
+    function rolling(list, tier) {
+      const r = roll(list, tier, { seats, drops, picked, now: Date.now(), handAt });
+      seats = r.seats;
+      if (dropTimer) { clearTimeout(dropTimer); dropTimer = null; }
+      if (r.wait < Infinity) dropTimer = setTimeout(() => { dropTimer = null; if (active && standing() && !archiveOpen) repaint(); }, r.wait + 20);
+    }
     function allNow() {
       const bc = sharesNow();
       const now = Date.now();
@@ -537,7 +588,8 @@
       for (const r of rows) {
         const m = allMark(r, bc, now);
         if (m) marks.set(idOf(r), m);
-        const late = !opening.has(idOf(r)) && !(seats && seats.has(idOf(r))) && !r.pinned;
+        // (the sidebar stands: the next opening that would seat such a row never comes there, it stands by its time)
+        const late = !standing() && !opening.has(idOf(r)) && !(seats && seats.has(idOf(r))) && !r.pinned;
         tiers.set(idOf(r), late ? TIER.late : tierOf(r, m));
       }
       const tier = (r) => (tiers.has(idOf(r)) ? tiers.get(idOf(r)) : TIER.rest);
@@ -545,11 +597,15 @@
       const list = f === ALL
         ? shown(rows, ALL, cursor, false, (r) => opening.has(idOf(r)) && tier(r) < TIER.rest)
         : shown(rows, f, cursor, people());
+      if (standing()) rolling(list, tier);
       return { rows: arrange(list, seats, tier), marks, bc };
     }
     function freeze() {
       needsFreeze = false;
       openingAt = 0;
+      // The sidebar stands: its seats roll by themselves (`rolling`), an opening takes none anew — the window that comes back
+      // keeps the row of the chat open beside it in its place, read or not.
+      if (seats && standing()) return;
       const bc = sharesNow();
       seats = new Map(rows.map((r) => [idOf(r), { tier: tierOf(r, allMark(r, bc)), at: r.at || null }]));
     }
@@ -627,22 +683,13 @@
     const fail = (text) => deps.notify && deps.notify(text);
     const after = () => { reload().catch(() => {}); if (archiveOpen) readArchived(); };
     const lexItems = new Map();
+    // What the row of a chat of Lex says (`said`: the server's topic, who, words of the row being drawn), for the line of the
+    // conversations.
+    let said = null;
     const lex = deps.lexRows ? deps.lexRows({
       host: () => body, items: () => [...lexItems.values()], active: () => picked, rerender: () => paint(),
-      archiveKnown: () => true, hooks: deps.lexHooks, look: 'flow',
-      // «All» of the column: no mark of Lex, «Lex: <its last words>» under the title (as on Flow, В7.153)
-      bare: () => (barePaint ? { lead: blank(), sub: bareSub ? `Lex: ${bareSub}` : 'Lex' } : null),
+      archiveKnown: () => true, hooks: deps.lexHooks, look: 'flow', say: () => said,
     }) : null;
-    // The place of a face of a chat that is not a person's (Gennady 15.12.2026: no icons at the left but the people's
-    // photos): hidden — its words start at the edge, as on Flow; `.is-indent` on the part shows it empty — the words in
-    // the column of the people's names (the second look of the comparison, lex-section.css).
-    function blank() {
-      const b = make('span', 'lex-flow-blank');
-      b.setAttribute('aria-hidden', 'true');
-      return b;
-    }
-    const face = (f) => (barePaint ? blank() : f());
-
     // A chat of a person: drawn and opened by the section that holds its chat — a chat of a folder by its folder, also
     // when it stands under another chip (a client's group under «Clients», client_group_chat.sql). from — 'flow' (this
     // list) or 'people' (the blocks «Today», `line`).
@@ -651,14 +698,13 @@
       if (!live || !live.line) return null;
       return live.line(c, { from, fail, feed: (order) => deps.showFeed(order), after });
     }
-    // «New orders» (19.11.2026): the mark of Профи.ру, the last order, how many are sending.
+    // «New orders» (19.11.2026): the last order on top, how many answers are on their way under it.
     function ordersRow(r) {
       const feed = (answer && answer.feed && typeof answer.feed === 'object') ? answer.feed : {};
+      const name = feed.title || r.title || 'New orders';
       const line = S.row({
-        chat: true,
-        lead: face(() => global.LexMessage.avatarMark('profi', 48)),
-        title: feed.title || r.title || 'New orders', sub: feed.last || oneLine(r.sub) || 'Nothing yet.', strong: true,
-        mark: feed.active ? `${feed.active} sending` : '', time: S.listTime(r.at), pinned: !!r.pinned,
+        chat: true, topic: true, face: { section: 'orders' }, name, ...says(r, name),
+        time: S.listTime(r.at), pinned: !!r.pinned,
         onClick: () => deps.showFeed(null), unread: { chat: ORDERS_KEY, number: true },
       });
       readMenu(line, ORDERS_KEY, 'New orders');
@@ -670,9 +716,8 @@
     // and reads the row at once; ⋯ — Mark as read or Mark as unread.
     function calendarRow(r) {
       const line = S.row({
-        chat: true,
-        lead: face(() => S.sectionFace('calendar', { size: 48 })),
-        title: r.title || 'Calendar', sub: oneLine(r.sub) || 'Nothing yet.', time: S.listTime(r.at), pinned: !!r.pinned,
+        chat: true, topic: true, face: { section: 'calendar' }, name: r.title || 'Calendar', ...says(r, r.title || 'Calendar'),
+        time: S.listTime(r.at), pinned: !!r.pinned,
         onClick: () => deps.openCalendar && deps.openCalendar(r.open && typeof r.open === 'object' ? r.open : null),
         unread: { chat: CALENDAR_KEY, number: true }, status: { chat: CALENDAR_KEY },
       });
@@ -687,57 +732,54 @@
         title, pinned: null, unread: S.chatUnread(key) > 0 || S.lexLast(key), act: (a) => deps.markRead(key, a),
       }));
     }
-    // The bot's service chat (19.11.2026): the mark of Lex, its last message.
+    // The bot's service chat (19.11.2026): its last message, the sign of the agent of Profi.ru.
     function botRow(r) {
       return S.row({
-        chat: true,
-        lead: face(() => global.LexMessage.avatarBrand(48)),
-        title: r.title || 'Агент Профи', sub: oneLine(r.sub) || 'Nothing yet.', strong: true,
+        chat: true, topic: true, face: { agent: 'profi-marketer' }, name: r.title || 'Агент Профи', ...says(r, r.title || 'Агент Профи'),
         time: S.listTime(r.at), pinned: !!r.pinned,
         onClick: () => deps.showBot(), unread: { chat: '__lex_profi_bot__', number: true },
       });
     }
-    // «Ждёт тебя» (the feed of questions): the sign of the section, the last question; a section has a dot, never a number
-    // (В7.48). Its name is the one of its entry, its block and the iPhone's row (LexSection.ENTRY_TITLES; QA 19.12.2026: the
-    // row said «Questions» and opened a block named «Ждёт тебя»).
+    // «Ждёт тебя» (the feed of questions): the newest question on top, how many more wait under it; a section has a dot, never a
+    // number (В7.48). Its name is the one of its entry, its block and the iPhone's row (LexSection.ENTRY_TITLES).
     function questionsRow(r) {
+      const name = S.ENTRY_TITLES.questions;
       return S.row({
-        chat: true,
-        lead: face(() => S.sectionFace('questions', { size: 48 })),
-        title: S.ENTRY_TITLES.questions, sub: oneLine(r.sub), time: S.listTime(r.at),
+        chat: true, topic: true, face: { section: 'questions' }, name, ...says(r, name), time: S.listTime(r.at),
         onClick: () => deps.openQuestions(), unread: { section: 'questions' },
       });
     }
-    // A task chat of an agent: the line of its folder, with the face of the agent and its name as the title. In «All» of the
-    // column (Gennady 15.12.2026) a chat, not an agent: its title (the server's line: the title, else the last words), under
-    // it «<agent>: <its step or its last words>» or the agent's name (`sub`, as Flow's line, В7.153), no face.
+    // A task chat of an agent: the line of its folder (its menu, its state) — a chat, not an agent (Gennady 15.12.2026): its topic,
+    // under it «<agent>: <its step or its last words>», the sign of the agent.
     function agentRow(r) {
       const a = r.agent || {};
       const key = a.key || (r.face && r.face.agent) || '';
       const who = { key, name: a.name || r.title || key };
-      const bare = barePaint;
-      // the step of a working one, else the chat's last words (lex_flow `agent.last`, all_chats_agent_words.sql)
-      const step = (a.state === 'working' ? oneLine(a.stageText) : '') || oneLine(a.last);
+      const x = says(r, who.name);
       const c = {
-        chatKey: r.key, title: bare ? (oneLine(r.sub) || 'Chat') : who.name, state: a.state || 'working', last: r.sub, stage: a.stage || null,
+        chatKey: r.key, title: x.title || 'Chat', state: a.state || 'working', last: r.sub, stage: a.stage || null,
         stageText: a.stageText || null, at: r.at, archived: !!r.archived,
       };
       const open = () => deps.openAgent(who, r.key);
-      const o = { agent: who, lead: bare ? blank() : S.agentFace(key, { size: 48 }), open, after };
-      if (bare) o.sub = step ? `${who.name}: ${step}` : who.name;
-      const line = deps.agentLine ? deps.agentLine(c, o) : null;
-      return line || S.agentRow({
-        key, name: who.name, time: S.listTime(r.at), state: c.state === 'waiting' || c.state === 'working' ? c.state : 'idle',
-        text: oneLine(r.sub) || oneLine(r.title), unread: Number(r.unread) || 0, id: r.key, onClick: open,
+      const o = { agent: who, face: { agent: key }, who: x.who, sub: x.sub, open, after };
+      return (deps.agentLine ? deps.agentLine(c, o) : null) || S.row({
+        chat: true, topic: true, id: r.key, face: o.face, title: c.title, who: x.who, sub: x.sub, time: S.listTime(r.at), pinned: !!r.pinned,
+        unread: { chat: r.key }, status: { chat: r.key, state: c.state === 'closed' ? null : c.state }, onClick: open,
       });
     }
     function lexRow(r) {
       if (!lex || !deps.itemOf || !r.chat) return null;
       const it = deps.itemOf(r.chat, !!r.archived);
       if (titled.has(it.id)) { it.title = titled.get(it.id); it.titlePending = false; }
+      // a chat with no name yet is called by the first words of its first message (the server's topic of it)
+      if (!it.title && typeof r.topic === 'string') it.first = r.topic;
       lexItems.set(it.id, it);
-      bareSub = oneLine(r.sub);
-      return lex.row(it);
+      // a feed of the base («Сделал Lex», «Отправки») says its last event on top, its own name under it
+      const feed = typeof r.topic === 'string' && !!r.who && r.who !== 'Lex' && r.who !== 'Ты';
+      said = typeof r.topic === 'string'
+        ? { topic: feed ? r.topic : '', who: r.who || '', words: r.words || '', name: feed ? r.who : '', face: feed ? { section: 'done' } : { lex: true } }
+        : { topic: '', who: 'Lex', words: oneLine(r.sub), name: '', face: { lex: true } };
+      try { return lex.row(it); } finally { said = null; }
     }
     function lineOf(r) {
       try {
@@ -760,8 +802,9 @@
     // ── the drawer: ⋯ on every row, the search ─────────────────────────────────
     // A row of the drawer's feed (09.12.2026, board NB6: «лента всех чатов первой плотности с ⋯»): the three dots stand on
     // every row, always seen (no swipe in the drawer: a swipe closes it); they open the row's own menu of a chat (В7.33,
-    // LexChatMenu — the one its right click and its hold open). A row with no menu (New orders, Агент Профи, Questions)
-    // keeps the place of the dots empty, so the dots and the numbers of every row stand in one column.
+    // LexChatMenu — the one its right click and its hold open). A row with no menu (Агент Профи, «Ждёт тебя») keeps the place of
+    // the dots empty, so the faces of every row stand in one column. In the sidebar the dots come under the cursor, before the
+    // face, over the end of the words (lex-section.css).
     const VDOTS = ['M12 5h.01M12 12h.01M12 19h.01'];
     // force — a row of the feed drawn as the drawer draws it elsewhere (the block «Notifications» of Today).
     function dressed(line, force) {
@@ -784,14 +827,13 @@
         b.setAttribute('aria-haspopup', 'menu');
         line.appendChild(b);
       } else line.appendChild(make('span', 'lex-flow-row-more is-empty'));
-      // The mark of Lex on a chat of Lex: 20 high in the circle 40 (its markup carries its own size, 26).
-      const brand = line.querySelector('.lex-avatar.is-brand > svg');
-      if (brand) { brand.style.width = '16px'; brand.style.height = '20px'; }
       line.classList.add('is-drawer-row');
       return line;
     }
     let search = null;
-    const nameOf = (r) => oneLine([r.title, r.chat && r.chat.title, r.line && r.line.client, r.agent && r.agent.name].filter(Boolean).join(' '));
+    // A chat is found by what its row says it is: the name, the topic, who speaks there.
+    const nameOf = (r) => oneLine([r.kind === 'person' || r.kind === 'lex' ? r.title : r.topic || r.title, r.chat && r.chat.title,
+      r.kind === 'lex' ? r.topic : '', r.line && r.line.client, r.agent && r.agent.name, r.who].filter((x, i, a) => x && a.indexOf(x) === i).join(' '));
     function searchOn() {
       if (search || !global.LexSearch || !global.LexNameMatch) return;
       const M = global.LexNameMatch;
@@ -856,8 +898,7 @@
     }
     function archivedRow(nArchived) {
       const r = S.row({
-        lead: S.sectionFace('archive', { size: 48 }),
-        title: 'Archived', time: String(nArchived), onClick: () => openArchive(),
+        chat: true, topic: true, face: { section: 'archive' }, title: `Archived · ${nArchived}`, onClick: () => openArchive(),
       });
       r.classList.add('lex-flow-archived');
       return r;
@@ -925,7 +966,8 @@
       if (!same || !body.isConnected) return null;
       const reduce = global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches;
       if (reduce) return null;
-      const box = body.getBoundingClientRect();
+      // what scrolls the list is what cuts it: its own body, or the sidebar that holds it
+      const box = scrollEl.getBoundingClientRect();
       const out = new Map();
       for (const el of body.querySelectorAll('[data-flow-key]')) {
         const r = el.getBoundingClientRect();
@@ -973,21 +1015,17 @@
       // «Archived · N» stands first over the list of the column, last under the feed of the drawer (its board has no row
       // over the feed; the archive stays one press away).
       if (nArchived && place !== 'drawer') list.appendChild(archivedRow(nArchived));
-      // «All» of the column: each row carries the mark Waiting gave it — a dot of a chat read but not answered over its own
-      // (noticeMark adds a dot only where the line has no number and no dot); the rows that are not a person's bare.
+      // Each row carries its mark (allMark): a line's own slots say it; noticeMark adds a dot only where the line has none.
       const all = allOrdered() ? allNow() : null;
       allDrawn = all ? allSig(all) : '';
-      const T = { noticeMark };
-      barePaint = !!all && filterNow() === ALL;   // the people of a section keep their faces
-      try {
-        for (const r of all ? all.rows : rowsNow()) {
-          const line = dressed(lineOf(r));
-          const m = all ? all.marks.get(idOf(r)) : null;
-          if (line && all) allDots(line, r, m, all.bc);
-          if (line && (m === 'waiting' || m === 'done') && T && T.noticeMark) T.noticeMark(line, m, null);
-          if (line) list.appendChild(line);
-        }
-      } finally { barePaint = false; }
+      for (const r of all ? all.rows : rowsNow()) {
+        const line = dressed(lineOf(r));
+        if (!line) continue;
+        const m = all ? all.marks.get(idOf(r)) : null;
+        if (all) allDots(line, r, m, all.bc);
+        if (m === 'waiting' || m === 'done') noticeMark(line, m, null);
+        list.appendChild(line);
+      }
       if (nArchived && place === 'drawer' && list.children.length) list.appendChild(archivedRow(nArchived));
       if (list.children.length && oldList) { B.putRows(oldList, [...list.children]); if (oldList.parentNode !== body) body.appendChild(oldList); }
       else if (list.children.length) body.appendChild(list);
@@ -1015,10 +1053,7 @@
     }
     function allDots(line, r, m, bc) {
       ruleDots(line, r);
-      const T = { noticeMark };
-      if (m === 'number' && (r.kind === 'lex' || r.kind === 'agent' || r.kind === 'questions') && T && T.noticeMark) {
-        T.noticeMark(line, 'number', shownOf(r, bc));
-      }
+      if (m === 'number' && (r.kind === 'lex' || r.kind === 'agent' || r.kind === 'questions')) noticeMark(line, 'number', shownOf(r, bc));
     }
     function markPicked(reveal) {
       let on = null;
@@ -1096,8 +1131,9 @@
     let scrollEl = body;
     const nearEnd = () => !!cursor && !archiveOpen && !people() && scrollEl.clientHeight > 0 && scrollEl.scrollHeight > scrollEl.clientHeight + 1
       && scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight < scrollEl.clientHeight * 0.5;
-    const onScroll = () => { if (nearEnd()) loadMore(); };
+    const onScroll = () => { handAt = Date.now(); if (nearEnd()) loadMore(); };
     body.addEventListener('scroll', onScroll, { passive: true });
+    body.addEventListener('pointermove', () => { handAt = Date.now(); }, { passive: true });
 
     // ── reading ─────────────────────────────────────────────────────────────────
     // join — a read in flight already answers the ask (the list came on the screen while warm() was reading): no second
@@ -1279,13 +1315,16 @@
         if (host && el.parentNode !== host) host.appendChild(el);
         const was = el.classList.contains('is-drawer');
         el.classList.toggle('is-drawer', place === 'drawer');
-        // the feed of the sidebar of a wide window (wc-panel.js): the drawer's rows with the time and the marks of a list
+        // the feed of the sidebar of a wide window (wc-panel.js)
+        const wasSidebar = el.classList.contains('is-sidebar');
         el.classList.toggle('is-sidebar', place === 'drawer' && !!scroller);
         seat();
         paintHead();
         // The drawer and the column draw the rows apart (the feed of the drawer has ⋯ on every row, no chips): a move
         // between them draws the list again.
         if (was !== (place === 'drawer')) { if (search && search.isOpen) search.close(); paintChips(); if (answer) repaint(); }
+        // the sidebar and the drawer of a narrow window: the order of a list that stands, the order of a list that opens
+        else if (wasSidebar !== el.classList.contains('is-sidebar') && answer) { if (!standing()) needsFreeze = true; repaint(); }
         body.scrollTop = top;
       },
       get place() { return place; },
@@ -1387,11 +1426,11 @@
       // Flow is on the screen (the column, or the drawer open) and follows the server.
       get active() { return active; },
       closeArchive() { closeArchive(); },
-      // The numbers of the unread came: the chips count again, the lines repaint their own slots; «All» of the column is drawn
-      // again only when its order or a mark of its own (the dot of «read but not answered») changed — a row that came up
-      // without new activity (Mark as unread) goes up; one read stays where it stood (`arrange`).
+      // The numbers of the unread came: the chips count again, the lines repaint their own slots; the list is drawn again only
+      // when its order or a mark changed — a row that came up without new activity (Mark as unread) goes up; one read stays where
+      // it stood in a list that opens (`arrange`), goes down in the sidebar (`rolling`).
       repaintChips() {
-        if (!sections.length) return;
+        if (!sections.length && place === 'column') return;
         if (active && allOrdered() && !archiveOpen && answer && allSig(allNow()) !== allDrawn) repaint(); else paintChips();
       },
       // The read of the start: a read in flight (the list came on the screen first) answers it.
@@ -1431,11 +1470,12 @@
         const was = picked;
         picked = key == null ? null : String(key);
         // The chat left — closed, or another opened — was read beside the list: the rows take their seats now and it
-        // slides down to its place (Gennady 15.12.2026, 21:25; while it is open beside the list it stands).
-        // (the drawer and the sidebar keep the order of time: nothing to reseat, no list drawn anew)
-        if (was != null && picked !== was && answer && active && answeredOnce && place !== 'drawer') { freeze(); repaint(); }
+        // slides down to its place (Gennady 15.12.2026, 21:25; while it is open beside the list it stands). In the sidebar the
+        // seats roll by themselves (`rolling`): the row left goes down at the next drawing, this one.
+        if (was != null && picked !== was && answer && active && answeredOnce) { if (!standing()) freeze(); repaint(); }
         markPicked(picked !== was);
-        if (picked != null && picked !== was) seek(picked);
+        // (the sidebar shows the row where it stands: no portion is read to find the chat of a block)
+        if (picked != null && picked !== was && !standing()) seek(picked);
       },
       // The server named conversations (WC_TITLES_FILLED): { id → title }.
       titles(map) {
@@ -1477,11 +1517,11 @@
       }
       return;
     }
-    const n = S.make('span', 'lex-section-count lex-flow-share', share > 99 ? '99+' : String(share));
+    const n = S.make('span', `lex-section-count lex-flow-share${share > 9 ? ' is-wide' : ''}`, share > 99 ? '99+' : String(share));
     n.setAttribute('aria-label', `${share} on the icon`);
     const at = own || el.querySelector('.lex-section-count, .lex-status-dot');
     for (const x of el.querySelectorAll('.lex-section-count, .lex-status-dot')) if (x !== at) x.remove();
-    const place = at ? at.parentNode : el.querySelector('.lex-section-row-subline') || el.querySelector('.lex-section-row-top');
+    const place = at ? at.parentNode : S.badgePlace(el);
     if (at) at.replaceWith(n); else if (place) place.appendChild(n);
     el.dataset.unreadHost = '';
     el.classList.remove('has-dot');
@@ -1494,7 +1534,7 @@
     if (!level || level === 'number') { if (level !== 'number' || share > 0) noticeShare(el, share); return; }
     noticeShare(el, share == null ? null : 0);
     if (el.querySelector('.lex-section-count:not([hidden]), .lex-status-dot:not([hidden])')) return;
-    const place = el.querySelector('.lex-section-row-subline') || el.querySelector('.lex-section-row-top');
+    const place = global.LexSection.badgePlace(el);
     if (!place) return;
     const d = global.LexSection.statusDot(level);
     d.classList.add('lex-flow-notice-dot');
@@ -1542,5 +1582,5 @@
   }
 
   // The pure rules, for the check of the part (dev-tools/test-lex-flow.mjs).
-  global.LexFlow = { create, isPeopleSection, merge, shown, chipCount, marked, notices, noticeOf, allMark, shownOf, tierOf, arrange, TIER, CALENDAR_KEY, CHIPS: { ALL, WAITING, LEX, PEOPLE }, pullable, noticeMark, peek, peekTurns };
+  global.LexFlow = { create, isPeopleSection, merge, shown, chipCount, marked, notices, noticeOf, allMark, shownOf, tierOf, arrange, roll, says, TIER, CALENDAR_KEY, CHIPS: { ALL, WAITING, LEX, PEOPLE }, pullable, noticeMark, peek, peekTurns };
 })(typeof window !== 'undefined' ? window : globalThis);

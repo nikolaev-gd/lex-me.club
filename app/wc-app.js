@@ -436,7 +436,7 @@
     // No conversation open = genuinely a new chat. An OPEN one always has a
     // name to show, even when nobody gave it one — see conversationTitle.
     if (!it) { WcHeader.setTitle(''); return; }
-    WcHeader.setTitle(WcUI.conversationTitle(it).text);
+    WcHeader.setTitle(WcUI.conversationTitle(it.title || it.first ? it : { ...it, first: WcThread.firstWords() }).text);
   }
 
   // ── Actions ───────────────────────────────────────────────────────────────
@@ -2342,11 +2342,19 @@
     }
     if (sectionOn) return null;
     const id = state.conversationId;
-    if (!id) return null;
+    if (!id) return boardRow();
     if (profiChat && profiChat.order) return `profi:${profiChat.order}`;
     if (profiChat && profiChat.data && profiChat.data.chatKey) return profiChat.data.chatKey;
-    if (WcHistory.isEmFeedKey(id)) return global.LexChatProfile && global.LexChatProfile.kindOfKey(id) === 'questions' ? 'questions' : null;
-    return id;
+    return feedRow(id);
+  }
+  const feedRow = (id) => (!WcHistory.isEmFeedKey(id) ? id
+    : global.LexChatProfile && global.LexChatProfile.kindOfKey(id) === 'questions' ? 'questions' : null);
+  // On the board the chat open beside the list is the one of the block picked (29.12.2026): its row stands picked, and stays in
+  // its place while the chat is open there (lex-flow.js `rolling`).
+  function boardRow() {
+    const ref = boardOn() && boardChat && boardChat.refIn ? boardChat.refIn(today.active) : null;
+    if (!ref) return null;
+    return ref.order ? `profi:${ref.order}` : ref.chatKey ? feedRow(String(ref.chatKey)) : null;
   }
   // ── The blocks «Today» over the main page (lex-today.js; docs/archive/PLAN-HOME-TODAY-FLOW.md, iteration 1) ──────────────
   // «Waiting for you» and «Day» stand first in the column, under the bar with the tabs (#wc-today, out of the list of
@@ -2398,7 +2406,7 @@
     folders,
     chats: () => (lists ? lists.members() : []).map((c) => ({
       key: c.key, title: c.title, sub: `${CHANNEL_WORD[c.channel] || 'Chat'}${c.archived ? ' · Archived' : ''}`,
-      face: () => global.LexMessage.avatar((c.row.line && c.row.line.client) || c.title || '?', { size: 48, photo: (c.row.line && c.row.line.photo) || (c.row.face && c.row.face.photo) || null, io: global.LexFileAttach && global.LexFileAttach.webIo }),
+      face: { person: (c.row.line && c.row.line.client) || c.title || '?', photo: (c.row.line && c.row.line.photo) || (c.row.face && c.row.face.photo) || null, io: global.LexFileAttach && global.LexFileAttach.webIo },
     })),
     ready: () => { if (lists) lists.readArchive(); },
     unreadIn: (tab) => (lists ? lists.unreadRows(tab).length : 0),
@@ -2652,8 +2660,8 @@
     // The window of Lex raised: the keys to its field.
     raised: (sp, on) => { if (on && boardChat && boardChat.focusField) boardChat.focusField(`${sp}|${global.LexBlocks.CORNER}`); },
     onShown: () => boardSaid(),
-    onLayout: () => { Promise.resolve().then(() => { if (!today.busy) syncTiles(); boardMoved(); paintPlaceBar(); }); },
-    onPaint: () => boardMoved(),
+    onLayout: () => { Promise.resolve().then(() => { if (!today.busy) syncTiles(); boardMoved(); paintPlaceBar(); flow.pick(flowKey()); }); },
+    onPaint: () => { boardMoved(); flow.pick(flowKey()); },
   });
   // The place of a window of its own for a block of the board (docs/spec/20-chat.md, «Отдельное окно блока»): a chat block or a row of a
   // list — that chat; «Day» — the Calendar; a folder tile — that folder; a document tile — that page; a list of chats — the
@@ -3328,7 +3336,7 @@
       let ref = row && row.__boardRef ? row.__boardRef : null;
       if (!ref && place && !place.agent && (place.chatKey || place.key) && global.LexBlocks) {
         const key = String(place.chatKey || place.key);
-        const title = ((row && row.querySelector && row.querySelector('.lex-section-row-title')) || {}).textContent || 'Chat';
+        const title = global.LexSection.rowName(row) || 'Chat';
         ref = place.order ? global.LexBlocks.chatRef({ chatKey: key, order: place.order, source: 'profi', tab: 'profi', title })
           : place.folder ? global.LexBlocks.chatRef({ chatKey: key, folder: place.folder, source: 'folder', title })
             : WcHistory.isFolderKey(key) ? null : { chatKey: key, title, kind: 'lex' };

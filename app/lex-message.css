@@ -571,7 +571,7 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
 .lex-viewer-who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .lex-viewer-who b { font-size: 15px; line-height: 20px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lex-viewer-who span { font-size: 12px; line-height: 16px; color: var(--fg-muted, var(--lex-dark-fg-muted)); }
-.lex-viewer-count { flex: none; font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums; color: var(--fg-soft, var(--lex-dark-fg-soft)); }
+.lex-viewer-count { flex: none; font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums; color: var(--fg-soft, var(--lex-dark-fg-soft)); font-weight: 600; }
 .lex-viewer-stage { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; padding: 8px 56px; }
 .lex-viewer-img {
   display: block; max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 4px;
@@ -901,6 +901,12 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
   transition: opacity 120ms ease;
 }
 .lex-avatar.has-photo > img { opacity: 1; }
+/* The letter of a person in the line of a chat (В7.34): grey on the ground of a face; on a line under the pointer or chosen it is
+   lighter by the wash of that line (--row-wash of lex-section.css), so it never melts into it. */
+.lex-avatar.is-quiet {
+  background: linear-gradient(var(--row-wash, transparent), var(--row-wash, transparent)), var(--bg-face, var(--lex-dark-raised));
+  color: var(--fg-soft, var(--lex-dark-fg-soft));
+}
 /* A channel in place of a person (the line of New orders): its mark 28 on the ground of a hover. */
 .lex-avatar.is-mark { background: var(--bg-hover, rgba(127, 127, 127, .16)); }
 .lex-avatar.is-mark > .lex-channel-icon { width: 28px; height: 28px; }
@@ -1519,9 +1525,11 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
 .lex-ticks .lex-ticks-failed { color: var(--danger, #ff6b6b); }
 /* Read and played — green (--go, Gennady 07.12.2026): blue is only the dot «Lex answered» (В7.136). */
 .lex-ticks[data-read="1"] > path { stroke: var(--go, #57C98A); }
-/* In a line of a list the ticks of Gennady's last message stand only while nothing else is said at its end (Gennady
-   07.12.2026): a status dot of the model (working, waiting, in queue, done — В7.136) or the number of the person takes
-   their place (LexSection.row puts has-status / has-count on the line). */
+/* In a line of a chat the ticks of Gennady's last message stand after the time, before its words (В7.34), and only while nothing
+   else is said of the chat (Gennady 07.12.2026): a status dot of the model (working, waiting, in queue, done — В7.136) or the
+   number of the person takes their place (LexSection.row puts has-status / has-count on the line). */
+.lex-section-row.is-chat-line .lex-section-row-subline > .lex-ticks { align-self: center; position: relative; top: -1px; }
+.lex-section-row.is-chat-line .lex-section-row-subline > .lex-ticks + .lex-section-row-sub { margin-left: 6px; }
 .lex-section-row.has-status .lex-section-row-subline > .lex-ticks,
 .lex-section-row.has-count .lex-section-row-subline > .lex-ticks { display: none; }
 .lex-bubble.is-focus, .lex-sticker-pic.is-focus { box-shadow: 0 0 0 2px var(--line-strong); }

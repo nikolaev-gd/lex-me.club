@@ -3654,7 +3654,9 @@
     if (!opt.io && global.LexFileAttach) opt.io = global.LexFileAttach.webIo;
     const s = String(name || '').trim();
     const n = make('span', 'lex-avatar', s ? [...s][0].toUpperCase() : '?');
-    n.style.background = AVATAR_COLORS[avatarIndex(s)];
+    // quiet — the letter in grey on the raised ground (the line of a chat, В7.34: a list of coloured circles shouts); elsewhere —
+    // on the colour of the name
+    if (opt.quiet) n.classList.add('is-quiet'); else n.style.background = AVATAR_COLORS[avatarIndex(s)];
     n.setAttribute('aria-hidden', 'true');
     avatarSize(n, opt.size);
     const path = typeof opt.photo === 'string' && opt.photo.indexOf('chat-files/') === 0 ? opt.photo : '';

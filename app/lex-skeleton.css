@@ -35,7 +35,9 @@
 
 /* A line of a chat (В7.34): the circle 48, the name and the last line 60 %. */
 .lex-skel-row { display: flex; align-items: center; gap: 12px; padding: 12px 0; }
+.lex-skel-row:has(> .lex-skel-circle.is-40) { padding: 10px 0; }
 .lex-skel-circle { flex: 0 0 auto; width: 48px; height: 48px; border-radius: 50%; background: var(--bg-bubble, var(--lex-dark-bubble)); }
+.lex-skel-circle.is-40 { width: 40px; height: 40px; }
 .lex-skel-lines { flex: 1 1 auto; min-width: 0; }
 .lex-skel-lines .is-name { width: 40%; }
 
