@@ -3976,6 +3976,64 @@
       });
     }).catch((e) => console.warn('[wc] push address:', e && e.message));
   }
+  // ── The calendar's widget of the Mac app (29.12.2026, macos/Sources/LexWidget) ──
+  // It reads the calendar from the server itself, by a key of that Mac. The shell has no sign-in, so this page gives the
+  // server the hash of the key with its own, as the iPhone app does for its widgets, and says when the calendar of the
+  // account changed: macOS reads the widget again (macos/Sources/LexNative/CalendarWidgetHost.swift; with Lex closed the
+  // server wakes the widget itself). The main window of an app that has the widget (`__lexShell.widget`) and nobody else.
+  const shellHasWidget = !embed && !!(global.__lexShell && global.__lexShell.widget);
+  let widgetAsked = null;       // what the app gave: { key_hash, token, env, bundle }
+  let widgetKnown = null;       // the hash the server holds under this account
+  let widgetAt = 0;             // since when: the channel that comes up right after it has missed nothing of it
+  const tellWidget = (act, more) => tellShell(Object.assign({ word: 'widget', act }, more || {}));
+  function shellWidget(w) {
+    if (!w || !w.key_hash || !w.env) return;
+    widgetAsked = w;
+    WcHistory.calendarWidget({ key_hash: w.key_hash, token: w.token || null, env: w.env, bundle: w.bundle || '' }).then(() => {
+      if (widgetAsked !== w) return;   // signed out meanwhile
+      widgetKnown = w.key_hash;
+      widgetAt = Date.now();
+      tellWidget('on');
+    }).catch((e) => {
+      console.warn('[wc] calendar widget:', e && e.message);
+      // An account with no calendar: the widget shows nobody's.
+      if (e && e.status === 403) { widgetAsked = null; tellWidget('off'); }
+    });
+  }
+  // The calendar changed: is it on the widget? macOS rations the readings of a widget (40–70 a day, Apple), and his calendar
+  // changes about 60 times a day (28.12.2026), mostly in its reminders, which the widget does not show. So the page looks at
+  // the days of the widget (two, and the one after them for the evening) and says «changed» only when they did.
+  let widgetWords = null;       // what they were at the last look
+  let widgetLook = 0;
+  async function lookForWidget(version) {
+    const mine = (widgetLook += 1);
+    await new Promise((r) => setTimeout(r, 400));   // a row of changes is one look
+    if (mine !== widgetLook || !widgetKnown) return;
+    const day = new Date();
+    const at = (n) => new Date(day.getFullYear(), day.getMonth(), day.getDate() + n);
+    const words = await WcHistory.calendarDays(at(0), at(3)).then((a) => global.WcCalendar.widgetWord(a)).catch(() => null);
+    if (mine !== widgetLook || !widgetKnown) return;
+    if (words && words === widgetWords) return;
+    widgetWords = words;
+    tellWidget('changed', version ? { version } : null);
+  }
+  if (shellHasWidget) {
+    signals.on('calendar', (p) => { if (widgetKnown) lookForWidget(p && p.version != null ? String(p.version) : null); });
+    signals.onLive((on, info) => {
+      if (!on) return;
+      // The server did not take the key at the start (no network then): again now.
+      if (widgetAsked && !widgetKnown) shellWidget(widgetAsked);
+      // Signals were missed and not handed over: the calendar may have changed in them.
+      else if (widgetKnown && Date.now() - widgetAt > 10000 && !(info && info.caughtUp)) lookForWidget(null);
+    });
+  }
+  async function forgetShellWidget() {
+    if (!shellHasWidget) return;
+    const hash = widgetKnown || (widgetAsked && widgetAsked.key_hash);
+    widgetAsked = widgetKnown = widgetWords = null;
+    if (hash) { try { await WcHistory.calendarWidget({ key_hash: hash }, 'DELETE'); } catch (_) { /* the key goes here all the same */ } }
+    tellWidget('off');
+  }
   // The words of a refusal for a notification of the Mac: the server's own message, not its code.
   function refusalWords(err) {
     // The one reading of a refused send (lex-error-text.js, sendRefusal); the lines below — a page without it.
@@ -4822,6 +4880,7 @@
     if (key) await openConversation(key, { wanted, back });
   }
   global.__lexShellPush = shellPush;
+  global.__lexShellWidget = shellWidget;
   global.__lexShellAction = shellAction;
   global.__lexShellOpen = (lex, o) => { openFromNotification(lex, o).catch((e) => console.warn('[wc] notification:', e && e.message)); };
   // The Mac app (main.js) asks the main window first where a click on a notification opens: this window says «raise», or
@@ -4845,6 +4904,7 @@
   async function forgetShellPush() {
     // Signed out: nothing of the account stays on the icon in the Dock.
     if (shellShowsBadge()) { tellShell({ word: 'signedOut' }); shellBadgeSaid = null; }
+    await forgetShellWidget();
     if (!shellPushToken) return;
     try { await newsRpc('lex_push_unregister', { p_token: shellPushToken }); } catch (_) { /* the server forgets dead ones itself */ }
     shellPushToken = null;

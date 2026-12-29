@@ -2586,7 +2586,17 @@
     // A notification of the calendar (push-decide.ts: lex.item, lex.occurrence, lex.start, lex.manual, lex.text): its
     // day, and the record open on it in the same tile. A record far from the window, or one the base has just cancelled,
     // is read whole.
+    // `view: 'year'` — a press on the months of the Mac's widget: the year, on this one.
     async function revealNow(lex) {
+      if (lex && lex.view === 'year') {
+        const onYear = view === 'year' && !!years;
+        selected = dayStart(new Date());
+        view = 'year';
+        frame.reset();
+        paint();
+        if (onYear) requestAnimationFrame(() => requestAnimationFrame(() => goYear(selected.getFullYear())));
+        return;
+      }
       const item = lex && lex.item != null ? String(lex.item) : '';
       const at = lex && Number.isFinite(Number(lex.start)) && lex.start != null ? new Date(Number(lex.start)) : null;
       if (at) selected = dayStart(at);
@@ -2616,7 +2626,16 @@
     }
   }
 
+  // What the calendar's widget of the Mac shows of an answer of the server, as one word: the meetings and the events of
+  // Google on their hours. The reminders, the alarms and what lasts all day are not on it (CalendarWidgetBody.shown), so two
+  // answers of one word are one picture.
+  const widgetWord = (answer) => JSON.stringify(((answer && answer.events) || []).map(eventOf)
+    .filter((e) => e && !e.allDay && e.kind !== 'reminder' && e.kind !== 'alarm')
+    .map((e) => [e.id, e.start.getTime(), e.end ? e.end.getTime() : 0, e.title, e.person ? e.person.name : '', e.about, e.deal, e.place])
+    .sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : 1)));
+
   global.WcCalendar = {
+    widgetWord,
     // msOf — the one reading of a time of the calendar ({at, ms}, an ISO string or a number) for every tile of the board.
     msOf, createSection, screenOf, screenOfDay,
     // The card open last in any calendar of the window, while it stands (the field over it attaches it), else null.

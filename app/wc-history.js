@@ -870,7 +870,7 @@
     if (!token) throw new Error('Sign in again.');
     const get = method === 'GET';
     const resp = await fetch(A().supabaseUrl() + '/functions/v1/' + name, {
-      method: get ? 'GET' : 'POST',
+      method: get ? 'GET' : method === 'DELETE' ? 'DELETE' : 'POST',
       headers: { ...(get ? {} : { 'Content-Type': 'application/json' }), apikey: A().anonKey(), Authorization: 'Bearer ' + token },
       ...(get ? {} : { body: JSON.stringify(body || {}) }),
     });
@@ -1035,6 +1035,11 @@
     if (!sub && !body && query && out && typeof out === 'object') copies.keep('calendar', { from: query.from, to: query.to }, out);
     return out;
   }
+  // The calendar's widget of the Mac app (29.12.2026): the hash of its key under this account — { key_hash, token, env,
+  // bundle } — and off it at the sign-out ({ key_hash }, 'DELETE'). The iPhone's widgets go the same road.
+  const calendarWidget = (body, method) => edge('calendar/widget', body, method || 'POST');
+  // Some days of the calendar for a question about them, not for a screen: no copy of it is kept for a first frame.
+  const calendarDays = (from, to) => edge(`calendar?${new URLSearchParams({ from: from.toISOString(), to: to.toISOString() })}`, null, 'GET');
   // The section «Shopping list» (22.11.2026, supabase/functions/shopping): GET — the whole list; POST { op, lex, … } — a
   // change, the answer carries the whole list after it.
   // The whole list — after a read and after a change alike — is kept for the first frame (LexReads.KEPT, `shopping`).
@@ -1475,6 +1480,8 @@
     homeLayout,
     homeLayoutPut,
     calendar,
+    calendarWidget,
+    calendarDays,
     shopping,
     docs,
     docsBeacon,
