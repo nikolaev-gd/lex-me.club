@@ -949,7 +949,7 @@
   // letters and the colour are the bubble's — and the field grows with the words.
   //   editField({ value, label, onInput(value), onKey(event) }) → { body, field, grow, focus }
   //     body — for `body` of bubble(); label — what is read from the screen; focus() — the caret at the
-  //     end, once the bubble stands in the page (it grows then, too).
+  //     end: at once when the bubble stands in the page, else in the frame that shows it (it grows then, too).
   function editField(o) {
     const body = make('div', 'lex-edit-body');
     const field = make('textarea', 'lex-bubble-edit');
@@ -979,12 +979,21 @@
       if (left > 0) global.requestAnimationFrame(() => settle(left - 1));
     };
     settle(20);
-    const focus = () => global.requestAnimationFrame(() => {
-      if (!field.isConnected) return;
+    // The field stands in the page: the caret is in it at once, in the task of the press that opened it. Until 30.12.2026 it
+    // came a frame later, and the browser gives the keys before the frame: what was typed meanwhile went nowhere — on a page
+    // busy for half a second the first three letters of a person, and all of them where nothing waited (the budget
+    // card-edit-scheduled). The place is the lane's (`holdNode`): no scroll of the browser's own. A field that cannot take
+    // it yet (not in the page, or in a part of it that is not shown) gets it in the next frame, as before.
+    const caret = (o) => {
       grow();
-      field.focus({ preventScroll: false });
+      field.focus(o);
       field.setSelectionRange(field.value.length, field.value.length);
-    });
+    };
+    const focus = () => {
+      if (field.isConnected) caret({ preventScroll: true });
+      if (document.activeElement === field) return;
+      global.requestAnimationFrame(() => { if (field.isConnected) caret({ preventScroll: false }); });
+    };
     return { body, field, grow, focus };
   }
 
