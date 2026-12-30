@@ -2996,6 +2996,10 @@
       // A frame read its chat (its opening, the echo of its write) or its write of «seen» ended: the lists are the page's.
       if (word === 'read' && data && data.key) {
         const k = String(data.key);
+        // A write of a frame is a write of this window (newsRpc): the numbers asked after it are asked anew. Joined to the ones
+        // on their way since before the press, the old count came as the server's word after the read — the dot of a chat of Lex
+        // went at 0.1 s and stood again at 0.7 s for good (30.12.2026, check-open-read.mjs «race»).
+        if (data.phase !== 'echo') signalEpoch += 1;
         if (data.phase === 'open' || data.phase === 'echo') readHere(k, data.phase === 'open');
         else if (String(data.phase).startsWith('answer')) answerSaid(k, data.phase);
         else readSettled(k, data.phase === 'done');
