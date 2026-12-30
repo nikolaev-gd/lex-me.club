@@ -1,6 +1,6 @@
 // lex-live-words.js — real-time transcribe on the page lex-me.club/app and in the Mac app: the words of a dictation
-// while it is said, behind an arrow over Stop (Gennady 30.12.2026, the canvas «Диктовка Lex: слова по ходу речи», board D;
-// STANDARD.md В7.173; docs/spec/30-voice.md). The iPhone's twin: LiveWords.swift and Parts/LiveWordsPanel.swift.
+// while it is said, behind an arrow over Stop (Gennady 30.12.2026, the canvas «Диктовка Lex: слова по ходу речи», boards D and E;
+// STANDARD.md В7.173; docs/spec/30-voice-zapis.md). The iPhone's twin: LiveWords.swift and Parts/LiveWordsPanel.swift.
 //
 // The mode is not a recognizer: the recording is the ordinary one and its words come after Stop from the file recognizer.
 // Here a live recognizer listens beside it (LexDictationLive.createChain) and what it hears is a draft for the eye: shown
@@ -14,7 +14,10 @@
 //     show(yes)        the chat of the recording is on the screen
 //     stop()           Stop: nobody listens, the draft stands until the clean words come
 //     end()            the clean words are in the field, or there are none: the arrow and the panel go }
-//   target(...)      the stop a pull ends at — the rule of the iPhone's LiveWords.target
+// One stop: closed or open. Open it is as tall as its text and grows with it, a line at a time, to ten lines — never a line of
+// empty ground (Gennady 30.12.2026, board E: «свайп наверх и постепенно заполняется»).
+//
+//   opens(...)       does a pull leave the panel open — the rule of the iPhone's LiveWords.opens
 //   twin(model)      the live recognizer beside a file one: its «-Streaming» sister in the catalog, else the first live one
 (function (global) {
   'use strict';
@@ -22,8 +25,9 @@
   if (global.LexLiveWords) return;
 
   const KEY = 'lexDictationRealTime';
-  const SMALL = 3, BIG = 10;   // lines
+  const MOST = 10;   // lines
   const LOST = 'No connection. Words will come after Stop.';
+  const HEARS = 'Listening…';   // opened before the first word
 
   function realTime(on) {
     try {
@@ -39,14 +43,11 @@
     return C.options().find((m) => C.isLive(m)) || null;
   }
 
-  // height — where the edge stands now; from — where the pull took it; up — the way of the pull, speed — px a second, up.
-  function target({ height, from, up, speed, stops }) {
-    const near = (x) => stops.reduce((b, s, i) => (Math.abs(s - x) < Math.abs(stops[b] - x) ? i : b), 0);
-    const i = near(from);
-    let t = near(height + speed * 0.12);
-    if ((speed > 180 || (up > 16 && speed > -60)) && t <= i) t = Math.min(stops.length - 1, i + 1);
-    if ((speed < -180 || (up < -16 && speed < 60)) && t >= i) t = Math.max(0, i - 1);
-    return stops[t];
+  // open — it stood open when the pull began; up — the way of the pull, speed — px a second, up.
+  function opens({ open, up, speed }) {
+    if (speed > 180 || (up > 16 && speed > -60)) return true;
+    if (speed < -180 || (up < -16 && speed < 60)) return false;
+    return !!open;
   }
 
   const reduced = () => !!(global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -67,28 +68,40 @@
     box.append(panel, grip);
     box.classList.add('has-live-words');
 
-    let h = 0, v = 0, to = 0, raf = 0, last = 0;
+    let h = 0, v = 0, to = 0, raf = 0, last = 0, open = false, tall = 0;
     let shown = true, stopped = false, over = false, heard = false, lost = false;
     let chain = null, mine = null, first = null, drag = null, pinned = true;
     const D = global.LexDictationLive;
 
-    // The stops by the line of the field; the biggest leaves the feed at least a third of the window.
-    function stops() {
-      const line = parseFloat(getComputedStyle(words).lineHeight) || 22;
-      const pad = 18;
-      const room = Math.max(SMALL + 1, Math.min(BIG, Math.floor((global.innerHeight * 0.6 - pad) / line)));
-      return [0, SMALL * line + pad, room * line + pad];
+    const line = () => parseFloat(getComputedStyle(words).lineHeight) || 22;
+    // As tall as the text; the most is ten lines, and the feed keeps at least a third of the window.
+    function full() {
+      const l = line(), pad = 18;
+      const most = Math.max(2, Math.min(MOST, Math.floor((global.innerHeight * 0.6 - pad) / l)));
+      return Math.max(l + pad, Math.min(words.offsetHeight, most * l + pad));
     }
     function paint() {
-      const s = stops();
       box.style.setProperty('--lex-live-words-h', h.toFixed(1) + 'px');
       panel.style.opacity = String(Math.min(1, h / 40));
       panel.style.visibility = h > 1 && shown ? '' : 'hidden';
-      const turn = Math.min(1, Math.max(0, (h - s[1]) / Math.max(1, s[2] - s[1])));
-      mark.style.transform = `rotate(${(180 * turn).toFixed(1)}deg)`;
-      const label = to === 0 ? 'Show words' : to < s[2] ? 'Show more words' : 'Hide words';
+      mark.style.transform = `rotate(${(180 * Math.min(1, h / (line() + 18))).toFixed(1)}deg)`;
+      // The lines go up with the edge, not before it: a new one comes from under the bottom.
+      const lag = pinned && !reduced() ? Math.max(0, Math.min(line(), full() - h)) : 0;
+      words.style.transform = lag > 0.3 ? `translateY(${lag.toFixed(1)}px)` : '';
+      const label = open ? 'Hide words' : 'Show words';
       if (grip.title !== label) { grip.title = label; grip.setAttribute('aria-label', label); }
       if (pinned) panel.scrollTop = panel.scrollHeight;
+    }
+    // The text changed or the box did: the open panel follows it.
+    function grow() {
+      const was = tall;
+      tall = words.offsetHeight;
+      if (over || drag) return;
+      const next = open ? full() : 0;
+      if (next !== to) { settle(next, v); return; }
+      if (open && pinned && was && tall > was && !reduced() && words.animate) {   // at its tallest: the lines go up under the edge
+        words.animate([{ transform: `translateY(${Math.min(line(), tall - was)}px)` }, { transform: 'none' }], { duration: 180, easing: 'ease-out' });
+      }
     }
     // The spring of the iPhone's panel (stiffness 420, damping 38), with the speed the hand left.
     function frame(now) {
@@ -109,7 +122,7 @@
       last = 0;
       if (!raf) raf = global.requestAnimationFrame(frame);
     }
-    function step() { const s = stops(); settle(to === 0 ? s[1] : to < s[2] ? s[2] : 0, 0); }
+    function step() { open = !open; settle(open ? full() : 0, 0); }
 
     // ── The hand: on the arrow (a press with no way is a step) and on Stop of the bar (a press with no way is Stop) ──
     function take(e) {
@@ -127,9 +140,7 @@
         if (raf) { global.cancelAnimationFrame(raf); raf = 0; }
         if (!drag.own) { try { drag.el.setPointerCapture(e.pointerId); } catch (_) { /* a synthetic pointer */ } }
       }
-      const top = stops()[2];
-      const next = drag.from + up;
-      h = Math.max(0, next > top ? top + (next - top) * 0.25 : next);
+      h = Math.max(0, Math.min(full(), drag.from + up));   // never past the text: no empty ground under the finger either
       drag.track.push([e.timeStamp, e.clientY]);
       while (drag.track.length > 2 && e.timeStamp - drag.track[0][0] > 100) drag.track.shift();
       paint();
@@ -143,7 +154,8 @@
       swallow = e.timeStamp;
       const a = d.track[0], b = d.track[d.track.length - 1];
       const speed = (a[1] - e.clientY) / Math.max(0.016, (Math.max(b[0], e.timeStamp) - a[0]) / 1000);
-      settle(target({ height: h, from: d.from, up: d.y - e.clientY, speed, stops: stops() }), speed);
+      open = opens({ open, up: d.y - e.clientY, speed });
+      settle(open ? full() : 0, speed);
     }
     const noClick = (e) => { if (swallow && e.timeStamp - swallow < 400) { e.preventDefault(); e.stopImmediatePropagation(); } swallow = 0; };
     const stopBtn = () => box.querySelector('.lex-dictation-stop');
@@ -168,16 +180,16 @@
       const r = b && b.getBoundingClientRect(), o = box.getBoundingClientRect();
       if (r && r.width) grip.style.left = Math.round(r.left + r.width / 2 - o.left - box.clientLeft - grip.offsetWidth / 2) + 'px';
     }
-    const sized = typeof ResizeObserver === 'function' ? new ResizeObserver(place) : null;
+    const sized = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { place(); if (words.offsetHeight !== tall) grow(); }) : null;
     if (sized) sized.observe(box);
 
     function say(s) {
       const t = String(s || '');
       if (stopped || over) return;
       if (t) { heard = true; lost = false; }
-      const text = t || (lost && !heard ? LOST : '');
+      const text = t || (heard ? '' : lost ? LOST : HEARS);
       words.classList.toggle('is-lost', !t && !!text);
-      if (words.textContent !== text) { words.textContent = text; if (pinned) panel.scrollTop = panel.scrollHeight; }
+      if (words.textContent !== text) { words.textContent = text; grow(); if (pinned) panel.scrollTop = panel.scrollHeight; }
     }
     function quiet() {
       if (chain) { chain.stop(); chain = null; }
@@ -197,6 +209,7 @@
       grip.remove();
       if (!box.querySelector('.lex-live-words')) { box.classList.remove('has-live-words'); box.style.removeProperty('--lex-live-words-h'); }
     }
+    say('');
     paint();
     place();
     global.requestAnimationFrame(() => { place(); if (!reduced()) grip.classList.add('is-nodding'); });
@@ -211,7 +224,7 @@
           logTag: '[lex-live-words]',
           config: () => ({ model, knobs: knobs || {}, surface: 'standalone', pageType: 'text' }),
           onText: (t) => say(t),
-          onError: () => { lost = true; say(heard ? words.textContent : ''); },
+          onError: () => { lost = true; if (!heard) say(''); },
         });
         // The sound since the press first; a session after it (the cap of the server, a broken line) hears from its own start.
         chain.begin(stream, () => {
@@ -230,17 +243,22 @@
         paint();
         if (shown) place();
       },
-      stop() { if (stopped) return; stopped = true; drag = null; grip.hidden = true; quiet(); },
+      stop() {
+        if (stopped) return;
+        stopped = true; drag = null; grip.hidden = true; quiet();
+        if (!heard) { open = false; settle(0, 0); } else if (open && h !== full()) settle(full(), 0);   // nothing was heard: nothing to wait with
+      },
       end() {
         if (over) return;
         this.stop();
         over = true;
+        open = false;
         if (h < 1) remove(); else settle(0, 0);
       },
       // For the checks.
-      state: () => ({ height: Math.round(h), to: Math.round(to), stops: stops().map(Math.round), stopped, over, text: words.textContent, pinned, field: field ? field.value : '' }),
+      state: () => ({ height: Math.round(h), to: Math.round(to), open, full: Math.round(full()), stopped, over, text: words.textContent, pinned, field: field ? field.value : '' }),
     };
   }
 
-  global.LexLiveWords = Object.freeze({ realTime, begin, target, twin, KEY, LOST });
+  global.LexLiveWords = Object.freeze({ realTime, begin, opens, twin, KEY, LOST, HEARS });
 })(typeof self !== 'undefined' ? self : globalThis);
