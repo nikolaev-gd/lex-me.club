@@ -254,15 +254,16 @@
       try { j = JSON.parse(bodyText); } catch (_) { j = null; }
       if (j && typeof j.text === 'string') return { text: j.text.trim(), usage: j.usage || null };
       // SSE: the last done frame is authoritative; deltas only show growth.
-      let text = '', usage = null;
+      let text = '', usage = null, read = false;
       for (const ev of readSse(bodyText)) {
-        if (ev.type === 'transcript.text.delta' && typeof ev.delta === 'string') text += ev.delta;
-        else if (ev.type === 'transcript.text.done' && typeof ev.text === 'string') { text = ev.text; usage = ev.usage || usage; }
+        if (ev.type === 'transcript.text.delta' && typeof ev.delta === 'string') { text += ev.delta; read = true; }
+        else if (ev.type === 'transcript.text.done' && typeof ev.text === 'string') { text = ev.text; usage = ev.usage || usage; read = true; }
       }
-      return { text: text.trim(), usage };
+      return { text: text.trim(), usage, unread: !read };
     }
     let j = null;
     try { j = JSON.parse(bodyText); } catch (_) { j = null; }
+    if (!j || typeof j !== 'object') return { text: '', usage: null, unread: true };
     if (provider === 'google') {
       const g = readGeminiTranscription(j || {});
       return { text: g.text.trim(), usage: (j && j.usage) || null };
@@ -690,6 +691,12 @@
     if (res && res.answered) return { failed: true, error: res.error };
     if (!res || !res.ok) return null;
     const out = dictationResult(res.recipe.provider, res.text, knobs);
+    // An answer that is no transcription (a page of an error, a body cut off) is a failure, not silence: silence takes the
+    // recording away without a word (30.12.2026).
+    if (out.unread) {
+      d.failure('dictation', Object.assign({}, a.tag || {}, { provider: res.recipe.provider, model: a.model, error: 'answer is not JSON' }));
+      return { failed: true, error: 'the provider\'s answer is not JSON' };
+    }
     const seconds = Number.isFinite(out.seconds) ? out.seconds
       : (Number.isFinite(a.durationMs) ? Math.round(a.durationMs) / 1000 : null);
     d.report(Object.assign({}, a.tag || {}, {

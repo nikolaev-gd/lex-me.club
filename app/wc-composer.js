@@ -496,6 +496,7 @@
     // освобождается сразу, и новое нажатие начинает новую сессию, пока эта
     // ещё договаривает с сервером.
     const me = live;
+    me.__stream = stream;
     // Завершение описано ДО старта: кнопка горит с первого кадра звука, значит
     // второе нажатие может прийти, пока связь ещё встаёт.
     // wantText: true — «стоп» (итог в поле), false — бросить молча (выросшее
@@ -691,6 +692,16 @@
     // Передумал, пока открывался микрофон: микрофон отдаём, больше ничего.
     if (intent.cancelled) { dropCap(); stream.getTracks().forEach((t) => t.stop()); return; }
     const route = choice.route;
+    // The microphone went away under the recording (the headphones off, the device gone): a WAV would go on with silence to its
+    // Stop, the bar still up, and all he said after it would be nowhere. It ends as by Stop, what was said gets its words, and he
+    // is told — a voice message does the same (startVoice).
+    stream.getAudioTracks().forEach((t) => t.addEventListener('ended', () => {
+      if ((recorder && recorder.__stream === stream) || (live && live.__stream === stream)) {
+        stopRecording();
+        syncPlate();
+        toast('The microphone was disconnected: the recording stopped here.', { error: true });
+      }
+    }));
     // A file recognizer that reads WAV records the press's capture too (lex-dictation-wav.js): the start of the phrase is in it.
     if (!route.ok || !(route.live || route.wavRate)) dropCap();
     if (!route.ok) {
@@ -1330,7 +1341,8 @@
         voiceMode = stored === 'ptt' ? 'ptt' : 'live';
       } catch (_) { voiceMode = 'live'; }
       // The recordings whose words have not come yet (wc-dictation-kept.js): asked for again, into their own chats.
-      if (global.WcDictationKept) WcDictationKept.start({ ask: (rec) => wordsOf(rec, newRequestId(), true), land: landKept });
+      if (global.WcDictationKept) WcDictationKept.start({ ask: (rec) => wordsOf(rec, newRequestId(), true), land: landKept,
+        gone: (rec) => toast(`The recognizer did not take a recording of ${Limit.label(Math.max(1, Math.round(rec.durationMs / 60000)) * 60000)} for a week: it is let go.`, { error: true }) });
 
       elForm.addEventListener('submit', (e) => { e.preventDefault(); submit(); });
 

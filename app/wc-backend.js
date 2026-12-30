@@ -1433,8 +1433,10 @@
       }
       throw new Error(bodyText.slice(0, 160) || ('HTTP ' + resp.status));
     }
-    let text = '';
-    try { const j = JSON.parse(bodyText); text = (j && typeof j.text === 'string') ? j.text : ''; } catch (err) { fault('dictation: the answer is no JSON', err); }
+    // An answer that is no transcription is a refusal, not silence: silence takes the recording away without a word.
+    let text = null;
+    try { const j = JSON.parse(bodyText); if (j && typeof j.text === 'string') text = j.text; } catch (err) { fault('dictation: the answer is no JSON', err); }
+    if (text === null) throw new Error('the answer could not be read');
     // Dictation costs money, so the balance on screen is now stale.
     WcBus.broadcast({ type: 'WC_BALANCE_CHANGED' });
     return { ok: true, text, model: apiModel };

@@ -18,10 +18,20 @@
   const fault = (place, err, code) => { if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault('dictation: ' + place, err, code); };
 
   const PREFIX = 'wcDictKept:';
-  // Refusals of one recording before it is let go (a recognizer that never takes it). No network is not a refusal.
+  // Refusals of one recording before it is let go (a recognizer that never takes it) — and not before it is a week old, and
+  // said. Every show of the window asks, and every chat kept live in a tile with it: twenty refusals were two or three glances at
+  // Lex while the recognizer was down (30.12.2026). A refused one is asked for again in ten minutes, with nobody touching the
+  // window too; after the twentieth — once in six hours: an answer that cannot be read is a refusal here and is paid for there.
+  // No network is not a refusal.
   const TRIES = 20;
+  const KEEP_MS = 7 * 24 * 3600000;
+  const AGAIN_MS = 10 * 60000;
+  const RARE_MS = 6 * 3600000;
+  const rests = (rec) => !!rec.triedAt && Date.now() - rec.triedAt < ((rec.tries || 0) < TRIES ? AGAIN_MS : RARE_MS);
   let opts = null;
   let running = false;
+  let again = null;
+  function later() { if (!again) again = setTimeout(() => { again = null; run('again'); }, AGAIN_MS + 1000); }
 
   const store = () => global.WcStore;
   function alone(id, fn) {
@@ -54,6 +64,7 @@
         try { words(await ask(rec)); } catch (err) {   // the words go on at once: they do not wait for the browser's disk
           if (!await kept) { if (err && typeof err === 'object') err.lexNotKept = true; }
           else if (rec.key !== row.key) { row.key = rec.key; await write(); }   // a new chat got its key meanwhile
+          if (!offline(err)) later();
           refused(err);
           return;
         }
@@ -77,16 +88,21 @@
         await alone(name.slice(PREFIX.length), async () => {
           const rec = await store().one(name, null);   // another window may have had it meanwhile
           if (!rec || !rec.bytes) return;
+          if (rests(rec)) { later(); return; }
           let text = '';
           try { text = await opts.ask({ key: rec.key, durationMs: rec.durationMs, blob: new Blob([rec.bytes], { type: rec.type }) }); } catch (err) {
             if (offline(err)) return;
             rec.tries = (rec.tries || 0) + 1;
-            if (rec.tries >= TRIES) await store().remove(name); else await store().set({ [name]: rec });
+            rec.triedAt = Date.now();
+            if (rec.tries >= TRIES && Date.now() - rec.at > KEEP_MS) { await store().remove(name); if (opts.gone) opts.gone(rec); return; }
+            await store().set({ [name]: rec });
+            later();
             return;
           }
-          await store().remove(name);
           console.debug(`[Lex] dict kept: ${String(text || '').length} chars for its chat`);
+          // The words first, then the sound goes: a window closed between the two has them twice, not never.
           if (text) opts.land(rec.key, text);
+          await store().remove(name);
         });
       }
     } catch (e) {
@@ -94,7 +110,7 @@
     } finally { running = false; }
   }
 
-  // o: { ask(rec) → words, land(key, words) }.
+  // o: { ask(rec) → words, land(key, words), gone(rec) — a recording let go without its words }.
   function start(o) {
     const first = !opts;
     opts = o;
