@@ -1987,7 +1987,9 @@
     }
     if (r.kind === 'lex') return { ref: { kind: 'lex', chatKey: String(r.key), title: oneLine((r.chat && r.chat.title) || r.title) || 'Chat' } };
     if (r.kind === 'questions') return { ref: QUESTIONS_REF() };
-    if (r.kind === 'calendar') return { tile: { kind: 'section', ref: { section: 'calendar' } } };
+    // the calendar at its last event — its day and its card, as a press on that event's banner (30.12.2026: the spec named the
+    // section alone, and every press on the row showed the day with no card)
+    if (r.kind === 'calendar') return { tile: { kind: 'section', ref: { section: 'calendar' } }, reveal: calendarAt(r.open) };
     return null;
   }
   // what a row carries, for the check that presses and carries every kind of row (dev-tools/check-blocks-clicks.mjs)
@@ -2279,7 +2281,7 @@
     // A press in Flow: no arrow back (as every row of the feed), the board first where the window has one.
     openCalendar: (open) => {
       calendarRead();
-      const lex = Object.assign({ kind: 'calendar', chatKey: CALENDAR_KEY }, open && typeof open === 'object' ? open : { start: Date.now() });
+      const lex = calendarAt(open);
       boardFirst({ section: 'calendar', reveal: lex }, () => showSection('calendar', { enter: (live) => live.reveal(lex) })
         .catch((e) => console.warn('[wc] flow calendar:', e && e.message)));
     },
@@ -2327,6 +2329,8 @@
   // The row «Calendar» read by its opening (lex_chat_seen with p_open, contract §3): its yellow number and its dot go here at
   // once — the Dock and the chips with them (readHere, readAnswer) — and the write confirms it.
   const CALENDAR_KEY = '__lex_calendar__';
+  // What the calendar is asked to show by its row: the record of its last event (`open` of lex_flow), else the day of today.
+  const calendarAt = (open) => Object.assign({ kind: 'calendar', chatKey: CALENDAR_KEY }, open && typeof open === 'object' ? open : { start: Date.now() });
   function calendarRead() {
     const S = global.LexSection;
     if (S && S.readAnswer) S.readAnswer(CALENDAR_KEY);
@@ -2679,6 +2683,13 @@
     pickOf: (id) => (boardChat ? boardChat.pickOf(id) : null),
     unitDock: (id, ref) => (boardUnit ? boardUnit.dock(id, ref) : null),
     pulled: (sp, id, on, pull) => { WcUI.closeMenu(); if (boardChat) boardChat.pulled(sp, id, on, !!(pull && pull.loud)); },
+    // A section pressed or carried at a thing inside it (the row «Calendar»: the record of its last event): shown there; the row is read.
+    asked: (id, spec) => {
+      const section = spec.tile && spec.tile.ref && spec.tile.ref.section;
+      if (!section || !boardSection) return;
+      if (section === 'calendar') calendarRead();
+      boardSection.show(id, { section, reveal: spec.reveal });
+    },
     headOf: (id, block) => blockHead(id, block),
     menu: (id, anchor) => blockMenu(id, anchor),
     hasMenu: (id, sp) => blockHasMenu(id, sp),

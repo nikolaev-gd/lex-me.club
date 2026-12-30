@@ -29,6 +29,7 @@
 //   mainOf(place)        the main block of a built-in place (People — Messengers …), or null
 //   waitRef()            the chat of «Ждёт тебя» while it has no screen of its own (the feed of questions)
 //   unit, over, whole, live, chatBlock, tileOf, lists, pickOf, unitDock, pulled — the modules of the blocks (as before)
+//   asked(id, spec)      a section opened or carried at a thing inside it (spec.reveal), once its block stands
 //   headOf(id, block)    → { name, face } for a block whose content has no head of its own, or null
 //   menu(id, anchor)     the menu ⋯ of a block; onLayout(), onPaint(), raised(place, on), refused(place, why)
 //   dry()                the carry of the layouts of before is shown, not written (?blocksDry=1, the eye on the owner's account)
@@ -266,7 +267,7 @@
       // The thing stands here already: it moves (its block goes from where it stood); let go on itself — it is lit.
       const there = B().flat(l).find((x) => B().descOf(x).some((k) => B().descOf(block).includes(k)) || x.id === block.id);
       if (there) {
-        if (there.id === target) { b.engine.light(there.id); return true; }
+        if (there.id === target) { b.engine.light(there.id); ask(sp, there.id, spec); return true; }
         block = JSON.parse(JSON.stringify(there));
         delete block.share;
         const left = B().close(l, there.id);
@@ -283,8 +284,11 @@
       if (from && typeof from.leave === 'function') { try { from.leave(); } catch (_) { /* gone */ } }
       if (!record(sp, next, 'Put a block')) { if (B().isChat(block) && deps.pulled) deps.pulled(sp, block.id, false, spec); return false; }
       b.engine.light(block.id);
+      ask(sp, block.id, spec);
       return true;
     }
+    // What is asked for inside a section goes to its block every time, the one that stood already too.
+    const ask = (sp, id, spec) => { if (spec.reveal && sp === place && deps.asked) deps.asked(id, spec); };
     const this_setPath = (id, path) => {
       if (!pathsLater.has(place)) pathsLater.set(place, new Map());
       pathsLater.get(place).set(id, B().cleanPath(path));
@@ -298,7 +302,7 @@
       const b = now();
       if (!b || !b.store.ready || !isOn() || !spec) return null;
       const there = B().standingOf(b.store.layout, spec);
-      if (there) { b.engine.light(there.id); return there.id; }
+      if (there) { b.engine.light(there.id); ask(place, there.id, spec); return there.id; }
       // A press of the sidebar into a list that holds that chat (Messengers, a folder, Agents): it opens inside the list, as
       // a press on its row there — the list stays (Claude opens a chat in the pane in use, never over its list).
       const act = b.store.layout.active;
@@ -317,6 +321,7 @@
       if (B().isChat(block) && deps.pulled) deps.pulled(place, block.id, true, Object.assign({}, spec, { loud: !byHand }));
       if (!record(place, next, how === 'right' ? 'Opened on the right' : how === 'below' ? 'Opened below' : 'Opened')) return null;
       if (how) b.engine.light(block.id);
+      ask(place, block.id, spec);
       return block.id;
     }
 
