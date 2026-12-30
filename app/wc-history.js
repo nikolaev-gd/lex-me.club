@@ -31,6 +31,8 @@
 
   const TAG = '[wc-history]';
   const A = () => global.LexWebAuth;
+  // A failure kept quiet here tells its place (lex-busy.js, «A failure leaves a trace»).
+  const fault = (place, err) => { if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault(place, err); };
 
   // ── Ключ беседы ──────────────────────────────────────────────────────────
   //
@@ -372,7 +374,7 @@
       if (p) return p;
       const h = global.webkit && global.webkit.messageHandlers;
       if (h && (h.lexauth || h.lexhaptics)) return 'ios';
-    } catch (_) {}
+    } catch (_) { /* no shell around the page */ }
     return 'web';
   }
 
@@ -631,7 +633,7 @@
       const all = Object.assign({}, had && typeof had === 'object' ? had : {});
       for (const u of uids) all[u] = Array.isArray(got[u]) ? got[u] : [];
       await copies.keep('lex_turn_steps_of', { p_chat_key: chatKey }, all);
-    }).catch(() => {});
+    }).catch((err) => fault('copies: the steps of a chat not kept', err));
     return stepsWrites;
   }
 
@@ -907,10 +909,12 @@
       return await edge('folder-send', now());
     } catch (err) {
       const D = global.LexDraftBox;
-      if (!folderNoAnswer(err) || !D || typeof D.again !== 'function') throw err;
+      // «Not sent» on the screen is a row of the base too: its status, not its words.
+      if (!folderNoAnswer(err) || !D || typeof D.again !== 'function') { fault('send to a person: refused', err); throw err; }
       console.warn('[wc] folder-send: no answer (' + ((err && err.message) || err) + '), again');
       await new Promise((r) => setTimeout(r, 1000));
-      return D.again(() => edge('folder-send', now()), [3000, 6000], folderNoAnswer);
+      return D.again(() => edge('folder-send', now()), [3000, 6000], folderNoAnswer)
+        .catch((e) => { fault('send to a person: no answer in every try', e); throw e; });
     }
   }
   // A voice message to a person (29.11.2026): a recording of Gennady's voice goes from the chat of a person as a voice
@@ -1071,7 +1075,7 @@
         keepalive: true,
         headers: { 'Content-Type': 'application/json', apikey: A().anonKey(), Authorization: 'Bearer ' + token },
         body: JSON.stringify(body || {}),
-      }).catch(() => {});
+      }).catch(() => { /* the tab is gone: the copy on this device goes at the next opening */ });
       return true;
     } catch (_) { return false; }
   }

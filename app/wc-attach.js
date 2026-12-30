@@ -30,6 +30,12 @@
   'use strict';
 
   const { el, icon, toast } = WcUI;
+  // A failure kept quiet here so that the message goes on tells its place (lex-busy.js, «A failure leaves a trace»).
+  const fault = (place, err, code) => { if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault(place, err, code); };
+  // A file that went nowhere leaves the bucket; one that stayed there is nobody's.
+  const dropFile = (path) => {
+    global.LexFileAttach.webDrop(path).then((gone) => { if (!gone) fault('files: left in the bucket'); }).catch((err) => fault('files: left in the bucket', err));
+  };
 
   const MAX_WIDTH = 1600;
   // The ceiling is on BASE64 CHARACTERS, not on image bytes: 3 MiB of base64 is
@@ -75,7 +81,7 @@
       req.onsuccess = () => {
         const d = req.result;
         d.onclose = () => { dbPromise = null; };
-        d.onversionchange = () => { try { d.close(); } catch (_) {} dbPromise = null; };
+        d.onversionchange = () => { try { d.close(); } catch (_) { /* closed already */ } dbPromise = null; };
         resolve(d);
       };
       req.onerror = () => { dbPromise = null; reject(req.error); };
@@ -90,7 +96,7 @@
       tx.oncomplete = resolve;
       tx.onerror = () => reject(tx.error);
     }));
-    evict().catch(() => {});
+    evict().catch((err) => fault('pictures: the store of this device not trimmed', err));
     return record.key;
   }
 
@@ -433,7 +439,7 @@
     // Still on its way up: the cross stops the upload itself.
     if (f.stop && !f.rec) f.stop.abort();
     // Uploaded already — out of the bucket too: a file that never went with a message is nobody's.
-    if (f.rec && global.LexFileAttach) LexFileAttach.webDrop(f.rec.path).catch(() => {});
+    if (f.rec && global.LexFileAttach) dropFile(f.rec.path);
     paint();
   }
 
@@ -452,7 +458,7 @@
       const up = await F.webPost(f.file, chatKey, { onProgress: (p) => shareOf(f, p), signal: f.stop ? f.stop.signal : undefined });
       if (f.gone) {
         // Taken off while it uploaded: the object the server just wrote goes too.
-        if (up.ok) F.webDrop(up.path).catch(() => {});
+        if (up.ok) dropFile(up.path);
         return null;
       }
       f.busy = false;
@@ -460,6 +466,7 @@
       if (r >= 0) roaming.splice(r, 1);
       if (!up.ok) {
         f.reason = up.reason || 'failed';
+        if (f.reason !== 'aborted') fault('files: not uploaded', null, f.reason);
         if (!f.taken) {
           const i = files.indexOf(f);
           if (i >= 0) files.splice(i, 1);
@@ -983,7 +990,7 @@
     // A field the press held (snapshot with paths) is over — the text went, or was deleted: its files that went nowhere
     // (an order chat) leave the bucket; its pictures stay in this page's store, as any picture that was sent.
     dropHeld(snap) {
-      const drop = (rec) => { if (rec && rec.path && global.LexFileAttach) LexFileAttach.webDrop(rec.path).catch(() => {}); };
+      const drop = (rec) => { if (rec && rec.path && global.LexFileAttach) dropFile(rec.path); };
       for (const f of (snap && Array.isArray(snap.files)) ? snap.files : []) if (f) drop(f.rec);
       for (const e of (snap && Array.isArray(snap.entries)) ? snap.entries : []) if (e && e.wait) e.wait.then(drop, () => {});
     },
@@ -1003,7 +1010,7 @@
       pending.length = 0;
       files.splice(0).forEach((f) => {
         f.gone = true;
-        if (f.rec && global.LexFileAttach) LexFileAttach.webDrop(f.rec.path).catch(() => {});
+        if (f.rec && global.LexFileAttach) dropFile(f.rec.path);
       });
       if (elStrip) { elStrip.replaceChildren(); elStrip.hidden = true; }
     },
@@ -1035,7 +1042,7 @@
       // Кэш — побочный эффект, а не условие ответа. A big file (a video, a sound of a page) is not kept here: the store
       // is for pictures, and a few videos would fill it.
       if (blob.size <= CACHE_MAX_BYTES) {
-        try { await put({ key: path, blob, mime: blob.type || 'image/jpeg', ts: Date.now(), bytes: blob.size }); } catch (_) {}
+        try { await put({ key: path, blob, mime: blob.type || 'image/jpeg', ts: Date.now(), bytes: blob.size }); } catch (err) { fault('pictures: the copy on this device', err); }
       }
       return URL.createObjectURL(blob);
     },
@@ -1044,12 +1051,13 @@
     // { ok:false, reason } — and never throws: a failed upload must not cancel
     // a message that has already been sent.
     async upload(key, chatKey) {
+      const no = (reason, err) => { fault('pictures: not uploaded', err, reason); return { ok: false, reason }; };
       try {
         const rec = await get(key);
-        if (!rec || !rec.blob) return { ok: false, reason: 'no_local_blob' };
+        if (!rec || !rec.blob) return no('no_local_blob');
         const A = global.LexWebAuth;
         const token = A && await A.validToken();
-        if (!token) return { ok: false, reason: 'auth' };
+        if (!token) return no('auth');
         const fd = new FormData();
         fd.append('file', rec.blob, 'file');
         fd.append('meta', JSON.stringify({ kind: 'image', chat_key: chatKey || null }));
@@ -1060,12 +1068,12 @@
         });
         if (!resp.ok) {
           const body = await resp.json().catch(() => null);
-          return { ok: false, reason: (body && body.error) || ('http_' + resp.status) };
+          return no((body && body.error) || ('http_' + resp.status));
         }
         const j = await resp.json().catch(() => null);
-        return (j && j.path) ? { ok: true, path: j.path } : { ok: false, reason: 'bad_response' };
-      } catch (_) {
-        return { ok: false, reason: 'offline' };
+        return (j && j.path) ? { ok: true, path: j.path } : no('bad_response');
+      } catch (err) {
+        return no('offline', err);
       }
     },
 

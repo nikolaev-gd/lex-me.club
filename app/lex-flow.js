@@ -76,6 +76,10 @@
 (function (global) {
   'use strict';
 
+  // What broke while the list went on tells its place (lex-busy.js fault, a row of the base with no words of a chat): a row
+  // that is not drawn is a chat missing from the list, and only the console of that device knew it.
+  const fault = (place, err, code) => { if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault(place, err, code); };
+
   const ALL = 'all';
   // The chip «Waiting» of before (14–15.12.2026): gone, its rows and marks are All's; a chip kept from then is «All».
   const WAITING = 'waiting';
@@ -577,11 +581,11 @@
     const rowsFns = new Set();
     let dirty = false;
     const tellAnswer = () => {
-      for (const fn of [...answerFns]) { try { fn(answer); } catch (e) { console.warn('[flow] answer:', e && e.message); } }
+      for (const fn of [...answerFns]) { try { fn(answer); } catch (e) { console.warn('[flow] answer:', e && e.message); fault('list: told that it was read', e); } }
     };
     // What the rows say may have changed: an answer, a further portion, names given (onRows).
     const tellRows = () => {
-      for (const fn of [...rowsFns]) { try { fn(); } catch (e) { console.warn('[flow] rows:', e && e.message); } }
+      for (const fn of [...rowsFns]) { try { fn(); } catch (e) { console.warn('[flow] rows:', e && e.message); fault('list: told that its rows changed', e); } }
     };
     function repaint() {
       if (active) { dirty = false; paint(); } else dirty = true;
@@ -720,7 +724,7 @@
 
     // ── the lines ───────────────────────────────────────────────────────────────
     const fail = (text) => deps.notify && deps.notify(text);
-    const after = () => { reload().catch(() => {}); if (archiveOpen) readArchived(); };
+    const after = () => { reload().catch(() => { /* told and read again by reload itself */ }); if (archiveOpen) readArchived(); };
     const lexItems = new Map();
     // What the row of a chat of Lex says (`said`: the server's topic, who, words of the row being drawn), for the line of the
     // conversations.
@@ -843,6 +847,7 @@
         return line;
       } catch (e) {
         console.warn('[flow] line:', r && r.kind, e && e.message);
+        fault('list: a row not drawn', e, r && r.kind);
         return null;
       }
     }
@@ -973,7 +978,7 @@
         if (!archiveOpen || want !== filterNow()) return;
         archived = valid(v) ? v.rows.filter((r) => !people() || isPerson(r)) : [];
         paint();
-      }).catch((e) => console.warn('[flow] archive:', e && e.message))
+      }).catch((e) => { console.warn('[flow] archive:', e && e.message); fault('list: the archive not read', e); })
         .finally(() => { archiveReading = null; });
       return archiveReading;
     }
@@ -1187,7 +1192,7 @@
           repaint();
           tellRows();
         })
-        .catch((e) => { moreFailed = true; console.warn('[flow] portion:', e && e.message); })
+        .catch((e) => { moreFailed = true; console.warn('[flow] portion:', e && e.message); fault('list: a further portion not read', e); })
         // A scroll to the end while this portion was read asks again here: no scroll may come after it.
         .finally(() => { moreReading = null; if (nearEnd()) loadMore(); });
       return moreReading;
@@ -1257,6 +1262,7 @@
           chain = got.starts;
         } catch (e) {
           console.warn('[flow] portions again:', e && e.message);
+          fault('list: the portions not read again', e);
           extra = more;
           cur = cursor;
           chain = starts.slice();
@@ -1272,6 +1278,7 @@
         if (sp) sp.fail('read');
         if (wait) wait.fail();
         console.warn('[flow] read:', e && e.message);
+        fault('list: not read', e);
         readAgain();
       }).finally(() => {
         reading = null;

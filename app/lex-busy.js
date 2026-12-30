@@ -433,6 +433,7 @@
   //   LexBusy.speed.configure({ send(rows, { keepalive }) → Promise, screen() → name })   the page's wiring (wc-app.js)
   //   LexBusy.speed.act(name, { at? }) → { visible(), fresh(ok, detail), fail(detail) }    a key action
   //   LexBusy.speed.rows()   the rows waiting (for the checks)
+  //   LexBusy.fault(place, err, code)   a failure a catch kept quiet: its place and kind, below
   const SPEED_FLUSH_MS = 60000;
   const SPEED_TAP_MS = 800;
   const SPEED_ROWS_MAX = 400;     // rows of one call
@@ -655,6 +656,49 @@
       get open() { return !a.over && !a.ending; },
     };
   }
+  // ── A failure leaves a trace (30.12.2026) ────────────────────────────────
+  // fault(place, err, code) — for a catch that keeps the page going: without it nobody could tell later why a message did not go or
+  // why the person was not let in. A row of the recorder: the action `fault`, ok false, its place in detail; it goes the way
+  // of every row — kept on the device while there is no pass (a failed sign-in is told after the next one that works).
+  //   place  a constant of the code, «part: what was being done»: never a key of a chat, a name or a word of the person
+  //   err    told by its kind only — its name, the status of the answer, a message that is itself a code («HTTP 503»,
+  //          RATE_LIMITED); any other text of an error may hold an address with a key or the words of a talk, so it stays
+  //          in the console of this device
+  //   code   what the caller itself knows of it, one word: 'quota', 'offline', 'http_503'
+  // A Stop or a left screen (AbortError) is no failure. One row of a place in FAULT_AGAIN_MS, the times between are counted
+  // into the next; FAULT_HOUR_MAX rows an hour from the page whatever fails — a broken loop does not flood the base.
+  const FAULT_AGAIN_MS = 600000;
+  const FAULT_HOUR_MAX = 30;
+  const FAULT_CODE = /^(?:HTTP [0-9]{3}|[A-Z][A-Z0-9_]{2,40})$/;
+  const FAULT_WORD = /^[a-z][a-z0-9_]{1,40}$/;
+  const faultsSeen = new Map();   // place → { at, more }
+  let faultHour = { at: -1e12, rows: 0 };
+  function fault(place, err, code) {
+    try {
+      // A chat in a tile is a frame of the page: the window counts for all its frames.
+      const up = speedHub && global.top.LexBusy.fault;
+      if (typeof up === 'function') { up(place, err, code); return; }
+      if (err && err.name === 'AbortError') return;
+      const where = String(place || '').slice(0, 80);
+      const t = Date.now();
+      const seen = faultsSeen.get(where);
+      if (seen && t - seen.at < FAULT_AGAIN_MS) { seen.more += 1; return; }
+      if (t - faultHour.at >= 3600000) faultHour = { at: t, rows: 0 };
+      if (faultHour.rows >= FAULT_HOUR_MAX) return;
+      faultHour.rows += 1;
+      faultsSeen.set(where, { at: t, more: 0 });
+      console.warn('[lex] fault', where, err === undefined ? '' : err);
+      const detail = { place: where, net: netNow() };
+      const text = String((err && err.message) || (typeof err === 'string' ? err : ''));
+      if (err && err.name) detail.error = String(err.name).slice(0, 40);
+      if (err && Number.isFinite(err.status)) detail.status = err.status;
+      if (FAULT_WORD.test(String(code || ''))) detail.code = String(code);
+      else if (FAULT_CODE.test(text)) detail.code = text;
+      if (seen && seen.more) detail.more = seen.more;
+      addRow(Object.assign(baseRow('act'), { name: 'fault', visible_ms: null, fresh_ms: null, ok: false, detail, rids: [] }));
+    } catch (_) { /* the trace itself must never stop the page */ }
+  }
+
   function loadKept() {
     try { const v = JSON.parse(global.localStorage.getItem(SPEED_STORE) || '[]'); return Array.isArray(v) ? v : []; } catch (_) { return []; }
   }
@@ -898,6 +942,7 @@
     onWord(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     thinkSign,
     speed: speedApi,
+    fault,
     WORDS,
     // For the tests (dev-tools/test-lex-busy.mjs, check-lex-busy.mjs).
     _: { controlOf, DELAY_MS, MIN_SHOW_MS, GRACE_MS, MIN_WORD_MS, DONE_MS, ARM_MS, LEX_URL, QUIET_URL, QUIET_TYPE },

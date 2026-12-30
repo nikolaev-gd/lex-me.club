@@ -57,6 +57,10 @@
 (function (global) {
   'use strict';
 
+  // What broke while the board went on tells its place (lex-busy.js fault, a row of the base): a block that is not drawn is an
+  // empty place on his screen, a layout that is not written comes back at the next opening.
+  const fault = (place, err, code) => { if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault(place, err, code); };
+
   const GAP = 8;              // between the blocks and round them (the sash is the gap itself)
   const MIN_W = 240;
   const MIN_H = 160;
@@ -1057,7 +1061,7 @@
         } else if (w.head) { w.head.remove(); w.head = null; w.wrap.classList.remove('has-head'); }
         w.wrap.classList.toggle('is-list', !!(o.listy && o.listy(b)));
         let node = null;
-        try { node = o.render ? o.render(b.id, dimsOf(info ? { w: box.w, h: box.h - 56 } : box), b) : null; } catch (e) { console.warn('[blocks] render:', b.id, e && e.message); }
+        try { node = o.render ? o.render(b.id, dimsOf(info ? { w: box.w, h: box.h - 56 } : box), b) : null; } catch (e) { console.warn('[blocks] render:', b.id, e && e.message); fault('board: a block not drawn', e, b.kind); }
         if (node !== w.node) {
           if (node) w.body.replaceChildren(node); else w.body.replaceChildren();
           w.node = node;
@@ -1396,7 +1400,7 @@
       if (w.sig !== sig || !w.node) {
         w.sig = sig;
         let node = null;
-        try { node = o.render ? o.render(CORNER, dimsOf(box), b) : null; } catch (e) { console.warn('[blocks] lex:', e && e.message); }
+        try { node = o.render ? o.render(CORNER, dimsOf(box), b) : null; } catch (e) { console.warn('[blocks] lex:', e && e.message); fault('board: the corner of Lex not drawn', e); }
         if (node !== w.node) { if (node) w.body.replaceChildren(node); else w.body.replaceChildren(); w.node = node; }
       }
     }
@@ -1538,7 +1542,7 @@
       const M = global.LexBlocksMigrate;
       if (!M || !M.plan) return;
       let p = null;
-      try { p = await M.plan(readFresh, place); } catch (e) { console.warn('[blocks] carry:', e && e.message); return; }
+      try { p = await M.plan(readFresh, place); } catch (e) { console.warn('[blocks] carry:', e && e.message); fault('board: the layout of before not carried', e); return; }
       if (!p || stored) return;
       if (p.refusal) {
         console.warn(`[blocks] the layout of ${place} was not carried: ${p.refusal}`);
@@ -1574,6 +1578,7 @@
         isReady();
       }, (e) => {
         console.warn('[blocks] layout read:', e && e.message);
+        fault('board: its layout not read', e);
         if (!ready && fails < 3) { fails += 1; setTimeout(() => { if (!ready) load().catch(() => null); }, 800 * fails); } else isReady();
         throw e;
       }).finally(() => { reading = null; });
@@ -1586,7 +1591,7 @@
       putting = Promise.resolve(o.put({ p_space: key, p_layout: d.layout, p_label: d.label || '', p_by: by })).then((v) => {
         if (dirty === d) dirty = null;
         if (v && typeof v === 'object' && v.rev != null) { stored = true; rev = Number(v.rev) || rev; }
-      }, (e) => { console.warn('[blocks] layout write:', e && e.message); if (dirty === d) dirty = null; })
+      }, (e) => { console.warn('[blocks] layout write:', e && e.message); fault('board: its layout not written', e); if (dirty === d) dirty = null; })
         .finally(() => { putting = null; if (dirty && dirty !== d) flush(); });
       return putting;
     }

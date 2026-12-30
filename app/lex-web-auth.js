@@ -89,22 +89,39 @@
     };
   }
 
+  // «IT DID NOT LET ME IN» LEAVES A TRACE (lex-busy.js, «A failure leaves a trace»): what was being done, the status and the
+  // code of the server's answer — never the address, the password or the server's text. The row waits on this device and
+  // goes to the base after the sign-in that works: without a pass there is nobody to take it.
+  const fault = (place, err, code) => { if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault(place, err, code); return err; };
+  const WHAT = {
+    '/token?grant_type=password': 'sign in: the password',
+    '/token?grant_type=refresh_token': 'sign in: the pass renewed',
+    '/verify': 'sign in: the code',
+    '/resend': 'sign up: the code once more',
+    '/recover': 'password: the code asked for',
+    '/logout?scope=local': 'sign out: told to the server',
+  };
+
   async function gotrue(path, body, bearer) {
-    const resp = await fetch(URL_BASE + '/auth/v1' + path, {
-      method: 'POST',
-      headers: {
-        apikey: KEY,
-        'Content-Type': 'application/json',
-        ...(bearer ? { Authorization: 'Bearer ' + bearer } : {}),
-      },
-      body: body ? JSON.stringify(body) : undefined,
-    });
+    const what = WHAT[path] || 'sign in';
+    let resp;
+    try {
+      resp = await fetch(URL_BASE + '/auth/v1' + path, {
+        method: 'POST',
+        headers: {
+          apikey: KEY,
+          'Content-Type': 'application/json',
+          ...(bearer ? { Authorization: 'Bearer ' + bearer } : {}),
+        },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+    } catch (err) { throw fault(what, err); }
     const json = await resp.json().catch(() => ({}));
     if (!resp.ok) {
       const err = new Error(json.msg || json.error_description || json.error_code
         || json.error || json.message || ('HTTP ' + resp.status));
       err.status = resp.status;
-      throw err;
+      throw fault(what, err, json.error_code || json.error);
     }
     return json;
   }
@@ -127,8 +144,9 @@
       method: 'POST',
       headers: { apikey: KEY, 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password }),
-    });
+    }).catch((err) => { throw fault('sign up', err); });
     const json = await resp.json().catch(() => ({}));
+    if (!resp.ok) fault('sign up', { status: resp.status }, json.error === 'EMAIL_TAKEN' ? 'email_taken' : json.error);
     if (resp.status === 409 || json.error === 'EMAIL_TAKEN') throw new Error('EMAIL_TAKEN');
     if (resp.status === 429) throw new Error('RATE_LIMITED');
     if (!resp.ok) throw new Error(json.error || ('HTTP ' + resp.status));
@@ -142,7 +160,7 @@
   async function confirmSignup(email, token) {
     const json = await gotrue('/verify', { type: 'signup', email, token });
     const s = fromToken(json);
-    if (!s.access_token) throw new Error('VERIFY_NO_SESSION');
+    if (!s.access_token) throw fault('sign in: the code', new Error('VERIFY_NO_SESSION'));
     write(s);
     return s;
   }
@@ -167,9 +185,10 @@
       method: 'PUT',
       headers: { apikey: KEY, 'Content-Type': 'application/json', Authorization: 'Bearer ' + accessToken },
       body: JSON.stringify({ password }),
-    });
+    }).catch((err) => { throw fault('password: the new one', err); });
     const json = await resp.json().catch(() => ({}));
     if (!resp.ok) {
+      fault('password: the new one', { status: resp.status }, json.error_code || json.error);
       throw new Error(json.msg || json.error_description || json.error_code
         || json.error || json.message || ('HTTP ' + resp.status));
     }
@@ -181,7 +200,7 @@
   async function recoverConfirm(email, token, password) {
     const json = await gotrue('/verify', { type: 'recovery', email, token });
     const s = fromToken(json);
-    if (!s.access_token) throw new Error('VERIFY_NO_SESSION');
+    if (!s.access_token) throw fault('password: the code', new Error('VERIFY_NO_SESSION'));
     await updatePassword(s.access_token, password);
     write(s);
     return s;
@@ -233,16 +252,19 @@
         if (!res || !res.ok || !res.hash) {
           // `error: null` при `ok: false` — это «человек нажал Отмена».
           // Отменённый вход не ошибка, и краснеть на него нельзя.
+          if (res && res.error) fault('sign in: Google', null, 'refused');
           resolve({ ok: false, cancelled: !(res && res.error), error: res && res.error });
           return;
         }
         const s = adoptFragment(res.hash);
+        if (!s) fault('sign in: Google', null, 'no_pass');
         resolve({ ok: !!s, error: s ? null : 'в ответе не было токена' });
       };
       try {
         bridge.postMessage({ action: 'google', url: authorizeUrl(NATIVE_SCHEME + '://auth') });
       } catch (err) {
         global.__lexAuthResult = null;
+        fault('sign in: Google', err);
         resolve({ ok: false, error: String((err && err.message) || err) });
       }
     });
@@ -256,8 +278,8 @@
     if (!hash) return null;
     const s = adoptFragment(hash);
     if (s) {
-      try { history.replaceState(null, '', global.location.pathname + global.location.search); } catch (_) {}
-    }
+      try { history.replaceState(null, '', global.location.pathname + global.location.search); } catch (_) { /* the address stays as it is */ }
+    } else if (/(?:^|&)error(?:_code)?=/.test(hash)) fault('sign in: Google', null, new URLSearchParams(hash).get('error_code') || new URLSearchParams(hash).get('error'));
     return s;
   }
 
@@ -350,6 +372,7 @@
         unpause();
         return alive(now) ? now : null;
       }
+      fault('signed out: the server refused the pass', err);
       write(null);
       return null;
     }
@@ -371,7 +394,7 @@
     // would sign the user out of every device they own, which is not what
     // "выйти" on one page means.
     if (s && s.access_token) {
-      try { await gotrue('/logout?scope=local', null, s.access_token); } catch (_) {}
+      try { await gotrue('/logout?scope=local', null, s.access_token); } catch (_) { /* told in gotrue; this device is signed out anyway */ }
     }
     write(null);
   }

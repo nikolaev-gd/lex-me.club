@@ -209,7 +209,7 @@
         if (it.disabled || typeof it.run !== 'function') return;
         if (!it.confirm) { close(); it.run(); return; }
         let ok = false;
-        try { ok = !!(await it.run()); } catch (_) { ok = false; }
+        try { ok = !!(await it.run()); } catch (err) { ok = false; if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault('menu of Send: an item did not do its work', err); }
         if (!ok) { close(); return; }
         const ic = b.querySelector('.lex-sl-menu-icon');
         if (ic) ic.replaceChildren(icon('check', 16, 2.4));
@@ -475,7 +475,7 @@
         scrim.remove();
         sheet.remove();
         document.removeEventListener('keydown', onKey, true);
-        try { if (back && back.focus) back.focus({ preventScroll: true }); } catch (_) {}
+        try { if (back && back.focus) back.focus({ preventScroll: true }); } catch (_) { /* what was in focus is gone */ }
         resolve(v);
       };
       const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); finish(null); } };

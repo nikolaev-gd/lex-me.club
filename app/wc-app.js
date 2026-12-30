@@ -10672,6 +10672,7 @@
   // does not reload again and again; it takes the next stamp.
   const RELOAD_KEY = 'lexPageReloadFor';
   let pageTaking = false;
+  let pageAhead = '';   // the version whose files were asked for while the window was busy: once for a version
   // A turn goes or waits in the queue in any chat of the account (06.12.2026: at 01:25 a reload 21 s into a wait cut the
   // turn out of the queue): the page waits for its end. The open chat's own stream is WcThread.isStreaming; a turn in
   // another chat, in another window or on another device is LexSection's map of the chats where Lex works or waits.
@@ -10713,7 +10714,13 @@
     try { tried = sessionStorage.getItem(RELOAD_KEY) || ''; } catch (_) { /* no storage */ }
     if (tried === pageNewStamp) { pageNewStamp = null; return; }
     if (pageTaking) return;
-    if (busy()) { if (pressed) toast('Lex will update when this ends'); pageOffer.waits(); return; }
+    if (busy()) {
+      if (pressed) toast('Lex will update when this ends');
+      // Its files come to the device meanwhile: the end of the work, or «Update», takes the page at once, not after a load.
+      if (pageAhead !== pageNewStamp) { pageAhead = pageNewStamp; pageOnDevice(pageNewStamp).catch(() => {}); }
+      pageOffer.waits();
+      return;
+    }
     const take = async () => {
       if (pageTaking || !pageNewStamp || pageNewStamp === builtStamp() || busy()) return;
       pageTaking = true;

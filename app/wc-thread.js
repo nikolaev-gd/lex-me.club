@@ -6,6 +6,8 @@
   'use strict';
 
   const { el, toast } = WcUI;
+  // A failure kept quiet here tells its place (lex-busy.js, «A failure leaves a trace»).
+  const fault = (place, err) => { if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault(place, err); };
 
   let elThread, elTurns, elEmpty, elJump;
   // Where the reader was before a press on a quote took him to the message (showTurn with back), or null.
@@ -617,7 +619,7 @@
     if (filesNode) {
       parts.push(filesNode);
       // Kept on the node: a bubble drawn again (a preset's line, a pick) keeps its files.
-      try { parts[parts.length - 1].dataset.files = JSON.stringify(fileList); } catch (_) {}
+      try { parts[parts.length - 1].dataset.files = JSON.stringify(fileList); } catch (err) { fault('feed: the files kept on the bubble', err); }
     }
     // A picture or a file without words is a message without a bubble (as in Telegram).
     if (String(text || '').trim() || !parts.length) parts.push(bubble);
@@ -1491,7 +1493,7 @@
       const t = elTurns.querySelector(`:scope > .wc-turn-assistant[data-uid="${CSS.escape(uid)}"]`);
       if (t && !t.classList.contains('is-streaming')) setSteps(t, rows, false);
       else if (t && following) { const w = works.get(t); if (w) WcLane.change('steps', () => w.set(rows, { running: true, texted: true })); }
-    }).catch(() => {});
+    }).catch((err) => fault('feed: the steps of a helper not read', err));
   }
   // still — an answer of a still copy (dressStill): of another chat than the one open here, a chat of the model.
   function workOf(turn, make, still) {
@@ -1557,7 +1559,7 @@
       if (rows && rows.length && w && entry.turn.classList.contains('is-streaming')) {
         WcLane.change('steps', () => w.set(rows, { running: true, texted: !!entry.text }));
       }
-    }).catch(() => {}).finally(() => {
+    }).catch((err) => fault('feed: the steps of an answer not read', err)).finally(() => {
       entry.followReading = false;
       if (entry.followAgain) { entry.followAgain = false; readFollowed(entry); }
     });
@@ -3326,7 +3328,7 @@
       if (!old || !global.LexMessage || !global.LexFileAttach) return;
       const node = global.LexMessage.files(files, global.LexFileAttach.webIo, { free: true });
       if (!node) return;
-      try { node.dataset.files = JSON.stringify(files); } catch (_) {}
+      try { node.dataset.files = JSON.stringify(files); } catch (err) { fault('feed: the files kept on the bubble', err); }
       old.replaceWith(node);
     },
     // Back in the chat of a message still waiting for its files: the same bubble at the end of the chat again.

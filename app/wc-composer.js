@@ -47,6 +47,8 @@
   'use strict';
 
   const { menu, toast } = WcUI;
+  // A failure kept quiet here so that the field goes on tells its place (lex-busy.js, «A failure leaves a trace»).
+  const fault = (place, err) => { if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault(place, err); };
 
   let elForm, elInput, elSend, elVoice, elMic, elPlus, elNote;
   let hooks = {};
@@ -63,7 +65,7 @@
   // moment its microphone was pressed (they come after Stop; the draft keeps when it was begun, LexDrafts.began).
   function changed(began) {
     if (typeof hooks.onFieldChange === 'function') {
-      try { hooks.onFieldChange(elInput.value, { began }); } catch (e) { console.warn('[wc-composer] field:', e && e.message); }
+      try { hooks.onFieldChange(elInput.value, { began }); } catch (e) { console.warn('[wc-composer] field:', e && e.message); fault('draft: the words of the field', e); }
     }
   }
   let streaming = false;
@@ -628,7 +630,7 @@
   // is due.
   let wasBegun = false;
   function prepareSend() {
-    try { WcBus.call('WC_PREPARE', {}).catch(() => {}); } catch (_) { /* no backend on this page */ }
+    try { WcBus.call('WC_PREPARE', {}).catch(() => { /* made ahead: the send makes its own (wc-backend.js tells why) */ }); } catch (_) { /* no backend on this page */ }
   }
 
   // The dictation: words into the field, no voice kept (a voice message is startVoice).
@@ -1190,7 +1192,7 @@
       changed(home.began);
       if (focus) elInput.focus();
       // Каретка в конец, иначе следующая буква встанет посреди фразы.
-      try { elInput.setSelectionRange(elInput.value.length, elInput.value.length); } catch (_) {}
+      try { elInput.setSelectionRange(elInput.value.length, elInput.value.length); } catch (_) { /* a field off the screen takes no caret */ }
       // A field taller than its cap scrolls: the newest words are in sight, not
       // the first lines (the caret moved by script does not scroll it).
       elInput.scrollTop = elInput.scrollHeight;
@@ -1550,7 +1552,7 @@
         try { tm = hooks.textModel && hooks.textModel(); } catch (_) { tm = null; }
         const items = global.LexComposer.plusItems(partsNow(), {
           attached: att,
-          open: (url) => { try { window.open(url, '_blank', 'noopener'); } catch (_) {} },
+          open: (url) => { try { window.open(url, '_blank', 'noopener'); } catch (_) { /* the browser gives no window */ } },
           image: () => hooks.onAttach(),
           file: hooks.onAttachFile ? () => hooks.onAttachFile() : null,
           model: tm,
@@ -1587,7 +1589,7 @@
       // сейчас, если его ещё нет (wc-voice.js warmDirect; без прямого режима
       // ничего не спрашивается).
       elVoice.addEventListener('pointerenter', () => {
-        try { if (global.WcVoice && typeof global.WcVoice.warmDirect === 'function') global.WcVoice.warmDirect(null, 0); } catch (_) {}
+        try { if (global.WcVoice && typeof global.WcVoice.warmDirect === 'function') global.WcVoice.warmDirect(null, 0); } catch (err) { fault('voice: its recipe ahead', err); }
       });
 
       autoGrow();

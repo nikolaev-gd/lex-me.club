@@ -321,7 +321,11 @@
       f.uncover = setTimeout(() => reveal(f), UNCOVER_MS);
     }
 
-    function urlFor(ref) { const u = d.urlOf(ref); return u ? `${u}${u.includes('?') ? '&' : '?'}embed=1` : null; }
+    // `v` — the build of this page (WC_BUILD): the frame is a document of its own, and the site lets a document lie in the
+    // browser's cache for ten minutes. Without the mark a chat of the board opened right after a new version came would be the
+    // page of before (30.12.2026: the Mac app takes a new version from the cache). A stand has no build and no mark.
+    const stamped = (u) => (u && global.WC_BUILD && global.WC_BUILD.stamp ? `${u}&v=${encodeURIComponent(global.WC_BUILD.stamp)}` : u);
+    function urlFor(ref) { const u = d.urlOf(ref); return u ? stamped(`${u}${u.includes('?') ? '&' : '?'}embed=1`) : null; }
     const chatOf = (ref) => (global.LexBlocks && LexBlocks.refKey ? LexBlocks.refKey(ref) : String((ref && ref.chatKey) || ''));
     const idOf = (ref) => chatOf(ref) || JSON.stringify(ref || {});
     const quietUrl = (u, quiet) => (u && quiet ? `${u}&quiet=1` : u);
@@ -470,7 +474,7 @@
       idle(() => {
         if ((spare && Date.now() - spare.at < SPARE_OLD_MS) || document.visibilityState === 'hidden' || !d.on()) return;
         letSpareGo();
-        const f = newFrame(d.spareUrl(), null);
+        const f = newFrame(stamped(d.spareUrl()), null);
         spare = f;
         dress(f);
         f.el.src = f.url;

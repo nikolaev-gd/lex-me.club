@@ -41,6 +41,13 @@
 
   if (global.LexTeacherCore) return;
 
+  // A listener that broke must not break the answer: the stream goes on, and what broke tells its place (lex-busy.js, «A
+  // failure leaves a trace»). The worker of the extension has no recorder: there the console alone has it.
+  const fault = (place, err) => {
+    if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault(place, err);
+    else console.warn('[lex] fault', place, err);
+  };
+
   const REQUIRED = ["TAG", "LXT", "emit", "keepAlive", "hasSecrets", "inflightStreams", "lastClickByTab", "ANTHROPIC_API_KEY", "GOOGLE_API_KEY", "DEFAULT_API_KEY", "getApiKey", "lexSbUrl", "lexAnonKey", "OPENAI_URL", "OPENAI_RESPONSES_URL", "OPENAI_CONVERSATIONS_URL", "ANTHROPIC_URL", "GOOGLE_URL_TMPL", "GOOGLE_INTERACTIONS_URL", "MODEL_REGISTRY", "authValidToken", "getActiveChatPrompt", "upsertPrompt", "addWordClick", "updateWordClick", "recordAnyCall", "logTextCallRequest", "logTextCallResponse", "replaceTextCallRequestBody", "buildIoResponse", "extractEffectiveCallParams", "lexNotifyBalanceMaybeChanged", "logContextTrace", "resolvePageType", "resolveCallSessionId", "ensureSessionForTab", "ensureStandaloneSessionForTab", "forgetSessionId", "forgetStandaloneSessionId", "extractRealVideoId"];
 
   function create(deps) {
@@ -145,14 +152,14 @@
           // Lossless raw-frame tap for the text_call_io log. Fires for EVERY frame
           // (incl. data-less keepalives) so nothing slips past the JSON parse.
           // Fire-and-forget — a collector fault must never break streaming.
-          if (onRawFrame) { try { onRawFrame({ event: eventName, data: dataStr }); } catch (e) {} }
+          if (onRawFrame) { try { onRawFrame({ event: eventName, data: dataStr }); } catch (e) { fault('answer: the log of its frames', e); } }
           if (dataParts.length === 0) continue;
           // Свой кадр сервера, не поставщика: вопрос из выбранных слов в том
           // виде, в каком его прочитал учитель. Адаптерам поставщиков он не
           // отдаётся — их разбор его не знает.
           if (eventName === 'lex_proxy_turn') {
             const cb = response && response.__lexOnServerTurn;
-            if (typeof cb === 'function') { try { cb(JSON.parse(dataStr)); } catch (e) {} }
+            if (typeof cb === 'function') { try { cb(JSON.parse(dataStr)); } catch (e) { fault(`answer: the frame ${eventName}`, e); } }
             continue;
           }
           // Свой кадр сервера: итоговое тело запроса — то, что ушло поставщику
@@ -162,7 +169,7 @@
           // разработчику.
           if (eventName === 'lex_proxy_request') {
             const cb = response && response.__lexOnServerRequest;
-            if (typeof cb === 'function') { try { cb(JSON.parse(dataStr)); } catch (e) {} }
+            if (typeof cb === 'function') { try { cb(JSON.parse(dataStr)); } catch (e) { fault(`answer: the frame ${eventName}`, e); } }
             continue;
           }
           // Свой кадр сервера: модель работает с базой Extended Mind — позвала её
@@ -170,7 +177,7 @@
           // Адаптерам поставщиков не отдаётся: это не слова ответа.
           if (eventName === 'lex_proxy_tool') {
             const cb = response && response.__lexOnServerTool;
-            if (typeof cb === 'function') { try { cb(JSON.parse(dataStr)); } catch (e) {} }
+            if (typeof cb === 'function') { try { cb(JSON.parse(dataStr)); } catch (e) { fault(`answer: the frame ${eventName}`, e); } }
             continue;
           }
           // Own frames of the server (06.12.2026): a helper of a turn of Claude Code (a subagent of its call of Agent) —
@@ -181,31 +188,31 @@
           // The words of the thinking (lex_proxy_thought { id, d }, 16.12.2026): under «Думал N с».
           if (eventName === 'lex_proxy_thought') {
             const cb = response && response.__lexOnServerThought;
-            if (typeof cb === 'function') { try { cb(JSON.parse(dataStr)); } catch (e) {} }
+            if (typeof cb === 'function') { try { cb(JSON.parse(dataStr)); } catch (e) { fault(`answer: the frame ${eventName}`, e); } }
             continue;
           }
           if (eventName === 'lex_proxy_plan') {
             const cb = response && response.__lexOnServerPlan;
-            if (typeof cb === 'function') { try { cb(JSON.parse(dataStr)); } catch (e) {} }
+            if (typeof cb === 'function') { try { cb(JSON.parse(dataStr)); } catch (e) { fault(`answer: the frame ${eventName}`, e); } }
             continue;
           }
           if (eventName === 'lex_proxy_helper' || eventName === 'lex_proxy_helper_step') {
             const cb = response && response.__lexOnServerHelper;
-            if (typeof cb === 'function') { try { cb(eventName === 'lex_proxy_helper' ? 'helper' : 'step', JSON.parse(dataStr)); } catch (e) {} }
+            if (typeof cb === 'function') { try { cb(eventName === 'lex_proxy_helper' ? 'helper' : 'step', JSON.parse(dataStr)); } catch (e) { fault(`answer: the frame ${eventName}`, e); } }
             continue;
           }
           // Own frame of the server: the model's thinking began ({ phase: 'start' }) or ended
           // ({ phase: 'done', ms }) — _shared/think-span.ts. Not words of the answer: the adapters never see it.
           if (eventName === 'lex_proxy_think') {
             const cb = response && response.__lexOnServerThink;
-            if (typeof cb === 'function') { try { cb(JSON.parse(dataStr)); } catch (e) {} }
+            if (typeof cb === 'function') { try { cb(JSON.parse(dataStr)); } catch (e) { fault(`answer: the frame ${eventName}`, e); } }
             continue;
           }
           // Свой кадр сервера: цена шага Claude Code по ценам API, пока он идёт
           // ({ usd, calls }, растёт). Адаптерам не отдаётся: это не слова ответа.
           if (eventName === 'lex_proxy_cost') {
             const cb = response && response.__lexOnServerCost;
-            if (typeof cb === 'function') { try { cb(JSON.parse(dataStr)); } catch (e) {} }
+            if (typeof cb === 'function') { try { cb(JSON.parse(dataStr)); } catch (e) { fault(`answer: the frame ${eventName}`, e); } }
             continue;
           }
           // Завершающий кадр сервера нужен и адаптерам (цена, часы), поэтому он
@@ -215,26 +222,26 @@
           // ({ ops, split, fromUid, answerUid, questions }, chat_queue.sql) — the words from now on are a new answer.
           if (eventName === 'lex_proxy_took') {
             const cb = response && response.__lexOnServerTook;
-            if (typeof cb === 'function') { try { cb(JSON.parse(dataStr)); } catch (e) {} }
+            if (typeof cb === 'function') { try { cb(JSON.parse(dataStr)); } catch (e) { fault(`answer: the frame ${eventName}`, e); } }
             continue;
           }
           // Own frames of the server: the turn waits in the queue for a free place ({ since, word }, again every 10 s)
           // and its wait is over (lex_proxy_go) — 2026-12-05, «a queue, never a refusal». Not words of the answer.
           if (eventName === 'lex_proxy_wait' || eventName === 'lex_proxy_go') {
             const cb = response && response.__lexOnServerWait;
-            if (typeof cb === 'function') { try { cb(eventName === 'lex_proxy_wait', JSON.parse(dataStr || '{}')); } catch (e) {} }
+            if (typeof cb === 'function') { try { cb(eventName === 'lex_proxy_wait', JSON.parse(dataStr || '{}')); } catch (e) { fault(`answer: the frame ${eventName}`, e); } }
             continue;
           }
           // Own frame of the server: the Mac starts Claude Code for this turn now ({ on: true }, a cold start of 3–5 s) and the
           // model began its work ({ on: false }; may never come — the first step or word ends it too). 16.12.2026.
           if (eventName === 'lex_proxy_boot') {
             const cb = response && response.__lexOnServerBoot;
-            if (typeof cb === 'function') { try { cb(JSON.parse(dataStr || '{}')); } catch (e) {} }
+            if (typeof cb === 'function') { try { cb(JSON.parse(dataStr || '{}')); } catch (e) { fault(`answer: the frame ${eventName}`, e); } }
             continue;
           }
           if (eventName === 'lex_proxy_done') {
             const cb = response && response.__lexOnServerDone;
-            if (typeof cb === 'function') { try { cb(JSON.parse(dataStr)); } catch (e) {} }
+            if (typeof cb === 'function') { try { cb(JSON.parse(dataStr)); } catch (e) { fault(`answer: the frame ${eventName}`, e); } }
           }
           onEvent({ event: eventName, data: dataStr });
         }
@@ -272,7 +279,7 @@
       const dec = new TextDecoder();
       const enc = new TextEncoder();
       let buf = '';
-      const wait = (on, d) => { try { if (proxy && typeof proxy.onServerWait === 'function') proxy.onServerWait(on, d || {}); } catch (_) {} };
+      const wait = (on, d) => { try { if (proxy && typeof proxy.onServerWait === 'function') proxy.onServerWait(on, d || {}); } catch (err) { fault('answer: told that it waits in the queue', err); } };
       const step = () => reader.read().then(({ done, value }) => {
         if (done) throw new Error('the server closed the line while the turn waited in the queue');
         buf += dec.decode(value, { stream: true });
@@ -290,7 +297,7 @@
           try { d = JSON.parse(data.join('\n') || '{}'); } catch (_) { d = {}; }
           if (ev === 'lex_proxy_wait') { wait(true, d); continue; }
           // the start of Claude Code may be told before the head too (16.12.2026)
-          if (ev === 'lex_proxy_boot') { try { if (proxy && typeof proxy.onServerBoot === 'function') proxy.onServerBoot(d); } catch (_) {} continue; }
+          if (ev === 'lex_proxy_boot') { try { if (proxy && typeof proxy.onServerBoot === 'function') proxy.onServerBoot(d); } catch (err) { fault('answer: told that Claude Code starts', err); } continue; }
           if (ev !== 'lex_proxy_head') continue;
           wait(false, {});
           const rest = buf;
@@ -345,13 +352,13 @@
         // answer, no stream follows; the caller learns it by onQueued and the request ends here, with no answer.
         if (resp.status === 202 && proxy && proxy.meta && proxy.meta.queue === true) {
           return resp.json().catch(() => ({})).then((d) => {
-            try { if (typeof proxy.onQueued === 'function') proxy.onQueued(d || {}); } catch (_) {}
+            try { if (typeof proxy.onQueued === 'function') proxy.onQueued(d || {}); } catch (err) { fault('send: told that the message waits', err); }
             const err = new Error('queued');
             err.lexQueued = true;
             throw err;
           });
         }
-        try { if (proxy && typeof proxy.onHeaders === 'function') proxy.onHeaders(resp.headers, resp.status); } catch (_) {}
+        try { if (proxy && typeof proxy.onHeaders === 'function') proxy.onHeaders(resp.headers, resp.status); } catch (err) { fault('answer: its headers', err); }
         // Приёмник кадра lex_proxy_turn — вопроса из выбранных слов, собранного
         // сервером. Кадр читает readSSEStream, общий для всех адаптеров; ручка
         // едет на самом ответе, чтобы адаптерам не пришлось её передавать.
@@ -2685,7 +2692,7 @@
         };
         proxy.onHeaders = (h, status) => {
           let led = false;
-          try { led = String(h && h.get && h.get('x-lex-server-turn')) === '1'; } catch (_) {}
+          try { led = String(h && h.get && h.get('x-lex-server-turn')) === '1'; } catch (_) { /* no headers to read: not led */ }
           emit(tabId, {
             type: 'STREAM_SERVER_TURN',
             requestId,

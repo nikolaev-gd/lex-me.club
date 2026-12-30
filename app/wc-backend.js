@@ -35,6 +35,13 @@
 
   const TAG = '[wc]';
   const A = global.LexWebAuth;
+  // A failure kept quiet here so that the page goes on tells its place (lex-busy.js, «A failure leaves a trace»).
+  const fault = (place, err, code) => { if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault(place, err, code); };
+  // The red line under a question to Lex is a row of the base too: the status of the refusal or the kind of the end, never its
+  // words. An end with no word on its status came before the request: no model, no pass. The person's own Stop is not here.
+  const notAnswered = (msg, code) => fault('send: the question to Lex not answered',
+    { name: msg.timeout ? 'TimeoutError' : 'Error', status: msg.httpStatus, message: msg.error },
+    code || ('httpStatus' in msg ? '' : 'before_the_request'));
 
   // The core's session helpers require a NUMBER as the stream target
   // (resolveCallSessionId returns null for anything else, and llm-proxy then
@@ -134,12 +141,14 @@
       if (fate && msg.type === 'STREAM_ERROR' && isBreak(msg)) {
         followAfterBreak(msg.requestId, msg).catch((err) => {
           console.warn(TAG, 'after a break:', err && err.message);
+          fault('answer: followed after a break', err);
           turnFates.delete(msg.requestId);
           WcBus.broadcast(msg);
         });
         return;
       }
       if (msg && (msg.type === 'STREAM_DONE' || msg.type === 'STREAM_ERROR')) {
+        if (msg.type === 'STREAM_ERROR') notAnswered(msg);
         // The answer ended here: a reading of the chat made a moment before its end does not draw it as going on.
         if (msg.type === 'STREAM_DONE' && global.LexStop) global.LexStop.turns.end(serverOps.get(msg.requestId) || pressOps.get(msg.requestId));
         stoppedByUser.delete(msg.requestId);
@@ -429,10 +438,10 @@
     if (!out || out.ok !== true || !out.scopes) return { ok: false };
     if (withReact && Array.isArray(out.react)) {
       if (global.LexMessage && global.LexMessage.reactOrder) global.LexMessage.reactOrder(out.react, { server: true });
-      WcStore.set({ [REACT_ORDER_KEY]: out.react }).catch(() => {});
+      WcStore.set({ [REACT_ORDER_KEY]: out.react }).catch((err) => fault('reactions: their order kept on the device', err));
     }
     // The old cell of the order chats on this device: nobody reads it now.
-    WcStore.removeQuiet(['activeModelId_profi']).catch(() => {});
+    WcStore.removeQuiet(['activeModelId_profi']).catch(() => { /* it may stay: nobody reads it */ });
     const mine = out.scopes[SCOPE];
     if (!mine || typeof mine !== 'object') return { ok: true, applied: 0 };
     if (choiceAt >= asked || await WcStore.one(PENDING_CHOICE_KEY, null)) {
@@ -805,7 +814,7 @@
     // причине: на устройстве их до сотни мегабайт, а на весь проект сейчас
     // выделен гигабайт. Разговор, в который человек не вернётся, места не
     // занимает. Fire-and-forget: показ ленты этого не ждёт.
-    if (!fromCopy) backfillTurnImages(m.id, turns, imgs).catch(() => {});
+    if (!fromCopy) backfillTurnImages(m.id, turns, imgs).catch((err) => fault('pictures: the old ones taken to the server', err));
     // Reopening PINS the conversation's own session: minting a fresh one for an
     // existing thread would split it in two, and the second half would not be
     // findable from the extension. A feed of Extended Mind has its session from
@@ -1174,10 +1183,10 @@
       try {
         const mac = global.LexMacDictation && typeof global.LexMacDictation.recipe === 'function' ? await global.LexMacDictation.recipe() : null;
         if (mac && !out.some((x) => x.kind === mac.kind && JSON.stringify(x.body) === JSON.stringify(mac.body))) out.push(mac);
-      } catch (_) {}
+      } catch (err) { fault('direct mode: the recipe of the Mac dictation', err); }
       // The voice: the bodies the page announced and pressed lately
       // (wc-voice.js warmDirect, LexDirectMode.createVoiceCalls).
-      try { if (global.WcVoice && typeof global.WcVoice.directWarmList === 'function') out.push(...(await global.WcVoice.directWarmList())); } catch (_) {}
+      try { if (global.WcVoice && typeof global.WcVoice.directWarmList === 'function') out.push(...(await global.WcVoice.directWarmList())); } catch (err) { fault('direct mode: the recipes of the voice', err); }
       return out;
     },
     log: (l) => console.log(TAG, l),
@@ -1189,19 +1198,19 @@
     directMode.seeAccount(await directAccount());
     return directMode;
   }
-  const directKick = () => { directReady().then((d) => d.ensure()).then(() => directMode.warm()).then(() => directMode.flush()).catch(() => {}); };
+  const directKick = () => { directReady().then((d) => d.ensure()).then(() => directMode.warm()).then(() => directMode.flush()).catch((err) => fault('direct mode: the start', err)); };
   // the second wave of the start (LexBusy.afterStart): the first screen does not need the key door
   if (global.LexBusy && global.LexBusy.afterStart) global.LexBusy.afterStart(directKick); else directKick();
   // A frame of a tile whose chat is off the screen fetches nothing ahead at a return to the app: its turn comes when its
   // tile is on the screen (WC_LOOKED above). Ten kept chats made ten sets of recipes under the first press (04.12.2026).
-  try { document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && ccLooked) directKick(); }); } catch (_) {}
+  try { document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && ccLooked) directKick(); }); } catch (_) { /* no document here */ }
   // A dictation setting changed (the owner's published set arrived, another
   // tab wrote it) — the next press sends another body: its recipe now.
   let directWarmTimer = null;
   WcStore.subscribe((changes) => {
     if (!changes || !Object.keys(changes).some((k) => /^knobDictation/.test(k))) return;
     clearTimeout(directWarmTimer);
-    directWarmTimer = setTimeout(() => { directReady().then((d) => d.warm()).catch(() => {}); }, 300);
+    directWarmTimer = setTimeout(() => { directReady().then((d) => d.warm()).catch((err) => fault('direct mode: the recipes after a setting', err)); }, 300);
   });
   global.WcDirect = { ready: directReady, mode: directMode, store: directStore };
 
@@ -1249,6 +1258,7 @@
       return key;
     } catch (err) {
       console.warn(TAG, 'conversation for paid work not opened:', err && err.message);
+      fault('new chat: its session', err);
       return null;
     }
   }
@@ -1424,7 +1434,7 @@
       throw new Error(bodyText.slice(0, 160) || ('HTTP ' + resp.status));
     }
     let text = '';
-    try { const j = JSON.parse(bodyText); text = (j && typeof j.text === 'string') ? j.text : ''; } catch (_) {}
+    try { const j = JSON.parse(bodyText); text = (j && typeof j.text === 'string') ? j.text : ''; } catch (err) { fault('dictation: the answer is no JSON', err); }
     // Dictation costs money, so the balance on screen is now stale.
     WcBus.broadcast({ type: 'WC_BALANCE_CHANGED' });
     return { ok: true, text, model: apiModel };
@@ -1619,7 +1629,7 @@
       attaching.add(userUid);
     } else if (!isEdit && !inProfi && !WcHistory.isEmFeedKey(writeKey) && global.LexModelRegistry.visionSupported(modelId)) {
       // A turn of the tree (an order chat, a chat of the folders, a feed) carries its own message only: the server reads the rest.
-      await carryPictures(placed ? buf : buf.concat([question]), messages, modelId, !!m.mode).catch(() => {});
+      await carryPictures(placed ? buf : buf.concat([question]), messages, modelId, !!m.mode).catch((err) => fault('send: the pictures of the chat for the model', err));
     }
 
     // Files of this message (lex-file-attach.js): uploaded when picked, their paths known. The
@@ -1716,9 +1726,9 @@
       if (queued) {
         if (!attachingFiles) return;
         const landed = await attachingFiles.catch(() => false);
-        if (!landed) console.warn(TAG, 'queued message: its pictures and files were not attached');
+        if (!landed) { console.warn(TAG, 'queued message: its pictures and files were not attached'); fault('send: the files of a waiting message not attached'); }
         const { refs } = await pictureRecords();
-        if (refs.length && landed) await rememberTurnImages(userUid, refs).catch(() => {});
+        if (refs.length && landed) await rememberTurnImages(userUid, refs).catch((err) => fault('send: the pictures marked as kept', err));
         return;
       }
       // Нажатие отдельного разговора без первого кадра: куда лёг ход, сервер
@@ -1776,9 +1786,9 @@
       // The files' list went right after the press (attachingFiles above), the picture in it.
       if (attachingFiles) {
         const landed = await attachingFiles.catch(() => false);
-        if (!landed) console.warn(TAG, 'files not attached: the server has no row for this turn');
+        if (!landed) { console.warn(TAG, 'files not attached: the server has no row for this turn'); fault('send: the files not attached, no row of the turn'); }
         const { refs } = await pictureRecords();
-        if (refs.length && landed) await rememberTurnImages(userUid, refs).catch(() => {});
+        if (refs.length && landed) await rememberTurnImages(userUid, refs).catch((err) => fault('send: the pictures marked as kept', err));
         return;
       }
       if (!uploading.length) return;
@@ -1796,11 +1806,13 @@
           // оборван до того, как поставщик принял запрос). Тогда и вопроса в
           // беседе нет, и прикладывать путь не к чему.
           console.warn(TAG, 'picture path not attached: the server has no row for this turn');
+          fault('send: the picture not attached, no row of the turn');
           return;
         }
         await rememberTurnImages(userUid, refs);
       } catch (err) {
         console.warn(TAG, 'picture path not reported:', err && err.message);
+        fault('send: the picture not told to the server', err);
       }
     };
 
@@ -1884,7 +1896,9 @@
     return { ok: true, conversationId: convId };
   }
 
-  WcBus.on('WC_SEND', runSend);
+  // A send that broke before its request left the page (a release once threw «inProfi is not defined» at every one).
+  const sendTold = (m) => runSend(m).catch((err) => { fault('send: the question to Lex did not leave the page', err); throw err; });
+  WcBus.on('WC_SEND', sendTold);
 
   // ── Ready before the press (WC_PREPARE) ──────────────────────────────────────────────────────
   // The person began a message in a NEW chat (the first letter, the dictation button): its session
@@ -1897,7 +1911,8 @@
   WcBus.on('WC_PREPARE', async () => {
     ccPrepare(openId || agentNewKey || null, 'letter');
     if (!agentNewKey && !openId && sessionId == null && !preparedSession) {
-      preparedSession = WcHistory.createSession().catch(() => null);
+      // the send makes its own then, and says so when it cannot
+      preparedSession = WcHistory.createSession().catch((err) => { fault('new chat: its session ahead', err); return null; });
     }
     return { ok: true, session: !!preparedSession };
   });
@@ -2007,6 +2022,7 @@
       stoppedByUser.delete(requestId);
       if (fate.follow && mine) serverOps.delete(requestId);
     }
+    if (end && end.type === 'STREAM_ERROR') notAnswered(end, gaveUp ? 'no_word' : 'not_there');
     if (end) WcBus.broadcast(end);
     if (gaveUp && !fate.follow) followLate(fate.opId, fate.chatKey);
   }
@@ -2035,6 +2051,7 @@
     serverOps.set(m.requestId, opId);
     followAfterBreak(m.requestId, null).catch((err) => {
       console.warn(TAG, 'following an answer:', err && err.message);
+      fault('answer: followed from the server', err);
       turnFates.delete(m.requestId);
       WcBus.broadcast({ type: 'STREAM_DONE', requestId: m.requestId, followed: true, lost: true });
     });
@@ -2167,7 +2184,7 @@
     const opId = (global.LexTurnId && assistantUid) ? global.LexTurnId.newOpId() : null;
 
     try {
-      return await runSend({
+      return await sendTold({
         requestId: m.requestId,
         conversationId: openId,
         ...(apartKey ? { threadKey: apartKey } : {}),
@@ -2305,9 +2322,9 @@
       let left;
       const issued = new Promise((done) => { left = done; });
       accepted = S.deliver((ms) => WcHistory.reportStopped(op, seen, () => left(), ms)).then((r) => { S.turns.taken(op); return r; });
-      accepted.catch((err) => console.warn(TAG, 'stop not taken:', err && err.message));
+      accepted.catch((err) => { console.warn(TAG, 'stop not taken:', err && err.message); fault('stop: not taken by the server', err); });
       // A few microtasks: the pass is in memory. One that is being renewed does not hold the screen.
-      await Promise.race([issued, accepted.catch(() => {}), new Promise((done) => setTimeout(done, 300))]);
+      await Promise.race([issued, accepted.catch(() => { /* told above */ }), new Promise((done) => setTimeout(done, 300))]);
     }
     // What it was may have ended meanwhile.
     const now = turnFates.get(id);
@@ -2396,8 +2413,8 @@
   WcBus.on('WC_SIGN_OUT', async () => {
     await A.signOut();
     // Прямой режим: ключи поставщиков, рецепты и очередь отчётов — прочь.
-    try { await directMode.wipe(); } catch (_) {}
-    try { await WcWipe.run('sign out'); } catch (err) { console.warn(TAG, 'wipe:', err && err.message); }
+    try { await directMode.wipe(); } catch (err) { fault('sign out: the keys of the direct mode', err); }
+    try { await WcWipe.run('sign out'); } catch (err) { console.warn(TAG, 'wipe:', err && err.message); fault('sign out: the data of the account', err); }
     sessionId = null;
     preparedSession = null; // the prepared row is this account's: another sign-in makes its own
     setOpen(null, []);

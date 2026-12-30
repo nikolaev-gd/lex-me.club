@@ -59,6 +59,10 @@
   // The question «what changed after my number» waits this long, then everybody reads instead.
   const SINCE_MS = 6000;
 
+  // A follower that broke is a list that stopped updating: it tells its place (lex-busy.js; no recorder in the worker of
+  // the extension — there the log of the channel alone has it).
+  const fault = (place, err) => { if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault(place, err); };
+
   function claimsOf(token) {
     try {
       const part = String(token || '').split('.')[1] || '';
@@ -77,7 +81,7 @@
       + '/realtime/v1/websocket?apikey=' + encodeURIComponent(o.key || '') + '&vsn=1.0.0';
     const doFetch = o.fetch || ((...a) => global.fetch(...a));
     const WS = o.WebSocket || global.WebSocket;
-    const log = o.log || ((...a) => { try { console.log('[signals]', ...a); } catch (_) {} });
+    const log = o.log || ((...a) => { try { console.log('[signals]', ...a); } catch (_) { /* no console */ } });
     const now = o.now || (() => Date.now());
     const later = o.setTimeout || ((fn, ms) => setTimeout(fn, ms));
     const cancel = o.clearTimeout || ((id) => clearTimeout(id));
@@ -107,7 +111,7 @@
       if (live === v) return;
       live = v;
       const i = { caughtUp: !!(v && info && info.caughtUp) };
-      for (const fn of [...liveFns]) { try { fn(v, i); } catch (e) { log('live handler:', e && e.message); } }
+      for (const fn of [...liveFns]) { try { fn(v, i); } catch (e) { log('live handler:', e && e.message); fault('signals: told that the channel is live', e); } }
     }
 
     // A signal to everyone who follows it: live from the socket, or from the journal.
@@ -115,10 +119,10 @@
       const n = Number(data && data.n);
       if (Number.isFinite(n) && (cursor === null || n > cursor)) cursor = n;
       for (const fn of [...(handlers.get(name) || [])]) {
-        try { fn(data); } catch (err) { log(`${name} handler:`, err && err.message); }
+        try { fn(data); } catch (err) { log(`${name} handler:`, err && err.message); fault(`signals: the handler of ${name}`, err); }
       }
       for (const fn of [...anyFns]) {
-        try { fn(name, data); } catch (err) { log('any handler:', err && err.message); }
+        try { fn(name, data); } catch (err) { log('any handler:', err && err.message); fault('signals: a handler of any', err); }
       }
     }
 
@@ -193,7 +197,7 @@
       setLive(false);
       if (sock) {
         sock.onopen = sock.onmessage = sock.onclose = sock.onerror = null;
-        try { sock.close(); } catch (_) {}
+        try { sock.close(); } catch (_) { /* closed already */ }
       }
       if (stopped) return;
       const pause = RETRY_MS[Math.min(tries, RETRY_MS.length - 1)];
@@ -322,7 +326,7 @@
       if (stopped) return;
       if (ws) {
         probe(WAKE_ANSWER_MS);
-        if (live && cursor !== null) catchUp().catch(() => {});
+        if (live && cursor !== null) catchUp().catch((err) => fault('signals: what was missed not read', err));
         return;
       }
       if (opening) return;
@@ -384,7 +388,7 @@
       if (live === v) return;
       live = v;
       const i = { caughtUp: !!(v && info && info.caughtUp) };
-      for (const fn of [...liveFns]) { try { fn(v, i); } catch (e) { log('live handler:', e && e.message); } }
+      for (const fn of [...liveFns]) { try { fn(v, i); } catch (e) { log('live handler:', e && e.message); fault('signals: told that the channel is live', e); } }
     }
     function open() {
       if (stopped || line) return;
@@ -394,7 +398,7 @@
           if (m.type === 'live') { tries = 0; setLive(!!m.live, { caughtUp: !!m.caughtUp }); return; }
           if (m.type !== 'signal') return;
           for (const fn of [...(handlers.get(m.event) || [])]) {
-            try { fn(m.payload || {}); } catch (e) { log(`${m.event} handler:`, e && e.message); }
+            try { fn(m.payload || {}); } catch (e) { log(`${m.event} handler:`, e && e.message); fault(`signals: the handler of ${m.event}`, e); }
           }
         }, () => {
           line = null;
@@ -425,7 +429,7 @@
       stop() {
         stopped = true;
         if (retryTimer) { cancel(retryTimer); retryTimer = null; }
-        if (line) { try { line.close(); } catch (_) {} line = null; }
+        if (line) { try { line.close(); } catch (_) { /* closed already */ } line = null; }
         setLive(false);
       },
       on,
@@ -475,7 +479,7 @@
     const setLost = (v) => {
       if (lost === v) return;
       lost = v;
-      if (fo.onLost) { try { fo.onLost(v); } catch (_) {} }
+      if (fo.onLost) { try { fo.onLost(v); } catch (err) { fault('signals: told that the channel is lost', err); } }
     };
     // Two signals as one: null (read everything) wins; else the latest, with every signal of both in `all`.
     const join = (a, b) => {
@@ -489,7 +493,7 @@
       running = true;
       Promise.resolve()
         .then(() => run(sig))
-        .catch((e) => t.log('follower:', e && e.message))
+        .catch((e) => { t.log('follower:', e && e.message); fault('signals: a list not read again', e); })
         .finally(() => {
           running = false;
           if (again !== undefined && !over) { const s = again; again = undefined; go(s); }
