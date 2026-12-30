@@ -1494,9 +1494,32 @@
     cancel: (m) => brainDoor.cancel(m),
     at: (m, when) => brainDoor.at(m, when),
     now: (m) => brainDoor.now(m),
+    quote: (m, q) => brainDoor.quote(m, q),
+    pickQuote: (m) => pickCardQuote(m),
+    openQuote: (m) => {
+      const d = m.data;
+      openLexLink(d.order ? `order/${d.order}` : `chat/${d.ref}`, d.quote.uid).catch((e) => console.warn('[wc] the quote of a card:', e && e.message));
+    },
+    io: global.LexFileAttach && global.LexFileAttach.webIo,
     apply: applyBrainMarks,
     copy: (text) => copyText(text),
   }) : null;
+  // «Reply to…» and «Edit quote» of a card of the main chat or of an agent (В7.172, 30.12.2026): the messages are of the chat the
+  // card is FOR (data.chat, data.order — lex_card_data), never of the one on the screen. The press only reads: folder_item and
+  // profi_item without the moment of a visit — nothing becomes read there. A card that waits for its time stays in its messenger.
+  const CARD_MESSAGES = 60;
+  function pickCardQuote(m) {
+    const d = m.data || {};
+    const chat = global.LexProfi.createChat({ folder: !d.order, order: d.order || null, rpc: newsRpc, copy: copyText,
+      sheet: (o) => WcUI.sheet('wc-msg-sheet', o.title, [o.body], o.onClose) });
+    const read = (d.order ? newsRpc('profi_item', { p_order: d.order }) : newsRpc('folder_item', { p_chat_key: d.chat, p_limit: CARD_MESSAGES }))
+      .then((data) => {
+        const rows = data && data.chat && data.chat.conversation && data.chat.conversation.turns;
+        if (!Array.isArray(rows)) throw new Error('no messages in the answer');
+        return { data, turns: rows.map((r) => WcHistory.turnOf(r)) };
+      });
+    return chat.pickQuote({ quote: d.quote || null }, { read, only: m.state === 'ждёт' ? [d.channel] : ['telegram', 'whatsapp', 'max'] });
+  }
   // The cards of the tasks the model gave an agent (marks task:<n>, LexTurnWork.taskCards, В7.104): the state of each task
   // is the line of its chat in the folder of its agent — the same read as the section «Agents» (lex_agent_chats, with its
   // archive) — and it follows the same signal «folders»; the channel back reads the working ones once. No timer.

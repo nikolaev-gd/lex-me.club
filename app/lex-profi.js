@@ -420,13 +420,7 @@
     view.quote = () => (quote && M.quote ? M.quote(quote, { io: fileIo, onPress: deps.openQuote || null }) : null);
     view.price = priceLine(win.price) || null;
     if (win.quotes === true && !win.pressing && typeof deps.pickQuote === 'function') {
-      view.quoteTap = {
-        label: win.quote ? 'Edit quote' : 'Reply to…', icon: win.quote ? 'edit' : 'reply',
-        run: async (press, acts) => {
-          const q = await deps.pickQuote(win);
-          if (q !== undefined) press('Saving…', () => acts.quote(q));   // undefined — the sheet closed, nothing picked
-        },
-      };
+      view.quoteTap = global.LexDraftBox.quoteTap(!!win.quote, () => deps.pickQuote(win));
     }
     return view;
   }
@@ -2655,11 +2649,43 @@
       // What a card answers, picked by hand (В7.172): the sheet with the last messages of this chat (and the ones around the
       // message it answers now), a press on one — the whole of it, words selected in it — that part.
       // → { uid, piece, at } | null — no quote | undefined — closed with nothing picked.
-      pickQuote(win) {
+      // far — the card stands in another chat than the person's own (the main chat, an agent's; wc-app.js pickCardQuote): this chat is
+      // on no screen, its messages come by far.read → { data, turns } into the sheet the press has opened, the ladder of loading
+      // (В7.87) in it until then; far.only — the messengers whose messages may be answered there.
+      pickQuote(win, far) {
         const M = global.LexMessage;
         if (typeof deps.sheet !== 'function' || !M.quotePick) return Promise.resolve(undefined);
-        const own = (u) => { const t = drawn.get(u); return !!t && /^profi:/.test(u) && ['folder_in', 'folder_out', 'profi_client', 'profi_sent'].includes(t.origin) && !(lookOf(u) || {}).deletedAt; };
-        const all = lane ? [...lane.querySelectorAll(':scope > .lex-profi-msg[data-uid]')].map((n) => n.dataset.uid).filter((u, i, l) => own(u) && l.indexOf(u) === i) : [];
+        return new Promise((resolve) => {
+          let sheet = null;
+          let done = false;
+          const K = global.LexSkeleton;
+          const room = far ? make('div', 'lex-quotepick-far') : null;
+          const wait = far && K ? K.ladder(room, { skeleton: () => K.bubbles(4), skeletonAt: K.LADDER.CHAT_SKELETON_MS }) : null;
+          const end = (v) => { if (done) return; done = true; if (wait) wait.stop(); resolve(v); if (sheet) sheet.close(); };
+          const open = (body) => deps.sheet({ title: 'Reply to a message', body, onClose: () => end(undefined) });
+          if (!far) {
+            const pick = self.quoteList(win, lane ? [...lane.querySelectorAll(':scope > .lex-profi-msg[data-uid]')].map((n) => n.dataset.uid) : [], end);
+            sheet = open(pick.body);
+            pick.start();
+            return;
+          }
+          sheet = open(room);
+          far.read.then((got) => {
+            if (done) return;
+            self.data = got.data;
+            for (const t of self.albums(got.turns)) remember(t);
+            const pick = self.quoteList(win, got.turns.map((t) => String(t.uid || '')).filter((u) => u && far.only.includes(channelOfAnswer(u))), end);
+            const show = () => { room.replaceChildren(pick.body); pick.start(); };
+            if (wait) wait.done(show); else show();
+          }, (e) => { console.warn('[lex] the messages of a card:', e && e.message); if (wait) wait.fail(); });
+        });
+      },
+      // The messages a card may answer, as the sheet shows them: of the uids of the chat (in its order) the last ones and the ones
+      // around the message it answers now. onPick — of LexMessage.quotePick.
+      quoteList(win, uids, onPick) {
+        const M = global.LexMessage;
+        const own = (u) => { const t = drawn.get(u); return !!t && !t.albumOf && /^profi:/.test(u) && ['folder_in', 'folder_out', 'profi_client', 'profi_sent'].includes(t.origin) && !(lookOf(u) || {}).deletedAt; };
+        const all = uids.filter((u, i, l) => own(u) && l.indexOf(u) === i);
         const q = win.quote && typeof win.quote === 'object' ? win.quote : null;
         const uid = q ? String(q.uid || '') : '';
         const at = all.indexOf(uid);
@@ -2671,27 +2697,21 @@
           root.appendChild(M.bubble({ side: q.who === 'client' ? 'in' : 'out', text: q.piece ? q.text : q.text || M.quoteWords(q) }));
           nodes.unshift(root);
         }
-        return new Promise((resolve) => {
-          let sheet = null;
-          let done = false;
-          const end = (v) => { if (done) return; done = true; resolve(v); if (sheet) sheet.close(); };
-          const pick = M.quotePick({
-            nodes, uid, had: !!q, piece: q && q.piece ? q.text : null, at: null,
-            whole: (u) => {
-              const ch = channelOfAnswer(u);
-              if (!quotesPart(ch)) return `${placeName(ch)} quotes the whole message`;
-              const t = drawn.get(u);
-              const kind = t ? quoteOfTurn(t, lookOf(u), data && data.client).kind : 'text';
-              return kind === 'voice' ? 'A voice message is quoted whole' : kind === 'sticker' ? 'A sticker is quoted whole' : '';
-            },
-            onPick: end,
-          });
-          const row = pick.body.querySelector('.lex-quotepick-lane');
-          M.mark(row, null);
-          self.series(row);
-          sheet = deps.sheet({ title: 'Reply to a message', body: pick.body, onClose: () => end(undefined) });
-          pick.start();
+        const pick = M.quotePick({
+          nodes, uid, had: !!q, piece: q && q.piece ? q.text : null, at: null,
+          whole: (u) => {
+            const ch = channelOfAnswer(u);
+            if (!quotesPart(ch)) return `${placeName(ch)} quotes the whole message`;
+            const t = drawn.get(u);
+            const kind = t ? quoteOfTurn(t, lookOf(u), data && data.client).kind : 'text';
+            return kind === 'voice' ? 'A voice message is quoted whole' : kind === 'sticker' ? 'A sticker is quoted whole' : '';
+          },
+          onPick,
         });
+        const row = pick.body.querySelector('.lex-quotepick-lane');
+        M.mark(row, null);
+        self.series(row);
+        return pick;
       },
 
       // The person's word to the model: on the right, grey, no label over it (05.12.2026: the colour says whom it went to),

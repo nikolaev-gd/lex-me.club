@@ -46,6 +46,12 @@
 //         now(mark)          «Hold to send now» of a task that waits for its time (op now) → the same
 //         apply(marks)       the whole list of marks the server gave: the caller replaces what the chat holds and
 //                            draws it again (here, once — nobody else applies the answer of these calls)
+//         pickQuote(mark)    the sheet of «Reply to…» and «Edit quote» (В7.172, 30.12.2026) with the messages of the person the card
+//                            is for, whatever chat is open → Promise of { uid, piece, at } | null — «No quote» | undefined — closed
+//         quote(mark, q)     what was picked there, to the server (op quote) → the same as send. Without these two the card has no
+//                            such button; the quote it has (data.quote) is drawn all the same
+//         openQuote(mark)    a press on the quote: the chat of that person at the message
+//         io                 the loader of stored files: the small photo of a quote
 //         copy(text)         Copy of the bubble that went → Promise<bool> (default: LexAnswerRow.copyText)
 //         layer              a class the sheets get in the <body> (the windows of the extension: ytvocab-sl-portal)
 //       }
@@ -140,6 +146,16 @@
     if (c.ask) head.append(make('span', 'lex-draft-card-wait', 'Ждёт тебя'));
     return head;
   }
+
+  // «Reply to…» and «Edit quote» at the right end of the head of a card whose quote may be changed (В7.172) — `quoteTap` of its view,
+  // one for the cards of every chat: has — it answers something now; pick() — the sheet → what was picked, undefined — closed.
+  const quoteTap = (has, pick) => ({
+    label: has ? 'Edit quote' : 'Reply to…', icon: has ? 'edit' : 'reply',
+    run: async (press, acts) => {
+      const q = await pick();
+      if (q !== undefined) press('Saving…', () => acts.quote(q));
+    },
+  });
 
   // ── the marks ───────────────────────────────────────────────────────────────
   const isBox = (m) => !!m && BOX_KIND.test(String(m.kind || ''));
@@ -1090,6 +1106,8 @@
     const going = `Отправляется${messenger ? ` · ${messenger}` : ''}…`;
     const timed = !!(d.when && !d.now);
     const card = { who: name, messenger, edited: !!d.owner_edited, editWord: 'Править' };
+    // A part was asked for and this messenger quotes a message whole: said before it goes, not found out after.
+    const whole = d.quote && d.reply && d.reply.whole === true && messenger ? [`${messenger} процитирует сообщение целиком.`] : [];
     // In pieces (14.12.2026): the pieces that went are blue bubbles over the card (the lane of the main chat has no echo
     // of them), the card holds the rest.
     const n = piecesIn(v.words);
@@ -1123,6 +1141,7 @@
       if (timed) out.info.push(`Уйдёт ${d.when} по Москве.${n > 1 ? ` ${piecesAtOnce(n, true)}` : ''}`);
       if (d.fresh && name) out.info.push(`Новый человек: «${name}» — добавлю, когда сообщение уйдёт.`);
       if (v.files.length) out.info.push(`Файлы: ${v.files.join(', ')}`);
+      out.info.push(...whole);
       if (s === DRAFT || s === NOT_SENT) {
         out.hold = {
           channel: d.channel,
@@ -1141,7 +1160,7 @@
       // send now», «Править» (the words change where the task waits, the time stays), «Перенести…» (the time moves, the
       // words stay), the quiet «Отменить».
       card.look = 'wait';
-      out.info.push(`Уйдёт ${d.when} по Москве.${n > 1 ? ` ${piecesAtOnce(n, true)}` : ''}`);
+      out.info.push(`Уйдёт ${d.when} по Москве.${n > 1 ? ` ${piecesAtOnce(n, true)}` : ''}`, ...whole);
       out.hold = { channel: d.channel, act: 'now', words: 'Hold to send now', busy: going,
         label: `Отправить ${name || 'человеку'} сейчас${messenger ? ` в ${messenger}` : ''}. Удерживай, чтобы отправить` };
       out.taps = [sheet('Перенести…', moscowAt(d.when)), { label: 'Отменить', role: 'cancel', act: 'cancel', busy: 'Отменяю…', quiet: true }];
@@ -1169,6 +1188,17 @@
   function create(deps) {
     const o = deps || {};
     const ctl = windows({ apply: o.apply, copy: o.copy, layer: o.layer });
+    // What a card answers (30.12.2026; `quote`, `quotes`, `chat` of its data are counted by the server at every reading,
+    // lex_card_data): the message over its words, and the word at the end of its head while it may be changed.
+    function answers(v, m, acts) {
+      const d = m.data || {};
+      const M = global.LexMessage;
+      const q = d.quote && typeof d.quote === 'object' && M && M.quote ? d.quote : null;
+      if (q) v.quote = () => M.quote(q, { io: o.io || null, onPress: d.chat && typeof o.openQuote === 'function' ? () => o.openQuote(m) : null });
+      if (d.quotes !== true || typeof o.pickQuote !== 'function' || typeof o.quote !== 'function') return;
+      v.quoteTap = quoteTap(!!q, () => o.pickQuote(m));
+      acts.quote = (x) => o.quote(m, x);
+    }
     return {
       node(m) {
         const asked = isAsk(m);
@@ -1185,6 +1215,7 @@
         // act of a window reaches the card as a function, build → a)
         if (o.layer) acts.layer = () => o.layer;
         if (!acts.at && Array.isArray(v.taps)) v.taps = v.taps.filter((t) => t.role !== 'schedule');
+        if (!asked) answers(v, m, acts);
         return ctl.draw(v, acts);
       },
       reset: ctl.reset,
@@ -1303,6 +1334,9 @@
         at: (m, when) => (when instanceof Date && Number.isFinite(when.getTime())
           ? call({ op: 'at', turnUid: m.uid, kind: m.kind, at: when.toISOString() }) : Promise.resolve(refused('No time picked.'))),
         now: (m) => call({ op: 'now', turnUid: m.uid, kind: m.kind }),
+        // The message the card answers and the part of it; q — { uid, piece, at }, null — no quote.
+        quote: (m, q) => call({ op: 'quote', turnUid: m.uid, kind: m.kind,
+          quote: q ? { uid: q.uid, ...(q.piece ? { text: q.piece, ...(Number.isInteger(q.at) ? { offset: q.at } : {}) } : {}) } : null }),
         direct: async () => refused('This chat sends to nobody without Lex.'),
       };
     }
@@ -1536,6 +1570,6 @@
     };
   }
 
-  global.LexDraftBox = { create, windows, place, door, again, isBox, boxesOf, aliveIn, sameMarks, look, newOp, head: headOf,
+  global.LexDraftBox = { create, windows, place, door, again, isBox, boxesOf, aliveIn, sameMarks, look, newOp, head: headOf, quoteTap,
     pieces: { many: manyHold, going: piecesGoing, atOnce: piecesAtOnce, count: piecesIn, sent: piecesSent, FIELD: SENT_PIECES } };
 })(typeof window !== 'undefined' ? window : globalThis);

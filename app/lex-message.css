@@ -1542,6 +1542,12 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
  * frame of the lit one, its part is the selection. Under them, in sight at any place of the list: the line of what is chosen 13/18
  * --fg-muted (its words --fg), one line, and the buttons from the left through 8, as in the row of a card. */
 .lex-quotepick { display: flex; flex-direction: column; }
+/* The messages of a chat that is not on the screen come into the sheet after it has opened (a card of the main chat, 30.12.2026): the sheet has
+ * its full height from the press on, so nothing moves when they come; few of them stand at the bottom, over the buttons. */
+.wc-sheet-card:has(.lex-quotepick-far) { height: 100%; }
+.lex-quotepick-far { display: flex; flex-direction: column; min-height: 100%; }
+.lex-quotepick-far > .lex-quotepick, .lex-quotepick-far .lex-quotepick-lane { flex: 1 0 auto; }
+.lex-quotepick-far .lex-quotepick-lane { justify-content: flex-end; }
 .lex-quotepick-lane { display: flex; flex-direction: column; gap: 8px; padding: 10px 2px 12px; }
 .lex-quotepick-lane > * { margin: 0; cursor: pointer; }
 .lex-quotepick-lane .lex-bubble { -webkit-user-select: text; user-select: text; }
