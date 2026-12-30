@@ -95,7 +95,7 @@
 
   // Does the field take a file at all? The one refusal of an attachment, for every way in (a choice, a paste, a drop, a
   // send) and every chat: null — it does; else the words. A chat takes none when its profile gives «+» neither a picture
-  // nor a file (today an agent the server has not turned yet, LexChatProfile.AGENT_DOOR). The iPhone: ComposerPlus.swift.
+  // nor a file. The iPhone: ComposerPlus.swift.
   const NO_FILES = 'This chat takes only words.';
   const refuseFiles = (ps) => (ps && !ps.files ? NO_FILES : null);
   // What the zone over the chat promises while files are dragged: the truth of this chat.

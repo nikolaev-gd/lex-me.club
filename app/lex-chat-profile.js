@@ -32,9 +32,9 @@
   //                      model»). No image and no file — the chat takes no attachment at all: a paste, a drop and a choice
   //                      are refused with one line (LexComposer.refuseFiles),
   //           mic      — the dictation, voice — the button of a talk by voice, newChat — the button «new chat» on top.
-  // send    — where the arrow sends: model | person | agent (AGENT_DOOR) | none; hold — what a held arrow offers: person (send now,
+  // send    — where the arrow sends: model | person | none; hold — what a held arrow offers: person (send now,
   //           schedule) | null. What of it may wait for a time is the door's (laterOf below).
-  // stop    — whose Stop the round button is while it works: turn (the answer of the model) | agent (AGENT_DOOR) | null.
+  // stop    — whose Stop the round button is while it works: turn (the answer of the model) | null.
   // price   — step: the price of a step under its answer and the number over the chat; none.
   // menu    — the items of the menu of a message beyond Copy and Select (always there): reply, edit (a message that went
   //           to a person, by its channel), react (by its channel), delete (one's own message that went, deleted at
@@ -80,7 +80,7 @@
     },
     // A task chat of an agent: an ordinary chat of Lex with that agent inside (Gennady, 30.11.2026: «есть только один
     // чат») — the arrow goes to the model, the Stop is the turn's, pictures and files as in the chat of a person; no
-    // presets, no live voice. An agent the server has not turned yet (AGENT_DOOR below) keeps the door of the agents.
+    // presets, no live voice.
     agent: {
       field: { presets: false, plus: ['image', 'file', 'model'], mic: true, voice: false, newChat: false },
       send: 'model', hold: null, stop: 'turn', price: 'step', menu: [], ticks: false, talk: false, card: 'agent', fold: false,
@@ -106,12 +106,6 @@
       send: 'model', hold: null, stop: 'turn', price: 'step', menu: [], ticks: false, talk: false, card: null, fold: false,
     },
   };
-
-  // An agent whose chats are not turned yet (brain.agents.talk is not 'chat'): its words go by the door of the agents
-  // (folder-agents, words only) and its Stop is the base's. The server sends these three with such a chat (`profile` of
-  // folder_item); a field with no chat yet — over a screen of the agent, its «New chat» — reads the agent itself
-  // (profileOfAgent). Goes with the last such agent.
-  const AGENT_DOOR = { send: 'agent', stop: 'agent', plus: ['model'] };
 
   // ── The channels a person is reached by ─────────────────────────────────────────────────────────────────────────────
   //
@@ -260,7 +254,7 @@
     ['filesOfKind', 'main', false],
   ];
 
-  const TABLE = { kinds: KINDS, channels: CHANNELS, keys: KEYS, examples: EXAMPLES, agentDoor: AGENT_DOOR };
+  const TABLE = { kinds: KINDS, channels: CHANNELS, keys: KEYS, examples: EXAMPLES };
 
   const kindRe = KEYS.map((k) => ({ kind: k.kind, re: new RegExp(k.key) }));
 
@@ -288,16 +282,11 @@
   }
 
   // The profile of a chat with an agent that has no chat yet (the field over a screen of the agent, its «New chat»): the
-  // one the server put on the agent in the list of the agents (`profile`, or its `talk` alone); an agent that says
-  // neither is not turned.
+  // one the server put on the agent in the list of the agents (`profile`), else the row of the table.
   function profileOfAgent(agent) {
-    const a = agent || {};
     const row = profileOfKind('agent');
-    const server = a.profile && typeof a.profile === 'object' && a.profile.send ? a.profile : null;
-    if (server) return Object.assign(row, server, { kind: 'agent', channels: server.channels || row.channels });
-    if (a.talk === 'chat') return row;
-    return Object.assign(row, { send: AGENT_DOOR.send, stop: AGENT_DOOR.stop,
-      field: Object.assign({}, row.field, { plus: AGENT_DOOR.plus.slice() }) });
+    const server = agent && agent.profile && typeof agent.profile === 'object' && agent.profile.send ? agent.profile : null;
+    return server ? Object.assign(row, server, { kind: 'agent', channels: server.channels || row.channels }) : row;
   }
 
   // The profile of a chat: the server's when it sent one (its channels too), else the row of its kind here. A part the

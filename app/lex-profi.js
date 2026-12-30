@@ -1066,19 +1066,6 @@
   // quoteUid, opts) → true once the server took the text for the person (the page sends it by the same door). The chat of a group is the same in everything (Gennady, 30.11.2026): the menu, the
   // box and the lines under the text name the group, for every member of it reads the text (Gennady, 20.11.2026). A chat
   // for reading only (data.send false, a person's or a group's) answers why (the door's closed()).
-  // A task chat of an agent works now (its mirror says so; a mark without a state is a working one, as its head says
-  // «Working»): the live stage is the last line of its feed and the field's button is Stop (wc-app.js, 22.11.2026). The empty
-  // chat of «New chat» (no chatKey) never works.
-  function agentWorks(data) {
-    return !!(data && data.kind === 'agent' && data.chatKey && data.agent && (data.agent.state || 'working') === 'working');
-  }
-
-  // The agent of this chat works in the base and is stopped there (the profile's `stop`), not by the turn of the model.
-  function baseStop(data) {
-    const P = Profiles();
-    return !!(data && P) && P.profileOf(data.chatKey, data).stop === 'agent';
-  }
-
   const FRESH = new Map();   // chatKey → { sent, uids } — the talk written on this page since it was hidden (createChat, fresh)
   function createChat(deps) {
     const folder = !!deps.folder;
@@ -2053,13 +2040,12 @@
       whoisWordItem() {
         const w = whoisWord;
         const root = make('div', 'wc-turn lex-profi-msg is-whois is-gennady is-pending');
-        root.appendChild(self.whoisWordBubble(w.text, w.at, { plain: agent() }));
+        root.appendChild(self.whoisWordBubble(w.text, w.at));
         if (w.state === 'sending') {
           const note = make('div', 'lex-profi-box-note', 'Sending…');
           note.setAttribute('role', 'status');
           root.appendChild(note);
-        } else if (agent() && global.LexSection) root.appendChild(global.LexSection.liveStage({ stage: 'taken' }));
-        else root.appendChild(self.thinking());
+        } else root.appendChild(self.thinking());
         return root;
       },
 
@@ -2910,14 +2896,6 @@
           self.paintPresses(sends, sendPlace);
           // The word to Lex of the branch «who is this» the press put here, until the chat draws it.
           if (whoisWord) items.push(self.whoisWordItem());
-          // A task chat of an agent that works by the base (board AgChat; its Stop is the base's): the last line of the feed is
-          // the live stage (В7.63). Where the answer is the model's own turn, its stream is in the feed: no second sign.
-          else if (agent() && agentWorks(data) && baseStop(data) && global.LexSection) {
-            const live = make('div', 'wc-turn lex-profi-msg lex-agent-stage');
-            // a session of Claude Code gives the step in words (stage_text, as the main chat's grey line)
-            live.appendChild(global.LexSection.liveStage({ stage: data.agent.stage || null, text: data.agent.stage_text || null }));
-            items.push(live);
-          }
           // A closed task chat ends with the agent's last word: no plate «Closed» (Gennady 12.12.2026, the dots as in the
           // Claude app) — its blue dot in the list says it is done and unread.
           // the windows that stand stay where they are (an Edit open in one keeps its field: LexDraftBox.place)
@@ -2954,7 +2932,7 @@
       // below). A chat in no folder and a chat for reading only do not.
       addressee() {
         // A task chat of an agent: no Send to a person (the server says send: false), but the field is open — its words
-        // go to the agent (wc-app.js sendToAgent).
+        // go to the agent as a turn of the model.
         if (folder && data && !data.send && data.kind !== 'agent') return { to: 'closed' };
         return { to: 'order' };
       },
@@ -4592,5 +4570,5 @@
 
   // boxNode — also for the check of a box on a page of its own (dev-tools/check-profi-box.mjs).
   global.LexProfi = { isChatKey, splitAnswer, clientTag, createSection, monitorOf, REPORTS, createChat, chatName, newOpId, boxNode, outboxNode, busyNode, busyCommand,
-    storedFilesOf, withoutFileMarks, digestOf, voiceTextOf, digestStateOf, ownWords, readOff, listWords, agentWorks };
+    storedFilesOf, withoutFileMarks, digestOf, voiceTextOf, digestStateOf, ownWords, readOff, listWords };
 })(typeof window !== 'undefined' ? window : globalThis);

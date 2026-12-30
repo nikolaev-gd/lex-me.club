@@ -746,7 +746,7 @@
     embedWhoTell();
     followRunning();
     // A development task running in this chat: the field's Stop is its Stop while nothing else answers.
-    paintAgentStop();
+    paintTaskStop();
     // The messages waiting behind the running answer, as the server keeps them (live.queue, chat_queue.sql): pale at
     // the end — from this device or another one.
     if (!(opts && opts.kept)) {
@@ -2294,7 +2294,7 @@
     gear: () => boardFirst({ section: 'agents', agent: 'profi-marketer', at: 'passport' }, () => openAgentPassport('profi-marketer')),
     // The column's head is the thin bar: ⋯ with «New chat», the settings of Profi.ru and the pin of the sidebar.
     // An item of this menu is a press in Flow (the menu itself stands outside .lex-flow): what it opens has no arrow.
-    more: (anchor, items) => openScreenMenu(anchor, items.map((it) => (it.onSelect
+    more: (anchor, items) => WcUI.menu(anchor, items.map((it) => (it.onSelect
       ? { ...it, onSelect: () => { pressFrom = 'flow'; railRoom = null; it.onSelect(); } } : it))),
     fillTitles: (items) => { WcBus.call('WC_FILL_TITLES', { items }).catch(() => {}); },
     notify: (text) => toast(text, { error: true }),
@@ -5796,16 +5796,19 @@
     if (fieldKey && D) D.flush();
     // The field takes words before the page has given it to any chat (12.12.2026, «ready first», as Claude.ai's field
     // before its app boots): a tile's frame opening its chat, the start of the page. Words typed then are the first
-    // chat's — they stay in the field and become its draft, unless that chat has a draft of its own.
+    // chat's — they stay in the field and become its draft, after the words of a draft that chat has already (until
+    // 30.12.2026 such a draft took their place; the iPhone — ChatScreen.switchDraft).
     const early = fieldKey === null && !restoring ? String(WcComposer.text() || '') : '';
     restoring += 1;
     try {
       WcAttach.detach();
       fieldKey = key;
       const d0 = key && D ? D.get(key) : null;
-      const d = early.trim() && !(d0 && d0.text && d0.text.trim()) ? Object.assign({}, d0 || {}, { text: early }) : d0;
+      const own = (d0 && d0.text && d0.text.trim()) ? d0.text : '';
+      // The same words once: a tab the browser opens again may have them in the field by itself.
+      const d = early.trim() && early.trim() !== own.trim() ? Object.assign({}, d0 || {}, { text: own + (!own || /\s$/.test(own) || /^\s/.test(early) ? '' : ' ') + early }) : d0;
       fillField(d);
-      if (d !== d0 && key && D) D.put(key, { text: early, reply: (d0 && d0.reply) || null });
+      if (d !== d0 && key && D) D.put(key, { text: d.text, reply: (d0 && d0.reply) || null });
       if (key !== null && fieldWaiters.size) { const ws = [...fieldWaiters]; fieldWaiters.clear(); for (const w of ws) w(); }
       WcAttach.arrive();
       if (d && d.attach) WcAttach.restore(d.attach);
@@ -5857,18 +5860,16 @@
     WcComposer.setHint(B.hint(to), B.locked(to));
   }
   // The words of a turn that did not go go back where they were typed: into the field, when it is still
-  // that chat's; into the draft of their chat when another one is on the screen now.
+  // that chat's; into the draft of their chat when another one is on the screen now. Words typed there since stay, the
+  // returned ones stand before them (until 30.12.2026 they were dropped; the iPhone — ChatScreen.takeReturned).
   function giveBack(key, text, rep) {
     if (!text) return;
-    if (key === fieldKey) {
-      if (!WcComposer.text().trim()) WcComposer.setText(text);
-      return;
-    }
+    const before = (now) => (String(now || '').trim() ? `${text} ${now}` : text);
+    if (key === fieldKey) { WcComposer.setText(before(WcComposer.text())); return; }
     const D = global.LexDrafts;
     if (!D || !key) return;
     const d = D.get(key);
-    if (d && d.text && d.text.trim()) return;
-    D.put(key, { text, reply: (d && d.reply) || rep || null });
+    D.put(key, { text: before(d && d.text), reply: (d && d.reply) || rep || null });
   }
 
   // The earlier history of a feed that has more on the server: read when the reader reaches its top (wc-thread.js
@@ -6053,7 +6054,7 @@
     // profiChat goes below: the column is painted again when it has gone.
     setTimeout(paintFieldProfile, 0);
     paintProfiOutbox(null);
-    paintAgentStop(null);
+    paintTaskStop();
     // The line of a reply on a message of this chat does not go to another chat: it is this chat's
     // draft, and the next chat fills the field with its own (takeField).
     if (profiChat) {
@@ -6132,7 +6133,6 @@
     if (profiChat && profiChat !== chat) parkSends(profiChat);
     unparkSends(chat);
     if (whoNav && whoNav.screen && whoNav.screen.key !== String((chat && chat.data && chat.data.chatKey) || '')) whoNav.close();
-    if (isAgentChat(chat)) chat.data = withAgentStop(chat.data);
     profiChat = chat;
     WcThread.setProfiChat(chat);
     // The sending side is told this chat again here: the chat that was open before is left on the way in (leaveSection
@@ -6152,7 +6152,7 @@
     main.classList.toggle('is-profi-clean', !!chat.clean);
     paintProfiBar();
     paintProfiOutbox(chat);
-    paintAgentStop();
+    paintTaskStop();
     // «Who is this» of an order chat (В7.52): the card of the person brings the words (lex-profi.js askBrief).
     chat.askBrief();
     // The section the chat came from follows the server while it is open: Profi.ru, or its folder.
@@ -6643,12 +6643,12 @@
       visit.since = data.chat.since || null;
       moved = true;
     }
-    chat.data = isAgentChat(chat) ? withAgentStop(data) : data;
+    chat.data = data;
     if (followMoved(chat)) return;
     paintFieldProfile();
     paintProfiBar();
     paintProfiOutbox(chat);
-    paintAgentStop();
+    paintTaskStop();
     // An answer of the assistant being written: its bubble is not on the server yet, a redraw would take it off —
     // the boxes only; the chat is read again when the answer ends.
     if (WcThread.isStreaming()) { WcThread.paintProfiBoxes(); return; }
@@ -6673,7 +6673,7 @@
       if (global.LexMotionWatch && global.LexMotionWatch.painted) global.LexMotionWatch.painted(data.chatKey, { again: true });
       embedWhoTell();
       followRunning();
-      paintAgentStop();
+      paintTaskStop();
       paintFolderMoney();
     });
   }
@@ -6767,9 +6767,10 @@
       state: 'failed', note,
       onRetry: () => { chat.localSet(local, { state: 'queued', ...(refused ? { op: newOp() } : {}) }); return go(); },
       onEdit: () => {
+        // Words typed in the field since stay (30.12.2026: they were written over without a word): the field says it is not
+        // empty, the message stays where it is, and Edit works once the field is — as in the chat of an order and on the iPhone.
+        if (!putBackIntoField(words)) return;
         chat.localDrop(local);
-        WcComposer.setText(words);
-        WcComposer.focus();
         WcAttach.putBack(pending.files);
         // its pictures too, as they stood in the field (their previews; 04.12.2026)
         if (Array.isArray(pending.pictures) && pending.pictures.length) WcAttach.restore({ images: pending.pictures });
@@ -7185,8 +7186,7 @@
   // (folder_item, kind 'agent'): its words are drawn as the turns of the branch (origin agent_word, before it folder_whois) — the agent's words as the
   // word of Lex (В7.50) without buttons, Gennady's as his grey word to Lex, the system's as a plate. The chat is an ordinary
   // chat of Lex with that agent inside (30.11.2026): its arrow, stream, Stop, pictures and files are the common ones, and
-  // what the field offers is its profile. An agent the server has not turned yet (profile.send 'agent') takes words by
-  // the door of the agents (sendToAgent).
+  // what the field offers is its profile.
   // The arrow of the chat leads to the folder of its agent, the arrow of the folder to the list of the agents.
   const isAgentChat = (chat) => !!(chat && chat.folder && chat.data && global.LexChatProfile
     && global.LexChatProfile.kindOf(chat.data.chatKey, chat.data) === 'agent');
@@ -7432,120 +7432,33 @@
     notGone(requestId, turn, QUEUE_STOPPED_NOTE);
     return null;
   }
-  // A word to an agent whose chats the server has not turned yet (profile.send 'agent'): it stands at the end of the chat
-  // at once, «Sending…», and Lex «thinks» under it once the base took it; a refusal brings it back into the field and says
-  // why. One word at a time, a fresh number every press.
-  // rep — the line over the field at the press: a question about a line of the journal ({ run }) goes with its id.
-  async function sendToAgent(chat, key, text, opts, rep) {
-    const words = String(text || '').trim();
-    const run = !chat.data.chatKey && rep && rep.run ? String(rep.run) : null;
-    if (WcAttach.count()) {
-      giveBack(key, text || '', rep || null);
-      toast(global.LexComposer.NO_FILES, { error: true });
-      return;
-    }
-    if (!words) return;
-    if (!chat.whoisSending(words, null)) { giveBack(key, text, rep || null); return; }
-    WcThread.scrollToEnd();
-    const fresh = !chat.data.chatKey;
-    const opId = global.LexFolders.newOpId();
-    let out;
-    try {
-      out = await agentsCall(fresh
-        ? { op: 'chat', agent: chat.data.agent.key, text: words, opId, ...(run ? { run } : {}) }
-        : { op: 'say', chatKey: chat.data.chatKey, text: words, opId });
-    } catch (err) {
-      const why = (err && err.message) || 'Try again.';
-      if (chat.whoisRefused(why)) takeWordBack(key, text, rep || null);
-      toast('Not sent. ' + why, { error: true });
-      return;
-    }
-    chat.whoisTaken();
-    // A new word starts the agent anew: a Stop pressed a moment ago no longer draws this chat stopped.
-    if (!fresh) stops.forget('agent', chat.data.chatKey);
-    if (!fresh) { refreshFolderChat().catch((e) => console.warn('[wc] folder chat:', e && e.message)); return; }
-    // The new chat has its key: its draft goes (and the quote of the line with it), and the screen becomes the chat (the
-    // arrow still to the folder).
-    if (reply && reply.run && key === fieldKey) setReply(null, { quiet: true });
-    if (global.LexDrafts) global.LexDrafts.clear(key);
-    if (out && out.chatKey && profiChat === chat) await openAgentChat(chat.data.agent, out.chatKey, () => profiChat === chat);
-  }
   // ── One Stop (lex-stop.js; docs/spec/21-chat-canvas.md, «Стоп») ───────────────────────────────────────────────────
-  // Whose the round button of the field stops is the profile of the chat (`stop`) and what goes on: the page's own answer
-  // of the model (turn), the agent of the open task chat while its copy says «Working» (agent; Gennady, 22.11.2026: «Стоп
-  // всегда виден, пока идёт ход, и реально останавливает»). The Stop under a running development task (task) is not the
-  // field's: its button stands under its row (LexMessage.taskStop) and goes through the same controller. One refusal for
-  // all: «Not stopped. <why>».
-  // The agent's Stop stands after a return, a reload, a restart and on another device, for it is read from the chat's copy,
-  // not from this page. A press asks the base (folder-agents, op stop): the chat flips at once — no «Working», no live
-  // stage, no Stop — and the answer of the server and its signal «folders» confirm it; a refusal brings Stop back and says
-  // why. The agent ending by itself takes Stop away by the same signal. The page's own answer holds the button over it.
+  // The round button of the field stops the answer of the model (turn), in the chat of an agent as anywhere; while no answer
+  // is written and a development task runs in the chat, it is that task's Stop (task), as the one under its row
+  // (LexMessage.taskStop) — through the same controller. One refusal for all: «Not stopped. <why>».
   const stops = global.LexStop.create({
     doors: {
       turn: () => stopStream(),
-      agent: (chatKey) => agentsCall({ op: 'stop', chatKey }),
       // lex_dev_stop (dev_tasks.sql): the row says «остановлено» by itself through the feed.
       task: (task) => WcHistory.rpc('lex_dev_stop', { p_task: task }),
     },
-    changed: (who, key) => { if (who === 'agent') repaintAgentStop(key); },
   });
-  let agentStopKey = null;   // whose Stop the button shows (LexStop.idOf: an agent's chat or a development task)
-  // The copy of a task chat as it is drawn: while a Stop is held (on its way, and LexStop.AFTER_MS after: the relay of the
-  // base a moment behind) a copy that still says «Working» is drawn stopped; the hold over, as its last read says.
-  function withAgentStop(data) {
-    if (!data || !data.chatKey) return data;
-    const read = data.agentAsRead ? Object.assign({}, data, { agent: data.agentAsRead, agentAsRead: undefined }) : data;
-    if (!stops.holding('agent', data.chatKey)) return read;
-    if (!global.LexProfi.agentWorks(read)) {
-      // The copy says it does not work: the hold is over (a press still in its way keeps it).
-      stops.settle('agent', data.chatKey);
-      return read;
-    }
-    const agent = Object.assign({}, read.agent, { state: 'waiting' });
-    delete agent.stage;
-    delete agent.stage_key;
-    delete agent.stage_text;
-    // the mark the copy came with, for the end of the hold to put back
-    return Object.assign({}, read, { agent, agentAsRead: read.agent });
-  }
-  function repaintAgentStop(chatKey) {
-    const chat = profiChat;
-    if (!isAgentChat(chat) || chat.data.chatKey !== chatKey) return;
-    chat.data = withAgentStop(chat.data);
-    paintProfiBar();
-    paintProfiOutbox(chat);
-    paintAgentStop();
-  }
-  // chat — the chat on the screen (null: the screen is leaving it).
-  function paintAgentStop(chat = profiChat) {
-    const P = global.LexChatProfile;
-    const profile = chat && chat.data && P ? P.profileOf(chat.data.chatKey, chat.data) : null;
+  let taskStopId = null;   // the development task whose Stop the button shows (LexStop.idOf)
+  function paintTaskStop() {
     const task = WcThread.runningDevTask();
-    const who = global.LexStop.fieldWho(profile, {
-      answering: !!state.requestId,
-      agentWorks: isAgentChat(chat) && global.LexProfi.agentWorks(chat.data),
-      task,
-    });
-    if (who === 'turn') { agentStopKey = null; return; }   // the answer's own Stop holds the button
-    const id = who === 'agent' ? global.LexStop.idOf('agent', chat.data.chatKey)
-      : who === 'task' ? global.LexStop.idOf('task', task) : null;
-    if (!id && !agentStopKey) return;
-    agentStopKey = id;
+    const who = global.LexStop.fieldWho({ answering: !!state.requestId, task });
+    if (who === 'turn') { taskStopId = null; return; }   // the answer's own Stop holds the button
+    const id = who === 'task' ? global.LexStop.idOf('task', task) : null;
+    if (!id && !taskStopId) return;
+    taskStopId = id;
     WcComposer.setStreaming(!!id, id || undefined);
   }
   // The round button of the field pressed while it is Stop: its number says whose (LexStop.parse).
   function stopFromField(id) {
     const { who, key } = global.LexStop.parse(id);
-    const chat = profiChat;
-    if (who === 'agent' && (!isAgentChat(chat) || chat.data.chatKey !== key)) return;
     if (who === 'task' && String(WcThread.runningDevTask()) !== key) return;
-    stops.stop(who, who === 'task' ? Number(key) : key).then((ok) => {
-      if (ok && who === 'agent' && profiChat === chat) {
-        refreshFolderChat().catch((e) => console.warn('[wc] folder chat:', e && e.message));
-      }
-    }, (err) => toast(global.LexStop.refusal(err), { error: true }));
+    stops.stop(who, who === 'task' ? Number(key) : key).catch((err) => toast(global.LexStop.refusal(err), { error: true }));
   }
-
 
   // A chat left open behind other windows: what came for it meanwhile waits with its section's follower and is read once
   // when the window is seen again (unseen, seenAgain above) — a chat nothing came for is not read (before 04.12.2026 every
@@ -7651,7 +7564,7 @@
   }
 
   // The bubble of a message at its press while the turn waits for the page (send): only on the way that sends a turn to
-  // the model from this chat (not an agent's door, a line of «Кто это», a preset in a folder, a message behind a running
+  // the model from this chat (not a line of «Кто это», a preset in a folder, a message behind a running
   // answer — those draw their own), and only while something is not in yet: the start's settings, the server's answer of
   // the chat open. null — nothing to wait for: the turn's own bubble stands in this frame.
   function sendEarly(text, opts, chat0, reply0) {
@@ -7661,7 +7574,6 @@
     const waits = !settingsIn || (w && w.id === state.conversationId && !w.in);
     if (!waits || state.requestId) return null;
     const profile = chat0 && chat0.data && global.LexChatProfile ? global.LexChatProfile.profileOf(chat0.data.chatKey, chat0.data) : null;
-    if (profile && profile.send === 'agent') return null;
     if (chat0 && reply0 && WHOIS_TURN.test(reply0.quoteUid || '')) return null;
     if (profiChat && profiChat.folder && (!profiChat.data || !profiChat.data.send) && !(profile && profile.hold !== 'person')) return null;
     if (WcAttach.count && WcAttach.count()) return null;
@@ -7700,11 +7612,10 @@
   function profileOfChat(chat) {
     return chat && chat.data && global.LexChatProfile ? global.LexChatProfile.profileOf(chat.data.chatKey, chat.data) : null;
   }
-  // Where the arrow of a chat sends its words: 'agent' — the door of an agent not turned yet; 'whois' — the line «Reply to
+  // Where the arrow of a chat sends its words: 'whois' — the line «Reply to
   // Lex» of «Кто это» over the field; 'refused' — a folder chat that takes no messages now; 'lex' — a turn to Lex. One answer
   // for the arrow of the field (send) and for the arrow of a recording pressed in another chat (sendAway).
   function arrowWay(chat, rep, profile = profileOfChat(chat)) {
-    if (profile && profile.send === 'agent') return 'agent';
     if (chat && rep && WHOIS_TURN.test(rep.quoteUid || '') && typeof chat.whoisSending === 'function') return 'whois';
     // A chat whose held arrow sends to nobody (an agent's) is not asked whether a person takes messages.
     if (chat && chat.folder && !(profile && profile.hold !== 'person') && (!chat.data || !chat.data.send)) return 'refused';
@@ -7967,16 +7878,9 @@
       toast('Not sent: another chat was opened. The words are in the draft of their chat.', { error: true });
       return;
     }
-    // Where the arrow of a chat sends is its profile: to the model by the one way below. A task chat of an agent the
-    // server has not turned yet sends its words by the door of the agents.
+    // Where the arrow of a chat sends is its profile: to the model by the one way below, a task chat of an agent too.
     const profile0 = profileOfChat(chat0);
     const way0 = arrowWay(chat0, reply0, profile0);
-    if (way0 === 'agent' && !(opts && opts.mode)) {
-      dropEarly();
-      if (act) act.fresh(true, 'agent');
-      await sendToAgent(chat0, key0, text, opts, reply0);
-      return;
-    }
     // The agent «Кто это»: with the line «Reply to Lex» of its message over the field the words go to the agent of that case,
     // nowhere else (a picture or a file of the field stays in it) — in a chat of a folder and in an order chat.
     if (way0 === 'whois') {
@@ -8998,8 +8902,8 @@
       onEdit: () => {
         const list = unsentFiles.get(item.id) || item.files || [];
         forget();
-        WcComposer.setText(item.text || '');
-        WcComposer.focus();
+        // Words typed since stay here too: the message goes before them, on a line of its own (the iPhone — LexWordsIntoField).
+        if (item.text) putBackIntoField(item.text, { taken: true }); else WcComposer.focus();
         // Its files back on the field too: uploaded ones by their records, the others upload again.
         if (list.length) WcAttach.putBack(list).then(() => dropKeptBlobs(item));
         // And its pictures, from this page's store of pictures.
@@ -11010,7 +10914,7 @@
         const was = D.get(key);
         D.put(key, { text, reply: (was && was.reply) || null, attach: (was && was.attach) || null, began });
       },
-      // Stop of an answer, or of the agent of the open task chat: whose — by its number (LexStop.parse, stopFromField).
+      // Stop of an answer, or of a development task of this chat: whose — by its number (LexStop.parse, stopFromField).
       onStop: stopFromField,
       onVoice: (o) => toggleVoice(o),
       // «+» offers a picture and a file only where the profile of the chat takes them (LexComposer.plusItems); a paste,
