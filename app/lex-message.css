@@ -1549,8 +1549,11 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
 .lex-quotepick-far > .lex-quotepick, .lex-quotepick-far .lex-quotepick-lane { flex: 1 0 auto; }
 .lex-quotepick-far .lex-quotepick-lane { justify-content: flex-end; }
 .lex-quotepick-lane { display: flex; flex-direction: column; gap: 8px; padding: 10px 2px 12px; }
-.lex-quotepick-lane > * { margin: 0; cursor: pointer; }
+/* Words are selected here: the cursor of a text over them, the arrow over the rest. Never the hand: what has it dims under a press
+ * (lex-busy.js), and the words went pale while he was selecting them (Gennady 30.12.2026). The answer to a press is the frame. */
+.lex-quotepick-lane > * { margin: 0; cursor: default; }
 .lex-quotepick-lane .lex-bubble { -webkit-user-select: text; user-select: text; }
+.lex-quotepick-lane .lex-bubble-text { cursor: text; }
 .lex-quotepick-foot {
   position: sticky; bottom: -18px; display: flex; flex-direction: column; gap: 8px; margin: 0 -18px -18px; padding: 10px 18px 18px;
   border-top: 1px solid var(--line); background: var(--bg-raised, var(--lex-plate));
