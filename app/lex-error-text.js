@@ -146,11 +146,20 @@
     return status === 429 || status === 529 || status === 503 || status === 502 || status === 504;
   }
 
+  // У поставщика кончились деньги (30.12.2026): Anthropic отвечает 400 «credit balance
+  // is too low», OpenAI — 429 insufficient_quota или «no credits remaining», Google —
+  // «prepayment credits are depleted». Повтор не поможет, поможет другая модель — тот
+  // же текст, что у модели без цены. Проверяется раньше занятости: 429 у OpenAI тут не
+  // очередь. «You exceeded your current quota» — деньги только у OpenAI: Gemini этими же
+  // словами отвечает на минутный предел («Please retry in 45 s»), там верно подождать.
+  const MONEY_OUT_RE = /credit balance (?:is )?too low|insufficient_quota|no credits remaining|prepayment credits are depleted|^OpenAI\b[\s\S]*exceeded your current quota/i;
+
   // Текст для ответа провайдера, либо `null`, если строка на ответ провайдера
   // не похожа.
   function provider(raw) {
     const status = providerStatus(raw);
     if (status == null) return null;
+    if (MONEY_OUT_RE.test(str(raw).trim())) return t('err.model.unpriced');
     if (isBusyStatus(status) || /overloaded|rate.?limit/i.test(str(raw))) return t('err.provider.busy');
     return t('err.provider.generic');
   }
