@@ -32,6 +32,9 @@
 // LexDirectMode.createVoiceCalls().ask in the worker of the extension and on the page).
 (function (global) {
   'use strict';
+
+  // A failure leaves its place and its kind (lex-busy.js, LexBusy.fault).
+  const fault = (place, err, code) => { if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault('voice: ' + place, err, code); };
   if (global.LexVoiceTools) return;
 
   // The longest answer the voice reads at once (VOICE_TOOL_TEXT_MAX of the server, toolTextMax on the iPhone).
@@ -129,7 +132,7 @@
     } else return null;
     if (typeof id !== 'string' || !id) return null;
     let args = {};
-    try { const a = typeof rawArgs === 'string' ? JSON.parse(rawArgs || '{}') : rawArgs; if (a && typeof a === 'object') args = a; } catch (_) {}
+    try { const a = typeof rawArgs === 'string' ? JSON.parse(rawArgs || '{}') : rawArgs; if (a && typeof a === 'object') args = a; } catch (err) { fault('tools: the words of the call were not read', err); }
     return { id, name: typeof name === 'string' ? name : '', args };
   }
 
@@ -270,7 +273,7 @@
           // A cancel may come while the door works.
           cancelled: !!(f.id && cancelled.has(f.id)),
         };
-        try { if (typeof onAnswer === 'function') onAnswer(answer); } catch (_) {}
+        try { if (typeof onAnswer === 'function') onAnswer(answer); } catch (err) { fault('tools: the answer was not taken', err); }
         return answer;
       }));
     }

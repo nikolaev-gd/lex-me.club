@@ -50,6 +50,9 @@
 (function (global) {
   'use strict';
 
+  // A failure leaves its place and its kind (lex-busy.js, LexBusy.fault; not in the worker of the extension).
+  const fault = (place, err, code) => { if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault('direct: ' + place, err, code); };
+
   if (global.LexDirectMode) return;
 
   const CONFIG_KEY = 'lexDirectConfig';
@@ -223,7 +226,7 @@
     // worker's own IndexedDB (host.keyStore) and never to that store.
     const kstore = h.keyStore || h.store;
     const now = typeof h.now === 'function' ? h.now : () => Date.now();
-    const log = (line) => { try { if (typeof h.log === 'function') h.log('[lex-direct] ' + line); } catch (_) {} };
+    const log = (line) => { try { if (typeof h.log === 'function') h.log('[lex-direct] ' + line); } catch (_) { /* a log that breaks stops nothing */ } };
     // One writer of the queue at a time — across the tabs of the page too
     // (host.lock: navigator.locks). Held only for a read-change-write of the
     // store, never across a request to the server.
@@ -232,7 +235,7 @@
       return (fn) => {
         const run = () => (typeof h.lock === 'function' ? h.lock(fn) : fn());
         const p = chain.then(run, run);
-        chain = p.catch(() => {});
+        chain = p.catch(() => { /* told to the one who asked: the next writer goes on */ });
         return p;
       };
     })();
@@ -277,8 +280,8 @@
     // of the worker or every return to the tab.
     const refusedForGood = (c) => !!c && c.why === 'http_403';
 
-    async function saveConfig(g) { if (g !== gen) return; try { await kstore.set(CONFIG_KEY, cfg); } catch (_) {} }
-    async function saveRecipes(g) { if (g !== gen) return; try { await h.store.set(RECIPES_KEY, recipes); } catch (_) {} }
+    async function saveConfig(g) { if (g !== gen) return; try { await kstore.set(CONFIG_KEY, cfg); } catch (err) { fault('the keys were not kept on the device', err); } }
+    async function saveRecipes(g) { if (g !== gen) return; try { await h.store.set(RECIPES_KEY, recipes); } catch (err) { fault('the recipes were not kept on the device', err); } }
 
     async function forgetKeys(why, g) {
       if (g !== gen) return;
@@ -323,7 +326,7 @@
               // The recipes of this device's presses, ahead of the press —
               // the press itself never waits for a door (only the voice does,
               // briefly, see recipe()).
-              setTimeout(() => { warm().catch(() => {}); }, 0);
+              setTimeout(() => { warm().catch((err) => { fault('the recipes ahead of the press', err); }); }, 0);
             } else {
               await forgetKeys('route_' + (route || 'server'), g);
               log('config: server route');
@@ -353,7 +356,7 @@
     // the network.
     async function ensure() {
       await load();
-      if (!fresh(cfg) && !refusedForGood(cfg) && !(asking && asking.g === gen) && now() - lastFailAt > RETRY_ASK_MS) refresh().catch(() => {});
+      if (!fresh(cfg) && !refusedForGood(cfg) && !(asking && asking.g === gen) && now() - lastFailAt > RETRY_ASK_MS) refresh().catch((err) => { fault('the door of the keys did not answer', err); });
       return cfg;
     }
 
@@ -484,7 +487,7 @@
       let asked = null;
       if (!held || (cfg && now() - (held.at || 0) >= termMs(cfg))) {
         asked = fetchRecipe(kind, body, keyBody);
-        asked.catch(() => {});
+        asked.catch((err) => { fault('the recipe was not given', err); });
       }
       const waitMs = opts && Number(opts.waitMs) > 0 ? Number(opts.waitMs) : 0;
       if (!held && asked && waitMs) {
@@ -528,11 +531,11 @@
     async function readQueue() {
       try { const q = await h.store.get(QUEUE_KEY); return Array.isArray(q) ? q : []; } catch (_) { return []; }
     }
-    async function writeQueue(q) { try { await h.store.set(QUEUE_KEY, q); } catch (_) {} }
+    async function writeQueue(q) { try { await h.store.set(QUEUE_KEY, q); } catch (err) { fault('the queue was not kept: a turn may be lost', err); } }
     async function readStarted() {
       try { const m = await h.store.get(STARTED_KEY); return (m && typeof m === 'object') ? m : {}; } catch (_) { return {}; }
     }
-    async function writeStarted(m) { try { await h.store.set(STARTED_KEY, m); } catch (_) {} }
+    async function writeStarted(m) { try { await h.store.set(STARTED_KEY, m); } catch (err) { fault('the calls that began were not kept', err); } }
 
     function enqueue(item) {
       const it = Object.assign({ qid: uuid(), at: now(), tries: 0, nextAt: 0 }, item);
@@ -544,10 +547,11 @@
         while (q.length > QUEUE_MAX) {
           const dropped = q.shift();
           log('queue full — dropped ' + (dropped && dropped.lane));
+          fault('the queue is full: the oldest was dropped', null, 'queue_full');
         }
         await writeQueue(q);
       });
-      p.then(() => flush()).catch(() => {});
+      p.then(() => flush()).catch((err) => { fault('the queue did not go', err); });
       return it.qid;
     }
 
@@ -627,7 +631,7 @@
       const next = wakeAt(q, started || {}, t);
       if (!Number.isFinite(next)) return;
       const wait = Math.max(50, next - t);
-      timer = setTimeout(() => { timer = null; flush().catch(() => {}); }, wait);
+      timer = setTimeout(() => { timer = null; flush().catch((err) => { fault('the queue did not go', err); }); }, wait);
     }
 
     // The server's own word that a pair was billed and its rows not written
@@ -794,8 +798,8 @@
       lastFailAt = 0;
       if (timer) { clearTimeout(timer); timer = null; }
       await withLock(async () => {
-        try { await Promise.all(STORE_KEYS.map((k) => (k === CONFIG_KEY ? kstore : h.store).remove(k))); } catch (_) {}
-      }).catch(() => {});
+        try { await Promise.all(STORE_KEYS.map((k) => (k === CONFIG_KEY ? kstore : h.store).remove(k))); } catch (err) { fault('sign-out: the keys were not wiped', err); }
+      }).catch((err) => { fault('sign-out: the keys were not wiped', err); });
     }
 
     // Another account signed in (its own storage was wiped): forget what is
@@ -904,7 +908,7 @@
   function createVoiceCalls(o) {
     const d = o.direct;
     const calls = new Map();
-    const log = (l) => { try { o.log && o.log('[lex-direct] ' + l); } catch (_) {} };
+    const log = (l) => { try { o.log && o.log('[lex-direct] ' + l); } catch (_) { /* a log that breaks stops nothing */ } };
     function of(callId) { return calls.get(callId) || null; }
     function forgetLater(callId) {
       const c = calls.get(callId);
@@ -951,7 +955,7 @@
         const list = ((await o.store.get(VOICE_WARM_KEY)) || []).filter((x) => x && x.k !== k);
         list.unshift({ k, body: b.body, keyBody: b.keyBody, at: Date.now() });
         await o.store.set(VOICE_WARM_KEY, list.slice(0, VOICE_WARM_MAX));
-      } catch (_) {}
+      } catch (_) { /* the recipe is asked for at the press */ }
     }
     async function warmList() {
       if (!o.store) return [];
@@ -1010,7 +1014,7 @@
       if (c.startQueued) return c.startQueued;
       c.startQueued = (async () => {
         let sessionId = null;
-        try { sessionId = await o.sessionFor(ctx || c.ctx, c.surface); } catch (_) {}
+        try { sessionId = await o.sessionFor(ctx || c.ctx, c.surface); } catch (err) { fault('the session of the chat was not found', err); }
         d.voice({ callId, start: Object.assign({}, c.start, sessionId ? { sessionId } : {}) });
       })();
       return c.startQueued;
@@ -1031,7 +1035,7 @@
     }
     async function enqueue(callId, body) {
       const c = of(callId);
-      if (c && c.startQueued) { try { await c.startQueued; } catch (_) {} }
+      if (c && c.startQueued) { try { await c.startQueued; } catch (_) { /* told by the start itself */ } }
       d.voice(Object.assign({ callId }, body));
     }
     // The end: only of a call that stood (its start is queued) — or one this
@@ -1065,11 +1069,12 @@
       try {
         const sid = await o.sessionFor(ctx || c.ctx, c.surface);
         if (Number.isSafeInteger(Number(sid)) && Number(sid) > 0) body.sessionId = Number(sid);
-      } catch (_) {}
+      } catch (err) { fault('the session of the chat was not found', err); }
       const at = Date.now();
       let r;
       try { r = await d.askLex(body); } catch (e) {
         log('voice-ask: broke ' + ((e && e.message) || e));
+        fault('the question of the voice broke off', e);
         return { text: 'Lex did not answer: the line broke.', isError: true };
       }
       const j = (r && r.json) || {};
@@ -1079,6 +1084,7 @@
         return { text: j.text, isError: false };
       }
       log('voice-ask: refused HTTP ' + (r && r.status) + ' ' + (j.stage || '') + ' in ' + ms + ' ms');
+      fault('the question of the voice was refused', r);
       return { text: 'Lex did not answer (HTTP ' + (r && r.status) + ').', isError: true };
     }
     // A deed of the direct voice (LEX_DIRECT_VOICE_DO {callId, name, args, id, heard?}, a recipe with tools.deeds): the
@@ -1099,12 +1105,13 @@
       try {
         const sid = await o.sessionFor(ctx || c.ctx, c.surface);
         if (Number.isSafeInteger(Number(sid)) && Number(sid) > 0) body.sessionId = Number(sid);
-      } catch (_) {}
+      } catch (err) { fault('the session of the chat was not found', err); }
       c.doorUsed = true;
       const at = Date.now();
       let r;
       try { r = await d.voiceDo(deedDoorName(dd.door), body, slow ? 75000 : 20000); } catch (e) {
         log('voice-do: ' + name + ' broke in ' + (Date.now() - at) + ' ms');
+        fault('a deed of the voice broke off', e);
         return { text: 'Lex did not answer: the line broke.', isError: true };
       }
       const j = (r && r.json) || {};
@@ -1120,6 +1127,7 @@
         };
       }
       log('voice-do: ' + name + ' refused HTTP ' + (r && r.status) + ' ' + (j.stage || '') + ' in ' + ms + ' ms');
+      fault('a deed of the voice was refused', r);
       return { text: 'Lex did not answer (HTTP ' + (r && r.status) + ').', isError: true };
     }
     // The door's own words (not from the model; sent and not waited for, never repeated): `told` — a long deed's

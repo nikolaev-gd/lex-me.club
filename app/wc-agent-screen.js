@@ -37,6 +37,9 @@
 (function (global) {
   'use strict';
 
+  // A failure leaves its place and its kind (lex-busy.js, LexBusy.fault).
+  const fault = (place, err, code) => { if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault('agents: ' + place, err, code); };
+
   const KINDS = new Set(['settings', 'totals', 'list']);
   const AS = new Set(['title', 'time', 'meta', 'duration', 'money', 'badge']);
   const oneLine = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
@@ -376,7 +379,7 @@
       let audio = null;
       let loading = false;
       const btn = iconBtn('play', a.label || 'Play', async () => {
-        if (playing && playing.id === item.id) { if (audio && !audio.paused) audio.pause(); else if (audio) audio.play().catch(() => {}); paint(); return; }
+        if (playing && playing.id === item.id) { if (audio && !audio.paused) audio.pause(); else if (audio) audio.play().catch((err) => { fault('the sound did not play', err); }); paint(); return; }
         if (loading) return;
         loading = true;
         btn.classList.add('is-wait');

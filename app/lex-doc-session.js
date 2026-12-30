@@ -55,6 +55,9 @@
 (function (global) {
   'use strict';
 
+  // A failure leaves its place and its kind (lex-busy.js, LexBusy.fault).
+  const fault = (place, err, code) => { if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault('docs: ' + place, err, code); };
+
   const SAVE_MS = 1000;        // the pause after the last edit
   const SAVE_MAX_MS = 5000;    // the longest a dirty page waits while the typing goes on
   const IDLE_MS = 1500;        // no key this long — the person is not typing: a change of another device may come in
@@ -240,7 +243,7 @@
           c.coverPath = cover.path;
           c.meta.cover = url;
           c.ed.setMeta({ cover: url });
-        }).catch(() => {});
+        }).catch((err) => { fault('the cover was not shown', err); });
       }
       replayKept(c);
       say('');
@@ -296,7 +299,7 @@
       c.dirty = true;
       clearTimeout(c.timer);
       const wait = Date.now() - c.firstAt >= SAVE_MAX_MS ? 0 : SAVE_MS;
-      c.timer = setTimeout(() => { flush(c).catch(() => {}); }, wait);
+      c.timer = setTimeout(() => { flush(c).catch((err) => { fault('the page was not saved', err); }); }, wait);
       if (Date.now() - c.keptAt > KEEP_MS) keepLocal(c);
       paintSaving();
     }
@@ -403,9 +406,11 @@
             c.retry = null;
             if (cur === c) say(`Not saved: ${(e && e.message) || status}`, true);
             console.warn('[docs] refused:', status, e && e.message);
+            fault('the words were refused', e);
             return;
           }
           c.retry = s;
+          if (i === 0) fault('the words did not go: again in a moment', e);
           if (cur === c) paintSaving();
           await new Promise((r) => setTimeout(r, AGAIN_MS[Math.min(i, AGAIN_MS.length - 1)]));
           if (cur !== c && i > 2) return;
@@ -441,7 +446,7 @@
       const c = cur;
       if (!c || (!c.dirty && !c.metaDirty && !c.retry)) return Promise.resolve();
       keepLocal(c);
-      if (!closing) return flush(c).catch(() => {});
+      if (!closing) return flush(c).catch((err) => { fault('the page was not saved', err); });
       clearTimeout(c.timer);
       const d = diff(c);
       if (d.blocks.length || d.deleted.length) {
@@ -749,7 +754,7 @@
     // One row saved: the block as the server holds it now, with its file — only while it still waits for it (or, a
     // replace, still has the file it had).
     async function saveUpload(c, page, block, patch, was) {
-      if (c.inflight) await c.inflight.catch(() => {});
+      if (c.inflight) await c.inflight.catch(() => { /* told by the save itself */ });
       const j = await deps.call('/page', { id: page }, null);
       const r = flatten(blocksOf(j)).find((x) => x.id === block);
       if (!r) return;

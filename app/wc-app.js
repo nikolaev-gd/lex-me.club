@@ -974,6 +974,7 @@
 
   // The first frame of a chat came (frame() of openConversation): the launch is waiting for it (placeFirstFrame).
   let onFramed = null;
+  let openedOnce = false;   // a chat was opened in this page already (the recorder of speed)
   async function openConversation(id, opts) {
     // Leaving a conversation mid-answer does not cut the answer (Gennady, 2026-11-16: «нужно,
     // чтобы всегда отвечала»): the page stops showing it, the server writes it to its end, and
@@ -990,9 +991,12 @@
     // A chat of a section may come with everything already (opts.loaded: the item the section
     // holds or has just read, lex_chat_open): then nothing is asked of the server here.
     const loaded = opts && opts.loaded;
-    // The recorder of speed (LexBusy.speed): the press → the messages of the chat on the screen → fresh from the server.
+    // The recorder of speed (LexBusy.speed): the press → the messages of the chat on the screen → fresh from the server. The
+    // press by the clock of the watcher of presses: it may have been made in another frame (the panel), and a chat of a person
+    // or an order comes here after its reading. No press — the first chat of this page is its start, any other its own doing.
     const sp = (!(opts && opts.again) && id !== state.conversationId && global.LexBusy && global.LexBusy.speed)
-      ? global.LexBusy.speed.act('open_chat', { fromInput: true }) : null;
+      ? global.LexBusy.speed.act('open_chat', { at: global.LexMotionWatch ? global.LexMotionWatch.pressAt(id) : null, fromInput: true, by: openedOnce ? 'self' : 'start' }) : null;
+    if (sp) openedOnce = true;
     const mine = ++openSeq;
     const current = () => openSeq === mine && !(opts && opts.wanted && !opts.wanted());
     // The chat stands on the screen: the first frame of it, from the copy or from the answer.

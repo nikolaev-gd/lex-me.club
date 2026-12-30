@@ -44,6 +44,9 @@
 (function (global) {
   'use strict';
 
+  // A failure leaves its place and its kind (lex-busy.js, LexBusy.fault).
+  const fault = (place, err, code) => { if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault('dictation: ' + place, err, code); };
+
   const shell = global.__lexShell;
   if (!shell || shell.platform !== 'macos' || !shell.dictation || shell.solo) return;
 
@@ -70,7 +73,7 @@
       settingsAt = Date.now();
       // Another recognizer or other knobs: the direct mode fetches the recipe of the next press now (wc-backend.js warm).
       if (was !== null && was !== JSON.stringify([settings.model, settings.knobs]) && global.WcDirect && global.WcDirect.ready) {
-        global.WcDirect.ready().then((dm) => dm.warm()).catch(() => {});
+        global.WcDirect.ready().then((dm) => dm.warm()).catch((err) => { fault('the recipe ahead of the press', err); });
       }
       // The Mac records the file itself from the press (Dictation.swift): it must know the format before it.
       let route = null;

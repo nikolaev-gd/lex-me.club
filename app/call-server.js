@@ -54,6 +54,9 @@
 (function (global) {
   'use strict';
 
+  // A failure leaves its place and its kind (lex-busy.js, LexBusy.fault).
+  const fault = (place, err, code) => { if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault('voice: ' + place, err, code); };
+
   // Имя порта — LexVoiceCallLink.PORT_PREFIX в воркере.
   const CALL_LINK_PREFIX = 'lex-voice-call:';
   const CALL_LINK_RECONNECTS = 5;
@@ -100,7 +103,8 @@
       failTold = true;
       const reason = (r && r.__gate === 'login') ? 'signed_out' : 'server_silent';
       warn(`the server does not confirm the conversation (${kind}: ${(r && (r.status || r.error || r.__gate)) || 'no response'}) — ending it`);
-      try { o.onServerFailure && o.onServerFailure({ kind, reason, status: r ? r.status : null }); } catch (_) {}
+      fault('the server does not confirm the talk', r, kind);
+      try { o.onServerFailure && o.onServerFailure({ kind, reason, status: r ? r.status : null }); } catch (err) { fault('the end by a silent server was not taken', err); }
       return true;
     }
 
@@ -119,7 +123,7 @@
         serverFailed('presence', lastFailure);
         return;
       }
-      try { o.onServerEnded && o.onServerEnded(reason || 'server-ended'); } catch (_) {}
+      try { o.onServerEnded && o.onServerEnded(reason || 'server-ended'); } catch (err) { fault('the end by the server was not taken', err); }
     }
 
     // ── Связь с воркером на время звонка ──────────────────────────────────
@@ -154,7 +158,7 @@
       catch (e) { warn('call link not opened:', e && e.message); return; }
       if (!port) return;   // у поверхности нет воркера — стеречь окно некому
       link = port;
-      if (callId) { try { port.postMessage({ callId }); } catch (_) {} }
+      if (callId) { try { port.postMessage({ callId }); } catch (_) { /* the worker is gone: onGone connects again */ } }
     }
     // endSent — отбой этого звонка окно отправило само: воркеру класть трубку
     // незачем. Без него разрыв значит «звонок брошен» — например, стоп посреди
@@ -163,8 +167,8 @@
       const port = link;
       link = null;
       if (!port) return;
-      try { if (endSent) port.postMessage({ done: true }); } catch (_) {}
-      try { port.disconnect(); } catch (_) {}
+      try { if (endSent) port.postMessage({ done: true }); } catch (_) { /* the worker is gone: the hang-up went from here */ }
+      try { port.disconnect(); } catch (_) { /* gone already */ }
     }
 
     // Номер звонка пришёл от сервера: связь его запоминает, пульс заводится
@@ -179,7 +183,7 @@
     function setCallId(id, opts) {
       callId = id || null;
       direct = !!(opts && opts.direct);
-      if (link && callId) { try { link.postMessage({ callId }); } catch (_) {} }
+      if (link && callId) { try { link.postMessage({ callId }); } catch (_) { /* the worker is gone: onGone connects again */ } }
       if (direct) return;
       if (callId) startPresence();
     }
@@ -285,11 +289,12 @@
         if (!(r && r.status === 404) && serverFailed(kind, r)) return r;
         if (!notSavedTold) {
           notSavedTold = true;
-          try { o.onTurnNotSaved && o.onTurnNotSaved({ kind, id, status: r ? r.status : null }); } catch (_) {}
+          fault('a turn was not written on the server', r, kind);
+          try { o.onTurnNotSaved && o.onTurnNotSaved({ kind, id, status: r ? r.status : null }); } catch (err) { fault('the turn that was not written was not told', err); }
         }
         return r;
       });
-      queue = job.catch(() => {});
+      queue = job.catch((err) => { fault('the queue of turns', err); });
       return job;
     }
 

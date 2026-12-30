@@ -25,6 +25,9 @@
 (function (global) {
   'use strict';
 
+  // A failure leaves its place and its kind (lex-busy.js, LexBusy.fault).
+  const fault = (place, err, code) => { if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault('shopping: ' + place, err, code); };
+
   // The pause in the typing after which a new line goes to the server.
   const PAUSE_MS = 1000;
 
@@ -321,7 +324,7 @@
         skeleton: () => K.list(K.settingRow, 4),
         put: (n) => { frame.body.style.visibility = ''; box.insertBefore(n, fresh.el); },
         shown: () => frame.isShown(),
-        retry: () => { look().catch(() => {}); },
+        retry: () => { look().catch((err) => { fault('the list was not read again', err); }); },
       }) : null;
       let j;
       try { j = await deps.call(null); } catch (e) { if (wait) wait.fail(e); throw e; }

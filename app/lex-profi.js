@@ -3668,7 +3668,7 @@
           if (r && r.done) finish(r.result || {});
         };
         if (deps.signals) follower = deps.signals.follow(['profi_cmd'], look);
-        if (follower) follower.now(); else look(null).catch(() => {});
+        if (follower) follower.now(); else look(null).catch(() => { /* asked once more at the end of the wait, above */ });
       });
     }
     async function run(kind, args) {

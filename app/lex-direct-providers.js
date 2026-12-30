@@ -13,6 +13,9 @@
 (function (global) {
   'use strict';
 
+  // A failure leaves its place and its kind (lex-busy.js, LexBusy.fault; not in the worker of the extension).
+  const fault = (place, err, code) => { if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault('direct: ' + place, err, code); };
+
   if (global.LexDirectProviders) return;
 
   const str = (v) => (typeof v === 'string' ? v : v == null ? '' : String(v)).trim();
@@ -374,7 +377,7 @@
     const Ctor = o.WebSocket || global.WebSocket;
     const sampleRate = Number(recipe.sampleRate) > 0 ? Number(recipe.sampleRate) : 24000;
     const capMs = Number(recipe.maxSeconds) > 0 ? Number(recipe.maxSeconds) * 1000 : 120000;
-    const log = (l) => { try { o.log && o.log(l); } catch (_) {} };
+    const log = (l) => { try { o.log && o.log(l); } catch (_) { /* a log that breaks stops nothing */ } };
 
     const sock = {
       readyState: 0, onopen: null, onmessage: null, onerror: null, onclose: null,
@@ -389,7 +392,7 @@
     const startedAt = Date.now();
     let firstTextAt = null;
 
-    const emit = (m) => { try { sock.onmessage && sock.onmessage({ data: JSON.stringify(m) }); } catch (_) {} };
+    const emit = (m) => { try { sock.onmessage && sock.onmessage({ data: JSON.stringify(m) }); } catch (err) { fault('dictation: the words were not taken', err); } };
     const segmentOpen = () => speaking || text.open();
     const wakeFinal = () => { if (finalWaiter) { const f = finalWaiter; finalWaiter = null; f(); } };
     // The same frame as the server's: the whole line and how much of its start
@@ -406,7 +409,7 @@
 
     // The socket «opens» at once, as a socket to our server would; the
     // provider is dialled on the start frame.
-    setTimeout(() => { sock.readyState = 1; try { sock.onopen && sock.onopen(); } catch (_) {} }, 0);
+    setTimeout(() => { sock.readyState = 1; try { sock.onopen && sock.onopen(); } catch (err) { fault('dictation: the start was not taken', err); } }, 0);
 
     function openUpstream() {
       const conn = recipe.connect || {};
@@ -422,7 +425,7 @@
       catch (e) { clearTimeout(giveUp); failStart(String((e && e.message) || e)); return; }
       up.onopen = () => {
         upOpen = true;
-        try { up.send(JSON.stringify(conn.firstFrame || {})); } catch (_) {}
+        try { up.send(JSON.stringify(conn.firstFrame || {})); } catch (err) { fault('dictation: the setup did not go', err); }
       };
       up.onmessage = async (ev) => {
         let raw = ev.data;
@@ -491,11 +494,11 @@
 
     function closeAll() {
       if (capTimer) { clearTimeout(capTimer); capTimer = null; }
-      try { if (up) { up.onopen = up.onmessage = up.onerror = up.onclose = null; up.close(); } } catch (_) {}
+      try { if (up) { up.onopen = up.onmessage = up.onerror = up.onclose = null; up.close(); } } catch (_) { /* closed already */ }
       up = null; upOpen = false;
       if (sock.readyState !== 3) {
         sock.readyState = 3;
-        setTimeout(() => { try { sock.onclose && sock.onclose({ code: 1000 }); } catch (_) {} }, 0);
+        setTimeout(() => { try { sock.onclose && sock.onclose({ code: 1000 }); } catch (err) { fault('dictation: the end was not taken', err); } }, 0);
       }
     }
 
@@ -504,7 +507,7 @@
       finishing = true;
       if (reason === 'cap') emit({ type: 'closing', reason, maxDurationMs: capMs });
       if (up && upOpen && readyTold) {
-        if (recipe.commitFrame) { try { up.send(JSON.stringify(recipe.commitFrame)); } catch (_) {} }
+        if (recipe.commitFrame) { try { up.send(JSON.stringify(recipe.commitFrame)); } catch (err) { fault('dictation: the end of his words did not go', err); } }
         if (!(rules.endsWhenNoOpenSegment && !segmentOpen())) {
           await Promise.race([
             new Promise((res) => { finalWaiter = res; }),
@@ -528,7 +531,7 @@
             text: said || null,
             config,
           });
-        } catch (_) {}
+        } catch (err) { fault('dictation: the report was not taken', err); }
       }
       if (!quiet || readyTold) {
         emit({ type: 'final', text: said, seconds: providerSeconds || Math.round(audioSeconds * 10) / 10, billedCostUsd: null, reason, direct: true });
@@ -546,7 +549,7 @@
         const b64 = typeof m.b64 === 'string' ? m.b64 : '';
         if (!b64) return;
         audioBytes += Math.floor((b64.length * 3) / 4);
-        try { up.send(JSON.stringify(fill(recipe.audioFrame, { LEX_PCM16_BASE64: b64 }))); } catch (_) {}
+        try { up.send(JSON.stringify(fill(recipe.audioFrame, { LEX_PCM16_BASE64: b64 }))); } catch (err) { fault('dictation: his voice did not go', err); }
         return;
       }
       if (m.type === 'stop' || m.type === 'abort') finish(m.type === 'abort' ? 'abort' : 'stop', false);
@@ -638,7 +641,7 @@
           ? 'timeout: the provider\'s answer stopped for ' + Math.round(gapMs / 1000) + ' s'
           : 'timeout: no answer from the provider in ' + Math.round(firstMs / 1000) + ' s')
         : e;
-      if (resp && resp.ok) { try { err.answered = true; } catch (_) {} }
+      if (resp && resp.ok) { try { err.answered = true; } catch (_) { /* an error that takes no mark */ } }
       throw err;
     } finally { if (timer) clearTimeout(timer); }
   }
@@ -732,7 +735,7 @@
     if (!model) return null;
     const r = await d.recipe('dictation-live', { model, knobs });
     if (!r) {
-      try { opts && opts.log && opts.log('[lex-direct] dictation-live ' + model + ': no held recipe (' + (d.isDirect() ? 'miss' : 'server route') + ') — through the server'); } catch (_) {}
+      try { opts && opts.log && opts.log('[lex-direct] dictation-live ' + model + ': no held recipe (' + (d.isDirect() ? 'miss' : 'server route') + ') — through the server'); } catch (_) { /* a log that breaks stops nothing */ }
       return null;
     }
     const tag = {

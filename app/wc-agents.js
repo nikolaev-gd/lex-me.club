@@ -62,6 +62,9 @@
 (function (global) {
   'use strict';
 
+  // A failure leaves its place and its kind (lex-busy.js, LexBusy.fault).
+  const fault = (place, err, code) => { if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault('agents: ' + place, err, code); };
+
   const oneLine = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 
   // The words of an action of an agent: its subject, else the word of its kind (the contract of 22.11.2026) — one file
@@ -237,7 +240,7 @@
       const epoch = epochOf(key);
       if (going && !force) {
         if (going.epoch === epoch) return going.p;
-        return going.p.catch(() => {}).then(() => once(key, run));
+        return going.p.catch(() => { /* told to the one who asked for it */ }).then(() => once(key, run));
       }
       const p = run().then((v) => { readAt.set(key, { epoch, at: Date.now() }); return v; })
         .finally(() => { if (reading.get(key) && reading.get(key).p === p) reading.delete(key); });
@@ -1785,10 +1788,10 @@
       // reads them (the copy first, the server when what is held may be old) ──
       // agents() → the list in the section's order, or null before the first reading (one is asked for then);
       // folderOf(key) → { chats, archived } or null (read then); line(a, open) — the agent's line; onList(fn) → stop() — the list read again.
-      agents() { if (!store.known || !fresh('list')) readList().catch(() => {}); return store.known ? store.agents.slice() : null; },
+      agents() { if (!store.known || !fresh('list')) readList().catch((err) => { fault('the list was not read', err); }); return store.known ? store.agents.slice() : null; },
       folderOf(key) {
         if (!key) return null;
-        if (!folders.has(key) || !fresh(`folder:${key}`)) store.readFolderOf(key).catch(() => {});
+        if (!folders.has(key) || !fresh(`folder:${key}`)) store.readFolderOf(key).catch((err) => { fault('the chats of an agent were not read', err); });
         const f = folders.get(key);
         return f ? { chats: f.chats.slice(), archived: (f.archived || []).slice() } : null;
       },

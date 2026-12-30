@@ -34,8 +34,12 @@
 // visible with the messages of that chat. Then the frame that drew it is over: requestAnimationFrame → setTimeout.
 // Before 05.12.2026 the mark was the act «open-chat» with any message in the thread: an order chat and a feed declare
 // the act before they have the chat, so the messages of the chat before stood for the new one (the time was the press's
-// own), and a press that opened a chat with no act in three seconds was «never» (every press on the main chat). One
-// record a press: { kind: 'speed', action: 'open-chat', ms (−1 — not shown within SHOWN_MAX_MS), inp, calls, repeats
+// own), and a press that opened a chat with no act in three seconds was «never» (every press on the main chat).
+// Since 30.12.2026 «never» is a wait: the window stands till the chat is shown or SHOWN_MAX_MS is over (it closed at 5.5 s,
+// and a chat shown in 6 s was «never»); a row that names no chat (Calendar, a section), a press with the other button and
+// one that ended in no click (a row carried, a list scrolled) are records «open-row», not chats that never came. The clock
+// of the press is one for the two recorders: open_chat of speed_actions counts from it (pressAt), and a chat kept on the
+// board and shown again — no page opened it — is written there from here. One record a press: { kind: 'speed', action: 'open-chat', ms (−1 — not shown within SHOWN_MAX_MS), inp, calls, repeats
 // (calls of a name beyond its first), seen (lex_chat_seen), layout (lex_home_layout_put), today, top (the name repeated
 // most) and topN, surface, engine, chat, version, width }. It goes with the jumps, by the same door (lex_motion_report →
 // motion_speed, motion_speed.sql), never merged with another press.
@@ -271,8 +275,11 @@
       const b = e.target && e.target.closest && e.target.closest('#wc-send');
       if (b) { if (e.type === 'click') spread(b.classList.contains('is-stop') ? 'stop' : 'send'); return; }
       const row = e.target && e.target.closest && e.target.closest('.lex-section-row, [data-chat-key], [data-unread-chat]');
-      if (row && e.type === 'click') spread('open-chat');
-      if (row && e.type === 'pointerdown') {
+      if (row && e.type === 'click') {
+        spread('open-chat');
+        try { const h = isTop ? global.LexMotionWatch : hub(); if (h && h.speedClick) h.speedClick(); } catch (_) { /* another origin */ }
+      }
+      if (row && e.type === 'pointerdown' && !e.button) {
         const t = performance.timeOrigin + e.timeStamp;
         // the key of the chat pressed, held in memory for this window only (never in a record): a chat kept in a frame of
         // the board is shown without the page's act — the hub sees its frame come instead
@@ -329,7 +336,7 @@
     if (off || !isTop) return;
     if (speed) speedClose();
     const x = o || {};
-    speed = { t0: t, key: String(key || ''), calls: [], blocks: [], inp: 0, shown: null, held: null, chat: null, timer: setTimeout(speedClose, SPEED_MS + SPEED_GRACE_MS),
+    speed = { t0: t, key: String(key || ''), calls: [], blocks: [], inp: 0, shown: null, held: null, chat: null, timer: setTimeout(() => speedClose('wait'), SPEED_MS + SPEED_GRACE_MS),
       action: x.action || 'open-chat', kind: x.chat || null, up: typeof x.up === 'number' ? x.up : null, words: null };
     if (key && x.find !== false) speedFind(speed, String(key));
     if (typeof x.word === 'function') speedWords(speed, x.word);
@@ -387,6 +394,19 @@
     };
     requestAnimationFrame(look);
   }
+  // The press that opens the chat `key` now, wherever in the tab it was made (the panel, the list, another tile): its moment
+  // by the clock of this frame (performance.now()), or null — no press of a row in the last SHOWN_MAX_MS, or of another chat.
+  function pressAt(key) {
+    if (off) return null;
+    let p = null;
+    try { const h = isTop ? global.LexMotionWatch : hub(); p = h && h.speedPress ? h.speedPress(String(key || '')) : null; } catch (_) { p = null; }
+    return p == null ? null : p - performance.timeOrigin;
+  }
+  function speedPress(key) {
+    if (!speed || (speed.key && key && speed.key !== key) || epoch() - speed.t0 > SHOWN_MAX_MS) return null;
+    speed.told = true;   // the page writes this opening itself (LexBusy.speed, open_chat)
+    return speed.t0;
+  }
   function speedTake(what, x) {
     const sp = speed;
     if (!sp || !x) return;
@@ -404,11 +424,14 @@
       if (sp.shown == null && x.t - sp.t0 <= SHOWN_MAX_MS) { sp.shown = x.t; sp.chat = x.chat || sp.chat || null; }
     }
   }
-  function speedClose() {
+  function speedClose(more) {
     const sp = speed;
-    speed = null;
     if (!sp) return;
     clearTimeout(sp.timer);
+    // not shown yet, and the press goes on: the rest of the time a chat may take
+    const left = sp.t0 + SHOWN_MAX_MS - epoch();
+    if (more === 'wait' && sp.shown == null && sp.held == null && left > 0) { sp.timer = setTimeout(speedClose, left + 50); return; }
+    speed = null;
     const by = new Map();
     for (const n of sp.calls) by.set(n, (by.get(n) || 0) + 1);
     let top = ''; let topN = 0; let repeats = 0;
@@ -416,7 +439,13 @@
     // the answer of the server drew the feed again — that moment; else the drawing from what the device held
     const at = sp.shown != null ? sp.shown : sp.held;
     const ms = at == null || at - sp.t0 > SHOWN_MAX_MS ? -1 : Math.round(at - sp.t0);
-    const row = { kind: 'speed', action: sp.action, ms, inp: sp.inp, calls: sp.calls.length, repeats,
+    // never shown, and it was no press of a chat: apart
+    const other = sp.action === 'open-chat' && ms < 0 && (!sp.key || !sp.click);
+    // a chat kept on the board and shown again: the page began no act for it
+    if (sp.action === 'open-chat' && ms >= 0 && !sp.told && sp.held != null && global.LexBusy && global.LexBusy.speed && global.LexBusy.speed.note) {
+      global.LexBusy.speed.note('open_chat', { visible: sp.held - sp.t0, fresh: sp.shown == null ? null : sp.shown - sp.t0, detail: { why: 'kept on the board', by: 'press' } });
+    }
+    const row = { kind: 'speed', action: other ? 'open-row' : sp.action, ms, inp: sp.inp, calls: sp.calls.length, repeats,
       seen: by.get('lex_chat_seen') || 0, layout: by.get('lex_home_layout_put') || 0, today: by.get('today') || 0,
       top: topN > 1 ? top : '', topN: topN > 1 ? topN : 0,
       surface: surface(), engine: engine(), chat: sp.kind || sp.chat || chatKind(), version: version(), width: Math.round(global.innerWidth || 0), frame: 'page', n: 1 };
@@ -574,6 +603,7 @@
     configure(d) { deps = Object.assign({}, deps || {}, d || {}); if (isTop && !off && !stand.keep) ask(); return !off; },
     act(name) { spread(String(name || 'act')); },
     painted,
+    pressAt,
     openKey,
     // a change of the whole page the user commanded where this frame does not see the input (a tile put on the whole board
     // or back — a double click, Escape or «‹» inside a chat's own frame): as a resize of the window, nothing moves by itself
@@ -587,6 +617,8 @@
     take,
     speedStart,
     speedTake,
+    speedPress,
+    speedClick() { if (speed) speed.click = true; },
     speedOn: () => !!speed,
     chatKind: () => chatKind(),
     // the checks: close the speed window now

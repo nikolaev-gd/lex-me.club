@@ -14,6 +14,9 @@
 (function (global) {
   'use strict';
 
+  // A failure leaves its place and its kind (lex-busy.js, LexBusy.fault).
+  const fault = (place, err, code) => { if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault('dictation: ' + place, err, code); };
+
   const PREFIX = 'wcDictKept:';
   // Refusals of one recording before it is let go (a recognizer that never takes it). No network is not a refusal.
   const TRIES = 20;
@@ -55,7 +58,7 @@
           return;
         }
         await kept;
-        await store().remove(PREFIX + id).catch(() => {});
+        await store().remove(PREFIX + id).catch((err) => { fault('the kept recording was not removed', err); });
       }).catch(refused);
     });
   }

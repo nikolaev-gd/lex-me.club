@@ -41,6 +41,9 @@
 (function (global) {
   'use strict';
 
+  // A failure leaves its place and its kind (lex-busy.js, LexBusy.fault; not in the worker of the extension).
+  const fault = (place, err, code) => { if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault('dictation: ' + place, err, code); };
+
   if (global.LexDictationRelay) return;
 
   // Сколько ждём «готов», прежде чем сказать «не дозвонились».
@@ -80,7 +83,7 @@
     if (typeof h.token !== 'function' || typeof h.baseUrl !== 'function' || typeof h.emit !== 'function') {
       throw new Error('LexDictationRelay.create: token(), baseUrl() and emit() are required');
     }
-    const log = (line) => { try { if (typeof h.log === 'function') h.log(line); } catch (_) {} };
+    const log = (line) => { try { if (typeof h.log === 'function') h.log(line); } catch (_) { /* a log that breaks stops nothing */ } };
     // Живых сессий может быть несколько разом — микрофонов на странице больше
     // одного, и вкладок тоже, — поэтому карта по номеру, а не одна переменная.
     // Запись живёт ровно столько, сколько сокет.
@@ -134,7 +137,7 @@
         return { ok: false, error: String((e && e.message) || e) };
       }
       entry.ws = ws;
-      const emit = (m) => { try { h.emit(entry.ctx, Object.assign({ requestId }, m)); } catch (_) {} };
+      const emit = (m) => { try { h.emit(entry.ctx, Object.assign({ requestId }, m)); } catch (err) { fault('the words were not passed to the window', err); } };
       // Сессии не стало, а «договорил» никто не просил — вкладке надо сказать,
       // иначе кнопка горит, пока человек не нажмёт сам.
       const tellEnded = (text, reason) => {
@@ -146,7 +149,7 @@
         let giveUp = setTimeout(() => resolve({ ok: false, error: 'timeout' }), START_TIMEOUT_MS);
         ws.onopen = () => {
           if (entry.cancelled) { try { ws.close(); } catch (_) {} return; }
-          try { ws.send(JSON.stringify({ type: 'start', token, config: Object.assign({}, config, { slotWaitMs: SLOT_WAIT_MS }) })); } catch (_) {}
+          try { ws.send(JSON.stringify({ type: 'start', token, config: Object.assign({}, config, { slotWaitMs: SLOT_WAIT_MS }) })); } catch (err) { fault('the start did not go', err); }
         };
         ws.onmessage = (ev) => {
           let m; try { m = JSON.parse(ev.data); } catch (_) { return; }
@@ -219,6 +222,7 @@
           } else if (entry.live && !entry.over && !entry.ended) {
             // Связь пропала посреди записи без итога (воркер функции убит, сеть
             // оборвалась) — вкладка узнаёт об этом сразу.
+            fault('the line broke in the middle of his words', null, 'lost');
             tellEnded('', 'lost');
           }
           if (entry.ended && !entry.over) setTimeout(forget, ENDED_HOLD_MS);
@@ -229,8 +233,8 @@
       let opened = await dial(ws);
       if (!opened.ok && opened.direct && !entry.cancelled) {
         // Прямой сокет не встал: тот же старт — серверу.
-        try { ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null; ws.close(); } catch (_) {}
-        try { direct.failed && direct.failed(String(opened.error || 'direct start failed')); } catch (_) {}
+        try { ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null; ws.close(); } catch (_) { /* closed already */ }
+        try { direct.failed && direct.failed(String(opened.error || 'direct start failed')); } catch (err) { fault('the refused direct start was not told', err); }
         log('[lex-dictation-relay] direct start failed (' + opened.error + ') — through the server');
         try { ws = serverSocket(); } catch (e) { forget(); return { ok: false, error: String((e && e.message) || e) }; }
         entry.ws = ws;
@@ -249,7 +253,7 @@
     function audio(msg) {
       const e = sessions.get(msg && msg.requestId);
       if (e && e.ws && e.ws.readyState === OPEN) {
-        try { e.ws.send(JSON.stringify({ type: 'audio', b64: msg.b64 })); return { ok: true }; } catch (_) {}
+        try { e.ws.send(JSON.stringify({ type: 'audio', b64: msg.b64 })); return { ok: true }; } catch (err) { fault('his voice did not go', err); }
       }
       return { ok: false };
     }
@@ -266,7 +270,7 @@
         return e && e.ended ? { ok: false, gone: true, text: e.ended.text, reason: e.ended.reason } : { ok: false, gone: true };
       }
       if (e.ws && e.ws.readyState === OPEN) {
-        try { e.ws.send(JSON.stringify({ type: 'ping' })); } catch (_) {}
+        try { e.ws.send(JSON.stringify({ type: 'ping' })); } catch (_) { /* the socket is closing: onclose tells the window */ }
       }
       return { ok: true };
     }
@@ -317,13 +321,13 @@
       let n = 0;
       for (const [id, e] of sessions) {
         let hit = false;
-        try { hit = !!pred(e.ctx); } catch (_) {}
+        try { hit = !!pred(e.ctx); } catch (_) { /* a window that is gone: not the one asked for */ }
         if (!hit) continue;
         try {
           if (e.ws && e.ws.readyState === OPEN) e.ws.send(JSON.stringify({ type: 'abort' }));
           else if (!e.ws) e.cancelled = true;
           else if (e.ws.readyState === CONNECTING) { e.cancelled = true; e.ws.close(); }
-        } catch (_) {}
+        } catch (err) { fault('the stop did not go to the server', err); }
         e.over = true;
         sessions.delete(id);
         n++;

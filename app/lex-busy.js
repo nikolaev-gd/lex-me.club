@@ -509,14 +509,15 @@
     if (/\/storage\/v1\//.test(url)) return 'storage';
     return 'other';
   }
-  // Server-Timing: the `dur` of `total` (or of `app`), else the sum of the durs.
+  // Server-Timing: the `dur` of `total` (or of `app`), else the longest of the parts — the gateway's «gw» holds the parts of
+  // the server behind it (jwt, plan, transaction), and their sum counted the base twice (till 30.12.2026: 923 ms for 324 of
+  // the base's own). The same rule as the iPhone's (Speed.swift serverMs).
   function serverMs(list) {
     if (!list || !list.length) return null;
     const pick = list.find((x) => x.name === 'total') || list.find((x) => x.name === 'app');
     if (pick) return Math.round(pick.duration);
-    let sum = 0;
-    for (const x of list) sum += Number(x.duration) || 0;
-    return sum > 0 ? Math.round(sum) : null;
+    const most = Math.max(0, ...list.map((x) => Number(x.duration) || 0));
+    return most > 0 ? Math.round(most) : null;
   }
   function parseServerTiming(h) {
     if (!h) return null;
@@ -549,8 +550,10 @@
       if (e.responseStart > 0) r.row.ttfb_ms = Math.round(e.responseStart - e.startTime);
       const sm = serverMs(e.serverTiming);
       if (sm != null) r.row.server_ms = sm;
-      const bytes = e.transferSize || e.encodedBodySize || 0;
-      if (bytes) r.row.bytes = bytes;
+      // transferSize — what came over the line; 0 with a body of its own — the answer was on the device already (the photos of
+      // the list, every load: 51 of them were written as 4.2 MB downloaded until 30.12.2026, none had reached the server)
+      if (e.transferSize > 0) r.row.bytes = e.transferSize;
+      else if (e.encodedBodySize > 0) { r.row.bytes = 0; r.row.conn = { cache: true }; }
       addRow(r.row);
       return;
     }
@@ -617,11 +620,14 @@
     try { if (global.requestAnimationFrame) requestAnimationFrame(() => setTimeout(run, 0)); } catch (_) { /* none */ }
     setTimeout(run, 250);
   }
-  // o.at — its start (performance.now(); 0 — the load of the page); o.fromInput — the person's input of the last 0.8 s
-  // when there was one (a press that opened a chat), else now.
+  // o.at — its start (performance.now(); 0 — the load of the page); o.fromInput — no `at`: the person's input of the last
+  // 0.8 s when there was one (a press that opened a chat), else now. o.by — what to call it when no press began it
+  // («start», «self»): the row says detail.by, «press» when one did — a wait of a person is told from what the page does by itself.
   function act(name, o) {
-    let at0 = (o && Number.isFinite(o.at)) ? o.at : now();
-    if (o && o.fromInput && now() - lastInputAt <= SPEED_TAP_MS) at0 = lastInputAt;
+    const given = !!o && Number.isFinite(o.at);
+    const pressed = given || !!(o && o.fromInput && now() - lastInputAt <= SPEED_TAP_MS);
+    const at0 = given ? o.at : pressed ? lastInputAt : now();
+    const by = o && o.by ? { by: pressed ? 'press' : String(o.by) } : null;
     const a = { rids: [], visibleAt: null, over: false };
     if (!speed.on) return { at: at0, visible() {}, fresh() {}, fail() {}, drop() {}, get open() { return false; } };
     liveActs.add(a);
@@ -634,8 +640,8 @@
       addRow(Object.assign(baseRow('act'), {
         name, visible_ms: a.visibleAt == null ? null : Math.round(a.visibleAt - at0),
         fresh_ms: ok == null ? null : Math.round(t - at0), ok: ok == null ? null : !!ok,
-        // detail is an object (speed_actions.detail jsonb): { why } — what made it fresh, or why it failed
-        detail: detail == null ? null : { why: String(detail).slice(0, 120) }, rids: a.rids.slice(),
+        // detail is an object (speed_actions.detail jsonb): { why, by } — what made it fresh, or why it failed; who began it
+        detail: detail == null && !by ? null : Object.assign(detail == null ? {} : { why: String(detail).slice(0, 120) }, by), rids: a.rids.slice(),
       }));
     };
     // o.drops — not over in time, it leaves no row (the first word of an answer the model thinks over: nobody's fault)
@@ -810,9 +816,15 @@
     global.addEventListener && global.addEventListener('pagehide', () => flushSpeed(true));
     if (loadKept().length) speedTimer = setTimeout(() => { speedTimer = null; flushSpeed(false); }, SPEED_FLUSH_MS);
   }
+  // An action measured elsewhere, by its own clock (lex-motion-watch.js: a chat of the board shown again where it was kept —
+  // no page opened it, so no act of the page began): the same row as act's.
+  function note(name, o) {
+    addRow(Object.assign(baseRow('act'), { name, visible_ms: Math.round(o.visible), fresh_ms: o.fresh == null ? null : Math.round(o.fresh), ok: true, detail: o.detail || null, rids: [] }));
+  }
   const speedApi = Object.freeze({
     configure(o) { speedDeps = Object.assign({}, speedDeps || {}, o || {}); },
     act,
+    note,
     push(rows) { for (const r of rows || []) addRow(r); },
     flush: () => flushSpeed(false),
     rows: () => loadKept().concat(speedBuf),

@@ -184,7 +184,7 @@
         host.hidden = true;
         host.replaceChildren();
         host.removeAttribute('aria-label');
-        try { if (returnFocus && returnFocus.focus) returnFocus.focus(); } catch (_) {}
+        try { if (returnFocus && returnFocus.focus) returnFocus.focus(); } catch (_) { /* the place is gone already */ }
         resolve(value);
       }
 
@@ -750,7 +750,7 @@
       host.hidden = true;
       host.replaceChildren();
       document.removeEventListener('keydown', onKey, true);
-      try { if (returnFocus && returnFocus.focus) returnFocus.focus(); } catch (_) {}
+      try { if (returnFocus && returnFocus.focus) returnFocus.focus(); } catch (_) { /* the place is gone already */ }
       if (onClose) onClose();
     }
     function onKey(e) { if (e.key === 'Escape') { e.stopPropagation(); close(); } }

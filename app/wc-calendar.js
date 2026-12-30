@@ -34,6 +34,9 @@
 (function (global) {
   'use strict';
 
+  // A failure leaves its place and its kind (lex-busy.js, LexBusy.fault).
+  const fault = (place, err, code) => { if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault('calendar: ' + place, err, code); };
+
   const S = () => global.LexSection;
   const UI = () => global.WcUI;
   const M = () => global.LexMessage;
@@ -1083,7 +1086,7 @@
       if (wait) wait.stop();
       if (mine !== reading) return;
       take(j);
-      if (!settings) deps.call('/settings').then((s) => { settings = s || {}; }).catch(() => {});
+      if (!settings) deps.call('/settings').then((s) => { settings = s || {}; }).catch((err) => { fault('the settings were not read', err); });
     }
     const inSpan = (a, b) => !!readSpan && a >= readSpan.from && b <= readSpan.to;
 
@@ -1839,7 +1842,7 @@
         paintCard();
         return;
       }
-      await read(true).catch(() => {});
+      await read(true).catch((err) => { fault('not read again after a change', err); });
     }
     function cardError(text) {
       if (card) card.error = text || '';
@@ -1989,7 +1992,7 @@
           if (!seen) seenAhead.add(e.item); else seenAhead.delete(e.item);
           mates.tell('changed');
         } catch (err) { cardError(refusalWords(err)); b.disabled = false; return; }
-        await read(true).catch(() => {});
+        await read(true).catch((err) => { fault('not read again after a change', err); });
       });
       return b;
     }
@@ -2381,7 +2384,7 @@
         refusals.set(action, refusalWords(err));
       }
       unsending = null;
-      await read(true).catch(() => {});
+      await read(true).catch((err) => { fault('not read again after a change', err); });
     }
     let cardClock = null;
     function tickCard() {
@@ -2440,7 +2443,7 @@
         mates.tell('changed');
       } catch (err) { cardError(refusalWords(err)); return; }
       if (frame.screen === 'card') frame.pop();
-      await read(true).catch(() => {});
+      await read(true).catch((err) => { fault('not read again after a change', err); });
     }
     // «Add»: a new record of the base by the contract's names (CalDraft.fields); the same press again is the same command.
     async function create(button) {
@@ -2469,7 +2472,7 @@
       } catch (err) { cardError(refusalWords(err)); button.disabled = false; return; }
       selected = dayStart(d.start);
       if (frame.screen === 'card') frame.pop();
-      await read(true).catch(() => {});
+      await read(true).catch((err) => { fault('not read again after a change', err); });
     }
     // People of the base for a new meeting: the list in the same tile, a pick comes back to the card.
     function openPeople() {

@@ -59,6 +59,9 @@
 (function (global) {
   'use strict';
 
+  // A failure leaves its place and its kind (lex-busy.js, LexBusy.fault).
+  const fault = (place, err, code) => { if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault('microphone: ' + place, err, code); };
+
   if (global.LexMicWatch) return;
 
   // Сколько ждать новый микрофон. Висящий запрос — это тоже «не дали».
@@ -70,7 +73,7 @@
     ? global.performance.now() : Date.now());
 
   function stopStream(stream) {
-    try { if (stream && stream.getTracks) stream.getTracks().forEach((t) => { try { t.stop(); } catch (_) {} }); } catch (_) {}
+    try { if (stream && stream.getTracks) stream.getTracks().forEach((t) => { try { t.stop(); } catch (_) { /* stopped already */ } }); } catch (err) { fault('it was not let go', err); }
   }
 
   // watch(track, { reacquire, onReplaced, onLost, log }) → { stop(), track }
@@ -96,7 +99,7 @@
     if (typeof o.onLost !== 'function') {
       throw new TypeError('LexMicWatch.watch: onLost must be a function');
     }
-    const log = (...a) => { try { if (typeof o.log === 'function') o.log(...a); } catch (_) {} };
+    const log = (...a) => { try { if (typeof o.log === 'function') o.log(...a); } catch (_) { /* a log that breaks stops nothing */ } };
 
     let current = null;
     let stopped = false;
@@ -127,7 +130,7 @@
         current.removeEventListener('ended', onEnded);
         current.removeEventListener('mute', onMute);
         current.removeEventListener('unmute', onUnmute);
-      } catch (_) {}
+      } catch (_) { /* the track is gone with its listeners */ }
       current = null;
     }
     function lose(kind, detail) {
@@ -135,7 +138,7 @@
       stopped = true;
       detach();
       log('microphone lost:', kind, detail || '');
-      try { o.onLost(kind, detail || null); } catch (_) {}
+      try { o.onLost(kind, detail || null); } catch (err) { fault('its loss was not taken', err); }
     }
 
     async function recover() {

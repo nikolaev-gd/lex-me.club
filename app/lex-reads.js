@@ -130,8 +130,9 @@
     // the key of the account's chat «Сделал Lex» (quiet_failures.sql): the iPhone keeps it by its own rule
     // (DoneByLexCard.swift, `lex.doneByLexKey`), the answer itself is not kept
     'lex_done_by_lex',
-    // a folder chat read by its fingerprint — only what changed since the copy (folder_item_known, 16.12.2026): the
-    // iPhone merges the answer into the copy it holds (ChatStore+FolderFresh.swift), so the answer itself is not kept
+    // a folder chat read by its fingerprint — only what changed since the copy (folder_item_known, 16.12.2026; the page
+    // since 30.12.2026, wc-history.js chatByMarks): the answer is merged into the copy held (the iPhone:
+    // ChatStore+FolderFresh.swift) and the whole is kept as folder_item, so the answer itself is not kept
     'folder_item_known',
     // the quiet watcher of jumps (lex-motion-watch.js, motion_jolts.sql): a batch of jumps, or the question of its switch
     'lex_motion_report',

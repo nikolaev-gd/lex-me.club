@@ -59,6 +59,8 @@
   // оказалась с другой обработкой звука, чем первая.
   const MIC_AUDIO = { echoCancellation: true, autoGainControl: false, noiseSuppression: false };
   const warn = (...a) => console.warn(TAG, ...a);
+  // A failure leaves its place and its kind (lex-busy.js, LexBusy.fault): «I spoke and nothing happened» must have a cause to look up.
+  const fault = (place, err, code) => { if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault('voice: ' + place, err, code); };
 
   let pc = null;
   let audioEl = null;
@@ -211,7 +213,7 @@
   async function reachable() {
     if (global.navigator && global.navigator.onLine === false) return false;
     const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const t = setTimeout(() => { try { if (ctl) ctl.abort(); } catch (_) {} }, 5000);
+    const t = setTimeout(() => { if (ctl) ctl.abort(); }, 5000);
     try {
       await fetch(A().supabaseUrl() + '/auth/v1/health', { mode: 'no-cors', cache: 'no-store', credentials: 'omit', signal: ctl ? ctl.signal : undefined });
       return true;
@@ -360,9 +362,9 @@
       let token = null;
       try { token = await A().validToken(); } catch (_) { token = null; }
       if (closed) return;
-      if (!token) { warn('events: нет пропуска — канал разговора не открыть'); return; }
+      if (!token) { warn('events: нет пропуска — канал разговора не открыть'); fault('the words of the talk: no pass', null, 'no_pass'); return; }
       let sock;
-      try { sock = new WebSocket(wsUrl); } catch (e) { warn('events ws create failed:', e && e.message); return; }
+      try { sock = new WebSocket(wsUrl); } catch (e) { warn('events ws create failed:', e && e.message); fault('the words of the talk: no socket', e); return; }
       eventsWs = sock;
 
       sock.onopen = () => {
@@ -374,11 +376,11 @@
               access_token: token,
             },
           }));
-        } catch (_) {}
+        } catch (err) { fault('the words of the talk: not joined', err); }
         if (eventsHb) clearInterval(eventsHb);
         eventsHb = setInterval(() => {
           try { sock.send(JSON.stringify({ topic: 'phoenix', event: 'heartbeat', ref: String(++ref), payload: {} })); }
-          catch (_) {}
+          catch (_) { /* the socket is closing: onclose connects again */ }
         }, 25000);
         log('events joined', topic);
       };
@@ -416,28 +418,28 @@
         // keeps flowing over WebRTC. One reconnect per drop.
         if (!closed && eventsWs === sock) {
           log('events dropped — reconnecting');
-          setTimeout(() => { if (!closed) open().catch(() => {}); }, 1000);
+          setTimeout(() => { if (!closed) open().catch((err) => { fault('the words of the talk: not joined again', err); }); }, 1000);
         }
       };
       sock.onerror = () => { /* onclose follows */ };
     };
 
-    open().catch((e) => warn('events open threw:', e && e.message));
+    open().catch((e) => { warn('events open threw:', e && e.message); fault('the words of the talk: not joined', e); });
   }
 
   function sendServerCmd(commands) {
     if (!callId) return Promise.resolve(null);
     if (direct) {
       if (!dc || dc.readyState !== 'open') return Promise.resolve({ ok: false, status: 0 });
-      try { for (const c of commands || []) dc.send(JSON.stringify(c)); } catch (e) { warn('dc send failed:', e && e.message); return Promise.resolve({ ok: false }); }
+      try { for (const c of commands || []) dc.send(JSON.stringify(c)); } catch (e) { warn('dc send failed:', e && e.message); fault('direct: a word to the model did not go', e); return Promise.resolve({ ok: false }); }
       return Promise.resolve({ ok: true });
     }
     return post('/functions/v1/voice-cmd', { callId, commands })
       .then((r) => {
-        if (!r.ok) warn('voice-cmd relay failed:', r.status, r.json && r.json.error);
+        if (!r.ok) { warn('voice-cmd relay failed:', r.status, r.json && r.json.error); fault('a word to the model did not go', r); }
         return r;
       })
-      .catch((e) => { warn('voice-cmd threw:', e && e.message); return null; });
+      .catch((e) => { warn('voice-cmd threw:', e && e.message); fault('a word to the model did not go', e); return null; });
   }
 
   // ── Пульс присутствия ──────────────────────────────────────────────────────
@@ -609,7 +611,7 @@
         break;
 
       case 'error':
-        warn('realtime error:', ev.error && ev.error.message);
+        warn('realtime error:', ev.error && ev.error.message); fault('the model said an error', null, String((ev.error && ev.error.code) || 'no_code'));
         if (hooks.onError) hooks.onError((ev.error && ev.error.message) || 'voice session error');
         break;
 
@@ -881,7 +883,7 @@
     WcStore.subscribe((changes) => {
       if (changes && Object.keys(changes).some((k) => /voice|Voice|^knob|PromptId|Prompts/.test(k) && !/^lexDirect/.test(k))) warmDirect(null);
     });
-  } catch (_) {}
+  } catch (_) { /* no store in a check's window: the recipe is asked for at the press */ }
   // pending — his items of the turn whose transcription has not come yet (the door's `heard` waits for them).
   function directTurnReset() {
     if (direct) direct.turn = { userText: '', userItem: null, userEndedAt: null, asstText: '', asstItem: null, pending: new Set() };
@@ -916,7 +918,7 @@
     d.tools.run(fresh, heard).then((answers) => {
       const ms = Math.round(performance.now() - at);
       if (direct !== d || !channel || channel.readyState !== 'open') { log('tools: the answer did not go — the conversation is closed (+' + ms + ' ms)'); return; }
-      for (const a of answers) for (const e of T.openaiAnswerEvents(a)) { try { channel.send(JSON.stringify(e)); } catch (_) {} }
+      for (const a of answers) for (const e of T.openaiAnswerEvents(a)) { try { channel.send(JSON.stringify(e)); } catch (err) { fault('tools: the answer did not go to the model', err); } }
       bumpDirectIdle();
       log('tools: function_call_output sent +' + ms + ' ms:', answers.map((a) => a.name + (a.isError ? ' (error)' : '') + ' ' + a.text.length + ' chars').join(', '));
     });
@@ -1129,7 +1131,7 @@
       const stream = await navigator.mediaDevices.getUserMedia({ audio: Object.assign({}, MIC_AUDIO) });
       // Отменили, пока ждали микрофон (или окошко разрешения), — микрофон,
       // взятый уже после отмены, сразу отпускаем, а не оставляем гореть.
-      if (stale()) { try { stream.getTracks().forEach((t) => t.stop()); } catch (_) {} return; }
+      if (stale()) { try { stream.getTracks().forEach((t) => t.stop()); } catch (err) { fault('the microphone was not let go', err); } return; }
       localStream = stream;
       micTrack = localStream.getAudioTracks()[0];
       if (!micTrack) throw new Error('the microphone yielded no track');
@@ -1158,7 +1160,7 @@
         if (pc.connectionState === 'connected' && !linkUp) { linkUp = true; announceReady(); }
         // Only 'failed' is fatal; 'disconnected' recovers on its own often
         // enough that tearing down on it drops healthy sessions.
-        if (pc.connectionState === 'failed') stop({ reason: 'connection-failed' });
+        if (pc.connectionState === 'failed') { fault('the line to the model broke', null, 'webrtc_failed'); stop({ reason: 'connection-failed' }); }
         // While the link is down and the browser tries to bring it back, the screen says «Reconnecting…»
         // (wc-voice-screen.js link); back up — it goes. Only after the link was up once: the start has its own words.
         else if (linkUp && hooks.onLink) {
@@ -1184,12 +1186,12 @@
           // выключенным и на новой дорожке.
           track.enabled = micTrack ? micTrack.enabled : !userMuted;
           await sender.replaceTrack(track);
-          try { if (localStream) localStream.getTracks().forEach((t) => t.stop()); } catch (_) {}
+          try { if (localStream) localStream.getTracks().forEach((t) => t.stop()); } catch (err) { fault('the microphone was not let go', err); }
           localStream = stream;
           micTrack = track;
         },
         onLost: (kind, detail) => {
-          warn('microphone lost:', kind, detail ? JSON.stringify(detail) : '');
+          warn('microphone lost:', kind, detail ? JSON.stringify(detail) : ''); fault('the microphone was lost', null, kind);
           stop({ reason: 'mic_lost' });
         },
         log,
@@ -1267,11 +1269,11 @@
               if (t.role === 'assistant') item.status = 'completed';
               events.push({ type: 'conversation.item.create', item });
             }
-          } catch (_) {}
+          } catch (err) { fault('direct: the talk before was not given to the model', err); }
           if (Number(dcall.maxOutputTokens) > 0) {
             events.push({ type: 'session.update', session: { type: 'realtime', max_output_tokens: Math.floor(Number(dcall.maxOutputTokens)) } });
           }
-          for (const ev of events) { try { dc.send(JSON.stringify(ev)); } catch (_) {} }
+          for (const ev of events) { try { dc.send(JSON.stringify(ev)); } catch (err) { fault('direct: a word of the start did not go', err); } }
           log('direct: data channel open,', events.length, 'start event(s);', Math.round(performance.now() - dcall.at), 'ms after the press');
         };
       }
@@ -1385,7 +1387,7 @@
         await new Promise((res) => setTimeout(res, ПАУЗЫ[i]));
         if (stale()) return;
         let sid2 = null;
-        try { sid2 = await WcBus.call('WC_ENSURE_SESSION').then((x) => x && x.sessionId); } catch (_) {}
+        try { sid2 = await WcBus.call('WC_ENSURE_SESSION').then((x) => x && x.sessionId); } catch (_) { /* the session of the first try, below */ }
         if (stale()) return;
         r = await открыть(sid2 == null ? sessionId : sid2);
       }
@@ -1427,6 +1429,7 @@
         if (!gate) warn('voice did not come up:', r.status, r.json && r.json.error);
         const err = new Error(GATE_TEXT[gate] || GATE_TEXT.generic);
         err.gate = gate;
+        err.status = r.status;
         throw err;
       }
 
@@ -1465,6 +1468,8 @@
       // Ошибка отменённой попытки — не новость для человека и не повод сносить
       // состояние, которое уже принадлежит новой попытке.
       if (stale()) return;
+      // A gate is an answer to the person (no money, another talk is on), not a failure.
+      if (!(err && err.gate)) fault('the talk did not start', err, err && err.told);
       // Сервер мог уже поставить звонок (callId есть), а сломалось согласование
       // на странице: звонок кладём сразу, как при отбое, — иначе строка
       // разговора жила бы до срока присутствия, и следующее нажатие ждало бы
@@ -1474,7 +1479,7 @@
       const failedCallId = callId;
       connecting = false;
       await teardown();
-      if (failedCallId) endCallOnServer(failedCallId).catch(() => {});
+      if (failedCallId) endCallOnServer(failedCallId).catch((e) => { fault('the call that did not stand was not closed', e); });
       throw err;
     }
   }
@@ -1636,7 +1641,7 @@
         close: (code) => ws.close(code || 1000),
       };
       ws.onopen = (e) => {
-        try { if (c && c.recipe.connect.firstFrame) ws.send(JSON.stringify(c.recipe.connect.firstFrame)); } catch (_) {}
+        try { if (c && c.recipe.connect.firstFrame) ws.send(JSON.stringify(c.recipe.connect.firstFrame)); } catch (err) { fault('direct: the setup did not go', err); }
         if (sock.onopen) sock.onopen(e);
       };
       ws.onmessage = (e) => { if (sock.onmessage) sock.onmessage(e); };
@@ -1789,7 +1794,11 @@
         throw e;
       }
       warn('gemini voice did not come up:', code);
-      throw new Error(GATE_TEXT.generic);
+      const e = new Error(GATE_TEXT.generic);
+      const word = /^__LEX_VOICE_(\w+)__$/.exec(code);
+      if (word) e.told = word[1].toLowerCase();
+      else if (err && err.name) e.name = err.name;   // a refused microphone says so by its name
+      throw e;
     }
     return { callId };
   }
@@ -1804,7 +1813,7 @@
     const endingHooks = hooks;
     let endingTurns = state.turns;
     const endingCallId = callId || (h.callId && h.callId());
-    if (!fromModule) { try { await h.stop({ reason }); } catch (_) {} }
+    if (!fromModule) { try { await h.stop({ reason }); } catch (err) { fault('the talk was not ended', err); } }
     // Ответ, который учитель договаривал, — в том виде, в каком он ляжет в
     // беседу (только прозвучавшее), ДО закрытия ленты: поздних событий
     // модуля страница уже не слушает (mine() выше).
@@ -1885,10 +1894,10 @@
         usage: {},
         meta: { callId: id, surface: 'standalone' },
       });
-      if (!r.ok) warn('hang-up not confirmed by the server:', r.status, r.json && r.json.error);
+      if (!r.ok) { warn('hang-up not confirmed by the server:', r.status, r.json && r.json.error); fault('the hang-up was not confirmed', r); }
       else log('the server closed the conversation row', id);
     } catch (e) {
-      warn('could not report the hang-up:', e && e.message);
+      warn('could not report the hang-up:', e && e.message); fault('the hang-up was not confirmed', e);
     }
   }
 
@@ -1906,7 +1915,7 @@
     const endingTurns = state.turns;
     const endingDirect = direct;
     // Deeds: the word `hangup` to the door at once (if a deed of this call went there), not after the wait below.
-    if (endingDirect && endingDirect.calls && endingCallId) { try { endingDirect.calls.hangup(endingCallId); } catch (_) {} }
+    if (endingDirect && endingDirect.calls && endingCallId) { try { endingDirect.calls.hangup(endingCallId); } catch (err) { fault('direct: the deeds were not told of the end', err); } }
     // A direct call hung up while a reply is still being spoken: nobody on
     // the server hears that reply, and its usage comes only over the data
     // channel. OpenAI is told to stop it (response.cancel — its response.done
@@ -1917,7 +1926,7 @@
     let lingering = null;
     if (endingDirect && dc && dc.readyState === 'open' && endingDirect.open.size > 0) {
       const keptDc = dc, keptPc = pc;
-      try { keptDc.send(JSON.stringify({ type: 'response.cancel' })); } catch (_) {}
+      try { keptDc.send(JSON.stringify({ type: 'response.cancel' })); } catch (_) { /* the line is closed: there is no answer to stop */ }
       dc = null; pc = null;
       lingering = new Promise((resolve) => {
         const done = () => {
@@ -1955,7 +1964,7 @@
       const named = endingCallId
         ? makePageHost(null).send(Object.assign({ type: 'VOICE_CMD', callId: endingCallId, end: true }, SERVER_GONE.has(reason) ? { reason } : {}))
         : Promise.resolve(null);
-      named.catch(() => null).then(() => endCallOnServer(endingCallId)).catch(() => {});
+      named.catch(() => null).then(() => endCallOnServer(endingCallId)).catch((err) => { fault('the end was not reported', err); });
     } else {
       // AWAITED: «stop() вернулся» обязано значить «шлюз свободен». Иначе
       // человек, нажавший микрофон сразу после отбоя, упирается в собственную
@@ -1979,7 +1988,7 @@
     stopPresenceBeat();
     clearDirectTimers();
     direct = null;
-    try { if (dc) dc.close(); } catch (_) {}
+    try { if (dc) dc.close(); } catch (_) { /* closed already */ }
     dc = null;
     // Слежку — до того, как дорожки гасятся здесь же: свой stop() события
     // 'ended' не даёт, но и ловить после сноса нечего.
@@ -1996,17 +2005,17 @@
     // listener that bills it. The listener is server-side and does not depend
     // on this socket, but the transcript on screen does.
     if (eventsHb) { clearInterval(eventsHb); eventsHb = null; }
-    try { if (eventsWs) eventsWs.close(); } catch (_) {}
+    try { if (eventsWs) eventsWs.close(); } catch (_) { /* closed already */ }
     eventsWs = null;
     eventsSeen = null;
 
-    try { if (pc) pc.close(); } catch (_) {}
+    try { if (pc) pc.close(); } catch (_) { /* closed already */ }
     pc = null;
-    try { if (localStream) localStream.getTracks().forEach((t) => t.stop()); } catch (_) {}
+    try { if (localStream) localStream.getTracks().forEach((t) => t.stop()); } catch (err) { fault('the microphone was not let go', err); }
     localStream = null;
     micTrack = null;
     if (audioEl) {
-      try { audioEl.srcObject = null; audioEl.remove(); } catch (_) {}
+      try { audioEl.srcObject = null; audioEl.remove(); } catch (_) { /* gone already */ }
       audioEl = null;
     }
     callId = null;
@@ -2119,7 +2128,7 @@
         cur = mine;
         if (!known.has(mine) && !sel.querySelector('option[value="' + mine + '"]')) sel.appendChild(UI.el('option', { value: mine, text: mine }));
         sel.value = mine;
-        WcStore.set({ [VOICE_MODEL_KEY]: mine }).catch(() => {});
+        WcStore.set({ [VOICE_MODEL_KEY]: mine }).catch((err) => { fault('the model of the voice was not kept on the device', err); });
       });
       return [F.fieldNode({ label: 'Voice model', hint: 'Who talks when you press the voice button', control: sel })];
     },

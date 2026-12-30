@@ -28,6 +28,9 @@
 (function (global) {
   'use strict';
 
+  // A failure leaves its place and its kind (lex-busy.js, LexBusy.fault).
+  const fault = (place, err, code) => { if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault('dictation: ' + place, err, code); };
+
   // Частота звука — свойство РАСПОЗНАВАЛКИ, а не этого файла. Каждая живая
   // распознавалка требует свою и отвергает всю настройку сессии целиком, если
   // частота не та: OpenAI на 16 000 отвечает «Expected a value >= 24000», и
@@ -141,7 +144,7 @@
     try { ctx = want ? new AC({ sampleRate: want }) : new AC(); }
     catch (_) { ctx = new AC(); }
     // Created inside the press, the context may still be held (a web view): asked to run at once.
-    try { if (ctx.state === 'suspended' && typeof ctx.resume === 'function') ctx.resume().catch(() => {}); } catch (_) { /* noop */ }
+    try { if (ctx.state === 'suspended' && typeof ctx.resume === 'function') ctx.resume().catch((err) => { fault('the microphone does not run', err); }); } catch (_) { /* noop */ }
     const rate = ctx.sampleRate;
     const maxSamples = PREBUFFER_MAX_SEC * rate;
     let source = null, processor = null, sink = null, closed = false;
@@ -220,16 +223,16 @@
       },
       // The microphone goes quiet at once (stop pressed); the context closes with close().
       silence() {
-        try { if (processor) { processor.onaudioprocess = null; processor.disconnect(); } } catch (_) {}
-        try { if (source) source.disconnect(); } catch (_) {}
+        try { if (processor) { processor.onaudioprocess = null; processor.disconnect(); } } catch (_) { /* gone already */ }
+        try { if (source) source.disconnect(); } catch (_) { /* gone already */ }
         processor = null; source = null; taker = null;
       },
       close() {
         if (closed) return;
         cap.silence();
         closed = true;
-        try { if (sink) sink.disconnect(); } catch (_) {}
-        try { if (ctx.state !== 'closed') ctx.close(); } catch (_) {}
+        try { if (sink) sink.disconnect(); } catch (_) { /* gone already */ }
+        try { if (ctx.state !== 'closed') ctx.close(); } catch (_) { /* closed already */ }
         sink = null; queue = []; queued = 0;
       },
     };
@@ -413,21 +416,21 @@
 
     function teardownAudio() {
       stopBeat();
-      try { if (cap) cap.close(); } catch (_) {}
+      try { if (cap) cap.close(); } catch (err) { fault('the microphone was not let go', err); }
       cap = null;
       prebuffer = [];
       prebufferSamples = 0;
     }
 
     function stopListening() {
-      if (unsub) { try { unsub(); } catch (_) {} unsub = null; }
+      if (unsub) { try { unsub(); } catch (_) { /* nobody listens already */ } unsub = null; }
     }
 
     // Снять со ЗВУКА, не трогая сервер. Микрофон замолкает сразу — человек
     // отпустил кнопку и должен видеть, что его больше не слушают, — а сервер
     // в это время ещё дочитывает последние куски и досчитывает деньги.
     function stopCapture() {
-      try { if (cap) cap.silence(); } catch (_) {}
+      try { if (cap) cap.silence(); } catch (err) { fault('the microphone did not go quiet', err); }
     }
 
     // config — то, что человек выбрал в полосе «Диктовка», плюс метки для
@@ -480,6 +483,7 @@
           ? 'no sample rate for ' + ((config && config.model) || 'this recognizer')
           : 'presence pulse (lex-pulse.js) is not loaded';
         console.error(TAG, why);
+        fault('the live session has no rate or no pulse', null, !rate ? 'no_rate' : 'no_pulse');
         if (typeof opts.onError === 'function') opts.onError(why, {});
         return false;
       }
@@ -515,6 +519,7 @@
         }
       } catch (err) {
         console.error(TAG, 'audio capture failed:', err);
+        fault('the microphone was not taken', err);
         running = false;
         if (given && cap !== given) { try { given.close(); } catch (_) {} }
         teardownAudio();
@@ -531,6 +536,7 @@
             opts.onDelta(msg.textSoFar, settledOf(msg.textSoFar, msg.settledLen));
           }
         } else if (msg.type === 'LEX_DICTATION_LIVE_ERROR') {
+          fault('the recognizer refused in the middle of his words', { status: msg.status });
           if (typeof opts.onError === 'function') opts.onError(msg.message || '', { status: msg.status });
         } else if (msg.type === 'LEX_DICTATION_LIVE_CLOSING') {
           // Сервер заканчивает сам. Звук больше не нужен — снимаем сразу, чтобы
@@ -572,6 +578,7 @@
         running = false;
         stopListening();
         teardownAudio();
+        if (!(res && res.__gate)) fault('the live session did not start', { status: res && res.status }, String((res && res.error) || 'no_answer').replace(/ /g, '_'));
         if (typeof opts.onError === 'function') {
           opts.onError((res && (res.error || res.__gate)) || 'start failed', { status: res && res.status, gate: res && res.__gate });
         }
@@ -595,6 +602,7 @@
           backstopTimer = null;
           if (requestId === myId && !ended && !stopping) {
             console.warn(TAG, 'no end from the server long after its cap — the connection died silently');
+            fault('no end from the server after its cap', null, 'silent_line');
             serverEnded({ text: '', reason: 'lost', maxDurationMs: sessionMaxMs });
           }
         }, sessionMaxMs + BACKSTOP_SLACK_MS);
@@ -606,6 +614,7 @@
         // незачем — бросаем сразу.
         console.error(TAG, 'presence pulse refused to start:', e && e.message);
         abort();
+        fault('the pulse failed', null, 'pulse');
         if (typeof opts.onError === 'function') opts.onError('presence pulse failed', {});
         return false;
       }
@@ -662,13 +671,13 @@
       running = false;
       stopBeat();
       stopCapture();
-      try { transport.call('LEX_DICTATION_LIVE_ABORT', { requestId: myId }); } catch (_) {}
+      try { transport.call('LEX_DICTATION_LIVE_ABORT', { requestId: myId }); } catch (err) { fault('the stop did not go to the server', err); }
       stopListening();
       teardownAudio();
     }
 
     function lexLogSafe(line) {
-      try { (global.lexLog || console.log)(line); } catch (_) {}
+      try { (global.lexLog || console.log)(line); } catch (_) { /* a log that breaks stops nothing */ }
     }
 
     return {
@@ -735,7 +744,7 @@
         parts.push(t);
       });
       try { opts.onText(parts.join(' '), n); }
-      catch (e) { console.warn(TAG, 'onText threw:', e && e.message); }
+      catch (e) { console.warn(TAG, 'onText threw:', e && e.message); fault('the words were not taken by the screen', e); }
     }
     async function next() {
       if (stopped || !stream) return;
@@ -759,14 +768,14 @@
           console.warn(TAG, 'live session failed:', msg, info || {});
           if (cur === s) cur = null;
           if (typeof opts.onError === 'function') {
-            try { opts.onError(msg, info); } catch (_) {}
+            try { opts.onError(msg, info); } catch (err) { fault('the failure was not told to the screen', err); }
           }
         },
       });
       cur = s;
       let config = null;
       try { config = (typeof opts.config === 'function') ? await opts.config() : (opts.config || null); }
-      catch (e) { console.warn(TAG, 'config failed:', e && e.message); }
+      catch (e) { console.warn(TAG, 'config failed:', e && e.message); fault('the settings were not read', e); }
       if (stopped || cur !== s) return;
       const ok = await s.start((source && source()) || stream, config || {});
       if (!ok && cur === s) cur = null;

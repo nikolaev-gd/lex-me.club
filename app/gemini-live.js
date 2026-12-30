@@ -54,6 +54,10 @@
     'Schedar', 'Sulafat', 'Umbriel', 'Vindemiatrix', 'Zephyr', 'Zubenelgenubi',
   ]);
 
+  // What breaks in a talk leaves a trace — its place and its kind, never the words (lex-busy.js, LexBusy.fault): «I spoke and
+  // nothing happened» must have a cause to look up. The talk itself goes on as it did.
+  const fault = (place, err, code) => { if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault('voice: ' + place, err, code); };
+
   async function create(config) {
     const cfg = config || {};
     const cb = makeCallbacks(cfg);
@@ -63,6 +67,8 @@
     const host = cfg.host || global.LexVoiceHost;
     const log = (msg, ...rest) => lexLog(`[lex-voice-gemini-live][${cfg.surfaceId || '?'}]`, msg, ...rest);
     const warn = (msg, ...rest) => console.warn(`[lex-voice-gemini-live][${cfg.surfaceId || '?'}]`, msg, ...rest);
+    // The screen hears of the talk by these. One that breaks there must not end the talk: it is told by its name.
+    const tell = (name, ...a) => { try { if (cb[name]) cb[name](...a); } catch (err) { fault('the screen did not take ' + name, err); } };
 
     // ── State (closure-private) ───────────────────────────────────────
     let ws = null;
@@ -264,7 +270,7 @@
       // работает сервер — не работает разговор (правило Геннадия): ходы и
       // деньги этого разговора сервер знает только от устройства.
       onServerFailure: (info) => { stop({ reason: (info && info.reason) || 'server_silent', source: 'device' }); },
-      onTurnNotSaved: (info) => { try { cb.onTurnNotSaved && cb.onTurnNotSaved(info); } catch (_) {} },
+      onTurnNotSaved: (info) => { tell('onTurnNotSaved', info); },
     });
 
     // ── PTT state (v1.11.0 / legacy shared.js v1.5.252) ───────────────
@@ -323,7 +329,7 @@
     function ensureAnalyserCtx() {
       if (analyserCtx) return analyserCtx;
       analyserCtx = new AudioContext();
-      if (analyserCtx.state === 'suspended') analyserCtx.resume().catch(() => {});
+      if (analyserCtx.state === 'suspended') analyserCtx.resume().catch(() => { /* no gesture yet: the levels on the screen stand still */ });
       return analyserCtx;
     }
     function startRmsLoop() {
@@ -331,10 +337,10 @@
       const tick = () => {
         if (closed) return;
         if (cb.onMicLevel && micAnalyser) {
-          try { cb.onMicLevel(micAnalyser.sample()); } catch (_) {}
+          try { cb.onMicLevel(micAnalyser.sample()); } catch (err) { fault('the level of the microphone', err); }
         }
         if (cb.onPlaybackLevel && playbackAnalyser) {
-          try { cb.onPlaybackLevel(playbackAnalyser.sample()); } catch (_) {}
+          try { cb.onPlaybackLevel(playbackAnalyser.sample()); } catch (err) { fault('the level of the answer', err); }
         }
         rafId = requestAnimationFrame(tick);
       };
@@ -375,7 +381,7 @@
           turnFirstAudioAt = performance.now();
         }
       } catch (err) {
-        warn('playPcmChunk failed:', err);
+        warn('playPcmChunk failed:', err); fault('a piece of the answer did not sound', err);
       }
     }
 
@@ -389,7 +395,7 @@
     function setTeacherSpeaking(on) {
       if (teacherSpeaking === on) return;
       teacherSpeaking = on;
-      try { cb.onTeacherSpeaking && cb.onTeacherSpeaking(on); } catch (_) {}
+      tell('onTeacherSpeaking', on);
     }
     function noteTeacherSpeaking(leftSec) {
       setTeacherSpeaking(true);
@@ -415,9 +421,9 @@
       if (speakingTimer) { clearTimeout(speakingTimer); speakingTimer = null; }
       setTeacherSpeaking(false);
       for (const src of activeSources.splice(0)) {
-        try { src.onended = null; } catch (_) {}
-        try { src.stop(); } catch (_) {}
-        try { src.disconnect(); } catch (_) {}
+        src.onended = null;
+        try { src.stop(); } catch (_) { /* it has ended by itself */ }
+        try { src.disconnect(); } catch (_) { /* it has ended by itself */ }
       }
       if (playbackCtx) nextStartTime = playbackCtx.currentTime;
     }
@@ -432,7 +438,7 @@
       catch (err) {
         if (!closed) {
           if (callId) {
-            try { teardown(); } catch (_) {}
+            try { teardown(); } catch (e) { fault('the end after a start that failed', e); }
           } else {
             closed = true;
             server.closeLink(false);
@@ -451,7 +457,7 @@
       // посреди подготовки рвёт её без done, и разговор, который сервер всё же
       // заведёт, воркер закроет сам, как только узнает его номер.
       server.openLink();
-      try { cb.onConnecting && cb.onConnecting(); } catch (_) {}
+      tell('onConnecting');
 
       // Указатели на промпт в серверном каталоге. Есть они — инструкцию
       // собирает сервер и зашивает в ключ; нет (окно произношения со своей
@@ -498,7 +504,7 @@
       if (closed) { releaseMedia(); return; }
       // Поток микрофона — поверхности, которой он нужен для полоски уровня
       // или для «нажми и держи» (страница глушит дорожку).
-      try { cb.onLocalStream && cb.onLocalStream(localStream); } catch (_) {}
+      tell('onLocalStream', localStream);
 
       // Прямой режим (docs/spec/30-voice.md, «Прямой режим на устройстве»):
       // рецепт разговора — из памяти воркера, сокет к Google — настоящим
@@ -579,7 +585,7 @@
           // расширении это сделает и воркер (разрыв связи без done); у страницы
           // воркера нет, и строка висела бы до замены или уборщика.
           if (resp && resp.ok && resp.callId) {
-            try { host.post({ type: 'VOICE_CMD', callId: resp.callId, end: true }); } catch (_) {}
+            try { host.post({ type: 'VOICE_CMD', callId: resp.callId, end: true }); } catch (err) { fault('the call stopped while it started was not closed', err); }
           }
           return;
         }
@@ -605,8 +611,8 @@
         try {
           host.post({ type: 'LEX_DIRECT_VOICE_FAILED', callId: failed && failed.callId, provider: 'google', model: cfg.voiceModelId,
             error: String(why || 'no answer'), totalMs: failed ? Math.round(performance.now() - failed.at) : null });
-        } catch (_) {}
-        try { server.setCallId(null); } catch (_) {}
+        } catch (err) { fault('direct: the refusal was not told to the server', err); }
+        try { server.setCallId(null); } catch (err) { fault('direct: the pulse of the refused call', err); }
         callId = null;
         try {
           await askServerForCall();
@@ -614,11 +620,11 @@
           openCallSocket();
         } catch (err) {
           if (closed) return;
-          try { teardown(); } catch (_) {}
+          try { teardown(); } catch (e) { fault('the end after a start that failed', e); }
           if (!/^__LEX_VOICE_/.test(String(err && err.message))) {
-            try { cb.onError && cb.onError(err); } catch (_) {}
+            tell('onError', err);
           }
-          try { cb.onDisconnected && cb.onDisconnected({ reason: 'ws-closed' }); } catch (_) {}
+          tell('onDisconnected', { reason: 'ws-closed' });
         }
       }
 
@@ -649,7 +655,7 @@
         try {
           sock.send(JSON.stringify({ setup: clientSetup }));
           log('setup sent, model =', voiceApiModel, ', voice =', voiceName, ', call =', callId);
-        } catch (err) { warn('setup send failed:', err); }
+        } catch (err) { warn('setup send failed:', err); fault('the setup did not go', err); }
       };
 
       sock.onmessage = async (event) => {
@@ -657,10 +663,10 @@
         let raw = event.data;
         if (raw instanceof Blob) {
           try { raw = await raw.text(); }
-          catch (err) { warn('blob.text failed:', err); return; }
+          catch (err) { warn('blob.text failed:', err); fault('a frame of the model was not read', err); return; }
         }
         let data;
-        try { data = JSON.parse(raw); } catch (err) { warn('JSON parse failed:', err); return; }
+        try { data = JSON.parse(raw); } catch (err) { warn('JSON parse failed:', err); fault('a frame of the model was not read', err); return; }
         if (!data) return;
         handleServerMessage(data, priorTurns);
       };
@@ -669,7 +675,7 @@
         warn('ws error:', err);
         if (closed || ws !== sock) return;
         if (directCall && !setupComplete) return;   // onclose decides: fall back
-        try { cb.onError && cb.onError(new Error('Gemini Live WS error')); } catch (_) {}
+        tell('onError', new Error('Gemini Live WS error'));
       };
 
       sock.onclose = (event) => {
@@ -692,13 +698,10 @@
           teardown();
           if (!wasHealthy || abnormalCode) {
             const detail = `code ${event.code}${event.reason ? ': ' + event.reason : ''}`;
-            try {
-              cb.onError && cb.onError(new Error(
-                (wasHealthy ? 'Gemini Live closed unexpectedly (' : 'Gemini Live closed before setup completed (') + detail + ')'
-              ));
-            } catch (_) {}
+            fault(wasHealthy ? 'the line broke in the middle of the talk' : 'the line closed before the talk began', null, `ws_${event.code}`);
+            tell('onError', new Error((wasHealthy ? 'Gemini Live closed unexpectedly (' : 'Gemini Live closed before setup completed (') + detail + ')'));
           }
-          try { cb.onDisconnected && cb.onDisconnected({ reason: 'ws-closed', code: event.code }); } catch (_) {}
+          tell('onDisconnected', { reason: 'ws-closed', code: event.code });
         }
       };
       }
@@ -725,7 +728,7 @@
             pttChunksSinceStart = 0;
             if (segmentRecorder) { lastUserSegmentWav = null; segmentRecorder.beginSegment(); segStartTs = Date.now(); }
           } catch (err) {
-            warn('ws.send (activityStart) failed:', err);
+            warn('ws.send (activityStart) failed:', err); fault('push to talk: his words did not open', err);
           }
         }
         const raw = e.inputBuffer.getChannelData(0);
@@ -734,7 +737,7 @@
         if (segmentRecorder && segmentRecorder.isRecording()) {
           segmentRecorder.feed(float);
           if (segStartTs && (Date.now() - segStartTs) > MAX_SEGMENT_MS) {
-            try { lastUserSegmentWav = segmentRecorder.endSegment(); } catch (_) {}
+            try { lastUserSegmentWav = segmentRecorder.endSegment(); } catch (err) { fault('the sound of his words was not kept', err); }
             segStartTs = 0;
           }
         }
@@ -748,7 +751,7 @@
           }));
           if (isPtt) pttChunksSinceStart++;
         } catch (err) {
-          warn('ws.send (audio) failed:', err);
+          warn('ws.send (audio) failed:', err); fault('his voice did not go', err);
         }
       };
     }
@@ -767,7 +770,7 @@
     }
     function relaySend(obj, sock) {
       const s = sock || ws;
-      try { if (viaServer && s && s.readyState === WebSocket.OPEN) s.send(JSON.stringify(obj)); } catch (_) {}
+      try { if (viaServer && s && s.readyState === WebSocket.OPEN) s.send(JSON.stringify(obj)); } catch (err) { fault('through the server: a word to it did not go', err); }
     }
     // Связь с сервером пропала не по нашей воле — разговор кончается сразу,
     // той же строкой, что «сервер перестал подтверждать» (правило Геннадия: не
@@ -775,6 +778,7 @@
     function relayLost(why) {
       if (closed) return;
       warn('the Lex server dropped the conversation:', why);
+      fault('through the server: the line broke', null, 'server_silent');
       stop({ reason: 'server_silent', source: 'device' });
     }
     let relayEndResolve = null;
@@ -793,7 +797,7 @@
       // кадр сервера, пришедший следом (номер новой пары — после «ход закончен»).
       sock.binaryType = 'arraybuffer';
       sock.onopen = () => {
-        try { sock.send(JSON.stringify({ type: 'start', callId, secret: relayAuth.secret, shift: isNext })); } catch (_) {}
+        try { sock.send(JSON.stringify({ type: 'start', callId, secret: relayAuth.secret, shift: isNext })); } catch (err) { fault('through the server: the start did not go', err); }
         log(isNext ? 'next server shift: start sent' : 'through the Lex server: start sent, call =', callId);
       };
       sock.onmessage = (event) => {
@@ -819,7 +823,7 @@
       // Отказ или конец от следующей смены — это не конец разговора: он идёт
       // на текущей, а следующую она попросит поднять снова.
       if ((lex.error || lex.end) && sock === nextShift) { nextShiftLost(`next shift: ${lex.error || lex.end}`); return; }
-      if (lex.error) { warn('the Lex server refused the start:', lex.error); stop({ reason: 'connection-failed', source: 'device' }); return; }
+      if (lex.error) { warn('the Lex server refused the start:', lex.error); fault('through the server: the start was refused', null, String(lex.error)); stop({ reason: 'connection-failed', source: 'device' }); return; }
       if (lex.end) { stop({ reason: String(lex.end), source: 'server' }); return; }
       // Кадры смены тоже несут номер пары — разбираются раньше простого номера.
       if (lex.shift) { shiftEvent(lex.shift, lex, sock); return; }
@@ -848,7 +852,7 @@
     function nextShiftLost(why) {
       const sock = nextShift;
       nextShift = null;
-      try { if (sock) { sock.onclose = null; sock.close(); } } catch (_) {}
+      try { if (sock) { sock.onclose = null; sock.close(); } } catch (_) { /* closed already */ }
       if (audioHold) { relayLost(why); return; }
       warn(why, '— staying on the current shift');
       relaySend({ type: 'shift-failed' });
@@ -879,9 +883,9 @@
         if (typeof lex.pair === 'number') pairSeq = lex.pair;
         const held = audioHold || [];
         audioHold = null;
-        for (const f of held) { try { ws.send(f); } catch (_) {} }
+        for (const f of held) { try { ws.send(f); } catch (err) { fault('through the server: the sound held over the move did not go', err); } }
         relaySend({ type: 'moved' }, old);
-        try { old.onmessage = old.onclose = old.onerror = null; old.close(); } catch (_) {}
+        try { old.onmessage = old.onclose = old.onerror = null; old.close(); } catch (_) { /* closed already */ }
         log('moved to the next server shift; frames held over the move:', held.length);
         return;
       }
@@ -896,10 +900,10 @@
       const user = typeof t.user === 'string' ? t.user : '';
       const teacher = typeof t.teacher === 'string' ? t.teacher : '';
       if (user && shownByItem.get(`${id}-u`) !== user) {
-        try { cb.onUserTranscriptComplete && cb.onUserTranscriptComplete({ itemId: `${id}-u`, finalText: user }); } catch (_) {}
+        tell('onUserTranscriptComplete', { itemId: `${id}-u`, finalText: user });
       }
       if (teacher && shownByItem.get(`${id}-a`) !== teacher) {
-        try { cb.onAssistantTranscriptComplete && cb.onAssistantTranscriptComplete({ itemId: `${id}-a`, finalText: teacher }); } catch (_) {}
+        tell('onAssistantTranscriptComplete', { itemId: `${id}-a`, finalText: teacher });
       }
       const videoId = resolveVideoId(cfg);
       if (videoId && (user || teacher)) {
@@ -935,14 +939,14 @@
         // очередь страницы); дальше пары и отбой — за ним.
         if (directCall) {
           log('direct: setupComplete', Math.round(performance.now() - directCall.at), 'ms after the press');
-          try { host.post({ type: 'LEX_DIRECT_VOICE_STARTED', callId: directCall.callId }); } catch (_) {}
+          try { host.post({ type: 'LEX_DIRECT_VOICE_STARTED', callId: directCall.callId }); } catch (err) { fault('direct: the start was not told to the server', err); }
         }
         opened = true;
         connecting = false;
         // Drain queued sends.
         while (pendingSends.length > 0) {
           const fn = pendingSends.shift();
-          try { fn(); } catch (_) {}
+          try { fn(); } catch (err) { fault('what waited for the start did not go', err); }
         }
         // Seed history if any. На пути через сервер переписку и материал урока
         // Google уже прислал сервер — до этого кадра.
@@ -972,9 +976,9 @@
                 transcription_mode: null,
               },
             });
-          } catch (_) {}
+          } catch (_) { /* the journal of the extension: the talk goes on without it */ }
         }
-        try { cb.onConnected && cb.onConnected(); } catch (_) {}
+        tell('onConnected');
         armHardLimit();
         bumpIdle();
         return;
@@ -1034,7 +1038,7 @@
         }
         if (!speechStartedEmittedThisTurn && !onlyTurnEnd && !closed && (!lateTurn || hisNow)) {
           speechStartedEmittedThisTurn = true;
-          try { cb.onUserSpeechStarted && cb.onUserSpeechStarted({ itemId: `${pairId()}-u` }); } catch (_) {}
+          tell('onUserSpeechStarted', { itemId: `${pairId()}-u` });
         }
         if (sc.modelTurn && sc.modelTurn.parts) {
           for (const p of sc.modelTurn.parts) {
@@ -1044,7 +1048,7 @@
               // v1.14.x звук: первый аудио-кусок ответа модели = конец реплики
               // пользователя. Режем сегмент один раз за turn; WAV ждёт finalizeTurn.
               if (!isPtt && !modelSpokeThisTurn && segmentRecorder && segmentRecorder.isRecording()) {
-                try { lastUserSegmentWav = segmentRecorder.endSegment(); } catch (_) {}
+                try { lastUserSegmentWav = segmentRecorder.endSegment(); } catch (err) { fault('the sound of his words was not kept', err); }
                 modelSpokeThisTurn = true; segStartTs = 0;
               }
               if (!teacherSpokeThisTurn && turnUserEndedAt == null) turnUserEndedAt = performance.now();
@@ -1059,7 +1063,7 @@
           const t = visibleText(sc.inputTranscription.text);
           if (t) {
             turnUserText += t;
-            try { cb.onUserTranscriptDelta && cb.onUserTranscriptDelta({ itemId: `${pairId()}-u`, text: t }); } catch (_) {}
+            tell('onUserTranscriptDelta', { itemId: `${pairId()}-u`, text: t });
           }
         }
         if (sc.outputTranscription && typeof sc.outputTranscription.text === 'string') {
@@ -1077,7 +1081,7 @@
           // пришедшего до обрыва звука.
           if (t && !turnInterrupted && turnHeardSec === null) {
             turnAssistantText += t;
-            try { cb.onAssistantTranscriptDelta && cb.onAssistantTranscriptDelta({ itemId: `${pairId()}-a`, text: t, isFinal: false }); } catch (_) {}
+            tell('onAssistantTranscriptDelta', { itemId: `${pairId()}-a`, text: t, isFinal: false });
           }
         }
         if (sc.interrupted) {
@@ -1086,9 +1090,9 @@
           playbackSuppressed = false;
           stopPlaybackImmediately();
           if (isPtt && !closed) {
-            if (!holdToTalk) { try { if (micTrack) micTrack.enabled = true; } catch (_) {} }
+            if (!holdToTalk && micTrack) micTrack.enabled = true;
             pttState = 'ready';
-            try { cb.onPttStateChange && cb.onPttStateChange('ready'); } catch (_) {}
+            tell('onPttStateChange', 'ready');
           }
           // Ход закроется по «ход закончен», который Google шлёт следом вместе
           // с расходом; не пришёл — закрываем сами.
@@ -1168,7 +1172,7 @@
           return;
         }
         if (live.length) {
-          try { sock.send(JSON.stringify(T.geminiResponseFrame(live, runner.nonBlocking))); } catch (err) { warn('tools: toolResponse send failed:', err); }
+          try { sock.send(JSON.stringify(T.geminiResponseFrame(live, runner.nonBlocking))); } catch (err) { warn('tools: toolResponse send failed:', err); fault('tools: the answer did not go to the model', err); }
           toolAnswered = true;
         } else {
           toolHold = false;
@@ -1213,14 +1217,14 @@
           log('tools: ' + a.name + ' cancelled by Google, not sent (+' + ms + ' ms)');
           return;
         }
-        try { sock.send(JSON.stringify(T.geminiDeedFrame(a))); } catch (err) { warn('tools: toolResponse send failed:', err); return; }
+        try { sock.send(JSON.stringify(T.geminiDeedFrame(a))); } catch (err) { warn('tools: toolResponse send failed:', err); fault('tools: the answer did not go to the model', err); return; }
         // A quick answer: the model speaks it next — that turn's end closes the pair. A long one's late answer touches
         // no hold: «Готово…» is its own turn.
         if (!a.slow) toolAnswered = true;
         else if (!a.quiet) { lateDue += 1; lateAt = performance.now(); }
         bumpIdle();
         log('tools: toolResponse sent +' + ms + ' ms:', a.name + (a.slow ? (a.quiet ? ' (long, silent)' : ' (long, when idle)') : '') + (a.isError ? ' (error)' : '') + ' ' + a.text.length + ' chars');
-        if (a.job) { try { host.post({ type: 'LEX_DIRECT_VOICE_TOLD', callId: directCall && directCall.callId, job: a.job }); } catch (_) {} }
+        if (a.job) { try { host.post({ type: 'LEX_DIRECT_VOICE_TOLD', callId: directCall && directCall.callId, job: a.job }); } catch (err) { fault('tools: the server was not told that the answer is given', err); } }
         const href = a.client && typeof a.client.open === 'string' ? a.client.open : '';
         if (href) openAfterAnswer(href, turnIndex);
       });
@@ -1233,7 +1237,7 @@
       const T = global.LexVoiceTools;
       T.waitUntil(() => closed || (turnIndex > turnAt && !teacherSpeaking), OPEN_WAIT_MS).then(() => {
         log('tools: opening the link of the answer');
-        try { cb.onOpenLink && cb.onOpenLink(href); } catch (_) {}
+        tell('onOpenLink', href);
       });
     }
 
@@ -1244,10 +1248,10 @@
     function turnEnded() {
       playbackSuppressed = false;
       if (isPtt && !closed) {
-        if (!holdToTalk) { try { if (micTrack) micTrack.enabled = true; } catch (_) {} }
+        if (!holdToTalk && micTrack) micTrack.enabled = true;
         pttState = 'ready';
         pttActivityOpen = false;
-        try { cb.onPttStateChange && cb.onPttStateChange('ready'); } catch (_) {}
+        tell('onPttStateChange', 'ready');
       }
       finalizeTurn();
     }
@@ -1313,12 +1317,12 @@
       // он не ляжет, и пузырь с ним снимается.
       const dropStreamed = () => {
         if (streamedText && !asstText) {
-          try { cb.onAssistantTranscriptDropped && cb.onAssistantTranscriptDropped({ itemId: `${id}-a` }); } catch (_) {}
+          tell('onAssistantTranscriptDropped', { itemId: `${id}-a` });
         }
       };
       const dropUserPlace = () => {
         if (!userText && hadSpeechStart) {
-          try { cb.onUserTranscriptFailed && cb.onUserTranscriptFailed({ itemId: `${id}-u` }); } catch (_) {}
+          tell('onUserTranscriptFailed', { itemId: `${id}-u` });
         }
       };
       if (!userText && !asstText && !usage) {
@@ -1348,13 +1352,13 @@
       };
       if (userText) {
         noteShown(`${id}-u`, userText);
-        try { cb.onUserTranscriptComplete && cb.onUserTranscriptComplete({ itemId: `${id}-u`, finalText: userText }); } catch (_) {}
+        tell('onUserTranscriptComplete', { itemId: `${id}-u`, finalText: userText });
       } else {
         dropUserPlace();
       }
       if (asstText) {
         noteShown(`${id}-a`, asstText);
-        try { cb.onAssistantTranscriptComplete && cb.onAssistantTranscriptComplete({ itemId: `${id}-a`, finalText: asstText }); } catch (_) {}
+        tell('onAssistantTranscriptComplete', { itemId: `${id}-a`, finalText: asstText });
       } else {
         dropStreamed();
       }
@@ -1389,7 +1393,7 @@
 
       // v1.14.x звук: WAV реплики пользователя этого хода.
       if (!lastUserSegmentWav && segmentRecorder && segmentRecorder.isRecording() && !closed) {
-        try { lastUserSegmentWav = segmentRecorder.endSegment(); } catch (_) {}
+        try { lastUserSegmentWav = segmentRecorder.endSegment(); } catch (err) { fault('the sound of his words was not kept', err); }
       }
       const userSegmentWav = lastUserSegmentWav;
       lastUserSegmentWav = null;
@@ -1443,10 +1447,10 @@
               transcription_mode: null,
             },
           });
-        } catch (_) {}
+        } catch (_) { /* the journal of the extension: the talk goes on without it */ }
       }
 
-      try { cb.onAssistantTurnComplete && cb.onAssistantTurnComplete(turnInfo); } catch (_) {}
+      tell('onAssistantTurnComplete', turnInfo);
     }
 
     // Человек заговорил поверх учителя — пузырь его реплики встаёт сразу за
@@ -1457,7 +1461,7 @@
       if (closed) return;
       speechStartedEmittedThisTurn = true;
       turnStartedAt = performance.now();
-      try { cb.onUserSpeechStarted && cb.onUserSpeechStarted({ itemId: `${pairId()}-u` }); } catch (_) {}
+      tell('onUserSpeechStarted', { itemId: `${pairId()}-u` });
     }
 
     function parseGeminiUsageBreakdown(usage) {
@@ -1498,23 +1502,19 @@
       if (closed) return;
       const reason = (opts && opts.reason) || 'manual';
       teardown(reason);
-      try { cb.onDisconnected && cb.onDisconnected(Object.assign({ reason }, opts && opts.source ? { source: opts.source } : {})); } catch (_) {}
+      tell('onDisconnected', Object.assign({ reason }, opts && opts.source ? { source: opts.source } : {}));
     }
 
     // Микрофон, звук ответа, анализаторы — то, что человек видит и слышит.
     function releaseMedia() {
       stopRmsLoop();
-      try { stopPlaybackImmediately(); } catch (_) {}
-      try { if (segmentRecorder) { if (segmentRecorder.isRecording()) lastUserSegmentWav = segmentRecorder.endSegment(); segmentRecorder.dispose(); } } catch (_) {}
-      try { if (micProc) micProc.onaudioprocess = null; } catch (_) {}
-      try { if (micProc) micProc.disconnect(); } catch (_) {}
-      try { if (micSource) micSource.disconnect(); } catch (_) {}
-      try { if (micSink) micSink.disconnect(); } catch (_) {}
-      try { if (micCtx) micCtx.close(); } catch (_) {}
-      try { if (playbackCtx) playbackCtx.close(); } catch (_) {}
-      try { if (micAnalyser) micAnalyser.disconnect(); } catch (_) {}
-      try { if (analyserCtx) analyserCtx.close(); } catch (_) {}
-      try { if (localStream) localStream.getTracks().forEach((t) => t.stop()); } catch (_) {}
+      try { stopPlaybackImmediately(); } catch (err) { fault('the answer was not stopped', err); }
+      try { if (segmentRecorder) { if (segmentRecorder.isRecording()) lastUserSegmentWav = segmentRecorder.endSegment(); segmentRecorder.dispose(); } } catch (err) { fault('the sound of his words was not kept', err); }
+      if (micProc) micProc.onaudioprocess = null;
+      // Each part apart: one that is gone already must not keep the next one — the microphone last of all.
+      for (const part of [micProc, micSource, micSink, micAnalyser]) { try { if (part) part.disconnect(); } catch (_) { /* gone already */ } }
+      for (const ctx of [micCtx, playbackCtx, analyserCtx]) { try { if (ctx) ctx.close(); } catch (_) { /* closed already */ } }
+      try { if (localStream) localStream.getTracks().forEach((t) => t.stop()); } catch (err) { fault('the microphone was not let go', err); }
       localStream = null; micTrack = null;
       micCtx = null; micSource = null; micProc = null; micSink = null;
       playbackCtx = null;
@@ -1547,7 +1547,7 @@
           });
           sessionRecorder.dispose();
         }
-      } catch (_) {}
+      } catch (err) { fault('the recording of the talk was not kept', err); }
       releaseMedia();
       settleAndReport();
     }
@@ -1563,7 +1563,7 @@
           ? { realtimeInput: { activityStart: {} } }
           : { clientContent: { turns: [], turnComplete: true } }));
         log('hang-up mid-turn: answer cut at the provider, waiting for its usage');
-      } catch (err) { warn('cut send failed:', err); }
+      } catch (err) { warn('cut send failed:', err); fault('the cut of the answer did not go', err); }
       armSettle(CUT_WAIT_MS);
     }
     function armSettle(ms) {
@@ -1603,22 +1603,22 @@
           else { cutPending = true; armSettle(SETTLE_MS); }
         });
       }
-      try { if (ws) { ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null; ws.close(); } } catch (_) {}
+      try { if (ws) { ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null; ws.close(); } } catch (_) { /* closed already */ }
       ws = null;
       try {
         if ((turnUserText && turnUserText.trim()) || (turnAssistantText && turnAssistantText.trim()) || turnUsage || pendingTyped) {
           await Promise.race([finalizeTurn(), new Promise((r) => setTimeout(r, 1500))]);
         }
-      } catch (_) {}
+      } catch (err) { fault('the last turn was not written', err); }
       // Пары, стоящие в очереди, — раньше отчёта (не дольше 4 с): отчёт ничего
       // не списывает, но сверку пишет по тому, что устройство насчитало.
-      try { await Promise.race([server.drained(), new Promise((r) => setTimeout(r, 4000))]); } catch (_) {}
+      try { await Promise.race([server.drained(), new Promise((r) => setTimeout(r, 4000))]); } catch (err) { fault('the turns waiting for the server', err); }
       try {
         // usage/durationMs — итог пар этого разговора, как их посчитал сам
         // модуль. Воркер расширения шлёт отчёт из своего учёта, страница — из
         // этого итога: отчёт добирает пару, не дошедшую до сервера.
         host.post({ type: 'VOICE_SESSION_END', callId, model: cfg.voiceModelId, surface: cfg.surface || null, turns: pairSeq, usage: sessionUsage, durationMs: sessionMs });
-      } catch (_) {}
+      } catch (err) { fault('the end was not reported', err); }
     }
 
     // Путь через сервер: ход, который шёл, обрывает у Google и досчитывает
@@ -1629,7 +1629,7 @@
     // «ход закончен»: поверхность, которая берёт итог хода сразу после отбоя
     // (heardNow, страница), должна застать его ещё открытым.
     async function relaySettleAndReport() {
-      if (nextShift) { try { nextShift.onclose = null; nextShift.close(); } catch (_) {} nextShift = null; }
+      if (nextShift) { try { nextShift.onclose = null; nextShift.close(); } catch (_) { /* closed already */ } nextShift = null; }
       const reason = endReason === 'silence' || endReason === 'time_cap' ? endReason : 'user';
       relaySend({ type: 'end', reason });
       if (ws && ws.readyState === WebSocket.OPEN) {
@@ -1638,18 +1638,18 @@
           setTimeout(() => { if (relayEndResolve === resolve) { relayEndResolve = null; resolve(); } }, RELAY_END_WAIT_MS);
         });
       }
-      try { if (ws) { ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null; ws.close(); } } catch (_) {}
+      try { if (ws) { ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null; ws.close(); } } catch (_) { /* closed already */ }
       ws = null;
       try {
         if ((turnUserText && turnUserText.trim()) || (turnAssistantText && turnAssistantText.trim()) || turnUsage || pendingTyped) {
           await Promise.race([finalizeTurn(), new Promise((r) => setTimeout(r, 1500))]);
         }
-      } catch (_) {}
+      } catch (err) { fault('the last turn was not written', err); }
       // Отчёт о конце уходит и здесь, но ничего не списывает: деньги этого
       // разговора считал сервер (voice-usage-report, authority 'listener').
       try {
         host.post({ type: 'VOICE_SESSION_END', callId, model: cfg.voiceModelId, surface: cfg.surface || null, turns: pairSeq, usage: sessionUsage, durationMs: sessionMs });
-      } catch (_) {}
+      } catch (err) { fault('the end was not reported', err); }
     }
 
     function sendUserText(text) {
@@ -1685,7 +1685,7 @@
               turnComplete: true,
             },
           }));
-        } catch (err) { warn('sendUserText failed:', err); }
+        } catch (err) { warn('sendUserText failed:', err); fault('the typed words did not go', err); }
         // Модель думает в фоне: набранный текст — новая пара, прежняя (вопрос
         // и заполнители) закрывается сейчас. На пути через сервер её закрывает
         // сервер, и текст ждёт номера новой пары ({lex:{pair}}).
@@ -1728,16 +1728,16 @@
         playbackSuppressed = false;
         // v1.15.x B: PTT конец реплики = ручной commit. Режем сегмент здесь (по
         // кнопке), ДО глушения mic; WAV ждёт finalizeTurn (как OpenAI PTT).
-        try { if (segmentRecorder && segmentRecorder.isRecording()) lastUserSegmentWav = segmentRecorder.endSegment(); } catch (_) {}
-        try { if (micTrack) micTrack.enabled = false; } catch (_) {}
+        try { if (segmentRecorder && segmentRecorder.isRecording()) lastUserSegmentWav = segmentRecorder.endSegment(); } catch (err) { fault('the sound of his words was not kept', err); }
+        if (micTrack) micTrack.enabled = false;
         try {
           sendFrame(JSON.stringify({ realtimeInput: { activityEnd: {} } }));
         } catch (err) {
-          warn('ws.send (activityEnd) failed:', err);
+          warn('ws.send (activityEnd) failed:', err); fault('push to talk: the end of his words did not go', err);
         }
         pttActivityOpen = false;
         pttState = 'speaking';
-        try { cb.onPttStateChange && cb.onPttStateChange('speaking'); } catch (_) {}
+        tell('onPttStateChange', 'speaking');
       } else {
         // speaking → ready (cancel / barge-in). Order matters:
         //   1. Stop local playback FIRST — Web Audio drains queued
@@ -1760,11 +1760,11 @@
           pttActivityOpen = true;
           pttChunksSinceStart = 0;
         } catch (err) {
-          warn('ws.send (activityStart on cancel) failed:', err);
+          warn('ws.send (activityStart on cancel) failed:', err); fault('push to talk: the stop of the answer did not go', err);
         }
-        try { if (micTrack) micTrack.enabled = true; } catch (_) {}
+        if (micTrack) micTrack.enabled = true;
         pttState = 'ready';
-        try { cb.onPttStateChange && cb.onPttStateChange('ready'); } catch (_) {}
+        tell('onPttStateChange', 'ready');
       }
     }
 
@@ -1785,17 +1785,17 @@
     function talkPress() {
       if (closed || !isPtt) return;
       if (pttState === 'speaking') commitTurn();
-      try { if (micTrack) micTrack.enabled = true; } catch (_) {}
+      if (micTrack) micTrack.enabled = true;
     }
     function talkRelease() {
       if (closed || !isPtt) return;
       if (pttState === 'ready' && pttActivityOpen && pttChunksSinceStart > 0) { commitTurn(); return; }
-      try { if (micTrack) micTrack.enabled = false; } catch (_) {}
+      if (micTrack) micTrack.enabled = false;
     }
 
     function mute(on) {
       if (closed) return;
-      try { micTrack.enabled = !on; } catch (_) {}
+      if (micTrack) micTrack.enabled = !on; else fault('mute: there is no microphone', null, 'no_microphone');
     }
 
     function updateInstructions(text) {
@@ -1960,7 +1960,7 @@
       (resp && resp.status === 409 && resp.stage === 'voice_busy') ? ['busy', '__LEX_VOICE_BUSY__'] :
       (resp && resp.status === 409) ? ['retry', '__LEX_VOICE_RETRY__'] : null;
     if (gate) {
-      try { cb && cb.onDisconnected && cb.onDisconnected({ reason: 'gate-' + gate[0] }); } catch (_) {}
+      try { cb && cb.onDisconnected && cb.onDisconnected({ reason: 'gate-' + gate[0] }); } catch (err) { fault('the screen did not take onDisconnected', err); }
       throw new Error(gate[1]);
     }
     throw new Error('__LEX_VOICE_MINT_FAILED__');
@@ -1982,7 +1982,7 @@
 
   function resolveVideoId(cfg) {
     if (typeof cfg.videoIdProvider === 'function') {
-      try { return cfg.videoIdProvider() || null; } catch (_) {}
+      try { return cfg.videoIdProvider() || null; } catch (_) { /* the id of the config, below */ }
     }
     return cfg.videoId || null;
   }

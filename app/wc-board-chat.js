@@ -88,6 +88,9 @@
 // WcBoardChat also gives entity(deps, who, o) and screenOf(kind, agent, deps) — the screen of whom a chat is with, for the
 // window's own chat.
 (function (global) {
+
+  // A failure leaves its place and its kind (lex-busy.js, LexBusy.fault).
+  const fault = (place, err, code) => { if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault('board: ' + place, err, code); };
   const SVG = 'http://www.w3.org/2000/svg';
   const make = (tag, cls, text) => {
     const n = document.createElement(tag);
@@ -1919,7 +1922,7 @@
         p.item = got;
         p.turns = turns.slice(-12);
         if (!drawn && !p.ahead && !quiet) d.today.refresh();
-      }).catch(() => {});
+      }).catch((err) => { fault('the copy of a chat was not read', err); });
     }
     // The frame of a chat fell asleep (wc-board-live.js sleep): the window takes the copy the frame left on the device, so
     // that the chat pressed again stands with its newest messages from the first drawing.
@@ -1938,7 +1941,7 @@
     function stepsFor(ref, p) {
       const H = global.WcHistory;
       if (peopleChat(ref) || ref.kind === 'lex' || !ref.chatKey || !H || !H.stepsKept) return Promise.resolve();
-      return Promise.resolve(H.stepsKept(ref.chatKey)).then((m) => { if (m && typeof m === 'object') p.steps = m; }).catch(() => {});
+      return Promise.resolve(H.stepsKept(ref.chatKey)).then((m) => { if (m && typeof m === 'object') p.steps = m; }).catch((err) => { fault('the steps of the answers were not read', err); });
     }
     function previewOf(ref, ahead) {
       const k = LB.refKey(ref);
@@ -1955,7 +1958,7 @@
           p.turns = turns.slice(-12);
           if (d.keptItemOf && !p.item) p.item = got;
           if (!p.ahead) d.today.refresh();
-        }).catch(() => {});
+        }).catch((err) => { fault('the copy of a chat was not read', err); });
       }
       if (!p.reading && Date.now() - p.at > PREVIEW_MS && (d.itemOf || d.turnsOf)) {
         const again = keptAgain(ref, p);
@@ -2224,7 +2227,7 @@
         const k = LB.refKey(ref);
         if (!ref || seen.has(k) || !fits(ref, p)) return;
         seen.add(k);
-        items.push({ label: oneLine(called(ref).title) || 'Chat', onSelect: () => { forwardTo(ref, p, blockId).catch(() => {}); } });
+        items.push({ label: oneLine(called(ref).title) || 'Chat', onSelect: () => { forwardTo(ref, p, blockId).catch((err) => { fault('a message was not forwarded', err); }); } });
       };
       for (const b of d.today.chatBlocks()) for (const c of b.chats) add(c, b.id);
       const w = d.today.answer && d.today.answer.waiting;

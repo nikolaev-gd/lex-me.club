@@ -19,6 +19,9 @@
 (function (global) {
   'use strict';
 
+  // A failure leaves its place and its kind (lex-busy.js, LexBusy.fault).
+  const fault = (place, err, code) => { if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault('voice: ' + place, err, code); };
+
   // RIFF/WAVE PCM 16-bit mono encoder + 16 kHz downsampler — mirror of the
   // content.js helpers, kept here so the realtime segment recorder can turn
   // captured Float32 PCM into a WAV without reaching outside the module.
@@ -136,10 +139,10 @@
       },
       dispose() {
         recChunks = null;
-        try { if (recProc) { recProc.onaudioprocess = null; recProc.disconnect(); } } catch (_) {}
-        try { if (recSink) recSink.disconnect(); } catch (_) {}
-        try { if (recSource) recSource.disconnect(); } catch (_) {}
-        try { if (recCtx && recCtx.state !== 'closed') recCtx.close(); } catch (_) {}
+        try { if (recProc) { recProc.onaudioprocess = null; recProc.disconnect(); } } catch (_) { /* gone already */ }
+        try { if (recSink) recSink.disconnect(); } catch (_) { /* gone already */ }
+        try { if (recSource) recSource.disconnect(); } catch (_) { /* gone already */ }
+        try { if (recCtx && recCtx.state !== 'closed') recCtx.close(); } catch (_) { /* closed already */ }
         recProc = recSource = recSink = recCtx = null;
       },
     };
@@ -166,8 +169,8 @@
     // запись сеанса идут дальше с неё, в те же буферы — сеанс не рвётся.
     function swapStream(next) {
       if (!recCtx || !recProc || !next) return;
-      try { if (recSource) recSource.disconnect(); } catch (_) {}
-      try { recSource = recCtx.createMediaStreamSource(next); recSource.connect(recProc); } catch (_) {}
+      try { if (recSource) recSource.disconnect(); } catch (_) { /* gone already */ }
+      try { recSource = recCtx.createMediaStreamSource(next); recSource.connect(recProc); } catch (err) { fault('the recording did not go over to the new microphone', err); }
     }
     return { stream, track, segmentRecorder, sessionRecorder, swapStream };
   }
@@ -179,7 +182,7 @@
     announce(stream);
     const track = stream.getAudioTracks()[0];
     const micCtx = new AudioContext({ sampleRate: 16000 });
-    if (micCtx.state === 'suspended') micCtx.resume().catch(() => {});
+    if (micCtx.state === 'suspended') micCtx.resume().catch((err) => { fault('his voice is not taken: the microphone does not run', err); });
     const micSource = micCtx.createMediaStreamSource(stream);
     const micProc = micCtx.createScriptProcessor(4096, 1, 1);
     const micSink = micCtx.createMediaStreamDestination();
@@ -235,7 +238,7 @@
 
   function createPlaybackContext24k() {
     const ctx = new AudioContext({ sampleRate: 24000 });
-    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    if (ctx.state === 'suspended') ctx.resume().catch((err) => { fault('the answer does not sound: the player does not run', err); });
     return ctx;
   }
 
@@ -263,8 +266,8 @@
         return sum / buf.length / 128;  // 0..1
       },
       disconnect() {
-        try { analyser.disconnect(); } catch (_) {}
-        try { sourceNode.disconnect(); } catch (_) {}
+        try { analyser.disconnect(); } catch (_) { /* gone already */ }
+        try { sourceNode.disconnect(); } catch (_) { /* gone already */ }
       },
     };
   }

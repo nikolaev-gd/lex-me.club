@@ -31,6 +31,9 @@
 (function (global) {
   'use strict';
 
+  // A failure leaves its place and its kind (lex-busy.js, LexBusy.fault).
+  const fault = (place, err, code) => { if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault('board: ' + place, err, code); };
+
   const LAST_KEY = 'lexDocsLast';
   const make = (tag, cls, text) => {
     const n = document.createElement(tag);
@@ -273,7 +276,7 @@
         if (on) frame.watch();
         else {
           frame.unwatch();
-          for (const t of docs.values()) if (t.session) t.session.flush().catch(() => {});
+          for (const t of docs.values()) if (t.session) t.session.flush().catch((err) => { fault('the page of a tile was not saved', err); });
         }
       },
       // The pages of Docs for the menu «Add block» (read once when asked first).
@@ -285,7 +288,7 @@
         const j = await d.call('', null, { command: uuid(), client: `board-${TAB}`, op: 'page_create', id, parent_id: parent || null, title: oneLine(title) });
         const page = (j && j.page) || { id, parent_id: parent || null, title: oneLine(title) };
         if (pages) pages.set(id, Object.assign({ position: Number.MAX_SAFE_INTEGER, has_children: false }, page));
-        readTree().catch(() => {});
+        readTree().catch((err) => { fault('the pages of Docs were not read', err); });
         return id;
       },
       // ── ⋯ of a tile (wc-app.js docItems) ──
@@ -296,7 +299,7 @@
         for (const t of docs.values()) if (t.session && t.page === pid) await t.session.flush();
         await d.call('', null, { command: uuid(), client: `board-${TAB}`, op: 'page_delete', page_id: pid });
         if (pages) pages.delete(pid);
-        readTree().catch(() => {});
+        readTree().catch((err) => { fault('the pages of Docs were not read', err); });
         for (const [id, t] of docs) if (t.page === pid && t.session) t.session.readAgain();
       },
       // ── for the unit «list + open» (wc-board-unit.js): the tree of the pages and the page of a column ──

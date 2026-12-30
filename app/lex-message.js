@@ -5885,7 +5885,7 @@
     if (global.LexLongPress && !o.select) {
       hold = global.LexLongPress.attach(el, (e) => {
         if (el.closest('.lex-selecting') || el.classList.contains('is-text-select')) return;
-        if (global.navigator && global.navigator.vibrate) { try { global.navigator.vibrate(8); } catch (_) {} }
+        if (global.navigator && global.navigator.vibrate) { try { global.navigator.vibrate(8); } catch (_) { /* no vibration here */ } }
         openMenu(el, { anchor: el, finger: true, at: { x: e.clientX, y: e.clientY } });
       }, { when: () => finger && !el.classList.contains('is-text-select') });
     }

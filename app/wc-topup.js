@@ -146,7 +146,7 @@
         }
 
         if (!r || !r.ok) {
-          try { if (win) win.close(); } catch (_) {}
+          try { if (win) win.close(); } catch (_) { /* he closed it himself */ }
           pay.disabled = false;
           amount.disabled = false;
           status.classList.add('is-error');
@@ -156,7 +156,8 @@
           // на оба дерева — lex-error-text.js. Код уходит с экрана, но не из
           // журнала: без него не разобрать, почему касса не открылась.
           const rawErr = (r && r.error) || 'no response';
-          try { if (typeof lexLog === 'function') lexLog('[wc-topup] create payment failed:', String(rawErr)); } catch (_) {}
+          if (typeof lexLog === 'function') lexLog('[wc-topup] create payment failed:', String(rawErr));
+          if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault('balance: the payment was not opened', new Error(String(rawErr)));
           status.textContent = global.LexErrorText
             ? global.LexErrorText.topup(rawErr, { min: MIN_USD, max: MAX_USD })
             : 'Could not start the payment. Nothing was charged — please try again.';
@@ -197,7 +198,7 @@
         el('.wc-modal-actions', {}, [cancel, pay]),
       ]));
       host.hidden = false;
-      try { amount.focus(); amount.select(); } catch (_) {}
+      try { amount.focus(); amount.select(); } catch (_) { /* the window is gone already */ }
     },
 
     MIN_USD,

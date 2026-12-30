@@ -410,14 +410,14 @@
         mute.gain.value = 0;
         analyser.connect(mute);
         mute.connect(ctx.destination);
-        if (ctx.state === 'suspended' && typeof ctx.resume === 'function') ctx.resume().catch(() => {});
+        if (ctx.state === 'suspended' && typeof ctx.resume === 'function') ctx.resume().catch(() => { /* no gesture yet: the bars stand still, the words go on */ });
       } catch (e) {
         console.warn('[lex-dictation-bar] no level meter:', e && e.message);
         unlisten();
       }
     }
     function unlisten() {
-      try { if (ctx && ctx.state !== 'closed') ctx.close(); } catch (_) {}
+      try { if (ctx && ctx.state !== 'closed') ctx.close(); } catch (_) { /* closed already */ }
       ctx = null; analyser = null; buf = null;
     }
 

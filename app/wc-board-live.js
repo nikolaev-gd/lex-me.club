@@ -79,6 +79,9 @@
 //
 // embedded() — the frame's side: the page's host, or null when this page is no frame of a tile.
 (function (global) {
+
+  // A failure leaves its place and its kind (lex-busy.js, LexBusy.fault).
+  const fault = (place, err, code) => { if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault('board: ' + place, err, code); };
   const MAX_FRAMES = 16;            // frames kept at once; past it the one hidden longest (idle, its tile not on the board) goes
   // A chat whose tile is not on the board on the screen (another space, a section, a chat on the whole place) falls asleep
   // after this: its frame goes, and with it the copy of the app it holds (Gennady 30.11.2026; it was 15 minutes, and only
@@ -637,8 +640,8 @@
         f.warmTimer = setTimeout(look, WARM_SHOW_MS);
       }
       let went = null;
-      try { went = app.embedOpen(Object.assign({}, d.placeOf(ref), quiet ? { quiet: true } : null, pressOf(ref), first ? { first: true } : null)); } catch (e) { console.warn('[live] open:', e && e.message); }
-      Promise.resolve(went).catch(() => {}).then((how) => {
+      try { went = app.embedOpen(Object.assign({}, d.placeOf(ref), quiet ? { quiet: true } : null, pressOf(ref), first ? { first: true } : null)); } catch (e) { console.warn('[live] open:', e && e.message); fault('a chat did not open in its tile', e); }
+      Promise.resolve(went).catch((err) => { fault('a chat did not open in its tile', err); }).then((how) => {
         if (!mine()) return;
         // Opened something that draws no feed of its own (a new chat, the screen «Ждёт тебя»): it stands all the same. The
         // messages of an order are drawn after its opening is over ('waits'): it is not shown empty before them.
@@ -677,7 +680,7 @@
       const app = appOf(f);
       if (!app || typeof app.embedFound !== 'function') return;
       job.sent = true;
-      try { Promise.resolve(app.embedFound(job)).catch(() => {}); } catch (e) { console.warn('[live] found:', e && e.message); }
+      try { Promise.resolve(app.embedFound(job)).catch((err) => { fault('the found message was not shown', err); }); } catch (e) { console.warn('[live] found:', e && e.message); fault('the found message was not shown', e); }
     }
     function light(slot, words) {
       const job = seeks.get(slot);
@@ -694,7 +697,7 @@
       const f = frames.get(slot);
       const app = f && f.ready ? appOf(f) : null;
       if (!app || typeof app.embedOpen !== 'function') { later.set(slot, place); return; }
-      try { Promise.resolve(app.embedOpen(place)).catch(() => {}); } catch (e) { console.warn('[live] tell:', e && e.message); }
+      try { Promise.resolve(app.embedOpen(place)).catch((err) => { fault('the place in a chat was not shown', err); }); } catch (e) { console.warn('[live] tell:', e && e.message); fault('the place in a chat was not shown', e); }
     }
     // The chat pressed stands in place of the one nobody pressed (or waits for the press to be made): its visit begins.
     function settle(f) {

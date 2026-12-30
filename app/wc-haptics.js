@@ -37,11 +37,11 @@
     const mq = global.matchMedia('(prefers-reduced-motion: reduce)');
     quiet = !!mq.matches;
     if (mq.addEventListener) mq.addEventListener('change', (e) => { quiet = !!e.matches; });
-  } catch (_) {}
+  } catch (_) { /* no such query here: the taps stay on */ }
 
   function fire(kind) {
     if (!bridge || quiet) return;
-    try { bridge.postMessage(kind); } catch (_) {}
+    try { bridge.postMessage(kind); } catch (_) { /* a shell without the taps */ }
   }
 
   global.WcHaptics = {

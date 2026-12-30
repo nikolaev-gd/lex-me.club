@@ -40,6 +40,9 @@
 (function (global) {
   'use strict';
 
+  // A failure leaves its place and its kind (lex-busy.js, LexBusy.fault).
+  const fault = (place, err, code) => { if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault('voice: ' + place, err, code); };
+
   const { el } = WcUI;
 
   let host = null;
@@ -102,7 +105,7 @@
         // Палец на кнопке — дорожка открыта. setPointerCapture: пока говорят,
         // палец ездит, и без захвата «отпустил» приходило бы на другой
         // элемент, а микрофон оставался бы открытым.
-        try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) {}
+        try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) { fault('push to talk: the finger was not held', err); }
         hooks.onHoldStart && hooks.onHoldStart();
       },
       onpointerup: () => { if (ptt && hooks.onHoldEnd) hooks.onHoldEnd(); },
@@ -161,7 +164,7 @@
       // .is-voice hides .wc-composer) — if focus was left inside it, it is
       // now sitting in a hidden field. Move it to the one control a keyboard
       // or screen-reader user can actually act on.
-      try { nodes.end.focus({ preventScroll: true }); } catch (_) {}
+      try { nodes.end.focus({ preventScroll: true }); } catch (_) { /* the screen is gone already */ }
     },
 
     close() {

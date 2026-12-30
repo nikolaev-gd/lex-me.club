@@ -179,6 +179,7 @@
     ? rest('/rest/v1/rpc/' + name, { method: 'POST', ...(signal ? { signal } : {}), headers: { 'Content-Type': 'application/json', 'x-lex-echo': echoId() }, body: JSON.stringify(args || {}) })
     : name === 'lex_flow' && flowFirstAsk(args) ? flowFirst(args, signal)
     : name === 'lex_flow' ? flowPlain(args, signal)
+    : name === 'folder_item' && chatAsk(args) ? chatByMarks(args, signal)
     : post('/rest/v1/rpc/' + name, args || {}, null, signal));
 
   // «Flow» by its changes (supabase/migrations/flow_changes.sql, 03.12.2026; docs/spec/20-chat.md, «Поток»): the first
@@ -288,6 +289,111 @@
     copies.keep('lex_flow', { p_filter: filter }, answer);
     // Each asker its own: a list drawn may be changed by its window, the rows held here may not.
     return JSON.parse(JSON.stringify(answer));
+  }
+
+  // ── A chat of a person by its changes (supabase/migrations/folder_item_known.sql, folder_item_known_money.sql) ──
+  // Every signal about the chat read its whole window again — the messages, the looks and the channels of all its messages,
+  // the priced step of every answer of Lex in it: 473 KB on the average and up to 1.1 MB, 591 MB on 29.12.2026, half of all
+  // the Mac app read that day. The iPhone reads such a chat by fingerprints since 15.12 (ChatStore+FolderFresh.swift); the
+  // page does the same here: folder_item_known is asked with the marks of what the device holds, the server sends only what
+  // it does not, and the whole answer of folder_item is put together again — every part of the page takes it as before.
+  //   What the device holds is its copy (lex-reads.js), not the memory of this window: so the first reading of a chat after
+  // its opening or a restart is short too, and the window and the frames of the board share it. A row, an entry of a map
+  // (`looks` — reactions, read marks, quotes, edits; `channels`), a priced answer each carry the mark of their own text as
+  // the server has it: a change of any of them is another mark, and what left the chat is not among the marks of the answer.
+  //   `h` — the mark, in the row and in the priced answer; `rowMarks` of the answer — { looks: { uid: h }, channels: { uid: h } }.
+  // A reading of the last few messages (the tile of a chat) is folder_item itself. A base without the function or without its
+  // p_money_rows (404), a refusal of the function (a right, a fault in it), an answer the chat cannot be put together from —
+  // folder_item, the whole chat, as before. No sign-in, no network, a reading taken back: the error goes on, as before.
+  const CHAT_WINDOW = 40;     // fewer messages than this is the end of a chat, not the chat (lex-reads.js SHORT)
+  const COPY_WAIT_MS = 400;   // a storage that does not answer does not hold the reading: it goes whole, as before
+  const CHAT_MAPS = ['looks', 'channels'];
+  const CHAT_MARK = /^[0-9a-f]{16}$/;
+  let chatOld = false;
+  const chatAsk = (args) => !chatOld && !!(args && args.p_chat_key) && !(args.p_limit != null && Number(args.p_limit) < CHAT_WINDOW);
+  const marked = (x) => !!x && typeof x === 'object' && CHAT_MARK.test(String(x.h || ''));
+  // A copy → what it holds by the marks, or null: no copy, or one written before the marks.
+  function chatHeld(v) {
+    const chat = v && v.chat;
+    const conv = chat && chat.conversation;
+    if (!conv || !Array.isArray(conv.turns) || !v.rowMarks || typeof v.rowMarks !== 'object') return null;
+    const held = { rows: new Map(), answers: new Map(), looks: new Map(), channels: new Map() };
+    for (const r of conv.turns) if (marked(r)) held.rows.set(r.h, r);
+    for (const a of chat.money && Array.isArray(chat.money.answers) ? chat.money.answers : []) if (marked(a)) held.answers.set(a.h, a);
+    for (const map of CHAT_MAPS) {
+      for (const [uid, h] of Object.entries(v.rowMarks[map] || {})) if (CHAT_MARK.test(h) && v[map] && own(v[map], uid)) held[map].set(h, [uid, v[map][uid]]);
+    }
+    held.known = [].concat(...Object.values(held).map((m) => [...m.keys()]));
+    return held.known.length ? held : null;
+  }
+  // The answer of folder_item_known with the parts held → the answer of folder_item, or null: a part is neither here nor there,
+  // or it says what goes and not of what (a list with no marks of the whole): it may lack anything.
+  function chatWhole(out, held) {
+    const conv = out && out.chat && out.chat.conversation;
+    if (!conv || !Array.isArray(conv.turns)) return out;   // an answer with no window (the chat moved or is gone): as it came
+    if (!Array.isArray(conv.hs)) return null;
+    const list = (came, hs, have) => {
+      const by = new Map((Array.isArray(came) ? came : []).map((r) => [r && r.h, r]));
+      const all = hs.map((h) => by.get(h) || (have && have.get(h)));
+      return all.every(Boolean) ? all : null;
+    };
+    const { hs, ...conversation } = conv;
+    conversation.turns = list(conv.turns, hs, held && held.rows);
+    if (!conversation.turns) return null;
+    const chat = Object.assign({}, out.chat, { conversation });
+    if (chat.money && Array.isArray(chat.money.answers) && !Array.isArray(chat.money.answers_hs)) return null;
+    if (chat.money && Array.isArray(chat.money.answers_hs)) {
+      const { answers_hs: priced, ...money } = chat.money;
+      money.answers = list(money.answers, priced, held && held.answers);
+      if (!money.answers) return null;
+      chat.money = money;
+    }
+    const whole = Object.assign({}, out, { chat, rowMarks: {} });
+    for (const map of CHAT_MAPS) {
+      const all = out[`${map}_hs`];
+      delete whole[`${map}_hs`];
+      if (!Array.isArray(all)) { if (out[map] && typeof out[map] === 'object') return null; continue; }   // the chat has no such map
+      const came = out[map] || {};
+      whole[map] = {};
+      whole.rowMarks[map] = {};
+      for (const h of all) {
+        const pair = own(came, h) ? came[h] : held && held[map].get(h);
+        if (!Array.isArray(pair)) return null;
+        whole[map][pair[0]] = pair[1];
+        whole.rowMarks[map][pair[0]] = h;
+      }
+    }
+    return whole;
+  }
+  async function chatByMarks(args, signal) {
+    let late;
+    const copy = await Promise.race([copies.kept('folder_item', { p_chat_key: args.p_chat_key }).catch(() => null),
+      new Promise((done) => { late = setTimeout(done, COPY_WAIT_MS, null); })]);
+    clearTimeout(late);
+    const held = chatHeld(copy);
+    const ask = (known) => rest('/rest/v1/rpc/folder_item_known', {
+      method: 'POST', ...(signal ? { signal } : {}), headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(Object.assign({}, args, { p_known: known, p_money_rows: true })),
+    });
+    const before = (over) => post('/rest/v1/rpc/folder_item', over ? Object.assign({}, args, over) : args, null, signal);
+    let out;
+    try { out = await ask(held ? held.known : []); } catch (e) {
+      const st = (e && e.status) || 0;
+      if (!st || st === 401 || st === 429 || st >= 502) throw e;   // no answer of the base at all: the way of before has none either
+      if (st === 404) chatOld = true;
+      return before();
+    }
+    if (out == null) return out;   // no such chat for this person: the word of folder_item too, nothing to put together
+    let whole = null;
+    try { whole = chatWhole(out, held); } catch (e) { console.warn(TAG, 'a chat by its changes:', e && e.message); }
+    if (!whole) {
+      // Cannot be by the function; if it is all the same — the chat whole. The moment of the visit was taken by the first reading.
+      whole = await before(args.p_take ? { p_take: false } : null);
+      if (args.p_take && whole && whole.chat && out.chat) whole.chat = Object.assign({}, whole.chat, { since: out.chat.since });
+      return whole;
+    }
+    copies.keep('folder_item', args, whole);
+    return whole;
   }
 
   async function newsPost(kind, body) {
@@ -1248,7 +1354,8 @@
     const at = Number(t.at) || Date.now();
     const put = (row) => {
       const i = out.findIndex((r) => r && r.turn_uid === row.turn_uid);
-      if (i >= 0) out[i] = { ...out[i], ...row }; else out.push(row);
+      // a row written here is not the server's row any more: its mark goes (chatByMarks), and the next reading brings it
+      if (i >= 0) { out[i] = { ...out[i], ...row }; delete out[i].h; } else out.push(row);
     };
     if (t.userUid) {
       put({ chat_key: t.chatKey, role: 'user', content: t.question || '', turn_uid: t.userUid,

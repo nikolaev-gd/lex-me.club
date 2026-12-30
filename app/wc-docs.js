@@ -34,6 +34,9 @@
 (function (global) {
   'use strict';
 
+  // A failure leaves its place and its kind (lex-busy.js, LexBusy.fault).
+  const fault = (place, err, code) => { if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault('docs: ' + place, err, code); };
+
   const LAST_KEY = 'lexDocsLast';
   const OPEN_KEY = 'lexDocsOpen';
 
@@ -412,7 +415,7 @@
       } catch (e) {
         say(`Not moved. ${(e && e.message) || ''}`.trim(), true);
       }
-      readTree().catch(() => {});
+      readTree().catch((err) => { fault('the tree of the pages was not read', err); });
     }
 
     // ── the page: lex-doc-session.js ────────────────────────────────────────────────────────────────────────────────
@@ -435,8 +438,8 @@
       },
       openPage: (id) => { openPage(id); },
       restore: (id) => { restorePage(id); },
-      treeStale: () => { readTree().catch(() => {}); },
-      gone: () => { readTree().catch(() => {}); },
+      treeStale: () => { readTree().catch((err) => { fault('the tree of the pages was not read', err); }); },
+      gone: () => { readTree().catch((err) => { fault('the tree of the pages was not read', err); }); },
       // ⌘Z of a place of its own is the page's only from inside it.
       isShown: () => frame.isShown() && (!deps.place || frame.el.contains(document.activeElement)),
     });
@@ -554,7 +557,7 @@
         if (parent) opened.add(parent);
         await openPage(id);
         session.focusTitle();
-        readTree().catch(() => {});
+        readTree().catch((err) => { fault('the tree of the pages was not read', err); });
       } catch (e) {
         say(`The page was not made. ${(e && e.message) || ''}`.trim(), true);
       }
@@ -576,7 +579,7 @@
       for (const q of [...pages.values()]) if (inside(q.id, id)) pages.delete(q.id);
       if (openGone) await openPage(next && pages.has(next) ? next : (kidsOf(null)[0] || {}).id || null, { quiet: true });
       else paintTree();
-      readTree().catch(() => {});
+      readTree().catch((err) => { fault('the tree of the pages was not read', err); });
       // The open page held a block of that page: it reads again.
       if (now() && !openGone) session.readAgain();
     }
@@ -588,7 +591,7 @@
         say(`Not restored. ${(e && e.message) || ''}`.trim(), true);
         return false;
       }
-      await readTree().catch(() => {});
+      await readTree().catch((err) => { fault('the tree of the pages was not read', err); });
       await openPage(id, { again: true });
       return true;
     }
@@ -686,7 +689,7 @@
       closePreview();
       frame.reset();
       if (now() && now().id === pageId) await session.readAgain(true); else await openPage(pageId);
-      readTree().catch(() => {});
+      readTree().catch((err) => { fault('the tree of the pages was not read', err); });
       leaveEntered();
     }
 
@@ -815,7 +818,7 @@
         } else paintBlank();
       },
       hide() {
-        if (now()) session.flush().catch(() => {});
+        if (now()) session.flush().catch((err) => { fault('the page was not saved', err); });
         frame.unwatch();
       },
       stopOpening() { frame.stopOpening(); },

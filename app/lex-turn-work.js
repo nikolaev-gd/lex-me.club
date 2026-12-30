@@ -59,6 +59,9 @@
 (function (global) {
   'use strict';
 
+  // A failure leaves its place and its kind (lex-busy.js, LexBusy.fault).
+  const fault = (place, err, code) => { if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault('work: ' + place, err, code); };
+
   // The line over the answer while the Mac starts Claude Code for the turn (lex_proxy_boot, 16.12.2026); the iPhone's
   // AnswerFlow.bootWords — the same word (dev-tools/hod-svodka-cases.json «line»).
   const BOOT_WORDS = 'Connecting…';
@@ -1253,7 +1256,7 @@
     try { const v = global.localStorage && global.localStorage.getItem(LOOK_KEY); return LOOKS.includes(v) ? v : 'words'; } catch (_) { return 'words'; }
   }
   function setLook(v) {
-    try { if (global.localStorage) global.localStorage.setItem(LOOK_KEY, LOOKS.includes(v) ? v : 'words'); } catch (_) {}
+    try { if (global.localStorage) global.localStorage.setItem(LOOK_KEY, LOOKS.includes(v) ? v : 'words'); } catch (_) { /* private mode: the look lives with the page */ }
   }
   // The fade of a piece let out, by the look: a word shows softly, a line and a paragraph a little slower.
   const FADE = { words: 180, lines: 220, paras: 300 };
@@ -1514,7 +1517,7 @@
           c.row = next;
           paint(c);
         }
-      }).catch(() => {}).finally(() => { busy.delete(agent); });
+      }).catch((err) => { fault('the marks of an agent were not read', err); }).finally(() => { busy.delete(agent); });
       busy.set(agent, p);
       return p;
     }

@@ -39,6 +39,9 @@
 (function (global) {
   'use strict';
 
+  // A failure leaves its place and its kind (lex-busy.js, LexBusy.fault).
+  const fault = (place, err, code) => { if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault('news: ' + place, err, code); };
+
   const LINK_RE = /\[([^\]\n]+)\]\((https?:[^\s)]+)\)/g;
 
   const { make, button, newOpId } = global.LexSection;
@@ -720,7 +723,7 @@
           const wait = !fromCopy && S ? S.ladder(blocksEl, {
             skeleton: () => S.list(() => S.newsRow(shownKind()), 6),
             shown: () => frame.isShown(),
-            retry: () => { wait.stop(); feed.show(opts).catch(() => {}); },
+            retry: () => { wait.stop(); feed.show(opts).catch((err) => { fault('the feed was not read again', err); }); },
           }) : null;
           try {
             // The card under the head of the copy holds its place: letters newer than the copy wait above it, behind the
@@ -933,7 +936,7 @@
       };
       if (first || !fade || !textNode.animate) { put(); return; }
       textNode.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, easing: 'ease-out' }).finished
-        .catch(() => {}).then(() => { put(); textNode.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: 'ease-in' }); });
+        .catch(() => { /* the fade was cut: the words are put all the same */ }).then(() => { put(); textNode.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: 'ease-in' }); });
     }
 
     // The switch EN/RU: only a translated card (or one whose translation is on its way). Pale while it is on its way.

@@ -25,12 +25,12 @@
     get enabled() { return enabled; },
     enable() {
       enabled = true;
-      try { localStorage.setItem('wcDebug', '1'); } catch (_) {}
+      try { localStorage.setItem('wcDebug', '1'); } catch (_) { /* private mode */ }
       return 'lex debug logging: on';
     },
     disable() {
       enabled = false;
-      try { localStorage.removeItem('wcDebug'); } catch (_) {}
+      try { localStorage.removeItem('wcDebug'); } catch (_) { /* private mode */ }
       return 'lex debug logging: off';
     },
   };
