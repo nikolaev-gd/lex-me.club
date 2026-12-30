@@ -1293,6 +1293,9 @@
       deps.keepSend(self, l).then((whole) => { if (l.keeping === n) l.kept = whole; });
     };
     const forgetPress = (l) => { if (typeof deps.forgetSend === 'function' && l.ops && l.ops.length) deps.forgetSend(l.ops[0]); };
+    // The server has a press whose answer was not heard: its row says more than «sending». In a chat of a folder that word is no answer yet —
+    // the base did not take the text, the row stays so, and only the same number again moves it (folder-door.ts handOver, 502).
+    const serverHas = (l, rows) => l.state === 'failed' && !l.refused && rows.some((r) => opKey(r.op) === opKey(l.op) && !(folder && r.state === 'sending'));
     // The press of this page a number of the server belongs to (its first number or a Retry's).
     const twinOf = (op) => {
       const k = opKey(op);
@@ -2257,7 +2260,7 @@
             || (l.state === 'taken' && !g && Date.parse(l.at) < Date.now() - 600000);
           if (gone) { localSends.splice(i, 1); forgetPress(l); groups.delete(key); continue; }
           // Its answer was not heard, and the server has it: the word is the server's.
-          if (g && l.state === 'failed' && !l.refused && g.rows.some((r) => opKey(r.op) === opKey(l.op))) { Object.assign(l, { state: 'taken', seen: data }); forgetPress(l); }
+          if (g && serverHas(l, g.rows)) { Object.assign(l, { state: 'taken', seen: data }); forgetPress(l); }
           if (g) g.local = l; else groups.set(key, { key, rows: [], local: l });
         }
         const list = [...groups.values()].map((g) => {

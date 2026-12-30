@@ -6,14 +6,14 @@
 //   { id, account, chatKey, op, text, quote, piece, files, lost, at, began, note, refused }
 //   id — the first number of the press, op — its number now · quote, piece — what it answers · files — the records of the
 //   bucket, lost — the names of the files that did not get there (their bytes were the window's) · note — why it did not go,
-//   '' — no answer was heard · refused — the server said no: only then, and in a chat of a folder, Retry is a press with a
-//   number of its own (lex-profi.js).
+//   '' — no answer was heard · refused — the page said no itself, the server was not asked (a chat that takes no texts): only
+//   then, and in a chat of a folder, Retry is a press with a number of its own (lex-profi.js).
 // Gone when the server took the text, by Edit or Delete, and when the server names its number. Nothing here sends: after a
 // restart the text stands in its chat not sent, and Retry goes with the number of the press — the server keeps one send for
 // a number, so it goes to the person once.
-// A press is one window's at a time: the window it was pressed in, and after a restart the first that opens its chat. It
-// holds a lock of the press's name (navigator.locks), and the browser lets the lock go with the window, however it went. Two
-// windows with the same «Not sent», each with its Retry, would be two numbers after a refusal — twice to the person.
+// A press is one window's at a time: the window it was pressed in; left for another chat, or after a restart — the first that
+// opens its chat. It holds a lock of the press's name (navigator.locks), and the browser lets the lock go with the window,
+// however it went. Two windows with the same «Not sent» would be two Retry of one text.
 // The page's store (WcStore): a sign-out and another account wipe it (wc-wipe.js); a record of another account is not read.
 (function (global) {
   'use strict';
@@ -39,11 +39,12 @@
       .then(() => true, (e) => { d.fault('a text to a person not kept on the device', e); return false; });
     const mine = new Map();     // id → lets its lock go
     const going = new Set();    // the ids on their way from this window
+    const free = (id) => { const go = mine.get(id); mine.delete(id); if (go) go(); };
     const own = (id) => new Promise((got) => {
       if (mine.has(id) || !d.locks) { got(true); return; }
       d.locks.request(`lex-send:${id}`, { ifAvailable: true }, (lock) => {
         got(!!lock);
-        return lock ? new Promise((free) => { mine.set(id, free); }) : null;
+        return lock ? new Promise((go) => { mine.set(id, go); }) : null;
       }).catch((e) => { d.fault('the lock of a text to a person', e); got(true); });
     });
     return {
@@ -52,11 +53,11 @@
         going.delete(String(id));
         return inTurn(async () => {
           await edit((l) => l.filter((r) => r.id !== String(id)));
-          const free = mine.get(String(id));
-          mine.delete(String(id));
-          if (free) free();
+          free(String(id));
         });
       },
+      // Its chat was left: it stays on the device, and the next window that opens the chat has it (of).
+      letGo: (id) => inTurn(async () => free(String(id))),
       // The press l of the chat chatKey as it is now → true: it is written, and a restart loses nothing of it.
       async put(chatKey, l) {
         const files = l.recs || (l.files || []).filter((f) => f && f.path);

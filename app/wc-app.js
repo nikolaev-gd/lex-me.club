@@ -6123,7 +6123,19 @@
     const key = chat && chat.data && chat.data.chatKey;
     const list = key && typeof chat.parkSends === 'function' ? chat.parkSends() : [];
     if (list.length) parkedSends.set(key, list);
+    for (const l of list) waitsOnDevice(l);
   }
+  // A text of a chat that was left, not sent and whole on the device (whole — written just now), waits there and is no window's: whoever
+  // opens the chat next, this window or another, takes it (showKeptSends). Kept by the window that went on to another chat, it stood
+  // nowhere when its own was opened beside (30.12.2026).
+  const waitsOnDevice = (l, whole) => {
+    if (l.owner !== null || global.LexProfi.pressHolds(whole ? { ...l, kept: true } : l)) return;
+    for (const [key, list] of [...parkedSends]) {
+      const rest = list.filter((x) => x !== l);
+      if (rest.length) parkedSends.set(key, rest); else parkedSends.delete(key);
+    }
+    keptSends.letGo(l.ops[0]);
+  };
   function unparkSends(chat) {
     const key = chat && chat.data && chat.data.chatKey;
     const list = key ? parkedSends.get(key) : null;
@@ -6143,7 +6155,7 @@
     fault: (place, e) => { if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault('page: ' + place, e); },
   });
   const keepsSends = {
-    keepSend: (chat, l) => keptSends.put(chat.data && chat.data.chatKey, l),
+    keepSend: async (chat, l) => { const whole = await keptSends.put(chat.data && chat.data.chatKey, l); if (whole) waitsOnDevice(l, true); return whole; },
     forgetSend: (id) => { keptSends.drop(id); },
     // The files of such a text, records of the bucket: back into the field, or off the server.
     keptFiles: (recs, back) => {
