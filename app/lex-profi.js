@@ -1283,6 +1283,16 @@
     const opKey = (op) => (op ? String(op).toLowerCase() : '');
     const pressKey = (x) => (x && x.press ? x.press : x && x.op ? `op:${opKey(x.op)}` : x && x.id != null ? `id:${x.id}` : '');
     let pressSeq = 0;
+    // The press as the device keeps it until the server has it (webchat/wc-kept-sends.js): a restart loses nothing of one that is
+    // kept whole. Not a voice message (its sound is this window's), not a «Schedule…» (refused, its words go back into the field).
+    // l.kept — the device has written it whole (it may refuse: a full disk).
+    const keepPress = (l) => {
+      if (typeof deps.keepSend !== 'function' || l.sendAt || !l.op || (l.files || []).some((f) => f && f.kind === 'voice')) return;
+      const n = l.keeping = (l.keeping || 0) + 1;
+      l.kept = false;
+      deps.keepSend(self, l).then((whole) => { if (l.keeping === n) l.kept = whole; });
+    };
+    const forgetPress = (l) => { if (typeof deps.forgetSend === 'function' && l.ops && l.ops.length) deps.forgetSend(l.ops[0]); };
     // The press of this page a number of the server belongs to (its first number or a Retry's).
     const twinOf = (op) => {
       const k = opKey(op);
@@ -2059,6 +2069,7 @@
         item.press = `press:${++pressSeq}`;
         item.ops = item.op ? [item.op] : [];
         localSends.push(item);
+        keepPress(item);
         // What went to the person puts the talk with Lex away (takeView, view.sent): at the press, while the feed goes to
         // its end anyway — not when the server says so a moment later under the reader (03.12.2026). A text at a time
         // (sendAt, laterPress) has not gone: nothing changes.
@@ -2133,13 +2144,14 @@
         if (item.owner && item.owner !== self) { item.owner.localSet(item, patch); return; }
         Object.assign(item, patch || {});
         if (item.op && Array.isArray(item.ops) && !item.ops.includes(item.op)) item.ops.push(item.op);
-        if (item.state === 'taken') item.seen = data;
+        if (item.state === 'taken') { item.seen = data; forgetPress(item); } else keepPress(item);
         self.repaintOutbox();
       },
       localDrop(item) {
         if (item && item.owner && item.owner !== self) { item.owner.localDrop(item); return; }
         const i = localSends.indexOf(item);
         if (i >= 0) localSends.splice(i, 1);
+        if (item) forgetPress(item);
         self.repaintOutbox();
       },
 
@@ -2160,8 +2172,42 @@
           localSends.push(l);
         }
       },
-      // One of them stands here now — or a «Schedule…» on its way: a reload of the page takes it for good (wc-app.js wouldLose).
-      holdsSends() { return localSends.some((l) => l.state !== 'taken'); },
+      // One of them stands here now — or a «Schedule…» on its way — and a reload of the page takes it for good (wc-app.js wouldLose).
+      holdsSends() { return localSends.some(pressHolds); },
+
+      // A press of this chat the device kept (r — webchat/wc-kept-sends.js), after a restart: the same bubble where it stood, not
+      // sent. Retry goes with the number of the press; without a file that never got to the bucket there is no Retry — Edit
+      // brings the words and the other files back.
+      takeKept(r) {
+        const mine = [r.id, r.op].map(opKey);
+        if (localSends.some((l) => (l.ops || []).some((o) => mine.includes(opKey(o))))) return;
+        const item = { op: r.op, ops: r.op === r.id ? [r.op] : [r.id, r.op], text: r.text, at: r.at, began: r.began, state: 'failed', note: r.note, refused: r.refused,
+          quoteUid: r.quote, quoteText: (r.piece && r.piece.text) || null, piece: r.piece, recs: r.files, lost: r.lost,
+          files: r.files.concat(r.lost.map((name) => ({ kind: 'file', name, local: true }))), press: `press:${++pressSeq}`, owner: self, kept: true };
+        const go = async () => {
+          let out = null;
+          try {
+            out = await self.door().direct(r.text, { op: item.op, quote: r.quote, piece: r.piece, began: r.began, ...(r.files.length ? { files: r.files } : {}) });
+          } catch (e) { self.localSet(item, { state: 'failed', note: (e && e.message) || 'Try again.', refused: false }); return false; }
+          if (out && out.ok === false) { self.localSet(item, { state: 'failed', note: out.text || 'Try again.', refused: true }); return false; }
+          self.localSet(item, { state: 'taken' });
+          deps.reload();
+          return true;
+        };
+        const anew = () => { self.localSet(item, { state: 'queued', op: opKey(newOpId()), refused: false }); return go(); };
+        if (!r.lost.length) {
+          item.onRetry = () => { if (item.refused && folder) return anew(); self.localSet(item, { state: 'queued' }); return go(); };   // an order keeps its number for good (sendNow)
+          item.again = anew;
+        }
+        item.onEdit = () => {
+          if (typeof deps.putBack === 'function' && !deps.putBack(r.text)) return;
+          self.localDrop(item);
+          if (r.files.length && typeof deps.keptFiles === 'function') deps.keptFiles(r.files, true);
+        };
+        item.onDelete = () => { self.localDrop(item); if (typeof deps.keptFiles === 'function') deps.keptFiles(r.files, false); };
+        localSends.push(item);
+        self.repaintOutbox();
+      },
 
       // The outbox painted again where the chat painted it last, if that is still the outbox of this chat.
       repaintOutbox() {
@@ -2209,7 +2255,9 @@
             || (!folder && l.state === 'taken' && !g && winOps.has(opKey(l.op)))
             // a server that names no number: taken, and no message in ten minutes — as before, it goes
             || (l.state === 'taken' && !g && Date.parse(l.at) < Date.now() - 600000);
-          if (gone) { localSends.splice(i, 1); groups.delete(key); continue; }
+          if (gone) { localSends.splice(i, 1); forgetPress(l); groups.delete(key); continue; }
+          // Its answer was not heard, and the server has it: the word is the server's.
+          if (g && l.state === 'failed' && !l.refused && g.rows.some((r) => opKey(r.op) === opKey(l.op))) { Object.assign(l, { state: 'taken', seen: data }); forgetPress(l); }
           if (g) g.local = l; else groups.set(key, { key, rows: [], local: l });
         }
         const list = [...groups.values()].map((g) => {
@@ -2409,7 +2457,7 @@
         if (!node || !node.isConnected || !node.classList.contains('lex-press')) return null;
         pressNodes.delete(key);
         pressTaken.add(key);
-        for (let i = localSends.length - 1; i >= 0; i--) if (localSends[i].press === key) localSends.splice(i, 1);
+        for (let i = localSends.length - 1; i >= 0; i--) if (localSends[i].press === key) forgetPress(localSends.splice(i, 1)[0]);
         return node;
       },
       // The node on the screen takes a fresh drawing of its message in place (wc-thread.js morphed).
@@ -3014,12 +3062,12 @@
         // began — when he began to write it (wc-composer.js, fieldBegan): an answer of Lex that ended since stays in sight.
         const sendNow = (field, began) => {
           const op = opKey(newOpId());   // any number of the one rule (op_id_one_rule.sql: lex_op_id_ok, _shared/op-id.ts)
-          const local = self.localSend({ op, text, quoteUid: quoteUid || null, quoteText: (piece && piece.text) || null, began });
+          const local = self.localSend({ op, text, quoteUid: quoteUid || null, quoteText: (piece && piece.text) || null, piece: piece || null, field: field || null, began });
           if (quoteUid && typeof deps.replyDone === 'function') deps.replyDone();
           if (global.WcThread && typeof global.WcThread.scrollToEnd === 'function') global.WcThread.scrollToEnd();
           if (typeof deps.sent === 'function') deps.sent(text);
-          const failed = (note) => self.localSet(local, {
-            state: 'failed', note,
+          const failed = (note, refused) => self.localSet(local, {
+            state: 'failed', note, refused: !!refused,
             onRetry: () => { self.localSet(local, { state: 'queued' }); return go(); },
             onEdit: () => {
               if (typeof deps.putBack === 'function' && !deps.putBack(text)) return;
@@ -3036,7 +3084,7 @@
               failed((e && e.message) || 'Try again.');
               return false;
             }
-            if (r && r.ok === false) { failed(r.text || 'Try again.'); return false; }
+            if (r && r.ok === false) { failed(r.text || 'Try again.', true); return false; }
             self.localSet(local, { state: 'taken' });
             fieldDone(field);
             field = null;
@@ -4571,6 +4619,9 @@
   }
 
   // boxNode — also for the check of a box on a page of its own (dev-tools/check-profi-box.mjs).
-  global.LexProfi = { isChatKey, splitAnswer, clientTag, createSection, monitorOf, REPORTS, createChat, chatName, newOpId, boxNode, outboxNode, busyNode, busyCommand,
+  // A text to a person this window alone has: on its way, or not sent and not whole on the device (keepPress) — or with the pictures and
+  // files of the field that stood beside it (l.field, an order chat: they do not go, Edit brings them back).
+  const pressHolds = (l) => l.state !== 'taken' && !(l.state === 'failed' && l.kept && !['images', 'files', 'entries'].some((k) => l.field && (l.field[k] || []).length));
+  global.LexProfi = { pressHolds, isChatKey, splitAnswer, clientTag, createSection, monitorOf, REPORTS, createChat, chatName, newOpId, boxNode, outboxNode, busyNode, busyCommand,
     storedFilesOf, withoutFileMarks, digestOf, voiceTextOf, digestStateOf, ownWords, readOff, listWords };
 })(typeof window !== 'undefined' ? window : globalThis);

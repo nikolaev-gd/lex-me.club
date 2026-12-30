@@ -6131,13 +6131,42 @@
     parkedSends.delete(key);
     chat.takeSends(list);
   }
-  const holdsParked = () => [...parkedSends.values()].some((l) => l.some((x) => x.state !== 'taken'));
+  const holdsParked = () => [...parkedSends.values()].some((l) => l.some(global.LexProfi.pressHolds));
   // …and those of the open chat: texts to people this window alone knows, on their way or not sent.
   const holdsSends = () => holdsParked() || !!(profiChat && typeof profiChat.holdsSends === 'function' && profiChat.holdsSends());
+  // …and the ones the device kept (wc-kept-sends.js): what stood not sent when the window went stands in its chat again.
+  const keptSends = global.WcKeptSends.create({
+    edit: (key, fn) => WcStore.run('readwrite', (st) => { const q = st.get(key); q.onsuccess = () => st.put(fn(q.result), key); }),
+    read: (key) => WcStore.one(key, null),
+    account: () => placeAccount(),
+    locks: navigator.locks || null,
+    fault: (place, e) => { if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault('page: ' + place, e); },
+  });
+  const keepsSends = {
+    keepSend: (chat, l) => keptSends.put(chat.data && chat.data.chatKey, l),
+    forgetSend: (id) => { keptSends.drop(id); },
+    // The files of such a text, records of the bucket: back into the field, or off the server.
+    keptFiles: (recs, back) => {
+      if (back) WcAttach.putBack(recs.map((rec) => ({ name: rec.name || 'Photo', mime: rec.mime || '', bytes: rec.bytes || 0, rec })));
+      else for (const f of recs) if (global.LexFileAttach) LexFileAttach.webDrop(f.path).catch(() => { /* a file nobody needs stays in the bucket */ });
+    },
+  };
+  function showKeptSends(chat, again) {
+    const key = chat.data && chat.data.chatKey;
+    if (!key || typeof chat.takeKept !== 'function') return;
+    keptSends.of(key).then(({ list, elsewhere }) => {
+      if (profiChat !== chat) return;
+      for (const r of list) chat.takeKept(r);
+      // The window closed a moment ago may not have let it go yet: asked once more.
+      if (elsewhere && !again) setTimeout(() => { if (profiChat === chat) showKeptSends(chat, true); }, 2000);
+    })
+      .catch((e) => { if (global.LexBusy && global.LexBusy.fault) global.LexBusy.fault('page: the texts to people kept on the device not read', e); });
+  }
   function enterProfiChat(chat) {
     const { main } = profiEls();
     if (profiChat && profiChat !== chat) parkSends(profiChat);
     unparkSends(chat);
+    showKeptSends(chat);
     if (whoNav && whoNav.screen && whoNav.screen.key !== String((chat && chat.data && chat.data.chatKey) || '')) whoNav.close();
     profiChat = chat;
     WcThread.setProfiChat(chat);
@@ -6256,6 +6285,7 @@
     const chat = global.LexProfi.createChat({
       rpc: newsRpc,
       copy: copyText,
+      ...keepsSends,
       redrawn: (node) => WcThread.paintPrice(node),
       putBack: putBackIntoField,
       onClean: (on) => profiCleanChanged(chat, on),
@@ -6489,6 +6519,7 @@
       folder: true,
       rpc: newsRpc,
       copy: copyText,
+      ...keepsSends,
       redrawn: (node) => WcThread.paintPrice(node),
       putBack: putBackIntoField,
       // The chat of a person or a group talks with the assistant in correspondence: it opens in the view the server keeps
@@ -6764,13 +6795,13 @@
     // The number of the press, made at the press: the bubble carries it, the server's row and the message it becomes carry
     // it too (send_turn_link.sql), so the message takes the bubble where it stands.
     const newOp = () => (global.LexDraftBox && LexDraftBox.newOp ? LexDraftBox.newOp() : `op-${Date.now().toString(36)}`);
-    const local = chat.localSend({ op: newOp(), text: words, files: pending.list, quoteUid: quoteUid || null, quoteText: (piece && piece.text) || null, began });
+    const local = chat.localSend({ op: newOp(), text: words, files: pending.list, quoteUid: quoteUid || null, quoteText: (piece && piece.text) || null, piece: piece || null, began });
     if (quoteUid && reply && reply.quoteUid === quoteUid) setReply(null);
     WcThread.scrollToEnd();
     if (words) tellSent(chat.data.chatKey, words);
     // refused — the server said no: Retry is another press with its own number; no answer — the same number again.
     const failed = (note, refused) => chat.localSet(local, {
-      state: 'failed', note,
+      state: 'failed', note, refused: !!refused,
       onRetry: () => { chat.localSet(local, { state: 'queued', ...(refused ? { op: newOp() } : {}) }); return go(); },
       onEdit: () => {
         // Words typed in the field since stay (30.12.2026: they were written over without a word): the field says it is not
@@ -6789,6 +6820,7 @@
     const go = async () => {
       let recs;
       try { recs = await pending.done(); } catch (err) { failed((err && err.message) || 'The file did not upload.'); return false; }
+      if (recs.length) chat.localSet(local, { recs });   // they are in the bucket: the press is whole on the device
       let out;
       try {
         out = await chat.door().direct(words, { op: local.op, quote: quoteUid || null, piece: piece || null, began, ...(recs.length ? { files: recs } : {}) });
@@ -11386,6 +11418,9 @@
       try {
         const C = global.WcComposer, A = global.WcAttach;
         if (WcThread.isStreaming() || callGoes()) return true;
+        // A message this frame alone holds, on its way or not sent: past MAX_FRAMES the frame left longest ago goes, and
+        // until 30.12.2026 «Not sent» went with it (wc-board-live.js trim).
+        if (outbox.size || queuedSends.size || behindSends.size || strandedTurns.length || holdsSends()) return true;
         if (C && (String(C.text() || '').trim() || C.isDictating() || C.voiceDraft())) return true;
         return !!(A && A.count());
       } catch (_) { return false; }
@@ -11401,7 +11436,7 @@
       if ([...outbox.values()].some((i) => i && i.state !== 'failed')) return 'now';
       // A message that did not go stands in this chat («Not sent»), its files with it: the frame keeps it, and is never given
       // to another chat (wc-board-live.js warmFrame).
-      if (outbox.size || strandedTurns.length || holdsParked() || document.querySelector('.wc-turn[data-unsent], .lex-unsent')) return 'stay';
+      if (outbox.size || strandedTurns.length || holdsSends() || document.querySelector('.wc-turn[data-unsent], .lex-unsent')) return 'stay';
       const media = [...embedMedia].filter((m) => !m.muted && !m.ended && (m.currentSrc || m.srcObject));
       if (media.some((m) => !m.paused)) return 'now';
       if (media.some((m) => m.currentTime > 0)) return 'stay';
