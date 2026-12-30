@@ -4659,6 +4659,8 @@
     const order = lex.order ? String(lex.order) : '';
     if (key === '__lex_calendar__' || kind.startsWith('calendar')) return { section: 'calendar', reveal: lex };
     if (kind === 'profi_order') return { section: 'profi', at: 'feed', order: order || null };
+    // A screen a link names (openLexLink LINK_SCREENS).
+    if (kind === 'screen' && SECTIONS[lex.section]) return Object.assign({ section: String(lex.section) }, lex.at ? { at: String(lex.at) } : null);
     if (key.startsWith('__lex_profi__') && order) {
       // Its reply waits in New orders — there, at that order.
       const feed = kind === 'profi_call_draft' ? false : listedFeed(order);
@@ -4850,6 +4852,11 @@
     // About an order (new, reply sent, not sent): New orders at it, as on the iPhone; without the number — at its top.
     if (kind === 'profi_order') {
       await showProfi('feed', order || null, wanted);
+      return;
+    }
+    if (kind === 'screen' && SECTIONS[lex.section]) {
+      if (lex.section === 'profi') await showProfi(String(lex.at || 'feed'), null, wanted);
+      else await showSection(String(lex.section), { wanted });
       return;
     }
     // A message of an order chat, a draft after a call (В7.42: the chat opens with the discussion shown, on the draft): the
@@ -7077,6 +7084,17 @@
   // thing opens by the one way in of what comes from outside (openFromNotification → wc-board-open.js outside): on the
   // screen — lit, else beside; a message — its chat stands on it, lit (revealMessage). A window of one space never shows
   // another space: the link goes to the window that does (o.here — another window sent it here: never sent on).
+  // The screens a link names (place/<key>, LexLinks.SCREENS), each as what comes from outside names it: the one way in
+  // (openFromNotification) lays it on the board, in a narrow window, in the main window from a window of a space.
+  const LINK_SCREENS = {
+    orders: () => ({ kind: 'profi_order' }),
+    'profi-agent': () => ({ kind: 'profi_alert' }),
+    'profi-settings': () => ({ kind: 'screen', section: 'profi', at: 'settings' }),
+    calendar: () => ({ kind: 'calendar_screen', start: Date.now() }),
+    shopping: () => ({ kind: 'screen', section: 'shopping' }),
+    questions: () => ({ kind: 'em_question', chatKey: '__lex_em_question__' }),
+    settings: null,   // a sheet over what stands: openSettings
+  };
   async function openLexLink(place, msg, o) {
     const m = /^(chat|order|agent|doc|folder|space|place)\/(.{1,200})$/.exec(String(place || ''));
     if (!m) return;
@@ -7085,6 +7103,11 @@
     // Pressed in a tile: the board opens it (its own tile stays as it stands).
     if (embed && embed.link && embed.link(global, place, msg)) return;
     const how = { here: !!(o && o.here), link: { place, msg: msg || null } };
+    if (m[1] === 'place' && Object.prototype.hasOwnProperty.call(LINK_SCREENS, id)) {
+      if (id === 'settings') { openSettings(); return; }
+      await openFromNotification(LINK_SCREENS[id](), how);
+      return;
+    }
     // An order: «order/<number>», or its chat as the journal of the base names it («chat/o:<number>»). The key of an order
     // chat ends in the number of its session, not of the order (openPlace): «chat/__lex_profi__…» names no order.
     const orderOf = kind === 'order' ? id : (/^o:([0-9]{1,18})$/.exec(id) || [])[1];

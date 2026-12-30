@@ -188,6 +188,15 @@
     space: /^[A-Za-z0-9:_-]{1,64}$/,
     place: /^[A-Za-z0-9:_-]{1,64}$/,
   };
+  // The screens of Lex by a link (Gennady 30.12.2026: «ссылка на каждую единицу, на любой экран»): place/<key>, beside the
+  // places of the sidebar above. One list for the page (wc-app.js LINK_SCREENS) and the iPhone (LexGoLink.screens);
+  // dev-tools/test-lex-links-screens.mjs holds them equal.
+  const SCREENS = Object.freeze({
+    orders: 'New orders', 'profi-agent': 'Агент Профи', 'profi-settings': 'Profi.ru settings', calendar: 'Calendar',
+    shopping: 'Shopping list', questions: 'Questions', settings: 'Settings',
+  });
+  // A screen named by the key of its line of «All»: the same screen, never an empty chat of that key.
+  const SCREEN_KEYS = Object.freeze({ __lex_profi_orders__: 'orders', __lex_profi_bot__: 'profi-agent', __lex_calendar__: 'calendar' });
   const GO_HOST = /^https?:\/\/(?:www\.)?lex-me\.club\/app\/?\?([^#\s]*)(?:#.*)?$/i;
   const dec = (s) => { try { return decodeURIComponent(s); } catch (_) { return null; } };
   function go(href) {
@@ -214,6 +223,9 @@
     if (!GO_KINDS[kind] || id == null || !GO_KINDS[kind].test(id)) return null;
     // A person is a uuid (lex_folder_refs): «p:» with anything else names no one.
     if (kind === 'chat' && /^p:/.test(id) && !/^p:[0-9a-f-]{36}$/i.test(id)) return null;
+    if (kind === 'chat' && Object.prototype.hasOwnProperty.call(SCREEN_KEYS, id)) {
+      return { kind: 'place', id: SCREEN_KEYS[id], msg: null, place: `place/${SCREEN_KEYS[id]}` };
+    }
     if (msg != null && !/^[^\s&#]{1,200}$/.test(msg)) msg = null;
     return { kind, id, msg: kind === 'chat' ? msg : null, place: `${kind}/${id}` };
   }
@@ -225,5 +237,5 @@
     return `https://lex-me.club/app/?go=${kind}/${encodeURIComponent(id)}${msg ? `&msg=${encodeURIComponent(msg)}` : ''}`;
   }
 
-  global.LexLinks = { bare, pieces, anchor, into, trim, telOf, go, goHref };
+  global.LexLinks = { bare, pieces, anchor, into, trim, telOf, go, goHref, SCREENS };
 })(typeof window !== 'undefined' ? window : globalThis);
