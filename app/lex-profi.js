@@ -2160,6 +2160,8 @@
           localSends.push(l);
         }
       },
+      // One of them stands here now — or a «Schedule…» on its way: a reload of the page takes it for good (wc-app.js wouldLose).
+      holdsSends() { return localSends.some((l) => l.state !== 'taken'); },
 
       // The outbox painted again where the chat painted it last, if that is still the outbox of this chat.
       repaintOutbox() {

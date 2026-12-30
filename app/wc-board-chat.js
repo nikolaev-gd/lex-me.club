@@ -269,10 +269,9 @@
     const nodes = new Map();   // slot → { el, host, chat } — the node of a live tile, the same each time
     const entTiles = new Map(); // slot → the screen standing as a tile of its own (entTile: pulled out by its head)
     const fresh = new Set();   // slots of chat tiles just pulled out: their frame loads at once (L.show { now })
-    // Slots of chat tiles just pulled out, still until they have landed (land): nothing is made or loaded while the hand
-    // moves and the tile lights — as before 04.12.2026, when a Small chat tile was never live; the tile it left (the corner
-    // of Lex) asks its own frame for its new chat, as before. Handing the frame over to the new tile was measured slower in
-    // WebKit at the drop (04.12.2026), so it is not done.
+    // Slots of chat tiles just pulled out, still until they have landed (land): nothing is made or loaded while the blocks make
+    // room for the tile; the tile it left (the corner of Lex) asks its own frame for its new chat, as before. Handing the frame
+    // over to the new tile was measured slower in WebKit at the drop (04.12.2026), so it is not done.
     const landing = new Set();
     // Slots whose next chat opens without taking the cursor (L.show { quiet }), once: a chat pulled out, a chat docked
     // into a unit — the keys stay on the board, ⌘Z undoes there. A press after it takes the cursor as always.
@@ -1651,7 +1650,8 @@
         const s = f && f.el ? feedLook(f.el) : '';
         if (s && !drawnAt) drawnAt = now;
         if (s !== look0) { look0 = s; since = now; calm = 0; } else calm += 1;
-        const placed = !!(f && f.el && f.el.style.visibility === 'visible');
+        // (laid out anew at the size of its place, it is not seen yet: the copy taken then left the place empty for 0.1–0.2 s)
+        const placed = !!(f && f.el && f.el.style.visibility === 'visible' && !f.lay);
         const input = w.querySelector('.wc-input-copy');
         const typing = (!!input && (document.activeElement === input || (input.dataset.draft === '1' ? input.value !== input.__draft : !!input.value))) || fieldOf(slot) !== typed0;
         const stands = !!s && ((calm >= 2 && (typing || now - since >= STILL_MS)) || now - drawnAt >= SETTLE_MS);
@@ -1785,8 +1785,8 @@
     }
 
     // ── pulled out (wave 4, lex-board.js pullOut) ──
-    // pulled(sp, id, on) — a tile just pulled out of a row or a head: a chat tile loads its frame at once (a new slot, the
-    // chat live as on the board everywhere); the pull let go nowhere (off) — its slot is let go.
+    // pulled(sp, id, on) — a tile just pulled out of a row or a head: a chat tile is live as soon as it has landed (a new slot,
+    // the chat live as on the board everywhere); the pull let go nowhere (off) — its slot is let go.
     // loud — pressed or asked for from outside, not pulled: live at once, the cursor comes into its field.
     function pulled(sp, id, on, loud) {
       const slot = `${sp || space()}|${id}`;
@@ -1806,13 +1806,17 @@
       if (t) { entTiles.delete(slot); t.close(); }
       if (L) L.drop(slot);
     }
-    // A tile pulled out by the hand stands still until its landing light is over (lex-board.js
-    // LANDED_MS) and the hand has rested for QUIET_MS — no pointer, key or wheel — and then until the browser is idle
-    // (WebKit has no requestIdleCallback: a moment after); then it is drawn again and its frame loads; a click into it
-    // makes it live at once. A frame booting
-    // while the hand moves took the frames of the Mac's WebKit (04.12.2026). Asked for from outside (loud) — live at once.
+    // A tile pulled out by the hand stands as the still copy of its chat while the blocks make room for it (lex-blocks.js, the
+    // glide): the chat drawn meanwhile took the frames of that glide. Then it is live in the frame ready ahead
+    // (wc-board-live.js ahead), about 0.4 s after the release, whatever the hand does. No frame ready — one has to be loaded, and
+    // it waits until one is, or until the landing light is over (LANDED_MS) and the hand has rested for QUIET_MS — no pointer, key
+    // or wheel — and then until the browser is idle (WebKit has no requestIdleCallback: a moment after). A click into it makes it
+    // live at once. Till 30.12.2026 every tile pulled out waited for the hand (04.12.2026: a frame booting under it took the frames of the
+    // Mac's WebKit): 1.3–4.9 s to a chat that scrolls, five times on his Mac on 29.12.2026 — a hand that has let go goes on moving.
+    // Asked for from outside (loud) — live at once.
     const LANDED_MS = 700;
     const QUIET_MS = 1500;
+    const GLIDE_LOOK_MS = 30;
     let handAt = 0;
     for (const t of ['pointermove', 'pointerdown', 'keydown', 'wheel']) {
       try { global.addEventListener(t, () => { handAt = Date.now(); }, { capture: true, passive: true }); } catch (_) { /* no window */ }
@@ -1827,14 +1831,19 @@
     } catch (_) { /* no window */ }
     function land(slot) {
       landing.add(slot);
+      const at = Date.now();
       const idle = (fn) => (typeof global.requestIdleCallback === 'function' ? global.requestIdleCallback(fn, { timeout: 800 }) : setTimeout(fn, 120));
+      const live = () => { if (landing.delete(slot)) d.today.refresh(); };
       const go = () => {
         if (!landing.has(slot)) return;
-        const wait = handAt + QUIET_MS - Date.now();
-        if (wait > 0) { setTimeout(go, wait); return; }
-        idle(() => { if (landing.delete(slot)) d.today.refresh(); });
+        if (document.querySelector('.lex-blocks.is-gliding')) { setTimeout(go, GLIDE_LOOK_MS); return; }
+        if (L && L.ahead()) { live(); return; }
+        const wait = Math.max(at + LANDED_MS, handAt + QUIET_MS) - Date.now();
+        if (wait > 0) { setTimeout(go, Math.min(wait, 200)); return; }
+        idle(live);
       };
-      setTimeout(go, LANDED_MS);
+      // (the blocks begin to move with the next drawing of the board)
+      requestAnimationFrame(() => setTimeout(go, GLIDE_LOOK_MS));
     }
     // entTile(id, dims, tile) — the screen of whom a chat is with as a tile of its own (kind «entity»: the card of a person
     // or a group, the passport of an agent); ✕ takes it off the board. The same node for the slot each time.

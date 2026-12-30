@@ -6132,6 +6132,8 @@
     chat.takeSends(list);
   }
   const holdsParked = () => [...parkedSends.values()].some((l) => l.some((x) => x.state !== 'taken'));
+  // …and those of the open chat: texts to people this window alone knows, on their way or not sent.
+  const holdsSends = () => holdsParked() || !!(profiChat && typeof profiChat.holdsSends === 'function' && profiChat.holdsSends());
   function enterProfiChat(chat) {
     const { main } = profiEls();
     if (profiChat && profiChat !== chat) parkSends(profiChat);
@@ -8255,7 +8257,8 @@
     else WcThread.cancelLive(msg.requestId);
     // The files went to the server already (the turn waited for them): their records.
     const files = (item.files || []).map((f) => f && f.rec).filter(Boolean);
-    void sendQueued(item.text, item.opts || null, null, null, { opId, conv, images: item.images || [], files,
+    // Its field is its chat's: refused there too, its words, pictures and files come back to it (giveBack; nowhere until 30.12.2026).
+    void sendQueued(item.text, item.opts || null, conv, null, { opId, conv, images: item.images || [], files,
       quote: (item.opts && item.opts.quote) || null, emReply: (item.opts && item.opts.emReply) || null });
     if (state.conversationId === conv) WcThread.whenFree('busy', () => reloadOpenChat(conv, { force: true }));
   }
@@ -8288,16 +8291,27 @@
       }
       return;
     }
+    if (msg.type === 'STREAM_DONE' && q) {
+      // Its line broke, the server had it, and its answer was followed to its end (wc-backend.js followAfterBreak): over. Until
+      // 30.12.2026 it stayed «on its way» for good.
+      behindSends.delete(msg.requestId);
+      settleAck(q, true);
+      return;
+    }
     if (msg.type === 'STREAM_ERROR' && q) {
       // Refused (no money, no network): the bubble leaves, the words go back into the field of their chat.
       behindSends.delete(msg.requestId);
       settleAck(q, false);
       if (state.conversationId === q.conv) WcThread.unwait(q.opId, { drop: true });
       giveBack(q.key, q.text, q.reply);
-      // Its pictures and files back in the field too, while that field is still the field of its chat.
+      // Its pictures and files back in the field too, while that field is still the field of its chat; else into the draft of
+      // that chat, beside its words, as on the iPhone (until 30.12.2026 they were nowhere: ChatDrafts+Files.swift giveBack).
       if (q.key && q.key === fieldKey) {
         if (q.images && q.images.length) WcAttach.restore({ images: q.images });
         if (q.files && q.files.length) void WcAttach.putBack(q.files);
+      } else if (q.key && ((q.images && q.images.length) || (q.files && q.files.length))) {
+        WcAttach.onAway(q.key, { images: (q.images || []).map(({ key, seq, name, mime, width, height }) => ({ key, seq, name, mime, width, height })),
+          files: (q.files || []).filter((f) => f && f.rec).map(({ name, mime, bytes, rec }) => ({ name, mime, bytes, rec })) });
       }
       toast(`Not sent: ${String(msg.error || 'the server did not answer')}`, { error: true });
       return;
@@ -10592,12 +10606,16 @@
     try { return !!(global.LexSection && typeof global.LexSection.anyLive === 'function' && global.LexSection.anyLive()); } catch (_) { return false; }
   };
   if (global.LexSection && typeof global.LexSection.onLiveQuiet === 'function') global.LexSection.onLiveQuiet(() => retryPage(1500));
-  // What a reload would take away for good: a call, words being dictated, a recording, files and messages not sent yet, a turn
-  // waiting for its place in the queue. An answer goes on on the server and is read again; the words typed are drafts.
+  // What a reload would take away for good: a call, words being dictated, a recording, files and messages not sent yet — to Lex
+  // and to a person (holdsSends) —, a turn waiting for its place in the queue. An answer goes on on the server and is read
+  // again; the words typed are drafts. A window that holds one of these takes no new page, by itself or by «Update».
   const wouldLose = () => {
     try {
       const C = global.WcComposer, A = global.WcAttach;
-      if (callGoes() || handHeld || queuedSends.size || behindSends.size || outbox.size || strandedTurns.length) return true;
+      if (callGoes() || handHeld || queuedSends.size || behindSends.size || strandedTurns.length || holdsSends()) return true;
+      // A question to Lex is safe once the server has it (led). One with a picture (node) — at the end of its answer: until then this
+      // window alone knows the picture's place in the chat.
+      if ([...outbox.values()].some((i) => !i.led || i.node)) return true;
       if (C && (C.isDictating() || C.voiceDraft())) return true;
       if (A && (A.busy() || A.count())) return true;
       if (global.LexSection && global.LexSection.anyQueued && global.LexSection.anyQueued()) return true;
@@ -10618,7 +10636,9 @@
   // o.pressed — «Update» was pressed: only what a reload would lose holds it, the drafts go to the device and the server first.
   function applyNewPage(o) {
     const pressed = !!(o && o.pressed);
-    const busy = () => (pressed ? wouldLose() : callGoes() || WcThread.isStreaming() || turnGoes() || typedOnScreen() || handHeld);
+    // Until 30.12.2026 the window took the page by itself whatever stood in it not sent: at the first press after a send to a
+    // person its text, still on its way, or «Not sent» with its Retry was gone with the window.
+    const busy = () => wouldLose() || (!pressed && (WcThread.isStreaming() || turnGoes() || typedOnScreen()));
     // A frame of a tile never takes a new page by itself: the page that holds it does, the frames with it.
     if (embed) { pageNewStamp = null; return; }
     if (!pageNewStamp || !builtStamp() || pageNewStamp === builtStamp()) { pageNewStamp = null; return; }
@@ -11019,7 +11039,7 @@
       });
     }
     WcBus.subscribe((msg) => {
-      if (msg.type === 'STREAM_SERVER_TURN' || msg.type === 'STREAM_QUEUED' || msg.type === 'STREAM_ERROR' || msg.type === 'STREAM_TOOK') {
+      if (msg.type === 'STREAM_SERVER_TURN' || msg.type === 'STREAM_QUEUED' || msg.type === 'STREAM_ERROR' || msg.type === 'STREAM_TOOK' || msg.type === 'STREAM_DONE') {
         onQueuedStream(msg);
       }
       if (msg.type === 'STREAM_BUSY') onBusy(msg);
@@ -11041,6 +11061,9 @@
         // The number the server leads the turn by: a Retry's too (its number is minted there), for the
         // return to its chat while its stream still reads (leftRequestOf).
         if (msg.opId && !opOfRequest.has(msg.requestId)) opOfRequest.set(msg.requestId, String(msg.opId));
+        // The server has the question and writes its answer whatever becomes of this window (wouldLose).
+        const asked = msg.serverTurn ? outbox.get(msg.requestId) : null;
+        if (asked) asked.led = true;
       } else if (msg.type === 'WC_TURN_LATE') {
         // A turn broken off without a word from the server turned out written there (wc-backend.js
         // followLate): the open chat is read anew — the server's answer takes the place of the cut one.

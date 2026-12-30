@@ -57,7 +57,7 @@
 // gives: tell(slot, place), find(slot, job) (a message the search found: the frame goes to it once its chat stands; job —
 // { key, uid, talk, words }, null — its words are lit no more), light(slot, words), show(slot, ref, host, { now, quiet, held, later }) (now: a chat pressed, loaded past the queue; quiet: a chat pulled out,
 // its field leaves the cursor where it is; held: a chat nobody pressed yet, see «seen» above; later: nobody sees its place yet, it waits
-// for the start of the page to be over), drop(slot), sync(), each(fn), busy(), focusedKey(), frameOf(slot), uncover(slot), cover(slot), forget(fn)
+// for the start of the page to be over), ahead() (a chat opened now loads nothing: a frame with its app up waits for one), drop(slot), sync(), each(fn), busy(), focusedKey(), frameOf(slot), uncover(slot), cover(slot), forget(fn)
 //
 // THE SLEEP (docs/spec/20-chat.md, «Чаты на доске», «Что засыпает»). The frame of a chat whose tile is not on the board on
 // the screen goes after SLEEP_MS, by one timer set to the nearest term — nothing is polled. Not while it holds what its
@@ -512,21 +512,25 @@
       return f;
     }
     const corner = (slot) => { const B = global.LexBlocks; return !!(B && B.CORNER && String(slot).endsWith(`|${B.CORNER}`)); };
-    // A frame whose app is up, for the chat pressed now: the one ready ahead, else of a chat off the board that holds nothing —
-    // just passed by, or left longest ago. null — a frame is made.
+    // The frame of a chat off the board that holds nothing — just passed by, or left longest ago; null — none is free.
+    function freeFrame() {
+      const passed = (x) => (x.ready ? (x.shown ? Date.now() - x.shownAt < PASSED_MS : !!x.passed) : x.warm);
+      // (one nobody pressed yet — the chat the board was started with — gives its frame too: the first press of a window that
+      // has just come up, before the frame ready ahead is made; never the corner of Lex: it comes up at a press at any moment)
+      return [...frames.values()].filter((x) => (x.ready || x.warm) && !corner(x.slot) && d.stands && !d.stands(x.slot) && !later.has(x.slot) && !seeks.has(x.slot)
+        && appOf(x) && !busyOf(x) && !keepsAwake(x)).sort((a, b) => Number(passed(b)) - Number(passed(a)) || a.at - b.at)[0] || null;
+    }
+    // A frame whose app is up, for the chat pressed now: the one ready ahead, else a free one. null — a frame is made.
     function warmFrame() {
       if (global.__lexNoSpare === true) return null;
       const ready = spareFrame();
       if (ready) return ready;
-      const passed = (x) => (x.ready ? (x.shown ? Date.now() - x.shownAt < PASSED_MS : !!x.passed) : x.warm);
-      // (one nobody pressed yet — the chat the board was started with — gives its frame too: the first press of a window that
-      // has just come up, before the frame ready ahead is made; never the corner of Lex: it comes up at a press at any moment)
-      const f = [...frames.values()].filter((x) => (x.ready || x.warm) && !corner(x.slot) && d.stands && !d.stands(x.slot) && !later.has(x.slot) && !seeks.has(x.slot)
-        && appOf(x) && !busyOf(x) && !keepsAwake(x)).sort((a, b) => Number(passed(b)) - Number(passed(a)) || a.at - b.at)[0];
-      if (!f) return null;
-      leaveSlot(f);
+      const f = freeFrame();
+      if (f) leaveSlot(f);
       return f;
     }
+    // Would a chat opened now take such a frame: nothing is loaded for it (wc-board-chat.js pulled).
+    const ahead = () => global.__lexNoSpare !== true && ((!!spare && spare.ready && !!appOf(spare)) || !!freeFrame());
     // The frame leaves its place, its chat asleep there (a tile that comes back gets a frame again, quiet).
     function leaveSlot(f) {
       const slot = f.slot;
@@ -1281,7 +1285,8 @@
           f.askedAt = performance.now();
           f.el.classList.remove('is-ready', 'is-up');
           f.el.style.pointerEvents = 'none';
-          reveal(f);
+          // (its still copy stands: it goes in the step the frame is seen, once this layout stands — wc-board-chat.js waitGone)
+          if (f.host.querySelector(':scope > .lex-live-wait')) whenStill(f, () => { f.lay = false; }); else reveal(f);
         }
         if (f.carries && !samePlace(f, { r, W, H, way }, L)) { f.carries = false; f.el.classList.remove('is-ready', 'is-up'); }
         if (s.width !== w) s.width = w;
@@ -1399,6 +1404,7 @@
     return {
       layer,
       show,
+      ahead,
       tell,
       find,
       light,

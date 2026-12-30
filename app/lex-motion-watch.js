@@ -39,7 +39,8 @@
 // and a chat shown in 6 s was «never»); a row that names no chat (Calendar, a section), a press with the other button and
 // one that ended in no click (a row carried, a list scrolled) are records «open-row», not chats that never came. The clock
 // of the press is one for the two recorders: open_chat of speed_actions counts from it (pressAt), and a chat kept on the
-// board and shown again — no page opened it — is written there from here. One record a press: { kind: 'speed', action: 'open-chat', ms (−1 — not shown within SHOWN_MAX_MS), inp, calls, repeats
+// board and shown again — no page opened it — is written there from here. A row carried over the board and let go there opens
+// its chat too: its wait begins at the release (speedRelease), the time in the hand is none (5 564 ms for 355 of waiting). One record a press: { kind: 'speed', action: 'open-chat', ms (−1 — not shown within SHOWN_MAX_MS), inp, calls, repeats
 // (calls of a name beyond its first), seen (lex_chat_seen), layout (lex_home_layout_put), today, top (the name repeated
 // most) and topN, surface, engine, chat, version, width }. It goes with the jumps, by the same door (lex_motion_report →
 // motion_speed, motion_speed.sql), never merged with another press.
@@ -83,6 +84,7 @@
   const SPEED_GRACE_MS = 1500;  // and ended by then (Resource Timing tells a call when it ends)
   const SHOWN_MAX_MS = 8000;
   const FRESH_MS = 1500;       // the answer of the server draws the feed again within this after the drawing from the device's copy
+  const CARRY_PX = 6;          // let go this far from where it was pressed, a row was carried (lex-blocks.js, the slop of the hand)
   const CALL = /\/(?:rest\/v1\/rpc|functions\/v1)\/([a-z0-9_-]{1,60})(?:[/?]|$)/;
   // the main parts: their size changes open a window; an act inside one quiets the findings in it
   const PARTS = [
@@ -116,6 +118,7 @@
   let timer = 0;
   const inputs = [];           // { t, part }
   let userScrollUntil = 0;     // the user scrolls till then: a window opened meanwhile takes it as commanded
+  let rowDown = null;          // where a row of a chat was pressed, until the hand lets go
   const wholes = [];           // times of acts on the whole window: its resize, a drag (a border of the board, a split)
   const mine = [];             // the records this frame made (records())
   const queue = new Map();     // hub: id → record
@@ -261,6 +264,13 @@
   function onInput(e) {
     const t = now();
     if (e.type === 'pointermove') { if (e.buttons) onWhole(); return; }
+    if (e.type === 'pointerup') {
+      const d = rowDown; rowDown = null;
+      if (d && Math.hypot(e.clientX - d.x, e.clientY - d.y) > CARRY_PX) {
+        try { const h = isTop ? global.LexMotionWatch : hub(); if (h && h.speedRelease) h.speedRelease(performance.timeOrigin + e.timeStamp); } catch (_) { /* another origin */ }
+      }
+      return;
+    }
     const part = partOf(e.target);
     inputs.push({ t, part });
     if (inputs.length > 30) inputs.splice(0, inputs.length - 30);
@@ -288,6 +298,7 @@
         // a row of «All» in the sidebar (lex-flow.js): its own key, when it is a chat's (an order's names the order, a section's
         // no chat) — until 29.12.2026 it had none here, and a chat that came back alive from a press there was never recorded
         if (!key) { const p = row.closest('[data-flow-key]'); const k = p ? String(p.dataset.flowKey || '') : ''; if (/^__lex_(folder|standalone)__/.test(k)) key = k; }
+        rowDown = { x: e.clientX, y: e.clientY };
         try { const h = isTop ? global.LexMotionWatch : hub(); if (h && h.speedStart) h.speedStart(t, key); } catch (_) { /* another origin */ }
       }
     }
@@ -359,13 +370,12 @@
   // or a new one painted) — the chat is shown, whichever comes first, this or the page's act «open-chat»
   function speedFind(sp, key) {
     const enc = encodeURIComponent(key);
-    const t0 = now();
     const holds = (src) => {
       const i = src.indexOf(enc);
       return i > 0 && /[=]/.test(src[i - 1]) && !/[A-Za-z0-9_]/.test(src[i + enc.length] || '');
     };
     const look = () => {
-      if (speed !== sp || sp.shown != null || now() - t0 > SHOWN_MAX_MS) return;
+      if (speed !== sp || sp.shown != null || epoch() - sp.t0 > SHOWN_MAX_MS) return;
       for (const f of document.querySelectorAll('iframe')) {
         try {
           // (what stands in it: the address of a frame is of the first chat it was made for, or of none — one started ahead)
@@ -393,6 +403,15 @@
       requestAnimationFrame(look);
     };
     requestAnimationFrame(look);
+  }
+  // The row pressed was carried and is let go now: the wait of the person begins here, and what the page did under the hand is
+  // no part of it.
+  function speedRelease(t) {
+    const sp = speed;
+    if (!sp || sp.action !== 'open-chat' || sp.shown != null || sp.held != null) return;
+    Object.assign(sp, { t0: t, calls: [], blocks: [], inp: 0 });
+    clearTimeout(sp.timer);
+    sp.timer = setTimeout(() => speedClose('wait'), SPEED_MS + SPEED_GRACE_MS);
   }
   // The press that opens the chat `key` now, wherever in the tab it was made (the panel, the list, another tile): its moment
   // by the clock of this frame (performance.now()), or null — no press of a row in the last SHOWN_MAX_MS, or of another chat.
@@ -586,7 +605,7 @@
 
   if (!off) {
     global.addEventListener('resize', onWhole, { passive: true });
-    for (const t of ['pointerdown', 'pointermove', 'click', 'keydown', 'input', 'wheel', 'touchstart', 'touchmove']) {
+    for (const t of ['pointerdown', 'pointermove', 'pointerup', 'click', 'keydown', 'input', 'wheel', 'touchstart', 'touchmove']) {
       document.addEventListener(t, onInput, { capture: true, passive: true });
     }
     watchSpeed();
@@ -616,6 +635,7 @@
     openHere(name, prime) { open(String(name || 'act'), prime); },
     take,
     speedStart,
+    speedRelease,
     speedTake,
     speedPress,
     speedClick() { if (speed) speed.click = true; },
