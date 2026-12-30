@@ -10277,6 +10277,10 @@
     signals.start();
     // The first opening of the channel is the start itself: the balance is read just below.
     let balanceFirst = true;
+    // A model was added or replaced (public.models, text_model_menu.sql): the menus read the rows again, and the name of the
+    // model on the screen follows. A frame of a tile hears its page's storage (wc-backend.js).
+    if (!embed) signals.follow(['models'], () => global.LexTextModels.load());
+    global.LexTextModels.onChange(() => refreshTextModelLabel());
     signals.follow(['balance'], (signal) => {
       if (!signal && balanceFirst) { balanceFirst = false; return; }
       balanceFirst = false;
@@ -10675,28 +10679,57 @@
     try { return !!(global.LexSection && typeof global.LexSection.anyLive === 'function' && global.LexSection.anyLive()); } catch (_) { return false; }
   };
   if (global.LexSection && typeof global.LexSection.onLiveQuiet === 'function') global.LexSection.onLiveQuiet(() => retryPage(1500));
-  function applyNewPage() {
+  // What a reload would take away for good: a call, words being dictated, a recording, files and messages not sent yet, a turn
+  // waiting for its place in the queue. An answer goes on on the server and is read again; the words typed are drafts.
+  const wouldLose = () => {
+    try {
+      const C = global.WcComposer, A = global.WcAttach;
+      if (callGoes() || handHeld || queuedSends.size || behindSends.size || outbox.size || strandedTurns.length) return true;
+      if (C && (C.isDictating() || C.voiceDraft())) return true;
+      if (A && (A.busy() || A.count())) return true;
+      if (global.LexSection && global.LexSection.anyQueued && global.LexSection.anyQueued()) return true;
+      return !!(boardLive && boardLive.loses && boardLive.loses());
+    } catch (_) { return true; }
+  };
+  // The window is busy and the new page waits: the common line offers it (wc-page-offer.js, Gennady's «да» of 30.12.2026).
+  const pageOffer = global.WcPageOffer.create({
+    pending: () => !embed && !pageTaking && !!pageNewStamp && !!builtStamp() && pageNewStamp !== builtStamp(),
+    seen: () => document.visibilityState === 'visible',
+    loses: wouldLose,
+    say: (ms) => toast('A new version of Lex is ready', { ms, action: { label: 'Update', onClick: () => applyNewPage({ pressed: true }) } }),
+  });
+  if (!embed) {
+    document.addEventListener('visibilitychange', () => pageOffer.back());
+    global.addEventListener('focus', () => pageOffer.back());
+  }
+  // o.pressed — «Update» was pressed: only what a reload would lose holds it, the drafts go to the device and the server first.
+  function applyNewPage(o) {
+    const pressed = !!(o && o.pressed);
+    const busy = () => (pressed ? wouldLose() : callGoes() || WcThread.isStreaming() || turnGoes() || typedOnScreen() || handHeld);
     // A frame of a tile never takes a new page by itself: the page that holds it does, the frames with it.
     if (embed) { pageNewStamp = null; return; }
     if (!pageNewStamp || !builtStamp() || pageNewStamp === builtStamp()) { pageNewStamp = null; return; }
     let tried = '';
     try { tried = sessionStorage.getItem(RELOAD_KEY) || ''; } catch (_) { /* no storage */ }
     if (tried === pageNewStamp) { pageNewStamp = null; return; }
-    if (pageTaking || callGoes() || WcThread.isStreaming() || turnGoes() || typedOnScreen() || handHeld) return;
-    WcThread.whenIdle('page', async () => {
-      if (pageTaking || !pageNewStamp || pageNewStamp === builtStamp() || callGoes() || WcThread.isStreaming() || turnGoes() || typedOnScreen() || handHeld) return;
+    if (pageTaking) return;
+    if (busy()) { if (pressed) toast('Lex will update when this ends'); pageOffer.waits(); return; }
+    const take = async () => {
+      if (pageTaking || !pageNewStamp || pageNewStamp === builtStamp() || busy()) return;
       pageTaking = true;
       const stamp = pageNewStamp;
       await pageOnDevice(stamp);
       pageTaking = false;
       // The wait gave the hand time to start something: then the page is taken at its end.
-      if (pageNewStamp !== stamp || callGoes() || WcThread.isStreaming() || turnGoes() || typedOnScreen() || handHeld) return;
+      if (pageNewStamp !== stamp || busy()) return;
+      if (pressed && global.LexDrafts) await Promise.race([global.LexDrafts.flush().catch(() => {}), new Promise((r) => setTimeout(r, 3000))]);
       pageNewStamp = null;
       try { sessionStorage.setItem(RELOAD_KEY, stamp); } catch (_) { /* no storage */ }
       keepScreenPlace();
       if (shellTakesPage()) tellShell({ word: 'page', stamp });
       else location.reload();
-    });
+    };
+    if (pressed) take(); else WcThread.whenIdle('page', take);
   }
 
   // ── The Mac app opens where it was left (2026-11-20) ──────────────────────
@@ -11448,6 +11481,8 @@
       if (thread && thread.scrollHeight - thread.scrollTop - thread.clientHeight > 2) return 'stay';
       return '';
     },
+    // A reload of the page now would lose something of this frame (applyNewPage, pressed).
+    embedLoses: () => wouldLose(),
     embedText: () => { try { return String(global.WcComposer.text() || ''); } catch (_) { return ''; } },
     embedFind: () => { try { if (global.WcFind) { if (WcFind.isOpen()) WcFind.close(); else WcFind.open(); } } catch (_) { /* no search here */ } },
     embedFocus: () => { embedAsked = true; try { WcComposer.focus(); } catch (_) { /* no field */ } finally { embedAsked = false; } },

@@ -101,7 +101,8 @@
     return { ok: true, list };
   }
 
-  // Один запрос к базе. `token` — пропуск аккаунта: без него каталог не
+  // Один запрос к базе. `path` — другой список той же таблицы (lex-text-models.js), без него — распознавалки.
+  // `token` — пропуск аккаунта: без него каталог не
   // читается (строки видит только вошедший), и это говорится как «нужен вход».
   async function fetchRows(opts) {
     const o = opts || {};
@@ -113,7 +114,7 @@
     try {
       let res;
       try {
-        res = await f(String(o.baseUrl || '').replace(/\/+$/, '') + PATH, {
+        res = await f(String(o.baseUrl || '').replace(/\/+$/, '') + (o.path || PATH), {
           headers: { apikey: o.apikey, Authorization: 'Bearer ' + o.token },
           signal: ctl ? ctl.signal : undefined,
         });

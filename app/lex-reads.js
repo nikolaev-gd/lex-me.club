@@ -181,7 +181,7 @@
     // reads a window keeps by its own rule
     'list_news', 'lex_model_defaults', 'published_settings', 'news_settings_published',
     'lex_notification_settings', 'lex_missed', 'lex_missed_summary', 'sessions',
-    'models',   // the catalog of dictation, held by lex-dictation-catalog.js for the microphone
+    'models',   // the catalog of dictation (lex-dictation-catalog.js) and the text models of the menus (lex-text-models.js), each kept by its own file
     // the extension: its lessons on a video and on a page, kept in its store of threads and its
     // cache of subtitles; its settings, kept in its own storage; what it writes
     'list_turns_since', 'open_video_chat', 'select_turn', 'hide_turns', 'lex_subtitles_variants',

@@ -8,6 +8,12 @@
 // world and plain Node (used by syntax/equivalence tests).
 //
 // ─────────────────────────────────────────────────────────────────────
+// ТЕКСТОВЫЕ МОДЕЛИ МЕНЮ — СТРОКИ БАЗЫ (30.12.2026): public.models, колонки label,
+// efforts, default_effort, menu_order, in_menu, replaced_by. Страница, программа
+// для Мака и айфон кладут их поверх этого списка (lex-text-models.js,
+// applyTextRows ниже). Здесь — запасной список: окно, которое ещё ни разу не
+// читало базу, и отложенное расширение. Новую текстовую модель сюда не вписывают.
+//
 // КАК ДОБАВИТЬ ИЛИ ЗАМЕНИТЬ МОДЕЛЬ — docs/DESIGN-RULES.md, раздел «„Добавь
 // модель X“ — делаешь всё сам». Правило живёт только там; здесь — лишь поля записи
 // (ниже). Кратко: запись сюда И строка цены в `public.models` одной задачей,
@@ -1645,6 +1651,69 @@
     return (rank != null && rank <= EFFORT_RANK[model.thinkingOffUpTo]) ? body : null;
   }
 
+  // ── The rows of the base over this list (30.12.2026, lex-text-models.js) ──
+  // The text models of the menus are rows of public.models; the list above is the spare one, for a window that has never
+  // read them. A row names a model of the list — its label, levels, default level, place and «hidden» are the row's; a model
+  // the list does not know is added. What a row has no column for is known by its maker: every Claude since the fifth
+  // generation reasons whatever is sent and refuses temperature (thinkingAlwaysOn, knobQuirks), the knobs of the others go by
+  // PROVIDER_TEXT_KNOBS. The derived tables are the same objects before and after: whoever holds one sees the new models
+  // (a set of names not made anew left new models refused elsewhere: docs.litellm.ai/blog/anthropic-wildcard-model-access-incident).
+  const TEXT_PROVIDERS = ['openai', 'google', 'anthropic'];
+  const apiOfId = (id) => (typeof id === 'string' && id.indexOf(':') > 0 ? id.slice(id.indexOf(':') + 1) : null);
+  function textRowOf(r) {
+    if (!r || typeof r !== 'object' || !TEXT_PROVIDERS.includes(r.provider)) return null;
+    const api = typeof r.api_model === 'string' ? r.api_model : '';
+    const label = typeof r.label === 'string' ? r.label.trim() : '';
+    const efforts = Array.isArray(r.efforts) ? r.efforts.filter((e) => typeof e === 'string' && /^[a-z]{2,16}$/.test(e)) : [];
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{1,79}$/.test(api) || !label || !efforts.length || !efforts.includes(r.default_effort)) return null;
+    const replacedBy = apiOfId(r.replaced_by);
+    return { api, provider: r.provider, order: Number.isFinite(r.menu_order) ? r.menu_order : null, fields: {
+      label, efforts, defaultEffort: r.default_effort, hidden: r.in_menu !== true || !!replacedBy,
+      ...(replacedBy ? { replacedBy } : {}), ...(typeof r.vision === 'boolean' ? { vision: r.vision } : {}),
+      ...(r.thinking_off_type ? { thinkingOffType: r.thinking_off_type } : {}), ...(r.thinking_off_up_to ? { thinkingOffUpTo: r.thinking_off_up_to } : {}),
+    } };
+  }
+  const refill = (obj, next) => { for (const k of Object.keys(obj)) delete obj[k]; Object.assign(obj, next); };
+  const reset = (set, next) => { set.clear(); for (const x of next) set.add(x); };
+  function applyTextRows(rows) {
+    const good = (Array.isArray(rows) ? rows : []).map(textRowOf).filter(Boolean);
+    // A maker that has models now must keep at least one: an answer cut short must not empty a menu.
+    for (const p of TEXT_PROVIDERS) {
+      const had = LEX_MODELS.some((m) => m.type === 'text' && !m.hidden && m.provider === p);
+      if (had && !good.some((g) => g.provider === p && !g.fields.hidden)) return { ok: false, error: 'no model of ' + p + ' in ' + (Array.isArray(rows) ? rows.length : 0) + ' rows' };
+    }
+    const state = () => JSON.stringify(LEX_MODELS.filter((m) => m.type === 'text').map((m) => [m.apiModel, m.label, m.efforts, m.defaultEffort, !!m.hidden, m.replacedBy || null, m.vision, m.thinkingOffType || null, m.thinkingOffUpTo || null]));
+    const before = state();
+    const order = new Map();
+    for (const g of good) {
+      let m = MODELS_BY_API[g.api];
+      if (m && m.type !== 'text') continue;   // a name of a voice or a recognizer is not a text model's
+      if (!m) {
+        m = { apiModel: g.api, provider: g.provider, type: 'text', vision: false,
+          ...(g.provider === 'anthropic' ? { thinkingAlwaysOn: true, knobQuirks: { temperature: false } } : {}) };
+        LEX_MODELS.push(m);
+        MODELS_BY_API[g.api] = m;
+      }
+      if (!g.fields.replacedBy) delete m.replacedBy;
+      Object.assign(m, g.fields);
+      if (g.order != null) order.set(m, g.order);
+    }
+    // The places of the menus: the text models take the row's order among themselves, everything else stays where it stood.
+    const at = LEX_MODELS.map((m, i) => (m.type === 'text' ? i : -1)).filter((i) => i >= 0);
+    const texts = at.map((i, n) => ({ m: LEX_MODELS[i], o: order.has(LEX_MODELS[i]) ? order.get(LEX_MODELS[i]) : Infinity, n }));
+    texts.sort((a, b) => (a.o === b.o ? a.n - b.n : a.o - b.o));
+    at.forEach((i, n) => { LEX_MODELS[i] = texts[n].m; });
+    const reg = global.LexModelRegistry;
+    const byProvider = buildProviderApiModels();
+    for (const p of Object.keys(byProvider)) reg.providerApiModels[p].splice(0, reg.providerApiModels[p].length, ...byProvider[p]);
+    refill(reg.apiModelLabel, buildApiModelLabel());
+    refill(reg.effortSupport, buildEffortSupport());
+    refill(reg.defaultEffort, buildDefaultEffort());
+    reset(reg.openaiTextApiModels, buildTextApiModelSet('openai'));
+    reset(reg.googleTextApiModels, buildTextApiModelSet('google'));
+    return { ok: true, changed: state() !== before };
+  }
+
   // Is a text-mode knob (temperature / maxTokens / seed / verbosity /
   // serviceTier) supported for the given modelId?
   function textKnobSupported(knobName, modelId) {
@@ -1825,6 +1894,8 @@
     normalizePreprocessModelId,
     // сменённая модель → преемник того же класса
     successorModelId,
+    // строки таблицы моделей поверх этого списка (lex-text-models.js)
+    applyTextRows,
     // вложения: умеет ли модель читать картинку
     visionSupported,
     voiceKnobAvailability: VOICE_KNOB_AVAILABILITY,

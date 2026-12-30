@@ -2225,7 +2225,8 @@
     draft, setDrafts, paintDrafts, AGAIN_MS,
     splitTitle, chatFace, badgePlace, rowName, CHAT_LOOK, MARKS, markSvg, sectionMark, agentFace, sectionFace, agentState, agentRow, statusDot, agentStatus, chatDot, chatStatusDot, statusRepaint: paintStatus, chatLive, hearChat, isLive, isQueued,
     // Lex writes an answer or a turn waits in the queue in any chat of the account (any window, any device); fn — called when none does any more.
-    anyLive: () => liveNow.size > 0, onLiveQuiet: (fn) => { if (typeof fn === 'function') liveQuiet.add(fn); },
+    // anyQueued — a turn waits for its place: a reload of the window would take it out of the queue.
+    anyLive: () => liveNow.size > 0, anyQueued: () => [...liveNow.values()].some((v) => v.queued), onLiveQuiet: (fn) => { if (typeof fn === 'function') liveQuiet.add(fn); },
     setLiveFate: (fn) => { liveFate = typeof fn === 'function' ? fn : null; }, STAGES, stageWords, liveStage,
     groupLabel, orderButton, toggle, settingRow, settingsBlock, settingsGroup, settingsFoot, settingsLead, actionButton, actionsRow, kindsList, kindsSummary,
     kindPositions: { POSITIONS: KIND_POSITIONS, positionOf: kindPositionOf, choicesOf: kindChoicesOf, planOf: kindPlanOf },

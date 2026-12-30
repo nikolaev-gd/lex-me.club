@@ -1437,6 +1437,8 @@
       chatNameOf: (f) => { try { return winOf(f).WcThread.profiChatName(); } catch (_) { return null; } },
       // Something is put together or going on in a frame (words, a file, a recording, a stream): the page waits for it.
       busy: () => [...frames.values()].some(busyOf),
+      // A reload of the page now would lose something of a frame: a recording, a file, a message not sent (embedLoses).
+      loses: () => [...frames.values()].some((f) => { const app = f.held ? null : appOf(f); try { return !!(app && typeof app.embedLoses === 'function' && app.embedLoses()); } catch (_) { return false; } }),
       // The chat of the tile in use: the frame pressed last while it is on the screen.
       focusedKey() {
         const f = focused ? frames.get(focused) : null;

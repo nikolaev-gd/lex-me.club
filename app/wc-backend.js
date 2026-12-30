@@ -1265,11 +1265,26 @@
     read: () => { try { return JSON.parse(global.localStorage.getItem('lexDictationCatalog') || 'null'); } catch (_) { return null; } },
     write: (v) => { try { global.localStorage.setItem('lexDictationCatalog', JSON.stringify(v)); } catch (_) { /* storage off */ } },
   });
+  // The text models of the menus — rows of the same table (lex-text-models.js). The last rows read stay in this browser
+  // and are laid at once; a frame of a tile reads nothing itself: the page writes the rows, the frame hears the storage.
+  const TEXT_MODELS_KEY = 'lexTextModels';
+  const inFrame = global.parent && global.parent !== global;
+  if (!inFrame) {
+    global.LexTextModels.setSource(async () => global.LexDictationCatalog.fetchRows({
+      baseUrl: A.supabaseUrl(), apikey: A.anonKey(), token: await A.validToken(), path: global.LexTextModels.PATH,
+    }));
+  }
+  global.LexTextModels.setKeep({
+    read: () => { try { return JSON.parse(global.localStorage.getItem(TEXT_MODELS_KEY) || 'null'); } catch (_) { return null; } },
+    write: (v) => { try { global.localStorage.setItem(TEXT_MODELS_KEY, JSON.stringify(v)); } catch (_) { /* storage off */ } },
+  });
+  if (inFrame) global.addEventListener('storage', (e) => { if (e.key === TEXT_MODELS_KEY) global.LexTextModels.recall(); });
   // Заранее, при загрузке страницы: на нажатии микрофона каталог тогда уже в
   // памяти. Не вошёл ещё — не страшно, нажатие прочитает его само. Второй волной старта (LexBusy.afterStart): первому
   // экрану каталог не нужен.
   const secondWave = (fn) => { if (global.LexBusy && global.LexBusy.afterStart) global.LexBusy.afterStart(fn); else fn(); };
   secondWave(() => global.LexDictationCatalog.load());
+  secondWave(() => global.LexTextModels.load());
 
   WcBus.on('WC_DICTATE', async (m) => {
     const token = await A.validToken();
