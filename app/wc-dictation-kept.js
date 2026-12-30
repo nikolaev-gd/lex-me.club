@@ -2,8 +2,8 @@
 //
 // The ordinary dictation asks for its words after Stop: the whole recording goes to the recognizer in one request. A
 // request that failed (no network, the recognizer refused) or a window closed before the answer took the recording with it —
-// up to half an hour of speech, where a live dictation had left the words grown so far. So the recording is written here
-// before the request and leaves with its words. What stays is asked for again when the network is back, when the window is
+// up to half an hour of speech, where a live dictation had left the words grown so far. So the recording is written here —
+// as he speaks (tape), and whole before the request (hold) — and leaves with its words. What stays is asked for again when the network is back, when the window is
 // shown and when the page starts, and its words land in the field (the draft) of the chat they were said for. The twin on the
 // iPhone — `DictationTapes` (ios/Lex/Lex/DictationTape.swift).
 //
@@ -34,6 +34,8 @@
   function later() { if (!again) again = setTimeout(() => { again = null; run('again'); }, AGAIN_MS + 1000); }
 
   const store = () => global.WcStore;
+  const newId = () => ((global.crypto && global.crypto.randomUUID) ? global.crypto.randomUUID() : String(Date.now()) + Math.random());
+  const pieces = (id, n) => Array.from({ length: n || 0 }, (_, k) => `wcDictPiece:${id}:${k}`);
   function alone(id, fn) {
     const locks = global.navigator && global.navigator.locks;
     return locks ? locks.request(PREFIX + id, { ifAvailable: true }, (l) => (l ? fn() : null)) : fn();
@@ -45,16 +47,64 @@
     return !!err && (err.lexSignIn === true || /failed to fetch|load failed|networkerror|network connection/i.test(String(err.message || err)));
   }
 
-  // rec: { key — the chat of the field it was said into, durationMs, blob }. ask(rec) → its words; throws — the recording
+  // ── The recording as it goes (30.12.2026) ──
+  // Until its Stop a recording lived in the memory of the window alone: ⌘R, the program quit or put anew, a window that fell took
+  // up to half an hour of speech, and nothing was said. Its sound comes here every two seconds, a piece under a name of its own; Stop
+  // writes the whole and takes the pieces away in one go (hold), the cross takes them too. A window gone in the middle leaves them, and
+  // the next start gets their words. Its lock is held while it records: no other window takes it for one left behind.
+  // rec: { key, type, rate — of a WAV: its sound comes as PCM16 } → { add(sound), stop(), names(), kept(), close(), end() }; null — not kept.
+  const PIECE_MS = 2000;
+  function tape(rec) {
+    const locks = global.navigator && global.navigator.locks;
+    if (!store() || !locks) return null;
+    const id = newId();
+    const row = { key: rec.key, type: rec.type, rate: rec.rate || 0, at: Date.now(), durationMs: 0, tries: 0, pieces: 0 };
+    let sound = [], since = Date.now(), over = false, release = null, written = 0;
+    locks.request(PREFIX + id, () => (over ? null : new Promise((r) => { release = r; }))).catch((err) => { fault('the lock of a recording', err); });
+    async function write() {
+      if (over || !sound.length) return;
+      const part = sound;
+      sound = []; since = Date.now();
+      const n = row.pieces; row.pieces += 1;
+      try {
+        // PCM without a wait: the last piece of a page that goes (pagehide) is given to the base before it is gone.
+        const bytes = row.rate ? global.LexDictationWav.join(part).buffer : await new Blob(part).arrayBuffer();
+        if (over) return;
+        Object.assign(row, { key: rec.key, durationMs: Date.now() - row.at });
+        await store().run('readwrite', (st) => {
+          st.put(bytes, `wcDictPiece:${id}:${n}`);
+          st.put({ ...row }, PREFIX + id);
+          if (st.transaction.commit) st.transaction.commit();
+        });
+        written += 1;
+      } catch (err) { fault('the recording is not kept as it goes', err); }
+    }
+    global.addEventListener('pagehide', write);
+    const stop = () => { over = true; global.removeEventListener('pagehide', write); };   // no piece is written after it
+    const close = () => { stop(); if (release) release(); };
+    return {
+      stop,
+      add(s) { if (over) return; sound.push(s); if (Date.now() - since >= PIECE_MS) write(); },
+      names: () => [PREFIX + id, ...pieces(id, row.pieces)],
+      kept: () => written > 0,
+      close,
+      end() { close(); store().removeQuiet(this.names()).catch((err) => { fault('the kept recording was not removed', err); }); },
+    };
+  }
+
+  // rec: { key — the chat of the field it was said into, durationMs, blob, tape }. ask(rec) → its words; throws — the recording
   // stays, and the error goes on to the caller (`lexNotKept` on it — the browser did not take the recording: it is not here).
   function hold(rec, ask) {
-    const id = (global.crypto && global.crypto.randomUUID) ? global.crypto.randomUUID() : String(Date.now()) + Math.random();
+    const id = newId();
     if (!store()) return ask(rec);
     const row = { key: rec.key, durationMs: rec.durationMs, type: rec.blob.type, at: Date.now(), tries: 0 };
+    if (rec.tape) rec.tape.stop();
     const write = async () => {
       try {
         if (!row.bytes) row.bytes = await rec.blob.arrayBuffer();
-        await store().set({ [PREFIX + id]: row });
+        // Quietly: the word of a change would carry the whole recording to every window and every chat kept live.
+        await store().run('readwrite', (st) => { st.put(row, PREFIX + id); if (rec.tape) rec.tape.names().forEach((k) => st.delete(k)); });
+        if (rec.tape) rec.tape.close();
         return true;
       } catch (e) { console.warn('[Lex] dict kept: not written:', e && e.message); return false; }
     };
@@ -62,14 +112,17 @@
       alone(id, async () => {
         const kept = write();
         try { words(await ask(rec)); } catch (err) {   // the words go on at once: they do not wait for the browser's disk
-          if (!await kept) { if (err && typeof err === 'object') err.lexNotKept = true; }
+          if (!await kept) {   // the whole did not go in: its pieces stay, if there are any
+            if (rec.tape) rec.tape.close();
+            if (!(rec.tape && rec.tape.kept()) && err && typeof err === 'object') err.lexNotKept = true;
+          }
           else if (rec.key !== row.key) { row.key = rec.key; await write(); }   // a new chat got its key meanwhile
           if (!offline(err)) later();
           refused(err);
           return;
         }
-        await kept;
-        await store().remove(PREFIX + id).catch((err) => { fault('the kept recording was not removed', err); });
+        if (!await kept && rec.tape) rec.tape.end();
+        await store().removeQuiet(PREFIX + id).catch((err) => { fault('the kept recording was not removed', err); });
       }).catch(refused);
     });
   }
@@ -87,22 +140,28 @@
       for (const name of names) {
         await alone(name.slice(PREFIX.length), async () => {
           const rec = await store().one(name, null);   // another window may have had it meanwhile
-          if (!rec || !rec.bytes) return;
+          if (!rec || !(rec.bytes || rec.pieces)) return;
+          const parts = pieces(name.slice(PREFIX.length), rec.pieces);
+          const gone = () => store().removeQuiet([name, ...parts]);
           if (rests(rec)) { later(); return; }
           let text = '';
-          try { text = await opts.ask({ key: rec.key, durationMs: rec.durationMs, blob: new Blob([rec.bytes], { type: rec.type }) }); } catch (err) {
+          try {
+            const sound = rec.bytes ? [rec.bytes] : await store().get(parts).then((got) => parts.map((k) => got[k]).filter(Boolean));
+            const blob = new Blob(rec.rate ? [global.LexDictationWav.ofPcm(await new Blob(sound).arrayBuffer(), rec.rate)] : sound, { type: rec.type });
+            text = await opts.ask({ key: rec.key, durationMs: rec.durationMs, blob });
+          } catch (err) {
             if (offline(err)) return;
             rec.tries = (rec.tries || 0) + 1;
             rec.triedAt = Date.now();
-            if (rec.tries >= TRIES && Date.now() - rec.at > KEEP_MS) { await store().remove(name); if (opts.gone) opts.gone(rec); return; }
-            await store().set({ [name]: rec });
+            if (rec.tries >= TRIES && Date.now() - rec.at > KEEP_MS) { await gone(); if (opts.gone) opts.gone(rec); return; }
+            await store().putQuiet({ [name]: rec });
             later();
             return;
           }
           console.debug(`[Lex] dict kept: ${String(text || '').length} chars for its chat`);
           // The words first, then the sound goes: a window closed between the two has them twice, not never.
           if (text) opts.land(rec.key, text);
-          await store().remove(name);
+          await gone();
         });
       }
     } catch (e) {
@@ -120,5 +179,5 @@
     run('start');
   }
 
-  global.WcDictationKept = Object.freeze({ hold, start, run, offline });
+  global.WcDictationKept = Object.freeze({ hold, tape, start, run, offline });
 })(typeof self !== 'undefined' ? self : globalThis);

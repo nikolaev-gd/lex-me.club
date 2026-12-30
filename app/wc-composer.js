@@ -766,7 +766,15 @@
     if (words) { words.waits = true; rec.__done.then(() => words.end()); }   // the clean words stand in the field (or there are none): the draft goes
     rec.__stream = stream;
     rec.__doneWith = (v) => doneWith(v);
-    rec.ondataavailable = (e) => { if (e.data && e.data.size) myChunks.push(e.data); };
+    // Its sound goes onto the disk while he speaks: a window gone before its Stop leaves it, and its words come at the next start.
+    // A WAV and a webm alone: asked for in pieces, WebKit's mp4 is a fragmented one, and there are recognizers that read only its first
+    // piece — it is recorded whole. The recorder names its container only once it runs, so it is asked then, not by a number of start().
+    const Kept = global.WcDictationKept;
+    const webm = () => !route.wavRate && /webm/i.test(rec.mimeType || '');
+    const tape = Kept && Kept.tape ? Kept.tape({ get key() { return myHome.key; }, type: rec.mimeType || 'audio/webm', rate: route.wavRate }) : null;
+    rec.__tape = tape;
+    if (tape) rec.onsound = (pcm) => tape.add(pcm);
+    rec.ondataavailable = (e) => { if (e.data && e.data.size) { myChunks.push(e.data); if (tape && webm()) tape.add(e.data); } };
     rec.onstop = async () => {
       // Dictation cancelled (cancelRecording: the field over a dimmed screen closed, В7.64): the microphone is let go,
       // nothing goes to the recognizer and nothing lands in the field.
@@ -778,10 +786,13 @@
       const durationMs = Date.now() - myStartedAt;
       const blob = new Blob(myChunks, { type: rec.mimeType || 'audio/webm' });
       const cap = capture();
-      if (blob.size < cap.minBlobBytes || durationMs < cap.minDurationMs) { syncButton(); doneWith(false); return; }
-      doneWith(await transcribe(blob, durationMs, myHome));
+      if (blob.size < cap.minBlobBytes || durationMs < cap.minDurationMs) { if (tape) tape.end(); syncButton(); doneWith(false); return; }
+      doneWith(await transcribe(blob, durationMs, myHome, tape));
     };
     rec.start();
+    const asking = tape && !route.wavRate ? setInterval(() => {
+      if (rec.state === 'inactive') clearInterval(asking); else if (webm()) rec.requestData();
+    }, 2000) : null;
     micRecording();
     // Обычная распознавалка: во время записи — только волна, текст после «стоп».
     // Полоса стоит с нажатия (armIntent); с этого мига в ней волна.
@@ -1070,6 +1081,7 @@
     dictBar().stop();
     if (!r) return;
     const own = r.__stream;
+    if (r.__tape) r.__tape.end();
     r.ondataavailable = null;
     r.onstop = () => { if (own) own.getTracks().forEach((t) => t.stop()); };
     try { if (r.state !== 'inactive') r.stop(); else r.onstop(); } catch (_) { r.onstop(); }
@@ -1152,6 +1164,7 @@
     recorder = null;
     micIdle();
     dictBar().stop();
+    if (r && r.__tape) r.__tape.end();
     if (r && r.state !== 'inactive') { r.__cancelled = true; r.stop(); }
     if (r && r.__doneWith) r.__doneWith(false);
     syncButton();
@@ -1261,7 +1274,7 @@
     toast('The words of a recording kept offline are in its chat’s field.');
   }
 
-  async function transcribe(blob, durationMs, home) {
+  async function transcribe(blob, durationMs, home, tape) {
     // Кнопку не трогает: запись кончилась на «стоп», и доезжающий текст —
     // забота сервера и поля, а не кнопки.
     const requestId = newRequestId();
@@ -1275,7 +1288,7 @@
     });
     try {
       // The recording stays in this browser until its words are here (wc-dictation-kept.js).
-      const rec = { get key() { return home.key; }, durationMs, blob };
+      const rec = { get key() { return home.key; }, durationMs, blob, tape };
       const text = await (Kept ? Kept.hold(rec, (r) => wordsOf(r, requestId)) : wordsOf(rec, requestId));
       if (!text) return false;   // silence: nothing shown (12.12.2026)
       // Не затирает набранное: рос текст — итог встаёт на его место; не рос —

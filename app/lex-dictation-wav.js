@@ -193,11 +193,16 @@
     const L = global.LexDictationLive;
     const conv = cap.rate === rate ? (f) => f
       : (L && L.resampler ? L.resampler(cap.rate, rate) : (f) => resample(f, cap.rate, rate));
-    const rec = { state: 'inactive', mimeType: 'audio/wav', ondataavailable: null, onstop: null, onerror: null,
+    const rec = { state: 'inactive', mimeType: 'audio/wav', ondataavailable: null, onstop: null, onerror: null, onsound: null,
       start() {
         if (rec.state !== 'inactive') return;
         rec.state = 'recording';
-        cap.take((f) => { if (rec.state === 'recording') chunks.push(toPcm16(conv(f))); });
+        cap.take((f) => {
+          if (rec.state !== 'recording') return;
+          const pcm = toPcm16(conv(f));
+          chunks.push(pcm);
+          if (typeof rec.onsound === 'function') rec.onsound(pcm);   // the page keeps it as it goes (wc-dictation-kept.js)
+        });
       },
       stop() {
         if (rec.state === 'inactive') return;
@@ -215,5 +220,5 @@
     return rec;
   }
 
-  global.LexDictationWav = Object.freeze({ create, toWav, resample });
+  global.LexDictationWav = Object.freeze({ create, toWav, resample, join, ofPcm: (buf, rate) => encode(new Int16Array(buf), rate) });
 })(typeof self !== 'undefined' ? self : globalThis);
