@@ -175,6 +175,7 @@
   // call replaces the handlers; without them it only finds the bar). handlers:
   // onCancel(), onStop(), onSend(),
   // onLayout() — lay the box out again (the host's own fit with its room),
+  // onOff() — the recording is over, however it ended,
   // ask({ title, body, discard, keep }) → Promise<boolean> — the host's dialog
   //   (В7.16) with a destructive «discard» and a «keep»; true — discard,
   // dismissAsk() — close that dialog (the recording ended under it),
@@ -501,6 +502,7 @@
       }
       if (!on) return;
       on = false;
+      call('onOff');
       if (!held) setQuiet(false);
       box.classList.remove('is-dictating');
       call('onLayout');

@@ -1,0 +1,90 @@
+/* lex-live-words.css — the arrow over Stop and the panel of the words it pulls up (lex-live-words.js, STANDARD.md В7.173).
+ * The page lex-me.club/app and the Mac app. Loaded after lex-dictation-bar.css.
+ *
+ * The panel lies at the top of the box, over the row of the recording: the box makes room for it by its own padding, so the
+ * feed goes up with it as over a growing field. The arrow stands 8 over the box, centred on Stop. */
+
+.wc-composer.has-live-words { position: relative; padding-top: var(--lex-live-words-h, 0px); }
+.lex-live-words {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--lex-live-words-h, 0px);
+  display: flex;
+  flex-direction: column;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 4px, currentColor 9px, currentColor calc(100% - 5px), transparent);
+  mask-image: linear-gradient(to bottom, transparent 4px, currentColor 9px, currentColor calc(100% - 5px), transparent);
+}
+.lex-live-words::-webkit-scrollbar { display: none; }
+/* Few words stand at the bottom, where the next ones come. */
+.lex-live-words-text {
+  flex: none;
+  margin-top: auto;
+  padding: 10px 12px 8px;
+  font-size: 16px;
+  line-height: 22px;
+  color: var(--fg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.lex-live-words-text.is-lost { color: var(--fg-muted); }
+.wc-composer:not(.has-live-words) > :is(.lex-live-words, .lex-live-words-grip) { display: none; }
+
+/* The arrow: the pill of the plate «→ Name» (В7.157) in a room of 96 × 44 for the finger. */
+.lex-live-words-grip {
+  position: absolute;
+  z-index: 2;
+  top: -44px;
+  width: 96px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.lex-live-words-grip[hidden] { display: none; }
+.lex-live-words-grip:active { cursor: grabbing; }
+.lex-live-words-grip > span {
+  box-sizing: border-box;
+  width: 52px;
+  height: 28px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--bg-raised);
+  color: var(--fg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.lex-live-words-grip svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* It nods three times when the recording begins, and stands. The turn of the mark is the script's, so the nod is translate. */
+.lex-live-words-grip.is-nodding svg { animation: lex-live-words-nod 1800ms ease-in-out 3; }
+@keyframes lex-live-words-nod { 0%, 25%, 70%, 100% { translate: 0 0; } 47% { translate: 0 -4px; } }
+@media (prefers-reduced-motion: reduce) { .lex-live-words-grip.is-nodding svg { animation: none; } }
+/* Stop of a real-time recording: a pull of the panel may begin on it. */
+.wc-composer.has-live-words .lex-dictation-stop { touch-action: none; }

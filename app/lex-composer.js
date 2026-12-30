@@ -32,12 +32,13 @@
 //   sendFace(el, { streaming, can }) → the round button: an arrow (Send) or a square (Stop), its title and its words
 //   folded(parts, sending) → the slot of the voice is empty: nothing to send and no voice button in this chat (its place
 //       stays — the slot never changes its size, so the field does not move)
-//   micWays(canVoice, resumes) → what a LONG press (or a right click) of the microphone, not recording, offers: null —
-//       nothing (every chat where no voice message goes); else, in a chat whose answer goes to Telegram, one item:
-//       [{ way: 'voice', label: 'Record voice message' }] — a voice message alone (no recognizer, no words). A plain press
-//       dictates at once everywhere (Gennady 14.12.2026). resumes — a paused voice message stands in the chat (its
-//       draft): the plain press records its next piece («Record more», Telegram's way, 15.12.2026), and the long press
-//       offers the dictation instead: [{ way: 'text', label: 'Dictate text' }]. The iPhone: MicChoice (ChatScreen+VoiceDraft.swift)
+//   micWays(canVoice, resumes, realTime) → what a LONG press (or a right click) of the microphone, not recording, offers in
+//       every chat: the two modes of the dictation (Gennady 30.12.2026, lex-live-words.js) — { way: 'text' } «Transcribe» and
+//       { way: 'live' } «Real-time transcribe», the picked one checked — and, in a chat whose answer goes to Telegram,
+//       { way: 'voice' } «Record voice message» after a line (`apart`): a voice message alone, no words. Every item records at
+//       once; a plain press dictates in the mode picked last. resumes — a paused voice message stands in the chat (its
+//       draft): the plain press records its next piece («Record more», Telegram's way, 15.12.2026), so no mode is checked
+//       and the voice is the press itself. The iPhone: MicChoice (ChatScreen+VoiceDraft.swift)
 //   newChatWay(parts, o) → the item «Send to new chat» of the held arrow (Gennady 15.12.2026), or null. Every chat whose
 //       field takes words has it (parts.field, not o.locked) — the main chat, a person, a group, an order, an agent, a feed,
 //       a news — after the chat's own ways, while the field holds words (o.words) or files (o.files), no line stands over it
@@ -181,15 +182,17 @@
 
   const folded = (ps, sending) => !sending && !ps.voice;
 
-  // The voice message at the microphone (Gennady 14.12.2026): a press dictates, as in every chat; in a chat where a voice
-  // message goes to the person a long press (a right click) offers «Record voice message». Elsewhere nothing.
-  const MIC_WAYS = Object.freeze([
-    Object.freeze({ way: 'voice', label: 'Record voice message', icon: 'wave' }),
-  ]);
-  const MIC_WAYS_PAUSED = Object.freeze([
-    Object.freeze({ way: 'text', label: 'Dictate text', icon: 'mic' }),
-  ]);
-  const micWays = (canVoice, resumes) => (!canVoice ? null : (resumes ? MIC_WAYS_PAUSED.slice() : MIC_WAYS.slice()));
+  // The menu of the microphone (Gennady 30.12.2026: two kinds of dictation, picked by a long press; the voice message —
+  // 14.12.2026). A press dictates at once, in every chat.
+  function micWays(canVoice, resumes, realTime) {
+    const tap = !(canVoice && resumes);
+    const ways = [
+      { way: 'text', label: 'Transcribe', note: 'Words come after Stop', checked: tap && !realTime },
+      { way: 'live', label: 'Real-time transcribe', note: 'Words while you speak', checked: tap && !!realTime },
+    ];
+    if (canVoice && !resumes) ways.push({ way: 'voice', label: 'Record voice message', icon: 'wave', apart: true });
+    return ways;
+  }
 
   // «Send to new chat» (Gennady 15.12.2026: «при долгом нажатии — чтобы я мог отправить в новую сессию, то есть открыть
   // просто новый чат у себя в Lex»). The icon is the pencil over a sheet of «New chat».

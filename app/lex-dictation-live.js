@@ -147,6 +147,7 @@
     let source = null, processor = null, sink = null, closed = false;
     let queue = [], queued = 0, dropped = 0, taker = null;
     let attachedAt = null;
+    const tees = new Set();   // those who hear the same sound beside the owner (tee below)
     const cap = {
       rate,
       context: ctx,
@@ -164,6 +165,7 @@
           if (closed) return;
           // A copy: the browser reuses the buffer of the event.
           const f = new Float32Array(e.inputBuffer.getChannelData(0));
+          tees.forEach((put) => put(f));
           if (taker) { taker(f); return; }
           if (queued + f.length > maxSamples) { dropped++; return; }
           queue.push(f);
@@ -191,6 +193,30 @@
         q.forEach(fn);
         taker = fn;
         return dropped;
+      },
+      // A second listener of the same graph (the live recognizer beside an ordinary recording, lex-live-words.js): it takes
+      // the sound as a capture of its own does, from now on, and its close() leaves the owner alone. One graph for both: a
+      // second one of its own would load the thread the recording is taken on.
+      tee() {
+        let q = [], n = 0, lost = 0, fn = null, gone = false;
+        const put = (f) => {
+          if (fn) { fn(f); return; }
+          if (n + f.length > maxSamples) { lost++; return; }
+          q.push(f);
+          n += f.length;
+        };
+        tees.add(put);
+        const leave = () => { tees.delete(put); fn = null; q = []; n = 0; };
+        return {
+          rate,
+          context: ctx,
+          attach: () => !closed && !gone,
+          attached: () => !!source && !closed && !gone,
+          attachedAt: () => attachedAt,
+          take(next) { const was = q; q = []; n = 0; was.forEach(next); if (!gone) fn = next; return lost; },
+          silence: leave,
+          close() { gone = true; leave(); },
+        };
       },
       // The microphone goes quiet at once (stop pressed); the context closes with close().
       silence() {
@@ -673,8 +699,11 @@
   // задерживается.
   //
   // options: transport, config() → кадр начала (на каждую сессию свой),
-  //          onText(text), onError(message, info), logTag
-  // returns  { begin(stream), stop() }
+  //          onText(text), onError(message, info), logTag,
+  //          patient — a line that failed is asked for again every PATIENT_MS while the chain lives (the words beside a
+  //          dictation, lex-live-words.js: the recording goes on whatever the line does)
+  // returns  { begin(stream[, source]), stop() }; source() — a capture for each session (a tee of the recording's), null —
+  //          the session makes its own from the stream
   function createChain(options) {
     const opts = options || {};
     const TAG = opts.logTag || '[lex-dictation-live:chain]';
@@ -682,12 +711,19 @@
     // четвёртая: цепочка останавливается, а не молотит сервер по кругу.
     const QUICK_END_MS = 5000;
     const QUICK_END_MAX = 3;
+    const PATIENT_MS = 2000;
     const texts = [];
     const settled = [];
     let stream = null;
     let cur = null;
     let stopped = false;
     let quickEnds = 0;
+    let source = null;   // begin(stream, source)
+    let retryTimer = null;
+    function retry() {
+      if (!opts.patient || stopped || retryTimer) return;
+      retryTimer = setTimeout(() => { retryTimer = null; if (!cur) next(); }, PATIENT_MS);
+    }
     function emit() {
       if (typeof opts.onText !== 'function') return;
       let n = 0;
@@ -732,10 +768,12 @@
       try { config = (typeof opts.config === 'function') ? await opts.config() : (opts.config || null); }
       catch (e) { console.warn(TAG, 'config failed:', e && e.message); }
       if (stopped || cur !== s) return;
-      const ok = await s.start(stream, config || {});
+      const ok = await s.start((source && source()) || stream, config || {});
       if (!ok && cur === s) cur = null;
+      if (!ok && !cur) retry();
     }
     function restart(startedAt) {
+      if (opts.patient) { if (Date.now() - startedAt < QUICK_END_MS) retry(); else next(); return; }
       quickEnds = (Date.now() - startedAt < QUICK_END_MS) ? quickEnds + 1 : 0;
       if (quickEnds >= QUICK_END_MAX) {
         console.warn(TAG, `${QUICK_END_MAX} sessions in a row ended right after start — giving up`);
@@ -746,9 +784,10 @@
     return {
       // Поток пришёл (или сменился — взяли дорожку заново): сессия заводится
       // на нём; прежняя, если была, бросается.
-      begin(nextStream) {
+      begin(nextStream, from) {
         if (stopped || !nextStream || nextStream === stream) return;
         stream = nextStream;
+        source = typeof from === 'function' ? from : null;
         if (cur) { const old = cur; cur = null; old.abort(); }
         next();
       },
@@ -756,6 +795,7 @@
       // сервер.
       stop() {
         stopped = true;
+        if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
         const old = cur;
         cur = null;
         if (old) old.abort();

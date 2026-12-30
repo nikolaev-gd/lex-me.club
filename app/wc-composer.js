@@ -452,10 +452,7 @@
     // внутри набора настроек, где его никто не читал, и при разборе журнала
     // подсовывал не тот номер.
     live = global.LexDictationLive.create({
-      transport: {
-        call: (type, payload) => WcBus.call(type, payload).catch(() => null),
-        subscribe: (fn) => WcBus.subscribe(fn),
-      },
+      transport: busTransport,
       // Кнопка краснеет в тот же миг, с которого пишется звук, а не когда
       // встала связь: между ними секунда-две, и всё это время человек говорит
       // в погашенную кнопку.
@@ -470,7 +467,7 @@
       },
       // settledLen — сколько первых знаков догадки уже не перепишется: хвост
       // после них поле красит приглушённым (lex-dictation-bar.js).
-      onDelta: (textSoFar, settledLen) => { if (textSoFar) { clockMark('first word'); grower.push(textSoFar, settledLen); } },
+      onDelta: (textSoFar, settledLen) => { if (textSoFar) { clockMark('first word'); grower.push(textSoFar, settledLen); if (liveWords) liveWords.text(textSoFar); } },
       onReady: () => clockMark('ready'),
       onClosing: (info) => { endedByServer(info); },
       onEnded: (info) => {
@@ -639,6 +636,11 @@
     recChat = typeof hooks.recordingChat === 'function' ? hooks.recordingChat() : null;
     const intent = armIntent(null);
     prepareSend();
+    // Real-time transcribe: the arrow stands from the press, the words for the eye are heard from the press too.
+    const Words = global.LexLiveWords;
+    if (liveWords) liveWords.end();
+    const words = Words && Words.realTime() ? Words.begin(elForm) : null;
+    liveWords = words;
     // The sound from the press (Gennady 23.11.2026: «the start of the phrase is lost»): the audio graph rises
     // now, while the browser opens the microphone, and the microphone goes into it the moment it is open —
     // before the recognizer is chosen. A live session then takes the whole queue
@@ -646,6 +648,7 @@
     let cap = null;
     try { cap = global.LexDictationLive && global.LexDictationLive.capture ? global.LexDictationLive.capture() : null; }
     catch (err) { console.warn('[wc-composer] no capture at the press:', err && err.message); cap = null; }
+    if (words) words.hear(cap);
     const dropCap = () => { if (cap) { try { cap.close(); } catch (_) { /* noop */ } cap = null; } };
     // Какая распознавалка выбрана и каким путём снимать звук, спрашивается
     // ПАРАЛЛЕЛЬНО с микрофоном, а не после него: каталог распознавалок (строки
@@ -697,6 +700,7 @@
       return;
     }
     const dict = { model: route.model, knobs: (choice.dict && choice.dict.knobs) || {} };
+    if (words && !route.live) words.listen({ stream, model: Words.twin(route.model), knobs: dict.knobs, transport: busTransport });
     if (route.live) {
       // Файловый путь живой распознавалке не подходит вовсе: обычная ручка
       // расшифровки отвечает ей «Invalid URL». Поэтому не откатываемся к
@@ -746,6 +750,7 @@
     // время записи (sendRecording); крестик отвечает «нет» сразу.
     let doneWith;
     rec.__done = new Promise((resolve) => { doneWith = resolve; });
+    if (words) { words.waits = true; rec.__done.then(() => words.end()); }   // the clean words stand in the field (or there are none): the draft goes
     rec.__stream = stream;
     rec.__doneWith = (v) => doneWith(v);
     rec.ondataavailable = (e) => { if (e.data && e.data.size) myChunks.push(e.data); };
@@ -884,23 +889,30 @@
     if (resumable()) { startVoice(); return; }
     startRecording();
   }
-  // A long press or a right click of the microphone, not recording: in a chat where a voice message goes to the person —
-  // the menu «Record voice message», or «Dictate text» over a paused voice message (LexComposer.micWays); elsewhere
-  // nothing. → whether the menu opened.
+  // A long press or a right click of the microphone, not recording: the menu of the two modes of the dictation and, where a
+  // voice message goes to the person, «Record voice message» (LexComposer.micWays). The item records at once; the mode picked
+  // is kept (lex-live-words.js). → whether the menu opened.
   let micMenuAt = 0;
   function micVoiceMenu() {
     if (busy() || locked) return false;
-    const ways = global.LexComposer.micWays(!!voiceTarget(), resumable());
-    if (!ways) return false;
+    const Words = global.LexLiveWords;
+    const ways = global.LexComposer.micWays(!!voiceTarget(), resumable(), !!(Words && Words.realTime()));
     // A long press of a finger brings the system's contextmenu too: one menu for the one gesture.
     if (performance.now() - micMenuAt < 800) return true;
     micMenuAt = performance.now();
-    micMenu = menu(elMic, ways.map((w) => ({
+    micMenu = menu(elMic, ways.flatMap((w) => [w.apart ? { separator: true } : null, {
       label: w.label,
       icon: w.icon,
+      note: w.note,
+      checked: w.checked,
       // Inside the press of the item: the microphone is asked within the person's gesture (WebKit).
-      onSelect: () => { if (busy() || locked) return; if (w.way === 'voice') startVoice(); else startRecording(); },
-    })), { label: 'Microphone', onClose: () => { micMenuClosedAt = performance.now(); micMenu = null; } });
+      onSelect: () => {
+        if (busy() || locked) return;
+        if (w.way === 'voice') { startVoice(); return; }
+        if (Words) Words.realTime(w.way === 'live');
+        startRecording();
+      },
+    }]).filter(Boolean), { label: 'Microphone', onClose: () => { micMenuClosedAt = performance.now(); micMenu = null; } });
     return true;
   }
 
@@ -932,6 +944,12 @@
   // The page keeps its Stop of an answer on the round button: it has no strip to free. Lengths and flags in the log only.
   let recChat = null;   // the chat of the recording as the page named it at the press (hooks.recordingChat): key, title, go
   let plate = null;
+  // The words of a real-time recording for the eye (lex-live-words.js): the arrow and the panel, in the chat of the recording.
+  let liveWords = null;
+  const busTransport = {
+    call: (type, payload) => WcBus.call(type, payload).catch(() => null),
+    subscribe: (fn) => WcBus.subscribe(fn),
+  };
   const awayNow = () => !!(recChat && busy() && !voiceRec && fieldKeyNow() !== recChat.key);
   function stopPressed() {
     const away = awayNow() ? recChat : null;
@@ -946,6 +964,7 @@
     if (soon) go(); else Promise.resolve(done).then(go);
   }
   function syncPlate() {
+    if (liveWords) liveWords.show(!recChat || fieldKeyNow() === recChat.key);
     if (!awayNow()) { if (plate) plate.hidden = true; return; }
     if (!plate) {
       plate = document.createElement('button');
@@ -997,6 +1016,8 @@
       onStop: stopPressed,
       onSend: sendRecording,
       onLayout: () => { autoGrow(); },
+      // The recording is over: the draft stands until the clean words come (rec.__done); no recorder got that far — it goes now.
+      onOff: () => { const w = liveWords; if (!w) return; w.stop(); if (!w.waits) w.end(); },
       // No words until Stop (Gennady 14.12.2026): he dictates to Lex up to half an hour and needs the text only to edit
       // it or to send it to a person. The windows of the extension (dictation.js) keep the words growing over the bar.
       hideText: true,
