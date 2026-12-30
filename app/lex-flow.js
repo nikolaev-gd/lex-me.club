@@ -326,6 +326,34 @@
     }).sort((a, b) => a.t - b.t || a.i - b.i).map((x) => x.r);
   }
 
+  // A row a later portion brought and no list seen from its top has seated (seats: id → { tier, at }; opening — the ids of the
+  // first portion): it stands under the rest (TIER.late). FlowRules.swift `late`.
+  const isLate = (r, seats, opening) => !r.pinned && !opening.has(idOf(r)) && !(seats && seats.has(idOf(r)));
+  // The seats of the rows as they are now. A list seen from its top seats every row; a list that stands where it was left
+  // (stands — { seats, opening } before) leaves the late rows without one (30.12.2026). FlowRules.swift `seated`.
+  function seated(rows, tier, stands) {
+    return new Map(rows.filter((r) => !stands || !isLate(r, stands.seats, stands.opening)).map((r) => [idOf(r), { tier: tier(r), at: r.at || null }]));
+  }
+
+  // Where a list stood: the rows on the screen then, the first one first, each with how far under the top of the list it stood
+  // (seen: [{ key, y }]). The row to stand by in the list as it is now (keys, row by row) → { i, y }, or null — none of them is
+  // there: the first of them that still stands where it stood among the others. A row that went elsewhere (read, a new message)
+  // is passed over. The rule of the iPhone's lists, one for one (Parts/RowPlace.swift, LexRowPlace.anchor).
+  const NEAR = 3;   // how many places a row may have moved among the rows of the screen and still be one of them
+  function anchor(seen, keys) {
+    const at = new Map(keys.map((k, i) => [k, i]));
+    const there = (seen || []).map((r, k) => ({ k, i: at.get(r.key), y: r.y })).filter((r) => r.i != null);
+    if (!there.length) return null;
+    const count = new Map();
+    for (const r of there) count.set(r.i - r.k, (count.get(r.i - r.k) || 0) + 1);
+    const most = Math.max(...count.values());
+    const home = there.find((r) => count.get(r.i - r.k) === most);
+    const here = there.filter((r) => Math.abs(r.i - r.k - (home.i - home.k)) <= NEAR);
+    const first = here.find((a, n) => here[n + 1] && here[n + 1].i > a.i && here[n + 1].i - a.i <= here[n + 1].k - a.k);
+    const { i, y } = first || home;
+    return { i, y };
+  }
+
   // The seats of a list that stands and never opens — the sidebar of a wide window (Gennady 29.12.2026: a chat read goes down):
   // a row that rises, a new one, one with new activity takes its place at once; a row that goes down — read here, read on the
   // iPhone, its work done — goes after DROP_MS, so nothing leaves from under the press that read it; the row of the chat open
@@ -528,6 +556,7 @@
     const titled = new Map();   // the names the server gave the conversations since the read (lexItem: said until the row has its own)
     let titlesRev = 0;          // grows with every name given: the lists that draw these lines draw them again
     const tops = new Map();     // the place of each chip's list
+    const left = new Map();     // the rows on the screen when the list of a chip went off it (`seenNow`)
     let follower = null;
     let reading = null;
     let again = false;
@@ -583,6 +612,7 @@
       if (dropTimer) { clearTimeout(dropTimer); dropTimer = null; }
       if (r.wait < Infinity) dropTimer = setTimeout(() => { dropTimer = null; if (active && standing() && !archiveOpen) repaint(); }, r.wait + 20);
     }
+    const openingIds = () => new Set(((answer && answer.rows) || []).map(idOf));
     function allNow() {
       const bc = sharesNow();
       const now = Date.now();
@@ -590,12 +620,12 @@
       const tiers = new Map();
       // a row a later portion brought (scrolled to) and the opening did not seat stands by its time, under the rows on the
       // screen: a portion never puts a row in the middle of the list (the rule of the portions); the next opening seats it
-      const opening = new Set(((answer && answer.rows) || []).map(idOf));
+      const opening = openingIds();
       for (const r of rows) {
         const m = allMark(r, bc, now);
         if (m) marks.set(idOf(r), m);
         // (the sidebar stands: the next opening that would seat such a row never comes there, it stands by its time)
-        const late = !standing() && !opening.has(idOf(r)) && !(seats && seats.has(idOf(r))) && !r.pinned;
+        const late = !standing() && isLate(r, seats, opening);
         tiers.set(idOf(r), late ? TIER.late : tierOf(r, m));
       }
       const tier = (r) => (tiers.has(idOf(r)) ? tiers.get(idOf(r)) : TIER.rest);
@@ -606,14 +636,17 @@
       if (standing()) rolling(list, tier);
       return { rows: arrange(list, seats, tier), marks, bc };
     }
-    function freeze() {
+    // stands — a list come back to (`open`, `answered`): it stands where it was left, the rows of later portions too — until
+    // 30.12.2026 ≡ opened again put them into its middle by their time, and other rows stood in its place. Else it is seen
+    // from its top (a chip pressed, «New chat», the first answer): every row is seated.
+    function freeze(stands) {
       needsFreeze = false;
       openingAt = 0;
       // The sidebar stands: its seats roll by themselves (`rolling`), an opening takes none anew — the window that comes back
       // keeps the row of the chat open beside it in its place, read or not.
       if (seats && standing()) return;
       const bc = sharesNow();
-      seats = new Map(rows.map((r) => [idOf(r), { tier: tierOf(r, allMark(r, bc)), at: r.at || null }]));
+      seats = seated(rows, (r) => tierOf(r, allMark(r, bc)), stands ? { seats, opening: openingIds() } : null);
     }
     // The window back from the background (the Mac app shown again, the tab of the page come back): «All» takes its order
     // anew — at once if it is on the screen, else when it comes.
@@ -628,7 +661,7 @@
     // answer within OPEN_WAIT_MS (`answered`: what was read elsewhere slides); before the server's first answer — from it.
     function open() {
       if (!answeredOnce) { needsFreeze = true; return; }
-      freeze();
+      freeze(true);
       openingAt = Date.now();
     }
     // A read answered (`commit`): the first answer of the server takes the seats; so does the fresh answer of an opening —
@@ -637,11 +670,11 @@
       if (!(leftAt > 0)) return;
       answeredOnce = true;
       if (!active) return;
-      if (needsFreeze) { freeze(); return; }
+      if (needsFreeze) { freeze(!!seats); return; }
       const o = openingAt;
       if (!o || leftAt < o) return;
       openingAt = 0;
-      if (Date.now() - o <= OPEN_WAIT_MS) freeze();
+      if (Date.now() - o <= OPEN_WAIT_MS) freeze(true);
     }
     // The rows the list shows now: «All» of the column in the order of what waits; else the rule of the chip.
     const rowsNow = () => (allOrdered() ? allNow().rows : shown(rows, filterNow(), cursor, people()));
@@ -1011,10 +1044,37 @@
         el.addEventListener('transitionend', () => { el.style.transition = ''; }, { once: true });
       }
     }
+    // The rows of the list on the screen under its head, for `anchor` (the head lies over what is above the place of the first
+    // row at rest); null — it stands at its first row (it stays at its top, whatever comes there), is not laid out, or is
+    // scrolled by the sidebar (the browser itself keeps its place there: scroll anchoring).
+    const flowRows = () => [...body.querySelectorAll('[data-flow-key]')];
+    function seenNow() {
+      const box = scrollEl === body && body.scrollTop >= 1 ? body.getBoundingClientRect() : null;
+      if (!box || !box.height) return null;
+      const out = [];
+      let head = box.top;
+      for (const [i, el] of flowRows().entries()) {
+        const r = el.getBoundingClientRect();
+        if (!i) head = r.top + body.scrollTop;
+        if (r.bottom <= head + 1) continue;
+        if (r.top >= box.bottom) break;
+        if (!i) return null;
+        out.push({ key: el.dataset.flowKey, y: r.top - box.top });
+      }
+      return out.length ? out : null;
+    }
+    // The list drawn anew or come back to stands on the rows it stood on (30.12.2026; the iPhone's LexRowPlace): a chat that
+    // rose or went above them moves none of them.
+    function standBy(seen) {
+      const rows = seen ? flowRows() : [];
+      const a = anchor(seen, rows.map((el) => el.dataset.flowKey));
+      if (a) body.scrollTop += rows[a.i].getBoundingClientRect().top - body.getBoundingClientRect().top - a.y;
+    }
     function paint() {
       paintHead();
       paintChips();
       const top = body.scrollTop;
+      const seen = seenNow();
       const f = filterNow();
       if (!f || !answer) return;
       const before = placesBefore(f);
@@ -1046,6 +1106,7 @@
       else if (list.children.length) body.appendChild(list);
       else { if (oldList) oldList.remove(); body.appendChild(S.emptyState({ section: 'flow', title: 'No chats here yet.' })); }
       body.scrollTop = top;
+      standBy(seen);
       slide(before);
       markPicked(false);
       // A portion came and the list is still shorter than its place: no scroll will ask for the next one. The place is what
@@ -1411,7 +1472,8 @@
       setActive(on) {
         if (active === !!on) return;
         const top = tops.get(`shown:${selected}`);
-        if (!on) tops.set(`shown:${selected}`, body.scrollTop);
+        const rowsThen = left.get(selected);
+        if (!on) { tops.set(`shown:${selected}`, body.scrollTop); left.set(selected, seenNow()); }
         active = !!on;
         // The list came on the screen: «All» takes its order anew — now, and from the read of its coming (`open`).
         if (active && answer) { open(); dirty = true; }
@@ -1419,7 +1481,7 @@
         if (active && dirty && answer) { dirty = false; paint(); }
         // Coming on: read anew if old; going off reads nothing (the lists that want the answer keep what they have).
         sync(active);
-        if (active && top != null) body.scrollTop = top;
+        if (active && top != null) { body.scrollTop = top; standBy(rowsThen); }
         if (active && picked != null) seek(picked);
       },
       // The one answer of lex_flow for the other lists of the page (wc-messenger.js): want(who, on) — `who` needs the
@@ -1501,7 +1563,7 @@
         // The chat left — closed, or another opened — was read beside the list: the rows take their seats now and it
         // slides down to its place (Gennady 15.12.2026, 21:25; while it is open beside the list it stands). In the sidebar the
         // seats roll by themselves (`rolling`): the row left goes down at the next drawing, this one.
-        if (was != null && picked !== was && answer && active && answeredOnce) { if (!standing()) freeze(); repaint(); }
+        if (was != null && picked !== was && answer && active && answeredOnce) { if (!standing()) freeze(true); repaint(); }
         markPicked(picked !== was);
         // (the sidebar shows the row where it stands: no portion is read to find the chat of a block)
         if (picked != null && picked !== was && !standing()) seek(picked);
@@ -1612,5 +1674,5 @@
   }
 
   // The pure rules, for the check of the part (dev-tools/test-lex-flow.mjs).
-  global.LexFlow = { create, isPeopleSection, merge, shown, chipCount, marked, notices, noticeOf, allMark, shownOf, tierOf, arrange, roll, says, TIER, CALENDAR_KEY, CHIPS: { ALL, WAITING, LEX, PEOPLE }, pullable, noticeMark, peek, peekTurns };
+  global.LexFlow = { create, isPeopleSection, merge, shown, chipCount, marked, notices, noticeOf, allMark, shownOf, tierOf, arrange, isLate, seated, anchor, roll, says, TIER, CALENDAR_KEY, CHIPS: { ALL, WAITING, LEX, PEOPLE }, pullable, noticeMark, peek, peekTurns };
 })(typeof window !== 'undefined' ? window : globalThis);
