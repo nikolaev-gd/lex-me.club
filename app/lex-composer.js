@@ -15,10 +15,14 @@
 //       door, filesGo }
 //       what the field of a chat of this profile has; no profile (the table did not load) — the main chat's.
 //   paint(els, parts) → parts — every part the profile does not give is off (data-profile-off), the rest on:
-//       els = { root (data-chat-kind), presets, mic, voice, newChat (an element or a list) }
+//       els = { root (data-chat-kind), presets, mic, voice, newChat, modelRow (an element or a list) }
 //   plusItems(parts, o) → the items of «+» in their order: o = { attached: { url, label, iconUrl } | null, image(),
-//       file(), model: { label, open(anchor), levels?, effort?, pick?(effort) } | null, anchor, open(url) } — the model is
-//       two rows: «Models» (open) and the model now with its levels as a submenu
+//       file(), model: { label, open(anchor), levels?, effort?, pick?(effort), row? } | null, anchor, open(url) } — the
+//       model is two rows: «Models» (open) and the model now with its levels as a submenu; `row` — the model and its levels
+//       stand in the row under the field (webchat/wc-model-row.js, a computer): «Models» alone
+//   levelRow(levels, now, stay) → the levels that stand as buttons in that row, in their order: «medium» and higher that the
+//       model has, and a lower one only while it is the level now (or `stay` — it was, and the mouse is still on the row)
+//   levelWord(level) → its word there: «X High»
 //   refuseFiles(parts) → null, or the one refusal of an attachment (a choice, a paste, a drop, a send)
 //   dropWords(parts, max) → { takes, title, note } — what the zone of dragged files promises in this chat
 //   holdWays(parts, ways, o) → the ways the held arrow offers, or null: only where the profile has a hold; o.files —
@@ -90,6 +94,7 @@
     each(e.mic, (el) => show(el, ps.mic));
     each(e.voice, (el) => show(el, ps.voice));
     each(e.newChat, (el) => show(el, ps.newChat));
+    each(e.modelRow, (el) => show(el, ps.model));
     return ps;
   }
 
@@ -127,10 +132,12 @@
     // раздумывания. А всё остальное оставим внутри»): «Models» — every model, opened by a press as before; under it the
     // row of the model chosen now, just the model and its level, «Opus 5.5 · high» (23.11.2026). Its levels are a
     // submenu of the card (В7.8 `items`: the mouse 60 ms, →, a press), the tick at the level now; a model with one level
-    // or none has no submenu, and a press on it opens every model.
+    // or none has no submenu, and a press on it opens every model. On a computer both stand in the row under the field
+    // (Gennady, 31.12.2026: «из этой панельки можно будет убрать нижнюю часть… оставить только Models»).
     const tm = ps.model ? x.model : null;
     if (tm) {
       items.push({ label: 'Models', icon: 'grid', onSelect: () => tm.open(x.anchor) });
+      if (tm.row) return items;
       const levels = Array.isArray(tm.levels) && tm.levels.length > 1 && typeof tm.pick === 'function' ? tm.levels : null;
       items.push(levels
         ? { label: tm.label || 'Text model', icon: 'spark',
@@ -139,6 +146,14 @@
     }
     return items;
   }
+
+  // The row under the field (Gennady, 31.12.2026: «Medium, High, X High и Max… понятно, какая из них выбрана»): four levels
+  // he goes between; a lower one, picked in «Models» or on the iPhone, stands there only while it is the level.
+  const LEVEL_WORDS = { none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'X High', max: 'Max' };
+  const ROW_LEVELS = ['medium', 'high', 'xhigh', 'max'];
+  const levelRow = (levels, now, stay) => (Array.isArray(levels) && levels.length > 1 ? levels : [])
+    .filter((l) => ROW_LEVELS.includes(l) || l === now || l === stay);
+  const levelWord = (level) => LEVEL_WORDS[level] || String(level || '');
 
   // The words of the head when files lie in the field: in an order chat what goes without the model is the text alone;
   // in a chat of the folders the files go with it.
@@ -204,5 +219,5 @@
     return { label: NEW_CHAT_LABEL, icon: 'newChat', newChat: true };
   }
 
-  root.LexComposer = { PLUS, FILES_STAY, NO_FILES, NEW_CHAT_LABEL, filesGoWords, filesAloneWords, filesAlone, parts, paint, plusItems, refuseFiles, dropWords, holdWays, sendFace, folded, micWays, newChatWay };
+  root.LexComposer = { PLUS, FILES_STAY, NO_FILES, NEW_CHAT_LABEL, filesGoWords, filesAloneWords, filesAlone, parts, paint, plusItems, levelRow, levelWord, refuseFiles, dropWords, holdWays, sendFace, folded, micWays, newChatWay };
 })(typeof window !== 'undefined' ? window : globalThis);

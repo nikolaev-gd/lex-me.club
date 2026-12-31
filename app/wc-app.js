@@ -8561,6 +8561,7 @@
   // токены API»), формат — model-picker-dropdown.js. provider — the models of one provider only (the model of an
   // agent of the base: Anthropic).
   // o — { levels: false (the models without their levels), lead: { label, selected, onPick() } (a row over the models) }.
+  // o.keepLevel — another model takes the level that stands (the model of the chats, 31.12.2026), not «low».
   function openModelMenu(anchor, selectedId, efforts, onPick, choiceRow, provider, o) {
     const D = global.LexModelPickerDropdown;
     if (!D) return;
@@ -8568,6 +8569,7 @@
     const lead = o && o.lead;
     D.open(anchor, {
       levels: o && o.levels === false ? false : undefined,
+      keepLevel: (o && o.keepLevel && parts[2]) || null,
       extra: (o && o.extra) || null,
       leadRow: lead ? { label: lead.label, isSelected: async () => !!lead.selected, onPick: () => lead.onPick() } : null,
       // the lead row ticked: no model row is ticked
@@ -8596,19 +8598,22 @@
     try { cur = await WcBus.call('WC_TEXT_MODEL', {}); } catch (_) { /* пусто — без галочки */ }
     openModelMenu(anchor, cur.modelId, cur.efforts, async (modelId) => {
       await setTextModel(modelId);
-    }, CLAUDE_ROUTE_ROW);
+    }, CLAUDE_ROUTE_ROW, null, { keepLevel: true });
   }
 
-  // The choice goes to the account and the item of «+» names it at once. No line pops up to confirm it (Gennady,
-  // 05.12.2026: «Вот эту пимпочку — чтобы её не было»): the item itself says the model and its level. A refusal still
-  // says why.
+  // The choice goes to the account and the row under the field (on a phone — the item of «+») names it at once, in the frame
+  // of the press. No line pops up to confirm it (Gennady, 05.12.2026: «Вот эту пимпочку — чтобы её не было»). A refusal puts
+  // back what stood and says why.
+  let textModelPress = 0;   // a read of the choice begun before the last press paints nothing
   async function setTextModel(modelId) {
+    textModelPress += 1;
+    WcModelRow.show(modelId);
     try {
       await WcBus.call('WC_SET_TEXT_MODEL', { modelId });
-      refreshTextModelLabel();
     } catch (err) {
       WcUI.toast(String((err && err.message) || err), { error: true });
     }
+    refreshTextModelLabel();
   }
 
   // The row of the model of «+» (Gennady, 05.12.2026): the mouse on it opens the levels of THIS model at once, the
@@ -8635,14 +8640,16 @@
   // then (WcAttach.accept). Not known yet — it does, as before.
   let textModelSees = true;
   async function refreshTextModelLabel() {
+    const at = textModelPress;
     try {
       const cur = await WcBus.call('WC_TEXT_MODEL', {});
-      if (!cur || !cur.modelId) { textModelLabel = ''; textModelId = ''; textModelSees = true; return; }
+      if (at !== textModelPress) return;
       const R = global.LexModelRegistry;
-      textModelId = cur.modelId;
-      textModelLabel = global.LexAnswerRow.modelLabel(cur.modelId);
-      textModelSees = !R || R.visionSupported(cur.modelId);
+      textModelId = (cur && cur.modelId) || '';
+      textModelLabel = textModelId ? global.LexAnswerRow.modelLabel(textModelId) : '';
+      textModelSees = !textModelId || !R || R.visionSupported(textModelId);
     } catch (_) { textModelLabel = ''; textModelId = ''; textModelSees = true; }
+    WcModelRow.show(textModelId);
   }
 
   // Подписка или токены API (claude_route.sql, 2026-11-18): как идут ходы Геннадия к модели
@@ -10950,6 +10957,7 @@
       // A row of the chat «Сделал Lex»: «↩ Ответить» under it (doneReplyLine).
       doneReply: (t) => doneReplyLine(t),
     });
+    WcModelRow.init({ pick: (modelId) => setTextModel(modelId) });
     refreshTextModelLabel();
     WcStore.subscribe((changes) => {
       if (changes && Object.keys(changes).some((k) => k.indexOf('activeModelId_') === 0)) refreshTextModelLabel();
@@ -11028,7 +11036,8 @@
       attachedPage: () => attachedPage,
       // The model in «+» (Gennady, 05.12.2026): «Models» opens the menu of models by a press; under it the row of the
       // model of the chat — its levels open under the mouse. Everyone sees them, in every chat.
-      textModel: () => Object.assign({ label: textModelLabelNow(), open: pickDefaultModel }, textModelLevels() || {}),
+      // On a computer that row stands under the field instead (31.12.2026, wc-model-row.js): «Models» alone.
+      textModel: () => Object.assign({ label: textModelLabelNow(), open: pickDefaultModel, row: WcModelRow.stands() }, textModelLevels() || {}),
       // Holding the arrow: in an order chat the text goes to the client at once, without the
       // model, or at a time (lex-profi.js sendMenu); other chats have no such ways.
       sendMenu: (text, opts) => (profiChat && !(reply && (reply.editUid || reply.ask)) ? profiChat.sendMenu(text, opts) : null),

@@ -97,6 +97,8 @@
     back: 'M15 18l-6-6 6-6',
     // The mark of an item of a menu that opens a submenu at its side (В7.8).
     chevron: 'M9 6l6 6-6 6',
+    // The mark of a button that opens a menu (В7.174, the model under the field).
+    down: 'M6 9l6 6 6-6',
     // The field of a menu that searches (В7.8 `field.search`, «Add block» of the board): the magnifier.
     search: 'M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM20 20l-4-4',
     // The positions of a kind of notification (the menu of the screen Notifications, 2026-11-22), the drawings of

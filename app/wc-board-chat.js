@@ -1449,7 +1449,7 @@
       const box = make('div', 'lex-live-wait lex-live-copy');
       // what the frame's root holds of its own (wc-app.js watchBarHeights: no bar over a chat in a tile, a field of one line)
       box.style.setProperty('--wc-topbar-h', '0px');
-      box.style.setProperty('--wc-composer-h', '56px');
+      box.style.setProperty('--wc-composer-h', `${56 + global.WcModelRow.height()}px`);
       const main = make('div', `wc-main${lex ? '' : ' is-profi-chat'}`);
       const thread = make('div', 'wc-thread');
       thread.setAttribute('aria-hidden', 'true');
@@ -1464,7 +1464,7 @@
       // «Ждёт тебя» has no field (an answer is typed in its card): its copy has none either, the frame lays the screen over it.
       const waits = ref.chatKey === WAITING_KEY;
       const wrap = make('div', 'wc-composer-wrap');
-      if (!waits) wrap.appendChild(fieldCopy(lex, ref.chatKey || null));
+      if (!waits) wrap.append(fieldCopy(lex, ref.chatKey || null), global.WcModelRow.copy());
       main.append(thread, wrap);
       box.appendChild(main);
       // A press on the copy puts the cursor into its field at once: what is typed from the press on stands there and goes

@@ -1426,6 +1426,19 @@
   // Пишется тем же словом, что стоит пунктом в меню ступеней, чтобы надпись и
   // меню читались одинаково. Одна на все такие кнопки (Text models, Subtitle
   // cleanup, Action modes), чтобы надписи не разъехались.
+  // The level a model takes when it replaces another in a choice (Gennady 31.12.2026: «не сбрасывается, а остаётся тот,
+  // который был»): the level that stood; a model without it — its nearest one below, else its lowest. No level stood —
+  // the model's own first level.
+  const LEVEL_ORDER = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+  function levelFor(apiModel, stood) {
+    const has = global.LexModelRegistry.effortSupport[apiModel] || [];
+    if (!has.length) return 'none';
+    if (has.includes(stood)) return stood;
+    const at = LEVEL_ORDER.indexOf(stood);
+    if (at < 0) return global.LexModelRegistry.defaultEffort[apiModel] || has[0];
+    return has.filter((l) => LEVEL_ORDER.indexOf(l) <= at).pop() || has[0];
+  }
+
   function modelEffortLabel(apiModel, effort) {
     const label = labelForModel(apiModel);
     return effort ? label + ' · ' + effort : label;
@@ -1850,6 +1863,7 @@
     models: LEX_MODELS,
     labelForModel,
     modelEffortLabel,
+    levelFor,
     modelId,
     // pre-built derived tables (computed once at load)
     modelRegistry: builtModelRegistry,

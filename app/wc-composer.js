@@ -345,6 +345,7 @@
     elForm.classList.toggle('is-locked', locked);
     if (elMic) elMic.disabled = locked;
     if (elPlus) elPlus.disabled = locked;
+    global.WcModelRow.lock(locked);
 
     // While Lex answers the button is Stop only over an empty field: with words in it, it sends — the message waits on
     // the server for the turn's next step (chat_queue.sql, «as in Claude Code», 05.12.2026).
@@ -1647,6 +1648,7 @@
         root: elForm ? elForm.closest('.wc-main') : null,
         mic: elMic, voice: elVoice,
         newChat: document.getElementById('wc-new-chat'),
+        modelRow: document.getElementById('wc-model-row'),
       }, parts);
       if (elSend) syncButton();
     },

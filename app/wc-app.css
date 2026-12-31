@@ -563,7 +563,8 @@ html[data-lex-embed-wait] .wc-thread, html[data-lex-embed-wait] .wc-composer-wra
 :is(html[data-lex-embed], .lex-live-copy) .wc-thread .wc-turns { padding-top: 8px; padding-left: 16px; padding-right: 16px; padding-bottom: 0; }
 /* The feed ends 68 over the bottom of the chat (В7.140, the render's padding 0 16 68, 08.12.2026): its last message (with
  * the place of its row of actions under it, В7.78, where a mouse has it) and its 8, the tail 12, then the band of the field
- * (6 + 44 + 6) less 8 — 68 with the field of one line, 18 over the field, more as the field grows (--wc-composer-h). */
+ * (6 + 44 + 6) less 8 — 68 with the field of one line, 18 over the field, more as the field grows and by the 38 of the row
+ * of the model under it (В7.174; --wc-composer-h). */
 :is(html[data-lex-embed], .lex-live-copy) .wc-thread { padding-bottom: calc(var(--wc-composer-h, 56px) - 8px); }
 /* The feed of a chat tile runs from the top of the tile under its head (В7.101, В7.140) and on under its field, where it
  * fades into the chat's ground; the bottom follows the band's height (--wc-composer-h, watchBarHeights) as the field
@@ -2114,6 +2115,64 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   opacity: 1;
   pointer-events: auto;
 }
+
+/* ── The row under the field: the model and its levels of thinking (STANDARD.md В7.174; webchat/wc-model-row.js) ─────────
+ * Gennady, 31.12.2026. A computer only (a mouse): 6 under the field, 32 high, 6 over the edge of the chat — the zone of a
+ * button is 44, from the field to the edge. Its place stands from the first frame, before the model is known. Buttons with
+ * no frame, as the row under the field of Claude: five frames under a field without one would outshout it (the one way it
+ * goes past В5). Bright — what is in force now: the model, the level picked (on --bg-active); the rest --fg-muted. */
+.wc-model-row { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  .wc-model-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    height: 32px;
+    max-width: var(--lex-lane);
+    margin: 6px auto 0;
+  }
+}
+/* A talk by voice has a model of its own: no row under its buttons. */
+.wc-root.is-voice .wc-model-row { display: none; }
+.wc-model-levels { flex: none; display: flex; align-items: center; gap: 2px; margin-left: 8px; }
+.wc-model-btn {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.wc-model-btn::before { content: ''; position: absolute; inset: -6px 0; }
+.wc-model-btn:hover, .wc-model-btn[aria-expanded="true"] { background: var(--bg-hover); color: var(--fg); }
+.wc-model-btn.is-on { background: var(--bg-active); color: var(--fg); }
+.wc-model-btn.is-model { color: var(--fg); }
+.wc-model-btn:is(.is-model, .is-fold) { padding-right: 8px; }
+.wc-model-btn svg { flex: none; width: 16px; height: 16px; fill: none; stroke: var(--fg-muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* What does not stand now is laid out unseen: its width decides whether it may stand (wc-model-row.js fit). */
+.wc-model-row:not(.is-folded) .is-fold, .wc-model-row.is-folded .wc-model-levels, .wc-model-row.is-tiny .is-model {
+  position: absolute; left: 0; visibility: hidden; pointer-events: none;
+}
+.wc-model-row.is-folded:not(.is-tiny) .is-fold { margin-left: 2px; }
+.wc-model-row.is-plain :is(.wc-model-levels, .is-fold) { display: none; }
+.wc-model-row.is-unknown > * { visibility: hidden; }
+.wc-model-row.is-locked { opacity: .5; }
+.wc-model-row.is-locked .wc-model-btn { cursor: default; pointer-events: none; }
+.lex-live-copy .wc-model-row { pointer-events: none; }
 
 .wc-composer-note {
   max-width: var(--lex-lane);

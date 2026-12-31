@@ -7,7 +7,8 @@
 // one supported effort opens a submenu to the side listing the efforts. Only
 // the selected model's level carries a checkmark; another model's levels are
 // bare. Clicking the selected model's row keeps its level; clicking another
-// model's row takes «low» (Gennady, 23.11.2026). The provider of the selected
+// model's row takes «low» (Gennady, 23.11.2026) — or, for the model of the chats of
+// the page (`keepLevel`), the level that stood (Gennady, 31.12.2026). The provider of the selected
 // model stands first and open; the other providers are folded into rows with
 // a submenu of their models — the same rule as `ModelMenuItems` on the iPhone.
 //
@@ -325,7 +326,8 @@
     // One model row at `level` (0 — in `container`, 1 — in a folded provider's submenu).
     // The levels submenu ticks a level only at the selected model; another model's levels are
     // bare (Gennady, 23.11.2026). A press on the row itself: the selected model keeps its level,
-    // another model takes «low» (its lowest level when it has no «low»).
+    // another model takes «low» (its lowest level when it has no «low»); with opts.keepLevel — the level now — it takes
+    // that one (LexModelRegistry.levelFor).
     // opts.levels === false — the models alone, no levels (the screen of a job of an agent, 02.12.2026: its level is a
     // row of its own): no submenu, onPick gets the effort ''.
     // bare — a model outside the registry (opts.extra): no levels whatever opts.levels says.
@@ -337,7 +339,7 @@
       const row = rowWith('ytvocab-model-picker-row', m.label, selected, supported.length > 1);
       let resolvedEffort = null;
       async function effortOfRow() {
-        if (!selected) return defaultPickEffort(supported);
+        if (!selected) return opts.keepLevel ? ModelRegistry.levelFor(m.apiModel, opts.keepLevel) : defaultPickEffort(supported);
         if (resolvedEffort == null) resolvedEffort = await resolveEffort(m.apiModel, opts);
         return resolvedEffort;
       }
@@ -527,6 +529,7 @@
       selected: opts.selected,
       provider: opts.provider,
       levels: opts.levels,
+      keepLevel: opts.keepLevel || null,
       extra: opts.extra || null,
       leadRow: opts.leadRow
         ? { ...opts.leadRow, onPick: () => { closeActive(); opts.leadRow.onPick(); } }
@@ -643,6 +646,7 @@
         getEffort: config.getEffort,
         onPick: config.onPick,
         levels: config.levels,
+        keepLevel: config.keepLevel || null,
         extra: config.extra || null,
         side: !!(openOpts && openOpts.side),
       });
