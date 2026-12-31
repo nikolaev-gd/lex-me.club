@@ -172,7 +172,7 @@
       // «Delete for everyone» while the message may be edited: 7 days (the page of Max, canDelete «all»; edit-timeout)
       delete: { windowS: 7 * 24 * 60 * 60, uid: '^profi:max:-?[0-9]+:[0-9]+$' },
       quotePart: false,
-      voiceSend: false,
+      voiceSend: true,
     },
     profi: {
       prefix: 'profi:profi:',
@@ -254,7 +254,7 @@
     ['quotesPart', 'sms', false],
     ['sendsVoice', 'telegram', true],
     ['sendsVoice', 'whatsapp', true],
-    ['sendsVoice', 'max', false],
+    ['sendsVoice', 'max', true],
     ['sendsVoice', 'gmail', false],
     ['sendsVoice', 'profi', false],
     ['sendsVoice', '', false],

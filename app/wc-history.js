@@ -1067,7 +1067,7 @@
   // duration}. opts: { opId, quoteUid, quoteText, quoteOffset, sendAt, began, text, file } — Retry passes the opId and the file of the failed try back
   // (the error carries them: err.opId, err.file), so the recording is not uploaded again and the press does not go
   // twice (one send per opId). A refusal comes as the error with the server's words («Voice messages can't be sent to
-  // Max yet…»); a recording that did not upload — err.upload = true. Call it only on Gennady's own press of Send.
+  // Profi.ru yet…»); a recording that did not upload — err.upload = true. Call it only on Gennady's own press of Send.
   async function folderSendVoice(chatKey, blob, durationSec, opts) {
     const o = opts || {};
     if (!isPersonSendKey(chatKey)) throw new Error('A voice message goes only from a chat of a person.');
