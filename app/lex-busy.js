@@ -947,7 +947,10 @@
   //
   // How long the words take, by the seconds of the recording: a little over what three of four of Gennady's own took (51
   // dictations into Lex, 24–31.12.2026). dev-tools/test-lex-busy.mjs holds it equal to LexSendRing.expected.
-  function sendRingTime(seconds) {
+  // `quick` — Real-time transcribe: his words are written while he speaks, and the last of them come in a moment however long he spoke
+  // (the iPhone's LexSendRing.quick).
+  function sendRingTime(seconds, quick) {
+    if (quick) return 0.45;
     const s = Math.max(0, Number(seconds) || 0);
     const { min, max } = Math;
     return 0.7 + 0.05 * min(s, 10) + 0.015 * min(max(s - 10, 0), 230) + 0.01 * max(s - 240, 0);
@@ -959,7 +962,7 @@
   const RING_RUN = 'cubic-bezier(.2,.55,.45,1)';
   const RING_OUT = 'cubic-bezier(.22,.9,.3,1)';
   const RING_SHUT = 'cubic-bezier(.3,0,.2,1)';
-  // sendRing(slot, { filled }) → { go(seconds), end(sent), off(), isOn() } — over the round button of `slot`. filled() — the
+  // sendRing(slot, { filled }) → { go(seconds, quick), end(sent), off(), isOn() } — over the round button of `slot`. filled() — the
   // button under it is a filled circle by the end (Stop of the answer, the arrow again): only the mark changes then, else the
   // circle goes first and the mark under it comes after it (the slot wears `is-ringing` until then).
   function sendRing(slot, o) {
@@ -1001,13 +1004,13 @@
       el.hidden = true;
       slot.classList.remove('is-ringing');
     }
-    function go(seconds) {
+    function go(seconds, quick) {
       off();
       going = true;
       still = !!(global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches);
       el.hidden = false;
       slot.classList.add('is-ringing');
-      const until = sendRingTime(seconds) * 1000;
+      const until = sendRingTime(seconds, quick) * 1000;
       const all = until + RING_CREEP_MS;
       move(arrow, still ? [{ opacity: 1 }, { opacity: 0 }] : [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.4)' }], 140, RING_OUT);
       move(arc, [{ opacity: 0 }, { opacity: 1 }], 50);

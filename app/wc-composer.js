@@ -780,6 +780,7 @@
       // Dictation cancelled (cancelRecording: the field over a dimmed screen closed, В7.64): the microphone is let go,
       // nothing goes to the recognizer and nothing lands in the field.
       if (rec.__cancelled) { stream.getTracks().forEach((t) => t.stop()); syncButton(); return; }
+      const line = words ? words.finish() : null;   // the live recognizer says its last words from this moment, not after the file is made
       // The tracks are released before the network call, not after: a
       // microphone that stays open shows a recording dot for as long as the
       // transcription takes, which reads as "still listening".
@@ -788,7 +789,7 @@
       const blob = new Blob(myChunks, { type: rec.mimeType || 'audio/webm' });
       const cap = capture();
       if (blob.size < cap.minBlobBytes || durationMs < cap.minDurationMs) { if (tape) tape.end(); syncButton(); doneWith(false); return; }
-      doneWith(await transcribe(blob, durationMs, myHome, tape));
+      doneWith(await transcribe(blob, durationMs, myHome, tape, line, words && words.writes() ? 'hole' : 'ordinary'));
     };
     rec.start();
     const asking = tape && !route.wavRate ? setInterval(() => {
@@ -935,6 +936,7 @@
         if (busy() || locked) return;
         if (w.way === 'voice') { startVoice(); return; }
         if (Words) Words.realTime(w.way === 'live');
+        if (w.way === 'live' && global.WcDirect) global.WcDirect.ready().then((d) => d.warm()).catch(() => {});   // the way straight to its recognizer, for the presses to come
         startRecording();
       },
     }]).filter(Boolean), { label: 'Microphone', onClose: () => { micMenuClosedAt = performance.now(); micMenu = null; } });
@@ -1041,8 +1043,9 @@
       onStop: stopPressed,
       onSend: sendRecording,
       onLayout: () => { autoGrow(); },
-      // The recording is over: the draft stands until the clean words come (rec.__done); no recorder got that far — it goes now.
-      onOff: () => { const w = liveWords; if (!w) return; w.stop(); if (!w.waits) w.end(); },
+      // The recording is over: its words stand until its text is in the field (rec.__done: transcribe asks them for it first); no recorder
+      // got that far — they go now.
+      onOff: () => { const w = liveWords; if (!w) return; w.freeze(); if (!w.waits) w.end(); },
       // No words until Stop (Gennady 14.12.2026): he dictates to Lex up to half an hour and needs the text only to edit
       // it or to send it to a person. The windows of the extension (dictation.js) keep the words growing over the bar.
       hideText: true,
@@ -1104,10 +1107,10 @@
   let ring = null;
   let ringKey = null;
   let ringBack = 0;
-  function ringGo(seconds) {
+  function ringGo(seconds, quick) {
     if (!ring) ring = global.LexBusy.sendRing(elSend.parentElement, { filled: () => elSend.dataset.off === '0' });
     ringKey = fieldKeyNow();
-    ring.go(seconds);
+    ring.go(seconds, quick);
     clearTimeout(ringBack);
     if (streaming) ringBack = setTimeout(() => ring.end(false), ANSWER_WAIT_MS);
   }
@@ -1130,7 +1133,7 @@
     // chat, the words are not this field's: it shows what it holds at once.
     const bar = dictBar();
     if (!away) bar.holdQuiet();
-    ringGo(bar.seconds());
+    ringGo(bar.seconds(), !!(liveWords && liveWords.ready()));   // his words are written already: a short ring, however long he spoke
     try {
       const done = stopRecording();
       placed = await (wasLive
@@ -1293,12 +1296,37 @@
     toast('The words of a recording kept offline are in its chat’s field.');
   }
 
-  async function transcribe(blob, durationMs, home, tape) {
+  // Real-time transcribe (Gennady 31.12.2026): his words were written while he spoke; `line` — LexLiveWords.finish: a promise of the whole
+  // text, null in it — there is a hole. The last words come in 0.2 s, 0.5 at the worst; later than LINE_WAIT_MS the ordinary recognizer is
+  // asked as well, and the first whole text is the text. The iPhone: LiveDictation+AfterStop.swift.
+  const LINE_WAIT_MS = 600;
+  const LATE = Symbol('late');
+  const firstText = (line, asked) => new Promise((resolve, reject) => {
+    line.then((said) => { if (typeof said === 'string') resolve(said); });
+    asked.then(resolve, (err) => { line.then((said) => (typeof said === 'string' ? resolve(said) : reject(err))); });
+  });
+  // From Stop or the arrow to the words, the time Gennady counts by (31.12.2026), in the watch of speed: «live» — the live recognizer had
+  // written them, «hole» — it had not the whole, or was late, and the ordinary one was asked, «ordinary» — the mode «Transcribe»; with the seconds of the
+  // recording. The iPhone: LexSpeed.said.
+  function timed(at, how, durationMs, ok) {
+    const speed = global.LexBusy && global.LexBusy.speed;
+    if (!speed || !speed.act) return;
+    const a = speed.act('dictation', { at }), why = `${how} ${Math.floor(durationMs / 1000)}`;
+    if (ok) a.fresh(true, why, performance.now()); else a.fail(why);
+  }
+  async function transcribe(blob, durationMs, home, tape, line, mode) {
+    const pressedAt = performance.now();
     // Кнопку не трогает: запись кончилась на «стоп», и доезжающий текст —
     // забота сервера и поля, а не кнопки.
     const requestId = newRequestId();
     const grower = makeGrower(home);
     const Kept = global.WcDictationKept;
+    const soon = line ? await Promise.race([line, new Promise((r) => setTimeout(() => r(LATE), LINE_WAIT_MS))]) : null;
+    if (typeof soon === 'string') {
+      if (tape) tape.end();   // the text is here: nothing of the sound is kept
+      if (soon) { grower.finish(soon); timed(pressedAt, 'live', durationMs, true); } else grower.forget();
+      return !!soon;
+    }
     // Подписка заводится ДО отправки и снимается в любом исходе: иначе она
     // пережила бы свой запрос и дописывала бы в поле чужие куски.
     const unsub = WcBus.subscribe((msg) => {
@@ -1308,13 +1336,16 @@
     try {
       // The recording stays in this browser until its words are here (wc-dictation-kept.js).
       const rec = { get key() { return home.key; }, durationMs, blob, tape };
-      const text = await (Kept ? Kept.hold(rec, (r) => wordsOf(r, requestId)) : wordsOf(rec, requestId));
+      const ask = (r) => (soon === LATE ? firstText(line, wordsOf(r, requestId)) : wordsOf(r, requestId));
+      const text = await (Kept ? Kept.hold(rec, ask) : ask(rec));
       if (!text) return false;   // silence: nothing shown (12.12.2026)
       // Не затирает набранное: рос текст — итог встаёт на его место; не рос —
       // дописывается к набранному через пробел.
       grower.finish(text);
+      timed(pressedAt, mode, durationMs, true);
       return true;
     } catch (err) {
+      timed(pressedAt, mode, durationMs, false);
       // «Сервис занят» уже сказан словами целиком — без приставки.
       const why = err && err.lexBusy ? err.message : 'Could not transcribe: ' + ((err && err.message) || err);
       toast(!Kept || (err && err.lexNotKept) ? why : Kept.offline(err) && !(err && err.lexSignIn)

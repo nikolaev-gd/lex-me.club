@@ -1344,6 +1344,9 @@
       const dict = await readDictationKnobs().catch(() => ({ model: null, knobs: {} }));
       const route = await global.LexDictationCatalog.route(dict.model, global.LexModelRegistry.defaultDictationModel);
       const out = route.ok ? [{ kind: route.live ? 'dictation-live' : 'dictation', body: { model: route.model, knobs: dict.knobs || {} } }] : [];
+      // Real-time transcribe: the live recognizer beside the file one, by the body its line sends (wc-composer.js, words.listen).
+      const words = global.LexLiveWords, twin = route.ok && !route.live && words && words.realTime() ? words.twin(route.model) : null;
+      if (twin) out.push({ kind: 'dictation-live', body: { model: twin, knobs: dict.knobs || {} } });
       // The agent Scribe on the Mac (wc-mac-dictation.js): its own recognizer and knobs, from the agent's settings —
       // the press of right Cmd+Space sends that body, not the chat microphone's.
       try {

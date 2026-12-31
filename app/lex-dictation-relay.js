@@ -195,6 +195,11 @@
             if (!(m.direct === true && !entry.live)) emit({ type: 'LEX_DICTATION_LIVE_ERROR', message: m.message, status: m.status });
             return;
           }
+          // The words after «договорил», ahead of their bill: whoever pressed Stop has them now, the socket stays for the bill (finish).
+          if (m.type === 'said') {
+            if (entry.finish) { const f = entry.finish; entry.finish = null; entry.over = true; f({ ok: true, text: m.text || '', whole: m.whole === true, bill: 'later' }); }
+            return;
+          }
           if (m.type === 'final') {
             clearTimeout(giveUp);
             // Цена приезжает и когда человек договорил, и когда он исчез, —
@@ -204,8 +209,10 @@
             }
             if (entry.finish) {
               const f = entry.finish; entry.finish = null; entry.over = true;
-              f({ ok: true, text: m.text || '', billedUsd: m.billedCostUsd });
-            } else if (!entry.over) {
+              f({ ok: true, text: m.text || '', billedUsd: m.billedCostUsd, whole: m.whole === true });
+            } else if (entry.over) {
+              try { ws.close(); } catch (_) { /* closing already */ }
+            } else {
               // Итог без «договорил» — сессию закончил сервер.
               entry.ended = { billedUsd: m.billedCostUsd };
               tellEnded(m.text || '', m.reason || 'server');
@@ -302,12 +309,13 @@
         let timer = null;
         const done = (r) => { if (timer) clearTimeout(timer); resolve(r); };
         e.finish = done;
-        try { e.ws.send(JSON.stringify({ type: verb === 'abort' ? 'abort' : 'stop' })); }
+        try { e.ws.send(JSON.stringify(verb === 'abort' ? { type: 'abort' } : { type: 'stop', wordAt: Number(msg && msg.wordAt) || 0 })); }
         catch (_) { e.finish = null; done({ ok: false, error: 'send failed' }); return; }
         timer = setTimeout(() => { if (e.finish === done) { e.finish = null; done({ ok: false, error: 'timeout' }); } }, FINISH_TIMEOUT_MS);
       });
       e.over = true;
-      try { e.ws.close(); } catch (_) {}
+      if (answer.bill === 'later') setTimeout(() => { try { e.ws.close(); } catch (_) { /* closed with its bill */ } }, FINISH_TIMEOUT_MS);
+      else { try { e.ws.close(); } catch (_) { /* closing already */ } }
       if (sessions.get(requestId) === e) sessions.delete(requestId);
       return answer;
     }

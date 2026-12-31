@@ -2,9 +2,12 @@
 // while it is said, behind an arrow over Stop (Gennady 30.12.2026, the canvas «Диктовка Lex: слова по ходу речи», boards D and E;
 // STANDARD.md В7.173; docs/spec/30-voice-zapis.md). The iPhone's twin: LiveWords.swift and Parts/LiveWordsPanel.swift.
 //
-// The mode is not a recognizer: the recording is the ordinary one and its words come after Stop from the file recognizer.
-// Here a live recognizer listens beside it (LexDictationLive.createChain) and what it hears is a draft for the eye: shown
-// in the panel at the top of the box, never written into the field. Its line may break — the recording does not notice.
+// The recording is the ordinary one in both modes, its sound goes onto the disk whole. Here a live recognizer listens beside it
+// (LexDictationLive.createChain) and its words stand in the panel at the top of the box while he speaks. Since 31.12.2026 they are the
+// text too (Gennady: «сразу идёт простая транскрибация… а потом сразу же за ним он её умной делает»; «давай Google подключим новый»): a
+// recognizer whose row of the catalog has the mark `realTime` writes the recording, and Stop or the arrow waits for its last words alone
+// (finish). Anything missing in them — a broken line, a recording longer than one session of it (ten minutes), a recognizer that fell
+// silent — and the whole sound goes to the file recognizer as in the ordinary mode. Words of a recognizer with no mark stay a draft.
 //
 //   realTime([on])   the mode picked at the microphone, this device's (localStorage); with a value — picks it
 //   begin(box)       a real-time recording begins: the arrow stands → {
@@ -12,13 +15,20 @@
 //     listen({ stream, model, knobs, transport })  the line to the live recognizer rises
 //     text(s)          the words, when the recording's own recognizer is a live one
 //     show(yes)        the chat of the recording is on the screen
-//     stop()           Stop: nobody listens, the draft stands until the clean words come
+//     writes()         its words are the text of the recording
+//     ready()          …and nothing is missing in them so far: the arrow has a short ring then
+//     freeze()         Stop is pressed: the words on the screen stand as they are, the end of the sound is still heard
+//     finish()         the sound is over → a promise of the whole text; null, here or in it, — it has a hole: ask the ordinary recognizer for
+//                      all of it; '' — nobody spoke
+//     stop()           nobody listens any more
 //     end()            the clean words are in the field, or there are none: the arrow and the panel go }
 // One stop: closed or open. Open it is as tall as its text and grows with it, a line at a time, to ten lines — never a line of
 // empty ground (Gennady 30.12.2026, board E: «свайп наверх и постепенно заполняется»).
 //
 //   opens(...)       does a pull leave the panel open — the rule of the iPhone's LiveWords.opens
-//   twin(model)      the live recognizer beside a file one: its «-Streaming» sister in the catalog, else the first live one
+//   twin(model)      the live recognizer beside a file one: the one with the mark `realTime`; a catalog with none — the «-Streaming»
+//                    sister of the file one, else the first live one: a draft for the eye
+//   tidy, shrank, voiceGate  the rules of a whole text, the iPhone's LiveSaid.swift to the letter (dev-tools/test-live-words-rules.sh)
 (function (global) {
   'use strict';
 
@@ -36,9 +46,83 @@
     } catch (_) { return false; }
   }
 
+  const marked = (model) => {
+    const C = global.LexDictationCatalog;
+    try { return !!(C && C.fields && C.fields(model).realTime); } catch (_) { return false; }
+  };
+
+  // A recording begins with a capital letter, as the ordinary recognizer writes it: the new Google begins 5 of 73 with a small one, when he
+  // starts in the middle of a thought. A word like «iPhone» keeps its own.
+  function tidy(said) {
+    const s = String(said || '').trim();
+    const m = /[\p{L}\p{N}]/u.exec(s);
+    if (!m || !/\p{Ll}/u.test(m[0])) return s;
+    const i = m.index, next = s.slice(i + m[0].length);
+    if (/^\p{Lu}/u.test(next)) return s;
+    return s.slice(0, i) + m[0].toUpperCase() + next;
+  }
+
+  // The recognizer took words back at the end: its text is much shorter than what stood on the screen. The new Google writes a phrase said
+  // seven times over once (01.01.2027: 591 letters of its guess, 82 of its text). In 144 runs of his recordings: never.
+  const shrank = (letters, most) => most - letters >= 30 && letters < 0.8 * most;
+
+  // What the device hears beside the recognizer: is there a voice, and were its words written. Fitted on 73 recordings of his, 146 runs
+  // (31.12.2026): 92 of 100 pieces of speech are heard as a voice, 7 of 100 pieces of the silence after it.
+  const GATE = Object.freeze({
+    above: 12, least: -50,      // a voice is so much louder than the quiet of the place, and never fainter, dB
+    rise: 1,                    // the quiet begins as the first piece is loud, goes down with the sound at once and up by so much a second
+    window: 4, most: 0.6,       // a voice for most of so many seconds after the first words and not a word changed — the recognizer fell silent
+    half: 0.5, word: 0.3, some: 0.12,   // so much of a voice in half a second is a word; so little at the very end may be the start of one
+  });
+  function voiceGate() {
+    let quiet = null, clock = 0, toldAt = null, last = [], voiceAt = 0, word = 0;
+    const sum = (seconds) => {
+      let back = 0, voice = 0;
+      for (let i = last.length - 1; i >= 0 && back < seconds; i -= 1) { back += last[i].dt; if (last[i].voice) voice += last[i].dt; }
+      return voice;
+    };
+    const g = {
+      fellSilent: false,
+      // A frame (Float32, 1 — full): heard by parts of about 64 ms, whatever the size it comes in — a knock is one of them.
+      frame(f, rate) {
+        const parts = Math.max(1, Math.round(f.length / rate / 0.064));
+        for (let k = 0; k < parts; k += 1) {
+          const a = Math.floor(f.length * k / parts), b = Math.floor(f.length * (k + 1) / parts);
+          g.hear(level(f.subarray(a, b)), (b - a) / rate);
+        }
+      },
+      hear(db, dt) {
+        const was = quiet === null ? Math.min(-30, db) : quiet;
+        quiet = db < was ? Math.max(-75, db) : was + GATE.rise * dt;
+        const voice = db > Math.max(quiet + GATE.above, GATE.least);
+        clock += dt;
+        if (voice) voiceAt = clock;
+        last.push({ dt, voice });
+        let held = last.reduce((n, p) => n + p.dt, 0);
+        while (last.length && held - last[0].dt >= GATE.window) { held -= last[0].dt; last.shift(); }
+        if (toldAt !== null && clock - toldAt >= GATE.window && sum(GATE.window) >= GATE.window * GATE.most) g.fellSilent = true;
+        if (voice && sum(GATE.half) >= GATE.word) word = clock;
+      },
+      // The words on the screen changed: from here a voice with no words counts.
+      told() { toldAt = clock; },
+      // Where in the sound the last word ended, seconds from its start: a word's length of a voice, or anything like one at the very end.
+      // 0 — nobody spoke. The recognizer must have heard to this place, or its text has not the whole of it.
+      wordAt: () => (sum(GATE.half) >= GATE.some ? voiceAt : word),
+    };
+    return g;
+  }
+  // The loudness of a piece, dB.
+  function level(piece) {
+    let sum = 0;
+    for (let i = 0; i < piece.length; i += 1) sum += piece[i] * piece[i];
+    return Math.max(-90, 10 * Math.log10(Math.max(1e-9, sum / Math.max(1, piece.length))));
+  }
+
   function twin(model) {
     const C = global.LexDictationCatalog;
     if (!C || typeof C.isLive !== 'function') return null;
+    const own = C.options().find((m) => C.isLive(m) && marked(m));
+    if (own) return own;
     if (C.isLive(model + '-Streaming')) return model + '-Streaming';
     return C.options().find((m) => C.isLive(m)) || null;
   }
@@ -71,6 +155,8 @@
     let h = 0, v = 0, to = 0, raf = 0, last = 0, open = false, tall = 0;
     let shown = true, stopped = false, over = false, heard = false, lost = false;
     let chain = null, mine = null, first = null, drag = null, pinned = true;
+    let writes = false, ear = null, finished = false;
+    const gate = voiceGate();
     const D = global.LexDictationLive;
 
     const line = () => parseFloat(getComputedStyle(words).lineHeight) || 22;
@@ -183,8 +269,10 @@
     const sized = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { place(); if (words.offsetHeight !== tall) grow(); }) : null;
     if (sized) sized.observe(box);
 
+    let told = '', most = 0;
     function say(s) {
-      const t = String(s || '');
+      const t = tidy(s);
+      if (t !== told) { told = t; most = Math.max(most, t.length); gate.told(); }
       if (stopped || over) return;
       if (t) { heard = true; lost = false; }
       const text = t || (heard ? '' : lost ? LOST : HEARS);
@@ -194,7 +282,13 @@
     function quiet() {
       if (chain) { chain.stop(); chain = null; }
       if (first) { first.close(); first = null; }
+      if (ear) { ear.close(); ear = null; }
       mine = null;
+    }
+    function freeze() {
+      if (stopped) return;
+      stopped = true; drag = null; grip.hidden = true;
+      if (!heard) { open = false; settle(0, 0); } else if (open && h !== full()) settle(full(), 0);   // nothing was heard: nothing to wait with
     }
     function remove() {
       if (raf) global.cancelAnimationFrame(raf);
@@ -215,9 +309,16 @@
     global.requestAnimationFrame(() => { place(); if (!reduced()) grip.classList.add('is-nodding'); });
 
     return {
-      hear(cap) { if (cap && cap.tee && !stopped) { mine = cap; first = cap.tee(); } },
+      hear(cap) {
+        if (!cap || !cap.tee || stopped) return;
+        mine = cap;
+        first = cap.tee();
+        ear = cap.tee();
+        ear.take((f) => gate.frame(f, cap.rate));
+      },
       listen({ stream, model, knobs, transport }) {
         if (stopped || over || !D || !model) { quiet(); return; }
+        writes = marked(model);
         chain = D.createChain({
           transport,
           patient: true,
@@ -243,11 +344,22 @@
         paint();
         if (shown) place();
       },
-      stop() {
-        if (stopped) return;
-        stopped = true; drag = null; grip.hidden = true; quiet();
-        if (!heard) { open = false; settle(0, 0); } else if (open && h !== full()) settle(full(), 0);   // nothing was heard: nothing to wait with
+      writes: () => writes,
+      ready: () => writes && !!chain && !gate.fellSilent && chain.intact(),
+      freeze,
+      finish() {
+        freeze();
+        if (finished) return null;
+        finished = true;
+        if (!writes || !chain || gate.fellSilent) { quiet(); return null; }
+        const wordAt = gate.wordAt();
+        return chain.finish({ wordAt }).then((said) => {
+          if (said == null) return null;
+          const t = tidy(said);
+          return (!t && wordAt > 0) || shrank(t.length, most) ? null : t;
+        }).catch(() => null);
       },
+      stop() { freeze(); quiet(); },
       end() {
         if (over) return;
         this.stop();
@@ -260,5 +372,5 @@
     };
   }
 
-  global.LexLiveWords = Object.freeze({ realTime, begin, opens, twin, KEY, LOST, HEARS });
+  global.LexLiveWords = Object.freeze({ realTime, begin, opens, twin, tidy, shrank, voiceGate, KEY, LOST, HEARS });
 })(typeof self !== 'undefined' ? self : globalThis);

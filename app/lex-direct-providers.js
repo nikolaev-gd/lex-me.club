@@ -275,7 +275,22 @@
   // ── Live dictation (_shared/live-dictation-providers.ts readFrame and the
   //    segment rules of dictation-live/index.ts) ───────────────────────────
 
-  const VOICED_WAIT_MS = 350;
+  // The end of a live line — the server's rule to the letter (_shared/live-line-end.ts): nothing is left to wait for when no segment is
+  // open and no word sounded after the place the provider has heard to. → nothing of the sound is missing in the text.
+  const WORD_OPENS_MS = 350;
+  async function lineEnd(o) {
+    const since = Date.now();
+    let opensBy = since + (o.soundSec - o.wordAt < 0.5 ? WORD_OPENS_MS : 0);
+    for (;;) {
+      if (!o.alive()) return false;
+      const open = o.segmentOpen();
+      if (!open && o.wordAt <= o.heardTo() + 0.1) return true;
+      if (open) opensBy = Date.now() + WORD_OPENS_MS;   // it may close before the word: the word's own segment comes after it
+      const left = Math.min(since + o.finalWaitMs, open ? Infinity : opensBy) - Date.now();
+      if (left <= 0) return false;
+      await Promise.race([o.event(), new Promise((res) => setTimeout(res, Math.min(left, 25)))]);
+    }
+  }
   const LIVE_RULES = {
     openai: { endsWhenNoOpenSegment: false, finalWaitMs: 6000, openTimeoutMs: 8000 },
     google: { endsWhenNoOpenSegment: true, finalWaitMs: 6000, openTimeoutMs: 8000 },
@@ -307,19 +322,23 @@
     return { kind: 'ignore' };
   }
 
+  // The new Google may write notes of its own in place of his words (the server's NOTES): its guess is passed over, as a text it is a refusal.
+  const NOTES = /^\s*\*/;
   function readLiveFrame(provider, j, committed) {
     if (provider === 'openai' || provider === 'microsoft') return readRealtimeFrame(provider, j);
     if (provider !== 'google') return { kind: 'error', message: 'no direct reader for ' + provider };
     if (j && j.setupComplete) return { kind: 'ready' };
     const va = j && j.voiceActivity && j.voiceActivity.type;
-    if (va === 'ACTIVITY_START') return { kind: 'activity', speaking: true };
-    if (va === 'ACTIVITY_END') return { kind: 'activity', speaking: false };
+    if (va === 'ACTIVITY_START' || va === 'ACTIVITY_END') {
+      const at = parseFloat(j.voiceActivity.audioOffset);   // "4.160s": the place in the sound
+      return Object.assign({ kind: 'activity', speaking: va === 'ACTIVITY_START' }, Number.isFinite(at) ? { at } : {});
+    }
     const sc = j && j.serverContent;
     if (sc) {
       const interim = sc.interimInputTranscription && sc.interimInputTranscription.text;
-      if (typeof interim === 'string') return { kind: 'interim', text: interim };
+      if (typeof interim === 'string') return NOTES.test(interim) ? { kind: 'ignore' } : { kind: 'interim', text: interim };
       const settled = sc.inputTranscription && sc.inputTranscription.text;
-      if (typeof settled === 'string') return { kind: 'settled', text: settled };
+      if (typeof settled === 'string') return NOTES.test(settled) ? { kind: 'error', message: 'notes of its own in place of his words' } : { kind: 'settled', text: settled };
       if (sc.generationComplete === true && committed) return { kind: 'done', seconds: null };
     }
     return { kind: 'ignore' };
@@ -398,6 +417,8 @@
     let speaking = false, lastSent = null;
     let providerSeconds = null, providerUsage = null, audioBytes = 0;
     let finalWaiter = null, capTimer = null, config = {};
+    let whole = false, doneSeen = false, refusedMidway = false;   // nothing of the sound is missing in the text: the mark of `final`, as the server's
+    let heardTo = 0;   // how far in the sound the provider has heard: the end of its last closed segment, seconds
     const startedAt = Date.now();
     let firstTextAt = null;
 
@@ -461,9 +482,11 @@
             return;
           case 'activity':
             speaking = e.speaking;
+            if (!e.speaking) heardTo = e.at != null ? e.at : audioBytes / 2 / sampleRate;
             if (!e.speaking && finishing && rules.endsWhenNoOpenSegment && !segmentOpen()) wakeFinal();
             return;
           case 'done':
+            doneSeen = true;
             if (typeof e.text === 'string') text.replaceAll(e.text);
             if (e.seconds != null && e.seconds > 0) providerSeconds = e.seconds;
             if (e.usage) providerUsage = e.usage;
@@ -472,6 +495,7 @@
             return;
           case 'error':
             if (!answered) { answered = true; clearTimeout(giveUp); failStart(e.message); return; }
+            refusedMidway = true;
             emit({ type: 'error', stage: 'provider', message: e.message });
             wakeFinal();
             return;
@@ -511,23 +535,24 @@
       }
     }
 
-    // `voiced` — the page heard a voice in the last half a second (the frame `stop`): with no open segment by now the word may still be on
-    // its way, and Google says «began to speak» ~50 ms after the sound; it is waited for a little (the server's finishTalking).
-    async function finish(reason, quiet, voiced) {
+    // `wordAt` — where in the sound the last word ended by the ear of the page (the frame `stop`): with no open segment by now the word may
+    // still be on its way (lineEnd).
+    async function finish(reason, quiet, wordAt) {
       if (settled || finishing) { if (quiet) closeAll(); return; }
       finishing = true;
       if (reason === 'cap') emit({ type: 'closing', reason, maxDurationMs: capMs });
       if (up && upOpen && readyTold) {
         if (recipe.commitFrame) { try { up.send(JSON.stringify(recipe.commitFrame)); } catch (err) { fault('dictation: the end of his words did not go', err); } }
-        if (voiced && rules.endsWhenNoOpenSegment && !segmentOpen()) {
-          const until = Date.now() + VOICED_WAIT_MS, before = text.all();
-          while (Date.now() < until && !segmentOpen() && text.all() === before) await new Promise((res) => setTimeout(res, 25));
-        }
-        if (!(rules.endsWhenNoOpenSegment && !segmentOpen())) {
-          await Promise.race([
-            new Promise((res) => { finalWaiter = res; }),
-            new Promise((res) => setTimeout(res, rules.finalWaitMs)),
-          ]);
+        const event = () => new Promise((res) => { finalWaiter = res; });
+        if (rules.endsWhenNoOpenSegment) {
+          whole = await lineEnd({
+            wordAt: wordAt || 0, soundSec: audioBytes / 2 / sampleRate, heardTo: () => heardTo, segmentOpen, finalWaitMs: rules.finalWaitMs,
+            // A browser has no ping of its own (the iPhone asks the line for one, DirectLiveLink.answers): it knows of the network at least.
+            alive: () => upOpen && !refusedMidway && !(global.navigator && global.navigator.onLine === false), event,
+          });
+        } else {
+          await Promise.race([event(), new Promise((res) => setTimeout(res, rules.finalWaitMs))]);
+          whole = upOpen && !refusedMidway && doneSeen;
         }
         finalWaiter = null;
       }
@@ -549,7 +574,7 @@
         } catch (err) { fault('dictation: the report was not taken', err); }
       }
       if (!quiet || readyTold) {
-        emit({ type: 'final', text: said, seconds: providerSeconds || Math.round(audioSeconds * 10) / 10, billedCostUsd: null, reason, direct: true });
+        emit({ type: 'final', text: said, seconds: providerSeconds || Math.round(audioSeconds * 10) / 10, billedCostUsd: null, reason, whole, direct: true });
       }
       closeAll();
     }
@@ -567,7 +592,7 @@
         try { up.send(JSON.stringify(fill(recipe.audioFrame, { LEX_PCM16_BASE64: b64 }))); } catch (err) { fault('dictation: his voice did not go', err); }
         return;
       }
-      if (m.type === 'stop' || m.type === 'abort') finish(m.type === 'abort' ? 'abort' : 'stop', false, m.voiced === true);
+      if (m.type === 'stop' || m.type === 'abort') finish(m.type === 'abort' ? 'abort' : 'stop', false, Number(m.wordAt) || 0);
     }
 
     return sock;

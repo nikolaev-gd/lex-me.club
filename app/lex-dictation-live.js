@@ -632,7 +632,8 @@
 
     // Договорить: звук перекрываем, сервер досылает последнее провайдеру и
     // возвращает окончательный текст вместе с ценой.
-    async function stop() {
+    // `wordAt` — where in the sound the last word ended, seconds (lex-live-words.js, voiceGate): the recognizer may not have said it yet.
+    async function stop({ wordAt } = {}) {
       if (!running) return null;
       const myId = requestId;
       running = false;
@@ -652,7 +653,7 @@
       }
       let res = null;
       try {
-        res = await transport.call('LEX_DICTATION_LIVE_STOP', { requestId: myId });
+        res = await transport.call('LEX_DICTATION_LIVE_STOP', { requestId: myId, wordAt: wordAt || 0 });
       } catch (err) {
         res = { ok: false, error: String((err && err.message) || err) };
       }
@@ -688,6 +689,8 @@
       isReady: () => ready,
       // Sound was taken in this session: «stop» then has something to transcribe, even before «ready».
       heard: () => heardSamples > 0,
+      // Sound of this session found no place while the line was rising: its text has a hole.
+      lost: () => prebufferDropped > 0,
       maxDurationMs: () => sessionMaxMs,
     };
   }
@@ -711,7 +714,7 @@
   //          onText(text), onError(message, info), logTag,
   //          patient — a line that failed is asked for again every PATIENT_MS while the chain lives (the words beside a
   //          dictation, lex-live-words.js: the recording goes on whatever the line does)
-  // returns  { begin(stream[, source]), stop() }; source() — a capture for each session (a tee of the recording's), null —
+  // returns  { begin(stream[, source]), stop(), intact(), finish({ wordAt }) }; source() — a capture for each session (a tee of the recording's), null —
   //          the session makes its own from the stream
   function createChain(options) {
     const opts = options || {};
@@ -729,6 +732,8 @@
     let quickEnds = 0;
     let source = null;   // begin(stream, source)
     let retryTimer = null;
+    let ending = null;   // the session that says its last words (finish)
+    let failed = false;  // a line that did not rise or broke: there is a hole in the text
     function retry() {
       if (!opts.patient || stopped || retryTimer) return;
       retryTimer = setTimeout(() => { retryTimer = null; if (!cur) next(); }, PATIENT_MS);
@@ -765,6 +770,7 @@
           if (cur === s) { cur = null; restart(startedAt); }
         },
         onError: (msg, info) => {
+          failed = true;
           console.warn(TAG, 'live session failed:', msg, info || {});
           if (cur === s) cur = null;
           if (typeof opts.onError === 'function') {
@@ -805,9 +811,27 @@
       stop() {
         stopped = true;
         if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
-        const old = cur;
+        const old = cur || ending;
         cur = null;
+        ending = null;
         if (old) old.abort();
+      },
+      // Nothing of the sound is missing so far: one session, up at the first try, that got every piece of it.
+      intact: () => !stopped && !failed && !!cur && texts.length === 1 && cur.isRunning() && !cur.lost(),
+      // The words beside a dictation (lex-live-words.js): the recording is over. Its last words are waited for, and the text is told when
+      // nothing of the recording can be missing in it: one session, up at the first try, that heard every piece of the sound — a line that
+      // broke or reached its cap (ten minutes at Google) leaves a seam. null — there is a gap, or no last words came. The iPhone:
+      // VoiceLiveText.finish.
+      async finish(o) {
+        const s = cur;
+        if (!this.intact()) { this.stop(); return null; }
+        stopped = true;
+        cur = null;
+        ending = s;
+        const r = await s.stop(o || {});
+        if (ending !== s) return null;   // stop() meanwhile: the words came another way
+        ending = null;
+        return r && r.ok && r.whole === true && !failed && typeof r.text === 'string' ? r.text : null;
       },
     };
   }
