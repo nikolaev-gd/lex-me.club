@@ -416,23 +416,37 @@
   // opts.react — the start of the page asks for the order of reactions by Gennady's use too (`react` of the answer,
   // supabase/migrations/react_order.sql): it goes to LexMessage.reactOrder and to this device's copy. Only the start asks
   // for it; the reading on the opening of a chat (refreshPublished) goes without it.
-  async function modelDefaults(opts) {
+  //
+  // opts.chat — the key of the chat that opens: its own model comes with the answer (`chat`, chat_model.sql). The row under the
+  // field, the start of the window and the opening of the chat ask it in one moment: one question for them all.
+  // opts.chats — the models of all the chats at once (`chats`): the start of the page alone, never a frame of its board.
+  const ASKED_FRESH_MS = 3000;
+  function modelDefaults(opts) {
+    const chat = chatOf(opts && opts.chat);
+    const was = chat && !(opts && opts.react) ? askedOf.get(chat) : null;
+    if (was && Date.now() - was.at < ASKED_FRESH_MS) return was.run;
+    const run = readModelDefaults(opts, chat);
+    if (chat) askedOf.set(chat, { at: Date.now(), run });
+    return run;
+  }
+  async function readModelDefaults(opts, chat) {
     const token = await A.validToken();
     if (!token) return { ok: false };
     const asked = Date.now();
     const withReact = !!(opts && opts.react);
+    const withChats = !!(opts && opts.chats);
     let resp;
     try {
       resp = await fetch(A.supabaseUrl() + '/rest/v1/rpc/lex_model_defaults', {
         method: 'POST',
         headers: { apikey: A.anonKey(), Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-        body: withReact ? '{"p_react":true}' : '{}',
+        body: JSON.stringify({ ...(withReact ? { p_react: true } : {}), ...(chat ? { p_chat_key: chat } : {}), ...(withChats ? { p_chats: true } : {}) }),
       });
     } catch (e) { console.warn(TAG, 'model defaults network error:', e && e.message); return { ok: false }; }
     // Сервер ещё без этой функции (выложен раньше кода) — молча остаёмся на
     // том, что уже лежит в ячейке.
-    // A base without the order of reactions yet (the page out before react_order.sql): the model alone, as before.
-    if (!resp.ok && withReact) return modelDefaults();
+    // A base that does not know the question yet (the page out before its migration): the last choice alone, as before.
+    if (!resp.ok && (withReact || withChats || chat)) return readModelDefaults(null, '');
     if (!resp.ok) { console.warn(TAG, 'model defaults', resp.status); return { ok: false }; }
     const out = await resp.json().catch(() => null);
     if (!out || out.ok !== true || !out.scopes) return { ok: false };
@@ -442,6 +456,8 @@
     }
     // The old cell of the order chats on this device: nobody reads it now.
     WcStore.removeQuiet(['activeModelId_profi']).catch(() => { /* it may stay: nobody reads it */ });
+    if (chat) await takeOwn(chat, (out.chat && out.chat.key === chat && out.chat.model) || '', asked);
+    if (withChats && out.chats && typeof out.chats === 'object') await takeAll(out.chats, asked);
     const mine = out.scopes[SCOPE];
     if (!mine || typeof mine !== 'object') return { ok: true, applied: 0 };
     if (choiceAt >= asked || await WcStore.one(PENDING_CHOICE_KEY, null)) {
@@ -458,24 +474,23 @@
     return { ok: true, applied: Object.keys(patch).length, source: mine.source };
   }
 
-  // Личный выбор модели уезжает человеку в аккаунт — той же функцией базы,
-  // которой пишутся остальные личные настройки. Отсюда он виден расширению,
-  // программе для Мака и айфону.
-  async function pushModelChoice(patch) {
+  // Личный выбор модели уезжает человеку в аккаунт: своя модель чатов, где он нажал (pending.chats), и тем же заходом
+  // последний выбор (pending.patch) — с него начинается новый чат, его берут айфон и расширение.
+  async function pushModelChoice(pending) {
     const token = await A.validToken();
     if (!token) return false;
     try {
-      const r = await fetch(A.supabaseUrl() + '/rest/v1/rpc/lex_patch_user_settings', {
+      const r = await fetch(A.supabaseUrl() + '/rest/v1/rpc/lex_chat_model_put', {
         method: 'POST',
         headers: { apikey: A.anonKey(), Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ p_patch: patch }),
+        body: JSON.stringify({ p_chats: pending.chats || {}, p_patch: pending.patch }),
       });
       if (!r.ok) { console.warn(TAG, 'model choice push', r.status); return false; }
       return true;
     } catch (e) { console.warn(TAG, 'model choice push failed:', e && e.message); return false; }
   }
 
-  // The choice not yet in the account: { patch, seq } in this browser's store, so a reload or a closed tab does
+  // The choice not yet in the account: { patch, chats: { key: model }, seq } in this browser's store, so a reload or a closed tab does
   // not lose it. It goes up again and again — 2 s, 5 s, 15 s, 30 s, then every minute, and at once when the
   // network comes back — and is taken off only when the account has it and no newer choice was made meanwhile.
   const PENDING_CHOICE_KEY = 'modelChoicePending_' + SCOPE;
@@ -495,7 +510,7 @@
     pushing = (async () => {
       const pending = await WcStore.one(PENDING_CHOICE_KEY, null);
       if (!pending || !pending.patch) { pushTries = 0; return true; }
-      if (await pushModelChoice(pending.patch)) {
+      if (await pushModelChoice(pending)) {
         pushTries = 0;
         const now = await WcStore.one(PENDING_CHOICE_KEY, null);
         if (now && now.seq === pending.seq) { await WcStore.remove(PENDING_CHOICE_KEY); return true; }
@@ -511,9 +526,140 @@
   // A choice left from the last visit goes up as the page starts.
   setTimeout(() => pushPendingChoice(), 0);
 
-  async function activeModelId() {
+  // ── The model of a chat (31.12.2026, chat_model.sql; docs/spec/21-chat-canvas.md, «Модель чата») ───────────────
+  //
+  // Gennady: «в каком-то чате выбрал один вариант, в другом перешёл, выбрал другой вариант, чтобы они сохранялись… А новые
+  // по умолчанию дают тот, который последний раз выбирал я». A chat goes by its own model: pressed in it, else the one he last
+  // asked it with — the base says which, with the answer of the default model (`chat`). A chat without one, and a new chat, go
+  // by the last choice (activeModelId_<scope>).
+  //
+  // This device keeps what is known of a chat in a cell of its own: a model, or '' — it has none. The page asks the base for all
+  // the chats at its start (ALL — they are told): from then on a chat with no cell has none of its own, and every chat stands on
+  // its model in its first frame. Before that word a chat with no cell is asked about by itself.
+  const OWN = 'chatModelId_' + SCOPE + ':';
+  const ALL = 'chatModelsTold_' + SCOPE;
+  // The key of a real chat, or '': the empty «New chat» (of Lex or of an agent) has nothing of its own but what is pressed in it, a
+  // frame of the board kept ready for the next chat (wc-app.js EMBED_SPARE) holds none.
+  const chatOf = (key) => (key && !/^__lex_(new_chat|agent_new|spare)__/.test(String(key)) ? String(key) : '');
+  const own = new Map();        // the cells, all of them read as the window starts (cells) and kept by the word of the store
+  let told = false;             // the base has told all the chats
+  const ownAt = new Map();      // chat → when it was pressed or asked here: an answer to an earlier question does not undo it
+  const stood = new Map();      // a chat with none of its own → the last choice as it was when the chat opened here: a press in another chat does not move it
+  const askedOf = new Map();    // chat → the last question to the base about it: { at, run }
+  let pressedNew = '';          // picked in the empty new chat of this window: the first message takes it into the chat it opens
+  let lastChoice = '';          // the last choice as this window last saw it, for a first frame (textModelKept)
+  if (typeof WcStore.subscribe === 'function') {
+    WcStore.subscribe((changes) => Object.keys(changes || {}).forEach((k) => {
+      const v = changes[k].newValue;
+      if (k === 'activeModelId_' + SCOPE) lastChoice = v || '';
+      else if (k === ALL) told = !!v;
+      else if (k.startsWith(OWN)) {
+        const chat = k.slice(OWN.length);
+        ownAt.set(chat, Date.now());   // pressed in another window: an answer asked for before it does not undo it here either
+        if (v === undefined) own.delete(chat); else own.set(chat, v);
+      }
+    }));
+  }
+  const cells = (async () => {
+    if (typeof WcStore.run !== 'function' || typeof IDBKeyRange === 'undefined') return;
+    const all = await WcStore.run('readonly', (st) => {
+      const range = IDBKeyRange.bound(OWN, OWN + '\uffff');
+      return { keys: st.getAllKeys(range), models: st.getAll(range), told: st.get(ALL), last: st.get('activeModelId_' + SCOPE) };
+    });
+    all.keys.result.forEach((k, i) => { const chat = String(k).slice(OWN.length); if (!own.has(chat)) own.set(chat, all.models.result[i]); });
+    told = told || !!all.told.result;
+    lastChoice = lastChoice || all.last.result || '';
+  })().catch((err) => fault('models of the chats: their copy on this device', err));
+  async function ownOf(chat) {
+    await cells;
+    if (own.has(chat)) return own.get(chat);
+    const v = await WcStore.one(OWN + chat);
+    if (v !== undefined && !own.has(chat)) own.set(chat, v);
+    if (!told) told = !!(await WcStore.one(ALL, null));
+    return own.has(chat) ? own.get(chat) : (told ? '' : undefined);
+  }
+  function setOwn(chat, modelId) {
+    own.set(chat, modelId);
+    return WcStore.set({ [OWN + chat]: modelId });
+  }
+  // What the base says of a chat ('' — nothing of its own). A press or a question of this device that the answer could not know
+  // yet stays; none in the base after a question asked here — the journal gets it when the answer ends.
+  async function takeOwn(chat, said, asked) {
+    if ((ownAt.get(chat) || 0) >= asked) return;
+    const pending = await WcStore.one(PENDING_CHOICE_KEY, null);
+    if (pending && pending.chats && pending.chats[chat]) return;
+    const was = await ownOf(chat);
+    if (was === said || (!said && was)) return;
+    await setOwn(chat, said);
+  }
+  // All the chats at once, {model: [chat, …]}: only what differs is written.
+  async function takeAll(chats, asked) {
+    const pending = await WcStore.one(PENDING_CHOICE_KEY, null);
+    const waits = (pending && pending.chats) || {};
+    await cells;
+    const news = {};
+    Object.keys(chats).forEach((modelId) => (chats[modelId] || []).forEach((chat) => {
+      if (waits[chat] || (ownAt.get(chat) || 0) >= asked || own.get(chat) === modelId) return;
+      own.set(chat, modelId);
+      news[OWN + chat] = modelId;
+    }));
+    if (!told) news[ALL] = true;
+    if (Object.keys(news).length) await WcStore.set(news);
+  }
+  // known: false — the base has not said yet whether the chat has a model of its own.
+  async function modelOfChat(key) {
+    const chat = chatOf(key);
+    const last = await WcStore.one('activeModelId_' + SCOPE, null);
+    lastChoice = last || '';
+    if (!chat) return { id: pressedNew || last, known: true };
+    const mine = await ownOf(chat);
+    if (mine) return { id: mine, known: true };
+    if (last && !stood.has(chat)) stood.set(chat, last);
+    return { id: stood.get(chat) || last, known: mine === '' };
+  }
+  // The same, once the base has said it: a chat this device knows is not asked about, the answer is not waited for longer than this.
+  const OWN_WAIT_MS = 1500;
+  async function modelOfChatSaid(key) {
+    const at = await modelOfChat(key);
+    if (at.known) return at;
+    await Promise.race([
+      modelDefaults({ chat: key }).catch(() => { /* no word of the server: the last choice stands (below) */ }),
+      new Promise((r) => { setTimeout(r, OWN_WAIT_MS); }),
+    ]);
+    return modelOfChat(key);
+  }
+  // For the first frame of a chat: its model as this window knows it now, '' — not known (the place of the row stands empty).
+  function textModelKept(key) {
+    const chat = chatOf(key);
+    if (!chat) return pressedNew || lastChoice;
+    return own.get(chat) || (own.has(chat) || told ? stood.get(chat) || lastChoice : '');
+  }
+  // …and as this device has it, for the picture of a chat whose own window still loads (wc-board-chat.js): no question to the base.
+  async function textModelStored(key) {
+    const chat = chatOf(key);
+    const mine = chat ? await ownOf(chat) : '';
+    return mine || (mine === '' ? await WcStore.one('activeModelId_' + SCOPE, '') : '');
+  }
+  // The empty new chat has got its key — by its first message, by a recording or a talk begun in it: the base has nothing of it
+  // yet and is not asked; what was picked in the empty chat is its.
+  function chatBorn(key) {
+    const chat = chatOf(key);
+    if (!chat) return;
+    if (!own.has(chat)) own.set(chat, '');
+    if (pressedNew) stood.set(chat, pressedNew);
+  }
+  // A question went with this model: the chat keeps it from now on, as the base will read it from the journal.
+  async function keepAsked(key, modelId) {
+    const chat = chatOf(key);
+    if (!chat || await ownOf(chat)) return;
+    ownAt.set(chat, Date.now());
+    await setOwn(chat, modelId);
+  }
+
+  // The model a question in this chat goes with.
+  async function activeModelId(chat) {
     const key = 'activeModelId_' + SCOPE;
-    const id = await WcStore.one(key, null);
+    const { id } = await modelOfChatSaid(chat);
     if (id) return id;
     // No published model is a real, reportable state — not something to paper
     // over with a hardcoded default that would then bill a model nobody chose.
@@ -523,18 +669,18 @@
 
   // ── Handlers ──────────────────────────────────────────────────────────────
 
-  // ── Модель по умолчанию: пункт «Text model» в меню «+» ─────────────────────
-  // Та же ячейка, что читает отправка (activeModelId) и что приносит публикация
-  // настроек, — и те же имена, что у расширения (activeModelId_<scope>,
-  // effortByApiModel_<scope>).
+  // ── Модель чата: строка под полем и «+» → Models ───────────────────────────
+  // То же, что берёт отправка (activeModelId): своя модель чата, иначе последний выбор — ячейки с теми же именами, что у
+  // расширения (activeModelId_<scope>, effortByApiModel_<scope>).
   //
-  // Пункт есть в каждом чате (2026-11-13), и выбор у него один на все чаты (2026-11-25): главный, чаты людей и
-  // групп, чаты заказов, ленты и чаты задач агентов (2026-11-27: ход агента по слову Геннадия идёт этим выбором,
+  // Выбор есть в каждом чате (2026-11-13), и у каждого чата он свой (2026-12-31; с 2026-11-25 был один на все): главный, чаты
+  // людей и групп, чаты заказов, ленты и чаты задач агентов (2026-11-27: ход агента по слову Геннадия идёт этим выбором,
   // его передаёт базе folder-agents). Своя модель агента — для работы без Геннадия, на экране агента (wc-agents.js).
-  WcBus.on('WC_TEXT_MODEL', async () => {
-    const modelId = await WcStore.one('activeModelId_' + SCOPE, null);
+  // m.chat — ключ чата на экране, '' — новый.
+  WcBus.on('WC_TEXT_MODEL', async (m) => {
+    const { id } = await modelOfChatSaid(m && 'chat' in m ? m.chat : openId);
     const efforts = await WcStore.one('effortByApiModel_' + SCOPE, null);
-    return { modelId: modelId || null, efforts: (efforts && typeof efforts === 'object') ? efforts : {} };
+    return { modelId: id || null, efforts: (efforts && typeof efforts === 'object') ? efforts : {} };
   });
   // Subscription or API tokens for the owner's chats with Claude (claude_route.sql): no route —
   // read the choice, 'api' or 'subscription' — set it. available false — no row in «+».
@@ -561,10 +707,19 @@
     // Локальная ячейка при этом остаётся — она нужна, чтобы кнопка модели
     // перерисовалась сразу, не дожидаясь сети. Отметка «не доехало» ложится той же
     // записью, что и выбор: ответ сервера, пришедший между ними, выбора не перепишет.
+    // Нажатое в чате — его: остальные чаты стоят, как стояли (2026-12-31). Последним выбором оно тоже становится.
+    const chat = chatOf('chat' in m ? m.chat : openId);
     const patch = { ['activeModelId_' + SCOPE]: m.modelId, [effKey]: efforts };
     choiceAt = Date.now();
-    await WcStore.set({ ...patch, [PENDING_CHOICE_KEY]: { patch, seq: choiceAt + ':' + Math.random() } });
+    lastChoice = m.modelId;
+    if (chat) { ownAt.set(chat, choiceAt); own.set(chat, m.modelId); } else pressedNew = m.modelId;
+    const before = await WcStore.one(PENDING_CHOICE_KEY, null);
+    const chats = { ...((before && before.chats) || {}), ...(chat ? { [chat]: m.modelId } : {}) };
+    await WcStore.set({
+      ...patch, ...(chat ? { [OWN + chat]: m.modelId } : {}), [PENDING_CHOICE_KEY]: { patch, chats, seq: choiceAt + ':' + Math.random() },
+    });
     pushTries = 0;
+    ccPrepareAnew(chat);
     const pushed = await pushPendingChoice();
     return { ok: true, pushed };
   });
@@ -695,13 +850,21 @@
     if (now0 !== 'letter' && now - (ccPrepared.get(k) || 0) < 60000) return;
     ccPrepared.set(k, now);
     (async () => {
-      const modelId = await WcStore.one('activeModelId_' + SCOPE, null);
+      const { id: modelId } = await modelOfChatSaid(k);
       if (!modelId || !/claude/.test(String(modelId))) return;
       // The depth of the model as the send takes it: the third part of the choice (resolveModelEntry, lex-teacher-core.js), never the
       // map effortByApiModel — it kept another depth for the same model, and no turn took the process (28.12.2026: high → xhigh).
       const effort = String(modelId).split(':')[2] || null;
       await directDoor(`${A.supabaseUrl()}/functions/v1/llm-proxy/cc-prepare`, { chat_key: k || null, model_id: modelId, effort }, 6000);
     })().catch(() => { ccPrepared.delete(k); /* a prepare is only a head start: the next sign asks again */ });
+  }
+  // Another model or level pressed in the chat on the screen: the process readied with the old one fits no question any more
+  // (platforma/claude-code/main.ts, keyOf), and the first answer waited for a new start, 1.6–4 s. One that fits starts now — once
+  // the hand has settled: a row pressed along starts one, not four.
+  let ccPressed = null;
+  function ccPrepareAnew(chat) {
+    clearTimeout(ccPressed);
+    ccPressed = setTimeout(() => { if ((openId || '') === chat) ccPrepare(openId || agentNewKey || null, 'letter'); }, 400);
   }
   // The owner comes back to the page or the app (it was hidden, or another window had it), and the page has just
   // loaded: the open chat — or a new one, when none is open — is made ready the same way. A tab left open on a chat
@@ -758,12 +921,13 @@
     return true;
   });
   WcBus.on('WC_ADOPT_CONVERSATION', async (m) => {
+    if (m.born) chatBorn(m.id);   // the first message of an agent's «New chat» opened it (wc-app.js openAgentTask)
     const done = adoptConversation(m.id, WcHistory.conversationOf(m.id, m.conversation), WcHistory.moneyOf(m.money, m.marks));
     ccPrepare(m.id);
     return done;
   });
   // An agent's empty «New chat» (wc-app.js newAgentChat): no chat is open, the agent is known.
-  WcBus.on('WC_AGENT_NEW', async (m) => { setOpen(null, [], []); agentNewKey = String((m && m.key) || ''); ccPrepare(agentNewKey || null); return { ok: true }; });
+  WcBus.on('WC_AGENT_NEW', async (m) => { pressedNew = ''; setOpen(null, [], []); agentNewKey = String((m && m.key) || ''); ccPrepare(agentNewKey || null); return { ok: true }; });
 
   // kept — a copy from this device: drawn, and nothing goes to the server from it. It becomes
   // the open conversation (the context of the next turn) only if no answer of the server was
@@ -863,6 +1027,7 @@
   // interface keeps "which conversation am I in" in one place.
   WcBus.on('WC_NEW_CONVERSATION', async () => {
     sessionId = null;
+    pressedNew = '';
     ccPrepare(null);
     // Новый чат — и отдельные разговоры заготовок с нуля: они живут в чате.
     setOpen(null, [], []);
@@ -1040,6 +1205,7 @@
   function setOpen(id, turns, apart) {
     openId = id;
     agentNewKey = '';
+    if (id) pressedNew = '';   // the empty chat is gone; its pick went with chatBorn when this chat came of it
     openTurns = normalizeTurns(turns);
     openApart = new Map((apart || []).map((th) => [th.key, normalizeTurns(th.turns)]));
   }
@@ -1253,6 +1419,7 @@
       const sid = await ensureSession();
       if (sid == null) return null;
       const key = WcHistory.keyForSession(sid);
+      chatBorn(key);
       setOpen(key, []);
       WcBus.broadcast({ type: 'WC_CONVERSATION_OPENED', id: key });
       return key;
@@ -1476,9 +1643,9 @@
     const native = (m.mode === 'native') ? nativeTurnConfig(m.slotId, m.modelId) : null;
     // Порядок важен: модель, выбранная кнопкой под ответом (повтор с другой моделью), сильнее и режима, и
     // текущей настройки. Без неё — выбор «+» в момент нажатия: отправка, правка и повтор (06.12.2026).
-    // An order chat of Profi.ru and a chat of a person or a group write with the same default
-    // model as every chat (WC_TEXT_MODEL, 2026-11-25): no model of their own any more.
-    const modelId = m.modelOverride || (native && native.model) || await activeModelId();
+    // Выбор — того чата, куда идёт вопрос (2026-12-31), а не того, что на экране: сообщение с файлами уходит, когда человек уже
+    // в другом чате.
+    const modelId = m.modelOverride || (native && native.model) || await activeModelId(m.conversationId);
     // An order chat of Profi.ru sends its tree and only the new message (below): 40a803474 took the model of order
     // chats away together with this name, and every send threw «inProfi is not defined».
     // By its key too: a message whose files went up while the person left its chat is still that chat's turn.
@@ -1501,6 +1668,7 @@
       sessionId = pre != null ? pre : null;
       const sid = await ensureSession();
       convId = WcHistory.keyForSession(sid);
+      chatBorn(convId);
       setOpen(convId, []);
     } else if (openId !== convId && m.away) {
       // A turn to a chat not on the screen (the arrow of a recording pressed in another chat, wc-app.js sendAway): its own
@@ -1513,6 +1681,8 @@
       const conv = await WcHistory.conversation(convId);
       setOpen(convId, conv.lesson, conv.apart);
     }
+    // A Retry with another model and a preset are for their answer alone; any other question leaves the chat its model.
+    if (!m.modelOverride && !native) keepAsked(convId, modelId).catch((err) => fault('model: the chat keeps the one it is asked with', err));
 
     // Ход заготовки «учитель видит» — ход той же беседы: тот же ключ, тот же
     // список для учителя. Под этим ключом сервер ведёт строки хода, на него же
@@ -2121,8 +2291,8 @@
     const expiry = setTimeout(finish, 30 * 60 * 1000);
   }
 
-  // The order chat (or the chat of a person, a group, an agent) that is open: its key. Its model is no longer
-  // read here — every chat writes with the one default model (WC_TEXT_MODEL, 2026-11-25).
+  // The order chat (or the chat of a person, a group, an agent) that is open: its key. The model that comes with it is the
+  // monitor's or the agent's, for the work without Gennady: his question goes by the chat's own (WC_TEXT_MODEL).
   WcBus.on('WC_PROFI_CHAT', (m) => {
     // The number of the order of an order chat: its copy (profi_item) is kept by it (WcHistory.turnIntoCopies).
     profiChat = m && m.key ? { key: m.key, order: m.order || null } : null;
@@ -2181,7 +2351,7 @@
     // replaces). The answer's own model only when this window has no choice at all.
     let modelOverride = m.modelId || null;
     if (!modelOverride) {
-      try { await activeModelId(); } catch (_) { modelOverride = last.model || null; }
+      try { await activeModelId(openId); } catch (_) { modelOverride = last.model || null; }
     }
     const opId = (global.LexTurnId && assistantUid) ? global.LexTurnId.newOpId() : null;
 
@@ -2218,7 +2388,9 @@
   // one land in one thread.
   WcBus.on('WC_ENSURE_SESSION', async () => {
     const id = await ensureSession();
-    return { ok: id != null, sessionId: id, conversationId: id != null ? WcHistory.keyForSession(id) : null };
+    const key = id != null ? WcHistory.keyForSession(id) : null;
+    chatBorn(key);
+    return { ok: id != null, sessionId: id, conversationId: key };
   });
 
   // Голосовая реплика — тоже реплика, но в базу её кладёт не страница, а
@@ -2345,7 +2517,7 @@
     const reg = (global.LexModelRegistry && global.LexModelRegistry.modelRegistry) || {};
     const items = Object.keys(reg).map((id) => ({ id, label: reg[id].label || id, provider: reg[id].provider }));
     let active = null;
-    try { active = await activeModelId(); } catch (_) { active = null; }
+    try { active = await activeModelId(openId); } catch (_) { active = null; }
     return { ok: true, items, activeId: active };
   });
 
@@ -2430,6 +2602,9 @@
     readDictationKnobs,
     adoptPublished,
     modelDefaults,
+    textModelKept,
+    textModelStored,
+    ownModelCell: (chat) => OWN + chat,
     reactOrderKey: REACT_ORDER_KEY,
     activeModelId,
     setOpen,

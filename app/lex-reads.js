@@ -124,7 +124,7 @@
     'save_news_settings', 'rename_chat', 'set_chat_hidden', 'chat_act', 'lex_turn_stopped', 'attach_to_turn',
     'lex_push_register', 'lex_push_unregister', 'lex_push_badge_on', 'lex_push_shown', 'lex_chat_presence', 'lex_chat_back', 'lex_badge_dismiss',
     'lex_live_register', 'lex_notification_set', 'lex_notification_mode_set', 'lex_notification_breakthrough_set',
-    'lex_patch_user_settings',
+    'lex_patch_user_settings', 'lex_chat_model_put',
     // the view of the discussion in a chat of a person or an order (chat_discussion_view.sql): a press, never kept
     'chat_view_set',
     // the key of the account's chat «Сделал Lex» (quiet_failures.sql): the iPhone keeps it by its own rule

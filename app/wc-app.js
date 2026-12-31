@@ -460,16 +460,18 @@
   // понадобилось: на отправке хода и на нажатии микрофона.
   // Not twice in a moment: a frame of a tile made for a chat reads the set at its start (settingsReady) and opened its
   // chat right after it — the same two questions again (05.12.2026).
+  // chat — the key of the chat that opens: the server says its own model with the same answer (WcBackend.modelDefaults); a chat
+  // this device knows nothing of is asked about by its row under the field, whatever this pause says.
   let publishedAt = 0;
   const PUBLISHED_FRESH_MS = 3000;
-  function refreshPublished() {
+  function refreshPublished(chat) {
     if (Date.now() - publishedAt < PUBLISHED_FRESH_MS) return;
     publishedAt = Date.now();
     WcBackend.adoptPublished().catch((err) =>
       console.warn('[wc] published settings:', err && err.message));
     // Модель по умолчанию — отдельным вопросом к серверу: публикация её больше
     // не подменяет, решение «личная или рекомендуемая» принимает база.
-    WcBackend.modelDefaults().catch((err) =>
+    WcBackend.modelDefaults({ chat }).catch((err) =>
       console.warn('[wc] model defaults:', err && err.message));
   }
 
@@ -634,6 +636,7 @@
     if (!turns) return;
     embedVisit = null;
     if (state.conversationId) { leaveProfiChat(); takeField(null); state.conversationId = null; }
+    WcModelRow.show('');   // the model of the pressed chat is not known here yet: the place of the row stands empty
     WcThread.clear();
     const empty = document.getElementById('wc-empty');
     if (empty) empty.hidden = true;
@@ -980,7 +983,7 @@
     // чтобы всегда отвечала»): the page stops showing it, the server writes it to its end, and
     // the chat shows it whole when opened again. No question asked: nothing is lost.
     if (WcThread.isStreaming()) leaveStream();
-    refreshPublished();
+    refreshPublished(id);
     // Уход из беседы (решение владельца 2026-09-09, docs/spec/30-voice.md):
     // открыли ДРУГУЮ беседу — живой разговор кончился, микрофон закрыт. Именно
     // другую: повторный выбор той же строки уходом не считается. Дожидаемся ДО
@@ -1023,6 +1026,7 @@
         // Another chat stands: the screen «Ждёт тебя» over the reading of its feed goes with the old one (waitingSync).
         if (id !== EM_QUESTIONS_KEY) waitingLoad = false;
         state.conversationId = id;
+        refreshTextModelLabel();
         // The list of the panel kept stale on a wide window (convsStale) may lack this chat: its name in the head comes
         // from it, so it is read now.
         if (convsStale && !state.conversations.some((c) => c.id === id)) { convsStale = false; refreshConversations(); }
@@ -7459,7 +7463,7 @@
     sectionBack.cameFrom(agentTarget(agent));
     enterProfiChat(chat);
     // Claude Code is started for the agent while the first words are written (wc-backend.js ccPrepare).
-    WcBus.call('WC_AGENT_NEW', { key: agentDraftKey(agent.key) }).catch(() => {});
+    WcBus.call('WC_AGENT_NEW', { key: agentDraftKey(agent.key) }).catch(() => {}).then(() => refreshTextModelLabel());
     syncAttachment();
     paintAddressee();
     paintHome();
@@ -7487,8 +7491,9 @@
     adoptUnsent(draft, key);
     // The sending side: this chat is open, and nothing is in it yet.
     await WcBus.call('WC_PROFI_CHAT', { key, modelId: null });
-    await WcBus.call('WC_ADOPT_CONVERSATION', { id: key, conversation: { turns: [] } });
+    await WcBus.call('WC_ADOPT_CONVERSATION', { id: key, conversation: { turns: [] }, born: true });
     if (profiChat !== chat) return key;
+    refreshTextModelLabel();
     splitWanted = true;
     railRoom = 'agents';
     if (boardChat) boardChat.adopt(key);
@@ -7579,7 +7584,7 @@
     syncAttachment();
     paintAddressee();
     paintHome();
-    WcBus.call('WC_NEW_CONVERSATION').catch((err) => console.warn('[wc] new:', err && err.message));
+    WcBus.call('WC_NEW_CONVERSATION').catch((err) => console.warn('[wc] new:', err && err.message)).then(() => refreshTextModelLabel());
     // «New chat» and the pencil: where the main page has no field of its own (the chats of the people stand on it), the
     // field rises over it dimmed, as from the capsule (В7.64); elsewhere (the frame of a tile too) the empty chat takes
     // the cursor.
@@ -8199,6 +8204,7 @@
       if (r && r.conversationId && !agentChat && !state.conversationId && (fieldKey === key0 || overIt) && profiChat === chat0
         && !leftChats.has(requestId)) {
         state.conversationId = r.conversationId;
+        refreshTextModelLabel();
         if (boardChat) boardChat.adopt(r.conversationId);
         WcSidebar.setActive(r.conversationId);
         adoptFieldKey(r.conversationId, newChatKey(), overIt);
@@ -8586,16 +8592,15 @@
     });
   }
 
-  // Пункт «Text model» в меню «+»: модель по умолчанию для следующих вопросов. Он есть в
-  // каждом чате (2026-11-13), и модель у него одна на все чаты, где пишет Геннадий
-  // (2026-11-25): главный, люди, группы, заказы, ленты — и чаты задач агентов (2026-11-27,
-  // Геннадий: «со мной в интерфейсе агенты всегда общаются одним универсальным блоком»; ход
-  // агента по его слову идёт этим выбором — folder-agents передаёт его базе). Своя модель
-  // агента — для его работы без Геннадия, её меняет только экран агента (wc-agents.js).
-  // Хранит и отправляет wc-backend.js (WC_TEXT_MODEL, WC_SET_TEXT_MODEL).
+  // «Models» в меню «+»: модель следующих вопросов этого чата. Пункт есть в каждом чате (2026-11-13), и у каждого
+  // чата выбор свой (2026-12-31, Геннадий: «чтобы они сохранялись»; с 2026-11-25 был один на все): главный, люди,
+  // группы, заказы, ленты — и чаты задач агентов (2026-11-27, Геннадий: «со мной в интерфейсе агенты всегда
+  // общаются одним универсальным блоком»; ход агента по его слову идёт этим выбором — folder-agents передаёт его
+  // базе). Новый чат начинает с последнего выбора. Своя модель агента — для его работы без Геннадия, её меняет
+  // только экран агента (wc-agents.js). Хранит и отправляет wc-backend.js (WC_TEXT_MODEL, WC_SET_TEXT_MODEL).
   async function pickDefaultModel(anchor) {
     let cur = { modelId: null, efforts: {} };
-    try { cur = await WcBus.call('WC_TEXT_MODEL', {}); } catch (_) { /* пусто — без галочки */ }
+    try { cur = await WcBus.call('WC_TEXT_MODEL', { chat: state.conversationId || '' }); } catch (_) { /* пусто — без галочки */ }
     openModelMenu(anchor, cur.modelId, cur.efforts, async (modelId) => {
       await setTextModel(modelId);
     }, CLAUDE_ROUTE_ROW, null, { keepLevel: true });
@@ -8609,7 +8614,7 @@
     textModelPress += 1;
     WcModelRow.show(modelId);
     try {
-      await WcBus.call('WC_SET_TEXT_MODEL', { modelId });
+      await WcBus.call('WC_SET_TEXT_MODEL', { modelId, chat: state.conversationId || '' });
     } catch (err) {
       WcUI.toast(String((err && err.message) || err), { error: true });
     }
@@ -8628,11 +8633,11 @@
     return { levels: levels.slice(), effort, pick: (e) => setTextModel(parts[0] + ':' + parts[1] + ':' + e) };
   }
 
-  // Подпись пункта «Text model» — нынешняя модель по умолчанию, одна на все чаты. Меню «+»
-  // открывается синхронно, поэтому подпись держится наготове.
+  // Подпись пункта «Text model» — модель чата на экране. Меню «+» открывается синхронно, поэтому подпись держится
+  // наготове.
   let textModelLabel = '';
   let textModelId = '';
-  // The label of this chat: the one choice of every chat, a task chat of an agent too (2026-11-27).
+  let textModelChat = null;   // the key of the chat they are of, '' — a new one
   function textModelLabelNow() {
     return textModelLabel;
   }
@@ -8640,10 +8645,22 @@
   // then (WcAttach.accept). Not known yet — it does, as before.
   let textModelSees = true;
   async function refreshTextModelLabel() {
+    // A frame kept ready for the next chat names no model: the last choice stood in its row, went out and came back with the
+    // chat's own — two frames of nothing under a chat that had just come (31.12.2026).
+    if (spareWaits) { WcModelRow.show(''); return; }
     const at = textModelPress;
+    const chat = state.conversationId || '';
+    // Another chat came on the screen: its model as this device knows it, in the frame of the chat. Not known yet — the place
+    // of the row stands empty till the server says (a moment, once for a chat): never the model of the chat before it.
+    if (chat !== textModelChat) {
+      textModelChat = chat;
+      textModelId = WcBackend.textModelKept(chat);
+      textModelLabel = textModelId ? global.LexAnswerRow.modelLabel(textModelId) : '';
+      WcModelRow.show(textModelId);
+    }
     try {
-      const cur = await WcBus.call('WC_TEXT_MODEL', {});
-      if (at !== textModelPress) return;
+      const cur = await WcBus.call('WC_TEXT_MODEL', { chat });
+      if (at !== textModelPress || chat !== (state.conversationId || '')) return;
       const R = global.LexModelRegistry;
       textModelId = (cur && cur.modelId) || '';
       textModelLabel = textModelId ? global.LexAnswerRow.modelLabel(textModelId) : '';
@@ -9476,6 +9493,7 @@
         convId = r && r.conversationId;
         if (convId) {
           state.conversationId = convId;
+          refreshTextModelLabel();
           if (boardChat) boardChat.adopt(convId);
           WcSidebar.setActive(convId);
           adoptFieldKey(convId);
@@ -10526,7 +10544,8 @@
     const wave = (fn) => new Promise((res) => { if (global.LexBusy && global.LexBusy.afterStart) global.LexBusy.afterStart(() => res(fn())); else res(fn()); });
     settingsReady = wave(() => Promise.all([
       WcBackend.adoptPublished().catch((err) => console.warn('[wc] published settings:', err && err.message)),
-      WcBackend.modelDefaults({ react: reactHere }).catch((err) => console.warn('[wc] model defaults:', err && err.message)),
+      // the frame of a tile is made for its chat, or has just taken one: the model of that chat comes with this answer
+      WcBackend.modelDefaults({ react: reactHere, chats: !embed, chat: state.conversationId || (soloChat ? soloChat.chatKey : '') }).catch((err) => console.warn('[wc] model defaults:', err && err.message)),
     ]));
     settingsReady.then(() => { settingsIn = true; });
     // Дальше набор перечитывается при открытии беседы — см. refreshPublished.
@@ -10957,10 +10976,12 @@
       // A row of the chat «Сделал Lex»: «↩ Ответить» under it (doneReplyLine).
       doneReply: (t) => doneReplyLine(t),
     });
-    WcModelRow.init({ pick: (modelId) => setTextModel(modelId) });
+    WcModelRow.init({ pick: (modelId) => setTextModel(modelId), modelOf: (chat) => WcBackend.textModelStored(chat) });
     refreshTextModelLabel();
+    // The last choice moves the empty new chats, a chat's own model — that chat, in every window that shows it.
     WcStore.subscribe((changes) => {
-      if (changes && Object.keys(changes).some((k) => k.indexOf('activeModelId_') === 0)) refreshTextModelLabel();
+      const cell = WcBackend.ownModelCell(state.conversationId || '');
+      if (changes && Object.keys(changes).some((k) => k.indexOf('activeModelId_') === 0 || k === cell)) refreshTextModelLabel();
     });
     // Клик по словам в ленте. Поднимается ДО первой отрисовки беседы: иначе
     // первые пузыри пришли бы без исходника на узле и включить режим на них
@@ -11169,6 +11190,7 @@
         // Беседа заведена до первого сообщения (диктовка): она и открыта. «New chat» of an agent is not that conversation.
         if (!state.conversationId && !profiChat && msg.id) {
           state.conversationId = msg.id;
+          refreshTextModelLabel();
           if (boardChat) boardChat.adopt(msg.id);
           WcSidebar.setActive(msg.id);
           adoptFieldKey(msg.id);

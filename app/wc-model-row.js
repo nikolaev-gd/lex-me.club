@@ -5,14 +5,17 @@
 // model, a level.
 //
 // A computer is a mouse (MOUSE below, the same question lex-chat-window.js asks): a phone keeps the model in «+».
-// The choice is the one of every chat (WC_TEXT_MODEL, wc-app.js): the window that makes it paints itself in the frame of
-// the press, the frames of the other chats hear it by the store. Which levels stand — LexComposer.levelRow.
+// The choice is the chat's own (31.12.2026, Gennady: «в каком-то чате выбрал один вариант, в другом… другой, чтобы они
+// сохранялись»; WC_TEXT_MODEL, wc-app.js): a press moves the mark in this chat alone, a new chat begins with the last one
+// picked. Which levels stand — LexComposer.levelRow.
 //
 // WcModelRow gives:
-//   init({ pick(modelId) })  the row of this window's field (#wc-model-row, webchat/index.html)
+//   init({ pick(modelId), modelOf(chat) })  the row of this window's field (#wc-model-row, webchat/index.html); modelOf —
+//                            the model of a chat as this device has it, a promise: '' — not known here
 //   show(modelId)            'provider:model:level' as it stands now; '' — not known yet: the place stands empty
 //   lock(on)                 the field takes no text now: the row is pale and not pressed
-//   copy()                   a still row for the picture of a chat while its frame loads (wc-board-chat.js copyOf)
+//   copy(chat)               a still row for the picture of a chat while its frame loads (wc-board-chat.js copyOf), with the
+//                            model of that chat; not known here — its place stands empty, as in the chat itself
 //   stands(), height()       is the row drawn in this window, and by how much it raises the field
 (function (global) {
   'use strict';
@@ -25,6 +28,7 @@
   const FOLD_GAP = 2;
 
   let pick = () => {};
+  let modelOf = () => Promise.resolve('');
   let now = '';
   let stay = '';              // a level under «medium» just left: its button waits for the mouse to leave the row
   let locked = false;
@@ -51,7 +55,7 @@
     const fold = button('.is-fold.is-on', { 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, [word, icon('down')]);
     host.append(model, levels, fold);
     if (still) host.setAttribute('aria-hidden', 'true');
-    const row = { host, still, model, name, levels, fold, word, button };
+    const row = { host, still, model, name, levels, fold, word, button, modelId: '' };
     if (!still) {
       // The caret stays in the field: a level is changed in the middle of a sentence, and of a dictation.
       levels.addEventListener('mousedown', (e) => e.preventDefault());
@@ -75,7 +79,7 @@
   }
 
   function paint(row) {
-    const s = read(now);
+    const s = read(row.still ? row.modelId : now);
     row.host.classList.toggle('is-unknown', !s);
     if (!s) return;
     const label = global.LexModelRegistry.labelForModel(s.api);
@@ -178,23 +182,22 @@
     });
   }
 
-  function paintAll() {
-    if (own) paint(own);
-    document.querySelectorAll('.lex-live-copy .wc-model-row').forEach((host) => { if (host.__row) paint(host.__row); });
-  }
+  function paintAll() { if (own) paint(own); }
 
   global.WcModelRow = {
     init(hooks) {
       pick = hooks.pick;
+      if (hooks.modelOf) modelOf = hooks.modelOf;
       const host = document.getElementById('wc-model-row');
       if (host && !own) own = make(host, false);
       paintAll();
     },
     show(modelId) { now = modelId || ''; paintAll(); },
     lock(on) { if (locked === !!on) return; locked = !!on; paintAll(); },
-    copy() {
+    copy(chat) {
       const row = make(el('.wc-model-row'), true);
       paint(row);
+      modelOf(chat || '').then((modelId) => { row.modelId = modelId || ''; paint(row); }, () => { /* the place stays empty */ });
       return row.host;
     },
     stands: () => mouse.matches,

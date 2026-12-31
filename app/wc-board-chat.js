@@ -1464,7 +1464,7 @@
       // «Ждёт тебя» has no field (an answer is typed in its card): its copy has none either, the frame lays the screen over it.
       const waits = ref.chatKey === WAITING_KEY;
       const wrap = make('div', 'wc-composer-wrap');
-      if (!waits) wrap.append(fieldCopy(lex, ref.chatKey || null), global.WcModelRow.copy());
+      if (!waits) wrap.append(fieldCopy(lex, ref.chatKey || null), global.WcModelRow.copy(ref.chatKey || null));
       main.append(thread, wrap);
       box.appendChild(main);
       // A press on the copy puts the cursor into its field at once: what is typed from the press on stands there and goes
