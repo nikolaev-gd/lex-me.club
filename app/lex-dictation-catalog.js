@@ -45,9 +45,11 @@
   if (global.LexDictationCatalog) return;
 
   // Наши имена ручек — те же, что у сервера (DictationField в
-  // dictation-fields.ts).
+  // dictation-fields.ts). `realTime` — отметка, а не ручка: текст этой живой
+  // распознавалки становится текстом записи в режиме Real-time transcribe
+  // (lex-live-words.js); у остальных живых он там только черновик для глаз.
   const FIELD_NAMES = Object.freeze(['languages', 'keywords', 'prompt', 'stream',
-    'delay', 'mode', 'timestamps', 'diarization', 'liveText', 'timeMarks', 'speakers']);
+    'delay', 'mode', 'timestamps', 'diarization', 'liveText', 'timeMarks', 'speakers', 'realTime']);
   const NO_FIELDS = Object.freeze(FIELD_NAMES.reduce((o, f) => { o[f] = false; return o; }, {}));
 
   // Порядок — порядок появления строк: новая распознавалка встаёт в конец

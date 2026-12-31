@@ -275,6 +275,7 @@
   // ── Live dictation (_shared/live-dictation-providers.ts readFrame and the
   //    segment rules of dictation-live/index.ts) ───────────────────────────
 
+  const VOICED_WAIT_MS = 350;
   const LIVE_RULES = {
     openai: { endsWhenNoOpenSegment: false, finalWaitMs: 6000, openTimeoutMs: 8000 },
     google: { endsWhenNoOpenSegment: true, finalWaitMs: 6000, openTimeoutMs: 8000 },
@@ -333,6 +334,12 @@
   //   current  — the guess: the tail of the open segment.
   // shown() → the whole line and settledLen: the length of its start (UTF-16
   // units) that will not change any more; the rest the field shows faint.
+  // Pieces one after another: a space between them, and a piece that begins with a sign stands close to the word before it — the new
+  // Google begins one with «, как ты» after a pause (the server's joinPieces, the same to the letter).
+  const SIGN_FIRST = /^\s*[,.!?;:…)»]/;
+  function joinPieces(pieces) {
+    return pieces.reduce((all, p) => (!all ? p : !p ? all : all + (SIGN_FIRST.test(p) ? '' : ' ') + p.replace(/^\s+/, '')), '');
+  }
   function createLiveText() {
     const t = { segments: [], stable: '', current: '' };
     t.interim = (text, append) => { t.current = append ? t.current + text : text; };
@@ -351,10 +358,11 @@
     t.replaceAll = (text) => { t.segments = text ? [text] : []; t.stable = ''; t.current = ''; };
     t.open = () => t.stable !== '' || t.current !== '';
     t.shown = (settledOnly) => {
-      const prefix = t.segments.join(' ');
-      const tail = t.stable + (settledOnly ? '' : t.current);
-      const sep = prefix && tail ? ' ' : '';
-      const stable = t.stable.replace(/\s+$/, '');
+      const prefix = joinPieces(t.segments);
+      const open = t.stable + (settledOnly ? '' : t.current);
+      const tail = prefix ? open.replace(/^\s+/, '') : open;
+      const sep = prefix && tail && !SIGN_FIRST.test(tail) ? ' ' : '';
+      const stable = (prefix ? t.stable.replace(/^\s+/, '') : t.stable).replace(/\s+$/, '');
       const settledLen = prefix.length + (stable ? sep.length + stable.length : 0);
       return { text: prefix + sep + tail, settledLen };
     };
@@ -503,12 +511,18 @@
       }
     }
 
-    async function finish(reason, quiet) {
+    // `voiced` — the page heard a voice in the last half a second (the frame `stop`): with no open segment by now the word may still be on
+    // its way, and Google says «began to speak» ~50 ms after the sound; it is waited for a little (the server's finishTalking).
+    async function finish(reason, quiet, voiced) {
       if (settled || finishing) { if (quiet) closeAll(); return; }
       finishing = true;
       if (reason === 'cap') emit({ type: 'closing', reason, maxDurationMs: capMs });
       if (up && upOpen && readyTold) {
         if (recipe.commitFrame) { try { up.send(JSON.stringify(recipe.commitFrame)); } catch (err) { fault('dictation: the end of his words did not go', err); } }
+        if (voiced && rules.endsWhenNoOpenSegment && !segmentOpen()) {
+          const until = Date.now() + VOICED_WAIT_MS, before = text.all();
+          while (Date.now() < until && !segmentOpen() && text.all() === before) await new Promise((res) => setTimeout(res, 25));
+        }
         if (!(rules.endsWhenNoOpenSegment && !segmentOpen())) {
           await Promise.race([
             new Promise((res) => { finalWaiter = res; }),
@@ -553,7 +567,7 @@
         try { up.send(JSON.stringify(fill(recipe.audioFrame, { LEX_PCM16_BASE64: b64 }))); } catch (err) { fault('dictation: his voice did not go', err); }
         return;
       }
-      if (m.type === 'stop' || m.type === 'abort') finish(m.type === 'abort' ? 'abort' : 'stop', false);
+      if (m.type === 'stop' || m.type === 'abort') finish(m.type === 'abort' ? 'abort' : 'stop', false, m.voiced === true);
     }
 
     return sock;
@@ -800,7 +814,7 @@
     readGeminiTranscription, readMicrosoftTranscription, microsoftMarksOf,
     readDeepgramSubtitle, readGeminiSubtitle, readMicrosoftSubtitle, subtitleBody, subtitleUsage,
     dictationResult, readSse,
-    readLiveFrame, createLiveDictationSocket, createLiveText, LIVE_RULES,
+    readLiveFrame, createLiveDictationSocket, createLiveText, joinPieces, LIVE_RULES,
     realtimeUsage, addUsage,
     fileCall, dictateFile, subtitleFile, liveDictation, timedFetch,
   });
