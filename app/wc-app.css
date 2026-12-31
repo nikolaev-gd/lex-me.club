@@ -71,6 +71,7 @@
   --fg-faint:      rgba(0, 0, 0, .40);
   --fg-dim:        rgba(0, 0, 0, .45);
   --fg-quiet:      rgba(0, 0, 0, .56);
+  --fg-off:        rgba(0, 0, 0, .32);
 
   --line:          rgba(0, 0, 0, .10);
   --line-faint:    rgba(0, 0, 0, .05);  /* lines inside a tile (В7.132): the frame of the tile stays --line */
@@ -198,6 +199,7 @@
     --fg-faint:    var(--lex-dark-fg-faint);
     --fg-dim:      var(--lex-dark-fg-dim);
     --fg-quiet:    var(--lex-dark-fg-quiet);
+    --fg-off:      var(--lex-dark-fg-off);
 
     --line:        var(--lex-dark-line);
     --line-faint:  var(--lex-dark-line-faint);
@@ -245,6 +247,7 @@
   --fg-faint:    var(--lex-dark-fg-faint);
   --fg-dim:      var(--lex-dark-fg-dim);
   --fg-quiet:    var(--lex-dark-fg-quiet);
+  --fg-off:      var(--lex-dark-fg-off);
 
   --line:        var(--lex-dark-line);
   --line-faint:  var(--lex-dark-line-faint);
@@ -2123,9 +2126,10 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
  * Gennady, 31.12.2026. A computer only (a mouse): 6 under the field, 32 high, 6 over the edge of the chat — the zone of a
  * button is 44, from the field to the edge. Its place stands from the first frame, before the model is known. Buttons with
  * no frame, as the row under the field of Claude: five frames under a field without one would outshout it (the one way it
- * goes past В5). Bright — what is in force now: the model and the level picked, the same white. The other levels — that white at
- * half strength: a plate under the picked one and grey-blue words beside a white «Opus 5.6» he did not like the same evening
- * («Opus 5.6 симпатично смотрится, а вот эти остальные… без рамочки вокруг»; of five looks he took «соседи вполсилы»). */
+ * goes past В5). One white, and its strength alone tells the words apart: the model — whole, the level picked — half, the
+ * others — a quarter. No plate and no grey-blue beside a white «Opus 5.6»: «Opus 5.6, он симпатично смотрится… а вот эти
+ * остальные… без рамочки вокруг»; then a step quieter — «не выбранные… цвета, который сейчас на C… А которые выбраны, будут
+ * как не выбранные в варианте A». */
 .wc-model-row { display: none; }
 @media (hover: hover) and (pointer: fine) {
   .wc-model-row {
@@ -2163,15 +2167,15 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   transition: background-color 120ms ease, color 120ms ease;
 }
 .wc-model-btn::before { content: ''; position: absolute; inset: -6px 0; }
+.wc-model-btn.is-on { color: var(--fg-quiet); }
 .wc-model-btn:hover, .wc-model-btn[aria-expanded="true"] { background: var(--bg-hover); color: var(--fg); }
-.wc-model-btn.is-on { color: var(--fg); }
-/* The levels stand as words in a line, no ground under the one in force and none under the mouse. */
-.wc-model-levels .wc-model-btn { padding: 0 8px; color: var(--fg-quiet); }
-.wc-model-levels .wc-model-btn:hover { background: transparent; color: var(--fg); }
-.wc-model-levels .wc-model-btn.is-on { color: var(--fg); }
+/* The levels stand as words in a line, no ground under any; the mouse shows a word as a press would leave it. */
+.wc-model-levels .wc-model-btn { padding: 0 8px; color: var(--fg-off); }
+.wc-model-levels .wc-model-btn:is(:hover, .is-on) { background: transparent; color: var(--fg-quiet); }
 .wc-model-btn.is-model { color: var(--fg); }
 .wc-model-btn:is(.is-model, .is-fold) { padding-right: 8px; }
 .wc-model-btn svg { flex: none; width: 16px; height: 16px; fill: none; stroke: var(--fg-muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.wc-model-btn.is-fold svg { stroke: currentColor; }
 /* What does not stand now is laid out unseen: its width decides whether it may stand (wc-model-row.js fit). */
 .wc-model-row:not(.is-folded) .is-fold, .wc-model-row.is-folded .wc-model-levels, .wc-model-row.is-tiny .is-model {
   position: absolute; left: 0; visibility: hidden; pointer-events: none;
