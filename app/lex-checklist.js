@@ -144,7 +144,7 @@
   }
   const LEAVE_MS = 200;
   function remindRow(o) {
-    const el = make('div', `lex-remind-row${o.closed ? ' is-closed' : ''}${o.past ? ' is-past' : ''}${o.alarm ? ' is-alarm' : ''}`);
+    const el = make('div', `lex-remind-row${o.past ? ' is-past' : ''}${o.alarm ? ' is-alarm' : ''}`);
     let btn;
     if (o.alarm) {
       btn = make('span', 'lex-remind-lead');
@@ -158,7 +158,7 @@
     }
     const main = make('button', 'lex-remind-main');
     main.type = 'button';
-    main.setAttribute('aria-label', o.label || `${o.title}, ${o.time}${o.closed ? ', closed by Lex' : ''}`);
+    main.setAttribute('aria-label', o.label || `${o.title}, ${o.time}`);
     main.append(make('span', 'lex-remind-name', o.title), make('span', 'lex-remind-time', o.time));
     main.addEventListener('click', () => { if (o.onOpen) o.onOpen(); });
     el.append(btn, main);

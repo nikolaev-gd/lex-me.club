@@ -237,7 +237,7 @@
       if (!(e && e.kind === 'reminder' && e.item && !e.repeat && LC && LC.remindRow && deps.seenReminder)) return S.dayLine(o);
       const item = String(e.item);
       const r = LC.remindRow({
-        title: o.title, time: o.time, past: !!e.past, closed: e.closed === true, label: o.label,
+        title: o.title, time: o.time, past: !!e.past, label: o.label,
         onCircle: () => seeIt(item, r), onOpen: o.onClick,
       });
       r.el.dataset.item = item;

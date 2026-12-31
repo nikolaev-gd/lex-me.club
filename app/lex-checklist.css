@@ -52,15 +52,15 @@
 .lex-check-head-label { flex: 1 1 auto; min-width: 0; }
 
 /* The row of a reminder (В7.141; lex-checklist.js remindRow): 44 high, the circle 22 in its button of 44 standing on the
-   edge of the list (its ring on the edge), 12 to the name 16, the time 15 at the right in figures of one width. Closed by
-   an agent and not seen — the name --fg-muted struck through, the time --fg-faint, the circle empty. Pressed — the circle
-   filled; leaving — it fades and folds in 200 ms, the rows under it come up. */
+   edge of the list (its ring on the edge), 12 to the name 16, the time 15 at the right in figures of one width. Pressed —
+   the circle filled, the name --fg-muted struck through; leaving — it fades and folds in 200 ms, the rows under it come up. A
+   closed one stands in no list (31.12.2026). */
 .lex-remind-row {
-  display: flex; align-items: center; height: 44px; box-sizing: border-box; overflow: hidden;
+  display: flex; align-items: flex-start; height: 44px; box-sizing: border-box; overflow: hidden;   /* folding cuts it from below: the words stand */
   transition: height 200ms ease, opacity 200ms ease;
 }
 .lex-remind-row.is-leaving { opacity: 0; }
-.lex-remind-lead { flex: 0 0 auto; width: 44px; height: 44px; margin-left: -11px; display: flex; align-items: center; justify-content: center; }
+.lex-remind-lead { flex: 0 0 auto; align-self: flex-start; width: 44px; height: 44px; margin-left: -11px; display: flex; align-items: center; justify-content: center; }
 .lex-remind-lead svg { display: block; }
 .lex-remind-alarm-line { stroke: var(--fg-muted); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; fill: none; }
 .lex-remind-main {
@@ -71,10 +71,10 @@
 .lex-remind-name { flex: 1 1 auto; min-width: 0; color: var(--fg); font-size: 16px; line-height: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lex-remind-time { flex: 0 0 auto; color: var(--fg-soft); font-size: 15px; line-height: 20px; font-variant-numeric: tabular-nums; }
 .lex-remind-row.is-past .lex-remind-time { color: var(--fg-faint); }
-.lex-remind-row.is-closed .lex-remind-name { color: var(--fg-muted); text-decoration: line-through; }
-.lex-remind-row.is-closed .lex-remind-time { color: var(--fg-faint); }
+.lex-remind-row.is-checked .lex-remind-name { color: var(--fg-muted); text-decoration: line-through; }
+.lex-remind-row.is-checked .lex-remind-time { color: var(--fg-faint); }
 .lex-remind-main:hover .lex-remind-name { color: var(--fg-soft); }
-.lex-remind-row.is-closed .lex-remind-main:hover .lex-remind-name { color: var(--fg-muted); }
+.lex-remind-row.is-checked .lex-remind-main:hover .lex-remind-name { color: var(--fg-muted); }
 .lex-remind-main:focus-visible { outline: 2px solid var(--line-focus, var(--fg-muted)); outline-offset: -2px; border-radius: 6px; }
 
 /* The line «now» of a list (В7.44): 16 high, a line 2 --attention from the edge of the rows, 8 to the time 12/600. */
