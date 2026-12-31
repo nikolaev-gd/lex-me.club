@@ -636,7 +636,8 @@
     if (!turns) return;
     embedVisit = null;
     if (state.conversationId) { leaveProfiChat(); takeField(null); state.conversationId = null; }
-    WcModelRow.show('');   // the model of the pressed chat is not known here yet: the place of the row stands empty
+    modelAwaited = (greyOf && greyOf.chatKey) || '';
+    refreshTextModelLabel();
     WcThread.clear();
     const empty = document.getElementById('wc-empty');
     if (empty) empty.hidden = true;
@@ -1025,6 +1026,7 @@
         if (own && !visit) visit = own;
         // Another chat stands: the screen «Ждёт тебя» over the reading of its feed goes with the old one (waitingSync).
         if (id !== EM_QUESTIONS_KEY) waitingLoad = false;
+        modelAwaited = null;
         state.conversationId = id;
         refreshTextModelLabel();
         // The list of the panel kept stale on a wide window (convsStale) may lack this chat: its name in the head comes
@@ -7455,6 +7457,7 @@
     leaveSection();
     endVisit();
     state.conversationId = null;
+    modelAwaited = null;
     WcThread.clear();
     resetMoney();
     paintNewsBar(null);
@@ -7576,6 +7579,7 @@
     endVisit();
     waitingLoad = false;
     state.conversationId = null;
+    modelAwaited = null;
     WcThread.clear();
     resetMoney();
     if (!stay) paintNewsBar(null);
@@ -8600,7 +8604,7 @@
   // только экран агента (wc-agents.js). Хранит и отправляет wc-backend.js (WC_TEXT_MODEL, WC_SET_TEXT_MODEL).
   async function pickDefaultModel(anchor) {
     let cur = { modelId: null, efforts: {} };
-    try { cur = await WcBus.call('WC_TEXT_MODEL', { chat: state.conversationId || '' }); } catch (_) { /* пусто — без галочки */ }
+    try { cur = await WcBus.call('WC_TEXT_MODEL', { chat: modelChat() }); } catch (_) { /* пусто — без галочки */ }
     openModelMenu(anchor, cur.modelId, cur.efforts, async (modelId) => {
       await setTextModel(modelId);
     }, CLAUDE_ROUTE_ROW, null, { keepLevel: true });
@@ -8614,7 +8618,7 @@
     textModelPress += 1;
     WcModelRow.show(modelId);
     try {
-      await WcBus.call('WC_SET_TEXT_MODEL', { modelId, chat: state.conversationId || '' });
+      await WcBus.call('WC_SET_TEXT_MODEL', { modelId, chat: modelChat() });
     } catch (err) {
       WcUI.toast(String((err && err.message) || err), { error: true });
     }
@@ -8638,6 +8642,10 @@
   let textModelLabel = '';
   let textModelId = '';
   let textModelChat = null;   // the key of the chat they are of, '' — a new one
+  // A chat pressed on the board and not read yet (standPressed): the row stands on its model from the press on, not when its
+  // messages come, and a level pressed meanwhile is its. '' — the press named no key (an order by its number): an empty place.
+  let modelAwaited = null;
+  const modelChat = () => state.conversationId || modelAwaited || '';
   function textModelLabelNow() {
     return textModelLabel;
   }
@@ -8647,9 +8655,9 @@
   async function refreshTextModelLabel() {
     // A frame kept ready for the next chat names no model: the last choice stood in its row, went out and came back with the
     // chat's own — two frames of nothing under a chat that had just come (31.12.2026).
-    if (spareWaits) { WcModelRow.show(''); return; }
+    if (!modelChat() && (spareWaits || modelAwaited === '')) { textModelChat = null; WcModelRow.show(''); return; }
     const at = textModelPress;
-    const chat = state.conversationId || '';
+    const chat = modelChat();
     // Another chat came on the screen: its model as this device knows it, in the frame of the chat. Not known yet — the place
     // of the row stands empty till the server says (a moment, once for a chat): never the model of the chat before it.
     if (chat !== textModelChat) {
@@ -8660,7 +8668,7 @@
     }
     try {
       const cur = await WcBus.call('WC_TEXT_MODEL', { chat });
-      if (at !== textModelPress || chat !== (state.conversationId || '')) return;
+      if (at !== textModelPress || chat !== modelChat()) return;
       const R = global.LexModelRegistry;
       textModelId = (cur && cur.modelId) || '';
       textModelLabel = textModelId ? global.LexAnswerRow.modelLabel(textModelId) : '';
@@ -10980,7 +10988,7 @@
     refreshTextModelLabel();
     // The last choice moves the empty new chats, a chat's own model — that chat, in every window that shows it.
     WcStore.subscribe((changes) => {
-      const cell = WcBackend.ownModelCell(state.conversationId || '');
+      const cell = WcBackend.ownModelCell(modelChat());
       if (changes && Object.keys(changes).some((k) => k.indexOf('activeModelId_') === 0 || k === cell)) refreshTextModelLabel();
     });
     // Клик по словам в ленте. Поднимается ДО первой отрисовки беседы: иначе
