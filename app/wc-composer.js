@@ -105,7 +105,7 @@
 
   // ── The voice message to a person (29.11.2026) ───────────────────────────
   // hooks.voice() → { key, can, head, label, icon } — the open chat: its key, whether a voice message goes from it now
-  // (WcHistory.canSendVoice: Telegram only, with the reply line's messenger), the head and the item of the held menu.
+  // (WcHistory.canSendVoice: by the messenger the answer goes to, the reply line's too), the head and the item of the held menu.
   // hooks.sendVoice({ blob, duration }) — Gennady chose «Send voice to … now»: the window sends it (folder-send) and
   // shows it at the end of the chat, with Retry when it did not go.
   const voiceNow = () => { try { return hooks.voice ? hooks.voice() : null; } catch (_) { return null; } };

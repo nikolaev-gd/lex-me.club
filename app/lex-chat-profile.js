@@ -125,6 +125,9 @@
   // quotePart — the messenger quotes a piece of a message (01.12.2026): the words selected before Reply; elsewhere the
   //          answer quotes the whole message. The base says it too, with the chat (`quotePart` of folder_open), and has the
   //          last word (quotesPart below).
+  // voiceSend — a voice message recorded in Lex goes there as a voice message of the messenger (sendsVoice below): the one
+  //          word of the page, the iPhone, folder-send and lex_profi_send_files. The base has its own table and the last word
+  //          (brain.channels.voice_send).
   // A channel gets Edit or a reaction only when its executor is proven on the live messenger (the lesson of 2026-11-19);
   // the database of Gennady says the rest again at its door and has the last word (brain.edit_channels, its table): a
   // broadcast channel and a bot are refused there. A group of Telegram with topics (a forum) is an ordinary group (Gennady,
@@ -146,6 +149,7 @@
       // «about two days» of WhatsApp's own apps: 48 h, as brain.channels.delete_window_minutes (2880)
       delete: { windowS: 48 * 60 * 60, uid: '^profi:wa:([0-9]+@(s\\.whatsapp\\.net|lid)|[0-9-]+@g\\.us):[A-Za-z0-9]+$' },
       quotePart: false,
+      voiceSend: true,
     },
     telegram: {
       prefix: 'profi:telegram:',
@@ -154,6 +158,7 @@
       // one's own message in a chat of a person and in a group: for everyone at any time (messages.deleteMessages revoke)
       delete: { windowS: null, uid: '^profi:telegram:-?[0-9]+:[0-9]+$' },
       quotePart: true,
+      voiceSend: true,
     },
     // Max takes these 23 (tried live in «Избранное», 30.11.2026): the common set without 🤗; ❤️ only with U+FE0F.
     max: {
@@ -167,6 +172,7 @@
       // «Delete for everyone» while the message may be edited: 7 days (the page of Max, canDelete «all»; edit-timeout)
       delete: { windowS: 7 * 24 * 60 * 60, uid: '^profi:max:-?[0-9]+:[0-9]+$' },
       quotePart: false,
+      voiceSend: false,
     },
     profi: {
       prefix: 'profi:profi:',
@@ -174,6 +180,7 @@
       react: PROFI_REACT ? { uid: PROFI_UID, emoji: ['👏', '🔥', '🤝', '❌', '👌', '🙂', '🙏', '👍', '✅'] } : null,
       delete: null,
       quotePart: false,
+      voiceSend: false,
     },
   };
 
@@ -237,6 +244,11 @@
     ['quotesPart', 'max', false],
     ['quotesPart', 'profi', false],
     ['quotesPart', 'sms', false],
+    ['sendsVoice', 'telegram', true],
+    ['sendsVoice', 'whatsapp', true],
+    ['sendsVoice', 'max', false],
+    ['sendsVoice', 'profi', false],
+    ['sendsVoice', '', false],
     ['doorOfKind', 'order', 'profi'],
     ['doorOfKind', 'person', 'folder'],
     ['doorOfKind', 'group', 'folder'],
@@ -355,6 +367,9 @@
     return !!c && (typeof c.quotePart === 'boolean' ? c.quotePart : !!(CHANNELS[name] && CHANNELS[name].quotePart));
   }
 
+  // Does a voice message recorded in Lex go to this messenger as a voice message? A channel nobody names — no.
+  const sendsVoice = (channel) => !!(CHANNELS[channel] && CHANNELS[channel].voiceSend);
+
   // Does a chat of this profile offer this item of the menu of a message (reply, edit, react, delete, sendNow)?
   const offers = (profile, item) => !!(profile && Array.isArray(profile.menu) && profile.menu.indexOf(item) >= 0);
   // Does its field have this part (presets, mic, voice, newChat) or this item of «+» (material, image, file, model)?
@@ -397,7 +412,7 @@
 
   root.LexChatProfile = {
     KINDS, CHANNELS, KEYS, EXAMPLES, TABLE,
-    kindOfKey, kindOf, profileOf, profileOfKind, profileOfAgent, channelOfUid, editOf, editableUid, reactOf, reactableUid, quotesPart,
+    kindOfKey, kindOf, profileOf, profileOfKind, profileOfAgent, channelOfUid, editOf, editableUid, reactOf, reactableUid, quotesPart, sendsVoice,
     deleteOf, deletableUid, serverEditable, serverReactable, serverDeletable, offers, fieldHas, doorOf, doorOfKind, laterOf, laterOfKind, filesOf, filesOfKind,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

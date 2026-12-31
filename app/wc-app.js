@@ -6890,14 +6890,16 @@
     const can = !!(global.WcHistory && typeof WcHistory.canSendVoice === 'function')
       && !(reply && reply.editUid) && !(quote && WHOIS_TURN.test(quote)) && WcHistory.canSendVoice(d, quote);
     const group = d.kind === 'group';
-    const at = typeof chat.attachedAddress === 'function' ? chat.attachedAddress('telegram') : '';
+    const to = (can && WcHistory.voiceChannel(d, quote)) || '';
+    const at = to && typeof chat.attachedAddress === 'function' ? chat.attachedAddress(to) : '';
+    const place = (global.LexMessage && LexMessage.CHANNELS[to] && LexMessage.CHANNELS[to].name) || 'the messenger';
     return {
       key: d.chatKey,
       can,
       head: group ? `To the group ${d.title || d.client || ''}`.trim() + ': everyone in it will read this'
         : `To ${d.client || d.title || 'the person'}, without Lex`,
-      label: group ? 'Send voice to the Telegram group now' : `Send voice to ${at || 'Telegram'} now`,
-      icon: (global.LexMessage && LexMessage.channel('telegram')) || 'send',
+      label: group ? `Send voice to the ${place} group now` : `Send voice to ${at || place} now`,
+      icon: (to && global.LexMessage && LexMessage.channel(to)) || 'send',
     };
   }
   // «Send voice to … now»: the recording stands at the end of the chat at once with the clock (chat.localSend, as a text
@@ -11081,7 +11083,7 @@
       // Under the line of Ask Lex the arrow sends an empty field too: the default question goes (send above).
       emptySend: () => !!(reply && reply.ask),
       // The voice message to a person (29.11.2026): whether the dictation of this chat is kept as one, and the item of the
-      // held arrow that sends it (wc-composer.js). Only where the answer goes to Telegram (WcHistory.canSendVoice, with the
+      // held arrow that sends it (wc-composer.js). Only where the answer goes to a messenger that takes one (WcHistory.canSendVoice, with the
       // messenger of the reply line); not while a sent text is edited or a word answers the agent «Кто это».
       voice: () => voiceOfChat(),
       sendVoice: (rec) => sendVoiceToFolder(profiChat, rec, (reply && reply.quoteUid) || null, pieceOf(reply)),

@@ -1024,18 +1024,17 @@
     }
   }
   // A voice message to a person (29.11.2026): a recording of Gennady's voice goes from the chat of a person as a voice
-  // message of the messenger, by the same folder-send and the same press (his «yes») as a text. Only Telegram takes one
-  // today — its program sends a real voice note and turns the recording of the browser (WebM Opus in Chrome, MP4 AAC in
-  // Safari and on the iPhone) into OGG Opus itself; WhatsApp and Max are refused by folder-send and by the base in words.
+  // message of the messenger, by the same folder-send and the same press (his «yes») as a text. Where one goes — `voiceSend` of
+  // the channels (lex-chat-profile.js): the messenger's program turns the recording of the browser (WebM Opus in Chrome, MP4
+  // AAC in Safari and on the iPhone) into OGG Opus itself; elsewhere folder-send and the base refuse in words.
   //
   // canSendVoice(chat, quoteUid?) — sync: does a voice message go from this chat now. `chat` is the chat of the page
   // ({data}) or its data (folder_open: ref, send, replyTo, channels {uid: channel}; profi_open of an order chat: replyTo,
   // channels); with a quote — the quoted message's messenger, as the text would go (lex-profi.js, `where`). A group — by
   // its own messenger. One rule for every chat of a person (14.12.2026, Gennady: a chat of a client of Profi.ru is a chat of
   // a person, Profi.ru only a folder): the voice goes where the answer goes — an order chat too, when its answer goes to
-  // Telegram (order_chat_media.sql). In an order chat a message with no messenger named is a message of the site of
+  // such a messenger (order_chat_media.sql). In an order chat a message with no messenger named is a message of the site of
   // Profi.ru: an answer to it goes there (lex_profi_box_to), and the site takes no voice.
-  const VOICE_CHANNELS = ['telegram'];
   const isOrderKey = (key) => typeof key === 'string' && kindOfKey(key) === 'order';
   // Does a chat send its own files and a voice to the person (folder-send): a chat of the folders, an order chat.
   const isPersonSendKey = (key) => isFolderKey(key) || isOrderKey(key);
@@ -1055,7 +1054,7 @@
     const d = chat && chat.data && typeof chat.data === 'object' ? chat.data : chat;
     if (!d || typeof d !== 'object' || d.send === false) return false;
     if (d.chatKey != null && !isPersonSendKey(d.chatKey)) return false;
-    return VOICE_CHANNELS.includes(voiceChannel(d, quoteUid));
+    return !!(global.LexChatProfile && global.LexChatProfile.sendsVoice(voiceChannel(d, quoteUid)));
   }
   const VOICE_EXT = { 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/aac': 'aac',
                       'audio/mpeg': 'mp3', 'audio/wav': 'wav' };
@@ -1068,7 +1067,7 @@
   // duration}. opts: { opId, quoteUid, quoteText, quoteOffset, sendAt, began, text, file } — Retry passes the opId and the file of the failed try back
   // (the error carries them: err.opId, err.file), so the recording is not uploaded again and the press does not go
   // twice (one send per opId). A refusal comes as the error with the server's words («Voice messages can't be sent to
-  // WhatsApp yet…»); a recording that did not upload — err.upload = true. Call it only on Gennady's own press of Send.
+  // Max yet…»); a recording that did not upload — err.upload = true. Call it only on Gennady's own press of Send.
   async function folderSendVoice(chatKey, blob, durationSec, opts) {
     const o = opts || {};
     if (!isPersonSendKey(chatKey)) throw new Error('A voice message goes only from a chat of a person.');
@@ -1589,6 +1588,7 @@
     folderSend,
     folderSendVoice,
     canSendVoice,
+    voiceChannel,
     folderWhois,
     folderAgents,
     today,
