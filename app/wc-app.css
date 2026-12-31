@@ -2121,6 +2121,8 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   opacity: 1;
   pointer-events: auto;
 }
+/* The ring of a sent recording stands over the place (lex-busy.css, В7.175): the wave of the voice comes only when it has gone. */
+.wc-send-slot.is-ringing > .wc-voice-btn { opacity: 0; }
 
 /* ── The row under the field: the model and its levels of thinking (STANDARD.md В7.174; webchat/wc-model-row.js) ─────────
  * Gennady, 31.12.2026. A computer only (a mouse): 6 under the field, 32 high, 6 over the edge of the chat — the zone of a

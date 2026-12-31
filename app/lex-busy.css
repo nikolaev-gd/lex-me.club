@@ -159,3 +159,30 @@
   .lex-btn.is-busy::after, .lex-q-quiet.is-busy::after, .is-lex-late-busy::after { animation: lex-busy-late-show 0s linear .5s both; }
   .lex-busy-word { animation-duration: 1ms; }
 }
+
+/* 5. The ring on the arrow of a recording (В7.175, LexBusy.sendRing; Gennady 31.12.2026, board C1): over the round button, in
+ * the same filled circle, the arrow gives its place to a ring 20 across, 2 thick, with round ends and no track. It goes once
+ * and closes; the movement is lex-busy.js (one turn as long as the words take, never round and round). It covers the button
+ * under it and takes its presses. */
+.lex-send-ring {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  cursor: default;
+}
+.lex-send-ring[hidden] { display: none; }
+.lex-send-ring-disc {
+  display: grid;
+  place-items: center;
+  width: var(--lex-composer-dot);
+  height: var(--lex-composer-dot);
+  border-radius: 50%;
+  background-color: var(--accent);
+  color: var(--accent-fg);
+}
+.lex-send-ring-disc > svg { grid-area: 1 / 1; display: block; fill: none; stroke: currentColor; stroke-linecap: round; }
+.lex-send-ring-arrow { width: 18px; height: 18px; stroke-width: 2.4; stroke-linejoin: round; }
+.lex-send-ring-arc { width: 20px; height: 20px; stroke-width: 2; overflow: visible; }
+.lex-send-ring-arc > circle { stroke-dasharray: 100; stroke-dashoffset: 100; }

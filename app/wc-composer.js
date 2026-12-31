@@ -1098,6 +1098,21 @@
   // текст тогда остаётся в поле.
   const SEND_WAIT_MS = 10000;
   let sendWaiting = false;
+  // The arrow is a ring until the words come (STANDARD.md В7.175, LexBusy.sendRing): over the round button of the field, in the
+  // chat where it was pressed. ringKey — that chat; its field taken by another one drops the ring (fieldMoved).
+  const ANSWER_WAIT_MS = 3000;   // Stop of the answer stands on the same button: the ring gives it back after this
+  let ring = null;
+  let ringKey = null;
+  let ringBack = 0;
+  function ringGo(seconds) {
+    if (!ring) ring = global.LexBusy.sendRing(elSend.parentElement, { filled: () => elSend.dataset.off === '0' });
+    ringKey = fieldKeyNow();
+    ring.go(seconds);
+    clearTimeout(ringBack);
+    if (streaming) ringBack = setTimeout(() => ring.end(false), ANSWER_WAIT_MS);
+  }
+  function ringEnd(sent) { clearTimeout(ringBack); if (ring) ring.end(sent); }
+  function ringOff() { clearTimeout(ringBack); if (ring) ring.off(); }
   async function sendRecording() {
     if (sendWaiting) return;
     // The bar's arrow was held (holdRecording): its click is not a send.
@@ -1111,9 +1126,11 @@
     const home = homeNow();
     const away = awayNow() ? recChat : null;   // pressed in another chat: the words go to theirs, this chat stays
     let placed = false;
-    // The words stay hidden through the final and the send: no frame of the field between them (14.12.2026).
+    // The words stay hidden through the final and the send: no frame of the field between them (14.12.2026). Pressed in another
+    // chat, the words are not this field's: it shows what it holds at once.
     const bar = dictBar();
-    bar.holdQuiet();
+    if (!away) bar.holdQuiet();
+    ringGo(bar.seconds());
     try {
       const done = stopRecording();
       placed = await (wasLive
@@ -1128,6 +1145,7 @@
     homes.delete(home);
     if (placed && (away || left)) { if (typeof hooks.sendAway === 'function') hooks.sendAway(away || chat); }
     else if (placed) submit();
+    ringEnd(placed);   // in the frame of the send
     bar.releaseQuiet();
     syncPlate();
   }
@@ -1637,7 +1655,13 @@
     refresh() { if (elSend) { showDraft(); syncButton(); } },
 
     // Another chat took the field (wc-app.js takeField): a recording of the chat left names it in the plate (В7.157).
-    fieldMoved() { if (elSend) { syncPlate(); showDraft(); } },
+    fieldMoved() {
+      if (!elSend) return;
+      // Another chat took the field while the words of the arrow are on their way: they go in their own chat, and this field shows
+      // what it holds — no ring in it.
+      if (sendWaiting && fieldKeyNow() !== ringKey) { ringOff(); dictBar().releaseQuiet(); }
+      syncPlate(); showDraft();
+    },
 
     // The profile of the open chat (LexChatProfile; the page gives it at every way into and out of a chat): what the
     // field has is drawn from it (LexComposer.paint), «+» and the held arrow read it.
@@ -1710,7 +1734,7 @@
     },
 
     // The chat of the field got its key (a new chat's conversation was made): its recordings are that chat's still.
-    fieldRenamed(from, to) { for (const h of homes) if (h.key === from) h.key = to; },
+    fieldRenamed(from, to) { for (const h of homes) if (h.key === from) h.key = to; if (ringKey === from) ringKey = to; },
 
     // «Edit» вопроса: номер вопроса, с которого начали правку (null — снять).
     armEditSource(uid) { editSourceUid = uid ? String(uid) : null; },

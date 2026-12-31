@@ -937,6 +937,108 @@
     return n;
   }
 
+  // ── The ring on the arrow of a recording (STANDARD.md В7.175; Gennady 31.12.2026, board C1 of the canvas «Lex: пауза после
+  // отправки диктовки») ──
+  // The arrow pressed over a recording has nothing to send yet: its words come from the recognizer 0.4–4 s later, and the screen
+  // said nothing meanwhile («просто тишина и непонятно»). So the arrow turns into a ring in its own place: it goes once,
+  // clockwise from the top, for as long as the words of such a recording take, and closes as the message goes — «не крутится
+  // много раз, а идёт», as the ring of Gemini he showed. Late words find it creeping near the top; nothing goes — it runs back.
+  // The iPhone: Parts/SendRing.swift, the same movement and the same time.
+  //
+  // How long the words take, by the seconds of the recording: a little over what three of four of Gennady's own took (51
+  // dictations into Lex, 24–31.12.2026). dev-tools/test-lex-busy.mjs holds it equal to LexSendRing.expected.
+  function sendRingTime(seconds) {
+    const s = Math.max(0, Number(seconds) || 0);
+    const { min, max } = Math;
+    return 0.7 + 0.05 * min(s, 10) + 0.015 * min(max(s - 10, 0), 230) + 0.01 * max(s - 240, 0);
+  }
+  const RING_FAR = 14;            // what is left of the circle (of 100) when the words are expected
+  const RING_CREEP = 5;           // …and when they are late
+  const RING_CREEP_MS = 12000;
+  const RING_PATIENCE_MS = 10000; // past the expected time: the place is given back, the words go when they come
+  const RING_RUN = 'cubic-bezier(.2,.55,.45,1)';
+  const RING_OUT = 'cubic-bezier(.22,.9,.3,1)';
+  const RING_SHUT = 'cubic-bezier(.3,0,.2,1)';
+  // sendRing(slot, { filled }) → { go(seconds), end(sent), off(), isOn() } — over the round button of `slot`. filled() — the
+  // button under it is a filled circle by the end (Stop of the answer, the arrow again): only the mark changes then, else the
+  // circle goes first and the mark under it comes after it (the slot wears `is-ringing` until then).
+  function sendRing(slot, o) {
+    const filled = (o && o.filled) || (() => false);
+    const el = document.createElement('span');
+    el.className = 'lex-send-ring';
+    el.setAttribute('role', 'img');
+    el.setAttribute('aria-label', 'Sending');
+    el.hidden = true;
+    el.innerHTML = '<span class="lex-send-ring-disc"><svg class="lex-send-ring-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>'
+      + '<svg class="lex-send-ring-arc" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="9" pathLength="100"/></svg></span>';
+    // A press of it does nothing and leaves the caret in the field: words typed before the recording do not go alone.
+    ['pointerdown', 'mousedown', 'click', 'contextmenu'].forEach((t) => el.addEventListener(t, (e) => { e.preventDefault(); e.stopPropagation(); }));
+    slot.append(el);
+    const disc = el.firstChild;
+    const arrow = disc.firstChild;
+    const arc = disc.lastChild;
+    const line = arc.firstChild;
+    const nodes = [el, disc, arrow, arc, line];
+    let going = false;
+    let timers = [];
+    let still = false;
+    const later = (ms, fn) => { timers.push(setTimeout(fn, ms)); };
+    const move = (node, frames, ms, easing) => node.animate(frames, { duration: ms, easing: easing || 'linear', fill: 'both' });
+    const turned = (deg) => ({ transform: `rotate(${deg}deg)` });
+    const angle = () => {
+      const m = /matrix\(([^)]+)\)/.exec(getComputedStyle(arc).transform);
+      const [a, b] = m ? m[1].split(',').map(Number) : [0, -1];
+      return Math.atan2(b, a) * 180 / Math.PI;
+    };
+    function clear() {
+      timers.forEach(clearTimeout);
+      timers = [];
+      nodes.forEach((n) => n.getAnimations().forEach((a) => a.cancel()));
+    }
+    function off() {
+      going = false;
+      clear();
+      el.hidden = true;
+      slot.classList.remove('is-ringing');
+    }
+    function go(seconds) {
+      off();
+      going = true;
+      still = !!(global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches);
+      el.hidden = false;
+      slot.classList.add('is-ringing');
+      const until = sendRingTime(seconds) * 1000;
+      const all = until + RING_CREEP_MS;
+      move(arrow, still ? [{ opacity: 1 }, { opacity: 0 }] : [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.4)' }], 140, RING_OUT);
+      move(arc, [{ opacity: 0 }, { opacity: 1 }], 50);
+      move(arc, still ? [turned(-90), turned(-90)] : [turned(-130), turned(-94)], until, RING_RUN);
+      move(line, [{ strokeDashoffset: 99, easing: RING_RUN }, { strokeDashoffset: RING_FAR, offset: until / all, easing: RING_OUT }, { strokeDashoffset: RING_CREEP }], all);
+      later(until + RING_PATIENCE_MS, () => end(false));
+    }
+    function end(sent) {
+      if (!going) return;
+      going = false;
+      timers.forEach(clearTimeout);
+      timers = [];
+      const left = parseFloat(getComputedStyle(line).strokeDashoffset);
+      const from = angle();
+      move(line, [{ strokeDashoffset: Number.isFinite(left) ? left : RING_FAR }, { strokeDashoffset: sent ? 0 : 100 }], sent ? 160 : 220, RING_SHUT);
+      if (!still) move(arc, [turned(from), turned(sent ? -90 : -130)], sent ? 160 : 220, sent ? RING_OUT : RING_SHUT);
+      if (!sent) move(arc, [{ opacity: 1 }, { opacity: 1, offset: 0.73 }, { opacity: 0 }], 220);
+      else if (!still) {
+        move(disc, [{ transform: 'none' }, { transform: 'none', offset: 0.32, easing: RING_OUT }, { transform: 'scale(1.08)', offset: 0.6 }, { transform: 'none' }], 370);
+      }
+      // By its frames, not by the clock: the send is the heaviest frame of the page, and a timer that ran out meanwhile took the
+      // ring away before it was seen to close (WebKit, 31.12.2026).
+      move(el, [{ opacity: 1 }, { opacity: 1 }], sent ? 220 : 200).onfinish = () => {
+        // The same circle stands under it with its own mark — the marks change on it; nothing does — the circle goes first.
+        if (filled()) slot.classList.remove('is-ringing');
+        move(el, [{ opacity: 1 }, { opacity: 0 }], 140).onfinish = off;
+      };
+    }
+    return { go, end, off, isOn: () => going };
+  }
+
   global.LexBusy = Object.freeze({
     // 'all' on the page of Lex (everything there is Lex); 'lex' — only the panel of Lex inside another site.
     configure(o) { if (o && (o.scope === 'all' || o.scope === 'lex')) scope = o.scope; },
@@ -953,6 +1055,8 @@
     wordPlace,
     onWord(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     thinkSign,
+    sendRing,
+    sendRingTime,
     speed: speedApi,
     fault,
     WORDS,

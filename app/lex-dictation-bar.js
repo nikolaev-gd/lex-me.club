@@ -550,6 +550,8 @@
       // The send arrow of the bar: the host gives it a hold of its own (the menu of the held arrow).
       sendButton: () => sendBtn,
       isOn: () => on,
+      // Seconds of this recording so far (0 — none): the ring of its arrow goes by them (LexBusy.sendRing).
+      seconds: () => (on ? Math.max(0, Date.now() - startedAt) / 1000 : 0),
       handlers(next) { if (next) h = next; },
     };
   }
