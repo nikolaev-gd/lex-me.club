@@ -128,15 +128,20 @@
   // lex-profi.js busyNode). A message to a person (Gennady 14.12.2026, «вариант B»: «только будет кому и куда. И желательно на
   // одной строчке»): one line, whom and where — «Константин Гагарин · WhatsApp», the name 15/600 --fg, « · канал» --fg-muted,
   // an ellipsis when it does not fit; no mark, no «Сообщение», no «Ждёт тебя» (the yellow frame says it waits for him), no
-  // «изменено тобой», and no «3 сообщения» (the hold says how many go). Any other card (the button «Разрешение»): the mark,
-  // what it is, whom, and «Ждёт тебя» at the right while it waits for him.
+  // «изменено тобой», and no «3 сообщения» (the hold says how many go). At its right end — the copying of the words of the
+  // card (В7.22, Gennady 31.12.2026: «чтобы здесь можно было просто копировать текст… сверху справа»): c.copy() → Promise<bool>;
+  // none — no mark. Any other card (the button «Разрешение»): the mark, what it is, whom, and «Ждёт тебя» at the right while
+  // it waits for him.
   function headOf(c) {
     const head = make('div', 'lex-draft-card-head');
     if (!c.kind || c.kind === 'Сообщение') {
       head.classList.add('is-one');
-      if (c.who) head.append(make('b', 'lex-draft-card-who', c.who));
-      if (c.messenger) head.append(make('span', 'lex-draft-card-where', c.messenger));
-      head.title = [c.who, c.messenger].filter(Boolean).join(' · ');
+      const one = make('span', 'lex-draft-card-one');
+      if (c.who) one.append(make('b', 'lex-draft-card-who', c.who));
+      if (c.messenger) one.append(make('span', 'lex-draft-card-where', c.messenger));
+      one.title = [c.who, c.messenger].filter(Boolean).join(' · ');
+      head.append(one);
+      if (typeof c.copy === 'function') head.append(global.LexMessage.copyCorner(c.copy));
       return head;
     }
     head.append(cardMark(), make('span', 'lex-draft-card-kind', c.kind || 'Сообщение'));
@@ -147,10 +152,12 @@
     return head;
   }
 
-  // «Reply to…» and «Edit quote» at the right end of the head of a card whose quote may be changed (В7.172) — `quoteTap` of its view,
-  // one for the cards of every chat: has — it answers something now; pick() — the sheet → what was picked, undefined — closed.
+  // «Reply to…» and «Edit quote» of a card whose quote may be changed (В7.172) — `quoteTap` of its view, a second button of its
+  // row after «Schedule…» (Gennady 31.12.2026: «убрать вниз куда-нибудь, как обычную кнопку»; its place in the head is the
+  // copying's), one for the cards of every chat: has — it answers something now; pick() — the sheet → what was picked,
+  // undefined — closed.
   const quoteTap = (has, pick) => ({
-    label: has ? 'Edit quote' : 'Reply to…', icon: has ? 'edit' : 'reply',
+    label: has ? 'Edit quote' : 'Reply to…', role: 'quote',
     run: async (press, acts) => {
       const q = await pick();
       if (q !== undefined) press('Saving…', () => acts.quote(q));
@@ -692,8 +699,11 @@
         const c = view.card || {};
         return c.look || (c.ask ? 'ask' : 'wait');
       };
-      // The head of a message is whom and where only (14.12.2026): how many pieces go, the hold says.
-      const cardHead = () => headOf(Object.assign({}, view.card || {}, { ask: cardLook() === 'ask' }));
+      // The head of a message is whom and where (14.12.2026: how many pieces go, the hold says) and the copying of its words
+      // (31.12.2026), not in Edit. What is copied is asked of `live` at the press: a later drawing lays itself over the mark, and
+      // the words may have changed since (Edit → Save, an answer still being written).
+      const cardHead = (still) => headOf(Object.assign({}, view.card || {}, { ask: cardLook() === 'ask',
+        copy: still && copyFn && left.some((p) => p.trim()) ? async () => copyFn(live.copied()) : null }));
       // The pieces of the words (В7.51, 14.12.2026): what has gone already (view.sent — how many pieces the base sent,
       // KONTRAKT-kuski.md) is not the card's any more; one piece is the words as they were.
       let all = [];
@@ -718,32 +728,34 @@
         const b = M.button({ label: t.label, quiet: !!t.quiet, icon: t.icon && M.messageIcon ? M.messageIcon(t.icon, 16) : null });
         if (t.role) b.dataset.role = t.role;
         b.disabled = !!held || !!t.wait;
-        // Asked of `live` at the press, as the hold: a later drawing lays itself over this button (layOnto keeps the
-        // node and the listener of the first drawing) — the tap does what the drawing standing now says.
-        const name = t.role || t.label;
-        const taps = live.taps || (live.taps = {});
-        taps[name] = () => {
+        live.taps[nameOf(b)] = () => {
           if (u.busy || t.wait) return;
           if (typeof t.run === 'function') t.run((busy, call) => press(busy, false, call), a);
           // a tap never sends: send and now are the hold's only (holdOf)
           else if (!SENDS.has(t.act)) press(t.busy || 'Working…', false, () => a[t.act]());
         };
-        b.addEventListener('click', () => { if (live.taps && live.taps[name]) live.taps[name](); });
-        return b;
+        return pressed(b);
       };
-      // «Reply to…», «Edit quote» at the right end of the head (view.quoteTap; В7.172, 29.12.2026): what the card answers is chosen in
-      // the sheet of the chat; nothing goes to a person by it. A card some of whose pieces went keeps what it answers.
-      const headTap = (head, held) => {
-        const t = view.quoteTap;
-        if (!t || someGone || !head.classList.contains('is-one')) return head;
-        const one = make('span', 'lex-draft-card-one');
-        one.append(...head.childNodes);
-        head.append(one, cardTap(Object.assign({ role: 'quote', quiet: true }, t), held));
-        head.classList.add('has-tap');
-        return head;
+      // A press of a button of the row does what the button SAYS NOW: a later drawing lays itself over the row (layOnto keeps
+      // the nodes and the listeners of the first drawing), and a button that came or went moves the words of its neighbours
+      // from node to node (31.12.2026: «Reply to…» came by «Schedule…», whose node took its words) — so the listener asks the
+      // name of the button and `live`, never what it was made for. «Cancel» and «Save» of Edit are in it too: the row that comes
+      // back after them is laid on their nodes.
+      const nameOf = (b) => b.dataset.role || b.textContent.trim();
+      const pressed = (b) => {
+        b.addEventListener('click', () => {
+          const name = nameOf(b);
+          if (name === 'edit') { if (live.edit) live.edit(b.closest('.lex-draft-box')); }
+          else if (name === 'edit-cancel') { if (u.edit && u.edit.leave) u.edit.leave(); }
+          else if (name === 'edit-save') { if (u.edit && u.edit.save) u.edit.save(); }
+          else if (live.taps && live.taps[name]) live.taps[name]();
+        });
+        return b;
       };
       function paintCard() {
         const c = view.card || {};
+        live.taps = {};
+        live.copied = () => left.map((p) => p.trim()).join('\n\n');
         const look = cardLook();
         const note = newNote();
         const held = u.busy || (u.after ? u.after.text : null);
@@ -769,7 +781,7 @@
           lay(kids);
           return;
         }
-        const kids = [headTap(cardHead(left.length), held)];
+        const kids = [cardHead(true)];
         const q = gone ? null : quoteNode();
         if (q) kids.push(q);
         kids.push(textNode());
@@ -795,13 +807,15 @@
           // Edit opens the words of the drawing that stands now, not of the first one this button was made for: a draft
           // drawn while the answer was written ("Хорошо," — its first words) is laid over by the window with the whole
           // text, and the button stays (07.12.2026: Edit put the first words of the stream into the field).
-          b.addEventListener('click', () => { if (live.edit) live.edit(b.closest('.lex-draft-box')); });
-          foot.append(b);
+          foot.append(pressed(b));
         }
         // Some pieces went (someGone): no «Schedule…» either — a send at a time is a new task of the whole text for the base,
         // and the pieces that went would go again (KONTRAKT-kuski.md); only the hold «… again» and the quiet Cancel stay.
-        const taps = (Array.isArray(view.taps) ? view.taps : []).filter((t) => t.wait || typeof t.run === 'function' || typeof a[t.act] === 'function')
-          .filter((t) => !(someGone && t.role === 'schedule'));
+        // «Reply to…», «Edit quote» (view.quoteTap; В7.172): what the card answers is chosen in the sheet of the chat, nothing
+        // goes to a person by it; a card some of whose pieces went keeps what it answers.
+        const taps = (Array.isArray(view.taps) ? view.taps : []).concat(view.quoteTap || [])
+          .filter((t) => t.wait || typeof t.run === 'function' || typeof a[t.act] === 'function')
+          .filter((t) => !(someGone && t.role === 'schedule') && !(someGone && t.role === 'quote'));
         for (const t of taps) if (!t.quiet) foot.append(cardTap(t, held));
         // The quiet Cancel never stands alone on a line: it goes with the second button before it, as on the iPhone.
         const quiet = taps.filter((t) => t.quiet).map((t) => cardTap(t, held));
@@ -860,12 +874,10 @@
         // Its row and its line stand with it (a drawing again lays nothing new where nothing changed): their presses ask the
         // entry, which this drawing points at its own leave and save.
         const parts = ed && entry.parts ? entry.parts : (() => {
-          const cancel = M.button({ label: 'Cancel' });
+          const cancel = pressed(M.button({ label: 'Cancel' }));
           cancel.dataset.role = 'edit-cancel';
-          cancel.addEventListener('click', () => { if (u.edit === entry && entry.leave) entry.leave(); });
-          const keepIt = M.button({ label: 'Save', main: true });
+          const keepIt = pressed(M.button({ label: 'Save', main: true }));
           keepIt.dataset.role = 'edit-save';
-          keepIt.addEventListener('click', () => { if (u.edit === entry && entry.save) entry.save(); });
           const row = make('div', 'lex-draft-box-foot');
           row.append(cancel, keepIt);
           return { note: newNote(), cancelBtn: cancel, saveBtn: keepIt, foot: row };
@@ -943,7 +955,7 @@
         entry.root = root;
         root.classList.add('is-card');
         for (const k of ['ask', 'wait', 'replaced', 'sent', 'quiet']) root.classList.toggle(`is-${k}`, cardLook() === k);
-        const kids = [cardHead(made.count ? made.count() : left.length)];
+        const kids = [cardHead(false)];
         const q = gone ? null : quoteNode();
         if (q) kids.push(q);
         kids.push(wrap);

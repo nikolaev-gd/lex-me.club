@@ -397,6 +397,8 @@
         view.editLabel = deps.folder ? 'Message to the person' : 'Message to the client';
         view.hold = { channel: to || 'profi', words: w.words, label: w.label, wait: true };
         view.taps = [{ label: 'Schedule…', role: 'schedule', wait: true }, { label: 'Cancel', role: 'cancel', wait: true, quiet: true }];
+        // «Reply to…» too, where the window will have it: not on the first reply of an order, the one with a price (box_quote.sql)
+        if (typeof deps.pickQuote === 'function' && !o.price) view.quoteTap = Object.assign(global.LexDraftBox.quoteTap(!!quote), { wait: true });
         view.lineRoom = true;
       }
       // No window will come (the tag did not close, the text is empty, the turn on the server has none): the draft alone.
@@ -408,8 +410,8 @@
     return deps.windows.draw(view, boxActs(win, deps));
   }
 
-  // A window of the model as the card shows it, with the message it answers over its words. «Reply to…» and «Edit quote» at the
-  // end of the head (В7.172, Gennady 29.12.2026: «отредактировать, на какой кусок сообщения откликаться», and a card with no quote
+  // A window of the model as the card shows it, with the message it answers over its words. «Reply to…» and «Edit quote» in its
+  // row (В7.172, Gennady 29.12.2026: «отредактировать, на какой кусок сообщения откликаться», and a card with no quote
   // takes one): the sheet of the last messages of this chat, a message or a part of it picked there; the server keeps it
   // (profi_box_quote). Only where the server says the quote may change (`quotes` of the window, box_quote.sql).
   function boxLook(win, deps, quote) {
@@ -847,7 +849,8 @@
 
     function paint() {
       const going = b.state === 'waiting' && secondsLeft() <= 0;
-      const head = global.LexDraftBox.head({ who: String(d.client || '').trim(), messenger: 'Профи.ру' });
+      const words = String(b.text || '').trim();
+      const head = global.LexDraftBox.head({ who: String(d.client || '').trim(), messenger: 'Профи.ру', copy: words ? () => M.copyText(words) : null });
       const text = make('div', 'lex-draft-card-text', b.text || '');
       const when = b.state === 'waiting' && b.sendAt ? make('div', 'lex-draft-box-info', `Goes at ${clockOf(b.sendAt)}`) : null;
       const line = talk.pending || talk.refused || (

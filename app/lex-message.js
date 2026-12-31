@@ -910,7 +910,8 @@
 
   // Copy inside a message (В7.22): a mark 16 in the colour of the bubble's line, in the top right
   // corner; the text flows round it, so only its first line is shorter. The zone of the press is 44
-  // and unseen. run() → true once the text is on the clipboard: a tick then stands for 1,5 s.
+  // and unseen. run() → true once the text is on the clipboard: a tick then stands for 1,5 s. The same mark
+  // stands at the right end of the head of a card of a message to a person (lex-draft-box.js headOf, 31.12.2026).
   const COPY_D = ['M9 9h10v10H9z', 'M5 15V5h10'];
   const TICK_D = ['M4 12l5 5L20 6'];
   function strokes(ds, size) {
@@ -6197,7 +6198,7 @@
     newsRow, newsRowRead, newsRowLook, newsAgo, newsDayRu, newsWhenRu, newsArticleParts, newsArticleTop, newsGallery, newsArticleText,
     newsTranslating, newsFavicon, newsSourcePill,
     CHANNELS, channel, channelName, stamp, bubble, digest, digestFold, digestLine, photos, album, tiles, viewer, topEdge, fileKind, fileRing, answerFiles, dropZone, files, fileChip, sizeText, durationText, notice, fold, talkMark, setTalkMark, stampOf, eyeOff, sparkle,
-    sendHold, editField, editPieces, holdNode, quotePick, piecesOf, joinPieces, plainPieces, piecesWord, pieceRule, avatar, nameTint, memberName, authorName, avatarMark, avatarBrand, button, brief, readMore, FOLD_LINES, mayFold, unsent, taskStop, devTaskOf, devTaskRunning, question, whois, questionPack, packTitle, packRows, replyBar, replyIcon, order, orderWords, countdown,
+    copyCorner, sendHold, editField, editPieces, holdNode, quotePick, piecesOf, joinPieces, plainPieces, piecesWord, pieceRule, avatar, nameTint, memberName, authorName, avatarMark, avatarBrand, button, brief, readMore, FOLD_LINES, mayFold, unsent, taskStop, devTaskOf, devTaskRunning, question, whois, questionPack, packTitle, packRows, replyBar, replyIcon, order, orderWords, countdown,
     quote, quoteName, quoteWords, emojiOnly, reactions, reactBar, reactOrder, forwarded, earlier, sticker, ticks, setTicks, tickStatus, messageSheet, messageIcon,
     flash, attachMenu, placeMore, openMenu, copyText, plainOf, htmlOf, selectMode, isBusy, isPressed, heldIn, menuIn, letGo, setSelfName, selectedIn, selectionReply, morph };
   // The words of a day (Today, Yesterday, a weekday, «November 20») — on a line of its own, apart from the list above.

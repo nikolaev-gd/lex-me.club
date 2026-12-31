@@ -194,17 +194,19 @@
 .lex-bubble.is-self:not(.has-media) { max-width: 85%; }
 .lex-bubble.is-bot { background: var(--lex-bubble-bot); border: 1px dashed var(--lex-bubble-bot-line); }
 /* Copy of a message (В7.22): inside, top right, a mark 16 in the colour of the bubble's line; the text
-   flows round it. The box is 20, the zone of the press 44 and unseen (it may go past the bubble). */
-.lex-bubble .lex-bubble-copy {
+   flows round it. The box is 20, the zone of the press 44 and unseen (it may go past the bubble). The same mark at the
+   right end of the head of a card of a message to a person (31.12.2026), level with the right edge of its words. */
+:is(.lex-bubble, .lex-draft-card-head) .lex-bubble-copy {
   -webkit-appearance: none; appearance: none;
   position: relative; float: right; display: grid; place-items: center;
   width: 20px; height: 20px; margin: 0 -4px 2px 8px; padding: 0; border: 0;
   background: transparent; color: var(--fg-muted); cursor: pointer;
 }
 .lex-bubble.is-out .lex-bubble-copy { color: var(--lex-bubble-out-meta); }
-.lex-bubble .lex-bubble-copy::before { content: ''; position: absolute; inset: -12px; }
-.lex-bubble .lex-bubble-copy:hover, .lex-bubble .lex-bubble-copy:focus-visible { color: var(--fg, var(--lex-plain-fg)); outline: none; }
-.lex-bubble .lex-bubble-copy svg { display: block; width: 16px; height: 16px; stroke-width: 2; }
+.lex-draft-card-head .lex-bubble-copy { flex: none; float: none; margin: 0 -2px 0 0; }
+:is(.lex-bubble, .lex-draft-card-head) .lex-bubble-copy::before { content: ''; position: absolute; inset: -12px; }
+:is(.lex-bubble, .lex-draft-card-head) .lex-bubble-copy:is(:hover, :focus-visible) { color: var(--fg, var(--lex-plain-fg)); outline: none; }
+:is(.lex-bubble, .lex-draft-card-head) .lex-bubble-copy svg { display: block; width: 16px; height: 16px; stroke-width: 2; }
 
 /* The words of a card being changed in place (В7.20, Edit → Save; lex-draft-box.js paintEdit; Gennady 14.12.2026 — no
    field of its own, as iMessage edits a bubble where it stands): the words become editable where they stand, in their
@@ -2213,18 +2215,11 @@ a.lex-order-title:hover { text-decoration: underline; }
 .lex-draft-card-head > svg { flex: none; width: 16px; height: 16px; }
 .lex-draft-card-who { color: var(--fg); font-weight: 600; }
 /* The head of a message to a person (Gennady 14.12.2026, «вариант B»): one line «Имя · Канал» — the name 15/600 --fg, « · канал»
-   --fg-muted, an ellipsis when it does not fit; the words 8 under it. */
-.lex-draft-card-head.is-one {
-  display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
-  font-size: 15px; line-height: 20px; margin-bottom: -2px;
-}
-:is(.lex-draft-card-head.is-one, .lex-draft-card-one) > .lex-draft-card-who + .lex-draft-card-where::before { content: ' · '; }
-/* «Reply to…» and «Edit quote» at the right end of the head (В7.172): the quiet word (13/600 --fg-muted) with its mark 16 through 6, in the
-   height of the head — it takes no line of its own; its zone is 44. */
-.lex-draft-card-head.is-one.has-tap { display: flex; flex-wrap: nowrap; gap: 12px; overflow: visible; }
+   --fg-muted, an ellipsis when it does not fit; the words 8 under it. At its right end the copying of the words of the card
+   (В7.22, 31.12.2026: «сверху справа»), 20 high as the line, so it takes no line of its own. */
+.lex-draft-card-head.is-one { flex-wrap: nowrap; gap: 12px; min-width: 0; font-size: 15px; line-height: 20px; margin-bottom: -2px; }
 .lex-draft-card-one { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.lex-draft-card-head.has-tap > .lex-btn.is-quiet { position: relative; flex: none; gap: 6px; min-height: 20px; padding: 0; line-height: 20px; }
-.lex-draft-card-head.has-tap > .lex-btn.is-quiet::before { content: ''; position: absolute; inset: -12px -8px; }
+.lex-draft-card-one > .lex-draft-card-who + .lex-draft-card-where::before { content: ' · '; }
 .lex-draft-card-wait {
   margin-left: auto; padding: 2px 8px; border-radius: 10px;
   background: var(--attention-wash); color: var(--attention); font-size: 12px; font-weight: 600; line-height: 16px;
