@@ -1008,6 +1008,10 @@
       const keep = seat();
       for (const n of [...body.children]) if (!keep.includes(n) && n !== also) n.remove();
     }
+    // The rows of the feed itself. The drawer keeps what the search found in the same body, and a chat found has its twin in the
+    // feed hidden under it (`is-search`), by the same key: the twin's place, 0, taken for the place of the row found made every
+    // row found fly in from the top at every signal (31.12.2026). So the rows found are never the feed's.
+    const feedRows = () => [...body.querySelectorAll('[data-flow-key]')].filter((n) => !(search && search.found.contains(n)));
     // Every reorder slides the rows to their new places (Gennady 15.12.2026, as Telegram and iMessage; FLIP — First, Last,
     // Invert, Play): the places of the lines on the screen before the list is drawn again, each line that moved starts at
     // its old place and goes to the new one. Only the same list drawn again (not another chip, the archive, the first
@@ -1016,13 +1020,14 @@
     function placesBefore(f) {
       const same = slidFilter === f && !archiveOpen;
       slidFilter = archiveOpen ? null : f;
-      if (!same || !body.isConnected) return null;
+      // under the words of a search the feed is hidden: nothing of it moves on the screen
+      if (!same || !body.isConnected || el.classList.contains('is-search')) return null;
       const reduce = global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches;
       if (reduce) return null;
       // what scrolls the list is what cuts it: its own body, or the sidebar that holds it
       const box = scrollEl.getBoundingClientRect();
       const out = new Map();
-      for (const el of body.querySelectorAll('[data-flow-key]')) {
+      for (const el of feedRows()) {
         const r = el.getBoundingClientRect();
         if (r.bottom < box.top - 80 || r.top > box.bottom + 80) continue;
         out.set(el.dataset.flowKey, r.top);
@@ -1032,7 +1037,7 @@
     function slide(before) {
       if (!before) return;
       const moved = [];
-      for (const el of body.querySelectorAll('[data-flow-key]')) {
+      for (const el of feedRows()) {
         const was = before.get(el.dataset.flowKey);
         if (was == null) continue;
         const dy = was - el.getBoundingClientRect().top;
@@ -1052,13 +1057,12 @@
     // The rows of the list on the screen under its head, for `anchor` (the head lies over what is above the place of the first
     // row at rest); null — it stands at its first row (it stays at its top, whatever comes there), is not laid out, or is
     // scrolled by the sidebar (the browser itself keeps its place there: scroll anchoring).
-    const flowRows = () => [...body.querySelectorAll('[data-flow-key]')];
     function seenNow() {
       const box = scrollEl === body && body.scrollTop >= 1 ? body.getBoundingClientRect() : null;
       if (!box || !box.height) return null;
       const out = [];
       let head = box.top;
-      for (const [i, el] of flowRows().entries()) {
+      for (const [i, el] of feedRows().entries()) {
         const r = el.getBoundingClientRect();
         if (!i) head = r.top + body.scrollTop;
         if (r.bottom <= head + 1) continue;
@@ -1071,7 +1075,7 @@
     // The list drawn anew or come back to stands on the rows it stood on (30.12.2026; the iPhone's LexRowPlace): a chat that
     // rose or went above them moves none of them.
     function standBy(seen) {
-      const rows = seen ? flowRows() : [];
+      const rows = seen ? feedRows() : [];
       const a = anchor(seen, rows.map((el) => el.dataset.flowKey));
       if (a) body.scrollTop += rows[a.i].getBoundingClientRect().top - body.getBoundingClientRect().top - a.y;
     }
