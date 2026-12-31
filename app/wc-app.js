@@ -2438,7 +2438,7 @@
     const n = M && M.avatarMark && M.CHANNELS && M.CHANNELS[id] ? M.avatarMark(id, 48).querySelector('svg') : null;
     return n ? n.cloneNode(true) : global.LexSection.markSvg(global.LexSection.PAGE_MARKS.people, 16, 2);
   };
-  const CHANNEL_WORD = { telegram: 'Telegram', whatsapp: 'WhatsApp', max: 'Max', profi: 'Profi.ru' };
+  const CHANNEL_WORD = { telegram: 'Telegram', whatsapp: 'WhatsApp', max: 'Max', gmail: 'Gmail', profi: 'Profi.ru' };
   const folderUi = folders ? global.WcFolders.ui({
     folders,
     chats: () => (lists ? lists.members() : []).map((c) => ({

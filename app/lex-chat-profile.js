@@ -182,6 +182,9 @@
       quotePart: false,
       voiceSend: false,
     },
+    // Gmail (31.12.2026): a letter that went is neither edited nor taken back, and mail has no reactions. Reply picks the
+    // letter — the answer goes into its thread; the whole letter, not a piece. The uid holds the address and the number of the letter.
+    gmail: { prefix: 'profi:gmail:', edit: null, react: null, delete: null, quotePart: false, voiceSend: false },
   };
 
   // ── The fallback: the kind by the key of the chat ──────────────────────────────────────────────────────────────────
@@ -209,6 +212,7 @@
     ['channelOfUid', 'profi:wa:5:4', 'whatsapp'],
     ['channelOfUid', 'profi:max:1:2', 'max'],
     ['channelOfUid', 'profi:profi:96519671:msg:2025206007', 'profi'],
+    ['channelOfUid', 'profi:gmail:anna@example.org:1853', 'gmail'],
     ['channelOfUid', 'profi:12345:9', ''],
     ['editableUid', 'profi:telegram:77:11', true],
     ['editableUid', 'profi:telegram:77:11:r', false],
@@ -217,6 +221,7 @@
     ['editableUid', 'profi:wa:120363433483810242@g.us:3EB076DB', true],
     ['editableUid', 'profi:max:-9:1', true],
     ['editableUid', 'profi:profi:96519671:msg:2025206007', PROFI_EDIT],
+    ['editableUid', 'profi:gmail:anna@example.org:1853', false],
     ['editableUid', 'profi:12345:9', false],
     ['reactableUid', 'profi:telegram:77:11', true],
     ['reactableUid', 'profi:telegram:-5431037269:55220', true],
@@ -225,6 +230,7 @@
     ['reactableUid', 'profi:max:1:2:z', false],
     ['reactableUid', 'profi:wa:79001234567@s.whatsapp.net:3EB0', true],
     ['reactableUid', 'profi:wa:120363433483810242@g.us:3EB076DB', true],
+    ['reactableUid', 'profi:gmail:anna@example.org:1853', false],
     ['reactableUid', 'profi:wa:5:4', false],
     ['reactableUid', 'profi:profi:96519671:otpr:7c9d1c35853c:1', PROFI_REACT],
     ['reactableUid', 'profi:profi:96519671:msg:2025206007', PROFI_REACT],
@@ -238,15 +244,18 @@
     ['deletableUid', 'profi:max:1:2', true],
     ['deletableUid', 'profi:max:-70000000001:2', true],
     ['deletableUid', 'profi:max:1:2:x', false],
+    ['deletableUid', 'profi:gmail:anna@example.org:1853', false],
     ['deletableUid', 'profi:profi:96519671:msg:2025206007', false],
     ['quotesPart', 'telegram', true],
     ['quotesPart', 'whatsapp', false],
     ['quotesPart', 'max', false],
     ['quotesPart', 'profi', false],
+    ['quotesPart', 'gmail', false],
     ['quotesPart', 'sms', false],
     ['sendsVoice', 'telegram', true],
     ['sendsVoice', 'whatsapp', true],
     ['sendsVoice', 'max', false],
+    ['sendsVoice', 'gmail', false],
     ['sendsVoice', 'profi', false],
     ['sendsVoice', '', false],
     ['doorOfKind', 'order', 'profi'],

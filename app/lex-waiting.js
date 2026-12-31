@@ -92,7 +92,7 @@
   // The letter a person is to get after a call (em_view.source «call_draft»).
   const isDraft = (it) => it.v.source === 'call_draft';
   // The channel of a letter that went, as the line «Отправил: <who> · <channel>» says it.
-  const CHANNELS = { telegram: 'Telegram', whatsapp: 'WhatsApp', max: 'Max', email: 'почта', mail: 'почта', profi: 'Профи.ру', sms: 'SMS' };
+  const CHANNELS = { telegram: 'Telegram', whatsapp: 'WhatsApp', max: 'Max', gmail: 'Gmail', email: 'почта', mail: 'почта', profi: 'Профи.ру', sms: 'SMS' };
   const channelWord = (c) => (c ? CHANNELS[String(c).toLowerCase()] || String(c) : '');
   const titleOf = (it) => {
     const about = String(it.v.about || '').trim() || (isDraft(it) ? 'письмо после созвона' : '');

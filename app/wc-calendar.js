@@ -383,7 +383,7 @@
   const hmShort = (d) => `${d.getHours()}:${pad(d.getMinutes())}`;
   // The words of a block of the widget's hours, as the iPhone's (CalendarEventWords.swift, Gennady's sketch 15.12.2026):
   // whom and where from — «Елена · Profi.ru»; what about — the server's `about`, the deal, a title of its own.
-  const SOURCES = { profi: 'Profi.ru', telegram: 'Telegram', whatsapp: 'WhatsApp', max: 'Max' };
+  const SOURCES = { profi: 'Profi.ru', telegram: 'Telegram', whatsapp: 'WhatsApp', max: 'Max', gmail: 'Gmail' };
   function sourceName(e) {
     if (e.person && e.person.source === 'profi') return 'Profi.ru';
     return SOURCES[(e.messages && e.messages.channel) || (e.person && e.person.channel) || ''] || null;
