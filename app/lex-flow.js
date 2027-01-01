@@ -469,6 +469,7 @@
     el.append(head, tiles, searchHost, chipsHost, body);
 
     let place = 'column';
+    let inSidebar = false;     // the drawer's feed stands in the sidebar of a wide window (mount)
     let sections = [];       // the chips after All · Waiting · People: [{ id, title, tab }] — the row of tabs of the account, else `served`
     let served = [];         // the people's sections the server named (lex_home_sections), in its order
     let rowTabs = null;      // the row of tabs of the account: { row: [{ id, title }], keysOf(id) } (setTabs), or null — not known
@@ -614,7 +615,7 @@
     // place at once; a row that goes down — read here, read on the iPhone, its work done — goes after DROP_MS, so nothing leaves
     // from under the press that read it, and the row of the chat open beside the list stands until that chat is left. A hand on the
     // list (the pointer moved in it, a scroll) holds the going down.
-    const standing = () => place === 'drawer' && scrollEl !== body;
+    const standing = () => inSidebar;
     const drops = new Map();   // id → when the row was first seen to go down (`roll`)
     let dropTimer = null;
     let handAt = 0;            // the pointer moved over the list, or the list scrolled
@@ -712,7 +713,7 @@
       if (!chips) {
         wordsSig = '';
         chips = deps.wordRow({
-          label: 'Chats', onSelect: (id) => select(id), onAgain: () => toListTop(scrollEl.scrollTop, true),
+          label: 'Chats', onSelect: (id) => select(id), onAgain: () => toListTop(true),
           onMenu: (id, at) => { if (deps.tabMenu) deps.tabMenu(rowIdOf(id) || id, at); },
           onMove: (id, after) => { if (deps.moveTab && rowIdOf(id)) deps.moveTab(rowIdOf(id), rowIdOf(after) || ALL); },
           onIdle: () => { wordsSig = ''; paintChips(); },
@@ -957,7 +958,7 @@
           el.classList.toggle('is-search', !!(s.isOpen && s.query));
           // Typing keeps the row on the screen: the list goes to its top, where the field and what it found stand.
           const q = s.isOpen ? s.query : '';
-          if (place === 'drawer' && q !== typedQuery) scrollEl.scrollTop = 0;
+          if (place === 'drawer' && q !== typedQuery) body.scrollTop = 0;
           typedQuery = q;
           if (!s.isOpen) foundRows.clear();
           if (onSearch) onSearch({ open: !!s.isOpen, query: q });
@@ -1062,8 +1063,7 @@
       if (!same || !body.isConnected || el.classList.contains('is-search')) return null;
       const reduce = global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches;
       if (reduce) return null;
-      // what scrolls the list is what cuts it: its own body, or the sidebar that holds it
-      const box = scrollEl.getBoundingClientRect();
+      const box = body.getBoundingClientRect();
       const out = new Map();
       for (const el of feedRows()) {
         const r = el.getBoundingClientRect();
@@ -1093,10 +1093,9 @@
       }
     }
     // The rows of the list on the screen under its head, for `anchor` (the head lies over what is above the place of the first
-    // row at rest); null — it stands at its first row (it stays at its top, whatever comes there), is not laid out, or is
-    // scrolled by the sidebar (the browser itself keeps its place there: scroll anchoring).
+    // row at rest); null — it stands at its first row (it stays at its top, whatever comes there) or is not laid out.
     function seenNow() {
-      const box = scrollEl === body && body.scrollTop >= 1 ? body.getBoundingClientRect() : null;
+      const box = body.scrollTop >= 1 ? body.getBoundingClientRect() : null;
       if (!box || !box.height) return null;
       const out = [];
       let head = box.top;
@@ -1156,9 +1155,7 @@
       standBy(seen);
       slide(before);
       markPicked(false);
-      // A portion came and the list is still shorter than its place: no scroll will ask for the next one. The place is what
-      // scrolls the list: the body of the feed in the sidebar is as tall as its rows, and by it every chat there is was read
-      // at the start and once more at every signal — 396 rows, eight reads (29.12.2026).
+      // A portion came and the list is still shorter than its place: no scroll will ask for the next one.
       if (cursor && endInSight()) loadMore();
       if (deps.fillTitles) {
         const pending = [...lexItems.values()].filter((it) => it.titlePending);
@@ -1254,14 +1251,11 @@
     }
     // The end of the list is near (half a screen) on a list on the screen that scrolls: the next portion is wanted. A
     // short list (a filter of a few rows) asks for no portion, as before: no scroll comes on it.
-    // The element that scrolls: the body of the list, or the sidebar of a wide window that holds it (mount's scroller).
-    let scrollEl = body;
-    // The list ends on the screen. In the sidebar its rows say it: the place of the list is kept as tall as the sidebar.
-    const endInSight = () => scrollEl.clientHeight > 0 && (standing()
-      ? body.getBoundingClientRect().bottom <= scrollEl.getBoundingClientRect().bottom + 4
-      : scrollEl.scrollHeight <= scrollEl.clientHeight + 4);
-    const nearEnd = () => !!cursor && !archiveOpen && !people() && scrollEl.clientHeight > 0 && scrollEl.scrollHeight > scrollEl.clientHeight + 1
-      && scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight < scrollEl.clientHeight * 0.5;
+    // The list ends on the screen. Its body scrolls it in every place and has the height of that place: a body as tall as its rows
+    // would read every chat there is at the start and at every signal (29.12.2026: 396 rows, eight reads).
+    const endInSight = () => body.clientHeight > 0 && body.scrollHeight <= body.clientHeight + 4;
+    const nearEnd = () => !!cursor && !archiveOpen && !people() && body.clientHeight > 0 && body.scrollHeight > body.clientHeight + 1
+      && body.scrollHeight - body.scrollTop - body.clientHeight < body.clientHeight * 0.5;
     const onScroll = () => { handAt = Date.now(); if (nearEnd()) loadMore(); };
     body.addEventListener('scroll', onScroll, { passive: true });
     body.addEventListener('pointermove', () => { handAt = Date.now(); }, { passive: true });
@@ -1422,15 +1416,11 @@
     }
 
     // ── what the window says ────────────────────────────────────────────────────
-    // The sidebar scrolls as one piece, the places over the words too: a word pressed shows its list from the first row, right
-    // under the words at the top of the sidebar. While the places are still in sight nothing scrolls. was — where the sidebar
-    // stood before the other list was drawn: a chat of both lists under the eye takes the sidebar along with it (the browser's
-    // scroll anchoring).
-    function toListTop(was, smooth) {
-      const at = el.getBoundingClientRect().top - scrollEl.getBoundingClientRect().top + scrollEl.scrollTop;
-      const top = Math.min(was, at);
+    // The words of the sidebar stand over the list, the list alone scrolls (Gennady 01.01.2027: «двигается только нижняя часть»):
+    // a word pressed shows its list from the first row, the chosen one pressed again goes there smoothly.
+    function toListTop(smooth) {
       const calm = global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      if (Math.abs(scrollEl.scrollTop - top) >= 1) scrollEl.scrollTo({ top, behavior: smooth && !calm ? 'smooth' : 'auto' });
+      body.scrollTo({ top: 0, behavior: smooth && !calm ? 'smooth' : 'auto' });
     }
     // The word of the sidebar lives as long as its window: a page loaded again by itself (a new version of the Mac app) comes
     // back to it, a new start is «All», as on the iPhone.
@@ -1448,7 +1438,6 @@
       if (!known(id)) id = sections.length ? ALL : null;
       if (id !== selected && selected) tops.set(selected, body.scrollTop);
       const changed = id !== selected;
-      const was = !quiet && standing() ? scrollEl.scrollTop : null;
       selected = id;
       if (!quiet && id) chosen = id;
       // A chip pressed (and «All» pressed again): «All» takes its order anew.
@@ -1456,32 +1445,30 @@
       if (archiveOpen && (changed || !quiet)) closeArchive(true);
       paint();
       if (changed) body.scrollTop = tops.get(selected) || 0;
-      if (was != null) { toListTop(was); keepWord(); }
+      if (!quiet && standing()) { toListTop(); keepWord(); }
       sync(false);
     }
 
     return {
       el,
       // The place of the part: the column of a wide window ('column') or the drawer of a narrow one ('drawer').
-      // scroller — the element that scrolls the list where it is not its own body (the sidebar of a wide window).
-      mount(host, where, scroller) {
+      // sidebar — the feed of the drawer in the sidebar of a wide window (wc-panel.js): it stands there, the words over it.
+      mount(host, where, sidebar) {
         const top = body.scrollTop;
-        const sc = scroller || body;
-        if (sc !== scrollEl) { if (scrollEl !== body) scrollEl.removeEventListener('scroll', onScroll); scrollEl = sc; if (sc !== body) sc.addEventListener('scroll', onScroll, { passive: true }); }
         place = where === 'drawer' ? 'drawer' : 'column';
         if (host && el.parentNode !== host) host.appendChild(el);
         const was = el.classList.contains('is-drawer');
         el.classList.toggle('is-drawer', place === 'drawer');
-        // the feed of the sidebar of a wide window (wc-panel.js)
-        const wasSidebar = el.classList.contains('is-sidebar');
-        el.classList.toggle('is-sidebar', place === 'drawer' && !!scroller);
+        const wasSidebar = inSidebar;
+        inSidebar = place === 'drawer' && !!sidebar;
+        el.classList.toggle('is-sidebar', inSidebar);
         seat();
         paintHead();
         // The drawer and the column draw the rows apart (the feed of the drawer has ⋯ on every row, no chips): a move
         // between them draws the list again.
         if (was !== (place === 'drawer')) { if (search && search.isOpen) search.close(); paintChips(); if (answer) repaint(); }
         // the sidebar and the drawer of a narrow window: the order of a list that stands, the order of a list that opens
-        else if (wasSidebar !== el.classList.contains('is-sidebar')) { paintChips(); if (answer) { if (!standing()) needsFreeze = true; repaint(); } }
+        else if (wasSidebar !== inSidebar) { paintChips(); if (answer) { if (!standing()) needsFreeze = true; repaint(); } }
         body.scrollTop = top;
       },
       get place() { return place; },

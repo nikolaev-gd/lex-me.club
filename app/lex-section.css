@@ -1213,15 +1213,10 @@ html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) 
 /* round points, not specks: a page's own rule for svg gives every line 1.9 */
 .lex-flow-row-more svg { stroke-width: 2.6; }
 
-/* The feed of the sidebar scrolls with the places over it (the sidebar is the scroller, wc-panel.js). */
-.lex-flow.is-sidebar { height: auto; min-height: 0; }
-.lex-flow.is-sidebar > .lex-flow-body { overflow: visible; height: auto; }
-/* The words over the chats (В7.152, 01.01.2027): 44 high, they stay at the top of the sidebar (-4 — its own margin) and the
-   chats go under them, fading over 8 — the gap the first of them stands under; on the ground of the sidebar, open or slid out. Over the archive they stand first, its
-   «‹ Archived» under them; under the words of a search they are not there — it looks through every chat. */
-.lex-flow.is-drawer.is-sidebar > .lex-flow-chips {
-  position: sticky; top: -4px; z-index: 2; order: -1; padding: 0; background: var(--lex-section-ground, var(--bg));
-}
+/* The words over the chats of the sidebar (В7.152, 01.01.2027): 44 high, they stand under the places and the list alone scrolls
+   beneath them, fading over 8 — the gap the first of it stands under — into the ground of the sidebar, open or slid out. Over the archive they
+   stand first, its «‹ Archived» under them; under the words of a search they are not there — it looks through every chat. */
+.lex-flow.is-drawer.is-sidebar > .lex-flow-chips { position: relative; z-index: 2; order: -1; padding: 0; }
 .lex-flow.is-drawer.is-sidebar > .lex-flow-chips::after {
   content: ''; position: absolute; left: 0; right: 0; top: 100%; height: 8px; pointer-events: none;
   background: linear-gradient(var(--lex-section-ground, var(--bg)), transparent);
@@ -1230,7 +1225,8 @@ html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) 
 .lex-flow.is-drawer.is-sidebar.is-search > .lex-flow-chips { display: none; }
 /* the rows stand on the line of the places over them: 8 of the sidebar and 12 of the row; the label of what the search found
    stands on that line too */
-.lex-flow.is-drawer.is-sidebar > .lex-flow-body { padding-left: 0; padding-right: 0; }
+.lex-flow.is-drawer.is-sidebar > .lex-flow-body { padding-left: 0; padding-right: 0; scrollbar-width: none; }
+.lex-flow.is-drawer.is-sidebar > .lex-flow-body::-webkit-scrollbar { display: none; }
 .lex-flow.is-drawer.is-sidebar .lex-search-group { padding-left: 12px; padding-right: 12px; }
 /* The line of a chat in the sidebar (the canvas, board «Mac», H): the face 18, the sign 14, the title 15/20, the second line
    13/18, 8 over and under and 12 from the sides, the ground of the pointer with the radius 10. ⋯ comes under the cursor (or the

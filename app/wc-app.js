@@ -1967,7 +1967,7 @@
       carrying: () => !!today.busy,
       onState: (st) => paintPanelRoom(st),
     });
-    flow.mount(panel.allHost, 'drawer', panel.scroller);
+    flow.mount(panel.allHost, 'drawer', true);
     flow.searchIn(document.getElementById('wc-bar-search'));
     flow.onSearch = (st) => { if (!st.open) panel.searchDone(); };
     if (spacesReg) { spacesReg.watch(); spacesReg.load(); }
@@ -3557,7 +3557,7 @@
     // one (19.12.2026, variant C).
     if (column) { flow.searchIn(null); flow.mount(col, 'column'); }
     else if (feed) { flow.searchIn(null); flow.mount(drawer, 'drawer'); }
-    else if (wide && panel) { flow.mount(panel.allHost, 'drawer', panel.scroller); flow.searchIn(document.getElementById('wc-bar-search')); }
+    else if (wide && panel) { flow.mount(panel.allHost, 'drawer', true); flow.searchIn(document.getElementById('wc-bar-search')); }
     const secs = document.getElementById('wc-sections');
     if (secs) secs.classList.toggle('is-dock', feed);
     if (feed) paintDock();

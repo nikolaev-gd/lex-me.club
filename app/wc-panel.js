@@ -9,6 +9,8 @@
 // the canvas https://claude.ai/artifact/TkF41bTSEZPEbrWw1gfbZb: «убери all, убери search… New space… Settings внизу убери»):
 // the search is a field in the bar 52 over the sidebar, the gear of Settings stands right of it, «New space» is a «+» at the
 // right end of the line while the mouse is over the places (and an item of the menu of every place). No Top up in it.
+// The places, the line and the words of the list stand; the list alone scrolls (Gennady 01.01.2027). More places than half of the
+// sidebar holds scroll by themselves, the one on the screen brought into sight.
 //
 // The ground of the window, no line. 320 wide by default, dragged by its edge 240–480 (a handle 8), a double click — 320.
 // This device keeps it (localStorage `lexSidebar` = { open, width }; the first start reads `lexRailPinned` of the rail of
@@ -40,7 +42,7 @@
 //   menuOpen()               a menu of the page is open (the sidebar does not go meanwhile)
 //   carrying()               a thing is carried now
 //   onState({ open, width, peek })  the sidebar changed (the page lays its blocks right of it)
-// gives: el, allHost (the feed of All goes in), scroller, paint(), state, setOpen(on), toggle(), peekNow(), findNow()
+// gives: el, allHost (the feed of All goes in), paint(), state, setOpen(on), toggle(), peekNow(), findNow()
 (function (global) {
   'use strict';
 
@@ -89,7 +91,6 @@
 
     root.classList.add('wc-panel');
     root.setAttribute('aria-label', 'Sidebar');
-    const scroller = make('div', 'wc-panel-scroll');
     const placesBox = make('div', 'wc-panel-places');
     // the line between the places and the chats; at its right end the «+» of a new space, shown while the mouse is over
     // the places or the line (a zone 44, a plate 24 with the radius 8, cut out of the line by the ground)
@@ -106,13 +107,12 @@
     const top = make('div', 'wc-panel-top');
     top.append(placesBox, line);
     const allHost = make('div', 'wc-panel-all');
-    scroller.append(top, allHost);
     const handle = make('div', 'wc-panel-handle');
     handle.title = 'Drag to resize · double-click to reset';
     handle.setAttribute('role', 'separator');
     handle.setAttribute('aria-orientation', 'vertical');
     handle.appendChild(make('i'));
-    root.replaceChildren(scroller, handle);
+    root.replaceChildren(top, allHost, handle);
     // ── the bar 52: the gear of Settings and the loupe of the folded sidebar (the field itself is lex-flow's) ──
     if (deps.gear) deps.gear.addEventListener('click', () => { dropPeek(); if (deps.onSettings) deps.onSettings(); });
     if (deps.find) deps.find.addEventListener('click', () => findNow());
@@ -141,6 +141,13 @@
     // Drawn again only when what it shows changed (the places, the one on the screen, the dots): a drawing of the page
     // that changes nothing here puts no row anew (the motion check: no rerender of the rows).
     let drawnSig = '';
+    let seenCur = null;
+    function inSight(n) {
+      if (!n) return;
+      const a = n.getBoundingClientRect();
+      const b = placesBox.getBoundingClientRect();
+      if (a.top < b.top) placesBox.scrollTop -= b.top - a.top; else if (a.bottom > b.bottom) placesBox.scrollTop += a.bottom - b.bottom;
+    }
     function paint() {
       const list = deps.places ? deps.places() : [];
       const cur = deps.current ? deps.current() : null;
@@ -166,6 +173,7 @@
       }
       plus.hidden = !deps.onNewSpace;
       placesBox.replaceChildren(...rows);
+      if (cur !== seenCur) { seenCur = cur; requestAnimationFrame(() => inSight(placesBox.querySelector('.is-active'))); }
     }
     let menuUp = false;
     function openMenu(key, anchor) {
@@ -383,7 +391,6 @@
     return {
       el: root,
       allHost,
-      scroller,
       paint() { paint(); apply(); },
       apply,
       get state() { return { open: state.open, width: state.width, peek }; },
