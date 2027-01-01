@@ -671,8 +671,7 @@
     if (win.state === 'failed' && M.unsent) {
       const root = make('div', 'lex-profi-msg is-sent lex-profi-outbox-item lex-unsent');
       root.dataset.window = String(win.id);
-      const body = make('div', '', '');
-      body.textContent = plainOf(win.text);
+      const body = global.LexLinks.into(make('div', '', ''), plainOf(win.text), null, { captions: false });
       root.appendChild(M.bubble({ side: 'out', body, quote: quote() }));
       const door = deps.door();
       const cancel = async () => {
@@ -719,8 +718,7 @@
       return deps.windows.draw(view, boxActs(win, deps));
     }
     // On its way (queued): his bubble with the clock where the ticks will stand.
-    const body = make('div', '', '');
-    body.textContent = plainOf(win.text);
+    const body = global.LexLinks.into(make('div', '', ''), plainOf(win.text), null, { captions: false });
     const fl = outboxFiles(win.files);
     if (fl) body.appendChild(fl);
     let stamp = null;
@@ -851,7 +849,7 @@
       const going = b.state === 'waiting' && secondsLeft() <= 0;
       const words = String(b.text || '').trim();
       const head = global.LexDraftBox.head({ who: String(d.client || '').trim(), messenger: 'Профи.ру', copy: words ? () => M.copyText(words) : null });
-      const text = make('div', 'lex-draft-card-text', b.text || '');
+      const text = global.LexLinks.into(make('div', 'lex-draft-card-text'), b.text || '', null, { captions: false });
       const when = b.state === 'waiting' && b.sendAt ? make('div', 'lex-draft-box-info', `Goes at ${clockOf(b.sendAt)}`) : null;
       const line = talk.pending || talk.refused || (
         going ? 'Sending now…'
@@ -4420,7 +4418,7 @@
         if (frame.screen !== 'report') return;
         body.replaceChildren();
         if (res.ok === false) { say(res.error || 'It did not work.', true); return; }
-        if (res.text) { body.appendChild(make('div', 'lex-profi-text', res.text)); return; }
+        if (res.text) { body.appendChild(global.LexLinks.into(make('div', 'lex-profi-text'), res.text)); return; }
         body.appendChild(make('div', 'lex-profi-block-title', res.title || ''));
         const list = make('div', 'lex-section-list');
         held.unwatch();

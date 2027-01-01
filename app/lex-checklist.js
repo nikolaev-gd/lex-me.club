@@ -84,10 +84,22 @@
     const textBox = make('div', 'lex-check-text');
     const span = make('span', 'lex-check-words');
     textBox.appendChild(span);
-    textBox.addEventListener('click', (e) => { if (!input && o.onText) { e.stopPropagation(); o.onText(); } });
+    textBox.addEventListener('click', (e) => {
+      if (e.target.closest && e.target.closest('a[href]')) { e.stopPropagation(); return; }   // a link opens, the words around it are edited
+      if (!input && o.onText) { e.stopPropagation(); o.onText(); }
+    });
     el.append(btn, textBox);
     let input = null;
     let now = { text: '', done: false };
+    let drawn = null;
+
+    // The text with its links (lex-links.js); the same text again leaves its nodes.
+    function words(text) {
+      if (text === drawn) return;
+      drawn = text;
+      span.replaceChildren();
+      if (global.LexLinks) global.LexLinks.into(span, text); else span.textContent = text;
+    }
 
     function set(v) {
       if (v.done !== now.done || !btn.firstChild) {
@@ -95,7 +107,7 @@
         btn.setAttribute('aria-label', v.done ? 'Back to the list' : 'Mark as done');
         el.classList.toggle('is-done', !!v.done);
       }
-      if (!input) span.textContent = v.text;
+      if (!input) words(v.text);
       now = { text: v.text, done: !!v.done };
     }
     set({ text: o.text, done: o.done });
@@ -121,7 +133,7 @@
         input = null;
         was.remove();
         span.hidden = false;
-        span.textContent = now.text;
+        words(now.text);
       },
     };
   }

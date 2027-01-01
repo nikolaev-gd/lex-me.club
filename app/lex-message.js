@@ -184,6 +184,12 @@
 (function (global) {
   'use strict';
 
+  // A text with its links (lex-links.js): an address, a mail, a phone in it opens, as in a message.
+  function linked(tag, cls, text, o) {
+    const n = make(tag, cls);
+    if (global.LexLinks) global.LexLinks.into(n, text || '', null, o); else n.textContent = text || '';
+    return n;
+  }
   function make(tag, cls, text) {
     const n = document.createElement(tag);
     if (cls) n.className = cls;
@@ -408,7 +414,7 @@
       if (f.about) p.appendChild(make('div', 'lex-msg-line', `Куда: ${f.about}`));
       body.appendChild(p);
     }
-    if (v.note) body.appendChild(make('div', 'lex-msg-note', v.note));
+    if (v.note) body.appendChild(linked('div', 'lex-msg-note', v.note));
     if (v.stats && v.stats.length) body.appendChild(stats(v.stats));
     return body;
   }
@@ -505,7 +511,7 @@
     if (v.thin && !open) return intakeThin(v, o);
     const root = make('div', `lex-intake${open ? ' is-open' : ''}`);
     root.appendChild(intakeHead(v, o));
-    if (v.summary) root.appendChild(make('div', 'lex-intake-summary', v.summary));
+    if (v.summary) root.appendChild(linked('div', 'lex-intake-summary', v.summary));
     const facts = (v.facts || []).map((f) => (f && f.text) || '').filter(Boolean);
     if (facts.length && (v.show === 'all' || (v.show === 'fold' && open))) {
       const list = make('div', 'lex-intake-facts');
@@ -3382,7 +3388,7 @@
       root.appendChild(make('div', 'lex-call-short is-failed', 'Lex could not write the summary.'));
       return root;
     }
-    root.appendChild(make('div', 'lex-call-short', o.short));
+    root.appendChild(linked('div', 'lex-call-short', o.short));
     // «Show more» always: it opens the detailed summary, not the rest of the words (В7.42).
     const details = make('div', 'lex-call-details');
     const sections = Array.isArray(o.sections) ? o.sections : [];
@@ -3395,11 +3401,11 @@
             const row = make('div', 'lex-call-item');
             const dot = make('span', 'lex-call-dot', '•');
             dot.setAttribute('aria-hidden', 'true');
-            row.append(dot, make('span', '', String(it)));
+            row.append(dot, linked('span', '', String(it)));
             details.appendChild(row);
           }
         } else if (s.text) {
-          details.appendChild(make('div', 'lex-call-text', String(s.text)));
+          details.appendChild(linked('div', 'lex-call-text', String(s.text)));
         }
       }
     }
@@ -3529,7 +3535,7 @@
       const band = make('div', 'lex-order-ask');
       band.setAttribute('role', 'note');
       const words = make('div', '');
-      words.append(make('div', 'lex-order-ask-title', o.ask.title || ''), make('div', 'lex-order-ask-text', o.ask.text || ''));
+      words.append(make('div', 'lex-order-ask-title', o.ask.title || ''), linked('div', 'lex-order-ask-text', o.ask.text));
       band.append(askIcon(), words);
       root.appendChild(band);
     }
@@ -3567,7 +3573,7 @@
       }
       inPart.appendChild(line);
     }
-    if (o.facts) inPart.appendChild(make('div', 'lex-order-facts', o.facts));
+    if (o.facts) inPart.appendChild(linked('div', 'lex-order-facts', o.facts));
     // The decision of the agent on an order that fits (29.11.2026, the board of the cards of the base): «Fits» and the
     // reason in one line, as the band «Не уверен…» tells the reason of a doubt.
     const fit = o.fit && String(o.fit.text || '').trim();
@@ -3578,7 +3584,7 @@
     }
     const fold = o.fold != null && o.fold !== '' ? String(o.fold) : null;
     const folded = (node, i) => (fold ? readMore(node, { key: `${fold}:${i}` }) : node);
-    if (o.text) inPart.appendChild(folded(make('div', 'lex-order-text', o.text), 'text'));
+    if (o.text) inPart.appendChild(folded(linked('div', 'lex-order-text', o.text), 'text'));
     (Array.isArray(o.sections) ? o.sections : []).forEach((sec, i) => {
       if (!sec) return;
       if (sec.title) inPart.appendChild(make('div', 'lex-order-sec', String(sec.title)));
@@ -3588,10 +3594,10 @@
         for (const l of files) box.appendChild(orderLink(String(l.name || 'File'), l.url));
         inPart.appendChild(box);
       } else if (sec.text) {
-        inPart.appendChild(folded(make('div', 'lex-order-text is-sec', String(sec.text)), i));
+        inPart.appendChild(folded(linked('div', 'lex-order-text is-sec', String(sec.text)), i));
       }
     });
-    if (o.note) inPart.appendChild(make('div', 'lex-order-note', o.note));
+    if (o.note) inPart.appendChild(linked('div', 'lex-order-note', o.note));
     root.appendChild(inPart);
     if (o.reply || o.foot) {
       const out = make('div', 'lex-order-out');
@@ -3603,7 +3609,7 @@
         meta.appendChild(state);
         out.appendChild(meta);
       }
-      if (o.reply) out.appendChild(make('div', 'lex-order-reply', o.reply));
+      if (o.reply) out.appendChild(linked('div', 'lex-order-reply', o.reply));
       if (o.foot) out.appendChild(o.foot);
       root.appendChild(out);
     }
@@ -4001,7 +4007,7 @@
       root.setAttribute('aria-label', `${v.state === 'withdrawn' ? 'Withdrawn' : 'Answered'} question. Show it`);
     }
     const head = make('span', 'lex-q-head');
-    head.append(make('span', open ? 'lex-q-text' : 'lex-q-line', v.text || ''), make('span', 'lex-q-time', timeOf(o.at)));
+    head.append(open ? linked('span', 'lex-q-text', v.text) : make('span', 'lex-q-line', v.text || ''), make('span', 'lex-q-time', timeOf(o.at)));
     const state = make(open ? 'button' : 'span', 'lex-q-state');
     if (open) {
       state.type = 'button';
@@ -4798,7 +4804,7 @@
     for (const e of list.slice().reverse()) {
       const time = timeOf(e.at);
       n.append(make('div', 'lex-earlier-head', time ? `Before the edit · ${time}` : 'Before the edit'),
-        make('div', 'lex-earlier-text', e.text));
+        linked('div', 'lex-earlier-text', e.text));
     }
     return n;
   }

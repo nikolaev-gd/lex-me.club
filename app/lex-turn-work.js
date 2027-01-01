@@ -71,6 +71,12 @@
   const STATUS = { done: 'Done', error: 'Error', running: 'Running', pending: 'Pending', stopped: 'Stopped' };
   const SVG = 'http://www.w3.org/2000/svg';
 
+  // A text with its links (lex-links.js): an address, a mail, a phone in it opens, as in a message.
+  function linked(tag, cls, text, o) {
+    const n = make(tag, cls);
+    if (global.LexLinks) global.LexLinks.into(n, text || '', null, o); else n.textContent = text || '';
+    return n;
+  }
   function make(tag, cls, text) {
     const n = document.createElement(tag);
     if (cls) n.className = cls;
@@ -526,7 +532,9 @@
         for (const x of shown) {
           let li = c.items.get(x.id);
           if (!li) { li = make('li', x.said ? 'lex-help-step is-said' : 'lex-help-step'); c.items.set(x.id, li); }
-          setText(li, x.label);
+          // What a helper said is a text to read: its addresses open.
+          if (!x.said || !global.LexLinks) setText(li, x.label);
+          else if (li.textContent !== x.label) { li.replaceChildren(); global.LexLinks.into(li, x.label, null, { captions: false }); }
           keep.add(x.id);
           rows.push(li);
         }
@@ -1717,7 +1725,7 @@
     if (view.to) head.append(make('b', 'lex-deed-to', view.to));
     if (view.place) head.append(make('span', 'lex-deed-place', view.place));
     root.append(head);
-    if (view.text) root.append(make('div', 'lex-deed-text', view.text));
+    if (view.text) root.append(linked('div', 'lex-deed-text', view.text));
     const foot = make('div', 'lex-deed-foot');
     const r = make('div', `lex-deed-result ${view.result.ok ? 'is-ok' : 'is-no'}`);
     r.setAttribute('role', 'status');

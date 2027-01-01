@@ -2212,7 +2212,8 @@
     // The notes of a reminder (board B): 16 `--fg-soft`, two lines; «More» only when two lines cut them (measured), «Less».
     function notesNode(text) {
       const box = make('div', 'wc-cal-notes');
-      const words = make('div', 'wc-cal-notes-words', text);
+      const words = make('div', 'wc-cal-notes-words');
+      if (global.LexLinks) global.LexLinks.into(words, text); else words.textContent = text;   // an address in the notes opens
       box.appendChild(words);
       const more = make('button', 'wc-cal-notes-more', card.notesOpen ? 'Less' : 'More');
       more.type = 'button';

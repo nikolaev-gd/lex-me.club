@@ -248,6 +248,8 @@
 
   // Order matters: code first, so that `**` inside a span of code stays literal; links before emphasis, so a title
   // with an asterisk survives.
+  const MAIL = /(?<![\p{L}\p{N}_.+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![\p{L}\p{N}_@-])/u;
+  let inCaption = false; // the words of «[caption](address)» are being read
   const INLINE = [
     { re: /`([^`\n]+)`/, make: (m) => el('code', m[1]) },
     // <u>…</u> a model writes stays underlined (А. «Подчёркнутый»); right before the general rule of tags below.
@@ -274,7 +276,10 @@
       make: (m) => {
         m[2] = unescaped(m[2]);
         const a = el('a');
-        inline(m[1], a);
+        // The words of a link are one link: an address, a mail or a phone among them is no link inside it.
+        const was = inCaption;
+        inCaption = true;
+        try { inline(m[1], a); } finally { inCaption = was; }
         a.className = 'lex-link';
         // A thing of Lex (lex-links.js go): lex://… and https://lex-me.club/app/?go=… — in the words of Lex, never in the
         // words of a person (a link a person sent stays his ordinary link).
@@ -293,7 +298,8 @@
           a.rel = 'noopener noreferrer';
         }
         // Words that are not the address itself: the address is asked before it opens (А. «Вопрос у ссылки»).
-        if (m[1].trim() !== m[2] && !m[2].startsWith('mailto:')) a.dataset.lexAsk = '1';
+        // «[claude.ai/code](https://claude.ai/code)» is the address itself, without its scheme.
+        if (!m[2].startsWith('mailto:') && !(global.LexLinks ? global.LexLinks.same(unescaped(m[1]), m[2]) : m[1].trim() === m[2])) a.dataset.lexAsk = '1';
         return a;
       },
     },
@@ -308,13 +314,13 @@
       } },
       make: (m) => (m[1] ? el('span', null, 'lex-md-img is-loading') : el('span', m[2], 'lex-link is-pending')),
     },
-    // A bare address («https://…», «www.site.tld») or a phone («+7 999 003-41-11»): a link shown as it is written. The rule of where it starts
+    // A bare address («https://…», «www.site.tld», «site.ru/1») or a phone («+7 999 003-41-11»): a link shown as it is written. The rule of where it starts
     // and ends is lex-links.js, one for every text of Lex; it stands after the code and «[caption](address)»
     // and before the emphasis, so an underscore inside an address is no italic.
     {
       plain: true,
       re: { exec: (rest) => {
-        const hit = global.LexLinks ? global.LexLinks.bare(rest) : null;
+        const hit = global.LexLinks && !inCaption ? global.LexLinks.bare(rest) : null;
         return hit ? Object.assign([hit.text], { index: hit.index, href: hit.href }) : null;
       } },
       make: (m) => {
@@ -326,7 +332,7 @@
       },
     },
     // An address of mail opens the letter (А. «Теги и номера»).
-    { plain: true, re: /(?<![\p{L}\p{N}_.+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![\p{L}\p{N}_@-])/u,
+    { plain: true, re: { exec: (rest) => (inCaption ? null : MAIL.exec(rest)) },
       make: (m) => { const a = el('a', m[0], 'lex-link'); a.href = 'mailto:' + m[0]; return a; } },
     // A spoiler of Telegram (||words||): hidden under a grain until it is pressed (А. «Скрытый текст»).
     { re: /\|\|([^|\n]+)\|\|/, make: (m) => {

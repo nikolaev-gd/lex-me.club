@@ -82,6 +82,33 @@
   const { Decoration, DecorationSet } = T.view;
   const { Mapping, ReplaceAroundStep } = T.transform;
 
+  // ── The addresses in the words of a page (lex-links.js, 01.01.2027) ──────────────────────
+  // What was typed here becomes a link of the document (T.Link, autolink); an address, a mail or a phone that came as plain
+  // words (an agent, the server, an import) is only drawn as a link — the document stays as it was written. What is
+  // an address is the one rule of Lex. A block never changes in place, so each is read once.
+  const bareOf = new WeakMap();
+  function bareLinks(block) {
+    let out = bareOf.get(block);
+    if (out) return out;
+    out = [];
+    if (window.LexLinks) {
+      block.forEach((child, offset) => {
+        if (!child.isText || child.marks.some((m) => m.type.name === 'link' || m.type.name === 'code')) return;
+        let at = offset;
+        for (const p of window.LexLinks.pieces(child.text, { captions: false })) {
+          if (p.href) out.push({ from: at, to: at + p.text.length, href: p.href });
+          at += p.text.length;
+        }
+      });
+    }
+    bareOf.set(block, out);
+    return out;
+  }
+  const isAddress = (url) => {
+    const p = window.LexLinks ? window.LexLinks.pieces(url, { captions: false }) : null;
+    return !p || (p.length === 1 && !!p[0].href);
+  };
+
   // ── Geometry (px). Spacing in lex-doc-editor.css follows the same numbers. ────────────────
   const GUTTER = 50;          // the gutter (+ and ⋮⋮) starts this far left of a block's text
   const GUTTER_ZONE_H = 44;   // the zone of a gutter button in height (В5), its face is 24
@@ -1268,6 +1295,11 @@
           const cur = sel instanceof TextSelection && sel.empty ? sel.$from : null;
           state.doc.descendants((node, pos) => {
             if (node.type.spec.group !== 'lexContent') return true;
+            if (node.isTextblock) {
+              for (const l of bareLinks(node)) {
+                decos.push(Decoration.inline(pos + 1 + l.from, pos + 1 + l.to, { nodeName: 'a', href: l.href, target: '_blank', rel: 'noopener noreferrer nofollow' }));
+              }
+            }
             if (node.isTextblock && node.content.size === 0) {
               const name = node.type.name;
               const here = cur && cur.parent === node && cur.pos === pos + 1;
@@ -4098,7 +4130,7 @@
         ImageNode, VideoNode, AudioNode, FileNode, Opaque,
         // Code goes with bold, colour and a link, as in Notion (Tiptap's own excludes every other mark).
         T.HardBreak, T.Bold, T.Italic, T.Underline, T.Strike, T.Code.extend({ excludes: '' }),
-        T.Link.configure({ openOnClick: false, autolink: true, HTMLAttributes: { target: '_blank', rel: 'noopener noreferrer nofollow' } }),
+        T.Link.configure({ openOnClick: false, autolink: true, defaultProtocol: 'https', shouldAutoLink: isAddress, HTMLAttributes: { target: '_blank', rel: 'noopener noreferrer nofollow' } }),
         Ink, Wash,
         T.UndoRedo,
         MenuKeys, Keys,

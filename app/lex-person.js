@@ -50,6 +50,12 @@
     chevron: ['M9 6l6 6-6 6'],
   };
 
+  // Words with their links (lex-links.js): an address, a mail or a phone in a text of a card opens, as in a chat.
+  function linked(cls, text, tag) {
+    const n = make(tag || 'div', cls);
+    return global.LexLinks ? global.LexLinks.into(n, text || '') : Object.assign(n, { textContent: text || '' });
+  }
+
   function make(tag, cls, text) {
     const n = document.createElement(tag);
     if (cls) n.className = cls;
@@ -148,7 +154,7 @@
         row.rel = 'noopener';
       }
       const words = make('span', 'lex-person-words');
-      words.append(make('span', 'lex-person-label', r.label || ''), make('span', 'lex-person-value', r.value || ''));
+      words.append(make('span', 'lex-person-label', r.label || ''), r.url ? make('span', 'lex-person-value', r.value || '') : linked('lex-person-value', r.value, 'span'));
       row.appendChild(words);
       block.appendChild(row);
     }
@@ -178,7 +184,8 @@
       const brief = make('div', 'lex-person-block lex-person-text lex-person-brief');
       const top = make('div', 'lex-person-text-head');
       top.appendChild(make('span', 'lex-person-text-title', title));
-      brief.append(top, make('div', 'lex-person-text-body', card.brief.text));
+      // A block that opens the page is one button: its words stay words; the page itself has the links.
+      brief.append(top, pageOf(card) ? make('div', 'lex-person-text-body', card.brief.text) : linked('lex-person-text-body', card.brief.text));
       if (pageOf(card)) {
         brief.classList.add('is-link');
         brief.setAttribute('role', 'button');
@@ -205,7 +212,7 @@
         if (m) top.appendChild(m);
         top.appendChild(make('span', 'lex-person-from', card.about.from));
       }
-      about.append(top, make('div', 'lex-person-text-body', card.about.text));
+      about.append(top, linked('lex-person-text-body', card.about.text));
       root.appendChild(about);
     }
 
@@ -221,7 +228,7 @@
       edit.addEventListener('click', () => act('notes'));
       top.appendChild(edit);
       block.appendChild(top);
-      if (notes.text) block.appendChild(make('div', 'lex-person-text-body', notes.text));
+      if (notes.text) block.appendChild(linked('lex-person-text-body', notes.text));
       root.appendChild(block);
     }
 
@@ -295,7 +302,7 @@
     const root = make('div', 'lex-person-page');
     const when = updatedWords(p.updatedAt);
     if (when) root.appendChild(make('div', 'lex-person-page-when', when));
-    if (p.summary) root.appendChild(make('div', 'lex-person-page-lead', p.summary));
+    if (p.summary) root.appendChild(linked('lex-person-page-lead', p.summary));
     if (p.markdown && global.LexMarkdown) {
       const text = make('div', 'lex-md lex-person-page-text');
       text.appendChild(global.LexMarkdown.render(p.markdown, { lex: false }));

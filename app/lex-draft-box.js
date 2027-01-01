@@ -95,6 +95,12 @@
   // A place whose server does not say it (the order chat of Profi.ru) counts nothing and says no «2 of 3».
   const SENT_PIECES = 'pieces_sent';
 
+  // The words of a draft with their links (lex-links.js), to the letter: they go out as they are written.
+  function linked(tag, cls, text) {
+    const n = make(tag, cls);
+    if (global.LexLinks) global.LexLinks.into(n, text || '', null, { captions: false }); else n.textContent = text || '';
+    return n;
+  }
   function make(tag, cls, text) {
     const n = document.createElement(tag);
     if (cls) n.className = cls;
@@ -717,9 +723,9 @@
       };
       recount();
       const textNode = () => {
-        if (left.length <= 1) return make('div', 'lex-draft-card-text', left.length ? left[0] : files.join('\n'));
+        if (left.length <= 1) return left.length ? linked('div', 'lex-draft-card-text', left[0]) : make('div', 'lex-draft-card-text', files.join('\n'));
         const box = make('div', 'lex-draft-card-text has-pieces');
-        left.forEach((p, i) => { if (i) box.append(M.pieceRule()); box.append(make('div', 'lex-draft-card-piece', p)); });
+        left.forEach((p, i) => { if (i) box.append(M.pieceRule()); box.append(linked('div', 'lex-draft-card-piece', p)); });
         return box;
       };
       // A button of the card's row: a tap; nothing goes to a person by it. t.run(press) — a tap that asks something first
