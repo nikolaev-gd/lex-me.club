@@ -1216,6 +1216,18 @@ html[data-lex-solo="1"][data-lex-window="space"] .lex-corner-back:not([hidden]) 
 /* The feed of the sidebar scrolls with the places over it (the sidebar is the scroller, wc-panel.js). */
 .lex-flow.is-sidebar { height: auto; min-height: 0; }
 .lex-flow.is-sidebar > .lex-flow-body { overflow: visible; height: auto; }
+/* The words over the chats (В7.152, 01.01.2027): 44 high, they stay at the top of the sidebar (-4 — its own margin) and the
+   chats go under them, fading over 8 — the gap the first of them stands under; on the ground of the sidebar, open or slid out. Over the archive they stand first, its
+   «‹ Archived» under them; under the words of a search they are not there — it looks through every chat. */
+.lex-flow.is-drawer.is-sidebar > .lex-flow-chips {
+  position: sticky; top: -4px; z-index: 2; order: -1; padding: 0; background: var(--lex-section-ground, var(--bg));
+}
+.lex-flow.is-drawer.is-sidebar > .lex-flow-chips::after {
+  content: ''; position: absolute; left: 0; right: 0; top: 100%; height: 8px; pointer-events: none;
+  background: linear-gradient(var(--lex-section-ground, var(--bg)), transparent);
+}
+.lex-flow.is-drawer.is-sidebar:has(> .lex-flow-chips:not(:empty)):not(.is-search) > .lex-flow-body { padding-top: 8px; }
+.lex-flow.is-drawer.is-sidebar.is-search > .lex-flow-chips { display: none; }
 /* the rows stand on the line of the places over them: 8 of the sidebar and 12 of the row; the label of what the search found
    stands on that line too */
 .lex-flow.is-drawer.is-sidebar > .lex-flow-body { padding-left: 0; padding-right: 0; }

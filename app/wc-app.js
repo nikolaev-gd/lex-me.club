@@ -2245,6 +2245,11 @@
     if (!flowMade) return;
     flow.setTabs(folders && folders.known ? { row: folders.row, keysOf: (id) => folders.keysOf(id) } : null);
   }
+  // A tab picked from the menu of a word; a folder just made has its number when the server answers.
+  function pickWord(id) {
+    if (folders && folders.isNew(id)) folders.whenReal(id, (real) => { if (real) flow.pickTab(real); });
+    else flow.pickTab(id);
+  }
   function renameChips() {
     if (!chipsFrom) return;
     const named = chipsNamed(chipsFrom);
@@ -2259,6 +2264,11 @@
     messengers: (v, fresh) => { if (folders) folders.take(v, fresh); },
     signals: quietSignals,
     tabs: (o) => WcUI.tabs(o),
+    // The words over the chats of the sidebar (Gennady 01.01.2027, as on the iPhone): the common row of tabs, its menus and its
+    // hand — those of the row of «Messengers».
+    wordRow: global.WcTabRow ? (o) => global.WcTabRow.create(Object.assign({ tabs: (x) => WcUI.tabs(x), look: 'words', fixed: ['all', 'people'] }, o)) : null,
+    tabMenu: (id, at) => { if (folderUi) folderUi.tabMenu(id === 'people' ? 'all' : id, at, pickWord, id === 'all'); },
+    moveTab: (id, after) => { if (folders) folders.move(id, after); },
     live: (id) => (SECTIONS[id] && SECTIONS[id].build ? ensureSection(id) : null),
     // The chats of Lex in the list: the rows of the panel (wc-sidebar.js), with the menu, the draft, the pin and F2.
     lexRows: (ctx) => WcSidebar.createRows(ctx),

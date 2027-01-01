@@ -544,9 +544,9 @@
     // add from the menu of a tab): a new folder and the built-in tabs that are off the row, read when it opens. The
     // others: All — «Mark as read»; his folder — «Rename», «Edit», «Mark as read», «Remove»; a built-in tab — «Rename», «Mark as
     // read», «Remove from the row» (All has no «Rename», as «All chats» of Telegram). What takes a tab off stays last.
-    // select(id) — the tab picked in that tile.
-    function tabMenu(id, at, select) {
-      const read = d.unreadIn(id) > 0 ? { label: 'Mark as read', icon: 'check', onSelect: () => d.markRead(id) } : null;
+    // select(id) — the tab picked in that tile. noRead — «All» of the sidebar, which holds more than the chats of the people.
+    function tabMenu(id, at, select, noRead) {
+      const read = !noRead && d.unreadIn(id) > 0 ? { label: 'Mark as read', icon: 'check', onSelect: () => d.markRead(id) } : null;
       const add = { label: 'Add to the row', icon: 'plus', items: () => {
         const off = F.off;
         return [{ label: 'New folder', icon: 'plus', onSelect: () => dialog({ made: select }) }, off.length ? { separator: true } : null]

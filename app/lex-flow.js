@@ -1,9 +1,12 @@
 // lex-flow.js — «Flow», the one list of every chat, on the page and in the Mac app (28.11.2026, iteration 3 of
 // docs/archive/PLAN-HOME-TODAY-FLOW.md; docs/spec/20-chat.md, «Поток»; ios/Lex/STANDARD.md В7.90). The chats of the people
 // (Profi.ru and the folders), «New orders», «Агент Профи», «Questions», the task chats of the agents and the chats of Lex
-// stand in one list by time, the pinned ones first. The part is mounted in one of two places (`mount`):
+// stand in one list by time, the pinned ones first. The part is mounted in one of three places (`mount`):
 //   · the drawer (#wc-sidebar of a narrow window, or of any window of an account with no sections of people) — the whole
 //     list, «All», with the row «Calendar» (lex_flow p_calendar, 10.12.2026) and ⋯ on every row;
+//   · the sidebar of a wide window (mount's `scroller`) — the same rows as the drawer under the words All · People · <his
+//     tabs>, as over the list of the iPhone (Gennady 01.01.2027: «вкладки, как на телефоне, прямо такие же»; В7.152): the
+//     words stay at its top while the chats go under them, a word pressed shows its list from its first row;
 //   · the column 300 right of the rail of a wide window (the window of the list of chats) — under the chips All · People ·
 //     <the sections of the people with a tab, named and ordered by the server: Clients, Kolya> (Gennady 14 and 15.12.2026,
 //     as the iPhone's People; docs/spec/20-chat.md «Главная на компьютере»): «All» — every chat; «People» — the chats of
@@ -44,6 +47,9 @@
 //   rpc(name, args)          a read with no copy: the next portions, the archive
 //   signals                  the channel of the database's signals (lex-account-events.js)
 //   tabs(o)                  the common tabs (WcUI.tabs, В7.27): the chips
+//   wordRow(o)               the words of the sidebar: the common row of tabs (WcTabRow.create, look 'words') — o: { onSelect,
+//                            onAgain, onMenu(id, at), onMove(id, after) } → { el, update(items, selected, live), busy }
+//   tabMenu(id, at)          the menu of a word (id — a tab of the account's row, or 'all'); moveTab(id, after) — its new place
 //   live(id)                 the live section of a chip ('profi', 'folder:kolya'), built, or null
 //   lexRows(ctx)             the lines of the conversations (WcSidebar.createRows): { row(item) }
 //   lexHooks                 what a line of a conversation does: { onOpen, onAct, onDelete, onRename }
@@ -592,11 +598,13 @@
     }
 
     // The drawer of a narrow window (09.12.2026, Gennady: «сверху поиск, без вкладок») has no chips: its feed is «All»
-    // whatever chip the column had, also for an account with no sections of people (its chats of Lex).
-    const filterNow = () => (place === 'drawer' ? ALL : selected);
+    // whatever chip the column had, also for an account with no sections of people (its chats of Lex). The sidebar of a wide
+    // window has the words of the iPhone (Gennady 01.01.2027); till the sections are known it draws «All».
+    const worded = () => place === 'column' || standing();
+    const filterNow = () => (place === 'column' ? selected : (standing() && selected) || ALL);
     // The column's words (Gennady 14.12.2026, as the iPhone's People): «All» — every chat by time, people, agents, Lex;
     // «Waiting» — the rows with a mark (`notices`); «People» and the sections — the chats of the people only.
-    const people = () => place === 'column' && selected !== ALL;
+    const people = () => worded() && filterNow() !== ALL;
     // Every word of the column — «All», «People», a section — and the feed of the drawer and of the sidebar draw their rows with
     // the marks and in the order of «All» (Gennady 15.12.2026, 21:25: the words are folders as full as All; 29.12.2026: the Mac
     // as the iPhone); «Lex» and «Waiting» keep their own rule.
@@ -694,8 +702,38 @@
       ];
     };
     let chips = null;
+    let chipsLook = '';        // 'words' — the sidebar's row, 'pills' — the column's
+    let wordsSig = '';         // what the words say now: a repaint that changes none of it measures nothing
+    // The tab of the account's row behind a word (a section's chip has its id without «tab:»); null — All, People.
+    const rowIdOf = (id) => { const t = rowTabs && rowTabs.row.find((x) => chipOf(x.id) === id); return t ? t.id : null; };
+    // The words of the sidebar: the numbers as on the words of the iPhone; over the archive none is chosen, and any pressed
+    // brings its list back. His tabs have the menu and the hand they have over «Messengers».
+    function paintWords() {
+      if (!chips) {
+        wordsSig = '';
+        chips = deps.wordRow({
+          label: 'Chats', onSelect: (id) => select(id), onAgain: () => toListTop(scrollEl.scrollTop, true),
+          onMenu: (id, at) => { if (deps.tabMenu) deps.tabMenu(rowIdOf(id) || id, at); },
+          onMove: (id, after) => { if (deps.moveTab && rowIdOf(id)) deps.moveTab(rowIdOf(id), rowIdOf(after) || ALL); },
+          onIdle: () => { wordsSig = ''; paintChips(); },
+        });
+        chipsHost.replaceChildren(chips.el);
+      }
+      const bc = sharesNow();
+      const list = [{ id: ALL, label: 'All' }, { id: PEOPLE, label: 'People' }, ...tabbed().map((s) => ({ id: s.id, label: s.title }))]
+        .map((x) => Object.assign(x, { unread: chipCount(rows, x.id, bc) }));
+      const on = archiveOpen ? '' : filterNow();
+      const sig = JSON.stringify([list, on, !!rowTabs]);
+      if (sig === wordsSig || chips.busy) return;
+      wordsSig = sig;
+      chips.update(list, on, !!rowTabs);
+    }
     function paintChips() {
-      if (!sections.length || place === 'drawer') { chips = null; chipsHost.replaceChildren(); return; }
+      const look = !sections.length || !worded() ? '' : standing() && deps.wordRow ? 'words' : 'pills';
+      if (chips && look !== chipsLook) chips = null;
+      chipsLook = look;
+      if (!look) { chips = null; chipsHost.replaceChildren(); return; }
+      if (look === 'words') { paintWords(); return; }
       if (!chips) {
         // «All» pressed again (Gennady 15.12.2026): it takes its order anew, as an opening of the list
         chips = deps.tabs({ label: 'Filters', items: items(), selected, onSelect: (id) => select(id),
@@ -1121,7 +1159,7 @@
       // A portion came and the list is still shorter than its place: no scroll will ask for the next one. The place is what
       // scrolls the list: the body of the feed in the sidebar is as tall as its rows, and by it every chat there is was read
       // at the start and once more at every signal — 396 rows, eight reads (29.12.2026).
-      if (cursor && scrollEl.clientHeight && scrollEl.scrollHeight <= scrollEl.clientHeight + 4) loadMore();
+      if (cursor && endInSight()) loadMore();
       if (deps.fillTitles) {
         const pending = [...lexItems.values()].filter((it) => it.titlePending);
         if (pending.length) deps.fillTitles(pending);
@@ -1218,6 +1256,10 @@
     // short list (a filter of a few rows) asks for no portion, as before: no scroll comes on it.
     // The element that scrolls: the body of the list, or the sidebar of a wide window that holds it (mount's scroller).
     let scrollEl = body;
+    // The list ends on the screen. In the sidebar its rows say it: the place of the list is kept as tall as the sidebar.
+    const endInSight = () => scrollEl.clientHeight > 0 && (standing()
+      ? body.getBoundingClientRect().bottom <= scrollEl.getBoundingClientRect().bottom + 4
+      : scrollEl.scrollHeight <= scrollEl.clientHeight + 4);
     const nearEnd = () => !!cursor && !archiveOpen && !people() && scrollEl.clientHeight > 0 && scrollEl.scrollHeight > scrollEl.clientHeight + 1
       && scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight < scrollEl.clientHeight * 0.5;
     const onScroll = () => { handAt = Date.now(); if (nearEnd()) loadMore(); };
@@ -1380,17 +1422,41 @@
     }
 
     // ── what the window says ────────────────────────────────────────────────────
+    // The sidebar scrolls as one piece, the places over the words too: a word pressed shows its list from the first row, right
+    // under the words at the top of the sidebar. While the places are still in sight nothing scrolls. was — where the sidebar
+    // stood before the other list was drawn: a chat of both lists under the eye takes the sidebar along with it (the browser's
+    // scroll anchoring).
+    function toListTop(was, smooth) {
+      const at = el.getBoundingClientRect().top - scrollEl.getBoundingClientRect().top + scrollEl.scrollTop;
+      const top = Math.min(was, at);
+      const calm = global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (Math.abs(scrollEl.scrollTop - top) >= 1) scrollEl.scrollTo({ top, behavior: smooth && !calm ? 'smooth' : 'auto' });
+    }
+    // The word of the sidebar lives as long as its window: a page loaded again by itself (a new version of the Mac app) comes
+    // back to it, a new start is «All», as on the iPhone.
+    const WORD_KEY = 'lexFlowWord';
+    function keepWord() {
+      if (!standing()) return;
+      try { global.sessionStorage.setItem(WORD_KEY, String(chosen || ALL)); } catch (_) { /* this load only */ }
+    }
+    function wordWanted() {
+      if (chosen != null || !standing()) return chosen;
+      try { return global.sessionStorage.getItem(WORD_KEY); } catch (_) { return null; }
+    }
+    const selectWanted = () => { const w = wordWanted(); select(known(w) ? w : ALL, true); };
     function select(id, quiet) {
       if (!known(id)) id = sections.length ? ALL : null;
       if (id !== selected && selected) tops.set(selected, body.scrollTop);
       const changed = id !== selected;
+      const was = !quiet && standing() ? scrollEl.scrollTop : null;
       selected = id;
       if (!quiet && id) chosen = id;
       // A chip pressed (and «All» pressed again): «All» takes its order anew.
       if (!quiet && !ownOrder(id)) freeze();
-      if (changed && archiveOpen) closeArchive(true);
+      if (archiveOpen && (changed || !quiet)) closeArchive(true);
       paint();
       if (changed) body.scrollTop = tops.get(selected) || 0;
+      if (was != null) { toListTop(was); keepWord(); }
       sync(false);
     }
 
@@ -1415,7 +1481,7 @@
         // between them draws the list again.
         if (was !== (place === 'drawer')) { if (search && search.isOpen) search.close(); paintChips(); if (answer) repaint(); }
         // the sidebar and the drawer of a narrow window: the order of a list that stands, the order of a list that opens
-        else if (wasSidebar !== el.classList.contains('is-sidebar') && answer) { if (!standing()) needsFreeze = true; repaint(); }
+        else if (wasSidebar !== el.classList.contains('is-sidebar')) { paintChips(); if (answer) { if (!standing()) needsFreeze = true; repaint(); } }
         body.scrollTop = top;
       },
       get place() { return place; },
@@ -1457,7 +1523,7 @@
         served = (Array.isArray(list) ? list : []).filter((s) => s && isPeopleSection(s.id))
           .map((s) => ({ id: s.id, title: s.title || s.id, tab: s.tab !== false }));
         sections = chipList();
-        select(known(chosen) ? chosen : ALL, true);
+        selectWanted();
       },
       // The row of tabs of the account (webchat/wc-folders.js, what it shows now — a command laid over the server's state):
       // t = { row: [{ id, title }], keysOf(id) }, null — not known (a server before it). The chips and what a row stands in.
@@ -1468,11 +1534,18 @@
         rowTabs = next;
         sections = chipList();
         rows = mergePinned();
-        select(known(chosen) ? chosen : ALL, true);
+        selectWanted();
       },
       select,
+      // A tab of the account's row picked from its menu (a folder just made, a tab put back): chosen as soon as it stands there.
+      pickTab(id) {
+        chosen = chipOf(id);
+        if (known(chosen)) select(chosen);
+      },
       // «New chat» and a notification: «All», at its top.
       toAll() {
+        // The sidebar stands beside whatever opens: the word stays his, only the archive gives way to the list.
+        if (standing()) { closeArchive(); return; }
         chosen = null;
         closeArchive(true);
         freeze();

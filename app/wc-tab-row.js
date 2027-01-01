@@ -14,6 +14,10 @@
 // create(o) — o:
 //   tabs(o)               WcUI.tabs
 //   label                 the name of the row
+//   look                  'folders' (В7.27, the default) or 'words' — the big words of the iPhone's lists (В7.152), the row over
+//                         the chats of the sidebar (lex-flow.js)
+//   fixed                 the tabs that stand first and go nowhere (['all']; the sidebar has People after it)
+//   onAgain(id)           the chosen tab pressed again
 //   onSelect(id)          a tab pressed
 //   onMenu(id, at)        the menu of a tab — at: a rectangle or the tab
 //   onMove(id, after)     its new place: after that tab ('all' — the first)
@@ -31,12 +35,14 @@
     const make = (t, c) => { const n = document.createElement(t); if (c) n.className = c; return n; };
     const root = document.documentElement;
     const el = make('div', 'lex-folder-row');
-    const tabs = o.tabs({ label: o.label, look: 'folders', items: [], selected: 'all', onSelect: (id) => o.onSelect(id) });
+    const fixed = o.fixed || ['all'];
+    const moves = (id) => !fixed.includes(id);
+    const tabs = o.tabs({ label: o.label, look: o.look || 'folders', items: [], selected: 'all', onSelect: (id) => o.onSelect(id), onAgain: o.onAgain });
     el.append(tabs);
     let live = false;
     let hand = null;          // the gesture that goes on
     let drawnOrder = '';
-    const row = () => [...tabs.children].map((n) => n.dataset.id).filter((id) => id !== 'all');
+    const row = () => [...tabs.children].map((n) => n.dataset.id).filter(moves);
 
     function update(items, selected, isLive) {
       live = !!isLive;
@@ -119,12 +125,13 @@
         if (mode !== 'row') return;
         const r = tabs.getBoundingClientRect();
         const mine = slots.find((s) => s.id === id);
-        const first = slots[0].id === 'all' ? slots[0].left + slots[0].w : slots[0].left;
+        const stand = slots.filter((s) => !moves(s.id)).pop();
+        const first = stand ? stand.left + stand.w : slots[0].left;
         const end = slots[slots.length - 1];
         const left = Math.max(first, Math.min(end.left + end.w - mine.w, x - r.left + tabs.scrollLeft - grab));
         b.style.transform = `translateX(${left - startLeft}px)`;
         // The place: a tab steps aside when the near edge of the one carried passes its middle.
-        const others = slots.filter((s) => s.id !== id && s.id !== 'all');
+        const others = slots.filter((s) => s.id !== id && moves(s.id));
         let at = 0;
         others.forEach((s) => { const m = s.left + s.w / 2; if (s.left > mine.left ? left + mine.w > m : left > m) at += 1; });
         order = others.map((s) => s.id);
@@ -195,7 +202,7 @@
       if (!live || !b || e.button !== 0 || e.ctrlKey || e.pointerType === 'touch') return;
       // The board starts nothing of its own from this press: the tab comes to it from this gesture.
       e.stopPropagation();
-      if (b.dataset.id !== 'all') carry(e, b);
+      if (moves(b.dataset.id)) carry(e, b);
     });
     tabs.addEventListener('wheel', (e) => {
       if (!e.deltaY || e.deltaX || e.shiftKey || tabs.scrollWidth <= tabs.clientWidth) return;

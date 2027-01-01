@@ -931,6 +931,9 @@ html.lex-board-gesture .lex-live-grip { pointer-events: none; }
 .wc-panel-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px 8px 16px; scrollbar-width: none; }
 .wc-panel-scroll::-webkit-scrollbar { display: none; }
 .wc-panel-gap { height: 8px; }
+/* The chats keep the height of the sidebar under the places: a short list (a word with three chats) leaves the words where they
+ * stand at the top, they do not come down with the places (52 — the bar, 16 — the foot of the scroller). */
+.wc-panel-all { min-height: calc(100vh - 68px); }
 .wc-panel-row {
   position: relative; width: 100%; height: 44px; box-sizing: border-box; display: flex; align-items: center; gap: 12px;
   padding: 0 12px; margin: 0; border: 0; border-radius: 10px; background: transparent; cursor: pointer; text-align: left;
@@ -3031,6 +3034,20 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
   opacity: 1 !important;   /* in the hand it is no pressed button (lex-busy.css) */
 }
 .wc-tabs.is-folders .wc-tab.is-out { opacity: .5; }
+/* The same row as the big words over the lists of the iPhone (В7.152; look 'words', over the chats of the sidebar, 01.01.2027):
+ * 18/650 as the words over News, 16 between them (8 at each side of a word — its place to press), the chosen one --fg, the
+ * others --fg-faint (--fg-dim does not read on the ground of the sidebar); no bar and no line; the number after a word 13/600
+ * in --attention, no plate. */
+.lex-folder-row:has(> .is-words) { box-shadow: none; }
+.lex-folder-row > .wc-tabs.is-folders.is-words { padding: 0 4px; }
+.wc-tabs.is-folders.is-words .wc-tab { gap: 4px; padding: 0 8px; color: var(--fg-faint); font-size: 18px; line-height: 24px; }
+.wc-tabs.is-folders.is-words .wc-tab:hover:not([aria-selected="true"]) { color: var(--fg-muted); }
+.wc-tabs.is-folders.is-words .wc-tab[aria-selected="true"] { color: var(--fg); }
+.wc-tabs.is-folders.is-words .wc-tab[aria-selected="true"]::after { content: none; }
+.wc-tabs.is-folders.is-words .wc-tab-count {
+  min-width: 0; height: auto; padding: 0; border-radius: 0; background: transparent; color: var(--attention); font-size: 13px; font-weight: 600;
+  line-height: 24px;
+}
 @media (prefers-reduced-motion: reduce) { .lex-folder-row.is-moving .wc-tab:not(.is-lifted) { transition: none; } }
 .wc-tab-count {
   min-width: 20px;

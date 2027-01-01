@@ -863,9 +863,12 @@
   // on a line, the chosen one --fg with a bar under it, the others --fg-muted; an item's `unread` — a number in a pill
   // after the word; an item's `pull` — what the tab is when it is pulled out onto the board (lex-board.js
   // `__boardPull`, `data-board-pull`): pressed and moved, it comes out as a block of its own. o.onAgain(id) — the chosen
-  // tab pressed again.
+  // tab pressed again. look: 'words' — the same row with the look of the big words of the iPhone's lists (В7.152): no bar
+  // under the chosen one, the number in --attention with no plate; over the chats of the sidebar (01.01.2027).
   function tabs(o) {
-    const root = el(o.look === 'folders' ? 'div.wc-tabs.is-folders' : 'div.wc-tabs', { role: 'tablist', 'aria-label': o.label || '' });
+    const words = o.look === 'words';
+    const folders = words || o.look === 'folders';
+    const root = el(words ? 'div.wc-tabs.is-folders.is-words' : folders ? 'div.wc-tabs.is-folders' : 'div.wc-tabs', { role: 'tablist', 'aria-label': o.label || '' });
     let selected = o.selected;
     let items = o.items || [];
     const paint = () => {
@@ -877,7 +880,7 @@
           b.replaceChildren(global.LexSection.markSvg(it.mark, 18, 1.8));
           b.setAttribute('aria-label', it.label);
           b.title = it.label;
-        } else if (o.look === 'folders') {
+        } else if (folders) {
           const n = Math.max(0, Math.floor(Number(it.unread) || 0));
           // Its word and number are drawn only when they changed (07.12.2026, the motion check tab-row-switch: a press on a
           // tab drew every word of the row anew).
