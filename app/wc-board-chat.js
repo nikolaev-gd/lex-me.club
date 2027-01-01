@@ -2079,8 +2079,6 @@
         const step = last && last.out && M && M.tickStatus ? M.tickStatus(last) : null;
         if (last) w.appendChild(lastLine(make('div', null, oneLine(last.text)), step && M.ticks ? M.ticks(step) : null));
       }
-      const time = row && row.querySelector('.lex-section-row-time');
-      if (time && time.textContent.trim()) w.appendChild(make('div', 'lex-board-chat-w-time', time.textContent));
       w.title = (title && title.textContent) || oneLine(ref.title) || 'Chat';
       return w;
     }

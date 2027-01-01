@@ -715,14 +715,14 @@
     }
 
     // ── the first screen: the agents (board AgList) ───────────────────────────────────────────────────────────
-    // A line: the sign at the name, the time of the last event, the state line (В7.57) and the status dot of the agent
+    // A line: the name, the state line (В7.57) and, on the line of the list, the status dot of the agent
     // as a whole (В7.136, Gennady 05.12.2026 and 15.12.2026: yellow while a chat of it waits for him and its word is unread —
     // opened, it goes; grey while one works, blue while one is unread — LexSection.agentStatus); the bold name while a chat of it is unread. The second line is never empty: the
     // question of a waiting agent (no «Waiting for you:» — the dot says it), what a working one does or did last.
     // A paused agent is dimmed as a whole.
     function lineOf(a) {
       const state = stateOf(a);
-      const o = { key: a.key, name: a.name || a.key, time: S.listTime(timeOf(a)), state, unread: Number(a.unread) || 0,
+      const o = { key: a.key, name: a.name || a.key, state, unread: Number(a.unread) || 0,
         waiting: Number(a.waiting) || 0, working: Number(a.working) || 0,
         waitingUnread: a.waiting_unread != null ? Number(a.waiting_unread) || 0 : null,
         onClick: () => (a.screen && global.LexAgentScreen ? openMain(a) : openFolder(a)) };
@@ -870,16 +870,15 @@
       return oneLine(c.stageText) || oneLine(c.last) || oneLine(c.title);
     }
     const chatStatus = (c) => (c.state === 'waiting' ? 'waiting' : c.state === 'closed' ? null : 'working');
-    // o — a list out of the folder draws the line (lex-flow.js): { agent: { key, name } — whose chat it is, face — the sign of
-    // the agent, who, sub — «<agent>: <its last words>» under the topic (in the folder every chat is of one agent: no sign, no
-    // name), open() — the press, after() — the list is read again after a change of the menu }.
+    // o — a list out of the folder draws the line (lex-flow.js): { agent: { key, name } — whose chat it is, who, sub — «<agent>: <its
+    // last words>» (the folder's own words without the name), open() — the press, after() — the list is read again after a change of the menu }.
     function chatLine(c, o) {
       const who = (o && o.agent) || current;
       const row = S.row({
         chat: true, topic: true,
-        id: c.chatKey, title: c.title || 'Chat', face: (o && o.face) || null, who: (o && o.who) || '',
+        id: c.chatKey, title: c.title || 'Chat', who: (o && o.who) || '',
         sub: o && typeof o.sub === 'string' ? o.sub : chatSub(c),
-        time: S.listTime(c.at), unread: { chat: c.chatKey }, status: { chat: c.chatKey, state: chatStatus(c) },
+        unread: { chat: c.chatKey }, status: { chat: c.chatKey, state: chatStatus(c) },
         onClick: () => (o && o.open ? o.open()
           : frame.open((wanted) => deps.openChat(current, c.chatKey, wanted), 'The chat did not open.')),
       });

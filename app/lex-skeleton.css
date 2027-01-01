@@ -6,7 +6,7 @@
  * one thing moves. Less motion — it stands, it only appears. */
 
 .lex-skel { display: block; animation: lex-skel-in .2s ease-out both; }
-.lex-skel .lex-skel-bar, .lex-skel .lex-skel-bubble, .lex-skel .lex-skel-order-answer,
+.lex-skel .lex-skel-bar, .lex-skel .lex-skel-face, .lex-skel .lex-skel-bubble, .lex-skel .lex-skel-order-answer,
 .lex-skel.lex-skel-today {
   animation: lex-skel-breathe 1.6s ease-in-out infinite;
   animation-delay: var(--lex-skel-phase, 0ms);
@@ -15,7 +15,7 @@
 .lex-skel .lex-skel { animation: none; }
 /* The bars inside a bubble breathe with the bubble, not twice. */
 .lex-skel .lex-skel-bubble .lex-skel-bar { animation: none; }
-.is-lex-word .lex-skel .lex-skel-bar, .is-lex-word .lex-skel .lex-skel-bubble,
+.is-lex-word .lex-skel .lex-skel-bar, .is-lex-word .lex-skel .lex-skel-face, .is-lex-word .lex-skel .lex-skel-bubble,
 .is-lex-word .lex-skel .lex-skel-order-answer, .is-lex-word .lex-skel.lex-skel-today { animation: none; }
 @keyframes lex-skel-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes lex-skel-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
@@ -33,11 +33,27 @@
 .lex-skel-bubble .lex-skel-bar + .lex-skel-bar, .lex-skel-plain .lex-skel-bar + .lex-skel-bar,
 .lex-skel-lines .lex-skel-bar + .lex-skel-bar { margin-top: 6px; }
 
-/* A line of a chat (В7.34): the name and the last line 60 %, as high as the line itself — 64, in the sidebar 57. */
-.lex-skel-row { box-sizing: border-box; display: flex; align-items: center; height: 64px; }
-.lex-flow.is-sidebar .lex-skel-row { height: 57px; padding: 0 12px; }
+/* A line of a chat (В7.34), its three kinds by turns as they come in a list, each as high as the line itself: a person who wrote —
+ * the large photo, the name and the words; a dot and a topic; a person answered — the small photo and the name. The sizes are of a
+ * list under a cursor; the drawer under a finger has its own (lex-section.css). */
+.lex-skel-row {
+  --skel-loud: 40px; --skel-face: 28px; --skel-high: 77px; --skel-quiet: 44px; --skel-gap: 10px;
+  box-sizing: border-box; display: flex; align-items: center; gap: var(--skel-gap); height: 44px;
+}
+.lex-skel-node { flex: 0 0 auto; display: flex; justify-content: center; width: var(--skel-loud); }
+.lex-skel-node > .lex-skel-face { width: 6px; height: 6px; border-radius: 50%; background: var(--bg-bubble, var(--lex-dark-bubble)); }
 .lex-skel-lines { flex: 1 1 auto; min-width: 0; }
-.lex-skel-lines .is-name { width: 40%; }
+.lex-skel-lines .is-name { width: 55%; }
+.lex-skel-row .lex-skel-lines > .is-last { display: none; }
+.lex-skel-row:nth-child(5n + 1) { height: var(--skel-high); }
+.lex-skel-row:nth-child(5n + 1) .lex-skel-face { width: var(--skel-loud); height: var(--skel-loud); }
+.lex-skel-row:nth-child(5n + 1) .is-name { width: 40%; }
+.lex-skel-row:nth-child(5n + 1) .lex-skel-lines > .is-last { display: block; width: 80%; }
+.lex-skel-row:nth-child(5n + 4) { height: var(--skel-quiet); }
+.lex-skel-row:nth-child(5n + 4) .lex-skel-face { width: var(--skel-face); height: var(--skel-face); }
+.lex-skel-row:nth-child(5n + 4) .is-name { width: 40%; }
+.lex-flow.is-sidebar .lex-skel-row { padding: 0 12px 0 6px; }
+.lex-flow.is-drawer:not(.is-sidebar) .lex-skel-row { --skel-loud: 56px; --skel-face: 36px; --skel-high: 86px; --skel-quiet: 52px; --skel-gap: 12px; }
 
 /* Bubbles (В7.1): the person's on the left, the one that went out on the right; 2 apart, a chat at most 8. The shape of the
  * bubble of the chat (lex-message.css .lex-bubble: radius 15, the tail 5, no wider than 460 and 78 % of the column) and its

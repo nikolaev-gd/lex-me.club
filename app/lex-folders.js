@@ -26,7 +26,7 @@
 
   // deps: folder (its id), title, signals, rpc, limit(chatKey) — the size of a reading of a chat, openChat(chatKey, wanted, held, keep) — a press on a line;
   // confirm(title, text, o); onChange(payload) — the database changed something of a folder (payload.chatKey — which
-  // chat): the open chat reads itself again.
+  // chat): the open chat reads itself again; stands(chatKey) — is this chat open on the page now.
   function createSection(deps) {
     const frame = global.LexSection.createFrame({
       title: deps.title,
@@ -72,8 +72,8 @@
       if (o && o.after) o.after();
     }
 
-    // A line of a chat (В7.34): the name, the time, the pin of a pinned one, the last message, the photo of the person
-    // (folder_photos.sql) or the letter of the person or the group (В7.12). The mark of the
+    // A line of a chat (В7.34): the photo of the person (folder_photos.sql) or the letter of the person or the group (В7.12), large
+    // while they wrote last, the name, their last message, the pin of a pinned one. The mark of the
     // messenger stands only inside the chat, at every message (Gennady, 20.11.2026): the list is a plain list
     // of chats, with the number of the unread. The photo comes with the person's own pass, as the files of a message.
     // o — «Flow» draws the line (lex-flow.js): { from, fail, after }.
@@ -82,16 +82,16 @@
       const io = global.LexFileAttach && global.LexFileAttach.webIo;
       const line = global.LexSection.row({
         chat: true,
-        face: { person: c.title || '?', photo: c.photo, io },
-        title: c.title || 'Chat', sub: lastWords(c), onClick: () => openChat(c.chatKey, o),
+        face: { person: c.title || '?', photo: c.photo, io }, said: global.LexSection.saidOf(c.by, M.tickStatus(c, c.tick)),
+        // the name alone: who the person is he knows; what stands after « | » in the name of a group is a part of the name
+        title: c.title || 'Chat', desc: c.kind === 'group', sub: lastWords(c), onClick: () => openChat(c.chatKey, o),
         // The ticks under Gennady's last message, as in the lines of Profi.ru: the step of the ladder `status`
         // (message_status_ladder.sql), a server before it — `tick`.
         end: M.tickStatus(c, c.tick) ? M.ticks(M.tickStatus(c, c.tick)) : null,
         // what the agent «Кто это» did here (В7.54): «Lex: <its headline>» in place of the last message — an attach only; its
         // question or guess waits for nothing, in the chat of a person and of a group alike (01.12.2026, 09.12.2026)
         lex: c.whois && c.whois.wait && c.whois.wait.kind === 'attached' ? c.whois.wait : null,
-        time: global.LexSection.listTime(c.at), pinned: !!c.pinned,
-        unread: { chat: c.chatKey, number: true },
+        pinned: !!c.pinned, unread: { chat: c.chatKey, number: true },
         // The status dot (В7.136): grey while Lex writes an answer in the chat; the number of the person stays beside it.
         status: c.chatKey ? { chat: c.chatKey } : null,
         // The draft of the chat, while it has one: «Draft: …» in place of the last message.
@@ -111,7 +111,11 @@
           remove: () => global.LexChatMenu.remove({ confirm: deps.confirm, text: DELETE_TEXT, act }),
         }));
       }
-      held.watch(line, c.chatKey, stampOf(c));
+      // A chat that stands open on the page reads itself at every change: its line, whose words have just changed, does not
+      // read it once more (the same as a row of a tile, wc-app.js rowAhead). What was held of it is older now and goes: the
+      // next press takes the copy this device kept of that reading.
+      if (deps.stands && deps.stands(c.chatKey)) held.forget(c.chatKey);
+      else held.watch(line, c.chatKey, stampOf(c));
       return line;
     }
 

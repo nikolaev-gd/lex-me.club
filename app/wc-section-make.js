@@ -78,7 +78,7 @@
       for (const r of rows) {
         const isQ = r.kind === 'question';
         const line = S.row({
-          chat: true, topic: true, id: r.kind, cls: `lex-em-feed-${r.kind}`,
+          chat: true, topic: true, full: true, id: r.kind, cls: `lex-em-feed-${r.kind}`,
           title: r.title,
           // Questions: how many wait for an answer, and the newest of them.
           mark: isQ && r.open ? String(r.open) : null,
@@ -232,6 +232,7 @@
         settings: p.openAgentSettings || null,
         // New orders on the screen — in the window or in a tile — reads its line (new_orders_read_on_open.sql).
         feedRead: base.feedRead || null,
+        stands: base.stands || null,
       }),
       agents: (p, place) => {
         if (!agents) {

@@ -93,9 +93,9 @@
     const face = m.face || {};
     const io = global.LexFileAttach && global.LexFileAttach.webIo;
     const r = S.row({
-      chat: true,
+      chat: true, full: true,
       face: { person: (m.line && m.line.client) || m.title || face.letter || '?', photo: face.photo, io },
-      title: m.title || 'Chat', sub: ' ', time: S.listTime(m.at), onClick: (o && o.onClick) || (() => {}),
+      title: m.title || 'Chat', sub: ' ', when: S.listTime(m.at), onClick: (o && o.onClick) || (() => {}),
     });
     const sub = r.querySelector('.lex-section-row-sub');
     sub.textContent = '';

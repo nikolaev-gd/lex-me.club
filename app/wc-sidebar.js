@@ -148,16 +148,16 @@
       };
 
       if (ctx.look === 'flow') {
-        // The line of a list of chats (В7.34) among the lines of the people: the title (the topic), the time, the pin, «Lex: <its
-        // last words>» — «Draft: …» in their place — the grey L, the three dots, and the status dot (В7.136; a conversation has
-        // no number, В7.48): grey while Lex writes an answer there, blue while its answer is unread.
+        // The line of a list of chats (В7.34) among the lines of the people: the title (the topic), the pin, «Draft: …»
+        // while it has one, the three dots, and the status dot (В7.136; a conversation has no number, В7.48): grey while Lex
+        // writes an answer there, blue while its answer is unread.
         const S = global.LexSection;
         // ctx.say() — what the server says of this row (lex-flow.js `said`): { topic — in place of the title (a feed of the
-        // base: its last event), who, words, name — the chat's own name then, face }.
-        const say = (ctx.say && ctx.say()) || { topic: '', who: 'Lex', words: '', name: '', face: { lex: true } };
+        // base: its last event), who, words, name — the chat's own name then }.
+        const say = (ctx.say && ctx.say()) || { topic: '', who: 'Lex', words: '', name: '' };
         line = S.row({
-          chat: true, topic: true, face: say.face, title: say.topic || t.text, name: say.name || '', who: say.who, sub: say.words, draft: it.id,
-          time: S.listTime(it.updatedAt), pinned: !!it.pinned, unread: { chat: it.id }, status: { chat: it.id },
+          chat: true, topic: true, title: say.topic || t.text, name: say.name || '', who: say.who, sub: say.words, draft: it.id,
+          pinned: !!it.pinned, unread: { chat: it.id }, status: { chat: it.id },
           onClick: () => open(it),
         });
         line.classList.add('lex-flow-lex');

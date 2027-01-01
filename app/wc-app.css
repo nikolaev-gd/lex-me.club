@@ -2533,7 +2533,7 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 .wc-folder-list > .lex-section-list { box-sizing: border-box; height: 100%; overflow-y: auto; overscroll-behavior: contain; padding: 0 8px; scrollbar-width: thin; }
 .wc-folder-list > [hidden] { display: none; }
 /* the circle of the choice stands at the right end of the line of the chat, over both its lines */
-.wc-folder-list .lex-folder-check { grid-area: 1 / 2 / -1 / 3; display: flex; color: var(--fg-muted); }
+.wc-folder-list .lex-folder-check { grid-area: 1 / 4 / 3 / 5; align-self: center; margin-left: 12px; display: flex; color: var(--fg-muted); }
 /* the window stands on the ground of a face: the grey circle of a letter is lighter by a hover, or it is not seen there */
 .wc-folder-list .lex-section-row.is-chat-line { --row-wash: var(--bg-hover); }
 .wc-modal-actions > .is-left { margin-right: auto; color: var(--danger); }

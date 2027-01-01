@@ -136,7 +136,6 @@
     const textOf = (v) => { try { return JSON.stringify(v); } catch (_) { return null; } };
 
     // ── the lines of «Waiting for you» ────────────────────────────────────────
-    const at = (r) => (r && r.at ? S.listTime(r.at) : '');
     // The words shown, in one line and without a Profi.ru order number (lex-agent-words.js, one rule for every screen).
     const oneLine = (s) => (global.LexAgentWords ? global.LexAgentWords.shown(s || '') : String(s || '').replace(/\s+/g, ' ').trim());
     // from — the tile of the board the line stands in (what it opens stands there); none — the blocks of a narrow window.
@@ -151,7 +150,7 @@
           const n = Math.floor(Number(r.waitingChats) || 0);
           const name = r.title || key;
           return S.agentRow({
-            key, name: n > 0 ? `${name} · ${n}` : name, time: at(r), state: 'waiting', text: oneLine(r.sub) || name,
+            key, name: n > 0 ? `${name} · ${n}` : name, state: 'waiting', text: oneLine(r.sub) || name,
             unread: Number(r.unread) || 0, id: `today:${r.chatKey || key}`,
             onClick: () => deps.openAgent(key, r.chatKey || null, from),
           });
@@ -159,7 +158,7 @@
         if (r.kind === 'orders') {
           // The line «New orders» of Flow (lex-flow.js): the last order on top, its number of the unread.
           return S.row({
-            chat: true, topic: true, face: { section: 'orders' }, name: r.title || 'New orders', ...global.LexFlow.says(r, r.title || 'New orders'),
+            chat: true, topic: true, name: r.title || 'New orders', ...global.LexFlow.says(r, r.title || 'New orders'),
             onClick: () => deps.showFeed(from), unread: { chat: '__lex_profi_orders__', number: true },
           });
         }
@@ -168,7 +167,7 @@
           // how many more wait; its dot is yellow while a question waits, read or not (lex_unread.waiting).
           const name = S.ENTRY_TITLES.questions;
           return S.row({
-            chat: true, topic: true, face: { section: 'questions' }, name, ...global.LexFlow.says(r, name), time: at(r),
+            chat: true, topic: true, name, ...global.LexFlow.says(r, name),
             onClick: () => deps.openQuestions(from), unread: { waits: 'questions' },
           });
         }

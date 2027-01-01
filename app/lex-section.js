@@ -135,7 +135,7 @@
   // What stands in it is the section's: title, sub, mark (a small label at the title), dot
   // (not read yet), strong (bold whatever is read), wrap (the title and the sub take several
   // lines), end (a node at the right end of the sub line), more (the menu of the dots), id and
-  // cls (of the main button), onClick. A line of a chat (В7.34) has more: time (at the right end
+  // cls (of the main button), onClick. A line with a time has more: time (at the right end
   // of the title, listTime), pinned (the pin before the time) and bot (the last message is the
   // bot's: «Agent:» before it), and lead — the photo or the letter of the person 48 at the left
   // (LexMessage.avatar, В7.12; New orders — LexMessage.avatarMark), 12 before the words; the dot of
@@ -243,76 +243,78 @@
   }
 
   // ── В7.34 the line of a chat ────────────────────────────────────────────────
-  // THE LOOK of every line of a chat, in every list of the page. 'inline' — variant H «лицо внутри строки, у имени» of the canvas
-  // «Общий список Lex: варианты вида» (Gennady 29.12.2026, after he had seen D «лица справа» live: «всё-таки давай сделаем второй
-  // вариант… где лицо внутри строки у имени»): every word from the left edge, the small face of a person before the name, the
-  // sign of all the rest before who speaks; the time at the right end, the number, the dot or the ticks under it. If it does not
-  // suit him, the next is B of that canvas, the classic one, as in Claude Duet — a word of its own here, its composition in
-  // chatRow and its rules `.is-look-<word>` in lex-section.css. The iPhone: ChatLook (ChatRow.swift).
-  const CHAT_LOOK = 'inline';
-  // Who the chat is with, as the line draws it: a person — the photo, or the letter in grey, in a circle (only people are
-  // round); all the rest — a sign by a line, no ground under it: { person, photo, io } | { agent: key } | { section: id } |
-  // { lex: true }.
+  // THE LOOK of every line of a chat, in every list of the page. 'rail' — variant 1 «Линия» of the canvas «Список Lex: люди и
+  // агенты, десять новых видов» (Gennady 01.01.2027: «давай сделаем вариант, который ты предложил, с точечками вот этими слева…
+  // Внедри, пожалуйста, его везде»). The look before it («лицо у имени», 29.12.2026) had a sign and a name of an agent in every
+  // second line and faces of 20: «мне не нужно видеть иконку от какого-то агента… а от людей хочется, чтобы кругляшки
+  // оставались, чтоб фотография была видна».
+  // One thin line runs down the left of a list, and on it stands who the line of the chat is of:
+  //   a person who wrote last        — the photo large, the name and two lines of the words: when a person speaks it is seen;
+  //   a person Gennady answered last — the photo small and the name alone: his own words he knows;
+  //   all the rest (an agent, a chat of Lex, a feed of the base) — a dot and the topic, one line; the dot is its state (В7.136),
+  //                                    a small grey one — read. No sign and no name of an agent.
+  // A list whose second line is what it is about (what the search found, the agents, the feeds, a choice of chats) keeps it
+  // (`full`). The iPhone: ChatLook (ChatRow.swift), the same word.
+  const CHAT_LOOK = 'rail';
+  // What stands on the line for a chat of a person — the photo, or the letter in grey, in a circle (only people are round), and for
+  // the row «Archived», which is a door and not a chat, its sign: { person, photo, io } | { section: 'archive' }.
   function chatFace(f) {
     if (f.person != null && global.LexMessage) {
       return global.LexMessage.avatar(f.person || '?', { size: 48, photo: f.photo, io: f.io, quiet: true });
     }
     const n = make('span', 'lex-row-sign');
     n.setAttribute('aria-hidden', 'true');
-    const B = global.LexBrandMark;
-    if (f.lex && B && B.PATH) {
-      const m = document.createElementNS(SVG_NS, 'svg');
-      m.setAttribute('viewBox', B.VIEW_BOX);
-      m.setAttribute('class', 'lex-row-sign-lex');
-      const d = document.createElementNS(SVG_NS, 'path');
-      d.setAttribute('d', B.PATH);
-      m.appendChild(d);
-      n.appendChild(m);
-    } else n.appendChild(markSvg((f.agent && MARKS.agent[f.agent]) || MARKS.section[f.section || f.agent] || PAGE_MARKS[f.section] || MARKS.section.agents, 16, 1.8));
+    if (MARKS.section[f.section]) n.appendChild(markSvg(MARKS.section[f.section], 16, 1.8));
     return n;
   }
-  // o: title — the name of the person (600; its description after « · » in grey) or, with `topic`, what the chat is about (400,
-  // as it is written: « · » of a topic parts nothing); face — chatFace (none — a list where every chat is of one agent: no
-  // sign); who, sub — «Маркетолог  <words>»; time (listTime), pinned, end (the ticks of his last message), muted, mark (a small
-  // label at the title), draft, lex, bot, unread, status, id, cls, onClick — as in row(); name — the name of the chat when the
-  // title is not it (rowName).
-  // Two lines and two columns: the words, and at the right end the time over the mark — the number of the person, else the dot,
-  // else the pin and the ticks. A line with nothing to say but its title is one line.
+  // Who wrote last in a chat of a person: 'them' — the person, 'me' — Gennady, his agent, a service or nobody yet.
+  // by — the server's word of it; a server before it — the ticks of his own last message say it.
+  const saidOf = (by, tick) => (by === undefined ? (tick ? 'me' : 'them') : by === 'client' ? 'them' : 'me');
+  // o: title — the name of the person (600; its description after « · » in grey, none with `desc: false`) or, with `topic`, what the
+  // chat is about (400, as it is written: « · » of a topic parts nothing); face — chatFace (none or of anyone else — a dot); said — saidOf, a chat of a
+  // person; full — the second line stands always; who, sub — the last words; pinned, end (the ticks of his last
+  // message), muted, mark (a small label at the title), draft, lex, bot, unread, status, id, cls, onClick — as in row(); name — the
+  // name of the chat when the title is not it (rowName); when — the day of a message the search found.
+  // NO TIME in a list of chats (Gennady 01.01.2027: «убрали тайминг справа. И просто на всю ширину… чтобы там места было больше
+  // сообщения»; 02.01.2027, variant A of the same canvas, «Без времени справа»): the topic, the name and the words take the whole
+  // width, the number of a person stands on the line of the name, the order says what is newer and the chat itself — when.
+  // A quiet line says a second line only for a draft and for a word of the agent «Кто это» («Lex:»); the last words stay in it
+  // unseen (the small tile of a chat takes them, wc-board-chat.js widgetOf).
   function chatRow(o) {
+    const person = !!o.face && o.face.person != null;
+    const faced = person || (!!o.face && o.face.section === 'archive');
+    const loud = person && !o.full && o.said !== 'me';
     const el = make('div', `lex-section-row is-chat-line is-look-${CHAT_LOOK}`);
     el.__row = o;
     const now = () => el.__row || o;
+    el.classList.toggle('is-person', person);
+    el.classList.toggle('is-loud', loud);
+    el.classList.toggle('is-full', !!o.full);
     el.classList.toggle('is-topic', !!o.topic);
     el.classList.toggle('is-muted', !!o.muted);
     const main = button(`lex-section-row-main${o.cls ? ` ${o.cls}` : ''}`, null, o.onClick ? (e) => { const f = now().onClick; if (f) f(e); } : null);
     if (o.id != null) main.dataset.id = o.id;
-    const two = !!(o.time || o.pinned || o.end || o.sub || o.who || o.draft || (o.lex && o.lex.text));
-    // The face stands at the name it belongs to: a person's before the name; a sign before who speaks, and where the second line
-    // names nobody the title is that name («Агент Профи» in Agents, «Archived») — before the title.
-    const face = o.face ? make('span', 'lex-section-row-face') : null;
-    if (face) face.appendChild(chatFace(o.face));
-    const named = !!o.face && (o.face.person != null || !o.who);
+    const node = make('span', 'lex-section-row-node');
+    const badge = make('span', 'lex-section-row-badge');
+    if (faced) {
+      const face = make('span', 'lex-section-row-face');
+      face.appendChild(chatFace(o.face));
+      node.appendChild(face);
+    } else node.appendChild(badge);
     const top = make('span', 'lex-section-row-top');
-    if (named) top.appendChild(face);
-    top.appendChild(o.topic ? make('span', 'lex-section-row-title', o.title) : chatTitle(o.title));
+    top.appendChild(o.topic ? make('span', 'lex-section-row-title', o.title) : chatTitle(o.title, o.desc === false));
     if (o.muted) {
       const bell = make('span', 'lex-section-row-muted');
       bell.innerHTML = MUTED;
       top.appendChild(bell);
     }
     if (o.mark) top.appendChild(make('span', 'lex-section-mark', o.mark));
-    main.appendChild(top);
-    if (o.time) main.appendChild(make('span', 'lex-section-row-time', o.time));
-    if (two) {
-      const line = make('span', 'lex-section-row-subline');
-      if (face && !named) line.appendChild(face);
-      line.appendChild(rowSub(o, now));
-      main.appendChild(line);
-    } else el.classList.add('is-one');
     const st = o.status ? statusSlot(o.status, o.unread) : null;
     const num = o.unread && !(st && !o.unread.number) ? count(o.unread) : null;
     // A line of a person or of an order whose last unread word is Lex's answer: the blue dot, not the number (В7.136).
     if (num && st && o.status.chat != null) num.dataset.unreadLex = String(o.status.chat);
+    if (st) badge.appendChild(st);
+    if (num) badge.appendChild(num);
     const marks = make('span', 'lex-section-row-marks');
     if (o.pinned) {
       const pin = make('span', 'lex-section-row-pin');
@@ -320,11 +322,12 @@
       marks.appendChild(pin);
     }
     if (o.end) marks.appendChild(o.end);
-    const badge = make('span', 'lex-section-row-badge');
-    if (st) badge.appendChild(st);
-    if (num) badge.appendChild(num);
-    marks.appendChild(badge);
-    main.appendChild(marks);
+    if (faced) marks.appendChild(badge);
+    // One tree for a large row and a quiet one: a person who wrote and one answered keep the node of their row and the photo it has
+    // loaded (LexBlocks.putRows).
+    main.append(node, top, marks);
+    if (o.when) main.appendChild(make('span', 'lex-section-row-time', o.when));
+    main.appendChild(rowSub(o, now));
     el.appendChild(main);
     if (o.more && o.more.length) {
       const b = iconButton('lex-section-more', DOTS, 'More', () => { openMenu(b, now().more || o.more, b.closest('.lex-section')); });
@@ -334,8 +337,56 @@
     if (st) { el.dataset.statusHost = ''; paintStatus(st); }
     return el;
   }
-  // The place of a mark a list puts on a line itself (lex-flow.js noticeMark): under the time of a chat's line, the end of the
-  // second line of any other.
+  // THE ROWS OF A LIST GO TO THEIR PLACES. Every reorder slides them (Gennady 15.12.2026, as Telegram and iMessage; FLIP — First,
+  // Last, Invert, Play), and so does a row that changes its height (В7.34): a person who wrote grows, one answered settles, a draft
+  // comes or goes — the rows under it start where they stood and go by the difference, the photo from the size it had, the words
+  // that came into a taller row dissolve in.
+  // slideOf(rows, box) — before the list is drawn again: rows — [[key, row], …] as they stand; box — what scrolls the list and cuts
+  // it (none — the window) → play(rows) after it, for the rows as they are now (none — the same nodes). What is off the screen does
+  // not move, and nothing does when the system asks for less motion.
+  const SLIDE = { duration: 320, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' };
+  const photoOf = (row) => row.querySelector('.lex-section-row-node > .lex-section-row-face > .lex-avatar');
+  function slideOf(rows, box) {
+    const was = new Map();
+    if (!(global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+      const v = box ? box.getBoundingClientRect() : { top: 0, bottom: global.innerHeight };
+      for (const [key, row] of rows) {
+        const r = row.getBoundingClientRect();
+        if (!r.height || r.bottom < v.top - 80 || r.top > v.bottom + 80) continue;
+        const photo = photoOf(row);
+        was.set(key, { row, top: r.top, height: r.height, side: photo ? photo.getBoundingClientRect().width : 0 });
+      }
+    }
+    return (after) => {
+      const now = [];
+      for (const [key, row] of after || [...was].map(([k, w]) => [k, w.row])) {
+        const w = was.get(key);
+        if (!w || !row.isConnected || typeof row.animate !== 'function') continue;
+        // on its way still: from where it is seen now, not from where that way began
+        for (const a of row.__slide || []) a.cancel();
+        row.__slide = null;
+        now.push({ row, w });
+      }
+      for (const x of now) {
+        const r = x.row.getBoundingClientRect();
+        x.photo = photoOf(x.row);
+        const side = x.photo ? x.photo.getBoundingClientRect().width : 0;
+        x.dy = x.w.top - r.top;
+        x.taller = r.height - x.w.height >= 1;
+        x.scale = side && x.w.side && Math.abs(x.w.side - side) >= 1 ? x.w.side / side : 1;
+      }
+      for (const { row, photo, dy, taller, scale } of now) {
+        const played = [];
+        if (Math.abs(dy) >= 1) played.push(row.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], SLIDE));
+        if (scale !== 1) played.push(photo.animate([{ transform: `scale(${scale})` }, { transform: 'none' }], SLIDE));
+        const words = taller ? row.querySelector('.lex-section-row-sub') : null;
+        if (words) played.push(words.animate([{ opacity: 0 }, { opacity: 0, offset: 0.25 }, { opacity: 1 }], SLIDE));
+        if (played.length) row.__slide = played;
+      }
+    };
+  }
+  // The place of a mark a list puts on a line itself (lex-flow.js noticeMark): on the line of a list of chats, at a person by the
+  // time; the end of the second line of any other.
   const badgePlace = (el) => el.querySelector('.lex-section-row-badge') || el.querySelector('.lex-section-row-subline') || el.querySelector('.lex-section-row-top');
   // The name of the chat a line opens: a feed of the base says its last event on top («Отправил — Полина…»), its name stands
   // in `name`.
@@ -354,11 +405,14 @@
     const at = [' · ', ' | '].map((sep) => [t.indexOf(sep), sep]).filter(([i]) => i > 0).sort((a, b) => a[0] - b[0])[0];
     return at ? { name: t.slice(0, at[0]), sep: at[1], rest: t.slice(at[0] + at[1].length) } : { name: t, sep: '', rest: '' };
   }
-  function chatTitle(title) {
+  // bare — the name alone is drawn (`desc: false`): the people of the folders he knows without it; the whole title stays in the
+  // text and in the hint under the pointer.
+  function chatTitle(title, bare) {
     const n = make('span', 'lex-section-row-title');
     const p = splitTitle(title);
     if (!p.sep) { n.textContent = p.name; return n; }
-    n.classList.add('has-desc');
+    n.classList.add(bare ? 'is-bare' : 'has-desc');
+    if (bare) n.title = String(title);
     n.appendChild(make('span', 'lex-section-row-name', p.name));
     const desc = make('span', `lex-section-row-desc${p.sep === ' | ' ? ' is-bar' : ''}`);
     desc.append(make('span', 'lex-section-row-sep', p.sep), p.rest);
@@ -418,7 +472,7 @@
     // the number of a line whose last unread word is Lex's: its status dot says «done» instead
     if (d.unreadLex != null && lexLast(d.unreadLex)) n = 0;
     // written only when it changes: a text set again is a new node (the rows of All stand on the screen beside the chat)
-    const text = dot ? '' : (n > 99 ? '99+' : String(n));
+    const text = dot || !n ? '' : (n > 99 ? '99+' : String(n));   // no number — no «0» left unseen in the line
     if (slot.textContent !== text) {
       const t = slot.firstChild;
       if (t && t.nodeType === 3 && !t.nextSibling && text) t.data = text; else slot.textContent = text;
@@ -903,13 +957,20 @@
   function paintDrafts(keys) {
     if (typeof document === 'undefined') return;
     const only = Array.isArray(keys) ? new Set(keys.map(String)) : null;
-    document.querySelectorAll('[data-draft-chat]').forEach((slot) => {
-      if (!only || only.has(slot.dataset.draftChat)) paintDraft(slot);
-    });
+    const slots = [...document.querySelectorAll('[data-draft-chat]')].filter((slot) => !only || only.has(slot.dataset.draftChat));
+    // The first letter of a draft and its end change the height of a line of a chat (В7.34): the rows under it slide.
+    const lists = new Set();
+    for (const slot of slots) {
+      const row = slot.classList.contains('is-draft') !== !!draftOf(slot.dataset.draftChat) && slot.closest('.lex-section-row.is-chat-line');
+      if (row && row.parentNode) lists.add(row.parentNode);
+    }
+    const plays = [...lists].map((list) => slideOf([...list.children].map((n) => [n, n])));
+    slots.forEach(paintDraft);
+    plays.forEach((play) => play());
   }
 
-  // The time of a line of a chat (В7.34), the device's day: today — the hour, yesterday — «Вчера»,
-  // this year — the day and the month, before — the date. The formatter is made once: a new Intl.DateTimeFormat costs
+  // The time of a line (a note, a run, the day of a message the search found), the device's day: today — the hour, yesterday — «Вчера», the last ten months — the day
+  // and the month («30 дек.» on the 1st of January too), before — the date. The formatter is made once: a new Intl.DateTimeFormat costs
   // ~0.7 ms (V8, 14.12.2026), and every row of every list asked for one on each refresh by a signal (as the iPhone's
   // ISO formatters, ios/Lex/Lex/LexISO.swift).
   let dayMonthRu = null;
@@ -922,7 +983,7 @@
     const days = Math.round((day(n) - day(d)) / 86400000);
     if (days <= 0) return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
     if (days === 1) return 'Вчера';
-    if (d.getFullYear() === n.getFullYear()) {
+    if (d.getFullYear() === n.getFullYear() || days < 300) {
       if (!dayMonthRu) dayMonthRu = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' });
       return dayMonthRu.format(d);
     }
@@ -1590,9 +1651,9 @@
     else n.textContent = String(o.text || '');
     return n;
   }
-  // A line of the list of agents: the sign of the agent at its name, the time, the state line, the status dot of the agent as a whole
+  // A line of the list of agents: its name, the state line, on the line of the list the status dot of the agent as a whole
   // (В7.136, agentStatus: yellow while a chat of it waits, grey while one works, blue while one is unread)
-  // and the bold name while a chat of it is unread; a paused agent is dimmed as a whole. o: { key, name, time, state, text,
+  // and the bold name while a chat of it is unread; a paused agent is dimmed as a whole. o: { key, name, state, text,
   // reason, unread (number of the chats unread), waiting, working (numbers of its chats), status (its own,
   // over agentStatus),
   // onClick, more, id }.
@@ -1601,10 +1662,9 @@
       id: o.id != null ? o.id : o.key,
       chat: true,
       topic: true,
-      face: { agent: o.key },
       title: o.name || o.key,
-      time: o.time || '',
       sub: agentState(o),
+      full: true,
       status: { state: o.status !== undefined ? o.status : agentStatus(o) },
       more: o.more,
       onClick: o.onClick,
@@ -2223,7 +2283,7 @@
   global.LexSection = { createFrame, frameOf, peers, row, listTime, markRead, moreButton, openMenu, iconButton, gearButton, make, button, newOpId, keep,
     count, setUnread, setSectionUnread, unread, waitingOf, iconShares, onMarks, askLast, holdRead, readDone, readFailed, readHeld, readAnswer, answerDone, answerHeld, lexLast, unreadAtRead, readHorizon, isImportant, markImportant, chatUnread, isMuted, markMuted, isAgentMuted, markAgentMuted,
     draft, setDrafts, paintDrafts, AGAIN_MS,
-    splitTitle, chatFace, badgePlace, rowName, CHAT_LOOK, MARKS, markSvg, sectionMark, agentFace, sectionFace, agentState, agentRow, statusDot, agentStatus, chatDot, chatStatusDot, statusRepaint: paintStatus, chatLive, hearChat, isLive, isQueued,
+    splitTitle, chatFace, saidOf, slideOf, badgePlace, rowName, CHAT_LOOK, MARKS, markSvg, sectionMark, agentFace, sectionFace, agentState, agentRow, statusDot, agentStatus, chatDot, chatStatusDot, statusRepaint: paintStatus, chatLive, hearChat, isLive, isQueued,
     // Lex writes an answer or a turn waits in the queue in any chat of the account (any window, any device); fn — called when none does any more.
     // anyQueued — a turn waits for its place: a reload of the window would take it out of the queue.
     anyLive: () => liveNow.size > 0, anyQueued: () => [...liveNow.values()].some((v) => v.queued), onLiveQuiet: (fn) => { if (typeof fn === 'function') liveQuiet.add(fn); },

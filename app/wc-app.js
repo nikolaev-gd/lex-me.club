@@ -892,6 +892,8 @@
     if (boardLive && k) boardLive.each((f) => { if ((f.stands === k || f.key === k) && !f.held) live = true; });
     return live;
   }
+  // The same for the lines of the sections (lex-folders.js, lex-profi.js): the chat is open in a tile or in the window itself.
+  const chatStands = (key) => !!key && (rowLive({ chatKey: key }) || (!sectionOn && state.conversationId === key));
   function rowRead(ref) {
     if (ref.order) return newsRpc('profi_item', { p_order: String(ref.order) });
     const key = String(ref.chatKey || '');
@@ -1739,6 +1741,7 @@
     askLex: (screen, mode) => askAboutScreen(screen, mode),
     // New orders on the screen, in the window or in a tile, reads its line (lex-profi.js feedRead)
     feedRead: () => newOrdersRead(),
+    stands: (key) => chatStands(key),
     has: (id) => hasSection(id),
     settings: () => settingsCtx(),
     lists: () => lists,
@@ -2714,9 +2717,9 @@
     // The window of Lex raised: the keys to its field.
     raised: (sp, on) => { if (on && boardChat && boardChat.focusField) boardChat.focusField(`${sp}|${global.LexBlocks.CORNER}`); },
     onShown: () => boardSaid(),
-    onLayout: () => { Promise.resolve().then(() => { if (!today.busy) syncTiles(); boardMoved(); paintPlaceBar(); flow.pick(flowKey()); }); },
+    onLayout: () => { Promise.resolve().then(() => { if (!today.busy) syncTiles(); boardMoved(); paintPlaceBar(); pickOpen(); }); },
     // (a place back on the screen keeps the heads it had: the names that came meanwhile are looked at now)
-    onPaint: () => { boardMoved(); flow.pick(flowKey()); if (boardChat) boardChat.namesCame(); },
+    onPaint: () => { boardMoved(); pickOpen(); if (boardChat) boardChat.namesCame(); },
   });
   // The place of a window of its own for a block of the board (docs/spec/20-chat.md, «Отдельное окно блока»): a chat block or a row of a
   // list — that chat; «Day» — the Calendar; a folder tile — that folder; a document tile — that page; a list of chats — the
@@ -3041,7 +3044,7 @@
     placeOpen: () => openPlace(),
     boardMode: () => panelOn() && mode === 'today',
     openKey: () => (sectionOn ? null : state.conversationId || null),
-    stands: () => flow.pick(flowKey()),
+    stands: () => pickOpen(),
     line: (ref) => flow.line(Object.assign({}, ref, { photo: listedPhoto(ref) })),
     photo: (ref) => listedPhoto(ref),
     // The name of an agent by its key, as the row of All and the list of Agents say it («Engineer», not «engineer»): its
@@ -3575,7 +3578,7 @@
     // The list follows the server while it is on the screen: the column, or the drawer open.
     // …and the feed All of the sidebar while it stands (open, or slid out: its rows are read meanwhile too).
     flow.setActive(column || (feed && WcSidebar.isOpen()) || (wide && !!panel && !soloSpace));
-    flow.pick(flowKey());
+    pickOpen();
     // The blocks «Today» stand on the main page of a narrow window; the blocks of the place on a wide one.
     cards.setActive(on && !wide);
     today.setActive((on || ins) && board);
@@ -5866,10 +5869,27 @@
     if (typeof WcComposer.fieldRenamed === 'function') WcComposer.fieldRenamed(from, id);
     if (!over) fieldKey = id;
   }
+  // A chat that stands open says a draft begun there in its line only once he leaves it, as Telegram does (01.01.2027, В7.34): the
+  // words are in its field, before his eyes, and the line with a second line for them grew at the first letter and shrank at every
+  // Send — the list beside the chat moved with each message. A draft the line had when the chat was opened stays in it.
+  const typedOpen = new Set();   // the open chats whose lines have no draft
+  let stoodOpen = new Set();
+  const draftSaid = (key) => (global.LexDrafts && global.LexDrafts.line ? global.LexDrafts.line(key) : null);
+  // The open chat is marked in «All», and the chats that came to stand open or were left tell their lines.
+  function pickOpen() {
+    flow.pick(flowKey());
+    const now = new Set(!sectionOn && state.conversationId ? [String(state.conversationId)] : []);
+    if (boardLive) boardLive.each((f) => { if (!f.held) for (const k of [f.stands, f.key]) if (k) now.add(String(k)); });
+    const left = [...stoodOpen].filter((k) => !now.has(k) && typedOpen.delete(k) && draftSaid(k));
+    for (const k of now) if (!stoodOpen.has(k) && !draftSaid(k)) typedOpen.add(k);
+    stoodOpen = now;
+    if (left.length) global.LexSection.paintDrafts(left);
+  }
   // A draft changed — here or on another device (the signal «drafts»): the lines of the lists say so
   // in place, and the field of the open chat takes the other device's words (words typed here and not
   // on the server yet are never overwritten: lex-drafts.js keeps them).
   function draftsChanged(keys, from) {
+    for (const k of keys) if (!draftSaid(k) && chatStands(k)) typedOpen.add(String(k));   // sent or emptied: the next one waits too
     if (global.LexSection && global.LexSection.paintDrafts) global.LexSection.paintDrafts(keys);
     if (!fieldKey || keys.indexOf(fieldKey) < 0) return;
     // A change made on this page (the drafts are one for the page and its tiles, wc-board-live.js): the same chat may
@@ -6537,6 +6557,7 @@
       limit: (key) => WcHistory.folderLimit(key),
       openChat: (key, wanted, held, keepIt) => openFolderChat(id, key, wanted, held, keepIt),
       onChange: (payload) => refreshFolderChat({ payload }),
+      stands: chatStands,
       confirm: (title, text, o) => WcUI.confirm(title, text, o),
     });
   }
@@ -10526,7 +10547,7 @@
         rpc: newsRpc,
         account: () => who,
       });
-      global.LexSection.setDrafts((key) => global.LexDrafts.line(key));
+      global.LexSection.setDrafts((key) => (typedOpen.has(String(key)) ? null : global.LexDrafts.line(key)));
       global.LexDrafts.onChange(draftsChanged);
       signals.follow(['drafts'], () => { global.LexDrafts.pull(); });
       // the server's drafts — the second wave of the start: this device's copy stands in the first frame

@@ -439,9 +439,18 @@
     for (const at of [...b.attributes]) if (a.getAttribute(at.name) !== at.value) a.setAttribute(at.name, at.value);
     for (let i = 0; i < a.childNodes.length; i += 1) morph(a.childNodes[i], b.childNodes[i]);
   }
+  const keyOf = (x) => (x && x.nodeType === 1 && x.dataset && x.dataset.flowKey) || '';
   const keepRow = (was, n) => {
     if (sameRow(was, n)) { adoptOwn(n, was); return true; }
     if (was && was.nodeType === 1 && n.nodeType === 1 && sameShape(was, n)) { morph(was, n); adoptOwn(n, was); return true; }
+    // Another shape of the same chat (he answered: the ticks come): the node stays with the photo it has loaded and takes the new
+    // drawing in place, as a row of a tile does (wc-messenger.js patch).
+    const M = global.LexMessage;
+    if (was && keyOf(was) && keyOf(was) === keyOf(n) && was.tagName === n.tagName && M && M.morph) {
+      M.morph(was, n, { own: [...was.classList] });
+      adoptOwn(n, was);
+      return true;
+    }
     return false;
   };
   // Of the rows drawn again, the most that keep their order among themselves (places — where each stood, −1 a new one): those stay
@@ -471,7 +480,6 @@
     // A row of a chat is kept only for the same chat (`data-flow-key`), wherever it stood: a row moved is moved, never
     // written over another chat's node in its place — the node keeps the handlers of the chat it was drawn for (19.12.2026:
     // Unpin on Юля unpinned Ирек, who stood there before). A row with no key keeps the node in its place, as before.
-    const keyOf = (x) => (x && x.nodeType === 1 && x.dataset && x.dataset.flowKey) || '';
     const byKey = new Map();
     for (const x of was) if (keyOf(x) && !byKey.has(keyOf(x))) byKey.set(keyOf(x), x);
     const used = new Set();

@@ -780,26 +780,25 @@
       if (!live || !live.line) return null;
       return live.line(c, { from, fail, feed: (order) => deps.showFeed(order), after });
     }
-    // «New orders» (19.11.2026): the last order on top, how many answers are on their way under it.
+    // «New orders» (19.11.2026): the last order.
     function ordersRow(r) {
       const feed = (answer && answer.feed && typeof answer.feed === 'object') ? answer.feed : {};
       const name = feed.title || r.title || 'New orders';
       const line = S.row({
-        chat: true, topic: true, face: { section: 'orders' }, name, ...says(r, name),
-        time: S.listTime(r.at), pinned: !!r.pinned,
-        onClick: () => deps.showFeed(null), unread: { chat: ORDERS_KEY, number: true },
+        chat: true, topic: true, name, ...says(r, name),
+        pinned: !!r.pinned, onClick: () => deps.showFeed(null), unread: { chat: ORDERS_KEY, number: true },
       });
       readMenu(line, ORDERS_KEY, 'New orders');
       return line;
     }
-    // «Calendar» (10.12.2026, contract §3 of notification_levels.sql): one row for the whole calendar — the sign of its
-    // section, its last event, the yellow number of the loud events not seen (В7.48) or the status dot of a quiet one
+    // «Calendar» (10.12.2026, contract §3 of notification_levels.sql): one row for the whole calendar — its last event, the
+    // yellow number of the loud events not seen (В7.48) or the status dot of a quiet one
     // (В7.136: blue, yellow when it waits). A press opens the calendar on the day of that event, as a press on its banner,
     // and reads the row at once; ⋯ — Mark as read or Mark as unread.
     function calendarRow(r) {
       const line = S.row({
-        chat: true, topic: true, face: { section: 'calendar' }, name: r.title || 'Calendar', ...says(r, r.title || 'Calendar'),
-        time: S.listTime(r.at), pinned: !!r.pinned,
+        chat: true, topic: true, name: r.title || 'Calendar', ...says(r, r.title || 'Calendar'),
+        pinned: !!r.pinned,
         onClick: () => deps.openCalendar && deps.openCalendar(r.open && typeof r.open === 'object' ? r.open : null),
         unread: { chat: CALENDAR_KEY, number: true }, status: { chat: CALENDAR_KEY },
       });
@@ -814,25 +813,22 @@
         title, pinned: null, unread: S.chatUnread(key) > 0 || S.lexLast(key), act: (a) => deps.markRead(key, a),
       }));
     }
-    // The bot's service chat (19.11.2026): its last message, the sign of the agent of Profi.ru.
+    // The bot's service chat (19.11.2026): its last message.
     function botRow(r) {
       return S.row({
-        chat: true, topic: true, face: { agent: 'profi-marketer' }, name: r.title || 'Агент Профи', ...says(r, r.title || 'Агент Профи'),
-        time: S.listTime(r.at), pinned: !!r.pinned,
-        onClick: () => deps.showBot(), unread: { chat: '__lex_profi_bot__', number: true },
+        chat: true, topic: true, name: r.title || 'Агент Профи', ...says(r, r.title || 'Агент Профи'),
+        pinned: !!r.pinned, onClick: () => deps.showBot(), unread: { chat: '__lex_profi_bot__', number: true },
       });
     }
-    // «Ждёт тебя» (the feed of questions): the newest question on top, how many more wait under it; a section has a dot, never a
-    // number (В7.48). Its name is the one of its entry, its block and the iPhone's row (LexSection.ENTRY_TITLES).
+    // «Ждёт тебя» (the feed of questions): the newest question; a section has a dot, never a number (В7.48). Its name is the one of its entry, its block and the iPhone's row (LexSection.ENTRY_TITLES).
     function questionsRow(r) {
       const name = S.ENTRY_TITLES.questions;
       return S.row({
-        chat: true, topic: true, face: { section: 'questions' }, name, ...says(r, name), time: S.listTime(r.at),
+        chat: true, topic: true, name, ...says(r, name),
         onClick: () => deps.openQuestions(), unread: { section: 'questions' },
       });
     }
-    // A task chat of an agent: the line of its folder (its menu, its state) — a chat, not an agent (Gennady 15.12.2026): its topic,
-    // under it «<agent>: <its step or its last words>», the sign of the agent.
+    // A task chat of an agent: the line of its folder (its menu, its state) — a chat, not an agent (Gennady 15.12.2026): its topic.
     function agentRow(r) {
       const a = r.agent || {};
       const key = a.key || (r.face && r.face.agent) || '';
@@ -843,9 +839,9 @@
         stageText: a.stageText || null, at: r.at, archived: !!r.archived,
       };
       const open = () => deps.openAgent(who, r.key);
-      const o = { agent: who, face: { agent: key }, who: x.who, sub: x.sub, open, after };
+      const o = { agent: who, who: x.who, sub: x.sub, open, after };
       return (deps.agentLine ? deps.agentLine(c, o) : null) || S.row({
-        chat: true, topic: true, id: r.key, face: o.face, title: c.title, who: x.who, sub: x.sub, time: S.listTime(r.at), pinned: !!r.pinned,
+        chat: true, topic: true, id: r.key, title: c.title, who: x.who, sub: x.sub, pinned: !!r.pinned,
         unread: { chat: r.key }, status: { chat: r.key, state: c.state === 'closed' ? null : c.state }, onClick: open,
       });
     }
@@ -868,8 +864,8 @@
       lexItems.set(it.id, it);
       const feed = isFeed(r);
       said = typeof r.topic === 'string'
-        ? { topic: feed ? r.topic : '', who: r.who || '', words: r.words || '', name: feed ? r.who : '', face: feed ? { section: 'done' } : { lex: true } }
-        : { topic: '', who: 'Lex', words: oneLine(r.sub), name: '', face: { lex: true } };
+        ? { topic: feed ? r.topic : '', who: r.who || '', words: r.words || '', name: feed ? r.who : '' }
+        : { topic: '', who: 'Lex', words: oneLine(r.sub), name: '' };
       try { return lex.row(it); } finally { said = null; }
     }
     function lineOf(r) {
@@ -895,8 +891,8 @@
     // A row of the drawer's feed (09.12.2026, board NB6: «лента всех чатов первой плотности с ⋯»): the three dots stand on
     // every row, always seen (no swipe in the drawer: a swipe closes it); they open the row's own menu of a chat (В7.33,
     // LexChatMenu — the one its right click and its hold open). A row with no menu (Агент Профи, «Ждёт тебя») keeps the place of
-    // the dots empty, so the faces of every row stand in one column. In the sidebar the dots come under the cursor, before the
-    // face, over the end of the words (lex-section.css).
+    // the dots empty, so the faces of every row stand in one column. In the sidebar the dots come under the cursor, at the right
+    // end of the name (lex-section.css).
     const VDOTS = ['M12 5h.01M12 12h.01M12 19h.01'];
     // force — a row of the feed drawn as the drawer draws it elsewhere (the block «Notifications» of Today).
     function dressed(line, force) {
@@ -1051,46 +1047,15 @@
     // feed hidden under it (`is-search`), by the same key: the twin's place, 0, taken for the place of the row found made every
     // row found fly in from the top at every signal (31.12.2026). So the rows found are never the feed's.
     const feedRows = () => [...body.querySelectorAll('[data-flow-key]')].filter((n) => !(search && search.found.contains(n)));
-    // Every reorder slides the rows to their new places (Gennady 15.12.2026, as Telegram and iMessage; FLIP — First, Last,
-    // Invert, Play): the places of the lines on the screen before the list is drawn again, each line that moved starts at
-    // its old place and goes to the new one. Only the same list drawn again (not another chip, the archive, the first
-    // drawing); only the lines on the screen; nothing when the system asks for less motion.
+    // The rows go to their new places (LexSection.slideOf): only the same list drawn again — not another chip, the archive, the first
+    // drawing —, and not under the words of a search, where the feed is hidden and nothing of it moves on the screen.
     let slidFilter = null;
-    function placesBefore(f) {
+    const rowPairs = () => feedRows().map((n) => [n.dataset.flowKey, n]);
+    function slideNow(f) {
       const same = slidFilter === f && !archiveOpen;
       slidFilter = archiveOpen ? null : f;
-      // under the words of a search the feed is hidden: nothing of it moves on the screen
       if (!same || !body.isConnected || el.classList.contains('is-search')) return null;
-      const reduce = global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      if (reduce) return null;
-      const box = body.getBoundingClientRect();
-      const out = new Map();
-      for (const el of feedRows()) {
-        const r = el.getBoundingClientRect();
-        if (r.bottom < box.top - 80 || r.top > box.bottom + 80) continue;
-        out.set(el.dataset.flowKey, r.top);
-      }
-      return out.size ? out : null;
-    }
-    function slide(before) {
-      if (!before) return;
-      const moved = [];
-      for (const el of feedRows()) {
-        const was = before.get(el.dataset.flowKey);
-        if (was == null) continue;
-        const dy = was - el.getBoundingClientRect().top;
-        if (Math.abs(dy) < 1) continue;
-        el.style.transition = 'none';
-        el.style.transform = `translateY(${Math.round(dy)}px)`;
-        moved.push(el);
-      }
-      if (!moved.length) return;
-      body.getBoundingClientRect();   // the old places are drawn first
-      for (const el of moved) {
-        el.style.transition = 'transform 320ms cubic-bezier(0.2, 0.8, 0.2, 1)';
-        el.style.transform = '';
-        el.addEventListener('transitionend', () => { el.style.transition = ''; }, { once: true });
-      }
+      return S.slideOf(rowPairs(), body);
     }
     // The rows of the list on the screen under its head, for `anchor` (the head lies over what is above the place of the first
     // row at rest); null — it stands at its first row (it stays at its top, whatever comes there) or is not laid out.
@@ -1123,7 +1088,7 @@
       const seen = seenNow();
       const f = filterNow();
       if (!f || !answer) return;
-      const before = placesBefore(f);
+      const play = slideNow(f);
       // The list drawn again keeps its node and every row whose look is the same (LexBlocks.putRows): a signal that changes
       // one row puts that row anew, never the whole list (the motion check: no «recreate» of the feed of the sidebar).
       const B = global.LexBlocks;
@@ -1153,7 +1118,7 @@
       else { if (oldList) oldList.remove(); body.appendChild(S.emptyState({ section: 'flow', title: 'No chats here yet.' })); }
       body.scrollTop = top;
       standBy(seen);
-      slide(before);
+      if (play) play(rowPairs());
       markPicked(false);
       // A portion came and the list is still shorter than its place: no scroll will ask for the next one.
       if (cursor && endInSight()) loadMore();

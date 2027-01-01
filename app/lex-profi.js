@@ -33,6 +33,7 @@
 //   onChange()             the server changed something: read the open order chat, a promise
 //   openKey()              the key of the chat open in the window (an order chat, a person's), or null: a signal
 //                          «profi» about another chat reads nothing (poll)
+//   stands(chatKey)        is this chat open on the page now, in the window or in a tile: its line is not read ahead
 //   head(nodes)            what the bar of the window shows in place of the section's own bar: the
 //                          head of New orders (the mark of Профи.ру and its words), null — the bar
 //                          as it was
@@ -3850,19 +3851,19 @@
       if (o && o.after) o.after();
     }
 
-    // A line of a chat (В7.34): the name of the client and the order; the pin of a pinned one, the time, the last message,
-    // «Agent:» before the bot's, the tick of Profi when Gennady or the bot wrote last; his photo or his letter at the right.
+    // A line of a chat (В7.34): the photo or the letter of the client, large while he wrote last; his name and the order (ten of them
+    // are called Елена); his last message; the pin, the tick of Profi when Gennady or the bot wrote last.
     // o — «Flow» draws the line (lex-flow.js): { from, fail, after, feed(order) }. A reply that
     // waits in the feed opens the feed, and the feed is a screen of this section: feed() shows it.
     function chatLine(c, o) {
       const tick = global.LexMessage.tickStatus(c, c.tick);   // the step of the ladder, a server before it — `tick`
       const line = global.LexSection.row({
-        face: { person: c.client || c.title || '?', photo: c.photo, io: fileIo },
+        face: { person: c.client || c.title || '?', photo: c.photo, io: fileIo }, said: global.LexSection.saidOf(c.by, tick),
         title: c.title, sub: listWords(plainLinks(c.last || '')),
+        pinned: !!c.pinned, bot: c.by === 'bot',
+        end: tick ? tickNode(tick) : null,
         onClick: () => (o && o.feed && c.feed ? o.feed(c.order)
           : openOrderOrFeed(c.order, o && o.from ? { from: o.from } : undefined, o && o.fail)),
-        end: tick ? tickNode(tick) : null,
-        time: global.LexSection.listTime(c.at), pinned: !!c.pinned, bot: c.by === 'bot',
         chat: true,
         muted: !!c.muted || global.LexSection.isMuted(c.chatKey) === true,
         unread: { order: c.order, number: true },
@@ -3887,8 +3888,10 @@
           remove: () => global.LexChatMenu.remove({ confirm: deps.confirm, text: DELETE_TEXT, act }),
         }));
       }
-      // A reply that waits in the feed opens the feed, not the chat: nothing to read ahead.
-      if (!c.feed) held.watch(line, c.order, stampOf(c));
+      // A reply that waits in the feed opens the feed, not the chat: nothing to read ahead. An order chat that stands open on
+      // the page reads itself (lex-folders.js chatLine).
+      if (!c.feed && deps.stands && deps.stands(c.chatKey)) held.forget(c.order);
+      else if (!c.feed) held.watch(line, c.order, stampOf(c));
       return line;
     }
 
@@ -4424,7 +4427,7 @@
         held.unwatch();
         for (const it of res.items || []) {
           const line = global.LexSection.row({
-            chat: true, title: it.title, sub: it.paid ? `${Math.round(it.paid)} ₽` : (it.noText ? 'No text' : ''),
+            chat: true, full: true, title: it.title, sub: it.paid ? `${Math.round(it.paid)} ₽` : (it.noText ? 'No text' : ''),
             onClick: () => openOrderOrFeed(it.order),
           });
           list.appendChild(line);

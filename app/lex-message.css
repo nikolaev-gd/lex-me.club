@@ -909,6 +909,8 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
   background: linear-gradient(var(--row-wash, transparent), var(--row-wash, transparent)), var(--bg-face, var(--lex-dark-raised));
   color: var(--fg-soft, var(--lex-dark-fg-soft));
 }
+/* a dark photo on the dark ground of a list keeps its edge */
+.lex-avatar.is-quiet::after { content: ''; position: absolute; inset: 0; border: 1px solid var(--line, var(--lex-dark-line)); border-radius: 50%; }
 /* A channel in place of a person (the line of New orders): its mark 28 on the ground of a hover. */
 .lex-avatar.is-mark { background: var(--bg-hover, rgba(127, 127, 127, .16)); }
 .lex-avatar.is-mark > .lex-channel-icon { width: 28px; height: 28px; }
@@ -1527,6 +1529,10 @@ a.lex-file:hover .lex-file-name { text-decoration: underline; }
  * message itself in its sheet (В7.37) — a frame 2 --line-strong. */
 .lex-ticks { flex: 0 0 auto; width: 16px; height: 16px; }
 .lex-ticks .lex-ticks-failed { color: var(--danger, #ff6b6b); }
+/* At the right end of the line of a chat (В7.34) the ticks stand on the baseline of the name and end where the numbers do: one tick is
+ * drawn in the left of its box. */
+.lex-section-row-marks > .lex-ticks { position: relative; top: -1px; }
+.lex-section-row-marks > .lex-ticks[data-status="sent"] { left: 4px; }
 /* Read and played — green (--go, Gennady 07.12.2026): blue is only the dot «Lex answered» (В7.136). */
 .lex-ticks[data-read="1"] > path { stroke: var(--go, #57C98A); }
 /* In a line of a list the ticks of Gennady's last message stand only while nothing else is said of the chat (Gennady

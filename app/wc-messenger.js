@@ -686,7 +686,8 @@
       const all = rowsIn(kind, rowsFor(kind, o), 'all', folderOf(o));
       const tab = tabNow(kind, id, o);
       const rows = rowsIn(kind, rowsFor(kind, o), tab, folderOf(o));
-      if (st.tab != null && st.tab !== tab) st.box.scrollTop = 0;
+      const sameTab = st.tab === tab;
+      if (st.tab != null && !sameTab) st.box.scrollTop = 0;
       st.tab = tab;
       // The head: drawn again only when its words changed.
       // The head of «Messengers» is its search: one node for the life of the tile, only put in its place (seat, below).
@@ -719,10 +720,18 @@
       const rev = d.rev ? d.rev() : 0;
       const next = new Map();
       const order = [];
-      for (const r of (o && o.room ? rows.slice(0, o.room) : rows)) {
-        const k = `${r.kind}|${keyOf(r)}`;
+      const shown = o && o.room ? rows.slice(0, o.room) : rows;
+      const rowKey = (r) => `${r.kind}|${keyOf(r)}`;
+      const sigOf = (r) => `${textOf(r)}#${unreadOf(r)}#${r.kind === 'lex' ? rev : ''}`;
+      // The same list with something new in it: its rows go to their places (LexSection.slideOf) — a chat that rose, and the rows
+      // under a person who wrote or was answered, whose row changes its height (В7.34). Another tab, the first drawing — at once.
+      const stood = [...st.rows];
+      const moves = sameTab && stood.length > 0 && !(shown.length === stood.length && shown.every((r, i) => stood[i][0] === rowKey(r) && stood[i][1].sig === sigOf(r)));
+      const play = moves ? global.LexSection.slideOf(stood.map(([k, e]) => [k, e.node]), st.box) : null;
+      for (const r of shown) {
+        const k = rowKey(r);
         if (next.has(k)) continue;
-        const rowSig = `${textOf(r)}#${unreadOf(r)}#${r.kind === 'lex' ? rev : ''}`;
+        const rowSig = sigOf(r);
         let e = st.rows.get(k);
         if (!e || e.sig !== rowSig || !e.node) {
           const n = lineOf(r, open);
@@ -749,6 +758,7 @@
         if (at === n) { at = n.nextSibling; continue; }
         st.box.insertBefore(n, at);
       }
+      if (play) play([...next].map(([k, e]) => [k, e.node]));
       const own = emptyOwn(kind, id, o);
       if (!order.length && own) {
         if (!st.empty || st.empty.__own !== own.id) {
