@@ -401,7 +401,7 @@
       items: () => {
         // A message waiting behind the answer (chat_queue.sql): Delete takes it out of the queue until the turn reads it.
         const waiting = turnOf();
-        if (waiting && waiting.classList.contains('is-waiting') && waiting.dataset.op && hooks.onDropQueued) {
+        if (waiting && waiting.classList.contains('is-waiting') && !waiting.classList.contains('is-answered') && waiting.dataset.op && hooks.onDropQueued) {
           return [{ label: 'Delete', icon: 'trash', danger: true, run: () => hooks.onDropQueued(waiting.dataset.op) }];
         }
         const go = profiChat && typeof profiChat.sendNow === 'function' ? profiChat.sendNow(userText(bubble)) : null;
@@ -1427,6 +1427,29 @@
     mark.before(now);
     mark.after(drop);
   }
+  // ── The quick reply (chat_quick_reply.sql, 02.01.2027; ios/Lex/STANDARD.md В7.134) ────────────────────────────────────
+  // A message sent while Lex works is answered at once by a second copy of the model, and the work over it goes on. The reply is an
+  // ordinary answer under its message («<op>:q» on the server); data-quick — the number of that message. From the reply on the
+  // message is an ordinary sent one; it stays a waiting node for the logic until the work reads it (took).
+  const quickOf = (op) => elTurns.querySelector(`:scope > .wc-turn-assistant[data-quick="${CSS.escape(String(op))}"]`);
+  const waitingNode = (op) => elTurns.querySelector(`:scope > .wc-turn-user.is-waiting[data-op="${CSS.escape(String(op))}"]`);
+  // The turn right over this one is a quick reply.
+  function quickOver(turn) {
+    let p = turn && turn.previousElementSibling;
+    while (p && !p.classList.contains('wc-turn')) p = p.previousElementSibling;   // the line of a day, «New messages»
+    return !!(p && p.dataset.quick);
+  }
+  function quickTurn(op, q) {
+    const text = String((q && q.text) || '').trim();
+    const { turn, bubble } = assistantTurn(text);
+    turn.dataset.quick = String(op);
+    turn.dataset.uid = String((q && q.uid) || (global.LexTurnId ? global.LexTurnId.quickTurnUid(op) : ''));
+    turn.dataset.at = String((q && q.at) || new Date().toISOString());
+    if (profiChat) profiChat.paintAnswer(turn, bubble, text, BODY, false);
+    if (global.WcWordPick) WcWordPick.ready(bubble, text, 'markdown');
+    ownTurns.add(turn);   // it stays on the screen until a read of the chat has it (keepOwn)
+    return turn;
+  }
   // The pace of an answer's words (LexTurnWork.pacer; the look — Settings, «Text while answering»): one per answer, made at
   // its first words, starting from what is on the screen already (an answer followed from the server's read).
   function paceOf(entry) {
@@ -1778,6 +1801,8 @@
       if (t.model) turn.dataset.model = t.model;
       // Уид реплики: по нему встаёт цена хода (paintMoney).
       if (t.uid) turn.dataset.uid = String(t.uid);
+      const quickFor = t.uid && global.LexTurnId ? global.LexTurnId.quickOpOf(String(t.uid)) : '';
+      if (quickFor) turn.dataset.quick = quickFor;
       if (t.authoredAt) turn.dataset.at = t.authoredAt;
       // A word of the bot of Profi.ru (its service chat) came without him: it counts for «N new messages» (14.12.2026, as
       // the iPhone's bot chat; LexMessage.mark, unreadTurns).
@@ -1896,6 +1921,7 @@
       if ((t.threadKey || '') !== (node.dataset.threadKey || '')) return null;
       if (String(node.dataset.raw || '').trim() !== String(t.text || '').trim()) return null;
       node.dataset.raw = String(t.text || '');
+      if (node.dataset.quick) ownTurns.delete(node);   // the server's row now: it does not go with its message (unwait)
       if (t.model) node.dataset.model = t.model;
       if (t.origin) node.dataset.origin = String(t.origin);
       markStopped(node, isStopped(t));
@@ -1908,6 +1934,10 @@
       const cards = filesOfNode(node);
       if (pictures > own || files > list(cards) || (cards || []).some((f) => f && f.busy)) return null;
       if (t.editable === true) node.dataset.editable = '1'; else delete node.dataset.editable;
+      // The server has its row: it waits no more. One that stands as an ordinary message already (answered at once, Send now) is not
+      // `is-queued` and is adopted here; still «waiting», it was taken off the screen with its reply by the same read (paintWaiting,
+      // 02.01.2027: another device, where no frame of the stream says «took»).
+      c.remove('is-waiting', 'is-now', 'is-answered');
       paintVersions(node, t);
       ownTurns.delete(node);
       // Its pictures and files are this page's: the server's record of them comes a moment later, the bubble stays as it is.
@@ -2045,7 +2075,7 @@
       // The answer to his own message sent in this visit: sending into a chat is having seen it (as Telegram clears the
       // unread mark on a send, 12.12.2026) — no «New messages» between his message and its answer.
       let before = wait.previousElementSibling;
-      while (before && !before.classList.contains('wc-turn')) before = before.previousElementSibling;
+      while (before && (!before.classList.contains('wc-turn') || before.dataset.quick)) before = before.previousElementSibling;
       if (!over && before && before.classList.contains('wc-turn-user') && ownTurns.has(before)) over = true;
       if (over) ansLine = true;
       else if (global.LexMessage && LexMessage.newLine) {
@@ -3204,7 +3234,31 @@
       const was = elTurns.querySelector(sel);
       if (was && (!was.classList.contains('is-waiting') || (!atts.length) || was.querySelector('.wc-turn-images, .lex-files'))) return;
       const fresh = this.waitUser(String(q.text || ''), op, { images, files });
-      if (was) { was.replaceWith(fresh); syncFeet(); }
+      if (was) {
+        was.replaceWith(fresh);
+        if (quickOf(op)) { fresh.classList.add('is-answered'); this.markQueued(fresh, false); }
+        syncFeet();
+      }
+    },
+    // A second copy of the model answered the waiting message at once (the signal «chat» with state quick; live.queue[].quick of a
+    // read): its words stand under it as an ordinary answer, the message is an ordinary sent one — not pale, no clock, no Send now,
+    // no cross — and the answer over them goes on. q — { uid, text }. false — the message does not wait on this screen.
+    quickReply(opId, q) {
+      const op = String(opId);
+      const node = waitingNode(op);
+      if (!node || !q || !String(q.text || '').trim()) return false;
+      if (quickOf(op)) return true;
+      WcLane.change('quick', () => {
+        node.classList.remove('is-now');
+        node.classList.add('is-answered');
+        this.markQueued(node, false);
+        node.after(quickTurn(op, q));
+        remark();
+        if (profiChat) profiChat.paintHidden(elTurns);
+        syncFeet();
+        answerCheck();
+      });
+      return true;
     },
     // A message sent as a turn of its own that the server refused because Lex already answers in this chat (409
     // turn_running — another device's turn, or one this page did not see begin): its bubble, in place, becomes the pale
@@ -3232,10 +3286,18 @@
     },
     // It is not waiting any more: removed (Delete), refused, or it went as a turn of its own — gone from the end.
     unwait(opId, o) {
-      const node = elTurns.querySelector(`:scope > .wc-turn-user.is-waiting[data-op="${CSS.escape(String(opId))}"]`);
+      const node = waitingNode(opId);
       if (!node) return null;
-      if (o && o.drop) { ownTurns.delete(node); WcLane.change('unwait', () => { node.remove(); syncFeet(); }); return null; }
-      node.classList.remove('is-waiting', 'is-now');
+      if (o && o.drop) {
+        // what was said to it at once goes with it, unless it is a row of the server already
+        const quick = quickOf(opId);
+        const said = quick && ownTurns.has(quick) ? quick : null;
+        ownTurns.delete(node);
+        if (said) ownTurns.delete(said);
+        WcLane.change('unwait', () => { node.remove(); if (said) said.remove(); syncFeet(); });
+        return null;
+      }
+      node.classList.remove('is-waiting', 'is-now', 'is-answered');
       this.markQueued(node, false);
       return node;
     },
@@ -3245,8 +3307,12 @@
       const want = (Array.isArray(queue) ? queue : []).filter((q) => q && q.op);
       const have = new Set(this.waitingOps());
       for (const q of want) {
-        if (!have.has(String(q.op))) void this.waitQueued(q);
-        else if (Array.isArray(q.attachments) && q.attachments.length) void this.waitQueued(q);
+        // what was said to it at once (chat_quick_reply.sql) — under it, once it stands
+        const said = q.quick ? () => this.quickReply(q.op, { text: q.quick }) : null;
+        if (!have.has(String(q.op)) || (Array.isArray(q.attachments) && q.attachments.length)) {
+          const drawn = this.waitQueued(q);
+          if (said) void drawn.then(said);
+        } else if (said) said();
       }
       const keep = new Set(want.map((q) => String(q.op)));
       for (const op of have) if (!keep.has(op)) this.unwait(op, { drop: true });
@@ -3292,7 +3358,7 @@
             let p = last && n.previousElementSibling;
             while (p && p !== last && !p.classList.contains('lex-press')) p = p.previousElementSibling;
             if (p && p !== last && under(last, p)) last = p;
-            n.classList.remove('is-waiting', 'is-now');
+            n.classList.remove('is-waiting', 'is-now', 'is-answered');
             this.markQueued(n, false);
           }
           else {
@@ -3306,6 +3372,9 @@
           }
           place(n);
           paintQuestionTime(n);
+          // What was said to it at once stands under it: here already (the signal), or named by the frame alone.
+          const said = quickOf(op) || (q.quick && String(q.quick.text || '').trim() ? quickTurn(op, q.quick) : null);
+          if (said) place(said);
         }
         const { turn, bubble } = assistantTurn('');
         turn.classList.add('is-streaming');
@@ -3314,8 +3383,12 @@
         if (entry.turn.dataset.model) turn.dataset.model = entry.turn.dataset.model;
         place(turn);
         startWork(turn, sign);
-        // The messages still waiting stay under the new answer.
-        for (const n of elTurns.querySelectorAll(':scope > .wc-turn-user.is-waiting')) if (under(n, turn)) elTurns.append(n);
+        // The messages still waiting stay under the new answer, each with what was said to it at once.
+        for (const n of elTurns.querySelectorAll(':scope > .wc-turn-user.is-waiting')) {
+          if (!under(n, turn)) continue;
+          const said = quickOf(n.dataset.op);
+          elTurns.append(n, ...(said ? [said] : []));
+        }
         live.set(requestId, { turn, bubble, text: '', cc: entry.cc });
         remark();
         syncFeet();
@@ -3763,6 +3836,21 @@
           entry.turn.remove();
           syncFeet();
         });
+        return;
+      }
+      // The message over it was answered at once and the work had nothing to add (chat_quick_reply.sql): that reply is the answer.
+      // The steps made after the reading stay as a folded line, as a read of the chat draws them; with none nothing stays.
+      if (!entry.text && quickOver(entry.turn)) {
+        if (w && !w.empty() && worksHere()) entry.turn.classList.add('wc-turn-worked');
+        else {
+          WcLane.change('done', () => {
+            if (ansLine && ansLine !== true && ansLine.nextElementSibling === entry.turn) { ansLine.remove(); ansLine = null; }
+            entry.turn.remove();
+            syncFeet();
+          });
+        }
+        answerCheck();
+        WcLane.why('done');
         return;
       }
       // An answer that ended without a single token is a failure the reader
@@ -4213,13 +4301,13 @@
         if (turn.dataset.uid) out.push(turn.dataset.uid);
         for (let p = turn.previousElementSibling; p; p = p.previousElementSibling) {
           if (!p.classList.contains('wc-turn')) continue;   // the line of a day, «New messages»
-          if (!p.classList.contains('wc-turn-user')) break;
+          if (!p.classList.contains('wc-turn-user') && !p.dataset.quick) break;
           if (p.dataset.uid) out.push(p.dataset.uid);
         }
       };
       for (const { turn } of live.values()) if (turn.isConnected) add(turn);
       const T = global.LexTurnId;
-      if (out.length && T) for (const op of this.waitingOps()) out.push(T.userTurnUid(op), T.assistantTurnUid(op));
+      if (out.length && T) for (const op of this.waitingOps()) out.push(T.userTurnUid(op), T.quickTurnUid(op), T.assistantTurnUid(op));
       if (since > 0) for (const t of elTurns.querySelectorAll(':scope > .wc-turn-assistant[data-uid]')) if (ended.get(t.dataset.uid) >= since) add(t);
       return out;
     },

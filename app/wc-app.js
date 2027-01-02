@@ -8183,7 +8183,7 @@
     // the server gets its answer, not a second one (lex_op_claim, chat_turn_fate.sql).
     const opId = (opts && typeof opts.opId === 'string' && opts.opId) || global.LexTurnId.newOpId();
     // In the clean view of a chat of a person this turn is seen, what was hidden stays hidden (lex-profi.js, fresh).
-    if (profiChat && profiChat.newTalk) profiChat.newTalk([global.LexTurnId.userTurnUid(opId), global.LexTurnId.assistantTurnUid(opId)]);
+    if (profiChat && profiChat.newTalk) profiChat.newTalk([global.LexTurnId.userTurnUid(opId), global.LexTurnId.quickTurnUid(opId), global.LexTurnId.assistantTurnUid(opId)]);
     const userNode = WcThread.appendUser(turn.visible,
       images.filter((i) => i.previewUrl).map((i) => ({ src: i.previewUrl, width: i.width, height: i.height })),
       { presetSlot: mode ? slotId : null, files: shownFiles, opId });
@@ -8384,7 +8384,7 @@
       progress: typeof e.progress === 'function' ? (cb) => e.progress(cb) : undefined });
     // In the clean view of a chat of a person, a group or an order this message and its answer are seen, as a message sent
     // when Lex is quiet (lex-profi.js, fresh): else its pale bubble and its answer stand hidden (07.12.2026, Gennady's order chat).
-    if (profiChat && profiChat.newTalk && !(again && again.away)) profiChat.newTalk([global.LexTurnId.userTurnUid(opId), global.LexTurnId.assistantTurnUid(opId)]);
+    if (profiChat && profiChat.newTalk && !(again && again.away)) profiChat.newTalk([global.LexTurnId.userTurnUid(opId), global.LexTurnId.quickTurnUid(opId), global.LexTurnId.assistantTurnUid(opId)]);
     const node = again ? null : WcThread.waitUser(turn.visible, opId, {
       images: images.filter((i) => i.previewUrl).map((i) => ({ src: i.previewUrl, width: i.width, height: i.height })),
       files: shownFiles,
@@ -8573,6 +8573,8 @@
       return true;
     }
     if (p.state === 'dropped') { WcThread.unwait(queuedOp, { drop: true }); return true; }
+    // A second copy of the model answered it at once (chat_quick_reply.sql): its words stand under it, the work goes on.
+    if (p.state === 'quick') { WcThread.quickReply(queuedOp, { uid: p.uid, text: p.text }); return true; }
     return false;
   }
   // The cross of a waiting message (and Delete in its menu): it leaves at once; the server takes it back while the model has
@@ -10548,6 +10550,13 @@
       if (key && WcHistory.isFolderKey(key) && /^mac:/.test(String(signal.payload.uid || ''))) {
         clearTimeout(folderRowTimer);
         folderRowTimer = setTimeout(() => { refreshFolderChat({ payload: { chatKey: key } }).catch(() => {}); }, 300);
+        return;
+      }
+      // The quick reply to a message waiting in the open chat, of any kind: an order's and a folder's too. And a message answered so
+      // that Stop left in the chat without a turn (lex_queue_return): it waits no more, its reply stays.
+      if (key && key === state.conversationId && signal.payload.state === 'quick') { onQueueSignal(signal.payload); return; }
+      if (key && key === state.conversationId && signal.payload.state === 'failed' && WcThread.waitingOps().includes(String(signal.payload.op))) {
+        WcThread.unwait(String(signal.payload.op));
         return;
       }
       if (!key || key !== state.conversationId || key.startsWith('__lex_profi__') || WcHistory.isFolderKey(key)) return;

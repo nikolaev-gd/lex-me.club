@@ -43,6 +43,10 @@
   // составные строковые уиды в ней уже живут (legacy:<ключ>:<номер>).
   function userTurnUid(opId) { return `${opId}:u`; }
   function assistantTurnUid(opId) { return `${opId}:a`; }
+  // The quick reply to a message sent while Lex works (chat_quick_reply.sql, 02.01.2027): a turn of its own between the message and
+  // the answer of the work. quickOpOf — the number of its message, '' for any other turn.
+  function quickTurnUid(opId) { return `${opId}:q`; }
+  function quickOpOf(uid) { const m = /^(.+):q$/.exec(typeof uid === 'string' ? uid : ''); return m ? m[1] : ''; }
 
   // Время авторства пары. Метки ОБЯЗАНЫ различаться: порядок ленты везде —
   // authored_at по возрастанию, а при равной метке тайбрейк идёт по уиду. ':a'
@@ -65,7 +69,7 @@
   // сервере такой реплики нет и стучаться некуда.
   function isServerTurnUid(uid) {
     const s = typeof uid === 'string' ? uid : '';
-    return /:[ua]$/.test(s) || s.indexOf('voice:') === 0;
+    return /:[uaq]$/.test(s) || s.indexOf('voice:') === 0;
   }
 
   // «СТОП» — ПО КАКОМУ НОМЕРУ СКАЗАТЬ СЕРВЕРУ, СКОЛЬКО ЗНАКОВ ЧЕЛОВЕК УВИДЕЛ (lex_turn_stopped).
@@ -89,5 +93,5 @@
     return op || null;
   }
 
-  global.LexTurnId = { newOpId, userTurnUid, assistantTurnUid, turnAuthoredAt, isServerTurnUid, stopOp };
+  global.LexTurnId = { newOpId, userTurnUid, assistantTurnUid, quickTurnUid, quickOpOf, turnAuthoredAt, isServerTurnUid, stopOp };
 })(typeof self !== 'undefined' ? self : this);

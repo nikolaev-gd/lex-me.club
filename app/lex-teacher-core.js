@@ -2524,6 +2524,7 @@
           // Sent while Lex answers in this chat: the server keeps it behind the answer (202), the turn reads it at its
           // next step or it goes as the next turn (chat_queue.sql). The server free, it is an ordinary turn.
           ...(chatOptions && chatOptions.queue === true ? { queue: true } : {}),
+          ...(chatOptions && chatOptions.queue === true && chatOptions.quick === true ? { quick: true } : {}),
           // The feed of questions of Extended Mind: the questions this message replies to (Reply),
           // by their turns (supabase/migrations/em_questions_feed.sql).
           ...(chatOptions && Array.isArray(chatOptions.emReply) && chatOptions.emReply.length

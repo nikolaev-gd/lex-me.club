@@ -2034,7 +2034,9 @@
         // a feed of Extended Mind: the database writes its entries into it.
         // An edit too: the server reads the chat up to the edited message, its own chain, not this page's list.
         ...((inProfi || isEdit || queued || WcHistory.isEmFeedKey(writeKey)) ? { tree: true, messages: messages.slice(-1) } : {}),
-        ...(queued ? { queue: true } : {}),
+        // quick — this page shows the quick reply under a waiting message (chat_quick_reply.sql, WcThread.quickReply): the server
+        // asks the second copy of the model only for an app that says so — the model that works is told he has read that reply.
+        ...(queued ? { queue: true, quick: true } : {}),
         // Reply in the feed of questions: the turns of the questions this message is about.
         ...(Array.isArray(m.emReply) && m.emReply.length ? { emReply: m.emReply.slice(0, 30) } : {}),
         // Reply in an order chat: the message this word to Lex answers, by its turn (В7.26); quoteText — the piece of it.
