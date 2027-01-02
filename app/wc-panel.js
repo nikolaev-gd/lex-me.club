@@ -2,14 +2,14 @@
 // https://claude.ai/artifact/SG9NEok6JoZqVLVvGhPiUD; docs/spec/20-chat.md, «Боковая панель»; ios/Lex/STANDARD.md, «Боковая
 // панель»). The page and the Mac app, the window of 1100 and wider (a narrower one keeps the drawer, wc-sidebar.js).
 //
-// From the top: the places (rows 44, radius 10, a mark 20 by a line 2 in --fg-faint, the word 15/600 --fg-muted; the place
-// on the screen --bg-active and --fg; a yellow dot 8 at the right when something waits there) — Main, «Ждёт тебя», People,
-// Agents, Docs, then, 8 lower, Gennady's own spaces in their order; a thin line (1, --line); the list of every chat — the
+// From the top: the screens (rows 44, radius 10, a mark 20 by a line 2 in --fg-faint or the faces of whom the screen holds, the word
+// 15/600 --fg-muted; the one on the screen --bg-active and --fg; a yellow dot 8 at the right when something waits there) — Main,
+// the built-in places he keeps (Docs), then his own in their order (wc-screens.js; Gennady 01.01.2027); a thin line (1, --line)
+// with the «+» of a new screen at its right end, always seen; the words of the list; the list of every chat — the
 // feed of the drawer (lex-flow.js; the line of a chat in the size of the sidebar, В7.34: a row 57). Nothing else takes a row (Gennady 19.12.2026, variant C of
 // the canvas https://claude.ai/artifact/TkF41bTSEZPEbrWw1gfbZb: «убери all, убери search… New space… Settings внизу убери»):
-// the search is a field in the bar 52 over the sidebar, the gear of Settings stands right of it, «New space» is a «+» at the
-// right end of the line while the mouse is over the places (and an item of the menu of every place). No Top up in it.
-// The places, the line and the words of the list stand; the list alone scrolls (Gennady 01.01.2027). More places than half of the
+// the search is a field in the bar 52 over the sidebar, the gear of Settings stands right of it. No Top up in it.
+// The screens, the line and the words of the list stand; the list alone scrolls (Gennady 01.01.2027). More screens than half of the
 // sidebar holds scroll by themselves, the one on the screen brought into sight.
 //
 // The ground of the window, no line. 320 wide by default, dragged by its edge 240–480 (a handle 8), a double click — 320.
@@ -21,10 +21,9 @@
 // at once with less motion; the cursor gone — it goes after 350 ms; it does not go while a menu of it is open or a thing
 // is carried; a press on the button pins it.
 //
-// A place: a press shows it; held and moved 6 px — carried onto a block (its main block stands there, wc-places.js); ⋯ under
-// the mouse and the right click — its menu (Rename; Delete for an own space, Hide for a built in one; then «New space» and
-// «Show …» for each place hidden). A row of All: a press opens its chat in the block picked; moved 6 px — carried onto
-// a block; its menu is the menu of its chat with «Open on the right» and «Open below» (lex-chat-menu.js extra).
+// A screen: a press shows it; held and moved 6 px — carried onto a block (its main block stands there, wc-places.js); under the
+// mouse «⋯ ×» — its menu (also the right click: Rename; Delete or Hide) and off the top at once, no question; Main has no ×.
+// A row of the list: a press opens its chat alone, on the plain screen (wc-screens.js); moved 6 px — carried onto a block.
 //
 // create(deps) — deps:
 //   root, toggle, edge       #wc-panel, the button of the sidebar, the left edge of the window (8, under the bar)
@@ -33,12 +32,12 @@
 //   searchFocus()            the field takes the keys (lex-flow.js searchFocus)
 //   holding()                the search is open with words: a slid out sidebar does not go meanwhile
 //   on()                     the window is wide (the sidebar stands, not the drawer)
-//   places()                 [{ key, name, mark (paths), own, dot }] in their order
+//   places()                 [{ key, name, own, mark (paths), faces ([{ name, photo }] in its place), dot, closable }] in their order
 //   current()                the key of the place on the screen
-//   onPlace(key), onSettings(), onNewSpace(), placeMenu(key, anchor, items?) — what the rows do
+//   onPlace(key), onSettings(), onNew(anchor), onRemove(key), placeMenu(key, anchor, done) — what the rows, the «+» and × do
 //   press(e, spec, src)      a press that may carry a thing onto a block (wc-places.js press) → true when taken
 //   specOf(row)              what a row of All carries ({ ref } …), or null
-//   openRow(spec, row)       a press on a row of All: in the block picked → true when it opened there
+//   openRow(spec, row)       a press on a row of the list → true when it opened
 //   menuOpen()               a menu of the page is open (the sidebar does not go meanwhile)
 //   carrying()               a thing is carried now
 //   onState({ open, width, peek })  the sidebar changed (the page lays its blocks right of it)
@@ -62,6 +61,7 @@
   const SLIDE_MS = 260;
   const EASE = 'cubic-bezier(.2, 0, .2, 1)';
   const MORE_D = ['M5 12h.01', 'M12 12h.01', 'M19 12h.01'];
+  const X_D = ['M6 6l12 12', 'M18 6L6 18'];
 
   // The state this device keeps: { open, width }. The rail of before kept only «pinned» (`lexRailPinned` '1' / '0'):
   // read once, as the sidebar open or folded, and removed.
@@ -92,17 +92,18 @@
     root.classList.add('wc-panel');
     root.setAttribute('aria-label', 'Sidebar');
     const placesBox = make('div', 'wc-panel-places');
-    // the line between the places and the chats; at its right end the «+» of a new space, shown while the mouse is over
-    // the places or the line (a zone 44, a plate 24 with the radius 8, cut out of the line by the ground)
+    // the line between the screens and the chats; at its right end the «+» of a new screen (a zone 44, a plate 24 with the radius
+    // 8, cut out of the line by the ground)
     const line = make('div', 'wc-panel-line');
     const plus = make('button', 'wc-panel-plus');
     plus.type = 'button';
-    plus.title = 'New space';
-    plus.setAttribute('aria-label', 'New space');
+    plus.title = 'New screen';
+    plus.setAttribute('aria-label', 'New screen');
+    plus.setAttribute('aria-haspopup', 'menu');
     const plusPlate = make('span');
     plusPlate.appendChild(S.markSvg(S.PAGE_MARKS.plus, 16, 2));
     plus.appendChild(plusPlate);
-    plus.addEventListener('click', () => { dropPeek(); if (deps.onNewSpace) deps.onNewSpace(); });
+    plus.addEventListener('click', () => { if (deps.onNew) deps.onNew(plus); });
     line.append(make('i'), plus);
     const top = make('div', 'wc-panel-top');
     top.append(placesBox, line);
@@ -117,29 +118,41 @@
     if (deps.gear) deps.gear.addEventListener('click', () => { dropPeek(); if (deps.onSettings) deps.onSettings(); });
     if (deps.find) deps.find.addEventListener('click', () => findNow());
 
-    function row(cls, paths, word, onClick) {
+    function row(cls, paths, word, onClick, faces) {
       const b = make('button', `wc-panel-row ${cls || ''}`.trim());
       b.type = 'button';
+      const M = global.LexMessage;
       const ic = make('span', 'wc-panel-mark');
-      ic.appendChild(S.markSvg(paths, 20, 2));
+      if (faces && faces.length && M) {
+        if (faces.length > 1) ic.classList.add('is-pair');
+        for (const f of faces) {
+          const face = make('span', 'wc-panel-face');
+          const a = M.avatar(f.name, { photo: f.photo, quiet: true });
+          a.classList.add('is-sized');
+          face.appendChild(a);
+          ic.appendChild(face);
+        }
+      } else ic.appendChild(S.markSvg(paths, 20, 2));
       b.append(ic, make('span', 'wc-panel-word', word));
       b.addEventListener('click', (e) => { if (e.defaultPrevented) return; onClick(e); });
       return b;
     }
-    function moreOf(open) {
-      const m = make('span', 'wc-panel-more');
+    // What stands under the mouse at the right end of a row: «⋯» and ×, one strip as at the name of a block (В7.168).
+    function act(cls, paths, size, stroke, label, run) {
+      const m = make('span', `wc-panel-act ${cls}`);
       m.setAttribute('role', 'button');
-      m.setAttribute('aria-label', 'Menu');
-      m.title = 'Menu';
-      m.appendChild(S.markSvg(MORE_D, 18, 2.6));
+      m.setAttribute('aria-label', label);
+      m.title = label;
+      m.appendChild(S.markSvg(paths, size, stroke));
       m.addEventListener('pointerdown', (e) => e.stopPropagation());
-      m.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); open(m); });
+      m.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); run(m); });
       return m;
     }
 
     // ── the places ──
     // Drawn again only when what it shows changed (the places, the one on the screen, the dots): a drawing of the page
     // that changes nothing here puts no row anew (the motion check: no rerender of the rows).
+    // A row stays its node while it looks the same: another screen shown, a dot come or gone change that row alone.
     let drawnSig = '';
     let seenCur = null;
     function inSight(n) {
@@ -148,31 +161,45 @@
       const b = placesBox.getBoundingClientRect();
       if (a.top < b.top) placesBox.scrollTop -= b.top - a.top; else if (a.bottom > b.bottom) placesBox.scrollTop += a.bottom - b.bottom;
     }
+    const drawn = new Map();   // key → { sig, node, dot }
+    function rowOf(p) {
+      const name = p.name || 'Screen';
+      const sig = JSON.stringify([name, p.faces || p.mark, !!p.closable]);
+      const was = drawn.get(p.key);
+      if (was && was.sig === sig) return was;
+      const b = row(`is-place${p.own ? ' is-own' : ''}`, p.mark, name, () => { dropPeek(); if (deps.onPlace) deps.onPlace(p.key); }, p.faces);
+      b.dataset.place = p.key;
+      const dot = make('span', 'wc-panel-dot');
+      dot.setAttribute('aria-label', 'Something waits');
+      const acts = make('span', 'wc-panel-acts');
+      acts.appendChild(act('wc-panel-more', MORE_D, 16, 2.6, 'Menu', (anchor) => openMenu(p.key, anchor)));
+      if (p.closable && deps.onRemove) acts.appendChild(act('wc-panel-x', X_D, 16, 2, `Remove “${name}”`, () => deps.onRemove(p.key)));
+      b.append(dot, acts);
+      b.addEventListener('contextmenu', (e) => { e.preventDefault(); openMenu(p.key, b); });
+      // held and moved: the place onto a block (its main block)
+      b.addEventListener('pointerdown', (e) => { if (!e.button && deps.press) deps.press(e, { place: p.key }, b); });
+      const r = { sig, node: b, dot };
+      drawn.set(p.key, r);
+      return r;
+    }
     function paint() {
       const list = deps.places ? deps.places() : [];
       const cur = deps.current ? deps.current() : null;
-      const sig = JSON.stringify([cur, list.map((p) => [p.key, p.name, !!p.own, !!p.dot, p.mark])]);
+      const sig = JSON.stringify([cur, list.map((p) => [p.key, p.name, !!p.dot, p.faces || p.mark, !!p.closable])]);
       if (sig === drawnSig) return;
       drawnSig = sig;
-      const rows = [];
-      let ownStarted = false;
-      for (const p of list) {
-        if (p.own && !ownStarted) { ownStarted = true; rows.push(make('div', 'wc-panel-gap')); }
-        const b = row(`is-place${p.own ? ' is-own' : ''}${p.key === cur ? ' is-active' : ''}`, p.mark, p.name || 'Space', () => {
-          dropPeek();
-          if (deps.onPlace) deps.onPlace(p.key);
-        });
-        b.dataset.place = p.key;
-        if (p.key === cur) b.setAttribute('aria-current', 'page');
-        if (p.dot) { const d = make('span', 'wc-panel-dot'); d.setAttribute('aria-label', 'Something waits'); b.appendChild(d); }
-        b.appendChild(moreOf((anchor) => openMenu(p.key, anchor)));
-        b.addEventListener('contextmenu', (e) => { e.preventDefault(); openMenu(p.key, b); });
-        // held and moved: the place onto a block (its main block)
-        b.addEventListener('pointerdown', (e) => { if (!e.button && deps.press) deps.press(e, { place: p.key }, b); });
-        rows.push(b);
-      }
-      plus.hidden = !deps.onNewSpace;
-      placesBox.replaceChildren(...rows);
+      const nodes = list.map((p) => {
+        const r = rowOf(p);
+        const on = p.key === cur;
+        r.node.classList.toggle('is-active', on);
+        if (on) r.node.setAttribute('aria-current', 'page'); else r.node.removeAttribute('aria-current');
+        r.dot.hidden = !p.dot;
+        return r.node;
+      });
+      for (const k of [...drawn.keys()]) if (!list.some((p) => p.key === k)) drawn.delete(k);
+      for (const n of [...placesBox.children]) if (!nodes.includes(n)) n.remove();
+      nodes.forEach((n, i) => { if (placesBox.children[i] !== n) placesBox.insertBefore(n, placesBox.children[i] || null); });
+      plus.hidden = !deps.onNew;
       if (cur !== seenCur) { seenCur = cur; requestAnimationFrame(() => inSight(placesBox.querySelector('.is-active'))); }
     }
     let menuUp = false;

@@ -902,9 +902,21 @@ html.lex-board-gesture .lex-live-grip { pointer-events: none; }
 .wc-root.is-bar-tight .wc-placebar { --bar-field-w: 44px; }
 .wc-panel-toggle svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .wc-place-name {
-  position: absolute; top: 16px; left: max(calc(var(--panel-room) + 24px), calc(var(--bar-gear) + 52px)); right: 60px; font-size: 15px; font-weight: 600;
-  line-height: 20px; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  position: absolute; top: 4px; left: max(calc(var(--panel-room) + 24px), calc(var(--bar-gear) + 52px)); right: 60px; height: 44px; display: flex;
+  align-items: center; font-size: 15px; font-weight: 600; line-height: 20px; color: var(--fg);
 }
+.wc-place-name > span { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* «+» at the name of the screen: a thing beside those that stand there (wc-screens.js addMenu) — a mark 16 on a plate 28 in a zone
+ * 44, its plate 8 from the name; with no name (the plain screen) its plate stands on the line of the first block. */
+.wc-place-add {
+  flex: none; width: 44px; height: 44px; padding: 8px; margin: 0; border: 0; border-radius: 16px; background: transparent; background-clip: content-box;
+  color: var(--fg-muted); cursor: pointer; pointer-events: auto; display: flex; align-items: center; justify-content: center;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.wc-place-name > span:empty + .wc-place-add { margin-left: -14px; }
+.wc-place-add[hidden] { display: none; }
+.wc-place-add:hover { background: var(--bg-hover); background-clip: content-box; color: var(--fg); }
+.wc-place-add svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 /* folded: the loupe and the gear where the open bar has its field (a loupe in a tight bar) and its gear — 4 apart, they do
  * not move when the sidebar folds (the tester 19.12.2026: 4 and 8 to the left) */
 .wc-root.has-panel:not(.is-panel-open) .wc-place-name { left: calc(var(--bar-tg) + 148px); }
@@ -934,7 +946,6 @@ html.lex-board-gesture .lex-live-grip { pointer-events: none; }
 .wc-panel-top { flex: 0 1 auto; max-height: 50%; min-height: 0; display: flex; flex-direction: column; box-sizing: border-box; padding: 4px 8px 0; }
 .wc-panel-places { flex: 0 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: none; }
 .wc-panel-places::-webkit-scrollbar { display: none; }
-.wc-panel-gap { height: 8px; }
 .wc-panel-all { flex: 1 1 0; min-height: 0; padding: 0 8px; }
 .wc-panel-row {
   position: relative; width: 100%; height: 44px; box-sizing: border-box; display: flex; align-items: center; gap: 12px;
@@ -946,20 +957,31 @@ html.lex-board-gesture .lex-live-grip { pointer-events: none; }
 .wc-panel-mark { display: flex; color: var(--fg-faint); flex: none; }
 .wc-panel-row.is-active .wc-panel-mark { color: var(--fg); }
 .wc-panel-mark svg { width: 20px; height: 20px; }
+/* whom a screen holds: one face of 20, or two of 16, the second over the first — 26 wide, 3 out of the place of the mark at each
+ * side, so the words of every row stand on one line. The first is cut 2 round the second: the ground of the row, whatever it is now,
+ * stands between them. */
+.wc-panel-mark { --lex-avatar-size: 20px; --lex-avatar-font: 10px; }
+.wc-panel-mark.is-pair { --lex-avatar-size: 16px; width: 20px; justify-content: center; }
+.wc-panel-face { display: flex; flex: none; }
+.wc-panel-mark.is-pair > .wc-panel-face:first-child {
+  -webkit-mask-image: radial-gradient(circle 10px at 18px 50%, transparent 98%, var(--fg));
+  mask-image: radial-gradient(circle 10px at 18px 50%, transparent 98%, var(--fg));
+}
+.wc-panel-mark.is-pair > .wc-panel-face + .wc-panel-face { margin-left: -6px; }
 .wc-panel-word { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .wc-panel-dot { position: absolute; right: 14px; top: 18px; width: 8px; height: 8px; border-radius: 50%; background: var(--attention); }
-.wc-panel-more {
-  position: absolute; right: 4px; top: 4px; width: 36px; height: 36px; border-radius: 8px; display: none; align-items: center;
-  justify-content: center; color: var(--fg-muted); background: var(--bg-raised);
-}
-.wc-panel-more:hover { color: var(--fg); }
-.wc-panel-row:hover > .wc-panel-more, .wc-panel-row:focus-visible > .wc-panel-more { display: flex; }
-.wc-panel-row:hover > .wc-panel-dot { display: none; }
+/* «⋯ ×» under the mouse: one strip 36 high, each a zone of 32 × 44 (В7.168) */
+.wc-panel-acts { position: absolute; right: 4px; top: 4px; height: 36px; border-radius: 8px; display: none; align-items: center; background: var(--bg-raised); }
+.wc-panel-act { position: relative; width: 32px; height: 36px; display: flex; align-items: center; justify-content: center; color: var(--fg-muted); }
+.wc-panel-act::before { content: ''; position: absolute; inset: -4px 0; }
+.wc-panel-act:hover { color: var(--fg); }
+.wc-panel-row:hover > .wc-panel-acts, .wc-panel-row:focus-visible > .wc-panel-acts { display: flex; }
+.wc-panel-dot[hidden], .wc-panel-row:hover > .wc-panel-dot { display: none; }
 .wc-panel-line { position: relative; flex: none; height: 24px; margin: 8px 0 4px; }
 .wc-panel-line > i { position: absolute; left: 12px; right: 12px; top: 11px; height: 1px; background: var(--line); }
 .wc-panel-plus {
   position: absolute; right: 2px; top: -10px; width: 44px; height: 44px; padding: 0; margin: 0; border: 0; background: transparent;
-  display: flex; align-items: center; justify-content: center; cursor: pointer; opacity: 0; transition: opacity 120ms ease;
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
 }
 .wc-panel-plus[hidden] { display: none; }
 .wc-panel-plus > span {
@@ -968,8 +990,6 @@ html.lex-board-gesture .lex-live-grip { pointer-events: none; }
 }
 .wc-panel-plus svg { width: 16px; height: 16px; }
 .wc-panel-plus:hover > span { background: linear-gradient(var(--bg-hover), var(--bg-hover)), var(--lex-section-ground); color: var(--fg); }
-.wc-panel-top:hover .wc-panel-plus, .wc-panel-plus:focus-visible { opacity: 1; }
-@media (hover: none) { .wc-panel-plus { opacity: 1; } }
 .wc-panel-handle { position: absolute; top: 0; bottom: 0; right: -4px; width: 8px; z-index: 5; cursor: col-resize; display: flex; justify-content: center; }
 .wc-panel-handle > i { width: 2px; height: 100%; background: transparent; transition: background-color 120ms ease; }
 .wc-panel-handle:hover > i, .wc-panel.is-resizing .wc-panel-handle > i { background: var(--line-strong); }
@@ -2469,11 +2489,6 @@ html[data-lex-titlebar] .wc-sidebar-head .wc-icon-btn svg { width: 18px; height:
 .wc-menu-field:focus { border-color: var(--line-strong); background: var(--bg); }
 .wc-menu-grid { display: grid; grid-template-columns: repeat(10, auto); justify-content: start; gap: 0; padding: 2px; }
 .wc-menu-item.is-cell { width: auto; justify-content: center; padding: 6px; font-size: 22px; line-height: 24px; border-radius: 8px; }
-/* «+ Add block» of the thin bar (the designer's): the common button, small, before ⋯. */
-
-/* The marks of «New space» (the designer's dialog, 29.11.2026): the pills of the common tabs, eight in a row. */
-.wc-modal-card .wc-tabs.wc-space-marks { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; margin: 4px 0 10px; }
-.wc-modal-card .wc-space-marks .wc-tab { padding: 0; display: grid; place-items: center; }
 /* The sizes of a tile in its ⋯ (the designer's, 29.11.2026): 4 in a row, the shape over the words, the size now lit. */
 .wc-menu-grid.is-sizes { grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 2px 4px 4px; }
 .wc-menu-item.is-size { flex-direction: column; justify-content: flex-end; gap: 4px; height: 62px; padding: 6px 2px; font-size: 11px; line-height: 14px; color: var(--fg-muted); }

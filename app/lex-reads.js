@@ -435,6 +435,7 @@
     }
     // The answers of one copy are written one after another, in the order they came.
     const chains = new Map();
+    const WRITE_WAIT_MS = 400;
 
     async function kept(name, args) {
       const key = skip.has(name) ? null : copyKey(name, args);
@@ -442,6 +443,8 @@
       try {
         const who = await account();
         if (!who) return null;
+        // an answer of this window on its way into the copy is the copy already (a store that hangs holds nobody: WRITE_WAIT_MS)
+        if (chains.has(key)) await Promise.race([chains.get(key), new Promise((ok) => setTimeout(ok, WRITE_WAIT_MS))]);
         const rec = await store.read(key);
         return rec && rec.account === who && rec.value != null ? rec.value : null;
       } catch (e) {

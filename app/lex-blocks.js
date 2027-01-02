@@ -52,8 +52,11 @@
 //        o.emptyText; o.pulled(id, on, spec)
 //      → { el, layout, setLayout(l), refresh(), light(id), activate(id), active, press(e, spec, src), busy, setLocked(on),
 //          lexUp, raiseLex(on), swapLex(), fold(), lexAnswered(), unfocus(), keysHome() }
-//   LexBlocks.store({ place, def, home(), read(show, key), peek(key), put(body), signals, dry, onLayout(l), onReady(), refused(why) })
-//        → { layout, ready, key, load(), change(l, label), watch(), unwatch() }
+//   LexBlocks.store({ place, def, home(), read(show, key), peek(key), put(body), signals, dry, local(), born, onLayout(l), onReady(), refused(why) })
+//        → { layout, ready, key, load(), change(l, label), watch(), unwatch(), adopt() }
+//        local() — true while the place is a screen of this window alone (webchat/wc-screens.js, the plain screen): it is ready at
+//        once with `def`, nothing of it is read or written; adopt() — it is the account's now: its layout is written. born — no board of
+//        tiles ever stood there: nothing is carried, `def` is written as its first layout
 (function (global) {
   'use strict';
 
@@ -598,7 +601,7 @@
 
   function create(o) {
     const el = make('div', 'lex-blocks');
-    const empty = make('div', 'lex-blocks-empty', o.emptyText || 'Pick a chat on the left or drag it here');
+    const empty = make('div', 'lex-blocks-empty', o.emptyText || 'Drag a chat here or press +');
     const drop = make('div', 'lex-blocks-drop');
     drop.hidden = true;
     el.append(empty, drop);
@@ -1101,7 +1104,7 @@
       // the glide of the sidebar plays in the frame after this one (slidePlay), the sidebar's own with it (wc-panel.js)
       if (slidePending && global.requestAnimationFrame) requestAnimationFrame(() => requestAnimationFrame(slidePlay));
       else if (slidePending) slidePlay();
-      empty.hidden = !!layout.blocks.length || busy === 'carry';
+      empty.hidden = locked || !!layout.blocks.length || busy === 'carry';
       paintLex();
     }
 
@@ -1232,6 +1235,11 @@
         if (dr < ZONE || db < ZONE) zone = dr <= db ? 'right' : 'bottom';
         if (zone === 'right' && layout.blocks.length >= MAX_COLS) zone = layout.blocks[b.c].length < MAX_ROWS ? 'bottom' : 'center';
         if (zone === 'bottom' && layout.blocks[b.c].length >= MAX_ROWS) zone = 'center';
+        // a block that stays in its place (o.stays) gives it to nothing: beside it, or nowhere
+        if (zone === 'center' && o.stays && o.stays(id)) {
+          zone = layout.blocks.length < MAX_COLS ? 'right' : layout.blocks[b.c].length < MAX_ROWS ? 'bottom' : '';
+          if (!zone) return null;
+        }
         const box = zone === 'right' ? { x: b.x + b.w / 2, y: b.y, w: b.w / 2, h: b.h }
           : zone === 'bottom' ? { x: b.x, y: b.y + b.h / 2, w: b.w, h: b.h / 2 } : { x: b.x, y: b.y, w: b.w, h: b.h };
         return { target: id, zone, box };
@@ -1478,7 +1486,8 @@
       get active() { return layout.active; },
       press,
       get busy() { return busy; },
-      setLocked(on) { locked = !!on; },
+      // (the layout is not known yet: no gesture, and the quiet line of an empty place is not said)
+      setLocked(on) { locked = !!on; empty.hidden = locked || !!layout.blocks.length; },
       get lexUp() { return lexUp; },
       raiseLex,
       swapLex,
@@ -1506,7 +1515,9 @@
     let reading = null;
     let carried = false;      // the layout of before was carried (or tried) by this window
     const written = (v) => isObj(v) && v.rev != null;
-    const dry = () => !!(o.dry && o.dry());
+    const local = () => !!(o.local && o.local());
+    const dry = () => local() || !!(o.dry && o.dry());
+    if (local()) ready = true;
     const isReady = () => { if (!ready) { ready = true; if (o.onReady) o.onReady(); } };
     // A place is never empty (Gennady 18.12.2026, after the first release: Agents stood black, nothing to carry): a layout
     // with no blocks shows the main block of its place (o.home(): People — Messengers, Agents — the list of agents, an own
@@ -1569,12 +1580,20 @@
       dirty = { layout: clean(p.layout), label: 'Blocks from the board' };
       flush();
     }
+    // A place that never was a board (o.born: the calendar, 01.01.2027) has nothing to carry — its `def` is written once, and from
+    // then on it stands from the copy of the device: with no layout of its own every start asked the server for five old keys before the
+    // calendar was drawn (1,5 s).
+    function begin() {
+      dirty = { layout: clone(cur), label: 'The first layout' };
+      flush();
+    }
     function peek() {
       if (!o.peek || ready) return Promise.resolve();
       return Promise.resolve(o.peek(key)).then((v) => { if (written(v) && !stored) { take(v, false); isReady(); } }).catch(() => null);
     }
     let fails = 0;
     function load() {
+      if (local()) { isReady(); return Promise.resolve(); }
       if (reading) return reading;
       if (!ready) peek();
       reading = Promise.resolve(o.read((v, isFresh) => {
@@ -1582,7 +1601,7 @@
         if (written(v)) { take(v, !!isFresh); isReady(); }
       }, key)).then(async () => {
         fails = 0;
-        if (!stored) await carry();
+        if (!stored) { if (o.born) begin(); else await carry(); }
         isReady();
       }, (e) => {
         console.warn('[blocks] layout read:', e && e.message);
@@ -1619,6 +1638,12 @@
       if (o.onLayout) o.onLayout(clone(cur));
       return true;
     }
+    function adopt() {
+      later = null;
+      stored = true;
+      dirty = { layout: clone(cur), label: 'New screen' };
+      return flush();
+    }
     function flushLater() {
       if (!later) return null;
       dirty = later;
@@ -1643,6 +1668,7 @@
       get by() { return by; },
       load,
       change,
+      adopt,
       flush,
       flushLater,
       watch() { if (frame) frame.watch(); },

@@ -8,11 +8,15 @@
 // A place is Main (`today`), «Ждёт тебя» (`wait`), People, Agents, Docs, News and Gennady's own spaces (webchat/wc-spaces.js,
 // the key `spaces`). Each holds its own blocks and its own window of Lex (`lex.chat` of its layout: Main and People keep
 // different chats). The built-in places start with their main block (People — Messengers, Agents — the agents, Docs — the
-// pages, «Ждёт тебя» — its screen); Main and a space of one's own start empty: one quiet line, «Pick a chat on the left or
-// drag it here». What the layout says is the truth: a block closed never comes back by itself.
+// pages, «Ждёт тебя» — its screen); Main and a space of one's own start empty: one quiet line, «Drag a chat here or press
+// +». What the layout says is the truth: a block closed never comes back by itself.
+//
+// A chat pressed in the sidebar and a thing from outside change no place (Gennady 01.01.2027): they stand alone on the plain
+// screen of this window (webchat/wc-screens.js; `local` — its layout is nobody's but the window's), which becomes a place of the
+// account when a second thing is put beside the first.
 //
 // What changes a layout, each one write (lex_home_layout_put) and nothing else moving:
-//   · a press on a chat of the sidebar — in the block picked (none — the first block); «Open on the right», «Open below»;
+//   · «+» at the name of the place — a block on the right, or under one where the columns are three;
 //   · a thing carried onto a block: a row of the sidebar, a place of the sidebar (its main block), a row of a list in a
 //     block — right, under, or in its place (lex-blocks.js put); a thing that stands here already moves there;
 //   · × and «Close the block» — the block goes; a border dragged — the shares; a block pressed — `active`;
@@ -26,7 +30,11 @@
 //   layout               { read(show, key), peek(key), put(body) } — the door of the layouts
 //   signals              the channel of the database's signals
 //   nameOf(place)        the name of a place ('' — none)
+//   first()              the place on the screen at the start, asked when the blocks first come (none — Main)
+//   isLocal(place), localLayout(place)  a screen of this window alone, and what stood in it
+//   changed(place, layout), closed(place, layout)  the layout of any place read or changed; a block of it closed here
 //   mainOf(place)        the main block of a built-in place (People — Messengers …), or null
+//   stays(place)         that block is always there: not closed, nothing takes its place (Docs, the calendar)
 //   waitRef()            the chat of «Ждёт тебя» while it has no screen of its own (the feed of questions)
 //   unit, over, whole, live, chatBlock, tileOf, lists, pickOf, unitDock, pulled — the modules of the blocks (as before)
 //   asked(id, spec)      a section opened or carried at a thing inside it (spec.reveal), once its block stands
@@ -38,12 +46,16 @@
 
   const B = () => global.LexBlocks;
   const LISTS = new Set(['messenger', 'pinned', 'agentchats', 'lexchats', 'agents', 'news']);
-  const BUILT_IN = ['today', 'wait', 'people', 'agents', 'docs', 'news'];
+  const BUILT_IN = ['today', 'wait', 'people', 'agents', 'docs', 'calendar', 'news'];
+  // no board of tiles ever stood there: nothing to carry (lex-blocks.js store, born)
+  const BORN = ['calendar'];
 
   function create(deps) {
     const host = deps.host;
     const boards = new Map();   // place → { engine, store }
+    const isLocal = (sp) => !!(deps.isLocal && deps.isLocal(sp));
     let place = 'today';
+    let begun = false;       // the place of the start was asked (first), or another was put before it
     let active = false;
     let shown = false;
 
@@ -73,25 +85,33 @@
     // an own space — its first block as this device last saw it (kept by the device, written nowhere).
     const HOME_KEY = (sp) => `lexPlaceHome:${sp}`;
     function homeOf(sp, l) {
+      if (isLocal(sp)) return null;
       const m = deps.mainOf ? deps.mainOf(sp, l) : null;
       if (m) return m;
       try { const v = JSON.parse(global.localStorage.getItem(HOME_KEY(sp)) || 'null'); return v && v.id ? v : null; } catch (_) { return null; }
     }
     function keepHome(sp, l) {
-      if (deps.mainOf && deps.mainOf(sp)) return;
+      if (isLocal(sp) || (deps.mainOf && deps.mainOf(sp))) return;
       const first = l && Array.isArray(l.blocks) && l.blocks[0] && l.blocks[0][0];
       if (!first || !first.id) return;
       const v = JSON.stringify(Object.assign({}, first, { share: undefined }));
       try { if (global.localStorage.getItem(HOME_KEY(sp)) !== v) global.localStorage.setItem(HOME_KEY(sp), v); } catch (_) { /* full */ }
     }
     // A block can be closed unless it is the main block of its place standing alone (closed, it would come back at once).
+    // The main block of Docs and of the calendar never leaves its place: no ×, and what is let go on its middle stands beside it
+    // (Gennady 01.01.2027: «я могу добавить ещё несколько… блоков, но один должен быть всегда»; a chat pressed in the list had taken the
+    // place of the calendar on his screen «Календарь»).
+    const staysIn = (sp, id) => { const m = deps.stays && deps.stays(sp) ? deps.mainOf(sp) : null; return !!m && m.id === id; };
     function canCloseIn(sp, b, l) {
       const all = B().flat(l || (boards.get(sp) && boards.get(sp).store.layout) || { blocks: [] });
+      if (b && staysIn(sp, b.id)) return false;
       if (all.length !== 1 || !b || all[0].id !== b.id) return true;
+      if (isLocal(sp)) return false;
       const h = homeOf(sp, l);
       return !(h && h.id === b.id);
     }
     const defOf = (sp) => {
+      if (isLocal(sp)) return (deps.localLayout && deps.localLayout(sp)) || { v: 1, cols: [], blocks: [], active: null, lex: {} };
       const m = deps.mainOf ? deps.mainOf(sp) : null;
       return { v: 1, cols: [], blocks: m ? [[m]] : [], active: m ? m.id : null, lex: {} };
     };
@@ -136,7 +156,7 @@
       const block = asShown(block0);
       try {
         if (block && block.ref && block.ref.folder && deps.lists && deps.lists.gone && deps.lists.gone(block.ref.folder)) return null;
-        if (id === B().CORNER) return deps.live ? deps.live(id, dims, block) : null;
+        if (id === B().CORNER) return deps.live && lexAsked(sp) ? deps.live(id, dims, block) : null;
         const over = deps.over ? deps.over(id, dims, block) : null;
         if (over) return over;
         const whole = deps.whole ? deps.whole(id, dims) : null;
@@ -153,9 +173,21 @@
       return null;
     }
 
+    // The window of Lex of a screen made in this window is loaded when its button is first pressed (the page kept ready ahead takes
+    // it, wc-board-live.js): a chat pressed in the list loads that chat alone, not a second page beside it. The other places have it
+    // ready from the start, as before.
+    const lexLate = new Set();
+    function lexAsked(sp) {
+      if (!lexLate.has(sp)) return true;
+      const b = boards.get(sp);
+      if (!b || !b.engine.lexUp) return false;
+      lexLate.delete(sp);
+      return true;
+    }
     function boardOf(sp) {
       if (boards.has(sp)) return boards.get(sp);
       if (!B()) return null;
+      if (isLocal(sp)) lexLate.add(sp);
       const engine = B().create({
         rowSel: '[data-board-row], [data-board-pull], .lex-section-row[data-board-open]:not(.lex-board-chat-peek *)',
         render: (id, dims, block) => render(sp, id, dims, block),
@@ -169,6 +201,7 @@
         ghostOf: (spec, node) => (deps.ghostOf ? deps.ghostOf(spec, node) : null),
         markOf: (b) => markOf(asShown(b)),
         canClose: (b, l) => canCloseIn(sp, b, l),
+        stays: (id) => staysIn(sp, id),
         hasMenu: (b) => (deps.hasMenu ? deps.hasMenu(b.id, sp) : true),
         rowsAgain: () => { if (sp === place && isOn()) engine.refresh(); },
         carrying: (on) => { if (deps.carrying) deps.carrying(on); },
@@ -181,6 +214,8 @@
       const store = B().store({
         place: sp, def: defOf(sp), signals: deps.signals,
         home: (l) => homeOf(sp, l),
+        local: () => isLocal(sp),
+        born: BORN.includes(sp),
         dry: () => !!(deps.dry && deps.dry()),
         read: (show, key) => (deps.layout ? deps.layout.read(show, key) : Promise.resolve()),
         peek: (key) => (deps.layout && deps.layout.peek ? deps.layout.peek(key) : Promise.resolve(null)),
@@ -189,6 +224,7 @@
         onLayout: (l) => {
           keepHome(sp, l);
           engine.setLayout(l);
+          if (deps.changed) deps.changed(sp, l);
           if (sp !== place) return;
           listsFollow(l);
           sweep();
@@ -199,6 +235,7 @@
           engine.setLocked(false);
           if (sp === place && isOn()) paint();
           engine.setLayout(store.layout, true);
+          if (deps.changed) deps.changed(sp, store.layout);
           if (sp !== place) return;
           listsFollow(store.layout);
           sweep();
@@ -239,7 +276,9 @@
       const b = boards.get(sp);
       if (!b) return false;
       const n = B().close(b.store.layout, id);
-      return !!(n && record(sp, n, 'Closed a block'));
+      if (!n || !record(sp, n, 'Closed a block')) return false;
+      if (deps.closed) deps.closed(sp, b.store.layout);
+      return true;
     }
     // The main block of a place carried onto a block: People → Messengers, a space of one's own → its first block, Main →
     // its first block (none — nothing).
@@ -325,6 +364,37 @@
       return block.id;
     }
 
+    // The one thing on a screen of this window: pressed in the sidebar or come from outside, live at once (as `open`), nothing
+    // beside it; what stood there before gives its place. → the id of its block.
+    function openAlone(sp, spec) {
+      const b = isLocal(sp) ? boardOf(sp) : null;
+      const block = b && spec ? (spec.block ? JSON.parse(JSON.stringify(spec.block)) : B().pullBlock(spec)) : null;
+      if (!block) return null;
+      const l = b.store.layout;
+      const there = B().flat(l).length === 1 ? B().standingOf(l, spec.block ? { block } : spec) : null;
+      const id = there ? there.id : block.id;
+      if (!there) {
+        if (B().isChat(block) && deps.pulled) deps.pulled(sp, block.id, true, Object.assign({}, spec, { loud: true }));
+        if (!record(sp, B().clean({ v: 1, blocks: [[block]], active: block.id, lex: l.lex }), 'Opened')) return null;
+      }
+      if (sp !== place) setSpace(sp);
+      if (there) b.engine.light(id);
+      ask(sp, id, spec);
+      return id;
+    }
+    // «+» at the name of the place: the thing on the right, three columns — under a block that stands alone in its column. → the id
+    // of its block; 'full' — no room.
+    function add(spec) {
+      const b = now();
+      if (!b || !b.store.ready || !isOn() || !spec) return null;
+      const l = b.store.layout;
+      const one = l.blocks.length >= B().MAX_COLS ? [...l.blocks].reverse().find((c) => c.length < B().MAX_ROWS) : null;
+      if (l.blocks.length >= B().MAX_COLS && !one && !B().standingOf(l, spec)) return 'full';
+      if (!one) return open(spec, 'right');
+      b.engine.activate(one[0].id);
+      return open(spec, 'below');
+    }
+
     // The blocks of folders the server says are deleted leave the layouts (their window could not, or another did it).
     const SWEEP_MS = 3000;
     let sweeping = false;
@@ -393,12 +463,29 @@
       b.engine.el.appendChild(skel);
     }
 
+    function setSpace(id) {
+      const next = id && (!deps.nameOf || deps.nameOf(id) || BUILT_IN.includes(id) || isLocal(id)) ? String(id) : 'today';
+      begun = true;
+      if (next === place) return false;
+      if (pathsLater.size) writePaths();
+      const was = boards.get(place);
+      if (was) { was.store.unwatch(); if (was.engine.lexUp) was.engine.raiseLex(false, true); }
+      place = next;
+      clearTimeout(skelTimer); skelTimer = 0;
+      if (skel) { skel.remove(); skel = null; }
+      const b = boardOf(place);
+      if (active && b) { b.store.watch(); b.store.load().catch(() => null); }
+      paint();
+      return true;
+    }
+
     return {
       // the blocks are on the screen or not (the wide window, the main page)
       setActive(on) {
         on = !!on;
         if (active === on) { if (on) paint(); return; }
         active = on;
+        if (on && !begun) { begun = true; place = (deps.first && deps.first()) || place; }
         const b = boardOf(place);
         if (on) { if (b) { b.store.watch(); b.store.load().catch(() => null); } } else if (b) { b.store.unwatch(); if (b.engine.lexUp) b.engine.raiseLex(false, true); }
         paint();
@@ -503,20 +590,13 @@
       // ── the places ──
       get space() { return place; },
       get spaceName() { return (deps.nameOf && deps.nameOf(place)) || 'Main'; },
-      setSpace(id) {
-        const next = id && (!deps.nameOf || deps.nameOf(id) || BUILT_IN.includes(id)) ? String(id) : 'today';
-        if (next === place) return false;
-        if (pathsLater.size) writePaths();
-        const was = boards.get(place);
-        if (was) { was.store.unwatch(); if (was.engine.lexUp) was.engine.raiseLex(false, true); }
-        place = next;
-        clearTimeout(skelTimer); skelTimer = 0;
-        if (skel) { skel.remove(); skel = null; }
-        const b = boardOf(place);
-        if (active && b) { b.store.watch(); b.store.load().catch(() => null); }
-        paint();
-        return true;
-      },
+      setSpace,
+      openAlone,
+      add,
+      // a screen of this window is a place of the account from now on: its layout is written
+      adopt(sp) { const b = boards.get(sp); return b ? b.store.adopt() : null; },
+      // a screen that is gone: nothing of it is kept but what its chats hold (they fall asleep by themselves)
+      forget(sp) { if (sp !== place) boards.delete(sp); },
       placeBlock,
       canClose(id) { const b = boards.get(place); return !b || canCloseIn(place, B().blockOf(b.store.layout, id), b.store.layout); },
       engineOf(sp) { const b = boards.get(sp || place); return b ? b.engine : null; },

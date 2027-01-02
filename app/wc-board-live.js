@@ -1131,6 +1131,9 @@
     const sameBox = (a, b) => !!a && !!b && Math.abs(a.x - b.x) < 2 && Math.abs(a.y - b.y) < 2 && Math.abs(a.W - b.W) < 2 && Math.abs(a.H - b.H) < 2;
     const endOf = (q, L) => ({ x: q.r.left - L.left + (q.way ? q.way.x : 0), y: q.r.top - L.top + (q.way ? q.way.y : 0), W: q.W, H: q.H + (q.way ? q.way.h : 0) });
     const samePlace = (f, q, L) => sameBox(f.end || f.box, endOf(q, L));
+    // …or, of a screen of several chats left for a screen of one (webchat/wc-screens.js, 02.01.2027), a part of its place: each chat
+    // left stays where it stood, whole (`still`), till the one that takes the place of them all is seen.
+    const within = (f, q, L) => { const a = f.end || f.box; const b = endOf(q, L); return !!a && a.x > b.x - 2 && a.y > b.y - 2 && a.x + a.W < b.x + b.W + 2 && a.y + a.H < b.y + b.H + 2; };
     function stayers(rows, L) {
       const now = performance.now();
       const comes = rows.filter((q) => q.r && (q.newSize || (unseen(q.f) && ((q.f.warm && !q.f.ready) || q.f.lay) && now - q.f.askedAt < WARM_LATE_MS + 50)) && !q.f.host.querySelector(':scope > .lex-live-wait'));
@@ -1140,7 +1143,9 @@
         // the one it stays for already, wherever its block goes meanwhile (a neighbour closed right after the press); else
         // the one that takes its very place
         const c = comes.find((x) => x.f === q.f.staysFor) || comes.find((x) => samePlace(q.f, x, L));
-        if (c) { q.stays = true; q.to = c; }
+        if (c) { q.stays = true; q.to = c; continue; }
+        const w = comes.length === 1 && within(q.f, comes[0], L) ? comes[0] : null;
+        if (w) { q.stays = true; q.to = w; q.f.still = true; }
       }
     }
     // The chat left goes along with the place of the one it stays for: its corner there, cut by that block. Never laid out
@@ -1161,7 +1166,7 @@
     function stay(f, on, forF) {
       f.stays = on;
       f.staysFor = on ? forF || null : null;
-      if (!on) f.along = false;
+      if (!on) { f.along = false; f.still = false; }
       f.el.style.pointerEvents = on ? 'none' : '';
       if (on && document.activeElement === f.el) f.el.blur();
     }
@@ -1256,7 +1261,7 @@
       for (const { f, r, W, H, k, clip, wrap, full, edge, fade, notch, holes, over, stays, to, newSize, way } of rows) {
         const s = f.el.style;
         if (f.stays !== !!stays || (stays && f.staysFor !== to.f)) stay(f, !!stays, to && to.f);
-        if (stays) { stayAlong(f, to, L); gripOff(f); paintShown(f, false); continue; }
+        if (stays) { if (!f.still) stayAlong(f, to, L); gripOff(f); paintShown(f, false); continue; }
         // Only a frame that is seen fades with its block: one whose page is still on its way stays unseen (wc-app.css, 0 without
         // .is-ready) — written on it, the fade of a new block drew the empty page over the copy for 0.2 s (29.12.2026,
         // check-motion standin-narrow). It takes the fade of the moment when it is seen (reveal).

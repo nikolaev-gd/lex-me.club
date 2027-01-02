@@ -2249,12 +2249,12 @@
     // The pencil of a new chat (the head of «Flow», the tile of its drawer): the same paths as the pencil of the bar.
     pencil: ['M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7', 'M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4Z'],
     // The spaces of the main page (zahod 4 of docs/archive/PLAN-HOME-BLOCKS.md): Messengers — the bubble, an own space — four
-    // tiles, «New space» — the plus. Agents has the mark of its section.
+    // tiles, a new screen — the plus. Agents has the mark of its section.
     messengers: ['M21 12a8 8 0 0 1-11.8 7L4 20l1.1-4.6A8 8 0 1 1 21 12z'],
     // People (29.11.2026): two faces — the chats of the people.
     people: ['M9 11a4 4 0 1 0 0-8a4 4 0 0 0 0 8z', 'M3 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2', 'M16 3.13a4 4 0 0 1 0 7.75', 'M21 21v-2a4 4 0 0 0-3-3.85'],
     space: ['M4 4h7v7H4z', 'M13 4h7v7h-7z', 'M4 13h7v7H4z', 'M13 13h7v7h-7z'],
-    // The marks Gennady picks for a space of his own in «New space» (29.11.2026, the designer's dialog): the four tiles,
+    // The marks Gennady picked for a space of his own in the dialog «New space» (29.11.2026–01.01.2027; kept with the space): the four tiles,
     // the star, the book, the heart, the case; the calendar, the people and the page are the marks of their sections.
     star: ['M12 3l2.7 5.6l6.1.9l-4.4 4.3l1 6.1L12 17l-5.4 2.9l1-6.1L3.2 9.5l6.1-.9z'],
     book: ['M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z', 'M4 21V5', 'M8 7h7'],

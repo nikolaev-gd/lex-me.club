@@ -164,8 +164,7 @@
   // ── Modal: confirm and prompt ────────────────────────────────────────────
   // One implementation for both, because the parts that are easy to get wrong
   // are the same in each: Escape closes, Enter accepts, the overlay click
-  // cancels, and focus returns to whatever opened it. opts.before — a node of the
-  // caller above the field (the marks of «New space»). Resolves to the string
+  // cancels, and focus returns to whatever opened it. Resolves to the string
   // (prompt), true (confirm) or null (cancelled). opts.signal (AbortSignal)
   // closes it from the caller's side, resolving null.
   // A window with more in it (the window of a folder, webchat/wc-folders.js): opts.after — nodes of the caller under
@@ -229,7 +228,6 @@
       const card = el('.wc-modal-card' + (opts.cls ? '.' + opts.cls : ''), { role: 'document' }, [
         el('h3', { text: opts.title || '' }),
         opts.body ? el('p', { text: opts.body }) : null,
-        opts.before || null,
         input,
         err,
         ...(opts.after || []),
